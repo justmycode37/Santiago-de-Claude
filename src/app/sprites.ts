@@ -3,6 +3,7 @@ import { map } from './map.ts';
 import { WALK } from './journey-map.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import type { MapColorName } from '../map-layers.ts';
+import { contrast } from '../line-colors.ts';
 
 /** A map symbol drawn on a canvas (sprites.ts), as map.addImage() takes it. */
 export interface MapSprite { data: ImageData; ratio: number }
@@ -70,7 +71,9 @@ function vehicleSprite(glyph: string, bg: string, fg: string, label: string, ext
   const tw = label ? probe.measureText(label).width : 0;
   const w = label ? Math.max(h, 5 + g + 4 + tw + 9) : h;
   const [c, ctx] = spriteCanvas(w + m * 2, h + m * 2, ratio);
-  const rim = extra ? WALK : dark ? '#0B0D10' : '#FFFFFF', e = extra ? 2.2 : 1.5;
+  // the rim sets it off the map; a line whose colour is the rim's (Zürich's white buses, a black line at night) gets one in its text's
+  const plain = dark ? '#0B0D10' : '#FFFFFF';
+  const rim = extra ? WALK : contrast(bg, plain) < 1.25 ? fg : plain, e = extra ? 2.2 : 1.5;
   ctx.shadowColor = 'rgba(8,10,14,.35)'; ctx.shadowBlur = 3; ctx.shadowOffsetY = 1;
   ctx.fillStyle = rim;
   ctx.beginPath(); ctx.roundRect(m - e, m - e, w + e * 2, h + e * 2, h / 2 + e); ctx.fill();

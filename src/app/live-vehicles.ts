@@ -406,37 +406,9 @@ function layLater() {
 //      from above: rigid carriages, each a straight body from where its back is on the way to where its front is,
 //      linked at their joints (so they follow the curve as a real train does, not as a snake), as long and wide as
 //      such a vehicle (at least a few pixels wide), rounded at the cabs, shaded across the roof, with windows along the
-//      sides and a windscreen at the front; in a colour of its own (none of the vehicles near it has it when it first
-//      shows, and it keeps it); dashed and paler in a tunnel. Over it its badge (what it is and its line, as below
-//      zoom 15), from zoom 17 where it goes. Below zoom 15: the pictogram of what it is, in its line's colour. ----
-// Colours a vehicle can have: far apart from each other, plain on the light and the dark map
-const VEH_COLORS = ['#d7263d', '#2e9e44', '#2f5fd0', '#f08a24', '#8b3fb5', '#0ea5b7', '#d63fa8', '#7cb518', '#2f7f78', '#a0632a',
-  '#7a1f2b', '#23306b', '#6b6b1f', '#d4a106', '#ff6f91', '#4a5563'];
-const vehColor = new Map<string, number>();
-const NEAR_KM = 2; // vehicles nearer than this never share a colour when one of them first shows
-function colorOf(k: string, at: LngLat): string {
-  let c = vehColor.get(k);
-  if (c == null) {
-    const used = new Map<number, number>();
-    for (const [o, s] of layout.shown) {
-      const oc = vehColor.get(o);
-      if (oc != null && o !== k && KANTE_LIVE.distKm(s.ll, at) < NEAR_KM) used.set(oc, (used.get(oc) || 0) + 1);
-    }
-    // from a place its trip names (so a reload tends to give the same), the first colour none near it has
-    let hh = 0;
-    for (let i = 0; i < k.length; i++) hh = (hh * 31 + k.charCodeAt(i)) >>> 0;
-    let best = hh % VEH_COLORS.length, bestN = Infinity;
-    for (let j = 0; j < VEH_COLORS.length; j++) {
-      const i = (hh + j) % VEH_COLORS.length, n = used.get(i) || 0;
-      if (n < bestN) { best = i; bestN = n; }
-      if (n === 0) break;
-    }
-    c = best;
-    vehColor.set(k, c);
-    if (vehColor.size > 5000) vehColor.clear();
-  }
-  return VEH_COLORS[c];
-}
+//      sides and a windscreen at the front; in its line's colour (lineColor(): Bern's tram 9 is yellow); dashed and
+//      paler in a tunnel. Over it its badge (what it is and its line, as below zoom 15), from zoom 17 where it goes.
+//      Below zoom 15: the pictogram of what it is, in its line's colour. ----
 // A colour moved towards black (f < 1) or white (f > 1); kept once worked out
 const shades = new Map<string, string>();
 function shade(hex: string, f: number) {
@@ -585,7 +557,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       ctx.drawImage(img.img, q.x - w / 2, q.y - hh / 2, w, hh);
       vehHits.push({ i, cars: [[q, q, Math.max(w, hh) / 2 + 4]] });
       drawn.add(vehKey(v));
-      if (vehKey(v) === focusKey) focusRing(ctx, q, Math.max(w, hh) / 2 + 6, lineColor(v.j).bg);
+      if (vehKey(v) === focusKey) focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line);
     });
     ctx.globalAlpha = 1;
     return;
@@ -605,7 +577,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   for (const P of layout.place(vehList, now, inView)) {
     const { v, s, make, i, k } = P;
     drawn.add(k);
-    const fill = colorOf(k, s.ll), live = propsOf(v).live;
+    const lc = lineColor(v.j), fill = dark ? lc.dline : lc.bg, live = propsOf(v).live; // on the dark map, the shade that stands out there
     const W = Math.max(make.width * pxPerM, 5 + Math.min(3, Math.max(0, zoom - 15) * 1.5));
     ctx.globalAlpha = aside(k) ? 0.3 : old || !live ? 0.55 : 1;
     let centre = project(s.ll);
@@ -792,7 +764,7 @@ function propsOf(v: LiveVehicle): LiveVehicleProps {
     const glyph = vehicleGlyph(v.line.mode), x = v.extra ? 'x' : '', label = lineLabel(v.j);
     const id = (bg: string, fg: string, text: string, theme: string) => ['vh', glyph, bg.slice(1), fg.slice(1), text, x, theme].join('|');
     p = { label, extra: !!v.extra, live: st !== 'stale' && st !== 'timetable',
-      icon: id(c.bg, c.fg, '', 'light'), pill: id(c.bg, c.fg, label, 'light'), iconD: id(c.dbg, c.dfg, '', 'dark'), pillD: id(c.dbg, c.dfg, label, 'dark') };
+      icon: id(c.bg, c.fg, '', 'light'), pill: id(c.bg, c.fg, label, 'light'), iconD: id(c.bg, c.fg, '', 'dark'), pillD: id(c.bg, c.fg, label, 'dark') };
     vehProps.set(v, p);
   }
   return p;

@@ -41,6 +41,10 @@ Copy `config.example.js` to `config.js` (gitignored) to add Google Places to the
   ```bash
   python3 tools/build_platforms.py
   ```
+- **Line colours (`src/line-color-data.ts`)** from OpenStreetMap, ATLAS and the timetable (see [docs/line-colours.md](docs/line-colours.md)):
+  ```bash
+  node tools/build-line-colors.mts
+  ```
 - **Places & amenities (`map-places/`)** from `data/` (see [docs/places-data.md](docs/places-data.md)):
   ```bash
   node tools/build-map-places.mts

@@ -593,7 +593,7 @@
       pointer-events: none;
     }
     .route-veh svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    :root[data-theme="dark"] .route-veh { background: var(--ldc, #3a3a3c); color: var(--ldf, #fff); box-shadow: 0 0 0 2px #1c1c1e, 0 2px 6px rgba(0,0,0,.5); }
+    :root[data-theme="dark"] .route-veh { background: var(--lc, #3a3a3c); box-shadow: 0 0 0 2px #1c1c1e, 0 2px 6px rgba(0,0,0,.5); }
     /* Tap it to hear how it was placed; faded when there is no recent live data (timetable only, or out of date) */
     .route-veh { pointer-events: auto; cursor: pointer; }
     .route-veh.dim { opacity: .55; }
@@ -644,9 +644,10 @@
       --ok-bg: color-mix(in srgb, var(--navy) 38%, #16191e);
       --shadow-2: 0 -1px 2px rgba(0, 0, 0, .5), 0 -6px 20px rgba(0, 0, 0, .4);
     }
-    /* a line's colour pair, picked for the theme */
-    .kj [style*="--lc"] { --L: var(--lc); --Lf: var(--lf); --Lbar: var(--lc); }
-    :root[data-theme="dark"] .kj [style*="--lc"] { --L: var(--ldc); --Lf: var(--ldf); --Lbar: var(--ldf); }
+    /* a line's own colours (lineVars()): the badge is the same on both themes; its bar and the outline of a badge
+       that would vanish into the page are picked for the theme */
+    .kj [style*="--lc"] { --L: var(--lc); --Lf: var(--lf); --Lbar: var(--ll); --Ledge: var(--le, transparent); }
+    :root[data-theme="dark"] .kj [style*="--lc"] { --Lbar: var(--ldl); --Ledge: var(--lde, transparent); }
     .kj button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
     .kj h1, .kj p, .kj ol, .kj ul { margin: 0; padding: 0; }
     .kj ol, .kj ul { list-style: none; }
@@ -713,9 +714,8 @@
     @keyframes kshimmer { to { background-position: -150% 0; } }
 
     /* line badge: a plain rounded rectangle, bold upright text */
-    .kj .badge { display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex: none; min-width: 24px; height: 20px; padding: 0 5px; border-radius: 4px; background: var(--L); color: var(--Lf); font-size: 12px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .kj .badge { display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex: none; min-width: 24px; height: 20px; padding: 0 5px; border-radius: 4px; background: var(--L); color: var(--Lf); font-size: 12px; line-height: 20px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: inset 0 0 0 1px var(--Ledge, transparent); }
     .kj .badge.lg { min-width: 36px; height: 28px; padding: 0 7px; border-radius: 6px; font-size: 16px; }
-    :root[data-theme="dark"] .kj .badge { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--Lf) 45%, transparent); }
     .kj .plat { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .kj .plat.changed { padding: 0 5px; margin: 0 -5px; border-radius: 4px; background: var(--warn-bg); color: var(--warn); }
     .kj .delay { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ok); }
@@ -978,8 +978,9 @@
       font-size: 13px;
       font-weight: 700;
       line-height: 1.35;
+      box-shadow: inset 0 0 0 1px var(--le, transparent);
     }
-    :root[data-theme="dark"] .j-badge { background: var(--ldc, #3a3a3c); color: var(--ldf, #fff); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ldf, #fff) 45%, transparent); }
+    :root[data-theme="dark"] .j-badge { background: var(--lc, #3a3a3c); box-shadow: inset 0 0 0 1px var(--lde, transparent); }
     .j-tag.plain { background: var(--hair); color: var(--bar-text); }
     .j-tag.strong { background: var(--bar-text); color: var(--bar-bg); }
     .j-delay { color: var(--alert); font-size: 15px; font-weight: 600; margin-left: 5px; letter-spacing: 0; }
