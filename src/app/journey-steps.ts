@@ -1,14 +1,14 @@
-// ---- Line colours: every line gets one colour of the app palette (sun stays for walks),
-//      the same on its badge and on the map. [name, light bg, light text, dark bg, dark (vivid) colour] ----
+// ---- The steps of a journey, and how its lines are named, coloured and timed ----
 import { destMarker } from './search.ts';
 import { platformKey } from './platforms.ts';
-import { INK } from './sprites.ts';
 import { journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { distKm, lengthKm } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE } from '../engine.ts';
+import { lineColorOf } from '../line-colors.ts';
+import type { LineColor } from '../line-colors.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import type { Journey, JourneyPart, JourneyPlatformAt, JourneyRide } from '../engine-journey.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -21,8 +21,7 @@ import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. */
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null }
-/** A line's colour, one of the app's palette: badge background and text on the light theme, and on the dark one. */
-export interface LineColor { name: string; bg: string; fg: string; dbg: string; dfg: string }
+export type { LineColor };
 /**
  * One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
  * the floor change the platforms imply, and at the end "Arrive at …".
@@ -166,44 +165,35 @@ export interface JourneyArriveStep extends JourneyStepBase,
 /** A step of the journey on show (buildSteps()): walk → ride → change → ride → … → walk → arrive. */
 export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep | JourneyArriveStep;
 
-const PALETTE = [
-  ['navy', '#344D77', '#FFFFFF', '#141D2D', '#9DB4DD'],
-  ['rose', '#C55A82', '#FFFFFF', '#2C1520', '#E28CAD'],
-  ['tang', '#FF7241', INK, '#2E1810', '#FF7241'],
-].map(([name, bg, fg, dbg, dfg]) => ({ name, bg, fg, dbg, dfg }));
-const colorNamed = (n: string): LineColor => PALETTE.find((p) => p.name === n) || PALETTE[0];
-// Zürich's trams are known by their colour (VBZ network map, snapped to the palette)
-const VBZ_TRAM: Record<string, string> = { 2: 'rose', 3: 'navy', 4: 'navy', 5: 'tang', 6: 'tang', 7: 'navy', 8: 'navy', 9: 'rose', 10: 'rose', 11: 'navy', 13: 'tang', 14: 'navy', 15: 'rose', 17: 'rose' };
-const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|IRE|RE|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|TER|RB|EXT)/;
-function hashText(s: string) {
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
-  return h >>> 0;
-}
+// Long-distance trains have no colour of their own: all are the red of the departure boards. So are the faster
+// regional ones, unless their network gives them one.
+const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT)$/;
+const FAST_REGIONAL = /^(RE|IRE|RB|TER)$/;
 const lineColors = new Map<string, LineColor>();
+/** The colour a line is known by (src/line-colors.ts): its own by operator and number, else the one of its kind. */
 export function lineColor(j: LineLike): LineColor {
-  const cat = (j.category || '').toUpperCase(), num = String(j.number || ''), label = lineLabel(j);
+  const cat = (j.category || '').toUpperCase(), num = String(j.number || '');
   const key = `${j.operator || ''}|${cat}|${num}`;
-  if (lineColors.has(key)) return lineColors.get(key)!;
-  const mode = modeOf(cat);
-  let c;
-  if (mode === 'tram' && /VBZ|Verkehrsbetriebe Z/i.test(j.operator || '') && VBZ_TRAM[num]) c = colorNamed(VBZ_TRAM[num]);
-  else if (/^(BN|TN|SN|NB)$/.test(cat) || /^(N|SN)\d/.test(label)) c = colorNamed('navy'); // night services
-  else if (mode === 'boat') c = colorNamed('navy');
-  else if (mode === 'cable') c = colorNamed('tang');
-  else if (mode === 'train' && (LONG_DISTANCE.test(cat) || !num)) c = colorNamed('navy');
-  else if (/^\d+$/.test(label)) c = PALETTE[Number(label) % PALETTE.length]; // consecutive numbers get different colours
-  else c = PALETTE[hashText(label || cat) % PALETTE.length];
-  lineColors.set(key, c);
+  let c = lineColors.get(key);
+  if (!c) {
+    const train = modeOf(cat) === 'train', numbered = /[A-Za-z0-9]/.test(num);
+    const long = train && LONG_DISTANCE.test(cat);
+    // the timetable's own name of the line is the number ("9"), or the category with it ("S7")
+    c = lineColorOf(j.operator, long || !numbered ? [] : [cat + num, num], long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain');
+    lineColors.set(key, c);
+  }
   return c;
 }
-// CSS picks the light or the dark pair
+// The badge's colours, the line's on each theme, and the outline of a badge that would vanish into the page
 export function lineVars<E extends HTMLElement>(el: E, j: LineLike) {
   const c = lineColor(j);
-  el.style.setProperty('--lc', c.bg);
-  el.style.setProperty('--lf', c.fg);
-  el.style.setProperty('--ldc', c.dbg);
-  el.style.setProperty('--ldf', c.dfg);
+  const set = (name: string, value: string) => { if (value) el.style.setProperty(name, value); else el.style.removeProperty(name); };
+  set('--lc', c.bg);
+  set('--lf', c.fg);
+  set('--ll', c.line);
+  set('--ldl', c.dline);
+  set('--le', c.edge);
+  set('--lde', c.dedge);
   return el;
 }
 
@@ -572,7 +562,7 @@ export function stepFeatures(steps: JourneyStep[]) {
       if (w.door && st.final) pt(w.door.ll, { kind: 'door', step: i, done: !!p && i < p.i });
     });
     if (st.type === 'ride') {
-      const c = lineColor(st.s.line), colors = { color: c.bg, dcolor: c.dfg };
+      const c = lineColor(st.s.line), colors = { color: c.line, dcolor: c.dline };
       doneLine(st.path, 'ride', i, 0, colors);
       const kms = p && p.i === i ? stopKms(st) : null;
       const passed = (m: number) => !!p && (i < p.i || (!!kms && kms[m] <= p.kmIn));
