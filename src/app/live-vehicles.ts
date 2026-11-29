@@ -6,6 +6,7 @@
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
 import { drawVehiclePlatform } from './vehicle-platform.ts';
+import { passengerKey, passengerPlace } from './passenger.ts';
 import { map } from './map.ts';
 import { platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
@@ -49,13 +50,13 @@ export interface LiveVehicleProps {
 }
 // ---------------------------------------------------------------- small helpers (the end of live-vehicles.ts)
 
-/** A platform as the timetable writes it, taken apart: "7A-D" â†’ num "7", sectors "Aâ€“D". */
+/** A platform as the timetable writes it, taken apart: "7A-D" → num "7", sectors "A–D". */
 export interface PlatformParts { num: string; sectors: string }
 
 const VEH_MIN_ZOOM = 14;
 const BODY_MIN_ZOOM = 15; // from here a vehicle is drawn as its body
 const VEH_PILL_ZOOM = 16; // from here the vehicle shows its line number too
-const DEST_MIN_ZOOM = 17; // â€¦and where it goes
+const DEST_MIN_ZOOM = 17; // …and where it goes
 const VEH_MAX = 300; // enough for a city centre, light enough for a phone (the nearest the view's middle)
 let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehES: EventSource | null = null, vehPollTimer: number | null = null, vehBusy = false, vehReq = 0;
 let vehRaf = 0;
@@ -379,7 +380,7 @@ function badgesLater() {
       if (over()) { badgesLater(); return; }
       spriteImage(dark ? p.pillD : p.pill);
       if (over()) { badgesLater(); return; }
-      if (dest && v.headsign && drawnTrips.has(vehKey(v))) headsignImage('â†’ ' + v.headsign, dark);
+      if (dest && v.headsign && drawnTrips.has(vehKey(v))) headsignImage('→ ' + v.headsign, dark);
     }
   });
 }
@@ -425,7 +426,7 @@ function shade(hex: string, f: number) {
 }
 
 let vcv: HTMLCanvasElement | null = null, vctx: CanvasRenderingContext2D | null = null, drawnAny = false;
-// The canvas at the map's own pixel ratio (at most 2: a 3Ã— screen is drawn at 2Ã—, as the map is)
+// The canvas at the map's own pixel ratio (at most 2: a 3× screen is drawn at 2×, as the map is)
 const ratio = () => Math.min(window.devicePixelRatio || 1, 2);
 /** What was drawn of each vehicle, for taps: its index and its carriages as screen rectangles (back, front, half width). */
 type Pt = { x: number; y: number };
@@ -529,7 +530,14 @@ function paint() {
   focusDrawn = null;
   try {
     layout.step(vehList, tNow, now, near);
-    paintVehicles(ctx, zoom, now, project);
+    // Layout queues and cuts this body in exactly the same pass as the other vehicles.
+    // Restore the engine state afterwards: the next live estimate is independent of the phone.
+    const key = passengerKey(), engine = key && layout.shown.get(key);
+    const p = engine && passengerPlace(key!, Date.now(), engine);
+    if (engine && p) layout.shown.set(key!, { ...engine, rec: { ...engine.rec, ...p.rec, hopSpan: undefined },
+      f: p.f, ll: p.ll, prev: null, v: p.speed });
+    try { paintVehicles(ctx, zoom, now, project); }
+    finally { if (engine && p) layout.shown.set(key!, engine); }
   } finally { if (KANTE_LIVE.layBudget(Infinity)) layLater(); }
   if (focusKey) {
     // where it is drawn (its body's middle; held back behind the one in front, that is not where it is shown going)
@@ -742,7 +750,7 @@ function drawBadge(ctx: CanvasRenderingContext2D, v: LiveVehicle, x: number, y: 
     bottom -= hh - 2;
   }
   if (zoom >= DEST_MIN_ZOOM && v.headsign) {
-    const t = headsignImage('â†’ ' + v.headsign, dark, labelsLeft > 0);
+    const t = headsignImage('→ ' + v.headsign, dark, labelsLeft > 0);
     if (t) ctx.drawImage(t.img, x - t.w / 2, bottom - t.h, t.w, t.h);
   }
   ctx.globalAlpha = a0;
@@ -801,24 +809,24 @@ const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop v
 
 export const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, text?: string | null): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
-// Platform (rail, cable cars) Â· Bay (bus and tram edges, "Kante") Â· Pier (boats)
+// Platform (rail, cable cars) · Bay (bus and tram edges, "Kante") · Pier (boats)
 export const nounOf = (mode: LineMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
 export const platformWord = (j: LineLike) => nounOf(modeOf(j.category));
-// The platform a ride stops at today ('7', '7AB'): the boarding point the engine names; 'â€“' at a stop without one
-export const platformOf = (stop: KanteStopCall) => ((stop.quay.label || '') + (stop.quay.sectors || '')) || 'â€“';
+// The platform a ride stops at today ('7', '7AB'): the boarding point the engine names; '–' at a stop without one
+export const platformOf = (stop: KanteStopCall) => ((stop.quay.label || '') + (stop.quay.sectors || '')) || '–';
 
 const COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 export const compassWord = (deg: number) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-export const levelShort = (l: number) => (l < 0 ? 'âˆ’' + -l : String(l));
+export const levelShort = (l: number) => (l < 0 ? '−' + -l : String(l));
 export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 
-// "7A-D" â†’ { num: '7', sectors: 'Aâ€“D' }; "H" â†’ { num: 'H', sectors: '' }
+// "7A-D" → { num: '7', sectors: 'A–D' }; "H" → { num: 'H', sectors: '' }
 export function splitPlatform(p: string | null | undefined): PlatformParts {
   const m = /^(\d+)\s*([A-Z](?:\s*-\s*[A-Z])?|[A-Z]{2,})$/i.exec(p || '');
   if (!m) return { num: p || '', sectors: '' };
-  let s = m[2].toUpperCase().replace(/\s*-\s*/, 'â€“');
-  if (!s.includes('â€“') && s.length > 1) s = `${s[0]}â€“${s[s.length - 1]}`;
+  let s = m[2].toUpperCase().replace(/\s*-\s*/, '–');
+  if (!s.includes('–') && s.length > 1) s = `${s[0]}–${s[s.length - 1]}`;
   return { num: m[1], sectors: s };
 }
 
@@ -834,7 +842,7 @@ export function start() {
     const at = s ? s.ll : v ? v.from : null;
     if (!v || !at) return;
     const now = vehNow(), old = Date.now() - vehAt > VEH_DIM_MS;
-    // "Left its last stop â€¦ (measured)" only when under way after a measured departure from that stop
+    // "Left its last stop … (measured)" only when under way after a measured departure from that stop
     const measured = !old && KANTE_LIVE.vehicleLeftMeasured(v);
     const how = old ? { text: `Not updated for ${Math.round((Date.now() - vehAt) / 60000) || 1} min: the live data is not coming through` }
       : KANTE_LIVE.liveText(v.info, { basis: v.basis, from: measured ? 'its last stop' : null, leftS: measured ? Math.max(0, now - v.dep) : null });

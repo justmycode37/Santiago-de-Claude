@@ -14,6 +14,7 @@
 //      the map's moveend handlers (cards, places, vehicles). Dragging the map stops following; a pinch or the wheel
 //      only zooms (it follows on at that zoom); a tap on the ride again, or "Stop", stops it. ----
 import * as maplibregl from 'maplibre-gl';
+import { passengerPlace } from './passenger.ts';
 import { map } from './map.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
 import type { LiveVehicle } from './live-vehicles.ts';
@@ -276,11 +277,13 @@ function frame() {
   }
   const s = vehFocusNow(), text = t - textAt > 1000;
   if (text) textAt = t;
+  const passenger = passengerPlace(keyOf(cur), now);
+  if (passenger && !s?.drawn) { follow(passenger.ll, t); if (text) setText(passenger.recent ? "Placed along its way from your location" : "Estimated from live stop times"); return; }
   if (s && t - s.at < 1000) {
     // drawn by the live layer: followed as drawn
     if (cam.still) { cam.still = ''; cam.first = true; }
     follow(s.ll, t);
-    if (text) setText(liveWords(s.v, s.old));
+    if (text) setText(passenger?.recent ? "Placed along its way from your location" : liveWords(s.v, s.old));
     return;
   }
   if (t - startedAt < GRACE_MS) { if (text) setText('Looking for it…'); return; }

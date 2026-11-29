@@ -104,6 +104,23 @@ back); buses are laid onto the roads the base map draws (`src/live-lines.ts`, fr
 the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
 
+### The vehicle you are riding
+
+Once the fixes move with a planned trip, the app checks the trips around you as it does for **Already on board**.
+The planned trip has to beat every rival by 40 seconds, with a complete answer. Picking a vehicle yourself on
+the on-board card or accepting the suggested change also identifies it. Two trams bunched on the same track
+can therefore keep their places from the live times until you pick one or the fixes distinguish them.
+
+For that trip and service day, the app projects each new fix onto the trip's way, near the pass already identified.
+It estimates how far the vehicle is ahead of or behind its live times in metres along the track. A poor fix counts
+less, an isolated jump is left out and the estimate eases back towards the live times when the fixes stop coming.
+On a long train the first good fix can be well ahead of its middle and still inside a coach. The app keeps that
+estimated distance within the train, so walking a few steps inside it needn't move the whole body.
+
+The vehicle, the follow camera and the journey's fallback marker share this estimate. The original fixes still
+tell tracking when you leave the ride. At a through-service change, a fresh fix at the shared stop and the same
+stay-seated ride let the next trip take over. Otherwise the new trip has to be identified in its own right.
+
 ## Another vehicle than planned
 
 Travellers sometimes board another vehicle than the planned one (an earlier bus that goes there too, the next run
@@ -127,8 +144,8 @@ at the stop), each within 60 m:
   road, a bus bunched with the next one), nothing is said; and only when the same trip is named twice, on fixes at
   least 15 s apart.
 
-The journey's own rides are checked first, without asking the engine anything. Only when none fits are the vehicles
-around you asked for (`GET /api/vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
+The journey's own rides are checked first, without asking the engine anything. To distinguish a planned ride from one alongside it, the vehicles
+around you are asked for (`GET /api/vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
 fits) and the trips of up to six going your way within 400 m of their way between the stops around where they are
 drawn (`GET /api/trip`). The journey offered is the engine's from
 on board (`onboard` in `POST /api/plan`, from the stop ahead of you while the vehicle has still to get there),

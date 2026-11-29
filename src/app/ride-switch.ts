@@ -5,6 +5,7 @@
 // (KanteJourney.onboard()); when that is a sensible way there, a notice offers it. Nothing changes until you tap
 // "Update route"; closing the notice leaves that vehicle alone for the rest of the trip (docs/journeys.md, "Another
 // vehicle than planned"). pill.ts calls checkRide() with every update of the trip's progress.
+import { clearAutoPassenger, confirmPassenger } from './passenger.ts';
 import { KANTE } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
@@ -41,7 +42,7 @@ let forDest: JourneyDest | null = null;
 const dismissed = new Set<string>();
 const failed = new Map<string, number>();
 /** The vehicles around you, as candidates (refreshed at most every 20 s, less often while none of them fits). */
-const near = { cands: [] as RideCandidate[], busy: false, next: 0, idle: 0, hit: false, crowded: false, req: -1 };
+const near = { cands: [] as RideCandidate[], busy: false, next: 0, idle: 0, hit: false, crowded: false, at: 0, req: -1 };
 /** Asking the engine for a journey from on board is under way. */
 let planning = false;
 /** "Update route" tapped: its journey is being asked for (nothing else is offered meanwhile). */
@@ -95,10 +96,10 @@ async function lookAround(win: RideFix[]) {
   near.busy = false;
   if (req !== journey.req) return;
   near.next = Date.now() + 20000 * (1 + Math.min(2, near.idle));
-  if (!res) return;
+  if (!res) { near.req = -1; clearAutoPassenger(); return; }
   near.cands = res.trips.map((t) => candidateOf(t.trip)).filter((c): c is RideCandidate => !!c);
-  near.crowded = res.crowded;
-  near.req = req;
+  near.crowded = res.crowded || !!res.missing || near.cands.length !== res.trips.length;
+  near.req = req; near.at = Date.now();
 }
 
 // ---------------------------------------------------------------- watching
@@ -116,7 +117,7 @@ export function checkRide() {
   if (journey.dest !== forDest) {
     forDest = journey.dest;
     dismissed.clear(); failed.clear(); seen = null; named = null; fixes = [];
-    Object.assign(near, { cands: [], next: 0, idle: 0, hit: false, crowded: false, req: -1 });
+    Object.assign(near, { cands: [], next: 0, idle: 0, hit: false, crowded: false, at: 0, req: -1 });
   }
   const at = fixTime();
   if (at <= lastFixAt || !userLngLat) return; // (the same fix again: a timer tick)
@@ -127,11 +128,19 @@ export function checkRide() {
   const off = clock.offset, now = Date.now() + off, fx = fixes.map((f) => ({ ...f, t: f.t + off }));
   const win = recentFixes(fx, now);
   if (!motion(win, now)) { seen = null; return; }
-  // on a planned ride, closer to its vehicle than any other trip could beat it by: nothing more to ask (a planned ride
-  // that fits only loosely may be beaten by another run of its line that fits well: those around you are looked at)
+  // Drawing the planned vehicle from GPS also needs its nearby rivals, even when the plan fits perfectly.
   const planned = plannedCands(), local = decide(fx, planned, now);
+  if (!offer) lookAround(win);
+  if (near.req === journey.req && Date.now() - near.at < 30000) {
+    const ranking = !near.crowded && RIDE_DETECT.rank(fx, near.cands, now);
+    const best = ranking && ranking.sure && ranking.ranked[0];
+    const found = best && trips.get(best.cand.key);
+    if (best && found && journey.conn.parts.filter(isRide).some(s => s.legs.some(l => tripKey(l) === best.cand.key))) {
+      near.hit = true;
+      confirmPassenger(journey.conn, found.trip, best.match.km, false, found.at);
+    } else clearAutoPassenger();
+  }
   if ((local.kind === 'planned' && local.score < RIDE.rivalS) || local.kind === 'unsure') { seen = null; if (offer) hideNote(); return; }
-  if (!offer) lookAround(win); // (its answer counts from the next fix on)
   // the trips around you, not the planned ones (but the first trip of a planned ride, all of it: you may have stayed
   // on past your stop)
   const firstKeys = new Set(planned.map((c) => c.key));
@@ -283,6 +292,7 @@ async function accept() {
   journey.query = { mode: 'dep', date: '', time: '' };
   openDirs.clear();
   openStops.clear();
+  confirmPassenger(opts.best, trip, o.match.km, true);
   renderJourney(opts.best, o.dest.title);
   refineJourney(id);
   livePoll();
