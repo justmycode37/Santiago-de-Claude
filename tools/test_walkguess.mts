@@ -11,6 +11,7 @@
 //
 //   node --experimental-test-module-mocks tools/test_walkguess.mts          (GOLDEN=1: print the outputs to record)
 import fs from 'node:fs';
+import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
 import { mock } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -87,7 +88,7 @@ interface Step {
   walkS?: number;
   from: null;
 }
-interface Feature { geometry: { type: string; coordinates: LngLat[] | LngLat }; properties: { kind: string; approx?: boolean } }
+interface Feature { geometry: { type: string; coordinates: LngLat[] | LngLat }; properties: { kind: string; approx?: boolean; under?: boolean; band?: number; img?: string } }
 interface Track { i: number; kmIn: number; walkedKmIn?: number; km: number; d: number; off: boolean; arrived?: boolean }
 interface Conn { t0: number; t1: number; parts: { type: string; durationS: number; dep: number; arr: number }[]; walkM: number }
 const load = (file: string) => import(new URL(file, APP).href);
@@ -230,7 +231,7 @@ const GUESS = /^(Walk|Then) about \d+ m where no way is mapped$/;
 
 console.log("1. without approxStart / approxEnd (today's engine): exactly as before");
 const plain = await all(NO);
-for (const k of Object.keys(scenarios) as Name[]) check(same(plain[k], BEFORE[k]), `${k}: as before`);
+for (const k of Object.keys(scenarios) as Name[]) check(same(JSON.parse(JSON.stringify(plain[k], (key, value) => key === 'levels' ? undefined : value)), BEFORE[k]), `${k}: as before`);
 check(same(walkLines(plain.basic.features), [['solid', 6]]) && plain.basic.kanteWalk && plain.basic.asked === 0, "basic: drawn solid, the engine's path kept in a station without a way through");
 check(!plain.offRoute.second.off && plain.offRoute.second.d === 0 && plain.door.atDoor.arrived, 'on the line and at the door: on the route, arrived');
 
@@ -334,12 +335,45 @@ console.log('8. a lift between two guesses: [A, B0, B2, C], B0 and B2 one place 
   const t = texts(o.st.walks![0]);
   check(t.length === 3 && GUESS.test(t[0]) && t[1] === 'Take the lift up to level 2' && GUESS.test(t[2]), `with them: "${t.join('", "')}"`);
   check(!o.st.walks![0].approx && o.st.kanteWalk === true, 'the lift is routed: the walk is not all a guess');
-  check(same(o.st.floors, [{ at: B, from: 0, to: 2 }]) && same(lvl(o.features), [B]), 'its floor change stays, on the card and on the map');
+  check(same(o.st.floors, [{ at: B, from: 0, to: 2, connector: 'lift' }]) && same(lvl(o.features), [B]), 'its floor change stays, on the card and on the map');
   check(same(walkLines(o.features).filter(([kind]) => kind === 'dashed'), [['dashed', 2], ['dashed', 2]]), 'the two guesses drawn dashed');
   // a routed part of no length and on one floor is still all a guess (as in 6)
   const flat = walkOf(leg(g, { approxStart: 1, approxEnd: 2 }));
   check(!!flat.walks![0].approx && texts(flat.walks![0]).length === 1, 'the same point twice on one floor, no lift: all a guess, said once');
 }
 
+console.log('9. stairs, a mezzanine and an underpass, with a covered arcade at street level');
+{
+  const g = Array.from({ length: 9 }, (_, i) => off(P, 10 * i, 0));
+  const stairs: KanteWalkStep = { kind: 'escalator-down', text: 'Down', from: 1, to: 3, level: 0, toLevel: -.5, distM: 20, durS: 20 };
+  const ramp: KanteWalkStep = { ...stairs, kind: 'ramp-up', text: 'Up', from: 5, to: 7, level: -.5, toLevel: 0 };
+  const st = walkOf(leg(g, { levels: [0, 0, 0, -.5, -.5, -.5, -.5, 0, 0], covered: [{ kind: 'arcade', from: 0, to: 1 }] }, [stairs, ramp]));
+  const fs = steps.stepFeatures([st]);
+  const of = (k: string) => fs.filter(f => f.properties.kind === k);
+  check(same(of('wcov').map(f => f.geometry.coordinates), [g.slice(0, 2)]), 'the arcade keeps its centre line');
+  check(same(of('walk').filter(f => f.properties.under).map(f => f.geometry.coordinates), [g.slice(1, 8)]), 'one dashed band down, along the mezzanine and up');
+  check(same(of('portal').map(f => f.geometry.coordinates), [g[1], g[7]]), 'only its entrance and exit');
+  const bands = of('depth').map(f => f.properties.band!);
+  check(bands.length > 2 && bands[0] < Math.max(...bands) && bands.at(-1)! < Math.max(...bands), 'shading deepens, then returns to the street');
+  check(same(of('lvl').map(f => f.properties.img), ['lv|d|-0.5|escalator', 'lv|u|0|ramp']), 'the mapped connector and fractional floor on each chip');
+  const underpass = steps.stepFeatures([walkOf(leg(g, { covered: [{ kind: 'underpass', from: 1, to: 4 }] }))]);
+  check(underpass.some(f => f.properties.under) && !underpass.some(f => f.properties.band), 'a mapped underpass of unknown depth has dashes without an invented floor');
+}
+
+console.log('10. the selected train through a portal, and a gap in the base map');
+{
+  const g = Array.from({ length: 5 }, (_, i) => off(P, 100 * i, 0));
+  const rails = new DrawnLines();
+  const tracks = [{ cls: 'rail', tunnel: false, oneway: false, pts: [g[0], off(g[1], .15, 0)] },
+    { cls: 'rail', tunnel: true, oneway: false, pts: g.slice(1, 3) },
+    { cls: 'rail', tunnel: false, oneway: false, pts: g.slice(3) }];
+  rails.add('tile', tracks);
+  const portals = railPortals(tracks);
+  check(same(portals, [g[1]]), 'the adjacent track ends can differ by a tile coordinate');
+  const parts = rideTunnelParts(g, rails, [7, 46, 8, 48], portals);
+  check(same(parts.map(p => p.under), [false, true, false]), 'the matched tunnel alone is dashed');
+  check(same(parts.map(p => p.portal), [false, true, false]), 'a portal at the mapped join, none at the missing track');
+  check(parts.every((p, i) => !i || same(parts[i - 1].coords.at(-1), p.coords[0])), 'the route stays joined at every boundary');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

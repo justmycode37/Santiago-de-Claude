@@ -519,14 +519,16 @@ export function routedSpan(w: RoutedWalk, n: number): [a: number, b: number] {
   const a = w.approxTo != null && w.approxTo < n - 1 ? w.approxTo : 0;
   return [a, w.approxFrom != null && w.approxFrom >= a ? w.approxFrom : n - 1];
 }
+type RideParts = ReturnType<typeof import('../live-lines.ts').rideTunnelParts>;
+export const journeyRailParts = new WeakMap<LngLat[], RideParts>();
 export function stepFeatures(steps: JourneyStep[]) {
   const f: RouteFeature[] = [];
   const add = (geometry: RouteFeature['geometry'], properties: RouteFeatureProps) => f.push({ type: 'Feature', properties, geometry });
-  const line = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov', step: number, extra?: Partial<RouteFeatureProps>) => cs && cs.length > 1 && add({ type: 'LineString', coordinates: cs }, { kind, step, ...extra });
+  const line = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov' | 'depth', step: number, extra?: Partial<RouteFeatureProps>) => cs && cs.length > 1 && add({ type: 'LineString', coordinates: cs }, { kind, step, ...extra });
   const pt = (c: LngLat | null | undefined, props: RouteFeatureProps) => c && add({ type: 'Point', coordinates: c }, props);
   // where you are on the trip: everything before it is drawn faded ("done")
   const p = journeyProgress();
-  const doneLine = (cs: LngLat[] | undefined, kind: 'ride' | 'walk', step: number, from: number, extra?: Partial<RouteFeatureProps>) => { // from: km into its step where this line starts
+  const doneLine = (cs: LngLat[] | undefined, kind: 'ride' | 'walk' | 'wcov' | 'depth', step: number, from: number, extra?: Partial<RouteFeatureProps>) => { // from: km into its step where this line starts
     if (!cs || cs.length < 2) return;
     if (!p || step > p.i) return line(cs, kind, step, extra);
     const len = lengthKm(cs), k = (p.walkedKmIn != null ? p.walkedKmIn : p.kmIn) - from; // (along a guess, up to where it begins)
@@ -547,23 +549,64 @@ export function stepFeatures(steps: JourneyStep[]) {
       if (!w || w.approx) doneLine(l, 'walk', i, from, { approx: true });
       else {
         const [a, b] = routedSpan(w, l.length);
-        let at = from;
-        const pieces: [from: number, to: number, guess: boolean][] = [[0, a, true], [a, b, false], [b, l.length - 1, true]];
-        pieces.forEach(([x, y, guess]) => {
-          if (y <= x) return;
-          const part = l.slice(x, y + 1);
-          doneLine(part, 'walk', i, at, guess ? { approx: true } : undefined);
-          at += lengthKm(part);
-        });
+        if (a) doneLine(l.slice(0, a + 1), 'walk', i, from, { approx: true });
+        let at = from + lengthKm(l.slice(0, a + 1));
+        const covered = new Map<number, string>();
+        for (const c of w.covered || []) {
+          const x = c.from ?? l.indexOf(c.coords[0]), y = c.to ?? x + c.coords.length - 1;
+          if (x >= 0) for (let j = x; j < y; j++) covered.set(j, c.kind);
+        }
+        let start = a, runAt = at, lastUnder = false, lastCovered = false;
+        const isLift = (at: LngLat) => st.floors?.some(m => m.connector === 'lift' && m.at[0] === at[0] && m.at[1] === at[1]);
+        const emit = (end: number) => {
+          const part = l.slice(start, end + 1);
+          if (isLift(part[0]) && part.every(q => q[0] === part[0][0] && q[1] === part[0][1])) return;
+          doneLine(part, 'walk', i, runAt, lastUnder ? { under: true } : undefined);
+          if (lastCovered) doneLine(part, 'wcov', i, runAt);
+        };
+        for (let j = a; j < b; j++) {
+          const h = w.levels?.[j] ?? 0, next = w.levels?.[j + 1] ?? 0;
+          const under = Math.min(h, next) < 0 || covered.get(j) === 'underpass';
+          const roof = covered.has(j) && !under;
+          if (j > a && (under !== lastUnder || roof !== lastCovered)) {
+            emit(j);
+            if (under !== lastUnder && !isLift(l[j])) pt(l[j], { kind: 'portal', step: i, img: 'portal', done: !!p && (i < p.i || (i === p.i && at <= p.kmIn)) });
+            start = j; runAt = at;
+          }
+          lastUnder = under; lastCovered = roof;
+          const len = distKm(l[j], l[j + 1]);
+          if ((h || next) && len) {
+            // Subdivide the shading alone: arrows and the dash pattern continue along the flight.
+            const n = Math.min(32, Math.max(1, Math.ceil(Math.abs(next - h) * 4)));
+            let prev = l[j];
+            for (let k = 1; k <= n; k++) {
+              const f = k / n, pos: LngLat = k === n ? l[j + 1] : [l[j][0] + (l[j + 1][0] - l[j][0]) * f, l[j][1] + (l[j + 1][1] - l[j][1]) * f];
+              const level = h + (next - h) * ((k - .5) / n);
+              const band = Math.min(8, Math.round(4 * Math.log2(1 + Math.abs(level))));
+              if (band) doneLine([prev, pos], 'depth', i, at + len * (k - 1) / n, { band, under: level < 0 });
+              prev = pos;
+            }
+          }
+          at += len;
+        }
+        if (b > a) emit(b);
+        if (b < l.length - 1) doneLine(l.slice(b), 'walk', i, at, { approx: true });
       }
       from += lengthKm(l);
       if (!w) return;
-      (w.covered || []).forEach((c) => line(c.coords, 'wcov', i, { done: !!p && i < p.i }));
       if (w.door && st.final) pt(w.door.ll, { kind: 'door', step: i, done: !!p && i < p.i });
     });
     if (st.type === 'ride') {
       const c = lineColor(st.s.line), colors = { color: c.line, dcolor: c.dline };
-      doneLine(st.path, 'ride', i, 0, colors);
+      const tunnels = journeyRailParts.get(st.path);
+      if (tunnels) {
+        let km = 0;
+        for (const part of tunnels) {
+          doneLine(part.coords, 'ride', i, km, part.under ? { ...colors, under: true } : colors);
+          if (part.portal) pt(part.coords[0], { kind: 'portal', step: i, img: 'portal', done: !!p && (i < p.i || (i === p.i && km <= p.kmIn)) });
+          km += lengthKm(part.coords);
+        }
+      } else doneLine(st.path, 'ride', i, 0, colors);
       const kms = p && p.i === i ? stopKms(st) : null;
       const passed = (m: number) => !!p && (i < p.i || (!!kms && kms[m] <= p.kmIn));
       st.stops.slice(1, -1).forEach((q, m) => pt(q, { kind: 'stop', step: i, end: false, done: passed(m + 1), ...colors }));
@@ -572,8 +615,8 @@ export function stepFeatures(steps: JourneyStep[]) {
     }
     // floor changes: every one on a walk through a modelled station (st.floors), else the one the platform levels imply
     const lvl = st.floors ? null : levelChange(st);
-    if (lvl && lvl.at) pt(lvl.at, { kind: 'lvl', step: i, img: `lv|${lvl.to > lvl.from ? 'u' : 'd'}|${levelShort(lvl.to)}` });
-    (st.floors || []).forEach((m) => pt(m.at, { kind: 'lvl', step: i, img: `lv|${m.to > m.from ? 'u' : 'd'}|${levelShort(m.to)}` }));
+    if (lvl && lvl.at) pt(lvl.at, { kind: 'lvl', step: i, done: !!p && i < p.i, img: `lv|${lvl.to > lvl.from ? 'u' : 'd'}|${levelShort(lvl.to)}` });
+    (st.floors || []).forEach((m) => pt(m.at, { kind: 'lvl', step: i, done: !!p && i < p.i, img: `lv|${m.to > m.from ? 'u' : 'd'}|${levelShort(m.to)}|${m.connector || ''}` }));
   });
   const first = steps[0];
   const start = first && first.type === 'walk' ? (first.walked && first.walked[0] ? first.walked[0].coords[0] : first.lines[0] && first.lines[0][0]) : null;

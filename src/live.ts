@@ -35,7 +35,7 @@ export type KanteVehicleHop = Pick<KanteVehicle, 'from' | 'to' | 'dep' | 'arr'> 
   & { line?: Partial<KanteLine> }
   & { frac?: number | null; t?: number | null }
   /** Driven on onto its onward hop by the page (hopAt): it goes on after this hop, though the next one is not known yet. */
-  & { goesOn?: boolean };
+  & { goesOn?: boolean; passengerCentre?: boolean };
 /** A vehicle of /api/vehicles, as far as it tells whether it has left a stop; `info`: its liveInfoOf(), when already worked out. */
 export type KanteVehicleSeen = Partial<Pick<KanteVehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: KanteLiveInfo | null };
 /** late: the walk is longer than the time left; tight: under three minutes to spare. */
@@ -310,8 +310,8 @@ function pointAtShare(v: KanteVehicleHop, f: number): LngLat {
   if (v.point && v.from[0] === v.to[0] && v.from[1] === v.to[1]) return v.point;
   return [v.from[0] + (v.to[0] - v.from[0]) * f, v.from[1] + (v.to[1] - v.from[1]) * f];
 }
-// ---- The vehicle's body: the stretch of its way it covers, `len` metres long, centred where it is (where it stands at
-//      a stop is its platform's middle). Ahead it runs on along its next hop; behind, along the hop it came along
+// ---- The vehicle's body: the stretch of its way it covers, `len` metres long, centred where it is (the middle is estimated at
+//      the boarding point unless its position within the body is known). Ahead it runs on along its next hop; behind, along the hop it came along
 //      (`prev`). Where that is not known: a vehicle on rails carries on straight back (a platform is straight), one on
 //      the road is moved forward onto its own way, so it never sticks out across what is beside the road. ----
 const RAIL_MODES = new Set(['rail', 'tram', 'metro', 'funicular', 'rack']);
@@ -335,8 +335,8 @@ function pointOn(h: HopLine, km: number): LngLat {
 function stretch(h: HopLine, a: number, b: number, next: HopLine | null, before: HopLine | null = null): LngLat[] {
   const total = lineEnd(h), out: LngLat[] = [];
   // all of it before the line's start, or past its end: on the line before, or the next
-  if (b <= 0 && before) return stretch(before, lineEnd(before) + a, lineEnd(before) + b, h);
-  if (a >= total && next) return stretch(next, a - total, b - total, null, h);
+  if (b < 0 && before) return stretch(before, lineEnd(before) + a, lineEnd(before) + b, h);
+  if (a > total && next) return stretch(next, a - total, b - total, null, h);
   if (a < 0 && before) {
     const bt = lineEnd(before), from = bt + a; // before its start: straight on back (the body keeps its length)
     out.push(pointOn(before, from));
@@ -370,17 +370,57 @@ function bodyAt(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicle
   const b = bodyPlace(v, f, lenM, prev, backM);
   return b && stretch(b.h, b.c - b.half, b.c + b.half, b.next, b.behind);
 }
+// The quay and line identify a surveyed stop bar. Both adjacent hops use that same cab reference.
+type TramMark = (quay: LngLat, name: string) => LngLat | null;
+export function tramStopMark(marks: PlatformData['tramMarks'], ll: LngLat, line: string): LngLat | null {
+  const p = marks?.[Math.round(ll[0] * 1e5) + ',' + Math.round(ll[1] * 1e5)]?.[line];
+  return p ? [p[0] / 1e5, p[1] / 1e5] : null;
+}
+let stopMark: TramMark | null = null;
+function setTramMarks(find: TramMark | null) { stopMark = find; }
+function cabMark(v: KanteVehicleHop, quay: LngLat) {
+  const mark = v.line?.mode === 'tram' && stopMark ? stopMark(quay, v.line.name || '') : null;
+  return mark && distKm(mark, quay) <= .005 ? mark : null;
+}
+function stopInset(v: KanteVehicleHop, f: number, lenM: number) {
+  if (!lenM || !stopMark || v.line?.mode !== 'tram' || v.passengerCentre) return 0;
+  if (standingAt(v)) return cabMark(v, v.to) ? lenM / 2 : 0;
+  const length = wayLenM(v), d0 = f * length, d1 = (1 - f) * length;
+  const weight = (d: number) => (1 + Math.cos(Math.PI * d / 100)) / 2;
+  const from = d0 < 100 && cabMark(v, v.from) ? weight(d0) : 0;
+  const to = d1 < 100 && cabMark(v, v.to) ? weight(d1) : 0;
+  return lenM / 2 * Math.min(1, from + to);
+}
 // Where a vehicle's body is: its middle `c` km along line h (path `hs`), with the lines before and after it (paths
 // `bs`, `ns`) it reaches onto
 interface BodyPlace { h: HopLine; hs: string; c: number; half: number; next: HopLine | null; ns: string; behind: HopLine | null; bs: string }
+// Independently rounded hop ends can put the same cab on opposite sides of the bar.
+const joinedRails = new WeakMap<HopLine, Map<string, HopLine>>();
+function joinMarks(h: HopLine | null, from?: LngLat | null, to?: LngLat | null) {
+  if (!h || (!from && !to)) return h;
+  const key = from + '|' + to;
+  const variants = joinedRails.get(h) ?? new Map<string, HopLine>();
+  const was = variants.get(key);
+  if (was) return was;
+  const pts = h.pts.slice();
+  if (from && distKm(from, pts[0]) <= .005) pts[0] = from;
+  if (to && distKm(to, pts.at(-1)!) <= .005) pts[pts.length - 1] = to;
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distKm(pts[i - 1], pts[i]));
+  const joined = { pts, cum };
+  variants.set(key, joined); joinedRails.set(h, variants);
+  return joined;
+}
 function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0): BodyPlace | null {
+  backM += stopInset(v, f, lenM);
   const half = lenM / 2000, o = v.onward, rail = railish(v), road = onRoad(v);
   const ns = o && o.hopPath && (!o.hopSpan || o.hopSpan[0] <= 0) ? o.hopPath : '';
-  const next = ns ? hopLine(ns, road) : null;
+  const start = cabMark(v, v.from), end = cabMark(v, v.to);
+  const next = ns ? joinMarks(hopLine(ns, road), end) : null;
   // the hop it came along: as shown, else as the answer says (`behind`)
   const pb = prev && prev.hopPath ? prev : v.behind ? { ...v.behind, line: v.line } : null;
   const bs = pb && pb.hopPath && (!pb.hopSpan || pb.hopSpan[1] >= 1) ? pb.hopPath : '';
-  const behind = bs ? hopLine(bs, road) : null;
+  const behind = bs ? joinMarks(hopLine(bs, road), null, start) : null;
   // where its middle is on line h at km; on the road with nothing known behind: not past the line's start; nothing
   // known ahead: not past its end (a bus never sticks out straight beyond its way, across what is beside the road). Eased
   // in (ease()): it sets off from the start as gently as the vehicle does, and comes to a stand at the end so
@@ -399,7 +439,8 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
     if (!rail) { const e = Math.max(half, lineEnd(behind) - half); c = e - ease(e - c, half); }
     return { h: behind, hs: bs, c, half, next: null, ns: '', behind: null, bs: '' };
   }
-  const h = v.hopPath ? hopLine(v.hopPath, road) : null;
+  const h = v.hopPath ? joinMarks(hopLine(v.hopPath, road),
+    !v.hopSpan || v.hopSpan[0] === 0 ? start : null, !v.hopSpan || v.hopSpan[1] === 1 ? end : null) : null;
   if (!h) return null;
   (h as LaidLine).drawn = true;
   const [a, b] = v.hopSpan || [0, 1], total = lineEnd(h);
@@ -661,5 +702,5 @@ export const KANTE_LIVE = {
   /** The largest box the engine answers /api/vehicles for (its diagonal, km). */
   MAX_BBOX_KM, liveInfoOf, isLive, liveArr, liveDep, depMeasured, nextCall, advance, rideKm, liveText,
   /** Seconds until it leaves, seconds of walking left. */
-  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, isLaid, engineClock, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam, distKm,
+  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, isLaid, engineClock, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam, distKm,
 };

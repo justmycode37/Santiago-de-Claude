@@ -21,11 +21,12 @@ export interface KanteWalkDir {
   text: string;
   coords: LngLat[];
   /** A floor change: the floors it leads from and to. */
+  connector?: string;
   from?: number;
   to?: number;
 }
 /** Where a walk changes floor, and between which floors. */
-export interface KanteFloorChange { at: LngLat; from: number; to: number }
+export interface KanteFloorChange { at: LngLat; from: number; to: number; connector?: string }
 /** The time picker's choice: leave at or arrive by; date "2026-11-21", time "14:05"; nothing or '' = today, now. */
 export type KanteTimeQuery = { mode?: 'dep' | 'arr'; date?: string | null; time?: string | null };
 

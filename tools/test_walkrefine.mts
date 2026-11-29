@@ -32,7 +32,7 @@ interface FakeStop { quay?: { label: string; id?: string } | FakeQuay; dep?: num
 interface FakeQuay { id?: string; lon: number; lat: number; precision: string; label: string; level: number }
 interface FakePlatformAt { ll: LngLat; edge: { ref: string; bearing: null; level: number; ll: LngLat; side: string }; travel: null }
 /** A routed walk as the step keeps it (RoutedWalk in src/app/routing.ts), as far as these tests read it. */
-interface FakeRouted { coords: LngLat[]; dist: number | null; approx?: boolean; net?: boolean; walkS?: number;
+interface FakeRouted { levels?: (number | null)[]; coords: LngLat[]; dist: number | null; approx?: boolean; net?: boolean; walkS?: number;
   door?: { ll: LngLat; type: string; addr: string } | null; dirs?: { text: string }[];
   covered?: { kind: string; coords: LngLat[] }[]; approxTo?: number | null; approxFrom?: number | null; floors?: KanteFloorChange[] }
 /** A step of the journey (type: 'walk', 'change', 'ride', 'arrive'). */
@@ -67,7 +67,7 @@ interface FakeStep {
 }
 type FakeEngineWalk = Partial<KanteWalk> & { durationS: number; geometry: LngLat[]; approximate: boolean; steps: KanteWalkStep[] };
 /** A station model as the stubbed router reads it: the route through it is in it. */
-interface FakeModel { route: { points: LngLat[]; steps: []; fromStop: boolean; toStop: boolean; length: number; seconds: number } }
+interface FakeModel { route: { points: (LngLat | XYL)[]; steps: { kind: string; from: number; to: number; level: number; toLevel: number; text: string }[]; fromStop: boolean; toStop: boolean; length: number; seconds: number } }
 /** The page around the routing code, as these tests stand in for it: what the stubs read and keep. */
 interface AppPage {
   /** What the engine's /api/walk was asked (KANTE.walk()), each answered when the test says. */
@@ -969,5 +969,16 @@ console.log('32. a station model that falls back to the street for a moved chang
   c.plan = null;
 }
 
+{
+  const c = app(), pending = R.stationWalk({ type: 'walk', lines: [[A, B]] }, { key: 'bern' });
+  const m = model([A, B]);
+  m.route.points = [[...A, 0], [...A, -.5], [...B, -1]];
+  m.route.steps = [{ kind: 'elevator', from: 0, to: 1, level: 0, toLevel: -.5, text: 'Lift down' },
+    { kind: 'escalator', from: 1, to: 2, level: -.5, toLevel: -1, text: 'Escalator down' }];
+  c.station[0].res(m);
+  const r = await pending;
+  check(JSON.stringify(r?.walks[0].levels) === '[0,-0.5,-1]', 'station route carries the level of each vertex');
+  check(r?.floors?.map(f => f.connector).join(',') === 'lift,escalator', 'station mezzanine retains both real floor changes');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

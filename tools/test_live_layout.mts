@@ -5,7 +5,7 @@
 //   node tools/test_live_layout.mts
 import { KANTE_LIVE } from '../src/live.ts';
 import { DrawnLines, layRoad } from '../src/live-lines.ts';
-import { VehicleLayout, mergeAnswer } from '../src/live-layout.ts';
+import { VehicleLayout, makeOf, lengthOf, mergeAnswer } from '../src/live-layout.ts';
 import type { LayoutVehicle } from '../src/live-layout.ts';
 import { tileLines } from '../src/vector-lines.ts';
 
@@ -23,6 +23,62 @@ const enc = (pts: LngLat[]) => {
   return out;
 };
 
+for (const [operator, name, count, length] of [
+  ['Basler Verkehrsbetriebe', '3', 7, 42.86], ['Basler Verkehrsbetriebe', '15', 5, 31.63],
+  ['Städtische Verkehrsbetriebe Bern', '6', 7, 42.5], ['Städtische Verkehrsbetriebe Bern', '9', 7, 41.45],
+  ['Verkehrsbetriebe Zürich', '10', 5, 36], ['Verkehrsbetriebe Zürich', '11', 7, 42.86], ['Transports Publics Genevois', '14', 6, 44],
+  ['Baselland Transport', '10', 6, 44.89], ['Baselland Transport', '19', 7, 44.18], ['Other', '15', 5, 41],
+] as const) {
+  const make = makeOf({ mode: 'tram', operator, name });
+  check(make.parts.length === count && Math.abs(lengthOf(make) - length) < 0.001, operator + ' ' + name + ': ' + count + ' sections, ' + length + ' m including joints');
+}
+for (const dir of [-1, 1]) {
+  const A = at(-80 * dir, 0), B = at(0, 0), C = at(0, 80 * dir);
+  const inbound = { from: A, to: B, dep: 0, arr: 60, hopPath: enc([A, B]), line: { mode: 'tram' as const } };
+  const outward = { from: B, to: C, dep: 75, arr: 135, hopPath: enc([B, C]), nextSeq: 3 };
+  const dwell = { ...inbound, from: B, to: B, hopPath: undefined, onward: outward };
+  const bodies = [KANTE_LIVE.bodyAt({ ...inbound, onward: outward }, 1, 42), KANTE_LIVE.bodyAt(dwell, 0, 42, inbound),
+    KANTE_LIVE.bodyAt({ ...outward, line: inbound.line }, 0, 42, inbound)];
+  check(bodies.every(b => b && m(b[0], bodies[0]![0]) < 0.1 && m(b[b.length - 1], bodies[0]!.at(-1)!) < 0.1),
+    'both ends keep their places through arrival, dwell and departure on a bend, direction ' + dir);
+  const end = KANTE_LIVE.bodyAt({ ...dwell, onward: undefined }, 0, 42, inbound);
+  check(!!end && Math.abs(m(end[0], B) - 21) < 1 && Math.abs(m(end.at(-1)!, B) - 21) < 1,
+    'unknown front stop at terminus: keep the centre estimate, direction ' + dir);
+  KANTE_LIVE.setTramMarks(p => m(p, B) < 1 ? B : null);
+  const approach = KANTE_LIVE.bodyAt({ ...inbound, onward: outward }, 1, 42)!;
+  const halt = KANTE_LIVE.bodyAt(dwell, 0, 42, inbound)!;
+  const departure = KANTE_LIVE.bodyAt({ ...outward, line: inbound.line }, 0, 42, inbound)!;
+  const terminus = KANTE_LIVE.bodyAt({ ...dwell, onward: undefined }, 0, 42, inbound)!;
+  check([approach, halt, departure, terminus].every(b => m(b.at(-1)!, B) < 1 && m(b[0], halt[0]) < 1),
+    'surveyed stop bar: cab and tail keep their places into and out of a bend, direction ' + dir);
+  const bad = at(0, 12);
+  KANTE_LIVE.setTramMarks(() => bad);
+  check(KANTE_LIVE.stopInset(dwell, 0, 42) === 0, 'stop bar off this track: centre estimate');
+  KANTE_LIVE.setTramMarks(null);
+}
+
+// One quay on two separately surveyed hops. Either endpoint can miss the bar by 3.79 m.
+for (const missed of ['inbound', 'outbound']) {
+  const A = at(-200, 0), B = at(0, 0), C = at(200, 0), off = at(3.79, 0);
+  const line = { mode: 'tram' as const, operator: 'BVB', name: '3' };
+  const rec = { tripId: 'bar', t: 0, serviceDate: 'd', line, from: A, to: B, dep: 0, arr: 60, nextSeq: 1,
+    hopPath: enc([A, missed === 'inbound' ? off : B]),
+    onward: { to: C, nextSeq: 2, dep: 70, arr: 130, hopPath: enc([missed === 'outbound' ? off : B, C]) } };
+  KANTE_LIVE.setTramMarks(p => p === B ? B : null);
+  const layout = new VehicleLayout<LayoutVehicle>();
+  let prev = -Infinity, forward = true, maxStep = 0;
+  for (let ms = 58000; ms <= 75000; ms += 50) {
+    layout.step([rec], ms / 1000, ms);
+    const cars = layout.place([rec], ms, () => true)[0].cars!;
+    const mid = (cars[0][0][0] + cars.at(-1)![1][0]) / 2;
+    if (Number.isFinite(prev)) maxStep = Math.max(maxStep, (mid - prev) * KX);
+    forward &&= mid >= prev - 0.05 / KX;
+    prev = mid;
+  }
+  check(forward && maxStep < 1, missed + ' endpoint off the bar: continuous forward layout through dwell');
+  KANTE_LIVE.setTramMarks(null);
+}
+
 console.log('never back along its way');
 {
   // shown standing at B (its arrival time has passed); the next answer was worked out a moment before it arrived
@@ -38,7 +94,7 @@ console.log('never back along its way');
     last = s.ll;
   }
   check(back < 0.01, `an answer from a moment before it arrived: it stays at the stop (${back.toFixed(2)} m back)`);
-  // shown on B→C; a newer answer has it still on A→B (a delay): it waits, never back to A→B
+  // shown on Bâ†’C; a newer answer has it still on Aâ†’B (a delay): it waits, never back to Aâ†’B
   const bc = { from: B, to: C, dep: 90, arr: 150, nextSeq: 3, frac: 0.2, t: 102, hopPath: enc([B, C]) };
   let w = showVehicle(null, bc, 102, 0);
   const shownAt = w.ll;
@@ -49,7 +105,7 @@ console.log('never back along its way');
     if (m(w.ll, C) > m(wLast, C) + 1e-6) wBack = Math.max(wBack, m(w.ll, wLast));
     wLast = w.ll;
   }
-  const v0 = 500 / 60, stopM = (v0 * v0) / 4; // braking at 2 m/s² from its pace
+  const v0 = 500 / 60, stopM = (v0 * v0) / 4; // braking at 2 m/sÂ² from its pace
   check(wBack === 0 && (w.v || 0) === 0 && m(w.ll, shownAt) <= stopM + 1, `a delay reported after it was shown further on: it comes to a stand, never back (${m(w.ll, shownAt).toFixed(1)} m on, braking)`);
   // the same hop, an answer far behind what is shown: it waits, does not jump back
   const g = KANTE_LIVE.glide(0.8, 0.1, 0.01, 0.016);
@@ -64,7 +120,7 @@ console.log("the engine's clock on the page");
   const a = c.now(1000);
   c.answer(1015, 15900); // a slower answer later: the clock does not step back
   const b = c.now(15950);
-  check(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9, `set by the soonest answer, never back (${a.toFixed(2)} → ${b.toFixed(2)})`);
+  check(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9, `set by the soonest answer, never back (${a.toFixed(2)} â†’ ${b.toFixed(2)})`);
   let prev = -Infinity, mono = true;
   for (let k = 0; k < 200; k++) { if (k % 15 === 0) c.answer(1015 + k, 15500 + k * 1000 + (k % 30 ? 900 : 100)); const t = c.now(15500 + k * 1000); mono &&= t >= prev; prev = t; }
   check(mono, 'answers with varying delays: it only goes on');
@@ -74,6 +130,7 @@ console.log('kept behind the one in front');
 {
   // two trams heading east on one track, the second arriving at the stop where the first stands
   const S = at(0, 0), N = at(400, 0), P = at(-400, 0);
+  KANTE_LIVE.setTramMarks(p => m(p, S) < 1 ? S : null);
   const line = { mode: 'tram' as KanteMode, name: '9', category: 'T' };
   const first: LayoutVehicle = { tripId: 'a', serviceDate: 'd', line, t: 0, from: S, to: S, dep: 200, arr: 0, nextSeq: 5, point: S, hopPath: undefined,
     onward: { nextSeq: 6, to: N, dep: 200, arr: 260, hopPath: enc([S, N]) } };
@@ -91,7 +148,7 @@ console.log('kept behind the one in front');
     if (tt > 50) gap = Math.min(gap, (tail[0] - front[0]) * KX);
   }
   check(back < 0.01, `the one arriving behind never goes back (${back.toFixed(2)} m)`);
-  check(gap > 0, `…and stops behind the other's tail (${gap.toFixed(1)} m apart)`);
+  check(gap > 0, `â€¦and stops behind the other's tail (${gap.toFixed(1)} m apart)`);
   // three standing at one stop, first shown together: one behind the other, none over another
   {
     const L3 = new VehicleLayout<LayoutVehicle>();
@@ -103,18 +160,19 @@ console.log('kept behind the one in front');
     const xs = ['x', 'y', 'z'].map(mid).sort((a, b) => b - a), gaps = [xs[0] - xs[1], xs[1] - xs[2]].map((d) => d * KX);
     check(gaps.every((g) => g > 39.5), `three at one stop, first shown together: one behind the other (${gaps.map((g) => g.toFixed(1)).join(', ')} m apart)`);
   }
+  KANTE_LIVE.setTramMarks(null);
   // an answer that lacks a vehicle keeps it for two answers
   const v1 = second(10), v2 = { ...second(10), tripId: 'c' };
   let list = mergeAnswer<LayoutVehicle & { missed?: number }>([], [v1, v2]);
   list = mergeAnswer(list, [v1]);
   check(list.length === 2 && list[1].missed === 1, 'a vehicle an answer lacks is kept');
   list = mergeAnswer(mergeAnswer(list, [v1]), [v1]);
-  check(list.length === 1, '…for two answers');
+  check(list.length === 1, 'â€¦for two answers');
 }
 
 console.log('a bus on the road the map draws');
 {
-  // the map draws a road 2 m north of the engine's way (east–west), then turning north; another road 9 m south
+  // the map draws a road 2 m north of the engine's way (eastâ€“west), then turning north; another road 9 m south
   const lines = new DrawnLines();
   lines.add('t', [
     { cls: 'secondary', tunnel: false, oneway: false, pts: [at(-50, 2), at(200, 2), at(200, 200)] },
@@ -123,7 +181,7 @@ console.log('a bus on the road the map draws');
   const raw = [at(0, 0), at(198, 0), at(198, 150)];
   const laid = layRoad(raw, lines);
   const offsets = laid.pts.slice(3, 30).map((p) => (p[1] - O[1]) * KY);
-  check(offsets.every((o) => o > 0.9 && o < 1.1), `laid onto the drawn road, 1 m right of its middle (${Math.min(...offsets).toFixed(2)}–${Math.max(...offsets).toFixed(2)} m north)`);
+  check(offsets.every((o) => o > 0.9 && o < 1.1), `laid onto the drawn road, 1 m right of its middle (${Math.min(...offsets).toFixed(2)}â€“${Math.max(...offsets).toFixed(2)} m north)`);
   const cum = laid.cum[laid.cum.length - 1] * 1000;
   check(Math.abs(cum - 348) < 1, `measured along the engine's way (${cum.toFixed(1)} m)`);
   let step = 0;
