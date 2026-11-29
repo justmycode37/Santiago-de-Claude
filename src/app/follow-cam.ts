@@ -154,19 +154,21 @@ export function start() {
   });
   map.on('zoomstart', (e) => { if (e.originalEvent && state === 'on') pinching = true; });
   // two fingers dragged up or down (under way only: the map is flat otherwise) tilt the map or lay it flat
-  // (measured from where the fingers came down: the tilt has already begun when the map says it starts)
-  map.on('touchstart', (e) => { if (state !== 'off' && !tilting && e.originalEvent.touches.length === 2) tiltFrom = map.getPitch(); });
+  // (measured from where the fingers came down: the tilt has already begun when the map says it starts; they may
+  // come down again while the map still glides from the last time, which has been measured by then)
+  map.on('touchstart', (e) => { if (state !== 'off' && (!tilting || tiltTo != null) && e.originalEvent.touches.length === 2) tiltFrom = map.getPitch(); });
   map.on('pitchstart', (e) => {
     if (!e.originalEvent || state === 'off') return;
     tilting = true;
     if (state === 'on') pinching = true;
   });
   // The fingers let go (the map may glide on, and end its tilt again: how far they went counts). All the way one way
-  // or the other, whichever they went; a slip leaves it as it lay (flat after a step was picked)
+  // or the other, whichever they went; a slip leaves it as it lay (flat after a step was picked). (The map's sums
+  // for 32 px fall a hair short of 16.)
   map.on('pitchend', (e) => {
     if (!tilting || tiltTo != null || !e.originalEvent) return;
     const by = map.getPitch() - tiltFrom;
-    if (Math.abs(by) < TILT_SLOP) { tiltTo = tiltFrom > PITCH / 2 ? PITCH : 0; return; }
+    if (Math.abs(by) < TILT_SLOP - 0.01) { tiltTo = tiltFrom > PITCH / 2 ? PITCH : 0; return; }
     flat = by < 0;
     try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch (e) { /* this visit only */ }
     tiltTo = tilt();
