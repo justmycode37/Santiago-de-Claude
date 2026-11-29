@@ -38,6 +38,7 @@ import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
  * way and it is the straight line), and its directions written out in `dirs` (a station model's, the engine's).
  */
 export interface RoutedWalk {
+  levels?: (number | null)[];
   coords: LngLat[];
   steps: null;
   dist: number | null;
@@ -52,7 +53,7 @@ export interface RoutedWalk {
   approxTo?: number | null;
   approxFrom?: number | null;
   /** Stretches under arcades, through passages and underpasses, indoors. */
-  covered?: { kind: string; coords: LngLat[] }[];
+  covered?: { kind: string; from?: number; to?: number; coords: LngLat[] }[];
   /** The door the walk ends at. */
   door?: { ll: LngLat; type: string; addr: string } | null;
   floors?: KanteFloorChange[];
@@ -188,21 +189,20 @@ export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan:
   };
   // only for free positions: a route from a platform starts wherever it is best to leave that platform
   if (!route.fromStop) await join(a, inside[0], [(ends[0] || [])[0] || {}, { exact: true }]);
-  const whole = (x: number) => Math.round(x);
   // the station's own written directions, in the shape walkDirections() lists them
   const dirs = route.steps.filter((s) => s.kind !== 'arrive').map((s, k) => {
-    const change = s.kind !== 'walk' && whole(s.toLevel) !== whole(s.level);
+    const change = s.kind !== 'walk' && s.toLevel !== s.level;
     const d: KanteWalkDir = { kind: change ? (s.toLevel < s.level ? 'stairs-down' : 'stairs-up') : k === 0 && !parts.length ? 'depart' : 'walk',
       text: s.text, coords: inside.slice(s.from, s.to + 1) };
-    if (change) { d.from = whole(s.level); d.to = whole(s.toLevel); }
+    if (change) { d.connector = s.kind === 'elevator' ? 'lift' : s.kind; d.from = s.level; d.to = s.toLevel; }
     return d;
   });
   parts.push(inside);
-  walks.push({ coords: inside, steps: null, dist: route.length, dirs, walkS: route.seconds });
+  walks.push({ levels: route.points.map((p) => p[2]), coords: inside, steps: null, dist: route.length, dirs, walkS: route.seconds });
   // to the destination: to the place itself, so that the engine picks its door
   if (!route.toStop) await join(inside[inside.length - 1], walkGoal(st, b), [{ exact: true }, (ends[ends.length - 1] || [])[1] || {}], st.type === 'walk' && !!st.final);
   // the model's floor changes, and any on the street parts before and after it
-  const floors = dirs.filter((d) => d.from != null).map((d) => ({ at: d.coords[0], from: d.from!, to: d.to! }))
+  const floors = dirs.filter((d) => d.from != null).map<KanteFloorChange>((d) => ({ at: d.coords[0], from: d.from!, to: d.to!, connector: d.connector }))
     .concat(walks.flatMap((w) => w.floors || []));
   return { lines: parts, walks, floors };
 }
