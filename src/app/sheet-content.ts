@@ -14,11 +14,13 @@ import { arTripButton } from './ar.ts';
 import { fitJourney, goToStep, renderBar, renderJourney, retryJourney, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { dateValue } from './time-picker.ts';
+import { canOnboard, chosenOnboard, findOnboard, isOnboard, lineOf, onboardState, pickOnboard, resetOnboard } from './onboard.ts';
 import { distKm, endJourney, lengthKm, refineJourney } from './routing.ts';
 import type { StopTime } from './journey-steps.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KanteJourney } from '../engine-journey.ts';
+import { KANTE_LIVE } from '../live.ts';
 import { Station3D } from '../station3d.ts';
 import type { Journey, JourneyPlatformAt } from '../engine-journey.ts';
 import type { StationRouteStopRef } from '../station-route.ts';
@@ -197,6 +199,8 @@ export function walkDirections(st: JourneyStep) {
 // What to do first, and when: the verb is yours when the trip starts on foot ("Leave in 4 min"), the vehicle's otherwise
 function firstAction(now: number) {
   const first = journey.steps[0], ride = journey.steps.find((st) => st.type === 'ride');
+  // a journey from on board: you are on its first ride already, so what matters is where you get off
+  if (ride && isOnboard(journey.conn) && ride.t1 != null && now <= ride.t1 + 60000) return { text: `On board · get off at ${stopName(ride.s.to)}`, state: 'plain', delay: 0, quay: null };
   const walkFirst = first && first.type === 'walk';
   const when = walkFirst ? first.t0 : ride ? ride.t0 : null;
   if (when == null) return { text: '', quay: ride && quayOf(ride, 'dep') };
@@ -243,7 +247,7 @@ function stepNav(): HTMLDivElement {
 // ---- The journeys to choose from (the list of the Kante app, branch nikitas-implementation): one row each with
 //      its vehicles, times and first boarding point; walking all the way, when that is near enough, on a tab of
 //      its own. The one shown first is drawn on the map; a tap on a row opens that journey. ----
-export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0);
+export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 export const connStart = (c: Journey) => c.t0;
 export const connEnd = (c: Journey) => c.t1;
 const connSecs = (c: Journey) => Math.max(0, connEnd(c) - connStart(c)) / 1000;
@@ -287,8 +291,8 @@ function optionRow(conn: Journey, now: number) {
   // line 3: where it leaves from, in how long, and the changes (with the time there is for the tightest)
   const walkFirst = !isRide(conn.parts[0]);
   const secs = ((walkFirst || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000;
-  const gone = secs < -45;
-  const text = gone ? `Left ${kDur(-secs)} ago` : secs < 60 ? (walkFirst ? 'Leave now' : 'Leaves now')
+  const aboard = isOnboard(conn), gone = !aboard && secs < -45;
+  const text = aboard ? 'On board' : gone ? `Left ${kDur(-secs)} ago` : secs < 60 ? (walkFirst ? 'Leave now' : 'Leaves now')
     : secs < 3600 ? `${walkFirst ? 'Leave' : 'Leaves'} in ${kDur(Math.floor(secs / 60) * 60)}` : '';
   const late = first ? lateMin(first.from, 'dep') : 0;
   const forecast = first && hasForecast(first.from, 'dep');
@@ -312,6 +316,37 @@ function walkCard(conn: Journey) {
     h('span', 'walkcard-sub', `${fmtTime(conn.t0)} – ${fmtTime(conn.t1)}`),
     h('span', 'walkcard-cta', 'Walking directions', kIcon('right', 16)));
 }
+// ---- "Already on board?" (onboard.ts): at the top of the journeys, the journey from the vehicle you are on ----
+function onboardCard(): HTMLElement | null {
+  const st = onboardState();
+  if (!canOnboard() && st.kind !== 'chosen') return null;
+  const card = h('div', 'obcard');
+  card.setAttribute('aria-live', 'polite');
+  const icon = () => h('span', 'ob-ic', kIcon('tram', 20));
+  if (st.kind === 'idle') {
+    card.append(kBtn('ob-ask', null, findOnboard, icon(),
+      h('span', 'ob-text', h('b', null, 'Already on board?'), h('small', null, 'Find your vehicle and where to get off')), kIcon('right', 16, 'ob-go')));
+  } else if (st.kind === 'busy') {
+    card.append(h('div', 'ob-ask busy', icon(), h('span', 'ob-text', h('b', null, st.what === 'find' ? 'Finding your vehicle…' : 'Planning from on board…'))));
+  } else if (st.kind === 'pick') {
+    // the same line the same way twice (one behind the other): the next stop tells them apart, as their displays do
+    card.append(h('div', 'ob-q', h('b', null, 'Which one are you on?'), kBtn('ob-x', 'None of these', resetOnboard, kIcon('close', 16))),
+      h('ul', 'ob-picks', st.picks.map((p) => h('li', null, kBtn('ob-pick', null, () => pickOnboard(p),
+        kBadge(lineOf(p.trip)), h('span', 'ob-head trunc', p.trip.headsign),
+        p.next ? h('small', 'ob-next trunc', `Next: ${p.next}`) : null, kIcon('right', 16, 'ob-go'))))));
+  } else if (st.kind === 'fail') {
+    const msg = st.why === 'gps' ? 'Waiting for your location' : st.why === 'down' ? 'The Kante engine isn’t answering'
+      : st.why === 'nothing' ? 'No vehicle found around you' : `No way on from ${st.line ? lineLabel(KANTE_LIVE.journeyLike(st.line)) : 'that vehicle'}`;
+    card.append(h('div', 'ob-q', h('span', null, msg),
+      h('span', 'ob-acts', kBtn('pill-btn small', null, findOnboard, kIcon('refresh', 16), 'Try again'), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))));
+  } else {
+    card.classList.add('chosen');
+    card.append(optionRow(st.conn, Date.now()), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
+  }
+  return card;
+}
+// Open a journey as a row tapped in the list does (onboard.ts: the journey from on board)
+export function openJourney(conn: Journey) { openOption(conn); }
 function listHead() {
   const o = journey.options!;
   let title = h('h2', 'trunc', 'Journeys'); // (an h1 here is a place name, which the translator leaves alone)
@@ -331,6 +366,8 @@ function listHead() {
 }
 function listBody() {
   const o = journey.options!, now = Date.now(), frag = document.createDocumentFragment();
+  const ob = onboardCard();
+  if (ob) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) {
     frag.append(walkCard(o.walk), h('div', 'list-end'));
     return frag;
@@ -439,7 +476,7 @@ function buildHead(): HTMLDivElement {
   const rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!);
   if (now > end + 120000) act.append(h('span', 'jrow-act gone', 'This journey has ended'));
   else if (lp && lp.kind === 'off') act.append(h('span', 'jrow-act late', lp.parts), kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'));
-  else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) act.append(h('span', 'jrow-act', lp.parts), ...(lp.rest ? [h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest)] : [])); // append(null) would write "null"
+  else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts), ...(lp.rest ? [h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest)] : [])); // append(null) would write "null"
   else {
     const a = firstAction(now);
     if (a.text) act.append(h('span', 'jrow-act ' + (a.gone ? 'gone' : a.state), a.text, a.gone ? null : kDelay(a.delay!)));
@@ -592,15 +629,18 @@ function rideBlock(st: JourneyRideStep, i: number) {
   const stops = Math.max(0, list.length - 2);
   const rideS = Math.max(0, (st.t1! - st.t0!) / 1000);
   const open = openStops.has(i);
+  // the ride you are on already (a journey from on board): no boarding, only where you get off
+  const aboard = isOnboard(journey.conn) && journey.steps.find((x) => x.type === 'ride') === st;
   const li = lineVars(h('li', 'tl-ride'), j);
   li.append(h('div', 'tl-row board',
-    callTime(s.from, 'dep', true),
+    aboard ? h('span', 'tl-time', h('b', null, 'Now')) : callTime(s.from, 'dep', true),
     h('span', 'tl-rail ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
-    h('span', 'tl-name', h('strong', null, stopName(s.from))),
-    kPlat(quayOf(st, 'dep'))));
+    aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', `since ${stopName(s.from)}`))
+      : h('span', 'tl-name', h('strong', null, stopName(s.from))),
+    aboard ? null : kPlat(quayOf(st, 'dep'))));
   li.append(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
     h('div', 'tl-main',
-      standCard(st, i),
+      aboard ? null : standCard(st, i),
       rideLine(st, i),
       h('div', 'ride-sum',
         stops > 0 ? kBtn('expander', null, () => { if (open) openStops.delete(i); else openStops.add(i); renderBody(); }, kIcon(open ? 'up' : 'down', 16), `${stops + 1} stops · ${kDur(rideS)}`)
@@ -610,8 +650,9 @@ function rideBlock(st: JourneyRideStep, i: number) {
     h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
     h('span', 'tl-rail ride', h('i', 'tl-stopdot')),
     h('span', 'tl-name', stopName(stop)))));
-  li.append(h('div', 'tl-row alight', callTime(s.to, 'arr'), h('span', 'tl-rail ride last', h('i', 'tl-enddot')),
-    h('span', 'tl-name', stopName(s.to)), kPlat(quayOf(st, 'arr'))));
+  // where to get off, said in so many words (the time beside it is when)
+  li.append(h('div', 'tl-row alight', callTime(s.to, 'arr', true), h('span', 'tl-rail ride last', h('i', 'tl-enddot')),
+    h('span', 'tl-name', h('small', 'tl-cue', 'Get off at'), h('strong', null, stopName(s.to))), kPlat(quayOf(st, 'arr'))));
   return li;
 }
 // How much walking the journey has in all (nothing for a journey without any)
@@ -628,7 +669,14 @@ function buildBody() {
   const frag = document.createDocumentFragment();
   if (!journey.conn) {
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));
+    else if (journey.dest && !sheet.retry) { const ob = onboardCard(); if (ob) frag.append(ob); } // none from here: maybe from on board
     return frag;
+  }
+  // one journey only (no list to choose from, where the card is): the card above it; the journey from on board is the
+  // one, with a way to say it is the wrong vehicle
+  if (optionCount() < 2) {
+    if (!isOnboard(journey.conn) || onboardState().kind !== 'chosen') { const ob = onboardCard(); if (ob) frag.append(ob); }
+    else if (canOnboard()) frag.append(kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
   // (while stepping through directions, the header's own button leads back to the whole journey)
   if (!journey.overview && !sheet.focus) frag.append(kBtn('pill-btn overview-btn', null, overview, kIcon('map', 16), 'Show full journey'));

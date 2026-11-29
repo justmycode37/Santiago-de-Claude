@@ -2,7 +2,7 @@
 import { gpsOn } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName } from './journey-steps.ts';
-import { journeyProgress, stopKms, tripLayout, vehicleState } from './tracking.ts';
+import { journeyProgress, stopKms, tripLayout } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
@@ -28,6 +28,8 @@ export interface LiveLine {
   /** The second half: what is left of the trip, or whether to hurry. */
   rest?: string;
   restLevel?: KanteRunOrWait['level'] | null;
+  /** Your stop is the next one, or here: the line stands out. */
+  alight?: boolean;
 }
 
 function boardName(r: JourneyRideStep) {
@@ -89,9 +91,12 @@ export function liveParts(now: number): LiveLine | null {
       if (now < st.t0! && t.kmIn < 0.05) {
         return { kind: 'gps', parts: [`At ${boardName(st)} · `, kBadge(j), ` ${leaves(st.t0!, now)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
       }
+      // where to get off, how many stops it is, and when; once it is the next stop (or here) that is all it says
       const n = stopKms(st).filter((k) => k > t.kmIn + 0.03).length;
-      const to = stopName(st.s.to);
-      return { kind: 'gps', parts: ['On ', kBadge(j), n > 1 ? ` · ${n} stops to ${to}` : ` · get off at ${to}`, lateTag(lateMin(st.s.to, 'arr'))] };
+      const to = h('b', null, stopName(st.s.to)), at = fmtTime(liveMs(st.s.to, 'arr'));
+      if (n === 1) return { kind: 'gps', alight: true, parts: [kBadge(j), ' Next stop: ', to, ' · get off'] };
+      if (n < 1) return { kind: 'gps', alight: true, parts: [kBadge(j), ' Get off at ', to] };
+      return { kind: 'gps', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, lateTag(lateMin(st.s.to, 'arr'))] };
     }
     const r = st.nextRide;
     if (st.final || !r) return { kind: 'gps', parts: [`${fmtDist(left)} to ${st.toName || 'your destination'}`] };
@@ -104,9 +109,12 @@ export function liveParts(now: number): LiveLine | null {
   // no GPS: from the live timetable
   const ride = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!);
   if (ride) {
-    const v = vehicleState(ride, now);
-    const where = !v ? '' : v.at ? ` at ${v.at}` : ` between ${v.from} and ${v.to}`;
-    return { kind: 'est', parts: [kBadge(ride.s.line), where || ' under way', lateTag(lateMin(ride.s.to, 'arr'))] };
+    // (where its vehicle is matters less on board than where you get off): the stops still ahead by their times
+    const n = ride.s.stops.slice(1).filter((c) => (liveMs(c, 'arr') ?? liveMs(c, 'dep') ?? 0) > now).length;
+    const to = h('b', null, stopName(ride.s.to)), j = ride.s.line;
+    if (n === 1) return { kind: 'est', alight: true, parts: [kBadge(j), ' Next stop: ', to, ' · get off'] };
+    if (n < 1) return { kind: 'est', alight: true, parts: [kBadge(j), ' Get off at ', to] };
+    return { kind: 'est', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${fmtTime(liveMs(ride.s.to, 'arr'))}`, lateTag(lateMin(ride.s.to, 'arr'))] };
   }
   const r = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && st.t0 > now);
   if (r && r.t0! - now < 3600000) {

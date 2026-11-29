@@ -288,4 +288,114 @@ export function confirm(seen: RideSeen | null, d: RideDecision, fixAt: number): 
   return { seen: next, sure: next.n >= 2 };
 }
 
-export const RIDE_DETECT = { recentFixes, motion, match, decide, confirm, vehicleTimeAt, cumKm, metres, project };
+// ---------------------------------------------------------------- asked: "I'm on board" (onboard.ts)
+
+/** rank(): a candidate the traveller may be on, and how sure that is. track: from fixes moving with it (match());
+ *  else from the newest fix alone (where it is now, and when its vehicle is there). score: seconds, lower is better. */
+export interface RideRanked { cand: RideCandidate; match: RideMatch; score: number; track: boolean }
+/** rank()'s answer: the candidates that fit, best first, and whether the first is the one beyond doubt. */
+export interface RideRanking { ranked: RideRanked[]; sure: boolean; moving: boolean }
+
+/** The thresholds of rank() (docs/journeys.md, "Already on board"). */
+export const ONBOARD = {
+  /** The newest fix may be this old, and this inaccurate (m). */
+  maxAgeMs: 30000,
+  maxAcc: 100,
+  /** Off the trip's way: the fix's accuracy plus 30 m, between 40 and 100 m. */
+  tolMin: 40,
+  tolMax: 100,
+  /** A metre off the way counts as this many seconds away from its vehicle. */
+  sPerM: 0.5,
+  /** Going the way the trip goes, when the fixes tell which way you go (over 30 m in the last 20 s, and more than
+   *  both fixes' accuracy together, each within 50 m): within 70°. */
+  headingM: 30,
+  headingAcc: 50,
+  headingMs: 20000,
+  maxTurn: 70,
+  /** Sure enough to show the journey without asking: moving with it (match()), and the best fit beats the next by
+   *  this many seconds. From the newest fix alone it is never sure (at a stop, several vehicles stand at one place):
+   *  the traveller picks. */
+  rivalS: 40,
+  /** At most this many offered to choose from. */
+  offer: 3,
+};
+
+// The direction of the way at km (degrees), from the stretch of 40 m around it
+function wayBearing(cs: LngLat[], cum: number[], km: number): number | null {
+  const at = (k: number): LngLat => {
+    const j = Math.max(0, Math.min(cs.length - 2, cum.findIndex((c) => c >= k) - 1));
+    const a = cs[j], b = cs[j + 1], f = cum[j + 1] > cum[j] ? Math.min(1, Math.max(0, (k - cum[j]) / (cum[j + 1] - cum[j]))) : 0;
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  };
+  const a = at(Math.max(0, km - 0.02)), b = at(Math.min(cum[cum.length - 1], km + 0.02));
+  return metres(a, b) < 5 ? null : bearing(a, b);
+}
+function bearing(a: LngLat, b: LngLat) {
+  return (Math.atan2((b[0] - a[0]) * KX((a[1] + b[1]) / 2), (b[1] - a[1]) * KY) * 180 / Math.PI + 360) % 360;
+}
+const turnDeg = (x: number, y: number) => { const d = Math.abs(((x - y) % 360 + 360) % 360); return Math.min(d, 360 - d); };
+/** Which way the fixes go now (degrees), when they moved far enough over the last 20 s to tell; else null. */
+export function headingOf(win: RideFix[]): number | null {
+  if (win.length < 2) return null;
+  // (a coarse fix, hundreds of metres out, says nothing of which way you go)
+  const z = win[win.length - 1];
+  if (z.acc > ONBOARD.headingAcc) return null;
+  const a = win.find((f) => f.t >= z.t - ONBOARD.headingMs && f.acc <= ONBOARD.headingAcc && metres(f.ll, z.ll) >= Math.max(ONBOARD.headingM, f.acc + z.acc));
+  return a ? bearing(a.ll, z.ll) : null;
+}
+
+/**
+ * The newest fix alone against a trip: on its way, and where its vehicle is by its live times now (a vehicle that
+ * stands at a stop, or has only just left, has not moved far enough for match()). Going its way, when the fixes say
+ * which way you go. null: it does not fit.
+ */
+export function snapshot(fixes: RideFix[], c: RideCandidate, now: number): { match: RideMatch; score: number; d: number; gap: number } | null {
+  const z = fixes[fixes.length - 1];
+  if (!z || c.path.length < 2 || c.stops.length < 2 || now - z.t > ONBOARD.maxAgeMs || z.acc > ONBOARD.maxAcc) return null;
+  const cum = cumKm(c.path), tol = Math.min(ONBOARD.tolMax, Math.max(ONBOARD.tolMin, z.acc + 30));
+  const head = headingOf(fixes);
+  // each pass of its way near you (a way that comes back along the same street): the one its vehicle is at now
+  let best: { match: RideMatch; score: number; d: number; gap: number } | null = null;
+  for (const q of passes(c.path, cum, z.ll, tol)) {
+    if (head != null) { const w = wayBearing(c.path, cum, q.km); if (w != null && turnDeg(w, head) > ONBOARD.maxTurn) continue; }
+    const span = vehicleTimeAt(c.stops, q.km);
+    if (!span) continue;
+    const t = z.t / 1000, gap = t < span[0] ? span[0] - t : t > span[1] ? t - span[1] : 0;
+    if (gap > (c.live ? RIDE.gapLive : RIDE.gapTimetable)[1]) continue;
+    const score = gap + q.d * ONBOARD.sPerM;
+    if (best && best.score <= score) continue;
+    const next = c.stops.find((s) => s.km > q.km + 0.03);
+    const last = [...c.stops].reverse().find((s) => s.km <= q.km + 0.03) || c.stops[0];
+    // (you are on it now: it was boarded where it was last, as far as this can tell)
+    best = { match: { key: c.key, score, boardSeq: last.seq, lastSeq: last.seq, nextSeq: next ? next.seq : null, km: q.km }, score, d: q.d, gap };
+  }
+  return best;
+}
+
+/**
+ * Which of the trips around you you are on, when you say you are on one: moving with it (match(): the surest), or
+ * else where you are now and when its vehicle is there (snapshot()). Those moving with you first, then the rest, each
+ * best first; sure when the first moves with you and beats every other by ONBOARD.rivalS.
+ */
+export function rank(fixes: RideFix[], cands: RideCandidate[], now: number): RideRanking {
+  const all = fixes.filter((f) => f.t <= now + 5000).sort((a, b) => a.t - b.t);
+  const win = recentFixes(all, now), moving = !!motion(win, now);
+  const out: RideRanked[] = [];
+  const seen = new Set<string>();
+  for (const cand of cands) {
+    if (seen.has(cand.key)) continue;
+    seen.add(cand.key);
+    const m = moving ? match(win, cand, now) : null;
+    if (m) { out.push({ cand, match: m, score: m.score, track: true }); continue; }
+    // (moving, and not along this one: the newest fix alone still counts, but after every one that moves with you)
+    const s = snapshot(all, cand, now);
+    if (s) out.push({ cand, match: s.match, score: s.score, track: false });
+  }
+  out.sort((a, b) => Number(b.track) - Number(a.track) || a.score - b.score);
+  // sure: it moves with you, and nothing else (moving with you, or only where you are now) comes within 40 s of it
+  const first = out[0];
+  const sure = !!first && first.track && out.every((x) => x === first || x.score - first.score >= ONBOARD.rivalS);
+  return { ranked: out.slice(0, Math.max(ONBOARD.offer, 1)), sure, moving };
+}
+
+export const RIDE_DETECT = { recentFixes, motion, match, decide, confirm, vehicleTimeAt, cumKm, metres, project, rank, snapshot, headingOf };
