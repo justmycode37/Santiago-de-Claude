@@ -4,7 +4,7 @@
 //! of a service date in Europe/Zurich, and may exceed 86 400 for trips that run
 //! past midnight. A [`Date`] is a count of days since 1970-01-01.
 
-use chrono::{Datelike, NaiveDate, TimeZone};
+use chrono::{Datelike, NaiveDate, TimeZone, Timelike};
 use chrono_tz::Europe::Zurich;
 
 /// Days since 1970-01-01 (local calendar date in Europe/Zurich).
@@ -64,6 +64,11 @@ pub fn from_unix(unix: i64) -> (Date, Secs) {
     let local = Zurich.timestamp_opt(unix, 0).single().expect("valid timestamp");
     let date = (local.date_naive() - epoch()).num_days() as Date;
     (date, (unix - service_day_start_unix(date)) as Secs)
+}
+
+/// Civil hour in Switzerland, including on nights the clocks change.
+pub fn local_hour(unix: i64) -> Option<u8> {
+    Zurich.timestamp_opt(unix, 0).single().map(|t| t.hour() as u8)
 }
 
 /// Parse `HH:MM:SS` (hours may exceed 23) into seconds.
