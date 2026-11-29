@@ -85,7 +85,7 @@ if (( now )) || [[ $dow == 1 ]] || [[ ! -s $ROOT/profiles/hop.csv.gz ]]; then
   rm -rf "$ROOT/ist-daten/raw"
   if python3 -I "$repo/livemap/measure/ist_daten_hops.py" --days 15 --cache "$ROOT/ist-daten" --out "$out" --write-profile; then
     for k in hop dwell; do
-      cp "$out/profile_${k}_paironly.csv.gz" "$ROOT/profiles/$k.csv.gz.part"
+      cp "$out/profile_${k}.csv.gz" "$ROOT/profiles/$k.csv.gz.part"
       mv "$ROOT/profiles/$k.csv.gz.part" "$ROOT/profiles/$k.csv.gz"
     done
     log "profiles updated"

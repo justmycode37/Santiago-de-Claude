@@ -54,7 +54,7 @@ service; see `../docs/train-formation.md`).
 
 Learned travel times (optional): `data/profiles/hop.csv.gz` and `dwell.csv.gz`, made by
 `python3 -I livemap/measure/ist_daten_hops.py --days 15 --cache DIR --write-profile` (files
-`profile_*_paironly.csv.gz`). The hosted engine rebuilds them weekly (`deploy/refresh-data.sh`).
+`profile_hop.csv.gz` and `profile_dwell.csv.gz`). The hosted engine rebuilds them weekly (`deploy/refresh-data.sh`).
 
 ## Things to know
 

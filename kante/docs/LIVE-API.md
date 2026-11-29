@@ -113,12 +113,14 @@ As before, plus:
 `state` is `before-start`, `at` (standing at stop `seq`), `between` (left `seq`, heading for `nextSeq`,
 which is later than `seq + 1` when stops are skipped) or `ended`. `dep`/`arr` are the times the position is
 timed by (leaving `seq`, reaching `nextSeq`; for `at`, arriving at and leaving `seq`): to move the vehicle on
-between two requests, start from `frac` at `t` and go on at the pace of `dep`→`arr`. Once a departure has been measured, the time to the next stop is what that hop usually takes
-(learned from the measured times of the past two weeks, see `crates/server/src/profiles.rs`), not the
-forecast; likewise how long a bus or tram stands at a stop after a measured arrival. On 4.5 M test hops
-this cut the error of the arrival from 33.5 s to 10.6 s on average (`livemap/measure/IST-DATEN.md`). `basis` is `observed-stop` (timed from the last measured stop), `forecast` or `timetable`.
-`from`/`to` are the stops' boarding points (the
-changed one when the platform changed).
+between two requests, start from `frac` at `t` and go on at the pace of `dep`→`arr`.
+After a measured departure, the time to the next stop comes from measured runs between the same stations.
+On a weekday service it uses runs at the same scheduled local hour on other weekdays. On weekends and where the
+hour has fewer than five samples it uses the all-day median. Where that too is missing it keeps the feed or timetable time.
+After a measured bus or tram arrival the same rule uses the scheduled arrival hour for dwell, keeping a later forecast departure
+where the vehicle is to wait. Old all-day profile files still work. `basis` is `observed-stop` (timed from the last
+measured stop), `forecast` or `timetable`. `from` and `to` are the stops' boarding points (the changed one when
+the platform changed).
 
 Where the vehicle drives between them (see [The way vehicles take](#the-way-vehicles-take) below):
 
@@ -138,6 +140,68 @@ Where the vehicle drives between them (see [The way vehicles take](#the-way-vehi
 To move it on between two requests, go on at the pace of `dep`→`arr` as before (`frac` of the time), and place it as
 `motion` has it: τ = `frac`·(`arr` − `dep`) seconds in, it has gone ½·accel·τ² while speeding up (τ < cruise/accel),
 then on at `cruise`, and `hopLen` − ½·brake·(`arr` − `dep` − τ)² while braking.
+
+### How close that puts it
+
+Profiles learned on 6–18 Nov 2026 were tested on 19–20 Nov. Starting from each measured departure, compare
+the predicted arrival at the next stop with its measured arrival. The table gives mean absolute error in seconds on the same hops.
+
+| Mode | Test hops | Timetabled duration | Station pair, all day | Station pair, hourly |
+|---|---:|---:|---:|---:|
+| All (including other modes) | 4,523,234 | 33.5 | 11.4 | 11.0 |
+| Bus | 3,788,651 | 33.6 | 11.4 | 10.9 |
+| Tram | 444,789 | 24.6 | 10.9 | 10.8 |
+| Rail | 280,102 | 46.2 | 12.6 | 12.2 |
+
+The original 10.6 s result used the archive's stop numbers. The server looks up the **station**, which puts more
+boarding points together. The largest remaining timing errors are on longer hops: on the 538,788 scheduled over two
+minutes the all-day median was off by 20.6 s, the hourly one by 19.6 s. For dwell alone, the bus estimate fell from
+9.8 to 9.0 s and tram from 8.3 to 8.0 s, before applying the wait for a later forecast departure. Five broader time
+bands gave 9.6 s across all dwells against 9.4 s hourly. The two hourly files together take 9.7 MB gzipped.
+
+With Saturday and Sunday (14–15 Nov) held out after training on 6–13 Nov, splitting the hours made arrivals
+slightly worse (3,323,611 hops, 9.85 s all day, 9.89 s hourly). The Bern distance gap at 60 s also grew from
+33.3 to 33.6 m. The engine therefore keeps the all-day profiles on weekends. Giving the all-day median the
+weight of five extra hourly samples also left weekend tram and rail arrivals worse than all day alone
+(9.52 to 9.61 s and 11.72 to 11.74 s). These windows cover ordinary November service.
+[Archive and method](../../livemap/measure/IST-DATEN.md).
+
+What that means along the track or road: take 66 directed station pairs with a shaped hop in the Bern area
+(`/api/vehicles?bbox=7.39,46.92,7.48,46.98`, 29 Nov), and replay the held-out runs of the same mode between them.
+Drive the hop once in its predicted time and once in its measured time, with the same length, acceleration and braking. Compare the two
+distances from the start at the same instant, only while the measured run is still between stops.
+
+| Seconds since measured departure | Runs still on the hop | All-day mean gap | Hourly mean gap |
+|---:|---:|---:|---:|
+| 15 | 22,915 | 11.5 m | 11.2 m |
+| 60 | 15,713 | 44.8 m | 43.1 m |
+| 120 | 2,794 | 113.4 m | 108.1 m |
+
+These metres measure the contribution from timing. Each pair uses the sampled route's length and vehicle category.
+The archive has no intermediate GPS fixes, platform stopping marks or signal waits to check either trajectory
+against. The later rows also contain proportionally more long hops.
+[Replay by age and mode](../tools/accuracy/position_error.py).
+
+For stops further ahead, on 29 Nov six sets of live Bern-area trip answers were compared with later measured
+arrivals. Take the first prediction within ten minutes of a call, only if a later answer names that very arrival as
+measured and it happened after the prediction. On 102 such calls the feed's mean error was 22.3 s. Carrying the
+last measured departure delay straight through gave 33.5 s, the timetable alone 70.3 s. When the last measured
+departure was 60–179 s ago (99 calls), the feed and carried delay were off by 21.9 and 31.9 s. At 180 s or more
+(3 calls) they were off by 36.3 and 84.7 s. On the 79 forecasts within 30 s of truth, carrying delay raised the error from 13.6
+to 24.7 s. On the 23 further off, it rose from 52.2 to 63.5 s. That quality split can only be made afterwards. None of
+these calls had the operator's congestion or inaccurate flag. In a separate comparison with a later measurement
+of the very next arrival after a measured departure, only nine calls had a matching profile. All nine departures were over 90 s old at
+the time of asking. On these the feed, all-day and hourly arrivals were off by 30.0, 37.0 and 37.1 s respectively.
+This small Sunday sample leaves stale feeds, unobserved trips and vehicle standing positions uncalibrated.
+[Matched calls](../tools/accuracy/bern-forecasts.csv).
+
+To replay the timing benchmark from its reduced daily files:
+
+```sh
+python -I livemap/measure/ist_daten_hops.py --cached-only --days 15 --end 2026-11-20 --cache DIR --out OUT
+python -I kante/tools/accuracy/position_error.py DIR OUT/profile_hop.csv.gz 2026-11-19 2026-11-20
+python -I livemap/measure/ist_daten_hops.py --cached-only --calendar-holdout --days 10 --end 2026-11-15 --cache DIR --out WEEKEND
+```
 
 ### Times a vehicle can keep
 

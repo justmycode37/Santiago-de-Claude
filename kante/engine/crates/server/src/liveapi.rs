@@ -245,10 +245,11 @@ fn served_with_profiles_applied(app: &App, run: &Run) -> (Vec<(usize, i64, i64)>
     let tt = &app.tt;
     let st = |i: usize| tt.stops[run.calls[i].stop as usize].station;
     let (a, b) = (st(served[k].0), st(served[k + 1].0));
+    let call = &run.calls[served[k].0];
     let prof = app.profiles.read();
     let mut left_measured = f.observed_kind & OBSERVED_DEP != 0;
     if !left_measured && f.observed_kind & OBSERVED_ARR != 0 && !matches!(run.mode, Some(Mode::Rail | Mode::RackRail)) {
-        if let Some(d) = prof.dwell(a, b) {
+        if let Some(d) = prof.dwell(a, b, run.date, call.aimed_arr) {
             // Not before the forecast departure: a bus that waits for its time at a
             // timing point keeps waiting.
             served[k].2 = (served[k].1 + d).max(served[k].2);
@@ -257,7 +258,7 @@ fn served_with_profiles_applied(app: &App, run: &Run) -> (Vec<(usize, i64, i64)>
         }
     }
     if left_measured {
-        if let Some(h) = prof.hop(a, b) {
+        if let Some(h) = prof.hop(a, b, run.date, call.aimed_dep) {
             let left = served[k].2;
             let next = &mut served[k + 1];
             next.1 = left + h;
