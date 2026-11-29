@@ -37,6 +37,7 @@ let flat = false; // you laid the map flat: it follows you seen from straight ab
 try { flat = localStorage.getItem(FLAT_KEY) === '1'; } catch (e) { /* tilted */ }
 let tiltFrom = 0; // the tilt as two fingers came down
 let tilting = false; // they are changing it (or the map still glides from that)
+let tiltTo: number | null = null; // the tilt it settles at, from when they let go
 const tilt = () => (flat ? 0 : PITCH);
 let aim: { center: maplibregl.LngLat; bearing: number; zoom: number; pitch: number; ox: number; oy: number } | null = null; // where the last move goes
 
@@ -119,6 +120,7 @@ export function stopFollowCam() {
   clearInterval(timer);
   map.touchPitch.disable();
   tilting = false;
+  tiltTo = null;
   if (was === 'off') return;
   flatten();
 }
@@ -159,20 +161,27 @@ export function start() {
     tilting = true;
     if (state === 'on') pinching = true;
   });
+  // The fingers let go (the map may glide on, and end its tilt again: how far they went counts). All the way one way
+  // or the other, whichever they went; a slip leaves it as it lay (flat after a step was picked)
+  map.on('pitchend', (e) => {
+    if (!tilting || tiltTo != null || !e.originalEvent) return;
+    const by = map.getPitch() - tiltFrom;
+    if (Math.abs(by) < TILT_SLOP) { tiltTo = tiltFrom > PITCH / 2 ? PITCH : 0; return; }
+    flat = by < 0;
+    try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch (e) { /* this visit only */ }
+    tiltTo = tilt();
+  });
   // the gesture is over (and the glide after it, if any)
   map.on('moveend', () => {
-    const tilted = tilting;
-    if (tilted) {
-      // all the way one way or the other, whichever the fingers went; a slip leaves it as it was
-      tilting = false;
-      const by = map.getPitch() - tiltFrom, changed = Math.abs(by) >= TILT_SLOP;
-      if (changed) {
-        flat = by < 0;
-        try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch (e) { /* this visit only */ }
-      }
-      // (following you, the step below does it; else here, back to how it lay: flat after a step was picked)
-      if (!followCamOn()) map.easeTo({ pitch: changed ? tilt() : tiltFrom > PITCH / 2 ? PITCH : 0, duration: 300 });
-    }
+    const tilted = tilting, to = tiltTo;
+    tilting = false;
+    tiltTo = null;
+    // Following you, the step below settles the tilt; else here. After the zoom of a tap, if MapLibre took the same
+    // two fingers for one (a short quick drag): that starts right after this and would cut the way there short
+    if (tilted && to != null && !followCamOn()) setTimeout(() => {
+      const settle = () => { if (state !== 'off' && !tilting && !followCamOn()) map.easeTo({ pitch: to, duration: 300 }); };
+      if (map.isMoving()) map.once('moveend', settle); else settle();
+    }, 0);
     if (!pinching) return;
     pinching = false;
     if (!tilted) { // (two fingers that tilt do not zoom)
