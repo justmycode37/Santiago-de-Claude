@@ -53,7 +53,29 @@ for (const dir of [-1, 1]) {
     'surveyed stop bar: cab and tail keep their places into and out of a bend, direction ' + dir);
   const bad = at(0, 12);
   KANTE_LIVE.setTramMarks(() => bad);
-  check(KANTE_LIVE.stopInset(dwell, 0, 42, inbound) === 0, 'stop bar off this track: centre estimate');
+  check(KANTE_LIVE.stopInset(dwell, 0, 42) === 0, 'stop bar off this track: centre estimate');
+  KANTE_LIVE.setTramMarks(null);
+}
+
+// One quay on two separately surveyed hops. Either endpoint can miss the bar by 3.79 m.
+for (const missed of ['inbound', 'outbound']) {
+  const A = at(-200, 0), B = at(0, 0), C = at(200, 0), off = at(3.79, 0);
+  const line = { mode: 'tram' as const, operator: 'BVB', name: '3' };
+  const rec = { tripId: 'bar', t: 0, serviceDate: 'd', line, from: A, to: B, dep: 0, arr: 60, nextSeq: 1,
+    hopPath: enc([A, missed === 'inbound' ? off : B]),
+    onward: { to: C, nextSeq: 2, dep: 70, arr: 130, hopPath: enc([missed === 'outbound' ? off : B, C]) } };
+  KANTE_LIVE.setTramMarks(p => p === B ? B : null);
+  const layout = new VehicleLayout<LayoutVehicle>();
+  let prev = -Infinity, forward = true, maxStep = 0;
+  for (let ms = 58000; ms <= 75000; ms += 50) {
+    layout.step([rec], ms / 1000, ms);
+    const cars = layout.place([rec], ms, () => true)[0].cars!;
+    const mid = (cars[0][0][0] + cars.at(-1)![1][0]) / 2;
+    if (Number.isFinite(prev)) maxStep = Math.max(maxStep, (mid - prev) * KX);
+    forward &&= mid >= prev - 0.05 / KX;
+    prev = mid;
+  }
+  check(forward && maxStep < 1, missed + ' endpoint off the bar: continuous forward layout through dwell');
   KANTE_LIVE.setTramMarks(null);
 }
 

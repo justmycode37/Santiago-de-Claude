@@ -165,7 +165,7 @@ export class VehicleLayout<V extends LayoutVehicle> {
         const p = body[0], q = body[body.length - 1], kx = kxAt(p[1]), dx = (q[0] - p[0]) * kx, dy = (q[1] - p[1]) * KY, l = Math.hypot(dx, dy);
         if (l > 0) dir = [dx / l, dy / l];
       }
-      const inset = KANTE_LIVE.stopInset(s.rec, s.f, len, s.prev);
+      const inset = KANTE_LIVE.stopInset(s.rec, s.f, len);
       const centre = inset ? KANTE_LIVE.bodyAt(s.rec, s.f, 0, s.prev, inset)?.[0] || s.ll : s.ll;
       lat = s.ll[1];
       out.push({ i, k, v, s, make, cars: null, tunnel: [], len, inset, body, dir, c: centre, near: d === 'near' });

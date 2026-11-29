@@ -114,7 +114,7 @@ export function passengerPlace(key: string, now = Date.now(), engine?: KanteShow
       const standing = engine.rec.from[0] === engine.rec.to[0] && engine.rec.from[1] === engine.rec.to[1];
       if (standing) prior = stops[n].km;
       else if (n > 0) prior = stops[n - 1].km + (stops[n].km - stops[n - 1].km) * engine.f;
-      prior -= KANTE_LIVE.stopInset(engine.rec, engine.f, a.half * 2, engine.prev) / 1000;
+      prior -= KANTE_LIVE.stopInset(engine.rec, engine.f, a.half * 2) / 1000;
       a.lastPrior = { km: prior, now, speed: engine.v || 0 };
     }
   } else if (a.lastPrior && now - a.lastPrior.now < 2000) {

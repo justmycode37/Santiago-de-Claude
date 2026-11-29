@@ -58,7 +58,7 @@ marks where the fleet drawing locates them.
 
 In Basel-Stadt the canton's directional stop inventory locates the painted stop bar. The map matches the
 national station number and tram line, with just one matching bar within 10 m of the boarding point and that
-bar within 5 m. If the engine's track endpoint is within 3 m of it, the cab stops there. The body moves into
+bar within 5 m. At that quay the engine's position along the track places the cab. The body moves into
 that position over the last 100 m and eases out of it on departure. A second tram waits behind the first.
 [Basel-Stadt stop inventory](https://data.bs.ch/explore/dataset/100065/) ·
 [How the canton locates the stop](https://media.bs.ch/original_file/55da8ffa95909d00808cd982493989d6a5b2d2b7/geoforum14-05-5-behig-datenbank.pdf)

@@ -370,9 +370,7 @@ function bodyAt(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicle
   const b = bodyPlace(v, f, lenM, prev, backM);
   return b && stretch(b.h, b.c - b.half, b.c + b.half, b.next, b.behind);
 }
-// A confirmed stop bar makes the track endpoint the front of the tram (within the resolution
-// of the two surveys). The engine also has boarding points far from their track anchors. Require
-// agreement on the drawn track and ease the displacement over the last/first 100 m of the hop.
+// The quay and line identify a surveyed stop bar. Both adjacent hops use that same cab reference.
 type TramMark = (quay: LngLat, name: string) => LngLat | null;
 export function tramStopMark(marks: PlatformData['tramMarks'], ll: LngLat, line: string): LngLat | null {
   const p = marks?.[Math.round(ll[0] * 1e5) + ',' + Math.round(ll[1] * 1e5)]?.[line];
@@ -380,41 +378,49 @@ export function tramStopMark(marks: PlatformData['tramMarks'], ll: LngLat, line:
 }
 let stopMark: TramMark | null = null;
 function setTramMarks(find: TramMark | null) { stopMark = find; }
-function stopInset(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null) {
-  if (!stopMark || v.line?.mode !== 'tram' || v.passengerCentre) return 0;
-  const name = v.line.name || '';
-  const matches = (quay: LngLat, path: string | undefined, share: number, point?: LngLat) => {
-    const mark = stopMark!(quay, name);
-    if (!mark) return false;
-    const h = path && hopLine(path), p = h ? alongLine(h, share) : point;
-    return !!p && distKm(mark, p) <= 0.003;
-  };
-  if (standingAt(v)) {
-    const out = v.onward, into = prev?.hopPath ? prev : v.behind;
-    const known = out?.hopPath && (!out.hopSpan || out.hopSpan[0] === 0) ? matches(v.to, out.hopPath, 0)
-      : into?.hopPath && (!into.hopSpan || into.hopSpan[1] === 1) ? matches(v.to, into.hopPath, 1)
-      : matches(v.to, undefined, 0, v.point);
-    return known ? lenM / 2 : 0;
-  }
-  if (!v.hopPath) return 0;
+function cabMark(v: KanteVehicleHop, quay: LngLat) {
+  const mark = v.line?.mode === 'tram' && stopMark ? stopMark(quay, v.line.name || '') : null;
+  return mark && distKm(mark, quay) <= .005 ? mark : null;
+}
+function stopInset(v: KanteVehicleHop, f: number, lenM: number) {
+  if (!lenM || !stopMark || v.line?.mode !== 'tram' || v.passengerCentre) return 0;
+  if (standingAt(v)) return cabMark(v, v.to) ? lenM / 2 : 0;
   const length = wayLenM(v), d0 = f * length, d1 = (1 - f) * length;
   const weight = (d: number) => (1 + Math.cos(Math.PI * d / 100)) / 2;
-  const from = d0 < 100 && (!v.hopSpan || v.hopSpan[0] === 0) && matches(v.from, v.hopPath, 0) ? weight(d0) : 0;
-  const to = d1 < 100 && (!v.hopSpan || v.hopSpan[1] === 1) && matches(v.to, v.hopPath, 1) ? weight(d1) : 0;
+  const from = d0 < 100 && cabMark(v, v.from) ? weight(d0) : 0;
+  const to = d1 < 100 && cabMark(v, v.to) ? weight(d1) : 0;
   return lenM / 2 * Math.min(1, from + to);
 }
 // Where a vehicle's body is: its middle `c` km along line h (path `hs`), with the lines before and after it (paths
 // `bs`, `ns`) it reaches onto
 interface BodyPlace { h: HopLine; hs: string; c: number; half: number; next: HopLine | null; ns: string; behind: HopLine | null; bs: string }
+// Independently rounded hop ends can put the same cab on opposite sides of the bar.
+const joinedRails = new WeakMap<HopLine, Map<string, HopLine>>();
+function joinMarks(h: HopLine | null, from?: LngLat | null, to?: LngLat | null) {
+  if (!h || (!from && !to)) return h;
+  const key = from + '|' + to;
+  const variants = joinedRails.get(h) ?? new Map<string, HopLine>();
+  const was = variants.get(key);
+  if (was) return was;
+  const pts = h.pts.slice();
+  if (from && distKm(from, pts[0]) <= .005) pts[0] = from;
+  if (to && distKm(to, pts.at(-1)!) <= .005) pts[pts.length - 1] = to;
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distKm(pts[i - 1], pts[i]));
+  const joined = { pts, cum };
+  variants.set(key, joined); joinedRails.set(h, variants);
+  return joined;
+}
 function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0): BodyPlace | null {
-  backM += stopInset(v, f, lenM, prev);
+  backM += stopInset(v, f, lenM);
   const half = lenM / 2000, o = v.onward, rail = railish(v), road = onRoad(v);
   const ns = o && o.hopPath && (!o.hopSpan || o.hopSpan[0] <= 0) ? o.hopPath : '';
-  const next = ns ? hopLine(ns, road) : null;
+  const start = cabMark(v, v.from), end = cabMark(v, v.to);
+  const next = ns ? joinMarks(hopLine(ns, road), end) : null;
   // the hop it came along: as shown, else as the answer says (`behind`)
   const pb = prev && prev.hopPath ? prev : v.behind ? { ...v.behind, line: v.line } : null;
   const bs = pb && pb.hopPath && (!pb.hopSpan || pb.hopSpan[1] >= 1) ? pb.hopPath : '';
-  const behind = bs ? hopLine(bs, road) : null;
+  const behind = bs ? joinMarks(hopLine(bs, road), null, start) : null;
   // where its middle is on line h at km; on the road with nothing known behind: not past the line's start; nothing
   // known ahead: not past its end (a bus never sticks out straight beyond its way, across what is beside the road). Eased
   // in (ease()): it sets off from the start as gently as the vehicle does, and comes to a stand at the end so
@@ -433,7 +439,8 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
     if (!rail) { const e = Math.max(half, lineEnd(behind) - half); c = e - ease(e - c, half); }
     return { h: behind, hs: bs, c, half, next: null, ns: '', behind: null, bs: '' };
   }
-  const h = v.hopPath ? hopLine(v.hopPath, road) : null;
+  const h = v.hopPath ? joinMarks(hopLine(v.hopPath, road),
+    !v.hopSpan || v.hopSpan[0] === 0 ? start : null, !v.hopSpan || v.hopSpan[1] === 1 ? end : null) : null;
   if (!h) return null;
   (h as LaidLine).drawn = true;
   const [a, b] = v.hopSpan || [0, 1], total = lineEnd(h);
