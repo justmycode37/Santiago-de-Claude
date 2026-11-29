@@ -20,7 +20,9 @@ import { angDiff } from '../compass.ts';
 const ZOOM_WALK = 17.6, ZOOM_RIDE = 15.6;
 const PITCH = 45; // tilted, as in the introduction's demo journey: the way ahead fills the screen
 const MAX_PITCH = 60;
-const TILT_SLOP = 8; // degrees two fingers must move the tilt (16 px of drag) to change it: less is a pinch that slipped
+// Degrees two fingers must move the tilt to change it (32 px of drag): less springs back. Just past the 30 px within
+// which MapLibre takes two fingers for a tap (one zoom level out), so a drag that tilts never zooms too.
+const TILT_SLOP = 16;
 const FLAT_KEY = 'followFlat';
 const EVERY = 250; // ms between looks at where you are
 const DOT_AT = 0.7; // how far down the free map (between the top pill and the sheet) your dot sits
@@ -33,7 +35,8 @@ let zoomBias = 0; // how much closer or further than its own zoom you have pinch
 let pinching = false;
 let flat = false; // you laid the map flat: it follows you seen from straight above
 try { flat = localStorage.getItem(FLAT_KEY) === '1'; } catch (e) { /* tilted */ }
-let tiltFrom: number | null = null; // the tilt as two fingers began to change it
+let tiltFrom = 0; // the tilt as two fingers came down
+let tilting = false; // they are changing it (or the map still glides from that)
 const tilt = () => (flat ? 0 : PITCH);
 let aim: { center: maplibregl.LngLat; bearing: number; zoom: number; pitch: number; ox: number; oy: number } | null = null; // where the last move goes
 
@@ -115,7 +118,7 @@ export function stopFollowCam() {
   state = 'off';
   clearInterval(timer);
   map.touchPitch.disable();
-  tiltFrom = null;
+  tilting = false;
   if (was === 'off') return;
   flatten();
 }
@@ -149,30 +152,33 @@ export function start() {
   });
   map.on('zoomstart', (e) => { if (e.originalEvent && state === 'on') pinching = true; });
   // two fingers dragged up or down (under way only: the map is flat otherwise) tilt the map or lay it flat
-  // (the glide after the gesture starts the tilt once more: the first start is where it began)
+  // (measured from where the fingers came down: the tilt has already begun when the map says it starts)
+  map.on('touchstart', (e) => { if (state !== 'off' && !tilting && e.originalEvent.touches.length === 2) tiltFrom = map.getPitch(); });
   map.on('pitchstart', (e) => {
-    if (!e.originalEvent || state === 'off' || tiltFrom != null) return;
-    tiltFrom = map.getPitch();
+    if (!e.originalEvent || state === 'off') return;
+    tilting = true;
     if (state === 'on') pinching = true;
   });
   // the gesture is over (and the glide after it, if any)
   map.on('moveend', () => {
-    if (tiltFrom != null) {
+    const tilted = tilting;
+    if (tilted) {
       // all the way one way or the other, whichever the fingers went; a slip leaves it as it was
-      const by = map.getPitch() - tiltFrom, from = tiltFrom;
-      tiltFrom = null;
-      const changed = Math.abs(by) >= TILT_SLOP;
+      tilting = false;
+      const by = map.getPitch() - tiltFrom, changed = Math.abs(by) >= TILT_SLOP;
       if (changed) {
         flat = by < 0;
         try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch (e) { /* this visit only */ }
       }
-      // (following, the next step does it; the camera yours, back to how it lay: flat after a step was picked)
-      if (state === 'paused') map.easeTo({ pitch: changed ? tilt() : from > PITCH / 2 ? PITCH : 0, duration: 300 });
+      // (following you, the step below does it; else here, back to how it lay: flat after a step was picked)
+      if (!followCamOn()) map.easeTo({ pitch: changed ? tilt() : tiltFrom > PITCH / 2 ? PITCH : 0, duration: 300 });
     }
     if (!pinching) return;
     pinching = false;
-    const here = tripHere();
-    zoomBias = map.getZoom() - (here && here.onRide ? ZOOM_RIDE : ZOOM_WALK);
+    if (!tilted) { // (two fingers that tilt do not zoom)
+      const here = tripHere();
+      zoomBias = map.getZoom() - (here && here.onRide ? ZOOM_RIDE : ZOOM_WALK);
+    }
     lastMove = 0; // and back to your dot at once
     step();
   });
