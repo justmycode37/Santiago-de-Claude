@@ -5,15 +5,17 @@
 //      each as a pictogram, from zoom 15 as itself. Where each is: src/live-layout.ts (the same code the replay
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
+import { drawVehiclePlatform } from './vehicle-platform.ts';
+import { passengerKey, passengerPlace } from './passenger.ts';
 import { map } from './map.ts';
-import { platformPopup } from './platforms.ts';
+import { platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
 import { lineColor, lineLabel, lineVars, modeOf } from './journey-steps.ts';
 import { h, kBadge, kBtn } from './sheet.ts';
 import { journey } from './state.ts';
 import { isRide } from './journey-steps.ts';
 import { KANTE } from '../engine.ts';
-import { KANTE_LIVE } from '../live.ts';
+import { KANTE_LIVE, tramStopMark } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES, tileKey } from '../live-lines.ts';
 import { VehicleLayout, mergeAnswer } from '../live-layout.ts';
 import type { Make } from '../live-layout.ts';
@@ -528,7 +530,14 @@ function paint() {
   focusDrawn = null;
   try {
     layout.step(vehList, tNow, now, near);
-    paintVehicles(ctx, zoom, now, project);
+    // Layout queues and cuts this body in exactly the same pass as the other vehicles.
+    // Restore the engine state afterwards: the next live estimate is independent of the phone.
+    const key = passengerKey(), engine = key && layout.shown.get(key);
+    const p = engine && passengerPlace(key!, Date.now(), engine);
+    if (engine && p) layout.shown.set(key!, { ...engine, rec: { ...engine.rec, ...p.rec, hopSpan: undefined },
+      f: p.f, ll: p.ll, prev: null, v: p.speed });
+    try { paintVehicles(ctx, zoom, now, project); }
+    finally { if (engine && p) layout.shown.set(key!, engine); }
   } finally { if (KANTE_LIVE.layBudget(Infinity)) layLater(); }
   if (focusKey) {
     // where it is drawn (its body's middle; held back behind the one in front, that is not where it is shown going)
@@ -537,6 +546,7 @@ function paint() {
     focusSample = s && v ? { key: focusKey, ll: focusDrawn || s.ll, at: now, v, drawn: drawn.has(focusKey), old: old > VEH_DIM_MS ? old : 0 } : null;
   }
 }
+let boardingPointsReady = false;
 let focusDrawn: LngLat | null = null; // where the followed vehicle's body was drawn in this frame
 function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number, project: Project) {
   const drawn = drawnTrips;
@@ -557,6 +567,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       ctx.drawImage(img.img, q.x - w / 2, q.y - hh / 2, w, hh);
       vehHits.push({ i, cars: [[q, q, Math.max(w, hh) / 2 + 4]] });
       drawn.add(vehKey(v));
+      if (vehKey(v) === focusKey) focusDrawn = s.ll;
       if (vehKey(v) === focusKey) focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line);
     });
     ctx.globalAlpha = 1;
@@ -567,6 +578,10 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   // them (never laid while one watches)
   // (and around it, as far again as the screen is large: laid out, not drawn, so they are kept apart before they show)
   const inView = (p: LngLat, v: LiveVehicle, make: Make, reachM: number): boolean | 'near' => {
+    // A Basel tram waiting at a stop must use the same reference from its first drawn frame.
+    if (!boardingPointsReady && v.line.mode === 'tram' && /Basler Verkehrs|Baselland Transport/i.test(v.line.operator)) {
+      startPlatforms(); return false;
+    }
     if (make.road && !(linesReady(p) && KANTE_LIVE.isLaid(layout.shown.get(vehKey(v))!.rec))) return false;
     const q = project(p), r = pad + reachM * pxPerM;
     if (q.x > -r && q.y > -r && q.x < cssW + r && q.y < cssH + r) return true;
@@ -574,12 +589,15 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   };
   const labels: { v: LiveVehicle; x: number; y: number; dim: boolean }[] = [];
   ctx.lineJoin = 'round';
+  const journeyKeys = zoom >= 17 ? journeyTrips() : null;
   for (const P of layout.place(vehList, now, inView)) {
     const { v, s, make, i, k } = P;
     drawn.add(k);
     const lc = lineColor(v.j), fill = dark ? lc.dline : lc.bg, live = propsOf(v).live; // on the dark map, the shade that stands out there
     const W = Math.max(make.width * pxPerM, 5 + Math.min(3, Math.max(0, zoom - 15) * 1.5));
     ctx.globalAlpha = aside(k) ? 0.3 : old || !live ? 0.55 : 1;
+    const detail = zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k));
+    if (detail) drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
     let centre = project(s.ll);
     if (!P.cars) {
       // its way not known: a disc where it is
@@ -588,9 +606,10 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       vehHits.push({ i, cars: [[centre, centre, W * 0.8]] });
     } else {
       const cars = P.cars.map(([p, q]) => [project(p), project(q)] as [Pt, Pt]);
-      const mid = cars[Math.floor(cars.length / 2)];
-      centre = { x: (mid[0].x + mid[1].x) / 2, y: (mid[0].y + mid[1].y) / 2 };
-      drawVehicle(ctx, cars, W, fill, make, P.tunnel, dark);
+      const j = cars.length >> 1;
+      const [a, b] = cars.length % 2 ? cars[j] : [cars[j - 1][1], cars[j][0]];
+      centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      drawVehicle(ctx, cars, W, fill, make, P.tunnel, dark, detail);
       vehHits.push({ i, cars: cars.map(([p, q]) => [p, q, W / 2 + 2]) });
     }
     ctx.globalAlpha = 1;
@@ -620,7 +639,7 @@ function focusRing(ctx: CanvasRenderingContext2D, c: Pt, r: number, color: strin
  * In a tunnel (per carriage) dashed and paler.
  */
 function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number, fill: string,
-  make: Make, tunnel: boolean[], dark: boolean) {
+  make: Make, tunnel: boolean[], dark: boolean, detail: boolean) {
   const edge = shade(fill, 0.55), roof = shade(fill, 1.22), glass = dark ? '#9fc3ea' : '#1c2a3d';
   const n = cars.length, a0 = ctx.globalAlpha;
   // the bellows between the parts, under them
@@ -680,6 +699,23 @@ function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number,
     if (under) ctx.setLineDash([Math.max(3, W * 0.4), Math.max(2, W * 0.3)]);
     ctx.stroke();
     if (under) ctx.setLineDash([]);
+  }
+  if (detail && make.doors) {
+    // A small break in the right-hand outline for each published door. Screen y increases downwards.
+    let start = 0;
+    ctx.beginPath();
+    geo.forEach((g, i) => {
+      const length = make.parts[i];
+      for (const door of make.doors!) {
+        if (door < start || door > start + length || g.under) continue;
+        const x = g.p.x - g.uy * W / 2, y = g.p.y + g.ux * W / 2;
+        const at = (door - start) * g.L / length, half = Math.min(4, g.L / length * 0.6);
+        ctx.moveTo(x + g.ux * (at - half), y + g.uy * (at - half));
+        ctx.lineTo(x + g.ux * (at + half), y + g.uy * (at + half));
+      }
+      start += length + make.gap;
+    });
+    ctx.strokeStyle = dark ? '#d4dbe3' : '#eef0f2'; ctx.lineWidth = 1.5; ctx.stroke();
   }
   ctx.globalAlpha = a0;
 }
@@ -796,6 +832,8 @@ export function splitPlatform(p: string | null | undefined): PlatformParts {
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
+  platformsReady.then(() => { boardingPointsReady = true; });
+  KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(platformDetail.tramMarks, ll, line));
   map.on('click', (e) => {
     if (!vehList.length) return;
     const i = vehicleAt(e.point);

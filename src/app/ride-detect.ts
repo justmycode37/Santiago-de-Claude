@@ -178,7 +178,7 @@ export function vehicleTimeAt(stops: RideStop[], km: number): [number, number] |
 }
 // Each pass of the way near p (within tol metres), in order along it: the nearest place of each stretch of the way
 // that comes that near
-function passes(cs: LngLat[], cum: number[], p: LngLat, tol: number): { km: number; d: number }[] {
+export function passes(cs: LngLat[], cum: number[], p: LngLat, tol: number): { km: number; d: number }[] {
   const out: { km: number; d: number }[] = [];
   let cur: { km: number; d: number } | null = null;
   for (let j = 0; j < cs.length - 1; j++) {

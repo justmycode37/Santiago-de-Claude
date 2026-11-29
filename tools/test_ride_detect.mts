@@ -3,6 +3,7 @@
 // any failure.
 //
 //   node tools/test_ride_detect.mts
+import { PassengerFilter } from '../src/app/passenger-filter.ts';
 import { RIDE_DETECT, RIDE } from '../src/app/ride-detect.ts';
 import type { RideCandidate, RideFix, RideStop, RideSeen } from '../src/app/ride-detect.ts';
 
@@ -288,6 +289,39 @@ console.log('asked: "I\'m on board" (rank)');
     `moving with it beats only being where it is: first, not sure (${rm.ranked.map((x) => `${x.cand.key}${x.track ? '*' : ''}`).join(',')}, sure ${rm.sure})`);
   // in a car beside nothing: nothing to offer
   check(rank(track(T0 - 20, now, onTrip(ten)), [trip('x', 'B 10', T0 + 600)], now * 1000).ranked.length === 0, 'moving where no vehicle is: nothing');
+}
+
+// A passenger on a tram whose stop times put it 50 m behind. Ten metres of alternating GPS noise
+// and a single 60 m jump. Check accuracy and the speed change separately, then lose GPS for 30 s.
+{
+  const filter = new PassengerFilter(), clean = new PassengerFilter();
+  let prev = 0, worstBack = 0, err = 0, worstJump = 0, change = 0, lastSpeed = 10;
+  for (let n = 0; n <= 900; n++) {
+    const t = n / 10, prior = 200 + 10 * t, truth = prior + 50;
+    const fix = n % 10 === 0 && t <= 60 ? { at: n * 100, m: truth + (t % 2 ? 5 : -5), accuracy: 8 } : undefined;
+    const m = filter.update(n * 100, prior, 10, fix && { ...fix, m: fix.m + (t === 40 ? 60 : 0) });
+    const ref = clean.update(n * 100, prior, 10, fix);
+    if (t >= 39 && t <= 42) worstJump = Math.max(worstJump, Math.abs(m - ref));
+    if (t > 25 && t < 60) err = Math.max(err, Math.abs(m - truth));
+    const speed = (m - prev) * 10;
+    if (t >= 25) change = Math.max(change, Math.abs(speed - lastSpeed));
+    worstBack = Math.max(worstBack, prev - m);
+    lastSpeed = speed; prev = m;
+    if (t === 90) check(Math.abs(m - prior) < 2, 'after 30 s without GPS the stop times place it again');
+  }
+  check(worstBack === 0 && worstJump < 2, '60 m GPS impulse: at most ' + worstJump.toFixed(1) + ' m from the control, no backward steps');
+  check(err < 15 && change < 2, 'jitter: peak centre error ' + err.toFixed(1) + ' m, peak frame speed change ' + change.toFixed(1) + ' m/s');
+  const red = new PassengerFilter();
+  let atThirty = 0, atSixty = 0;
+  for (let n = 0; n <= 600; n++) {
+    const m = red.update(n * 100, 200 + 1.5 * n, 18, n % 10 ? undefined : { at: n * 100, m: 200, accuracy: 5 });
+    if (n === 300) atThirty = m;
+    atSixty = m;
+  }
+  check(atSixty - atThirty < 3, 'stationary at a red light although the timetable moves: ' + (atSixty - atThirty).toFixed(1) + ' m creep over 30 s');
+  const parked = new PassengerFilter();
+  for (let n = 0; n < 60; n++) parked.update(n * 1000, 1000, 125, { at: n * 1000, m: 1100 + 4 * Math.sin(n), accuracy: 10 });
+  check(Math.abs(parked.update(60000, 1000, 125) - 1000) < 1, 'a phone drifting near the front of a standing train keeps the train parked');
 }
 
 console.log(`\n${passed} passed, ${failed} failed (thresholds: ${RIDE.minDispM} m, ${RIDE.minSpeed} m/s)`);

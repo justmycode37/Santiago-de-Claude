@@ -4,6 +4,7 @@
 // you, matched by ride-detect.ts rank() against the last two minutes of fixes, or the newest one alone at a stop),
 // then, once that is beyond doubt or you have picked it, the way on from it (KanteJourney.onboard(): where to get
 // off, and what comes after). Nothing is asked until the card is tapped (docs/journeys.md, "Already on board").
+import { confirmPassenger } from './passenger.ts';
 import { KANTE } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
@@ -91,7 +92,7 @@ export async function findOnboard() {
   if (!picks.length) { set(r, { kind: 'fail', why: 'nothing' }); return; }
   // (too many go your way right beside you to have looked at them all, or one of them could not be looked at: never
   // beyond doubt)
-  if (ranking.sure && !res.crowded && !res.missing) { await plan(r, seq, picks[0]); return; }
+  if (ranking.sure && !res.crowded && !res.missing && cands.length === res.trips.length) { await plan(r, seq, picks[0]); return; }
   set(r, { kind: 'pick', picks });
 }
 /** A vehicle picked from the card: the journey from on board it. */
@@ -127,6 +128,7 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   if (!wanted(r, seq)) return;
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
+  confirmPassenger(conn, trip, match.km, true, at);
   onboardConns.add(conn);
   r.state = { kind: 'chosen', conn, pick };
   openJourney(conn);

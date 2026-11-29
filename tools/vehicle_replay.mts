@@ -13,7 +13,7 @@
 // where the base map's tiles are kept between runs (else fetched every run).
 import fs from 'node:fs';
 import path from 'node:path';
-import { KANTE_LIVE } from '../src/live.ts';
+import { KANTE_LIVE, tramStopMark } from '../src/live.ts';
 import { tileLines, tileOf } from '../src/vector-lines.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../src/live-lines.ts';
 import { VehicleLayout, mergeAnswer } from '../src/live-layout.ts';
@@ -70,6 +70,10 @@ export interface Layout {
 // The page's layout (src/app/live-vehicles.ts does the same): the base map's tiles over the box asked for, buses laid
 // onto its roads; the engine's clock; a vehicle an answer lacks kept for two answers
 function pageLayout(): Layout {
+  const prefix = 'window.PLATFORM_DATA.tramMarks = ';
+  const packed = fs.readFileSync(new URL('../platforms.js', import.meta.url), 'utf8').split('\n').find(s => s.startsWith(prefix));
+  const marks = packed && JSON.parse(packed.slice(prefix.length).trim().replace(/;$/, ''));
+  KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(marks, ll, line));
   const roads = new DrawnLines(), rails = new DrawnLines(), L = new VehicleLayout<LayoutVehicle>(), clock = KANTE_LIVE.engineClock();
   let list: LayoutVehicle[] = [];
   KANTE_LIVE.setLineRefiner((pts) => layRoad(pts, roads));
