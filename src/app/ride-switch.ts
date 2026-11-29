@@ -1,3 +1,4 @@
+import { developerMode } from '../dev-mode.ts';
 // ---- On another vehicle than planned: "Looks like you're on 10 — update route?" ----
 // While a journey is followed by GPS, the last two minutes of fixes are matched against the journey's own rides and,
 // when they fit none of them, against the vehicles around you (ride-detect.ts tells which, if any). Once the same
@@ -279,7 +280,7 @@ async function accept() {
   if (o.req !== journey.req || o.dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, o.match, o.key)) {
     const r0 = opts && opts.best.parts.find(isRide);
-    showToast(down ? 'The Kante engine isn’t answering: route not changed'
+    showToast(down ? (developerMode() ? 'The Kante engine isn’t answering: route not changed' : 'Couldn’t update the route. Try again.')
       : `${lineLabel(r0 ? r0.line : KANTE_LIVE.journeyLike(trip.line))} no longer gets you there in time: route not changed`, 5000);
     return;
   }

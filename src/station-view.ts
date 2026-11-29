@@ -1,3 +1,4 @@
+import { developerMode } from './dev-mode.ts';
 // The 3D view of a station inside the app: the continuous model of station3d-solid.ts (one building at true heights,
 // with the route as a tube and the floors above it cut open) in an overlay over the map, with the walk step by step.
 // Loaded the first time a station is opened (the stand-in Station3D in station3d.ts sends its open() here), together
@@ -601,7 +602,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
-    g.append(el('div', 'stv-text', r.same ? 'You are already there.' : `The way to ${endName(r)}`), changes.length ? chips : el('div', 'stv-meta', 'All on one floor.'));
+    g.append(el('div', 'stv-text', r.same ? 'You are already there.' : `The way to ${endName(r)}`), chips);
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)
       .map(([c, t]) => el('span', null, el('i', c), t))));
@@ -877,7 +878,8 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
   }
   const lines: (Node | string)[] = [];
   if (t.mode !== 'train') {
-    lines.push(L && L.cars.length ? `A typical ${t.mode} is drawn at its stop: its shape and the exact place it stops are approximate.`
+    if (!developerMode()) lines.push(L && L.cars.length ? 'Approximate stopping position.' : 'Stopping position unavailable.');
+    else lines.push(L && L.cars.length ? `A typical ${t.mode} is drawn at its stop: its shape and the exact place it stops are approximate.`
       : `Where the ${t.mode} stops is not known here (no direction of travel, or the stop is not in this station’s model).`);
     card.append(el('div', 'stv-train-text', ...lines));
     return { el: card, said: lines.join('') };
@@ -955,7 +957,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
             : p.missing === 'unmatched' ? `None of its ${k} class coaches is listed both here and at ${t.alight.name}.`
               : 'There is no way here to the doors of its coaches.') + ' The way leads to the platform.');
   } else if (unplaced) {
-    lines.push('This station’s model does not have the sectors of this platform, so the coaches cannot be shown where they stop.');
+    lines.push(developerMode() ? 'This station’s model does not have the sectors of this platform, so the coaches cannot be shown where they stop.' : 'Coach positions unavailable for this platform.');
   } else if (s.sectors.length) {
     const r = s.sectors.length > 1 ? `sectors ${s.sectors[0]}–${s.sectors[s.sectors.length - 1]}` : `sector ${s.sectors[0]}`;
     lines.push(el('b', null, `${board ? 'Stops' : 'Arrives'} in ${r}`), '. ' + (s.missing === 'nokey' ? 'The order of its coaches isn’t available right now.'

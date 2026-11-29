@@ -1,3 +1,4 @@
+import { developerMode } from '../dev-mode.ts';
 // ---- The journey sheet's content: its header, the steps and the footer with the action bar. Add-ons put buttons into
 //      it through the extension points (src/extensions/slots.ts): a step's views ('journey.stepViews', the 3D view),
 //      the action bar ('journey.actions', AR) and the fare row ('journey.fare', the fare optimizer). ----
@@ -209,7 +210,7 @@ function onboardCard(): HTMLElement | null {
         kBadge(lineOf(p.trip)), h('span', 'ob-head trunc', p.trip.headsign),
         p.next ? h('small', 'ob-next trunc', `Next: ${p.next}`) : null, kIcon('right', 16, 'ob-go'))))));
   } else if (st.kind === 'fail') {
-    const msg = st.why === 'gps' ? 'Waiting for your location' : st.why === 'down' ? 'The Kante engine isn’t answering'
+    const msg = st.why === 'gps' ? 'Waiting for your location' : st.why === 'down' ? (developerMode() ? 'The Kante engine isn’t answering' : 'Live vehicles unavailable right now')
       : st.why === 'nothing' ? 'No vehicle found around you' : `No way on from ${st.line ? lineLabel(KANTE_LIVE.journeyLike(st.line)) : 'that vehicle'}`;
     card.append(h('div', 'ob-q', h('span', null, msg),
       h('span', 'ob-acts', kBtn('pill-btn small', null, findOnboard, kIcon('refresh', 16), 'Try again'), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))));

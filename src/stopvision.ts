@@ -1,3 +1,4 @@
+import { developerMode, serviceUnavailable } from './dev-mode.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
 // Loaded by index.html only when Scan is opened. Three kinds of evidence, used in this order:
@@ -291,7 +292,7 @@ let modelState: LoadState = 'idle';
 let ocr: TesseractWorker | null = null, ocrState: LoadState = 'idle', ocrLang = '', ocrFailedAt = 0;
 let lastOcr = 0, lastVis = 0, ocrPass = 0;
 let tapRead: { x: number; y: number } | null = null;      // { x, y } in video pixels: read the sign there next
-let debugOn = typeof location !== 'undefined' && /[?&]scandebug(&|$)/.test(location.search);
+
 let stillImage: string | null = null;   // a photo taken with the file input instead of the live camera
 let stillFrames = 0;     // photo comparisons done on that photo (one is enough: it does not change)
 let stillReads = 0;      // sign readings done on it
@@ -504,8 +505,8 @@ function buildUI() {
   hl.setAttribute('class', 'sv-hl'); hl.setAttribute('aria-hidden', 'true'); hl.style.display = 'none';
   const hlLabel = $('div', 'sv-hl-label'); hlLabel.style.display = 'none';
   root.append(video, still, hl, ar, hlLabel, ring, top, sheet, file, debug);
-  // diagnostics: open the app with ?scandebug
-  if (debugOn) root.classList.add('debug');
+  // diagnostics for developer mode
+  if (developerMode()) root.classList.add('debug');
   document.body.appendChild(root);
   close.addEventListener('click', closeScan);
   shoot.addEventListener('click', () => file.click());
@@ -1350,7 +1351,7 @@ async function comparePhotos() {
   });
 }
 
-// ---------------------------------------------------------------- diagnostics (?scandebug, or tap the status 3×)
+// ---------------------------------------------------------------- diagnostics
 const stats: ScanStats = { frames: [], ocr: [], photo: [], engine: '-', modelLoadMs: 0, ocrLoadMs: 0, longFrames: 0 };
 const pctl = (a: number[], p: number) => { if (!a.length) return 0; const s = a.slice(-30).sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))]); };
 function diagnostics() {
@@ -1677,9 +1678,7 @@ function renderSheet() {
   // again); rows already shown stay, marked with the time they were last brought up to date
   const failed = (stale: boolean) => {
     const why = ev.depWhy;
-    const reason = why === 'off' ? 'Departures come from the Kante engine, which is switched off for this page.'
-      : why === 'down' ? "Departures come from the Kante engine, which isn't answering right now."
-        : 'Departures could not be loaded.';
+    const reason = why === 'off' || why === 'down' ? serviceUnavailable('Departures', why) : 'Departures could not be loaded.';
     const since = ev.depOkAt ? new Date(ev.depOkAt).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }) : '';
     nodes.push($('p', 'sv-hint', stale && since ? `Not updated since ${since}. ${reason}` : reason));
     if (why === 'off') return;
@@ -1794,7 +1793,7 @@ function loop(mine: number) {
       else if (visDue >= 0) run(comparePhotos, (t2) => { lastVis = t2; });
     }
     if (candidates[0] && (arWant === undefined || (arWant && candidates[0].uic === arWant.uic)) && depDue(evidence.get(candidates[0].uic) || {})) departures(candidates[0]).catch(() => {});
-    if (now - lastStatus > 1000) { lastStatus = now; renderStatus(); if (debugOn) ui!.debug.textContent = diagnostics(); }
+    if (now - lastStatus > 1000) { lastStatus = now; renderStatus(); if (developerMode()) ui!.debug.textContent = diagnostics(); }
     requestAnimationFrame(frame);
   };
   renderStatus();

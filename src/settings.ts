@@ -6,7 +6,7 @@
 // Add-ons put their own rows and sections into the page ('settings.parts', src/extensions/slots.ts: the 3D view's
 // first-person switch, "Events for you", the fare optimizer's Trip history); their values are saved with the rest.
 // "Adjust to how I walk" lets the app move the walking speed by itself (walk-pace.ts); "Developer options" at the very
-// bottom (only with ?dev in the address) shows the tools to test that.
+// bottom shows diagnostics and tools to test that.
 // "Search history" switches off (or clears) what the search remembers of your searches (search-history.ts).
 // Everything is saved on this device only.
 import { PRICING_HISTORY } from './pricing-history.ts';
@@ -186,15 +186,6 @@ function effective() {
   const flatterChanges = state.avoidHills || (state.flatterChanges && !state.ignoreHills);
   return { ...state, stepFree, fewerStairs: state.fewerStairs || stepFree, noEscalators: state.noEscalators || stepFree, flatterChanges };
 }
-const impliedBy: Partial<Record<FlagKey, () => boolean>> = {
-  stepFree: () => state.wheelchair,
-  fewerStairs: () => state.stepFree || state.wheelchair,
-  noEscalators: () => state.stepFree || state.wheelchair,
-  flatterChanges: () => state.avoidHills || state.ignoreHills,
-};
-// Switches of which at most one is on: turning one on turns the other off
-const EXCLUSIVE: Partial<Record<FlagKey, FlagKey>> = { avoidHills: 'ignoreHills', ignoreHills: 'avoidHills' };
-
 // ---- What the settings change ----
 const eventTags = () => (Object.keys(EVENT_TAGS) as EventKey[]).filter((k) => state[k]).flatMap((k) => EVENT_TAGS[k]);
 // Map groups the events button shows, e.g. ['events', 'toilets', …]
@@ -220,8 +211,8 @@ layerMore.addEventListener('click', () => {
 });
 // Dark mode: the app follows the system until this is used (setTheme is the page's own, in src/app)
 const darkSwitch = document.getElementById('setDark') as HTMLInputElement;
-// Developer options: only with ?dev in the address, or once they have been switched on
-document.getElementById('devSwitch')!.hidden = !(/[?&]dev(=|&|$)/.test(location.search) || state.devOptions);
+const accessChoice = document.getElementById('accessChoice') as HTMLSelectElement;
+const hillChoice = document.getElementById('hillChoice') as HTMLSelectElement;
 for (const g of GROUPS) {
   const row = document.createElement('label');
   row.className = 'set-row';
@@ -350,8 +341,9 @@ searchHistoryClear.addEventListener('click', () => {
 pricingClearPaused.addEventListener('click', () => {
   if (!window.confirm('Clear all confirmed trips saved in this browser?')) return;
   const cleared = PRICING_HISTORY.clear();
-  pricingStorageStatus.hidden = false;
-  pricingStorageStatus.textContent = cleared ? 'Trip history cleared.' : 'Could not clear trip history.';
+  const status = document.getElementById('fareClearStatus')!;
+  status.hidden = false;
+  status.textContent = cleared ? 'Trip history cleared.' : 'Could not clear trip history.';
   renderPricing();
 });
 
@@ -371,14 +363,18 @@ function mountParts() {
 }
 
 function render() {
+  const eff = effective();
+  document.documentElement.classList.toggle('dev-mode', state.devOptions);
+  accessChoice.value = state.wheelchair ? 'wheelchair' : state.stepFree ? 'stepFree'
+    : state.noEscalators ? (state.fewerStairs ? 'both' : 'noEsc') : state.fewerStairs ? 'fewer' : 'any';
+  document.getElementById('accessNotice')!.hidden = !eff.stepFree;
+  hillChoice.value = state.avoidHills ? 'avoid' : state.ignoreHills ? 'ignore' : state.flatterChanges ? 'changes' : 'balanced';
   renderPricing();
   renderSearchHistory();
   SLOTS.render('settings.parts', (p) => p.render && p.render());
-  const eff = effective();
   for (const input of page.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
     const k = input.dataset.setting as FlagKey;
     input.checked = eff[k];
-    input.disabled = impliedBy[k] ? impliedBy[k]() : false;
   }
   const on = state.modes || MODES;
   for (const input of modeSwitches) {
@@ -430,10 +426,14 @@ function themeChanged() {
 page.addEventListener('change', (e) => {
   const t = e.target as HTMLInputElement;
   if (t === darkSwitch) { setTheme(t.checked ? 'dark' : 'light', true); themeChanged(); }
-  else if (t.dataset.setting) {
-    const other = EXCLUSIVE[t.dataset.setting as FlagKey];
-    update({ [t.dataset.setting]: t.checked, ...(t.checked && other ? { [other]: false } : {}) });
-  }
+  else if (e.target === accessChoice) {
+    const choice = accessChoice.value;
+    update({ wheelchair: choice === 'wheelchair', stepFree: choice === 'stepFree',
+      fewerStairs: choice === 'fewer' || choice === 'both', noEscalators: choice === 'noEsc' || choice === 'both' });
+  } else if (e.target === hillChoice) {
+    const choice = hillChoice.value;
+    update({ avoidHills: choice === 'avoid', ignoreHills: choice === 'ignore', flatterChanges: choice === 'changes' });
+  } else if (t.dataset.setting) update({ [t.dataset.setting]: t.checked });
   else if (t.dataset.layer) {
     const hidden = state.mapHidden.filter((k) => k !== t.dataset.layer);
     if (!t.checked) hidden.push(t.dataset.layer as MapGroupKey);

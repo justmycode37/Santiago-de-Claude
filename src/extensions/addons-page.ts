@@ -2,6 +2,7 @@
 // Not installed: "Get" downloads it and switches it on. Installed: a switch (off: everything it added goes at once)
 // and "Remove". Each card says what it does, what it uses of the Kante engine and whether this page's engine has it,
 // and why it is waiting, blocked or failed. It follows the host (EXTENSIONS.onChange) while it is open.
+import { developerMode } from '../dev-mode.ts';
 import { EXTENSIONS } from './runtime.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
@@ -41,7 +42,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 
 /** Runs a change of the host; a failure says so (the card shows the state the host is in). */
 function act(p: Promise<void>, failed: string) {
-  p.catch((e: unknown) => showToast(`${failed} ${e instanceof Error && e.message ? `(${e.message})` : ''}`.trim(), 5000));
+  p.catch((e: unknown) => showToast(`${failed} ${developerMode() && e instanceof Error && e.message ? `(${e.message})` : ''}`.trim(), 5000));
 }
 
 function card(x: ExtensionInfo): HTMLElement {
@@ -74,11 +75,15 @@ function card(x: ExtensionInfo): HTMLElement {
     get.addEventListener('click', () => act(EXTENSIONS.install(m.id), `${m.name} could not be downloaded. Check your connection, then try again.`));
     top.append(get);
   }
-  box.append(top, el('p', 'addon-about', m.description));
+  box.append(top);
+  const details = el('details', 'addon-about');
+  details.append(el('summary', undefined, 'About this add-on'), el('p', undefined, m.description));
+  box.append(details);
   // what it uses of the Kante engine, and whether this page's engine has it
   const uses = [...(m.kante?.needs || []).map((u) => ({ ...u, needed: true })), ...(m.kante?.uses || []).map((u) => ({ ...u, needed: false }))];
   if (uses.length) {
     const list = el('ul', 'addon-kante');
+    list.dataset.devOnly = '';
     for (const u of uses) {
       const state = EXTENSIONS.kanteState(u.feature);
       const li = el('li', undefined, `Kante engine${u.needed ? ' (needed)' : ''}: ${u.for} — ${KANTE_WORD[state]}`);
@@ -87,7 +92,9 @@ function card(x: ExtensionInfo): HTMLElement {
     }
     box.append(list);
   }
-  const note = x.note || STATUS_NOTE[x.status];
+  const plainNote = { failed: 'Could not start this add-on.', blocked: 'Currently unavailable.', waiting: 'Connecting…' };
+  const note = !developerMode() && (x.status === 'failed' || x.status === 'blocked' || x.status === 'waiting')
+    ? plainNote[x.status] : x.note || STATUS_NOTE[x.status];
   if (note) {
     const p = el('p', 'addon-note', note);
     p.classList.toggle('bad', x.status === 'failed' || x.status === 'blocked' || x.status === 'unsupported');

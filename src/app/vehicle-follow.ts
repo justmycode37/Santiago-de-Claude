@@ -1,3 +1,4 @@
+import { developerMode } from '../dev-mode.ts';
 // ---- Following one vehicle: the one of a journey's ride (a tap on the ride in the sheet or in the bar at the top), one
 //      of a line found in the search (line-search.ts), or one tapped on the map ("Follow" on its card). The camera
 //      keeps it in the middle of the free map as it moves; a card at the top says what is followed and how its
@@ -278,12 +279,19 @@ function frame() {
   const s = vehFocusNow(), text = t - textAt > 1000;
   if (text) textAt = t;
   const passenger = passengerPlace(keyOf(cur), now);
-  if (passenger && !s?.drawn) { follow(passenger.ll, t); if (text) setText(passenger.recent ? "Placed along its way from your location" : "Estimated from live stop times"); return; }
+  if (passenger && !s?.drawn) {
+    follow(passenger.ll, t);
+    if (text) {
+      const basis = passenger.recent ? 'Placed along its way from your location' : 'Estimated from live stop times';
+      setText(developerMode() ? basis : 'On board');
+    }
+    return;
+  }
   if (s && t - s.at < 1000) {
     // drawn by the live layer: followed as drawn
     if (cam.still) { cam.still = ''; cam.first = true; }
     follow(s.ll, t);
-    if (text) setText(passenger?.recent ? "Placed along its way from your location" : liveWords(s.v, s.old));
+    if (text) setText(developerMode() && passenger?.recent ? "Placed along its way from your location" : liveWords(s.v, s.old));
     return;
   }
   if (t - startedAt < GRACE_MS) { if (text) setText('Looking for it…'); return; }
@@ -298,9 +306,9 @@ function frame() {
 }
 // How its drawn position is known, honestly (as the vehicle's card on the map says it)
 function liveWords(v: LiveVehicle, old: number) {
-  if (old) return `Not updated for ${Math.max(1, Math.round(old / 60000))} min: the live data is not coming through`;
-  const how = KANTE_LIVE.liveText(v.info, { basis: v.basis });
-  return `${how.text} · next stop: ${v.nextStop}`;
+  if (old) return !developerMode() ? `Live updates paused · Next stop: ${v.nextStop}` : `Not updated for ${Math.max(1, Math.round(old / 60000))} min: the live data is not coming through`;
+  const how = KANTE_LIVE.liveText(v.info, { basis: v.basis }, developerMode());
+  return [how.text, `Next stop: ${v.nextStop}`].filter(Boolean).join(' · ');
 }
 const ll = (c: KanteStopCall | undefined): LngLat | null => (c ? [c.quay.lon, c.quay.lat] : null);
 /** Where it is when the live layer does not draw it: a place to follow (ll), or places to show (fit), and what to say. */
@@ -316,7 +324,7 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
     const tr = ans.trip, pos = tr.position, age = now - ans.at;
     if (tr.cancelled) return { fit: boardLL ? [boardLL] : [], text: 'Cancelled today' };
     // (an old answer says nothing about now: below)
-    if (pos && age >= 120000) return { fit: boardLL ? [boardLL] : [], text: `No live position: the last answer is ${Math.round(age / 60000)} min old${atBoard}` };
+    if (pos && age >= 120000) return { fit: boardLL ? [boardLL] : [], text: !developerMode() ? `Live updates paused${atBoard}` : `No live position: the last answer is ${Math.round(age / 60000)} min old${atBoard}` };
     if (pos && pos.state === 'before-start') {
       const first = tr.calls[0], dep = first ? KANTE_LIVE.liveDep(first) : null;
       return { fit: [ll(first), boardLL].filter((x): x is LngLat => !!x), at: ll(first),
@@ -327,15 +335,17 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
       const tNow = (pos.t != null ? pos.t : ans.at / 1000) + (now - ans.at) / 1000;
       const p = KANTE_LIVE.advance(pos, tr.calls, tNow), here = tripPoint(tr, p);
       if (here) {
-        const how = KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(tr), { basis: p!.basis });
-        return { ll: here, at: tripPoint(tr, pos), text: `${how.text} · placed by its times, not seen on the live map` };
+        const detail = developerMode();
+        const how = KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(tr), { basis: p!.basis }, detail);
+        const text = detail ? `${how.text} · placed by its times, not seen on the live map` : how.text || 'Approximate position';
+        return { ll: here, at: tripPoint(tr, pos), text };
       }
     }
     return { fit: boardLL ? [boardLL] : [], text: `No position for it in the live data${atBoard}` };
   }
   // no answer: why, and when it leaves your stop by the timetable
   const fail = own && own.key === key ? own.fail : null;
-  const why = !KANTE.base || fail === 'off' ? 'Live data is switched off for this page' : fail === 'down' ? 'The live data isn’t answering'
+  const why = !KANTE.base || fail === 'off' ? (developerMode() ? 'Live data is switched off for this page' : 'Live updates unavailable') : fail === 'down' ? 'The live data isn’t answering'
     : fail === 'refused' ? 'No live data for this trip' : 'Looking for it…';
   const plan = board ? planMs(board, 'dep') : null;
   if (why === 'Looking for it…') return { text: why }; // (the map stays where it is meanwhile)

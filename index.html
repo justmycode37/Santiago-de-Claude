@@ -1571,6 +1571,10 @@
     .lang-find input::placeholder { color: var(--bar-secondary); }
     .lang-find input:focus-visible { box-shadow: 0 0 0 2px var(--user-blue); }
     /* Where add-ons put their parts of the Settings page (src/extensions/slots.ts 'settings.parts'): not a box of its own */
+    html.dev-mode .rider-only, html:not(.dev-mode) [data-dev-only] { display: none !important; }
+    .addon-prefs:not(:has([data-ext-slot] > *, .set-reset:not([hidden]), [role="status"]:not([hidden]), .set-nav:not([hidden]))) { display: none; }
+    .set-choice { flex-wrap: wrap; }
+    .set-choice select { max-width: 100%; padding: 6px; color: var(--bar-text); background: var(--sp-fill); border: 0; border-radius: 6px; font: inherit; }
     .ext-slot { display: contents; }
     /* Settings › Add-ons (src/extensions/addons-page.ts): one card per add-on */
     .addon { padding: 14px 16px; }
@@ -1790,61 +1794,75 @@
         </button>
         <button class="set-row set-nav set-line" id="setAddonsBtn" type="button" aria-haspopup="dialog">
           <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 3.5h4v2.5a2 2 0 1 0 4 0V3.5h2.5v6h-2.5a2 2 0 1 0 0 4h2.5v7h-7v-2.5a2 2 0 1 0-4 0v2.5h-6v-7H6a2 2 0 1 0 0-4H3.5v-6H10z" /></svg></span>
-          <span class="set-text"><b>Add-ons</b><small>3D stations, AR, events, places, fares</small></span>
+          <span class="set-text"><b>Add-ons</b></span>
           <span class="set-value" id="setAddonsVal"></span>
           <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
         </button>
       </div>
 
-      <h2 class="set-head" id="pricingHeading">Tickets and travelcards</h2>
-      <div class="set-group" role="group" aria-labelledby="pricingHeading">
+      <h2 class="set-head" id="personalHead">Personal preferences</h2>
+      <div class="set-group" role="group" aria-labelledby="personalHead">
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M3 10h18M6 15h4"/></svg></span>
-          <span class="set-text"><b id="halfFareTitle">I have a Half Fare Travelcard</b><small id="halfFareHelp">Show reduced prices on journeys.</small></span>
+          <span class="set-text"><b id="halfFareTitle">Half Fare Travelcard</b><small id="halfFareHelp">Show reduced prices on journeys.</small></span>
           <input class="switch" type="checkbox" role="switch" id="pricingHalfFare" aria-labelledby="halfFareTitle" aria-describedby="halfFareHelp" />
         </label>
-        <!-- the fare optimizer add-on's rows: Trip history, Fare suggestions -->
-        <div class="ext-slot" data-ext-slot="settings.tickets"></div>
-        <button class="set-reset" id="pricingClearPaused" type="button" hidden>Clear saved trips</button>
-      </div>
-      <p class="set-foot" id="pricingStorageStatus" role="status" hidden></p>
-
-      <h2 class="set-head" id="searchHistoryHead">Search history</h2>
-      <div class="set-group" role="group" aria-labelledby="searchHistoryHead">
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /></svg></span>
+          <span class="set-text"><b id="setNewcomerT">New to Switzerland</b><small id="setNewcomerD">Migration offices first in the search, and language courses with the Events add-on.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="newcomer" aria-labelledby="setNewcomerT" aria-describedby="setNewcomerD" />
+        </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9" /><path d="M12 8v4l3 2" /></svg></span>
-          <span class="set-text"><b id="searchHistoryT">Remember searches</b><small id="searchHistoryD">Recent and frequent places, categories and trips in the search.</small></span>
+          <span class="set-text"><b id="searchHistoryT">Remember searches</b><small id="searchHistoryD">Keep recent places and trips on this device until cleared.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="searchHistory" aria-labelledby="searchHistoryT" aria-describedby="searchHistoryD" />
         </label>
         <button class="set-reset" id="searchHistoryClear" type="button" hidden>Clear search history</button>
       </div>
-      <p class="set-foot">Kept only on this device, never sent anywhere. Switched off, nothing new is kept and the search shows none of it; what is kept stays until you clear it.</p>
+      <p class="set-foot" id="pricingStorageStatus" role="status" hidden></p>
       <p class="set-foot" id="searchHistoryStatus" role="status" hidden></p>
 
-      <h2 class="set-head" id="setAccessHead">Accessibility</h2>
+      <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--sun);--f:#344D77" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18.5h18V9.5z" /></svg></span>
-          <span class="set-text"><b id="setStepFreeT">Step-free</b><small id="setStepFreeD">No stairs and no escalators, for wheelchairs, pushchairs and heavy luggage.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="stepFree" aria-labelledby="setStepFreeT" aria-describedby="setStepFreeD" />
+        <label class="set-row set-choice">
+          <span class="set-text"><b>Stairs and access</b></span>
+          <select id="accessChoice">
+            <option value="any">No preference</option>
+            <option value="fewer">Fewer stairs</option>
+            <option value="noEsc">No escalators</option>
+            <option value="both">Fewer stairs, no escalators</option>
+            <option value="stepFree">Step-free</option>
+            <option value="wheelchair">Wheelchair accessible</option>
+          </select>
         </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20h5v-5h5v-5h5V5" /></svg></span>
-          <span class="set-text"><b id="setStairsT">Fewer stairs</b><small id="setStairsD">Take a lift or ramp when the detour is small.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="fewerStairs" aria-labelledby="setStairsT" aria-describedby="setStairsD" />
+        <label class="set-row set-choice">
+          <span class="set-text"><b>Hills</b></span>
+          <select id="hillChoice">
+            <option value="balanced">Balanced</option>
+            <option value="changes">Flatter at transfers</option>
+            <option value="avoid">Prefer flatter routes</option>
+            <option value="ignore">Quickest route</option>
+          </select>
         </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 15.5h4.5L15 7h6M3 20h6.5L17 11.5h4" /></svg></span>
-          <span class="set-text"><b id="setEscT">No escalators</b></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="noEscalators" aria-labelledby="setEscT" />
-        </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="4.5" r="1.7" fill="currentColor" stroke="none" /><path d="M10 8v6h5.5l2.5 5M10 10.8h4.5M7.3 12.2a5 5 0 1 0 5.9 7" /></svg></span>
-          <span class="set-text"><b id="setWheelT">Wheelchair accessible</b><small id="setWheelD">Also avoids paths marked unsuitable and barriers a wheelchair can’t pass.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="wheelchair" aria-labelledby="setWheelT" aria-describedby="setWheelD" />
-        </label>
+        <div class="set-row">
+          <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg></span>
+          <span class="set-text"><b id="setMarginT">Extra change time</b><small id="extraChangeMinVal" aria-live="polite">0 min</small></span>
+          <span class="set-stepper" role="group" aria-labelledby="setMarginT">
+            <button type="button" data-stepper="extraChangeMin" data-dir="-1" aria-label="Less extra change time"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg></button>
+            <button type="button" data-stepper="extraChangeMin" data-dir="1" aria-label="More extra change time"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg></button>
+          </span>
+        </div>
+        <div class="set-row">
+          <span class="set-ic" style="--c:var(--sun);--f:#344D77" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="1.8" /><path d="M12.5 8L10 13.5l3.5 3V21M10 13.5L7 21M12.5 8l3 3.5 3 .5M12.5 8L9 9.5 7.5 12.5" /></svg></span>
+          <span class="set-text"><b id="setMaxWalkT">Maximum walk</b><small id="maxWalkMinVal" aria-live="polite">20 min</small></span>
+          <span class="set-stepper" role="group" aria-labelledby="setMaxWalkT">
+            <button type="button" data-stepper="maxWalkMin" data-dir="-1" aria-label="Shorter maximum walk"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg></button>
+            <button type="button" data-stepper="maxWalkMin" data-dir="1" aria-label="Longer maximum walk"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg></button>
+          </span>
+        </div>
       </div>
-      <p class="set-foot">Stairs, lifts and ramps from OpenStreetMap may be incomplete. Step-free changes get at least 7 minutes, wheelchair changes 10. Timetables do not show step-free boarding, so check with the operator.</p>
+      <p class="set-foot" id="accessNotice" hidden>Step-free boarding and paths can’t be guaranteed. Check with the operator.</p>
+      <p data-dev-only class="set-foot">Step-free transfers allow at least 7 minutes, wheelchair transfers 10. Walking times use swisstopo terrain data.</p>
 
       <h2 class="set-head" id="setSpeedHead">Walking speed</h2>
       <div class="set-group" role="group" aria-labelledby="setSpeedHead">
@@ -1866,48 +1884,12 @@
         </div>
         <label class="set-row set-line">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 17l5-5 4 3 7-8M15 7h5v5" /></svg></span>
-          <span class="set-text"><b id="setAutoT">Adjust to how I walk</b><small id="setAutoD">The app measures your walking pace and sets the speed above.</small></span>
+          <span class="set-text"><b id="setAutoT">Adjust to how I walk</b><small id="setAutoD">Use my measured pace.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="autoSpeed" aria-labelledby="setAutoT" aria-describedby="setAutoD setAutoPrivacy" />
         </label>
       </div>
-      <p class="set-foot">Walking routes follow paths from © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).</p>
-      <p class="set-foot set-private" id="setAutoPrivacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg><b>Private.</b> Your pace is measured and kept only on this device, never sent anywhere, and deleted if you turn this setting off. No places are stored.</p>
-
-      <h2 class="set-head" id="setChangeHead">Changes and walking</h2>
-      <div class="set-group" role="group" aria-labelledby="setChangeHead">
-        <div class="set-row">
-          <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg></span>
-          <span class="set-text"><b id="setMarginT">Extra change time</b><small id="extraChangeMinVal" aria-live="polite">0 min</small></span>
-          <span class="set-stepper" role="group" aria-labelledby="setMarginT">
-            <button type="button" data-stepper="extraChangeMin" data-dir="-1" aria-label="Less extra change time"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg></button>
-            <button type="button" data-stepper="extraChangeMin" data-dir="1" aria-label="More extra change time"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg></button>
-          </span>
-        </div>
-        <div class="set-row">
-          <span class="set-ic" style="--c:var(--sun);--f:#344D77" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="1.8" /><path d="M12.5 8L10 13.5l3.5 3V21M10 13.5L7 21M12.5 8l3 3.5 3 .5M12.5 8L9 9.5 7.5 12.5" /></svg></span>
-          <span class="set-text"><b id="setMaxWalkT">Maximum walk</b><small id="maxWalkMinVal" aria-live="polite">20 min</small></span>
-          <span class="set-stepper" role="group" aria-labelledby="setMaxWalkT">
-            <button type="button" data-stepper="maxWalkMin" data-dir="-1" aria-label="Shorter maximum walk"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" /></svg></button>
-            <button type="button" data-stepper="maxWalkMin" data-dir="1" aria-label="Longer maximum walk"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" /></svg></button>
-          </span>
-        </div>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 19h19M4 19l5.5-8 3 4 2-2.5L20 19" /></svg></span>
-          <span class="set-text"><b id="setAvoidHillsT">Avoid hills</b><small id="setAvoidHillsD">Take a flatter way, even when it is a few minutes longer.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="avoidHills" aria-labelledby="setAvoidHillsT" aria-describedby="setAvoidHillsD" />
-        </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 19L10 8l4 5 2-2.5L21 19zM3 19h18" /><path d="M9.5 4.5l1.5 1.5 3-3" /></svg></span>
-          <span class="set-text"><b id="setIgnoreHillsT">Hills don’t bother me</b><small id="setIgnoreHillsD">Take the quickest way, uphill or not.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="ignoreHills" aria-labelledby="setIgnoreHillsT" aria-describedby="setIgnoreHillsD" />
-        </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18h18M5 18c2-6 5-9 7-9s5 3 7 9" stroke-dasharray="2 2.5" /><path d="M3 21h18" /></svg></span>
-          <span class="set-text"><b id="setFlatChangeT">Flatter way at changes</b><small id="setFlatChangeD">When a change has time to spare, walk round a hill if there is still a minute in hand.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="flatterChanges" aria-labelledby="setFlatChangeT" aria-describedby="setFlatChangeD" />
-        </label>
-      </div>
-      <p class="set-foot">Walking times count the hills on the way, from swisstopo’s terrain model.</p>
+      <details class="set-foot"><summary>Walking map credits</summary><p class="set-foot">Walking routes follow paths from © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL); building entrances also from swisstopo (Amtliches Gebäudeadressverzeichnis).</p></details>
+      <p class="set-foot set-private" id="setAutoPrivacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></svg>Pace stays on this device and is deleted when switched off.</p>
 
       <h2 class="set-head" id="setModesHead">Transport types</h2>
       <div class="set-group" role="group" aria-labelledby="setModesHead">
@@ -1947,49 +1929,20 @@
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4" /></svg></span>
-          <span class="set-text"><b id="setVehiclesT">Live vehicles</b><small id="setVehiclesD">Buses, trams and trains near you when you zoom in. Based on stop times, not GPS.</small></span>
+          <span class="set-text"><b id="setVehiclesT">Live vehicles</b><small id="setVehiclesD">Show nearby vehicles when zoomed in.<span data-dev-only> Positions use stop times, not GPS.</span></small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="liveVehicles" aria-labelledby="setVehiclesT" aria-describedby="setVehiclesD" />
         </label>
-        <!-- the add-ons' rows (the 3D view's first-person walk-through) -->
-        <div class="ext-slot" data-ext-slot="settings.map"></div>
-        <button class="set-row set-nav set-more" id="setMapMore" type="button" aria-expanded="false" aria-controls="setMapBox">
-          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></span>
-          <span class="set-text"><b id="setLayersT">Events and places</b></span>
-          <span class="set-value" id="setMapCount"></span>
-          <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-        </button>
       </div>
-      <div id="setMapBox" hidden>
-        <div class="set-headrow">
-          <h2 class="set-head" id="setLayersHead">Shown on the map</h2>
-          <button class="set-link" id="setMapAll" type="button">Hide all</button>
-        </div>
-        <div class="set-group" id="setMapGroup" role="group" aria-labelledby="setLayersHead"></div>
-        <p class="set-foot">Use the ••• menu’s button to show or hide what you switch on here. Places are mapped across Switzerland.</p>
-        <p class="set-foot">Sources, merged and shortened by us: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
-      </div>
-
-      <h2 class="set-head" id="setAboutHead">About you</h2>
-      <div class="set-group" role="group" aria-labelledby="setAboutHead">
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /></svg></span>
-          <span class="set-text"><b id="setNewcomerT">New to Switzerland</b><small id="setNewcomerD">Migration offices first in the search, and language courses with the Events add-on.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="newcomer" aria-labelledby="setNewcomerT" aria-describedby="setNewcomerD" />
-        </label>
-      </div>
-
-      <!-- the add-ons' sections (Events for you) -->
-      <div class="ext-slot" data-ext-slot="settings.sections"></div>
 
       <div class="set-group set-gap">
         <button class="set-reset" id="settingsReset" type="button">Reset all settings</button>
       </div>
 
       <!-- Developer options: tools to test "Adjust to how I walk" with logged walks (walk-pace.js) -->
-      <div class="set-group set-gap" id="devSwitch" hidden>
+      <div class="set-group set-gap" id="devSwitch">
         <label class="set-row">
           <span class="set-ic" style="--c:#8e8e93" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8.5 7l-5 5 5 5M15.5 7l5 5-5 5" /></svg></span>
-          <span class="set-text"><b id="setDevT">Developer options</b><small id="setDevD">Tools for testing. Not needed to use the app.</small></span>
+          <span class="set-text"><b id="setDevT">Developer mode</b><small id="setDevD">Show diagnostics and testing tools.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="devOptions" aria-labelledby="setDevT" aria-describedby="setDevD" />
         </label>
       </div>
@@ -2011,8 +1964,6 @@
         </div>
         <p class="set-foot dev-result" id="devPaceResult" role="status"></p>
         <p class="set-foot">Walks logged here are instant, at the speed set here. They replace what was recorded, count however short they are, and turn “Adjust to how I walk” on. The app changes the walking speed when it starts, so reload it after logging, or run the start-up check here.</p>
-        <!-- the add-ons' test tools (the fare optimizer's dummy trips) -->
-        <div class="ext-slot" data-ext-slot="settings.dev"></div>
       </div>
     </div>
 
@@ -2023,12 +1974,46 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
         </button>
         <h1 class="lang-title" id="addonsTitle">Add-ons</h1>
-        <p class="set-foot lang-note">Features you can add to the app. Each one is downloaded when you get it, and you can switch it off or remove it any time; what it saved on this device stays.</p>
+        <p class="set-foot lang-note">Removing an add-on keeps its saved data on this device.</p>
         <h2 class="set-head" id="addonsOnHead">Installed</h2>
         <div class="set-group" id="addonsOn" role="list" aria-labelledby="addonsOnHead"></div>
+        <section class="addon-prefs">
+          <h2 class="set-head">Fare optimizer</h2>
+          <div class="set-group">
+            <div class="ext-slot" data-ext-slot="settings.tickets"></div>
+            <button class="set-reset" id="pricingClearPaused" type="button" hidden>Clear saved trips</button>
+          </div>
+          <p class="set-foot" id="fareClearStatus" role="status" hidden></p>
+          <div data-dev-only><div class="ext-slot" data-ext-slot="settings.dev"></div></div>
+        </section>
+        <section class="addon-prefs">
+          <h2 class="set-head">3D stations</h2>
+          <div class="set-group" data-ext-slot="settings.map"></div>
+        </section>
+        <div class="ext-slot" data-ext-slot="settings.sections"></div>
+        <section class="addon-prefs">
+          <h2 class="set-head">Map layers</h2>
+          <div class="set-group">
+            <button class="set-row set-nav set-more" id="setMapMore" type="button" aria-expanded="false" aria-controls="setMapBox">
+              <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></span>
+              <span class="set-text"><b id="setLayersT">Events and places</b></span>
+              <span class="set-value" id="setMapCount"></span>
+              <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+            </button>
+          </div>
+          <div id="setMapBox" hidden>
+            <div class="set-headrow">
+              <h2 class="set-head" id="setLayersHead">Shown on the map</h2>
+              <button class="set-link" id="setMapAll" type="button">Hide all</button>
+            </div>
+            <div class="set-group" id="setMapGroup" role="group" aria-labelledby="setLayersHead"></div>
+            <p class="set-foot">Show these layers from the map’s ••• menu.</p>
+            <p class="set-foot">Sources, merged and shortened by us: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
+          </div>
+        </section>
         <h2 class="set-head" id="addonsGetHead">Available</h2>
         <div class="set-group" id="addonsGet" role="list" aria-labelledby="addonsGetHead"></div>
-        <p class="set-foot" id="addonsKante"></p>
+        <p class="set-foot" id="addonsKante" data-dev-only></p>
       </div>
     </div>
 

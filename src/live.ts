@@ -118,8 +118,16 @@ function rideKm(p: KanteAdvancedPosition | null | undefined, seqIdx: Map<number,
 //      departure from `from`), observedAt (stop with the last measured time) } → { text, dim } ----
 const ago = (s: number) => (s < 60 ? 'just now' : `${Math.round(s / 60)} min ago`);
 /** Says how a position was worked out. dim: it is not live. */
-function liveText(info: Pick<KanteLiveInfo, 'state' | 'inaccurate' | 'congestion'> | null | undefined, ctx?: KanteLiveContext | null) {
+function liveText(info: Pick<KanteLiveInfo, 'state' | 'inaccurate' | 'congestion'> | null | undefined, ctx?: KanteLiveContext | null, detailed = true) {
   const c = ctx || {}, state = (info && info.state) || 'timetable';
+  if (!detailed) {
+    const notes = [];
+    if (state === 'stale') notes.push('Live updates paused');
+    else if (c.basis === 'timetable' || state === 'timetable') notes.push('Timetable only');
+    if (info?.inaccurate) notes.push('Times may vary');
+    if (info?.congestion) notes.push('Traffic delays');
+    return { text: notes.join(' · '), dim: state === 'stale' || state === 'timetable' };
+  }
   let text;
   if (state === 'stale') text = 'Live data is out of date: estimated from older times';
   else if (c.basis === 'timetable' || state === 'timetable') text = 'Timetable only, no live data';

@@ -1,3 +1,4 @@
+import { serviceUnavailable } from '../dev-mode.ts';
 // ---------- Platforms & stop edges ----------
 // Exact position of every platform (Gleis) and bus/tram stop edge (Kante) in Switzerland, from the
 // official ATLAS data (platforms.js, built by tools/build_platforms.py). Always drawn on the map from
@@ -196,9 +197,7 @@ export const engineFailure = (e: unknown): 'off' | 'down' | null => {
 };
 // What a journey or a board says instead, when the engine cannot answer. Journeys, departures and live data all come
 // from it; the map, search, events and places do not need it.
-export const engineMessage = (why: 'off' | 'down', what: string) => (why === 'off'
-  ? `${what} come from the Kante engine, which is switched off for this page.`
-  : `${what} come from the Kante engine, which isn't answering right now.`);
+export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {

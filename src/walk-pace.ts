@@ -221,6 +221,7 @@ function forget() {
   save();
 }
 SETTINGS.onChange((patch, by, before) => {
+  if (patch.devOptions === false && drawOpen) closeDraw();
   if (by !== 'auto' && before) {
     if (before.autoSpeed && !on()) forget(); // switched off: delete what was measured
     else if (SETTINGS.prefs().walkKmh !== before.walkKmh) forget(); // you set the speed yourself: measure afresh from here

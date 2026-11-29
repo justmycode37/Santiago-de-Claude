@@ -1,3 +1,4 @@
+import { developerMode } from '../../dev-mode.ts';
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
 //      vehicle, and the direction to go; on board it says where to get off; on the last walk it points to the
@@ -455,13 +456,17 @@ function arLayer(mine: number) {
   const detectMs: number[] = [];
   let detName = '', detRetry = 0, detFails = 0;
   let dbgText: HTMLElement | null = null, saveBtn: HTMLElement | null = null;
-  if (AR_DEBUG) {
-    const save = saveBtn = h('button', null, 'Save last 10 s');
-    save.addEventListener('click', () => saveCapture());
+  if (developerMode()) {
     dbgText = h('div', null, '');
-    layer.append(h('div', 'ar-dbg', dbgText, save));
+    const panel = h('div', 'ar-dbg', dbgText);
+    layer.append(panel);
+    if (AR_DEBUG) {
+      const save = saveBtn = h('button', null, 'Save last 10 s');
+      save.addEventListener('click', () => saveCapture());
+      panel.append(save);
+    }
   }
-  const cropCanvas = AR_DEBUG ? document.createElement('canvas') : null;
+  const cropCanvas = saveBtn ? document.createElement('canvas') : null;
   const keepCrops = (now: number) => {
     if (!cropCanvas || !ses) return;
     const vw = video.videoWidth, vh = video.videoHeight;
