@@ -529,6 +529,10 @@ def main():
     ap.add_argument("--end", default=None, help="last day YYYY-MM-DD (default: latest available)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--test-days", type=int, default=2)
+    ap.add_argument("--cached-only", action="store_true",
+                    help="evaluate existing complete reduced days without contacting the archive")
+    ap.add_argument("--calendar-holdout", action="store_true",
+                    help="test on the final calendar days (default: final weekdays)")
     ap.add_argument("--keep-raw", action="store_true")
     ap.add_argument("--write-profile", action="store_true", help="always write the profile tables")
     args = ap.parse_args()
@@ -539,18 +543,28 @@ def main():
     os.makedirs(cache, exist_ok=True)
     os.makedirs(out, exist_ok=True)
 
-    links = discover_links()
+    if args.cached_only:
+        suffix = f".{FORMAT}.tsv.gz"
+        links = {f[:-len(suffix)]: None for f in os.listdir(cache) if f.endswith(suffix)
+                 and os.path.isfile(os.path.join(cache, f[:-len(suffix)] + f".{FORMAT}.stats.json"))}
+    else:
+        links = discover_links()
     days = pick_days(links, args.days, args.end)
+    if not days:
+        ap.error("no complete days in the selected window")
     print("days:", days[0], "…", days[-1], f"({len(days)})", flush=True)
 
-    jobs = [(d, links[d], cache, args.keep_raw) for d in days]
-    with Pool(args.workers) as pool:
-        for d, msg in pool.imap_unordered(reduce_day, jobs):
-            print(d, msg, flush=True)
+    if not args.cached_only:
+        jobs = [(d, links[d], cache, args.keep_raw) for d in days]
+        with Pool(args.workers) as pool:
+            for d, msg in pool.imap_unordered(reduce_day, jobs):
+                print(d, msg, flush=True)
 
     weekdays = [d for d in days if dt.date.fromisoformat(d).weekday() < 5]
-    test_days = weekdays[-args.test_days:]
+    test_days = (days if args.calendar_holdout else weekdays)[-args.test_days:]
     train_days = [d for d in days if d not in test_days]
+    if args.test_days < 1 or len(test_days) != args.test_days or not train_days:
+        ap.error("the selected window must contain training days and the requested test days")
     print("train:", train_days, "\ntest:", test_days, flush=True)
 
     rep = share_report(days, cache)
