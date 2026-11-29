@@ -10,7 +10,7 @@ Floor levels come from OpenStreetMap (level=* on platforms that are not at stree
 
 Usage:
   python3 tools/build_platforms.py                                  # download the current data
-  python3 tools/build_platforms.py TRAFFIC.csv SERVICE.csv [OSM.json]   # use already downloaded files
+  python3 tools/build_platforms.py TRAFFIC.csv SERVICE.csv [OSM.json [SECTORS.csv [BASEL.json]]]   # use already downloaded files
 
 Output format (platforms.js):
   window.PLATFORM_DATA = { date, stops: { "<uic>": [name, mode, [[lonE5, latE5, ref?, bearing?, level?], ...]] } }
@@ -156,14 +156,71 @@ def same_way(a, b):
     return abs((a['bearing'] - b['bearing'] + 180) % 360 - 180) <= 30
 
 
+def sector_index(traffic, sectors):
+    # A live hop names its boarding points by coordinate. Match only exact (precision 5) registry
+    # points. Separate tracks that happen to have the same coordinate are ambiguous and left out.
+    points = {}
+    for row in rows(traffic):
+        if row['uicCountryCode'] == '85' and row['trafficPointElementType'] == 'BOARDING_PLATFORM' and row['wgs84East']:
+            key = ','.join(str(round(float(row[k]) * 1e5)) for k in ('wgs84East', 'wgs84North'))
+            points.setdefault(key, []).append((row['sloid'], row['number'], row['designation']))
+    by_id = {}
+    for row in rows(sectors):
+        if row['type'] == 'SECTOR' and re.fullmatch('[A-Z]', row['designation']) and row['wgs84East']:
+            by_id.setdefault(row['trafficPointSloid'], []).append([row['designation'],
+                round(float(row['wgs84East']) * 1e5), round(float(row['wgs84North']) * 1e5)])
+    out = {}
+    for key, edges in points.items():
+        if len({(uic, ref) for _, uic, ref in edges}) != 1:
+            continue
+        for sloid, uic, ref in edges:
+            if sloid in by_id:
+                out[key] = [uic, ref, sorted(by_id[sloid])]
+    return out
+
+
+BASEL_STOPS = 'https://data.bs.ch/api/explore/v2.1/catalog/datasets/100065/exports/json'
+
+
+def tram_marks(traffic, records):
+    # Basel-Stadt's Teilhaltestelle is captured at the Haltebalken:
+    # https://media.bs.ch/original_file/55da8ffa95909d00808cd982493989d6a5b2d2b7/geoforum14-05-5-behig-datenbank.pdf
+    # Match the station number first, then require just one stop bar of this line within 5 m.
+    stations = {}
+    for r in records:
+        if r['kt'] == 'BS' and r['art'] == 'Regelhaltestelle' and r['tramlinien'] and r['geo_point_2d']:
+            p = r['geo_point_2d']
+            stations.setdefault('85' + str(r['hst_nr']).zfill(5), []).append(((p['lon'], p['lat']), r['tramlinien']))
+    out = {}
+    for r in rows(traffic):
+        if r['number'] not in stations or r['trafficPointElementType'] != 'BOARDING_PLATFORM' or not r['wgs84East']:
+            continue
+        point = float(r['wgs84East']), float(r['wgs84North'])
+        key = ','.join(str(round(x * 1e5)) for x in point)
+        for mark, lines in stations[r['number']]:
+            if not near(point, mark, 5):
+                continue
+            for line in lines:
+                if sum(line in ls and near(point, p, 10) for p, ls in stations[r['number']]) == 1:
+                    out.setdefault(key, {})[line] = [round(x * 1e5) for x in mark]
+    return out
+
+
 def main():
     if len(sys.argv) >= 3:
         traffic = open(sys.argv[1], encoding='utf-8-sig').read()
         service = open(sys.argv[2], encoding='utf-8-sig').read()
+        marks = json.load(open(sys.argv[5], encoding='utf-8')) if len(sys.argv) > 5 else []
+        sectors = open(sys.argv[4], encoding='utf-8-sig').read() if len(sys.argv) > 4 else ''
         levels = osm_levels(sys.argv[3] if len(sys.argv) > 3 else None)
     else:
         traffic = actual_date_csv('traffic-point-v2', 'actual-date-world-traffic-point.csv')
         service = actual_date_csv('service-point-v2', 'actual-date-swiss-service-point.csv')
+        marks = json.loads(get(BASEL_STOPS))
+        registry = 'https://data.opentransportdata.swiss/dataset/52c157d0-e6bc-406b-8e7d-63713aa28585'
+        page = get(registry).decode()
+        link = re.search(r'https://[^"< ]+/download/actual-date-sectors-and-sector-groups.csv', page)
+        sectors = get(link.group()).decode('utf-8-sig')
         levels = osm_levels()
 
     stops = {}
@@ -231,6 +288,14 @@ def main():
         f.write('window.PLATFORM_DATA = ')
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
         f.write(';\n')
+        if sectors:
+            f.write('window.PLATFORM_DATA.sectors = ')
+            json.dump(sector_index(traffic, sectors), f, separators=(',', ':'))
+            f.write(';\n')
+        if marks:
+            f.write('window.PLATFORM_DATA.tramMarks = ')
+            json.dump(tram_marks(traffic, marks), f, separators=(',', ':'))
+            f.write(';\n')
     print(f'{len(out)} stops, {n_edges} platforms/edges ({n_levels} not at street level) → {OUT} ({os.path.getsize(OUT) // 1024} KB)', file=sys.stderr)
 
 

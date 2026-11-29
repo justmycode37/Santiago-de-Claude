@@ -5,7 +5,7 @@
 //   node tools/test_live_layout.mts
 import { KANTE_LIVE } from '../src/live.ts';
 import { DrawnLines, layRoad } from '../src/live-lines.ts';
-import { VehicleLayout, mergeAnswer } from '../src/live-layout.ts';
+import { VehicleLayout, makeOf, lengthOf, mergeAnswer } from '../src/live-layout.ts';
 import type { LayoutVehicle } from '../src/live-layout.ts';
 import { tileLines } from '../src/vector-lines.ts';
 
@@ -22,6 +22,40 @@ const enc = (pts: LngLat[]) => {
   for (const [lo, la] of pts) { const a = Math.round(la * 1e5), o = Math.round(lo * 1e5); put(a - pa); put(o - po); pa = a; po = o; }
   return out;
 };
+
+for (const [operator, name, count, length] of [
+  ['Basler Verkehrsbetriebe', '3', 7, 42.86], ['Basler Verkehrsbetriebe', '15', 5, 31.63],
+  ['Städtische Verkehrsbetriebe Bern', '6', 7, 42.5], ['Städtische Verkehrsbetriebe Bern', '9', 7, 41.45],
+  ['Verkehrsbetriebe Zürich', '10', 5, 36], ['Verkehrsbetriebe Zürich', '11', 7, 42.86], ['Transports Publics Genevois', '14', 6, 44],
+  ['Baselland Transport', '10', 6, 44.89], ['Baselland Transport', '19', 7, 44.18], ['Other', '15', 5, 41],
+] as const) {
+  const make = makeOf({ mode: 'tram', operator, name });
+  check(make.parts.length === count && Math.abs(lengthOf(make) - length) < 0.001, operator + ' ' + name + ': ' + count + ' sections, ' + length + ' m including joints');
+}
+for (const dir of [-1, 1]) {
+  const A = at(-80 * dir, 0), B = at(0, 0), C = at(0, 80 * dir);
+  const inbound = { from: A, to: B, dep: 0, arr: 60, hopPath: enc([A, B]), line: { mode: 'tram' as const } };
+  const outward = { from: B, to: C, dep: 75, arr: 135, hopPath: enc([B, C]), nextSeq: 3 };
+  const dwell = { ...inbound, from: B, to: B, hopPath: undefined, onward: outward };
+  const bodies = [KANTE_LIVE.bodyAt({ ...inbound, onward: outward }, 1, 42), KANTE_LIVE.bodyAt(dwell, 0, 42, inbound),
+    KANTE_LIVE.bodyAt({ ...outward, line: inbound.line }, 0, 42, inbound)];
+  check(bodies.every(b => b && m(b[0], bodies[0]![0]) < 0.1 && m(b[b.length - 1], bodies[0]!.at(-1)!) < 0.1),
+    'both ends keep their places through arrival, dwell and departure on a bend, direction ' + dir);
+  const end = KANTE_LIVE.bodyAt({ ...dwell, onward: undefined }, 0, 42, inbound);
+  check(!!end && Math.abs(m(end[0], B) - 21) < 1 && Math.abs(m(end.at(-1)!, B) - 21) < 1,
+    'unknown front stop at terminus: keep the centre estimate, direction ' + dir);
+  KANTE_LIVE.setTramMarks(p => m(p, B) < 1 ? B : null);
+  const approach = KANTE_LIVE.bodyAt({ ...inbound, onward: outward }, 1, 42)!;
+  const halt = KANTE_LIVE.bodyAt(dwell, 0, 42, inbound)!;
+  const departure = KANTE_LIVE.bodyAt({ ...outward, line: inbound.line }, 0, 42, inbound)!;
+  const terminus = KANTE_LIVE.bodyAt({ ...dwell, onward: undefined }, 0, 42, inbound)!;
+  check([approach, halt, departure, terminus].every(b => m(b.at(-1)!, B) < 1 && m(b[0], halt[0]) < 1),
+    'surveyed stop bar: cab and tail keep their places into and out of a bend, direction ' + dir);
+  const bad = at(0, 12);
+  KANTE_LIVE.setTramMarks(() => bad);
+  check(KANTE_LIVE.stopInset(dwell, 0, 42, inbound) === 0, 'stop bar off this track: centre estimate');
+  KANTE_LIVE.setTramMarks(null);
+}
 
 console.log('never back along its way');
 {
@@ -74,6 +108,7 @@ console.log('kept behind the one in front');
 {
   // two trams heading east on one track, the second arriving at the stop where the first stands
   const S = at(0, 0), N = at(400, 0), P = at(-400, 0);
+  KANTE_LIVE.setTramMarks(p => m(p, S) < 1 ? S : null);
   const line = { mode: 'tram' as KanteMode, name: '9', category: 'T' };
   const first: LayoutVehicle = { tripId: 'a', serviceDate: 'd', line, t: 0, from: S, to: S, dep: 200, arr: 0, nextSeq: 5, point: S, hopPath: undefined,
     onward: { nextSeq: 6, to: N, dep: 200, arr: 260, hopPath: enc([S, N]) } };
@@ -103,6 +138,7 @@ console.log('kept behind the one in front');
     const xs = ['x', 'y', 'z'].map(mid).sort((a, b) => b - a), gaps = [xs[0] - xs[1], xs[1] - xs[2]].map((d) => d * KX);
     check(gaps.every((g) => g > 39.5), `three at one stop, first shown together: one behind the other (${gaps.map((g) => g.toFixed(1)).join(', ')} m apart)`);
   }
+  KANTE_LIVE.setTramMarks(null);
   // an answer that lacks a vehicle keeps it for two answers
   const v1 = second(10), v2 = { ...second(10), tripId: 'c' };
   let list = mergeAnswer<LayoutVehicle & { missed?: number }>([], [v1, v2]);

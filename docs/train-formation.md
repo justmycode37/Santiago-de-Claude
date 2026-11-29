@@ -44,12 +44,36 @@ for the whole train"), and the coach is chosen by the walk alone.
 
 ## Trams and buses
 
-No open data says which tram or bus runs, nor where exactly it stops. The view draws a **typical shape**: a tram of
-36 m in four parts (Bern's, Basel's, ZÃ¼rich's and Geneva's are 32â€“43 m), an articulated bus of 18 m, with its front at
-the stop and pointing the way it travels (from the ride's direction: its departure bearing, or its last stretch on
-arrival): a tram on the nearest tram track of the model, a bus in the lane beside the stop (on its right). The label
-and the card say the shape and place are approximate. Without the direction of travel it is not drawn. The walk
-leads to the stop as before.
+The live map draws a typical vehicle for the operator and line. In Bern, line 6 gets the 42.5 m Tramlink, the
+other lines the seven-part Combino XL. Zürich gets the seven-part Flexity on the lines VBZ designated for it,
+and the five-part Cobra elsewhere. Basel gets the short five-part Flexity on the Bruderholz lines 15 and 16
+and the long seven-part model on other BVB lines. BLT city trams and Geneva get their respective six-part Tango.
+BLT line 19 gets its seven-part Tramlink. Lausanne's m1 and m2 are shown as a single two-part unit. An m1 service can couple two units.
+
+The trip feed has no fleet number or unit count. Where a line has a mixed fleet and the operator publishes no
+breakdown by line, the shape represents a common type in its fleet. An unfamiliar tram operator gets the
+generic five-part shape. The joint positions follow the operators' and builders' drawings (sources beside
+the dimensions in `src/live-layout.ts`). At zoom 17 and above the vehicle you follow or take also shows door
+marks where the fleet drawing locates them.
+
+In Basel-Stadt the canton's directional stop inventory locates the painted stop bar. The map matches the
+national station number and tram line, with just one matching bar within 10 m of the boarding point and that
+bar within 5 m. If the engine's track endpoint is within 3 m of it, the cab stops there. The body moves into
+that position over the last 100 m and eases out of it on departure. A second tram waits behind the first.
+[Basel-Stadt stop inventory](https://data.bs.ch/explore/dataset/100065/) ·
+[How the canton locates the stop](https://media.bs.ch/original_file/55da8ffa95909d00808cd982493989d6a5b2d2b7/geoforum14-05-5-behig-datenbank.pdf)
+
+Elsewhere the register describes a tram boarding edge by a point, sometimes with a length or compass direction.
+The map centres the body there through approach, dwell and departure. An OSM stop position or the end of a
+platform outline alone doesn't establish which vehicle stops with its front there. Near a focused stop the
+map can trace a mapped tram platform edge, or on rail show ATLAS sector letters and the surveyed edge
+where the station model has one. [Federal stop data model, §2.4.1](https://www.geocat.ch/geonetwork/srv/api/records/b452703b-c339-4624-8989-d6151f89dee0/attachments/modellbeschreibungoev_haltestellenbav_id_98_2_V2.pdf)
+· [OSM stop positions](https://wiki.openstreetmap.org/wiki/Tag:public_transport%3Dstop_position)
+
+The separate 3D station view uses a simpler approximate shape: a 36 m tram in four parts or an 18 m
+articulated bus. It places the front at the stop, pointing the way it travels, a tram on the nearest tram
+track of the model and a bus in the lane beside the stop. The label and card say the shape and place are
+approximate. Without the direction of travel it is not drawn. The walk leads to the stop as before.
 
 ## Without the order of the coaches: the nearest door
 
