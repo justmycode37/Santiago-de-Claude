@@ -67,6 +67,17 @@ export class PassengerFilter {
     const t = Math.min(1, (now - this.handoverAt) / 2000);
     return this.kmM + this.handover * (1 - t * t * (3 - 2 * t));
   }
+  rebase(metres: (m: number) => number) {
+    if (!Number.isFinite(this.kmM)) return;
+    this.handover = metres(this.kmM + this.handover) - metres(this.kmM);
+    this.kmM = metres(this.kmM);
+    this.bias = metres(this.prevPrior + this.bias) - metres(this.prevPrior);
+    this.prevPrior = metres(this.prevPrior);
+    this.phone = metres(this.phone);
+    this.priorAtFix = metres(this.priorAtFix);
+    this.biasSpeed = this.drift = 0;
+    this.baseline = null;
+  }
   get lastObservation() { return this.observed; }
   private prevPrior = 0;
 }

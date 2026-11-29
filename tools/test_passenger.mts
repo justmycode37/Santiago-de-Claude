@@ -34,6 +34,18 @@ for (let i = 0; i < 10; i++) {
   assert.ok(KANTE_LIVE.distKm(p.ll, phone) < 0.055);
   phone[0] += 10 / 76000; now += 1000;
 }
+// Shorten the earlier loop while the phone is still on the last hop.
+const shorter = { ...trip, path: [path[0], at(200, 0), at(200, 90), ...path.slice(3)] };
+const before = passengerPlace(key, now)!;
+ride.live[0] = { trip: shorter, at: Date.now() + 1 };
+now += 1000;
+const after = passengerPlace(key, now)!;
+assert.ok(KANTE_LIVE.distKm(before.ll, after.ll) < 0.025, 'refreshed geometry keeps the passenger on the same part of the hop');
+
+confirmPassenger(conn, trip, 1.02, true, Date.now() + 2);
+const restored = passengerPlace(key, now)!;
+assert.ok(KANTE_LIVE.distKm(after.ll, restored.ll) < .001, 'nearby trip refresh rebases the same state');
+
 assert.equal(passengerPlace('loop|2026-11-28', now), null);
 assert.equal(passengerPlace('bunched|' + day, now), null);
 tracking.track.off = true;

@@ -44,6 +44,33 @@ let own: { conn: Journey; key: string; trip: KanteTrip; shape: Shape; half: numb
   lastDraw?: Sample; lastPrior?: Sample;
   ridingStep: number | null; lastFix: number; ref: number; until: number; explicit: boolean } | null = null;
 
+function refreshShape(a: NonNullable<typeof own>, shape: Shape, trip: KanteTrip, at: number) {
+  const old = a.shape;
+  if (old.hops.length !== shape.hops.length || old.hops.some((h, i) =>
+    h.hopPath !== shape.hops[i].hopPath || old.stops[i].seq !== shape.stops[i].seq || h.nextSeq !== shape.hops[i].nextSeq)) {
+    const bySeq = new Map(shape.stops.map(s => [s.seq, s.km]));
+    const common = old.stops.filter(s => bySeq.has(s.seq));
+    if (common.length >= 2) {
+      const kmOnNew = (km: number) => {
+        const end = common.findIndex(s => s.km >= km);
+        const i = end < 0 ? common.length - 1 : Math.max(1, end);
+        const p = common[i - 1], q = common[i];
+        const fraction = (km - p.km) / Math.max(1e-8, q.km - p.km);
+        return bySeq.get(p.seq)! + fraction * (bySeq.get(q.seq)! - bySeq.get(p.seq)!);
+      };
+      a.filter.rebase(m => 1000 * kmOnNew(m / 1000));
+      a.ref = kmOnNew(a.ref);
+      if (a.lastDraw) a.lastDraw.km = kmOnNew(a.lastDraw.km);
+      if (a.lastPrior) a.lastPrior.km = kmOnNew(a.lastPrior.km);
+    } else {
+      a.filter = new PassengerFilter();
+      a.lastDraw = a.lastPrior = undefined;
+      a.ref = NaN;
+    }
+  }
+  a.shape = shape; a.trip = trip; a.updated = at;
+}
+
 export function confirmPassenger(conn: Journey, trip: KanteTrip, km: number, explicit = false, tripAt = Date.now()) {
   const key = tripKey(trip);
   if (own?.conn === conn && own.key === key) {
@@ -51,7 +78,7 @@ export function confirmPassenger(conn: Journey, trip: KanteTrip, km: number, exp
     own.explicit ||= explicit;
     if (own.trip !== trip && tripAt >= own.updated) {
       const newer = geometry(trip);
-      if (newer) { own.shape = newer; own.trip = trip; own.updated = tripAt; }
+      if (newer) refreshShape(own, newer, trip, tripAt);
     }
     return;
   }
@@ -77,7 +104,7 @@ export function passengerKey(now = Date.now()): string | null {
   if (trip && trip !== a.trip && live.at > a.updated) {
     const shape = geometry(trip);
     if (!shape) { own = null; return null; }
-    a.shape = shape; a.trip = trip; a.updated = live.at;
+    refreshShape(a, shape, trip, live.at);
   }
   const next = a.ride.live[a.leg + 1]?.trip;
   const dep = next && KANTE_LIVE.liveDep(next.calls[0]);
@@ -126,6 +153,7 @@ export function passengerPlace(key: string, now = Date.now(), engine?: KanteShow
   } else if (a.lastPrior && now - a.lastPrior.now < 2000) {
     prior = a.lastPrior.km + (now - a.lastPrior.now) * a.lastPrior.speed / 1e6;
   }
+  if (!Number.isFinite(a.ref)) a.ref = prior;
   const at = fixTime();
   let fix;
   if (identified && at > a.lastFix && userLngLat && now - at < 5000 && userAccuracy <= 60) {
