@@ -92,14 +92,14 @@ export async function findOnboard() {
   if (!picks.length) { set(r, { kind: 'fail', why: 'nothing' }); return; }
   // (too many go your way right beside you to have looked at them all, or one of them could not be looked at: never
   // beyond doubt)
-  if (ranking.sure && !res.crowded && !res.missing && cands.length === res.trips.length) { await plan(r, seq, picks[0]); return; }
+  if (ranking.sure && !res.crowded && !res.missing && cands.length === res.trips.length) { await plan(r, seq, picks[0], false); return; }
   set(r, { kind: 'pick', picks });
 }
 /** A vehicle picked from the card: the journey from on board it. */
 export async function pickOnboard(p: OnboardPick) {
   const r = current();
   if (!r || r.state.kind === 'busy') return;
-  await plan(r, ++r.seq, p);
+  await plan(r, ++r.seq, p, true);
 }
 // The name of the stop the vehicle comes to next (as its display says), from where you are along it
 function nextStop(trip: KanteTrip, m: RideMatch) {
@@ -109,7 +109,8 @@ function nextStop(trip: KanteTrip, m: RideMatch) {
 
 // The journey from on board the trip: asked of the engine with its newest times and where you are along it now
 // (a pick may have waited a while: the vehicle has moved on since), then shown like a journey picked from the list
-async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
+// (picked: the traveller named the vehicle, which keeps it theirs; found beyond doubt: only while it stays so)
+async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick, picked: boolean) {
   set(r, { kind: 'busy', what: 'plan' });
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
@@ -128,7 +129,7 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   if (!wanted(r, seq)) return;
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
-  confirmPassenger(conn, trip, match.km, true, at);
+  confirmPassenger(conn, trip, match.km, picked, at);
   onboardConns.add(conn);
   r.state = { kind: 'chosen', conn, pick };
   openJourney(conn);

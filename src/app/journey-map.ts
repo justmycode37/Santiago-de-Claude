@@ -1,6 +1,6 @@
 // ---------- Journey (public transport and walks, planned by the Kante engine: src/engine-journey.ts) ----------
 import { map } from './map.ts';
-import { journeyRailParts, modeOf, stepFeatures } from './journey-steps.ts';
+import { journeyRailParts, stepFeatures } from './journey-steps.ts';
 import { DrawnLines, railPortals, rideTunnelParts } from '../live-lines.ts';
 import { journey } from './state.ts';
 import type { Theme } from '../theme.ts';
@@ -142,9 +142,11 @@ export function refreshRouteHighlight() {
 
 // The selected ride reads the transportation tiles already in the map, even with live vehicles off.
 const base = 'base_v1.0.0';
+// (by the engine's own mode: a category the page does not know, "RJ", still runs on rails)
+const RAIL_MODES = new Set<KanteMode>(['rail', 'rack', 'tram', 'metro', 'funicular']);
 let listening = false, active = false, hasDepth = false, timer = 0;
 function railPaths() {
-  return journey.steps.flatMap(st => st.type === 'ride' && st.path !== st.stops && ['train', 'tram'].includes(modeOf(st.s.line.category)) ? [st.path] : []);
+  return journey.steps.flatMap(st => st.type === 'ride' && st.path !== st.stops && st.s.legs.some(l => RAIL_MODES.has(l.line.mode)) ? [st.path] : []);
 }
 function refreshRails() {
   if (!active || timer || !railPaths().length) return;
