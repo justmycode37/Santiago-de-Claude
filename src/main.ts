@@ -45,6 +45,7 @@ import * as mapCache from './app/map-cache.ts';
 import * as followCam from './app/follow-cam.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as lineSearch from './app/line-search.ts';
+import * as savedPlaces from './app/saved-places-ui.ts';
 import { map } from './app/map.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
 
@@ -80,3 +81,4 @@ mapCache.start();
 followCam.start();
 vehicleFollow.start();
 lineSearch.start();
+savedPlaces.start();

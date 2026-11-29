@@ -42,7 +42,7 @@ export const HALF_LIFE_MS = 30 * 24 * 3600e3;
 const REPEAT_MS = 15 * 60e3;
 /** "Frequent" needs more than one use not long ago: two uses fall below this after 12 days, three after 30. */
 export const FREQUENT_MIN = 1.5;
-const ORIGINS = ['address', 'gazetteer', 'zipcode', 'gg25', 'kante', 'place'];
+export const ORIGINS = ['address', 'gazetteer', 'zipcode', 'gg25', 'kante', 'place'];
 const MAX_TEXT = 160;
 
 let enabled: () => boolean | undefined = () => true;
@@ -79,12 +79,13 @@ export function stableSubtitle(sub: string) {
 
 // ---- Reading and writing: every value checked, what is not right left out ----
 const text = (v: unknown, max = MAX_TEXT): string | null => typeof v === 'string' && v.length <= max ? v : null;
-function cleanPlace(v: unknown): HistoryPlace | null {
+/** A stored place as it must be, or null (`origins`: where it may come from; saved-places.ts also takes 'pin'). */
+export function cleanPlace(v: unknown, origins: readonly string[] = ORIGINS): HistoryPlace | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   const title = text(o.title), sub = text(o.sub) ?? '', kind = text(o.kind, 20), origin = text(o.origin, 20);
   const ll = o.ll as unknown[];
-  if (!title || !title.trim() || !kind || !/^[a-z]+$/.test(kind) || !origin || !ORIGINS.includes(origin)) return null;
+  if (!title || !title.trim() || !kind || !/^[a-z]+$/.test(kind) || !origin || !origins.includes(origin)) return null;
   if (!Array.isArray(ll) || ll.length !== 2 || !ll.every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
   const [lng, lat] = ll as number[];
   if (Math.abs(lng) > 180 || Math.abs(lat) > 90) return null;
@@ -147,7 +148,8 @@ function save(items: HistoryEntry[]) {
 export const score = (e: HistoryEntry, now = Date.now()) => e.s * 0.5 ** (Math.max(0, now - e.t) / HALF_LIFE_MS);
 
 const keepId = (p: HistoryPlace, old: HistoryPlace): HistoryPlace => (!p.kanteId && old.kanteId ? { ...p, kanteId: old.kanteId } : p);
-const round = (p: HistoryPlace): HistoryPlace => ({ ...p, sub: stableSubtitle(p.sub), ll: [+p.ll[0].toFixed(5), +p.ll[1].toFixed(5)] });
+/** A place as it is kept: the grey line without what changes, coordinates to about a metre. */
+export const round = (p: HistoryPlace): HistoryPlace => ({ ...p, sub: stableSubtitle(p.sub), ll: [+p.ll[0].toFixed(5), +p.ll[1].toFixed(5)] });
 let seq = 0;
 const newId = (now: number) => `${now.toString(36)}${(seq++ % 1296).toString(36).padStart(2, '0')}`;
 

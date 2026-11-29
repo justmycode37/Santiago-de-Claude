@@ -380,7 +380,7 @@ function renderSearchHistory() {
   if (n && searchHistoryStatus.textContent === 'Search history cleared.') searchHistoryStatus.hidden = true; // kept again since
 }
 searchHistoryClear.addEventListener('click', () => {
-  if (!window.confirm('Clear your recent and frequent searches on this device?')) return;
+  if (!window.confirm('Clear your recent and frequent searches on this device? Your saved places stay.')) return;
   const cleared = SEARCH_HISTORY.clear();
   searchHistoryStatus.hidden = false;
   searchHistoryStatus.textContent = cleared ? 'Search history cleared.' : 'Could not clear the search history.';

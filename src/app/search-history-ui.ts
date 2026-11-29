@@ -6,6 +6,8 @@ import { KIND, inputs, isPlaceResult, list } from './search.ts';
 import { loadPlaceSheet, onTap, render } from './search-pins.ts';
 import { blurSearch, choose, chooseTrip } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory } from './categories.ts';
+import { settingRole, typedSavedRows } from './saved-places-ui.ts';
+import { notSaved } from '../saved-places.ts';
 import { journey, searchState } from './state.ts';
 import { clear, frequent, isOn, list as historyList, matching, recent, record, remove, samePlace } from '../search-history.ts';
 import type { SearchCategory } from './categories.ts';
@@ -53,7 +55,8 @@ function open(e: HistoryEntry, field: TripField) {
   if (e.k === 'p') {
     const r = asResult(e.p);
     // a place where to: its card again, as picking it in the list does (Directions are on it); else planned at once
-    if (field === 'to' && isPlaceResult(r)) {
+    // (and while setting Home or Work, saved: choose() in trip-ends.ts)
+    if (field === 'to' && isPlaceResult(r) && !settingRole()) {
       clearTimeout(searchState.debounce);
       const id = ++searchState.reqId;
       list.classList.remove('open');
@@ -70,9 +73,12 @@ function open(e: HistoryEntry, field: TripField) {
 }
 
 // Where the trip starts takes only places; where it goes also trips, and categories while no trip is on show (a
-// category's places are not on the map during one)
-const filterFor = (field: TripField): HistoryFilter => (e) => e.k === 'p'
-  || (field === 'to' && (e.k === 'j' || (e.k === 'c' && !journey.dest)));
+// category's places are not on the map during one). Setting Home or Work: places only. A saved place is not here
+// too: it is offered above, with the saved ones (saved-places-ui.ts).
+const filterFor = (field: TripField): HistoryFilter => {
+  const unsaved = notSaved();
+  return (e) => e.k === 'p' ? unsaved(e) : !settingRole() && field === 'to' && (e.k === 'j' || (e.k === 'c' && !journey.dest));
+};
 
 // ---- Drawing ----
 const TRIP_ICON: SearchIcon = { color: 'var(--navy)', svg: '<circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.8"/>' };
@@ -134,7 +140,7 @@ function head(title: string, withClear: boolean) {
     let armed = 0;
     onTap(b, () => {
       if (armed) { clearTimeout(armed); clear(); render(); return; }
-      b.textContent = 'Clear all?';
+      b.textContent = 'Clear recent searches?';
       b.classList.add('armed');
       armed = setTimeout(() => { armed = 0; b.textContent = 'Clear'; b.classList.remove('armed'); }, 4000);
     });
@@ -173,22 +179,26 @@ function typedEntries(field: TripField) {
     .slice(0, TYPED);
 }
 // The first of them as drawn: Enter opens it, as it is what the list shows on top
-let typedTop: { e: HistoryEntry; field: TripField; li: HTMLElement } | null = null;
-/** While typing: the searches of yours the text matches, marked with a clock, above the results. Returns whether
- *  there were any. */
+let typedTop: { open: () => void; field: TripField; li: HTMLElement } | null = null;
+/** While typing: your saved places the text matches (saved-places-ui.ts), then the searches of yours it matches,
+ *  marked with a clock, above the results. Returns whether there were any. */
 export function renderTypedHistory(): boolean {
   const field = searchState.field;
   typedTop = null;
+  for (const s of typedSavedRows(field)) {
+    typedTop ||= { open: s.open, field, li: s.li };
+    list.appendChild(s.li);
+  }
   for (const e of typedEntries(field)) {
     const li = row(e, field, CLOCK_ICON);
-    typedTop ||= { e, field, li };
+    typedTop ||= { open: () => open(e, field), field, li };
     list.appendChild(li);
   }
   return !!typedTop;
 }
-/** Enter: the search of yours on top of the list, if one is on show. Returns whether one was opened. */
+/** Enter: the saved place or search of yours on top of the list, if one is on show. Returns whether one was opened. */
 export function pickTypedHistory(): boolean {
   if (!typedTop || !typedTop.li.isConnected || !list.classList.contains('open') || typedTop.field !== searchState.field) return false;
-  open(typedTop.e, typedTop.field);
+  typedTop.open();
   return true;
 }

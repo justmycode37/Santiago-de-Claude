@@ -15,6 +15,7 @@ import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
+import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, searchState } from './state.ts';
 import { PlaceSearch } from '../places.ts';
 import type { SearchResult, TripField } from './search.ts';
@@ -95,6 +96,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean) {
 function searchDone() { clearTimeout(searchState.debounce); searchState.reqId++; }
 export function choose(r: SearchResult, field = searchState.field) {
   searchDone();
+  if (saveChoice(r)) return; // Home or Work being set: saved, no trip (saved-places-ui.ts)
   if (field === 'from') setStart(r, true);
   else showDestinationJourney(r);
   rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
@@ -172,6 +174,7 @@ export function start() {
     input.addEventListener('blur', () => {
       list.classList.remove('open');
       document.body.classList.remove('searching');
+      endSetting(); // setting Home or Work lasts while the box has the focus
       // back to what the field stands for, unless its search is on the map as pins
       if (pins && pins.field === f) return;
       const p = pointOf(f);
@@ -209,7 +212,9 @@ export function start() {
     // "restaurants" + Enter: the best restaurants here, as if the category had been tapped; "pizza", "Migros" + Enter:
     // the list of them and their pins (with Google: its results); one place: its card; an address or a stop goes
     // straight there
-    const to = searchState.field === 'to';
+    // (setting Home or Work: no categories, no list, the first result is the one)
+    const setting = !!settingRole();
+    const to = searchState.field === 'to' && !setting;
     const typed = to ? categoryForText(inputs.to.value) : null;
     const first = searchState.results[0];
     const places = searchState.results.filter(isPlaceResult).length;
@@ -217,7 +222,7 @@ export function start() {
     if (typed) enterCategory(typed);
     else if (pickTypedHistory()) return; // a search of yours it matches, the row on top (search-history-ui.ts)
     else if (to && (first ? isPlaceResult(first) : searchState.predictions.length > 0) && (places >= 2 || google)) showPlacesOnMap();
-    else if (!to && searchState.placeCategory && places >= 2) showPlacesOnMap();
+    else if (!to && !setting && searchState.placeCategory && places >= 2) showPlacesOnMap();
     else if (to && first && isPlaceResult(first)) { closeSearch(); loadPlaceSheet().then((mod) => { if (mod) mod.showPlace(first); }); }
     else if (first) select(0);
   });
