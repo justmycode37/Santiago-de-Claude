@@ -179,7 +179,9 @@ when you are looking elsewhere); on a ride the way the track or road goes where 
 `tracking.ts`). It moves only when that changes enough to see, a few times a second at most, since every camera move
 runs the map's move handlers. Dragging the map or picking a step, direction or stop hands the camera back (a pinch
 only changes how close it follows); "Back to where you are" takes it up again, and the north button turns the map
-north up. Leaving the trip puts the map back north up and flat.
+north up. Two fingers dragged down lay the map flat, dragged up tilt it again (a drag of at least 8° of tilt; less
+springs back): the camera follows on that way, still turned the way you go, and the choice is kept on the device
+(`followFlat`) for later trips. Leaving the trip puts the map back north up and flat.
 
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 

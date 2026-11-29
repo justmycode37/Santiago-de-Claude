@@ -6,8 +6,9 @@
 // runs the map's move handlers (cards, vehicles), so it never moves frame by frame.
 //
 // Dragging the map or picking a step, a direction or a stop in the sheet hands the camera back to you; "Back to
-// where you are" takes it up again. A pinch only zooms: the camera follows on at the zoom you chose. Without a GPS
-// fix it waits and leaves the map as it is.
+// where you are" takes it up again. A pinch only zooms: the camera follows on at the zoom you chose. Two fingers
+// dragged down lay the map flat, dragged up tilt it again: the camera follows on that way, on later trips too
+// (kept on this device). Without a GPS fix it waits and leaves the map as it is.
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { gpsOn, userMarker } from './location.ts';
@@ -19,6 +20,8 @@ import { angDiff } from '../compass.ts';
 const ZOOM_WALK = 17.6, ZOOM_RIDE = 15.6;
 const PITCH = 45; // tilted, as in the introduction's demo journey: the way ahead fills the screen
 const MAX_PITCH = 60;
+const TILT_SLOP = 8; // degrees two fingers must move the tilt (16 px of drag) to change it: less is a pinch that slipped
+const FLAT_KEY = 'followFlat';
 const EVERY = 250; // ms between looks at where you are
 const DOT_AT = 0.7; // how far down the free map (between the top pill and the sheet) your dot sits
 
@@ -28,7 +31,11 @@ let lastMove = 0;
 let bearing: number | null = null; // the last bearing it turned to from something that said it
 let zoomBias = 0; // how much closer or further than its own zoom you have pinched it
 let pinching = false;
-let aim: { center: maplibregl.LngLat; bearing: number; zoom: number; ox: number; oy: number } | null = null; // where the last move goes
+let flat = false; // you laid the map flat: it follows you seen from straight above
+try { flat = localStorage.getItem(FLAT_KEY) === '1'; } catch (e) { /* tilted */ }
+let tiltFrom: number | null = null; // the tilt as two fingers began to change it
+const tilt = () => (flat ? 0 : PITCH);
+let aim: { center: maplibregl.LngLat; bearing: number; zoom: number; pitch: number; ox: number; oy: number } | null = null; // where the last move goes
 
 /** The follow camera has the map: GPS moves it, and the fits of the steps (pill.ts, sheet.ts) leave it alone. Only
  *  while the trip is on (from 30 min before it starts): a trip changed to a later time is shown, not you. */
@@ -59,7 +66,7 @@ function step(force = false) {
   if (target != null) bearing = target;
   const zoom = Math.min(19.5, Math.max(12, (onRide ? ZOOM_RIDE : ZOOM_WALK) + zoomBias));
   const center = userMarker.getLngLat(); // where the dot is drawn: on the walking route when GPS is near it
-  const [ox, oy] = dotOffset();
+  const [ox, oy] = dotOffset(), pitch = tilt();
   // Measured against where the map is going while it still glides there, else against where it is: a glide under
   // way is not started again for the same place
   const gliding = map.isMoving() && aim;
@@ -69,18 +76,18 @@ function step(force = false) {
   if (gliding) {
     const a = map.project(aim!.center), b = map.project(center);
     off = Math.hypot(a.x - b.x, a.y - b.y) > 4 || Math.hypot(aim!.ox - ox, aim!.oy - oy) > 4;
-    reframe = Math.abs(aim!.zoom - zoom) > 0.05;
+    reframe = Math.abs(aim!.zoom - zoom) > 0.05 || aim!.pitch !== pitch;
   } else {
     const at = map.project(center), w = map.getContainer().clientWidth, h = map.getContainer().clientHeight;
     off = Math.hypot(at.x - (w / 2 + ox), at.y - (h / 2 + oy)) > 4;
-    reframe = Math.abs(map.getZoom() - zoom) > 0.05 || Math.abs(map.getPitch() - PITCH) > 0.5;
+    reframe = Math.abs(map.getZoom() - zoom) > 0.05 || Math.abs(map.getPitch() - pitch) > 0.5;
   }
   if (!force && !turn && !off && !reframe) return; // nothing to see: the map stays still (and so do its handlers)
   lastMove = now;
   const to = turn || force ? (bearing ?? b0) : b0;
-  aim = { center, bearing: to, zoom, ox, oy };
+  aim = { center, bearing: to, zoom, pitch, ox, oy };
   map.easeTo({
-    center, zoom, pitch: PITCH, bearing: to, offset: [ox, oy],
+    center, zoom, pitch, bearing: to, offset: [ox, oy],
     padding: { top: 0, bottom: 0, left: 0, right: 0 }, // (the offset is from the middle of the whole map)
     duration: force ? 700 : 900, easing: (t) => t * (2 - t),
   });
@@ -91,6 +98,7 @@ export function followCam() {
   if (state === 'off') { bearing = null; zoomBias = 0; }
   state = 'on';
   map.setMaxPitch(MAX_PITCH);
+  map.touchPitch.enable();
   clearInterval(timer);
   timer = setInterval(() => step(), EVERY);
   lastMove = 0;
@@ -106,6 +114,8 @@ export function stopFollowCam() {
   const was = state;
   state = 'off';
   clearInterval(timer);
+  map.touchPitch.disable();
+  tiltFrom = null;
   if (was === 'off') return;
   flatten();
 }
@@ -138,13 +148,33 @@ export function start() {
     showNorth();
   });
   map.on('zoomstart', (e) => { if (e.originalEvent && state === 'on') pinching = true; });
+  // two fingers dragged up or down (under way only: the map is flat otherwise) tilt the map or lay it flat
+  // (the glide after the gesture starts the tilt once more: the first start is where it began)
+  map.on('pitchstart', (e) => {
+    if (!e.originalEvent || state === 'off' || tiltFrom != null) return;
+    tiltFrom = map.getPitch();
+    if (state === 'on') pinching = true;
+  });
   // the gesture is over (and the glide after it, if any)
   map.on('moveend', () => {
+    if (tiltFrom != null) {
+      // all the way one way or the other, whichever the fingers went; a slip leaves it as it was
+      const by = map.getPitch() - tiltFrom, from = tiltFrom;
+      tiltFrom = null;
+      const changed = Math.abs(by) >= TILT_SLOP;
+      if (changed) {
+        flat = by < 0;
+        try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch (e) { /* this visit only */ }
+      }
+      // (following, the next step does it; the camera yours, back to how it lay: flat after a step was picked)
+      if (state === 'paused') map.easeTo({ pitch: changed ? tilt() : from > PITCH / 2 ? PITCH : 0, duration: 300 });
+    }
     if (!pinching) return;
     pinching = false;
     const here = tripHere();
     zoomBias = map.getZoom() - (here && here.onRide ? ZOOM_RIDE : ZOOM_WALK);
     lastMove = 0; // and back to your dot at once
+    step();
   });
   map.on('rotate', showNorth);
   map.on('pitch', showNorth);
