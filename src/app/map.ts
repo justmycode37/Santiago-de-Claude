@@ -36,7 +36,7 @@ export const map = new maplibregl.Map({
   dragRotate: false,
   pitchWithRotate: false,
   touchPitch: false,
-  maxPitch: 0,
+  maxPitch: 60,
   bearingSnap: 0, // (no finger turns the map: turned nearly north by the follow camera, a gesture's end must not turn it north)
   fadeDuration: 120,
   refreshExpiredTiles: false,

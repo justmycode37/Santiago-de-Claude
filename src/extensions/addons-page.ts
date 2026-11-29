@@ -22,6 +22,10 @@ const getGroup = document.getElementById('addonsGet')!;
 const getHead = document.getElementById('addonsGetHead')!;
 const kanteNote = document.getElementById('addonsKante')!;
 
+// Keep each settings subtree intact when the catalog redraws or an add-on moves between lists.
+const preferences = new Map(Array.from(page.querySelectorAll<HTMLElement>('[data-addon-prefs]'),
+  (group) => [group.dataset.addonPrefs!, group] as const));
+
 const KANTE_WORD: Record<KanteUseState, string> = {
   on: 'this engine has it',
   missing: 'this engine doesn’t have it',
@@ -118,6 +122,8 @@ function card(x: ExtensionInfo): HTMLElement {
     acts.append(remove);
   }
   if (acts.children.length) box.append(acts);
+  const prefs = preferences.get(m.id);
+  if (prefs) box.append(prefs);
   return box;
 }
 
@@ -146,7 +152,7 @@ function render() {
   if (focusAddon) {
     const card = page.querySelector<HTMLElement>(`.addon[data-addon="${focusAddon}"]`);
     // after Get, the switch; after Remove, the Get button
-    const target = card && (card.querySelector<HTMLElement>(`[data-key="${focusKey}"]`) || card.querySelector<HTMLElement>('[data-key="switch"], [data-key="get"]'));
+    const target = focused && card?.contains(focused) ? focused : card && (card.querySelector<HTMLElement>(`[data-key="${focusKey}"]`) || card.querySelector<HTMLElement>('[data-key="switch"], [data-key="get"]'));
     if (target && target !== document.activeElement) target.focus({ preventScroll: true });
   }
 }

@@ -19,7 +19,6 @@ import { angDiff } from '../compass.ts';
 
 const ZOOM_WALK = 17.6, ZOOM_RIDE = 15.6;
 const PITCH = 45; // tilted, as in the introduction's demo journey: the way ahead fills the screen
-const MAX_PITCH = 60;
 // Degrees two fingers must move the tilt to change it (32 px of drag): less springs back. Just past the 30 px within
 // which MapLibre takes two fingers for a tap (one zoom level out), so a drag that tilts never zooms too.
 const TILT_SLOP = 16;
@@ -101,7 +100,6 @@ function step(force = false) {
 export function followCam() {
   if (state === 'off') { bearing = null; zoomBias = 0; }
   state = 'on';
-  map.setMaxPitch(MAX_PITCH);
   map.touchPitch.enable();
   clearInterval(timer);
   timer = setInterval(() => step(), EVERY);
@@ -122,12 +120,55 @@ export function stopFollowCam() {
   tilting = false;
   tiltTo = null;
   if (was === 'off') return;
-  flatten();
-}
-// North up and flat (the map is made flat: map.ts), then no tilt allowed again
-function flatten() {
-  if (!map.getBearing() && !map.getPitch()) { map.setMaxPitch(0); return; }
+  if (!map.getBearing() && !map.getPitch()) return;
   map.easeTo({ bearing: 0, pitch: 0, duration: 500 }); // (a flight started straight after takes it over: it flattens too)
+}
+
+function setFollowFlat(value: boolean) {
+  flat = value;
+  try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch { /* this visit only */ }
+}
+
+function toggleMapTilt() {
+  const layFlat = map.getPitch() > PITCH / 2;
+  if (state !== 'off') setFollowFlat(layFlat);
+  if (followCamOn()) step(true);
+  else map.easeTo({ pitch: layFlat ? 0 : PITCH, duration: 300 });
+}
+
+// MapLibre recognizes a two-finger tap for zoom-out and a single-finger double-tap for zoom-in.
+// Start its tap counter fresh on each single touch so we can use that gesture for tilt.
+function bindDoubleTapTilt() {
+  const canvas = map.getCanvas();
+  let start: Touch | null = null, startedAt = 0;
+  let previous: { x: number; y: number; at: number } | null = null;
+  const cancel = () => { start = null; previous = null; };
+  map.on('touchstart', ({ originalEvent: e }) => {
+    if (e.target !== canvas || e.touches.length !== 1) { cancel(); return; }
+    start = e.touches[0];
+    startedAt = e.timeStamp;
+    map.doubleClickZoom.disable();
+    map.doubleClickZoom.enable();
+  });
+  map.on('touchmove', ({ originalEvent: e }) => {
+    if (start && Math.hypot(e.touches[0].clientX - start.clientX, e.touches[0].clientY - start.clientY) > 10) cancel();
+  });
+  map.on('touchcancel', cancel);
+  map.on('touchend', ({ originalEvent: e }) => {
+    if (!start || e.touches.length || e.timeStamp - startedAt > 300) { cancel(); return; }
+    const { clientX: x, clientY: y } = start;
+    start = null;
+    if (previous && e.timeStamp - previous.at <= 350 && Math.hypot(x - previous.x, y - previous.y) <= 30) {
+      previous = null;
+      e.preventDefault(); // suppress the compatibility click/dblclick after the second tap
+      requestAnimationFrame(toggleMapTilt);
+    } else previous = { x, y, at: e.timeStamp };
+  });
+  map.on('dblclick', (e) => {
+    if (e.originalEvent.target !== canvas || e.originalEvent.shiftKey) return;
+    e.preventDefault();
+    requestAnimationFrame(toggleMapTilt);
+  });
 }
 
 // The north button: while the map is turned and the camera is not following you, a tap turns it north up and flat
@@ -142,6 +183,7 @@ function showNorth() {
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
+  bindDoubleTapTilt();
   // dragging the map hands the camera back (the follow camera's own moves, and other code's, have no DOM event); a
   // pinch or the wheel sets how close it follows
   // (MapLibre pans along with a pinch whose fingers' middle moves: a drag with two fingers is a pinch)
@@ -153,7 +195,7 @@ export function start() {
     showNorth();
   });
   map.on('zoomstart', (e) => { if (e.originalEvent && state === 'on') pinching = true; });
-  // two fingers dragged up or down (under way only: the map is flat otherwise) tilt the map or lay it flat
+  // two fingers dragged up or down (under way only) tilt the map or lay it flat
   // (measured from where the fingers came down: the tilt has already begun when the map says it starts; they may
   // come down again while the map still glides from the last time, which has been measured by then)
   map.on('touchstart', (e) => { if (state !== 'off' && (!tilting || tiltTo != null) && e.originalEvent.touches.length === 2) tiltFrom = map.getPitch(); });
@@ -169,8 +211,7 @@ export function start() {
     if (!tilting || tiltTo != null || !e.originalEvent) return;
     const by = map.getPitch() - tiltFrom;
     if (Math.abs(by) < TILT_SLOP - 0.01) { tiltTo = tiltFrom > PITCH / 2 ? PITCH : 0; return; }
-    flat = by < 0;
-    try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch (e) { /* this visit only */ }
+    setFollowFlat(by < 0);
     tiltTo = tilt();
   });
   // the gesture is over (and the glide after it, if any)
@@ -196,8 +237,6 @@ export function start() {
   map.on('rotate', showNorth);
   map.on('pitch', showNorth);
   map.on('moveend', showNorth);
-  // flat again once off: no tilt allowed (map.ts) when it has come down to none, not by cutting a flight short
-  map.on('moveend', () => { if (state === 'off' && map.getPitch() < 0.5 && map.getMaxPitch() > 0) map.setMaxPitch(0); });
   northBtn.addEventListener('click', () => {
     pauseFollowCam();
     map.easeTo({ bearing: 0, pitch: 0, duration: 500 });

@@ -200,6 +200,7 @@ const closeBtn = document.getElementById('settingsClose')!;
 // "Events and places": one switch per group in map-layers.ts
 const { GROUPS, GLYPHS } = MAP_LAYERS;
 const layerGroup = document.getElementById('setMapGroup')!;
+const eventLayerGroup = document.getElementById('eventLayerGroup')!;
 const layerAll = document.getElementById('setMapAll')!;
 // The switches stay folded away behind one row that says how many are on
 const layerMore = document.getElementById('setMapMore')!;
@@ -240,14 +241,14 @@ for (const g of GROUPS) {
   input.dataset.layer = g.key;
   input.setAttribute('aria-labelledby', b.id);
   row.append(ic, text, input);
-  layerGroup.append(row);
+  (g.key === 'events' ? eventLayerGroup : layerGroup).append(row);
 }
 const pricingHalfFare = document.getElementById('pricingHalfFare') as HTMLInputElement;
 const pricingClearPaused = document.getElementById('pricingClearPaused')!;
 const pricingStorageStatus = document.getElementById('pricingStorageStatus')!;
 const searchHistoryClear = document.getElementById('searchHistoryClear')!;
 const searchHistoryStatus = document.getElementById('searchHistoryStatus')!;
-const layerSwitches = [...layerGroup.querySelectorAll<HTMLInputElement>('input[data-layer]')];
+const layerSwitches = [...page.querySelectorAll<HTMLInputElement>('input[data-layer]')];
 const modeSwitches = [...page.querySelectorAll<HTMLInputElement>('input[data-mode]')];
 const slider = document.getElementById('speedSlider')!;
 const speedLabel = document.getElementById('speedName')!;
@@ -383,7 +384,7 @@ function render() {
   }
   // only the groups of the add-ons that are on (events, places); none: the row goes
   const available = new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups));
-  const shown = LAYER_KEYS.filter((k) => available.has(k));
+  const shown = LAYER_KEYS.filter((k) => k !== 'events' && available.has(k));
   for (const input of layerSwitches) {
     input.checked = !state.mapHidden.includes(input.dataset.layer as MapGroupKey);
     input.closest<HTMLElement>('.set-row')!.hidden = !available.has(input.dataset.layer as MapGroupKey);
@@ -454,6 +455,7 @@ page.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('#setMapAll')) {
     // all or none of the groups shown (those of the add-ons that are on); the others stay as they are
     const available = new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups));
+    available.delete('events');
     const anyHidden = state.mapHidden.some((k) => available.has(k));
     const others = state.mapHidden.filter((k) => !available.has(k));
     return update({ mapHidden: LAYER_KEYS.filter((k) => others.includes(k) || (!anyHidden && available.has(k))) });
