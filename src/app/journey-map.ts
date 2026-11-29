@@ -1,5 +1,8 @@
 // ---------- Journey (public transport and walks, planned by the Kante engine: src/engine-journey.ts) ----------
 import { map } from './map.ts';
+import { journeyRailParts, stepFeatures } from './journey-steps.ts';
+import { DrawnLines, railPortals, rideTunnelParts } from '../live-lines.ts';
+import type { TileLine } from '../vector-lines.ts';
 import { journey } from './state.ts';
 import type { Theme } from '../theme.ts';
 
@@ -9,7 +12,9 @@ import type { Theme } from '../theme.ts';
 export interface RouteFeatureProps {
   /** ride, walk: a line; stop: a stop of a ride; sign: where a ride is boarded; lvl: a floor change; pin: the start;
    *  wcov: a covered stretch of a walk (arcade, passage, underpass, indoors); door: the door a walk ends at. */
-  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door';
+  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal';
+  under?: boolean;
+  band?: number;
   /** The step it belongs to (its index in journeySteps). */
   step: number;
   /** Already behind you: drawn faded. */
@@ -46,27 +51,42 @@ const stepOpacity = (dim: number, on = 1): number | maplibregl.ExpressionSpecifi
 const routeOpacity = (dim: number, on = 1): maplibregl.ExpressionSpecification => ['*', ['case', ['==', ['get', 'done'], true], .35, 1], stepOpacity(dim, on)];
 
 // → { below: lines (under the map's labels), above: points and signs }
+const depthBands = [1, 2, 3, 4, 5, 6, 7, 8];
+function depthOffset(band: number, pitch: number): [number, number] {
+  return [0, band * 1.65 * Math.sin(pitch * Math.PI / 180)];
+}
 export function routeLayers(theme: Theme): RouteLayers {
   const dark = theme === 'dark';
   const casing = dark ? '#0B0D10' : '#FFFFFF';
   const zoomW = (a: number, b: number): maplibregl.ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 10, a, 17, b];
-  const kind = (k: RouteFeatureProps['kind']): maplibregl.FilterSpecification => ['==', ['get', 'kind'], k];
+  const kind = (k: RouteFeatureProps['kind']): maplibregl.ExpressionSpecification => ['==', ['get', 'kind'], k];
   // walks drawn as routed paths, and the straight lines no router found a way for (drawn dashed, without arrows)
-  const walkRouted: maplibregl.FilterSpecification = ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']]];
+  const walkRouted: maplibregl.ExpressionSpecification = ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']]];
   const walkGuess: maplibregl.FilterSpecification = ['all', ['==', ['get', 'kind'], 'walk'], ['has', 'approx']];
   const round: maplibregl.LineLayerSpecification['layout'] = { 'line-cap': 'round', 'line-join': 'round' };
   const img: maplibregl.ExpressionSpecification = ['concat', ['get', 'img'], '|' + theme];
+  const surface = (f: maplibregl.ExpressionSpecification): maplibregl.FilterSpecification => ['all', f, ['!', ['has', 'under']]];
+  const belowGround = (f: maplibregl.ExpressionSpecification): maplibregl.FilterSpecification => ['all', f, ['==', ['get', 'under'], true]];
   const fixed = { 'icon-allow-overlap': true, 'icon-ignore-placement': true };
   return {
     below: [
       { id: 'route-ride-casing', type: 'line', source: 'route', filter: kind('ride'), layout: round,
         paint: { 'line-color': casing, 'line-width': zoomW(5, 10), 'line-opacity': routeOpacity(.5) } },
-      { id: 'route-ride', type: 'line', source: 'route', filter: kind('ride'), layout: round,
+      { id: 'route-ride', type: 'line', source: 'route', filter: surface(kind('ride')), layout: round,
         paint: { 'line-color': ['get', dark ? 'dcolor' : 'color'], 'line-width': zoomW(3, 6), 'line-opacity': routeOpacity(.4) } },
+      { id: 'route-ride-tunnel', type: 'line', source: 'route', filter: belowGround(kind('ride')), layout: { 'line-join': 'round' },
+        paint: { 'line-color': ['get', dark ? 'dcolor' : 'color'], 'line-width': zoomW(3, 6), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(.32, .76) } },
+      ...depthBands.map((band): maplibregl.LineLayerSpecification => ({
+        id: 'route-depth-' + band, type: 'line', source: 'route', minzoom: 15, filter: ['==', ['get', 'band'], band], layout: round,
+        paint: { 'line-width': zoomW(4, 9), 'line-color': ['case', ['get', 'under'], dark ? '#8997A8' : '#384151', '#717784'],
+          'line-translate-anchor': 'viewport', 'line-translate-transition': { duration: 0 }, 'line-translate': depthOffset(band, map.getPitch()), 'line-opacity': routeOpacity(.15, .45) },
+      })),
       { id: 'route-walk-casing', type: 'line', source: 'route', filter: walkRouted, layout: round,
         paint: { 'line-color': WALK_EDGE, 'line-width': zoomW(5, 10.5), 'line-opacity': routeOpacity(.3, .75) } },
-      { id: 'route-walk', type: 'line', source: 'route', filter: walkRouted, layout: round,
+      { id: 'route-walk', type: 'line', source: 'route', filter: surface(walkRouted), layout: round,
         paint: { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-opacity': routeOpacity(.4) } },
+      { id: 'route-walk-tunnel', type: 'line', source: 'route', filter: belowGround(walkRouted), layout: { 'line-join': 'round' },
+        paint: { 'line-color': '#FFE199', 'line-width': zoomW(3.5, 8), 'line-dasharray': [2.5, .85], 'line-opacity': routeOpacity(.4) } },
       // no walking route found: a straight line, dashed, so it does not look like a path to follow
       { id: 'route-walk-approx', type: 'line', source: 'route', filter: walkGuess,
         paint: { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-dasharray': [1, 1.2], 'line-opacity': routeOpacity(.4) } },
@@ -84,9 +104,11 @@ export function routeLayers(theme: Theme): RouteLayers {
         paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, ['case', ['get', 'end'], 3, 0], 13, ['case', ['get', 'end'], 5, 2.5], 17, ['case', ['get', 'end'], 7, 4.5]],
                  'circle-color': casing, 'circle-stroke-color': ['get', dark ? 'dcolor' : 'color'], 'circle-stroke-width': ['case', ['get', 'end'], 3, 2],
                  'circle-opacity': routeOpacity(.4), 'circle-stroke-opacity': routeOpacity(.4) } },
+      { id: 'route-portals', type: 'symbol', source: 'route', filter: kind('portal'), minzoom: 14,
+        layout: { 'icon-image': img, 'icon-padding': 2 }, paint: { 'icon-opacity': routeOpacity(.4) } },
       // where the walk changes floor: which way, and to which level
       { id: 'route-lvl', type: 'symbol', source: 'route', filter: kind('lvl'), minzoom: 16,
-        layout: { ...fixed, 'icon-image': img, 'icon-anchor': 'left', 'icon-offset': [8, 0] } },
+        layout: { 'icon-image': img, 'icon-padding': 3, 'icon-anchor': 'left', 'icon-offset': [5, 0] }, paint: { 'icon-opacity': routeOpacity(.4) } },
       { id: 'route-pins', type: 'symbol', source: 'route', filter: kind('pin'), layout: { ...fixed, 'icon-image': img } },
       // the door the walk ends at
       { id: 'route-door', type: 'circle', source: 'route', filter: kind('door'), minzoom: 15,
@@ -102,6 +124,10 @@ export function routeLayers(theme: Theme): RouteLayers {
 
 export function refreshRouteHighlight() {
   if (!map.getLayer('route-ride')) return;
+  for (const band of depthBands) map.setPaintProperty('route-depth-' + band, 'line-opacity', routeOpacity(.15, .45));
+  map.setPaintProperty('route-ride-tunnel', 'line-opacity', routeOpacity(.32, .76));
+  map.setPaintProperty('route-walk-tunnel', 'line-opacity', routeOpacity(.4));
+  for (const id of ['route-lvl', 'route-portals']) map.setPaintProperty(id, 'icon-opacity', routeOpacity(.4));
   map.setPaintProperty('route-ride-casing', 'line-opacity', routeOpacity(.5));
   map.setPaintProperty('route-ride', 'line-opacity', routeOpacity(.4));
   map.setPaintProperty('route-walk-casing', 'line-opacity', routeOpacity(.3, .75));
@@ -115,7 +141,150 @@ export function refreshRouteHighlight() {
   map.setPaintProperty('route-stops', 'circle-stroke-opacity', routeOpacity(.4));
 }
 
+// The selected ride reads the transportation tiles already in the map, even with live vehicles off.
+const base = 'base_v1.0.0';
+// (by the engine's own mode: a category the page does not know, "RJ", still runs on rails)
+const RAIL_MODES = new Set<KanteMode>(['rail', 'rack', 'tram', 'metro', 'funicular']);
+let listening = false, active = false, hasDepth = false, timer = 0;
+function railPaths() {
+  return journey.steps.flatMap(st => st.type === 'ride' && st.path !== st.stops && st.s.legs.some(l => RAIL_MODES.has(l.line.mode)) ? [st.path] : []);
+}
+type Parts = ReturnType<typeof rideTunnelParts>;
+type Box = number[];
+type Chunk = { path: LngLat[]; box: Box; coverage: string; parts: Parts; startsAtPortal: boolean };
+const chunks = new WeakMap<LngLat[], Chunk[]>();
+// Keep matching local to the new tiles even on a ride across the country.
+function chunksOf(path: LngLat[]) {
+  let list = chunks.get(path);
+  if (list) return list;
+  list = [];
+  for (let a = 0; a < path.length - 1;) {
+    let b = a + 1;
+    while (b + 1 < path.length && b - a < 64 && Math.abs(path[b][0] - path[a][0]) < .01
+      && Math.abs(path[b][1] - path[a][1]) < .008) b++;
+    const pts = path.slice(a, b + 1), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    list.push({ path: pts, box: [Math.min(...xs) - .00015, Math.min(...ys) - .0001,
+      Math.max(...xs) + .00015, Math.max(...ys) + .0001], coverage: '', parts: [], startsAtPortal: false });
+    a = b;
+  }
+  chunks.set(path, list);
+  return list;
+}
+
+type BaseTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
+const tracksByTile = new WeakMap<BaseTile, { lines: TileLine[]; index: DrawnLines }>();
+function tileTracks(tile: BaseTile) {
+  let tracks = tracksByTile.get(tile);
+  if (tracks) return tracks;
+  const features: maplibregl.GeoJSONFeature[] = [];
+  tile.querySourceFeatures(features, { sourceLayer: 'transportation', filter: ['in', 'class', 'rail', 'transit'],
+    worldCoordinateHelper: map.style.projection!.worldCoordinateHelper });
+  const lines = features.flatMap(f => {
+    const g = f.geometry, parts = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
+    return parts.map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', oneway: false, pts: coords as LngLat[] }));
+  });
+  const index = new DrawnLines();
+  index.add(tile.tileID.canonical.key, lines);
+  tracks = { lines, index };
+  tracksByTile.set(tile, tracks);
+  return tracks;
+}
+function loadedRails() {
+  const manager = map.getZoom() >= 14 && map.style.tileManagers[base];
+  if (!manager || !map.style.projection) return [];
+  const seen = new Set<string>();
+  return manager.getRenderableIds().flatMap(id => {
+    const tile = manager.getTileByID(id);
+    if (!tile) return [];
+    const { key, x, y, z } = tile.tileID.canonical;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const n = 2 ** z, lon = (i: number) => i / n * 360 - 180;
+    const lat = (i: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * i / n))) * 180 / Math.PI;
+    return [{ key, tile, box: [lon(x), lat(y + 1), lon(x + 1), lat(y)] }];
+  });
+}
+const intersects = (a: Box, b: Box) => a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1];
+let lastPaths: LngLat[][] = [], lastCoverage = '', lastManager: unknown;
+function refreshRails() {
+  if (!active || timer || !railPaths().length) return;
+  timer = window.setTimeout(() => {
+    if (window.requestIdleCallback) window.requestIdleCallback(matchLoadedRails, { timeout: 500 });
+    else matchLoadedRails();
+  }, 1000);
+}
+function matchLoadedRails() {
+  timer = 0;
+  const paths = railPaths();
+  if (!active || !paths.length) return;
+  const manager = map.style.tileManagers[base];
+  const tiles = loadedRails().sort((a, b) => a.key.localeCompare(b.key));
+  const coverage = tiles.map(t => t.key).join(',');
+  const styleChanged = lastManager !== manager;
+  if (styleChanged) for (const path of paths) chunks.delete(path);
+  else if (coverage === lastCoverage && paths.length === lastPaths.length && paths.every((p, i) => p === lastPaths[i])) return;
+  if (!styleChanged) paths.forEach((path, i) => {
+    const old = lastPaths[i], cached = old && chunks.get(old);
+    if (cached && !chunks.has(path) && path.length === old.length &&
+      path.every((p, j) => p[0] === old[j][0] && p[1] === old[j][1])) chunks.set(path, cached);
+  });
+  lastManager = manager; lastPaths = paths; lastCoverage = coverage;
+  let changed = false;
+  const indexes = new Map<string, { rails: Pick<DrawnLines, 'covers' | 'near'>; portals: LngLat[]; hasTracks: boolean }>();
+  for (const path of paths) {
+    const list = chunksOf(path);
+    let dirty = styleChanged || !journeyRailParts.has(path);
+    for (const c of list) {
+      const local = tiles.filter(t => intersects(t.box, c.box)), key = local.map(t => t.key).join(',');
+      if (key === c.coverage) continue;
+      c.coverage = key;
+      let index = indexes.get(key);
+      if (!index) {
+        const tiles = local.map(t => tileTracks(t.tile));
+        const rails: Pick<DrawnLines, 'covers' | 'near'> = {
+          covers: () => false, // route matching only uses the flags, not the completeness estimate
+          near: (p, visit) => { for (const t of tiles) t.index.near(p, visit); },
+        };
+        index = { rails, hasTracks: tiles.some(t => t.index.size), portals: railPortals(tiles.flatMap(t => t.lines)) };
+        indexes.set(key, index);
+      }
+      const parts = index.hasTracks ? rideTunnelParts(c.path, index.rails, c.box, index.portals) : [];
+      const start = c.path[0], east = 111320 * Math.cos(start[1] * Math.PI / 180);
+      const startsAtPortal = index.portals.some(p => Math.hypot((p[0] - start[0]) * east, (p[1] - start[1]) * 111320) < 9);
+      if (startsAtPortal !== c.startsAtPortal) { c.startsAtPortal = startsAtPortal; dirty = true; }
+      const tunnels = parts.some(p => p.under) ? parts : [];
+      if (JSON.stringify(c.parts) !== JSON.stringify(tunnels)) { c.parts = tunnels; dirty = true; }
+    }
+    if (!dirty) continue;
+    const parts: Parts = [];
+    for (const c of list) for (const p of c.parts.length ? c.parts : [{ coords: c.path, under: false, portal: false }]) {
+      const prev = parts.at(-1);
+      if (prev && prev.under === p.under) prev.coords.push(...p.coords.slice(1));
+      else parts.push({ ...p, coords: [...p.coords], portal: p.portal || (!!prev && p.coords[0][0] === c.path[0][0] &&
+        p.coords[0][1] === c.path[0][1] && c.startsAtPortal) });
+    }
+    const previous = journeyRailParts.get(path);
+    if ((parts.some(p => p.under) || previous?.some(p => p.under)) &&
+      JSON.stringify(parts) !== JSON.stringify(previous)) changed = true;
+    journeyRailParts.set(path, parts);
+  }
+  if (changed) setRoute(stepFeatures(journey.steps));
+}
+function syncDepth() {
+  for (const band of depthBands) map.setPaintProperty('route-depth-' + band, 'line-translate', depthOffset(band, map.getPitch()));
+}
 export function setRoute(features: RouteFeature[]) {
+  active = features.length > 0;
+  const depth = features.some(f => f.properties.band);
+  if (depth && !hasDepth && map.getLayer('route-depth-1')) syncDepth();
+  hasDepth = depth;
+  if (!listening) {
+    listening = true;
+    map.on('moveend', refreshRails);
+    map.on('sourcedata', e => { if (e.sourceId === base && (e.tile || e.sourceDataType === 'content')) refreshRails(); });
+    map.on('pitch', () => { if (hasDepth && map.getLayer('route-depth-1')) syncDepth(); });
+  }
+  if (features.length && railPaths().some(path => !journeyRailParts.has(path))) refreshRails();
   ROUTE_FC.features = features;
   const src = map.getSource<maplibregl.GeoJSONSource>('route');
   if (src) src.setData(ROUTE_FC);

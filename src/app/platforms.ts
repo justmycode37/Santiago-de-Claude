@@ -61,6 +61,8 @@ export function platformKey(p: string | number | null | undefined) {
   return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
 }
 
+/** The small indexes the live canvas needs after the packed stop table has been released. */
+export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 function indexPlatforms(data: PlatformData | undefined) {
   if (!data || !data.stops) return;
   const features: GeoJSON.Feature<GeoJSON.Point, PlatformDotProps>[] = [];
@@ -75,6 +77,7 @@ function indexPlatforms(data: PlatformData | undefined) {
   }
   PLATFORM_FC.features = features;
   showPlatformsIfNeeded();
+  platformDetail = { sectors: data.sectors, tramMarks: data.tramMarks };
   delete window.PLATFORM_DATA;
 }
 

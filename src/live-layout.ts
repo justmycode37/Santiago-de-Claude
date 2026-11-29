@@ -9,17 +9,65 @@ import { KANTE_LIVE } from './live.ts';
 import type { KanteShownVehicle, KanteVehicleHop } from './live.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
-export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean }
-// Swiss trams 36–43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
+export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
+// Swiss trams 36â€“43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
 // regional trains about 100 m (FLIRT, KISS in pairs), long-distance ones 300 m in coaches of 25 m
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/;
 const repeat = (n: number, len: number) => Array.from({ length: n }, () => len);
 const makes = new Map<string, Make>();
 export function makeOf(line: Partial<KanteLine>): Make {
-  const key = line.mode + '|' + (line.category || '') + '|' + (line.operator || '');
+  const key = line.mode + '|' + (line.category || '') + '|' + (line.operator || '') + '|' + (line.name || '');
   let m = makes.get(key);
-  if (!m) { m = makeOfLine(line); if (makes.size > 500) makes.clear(); makes.set(key, m); }
+  if (!m) { m = fleet(line) || makeOfLine(line); if (makes.size > 500) makes.clear(); makes.set(key, m); }
   return m;
+}
+// Dimensions are from end to articulation centre. Reserve half the drawn bellows on each side of a joint.
+function articulated(spans: number[], width: number, cabs: 1 | 2, doors?: number[]): Make {
+  const gap = 0.4, last = spans.length - 1;
+  return { parts: spans.map((s, i) => s - (i > 0 ? gap / 2 : 0) - (i < last ? gap / 2 : 0)),
+    width, cabs, gap, rail: true, road: false, doors };
+}
+function fleet(line: Partial<KanteLine>): Make | null {
+  const op = line.operator || '', name = (line.name || '').trim().toUpperCase();
+  if (line.mode !== 'bus' && /région lausannoise/i.test(op)) {
+    // https://www.t-l.ch/app/uploads/2023/03/Caracteristiques_essentielles_ligne_m1.pdf (one unit)
+    if (name === 'M1') return articulated([15.5, 15.5], 2.65, 2);
+    // https://www.vd.ch/fileadmin/user_upload/rag/2005/RAG2005_6_DINF.pdf
+    if (name === 'M2') return articulated([15, 15], 2.5, 2);
+  }
+  if (line.mode !== 'tram') return null;
+  // BVB sheets 09.01.04/05, 09.03.01 and door centres from 04.01:
+  // https://www.bvb.ch/wp-content/bvb/Dokumente/Infrastruktur/Projektierungsrichtlinie_Stand_Januar_2026.pdf
+  if (/basler verkehrs-?betriebe|^BVB$/i.test(op)) {
+    // https://www.bvb.ch/wp-content/bvb/Dokumente/Medienmitteilungen/2016/20161104_Start_Fahrgastbetrieb_erster_kurzer_Flexity.pdf
+    if (name === '15' || name === '16') return articulated([6.89, 6.62, 4.61, 6.62, 6.89], 2.3, 1, [2.08, 8.49, 11.91, 19.72, 23.14, 29.55]);
+    return articulated([6.89, 6.62, 4.61, 6.62, 4.61, 6.62, 6.89], 2.3, 1, [2.08, 8.49, 11.91, 19.72, 23.14, 30.95, 34.37, 40.78]);
+  }
+  // https://www.blt.ch/unternehmen/fahrzeuge/schienenfahrzeuge (38 Tango)
+  if (/baselland transport|^BLT$/i.test(op)) {
+    // Line 19, one unit (can also run coupled). Joints scaled from Stadler's elevation:
+    // https://www.stadlerrail.com/api/docs/x/8e7747aa94/tramlink_blt_de.pdf
+    if (name === '19') return articulated([7.5, 6.74, 4.5, 6.7, 4.5, 6.74, 7.5], 2.4, 2);
+    return articulated([10.155, 4.5, 7.79, 7.79, 4.5, 10.155], 2.3, 1);
+  }
+  // https://www.tpg.ch/sites/default/files/2023-06/TPG_Directives_techniques_Chapitre_02_2022.pdf (2.2, Tango)
+  if (/transports publics genevois|^TPG$/i.test(op)) return articulated([10.044, 4.278, 7.678, 7.678, 4.278, 10.044], 2.3, 2);
+  // Bern and Zürich: joint centres scaled from the side elevations to the dimensioned overall length.
+  // Siemens drawing HTS 9066/109, Combino Bern XL (back to front), and Stadler's drawing below.
+  // https://www.bernmobil.ch/de/fahrzeugpark/trams/siemens-combino-tram-xl
+  // https://www.bernmobil.ch/de/einfuehrung-tramlink-auf-der-linie-6
+  // https://www.stadlerrail.com/api/docs/x/c62c653679/tramlink_bern-mobil_en.pdf
+  if (/bernmobil|städtische verkehrsbetriebe bern/i.test(op)) return name === '6'
+    ? articulated([7.35, 6.82, 4.65, 4.86, 4.70, 6.82, 7.30], 2.3, 2)
+    : articulated([6.45, 7.28, 4.14, 5.73, 4.14, 7.28, 6.43], 2.3, 1, [2.2, 8.5, 11.8, 20.7, 29.0, 33.0, 38.7]);
+  // VBZ's planned Flexity lines; joint dimensions and door centres (the latter scaled from the elevation):
+  // https://www.stadt-zuerich.ch/vbz/de/die-vbz/medien/medienmitteilungen/2020/01/linieneinsatz-flexity-zuerich-festgelegt.html
+  // https://www.stadt-zuerich.ch/content/dam/vbz/de/die-vbz/fahrzeuge/trams/2023-flexity-zuerich-fact-sheet-de.pdf
+  if (/^(verkehrsbetriebe zürich( info\+)?|VBZ)$/i.test(op) && /^(2|4|7|11|13|14|17)$/.test(name))
+    return articulated([7.19, 6.42, 4.61, 6.42, 4.61, 6.42, 7.19], 2.4, 1, [2.3, 8.8, 11.9, 19.8, 23.1, 30.9, 34.1, 40.6]);
+  // https://www.sob.ch/services/im-service-zentrum/sob-flotte/spezialfahrzeuge/niederflurtram-sob-cobra
+  if (/^(verkehrsbetriebe (zürich( info\+)?|glattal)|VBZ|VBG)$/i.test(op)) return articulated([8.85, 6.00, 6.35, 5.95, 8.85], 2.4, 1);
+  return null;
 }
 function makeOfLine(line: Partial<KanteLine>): Make {
   const cat = (line.category || '').toUpperCase();
@@ -61,18 +109,18 @@ function at(pts: LngLat[], cum: number[], m: number): LngLat {
 }
 
 const LANE_SIDE_M = 1.5; // two going the same way less than this apart across: the same track or lane
-const SAME_WAY = 0.9; // …and facing the same way (cos)
+const SAME_WAY = 0.9; // â€¦and facing the same way (cos)
 const ROOM_M = 2; // the room kept between one and the one in front
 const MOVE_UP = 6; // m/s: how fast one kept back moves up once there is room (on top of its own pace) at most
-const GLIDE_UP_S = 3; // …closing what it is behind in about this many seconds
+const GLIDE_UP_S = 3; // â€¦closing what it is behind in about this many seconds
 const LOOK_M = 60; // how far ahead the one in front is looked for (it is braked for in good time)
-const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/s²: how it slows down for the one in front and moves up again
+const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/sÂ²: how it slows down for the one in front and moves up again
 
 /** The vehicles' layout: what is shown of each, kept from frame to frame. */
 export class VehicleLayout<V extends LayoutVehicle> {
   readonly shown = new Map<string, KanteShownVehicle<V>>();
   /** How far each is held back (m) and where it was (to tell how far it has gone since). */
-  private held = new Map<string, { back: number; ll: LngLat; u: number }>();
+  private held = new Map<string, { back: number; ll: LngLat; u: number; inset: number }>();
   /** Which of two is in front, by pair ("a|b" with a < b): the one in front's key. */
   private order = new Map<string, string>();
   private lastMs = NaN;
@@ -103,7 +151,7 @@ export class VehicleLayout<V extends LayoutVehicle> {
     const dt = Number.isFinite(this.lastMs) ? Math.max(0, Math.min(1, (ms - this.lastMs) / 1000)) : 0;
     this.lastMs = ms;
     // (those `drawn` calls 'near': laid out with the others, not drawn: kept apart from them before they come into view)
-    const out: (Placed<V> & { len: number; body: LngLat[] | null; dir: [number, number]; c: LngLat; near: boolean })[] = [];
+    const out: (Placed<V> & { len: number; inset: number; body: LngLat[] | null; dir: [number, number]; c: LngLat; near: boolean })[] = [];
     let lat = 0;
     list.forEach((v, i) => {
       const k = VehicleLayout.key(v), s = this.shown.get(k);
@@ -117,8 +165,10 @@ export class VehicleLayout<V extends LayoutVehicle> {
         const p = body[0], q = body[body.length - 1], kx = kxAt(p[1]), dx = (q[0] - p[0]) * kx, dy = (q[1] - p[1]) * KY, l = Math.hypot(dx, dy);
         if (l > 0) dir = [dx / l, dy / l];
       }
+      const inset = KANTE_LIVE.stopInset(s.rec, s.f, len);
+      const centre = inset ? KANTE_LIVE.bodyAt(s.rec, s.f, 0, s.prev, inset)?.[0] || s.ll : s.ll;
       lat = s.ll[1];
-      out.push({ i, k, v, s, make, cars: null, tunnel: [], len, body, dir, c: s.ll, near: d === 'near' });
+      out.push({ i, k, v, s, make, cars: null, tunnel: [], len, inset, body, dir, c: centre, near: d === 'near' });
     });
     // two on the same track or in the same lane, the same way: the one behind behind the other's tail (by cells as
     // large as the longest of them: only those near enough to touch are compared)
@@ -202,7 +252,8 @@ export class VehicleLayout<V extends LayoutVehicle> {
       let back: number, u: number;
       if (!h) { back = fresh.get(P.k) || 0; u = P.s.v || 0; } else {
         // (its vehicle's own speed as shown: where its point is drawn can step a little where a hop ends)
-        const v = P.s.v || 0, gone = v * dt;
+        const gone = Math.max(0, (P.s.v || 0) * dt + h.inset - P.inset);
+        const v = dt > 0 ? gone / dt : P.s.v || 0;
         // what it may go: up to its own place (and its speed), not into the one ahead (its speed, and what it can
         // still brake for in the room left)
         // (braking for it at a little less than it can, so it stops in time though it starts braking a frame late)
@@ -213,7 +264,7 @@ export class VehicleLayout<V extends LayoutVehicle> {
         back = Math.max(0, h.back + gone - u * dt);
         if (back === 0) u = v;
       }
-      this.held.set(P.k, { back, ll: P.c, u });
+      this.held.set(P.k, { back, ll: P.c, u, inset: P.inset });
       if (P.near) continue;
       const body = back > 0.01 ? KANTE_LIVE.bodyAt(P.s.rec, P.s.f, P.len, P.s.prev, back) : P.body;
       P.cars = body && body.length > 1 ? cut(body, P.make, P.len) : null;
@@ -247,7 +298,7 @@ function throughStop(A: Through, B: Through): [number, number] | null {
   }
   return null;
 }
-type Through = { s: KanteShownVehicle<LayoutVehicle>; make: Make };
+type Through = { s: KanteShownVehicle<LayoutVehicle>; make: Make; inset: number };
 const llKey = (p: LngLat) => p[0] + ',' + p[1];
 function stopOf(P: Through, end: 'to' | 'from'): string | null {
   if (!P.make.rail && !P.make.road) return null;
@@ -255,9 +306,9 @@ function stopOf(P: Through, end: 'to' | 'from'): string | null {
 }
 function alongFrom(P: Through, key: string): number | null {
   const r = P.s.rec, standing = r.from[0] === r.to[0] && r.from[1] === r.to[1];
-  if (standing) return llKey(r.from) === key ? 0 : null;
-  if (llKey(r.to) === key) return -(1 - P.s.f) * KANTE_LIVE.wayLenM(r);
-  if (llKey(r.from) === key) return P.s.f * KANTE_LIVE.wayLenM(r);
+  if (standing) return llKey(r.from) === key ? -P.inset : null;
+  if (llKey(r.to) === key) return -(1 - P.s.f) * KANTE_LIVE.wayLenM(r) - P.inset;
+  if (llKey(r.from) === key) return P.s.f * KANTE_LIVE.wayLenM(r) - P.inset;
   return null;
 }
 /** A body (its stretch of way, back to front) cut into its carriages: each straight from its back to its front. */

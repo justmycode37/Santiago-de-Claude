@@ -136,7 +136,10 @@ engine's stations (7.5 k of 53.8 k pairs). Since format v3 the script keys each 
 21.9 → **10.2 s**. The engine finds 48,810 of the 48,830 hop pairs and 46,175 dwell pairs. Files: 0.38 MB (hop) and
 0.33 MB (dwell) gzipped. The engine uses the dwell profile only for buses, trams and other non-rail vehicles.
 
-## Recommendation
+For the later station-keyed hourly replay and the profiles now used by the engine, see
+[How close that puts it](../../kante/docs/LIVE-API.md#how-close-that-puts-it).
+
+## Original recommendation
 
 Worth building, in a deliberately small form: ship a **per-(A,B) median hop duration** (no hour/day-type buckets; ~0.5 MB
 gz, rebuilt weekly from the last ~2 weeks of Ist-Daten) and use it instead of the scheduled duration whenever A's

@@ -12,6 +12,8 @@ type PlatformDataEdge = [lonE5: number, latE5: number, ref?: string, bearing?: n
 /** A stop: its name, how it is served, its edges. */
 type PlatformDataStop = [name: string, mode: PlatformModeCode, edges: PlatformDataEdge[]];
 interface PlatformData {
+  tramMarks?: Record<string, Record<string, [lonE5: number, latE5: number]>>;
+  sectors?: Record<string, [uic: string, ref: string, points: [string, number, number][]]>;
   /** The day the file was built, "2026-11-21". */
   date: string;
   /** By UIC number ("8507000"). */
