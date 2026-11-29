@@ -22,7 +22,6 @@
   <!-- MapLibre for the map: the page's script imports it from this address (scripts/build.mts, the version in
        package.json); fetched straight away. The build checks that this and the stylesheet are of that version. -->
   <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs" crossorigin />
-  <link rel="stylesheet" href="pricing.css" />
   <link rel="stylesheet" href="ticket-pricing.css" />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" />
   <!-- build: src/inline/theme.ts -->
@@ -139,6 +138,8 @@
     .menu.open .menu-item[data-slot="1"] { transform: translateY(54px) scale(1); }
     .menu.open .menu-item[data-slot="2"] { transform: translateY(108px) scale(1); transition-delay: .02s; }
     .menu.open .menu-item[data-slot="3"] { transform: translateY(162px) scale(1); transition-delay: .04s; }
+    .menu.open .menu-item[data-slot="4"] { transform: translateY(216px) scale(1); transition-delay: .06s; }
+    .menu-item[hidden] { display: none; }
     /* What each button is, beside it (the icons alone do not say) */
     .menu-label {
       position: absolute; right: calc(100% + 8px); top: 50%; transform: translateY(-50%);
@@ -1437,6 +1438,7 @@
     .set-link:active { opacity: .55; }
     .set-link:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; border-radius: 4px; }
     .set-row { display: flex; align-items: center; gap: 14px; min-height: 60px; padding: 10px 16px; cursor: pointer; }
+    .set-page [hidden] { display: none !important; } /* rows and buttons hidden by the page or an add-on (.set-row would show them) */
     .set-row:has(.switch:disabled) { cursor: default; }
     .set-ic { flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--c); color: var(--f, #fff); display: grid; place-items: center; }
     .set-ic svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
@@ -1568,6 +1570,27 @@
     .lang-find input { width: 100%; height: 40px; padding: 0 12px 0 38px; border: 0; border-radius: 12px; background: var(--sp-fill); color: var(--bar-text); font: inherit; font-size: 17px; outline: none; -webkit-appearance: none; appearance: none; }
     .lang-find input::placeholder { color: var(--bar-secondary); }
     .lang-find input:focus-visible { box-shadow: 0 0 0 2px var(--user-blue); }
+    /* Where add-ons put their parts of the Settings page (src/extensions/slots.ts 'settings.parts'): not a box of its own */
+    .ext-slot { display: contents; }
+    /* Settings › Add-ons (src/extensions/addons-page.ts): one card per add-on */
+    .addon { padding: 14px 16px; }
+    .addon + .addon { border-top: .5px solid var(--hair); }
+    .addon-top { display: flex; align-items: center; gap: 14px; }
+    .addon-top .set-text b { font-weight: 600; }
+    .addon-get { flex: none; min-width: 72px; height: 32px; padding: 0 14px; border: 0; border-radius: 16px; background: var(--sp-fill); color: var(--accent-ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .addon-get:disabled { opacity: .5; cursor: default; }
+    .addon-get:focus-visible, .addon-act:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
+    .addon-get.busy { color: var(--bar-secondary); }
+    .addon-about { margin: 10px 0 0 46px; font-size: 14px; line-height: 1.4; color: var(--bar-text); }
+    .addon-kante { margin: 8px 0 0 46px; padding: 0; list-style: none; font-size: 13px; line-height: 1.4; color: var(--bar-secondary); }
+    .addon-kante li::before { content: "● "; color: var(--k, var(--bar-secondary)); }
+    .addon-kante li[data-state="on"] { --k: #30a46c; }
+    .addon-kante li[data-state="missing"], .addon-kante li[data-state="off"] { --k: #e5484d; }
+    .addon-note { margin: 8px 0 0 46px; font-size: 13px; line-height: 1.4; color: var(--bar-secondary); }
+    .addon-note.bad { color: #e5484d; }
+    .addon-acts { display: flex; gap: 18px; margin: 8px 0 0 46px; }
+    .addon-act { padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: 15px; cursor: pointer; }
+    .addon-act:active, .addon-get:active { opacity: .55; }
     .lang-row { min-height: 56px; }
     .lang-row + .lang-row { position: relative; }
     .lang-row + .lang-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--hair); }
@@ -1656,7 +1679,8 @@
         <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
       </svg>
     </button>
-    <button class="fab menu-item" id="eventsBtn" data-slot="1" type="button" aria-label="Show events and places" aria-pressed="false" tabindex="-1">
+    <!-- Shows or hides what the add-ons draw on the map (app/overlays.ts); there while one of them is on -->
+    <button class="fab menu-item" id="eventsBtn" type="button" aria-label="Show events and places" aria-pressed="false" tabindex="-1" hidden>
       <span class="menu-label" aria-hidden="true">Events and places</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
@@ -1664,14 +1688,20 @@
         <path d="M8 14.5h.01M12 14.5h.01M16 14.5h.01" stroke-width="3.2" />
       </svg>
     </button>
-    <button class="fab menu-item" id="settingsBtn" data-slot="2" type="button" aria-label="Settings" aria-haspopup="dialog" tabindex="-1">
+    <button class="fab menu-item" id="addonsBtn" type="button" aria-label="Add-ons" aria-haspopup="dialog" tabindex="-1">
+      <span class="menu-label" aria-hidden="true">Add-ons</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M10 3.5h4v2.5a2 2 0 1 0 4 0V3.5h2.5v6h-2.5a2 2 0 1 0 0 4h2.5v7h-7v-2.5a2 2 0 1 0-4 0v2.5h-6v-7H6a2 2 0 1 0 0-4H3.5v-6H10z" />
+      </svg>
+    </button>
+    <button class="fab menu-item" id="settingsBtn" type="button" aria-label="Settings" aria-haspopup="dialog" tabindex="-1">
       <span class="menu-label" aria-hidden="true">Settings</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
         <circle cx="12" cy="12" r="3" />
       </svg>
     </button>
-    <button class="fab menu-item" id="viewsBtn" data-slot="3" type="button" aria-label="Views" aria-expanded="false" aria-controls="viewPick" tabindex="-1">
+    <button class="fab menu-item" id="viewsBtn" type="button" aria-label="Views" aria-expanded="false" aria-controls="viewPick" tabindex="-1">
       <span class="menu-label" aria-hidden="true">Views</span>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z" />
@@ -1758,6 +1788,12 @@
           <span class="set-value" id="setLangVal" translate="no">English</span>
           <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
         </button>
+        <button class="set-row set-nav set-line" id="setAddonsBtn" type="button" aria-haspopup="dialog">
+          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 3.5h4v2.5a2 2 0 1 0 4 0V3.5h2.5v6h-2.5a2 2 0 1 0 0 4h2.5v7h-7v-2.5a2 2 0 1 0-4 0v2.5h-6v-7H6a2 2 0 1 0 0-4H3.5v-6H10z" /></svg></span>
+          <span class="set-text"><b>Add-ons</b><small>3D stations, AR, events, places, fares</small></span>
+          <span class="set-value" id="setAddonsVal"></span>
+          <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
       </div>
 
       <h2 class="set-head" id="pricingHeading">Tickets and travelcards</h2>
@@ -1767,15 +1803,8 @@
           <span class="set-text"><b id="halfFareTitle">I have a Half Fare Travelcard</b><small id="halfFareHelp">Show reduced prices on journeys.</small></span>
           <input class="switch" type="checkbox" role="switch" id="pricingHalfFare" aria-labelledby="halfFareTitle" aria-describedby="halfFareHelp" />
         </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 7v2m0 3v1m0 3v1" /></svg></span>
-          <span class="set-text"><b id="pricingToggleTitle">Trip history</b><small id="pricingToggleHelp">Save rides you confirm on this device for fare suggestions.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="fareTracking" aria-labelledby="pricingToggleTitle" aria-describedby="pricingToggleHelp" />
-        </label>
-        <button class="set-row set-nav" id="pricingSuggestions" type="button" aria-haspopup="dialog" hidden>
-          <span class="set-text"><b>Fare suggestions</b><small id="pricingSummary"></small></span>
-          <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-        </button>
+        <!-- the fare optimizer add-on's rows: Trip history, Fare suggestions -->
+        <div class="ext-slot" data-ext-slot="settings.tickets"></div>
         <button class="set-reset" id="pricingClearPaused" type="button" hidden>Clear saved trips</button>
       </div>
       <p class="set-foot" id="pricingStorageStatus" role="status" hidden></p>
@@ -1921,11 +1950,8 @@
           <span class="set-text"><b id="setVehiclesT">Live vehicles</b><small id="setVehiclesD">Buses, trams and trains near you when you zoom in. Based on stop times, not GPS.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="liveVehicles" aria-labelledby="setVehiclesT" aria-describedby="setVehiclesD" />
         </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="2.5" /></svg></span>
-          <span class="set-text"><b id="setFirstPersonT">First-person walk-through</b><small id="setFirstPersonD">In the 3D station view, a button to walk the way at eye height.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="firstPerson" aria-labelledby="setFirstPersonT" aria-describedby="setFirstPersonD" />
-        </label>
+        <!-- the add-ons' rows (the 3D view's first-person walk-through) -->
+        <div class="ext-slot" data-ext-slot="settings.map"></div>
         <button class="set-row set-nav set-more" id="setMapMore" type="button" aria-expanded="false" aria-controls="setMapBox">
           <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></span>
           <span class="set-text"><b id="setLayersT">Events and places</b></span>
@@ -1939,39 +1965,21 @@
           <button class="set-link" id="setMapAll" type="button">Hide all</button>
         </div>
         <div class="set-group" id="setMapGroup" role="group" aria-labelledby="setLayersHead"></div>
-        <p class="set-foot">Use “Events and places” in the ••• menu to show or hide what you switch on here. Places are mapped across Switzerland.</p>
+        <p class="set-foot">Use the ••• menu’s button to show or hide what you switch on here. Places are mapped across Switzerland.</p>
         <p class="set-foot">Sources, merged and shortened by us: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
       </div>
 
-      <h2 class="set-head" id="setEventsHead">Events for you</h2>
-      <div class="set-group" role="group" aria-labelledby="setEventsHead">
+      <h2 class="set-head" id="setAboutHead">About you</h2>
+      <div class="set-group" role="group" aria-labelledby="setAboutHead">
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" /></svg></span>
-          <span class="set-text"><b id="setNewcomerT">New to Switzerland</b><small id="setNewcomerD">Language courses and migration offices as search categories.</small></span>
+          <span class="set-text"><b id="setNewcomerT">New to Switzerland</b><small id="setNewcomerD">Migration offices first in the search, and language courses with the Events add-on.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="newcomer" aria-labelledby="setNewcomerT" aria-describedby="setNewcomerD" />
         </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" /></svg></span>
-          <span class="set-text"><b id="setVisionT">Blind or low vision</b><small id="setVisionD">Events and groups for blind and low-vision people.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="lowVision" aria-labelledby="setVisionT" aria-describedby="setVisionD" />
-        </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--tang)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3v7a2 2 0 0 0 4 0V3M9 10v11M16 21V3c-2 1.5-3 4-3 7h3" /></svg></span>
-          <span class="set-text"><b id="setFoodT">Free food</b></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="freeFood" aria-labelledby="setFoodT" />
-        </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.5" /><path d="M5 20.5a7 7 0 0 1 14 0" /></svg></span>
-          <span class="set-text"><b id="setWomenT">Women’s groups</b></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="women" aria-labelledby="setWomenT" />
-        </label>
-        <label class="set-row">
-          <span class="set-ic" style="--c:var(--sun);--f:#344D77" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 8l3.8 2.8-1.5 4.5H9.7L8.2 10.8z" /></svg></span>
-          <span class="set-text"><b id="setSportT">Adaptive sport</b><small id="setSportD">Sport for disabled people.</small></span>
-          <input class="switch" type="checkbox" role="switch" data-setting="adaptiveSport" aria-labelledby="setSportT" aria-describedby="setSportD" />
-        </label>
       </div>
-      <p class="set-foot">You see events matching any option you turn on. With all off, you see every event.</p>
+
+      <!-- the add-ons' sections (Events for you) -->
+      <div class="ext-slot" data-ext-slot="settings.sections"></div>
 
       <div class="set-group set-gap">
         <button class="set-reset" id="settingsReset" type="button">Reset all settings</button>
@@ -2003,13 +2011,24 @@
         </div>
         <p class="set-foot dev-result" id="devPaceResult" role="status"></p>
         <p class="set-foot">Walks logged here are instant, at the speed set here. They replace what was recorded, count however short they are, and turn “Adjust to how I walk” on. The app changes the walking speed when it starts, so reload it after logging, or run the start-up check here.</p>
-        <h2 class="set-head" id="devFareHead">Test: fare suggestions</h2>
-        <div class="set-group" role="group" aria-labelledby="devFareHead">
-          <label class="set-row">
-            <span class="set-text"><b id="devTripsT">Dummy trips</b><small id="devTripsD">Fill trip history with four weeks of Bern ↔ Zürich commutes. Turning it off removes them; your own trips stay.</small></span>
-            <input class="switch" type="checkbox" role="switch" id="devDummyTrips" aria-labelledby="devTripsT" aria-describedby="devTripsD" />
-          </label>
-        </div>
+        <!-- the add-ons' test tools (the fare optimizer's dummy trips) -->
+        <div class="ext-slot" data-ext-slot="settings.dev"></div>
+      </div>
+    </div>
+
+    <!-- Settings → Add-ons (URL #settings/addons): get, switch on or off and remove add-ons (src/extensions/addons-page.ts) -->
+    <div class="lang-page" id="addonsPage" role="dialog" aria-modal="true" aria-labelledby="addonsTitle" aria-hidden="true">
+      <div class="set-inner">
+        <button class="lang-back" id="addonsBack" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
+        </button>
+        <h1 class="lang-title" id="addonsTitle">Add-ons</h1>
+        <p class="set-foot lang-note">Features you can add to the app. Each one is downloaded when you get it, and you can switch it off or remove it any time; what it saved on this device stays.</p>
+        <h2 class="set-head" id="addonsOnHead">Installed</h2>
+        <div class="set-group" id="addonsOn" role="list" aria-labelledby="addonsOnHead"></div>
+        <h2 class="set-head" id="addonsGetHead">Available</h2>
+        <div class="set-group" id="addonsGet" role="list" aria-labelledby="addonsGetHead"></div>
+        <p class="set-foot" id="addonsKante"></p>
       </div>
     </div>
 
@@ -2034,41 +2053,6 @@
       </div>
     </div>
   </section>
-
-  <article class="ev-page" id="evPage" aria-hidden="true">
-    <div class="ev-hero" id="evHero">
-      <button class="fab ev-back" id="evBack" type="button" aria-label="Back">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
-      </button>
-    </div>
-    <div class="ev-content" id="evContent">
-      <div class="ev-cat" id="evCat"></div>
-      <h1 id="evTitle"></h1>
-      <div class="ev-rows">
-        <div class="ev-row">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>
-          <div><span id="evWhen"></span></div>
-        </div>
-        <div class="ev-row">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg>
-          <div><span id="evVenue"></span><small id="evCity"></small></div>
-        </div>
-        <div class="ev-row">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5zM14 6.5v1.5M14 11.25v1.5M14 16v1.5" /></svg>
-          <div><span id="evCost"></span><small id="evAttendance"></small></div>
-        </div>
-      </div>
-      <p id="evAbout"></p>
-      <h2>Who it’s for</h2>
-      <p id="evAudience"></p>
-      <label class="ev-related" hidden>Events at this map pin
-        <select id="evRelated"></select>
-      </label>
-      <a id="evOrganizer" target="_blank" rel="noopener noreferrer">Organiser details</a>
-      <button class="ev-map-btn" id="evShowJourney" type="button">Show journey</button>
-      <p id="evJourneyStatus" role="status"></p>
-    </div>
-  </article>
 
   <div class="search-wrap" id="searchWrap">
     <form class="trip" id="searchForm" role="search">
@@ -2112,10 +2096,8 @@
 
   <!-- The app's language: a plain script, so that it runs before maplibre has downloaded (src/translate.ts) -->
   <!-- build: src/translate.ts -->
-  <!-- Generated data and the optional local config: plain scripts that put themselves on window -->
-  <script src="swiss-workshops.js"></script>
-  <script src="bern-events.js"></script>
-  <script src="community-programmes.js"></script>
+  <!-- Generated data and the optional local config: plain scripts that put themselves on window (the events' data
+       is the events add-on's: src/extensions/events/manifest.ts) -->
   <!-- Optional, not in git: window.APP_CONFIG = { googlePlacesKey: '…' } (see config.example.js) -->
   <script src="config.js" onerror="void 0"></script>
   <script src="stations3d/index.js"></script>

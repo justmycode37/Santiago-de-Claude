@@ -1,6 +1,7 @@
 # AR camera on a journey
 
-One **AR** button per journey, beside **Start** in the journey's footer (`src/app/ar.ts`). It opens Scan's live
+The **AR camera** add-on (Settings › Add-ons; `src/extensions/ar/`, see [extensions.md](extensions.md)): one **AR**
+button per journey, beside **Start** in the journey's footer (`src/extensions/ar/ar.ts`). It opens Scan's live
 camera (`src/stopvision.ts`) in an AR mode that goes with you through the whole trip. There is no shutter: it runs by
 itself until it is closed. `?ar=0` in the address hides the button (remembered; `?ar=1` shows it again).
 

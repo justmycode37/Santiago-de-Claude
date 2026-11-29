@@ -122,9 +122,20 @@ function bundle(built: Built, linesWorker: string): Made[] {
     };
     reach(file);
     built.set(out.entryPoint, { file: name(file), imports, graph });
+    if (ENTRIES.includes(out.entryPoint)) checkAddons(out.entryPoint, [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs)));
   }
   checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)));
   return outputs(result.outputFiles);
+}
+
+/**
+ * An add-on's code (src/extensions/<id>/, all but its manifest.ts) reaches a page only when the add-on is loaded:
+ * none of it may be in what a page's script imports as it starts (docs/extensions.md). `inputs`: the source files
+ * of the entry's file and of every file it imports.
+ */
+function checkAddons(entry: string, inputs: string[]): void {
+  const bad = [...new Set(inputs.filter((f) => /^src\/extensions\/[^/]+\/(?!manifest\.ts$)/.test(f)))];
+  if (bad.length) throw new Error(`${entry} imports add-on code as it starts (only an add-on's manifest.ts may be): ${bad.join(', ')}`);
 }
 
 /**

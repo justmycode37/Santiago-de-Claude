@@ -1,4 +1,4 @@
-// Scripted event replays through src/artrack.ts, the AR camera's own decision path (src/app/ar.ts only feeds it and
+// Scripted event replays through src/artrack.ts, the AR camera's own decision path (src/extensions/ar/ar.ts only feeds it and
 // draws what it answers). Each suite is a list of events (detections, display reads that arrive late, boards, failed
 // polls) and, after every event, what each vehicle on screen must show: nothing, its display text, green or red.
 //
@@ -573,7 +573,7 @@ for (const ride of [RIDE9, RIDE19]) {
 }
 
 // ---------------------------------------------------------------- field captures
-// A capture saved with "Save last 10 s" (src/app/ar.ts: format ar-capture/1) is replayed event by event through a new
+// A capture saved with "Save last 10 s" (src/extensions/ar/ar.ts: format ar-capture/1) is replayed event by event through a new
 // session. Its `expect` (added by hand once the glitch is understood) names labels that must never appear again,
 // optionally only between two moments of the capture: { "never": ["green", "red"], "during": [1764000012.5, 1764000015] }.
 interface Capture { ride: ArRide; log: ArEvent[]; expect?: { never?: ArLabelKind[]; during?: [number, number] } }

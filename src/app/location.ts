@@ -5,9 +5,8 @@ import { showToast } from '../toast.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
 import { journey } from './state.ts';
-import { indoor } from '../station3d.ts';
 import { WALK_PACE } from '../walk-pace.ts';
-import { Station3D } from '../station3d.ts';
+import { SLOTS } from '../extensions/slots.ts';
 import { noteFix, startHeading } from './heading.ts';
 
 /**
@@ -86,8 +85,9 @@ export function onPosition(pos: PositionFix) {
   if (!userMarker._map) { accMarker.addTo(map); userMarker.addTo(map); }
   updateAccuracy();
   noteFix(lngLat, userAccuracy, pos.coords.heading, pos.coords.speed, takenAt); // (a walk of the developer options too: it tests the follow camera)
-  // through the indoor filter (indoornav.ts) while a station is open in 3D: it adds the floor and the phone's steps
-  if (Station3D) (indoor.nav || Station3D).setUser({ ll: lngLat, accuracy: userAccuracy, heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : undefined, at: takenAt });
+  // to the add-ons that follow you (the 3D station view, through its indoor filter)
+  const fix = { ll: lngLat, accuracy: userAccuracy, heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading! : undefined, at: takenAt };
+  SLOTS.render('position', (fn) => fn(fix));
   inputs.from.placeholder = 'Your location';
   if (!centeredOnUser && !destMarker._map && !startMarker._map) {
     centeredOnUser = true;

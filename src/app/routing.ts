@@ -5,24 +5,25 @@
 // trains → BRouter rail profile (brouter.de), buses/trams → OSM road routing. Anything implausible falls back to the
 // straight line.
 import { map } from './map.ts';
-import { updateCards } from './map-events.ts';
+import { refreshOverlays } from './overlays.ts';
 import { userLngLat } from './location.ts';
 import { destMarker, startMarker } from './search.ts';
 import { clearPlacePins, render } from './search-pins.ts';
 import { blurSearch, setField, setFollowing, setPlanOpen } from './trip-ends.ts';
 import { armPin, pinMenu } from './pins.ts';
-import { updatePlaces } from './map-places.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
 import { applyLiveTimes, changeRoomS, modeOf } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { fmtDist, platformOf, vehUpdate } from './live-vehicles.ts';
-import { queueSheet, s3Plan, s3Prefs } from './sheet-content.ts';
+import { queueSheet } from './sheet-content.ts';
+import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
 import { stationRouter } from '../station3d.ts';
 import { Station3D } from '../station3d.ts';
 import { KANTE } from '../engine.ts';
+import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import type { Station3DEndpoint } from '../station3d.ts';
@@ -73,7 +74,7 @@ export interface WalkEnd {
 }
 /** What a routed walk through a station puts on its step (stationWalk()); `floors` null: routed along the streets. */
 export interface StationWalkParts { lines: LngLat[][]; walks: RoutedWalk[]; floors: KanteFloorChange[] | null; /** Routed along the streets: the model had no route. */ street?: boolean }
-/** A walk's place in a station with a 3D model (s3Plan() in sheet-content.ts): the model and the two ends. */
+/** A walk's place in a station with a 3D model (s3Plan() in station-walk.ts): the model and the two ends. */
 /** A walk inside a modelled station; `train`: the train it leads to, when it ends at a platform to board one. */
 export interface StationWalkPlan {
   key: string; from: Station3DEndpoint; to: Station3DEndpoint;
@@ -373,9 +374,9 @@ export function refineJourney(id: number) {
   const task = <T>(promise: Promise<T>, apply: (res: T) => void) => {
     promise.then((res) => { if (id !== journey.req) return; apply(res); tracking.geoVersion++; redraw(); });
   };
-  const keys3d = new Set(journey.steps.map((st) => (s3Plan(st) || {}).key).filter(Boolean));
-  // get the 3D view ready in the background, so "3D view" opens at once
-  if (keys3d.size) setTimeout(() => { if (id === journey.req) keys3d.forEach((k) => Station3D.preload(k)); }, 2500);
+  // the add-ons that want to know (the 3D view gets its stations ready in the background)
+  const info = { req: id, steps: journey.steps };
+  SLOTS.render('journey.planned', (fn) => fn(info));
   journey.steps.forEach((st) => {
     const plan = (st.lines || []).length ? s3Plan(st) : null;
     if (plan) refineStationWalk(st as JourneyWalkStep | JourneyChangeStep, plan, task);
@@ -399,8 +400,7 @@ export function endJourney(keepPlan?: boolean) {
   journey.list = false;
   journey.more = null;
   vehUpdate(); // live vehicles come back (from zoom 14)
-  updateCards(); // events and places come back if they were on
-  updatePlaces();
+  refreshOverlays(); // events and places come back if they were on
   tracking.track = null;
   sheet.focus = null;
   sheet.msg = '';

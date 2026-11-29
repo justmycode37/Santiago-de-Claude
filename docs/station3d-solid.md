@@ -1,5 +1,7 @@
 # The inside of a station in 3D (continuous view)
 
+In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extensions/station-3d/`, [extensions.md](extensions.md)): its "3D view" buttons, the view and the indoor position. The walk through a modelled station on the 2D map (the model and its router, `Station3D.loadData`) is core and works without it.
+
 `station3d-solid.html?key=zurich` shows a station as **one building at true heights**, not as floors pulled apart:
 
 - floors as slabs at their real heights (stretched ×2.2 upwards by default, so the floors read; ↕ switches to 1×),

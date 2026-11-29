@@ -4,7 +4,7 @@
 // rightside/tools/display-bench/ocr_frames.py, so what the bench measures is what the web runs.
 //
 // The work is plain functions on RGBA pixels (no DOM), so Node runs them with onnxruntime-web too
-// (tools/check_ppocr.mts); src/app/ar.ts draws the crops and calls readRegion().
+// (tools/check_ppocr.mts); src/extensions/ar/ar.ts draws the crops and calls readRegion().
 //
 // Models: Apache-2.0, fetched from Hugging Face at a fixed revision and checked against their SHA-256 before use.
 import { PPOCR_LATIN_CHARS } from './ppocr-chars.ts';

@@ -39,13 +39,12 @@ const dest = { _map: null as object | null, at: P, getLngLat: () => ({ toArray: 
  *  the blue dot was put. */
 const page = { asked: 0, answer: null as KanteWalk | null, plan: null as { key: string } | null, dot: null as LngLat | null };
 fake('map.ts', { map: { flyTo: nothing } });
-fake('map-events.ts', { updateCards: nothing });
+fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { fixAge: () => 0, fixTime: () => Date.now(), gpsOn: () => true, userAccuracy: 10, userLngLat: P, userMarker: { setLngLat: (ll: LngLat) => { page.dot = ll; } } });
 fake('search.ts', { destMarker: dest, startMarker: marker });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
-fake('map-places.ts', { updatePlaces: nothing });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
@@ -53,7 +52,8 @@ fake('live-engine.ts', { rideTrip: () => null });
 fake('sheet.ts', { MODE_NAME: {} });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, fmtDist: (m: number) => `${Math.round(m)} m`, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
-fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, s3Plan: () => page.plan, s3Prefs: () => ({}) });
+fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing });
+fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('walk-reroute.ts', { rerouteTimes: nothing, rerouteAsk: () => ({ time: 0, limitS: null }), noteFix: () => false }); // (rerouting from where GPS puts you: test_walkreroute.mts)

@@ -1,0 +1,93 @@
+# Add-ons
+
+The app's fundamentals (the map, search, journeys, live data, walking routes, Settings) are always there. Features
+beyond them are **add-ons**: downloaded with **Get** in Settings › **Add-ons** (also in the ••• menu), switched on and
+off there without a reload, and removed again. Each is a module of its own under `src/extensions/`.
+
+| Add-on | Folder | What it adds | Kante engine |
+| --- | --- | --- | --- |
+| 3D stations | `station-3d/` | "3D view" on walks in modelled stations and on their platforms, the view's indoor position, Settings › First-person walk-through ([station3d-solid.md](station3d-solid.md)) | uses `formation` (coaches, how full) |
+| AR camera | `ar/` | the AR button in a journey's action bar, Scan ([ar.md](ar.md)) | uses `due` (what is about to stop) |
+| Community events | `events/` | event cards on the map, the event page (`#event/…`), "Language courses" in the search, Settings › Events for you; its data (`bern-events.js` & co., ~600 kB) | — |
+| Places on the map | `places/` | toilets, water, help… as map icons ([places-data.md](places-data.md#on-the-map)) | — |
+| Fare optimizer | `fares/` | Trip history, the fare form in a journey, the fare suggestions | — |
+
+## How it works
+
+```
+src/extensions/
+  api.ts          what an add-on is: ExtensionManifest, activate(ctx), ExtensionContext
+  slots.ts        the extension points core owns, and SLOTS (add / list / render / onChange)
+  host.ts         installed / on, Get, switching, Remove, what the device and the engine must have (no DOM)
+  runtime.ts      the page's host: localStorage, the Kante client, downloading and attaching an add-on's files
+  catalog.ts      the add-ons this version has
+  addons-page.ts  Settings › Add-ons
+  settings-ui.ts  rows and sections for an add-on's part of Settings
+  <id>/manifest.ts   small, in the page's main script: name, description, icon, requirements, Kante features, files
+  <id>/index.ts      export function activate(ctx): its own file in the build, loaded only while installed and on
+```
+
+- **Core never imports an add-on's code.** It reaches the page only through the extension points. The build checks
+  it: `scripts/build.mts` stops if anything of `src/extensions/<id>/` but `manifest.ts` is in what a page loads as it
+  starts. An add-on's code may import core modules freely.
+- **Extension points** (`SlotMap` in `slots.ts`): `journey.stepViews`, `journey.actions`, `journey.fare`,
+  `journey.planned`, `platform.views`, `position`, `map.overlays`, `search.categories`, `settings.parts`. Core draws
+  whatever is in them and draws again when an add-on comes or goes (`SLOTS.onChange`). An item that throws is left
+  out (`SLOTS.render`), so one add-on cannot break the part of the page that draws it.
+- **Switching off undoes everything.** `ctx.contribute`, `ctx.listen` and `ctx.onDispose` register what the add-on
+  added; off runs it all in reverse order, aborts `ctx.signal`, and anything registered after that (an `activate()`
+  still awaiting something) is undone at once. An add-on that throws in `activate()` is undone the same way and shows
+  "failed" with Try again.
+- **"Get" downloads** the add-on's code (through `load()`, `src/lazy.ts`: every file of its chunk) and the files of its
+  manifest's `assets`. While it is installed and on it starts at every start-up, after the page's own parts
+  (`startExtensions()` in `main.ts`): data `scripts` run once, `styles` are linked while it is on.
+- **What is saved**: `app-extensions` in localStorage, `{ v: 1, on: { <id>: true | false } }` (installed; on or off).
+  The first start on a device writes it: a device that had used the app before the add-ons (`onboarding` is `done`)
+  gets all of them, so nobody loses a feature; a new device gets none until it picks them. An add-on's own settings
+  stay in the app's settings (`app-settings`) or under `ext:<id>:<key>` (`ctx.storage`), and stay when it is removed.
+- **Links**: a manifest's `links` (`'#event/'`) are page addresses it answers; while it is not on, opening one says
+  which add-on it needs and opens Settings › Add-ons.
+
+## The Kante engine
+
+Add-ons use the page's one client of the engine (`ctx.kante`, `src/engine.ts`): the same engine (`config.js`,
+`?kante=`), the same up and down state and retries as the journeys. A manifest names what it does with the engine's
+optional features (its `/api/meta` `features`):
+
+- `kante.uses`: better with it. The Add-ons page shows each one and whether this page's engine has it.
+- `kante.needs`: cannot work without it. The add-on waits for `/api/meta` (`KANTE.onMeta`) and starts by itself once
+  it has answered with the feature; with the engine off, or without the feature, it stays blocked and says why. An
+  engine that stops answering later does not switch it off.
+
+`kante serve --app <dir>` serves the app itself: a page address without a file extension gets `index.html`, a file that
+is not there a 404 (an add-on's chunk of another build), so `load()` tells "the app was updated" from a download that
+failed. `src/lazy.ts` also takes an HTML answer for a script as a 404, for servers that answer every address with the page.
+
+## Writing one
+
+1. `src/extensions/<id>/manifest.ts`:
+   ```ts
+   import { load } from '../../lazy.ts';
+   import type { ExtensionManifest } from '../api.ts';
+   export const manifest: ExtensionManifest = {
+     id: 'my-addon', name: 'My add-on', version: '1.0.0', summary: '…', description: '…',
+     icon: { path: 'M4 4h16v16H4z', color: 'var(--navy)' },
+     kante: { uses: [{ feature: 'due', for: 'what is about to stop' }] },
+     load: () => load(import.meta.url, () => import('./index.ts')), // always this shape
+   };
+   ```
+2. `src/extensions/<id>/index.ts`:
+   ```ts
+   import type { ExtensionContext } from '../api.ts';
+   export function activate(ctx: ExtensionContext): void {
+     ctx.contribute('journey.actions', () => myButton());
+     ctx.listen(window, 'resize', onResize);
+     ctx.onDispose(() => closeWhatIOpened());
+   }
+   ```
+3. One line in `catalog.ts`.
+4. Need a place in the app that has no extension point yet? Add one line to `SlotMap` and have the part of the page
+   that owns that place draw `SLOTS.render(name, …)` (and draw again on `SLOTS.onChange(name, …)`).
+
+`npm test` runs `tools/test_extensions.mts` (the host: Get, off and on, failures, switching off while starting, what
+the device and the engine must have, storage that throws).

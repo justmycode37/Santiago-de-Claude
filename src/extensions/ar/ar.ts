@@ -16,24 +16,24 @@
 //      - The way: an arrow toward your boarding edge, from GPS + compass, only while both are fresh and good enough.
 //      ?ar=0 in the page address hides the button (remembered; ?ar=1 shows it again). ?ardebug=1 adds a
 //      "Save last 10 s" button for field tests (docs/ar-field-test.md); ?ardebug=0 removes it. ----
-import { openScanWith, scanHooks, scanRouteOf } from './menu.ts';
-import { gpsOn, userAccuracy, userLngLat } from './location.ts';
-import { bearingDeg } from './map-places.ts';
-import { fmtTime, lineLabel, liveMs, modeOf, stopName, stopUic } from './journey-steps.ts';
-import { MODE_NAME, h, kBtn, kIcon, quayOf } from './sheet.ts';
-import { distKm } from './routing.ts';
-import { journeyProgress, stopKms, vehicleState } from './tracking.ts';
-import { journey, tracking } from './state.ts';
-import type { TimedPlace } from './tracking.ts';
-import type { DeviceOrientationAsk } from './menu.ts';
-import { createArSession, boardOf } from '../artrack.ts';
-import { load } from '../lazy.ts';
-import { pictureTime } from '../pictime.ts';
-import { ORT_DIST } from '../ort-dist.ts';
-import type { OcrModels, OcrRuntime } from '../ppocr.ts';
-import type { ArBox, ArDet, ArRide, ArSession, ArShift, ArText } from '../artrack.ts';
-import type { ScanWordsDetail } from '../stopvision.ts';
-import type { JourneyRideStep, JourneyStep, LineMode } from './journey-steps.ts';
+import { closeScan, openScanWith, scanHooks, scanRouteOf } from './scan.ts';
+import { gpsOn, userAccuracy, userLngLat } from '../../app/location.ts';
+import { bearingDeg } from '../../app/map-places.ts';
+import { fmtTime, lineLabel, liveMs, modeOf, stopName, stopUic } from '../../app/journey-steps.ts';
+import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
+import { distKm } from '../../app/routing.ts';
+import { journeyProgress, stopKms, vehicleState } from '../../app/tracking.ts';
+import { journey, tracking } from '../../app/state.ts';
+import type { TimedPlace } from '../../app/tracking.ts';
+import type { DeviceOrientationAsk } from '../../app/menu.ts';
+import { createArSession, boardOf } from '../../artrack.ts';
+import { load } from '../../lazy.ts';
+import { pictureTime } from '../../pictime.ts';
+import { ORT_DIST } from '../../ort-dist.ts';
+import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
+import type { ArBox, ArDet, ArRide, ArSession, ArShift, ArText } from '../../artrack.ts';
+import type { ScanWordsDetail } from '../../stopvision.ts';
+import type { JourneyRideStep, JourneyStep, LineMode } from '../../app/journey-steps.ts';
 
 const AR_ON = (() => { // on unless switched off with ?ar=0 (remembered; ?ar=1 switches it on again)
   try {
@@ -162,6 +162,13 @@ export function arTripButton(): HTMLElement | null {
   return b;
 }
 
+/** Closes the AR camera if it is open, or on its way (the add-on is switched off). */
+export function closeAr(): void {
+  arSession++; // its loops stop at their next turn
+  closeScan();
+  document.body.classList.remove('ar-open');
+}
+
 // ---------------------------------------------------------------- the live view
 const loadScript = (src: string) => new Promise<void>((ok, fail) => {
   const s = document.createElement('script');
@@ -207,7 +214,7 @@ let detBroken = false;
 function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8' : AR_DET === 'nano' || detBroken ? 'nano' : 'tiny_int8'): Promise<ArDetector | null> {
   if (!arModel) {
     arModel = (async () => {
-      const [rt, yx] = await Promise.all([arOrt(), load(import.meta.url, () => import('../yolox.ts'))]);
+      const [rt, yx] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../yolox.ts'))]);
       const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href);
       if (!r.ok) throw new Error(`yolox_${which}.onnx: HTTP ${r.status}`);
       const session = await yx.loadYolox(rt, await r.arrayBuffer(), which);
@@ -250,12 +257,12 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
 }
 
 // The display reader: PP-OCRv5 det + rec in onnxruntime-web (ppocr.ts), loaded on first use.
-type ArReader = { m: OcrModels; read: typeof import('../ppocr.ts').readRegion };
+type ArReader = { m: OcrModels; read: typeof import('../../ppocr.ts').readRegion };
 let arReader: Promise<ArReader | null> | null = null;
 function arDisplayReader(): Promise<ArReader | null> {
   if (!arReader) {
     arReader = (async () => {
-      const [rt, mod] = await Promise.all([arOrt(), load(import.meta.url, () => import('../ppocr.ts'))]);
+      const [rt, mod] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../ppocr.ts'))]);
       return { m: await mod.loadModels(rt, arModelBytes), read: mod.readRegion };
     })().catch((e) => {
       console.warn('AR: no display reader', e);

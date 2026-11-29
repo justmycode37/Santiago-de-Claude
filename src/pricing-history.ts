@@ -1,5 +1,7 @@
-// The trips kept for fare suggestions (Settings › Fares) and the travel profile, in localStorage.
-// Whether trips are kept is the settings' switch; settings.ts hands it over (keepTripsWhen) as it starts.
+// The trips kept for fare suggestions and the travel profile (the Half Fare Travelcard: the price a journey shows), in
+// localStorage. Trips are kept only while the fare optimizer add-on is on and its Trip history switch too: the add-on
+// hands that over (keepTripsWhen) when it starts, and takes it back when it is switched off. What is kept stays when it
+// is off, and Settings can clear it then.
 
 export interface TicketFare {
   fare?: number | null;
@@ -35,9 +37,11 @@ export interface PricingProfile {
 /** What `setProfile` takes: an empty number field of the form is null. Values that are not valid are left out. */
 export type PricingProfilePatch = { [K in keyof PricingProfile]?: PricingProfile[K] | null };
 
-let tracking: () => boolean | undefined = () => undefined;
-/** settings.ts: on() says whether trips are kept now (its "fare tracking" switch). */
-export function keepTripsWhen(on: () => boolean | undefined) { tracking = on; }
+const never = () => undefined;
+let tracking: () => boolean | undefined = never;
+/** The fare optimizer (src/extensions/fares/): on() says whether trips are kept now (its Trip history switch);
+ *  null: none are (it was switched off). */
+export function keepTripsWhen(on: (() => boolean | undefined) | null) { tracking = on || never; }
 const KEY = 'pricing-trip-history-v1';
 const PROFILE_KEY = 'pricing-profile-v1';
 const swissDate = new Intl.DateTimeFormat('en-CA', {
@@ -221,6 +225,8 @@ function setDummy(on: boolean) {
 }
 
 export const PRICING_HISTORY = {
+  /** Whether trips are being kept now (the fare optimizer is on, with Trip history). */
+  keeping: (): boolean => tracking() === true,
   setDummy,
   hasDummy: (): boolean => list().some((trip) => trip.dummy),
   list,

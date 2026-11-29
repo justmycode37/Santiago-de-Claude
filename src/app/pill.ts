@@ -3,12 +3,11 @@
 //      The part already behind you fades. Tap to jump to that step. ----
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { updateCards } from './map-events.ts';
+import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
 import { fixAge, onPosition, userLngLat } from './location.ts';
 import { setPlanOpen, topUiBottom } from './trip-ends.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
-import { updatePlaces } from './map-places.ts';
 import { refreshRouteHighlight, setRoute } from './journey-map.ts';
 import { buildSteps, fmtTime, isRide, journeyEnd, journeyStart, lineLabel, liveMs, stepCoords } from './journey-steps.ts';
 import { nowMarker, placeUserDot, progressTime, trackJourney, tripLive, updateNowMarker, vehMarker } from './tracking.ts';
@@ -238,8 +237,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   sheet.focus = null;
   openDirs.clear();
   openStops.clear();
-  updateCards(); // hide events and places: only the trip and the destination
-  updatePlaces();
+  refreshOverlays(); // hide events and places: only the trip and the destination
   const wasOpen = document.body.classList.contains('journey-mode');
   setPlanOpen(true);
   document.body.classList.add('journey-mode');

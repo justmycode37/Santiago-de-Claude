@@ -1,10 +1,9 @@
 // The page's script: index.html loads it as a module, after the plain scripts above it (translate.js, maplibre,
-// the event data, config.js, the station index), which it uses through window.
+// config.js, the station index), which it uses through window.
 //
 // 1. The modules beside the page's own, in the order they have always run. Each does its work as it loads (the
 //    settings page builds itself, the introduction opens on a first visit…), so the order matters: each of them
 //    imports only modules above it, or modules that do nothing as they load (toast.ts, theme.ts, map-style.ts).
-import './events.ts';
 import './map-layers.ts';
 import './pricing-history.ts';
 import './settings.ts';
@@ -14,7 +13,6 @@ import './engine.ts';
 import './engine-departures.ts';
 import './engine-journey.ts';
 import './live.ts';
-import './arcore.ts';
 import './places.ts';
 import './station3d.ts';
 // 2. The parts of the page (src/app/). They import from each other what they use, both ways, so they load in the
@@ -23,7 +21,8 @@ import './station3d.ts';
 //    in its start(), called below one after the other in the order the page has always started them. The map
 //    comes first: map.ts imports nothing of the page and makes the map as it loads.
 import './app/map.ts';
-import * as mapEvents from './app/map-events.ts';
+import * as mapView from './app/map-view.ts';
+import * as overlays from './app/overlays.ts';
 import * as menu from './app/menu.ts';
 import * as location from './app/location.ts';
 import * as searchPins from './app/search-pins.ts';
@@ -39,7 +38,6 @@ import * as sheet from './app/sheet.ts';
 import * as sheetContent from './app/sheet-content.ts';
 import * as pill from './app/pill.ts';
 import * as timePicker from './app/time-picker.ts';
-import * as eventPage from './app/event-page.ts';
 import * as keyboard from './app/keyboard.ts';
 import * as mapCache from './app/map-cache.ts';
 import * as followCam from './app/follow-cam.ts';
@@ -47,6 +45,11 @@ import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as lineSearch from './app/line-search.ts';
 import { map } from './app/map.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
+// 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
+//    is a file of its own, loaded once the page's parts have started (startExtensions() below), while it is installed
+//    and on. Nothing of the page imports an add-on's code: it reaches the page only through the extension points.
+import * as addonsPage from './extensions/addons-page.ts';
+import { startExtensions } from './extensions/runtime.ts';
 
 declare global {
   interface Window {
@@ -58,8 +61,9 @@ declare global {
 window.map = map;
 window.showDestinationJourney = showDestinationJourney;
 
-mapEvents.start();
+mapView.start();
 menu.start();
+overlays.start();
 location.start();
 searchPins.start();
 tripEnds.start();
@@ -74,9 +78,10 @@ sheet.start();
 sheetContent.start();
 pill.start();
 timePicker.start();
-eventPage.start();
 keyboard.start();
 mapCache.start();
 followCam.start();
 vehicleFollow.start();
 lineSearch.start();
+addonsPage.start();
+startExtensions();

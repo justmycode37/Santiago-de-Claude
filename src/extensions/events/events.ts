@@ -1,4 +1,6 @@
-// Community listings sourced from the organizers below.
+// The community events (the events add-on): a few listings of its own below and the data files its manifest names
+// (swiss-workshops.js, bern-events.js, community-programmes.js), which the add-on runs before it starts. So the
+// listings are put together the first time they are asked for, not as this module loads (it loads before them).
 
 export type EventCategory = 'language' | 'food' | 'legal' | 'jobs' | 'workshop' | 'community' | 'sport' | 'kids' | 'health';
 /** A listing as the map and the event page read it. */
@@ -93,28 +95,30 @@ const listings: EventListing[] = [
   },
 ];
 
-// The data files are plain scripts (index.html): one that did not load leaves out only its own listings
-const scheduledEvents = (window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...series }) =>
-  sessions.map((session) => ({ ...series, ...session })));
-listings.push(...(window.SWISS_WORKSHOPS || []), ...scheduledEvents, ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || []));
+// The data files are plain scripts (the add-on's assets): one that did not load leaves out only its own listings
 // "21 Nov 2026 · 13:00" → "21 Nov · 13:00" in the current year; a range across years keeps both
 const year = new Date().getFullYear();
 const thisYear = new RegExp(String.raw`(\d{1,2}\.? [^\s\d·–-]+) ${year}\b`, 'g');
 const shortWhen = (w: string) => ((w.match(/\b(?:19|20)\d\d\b/g) || []).some((y) => +y !== year) ? w : w.replace(thisYear, '$1'));
-/** Every event, past ones included (matches() leaves those out). */
-const features: EventFeature[] = listings.map(({ coordinates, ...listing }) => ({
-  type: 'Feature',
-  geometry: { type: 'Point', coordinates },
-  properties: {
-    cost: 'Check fees with the organizer',
-    attendance: 'Contact the organizer for registration details',
-    ...listing,
-    when: shortWhen(listing.when),
-    color: CATEGORIES[listing.cat].color,
-    ink: CATEGORIES[listing.cat].ink || '#FFFFFF',
-    category: CATEGORIES[listing.cat].label,
-  },
-}));
+function build(): EventFeature[] {
+  const scheduledEvents = (window.SWISS_EVENT_SERIES || []).flatMap(({ sessions, ...series }) =>
+    sessions.map((session) => ({ ...series, ...session })));
+  const all = [...listings, ...(window.SWISS_WORKSHOPS || []), ...scheduledEvents, ...(window.COMMUNITY_PROGRAMMES || []), ...(window.BERN_EVENTS || [])];
+  return all.map(({ coordinates, ...listing }) => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates },
+    properties: {
+      cost: 'Check fees with the organizer',
+      attendance: 'Contact the organizer for registration details',
+      ...listing,
+      when: shortWhen(listing.when),
+      color: CATEGORIES[listing.cat].color,
+      ink: CATEGORIES[listing.cat].ink || '#FFFFFF',
+      category: CATEGORIES[listing.cat].label,
+    },
+  }));
+}
+let built: EventFeature[] | null = null;
 
 /**
  * Is the event still on, and does it have one of the tags asked for?
@@ -127,4 +131,11 @@ function matches(event: EventFeature, preferences: string[], now = Date.now()) {
     && (!preferences.length || preferences.some((preference) => tags.includes(preference)));
 }
 
-export const EVENTS = { GLYPHS, features, matches };
+export const EVENTS = {
+  GLYPHS,
+  /** Every event, past ones included (matches() leaves those out); put together on first use. */
+  get features(): EventFeature[] { return (built ||= build()); },
+  matches,
+  /** Puts the listings together again at the next use (the add-on starts: its data files have run). */
+  reset: (): void => { built = null; },
+};

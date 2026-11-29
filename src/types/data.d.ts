@@ -20,7 +20,7 @@ interface PlatformData {
 /** Loaded on demand; src/app/platforms.ts deletes it again once it has indexed it. */
 declare var PLATFORM_DATA: PlatformData | undefined;
 
-// ---- bern-events.js, swiss-workshops.js, community-programmes.js: community events (src/events.ts joins them) ----
+// ---- bern-events.js, swiss-workshops.js, community-programmes.js: community events (src/extensions/events/events.ts joins them; the events add-on runs them) ----
 
 /** Events of Bern-area calendars, one listing per date. */
 declare var BERN_EVENTS: EventListing[] | undefined;

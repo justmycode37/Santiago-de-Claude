@@ -81,6 +81,8 @@ const BASE = url || '';
 if (ignored) console.warn('Kante engine: ?kante= only accepts an engine on this machine; ignored', ignored);
 let down = false;
 let meta: KanteMeta | null = null, metaP: Promise<KanteMeta | null> | null = null, metaBusy = false, features = new Set<string>();
+// called whenever /api/meta answers (the add-ons that need one of its features wait for it: src/extensions/host.ts)
+const metaListeners = new Set<(meta: KanteMeta) => void>();
 
 const available = () => !!BASE && !down;
 const fail = (reason: KanteFailure, message: string, status?: number): KanteError => Object.assign(new Error(message), { reason, status });
@@ -140,6 +142,7 @@ function ready(force?: boolean): Promise<KanteMeta | null> {
   metaP = call('/api/meta', { timeout: 4000 }).then((m: KanteMeta) => {
     meta = m && typeof m === 'object' ? m : meta;
     features = new Set((meta && Array.isArray(meta.features) && meta.features) || []);
+    if (meta) for (const fn of [...metaListeners]) { try { fn(meta); } catch (e) { console.error(e); } }
     return meta;
   }, () => meta).finally(() => { metaBusy = false; });
   return metaP;
@@ -173,6 +176,8 @@ export const KANTE = {
   ready,
   /** Whether the engine has an optional part ('due', 'stream', …), by its /api/meta. */
   has: (f: string): boolean => features.has(f),
+  /** `fn` is called every time /api/meta answers (the features may have changed); returns its remover. */
+  onMeta: (fn: (meta: KanteMeta) => void): (() => void) => { metaListeners.add(fn); return () => metaListeners.delete(fn); },
   /** Why a call threw: one of KanteFailure, or null for an error that did not come from a call. */
   failure: (e: unknown): KanteFailure | null => (e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null),
   /** The full address of a path, e.g. for an EventSource. Only with an engine (`base`). */

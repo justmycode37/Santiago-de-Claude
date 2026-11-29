@@ -41,7 +41,7 @@ const NEEDS: Need[] = [
     icon: '<path d="M4 20h5v-5h5v-5h5V5" />' },
   { key: 'noEscalators', color: 'rose', title: 'I avoid escalators', note: '',
     icon: '<path d="M3 15.5h4.5L15 7h6M3 20h6.5L17 11.5h4" />' },
-  { key: 'lowVision', color: 'rose', title: 'I’m blind or have low vision', note: 'Shows events and groups for you. Doesn’t change routes yet.',
+  { key: 'lowVision', color: 'rose', title: 'I’m blind or have low vision', note: 'Events and groups for you, with the Community events add-on. Doesn’t change routes yet.',
     icon: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" /><circle cx="12" cy="12" r="3" />' },
 ];
 // A stricter need includes the milder ones (settings.ts, effective()): those show as on and can't be switched off

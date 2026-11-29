@@ -85,12 +85,19 @@ fn serve(args: &Args) -> Result<()> {
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(async move {
         use tower_http::compression::CompressionLayer;
-        use tower_http::services::{ServeDir, ServeFile};
+        use tower_http::services::ServeDir;
         let stopping = app.shutdown.clone();
         let mut router = api::routes(app);
         if app_dir.join("index.html").exists() {
-            // Single-page app: unknown paths fall back to index.html.
-            let files = ServeDir::new(&app_dir).fallback(ServeFile::new(app_dir.join("index.html")));
+            // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
+            // chunk or data of another build of the app) is a 404, so the app can tell it was updated and reload
+            // (src/lazy.ts) rather than run index.html as the script it asked for (an add-on's code, say).
+            let index = app_dir.join("index.html");
+            let missing = move |uri: axum::http::Uri| {
+                let index = index.clone();
+                async move { app_fallback(uri.path(), &index) }
+            };
+            let files = ServeDir::new(&app_dir).fallback(axum::handler::HandlerWithoutStateExt::into_service(missing));
             router = router.fallback_service(files);
         } else {
             eprintln!("note: {} has no index.html; serving the API only (build the app with `npm run build` in app/)", app_dir.display());
@@ -107,4 +114,38 @@ fn serve(args: &Args) -> Result<()> {
             .await?;
         Ok(())
     })
+}
+
+/// What the app's server answers for a path that is not a file of the app: index.html for a page address (no file
+/// extension in its last part: "/", "/journey"), else 404 Not Found ("/chunks/ar-3F2A.js", "/map-places/x.json").
+fn app_fallback(path: &str, index: &std::path::Path) -> axum::response::Response {
+    use axum::http::{header, StatusCode};
+    use axum::response::IntoResponse;
+    if !is_page_address(path) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match std::fs::read(index) {
+        Ok(html) => ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], html).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// A page address of the single-page app rather than a file: its last part has no extension.
+fn is_page_address(path: &str) -> bool {
+    !path.rsplit('/').next().unwrap_or("").contains('.')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_page_address;
+
+    #[test]
+    fn page_addresses_fall_back_files_do_not() {
+        for page in ["/", "/journey", "/Santiago-de-Claude/", "/settings/addons"] {
+            assert!(is_page_address(page), "{page}");
+        }
+        for file in ["/main-AB12.js", "/chunks/ar-3F2A.js", "/map-places/index.json", "/bern-events.js", "/pricing.css"] {
+            assert!(!is_page_address(file), "{file}");
+        }
+    }
 }

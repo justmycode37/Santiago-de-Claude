@@ -14,7 +14,7 @@ iOS paths are under `rightside/redesign/apps/ios/RightSide/`.
 ## Why it fails today
 
 **Wrong vehicle: bookkeeping, not vision.**
-- Web (`src/app/ar.ts`):
+- Web (`src/extensions/ar/ar.ts`):
   - There is no tracker per vehicle.
   - A display read moves to whichever box is biggest for 6 s (`:151-156`).
   - With one service due, every box turns green.
@@ -71,7 +71,7 @@ iOS paths are under `rightside/redesign/apps/ios/RightSide/`.
      - due expiry;
      - delete the one-due green and the timing-only red;
      - load `ort.wasm.min.js` without DINOv2 and pause DINOv2 in AR (`src/stopvision.ts:1163,1236,1819`);
-     - ask for motion permission on iOS Safari (`src/app/ar.ts:76-77`).
+     - ask for motion permission on iOS Safari (`src/extensions/ar/ar.ts, arOpen`).
    - Port the Swift parity fix. First re-run `rightside/tools/display-bench/run-eval.sh`, then update the expected
      counts in `tools/test_arcore.mts`.
    - iOS: the pan reset, margin drop and coupled expiry gates.

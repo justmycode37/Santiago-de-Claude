@@ -2,7 +2,7 @@
 // (one more round trip before the first tile) that lists tiles on five numbered hosts (vectortiles0–4).
 // Written in, every tile comes from the style's own host instead: one HTTP/2 connection for style, fonts, icons and
 // tiles, not six. The normal and the satellite view then also ask for the base map's tiles at the same addresses,
-// so the browser's cache and the map's own serve both (src/inline/early.ts, src/app/map-events.ts).
+// so the browser's cache and the map's own serve both (src/inline/early.ts, src/app/map-view.ts).
 
 /** TileJSON: what of it is written into the style's source. */
 type TileJson = Pick<maplibregl.VectorSourceSpecification, 'tiles' | 'minzoom' | 'maxzoom' | 'bounds' | 'scheme' | 'attribution'>;

@@ -20,7 +20,7 @@ import type { KanteError, KanteFailure } from './engine.ts';
 import { ORT_DIST } from './ort-dist.ts';
 import { pictureTime } from './pictime.ts';
 
-// ---- what the page gives Scan (src/app/menu.ts) ----
+// ---- what the page gives Scan (src/extensions/ar/scan.ts) ----
 
 export type StopVisionMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One edge of a stop as Scan reads it: its name on the sign ("7", "H", '' = none), the comparable form, the place. */
