@@ -173,13 +173,16 @@ export function railPortals(tracks: TileLine[]): LngLat[] {
 
 /** The selected ride, in the loaded part of the base map. An unmatched sample can end the
  *  shading, but only a change between two matched tracks can put a portal on the map. */
-export function rideTunnelParts(path: LngLat[], lines: DrawnLines, box: number[], portals: LngLat[]) {
+export function rideTunnelParts(path: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, box: number[], portals: LngLat[]) {
   const parts: { coords: LngLat[]; under: boolean; portal: boolean }[] = [];
   if (!path.length) return parts;
   let part = { coords: [path[0]], under: false, portal: false };
   const change = (at: LngLat, under: boolean, portal: boolean) => {
     if (part.under === under) return;
-    part.coords.push(at); parts.push(part);
+    const start = part.coords[0];
+    if (part.coords.length > 1 || start[0] !== at[0] || start[1] !== at[1]) {
+      part.coords.push(at); parts.push(part);
+    }
     part = { coords: [at], under, portal };
   };
   const inView = (a: LngLat, b: LngLat) => Math.max(a[0], b[0]) >= box[0] && Math.min(a[0], b[0]) <= box[2]
@@ -209,7 +212,7 @@ export function rideTunnelParts(path: LngLat[], lines: DrawnLines, box: number[]
 
 // A way matched to the drawn lines (roads, or rails: those with no width): its samples, their normals, the candidates
 // at each (offsets to the right of the way) and the one chosen for each (Viterbi; past the last candidate: none)
-function match(raw: LngLat[], lines: DrawnLines, rail: boolean) {
+function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: boolean) {
   // the samples: the way's points, and every STEP_M between; km along it
   const kx = 111320 * Math.cos((raw[0][1] * Math.PI) / 180), ky = 110540;
   const pts: LngLat[] = [raw[0]], cum = [0];

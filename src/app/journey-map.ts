@@ -2,6 +2,7 @@
 import { map } from './map.ts';
 import { journeyRailParts, stepFeatures } from './journey-steps.ts';
 import { DrawnLines, railPortals, rideTunnelParts } from '../live-lines.ts';
+import type { TileLine } from '../vector-lines.ts';
 import { journey } from './state.ts';
 import type { Theme } from '../theme.ts';
 
@@ -148,28 +149,126 @@ let listening = false, active = false, hasDepth = false, timer = 0;
 function railPaths() {
   return journey.steps.flatMap(st => st.type === 'ride' && st.path !== st.stops && st.s.legs.some(l => RAIL_MODES.has(l.line.mode)) ? [st.path] : []);
 }
+type Parts = ReturnType<typeof rideTunnelParts>;
+type Box = number[];
+type Chunk = { path: LngLat[]; box: Box; coverage: string; parts: Parts; startsAtPortal: boolean };
+const chunks = new WeakMap<LngLat[], Chunk[]>();
+// Keep matching local to the new tiles even on a ride across the country.
+function chunksOf(path: LngLat[]) {
+  let list = chunks.get(path);
+  if (list) return list;
+  list = [];
+  for (let a = 0; a < path.length - 1;) {
+    let b = a + 1;
+    while (b + 1 < path.length && b - a < 64 && Math.abs(path[b][0] - path[a][0]) < .01
+      && Math.abs(path[b][1] - path[a][1]) < .008) b++;
+    const pts = path.slice(a, b + 1), xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    list.push({ path: pts, box: [Math.min(...xs) - .00015, Math.min(...ys) - .0001,
+      Math.max(...xs) + .00015, Math.max(...ys) + .0001], coverage: '', parts: [], startsAtPortal: false });
+    a = b;
+  }
+  chunks.set(path, list);
+  return list;
+}
+
+type BaseTile = NonNullable<ReturnType<typeof map.style.tileManagers[string]['getTileByID']>>;
+const tracksByTile = new WeakMap<BaseTile, { lines: TileLine[]; index: DrawnLines }>();
+function tileTracks(tile: BaseTile) {
+  let tracks = tracksByTile.get(tile);
+  if (tracks) return tracks;
+  const features: maplibregl.GeoJSONFeature[] = [];
+  tile.querySourceFeatures(features, { sourceLayer: 'transportation', filter: ['in', 'class', 'rail', 'transit'],
+    worldCoordinateHelper: map.style.projection!.worldCoordinateHelper });
+  const lines = features.flatMap(f => {
+    const g = f.geometry, parts = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
+    return parts.map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', oneway: false, pts: coords as LngLat[] }));
+  });
+  const index = new DrawnLines();
+  index.add(tile.tileID.canonical.key, lines);
+  tracks = { lines, index };
+  tracksByTile.set(tile, tracks);
+  return tracks;
+}
+function loadedRails() {
+  const manager = map.getZoom() >= 14 && map.style.tileManagers[base];
+  if (!manager || !map.style.projection) return [];
+  const seen = new Set<string>();
+  return manager.getRenderableIds().flatMap(id => {
+    const tile = manager.getTileByID(id);
+    if (!tile) return [];
+    const { key, x, y, z } = tile.tileID.canonical;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const n = 2 ** z, lon = (i: number) => i / n * 360 - 180;
+    const lat = (i: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * i / n))) * 180 / Math.PI;
+    return [{ key, tile, box: [lon(x), lat(y + 1), lon(x + 1), lat(y)] }];
+  });
+}
+const intersects = (a: Box, b: Box) => a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1];
+let lastPaths: LngLat[][] = [], lastCoverage = '', lastManager: unknown;
 function refreshRails() {
   if (!active || timer || !railPaths().length) return;
   timer = window.setTimeout(() => {
-    timer = 0;
-    const paths = railPaths();
-    if (!active || !paths.length) return;
-    if (map.isMoving()) return; // moveend asks again once the follow camera settles
-    const bounds = map.getBounds(), box = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
-    const rails = new DrawnLines();
-    let portals: LngLat[] = [];
-    if (map.getZoom() >= 14 && map.getSource(base)) {
-      const features = map.querySourceFeatures(base, { sourceLayer: 'transportation', filter: ['in', 'class', 'rail', 'transit'] });
-      const tracks = features.flatMap(f => {
-        const g = f.geometry, parts = g.type === 'MultiLineString' ? g.coordinates : g.type === 'LineString' ? [g.coordinates] : [];
-        return parts.map(coords => ({ cls: f.properties.class, tunnel: f.properties.brunnel === 'tunnel', oneway: false, pts: coords as LngLat[] }));
-      });
-      rails.add('view', tracks);
-      portals = railPortals(tracks);
+    if (window.requestIdleCallback) window.requestIdleCallback(matchLoadedRails, { timeout: 500 });
+    else matchLoadedRails();
+  }, 1000);
+}
+function matchLoadedRails() {
+  timer = 0;
+  const paths = railPaths();
+  if (!active || !paths.length) return;
+  const manager = map.style.tileManagers[base];
+  const tiles = loadedRails().sort((a, b) => a.key.localeCompare(b.key));
+  const coverage = tiles.map(t => t.key).join(',');
+  const styleChanged = lastManager !== manager;
+  if (styleChanged) for (const path of paths) chunks.delete(path);
+  else if (coverage === lastCoverage && paths.length === lastPaths.length && paths.every((p, i) => p === lastPaths[i])) return;
+  if (!styleChanged) paths.forEach((path, i) => {
+    const old = lastPaths[i], cached = old && chunks.get(old);
+    if (cached && !chunks.has(path) && path.length === old.length &&
+      path.every((p, j) => p[0] === old[j][0] && p[1] === old[j][1])) chunks.set(path, cached);
+  });
+  lastManager = manager; lastPaths = paths; lastCoverage = coverage;
+  let changed = false;
+  const indexes = new Map<string, { rails: Pick<DrawnLines, 'covers' | 'near'>; portals: LngLat[]; hasTracks: boolean }>();
+  for (const path of paths) {
+    const list = chunksOf(path);
+    let dirty = styleChanged || !journeyRailParts.has(path);
+    for (const c of list) {
+      const local = tiles.filter(t => intersects(t.box, c.box)), key = local.map(t => t.key).join(',');
+      if (key === c.coverage) continue;
+      c.coverage = key;
+      let index = indexes.get(key);
+      if (!index) {
+        const tiles = local.map(t => tileTracks(t.tile));
+        const rails: Pick<DrawnLines, 'covers' | 'near'> = {
+          covers: () => false, // route matching only uses the flags, not the completeness estimate
+          near: (p, visit) => { for (const t of tiles) t.index.near(p, visit); },
+        };
+        index = { rails, hasTracks: tiles.some(t => t.index.size), portals: railPortals(tiles.flatMap(t => t.lines)) };
+        indexes.set(key, index);
+      }
+      const parts = index.hasTracks ? rideTunnelParts(c.path, index.rails, c.box, index.portals) : [];
+      const start = c.path[0], east = 111320 * Math.cos(start[1] * Math.PI / 180);
+      const startsAtPortal = index.portals.some(p => Math.hypot((p[0] - start[0]) * east, (p[1] - start[1]) * 111320) < 9);
+      if (startsAtPortal !== c.startsAtPortal) { c.startsAtPortal = startsAtPortal; dirty = true; }
+      const tunnels = parts.some(p => p.under) ? parts : [];
+      if (JSON.stringify(c.parts) !== JSON.stringify(tunnels)) { c.parts = tunnels; dirty = true; }
     }
-    for (const path of paths) journeyRailParts.set(path, rails.size ? rideTunnelParts(path, rails, box, portals) : [{ coords: path, under: false, portal: false }]);
-    setRoute(stepFeatures(journey.steps));
-  }, 120);
+    if (!dirty) continue;
+    const parts: Parts = [];
+    for (const c of list) for (const p of c.parts.length ? c.parts : [{ coords: c.path, under: false, portal: false }]) {
+      const prev = parts.at(-1);
+      if (prev && prev.under === p.under) prev.coords.push(...p.coords.slice(1));
+      else parts.push({ ...p, coords: [...p.coords], portal: p.portal || (!!prev && p.coords[0][0] === c.path[0][0] &&
+        p.coords[0][1] === c.path[0][1] && c.startsAtPortal) });
+    }
+    const previous = journeyRailParts.get(path);
+    if ((parts.some(p => p.under) || previous?.some(p => p.under)) &&
+      JSON.stringify(parts) !== JSON.stringify(previous)) changed = true;
+    journeyRailParts.set(path, parts);
+  }
+  if (changed) setRoute(stepFeatures(journey.steps));
 }
 function syncDepth() {
   for (const band of depthBands) map.setPaintProperty('route-depth-' + band, 'line-translate', depthOffset(band, map.getPitch()));
