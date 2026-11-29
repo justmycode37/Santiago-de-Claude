@@ -9,6 +9,7 @@ import { KANTE } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
+import { candidateOf, clock, lineKey, nearTrips, tripCache as trips, tripKey } from './ride-near.ts';
 import { showToast } from '../toast.ts';
 import { fixTime, gpsOn, userAccuracy, userLngLat } from './location.ts';
 import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf } from './journey-steps.ts';
@@ -24,10 +25,7 @@ import type { JourneyDest } from './state.ts';
 import type { Journey, JourneyOptions, JourneyRide } from '../engine-journey.ts';
 import type { JourneyRideStep } from './journey-steps.ts';
 
-const { decide, confirm, motion, recentFixes, cumKm, metres, project } = RIDE_DETECT;
-const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;
-/** A line as two trips are told to be of the same one by: its mode, category and name as the engine has them. */
-const lineKey = (l: KanteLine) => `${l.mode}|${l.category}|${l.name}`;
+const { decide, confirm, motion, recentFixes, metres } = RIDE_DETECT;
 const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 
 // ---------------------------------------------------------------- what is kept
@@ -35,8 +33,6 @@ const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 /** The fixes of the last two and a half minutes (the phone's clock, ms). */
 let fixes: RideFix[] = [];
 let lastFixAt = 0;
-/** The engine's clock less the phone's (ms), from the last answer of /api/vehicles: fixes are compared with its times. */
-let clockOffset = 0;
 /** The trip named last, and how often in a row (ride-detect.ts confirm()). */
 let seen: RideSeen | null = null;
 /** The destination all this is for: another one starts afresh. */
@@ -46,8 +42,6 @@ const dismissed = new Set<string>();
 const failed = new Map<string, number>();
 /** The vehicles around you, as candidates (refreshed at most every 20 s, less often while none of them fits). */
 const near = { cands: [] as RideCandidate[], busy: false, next: 0, idle: 0, hit: false, crowded: false, req: -1 };
-/** The engine's answers of /api/trip, by trip (kept a minute, 30 at most). */
-const trips = new Map<string, { trip: KanteTrip; at: number }>();
 /** Asking the engine for a journey from on board is under way. */
 let planning = false;
 /** "Update route" tapped: its journey is being asked for (nothing else is offered meanwhile). */
@@ -83,36 +77,9 @@ function plannedCands(): RideCandidate[] {
     return [{ key: tripKey(st.s.legs[0]), line: lineKey(st.s.legs[0].line), planned: true, live, path: st.path, stops }];
   });
 }
-/** A trip of the engine (/api/trip) as a candidate: its way and every stop it stops at today. */
-function candidateOf(trip: KanteTrip): RideCandidate | null {
-  const calls = trip.calls || [];
-  if (calls.length < 2 || trip.cancelled) return null;
-  let path: LngLat[], kms: number[];
-  if (trip.path && trip.pathAt && trip.pathAt.length === calls.length && trip.path.length > 1) {
-    path = trip.path;
-    const cum = cumKm(path);
-    kms = trip.pathAt.map((i) => cum[Math.min(i, cum.length - 1)]);
-  } else {
-    path = calls.map((c): LngLat => [c.quay.lon, c.quay.lat]);
-    kms = cumKm(path);
-  }
-  const live = (t: number | undefined, d: number | undefined) => (t == null ? null : t + (d || 0));
-  const stops = calls.map((c, i) => ({ seq: c.seq, km: kms[i], arr: live(c.arr, c.arrDelayS), dep: live(c.dep, c.depDelayS), skip: !!c.skipped }))
-    .filter((s) => !s.skip).map(({ skip, ...s }) => s);
-  return { key: tripKey(trip), line: lineKey(trip.line), live: KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(trip)), path, stops };
-}
-// metres from p to a vehicle's way between two stops: its encoded path where it has one, else the straight line
-function toHop(p: LngLat, a: LngLat, b: LngLat, path?: string) {
-  let cs: LngLat[] = [a, b];
-  if (path) { try { const d = KANTE_LIVE.decodePolyline(path); if (d.length > 1) cs = d; } catch (e) { /* the straight line */ } }
-  const q = project(cs, cumKm(cs), p);
-  return q ? q.d : Infinity;
-}
 /**
- * The vehicles around you that may be the one you are on (their trips from the engine), into `near`. Their positions
- * are worked out from live stop times, so a fast one can be a kilometre off where it really is: they are picked by
- * how near you are to its way between the stops before, at and after where it is drawn, going your way (over the
- * last 20 s: a bend), not by where they are drawn.
+ * The vehicles around you that may be the one you are on (their trips from the engine), into `near` (ride-near.ts
+ * picks them: by their way, going your way over the last 20 s).
  */
 async function lookAround(win: RideFix[]) {
   if (near.busy || Date.now() < near.next || document.hidden || !KANTE || !KANTE.base || !KANTE.ok()) return;
@@ -124,39 +91,13 @@ async function lookAround(win: RideFix[]) {
   const speed = metres(a.ll, z.ll) / Math.max(1, (z.t - a.t) / 1000);
   const h0 = win.find((f) => f.t >= z.t - 20000 && metres(f.ll, z.ll) >= 30) || a, heading = bearingDeg(h0.ll, z.ll);
   const half = Math.min(3000, Math.max(900, speed * 120)); // m
-  const kx = 111195 * Math.cos(z.ll[1] * Math.PI / 180), ky = 111195;
-  const box: KanteBbox = [z.ll[0] - half / kx, z.ll[1] - half / ky, z.ll[0] + half / kx, z.ll[1] + half / ky];
-  const sent = Date.now();
-  const res = await KANTE.vehicles({ bbox: KANTE_LIVE.bboxParam(box) }).catch(() => null);
+  const res = await nearTrips(z.ll, heading, half, 6);
   near.busy = false;
   if (req !== journey.req) return;
   near.next = Date.now() + 20000 * (1 + Math.min(2, near.idle));
   if (!res) return;
-  if (Number.isFinite(res.t)) clockOffset = res.t * 1000 - (sent + Date.now()) / 2;
-  const turn = (x: number) => { const d = Math.abs(((x - heading) % 360 + 360) % 360); return Math.min(d, 360 - d); };
-  // (extra journeys, not in the timetable, cannot be planned from on board)
-  const picks = (res.vehicles || []).filter((v) => !v.extra).map((v) => {
-    const d = Math.min(toHop(z.ll, v.from, v.to, v.hopPath), v.onward ? toHop(z.ll, v.to, v.onward.to, v.onward.hopPath) : Infinity,
-      v.behind ? toHop(z.ll, v.from, v.from, v.behind.hopPath) : Infinity, v.point ? metres(z.ll, v.point) : Infinity);
-    const standing = v.from[0] === v.to[0] && v.from[1] === v.to[1];
-    const hd = v.heading != null ? v.heading : standing ? (v.onward ? bearingDeg(v.to, v.onward.to) : null) : bearingDeg(v.from, v.to);
-    return { v, d, hd };
-  }).filter((x) => x.d <= 400 && (x.hd == null || turn(x.hd) <= 100)).sort((p, q) => p.d - q.d);
-  const now = Date.now();
-  for (const [k, t] of trips) if (now - t.at > 60000) trips.delete(k);
-  near.busy = true;
-  const got = await Promise.all(picks.slice(0, 6).map(async ({ v }) => {
-    const k = tripKey(v), had = trips.get(k);
-    if (had) return had.trip;
-    const trip = await KANTE!.trip(v.tripId, v.serviceDate).catch(() => null);
-    if (trip) { trips.set(k, { trip, at: Date.now() }); while (trips.size > 30) trips.delete(trips.keys().next().value!); }
-    return trip;
-  }));
-  near.busy = false;
-  if (req !== journey.req) return;
-  near.cands = got.map((t) => t && candidateOf(t)).filter((c): c is RideCandidate => !!c);
-  // too many going your way right beside you to look at them all (a station's throat): not sure, wait
-  near.crowded = picks.filter((x) => x.d <= 150).length > 6;
+  near.cands = res.trips.map((t) => candidateOf(t.trip)).filter((c): c is RideCandidate => !!c);
+  near.crowded = res.crowded;
   near.req = req;
 }
 
@@ -183,7 +124,7 @@ export function checkRide() {
   fixes.push({ ll: userLngLat, t: at, acc: userAccuracy });
   fixes = fixes.filter((f) => f.t > at - 150000);
   // in the engine's time
-  const off = clockOffset, now = Date.now() + off, fx = fixes.map((f) => ({ ...f, t: f.t + off }));
+  const off = clock.offset, now = Date.now() + off, fx = fixes.map((f) => ({ ...f, t: f.t + off }));
   const win = recentFixes(fx, now);
   if (!motion(win, now)) { seen = null; return; }
   // on a planned ride, closer to its vehicle than any other trip could beat it by: nothing more to ask (a planned ride
@@ -217,7 +158,7 @@ async function propose(trip: KanteTrip, tripAt: number, m: RideMatch) {
   const key = tripKey(trip), req = journey.req, dest = journey.dest!;
   planning = true;
   let opts: JourneyOptions | null = null;
-  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, (Date.now() + clockOffset) / 1000); } catch (e) { opts = null; }
+  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, (Date.now() + clock.offset) / 1000); } catch (e) { opts = null; }
   planning = false;
   if (req !== journey.req || dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, m, key)) { failed.set(key, Date.now() + 120000); return; }
@@ -323,7 +264,7 @@ async function accept() {
     let at = o.tripAt;
     const fresh = await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null);
     if (fresh) { trip = fresh; at = Date.now(); trips.set(o.key, { trip, at }); }
-    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, (Date.now() + clockOffset) / 1000); }
+    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, (Date.now() + clock.offset) / 1000); }
     catch (e) { down = true; }
   } finally { accepting = false; }
   if (o.req !== journey.req || o.dest !== journey.dest || !following()) return;

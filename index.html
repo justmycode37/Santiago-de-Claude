@@ -777,6 +777,27 @@
     .kj .walkcard-big b { font-size: 30px; line-height: 32px; }
     .kj .walkcard-sub { font-size: 14px; color: var(--ink-2); }
     .kj .walkcard-cta { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-weight: 700; }
+    /* "Already on board?" (src/app/onboard.ts): the first card of the journeys */
+    .kj .obcard { margin-bottom: 8px; border-radius: 16px; background: var(--card); }
+    .kj .obcard.chosen { padding-bottom: 4px; }
+    .kj .ob-ask { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 16px; border-radius: 16px; text-align: left; }
+    .kj button.ob-ask:active, .kj .ob-pick:active { background: var(--tonal); }
+    .kj .ob-ic { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--tonal); color: var(--ink); }
+    .kj .ob-ask.busy .ob-ic { animation: ob-pulse 1.2s ease-in-out infinite; }
+    @keyframes ob-pulse { 50% { opacity: .4; } }
+    @media (prefers-reduced-motion: reduce) { .kj .ob-ask.busy .ob-ic { animation: none; } }
+    .kj .ob-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .kj .ob-text small { font-size: 14px; color: var(--ink-2); }
+    .kj .ob-go { flex: none; color: var(--ink-2); }
+    .kj .ob-q { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 4px 4px 4px 16px; }
+    .kj .ob-acts { display: flex; flex: none; align-items: center; gap: 4px; }
+    .kj .ob-x { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; color: var(--ink-2); }
+    .kj .ob-picks { padding-bottom: 6px; }
+    .kj .ob-pick { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 16px; text-align: left; }
+    .kj .ob-head { flex: 1; font-weight: 700; }
+    .kj .ob-next { flex: 0 1 auto; max-width: 45%; font-size: 14px; color: var(--ink-2); }
+    .kj .obcard.chosen .jrow { background: none; }
+    .kj .ob-link { display: block; margin: 0 auto; padding: 6px 12px; font-size: 14px; color: var(--ink-2); text-decoration: underline; }
 
     /* journey header */
     .kj .jhead-times { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
@@ -855,6 +876,13 @@
     .kj .tl-row.board > .plat { font-weight: 700; }
     .kj .tl-row.alight, .kj .tl-row.mid { color: var(--ink-2); }
     .kj .tl-row.alight .tl-name { color: var(--ink); }
+    /* a word over or under a stop's name: "Get off at", "since …"; the time, platform and dot keep to the name */
+    .kj .tl-cue { display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--ink-2); }
+    .kj .tl-row.alight > .tl-time, .kj .tl-row.alight > .plat { padding-top: 22px; }
+    .kj .tl-row.alight .tl-rail.ride.last::before { height: 40px; }
+    .kj .tl-row.alight .tl-enddot { top: 27px; }
+    .kj .tl-name strong .badge { margin-left: 2px; vertical-align: 1px; }
+    .kj .jrow-act.alight { margin-left: -8px; padding: 2px 8px; border-radius: 8px; background: var(--brand-tint); color: var(--ink); } /* your stop is next */
     .kj .tl-row.mid { min-height: 30px; font-size: 14px; }
     .kj .tl-row.mid > * { padding-top: 5px; padding-bottom: 5px; }
     .kj .tl-row.mid .tl-stopdot { top: 12px; }

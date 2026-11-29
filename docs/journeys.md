@@ -135,7 +135,48 @@ on board (`onboard` in `POST /api/plan`, from the stop ahead of you while the ve
 `KanteJourney.onboard()`: not one with a cancelled ride or a missed change, nor one that has you get off where you have
 been, its first ride drawn from the stop you passed last (`tools/test_onboard.mts`). It is offered when it gets there no
 more than half an hour after the journey on show (or after now), and not when it has you get off at the next stop to
-ride back further from the destination. "Update route" asks again before it shows the new journey.
+ride back further from the destination. "Update route" asks again before it shows the new journey. The vehicles
+around you and their trips are found by `src/app/ride-near.ts`, which "Already on board" below uses too.
+
+## Already on board: `src/app/onboard.ts`
+
+At the top of the journeys to choose from, a card asks **Already on board?**: for a traveller who is on a tram, bus or
+train already (any one, going there or not) and wants to know where to get off. It is there when the trip starts
+where you are, now (not from a start you picked, not at another time), and you are not following a journey; also
+above the journey when there is only one, and under "No connection found". Nothing is asked of the engine until it is
+tapped. Then:
+
+1. **Which vehicle.** The vehicles around you (`GET /api/vehicles`, a box of 900 m to 3 km across by your speed),
+   those whose way passes within 400 m of you going your way, and the trips of up to eight (`ride-near.ts`). The fixes
+   of the last two and a half minutes are kept from the start (`recentFixList()` in `location.ts`), so a tap made
+   while riding has them. `rank()` in `ride-detect.ts` orders the trips: those moving with you (the same `match()`
+   as above) come before all others; then the rest by the newest fix alone, at most 30 s old and within 100 m: on the trip's way
+   (its accuracy plus 30 m, 40 to 100 m), where its vehicle is by its live times then (within 180 s; 240 s on
+   timetable times), going its way when the fixes say which way you go (within 70°; only from fixes within 50 m that
+   moved further than both their accuracies together). A second off counts as two metres off the way.
+2. **Beyond doubt, or you pick.** Only a trip that moves with you and beats every other by 40 s is taken without
+   asking, and not where more vehicles go your way right beside you than were looked at, nor when the engine gave no
+   trip for one of them. From one fix alone (a tram
+   standing at a stop, the app just opened) it never is: the card asks "Which one are you on?" with up to three, each
+   with its line, where it goes and its next stop ("Next: Zytglogge"), which tells two of one line apart as their
+   displays do.
+3. **The way on.** The journey from on board that trip (`KanteJourney.onboard()`, as above), asked with its newest
+   times when the pick waited more than 20 s. It is shown even when it has you get off at once and ride back: for
+   someone on the wrong vehicle that is the advice. It opens like a journey from the list and is kept as one more
+   row in the card ("On board"), so "All journeys" leads back to the others; "Not this vehicle?" asks again.
+
+An answer that comes after another trip has been planned is dropped. What fails is said: no position yet, the engine
+not answering (also when it gives none of the vehicles' trips), no vehicle found around you, or no way on from that
+one, each with "Try again". Where the journey from on board is the only one (none was found from where you are),
+"Not this vehicle?" sits above it. `tools/test_ride_detect.mts` tests `rank()`.
+
+## Where to get off
+
+Every ride in the journey ends on a row that says **Get off at** the stop, with its time and platform; the ride you
+are on already (a journey from on board) starts on "Already on [line] · since …" instead of a boarding stop. Under
+way, the header's live line (`liveParts()` in `live-line.ts`) is "[line] Get off at Stop · 3 stops · 14:32", the stops
+counted by GPS or else by their times; when your stop is the next one it becomes "[line] Next stop: Stop · get off", and "[line]
+Get off at Stop" once you are there, on a tinted background so it stands out.
 
 ## Following one vehicle: `src/app/vehicle-follow.ts`
 

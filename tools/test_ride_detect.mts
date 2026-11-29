@@ -105,7 +105,7 @@ console.log('on another vehicle than planned');
     check(d.match.score < 15, `close to its vehicle (${d.match.score.toFixed(0)} s)`);
   }
   // its live times say a minute late; it really is 50 s ahead of them: still that one
-  const late = { ...other, stops: other.stops.map((s) => ({ ...s, arr: s.arr && s.arr + 60, dep: s.dep && s.dep + 60 })) };
+  const late = { ...other, stops: other.stops.map((s) => ({ ...s, arr: s.arr && s.arr + 80, dep: s.dep && s.dep + 80 })) };
   const fixesEarly = track(T0 + 40, now + 60, (t) => east(kmAt(other, t - 10)));
   const dl = decide(fixesEarly, [late, planned], (now + 60) * 1000);
   check(dl.kind === 'ride', `its live times 50 s off: still found (${dl.kind})`);
@@ -238,6 +238,56 @@ console.log('waiting at the stop, then on board; a long stop just ahead');
   const stops: RideStop[] = [{ seq: 1, km: 0, arr: null, dep: T0 }, { seq: 2, km: 2, arr: T0 + 120, dep: T0 + 420 }, { seq: 3, km: 4, arr: T0 + 540, dep: null }];
   const span = vehicleTimeAt(stops, 1.985);
   check(!!span && span[0] === T0 + 120 && span[1] === T0 + 420, 'just before a stop it stands at for 5 minutes: all of that time');
+}
+
+console.log('asked: "I\'m on board" (rank)');
+{
+  const { rank, snapshot } = RIDE_DETECT;
+  // moving with bus 10, bus 21 three minutes later on the same road: beyond doubt, from the track
+  const ten = trip('ten', 'B 10', T0), later = trip('later', 'B 21', T0 + 180);
+  const now = T0 + 100;
+  const r = rank(track(T0 - 20, now, onTrip(ten)), [later, ten], now * 1000);
+  check(r.moving && r.sure && r.ranked[0].cand.key === 'ten' && r.ranked[0].track, `moving with bus 10: sure, from the track (${r.ranked[0]?.cand.key}, sure ${r.sure})`);
+  check(r.ranked[0].match.lastSeq === 2 && r.ranked[0].match.nextSeq === 3, `between its 2nd and 3rd stop (${r.ranked[0].match.lastSeq} → ${r.ranked[0].match.nextSeq})`);
+  // two buses bunched 20 s apart: both offered, not sure
+  const r1 = trip('r1', 'B 10', T0), r2 = trip('r2', 'B 10', T0 + 20);
+  const rb = rank(track(T0 - 20, now, (t) => east(kmAt(r1, t + 10))), [r1, r2], now * 1000);
+  check(!rb.sure && rb.ranked.length === 2, `two buses bunched 20 s apart: both to pick from (${rb.ranked.length}, sure ${rb.sure})`);
+  // just opened the app in a tram standing at its 3rd stop: one fix, the newest. Offered, never sure
+  const tram = trip('tram', 'T 9', T0), at3 = T0 + 2 * (hopS + DWELL) - 10; // standing at stop 3
+  const one: RideFix[] = [{ ll: jitter(east(1.0), 5), t: at3 * 1000, acc: 15 }];
+  const rs = rank(one, [tram, trip('far', 'T 9', T0 + 900)], at3 * 1000);
+  check(!rs.moving && !rs.sure && rs.ranked.length === 1 && rs.ranked[0].cand.key === 'tram' && !rs.ranked[0].track,
+    `one fix in a tram at a stop: that tram to confirm, not the one 15 min behind (${rs.ranked.map((x) => x.cand.key).join(',')}, sure ${rs.sure})`);
+  check(rs.ranked[0].match.lastSeq === 3 && rs.ranked[0].match.nextSeq === 4, `at its 3rd stop, the 4th next (${rs.ranked[0].match.lastSeq} → ${rs.ranked[0].match.nextSeq})`);
+  // the same line the other way stands at the same stop at the same time: both offered (the next stop tells them apart)
+  const westWay = (km: number) => east(4 - km);
+  const back = trip('back', 'T 9', at3 - 2 * (hopS + DWELL) - 4 * (hopS + DWELL) + 10, { way: westWay }); // at km 1.0 (its 7th stop) then too
+  const rw = rank(one, [tram, back], at3 * 1000);
+  check(rw.ranked.length === 2 && !rw.sure, `both ways at one stop, standing: both to pick (${rw.ranked.map((x) => x.cand.key).join(',')})`);
+  // …but once the fixes say which way you go (east, 60 m in 10 s), the one going west is left out
+  const east2: RideFix[] = [{ ll: east(0.94), t: (at3 - 10) * 1000, acc: 10 }, { ll: east(1.0), t: at3 * 1000, acc: 10 }];
+  const rh = rank(east2, [tram, back], at3 * 1000);
+  check(rh.ranked.length === 1 && rh.ranked[0].cand.key === 'tram', `heading east: only the eastbound tram (${rh.ranked.map((x) => x.cand.key).join(',')})`);
+  // a fix 300 m off its way, or a minute too old: nothing
+  check(snapshot([{ ll: east(1.0, 0.3), t: at3 * 1000, acc: 15 }], tram, at3 * 1000) === null, '300 m off its way: not that one');
+  check(snapshot(one, tram, (at3 + 60) * 1000) === null, 'a fix a minute old: not used');
+  // a coarse fix (500 m out) 10 s before says nothing of which way you go: the tram is still offered
+  const coarse: RideFix[] = [{ ll: east(1.3), t: (at3 - 10) * 1000, acc: 500 }, ...one];
+  check(rank(coarse, [tram], at3 * 1000).ranked[0]?.cand.key === 'tram', 'a coarse fix before the good one: the tram is still offered');
+  // moving with bus 10 whose timetable times are 80 s out (fits loosely), three buses waiting to leave from right
+  // here (fit the newest fix closer): the one moving with you comes first, but it is not beyond doubt
+  const lateTen = { ...ten, live: false, stops: ten.stops.map((s) => ({ ...s, arr: s.arr && s.arr + 80, dep: s.dep && s.dep + 80 })) };
+  const fxTen = track(T0 + 10, now, onTrip(ten)), here = kmAt(ten, now);
+  const starters = [20, 21, 22].map((dt, k) => {
+    const c = trip(`start${k}`, `B ${30 + k}`, now + dt, { way: (km) => east(here + km) });
+    return c;
+  });
+  const rm = rank(fxTen, [...starters, lateTen], now * 1000);
+  check(rm.ranked[0]?.cand.key === 'ten' && rm.ranked[0].track && !rm.sure,
+    `moving with it beats only being where it is: first, not sure (${rm.ranked.map((x) => `${x.cand.key}${x.track ? '*' : ''}`).join(',')}, sure ${rm.sure})`);
+  // in a car beside nothing: nothing to offer
+  check(rank(track(T0 - 20, now, onTrip(ten)), [trip('x', 'B 10', T0 + 600)], now * 1000).ranked.length === 0, 'moving where no vehicle is: nothing');
 }
 
 console.log(`\n${passed} passed, ${failed} failed (thresholds: ${RIDE.minDispM} m, ${RIDE.minSpeed} m/s)`);

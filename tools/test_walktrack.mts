@@ -197,7 +197,7 @@ async function arriving(guessed: boolean) {
   fix(158, 2, DEP + 15);
   dest.at = at(0, 12);
   const passing = fix(0, 2, DEP + 60);
-  check(!passing.arrived && passing.i === 1 && passing.live.startsWith('On '), `passing the destination on the bus: not arrived ("${passing.live}")`);
+  check(!passing.arrived && passing.i === 1 && /get off/i.test(passing.live), `passing the destination on the bus: not arrived ("${passing.live}")`);
 }
 
 // ---- the review's findings (round 3): arrival, guessed walks, the change's seconds ----
@@ -246,7 +246,7 @@ for (const guessed of [true, false]) {
   await showPlan({ journeys: [{ id: 'j2', dep: DEP, arr: ARR + 20, durationS: ARR + 20 - DEP, transfers: 0, walkS: 20, walkM: 12, legs: [bus(), leg] }] }, P12, 'Kunsthaus');
   check(steps().join(' ') === 'ride walk arrive', `a bus, then 12 m on foot (${steps().join(' ')})`);
   const onBus = fix(-170, 2, ARR - 5);
-  check(onBus.i === 0 && !onBus.arrived && onBus.live.startsWith('On '), `on the bus 10 m before the stop: not arrived ("${onBus.live}")`);
+  check(onBus.i === 0 && !onBus.arrived && /get off/i.test(onBus.live), `on the bus 10 m before the stop: not arrived ("${onBus.live}")`);
   const there = fix(-180, 14, ARR + 25);
   check(there.arrived && there.live === 'You have arrived', `at the destination: "${there.live}"`);
 }
@@ -348,14 +348,14 @@ console.log('11. got off the tram, the last walk doubling back beside its line: 
   check(steps().join(' ') === 'walk ride walk arrive', `a walk, tram 7, a walk, arrive (${steps().join(' ')})`);
   const onTram = fixAt([7.44590209, 46.94747353], hm(p, 9, 25, 30), 8);
   const there = [fixAt(ADDR, hm(p, 9, 27, 25), 8), fixAt(ADDR, hm(p, 9, 27, 40), 8)];
-  check(onTram.live.startsWith('On T 7'), `09:25:30, on the tram: "${onTram.live}"`);
+  check(/^T 7.*get off/i.test(onTram.live), `09:25:30, on the tram: "${onTram.live}"`);
   check(there.every((f) => f.arrived && f.live === 'You have arrived'), `09:27:25 and 09:27:40 at the address: ${there.map((f) => `"${f.live}"`).join(', ')}`);
   // before the tram gets there (a minute before its arrival at 09:26), a fix at the address is the tram passing it
   p = plan();
   await showPlan(p, ADDR, 'Kramgasse');
   fixAt([7.44590209, 46.94747353], hm(p, 9, 24, 0), 8);
   const passing = fixAt(ADDR, hm(p, 9, 24, 50), 8);
-  check(!passing.arrived && passing.live.startsWith('On T 7'), `09:24:50 at the address, the tram not at its stop yet: not arrived ("${passing.live}")`);
+  check(!passing.arrived && /^T 7.*get off/i.test(passing.live), `09:24:50 at the address, the tram not at its stop yet: not arrived ("${passing.live}")`);
   // in the minute before its arrival (a tram a little early): at the address, 55 m back along the line from its stop
   p = plan();
   await showPlan(p, ADDR, 'Kramgasse');
