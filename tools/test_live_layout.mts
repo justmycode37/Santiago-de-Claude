@@ -25,8 +25,8 @@ const enc = (pts: LngLat[]) => {
 
 for (const [operator, name, count, length] of [
   ['Basler Verkehrsbetriebe', '3', 7, 42.86], ['Basler Verkehrsbetriebe', '15', 5, 31.63],
-  ['St�dtische Verkehrsbetriebe Bern', '6', 7, 42.5], ['St�dtische Verkehrsbetriebe Bern', '9', 7, 41.45],
-  ['Verkehrsbetriebe Z�rich', '10', 5, 36], ['Verkehrsbetriebe Z�rich', '11', 7, 42.86], ['Transports Publics Genevois', '14', 6, 44],
+  ['Städtische Verkehrsbetriebe Bern', '6', 7, 42.5], ['Städtische Verkehrsbetriebe Bern', '9', 7, 41.45],
+  ['Verkehrsbetriebe Zürich', '10', 5, 36], ['Verkehrsbetriebe Zürich', '11', 7, 42.86], ['Transports Publics Genevois', '14', 6, 44],
   ['Baselland Transport', '10', 6, 44.89], ['Baselland Transport', '19', 7, 44.18], ['Other', '15', 5, 41],
 ] as const) {
   const make = makeOf({ mode: 'tram', operator, name });
@@ -72,7 +72,7 @@ console.log('never back along its way');
     last = s.ll;
   }
   check(back < 0.01, `an answer from a moment before it arrived: it stays at the stop (${back.toFixed(2)} m back)`);
-  // shown on B→C; a newer answer has it still on A→B (a delay): it waits, never back to A→B
+  // shown on Bâ†’C; a newer answer has it still on Aâ†’B (a delay): it waits, never back to Aâ†’B
   const bc = { from: B, to: C, dep: 90, arr: 150, nextSeq: 3, frac: 0.2, t: 102, hopPath: enc([B, C]) };
   let w = showVehicle(null, bc, 102, 0);
   const shownAt = w.ll;
@@ -83,7 +83,7 @@ console.log('never back along its way');
     if (m(w.ll, C) > m(wLast, C) + 1e-6) wBack = Math.max(wBack, m(w.ll, wLast));
     wLast = w.ll;
   }
-  const v0 = 500 / 60, stopM = (v0 * v0) / 4; // braking at 2 m/s² from its pace
+  const v0 = 500 / 60, stopM = (v0 * v0) / 4; // braking at 2 m/sÂ² from its pace
   check(wBack === 0 && (w.v || 0) === 0 && m(w.ll, shownAt) <= stopM + 1, `a delay reported after it was shown further on: it comes to a stand, never back (${m(w.ll, shownAt).toFixed(1)} m on, braking)`);
   // the same hop, an answer far behind what is shown: it waits, does not jump back
   const g = KANTE_LIVE.glide(0.8, 0.1, 0.01, 0.016);
@@ -98,7 +98,7 @@ console.log("the engine's clock on the page");
   const a = c.now(1000);
   c.answer(1015, 15900); // a slower answer later: the clock does not step back
   const b = c.now(15950);
-  check(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9, `set by the soonest answer, never back (${a.toFixed(2)} → ${b.toFixed(2)})`);
+  check(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9, `set by the soonest answer, never back (${a.toFixed(2)} â†’ ${b.toFixed(2)})`);
   let prev = -Infinity, mono = true;
   for (let k = 0; k < 200; k++) { if (k % 15 === 0) c.answer(1015 + k, 15500 + k * 1000 + (k % 30 ? 900 : 100)); const t = c.now(15500 + k * 1000); mono &&= t >= prev; prev = t; }
   check(mono, 'answers with varying delays: it only goes on');
@@ -126,7 +126,7 @@ console.log('kept behind the one in front');
     if (tt > 50) gap = Math.min(gap, (tail[0] - front[0]) * KX);
   }
   check(back < 0.01, `the one arriving behind never goes back (${back.toFixed(2)} m)`);
-  check(gap > 0, `…and stops behind the other's tail (${gap.toFixed(1)} m apart)`);
+  check(gap > 0, `â€¦and stops behind the other's tail (${gap.toFixed(1)} m apart)`);
   // three standing at one stop, first shown together: one behind the other, none over another
   {
     const L3 = new VehicleLayout<LayoutVehicle>();
@@ -145,12 +145,12 @@ console.log('kept behind the one in front');
   list = mergeAnswer(list, [v1]);
   check(list.length === 2 && list[1].missed === 1, 'a vehicle an answer lacks is kept');
   list = mergeAnswer(mergeAnswer(list, [v1]), [v1]);
-  check(list.length === 1, '…for two answers');
+  check(list.length === 1, 'â€¦for two answers');
 }
 
 console.log('a bus on the road the map draws');
 {
-  // the map draws a road 2 m north of the engine's way (east–west), then turning north; another road 9 m south
+  // the map draws a road 2 m north of the engine's way (eastâ€“west), then turning north; another road 9 m south
   const lines = new DrawnLines();
   lines.add('t', [
     { cls: 'secondary', tunnel: false, oneway: false, pts: [at(-50, 2), at(200, 2), at(200, 200)] },
@@ -159,7 +159,7 @@ console.log('a bus on the road the map draws');
   const raw = [at(0, 0), at(198, 0), at(198, 150)];
   const laid = layRoad(raw, lines);
   const offsets = laid.pts.slice(3, 30).map((p) => (p[1] - O[1]) * KY);
-  check(offsets.every((o) => o > 0.9 && o < 1.1), `laid onto the drawn road, 1 m right of its middle (${Math.min(...offsets).toFixed(2)}–${Math.max(...offsets).toFixed(2)} m north)`);
+  check(offsets.every((o) => o > 0.9 && o < 1.1), `laid onto the drawn road, 1 m right of its middle (${Math.min(...offsets).toFixed(2)}â€“${Math.max(...offsets).toFixed(2)} m north)`);
   const cum = laid.cum[laid.cum.length - 1] * 1000;
   check(Math.abs(cum - 348) < 1, `measured along the engine's way (${cum.toFixed(1)} m)`);
   let step = 0;

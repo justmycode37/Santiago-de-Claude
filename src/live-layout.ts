@@ -10,7 +10,7 @@ import type { KanteShownVehicle, KanteVehicleHop } from './live.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
-// Swiss trams 36–43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
+// Swiss trams 36â€“43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
 // regional trains about 100 m (FLIRT, KISS in pairs), long-distance ones 300 m in coaches of 25 m
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/;
 const repeat = (n: number, len: number) => Array.from({ length: n }, () => len);
@@ -29,7 +29,7 @@ function articulated(spans: number[], width: number, cabs: 1 | 2, doors?: number
 }
 function fleet(line: Partial<KanteLine>): Make | null {
   const op = line.operator || '', name = (line.name || '').trim().toUpperCase();
-  if (line.mode !== 'bus' && /r�gion lausannoise/i.test(op)) {
+  if (line.mode !== 'bus' && /région lausannoise/i.test(op)) {
     // https://www.t-l.ch/app/uploads/2023/03/Caracteristiques_essentielles_ligne_m1.pdf (one unit)
     if (name === 'M1') return articulated([15.5, 15.5], 2.65, 2);
     // https://www.vd.ch/fileadmin/user_upload/rag/2005/RAG2005_6_DINF.pdf
@@ -52,21 +52,21 @@ function fleet(line: Partial<KanteLine>): Make | null {
   }
   // https://www.tpg.ch/sites/default/files/2023-06/TPG_Directives_techniques_Chapitre_02_2022.pdf (2.2, Tango)
   if (/transports publics genevois|^TPG$/i.test(op)) return articulated([10.044, 4.278, 7.678, 7.678, 4.278, 10.044], 2.3, 2);
-  // Bern and Z�rich: joint centres scaled from the side elevations to the dimensioned overall length.
+  // Bern and Zürich: joint centres scaled from the side elevations to the dimensioned overall length.
   // Siemens drawing HTS 9066/109, Combino Bern XL (back to front), and Stadler's drawing below.
   // https://www.bernmobil.ch/de/fahrzeugpark/trams/siemens-combino-tram-xl
   // https://www.bernmobil.ch/de/einfuehrung-tramlink-auf-der-linie-6
   // https://www.stadlerrail.com/api/docs/x/c62c653679/tramlink_bern-mobil_en.pdf
-  if (/bernmobil|st�dtische verkehrsbetriebe bern/i.test(op)) return name === '6'
+  if (/bernmobil|städtische verkehrsbetriebe bern/i.test(op)) return name === '6'
     ? articulated([7.35, 6.82, 4.65, 4.86, 4.70, 6.82, 7.30], 2.3, 2)
     : articulated([6.45, 7.28, 4.14, 5.73, 4.14, 7.28, 6.43], 2.3, 1, [2.2, 8.5, 11.8, 20.7, 29.0, 33.0, 38.7]);
   // VBZ's planned Flexity lines; joint dimensions and door centres (the latter scaled from the elevation):
   // https://www.stadt-zuerich.ch/vbz/de/die-vbz/medien/medienmitteilungen/2020/01/linieneinsatz-flexity-zuerich-festgelegt.html
   // https://www.stadt-zuerich.ch/content/dam/vbz/de/die-vbz/fahrzeuge/trams/2023-flexity-zuerich-fact-sheet-de.pdf
-  if (/^(verkehrsbetriebe z�rich( info\+)?|VBZ)$/i.test(op) && /^(2|4|7|11|13|14|17)$/.test(name))
+  if (/^(verkehrsbetriebe zürich( info\+)?|VBZ)$/i.test(op) && /^(2|4|7|11|13|14|17)$/.test(name))
     return articulated([7.19, 6.42, 4.61, 6.42, 4.61, 6.42, 7.19], 2.4, 1, [2.3, 8.8, 11.9, 19.8, 23.1, 30.9, 34.1, 40.6]);
   // https://www.sob.ch/services/im-service-zentrum/sob-flotte/spezialfahrzeuge/niederflurtram-sob-cobra
-  if (/^(verkehrsbetriebe (z�rich( info\+)?|glattal)|VBZ|VBG)$/i.test(op)) return articulated([8.85, 6.00, 6.35, 5.95, 8.85], 2.4, 1);
+  if (/^(verkehrsbetriebe (zürich( info\+)?|glattal)|VBZ|VBG)$/i.test(op)) return articulated([8.85, 6.00, 6.35, 5.95, 8.85], 2.4, 1);
   return null;
 }
 function makeOfLine(line: Partial<KanteLine>): Make {
@@ -109,12 +109,12 @@ function at(pts: LngLat[], cum: number[], m: number): LngLat {
 }
 
 const LANE_SIDE_M = 1.5; // two going the same way less than this apart across: the same track or lane
-const SAME_WAY = 0.9; // …and facing the same way (cos)
+const SAME_WAY = 0.9; // â€¦and facing the same way (cos)
 const ROOM_M = 2; // the room kept between one and the one in front
 const MOVE_UP = 6; // m/s: how fast one kept back moves up once there is room (on top of its own pace) at most
-const GLIDE_UP_S = 3; // …closing what it is behind in about this many seconds
+const GLIDE_UP_S = 3; // â€¦closing what it is behind in about this many seconds
 const LOOK_M = 60; // how far ahead the one in front is looked for (it is braked for in good time)
-const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/s²: how it slows down for the one in front and moves up again
+const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/sÂ²: how it slows down for the one in front and moves up again
 
 /** The vehicles' layout: what is shown of each, kept from frame to frame. */
 export class VehicleLayout<V extends LayoutVehicle> {
