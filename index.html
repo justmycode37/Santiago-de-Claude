@@ -1572,7 +1572,7 @@
     .lang-find input:focus-visible { box-shadow: 0 0 0 2px var(--user-blue); }
     /* Where add-ons put their parts of the Settings page (src/extensions/slots.ts 'settings.parts'): not a box of its own */
     html.dev-mode .rider-only, html:not(.dev-mode) [data-dev-only] { display: none !important; }
-    .addon-prefs:not(:has([data-ext-slot] > *, .set-reset:not([hidden]), [role="status"]:not([hidden]), .set-nav:not([hidden]))) { display: none; }
+    .addon-prefs:not(:has(.set-row:not([hidden]), [data-ext-slot] > *, .set-reset:not([hidden]), [role="status"]:not([hidden]), .set-nav:not([hidden]))) { display: none; }
     .set-choice { flex-wrap: wrap; }
     .set-choice select { max-width: 100%; padding: 6px; color: var(--bar-text); background: var(--sp-fill); border: 0; border-radius: 6px; font: inherit; }
     .ext-slot { display: contents; }
@@ -1977,40 +1977,42 @@
         <p class="set-foot lang-note">Removing an add-on keeps its saved data on this device.</p>
         <h2 class="set-head" id="addonsOnHead">Installed</h2>
         <div class="set-group" id="addonsOn" role="list" aria-labelledby="addonsOnHead"></div>
-        <section class="addon-prefs">
-          <h2 class="set-head">Fare optimizer</h2>
-          <div class="set-group">
-            <div class="ext-slot" data-ext-slot="settings.tickets"></div>
-            <button class="set-reset" id="pricingClearPaused" type="button" hidden>Clear saved trips</button>
-          </div>
-          <p class="set-foot" id="fareClearStatus" role="status" hidden></p>
-          <div data-dev-only><div class="ext-slot" data-ext-slot="settings.dev"></div></div>
-        </section>
-        <section class="addon-prefs">
-          <h2 class="set-head">3D stations</h2>
-          <div class="set-group" data-ext-slot="settings.map"></div>
-        </section>
-        <div class="ext-slot" data-ext-slot="settings.sections"></div>
-        <section class="addon-prefs">
-          <h2 class="set-head">Map layers</h2>
-          <div class="set-group">
-            <button class="set-row set-nav set-more" id="setMapMore" type="button" aria-expanded="false" aria-controls="setMapBox">
-              <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></span>
-              <span class="set-text"><b id="setLayersT">Events and places</b></span>
-              <span class="set-value" id="setMapCount"></span>
-              <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
-            </button>
-          </div>
-          <div id="setMapBox" hidden>
-            <div class="set-headrow">
-              <h2 class="set-head" id="setLayersHead">Shown on the map</h2>
-              <button class="set-link" id="setMapAll" type="button">Hide all</button>
+        <div hidden>
+          <div class="addon-prefs" data-addon-prefs="fares">
+            <div class="set-group">
+              <div class="ext-slot" data-ext-slot="settings.tickets"></div>
+              <button class="set-reset" id="pricingClearPaused" type="button" hidden>Clear saved trips</button>
             </div>
-            <div class="set-group" id="setMapGroup" role="group" aria-labelledby="setLayersHead"></div>
-            <p class="set-foot">Show these layers from the map’s ••• menu.</p>
-            <p class="set-foot">Sources, merged and shortened by us: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
+            <p class="set-foot" id="fareClearStatus" role="status" hidden></p>
+            <div data-dev-only><div class="ext-slot" data-ext-slot="settings.dev"></div></div>
           </div>
-        </section>
+          <div class="addon-prefs" data-addon-prefs="station-3d">
+            <div class="set-group" data-ext-slot="settings.map"></div>
+          </div>
+          <div class="addon-prefs" data-addon-prefs="events">
+            <div class="set-group" id="eventLayerGroup"></div>
+            <div class="ext-slot" data-ext-slot="settings.sections"></div>
+          </div>
+          <div class="addon-prefs" data-addon-prefs="places">
+            <div class="set-group">
+              <button class="set-row set-nav set-more" id="setMapMore" type="button" aria-expanded="false" aria-controls="setMapBox">
+                <span class="set-ic" style="--c:var(--rose)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z" /><circle cx="12" cy="10" r="2.3" /></svg></span>
+                <span class="set-text"><b id="setLayersT">Map layers</b></span>
+                <span class="set-value" id="setMapCount"></span>
+                <svg class="set-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+              </button>
+            </div>
+            <div id="setMapBox" hidden>
+              <div class="set-headrow">
+                <h2 class="set-head" id="setLayersHead">Shown on the map</h2>
+                <button class="set-link" id="setMapAll" type="button">Hide all</button>
+              </div>
+              <div class="set-group" id="setMapGroup" role="group" aria-labelledby="setLayersHead"></div>
+              <p class="set-foot">Show these layers from the map’s ••• menu.</p>
+              <p class="set-foot">Sources, merged and shortened by us: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors (ODbL), opentransportdata.swiss, SBB, Velospot, Kanton Bern, the cities of Bern, Zürich, Geneva, Luzern and Zug, Kanton Basel-Stadt and Stadt St.Gallen (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>), and swisstopo (Amtliches Gebäudeadressverzeichnis) for addresses.</p>
+            </div>
+          </div>
+        </div>
         <h2 class="set-head" id="addonsGetHead">Available</h2>
         <div class="set-group" id="addonsGet" role="list" aria-labelledby="addonsGetHead"></div>
         <p class="set-foot" id="addonsKante" data-dev-only></p>
