@@ -230,7 +230,7 @@ export function start() {
     blurSearch();
     setMenu(false);
   });
-  map.on('moveend', () => { if (userMove && (pins || (searchState.category && !searchState.category.events))) areaChip.hidden = false; });
+  map.on('moveend', () => { if (userMove && (pins || (searchState.category && !searchState.category.enter))) areaChip.hidden = false; });
   map.on('mousedown', () => { blurSearch(); setMenu(false); });
   map.on('touchstart', () => { blurSearch(); setMenu(false); });
 }

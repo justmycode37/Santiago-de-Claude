@@ -121,7 +121,7 @@ async function enrichList(places: SearchResult[], mod: NonNullable<Awaited<Retur
 
 // "Search this area": the same search again, for the part of the map now in view. The camera stays put.
 async function searchArea() {
-  if (searchState.category && !searchState.category.events) { areaChip.hidden = true; loadCategory(searchState.category, true); return; }
+  if (searchState.category && !searchState.category.enter) { areaChip.hidden = true; loadCategory(searchState.category, true); return; }
   if (!pins) return;
   const { text, field } = pins, id = ++searchState.reqId, view = map.getBounds();
   areaChip.hidden = true;

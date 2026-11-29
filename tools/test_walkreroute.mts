@@ -30,12 +30,11 @@ const marker = { remove: nothing, setLngLat: nothing, _map: null };
 const dest = { _map: {} as object | null, at: O, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
 let follow = nothing;
 fake('map.ts', { map: { flyTo: nothing, jumpTo: nothing, getZoom: () => 16, isZooming: () => false, on: nothing }, CH_BOUNDS: [[5.9, 45.8], [10.5, 47.9]] });
-fake('map-events.ts', { updateCards: nothing });
+fake('overlays.ts', { refreshOverlays: nothing });
 fake('search.ts', { destMarker: dest, startMarker: marker, inputs: { from: {} } });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
-fake('map-places.ts', { updatePlaces: nothing });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
@@ -44,8 +43,8 @@ fake('sheet.ts', { MODE_NAME: {}, h: (_tag: string, _cls: string, ...kids: unkno
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, fmtDist: (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`), levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
-fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, renderHead: nothing,
-  s3Plan: () => null, s3Prefs: () => ({}) });
+fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, renderHead: nothing });
+fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillTimes: nothing, startJourney: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('heading.ts', { noteFix: nothing, startHeading: nothing });

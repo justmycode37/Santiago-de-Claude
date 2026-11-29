@@ -1,6 +1,6 @@
 import { recommendFromHistory } from './pricing-engine.ts';
 import type { FareOffer } from './pricing-engine.ts';
-import type { PRICING_HISTORY } from './pricing-history.ts';
+import type { PRICING_HISTORY } from '../../pricing-history.ts';
 
 /** `openSuggestions(options)` */
 export interface FareSuggestionsOptions {

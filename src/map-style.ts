@@ -1,5 +1,5 @@
 // The map's base style: swisstopo's light base map, and the dark variant made of it. For the page's map (it fills
-// STYLES once the light one has loaded: src/app/map-events.ts) and for the introduction's map (src/onboarding.ts).
+// STYLES once the light one has loaded: src/app/map-view.ts) and for the introduction's map (src/onboarding.ts).
 import type { Theme } from './theme.ts';
 
 /** A colour as parseColor() reads it: red, green, blue 0–255 and alpha 0–1. */

@@ -1,29 +1,24 @@
 // ---------- Places: toilets, drinking water, health, help… (map-layers.ts, map-places/) ----------
-// Shown with the events button, for the groups switched on under "Events and places" in Settings.
 // The data covers all of Switzerland in tiles (map-places/index.json and one file per tile, tools/build-map-places.mts):
-// the map loads the tiles around what it shows, the search those around where it measures from.
+// the search loads those around where it measures from, and a place's card (openPlace) is core. Their icons on the map
+// are the places add-on's (src/extensions/places/), which loads the tiles around what the map shows.
 import { map } from './map.ts';
-import { eventsOn } from './map-events.ts';
 import { showToast } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { mk } from './live-vehicles.ts';
-import { journey, popup } from './state.ts';
-import { SETTINGS } from '../settings.ts';
+import { popup } from './state.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import type { MapColorName, MapGroupKey } from '../map-layers.ts';
-import type { Theme } from '../theme.ts';
 
 // ---- Places: toilets, drinking water, health, help… (src/app/map-places.ts, from map-places/) ----
 
 /**
- * The properties of a place on the map (source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
+ * The properties of a place on the map (the places add-on's source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
  * glyph, c: the group's colour, o: who gets the room where icons would overlap (lower first), n: its name.
  */
 export interface PlaceDotProps { i: number; g: MapGroupKey; gl: string; c: MapColorName; o: number; n?: string }
 
-/** What the map's 'places' source has: the places of the tiles in and around the view, not every tile loaded. */
-export const PLACES_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlaceDotProps> = { type: 'FeatureCollection', features: [] };
 /**
  * The places loaded so far: the index's tables, and the rows of every tile loaded, appended as the tiles come in.
  * A row keeps its index for the page's life (PlaceDotProps.i, openPlace(i)). null until the index has come.
@@ -35,54 +30,13 @@ let indexLoading: Promise<boolean> | null = null;
 /** Tile → where its rows are in PLACES.items: [first, end) */
 const tileRows = new Map<string, [number, number]>();
 const tileLoading = new Map<string, Promise<boolean>>();
-/** Tile → its features for the map, made the first time it is shown */
+/** Tile → its features for the map (the places add-on), made the first time it is shown */
 const tileFeatures = new Map<string, GeoJSON.Feature<GeoJSON.Point, PlaceDotProps>[]>();
-// Even density: about the same number of icons on screen at every zoom (~70 on a phone). Each icon keeps
-// PLACE_SPACING px of room around it; where icons would crowd, the higher-ranked ones (map-layers.ts) are placed
-// first and the rest appear as you zoom in. The room shrinks with zoom because icons grow (0.8× → 1×), and close
-// in, where few places are left to add, it lets nearly all of them show.
-export const PLACE_MIN_ZOOM = 12.5;
-const PLACE_SPACING: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 13, 16, 17, 8, 18.5, 3];
-export const PLACE_LAYERS = ['places'];
 export const GROUP_BY_KEY = Object.fromEntries(MAP_LAYERS.GROUPS.map((g) => [g.key, g]));
 const GROUP_ORDER = Object.fromEntries(MAP_LAYERS.GROUPS.map((g, i) => [g.key, i]));
 
-// Place groups to draw now (none while the events button is off or a journey is on)
-const placeGroupsShown = (): MapGroupKey[] => (eventsOn && !journey.dest ? SETTINGS.mapGroups().filter((k) => k !== 'events') : []);
-// not the 'sign' icons (platform sector signs, station furniture): they would bury the app's own platform dots
-const placeFilter = (groups: MapGroupKey[]): maplibregl.FilterSpecification => ['all', ['in', ['get', 'g'], ['literal', groups]], ['!=', ['get', 'gl'], 'sign']];
-
-export function placeLayers(theme: Theme): maplibregl.LayerSpecification[] {
-  const dark = theme === 'dark';
-  const groups = placeGroupsShown();
-  return [{
-    id: 'places', type: 'symbol', source: 'places', minzoom: PLACE_MIN_ZOOM, filter: placeFilter(groups),
-    layout: {
-      visibility: groups.length ? 'visible' : 'none',
-      'icon-image': ['concat', 'pl|', ['get', 'gl'], '|', ['get', 'c'], '|' + theme],
-      'icon-size': ['interpolate', ['linear'], ['zoom'], PLACE_MIN_ZOOM, .8, 17, 1],
-      'icon-padding': PLACE_SPACING,
-      'symbol-sort-key': ['get', 'o'],
-      // names once you are close in, under the icon, dropped where there is no room
-      'text-field': ['step', ['zoom'], '', 18, ['coalesce', ['get', 'n'], '']],
-      'text-font': ['Frutiger Neue Regular'],
-      'text-size': 12,
-      'text-anchor': 'top',
-      'text-offset': [0, 1.15],
-      'text-max-width': 9,
-      'text-optional': true,
-    },
-    paint: {
-      'icon-opacity': ['interpolate', ['linear'], ['zoom'], PLACE_MIN_ZOOM, 0, PLACE_MIN_ZOOM + .4, 1],
-      'text-color': dark ? '#E5E5EA' : '#1C1C1E',
-      'text-halo-color': dark ? '#1C1C1E' : '#FFFFFF',
-      'text-halo-width': 1.4,
-    },
-  }];
-}
-
 /** [west, south, east, north] */
-type Box = [number, number, number, number];
+export type Box = [number, number, number, number];
 const boxAround = (ll: LngLat, km: number): Box => {
   const dLat = km / 111, dLng = km / (111 * Math.cos(ll[1] * Math.PI / 180));
   return [ll[0] - dLng, ll[1] - dLat, ll[0] + dLng, ll[1] + dLat];
@@ -129,7 +83,7 @@ function loadTile(key: string): Promise<boolean> {
   return loading;
 }
 /** Loads the tiles that touch the box; → their keys (also of those that could not be loaded) */
-async function loadBox(box: Box): Promise<string[]> {
+export async function loadBox(box: Box): Promise<string[]> {
   if (!await loadIndex()) return [];
   const keys = TILES.filter((t) => t[1] < box[2] && t[3] > box[0] && t[2] < box[3] && t[4] > box[1]).map((t) => t[0]);
   await Promise.all(keys.map(loadTile));
@@ -154,7 +108,10 @@ export async function loadPlaces(area?: Box): Promise<boolean> {
   return !!PLACES;
 }
 
-function featuresOf(key: string) {
+/** Whether a tile's places are loaded. */
+export const tileLoaded = (key: string): boolean => tileRows.has(key);
+/** The places of a loaded tile as map features (made once, then kept). */
+export function featuresOf(key: string): GeoJSON.Feature<GeoJSON.Point, PlaceDotProps>[] {
   let features = tileFeatures.get(key);
   if (features) return features;
   const [first, end] = tileRows.get(key)!;
@@ -170,39 +127,6 @@ function featuresOf(key: string) {
   tileFeatures.set(key, features);
   return features;
 }
-// The places only go to the map (where building and indexing them keeps the page and a map worker busy) once
-// they are to be shown, and only those of the tiles in and around the view: once the map has settled, its tiles are
-// loaded and the source gets them in one go (a view the map has left before its tiles came is not drawn).
-export let placesOnMap = false;
-let viewReq = 0, shownTiles = '';
-async function showPlacesIfNeeded() {
-  const id = ++viewReq; // (also when nothing is to be shown: a load still on its way is dropped)
-  if (!placeGroupsShown().length || map.getZoom() < PLACE_MIN_ZOOM - .5) return;
-  const b = map.getBounds(), w = b.getEast() - b.getWest(), h = b.getNorth() - b.getSouth();
-  const keys = await loadBox([b.getWest() - w / 4, b.getSouth() - h / 4, b.getEast() + w / 4, b.getNorth() + h / 4]);
-  if (id !== viewReq || !placeGroupsShown().length) return; // the map has moved on, or places were switched off, meanwhile
-  const shown = keys.filter((k) => tileRows.has(k));
-  const src = map.getSource('places') as maplibregl.GeoJSONSource | undefined;
-  if (shown.join() === shownTiles && src) return;
-  PLACES_FC.features = shown.flatMap(featuresOf);
-  placesOnMap = true;
-  // remembered only once the map has them: a style being rebuilt now (theme, satellite) takes PLACES_FC with it, and
-  // the next settle sets them again rather than taking the view as shown
-  shownTiles = src ? shown.join() : '';
-  if (src) src.setData(PLACES_FC);
-}
-
-export function updatePlaces() {
-  const groups = placeGroupsShown();
-  showPlacesIfNeeded();
-  for (const id of PLACE_LAYERS) {
-    if (!map.getLayer(id)) continue;
-    map.setLayoutProperty(id, 'visibility', groups.length ? 'visible' : 'none');
-    map.setFilter(id, placeFilter(groups));
-  }
-  if (popup.place && !groups.includes(popup.place)) { popup.place = null; platformPopup.remove(); }
-}
-
 const WHEELCHAIR = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
 const ACCESS = { customers: 'Customers only', private: 'Private', permit: 'Permit needed', key: 'Key needed', permissive: 'Open to the public',
   wheelchair: 'Wheelchair users only', unsure: 'May be closed or locked' };
@@ -291,12 +215,4 @@ export function bearingDeg(a: LngLat, b: LngLat) {
 }
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
-export function start() {
-  map.on('moveend', () => { showPlacesIfNeeded(); });
-  // a style rebuilt (theme, satellite) while tiles came in: they go onto the new source once it is there
-  map.on('styledata', () => { if (placesOnMap && !shownTiles && map.getSource('places')) showPlacesIfNeeded(); });
-  for (const id of PLACE_LAYERS) {
-    map.on('mouseenter', id, () => { map.getCanvas().style.cursor = 'pointer'; });
-    map.on('mouseleave', id, () => { map.getCanvas().style.cursor = ''; });
-  }
-}
+export function start() { /* nothing: the search and the places add-on load places when they need them */ }

@@ -1,9 +1,9 @@
-// The listings the community events are made from: the event data files (data.d.ts) and src/events.ts's own.
+// The listings the community events are made from: the event data files (data.d.ts) and src/extensions/events/events.ts's own.
 
 /** A community event or programme as its organizer lists it (events.ts and the data files in data.d.ts). */
 interface EventListing {
   id: string;
-  cat: import('../events.ts').EventCategory;
+  cat: import('../extensions/events/events.ts').EventCategory;
   title: string;
   coordinates: LngLat;
   city: string;

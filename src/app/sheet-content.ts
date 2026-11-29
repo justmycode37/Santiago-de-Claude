@@ -1,156 +1,30 @@
-// ---- 3D station view (station-view.ts through Station3D): for walks and changes in a station that has a 3D model (stations3d/) ----
+// ---- The journey sheet's content: its header, the steps and the footer with the action bar. Add-ons put buttons into
+//      it through the extension points (src/extensions/slots.ts): a step's views ('journey.stepViews', the 3D view),
+//      the action bar ('journey.actions', AR) and the fare row ('journey.fare', the fare optimizer). ----
 import { showToast } from '../toast.ts';
-import { userLngLat } from './location.ts';
 import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName, stopUic } from './journey-steps.ts';
+import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { livePoll } from './live-engine.ts';
-import { cap, compassWord, fmtDist, levelShort, platformOf } from './live-vehicles.ts';
+import { cap, compassWord, fmtDist, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, placeSheet, quayOf, setDetent, sheetDetent } from './sheet.ts';
 import type { KIconName } from './sheet.ts';
-import { ticketPricing } from './ticket-pricing.ts';
+import { fareRow } from './fare-quote.ts';
 import { focusDir, overview, shareJourney, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
-import { arTripButton } from './ar.ts';
 import { fitJourney, goToStep, renderBar, renderJourney, retryJourney, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
-import { dateValue } from './time-picker.ts';
 import { canOnboard, chosenOnboard, findOnboard, isOnboard, lineOf, onboardState, pickOnboard, resetOnboard } from './onboard.ts';
-import { distKm, endJourney, lengthKm, refineJourney } from './routing.ts';
+import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import type { StopTime } from './journey-steps.ts';
-import { journey, searchState, sheet, tracking } from './state.ts';
+import { journey, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { Station3D } from '../station3d.ts';
-import type { Journey, JourneyPlatformAt } from '../engine-journey.ts';
-import type { StationRouteStopRef } from '../station-route.ts';
-import type { Station3DEndpoint } from '../station3d.ts';
-import type { RideEnd, Station3DTrain } from '../train-formation.ts';
+import { SLOTS } from '../extensions/slots.ts';
+import type { Journey } from '../engine-journey.ts';
 import type { JourneyChangeStep, JourneyDirection, JourneyRideStep, JourneyStep, JourneyWalkStep } from './journey-steps.ts';
-import type { StationWalkPlan } from './routing.ts';
 import type { Quay } from './sheet.ts';
 import type { JourneyMoreDir, JourneyTab } from './state.ts';
-const S3_NEAR_KM = 0.5; // a station model reaches about this far around its platforms
-const s3Key = (stop: KanteStopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
-// A ride's boarding / alighting point for the station router: the platform, with its position as a fallback
-/** What s3End() fills in: the platform, its position, or both. */
-interface S3EndParts { stop?: StationRouteStopRef; ll?: LngLat; level?: number | null }
-function s3End(stop: KanteStopCall, at: JourneyPlatformAt | null | undefined): Station3DEndpoint | null {
-  const edge = at && at.edge, raw = platformOf(stop);
-  const ref = raw !== '–' ? raw : (edge && edge.ref) || '';
-  const ll = (at && at.ll) || ([stop.quay.lon, stop.quay.lat] as LngLat);
-  const end: S3EndParts = {};
-  if (ref) end.stop = { uic: stopUic(stop), ref };
-  if (ll) end.ll = ll;
-  if (edge && edge.level != null) end.level = edge.level;
-  return end as Station3DEndpoint;
-}
-// Compass direction from a to b (degrees, 0 = north), or null when they are the same point
-function bearingOf(a: LngLat | undefined, b: LngLat | undefined): number | null {
-  if (!a || !b) return null;
-  const dx = (b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), dy = b[1] - a[1];
-  return dx || dy ? (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 : null;
-}
-const RIDE_MODE: Partial<Record<KanteMode, Station3DTrain['mode']>> = { rail: 'train', tram: 'tram', bus: 'bus' };
-// A ride for the 3D view, at its boarding end (role 'board') or its alighting end ('alight'), with both ends and the
-// walks before and after it, so that the coach is chosen once for the whole ride (coach-plan.ts). Only trains (from a
-// known platform), trams and buses.
-// The trains in a row with this ride: the rides before and after it reached by a change (not a walk) from train to
-// train, in order. Their coaches are chosen together (coach-plan.ts).
-function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
-  const steps = journey.steps, i = steps.indexOf(ride);
-  const isTrain = (st: JourneyStep | undefined): st is JourneyRideStep => !!st && st.type === 'ride' && !!st.s.legs[0] && st.s.legs[0].line.mode === 'rail';
-  if (i < 0) return [ride];
-  const out = [ride];
-  for (let j = i; steps[j - 1] && steps[j - 1].type === 'change' && isTrain(steps[j - 2]); j -= 2) out.unshift(steps[j - 2] as JourneyRideStep);
-  for (let j = i; steps[j + 1] && steps[j + 1].type === 'change' && isTrain(steps[j + 2]); j += 2) out.push(steps[j + 2] as JourneyRideStep);
-  return out;
-}
-function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {
-  if (!ride) return null;
-  const legs = ride.s.legs, first = legs[0], last = legs[legs.length - 1];
-  const mode = first && RIDE_MODE[first.line.mode];
-  if (!first || !mode) return null;
-  const bc = ride.s.stops[0], ac = ride.s.stops[ride.s.stops.length - 1];
-  if (!bc || !ac || (mode === 'train' && !(role === 'board' ? bc : ac).quay.label)) return null;
-  const steps = journey.steps, i = steps.indexOf(ride);
-  const before = i > 0 ? steps[i - 1] : null, after = i >= 0 && i + 1 < steps.length ? steps[i + 1] : null;
-  const kb = s3Key(bc), ka = s3Key(ac);
-  const wb = before && before.type !== 'ride' ? s3Core(before, true) : null, wa = after && after.type !== 'ride' ? s3Core(after, true) : null;
-  const g0 = first.geometry || [], g1 = last.geometry || [];
-  const end = (c: KanteStopCall, key: string | null, walk: Station3DEndpoint | null, ll: LngLat | null, heading: number | null): RideEnd => ({
-    uic: stopUic(c), ref: c.quay.label || '', sectors: c.quay.sectors || '', name: stopName(c), key, walk, ll, heading,
-  });
-  const board = end(bc, kb, wb && wb.key === kb ? wb.from : null, ride.depLL, first.bearing ?? bearingOf(g0[0], g0[1]));
-  const alight = end(ac, ka, wa && wa.key === ka ? wa.to : null, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
-  // a change from another train: the walk to this one starts at the door of the coach you arrive in
-  if (role === 'board' && before && before.type === 'change' && before.prevRide && !inChain) board.via = s3Ride(before.prevRide, 'alight', true);
-  const leg = role === 'board' ? first : last, call = role === 'board' ? bc : ac;
-  // trains in a row: each at its boarding end, without chains of their own
-  const chain = !inChain && mode === 'train' ? trainChain(ride).map((r) => (r === ride ? null : s3Ride(r, 'board', true))) : null;
-  if (chain) chain[chain.indexOf(null)] = s3Ride(ride, 'board', true);
-  return {
-    chain: chain && chain.length > 1 && chain.every(Boolean) ? chain as Station3DTrain[] : null,
-    id: [first.tripId, first.serviceDate, board.uic].join('|'), mode, role, board, alight, through: legs.length === 1,
-    number: leg.number || '', operator: leg.line.operator || '', category: leg.line.category || '', line: leg.line.name || '',
-    headsign: first.headsign || '', date: first.serviceDate, dep: bc.dep ?? null, delayS: bc.depDelayS ?? null,
-    uic: stopUic(call), ref: call.quay.label || '', sectors: call.quay.sectors || '',
-    // where you get off: the end of its first trip (you stay seated on any after it, in the same coaches)
-    toUic: stopUic(first.to), toName: stopName(first.to),
-  };
-}
-// Where a step's walk starts and ends inside the modelled station (with the vehicles at either end: the one you
-// get off, the one you get on), or null when it is not in one
-export function s3Plan(st: JourneyStep): StationWalkPlan | null {
-  const core = s3Core(st);
-  if (!core) return null;
-  const { key } = core;
-  let board: Station3DTrain | null = null, alight: Station3DTrain | null = null;
-  if (st.type === 'walk' && st.next) board = s3Ride(st.nextRide, 'board');
-  else if (st.type === 'walk') alight = s3Ride(st.prevRide, 'alight');
-  else if (st.type === 'change') {
-    if (s3Key(st.next.from) === key) board = s3Ride(st.nextRide, 'board');
-    if (s3Key(st.prev.to) === key) alight = s3Ride(st.prevRide, 'alight');
-  }
-  return { ...core, board, alight };
-}
-// planned: the walk as planned, from where the trip starts (not from where you are now): the coach for a ride is
-// chosen from it, the same whenever it is asked for
-function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
-  let key = null, from = null, to = null;
-  if (st.type === 'walk' && st.next) {
-    key = s3Key(st.next.from);
-    const here = searchState.tripStart || planned ? null : userLngLat; // a trip from somewhere else starts there, not where you are
-    const start = here || (st.lines[0] && st.lines[0][0]);
-    to = s3End(st.next.from, st.nextRide && st.nextRide.depAt);
-    // from further away the model only shows the last stretch: where the walk comes in, not where you are
-    const far = start && to && to.ll && distKm(start, to.ll) > S3_NEAR_KM;
-    from = start ? (far ? { ll: start, label: 'the way in' } : here ? { ll: start } : { ll: start, label: 'the start' }) : null;
-  } else if (st.type === 'walk') {
-    key = st.from ? s3Key(st.from.to) : null;
-    from = key && s3End(st.from!.to, st.prevRide && st.prevRide.arrAt);
-    const end = (journey.dest && journey.dest.lngLat) || (st.lines.length ? st.lines[st.lines.length - 1][1] : null);
-    const far = end && from && from.ll && distKm(from.ll, end) > S3_NEAR_KM;
-    to = end ? { ll: end, label: far ? `the way to ${st.toName}` : st.toName } : null;
-  } else if (st.type === 'change') {
-    const ka = s3Key(st.prev.to), kb = s3Key(st.next.from);
-    key = kb || ka;
-    from = ka === key ? s3End(st.prev.to, st.prevRide && st.prevRide.arrAt)
-      : st.points[0] ? { ll: st.points[0], label: stopName(st.prev.to) } : null;
-    to = kb === key ? s3End(st.next.from, st.nextRide && st.nextRide.depAt)
-      : st.points[1] ? { ll: st.points[1], label: stopName(st.next.from) } : null;
-  }
-  return key && from && to ? { key, from, to } : null;
-}
-// The journey options for the station router, for the day of that step (closures in the model have dates)
-export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.journey(), date: st && st.t0 ? dateValue(new Date(st.t0)) : undefined });
-function s3Open(st: JourneyStep, button: HTMLElement | null) {
-  const plan = s3Plan(st); // now, not when the sheet was drawn: the start follows your position
-  if (!plan) return;
-  sheet.s3Step = st;
-  Station3D.open({ ...plan, prefs: s3Prefs(st), returnFocus: button, firstPerson: SETTINGS.prefs().firstPerson });
-}
-
 function walkTarget(st: JourneyStep) {
   const r = st.type === 'change' || !st.final ? st.nextRide : null;
   if (!r) return st.toName || (journey.dest && journey.dest.title) || 'your destination';
@@ -554,9 +428,10 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     main.append(h('div', 'spare tight', kIcon('alert', 15), h('span', null, h('b', null, 'Longer than your maximum walk'),
       h('small', null, ` — ${SETTINGS.prefs().maxWalkMin} min`))));
   }
-  // The other way to see this step besides the map: the 3D station view (in a modelled station). The AR camera is one
-  // for the whole trip, in the footer.
-  if (s3Plan(st)) main.append(h('div', 'step-views', kBtn('view3d', 'Show this walk in 3D, inside the station', (e) => s3Open(st, e.currentTarget as HTMLElement), kIcon('cube', 16), '3D view')));
+  // The other ways to see this step besides the map, from the add-ons (the 3D station view in a modelled station).
+  // The AR camera is one for the whole trip, in the footer.
+  const views = SLOTS.render('journey.stepViews', (view) => view(st, i));
+  if (views.length) main.append(h('div', 'step-views', ...views));
   if (dirs.length > 1) {
     const toggle = kBtn('expander', null, () => {
       if (expanded) { openDirs.delete(i); if (sheet.focus && sheet.focus.step === i) sheet.focus = null; } else openDirs.add(i);
@@ -698,25 +573,28 @@ function renderBody() {
   jBody.replaceChildren(buildBody());
   jBody.scrollTop = top;
 }
-let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; bar: HTMLElement; refresh?: () => void } | null = null;
+// what the footer was drawn for: it is drawn again only when one of these changed (or an add-on came or went)
+let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; bar: HTMLElement; refresh?: () => void } | null = null;
 export function renderFoot() {
   if (!journey.conn || journey.list) { jFoot.replaceChildren(); ticketFoot = null; return; }
   const tracking = SETTINGS.prefs().fareTracking;
   const following = document.body.classList.contains('following');
-  if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following && ticketFoot.bar.isConnected) return;
+  const slots = SLOTS.version;
+  if (ticketFoot?.conn === journey.conn && ticketFoot.tracking === tracking && ticketFoot.following === following
+    && ticketFoot.slots === slots && ticketFoot.bar.isConnected) return;
   const ticket = ticketLink();
-  const pricing = ticketPricing(!!ticket);
-  // the fare sits at the end of the bar; with Trip history on it is a row of its own that opens the fare form
+  const pricing = fareRow(!!ticket);
+  // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own
   const bar = h('div', 'actionbar',
     // under way already: the same button, small, brings the map back to where you are on the trip
     following ? kBtn('round-btn', 'Back to where you are', startFollowing, kIcon('nav', 18))
       : kBtn('pill-btn start', null, startFollowing, kIcon('nav', 18), 'Start'),
-    arTripButton(), // the AR camera, one for the whole trip (ar.ts)
+    ...SLOTS.render('journey.actions', (action) => action()), // the add-ons' buttons (the AR camera, one for the whole trip)
     ticket,
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
     pricing && !pricing.form ? pricing.row : null);
   jFoot.replaceChildren(bar, ...(pricing?.form ? [pricing.row, pricing.form] : []));
-  ticketFoot = { conn: journey.conn, tracking, following, bar, refresh: pricing?.refresh };
+  ticketFoot = { conn: journey.conn, tracking, following, slots, bar, refresh: pricing?.refresh };
 }
 export function renderSheet() {
   renderHead(true);
@@ -746,15 +624,11 @@ export function queueSheet(times?: boolean) {
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
-  // "Done" at the end of the 3D walk: back to the journey, on the step that follows
-  if (Station3D) Station3D.on('done', () => {
-    const i = journey.steps.indexOf(sheet.s3Step!);
-    Station3D.close();
-    if (i >= 0 && i < journey.steps.length - 1) goToStep(i + 1);
-  });
   window.addEventListener('pricing-history-change', () => {
     if (!ticketFoot?.bar.isConnected) return;
     renderFoot();
     ticketFoot?.refresh?.();
   });
+  // an add-on came or went: its buttons come or go in the journey on show
+  SLOTS.onChange(['journey.stepViews', 'journey.actions', 'journey.fare'], () => { if (journey.conn) queueSheet(true); });
 }

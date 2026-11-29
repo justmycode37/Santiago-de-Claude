@@ -95,8 +95,11 @@ Run it after changing the SVG and commit the PNGs.
 order the page has always run them. Each does its work as it loads (the settings page builds itself, the
 introduction opens on a first visit), so each imports only modules above it in that list, or modules that do
 nothing as they load (`toast.ts`, `theme.ts`, `map-style.ts`). A module that needs something of the page's own
-parts gets it handed over instead: `settings.ts` gives `pricing-history.ts` its fare-tracking switch
-(`keepTripsWhen()`), the map's style follows the theme through `onThemeChange()`.
+parts gets it handed over instead: the map's style follows the theme through `onThemeChange()`, the fare optimizer
+add-on gives `pricing-history.ts` its Trip history switch (`keepTripsWhen()`).
+
+The add-ons (`src/extensions/`) start last: `startExtensions()`, once every part has started, so each add-on finds the
+extension points it puts its buttons into ready. How they are made and what they may use: [extensions.md](extensions.md).
 
 The page's own parts, `src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
 the sheet), so the order they load in follows their imports and is not fixed. That is why none of them does anything
@@ -141,8 +144,8 @@ the site's own files are always the browser's as without it. Raise `VERSION` in 
 `window` holds only what is used from outside the bundle:
 
 - the generated data files and `config.js`, plain scripts that put themselves on `window` (`PLATFORM_DATA`,
-  `MAP_PLACES`, `BERN_EVENTS`, `STATION3D`, …), and the callback the stop images' tiles call when they load
-  (`STOP_IMAGES_TILE`);
+  `MAP_PLACES`, `STATION3D`, …; the events' `BERN_EVENTS` & co. once the events add-on has run them), and the callback
+  the stop images' tiles call when they load (`STOP_IMAGES_TILE`);
 - `APP_LANG` from `translate.js`, which runs before the bundle;
 - `EARLY_GEO`, `EARLY_STYLE` and `scriptFailed` from the scripts in the `<head>` of `index.html` (the location and the
   map style, started before anything else has loaded; what to do when the page's script did not load), and

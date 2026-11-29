@@ -61,7 +61,7 @@ function segments(r: Range): [number, number][] {
   for (const s of spans) { const l = out[out.length - 1]; if (l && s[0] <= l[1]) l[1] = Math.max(l[1], s[1]); else out.push([...s]); }
   return out;
 }
-/** The display band of a vehicle box, as the phone cuts it (src/app/ar.ts). */
+/** The display band of a vehicle box, as the phone cuts it (src/extensions/ar/ar.ts). */
 const band = (b: ArBox): ArBox => [b[0] - b[2] * 0.04, b[1], b[2] * 1.08, b[3] * 0.55];
 const ROAD: ArBox = [0, 0.2, 1, 0.5];
 const iou = (a: ArBox, b: ArBox) => {
@@ -204,7 +204,7 @@ for (const d of POS) {
           const all = [...rd.road, ...dets.flatMap((_, i) => rd[`${DET}:${i}`] || [])];
           ses.words(all, at, at + 0.1);
         } else if (rd) {
-          // what the phone would read now: the same choice as src/app/ar.ts
+          // what the phone would read now: the same choice as src/extensions/ar/ar.ts
           const target = ses.readTarget(at);
           let words: Words[] = [];
           if (target === 'road') words = rd.road;

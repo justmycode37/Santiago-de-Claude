@@ -4,20 +4,15 @@
 // zoom 17, and used to put journey boarding/alighting points on the right platform.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { userLngLat } from './location.ts';
 import { pinTap } from './pins.ts';
-import { PLACE_LAYERS, loadPlaces, openPlace } from './map-places.ts';
+import { loadPlaces } from './map-places.ts';
+import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime } from './journey-steps.ts';
 import { badge, levelShort, mk, nounOf } from './live-vehicles.ts';
-import { kIcon } from './sheet.ts';
-import { distKm } from './routing.ts';
-import { popup, sheet } from './state.ts';
+import { popup } from './state.ts';
 import { KANTE_BOARD } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
-import { SETTINGS } from '../settings.ts';
 import { WALK_PACE } from '../walk-pace.ts';
-import { Station3D } from '../station3d.ts';
-import type { StationRouteStopRef } from '../station-route.ts';
 import type { Theme } from '../theme.ts';
 
 // ---- Platforms and stop edges: the PLATFORMS index (src/app/platforms.ts, made from platforms.js) ----
@@ -159,23 +154,9 @@ export async function openPlatform(f: PlatformTap) {
   const list = mk('ul', 'pf-list');
   const box = mk('div');
   box.append(head, note, list);
-  // a station with a 3D model: show this platform in it, with the way there when you are nearby
-  const key3d = Station3D && Station3D.has(f.properties.id);
-  if (key3d) {
-    const view3d = mk('button', 'pf-3d');
-    view3d.type = 'button';
-    view3d.append(kIcon('cube', 16), '3D view');
-    view3d.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const to: { ll: LngLat; stop?: StationRouteStopRef; level?: number } = { ll: edge.ll };
-      if (edge.ref) to.stop = { uic: String(f.properties.id), ref: edge.ref };
-      if (edge.level != null) to.level = edge.level;
-      const near = userLngLat && distKm(userLngLat, edge.ll) < 0.8;
-      sheet.s3Step = null;
-      Station3D.open({ key: key3d, from: near ? { ll: userLngLat! } : undefined, to, prefs: SETTINGS.journey(), returnFocus: view3d, firstPerson: SETTINGS.prefs().firstPerson });
-    });
-    box.append(view3d);
-  }
+  // other ways to see this platform, from the add-ons (in a station with a 3D model: the 3D view)
+  const views = { uic: String(f.properties.id), edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null } };
+  box.append(...SLOTS.render('platform.views', (view) => view(views)));
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
   const load = async () => {
@@ -228,15 +209,19 @@ export function start() {
     if (WALK_PACE.drawing()) return; // the taps draw a path (developer options)
     if (pinTap(e.lngLat.toArray())) return; // placing a pin, or closing the "From here / To here" menu
     const r = 16;
-    const layers = ['platform-dot', ...PLACE_LAYERS].filter((id) => map.getLayer(id));
+    // the platform dots, and what the add-ons draw that can be tapped (the places' icons)
+    const overlays = SLOTS.list('map.overlays');
+    const layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));
     const hits = layers.length
       ? map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers }) : [];
     if (!hits.length) { popup.req++; popup.place = null; platformPopup.remove(); return; }
     const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point);
     const hit = hits.reduce((a, b) => (dist(b) < dist(a) ? b : a));
     if (hit.layer.id === 'platform-dot') openPlatform(hit as PlatformDotFeature);
-    else openPlace(hit.properties.i);
+    else overlays.find((o) => (o.tapLayers || []).includes(hit.layer.id))?.onTap?.(hit);
   });
+  // an add-on came or went: a platform's card that is open would keep its old buttons, so it closes
+  SLOTS.onChange('platform.views', () => { if (!popup.place && platformPopup.isOpen()) { popup.req++; platformPopup.remove(); } });
   map.on('mouseenter', 'platform-dot', () => { map.getCanvas().style.cursor = 'pointer'; });
   map.on('mouseleave', 'platform-dot', () => { map.getCanvas().style.cursor = ''; });
 }

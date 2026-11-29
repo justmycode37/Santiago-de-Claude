@@ -59,7 +59,7 @@ const iou = (a: Box, b: Box) => {
   return i / (a[2] * a[3] + b[2] * b[3] - i);
 };
 const coco = (m: Coco, min = 0.5) => async (img: Pic, x0 = 0, w = img.width): Promise<Box[]> => {
-  // as src/app/ar.ts: at most 6 boxes at 0.5, buses and trains (COCO has no tram)
+  // as src/extensions/ar/ar.ts: at most 6 boxes at 0.5, buses and trains (COCO has no tram)
   let data = img.data;
   if (x0 || w !== img.width) {
     data = new Uint8Array(w * img.height * 3);

@@ -3,10 +3,11 @@
 // (the place sheet: photo, name, rating, open state, distance) with their pins; the one picked is shown as a card.
 // "Best": Google's rating weighed by how many people rated it, with a Google key (config.js); otherwise how well
 // known the place is on OpenStreetMap and Wikidata (PlaceSearch.enrich). Being near counts a little.
-// With "New to Switzerland" on in Settings, categories for newcomers come first: language courses (the community
-// events) and town halls & migration offices. Those events are not on the map otherwise (map-events.ts).
+// With "New to Switzerland" on in Settings, categories for newcomers come first: town halls & migration offices, and
+// language courses (the community events) with the events add-on. Add-ons bring categories of their own
+// ('search.categories', src/extensions/slots.ts): such a category shows what the add-on has (`enter`), not places.
 import { map } from './map.ts';
-import { eventMarkers, updateCards } from './map-events.ts';
+import { refreshOverlays } from './overlays.ts';
 import { showToast, toast } from '../toast.ts';
 import { KIND, inputs, list } from './search.ts';
 import { NEAR_PHRASE, fold, searchOrigin, searchPlaces, searchPlacesOnline } from './search-places.ts';
@@ -18,8 +19,7 @@ import { rememberCategory } from './search-history-ui.ts';
 import { journey, searchState } from './state.ts';
 import { PlaceSearch } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
-import { EVENTS } from '../events.ts';
-import type { EventFeature, EventProperties } from '../events.ts';
+import { SLOTS } from '../extensions/slots.ts';
 import type { PlaceBbox } from '../places.ts';
 import type { SearchIcon, SearchResult } from './search.ts';
 
@@ -29,20 +29,16 @@ export interface SearchCategory {
   icon: SearchIcon;
   /** Places: what the place search is asked for (a word PlaceSearch knows as a category). */
   query?: string;
-  /** Events: which community events it shows. */
-  events?: (event: EventProperties) => boolean;
+  /** An add-on's category: what picking it does (the events' cards on the map), instead of a list of places. */
+  enter?: () => void;
+  /** Its line under the name while typing (default: "The best ones in this area"). */
+  subtitle?: string;
   /** Typed words that pick it (places also match through PlaceSearch.matchCategory). */
   words?: string[];
   newcomer?: boolean;
 }
 
-const eventIcon = (glyph: keyof typeof EVENTS.GLYPHS, color: string, fg?: string): SearchIcon =>
-  ({ color, fg, svg: `<path d="${EVENTS.GLYPHS[glyph]}"/>` });
-const CATEGORY_LIST: SearchCategory[] = [
-  { key: 'language', label: 'Language courses', icon: eventIcon('language', 'var(--navy)'), newcomer: true,
-    events: (e) => e.tags.includes('language'),
-    words: ['language course', 'language courses', 'language cafe', 'german course', 'german courses', 'learn german', 'learn french',
-      'deutschkurs', 'deutschkurse', 'sprachkurs', 'sprachkurse', 'cours de francais', 'corso di italiano', 'integration course'] },
+const CORE_CATEGORIES: SearchCategory[] = [
   { key: 'offices', label: 'Town halls & migration', icon: KIND.building!, newcomer: true, query: 'immigration office' },
   { key: 'restaurants', label: 'Restaurants', icon: KIND.food!, query: 'restaurant' },
   { key: 'cafes', label: 'Cafés', icon: KIND.cafe!, query: 'cafe' },
@@ -56,7 +52,9 @@ const CATEGORY_LIST: SearchCategory[] = [
   { key: 'atms', label: 'Cash machines', icon: KIND.money!, query: 'atm' },
   { key: 'gyms', label: 'Gyms', icon: KIND.sport!, query: 'gym' },
 ];
-const categoryByKey = (k: string) => CATEGORY_LIST.find((c) => c.key === k)!;
+// the add-ons' first (a newcomer's language courses before the town halls), then core's
+const allCategories = (): SearchCategory[] => [...SLOTS.list('search.categories'), ...CORE_CATEGORIES];
+const categoryByKey = (k: string) => CORE_CATEGORIES.find((c) => c.key === k)!;
 // For you: newcomer categories when that is switched on, then what people look for at this time of day
 function categoriesForYou(): SearchCategory[] {
   const h = new Date().getHours();
@@ -64,24 +62,24 @@ function categoriesForYou(): SearchCategory[] {
     : h < 15 ? ['restaurants', 'cafes', 'supermarkets', 'museums', 'parks', 'pharmacies', 'hotels', 'bars']
     : h < 21 ? ['restaurants', 'supermarkets', 'bars', 'cafes', 'hotels', 'pharmacies', 'gyms', 'museums']
     : ['bars', 'restaurants', 'hotels', 'atms', 'pharmacies', 'supermarkets', 'cafes', 'parks'];
-  const newcomer = SETTINGS.prefs().newcomer ? CATEGORY_LIST.filter((c) => c.newcomer) : [];
+  const newcomer = SETTINGS.prefs().newcomer ? allCategories().filter((c) => c.newcomer) : [];
   return [...newcomer, ...order.map(categoryByKey)];
 }
 // What was typed, as a category: ours by name or word, else any kind of place the place search knows ("dentist")
 export function categoryForText(text: string): SearchCategory | null {
   const q = fold(text).replace(NEAR_PHRASE, '').trim();
   if (q.length < 3) return null;
-  for (const c of CATEGORY_LIST) {
+  for (const c of allCategories()) {
     if (fold(c.label) === q || (c.words || []).some((w) => fold(w) === q || (q.length >= 5 && fold(w).startsWith(q)))) return c;
   }
   const label = PlaceSearch ? PlaceSearch.matchCategory(text) : null;
   if (!label) return null;
-  const ours = CATEGORY_LIST.find((c) => c.query && PlaceSearch.matchCategory(c.query) === label);
+  const ours = CORE_CATEGORIES.find((c) => c.query && PlaceSearch.matchCategory(c.query) === label);
   return ours || { key: 'q:' + fold(label), label, icon: KIND.other, query: text.replace(NEAR_PHRASE, '').trim() || text };
 }
 // A category from the search history (search-history.ts): ours by key, else what its words name now, else as it was
 export function categoryFromHistory(key: string, label: string, query?: string): SearchCategory | null {
-  const ours = CATEGORY_LIST.find((c) => c.key === key);
+  const ours = allCategories().find((c) => c.key === key);
   if (ours) return ours;
   if (!query) return null;
   return categoryForText(query) || { key, label, icon: KIND.other, query };
@@ -140,23 +138,22 @@ export function categoryRow(c: SearchCategory) {
   t.textContent = c.label;
   const s = document.createElement('div');
   s.className = 'subtitle';
-  s.textContent = c.events ? 'Show them on the map' : 'The best ones in this area';
+  s.textContent = c.subtitle || 'The best ones in this area';
   text.append(t, s);
   li.append(icon, text);
   onTap(li, () => enterCategory(c));
   return li;
 }
 
-// ---- A category: its events as cards on the map, its places as a list (the place sheet) with their pins ----
+// ---- A category: its places as a list (the place sheet) with their pins; an add-on's shows what the add-on has ----
 // 'Restaurant, italian' → 'Italian': the kind of food says more than the kind of place
 const cuisineOr = (category: string) => { const [kind, extra] = category.split(', '); return extra ? extra[0].toUpperCase() + extra.slice(1) : kind; };
 let categoryReq = 0;
-export const CATEGORY_CARDS = 6; // at most this many event cards at once: the map stays readable
 
 export function enterCategory(c: SearchCategory) {
   rememberCategory(c);
   clearTimeout(searchState.debounce);
-  if (!c.events && journey.dest) endJourney(true); // its places' list takes the trip's place (the sheet)
+  if (!c.enter && journey.dest) endJourney(true); // its places' list takes the trip's place (the sheet)
   clearPlacePins(); // also leaves the category before (exitCategory)
   searchState.category = c;
   searchState.results = [];
@@ -165,11 +162,7 @@ export function enterCategory(c: SearchCategory) {
   setField('to', c.label);
   closeSearch();
   PlaceSearch.endSession(); // a list, not a pick
-  if (c.events) {
-    updateCards();
-    if (!eventMarkers.size) showNearestEvents(c);
-    return;
-  }
+  if (c.enter) { c.enter(); return; }
   loadCategory(c, false);
 }
 export function exitCategory() {
@@ -179,17 +172,8 @@ export function exitCategory() {
   categoryReq++;
   areaChip.hidden = true;
   if (inputs.to.value === label) setField('to', '');
-  updateCards();
+  refreshOverlays();
 }
-// No such event in view: go to the nearest ones
-function showNearestEvents(c: SearchCategory) {
-  const from = searchOrigin();
-  const near = EVENTS.features.filter((f) => EVENTS.matches(f, []) && c.events!(f.properties))
-    .map((f): [EventFeature, number] => [f, distKm(from, f.geometry.coordinates)]).sort((a, b) => a[1] - b[1]);
-  if (!near.length) { showToast(`No ${c.label.toLowerCase()} found.`); return; }
-  map.flyTo({ center: near[0][0].geometry.coordinates, zoom: Math.max(map.getZoom(), 14), speed: 1.4 });
-}
-
 /** How good a place is, for ranking a category: Google's stars weighed by how many rated (a 5.0 from 3 people is not
  *  better than a 4.6 from 900), else how well known it is on OpenStreetMap; being near counts a little. */
 export function placeScore(p: { rating?: number | null; ratingCount?: number; score?: number }, km: number, inView: boolean) {

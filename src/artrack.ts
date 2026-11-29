@@ -1,6 +1,6 @@
 // AR vehicles: which box on screen is which vehicle, which display read belongs to which vehicle, and what label each
 // one may carry. DOM-free like arcore.ts, so Node replays scripted events through exactly this code
-// (tools/test_artrack.mts) and the AR camera (src/app/ar.ts) only feeds it and draws what it answers.
+// (tools/test_artrack.mts) and the AR camera (src/extensions/ar/ar.ts) only feeds it and draws what it answers.
 //
 // The plan (docs/ar-recognition-plan.md) puts safety in structural rules, not in tuned numbers:
 // - Ownership. Every detected vehicle is a track with its own id. A display read is stamped with the moment its picture

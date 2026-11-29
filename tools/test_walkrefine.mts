@@ -128,13 +128,12 @@ const fake = (file: string, exports: Record<string, unknown>) => mock.module(new
 const nothing = () => {};
 const marker = { remove: nothing };
 fake('map.ts', { map: { flyTo: nothing } });
-fake('map-events.ts', { updateCards: nothing });
+fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { userLngLat: null });
 fake('search.ts', { destMarker: marker, startMarker: marker });
 fake('search-pins.ts', { clearPlacePins: nothing, render: nothing });
 fake('trip-ends.ts', { blurSearch: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing });
 fake('pins.ts', { armPin: nothing, pinMenu: marker });
-fake('map-places.ts', { updatePlaces: nothing });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: (p: string | null | undefined) => String(p || '').toUpperCase() });
 fake('sprites.ts', { INK: '#000' });
@@ -142,7 +141,8 @@ fake('tracking.ts', { nowMarker: marker, placeUserDot: nothing, vehMarker: marke
 fake('live-vehicles.ts', { vehShowsTrip: () => false, platformOf: (s: FakeStop) => (s.quay && s.quay.label) || '–', vehUpdate: nothing,
   fmtDist: (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`),
   levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => 'Platform', splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
-fake('sheet-content.ts', { queueSheet: nothing, renderSheet: nothing, s3Plan: () => page.plan, s3Prefs: () => ({}) });
+fake('sheet-content.ts', { queueSheet: nothing, renderSheet: nothing });
+fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('walk-reroute.ts', { rerouteTimes: nothing, rerouteAsk: () => ({ time: 0, limitS: null }), noteFix: () => false }); // (rerouting from where GPS puts you: test_walkreroute.mts)

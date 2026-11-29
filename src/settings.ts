@@ -1,17 +1,18 @@
 // Settings: a page of its own (URL #settings, so the back gesture closes it).
 // The journey options are the ones from the Kante app (niknal357's branch): accessibility, walking speed,
 // change time, maximum walk and transport types. "Map and display" has dark mode, the live vehicles on the map
-// (live.ts) and, folded behind one row, "Events and places": what the events button shows (map-layers.ts).
-// "Events for you" narrows down which community events show.
+// (live.ts) and, folded behind one row, "Events and places": what the menu's button shows of the add-ons that draw
+// on the map (map-layers.ts groups; app/overlays.ts). "Add-ons" opens its own page (#settings/addons).
+// Add-ons put their own rows and sections into the page ('settings.parts', src/extensions/slots.ts: the 3D view's
+// first-person switch, "Events for you", the fare optimizer's Trip history); their values are saved with the rest.
 // "Adjust to how I walk" lets the app move the walking speed by itself (walk-pace.ts); "Developer options" at the very
 // bottom (only with ?dev in the address) shows the tools to test that.
 // "Search history" switches off (or clears) what the search remembers of your searches (search-history.ts).
 // Everything is saved on this device only.
-import { PRICING_HISTORY, keepTripsWhen } from './pricing-history.ts';
+import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
-import { showToast } from './toast.ts';
-import { load, reloadNote } from './lazy.ts';
 import { MAP_LAYERS } from './map-layers.ts';
+import { SLOTS } from './extensions/slots.ts';
 import { setTheme } from './theme.ts';
 import type { MapGroupKey } from './map-layers.ts';
 
@@ -251,15 +252,11 @@ for (const g of GROUPS) {
   layerGroup.append(row);
 }
 const pricingHalfFare = document.getElementById('pricingHalfFare') as HTMLInputElement;
-const pricingSuggestions = document.getElementById('pricingSuggestions')!;
-const pricingSummary = document.getElementById('pricingSummary')!;
 const pricingClearPaused = document.getElementById('pricingClearPaused')!;
 const pricingStorageStatus = document.getElementById('pricingStorageStatus')!;
-const devDummyTrips = document.getElementById('devDummyTrips') as HTMLInputElement;
 const searchHistoryClear = document.getElementById('searchHistoryClear')!;
 const searchHistoryStatus = document.getElementById('searchHistoryStatus')!;
 const layerSwitches = [...layerGroup.querySelectorAll<HTMLInputElement>('input[data-layer]')];
-const switches = [...page.querySelectorAll<HTMLInputElement>('input[data-setting]')];
 const modeSwitches = [...page.querySelectorAll<HTMLInputElement>('input[data-mode]')];
 const slider = document.getElementById('speedSlider')!;
 const speedLabel = document.getElementById('speedName')!;
@@ -322,38 +319,13 @@ slider.addEventListener('keydown', (e) => {
   update({ walkKmh: SPEED_PRESETS[Math.min(LAST, Math.max(0, to))].kmh });
 });
 
+// "Tickets and travelcards": the Half Fare switch (the price a journey shows), and a way to clear trips kept for the
+// fare suggestions whenever they are not being kept (the fare optimizer add-on off, or its Trip history off)
 function renderPricing() {
   pricingHalfFare.checked = PRICING_HISTORY.profile().hasHalfFare === true;
-  devDummyTrips.checked = PRICING_HISTORY.hasDummy();
-  const count = PRICING_HISTORY.list().length;
-  pricingSuggestions.hidden = !state.fareTracking;
-  pricingClearPaused.hidden = state.fareTracking || !count;
-  pricingSummary.textContent = count
-    ? `${count} saved ${count === 1 ? 'trip' : 'trips'}`
-    : 'See how your saved trips compare';
+  pricingClearPaused.hidden = PRICING_HISTORY.keeping() || !PRICING_HISTORY.list().length;
 }
 
-export const openFareSuggestions = async (trigger: HTMLElement): Promise<void> => {
-  if (!state.fareTracking) return;
-  try {
-    const { openSuggestions } = await load(import.meta.url, () => import('./pricing-panel.ts'));
-    if (pricingStorageStatus.dataset.loadFailed) { pricingStorageStatus.hidden = true; delete pricingStorageStatus.dataset.loadFailed; } // loaded now
-    if (state.fareTracking && trigger?.isConnected) {
-      openSuggestions({ history: PRICING_HISTORY, trigger, onChange: () => {
-        renderPricing();
-        window.dispatchEvent(new Event('pricing-history-change'));
-      } });
-    }
-  } catch (e) {
-    const message = reloadNote(e, 'to see the fare suggestions') || 'Fare suggestions could not load. Please try again.';
-    if (!isOpen) showToast(message);
-    else {
-      pricingStorageStatus.hidden = false;
-      pricingStorageStatus.textContent = message;
-      pricingStorageStatus.dataset.loadFailed = '1';
-    }
-  }
-};
 pricingHalfFare.addEventListener('change', () => {
   const saved = PRICING_HISTORY.setHalfFare(pricingHalfFare.checked);
   pricingStorageStatus.hidden = saved;
@@ -361,18 +333,6 @@ pricingHalfFare.addEventListener('change', () => {
   renderPricing();
   window.dispatchEvent(new Event('pricing-history-change'));
 });
-pricingSuggestions.addEventListener('click', () => openFareSuggestions(pricingSuggestions));
-// Developer options: dummy trips need trip history on, or the suggestions ignore them
-devDummyTrips.addEventListener('change', () => {
-  const on = devDummyTrips.checked; // read first: update() re-renders the switch from storage
-  if (on && !state.fareTracking) update({ fareTracking: true });
-  const saved = PRICING_HISTORY.setDummy(on);
-  pricingStorageStatus.hidden = saved;
-  if (!saved) pricingStorageStatus.textContent = 'Could not save the dummy trips.';
-  renderPricing();
-  window.dispatchEvent(new Event('pricing-history-change'));
-});
-
 // "Clear search history": there whenever something is kept, also with the switch off
 function renderSearchHistory() {
   const n = SEARCH_HISTORY.count();
@@ -395,11 +355,27 @@ pricingClearPaused.addEventListener('click', () => {
   renderPricing();
 });
 
+// The add-ons' parts of the page, each in its place (data-ext-slot="settings.<where>" in index.html)
+const mounted = new Set<HTMLElement>();
+function mountParts() {
+  const parts = SLOTS.list('settings.parts');
+  for (const el of mounted) if (!parts.some((p) => p.element === el)) { el.remove(); mounted.delete(el); }
+  for (const p of parts) {
+    if (mounted.has(p.element)) continue;
+    const box = page.querySelector(`[data-ext-slot="settings.${p.where}"]`);
+    if (!box) continue;
+    box.append(p.element);
+    mounted.add(p.element);
+  }
+  render();
+}
+
 function render() {
   renderPricing();
   renderSearchHistory();
+  SLOTS.render('settings.parts', (p) => p.render && p.render());
   const eff = effective();
-  for (const input of switches) {
+  for (const input of page.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
     const k = input.dataset.setting as FlagKey;
     input.checked = eff[k];
     input.disabled = impliedBy[k] ? impliedBy[k]() : false;
@@ -409,9 +385,18 @@ function render() {
     input.checked = on.includes(input.dataset.mode as TransportMode);
     input.disabled = input.checked && on.length === 1; // keep at least one
   }
-  for (const input of layerSwitches) input.checked = !state.mapHidden.includes(input.dataset.layer as MapGroupKey);
-  layerAll.textContent = state.mapHidden.length ? 'Show all' : 'Hide all';
-  layerCount.textContent = `${LAYER_KEYS.length - state.mapHidden.length} of ${LAYER_KEYS.length}`;
+  // only the groups of the add-ons that are on (events, places); none: the row goes
+  const available = new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups));
+  const shown = LAYER_KEYS.filter((k) => available.has(k));
+  for (const input of layerSwitches) {
+    input.checked = !state.mapHidden.includes(input.dataset.layer as MapGroupKey);
+    input.closest<HTMLElement>('.set-row')!.hidden = !available.has(input.dataset.layer as MapGroupKey);
+  }
+  layerMore.hidden = !shown.length;
+  if (!shown.length) layerBox.hidden = true;
+  const hiddenShown = shown.filter((k) => state.mapHidden.includes(k));
+  layerAll.textContent = hiddenShown.length ? 'Show all' : 'Hide all';
+  layerCount.textContent = `${shown.length - hiddenShown.length} of ${shown.length}`;
   darkSwitch.checked = document.documentElement.dataset.theme === 'dark';
   const speed = nearestPreset(state.walkKmh);
   if (!dragging) drawSlider(speed, true);
@@ -466,9 +451,15 @@ page.addEventListener('click', (e) => {
     const k = step.dataset.stepper as StepperKey, r = STEPPERS[k];
     return update({ [k]: Math.min(r.max, Math.max(r.min, state[k] + r.step * +step.dataset.dir!)) });
   }
-  if ((e.target as HTMLElement).closest('#setMapAll')) return update({ mapHidden: state.mapHidden.length ? [] : [...LAYER_KEYS] });
+  if ((e.target as HTMLElement).closest('#setMapAll')) {
+    // all or none of the groups shown (those of the add-ons that are on); the others stay as they are
+    const available = new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups));
+    const anyHidden = state.mapHidden.some((k) => available.has(k));
+    const others = state.mapHidden.filter((k) => !available.has(k));
+    return update({ mapHidden: LAYER_KEYS.filter((k) => others.includes(k) || (!anyHidden && available.has(k))) });
+  }
   if ((e.target as HTMLElement).closest('#settingsReset')) {
-    if (pricingHalfFare.checked) PRICING_HISTORY.setHalfFare(false);
+    if (PRICING_HISTORY.profile().hasHalfFare) PRICING_HISTORY.setHalfFare(false); // (as stored: the fare suggestions can set it too)
     // the theme follows the system again
     try { localStorage.removeItem('theme'); } catch { /* it stays as it is */ }
     try { localStorage.removeItem('timeMode'); } catch { /* the time sheet's last mode (time-picker.ts) stays */ }
@@ -524,9 +515,15 @@ function reveal() {
   if (el) el.scrollIntoView({ block: 'start' });
 }
 
-// anchor: id of a heading on the page to open it at (optional)
-function open(anchor?: string) {
+// anchor: id of a heading on the page to open it at (optional); sub: one of its own pages ('addons', 'language')
+function open(anchor?: string, sub?: string) {
   scrollTo = anchor || '';
+  if (sub) {
+    if (location.hash === '#settings/' + sub) return;
+    if (!onSettings()) pushed = true; // (from the map: the back gesture closes both)
+    location.hash = 'settings/' + sub;
+    return;
+  }
   if (isOpen) return reveal();
   if (onSettings()) return sync();
   pushed = true;
@@ -573,14 +570,15 @@ window.addEventListener('storage', (event) => {
 closeBtn.addEventListener('click', close);
 page.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
-// the trips for fare suggestions are kept while it is on (pricing-history.ts)
-keepTripsWhen(() => effective().fareTracking);
 // searches are remembered while "Search history" is on (search-history.ts)
 rememberWhen(() => state.searchHistory);
 
 export const SETTINGS = {
-  /** Opens the Settings page (URL #settings); `anchor` = id of a heading on the page to open it at. */
+  /** Opens the Settings page (URL #settings); `anchor` = id of a heading on the page to open it at; `sub`: one of
+   *  its own pages ('addons': #settings/addons). */
   open,
+  /** Draws the page's switches again (an add-on's part changed what it shows). */
+  render: (): void => render(),
   close,
   /** The event tags switched on under "About you" and "Events"; none = show every event. */
   eventTags,
@@ -602,5 +600,8 @@ export const SETTINGS = {
   onClose: (fn: (journeyChanged: boolean) => void): number => closeListeners.push(fn),
 };
 
+SLOTS.onChange(['settings.parts', 'map.overlays'], mountParts);
+// the trips or the profile changed (the fare suggestions set Half Fare too): the Half Fare switch and Clear follow
+window.addEventListener('pricing-history-change', renderPricing);
 render();
 sync(); // a #settings link opens straight on the page

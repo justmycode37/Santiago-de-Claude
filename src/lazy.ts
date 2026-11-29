@@ -57,9 +57,12 @@ function filesOf(url: string): string[] {
   add(url);
   return [...out];
 }
+// A server that answers every unknown address with the page (a single-page app's fallback; the Kante engine's own
+// server did until it answered 404 for files) sends HTML for a script that is gone: that is a 404 too
+const statusOf = (f: string, r: Response) => (r.ok && /\.m?js$/.test(new URL(f).pathname) && /^text\/html/i.test(r.headers.get('content-type') || '') ? 404 : r.status);
 /** Downloads the files (fresh: from the server); throws a LoadError if one did not come. */
 async function check(files: string[], fresh: boolean): Promise<void> {
-  const answers = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : {}).then((r) => r.status, () => 0)));
+  const answers = await Promise.all(files.map((f) => fetch(f, fresh ? { cache: 'no-store' } : {}).then((r) => statusOf(f, r), () => 0)));
   const bad = files.filter((_, i) => answers[i] < 200 || answers[i] > 299);
   if (!bad.length) return;
   const gone = bad.some((f) => answers[files.indexOf(f)] === 404 || answers[files.indexOf(f)] === 410);

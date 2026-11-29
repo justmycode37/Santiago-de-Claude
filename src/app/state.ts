@@ -4,7 +4,6 @@
 // Nothing here touches the page: the tests import it as it is.
 import type { SearchCategory } from './categories.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
-import type { EventFeature } from '../events.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { JourneyStep } from './journey-steps.ts';
 import type { PlacePrediction } from '../places.ts';
@@ -147,6 +146,4 @@ export const popup = {
   req: 0,
   /** The place (toilet, pharmacy…) whose card is open. */
   place: null as MapGroupKey | null,
-  /** The events of the pin whose card was opened last (the event page lists them). */
-  eventsAtPin: [] as EventFeature[],
 };

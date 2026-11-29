@@ -265,7 +265,7 @@ engine does not place on an edge has none (`[]`) and is listed under "From other
 ## The fare
 
 The fare in the journey's footer comes from transport.opendata.ch's fare service (`POST /v1/fare`,
-`src/app/ticket-pricing.ts`), the only call the app makes there. That service prices a connection of its own
+`src/app/fare-quote.ts`), the only call the app makes there. That service prices a connection of its own
 timetable and names operators its own way ("SBB" where the engine says "Schweizerische Bundesbahnen SBB"), so the
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.
