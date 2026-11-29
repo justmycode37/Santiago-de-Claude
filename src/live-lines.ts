@@ -153,6 +153,60 @@ export function railTunnels(raw: LngLat[], lines: DrawnLines): { cum: number[]; 
   return { cum, tunnel, complete };
 }
 
+/** Ends where the map joins an open track to a tunnel. The two ends can differ by a
+ *  tile coordinate after quantization (about a decimetre at Stettbach). */
+export function railPortals(tracks: TileLine[]): LngLat[] {
+  const open = new Map<number, LngLat[]>();
+  for (const t of tracks) if (!t.tunnel) for (const p of [t.pts[0], t.pts[t.pts.length - 1]]) {
+    const key = cellKey(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL)), ends = open.get(key);
+    if (ends) ends.push(p); else open.set(key, [p]);
+  }
+  const joined = (p: LngLat) => {
+    const cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL);
+    for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) {
+      if (open.get(cellKey(x, y))?.some(q => distKm(p, q) < .001)) return true;
+    }
+    return false;
+  };
+  return tracks.filter(t => t.tunnel).flatMap(t => [t.pts[0], t.pts[t.pts.length - 1]].filter(joined));
+}
+
+/** The selected ride, in the loaded part of the base map. An unmatched sample can end the
+ *  shading, but only a change between two matched tracks can put a portal on the map. */
+export function rideTunnelParts(path: LngLat[], lines: DrawnLines, box: number[], portals: LngLat[]) {
+  const parts: { coords: LngLat[]; under: boolean; portal: boolean }[] = [];
+  if (!path.length) return parts;
+  let part = { coords: [path[0]], under: false, portal: false };
+  const change = (at: LngLat, under: boolean, portal: boolean) => {
+    if (part.under === under) return;
+    part.coords.push(at); parts.push(part);
+    part = { coords: [at], under, portal };
+  };
+  const inView = (a: LngLat, b: LngLat) => Math.max(a[0], b[0]) >= box[0] && Math.min(a[0], b[0]) <= box[2]
+    && Math.max(a[1], b[1]) >= box[1] && Math.min(a[1], b[1]) <= box[3];
+  for (let i = 1; i < path.length;) {
+    if (!inView(path[i - 1], path[i])) { change(path[i - 1], false, false); part.coords.push(path[i++]); continue; }
+    const first = i - 1;
+    while (i < path.length && inView(path[i - 1], path[i])) i++;
+    const { pts, cand, pick } = match(path.slice(first, i), lines, true);
+    let previous: boolean | undefined;
+    let vertex = first;
+    for (let j = 0; j < pts.length; j++) {
+      const flag = cand[j][pick[j]]?.tunnel, q = pts[j];
+      if (part.under !== !!flag) {
+        const a = j ? pts[j - 1] : q;
+        const at: LngLat = [(a[0] + q[0]) / 2, (a[1] + q[1]) / 2];
+        change(at, !!flag, previous != null && flag != null && portals.some(p => distKm(p, at) < .009));
+      }
+      // match retains the original vertices; keep only these and the boundaries.
+      if (q === path[vertex]) { if (vertex > first) part.coords.push(q); vertex++; }
+      previous = flag;
+    }
+  }
+  if (part.coords.length > 1) parts.push(part);
+  return parts;
+}
+
 // A way matched to the drawn lines (roads, or rails: those with no width): its samples, their normals, the candidates
 // at each (offsets to the right of the way) and the one chosen for each (Viterbi; past the last candidate: none)
 function match(raw: LngLat[], lines: DrawnLines, rail: boolean) {

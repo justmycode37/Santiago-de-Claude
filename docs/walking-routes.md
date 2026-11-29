@@ -29,7 +29,11 @@ update.
   `wheelchair=no`, joined to ways a wheelchair may use; when there is none, the walk goes straight into the building
   (dashed, not step-free) and the directions say so. A courtyard is not part of its building.
 - **Sidewalks, crossings, arcades, passages, underpasses**: followed, and drawn with a dashed line down the middle
-  where covered ("Walk 180 m under the arcades").
+  where covered at street level ("Walk 180 m under the arcades"). An underpass or a walk below level zero has a pale
+  dashed band inside its casing. At close zoom its shading moves as the map tilts, growing along a flight down
+  and shrinking on the way back up. A walk above street level casts a small shadow. The shade is schematic.
+  From zoom 16 a chip beside a floor change shows its stair, escalator, ramp or lift, the direction and the target
+  floor. Nearby chips give way to one another.
 - **Along a road, at its edge**: where no sidewalk is drawn beside a road, the walk follows the road's own line
   (its centre in OpenStreetMap), and is drawn at the road's edge instead: half the carriageway's width from its
   line (`width`, else `lanes`, else by the road's size), a metre further on a sidewalk tagged on that side. The side

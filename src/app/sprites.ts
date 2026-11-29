@@ -26,7 +26,8 @@ function makeSprite(id: string): MapSprite | null {
   if (p[0] === 'sg') return signSprite(p[2] || '', p.length > 4 ? p[3] : '', dark, ratio);
   if (p[0] === 'arr') return arrowSprite(ratio);
   if (p[0] === 'pin') return fromSprite(ratio);
-  if (p[0] === 'lv') return levelSprite(p[1] === 'u', p[2] || '', dark, ratio);
+  if (p[0] === 'portal') return portalSprite(dark, ratio);
+  if (p[0] === 'lv') return levelSprite(p[1] === 'u', p[2] || '', p.length > 4 ? p[3] : '', dark, ratio);
   if (p[0] === 'pl') return placeSprite(p[1], p[2], dark, ratio);
   if (p[0] === 'vh') return vehicleSprite(p[1], '#' + p[2], '#' + p[3], p[4] || '', p[5] === 'x', dark, ratio);
   return null;
@@ -191,12 +192,19 @@ function fromSprite(ratio: number) {
   ctx.beginPath(); ctx.arc(4 + d / 2, 4 + d / 2, d / 2 - 3.5, 0, Math.PI * 2); ctx.stroke();
   return spriteOut(c, ctx, ratio);
 }
+function portalSprite(dark: boolean, ratio: number) {
+  const [c, ctx] = spriteCanvas(16, 15, ratio);
+  ctx.beginPath(); ctx.moveTo(3, 12); ctx.lineTo(3, 8); ctx.arc(8, 8, 5, Math.PI, Math.PI * 2); ctx.lineTo(13, 12);
+  ctx.lineCap = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = dark ? INK : '#fff'; ctx.stroke();
+  ctx.lineWidth = 2; ctx.strokeStyle = dark ? '#F2F3F5' : INK; ctx.stroke();
+  return spriteOut(c, ctx, ratio);
+}
 // Pill on the route where it changes level: ↓ −4
-function levelSprite(up: boolean, label: string, dark: boolean, ratio: number) {
+function levelSprite(up: boolean, label: string, connector: string, dark: boolean, ratio: number) {
   const probe = document.createElement('canvas').getContext('2d')!;
   probe.font = `700 13px ${SPRITE_FONT}`;
   const tw = probe.measureText(label).width;
-  const h = 24, w = tw + 32, m = 4;
+  const glyph = connector ? 14 : 0, h = 21, w = tw + glyph + 25, m = 3;
   const [c, ctx] = spriteCanvas(w + m * 2, h + m * 2, ratio);
   ctx.shadowColor = 'rgba(8,10,14,.35)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
   ctx.fillStyle = dark ? '#23272E' : '#FFFFFF';
@@ -205,16 +213,23 @@ function levelSprite(up: boolean, label: string, dark: boolean, ratio: number) {
   const fg = dark ? '#F2F3F5' : INK;
   ctx.strokeStyle = fg; ctx.lineWidth = 1.5;
   ctx.beginPath(); ctx.roundRect(m + .75, m + .75, w - 1.5, h - 1.5, (h - 1.5) / 2); ctx.stroke();
-  const ax = m + 12, cy = m + h / 2, d = up ? -1 : 1;
+  const ax = m + glyph + 9, cy = m + h / 2, d = up ? -1 : 1;
   ctx.lineWidth = 2; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath();
+  const x = m + 5;
+  if (connector === 'lift') { ctx.roundRect(x + 1, cy - 5, 10, 10, 1); ctx.moveTo(x + 6, cy - 4); ctx.lineTo(x + 6, cy + 4); }
+  if (connector === 'stairs') { ctx.moveTo(x, cy + 4); for (let k = 0; k < 3; k++) { ctx.lineTo(x + (k + 1) * 3, cy + 4 - k * 3); ctx.lineTo(x + (k + 1) * 3, cy + 1 - k * 3); } }
+  if (connector === 'escalator' || connector === 'ramp') {
+    ctx.moveTo(x, cy + 4); ctx.lineTo(x + 2, cy + 4); ctx.lineTo(x + 9, cy - 3); ctx.lineTo(x + 12, cy - 3);
+    if (connector === 'escalator') { ctx.moveTo(x, cy + 1); ctx.lineTo(x + 2, cy + 1); ctx.lineTo(x + 9, cy - 6); ctx.lineTo(x + 12, cy - 6); }
+  }
   ctx.moveTo(ax, cy - 5 * d); ctx.lineTo(ax, cy + 5 * d);
   ctx.moveTo(ax - 4, cy + d); ctx.lineTo(ax, cy + 5 * d); ctx.lineTo(ax + 4, cy + d);
   ctx.stroke();
   ctx.fillStyle = fg;
   ctx.font = `700 13px ${SPRITE_FONT}`;
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, m + 22, cy + .5);
+  ctx.fillText(label, ax + 8, cy + .5);
   return spriteOut(c, ctx, ratio);
 }
 

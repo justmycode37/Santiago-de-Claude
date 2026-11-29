@@ -207,6 +207,11 @@ finger rests on the map and the map draws nothing, which used to freeze them.
 
 ## Which way you face, and the map following you
 
+From zoom 14, a train or tram in a tunnel keeps its line colour and casing, with the colour paler and dashed.
+The selected ride reads the rails in the base map's loaded transportation tiles, even with live vehicles switched
+off. A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
+Where the map has no matching track the line stays solid.
+
 The blue dot's beam (`src/app/heading.ts`) shows which way the phone faces, from its compass (`src/compass.ts`) turned
 from magnetic to true north (Swiss declination, fitted to NOAA's WMM2025: about 3.4° in Bern). Without a compass it
 shows the direction you go: the course the phone gives with a fix, else the line between two fixes once you have
