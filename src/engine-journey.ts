@@ -516,7 +516,8 @@ function fromStop(j: KanteJourney, trip: KanteTrip, fromSeq: number): KanteJourn
 // with the floor changes ({ kind, text, coords, from, to } as walkDirections() lists them).
 function walkParts(leg: KanteWalk): KanteWalkParts {
   const coords = leg.geometry;
-  const whole = (x: number | null | undefined) => Math.round(x || 0);
+  const floor = (x: number | null | undefined) => x ?? 0;
+  const levels = leg.levels?.slice() || coords.map(() => null);
   // Its guessed ends (approxStart / approxEnd: across open ground, or out of a building through no known door):
   // points 0 … to and from … last. The routed part between them is r0 … r1; none (all of it guessed) when the
   // guesses meet, or when what is left between them neither goes anywhere nor changes floor (a lift is two points at
@@ -526,19 +527,29 @@ function walkParts(leg: KanteWalk): KanteWalkParts {
   const from = path && leg.approxEnd != null && leg.approxEnd < last ? Math.max(leg.approxEnd, 0) : null;
   const r0 = to != null ? to : 0, r1 = from != null ? from : last;
   const floors = (leg.levels || []).slice(r0, r1 + 1).filter((l) => l != null);
-  const climbs = floors.some((l) => whole(l) !== whole(floors[0]))
-    || (leg.steps || []).some((s) => s.from >= r0 && s.to <= r1 && s.toLevel != null && whole(s.toLevel) !== whole(s.level));
+  const climbs = floors.some((l) => floor(l) !== floor(floors[0]))
+    || (leg.steps || []).some((s) => s.from >= r0 && s.to <= r1 && s.toLevel != null && floor(s.toLevel) !== floor(s.level));
   const all = (to != null || from != null) && (r1 <= r0 || (!climbs && metres(coords.slice(r0, r1 + 1)) < 0.5));
   const dirs: KanteWalkDir[] = [];
   (leg.steps || []).forEach((s) => {
     if (s.kind === 'arrive') return; // the page ends the list with its own "Arrive at …"
     const vertical = /^(stairs|escalator|ramp)-|^lift$/.test(s.kind);
-    const change = vertical && s.toLevel != null && whole(s.toLevel) !== whole(s.level);
+    const change = vertical && s.toLevel != null && floor(s.toLevel) !== floor(s.level);
     const down = /-down$/.test(s.kind) || (change && s.toLevel! < (s.level || 0));
     const up = /-up$/.test(s.kind) || (change && !down);
     const d: KanteWalkDir = { kind: down ? 'stairs-down' : up ? 'stairs-up' : !dirs.length ? 'depart' : 'walk', text: s.text,
       coords: coords.slice(Math.max(s.from, r0), Math.min(s.to, r1) + 1) }; // the engine's directions are of the routed part
-    if (change) { d.from = whole(s.level); d.to = whole(s.toLevel); }
+    if (change) {
+      d.connector = s.kind.split('-')[0]; d.from = floor(s.level); d.to = floor(s.toLevel);
+      // The engine changes the reported floor halfway along a flight. Spread its rise over
+      // the distance walked, including the intermediate vertices of a curved stair.
+      const flight = coords.slice(s.from, s.to + 1), total = metres(flight);
+      let walked = 0;
+      for (let k = 0; k < flight.length; k++) {
+        if (k) walked += metres([flight[k - 1], flight[k]]);
+        levels[s.from + k] = k === flight.length - 1 ? d.to : d.from + (total ? walked / total : 0) * (d.to - d.from);
+      }
+    }
     // one that went somewhere, but only along a guess (none of its way left on the routed part): the guess says it
     if (s.to > s.from && d.coords.length < 2 && !change && (to != null || from != null)) return;
     dirs.push(d);
@@ -566,13 +577,13 @@ function walkParts(leg: KanteWalk): KanteWalkParts {
   if (door) dirs.push({ kind: 'walk', text: door.addr ? `In at the entrance, ${door.addr}` : door.type === 'main' ? 'In at the main entrance' : 'In at the door marked on the map', coords: [door.ll] });
   // a change walked round a hill because there is time for it: said first
   if (leg.flatter && dirs.length) dirs.unshift({ kind: 'walk', text: flatterText(leg.flatter), coords: [] });
-  const walk: KanteRoutedWalk = { coords, steps: null, dist, dirs, net: true, door, ...(leg.climbM ? { climb: leg.climbM } : {}),
+  const walk: KanteRoutedWalk = { coords, levels, steps: null, dist, dirs, net: true, door, ...(leg.climbM ? { climb: leg.climbM } : {}),
     // the guessed ends (drawn dashed, not counted as progress along the walk: snapToTrip() in tracking.ts), and the
     // stretches under a roof
     approxTo: to, approxFrom: from, ...(all ? { approx: true } : {}),
-    covered: (leg.covered || []).map((c) => ({ kind: c.kind, coords: coords.slice(c.from, c.to + 1) })) };
+    covered: (leg.covered || []).map((c) => ({ kind: c.kind, from: c.from, to: c.to, coords: coords.slice(c.from, c.to + 1) })) };
   return { lines: [coords], walks: [walk],
-    floors: dirs.filter((d) => d.from != null && d.coords.length).map((d) => ({ at: d.coords[0], from: d.from!, to: d.to! })) };
+    floors: dirs.filter((d) => d.from != null && d.coords.length).map((d) => ({ at: d.coords[0], from: d.from!, to: d.to!, connector: d.connector })) };
 }
 /** What a change walked the flatter way says about it: "There is time for a flatter way: 20 m less uphill, 1 min longer". */
 function flatterText(f: { extraS: number; lessClimbM: number }) {
