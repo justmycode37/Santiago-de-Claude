@@ -12,6 +12,8 @@ export class PassengerFilter {
   private priorAtFix = 0;
   private kmM = NaN;
   private at = -Infinity;
+  private handover = 0;
+  private handoverAt = -Infinity;
 
   update(now: number, prior: number, halfLength: number, fix?: { at: number; m: number; accuracy: number }) {
     const dt = Math.max(0, (now - this.at) / 1000);
@@ -39,6 +41,13 @@ export class PassengerFilter {
           this.drift += (speedError - this.drift) * 20 / (20 + Math.max(3, fix.accuracy));
           this.baseline = { at: fix.at, phone: fix.m, prior };
         }
+        if (this.observed === -Infinity) {
+          const centre = prior + this.bias;
+          this.handover = Number.isFinite(this.kmM) ? this.kmM - centre : 0;
+          this.handoverAt = now;
+          this.kmM = centre;
+          this.prevPrior = prior;
+        }
         this.observed = fix.at;
         this.phone = fix.m;
         this.priorAtFix = prior;
@@ -55,7 +64,8 @@ export class PassengerFilter {
     this.kmM = Math.max(Number.isFinite(this.kmM) ? this.kmM : prior, predicted + correction);
     this.prevPrior = prior;
     this.at = now;
-    return this.kmM;
+    const t = Math.min(1, (now - this.handoverAt) / 2000);
+    return this.kmM + this.handover * (1 - t * t * (3 - 2 * t));
   }
   get lastObservation() { return this.observed; }
   private prevPrior = 0;

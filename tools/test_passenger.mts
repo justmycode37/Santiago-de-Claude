@@ -41,3 +41,17 @@ assert.equal(passengerPlace(key, now), null, 'raw tracking can revoke an explici
 tracking.track.off = false;
 assert.equal(passengerPlace(key, now), null, 'getting back near the track does not restore a previous pick');
 console.log('Passenger drawing passed on a repeated street, skipped call, bunched rival, different service day and alighting.');
+
+const { PassengerFilter } = await import('../src/app/passenger-filter.ts');
+for (const visible of [false, true]) {
+  const filter = new PassengerFilter();
+  if (visible) filter.update(0, 500, 20);
+  let centre = 0;
+  for (let i = 0; i <= 60; i++) {
+    const at = 1000 + i * 100;
+    centre = filter.update(at, 500, 20, { at, m: 400, accuracy: 5 });
+    if (!i) assert.equal(centre, visible ? 500 : 420, 'first accepted anchor or start of visual handover');
+    if (visible && i === 5) assert.ok(centre < 500 && centre > 420, 'ease back once from the visible engine');
+  }
+  assert.equal(centre, 420, 'stationary passenger inside the rear of the vehicle');
+}

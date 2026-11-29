@@ -92,9 +92,15 @@ export function passengerKey(now = Date.now()): string | null {
   return own?.key ?? null;
 }
 
+// The camera or fallback marker can ask first on the frame that identifies the passenger.
+let visibleEngine: (key: string) => KanteShownVehicle | undefined = () => undefined;
+export function setPassengerEngineLookup(lookup: typeof visibleEngine) { visibleEngine = lookup; }
+
 export function passengerPlace(key: string, now = Date.now(), engine?: KanteShownVehicle) {
   if (passengerKey(now) !== key || !own) return null;
   const a = own;
+  const visible = visibleEngine(key);
+  engine ??= visible;
   const track = tracking.track, step = track && journey.steps[track.i];
   if (step?.type === 'ride' && step.s.legs.some(l => tripKey(l) === key)) a.ridingStep = track!.i;
   if (track && (track.arrived || track.off || track.missed || (a.ridingStep != null && track.i > a.ridingStep))) {
@@ -128,6 +134,7 @@ export function passengerPlace(key: string, now = Date.now(), engine?: KanteShow
     const q = qs.sort((p, q) => Math.abs(p.km - a.ref) - Math.abs(q.km - a.ref))[0];
     if (q) fix = { at, m: q.km * 1000, accuracy: userAccuracy };
   }
+  if (visible && !a.lastDraw) a.filter.update(now, prior * 1000, a.half);
   const km = a.filter.update(now, prior * 1000, a.half, fix) / 1000;
   const last = a.lastDraw;
   const speed = last && now > last.now ? Math.max(0, (km - last.km) * 1e6 / (now - last.now)) : last?.speed || 0;

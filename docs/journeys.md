@@ -144,8 +144,9 @@ at the stop), each within 60 m:
   road, a bus bunched with the next one), nothing is said; and only when the same trip is named twice, on fixes at
   least 15 s apart.
 
-The journey's own rides are checked first, without asking the engine anything. To distinguish a planned ride from one alongside it, the vehicles
-around you are asked for (`GET /api/vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
+The app checks the journey's own rides using their saved trips. Even when the planned ride fits perfectly, a tram
+alongside it may fit just as well. Before placing your vehicle from your fixes, the app asks for the vehicles
+around you (`GET /api/vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
 fits) and the trips of up to six going your way within 400 m of their way between the stops around where they are
 drawn (`GET /api/trip`). The journey offered is the engine's from
 on board (`onboard` in `POST /api/plan`, from the stop ahead of you while the vehicle has still to get there),
