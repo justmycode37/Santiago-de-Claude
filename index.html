@@ -389,6 +389,24 @@
       letter-spacing: 0; color: var(--accent-ink); cursor: pointer;
     }
     .results .hist-clear.armed { color: var(--pin-red); }
+    /* Your saved places (saved-places-ui.ts): one row of chips when nothing is typed, a star beside each result */
+    .results li.saved-row { display: block; padding: 8px 0 4px; cursor: default; }
+    .results li.saved-row:active { background: none; }
+    .saved-chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 4px; scrollbar-width: none; }
+    .saved-chips::-webkit-scrollbar { display: none; }
+    .saved-chip { flex: none; max-width: 60vw; }
+    .saved-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cat-chip.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--pressed); color: var(--bar-secondary); }
+    .results li.has-star { padding-right: 4px; }
+    .results .row-star {
+      flex: none; align-self: stretch; width: 44px; margin: -10px 0; display: grid; place-items: center; border: 0; padding: 0;
+      background: none; color: var(--bar-secondary); cursor: pointer;
+    }
+    .results .row-star:active { background: var(--pressed); }
+    .results .row-star svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    .results .row-star.on { color: var(--accent-ink); }
+    .results .row-star.on:not(:disabled) svg { fill: var(--sun); stroke: var(--sun); }
+    .results .row-star:disabled { cursor: default; }
 
     .trip {
       position: relative;
@@ -1382,6 +1400,7 @@
       background: var(--tonal); color: var(--accent-ink); font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer;
     }
     .kj .ps-action.primary { background: var(--user-blue); color: #fff; }
+    .kj .ps-save.on:not(:disabled) svg { fill: var(--sun); stroke: var(--sun); }
     .kj .ps-action svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .kj .ps-info { border-top: 1px solid var(--line); margin: 4px 0 0; }
     .kj .ps-info > li { display: flex; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 14.5px; line-height: 20px; overflow-wrap: anywhere; }
@@ -1601,6 +1620,15 @@
     .set-stepper svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
     .set-reset { width: 100%; min-height: 52px; padding: 0 16px; border: 0; background: transparent; color: var(--accent-ink); font: inherit; font-size: 17px; text-align: left; cursor: pointer; border-radius: 20px; }
     .set-reset:active { opacity: .55; }
+    /* Settings › Saved places (saved-places-ui.ts): a row per place, its buttons at the end */
+    .set-row.saved-place { cursor: default; gap: 10px; }
+    .saved-place .set-text b, .saved-place .set-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .set-mini { flex: none; border: 0; background: none; padding: 8px 4px; font: inherit; font-size: 15px; color: var(--accent-ink); cursor: pointer; }
+    .set-mini:active { opacity: .55; }
+    .set-mini[hidden] { display: none; }
+    .saved-rename { width: 100%; box-sizing: border-box; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: var(--pressed); color: inherit; font: inherit; font-size: 17px; }
+    .saved-rename:focus { outline: 2px solid var(--user-blue); outline-offset: 0; }
+    .set-mini:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 1px; border-radius: 6px; }
     /* Walking speed card: the slider, then "Adjust to how I walk" under a hairline; its privacy promise in full-strength text */
     .set-group > .set-pad { padding: 12px 16px; }
     .set-line { border-top: .5px solid var(--hair); }
@@ -1901,6 +1929,11 @@
       <p class="set-foot" id="pricingStorageStatus" role="status" hidden></p>
       <p class="set-foot" id="searchHistoryStatus" role="status" hidden></p>
 
+      <h2 class="set-head" id="savedPlacesHead">Saved places</h2>
+      <div class="set-group" role="group" aria-labelledby="savedPlacesHead" id="savedPlacesList"></div>
+      <p class="set-foot">Home, Work and the places you star. Kept on this device; clearing the search history keeps them.</p>
+      <p class="set-foot" id="savedPlacesStatus" role="status" hidden></p>
+
       <h2 class="set-head" id="setAccessHead">Walking and accessibility</h2>
       <div class="set-group" role="group" aria-labelledby="setAccessHead">
         <label class="set-row set-choice">
@@ -2021,6 +2054,7 @@
       <div class="set-group set-gap">
         <button class="set-reset" id="settingsReset" type="button">Reset all settings</button>
       </div>
+      <p class="set-foot">Your saved places and search history stay.</p>
 
       <!-- Developer options: tools to test "Adjust to how I walk" with logged walks (walk-pace.js) -->
       <div class="set-group set-gap" id="devSwitch">

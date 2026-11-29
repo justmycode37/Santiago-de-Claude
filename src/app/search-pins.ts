@@ -3,7 +3,7 @@
 // bar shows while you type; nothing typed, it shows renderEmptyQuery().
 
 import { form, inputs, COLLAPSED_COUNT, KIND, isPlaceResult, list, type FieldSearch, type SearchResult, type TripField } from './search.ts';
-import { closeSearch, blurSearch, choose, select } from './trip-ends.ts';
+import { closeSearch, blurSearch, choose, select, setField } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
@@ -20,6 +20,7 @@ import { combineResults, searchKante, searchPlaces, searchPlacesOnline } from '.
 import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
+import { renderShortcuts, saveAs, settingRole, starButton } from './saved-places-ui.ts';
 import { PlaceSearch, splitOpenNow, type PlaceBbox, type PlacePrediction } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 
@@ -273,10 +274,10 @@ export function onTap(el: HTMLElement, fn: () => void) {
 }
 
 // A place picked in the list: its card (Directions and Start are on it); a stop, an address or a town, and any pick
-// for the start, is planned at once, as before
+// for the start (or for Home or Work: saved-places-ui.ts), is planned at once, as before
 function pick(r: SearchResult, i: number) {
   clearTimeout(searchState.debounce);
-  if (searchState.field === 'to' && isPlaceResult(r)) {
+  if (searchState.field === 'to' && isPlaceResult(r) && !settingRole()) {
     const id = ++searchState.reqId;
     list.classList.remove('open');
     blurSearch();
@@ -287,12 +288,15 @@ function pick(r: SearchResult, i: number) {
 function pickPrediction(p: PlacePrediction) {
   clearTimeout(searchState.debounce);
   const id = ++searchState.reqId;
+  const saving = settingRole(); // Home or Work being set: its point is saved (the search box loses the focus first)
   list.classList.remove('open');
+  if (saving) setField(searchState.field, '');
   blurSearch();
-  if (searchState.field === 'from') {
+  if (searchState.field === 'from' || saving) {
     PlaceSearch.resolve(p.placeId).then((ll) => {
       if (id !== searchState.reqId) return;
-      if (ll) choose({ title: p.title, subtitle: p.subtitle, kind: p.kind, origin: 'place', lngLat: ll, googleId: p.placeId }, 'from');
+      const r: SearchResult = { title: p.title, subtitle: p.subtitle, kind: p.kind, origin: 'place', lngLat: ll!, googleId: p.placeId };
+      if (ll) { if (saving) saveAs(saving, r); else choose(r, 'from'); }
       else showToast('This place could not be found.');
     });
     return;
@@ -323,13 +327,15 @@ function row(icon: { color: string; fg?: string; svg: string }, title: string, s
 }
 
 /** Nothing typed in a field: what the list offers. Sections are added here in this order; each is skipped when it
- *  has nothing to show: your recent and frequent searches first, then the categories. */
+ *  has nothing to show: your saved places first, then your recent and frequent searches, then the categories. */
 function renderEmptyQuery() {
   const focused = document.activeElement === inputs[searchState.field];
+  // Home, Work and the starred places as one row (saved-places-ui.ts); while setting one, how to
+  if (focused) renderShortcuts(searchState.field);
   // your recent and frequent searches (search-history-ui.ts)
   if (focused) renderHistory(searchState.field);
-  // where to (not where from, and not while a trip is on show): the categories
-  if (searchState.field === 'to' && !journey.dest && focused) renderCategories();
+  // where to (not where from, not while a trip is on show, not while setting Home): the categories
+  if (searchState.field === 'to' && !journey.dest && focused && !settingRole()) renderCategories();
   if (!list.children.length) list.classList.remove('open');
 }
 
@@ -352,7 +358,8 @@ export function render(emptyText = 'No results') {
   const placeCount = searchState.results.filter(isPlaceResult).length;
   let onMapLast: HTMLElement | null = null;
   const google = PlaceSearch.source === 'google';
-  const enough = searchState.field === 'from' ? placeCount >= 2 : placeCount >= 2 || (google && placeCount + predictions.length >= 2);
+  const enough = settingRole() ? false // one place to pick, not a list (saved-places-ui.ts)
+    : searchState.field === 'from' ? placeCount >= 2 : placeCount >= 2 || (google && placeCount + predictions.length >= 2);
   if (enough && (isPlaceResult(searchState.results[0] || {} as SearchResult) || !searchState.results.length)
     && !(typedCategory && searchState.field === 'to')) {
     const onMap = document.createElement('li');
@@ -382,6 +389,8 @@ export function render(emptyText = 'No results') {
       img.src = r.photo;
       li.append(img);
     }
+    const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
+    if (star) { li.classList.add('has-star'); li.append(star); }
     onTap(li, () => pick(r, i));
     list.appendChild(li);
   });
