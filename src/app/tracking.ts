@@ -1,6 +1,7 @@
 // ---------- Live tracking: where you and your vehicle are on the trip ----------
 // Swiss operators publish no open live vehicle positions, so a vehicle is placed from its live (real-time)
 // stop times; you are followed by GPS, snapped onto the trip's line. Without GPS, the live times place you.
+import { developerMode } from '../dev-mode.ts';
 import * as maplibregl from 'maplibre-gl';
 import { passengerPlace } from './passenger.ts';
 import { map } from './map.ts';
@@ -475,20 +476,20 @@ export function progressTime() {
 // Map markers: the vehicle of the ride under way, and (without GPS) where the timetable says you are
 const nowEl = document.createElement('div');
 nowEl.className = 'route-now';
-nowEl.title = 'Estimated from the live timetable (no GPS)';
+
 export const nowMarker = new maplibregl.Marker({ element: nowEl });
 const vehEl = document.createElement('div');
 vehEl.className = 'route-veh';
 vehEl.setAttribute('role', 'img');
-vehEl.title = 'Position estimated from live departure times';
-vehEl.addEventListener('click', () => showToast(vehEl.title, 5000)); // phones have no hover: a tap says how it was placed
+
+vehEl.addEventListener('click', () => { if (vehEl.title) showToast(vehEl.title, 5000); }); // phones have no hover: a tap says how it was placed
 export const vehMarker = new maplibregl.Marker({ element: vehEl });
 // How the vehicle was placed, honestly: measured, forecast or timetable → { text, dim }
 function vehicleHonesty(st: JourneyRideStep, v: VehicleState, now: number) {
   const s = st.s, n = Math.max(0, s.legs.findIndex((_, x) => !!rideTrip(s, x, true)));
   const trip = v.trip || rideTrip(s, n, true), info = trip && KANTE_LIVE.liveInfoOf(trip);
   // the engine had this ride but has stopped answering
-  if (!trip && s.live.some((k) => k.trip && k.fails >= 2)) return KANTE_LIVE.liveText({ state: 'stale' });
+  if (!trip && s.live.some((k) => k.trip && k.fails >= 2)) return KANTE_LIVE.liveText({ state: 'stale' }, null, developerMode());
   if (v.engine) {
     const p = v.engine, calls = new Map((v.trip.calls || []).map((c) => [c.seq, c]));
     // "Left Zytglogge 1 min ago (measured)" only when that departure itself was measured: not when the vehicle was
@@ -497,11 +498,11 @@ function vehicleHonesty(st: JourneyRideStep, v: VehicleState, now: number) {
     const dep = measuredHere ? (p.dep != null ? p.dep : KANTE_LIVE.liveDep(calls.get(p.seq))) : null;
     const obs = info && info.observedSeq != null ? calls.get(info.observedSeq) : null;
     return KANTE_LIVE.liveText(info, { basis: p.basis, from: v.from,
-      leftS: dep != null ? Math.max(0, v.tNow - dep) : null, observedAt: obs && obs.quay && obs.quay.stationName });
+      leftS: dep != null ? Math.max(0, v.tNow - dep) : null, observedAt: obs && obs.quay && obs.quay.stationName }, developerMode());
   }
-  if (info && info.state === 'stale') return KANTE_LIVE.liveText(info);
+  if (info && info.state === 'stale') return KANTE_LIVE.liveText(info, null, developerMode());
   const forecast = s.stops.some((x) => hasForecast(x, 'dep') || hasForecast(x, 'arr'));
-  return forecast ? { text: 'Estimated from forecasts', dim: false } : KANTE_LIVE.liveText({ state: 'timetable' });
+  return forecast ? { text: developerMode() ? 'Estimated from forecasts' : '', dim: false } : KANTE_LIVE.liveText({ state: 'timetable' }, null, developerMode());
 }
 // The ride's vehicle as shown: glided along the ride's line (km) towards where the live data puts it, about 20 times
 // a second between the page's updates (KANTE_LIVE.glide: never backwards, catching up at up to twice its pace)
@@ -568,11 +569,9 @@ export function updateNowMarker() {
       vehEl.appendChild(document.createTextNode(lineLabel(j)));
       lineVars(vehEl, j);
     }
-    const how = passenger?.recent ? { text: "Placed along its way from your location", dim: false } : vehicleHonesty(ride!, v, now);
-    if (vehEl.title !== how.text) {
-      vehEl.title = how.text;
-      vehEl.setAttribute('aria-label', `${MODE_NAME[modeOf(j.category)] || 'Vehicle'} ${lineLabel(j)}: ${how.text}`);
-    }
+    const how = passenger?.recent ? { text: developerMode() ? "Placed along its way from your location" : "", dim: false } : vehicleHonesty(ride!, v, now);
+    vehEl.title = how.text;
+    vehEl.setAttribute('aria-label', `${MODE_NAME[modeOf(j.category)] || 'Vehicle'} ${lineLabel(j)}${how.text ? `: ${how.text}` : ''}`);
     vehEl.classList.toggle('dim', how.dim);
     const km = shownKm(ride!, v.km, now);
     if (!vehMarker._map) { vehDrawnKm = NaN; placeVehMarker(ride!, km); vehMarker.addTo(map); } else placeVehMarker(ride!, km);
@@ -580,6 +579,7 @@ export function updateNowMarker() {
   } else { vehMarker.remove(); vehShown = null; }
   const tp = !gpsOn() && !ride ? timeProgress(now) : null;
   const pos = tp && !tp.ended ? pointAtKm(stepLine(journey.steps[tp.i]), tp.kmIn) : null;
+  nowEl.title = developerMode() ? 'Estimated from the live timetable (no GPS)' : 'Estimated position';
   if (pos) { nowMarker.setLngLat(pos); if (!nowMarker._map) nowMarker.addTo(map); }
   else nowMarker.remove();
 }

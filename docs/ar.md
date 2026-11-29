@@ -80,7 +80,7 @@ The rules come from [ar-recognition-plan.md](ar-recognition-plan.md) and hold by
 `tools/test_artrack.mts` replays scripted events through this code (crossings, late reads, stale and truncated
 boards, wrong quays, twin buses, express and local with the same display, short turns, memory and its guards) and
 checks what is shown after each one. `tools/ar_bench.mts` replays the public-video bench through it at the phone's
-pace ([ar-labels-bench.md](ar-labels-bench.md)). `?ardebug=1` adds "Save last 10 s" for field tests ([ar-field-test.md](ar-field-test.md)); a saved
+pace ([ar-labels-bench.md](ar-labels-bench.md)). In Developer mode, `?ardebug=1` adds "Save last 10 s" for field tests ([ar-field-test.md](ar-field-test.md)); a saved
 capture goes into `tools/ar-replays/` and is replayed there too.
 
 ## The decision logic

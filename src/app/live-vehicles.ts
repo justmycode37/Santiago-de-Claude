@@ -850,10 +850,13 @@ export function start() {
     const measured = !old && KANTE_LIVE.vehicleLeftMeasured(v);
     const how = old ? { text: `Not updated for ${Math.round((Date.now() - vehAt) / 60000) || 1} min: the live data is not coming through` }
       : KANTE_LIVE.liveText(v.info, { basis: v.basis, from: measured ? 'its last stop' : null, leftS: measured ? Math.max(0, now - v.dep) : null });
+    const detail = h('p', 'vh-how', how.text);
+    detail.dataset.devOnly = '';
+    const status = old ? 'Live updates paused' : KANTE_LIVE.liveText(v.info, { basis: v.basis }, false).text;
     const body = h('div', null,
       h('div', 'pf-head', kBadge(v.j), h('span', 'pf-name', h('b', null, `to ${v.headsign}`), h('small', null, `Next stop: ${v.nextStop}`))),
       v.extra ? h('p', 'pf-note vh-extra', 'Extra journey, not in the timetable') : null,
-      h('p', 'vh-how', how.text),
+      detail, status ? h('p', 'vh-how rider-only', status) : null,
       followHandler ? kBtn('vh-follow', `Follow ${propsOf(v).label} to ${v.headsign}`, () => { vehPopup.remove(); followHandler!(v); }, 'Follow') : null);
     platformPopup.remove();
     vehPopup.setLngLat(at).setDOMContent(body).addTo(map);

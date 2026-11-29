@@ -49,8 +49,7 @@ export interface MapOverlay {
 }
 /** A part of the Settings page: `where` names its place (a slot in index.html, data-ext-slot="settings.<where>"). */
 export interface SettingsPart {
-  /** tickets: rows in "Tickets and travelcards"; map: rows in "Map and display"; sections: whole sections before
-   *  "Reset all settings"; dev: in the developer options. */
+  /** Locations on the Add-ons page for fare preferences, station display, custom sections and developer tools. */
   where: 'tickets' | 'map' | 'sections' | 'dev';
   element: HTMLElement;
   /** Called whenever the page draws its switches again (a change, opening it). */

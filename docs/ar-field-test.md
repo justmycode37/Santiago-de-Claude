@@ -14,7 +14,7 @@ the computer on while you are out. The live-data key (`DIR/secrets/otd.json`) is
 
 The pieces, if you set it up another way:
 
-- Web: open the site with `?ardebug=1` once (remembered; `?ardebug=0` removes it). The AR camera then shows a debug
+- Web: turn on Developer mode in Settings, then open the site with `?ardebug=1` once (remembered; `?ardebug=0` removes it). The AR camera then shows a debug
   line (capture size, detector ms, Tesseract and PP-OCR timing, each vehicle's label and why) and a
   **Save last 10 s** button. `?arres=max` asks for 4K instead of 1080p (remembered; `?arres=0` goes back). The vehicle detector is YOLOX-tiny
   (8-bit) unless the phone is too slow for it (then nano; the debug line says which); `?ardet=nano` or `?ardet=tiny`
