@@ -562,19 +562,11 @@ export function stepFeatures(steps: JourneyStep[]) {
         }
         let start = a, runAt = at, lastUnder = false, lastCovered = false;
         const isLift = (at: LngLat) => st.floors?.some(m => m.connector === 'lift' && m.at[0] === at[0] && m.at[1] === at[1]);
-        const ribbon = w.stationPieces && w.coords === l ? { indoorRibbon: true } : {};
-        if (ribbon.indoorRibbon) {
-          for (const piece of w.stationPieces!) {
-            const km = from + piece.properties.metres / 1000;
-            const done = !!p && (i < p.i || (i === p.i && km <= (p.walkedKmIn ?? p.kmIn)));
-            add(piece.geometry, { ...piece.properties, step: i, done });
-          }
-        }
         const emit = (end: number) => {
           const part = l.slice(start, end + 1);
           if (isLift(part[0]) && part.every(q => q[0] === part[0][0] && q[1] === part[0][1])) return;
-          doneLine(part, 'walk', i, runAt, lastUnder ? { ...ribbon, under: true } : ribbon);
-          if (lastCovered) doneLine(part, 'wcov', i, runAt, ribbon);
+          doneLine(part, 'walk', i, runAt, lastUnder ? { under: true } : undefined);
+          if (lastCovered) doneLine(part, 'wcov', i, runAt);
         };
         for (let j = a; j < b; j++) {
           const h = w.levels?.[j] ?? 0, next = w.levels?.[j + 1] ?? 0;
@@ -595,7 +587,7 @@ export function stepFeatures(steps: JourneyStep[]) {
               const f = k / n, pos: LngLat = k === n ? l[j + 1] : [l[j][0] + (l[j + 1][0] - l[j][0]) * f, l[j][1] + (l[j + 1][1] - l[j][1]) * f];
               const level = h + (next - h) * ((k - .5) / n);
               const band = Math.min(8, Math.round(4 * Math.log2(1 + Math.abs(level))));
-              if (band) doneLine([prev, pos], 'depth', i, at + len * (k - 1) / n, { ...ribbon, band, under: level < 0 });
+              if (band) doneLine([prev, pos], 'depth', i, at + len * (k - 1) / n, { band, under: level < 0 });
               prev = pos;
             }
           }

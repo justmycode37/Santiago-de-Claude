@@ -1,5 +1,4 @@
 // ---------- Journey (public transport and walks, planned by the Kante engine: src/engine-journey.ts) ----------
-import { passageYellow, walkInk, walkYellow } from './route-stations.ts';
 import { map } from './map.ts';
 import { journeyRailParts, stepFeatures } from './journey-steps.ts';
 import { DrawnLines, railPortals, rideTunnelParts } from '../live-lines.ts';
@@ -13,8 +12,7 @@ import type { Theme } from '../theme.ts';
 export interface RouteFeatureProps {
   /** ride, walk: a line; stop: a stop of a ride; sign: where a ride is boarded; lvl: a floor change; pin: the start;
    *  wcov: a covered stretch of a walk (arcade, passage, underpass, indoors); door: the door a walk ends at. */
-  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal' | 'station';
-  indoorRibbon?: boolean;
+  kind: 'ride' | 'walk' | 'stop' | 'sign' | 'lvl' | 'pin' | 'wcov' | 'door' | 'depth' | 'portal';
   under?: boolean;
   band?: number;
   /** The step it belongs to (its index in journeySteps). */
@@ -32,8 +30,8 @@ export interface RouteFeatureProps {
   /** walk: a straight line, not a routed path (drawn dashed, without arrows). */
   approx?: boolean;
 }
-export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point | GeoJSON.Polygon, RouteFeatureProps>;
-export type RouteCollection = GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point | GeoJSON.Polygon, RouteFeatureProps>;
+export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
+export type RouteCollection = GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
 /** The journey's map layers: the lines go under the map's labels, the points and signs on top. */
 export interface RouteLayers { below: maplibregl.LayerSpecification[]; above: maplibregl.LayerSpecification[] }
 
@@ -46,8 +44,8 @@ export const jHandle = document.getElementById('jHandle')!;
 
 // ---- The journey on the map, drawn like the Kante app (nikitas-implementation): rides in their line colour
 //      with a casing, a stop circle at every stop, walks as a yellow band with arrows, a sign where you board ----
-export const WALK = walkYellow;
-const WALK_EDGE = walkInk;
+export const WALK = '#FFD34B';
+const WALK_EDGE = '#14161A';
 const stepOpacity = (dim: number, on = 1): number | maplibregl.ExpressionSpecification => (journey.overview ? on : ['case', ['==', ['get', 'step'], journey.step], on, dim]);
 // …and the part of the trip already behind you fades
 const routeOpacity = (dim: number, on = 1): maplibregl.ExpressionSpecification => ['*', ['case', ['==', ['get', 'done'], true], .35, 1], stepOpacity(dim, on)];
@@ -88,7 +86,7 @@ export function routeLayers(theme: Theme): RouteLayers {
       { id: 'route-walk', type: 'line', source: 'route', filter: surface(walkRouted), layout: round,
         paint: { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-opacity': routeOpacity(.4) } },
       { id: 'route-walk-tunnel', type: 'line', source: 'route', filter: belowGround(walkRouted), layout: { 'line-join': 'round' },
-        paint: { 'line-color': passageYellow, 'line-width': zoomW(3.5, 8), 'line-dasharray': [2.5, .85], 'line-opacity': routeOpacity(.4) } },
+        paint: { 'line-color': '#FFE199', 'line-width': zoomW(3.5, 8), 'line-dasharray': [2.5, .85], 'line-opacity': routeOpacity(.4) } },
       // no walking route found: a straight line, dashed, so it does not look like a path to follow
       { id: 'route-walk-approx', type: 'line', source: 'route', filter: walkGuess,
         paint: { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-dasharray': [1, 1.2], 'line-opacity': routeOpacity(.4) } },

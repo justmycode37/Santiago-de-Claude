@@ -101,7 +101,7 @@ interface EngineJourneys {
   plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>;
 }
 /** A feature of the journey's map (stepFeatures() in src/app/journey-steps.ts): a walk's line, a door, a stop… */
-interface MapFeature { properties: { kind: string; surface?: string; top?: number; step: number; approx?: boolean }; geometry: { type: string; coordinates: LngLat | LngLat[] } }
+interface MapFeature { properties: { kind: string; under?: boolean; img?: string; step: number; approx?: boolean }; geometry: { type: string; coordinates: LngLat | LngLat[] } }
 /** The journey's steps as the sheet and the map read them (src/app/journey-steps.ts). */
 interface AppSteps {
   buildSteps(conn: object, destTitle: string): FakeStep[];
@@ -640,9 +640,10 @@ console.log('17. another floor at the same point, and a walk split by a station 
   check(c.asked.length === 1 && c.asked[0].body.to.quay === 'q18' && c.asked[0].body.from.quay === 'q7', `the engine is asked for the way to platform 18 (${c.asked.length} requests)`);
   // The engine can supply the landing floors on its geometry alone.
   c.asked[0]?.d.res(walk([B, east(B, 20), B], { durationS: 150, distanceM: 60, levels: [0, null, -1], steps: [step('stairs-down', 0, 2)] })); await settle();
-  const treads = JS.stepFeatures(steps).filter(f => f.properties.step === i && f.properties.surface === 'tread');
-  check(treads.length > 1 && treads[0].properties.top! > treads.at(-1)!.properties.top!,
-    'the main journey map receives descending stair treads for the engine-routed platform change');
+  const features = JS.stepFeatures(steps).filter(f => f.properties.step === i);
+  check(features.some(f => f.properties.kind === 'walk' && f.properties.under), 'underground walk uses the tunnel line');
+  check(features.some(f => f.properties.kind === 'lvl' && f.properties.img?.startsWith('lv|d|')), 'map marks the descent');
+  check(features.every(f => f.geometry.type !== 'Polygon'), 'station walks on the normal map contain only lines and points');
   check(ch.walkMin === 3 && JS.spareOf(ch).text === '3 min to spare', `its minutes, and the time to spare less its walk (${ch.walkMin} min, ${JS.spareOf(ch).text})`);
 }
 {
