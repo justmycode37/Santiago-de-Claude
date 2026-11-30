@@ -62,13 +62,14 @@ async function make(key: string): Promise<Ghost> {
     return { key, origin: solid.origin, geo: ghostGeometry(solid, { ownShell: true }), gpu: null };
   }
   const solid = await loadSolid(key);
-  // the model itself only for its real roofs and walls, where it has them
-  let meshes: StationShellMesh[] | undefined;
+  // the model itself for its real roofs and walls, where it has them, and for which floors are the station's own
+  let model: StationModel | undefined;
   try {
     await loadScript('stations3d/' + key + '.js');
-    meshes = window.STATION3D?.[key]?.shellMesh;
-  } catch (e) { /* the outlines of the shell do */ }
-  return { key, origin: solid.origin, geo: ghostGeometry(solid, { meshes }), gpu: null };
+    model = window.STATION3D?.[key];
+  } catch (e) { /* the slabs and the outlines of the shell do */ }
+  const floors = model?.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
+  return { key, origin: solid.origin, geo: ghostGeometry(solid, { meshes: model?.shellMesh, floors }), gpu: null };
 }
 
 /** Picks the stations to draw for where the map is now, and loads those it does not have yet. */
@@ -102,20 +103,20 @@ function update() {
 // ---- Drawing ----
 // Per kind of line (GHOST in station-ghost-geometry.ts: exterior, floor, detail, link, track, canopy): its width on
 // the screen (CSS px), and its colour and strength above and under ground, light and dark.
-const WIDTH = [1.7, 1.0, 0.85, 1.2, 0.9, 1.0];
+const WIDTH = [1.7, 1.0, 0.85, 1.3, 0.9, 1.0];
 /** The tilts (degrees) over which each kind fades in: the silhouette first, then the floors, the floor plan last. */
 const FADE_IN: [number, number][] = [[6, 24], [16, 34], [24, 44], [10, 30], [14, 34], [10, 28]];
 type Rgba = [number, number, number, number];
 const COLORS: Record<'light' | 'dark', { above: Rgba[]; below: Rgba[]; veil: Rgba }> = {
   dark: {
-    above: [[185, 225, 255, 0.5], [150, 200, 255, 0.36], [120, 200, 205, 0.28], [130, 245, 225, 0.5], [165, 170, 255, 0.25], [185, 225, 255, 0.28]],
-    below: [[175, 165, 255, 0.6], [165, 155, 255, 0.62], [160, 150, 255, 0.24], [130, 245, 225, 0.55], [170, 160, 255, 0.3], [175, 165, 255, 0.3]],
+    above: [[185, 225, 255, 0.5], [150, 200, 255, 0.36], [120, 200, 205, 0.28], [130, 245, 225, 0.6], [165, 170, 255, 0.25], [185, 225, 255, 0.28]],
+    below: [[175, 165, 255, 0.6], [165, 155, 255, 0.62], [160, 150, 255, 0.24], [130, 245, 225, 0.6], [170, 160, 255, 0.3], [175, 165, 255, 0.3]],
     veil: [70, 82, 118, 0.42],
   },
   light: {
-    above: [[35, 85, 170, 0.62], [60, 110, 190, 0.38], [70, 150, 160, 0.3], [0, 140, 150, 0.55], [100, 85, 190, 0.25], [35, 85, 170, 0.32]],
-    below: [[95, 70, 195, 0.65], [100, 75, 205, 0.65], [100, 85, 200, 0.28], [0, 140, 150, 0.6], [110, 85, 200, 0.3], [95, 70, 195, 0.32]],
-    veil: [236, 232, 255, 0.55],
+    above: [[35, 85, 170, 0.62], [60, 110, 190, 0.38], [70, 150, 160, 0.3], [0, 140, 150, 0.65], [100, 85, 190, 0.25], [35, 85, 170, 0.32]],
+    below: [[95, 70, 195, 0.65], [100, 75, 205, 0.65], [100, 85, 200, 0.28], [0, 140, 150, 0.65], [110, 85, 200, 0.3], [95, 70, 195, 0.32]],
+    veil: [236, 232, 255, 0.47],
   },
 };
 

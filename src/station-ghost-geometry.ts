@@ -43,6 +43,9 @@ export interface GhostOptions {
   ownShell?: boolean;
   /** The real roofs and walls (swissBUILDINGS3D) of a modelled station, when it has them. */
   meshes?: StationShellMesh[];
+  /** The station's own floors at and above the street (its platforms and halls, not the squares round it), when the
+   *  model says which: a building is the station's where it stands over them. Else the slabs at and above the street. */
+  floors?: XY[][];
 }
 
 /** Under this z a thing counts as under ground (a track bed lies 1.1 m under its floor). */
@@ -120,7 +123,7 @@ export function ghostGeometry(solid: StationSolid, opts: GhostOptions = {}): Gho
 
   // The outside. A modelled station's shell is its surroundings too: a building is the station's where it stands
   // over the station's floors (its platforms and halls; not over a passage under the street, nor on a square)
-  const floors = solid.slabs.filter((s) => s.level >= 0 && s.z > -0.5).map((s) => s.rings[0]).filter((r) => r && r.length >= 3);
+  const floors = (opts.floors ?? solid.slabs.filter((s) => s.level >= 0 && s.z > -0.5).map((s) => s.rings[0])).filter((r) => r && r.length >= 3);
   const own = (r: XY[]) => opts.ownShell || overlap(r, floors) >= 0.5;
   for (const s of solid.shell) {
     if (s.ring.length < 3 || Math.abs(area(s.ring)) < MIN_BUILDING || !own(s.ring)) continue;

@@ -59,6 +59,8 @@ console.log('a small station');
   check(own.veil.length > 0 && own.veil.length % 9 === 0, 'glass over the underpass, as whole triangles');
   const shared = ghostGeometry(s);
   check((kinds(shared.segments).get(GHOST.exterior) ?? 0) === 0, 'a modelled station keeps no building that does not stand on its floors');
+  check((kinds(ghostGeometry(s, { floors: [square(0, 0, 100)] }).segments).get(GHOST.exterior) ?? 0) === 0,
+    'a building beside the platforms (on a square) is not the station’s');
   const flat = ghostGeometry(station({ slabs: [{ level: 0, z: 0, rings: [square(0, 0, 50)] }] }));
   check(flat.veil.length === 0 && flat.segments.length === 0, 'a station all at street level: no glass, no lines');
 }
@@ -90,7 +92,9 @@ console.log('the modelled stations');
   for (const key of ['bern', 'zurich', 'bruennen']) {
     new Function(readFileSync(`stations3d/${key}.solid.js`, 'utf8'))();
     new Function(readFileSync(`stations3d/${key}.js`, 'utf8'))();
-    const g = ghostGeometry(w.STATION3D_SOLID![key], { meshes: w.STATION3D![key].shellMesh });
+    const model = w.STATION3D![key];
+    const floors = model.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
+    const g = ghostGeometry(w.STATION3D_SOLID![key], { meshes: model.shellMesh, floors });
     const n = g.segments.length / 7, k = kinds(g.segments);
     check(n > 20 && n < 6000, `${key}: ${n} lines (enough to see, few enough to draw)`);
     check((k.get(GHOST.exterior) ?? 0) + (k.get(GHOST.canopy) ?? 0) > 0, `${key}: has an outside`);
