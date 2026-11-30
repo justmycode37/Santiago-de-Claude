@@ -65,13 +65,15 @@ function ensure() {
     const id = iconId();
     if (!map.hasImage(id)) map.addImage(id, icon(id === 'tunnel-dark'), { pixelRatio: 2 });
     if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: portals });
+    const order = map.getLayersOrder();
+    const before = order.find((l) => l.startsWith('route-'));
     if (!map.getLayer(LAYER)) {
-      const before = map.getStyle().layers.find((l) => l.id.startsWith('route-'));
       map.addLayer({
         id: LAYER, type: 'symbol', source: SOURCE, minzoom: ICON_ZOOM,
         layout: { 'icon-image': id, 'icon-size': 1, 'icon-padding': 1 },
-      }, before?.id);
-    } else if (map.getLayoutProperty(LAYER, 'icon-image') !== id) map.setLayoutProperty(LAYER, 'icon-image', id);
+      }, before);
+    } else if (before && order.indexOf(LAYER) > order.indexOf(before)) map.moveLayer(LAYER, before); // (a rebuilt style)
+    if (map.getLayoutProperty(LAYER, 'icon-image') !== id) map.setLayoutProperty(LAYER, 'icon-image', id);
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
 }
 

@@ -4,6 +4,7 @@ import { journeyRailParts, stepFeatures } from './journey-steps.ts';
 import { DrawnLines, railPortals, rideTunnelParts } from '../live-lines.ts';
 import type { TileLine } from '../vector-lines.ts';
 import { journey } from './state.ts';
+import { SETTINGS } from '../settings.ts';
 import type { Theme } from '../theme.ts';
 
 // ---------------------------------------------------------------- the route on the map
@@ -52,8 +53,9 @@ const routeOpacity = (dim: number, on = 1): maplibregl.ExpressionSpecification =
 
 // → { below: lines (under the map's labels), above: points and signs }
 const depthBands = [1, 2, 3, 4, 5, 6, 7, 8];
+// (with 3D stations off in Settings, the tilted map draws the route as the flat one: no shift by depth either)
 function depthOffset(band: number, pitch: number): [number, number] {
-  return [0, band * 1.65 * Math.sin(pitch * Math.PI / 180)];
+  return SETTINGS.prefs().stations3dMap ? [0, band * 1.65 * Math.sin(pitch * Math.PI / 180)] : [0, 0];
 }
 export function routeLayers(theme: Theme): RouteLayers {
   const dark = theme === 'dark';
@@ -282,11 +284,12 @@ const walkCasing = (tilted: boolean): maplibregl.FilterSpecification => (tilted
   ? ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']], ['!', ['has', 'under']]]
   : ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']]]);
 function tiltRoute() {
-  const tilted = map.getPitch() > TILTED;
+  const tilted = map.getPitch() > TILTED && SETTINGS.prefs().stations3dMap;
   if (tilted === routeTilted || !map.getLayer('route-walk-tunnel')) return;
   routeTilted = tilted;
   for (const id of ['route-walk-tunnel', ...depthBands.map((b) => 'route-depth-' + b)]) map.setLayoutProperty(id, 'visibility', tilted ? 'none' : 'visible');
   map.setFilter('route-walk-casing', walkCasing(tilted));
+  map.setFilter('route-walk-arrows', walkCasing(tilted)); // (the 3D walk has its own)
   if (!tilted && hasDepth) syncDepth();
 }
 export function setRoute(features: RouteFeature[]) {
@@ -298,6 +301,7 @@ export function setRoute(features: RouteFeature[]) {
     listening = true;
     map.on('moveend', refreshRails);
     map.on('sourcedata', e => { if (e.sourceId === base && (e.tile || e.sourceDataType === 'content')) refreshRails(); });
+    SETTINGS.onChange((patch) => { if ('stations3dMap' in patch && map.getLayer('route-depth-1')) { tiltRoute(); syncDepth(); } });
     map.on('pitch', () => { tiltRoute(); if (hasDepth && !routeTilted && map.getLayer('route-depth-1')) syncDepth(); });
     map.on('styledata', () => { if (map.getLayer('route-walk-tunnel') && map.getLayoutProperty('route-walk-tunnel', 'visibility') !== (routeTilted ? 'none' : 'visible')) { routeTilted = !routeTilted; tiltRoute(); } });
   }

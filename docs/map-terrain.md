@@ -132,13 +132,21 @@ lifts show as the line going down or up:
 - **Heights:** the engine gives each point of the walk its level, and the station's model gives each level's real
   height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m). The street level
   under it is the terrain's height where the stretch leaves the street.
-- **Slopes:** a change of level is a slope, never a step. Where the engine draws the stair along the walk it is
-  kept; where it gives the change at one spot, it is spread along the walk at a stair's 1:2, centred on where it
-  happens (moved inwards where the walk begins or ends too soon for it). A lift (the walk's floor change says
-  `lift`) goes straight up or down (`sloped()`).
+- **Stairs:** a change of level is a flight of stairs, no longer than it needs to be: 1.65 m along the walk per metre
+  up or down (a real stair's 17 cm rise on 28 cm treads), in steps of about 0.75 m (fewer and larger than real ones,
+  so they read from afar), centred on where the walk changes level and moved inwards where the walk begins or ends
+  too soon. A lift (the walk's floor change says `lift`) goes straight up or down (`sloped()`).
+- **Arrows:** chevrons along the 3D walk's level parts, pointing the way it goes, spaced and sized like the flat
+  map's arrows at the current zoom (rebuilt when the zoom changes by half a level).
 - **Look:** the yellow walk band, deeper amber under ground, drawn over everything because it is the way to go.
 - **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
   tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
+
+### Switching it off
+
+Settings › Map and display › **3D stations when tilted** (`stations3dMap`, on by default). Off, the tilted map draws
+no stations and the route as the flat map does: no walk at its floors' heights, no shift by depth, floor changes as
+icons only. The terrain and the road tunnel icons stay.
 
 ## Road tunnel icons (`src/app/tunnel-icons.ts`, `tunnelPortals()`)
 

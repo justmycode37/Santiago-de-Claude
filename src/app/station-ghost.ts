@@ -13,6 +13,7 @@ import { setDrawable } from './ghost-layer.ts';
 import { loadScript, loadSolid } from '../station-solid-data.ts';
 import { isRailLayout, loadRailLayout } from '../station-layout.ts';
 import { stationExtras, stationGhost, type GhostMesh, type MapBuilding } from '../ghost-geometry.ts';
+import { SETTINGS } from '../settings.ts';
 
 /** Stations drawn at once: those nearest the middle of the map. */
 const SHOWN = 4;
@@ -87,6 +88,11 @@ const zoomFade = (zoom: number) => ramp(zoom, GHOST_ZOOM, GHOST_ZOOM + 1);
 
 /** Picks the stations for where the map is now, and makes those it does not have yet. */
 function update() {
+  if (!SETTINGS.prefs().stations3dMap) { // (Settings: off)
+    for (const key of shown) { setDrawable('station:' + key, null); setDrawable('station-extras:' + key, null); }
+    shown = [];
+    return;
+  }
   const all = allStations();
   if (!all || map.getZoom() < GHOST_ZOOM - 0.5) return;
   const c = map.getCenter(), b = map.getBounds();
@@ -160,5 +166,6 @@ function addExtras() {
 export function start() {
   map.on('moveend', update);
   map.on('idle', addExtras);
+  SETTINGS.onChange((patch) => { if ('stations3dMap' in patch) update(); });
   update();
 }

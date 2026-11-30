@@ -10,7 +10,11 @@ import { journey } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { setDrawable } from './ghost-layer.ts';
 import { KIND, MeshBuilder, sloped } from '../ghost-geometry.ts';
+import { SETTINGS } from '../settings.ts';
 
+/** The arrows on the walk, as the flat map's: every SPACING CSS pixels, ARM pixels long (at the zoom they were made
+ *  for: they are made again when the zoom changes by half a level). */
+const SPACING = 30, ARM = 5;
 /** A floor's height (m over the street) where no station model gives it: a storey. */
 const STOREY = 4.5;
 /** The walk is drawn this far (m) over the floor it is on, so that it is not lost in it. */
@@ -35,13 +39,15 @@ let drawn = 0; // how many stretches are drawn (one drawable each)
 
 function build() {
   const steps = journey.steps;
-  const key = JSON.stringify(steps.map((st) => (st.type === 'walk' || st.type === 'change' ? [st.lines, st.walks?.map((w) => w.levels)] : null)));
+  const on = SETTINGS.prefs().stations3dMap; // (Settings: off: the walk as the flat map draws it)
+  const zoom = Math.round(map.getZoom() * 2) / 2;
+  const key = on + '/' + zoom + JSON.stringify(steps.map((st) => (st.type === 'walk' || st.type === 'change' ? [st.lines, st.walks?.map((w) => w.levels)] : null)));
   if (key === lastKey) return;
   lastKey = key;
   // each stretch off the street, with the street point either side of it (where it goes down or comes up), in metres
   // from where it leaves the street, at its floors' heights over the street there (the ground as the map draws it)
   const stretches: { origin: LngLat; pts: number[][]; under: boolean[] }[] = [];
-  for (const st of steps) {
+  for (const st of on ? steps : []) {
     if ((st.type !== 'walk' && st.type !== 'change') || !st.lines) continue;
     const plan = s3Plan(st), model = plan ? window.STATION3D?.[plan.key] : undefined;
     st.lines.forEach((l, k) => {
@@ -84,8 +90,36 @@ function build() {
       b.path(pts.slice(a, e + 2), false, under[a] ? KIND.walkUnder : KIND.walk, () => false);
       a = e + 1;
     }
+    arrows(b, pts, metresPerPixel(origin, zoom));
     setDrawable('walk-depth:' + i, { origin, base: () => map.queryTerrainElevation(origin) ?? 0, zoomFade: () => 1, mesh: b.build() });
   });
+}
+
+function metresPerPixel(at: LngLat, zoom: number) {
+  return 40075016.686 * Math.cos(at[1] * Math.PI / 180) / (512 * 2 ** zoom);
+}
+
+/** Chevrons along the walk's level stretches (its treads and floors; not up a riser), pointing the way it goes. */
+function arrows(b: MeshBuilder, pts: number[][], mpp: number) {
+  const spacing = SPACING * mpp, arm = ARM * mpp;
+  let next = spacing / 2;
+  let d = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay, az] = pts[i - 1], [bx, by, bz] = pts[i];
+    const len = Math.hypot(bx - ax, by - ay);
+    if (!len || az !== bz) { d += len; continue; }
+    const ux = (bx - ax) / len, uy = (by - ay) / len;
+    while (next <= d + len) {
+      const t = next - d, tip = [ax + ux * t, ay + uy * t, az + 0.05];
+      // two arms back from the tip, 40° either side of the way
+      for (const side of [1, -1]) {
+        const c = Math.cos(Math.PI - 0.7 * side), s = Math.sin(Math.PI - 0.7 * side);
+        b.path([[tip[0] + (ux * c - uy * s) * arm, tip[1] + (ux * s + uy * c) * arm, tip[2]], tip], false, KIND.walkArrow, () => false);
+      }
+      next += spacing;
+    }
+    d += len;
+  }
 }
 
 /** What this part does when it starts (xray.ts). */
@@ -93,5 +127,7 @@ export function start() {
   // a new or changed journey (its walks are routed bit by bit)
   map.on('sourcedata', (e) => { if (e.sourceId === 'route' && e.sourceDataType === 'content') build(); });
   map.on('idle', build);
+  map.on('zoomend', build); // (the arrows' size and spacing)
+  SETTINGS.onChange((patch) => { if ('stations3dMap' in patch) build(); });
   build();
 }

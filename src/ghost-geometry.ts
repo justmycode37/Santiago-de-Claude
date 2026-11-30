@@ -33,9 +33,11 @@ export const KIND = {
   walk: 9,
   /** … and under ground: drawn over everything too (it is the way to go), in a deeper colour. */
   walkUnder: 10,
+  /** Lines: the arrows on the walk, the way it goes, as on the flat map. */
+  walkArrow: 11,
 } as const;
 export type Kind = typeof KIND[keyof typeof KIND];
-export const KINDS = 11;
+export const KINDS = 12;
 
 /** What the layer draws of one thing. Each part first what lies under ground (drawn before the veil, so it is seen
  *  through it), then the rest. */
@@ -98,7 +100,7 @@ export class MeshBuilder {
   }
 }
 /** The order lines are drawn in: a building's outline last, over the rest. */
-const LINE_ORDER: Kind[] = [KIND.room, KIND.column, KIND.link, KIND.floor, KIND.ridge, KIND.shell, KIND.walkUnder, KIND.walk];
+const LINE_ORDER: Kind[] = [KIND.room, KIND.column, KIND.link, KIND.floor, KIND.ridge, KIND.shell, KIND.walkUnder, KIND.walk, KIND.walkArrow];
 /** Where the light comes from (a unit vector: north-north-west, 50 degrees up; not quite diagonal, so that the walls
  *  of a rectangular building each catch their own light). */
 const LIGHT = [-0.3, 0.55, 0.78];
@@ -788,53 +790,54 @@ function simplifyRing(r: XY[], tol: number): XY[] {
   return s.length >= 3 ? s : r;
 }
 
-// ---------------------------------------------------------------- the walk's slopes
+// ---------------------------------------------------------------- the walk's stairs
 
-/** A change of level is drawn as a slope this many metres long for each metre up or down (a stair's 1:2), centred on
- *  where the walk changes level; a lift (the walk standing still) goes straight up or down. */
-const RUN = 2;
+/** A change of level is drawn as a flight of stairs: RUN metres along the walk for each metre up or down (a real
+ *  stair's 17 cm rise on 28 cm treads), in steps of about STEP metres (fewer and larger than real ones, so that they
+ *  read from afar); a lift goes straight up or down. */
+const RUN = 1.65, STEP = 0.75;
 
-/** The walk's points (x, y metres), with the height each should be drawn at: where it changes level, the change is
- *  spread over a slope of RUN metres a metre, along the walk on either side of where it happens, moved inwards where
- *  the walk begins or ends too soon for it (new points are put in where each slope begins and ends). `lift(i)`: the
- *  change between points i − 1 and i is a lift: straight up or down. */
+/** The walk's points (x, y metres), with the height each is drawn at: level, and where it changes level, a flight of
+ *  stairs no longer than it needs to be, where the walk changes level (centred on it, moved inwards where the walk
+ *  begins or ends too soon for it), with a point at each step's edge. `lift(i)`: the change between points i − 1 and
+ *  i is a lift: straight up or down. */
 export function sloped(xy: number[][], z: number[], lift: (i: number) => boolean = () => false): number[][] {
   // distance along the walk to each point
   const along = [0];
   for (let i = 1; i < xy.length; i++) along.push(along[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
   const total = along[along.length - 1];
-  // each change: where it happens (the middle of the piece over which the levels differ), and from and to which height
-  const changes: { at: number; from: number; to: number; half: number }[] = [];
+  // every riser: how far along the walk it is, and the height it goes from and to
+  const risers: { at: number; from: number; to: number }[] = [];
   for (let i = 1; i < xy.length; i++) {
     const dz = z[i] - z[i - 1];
     if (!dz) continue;
-    const len = along[i] - along[i - 1];
-    // drawn as a slope already (the engine's stair points): keep it; else spread it out
-    // a lift: straight down or up; drawn as a slope already (the engine's stair points): kept; else spread out, within
-    // the walk
-    const half = lift(i) ? 0.05 : Math.min(total / 2, len >= Math.abs(dz) * RUN * 0.8 ? len / 2 : Math.abs(dz) * RUN / 2);
-    const at = Math.min(Math.max((along[i] + along[i - 1]) / 2, half), total - half);
-    changes.push({ at, from: z[i - 1], to: z[i], half });
+    const mid = (along[i] + along[i - 1]) / 2;
+    if (lift(i)) { risers.push({ at: mid, from: z[i - 1], to: z[i] }); continue; }
+    const run = Math.min(total, Math.abs(dz) * RUN), n = Math.max(1, Math.round(Math.abs(dz) / STEP));
+    const start = Math.min(Math.max(mid - run / 2, 0), total - run);
+    // the risers between the treads (the flight starts with a tread at the floor it leaves and ends on the other)
+    for (let k = 0; k < n; k++) risers.push({ at: start + run * (k + 0.5) / n, from: z[i - 1] + dz * k / n, to: z[i - 1] + dz * (k + 1) / n });
   }
-  if (!changes.length) return xy.map((p, i) => [p[0], p[1], z[i]]);
-  // the height at a distance along the walk: the start's, then each change as a ramp over its slope
-  const height = (d: number) => {
-    let h = z[0];
-    for (const c of changes) {
-      const a = c.at - c.half, b = c.at + c.half;
-      if (d >= b) h += c.to - c.from;
-      else if (d > a) h += (c.to - c.from) * (d - a) / (b - a);
-    }
-    return h;
-  };
-  // the walk's own points, and where each slope begins and ends
-  const ds = new Set(along);
-  for (const c of changes) for (const d of [c.at - c.half, c.at + c.half]) if (d > 0 && d < total) ds.add(d);
-  const sorted = [...ds].sort((a, b) => a - b);
-  return sorted.map((d) => {
+  if (!risers.length) return xy.map((p, i) => [p[0], p[1], z[i]]);
+  risers.sort((a, b) => a.at - b.at);
+  const point = (d: number) => {
     let k = 1;
     while (k < along.length - 1 && along[k] < d) k++;
-    const seg = along[k] - along[k - 1], f = seg ? (d - along[k - 1]) / seg : 0;
-    return [xy[k - 1][0] + (xy[k][0] - xy[k - 1][0]) * f, xy[k - 1][1] + (xy[k][1] - xy[k - 1][1]) * f, height(d)];
-  });
+    const seg = along[k] - along[k - 1], f = seg ? Math.min(1, Math.max(0, (d - along[k - 1]) / seg)) : 0;
+    return [xy[k - 1][0] + (xy[k][0] - xy[k - 1][0]) * f, xy[k - 1][1] + (xy[k][1] - xy[k - 1][1]) * f];
+  };
+  // the walk's own points and each riser (a point at its foot and one at its top), in order along the walk
+  const out: number[][] = [];
+  let h = z[0], r = 0;
+  for (let i = 0; i < along.length; i++) {
+    while (r < risers.length && risers[r].at <= along[i] + 1e-9) {
+      const q = point(risers[r].at);
+      out.push([q[0], q[1], h], [q[0], q[1], risers[r].to]);
+      h = risers[r].to;
+      r++;
+    }
+    out.push([xy[i][0], xy[i][1], h]);
+  }
+  // (none can be left: every riser lies within the walk)
+  return out.filter((p, i) => !i || p[0] !== out[i - 1][0] || p[1] !== out[i - 1][1] || p[2] !== out[i - 1][2]);
 }

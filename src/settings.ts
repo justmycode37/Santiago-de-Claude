@@ -47,6 +47,9 @@ export interface Settings {
   // Live data
   /** Show the vehicles on the map. */
   liveVehicles: boolean;
+  /** The tilted map shows train stations in 3D (glass, outside and in) and the walk at its floors' heights; off: the
+   *  tilted map draws the route as the flat one does (floor changes as icons), and no stations. */
+  stations3dMap: boolean;
   /** The 3D station view offers the first-person walk-through (👁); off: the model, its steps and the play-through only. */
   firstPerson: boolean;
   // Events: show the ones for…
@@ -98,6 +101,8 @@ const DEFAULTS: Settings = {
   mapHidden: LAYER_KEYS.filter((k) => !FIRST_LAYERS.includes(k)),
   // Live data (live.ts): vehicles on the map; off unless you turn it on (a journey shows its own vehicle either way)
   liveVehicles: false,
+  // the tilted map: stations in 3D and the walk at its floors' heights
+  stations3dMap: true,
   // 3D station view: the first-person walk-through is offered only when switched on
   firstPerson: false,
   // Events
