@@ -386,5 +386,51 @@ console.log('11. walking all the way: the arrival follows the new way');
   check(on.live.startsWith('210 m to Kunsthaus') && Math.abs(arrive.time! - (clock + 210 / 1.3 * 1000)) < 2000, `on along the new way: "${on.live}", arriving ${((arrive.time! - clock) / 1000).toFixed(0)} s on`);
 }
 
+// ---- coarse GPS (45 m, 80 m): fixes up to 15 m out either way, the same every run ----
+let seed = 3;
+const wob = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647 - 0.5) * 30; };
+const coarse = (e: number, n: number, when: number, accuracy: number) => fix(e + wob(), n + wob(), when, accuracy);
+
+console.log('12. coarse GPS (45 m): onto the parallel street, rerouted all the same, never "Off the route"');
+{
+  await show();
+  walkAnswer = async (req) => engineWalk(req);
+  const shown: Shown[] = [];
+  let t = NOW;
+  for (let e = 0; e <= 60; e += 1.3) shown.push(await coarse(e, 0, ++t, 45));
+  for (let n = 0; n <= 60; n += 1.3) shown.push(await coarse(60, n, ++t, 45));
+  for (let e = 60; e <= 140; e += 1.3) shown.push(await coarse(e, 60, ++t, 45));
+  const req = asked[0] && asked[0].req, [, fn] = req ? en([req.from.lon!, req.from.lat!]) : [0, 0];
+  check(asked.length === 1 && fn > 35, `one request, from up by the parallel street (${asked.length}, ${fn.toFixed(0)} m north)`);
+  check(shown.every((f) => !f.live.startsWith('Off the route')), `never "Off the route" (${shown.filter((f) => f.live.startsWith('Off')).length} fixes)`);
+}
+
+console.log('13. coarse GPS (45 m) drifting towards the parallel street while you walk the way: no request');
+{
+  await show();
+  walkAnswer = async (req) => engineWalk(req);
+  const shown: Shown[] = [];
+  let t = NOW;
+  // along the walk's street; for 25 s in the middle the fixes drift 50 m north and back (a street canyon)
+  for (let e = 0; e <= 200; e += 1.3) {
+    const k = e / 1.3, drift = k > 50 && k < 75 ? 50 * Math.sin(((k - 50) / 25) * Math.PI) : 0;
+    shown.push(await coarse(e, drift, ++t, 45));
+  }
+  check(asked.length === 0, `no request (${asked.length})`);
+  check(shown.every((f) => !f.live.startsWith('Off the route')), `never "Off the route" (${shown.filter((f) => f.live.startsWith('Off')).length} fixes)`);
+}
+
+console.log('14. GPS coarser than 60 m (80 m): not rerouted, nor "Off the route" 60 m off');
+{
+  await show();
+  walkAnswer = async (req) => engineWalk(req);
+  const shown: Shown[] = [];
+  let t = NOW;
+  for (let e = 0; e <= 60; e += 1.3) shown.push(await coarse(e, 0, ++t, 80));
+  for (let n = 0; n <= 60; n += 1.3) shown.push(await coarse(60, n, ++t, 80));
+  for (let e = 60; e <= 140; e += 1.3) shown.push(await coarse(e, 60, ++t, 80));
+  check(asked.length === 0 && shown.every((f) => !f.live.startsWith('Off the route')), `no request (${asked.length}), never "Off the route"`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

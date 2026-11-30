@@ -81,9 +81,14 @@ gap in GPS, until another trip is opened.
 Following a journey, a walk is rerouted from where you are when you take another way to where it leads
 (`src/app/walk-reroute.ts`, tested by `tools/test_walkreroute.mts`), as a navigation app does:
 
-- **When**: GPS at most 30 m accurate puts you more than `max(20, accuracy) + 12` m off the walk's way (32–42 m,
-  under the 45 m and more that is "Off the route" on foot): two fixes at least 2 s apart beyond the off-route
-  tolerance, or three over 3 s that have moved 10 m; a gap of over 10 s starts the count again, and a fix within
+- **When**: GPS at most 60 m accurate (the accuracy the phone gives; the position is the steadied one,
+  [`src/gps-filter.ts`](journeys.md#your-position-on-coarse-gps-srcgps-filterts-srcapptrackingts)) puts you more than
+  `max(20, accuracy) + 12` m off the walk's way (32–72 m, under the 45 m and more that is "Off the route" on foot): up
+  to 30 m accurate, two fixes at least 2 s apart beyond the off-route tolerance, or three over 3 s that have moved
+  10 m; a gap of over 10 s starts the count again. From 30 to 60 m it takes more: three beyond the off-route tolerance
+  over 5 s, or five over 8 s that have moved 25 m (60 % of the accuracy, if more) and kept as far from the way as the
+  first of them (GPS wandering in a street canyon comes back; you, gone up another street, do not); a gap of over
+  15 s starts again. A fix coarser than 60 m in between neither counts nor ends the count. A fix within
   `max(15, accuracy)` of the way ends it. Not on a guessed stretch, not within 30 m of the walk's end, not on a walk a
   station model draws or whose route is still on its way. While this is being made sure of (15 s at most, by the
   clock) and asked for, "Off the route" waits; once it is said, a retry does not take it back.
