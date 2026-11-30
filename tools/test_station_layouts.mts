@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { loadRailLayout } from '../src/station-layout.ts';
+import { StationRoute } from '../src/station-route.ts';
+import { stationJourneyRoute } from '../src/station-journey-route.ts';
 
 const root = new URL('../', import.meta.url);
 const win = {} as typeof globalThis;
@@ -47,3 +49,23 @@ for (const uic of new Set(reviewed.features.map(f => f.properties.uic))) {
   }
 }
 console.log(expected.length + ' generated station layouts loaded and checked');
+
+// A boarding walk enters from outside the model, crosses the underpass and takes the
+// stairs. The final straight line to the registry point is a guess and must stay out.
+const model = { ...win.STATION3D!['rail-8509251'], bbox: [-20, -20, 20, 20] as StationModel['bbox'] };
+const coords = [-50, -12, -7, 0, 5, 14, 15].map(x => StationRoute.toLngLat(model, [x, 0]));
+const walk = { coords, approxFrom: 5, levels: [-1, null, -1, -1, 0, null, null],
+  dirs: [{ kind: 'stairs-up' as const, text: 'Take the stairs up', connector: 'stairs', coords: structuredClone(coords.slice(3, 5)) }] };
+const route = stationJourneyRoute(model, { walks: [walk], boarding: true })!;
+assert(Math.abs(route.points[0][0] + 32) < .01);
+assert(Math.abs(route.points.at(-1)![0] - 14) < .01);
+assert.deepEqual(route.points.map(p => p[2]), [-1, -1, -1, -1, 0, 0]);
+assert.deepEqual(route.steps.map(s => [s.kind, s.dir]), [['walk', null], ['stairs', 'up'], ['walk', null], ['arrive', null]]);
+const reversed = { coords: [...coords].reverse(), levels: [null, null, 0, -1, -1, null, -1], approxTo: 1,
+  dirs: [{ kind: 'stairs-down' as const, text: 'Take the stairs down', connector: 'stairs', coords: coords.slice(3, 5).reverse() }] };
+assert.equal(stationJourneyRoute(model, { walks: [reversed], boarding: false })!.steps.find(s => s.kind === 'stairs')?.dir, 'down');
+const gap = { coords, approx: true };
+assert.equal(stationJourneyRoute(model, { walks: [gap], boarding: true }), null);
+const walks = [{ coords: coords.slice(0, 2) }, gap, { coords: coords.slice(4) }];
+assert(stationJourneyRoute(model, { walks, boarding: false })!.points.at(-1)![0] < 0);
+assert(stationJourneyRoute(model, { walks, boarding: true })!.points[0][0] > 0);

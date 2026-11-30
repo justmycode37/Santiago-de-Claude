@@ -4,7 +4,7 @@
 // through such a station, and Settings › Map and display › First-person walk-through.
 // What the map needs of the station models without 3D (the walk along the model's paths) is core: Station3D.loadData
 // and app/station-walk.ts. The view itself (three.js, the model, the indoor position) loads the first time it opens.
-import { PLATFORMS } from '../../app/platforms.ts';
+import { PLATFORMS, platformKey } from '../../app/platforms.ts';
 import { stopName, stopUic } from '../../app/journey-steps.ts';
 import type { JourneyRide } from '../../engine-journey.ts';
 import { Station3D, indoor } from '../../station3d.ts';
@@ -37,24 +37,51 @@ function railEnd(ride: JourneyRide | null | undefined, boarding: boolean) {
   const leg = boarding ? ride.legs[0] : ride.legs.at(-1);
   const uic = stopUic(call);
   if ((leg?.line.mode !== 'rail' && leg?.line.mode !== 'rack') || !window.STATION_LAYOUT_IDS?.includes(uic)) return null;
-  return { key: 'rail-' + uic, name: stopName(call), ref: call.quay.label };
+  return { key: 'rail-' + uic, name: stopName(call), ref: call.quay.label, boarding };
 }
 
-function layoutButton(cls: string, key: string, name: string, ref: string) {
-  return kBtn(cls, 'Show the 3D station layout of ' + name, (e) => {
+function journeyEnds(st: JourneyStep) {
+  if (st.type === 'ride') return [];
+  const ends = st.type === 'change' ? [railEnd(st.next, true), railEnd(st.prev, false)]
+    : [railEnd(st.next, true), railEnd(st.from, false)];
+  return ends.filter(end => end != null);
+}
+
+// A platform popup can also be opened from outside the journey sheet. Use the walk for
+// this particular boarding edge, preferring the step the traveller is currently viewing.
+function platformWalk(uic: string, ref: string) {
+  const steps = [journey.steps[journey.step], ...journey.steps];
+  for (const st of steps) {
+    if (!st || st.type === 'ride') continue;
+    const sides = st.type === 'change' ? [st.next, st.prev] : [st.next, st.from];
+    for (const [i, ride] of sides.entries()) {
+      const call = i === 0 ? ride?.from : ride?.to;
+      if (call && stopUic(call) === uic && (!ref || platformKey(call.quay.label) === platformKey(ref))) return { st, boarding: i === 0 };
+    }
+  }
+  return null;
+}
+
+function layoutButton(cls: string, key: string, name: string, ref: string, planned?: { st: JourneyStep; boarding: boolean }) {
+  const match = () => planned || platformWalk(key.slice(5), ref);
+  const inJourney = !!match();
+  return kBtn(cls, inJourney ? 'Show the journey walk through ' + name : 'Show the 3D station layout of ' + name, (e) => {
     e.stopPropagation();
-    sheet.s3Step = null;
-    Station3D.open({ key, title: name, to: ref ? { stop: { uic: key.slice(5), ref } } : null, firstPerson: false, returnFocus: e.currentTarget as HTMLElement });
-  }, kIcon('cube', 16), '3D station layout');
+    const visit = match();
+    sheet.s3Step = visit?.st ?? null;
+    const walks = visit?.st.walks?.filter((w, i) => w.coords === visit.st.lines?.[i]) ?? [];
+    Station3D.open({ key, title: name, to: ref ? { stop: { uic: key.slice(5), ref } } : null,
+      journeyWalk: visit ? { walks, boarding: visit.boarding } : undefined,
+      firstPerson: SETTINGS.prefs().firstPerson, returnFocus: e.currentTarget as HTMLElement });
+  }, kIcon('cube', 16), inJourney ? '3D view' : '3D station layout');
 }
 
 export function activate(ctx: ExtensionContext): void {
   // a walk or change in a modelled station: "3D view" beside it
   ctx.contribute('journey.stepViews', (st) => {
     if (s3Plan(st)) return kBtn('view3d', 'Show this walk in 3D, inside the station', (e) => openStep(st, e.currentTarget as HTMLElement), kIcon('cube', 16), '3D view');
-    const station = st.type === 'change' ? railEnd(st.next, true) || railEnd(st.prev, false)
-      : st.type === 'walk' ? railEnd(st.next, true) || railEnd(st.from, false) : null;
-    return station ? layoutButton('view3d', station.key, station.name, station.ref) : null;
+    const station = journeyEnds(st)[0];
+    return station ? layoutButton('view3d', station.key, station.name, station.ref, { st, boarding: station.boarding }) : null;
   });
 
   // a platform of a modelled station: show it in 3D, with the way there when you are nearby
@@ -64,6 +91,10 @@ export function activate(ctx: ExtensionContext): void {
       const station = PLATFORMS.get(uic);
       if (station?.mode !== 'train' || !window.STATION_LAYOUT_IDS?.includes(uic)) return null;
       return layoutButton('pf-3d', 'rail-' + uic, station.name, edge.ref);
+    }
+    const visit = platformWalk(uic, edge.ref);
+    if (visit && s3Plan(visit.st)?.key === key) {
+      return kBtn('pf-3d', 'Show this journey walk in 3D', e => { e.stopPropagation(); openStep(visit.st, e.currentTarget as HTMLElement); }, kIcon('cube', 16), '3D route');
     }
     const view3d = mk('button', 'pf-3d');
     view3d.type = 'button';

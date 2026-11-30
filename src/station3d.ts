@@ -7,6 +7,7 @@
 // up: when it arrives it joins the opening that is showing then. If those three fail, the view works without them
 // and they are tried again at the next opening.
 import { loadScript } from './station-solid-data.ts';
+import type { StationJourneyWalk } from './station-journey-route.ts';
 import { isRailLayout } from './station-layout.ts';
 import { showToast } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
@@ -22,6 +23,7 @@ import type { Station3DTrain } from './train-formation.ts';
 export type Station3DEndpoint = StationRouteEndpoint & { label?: string };
 /** `Station3D.open(options)`. */
 export interface Station3DOpenOptions {
+  journeyWalk?: StationJourneyWalk;
   /** The model: a key of STATION3D_INDEX (see `Station3D.has`). */
   key: string;
   /** Both ends: the route. One end: that place's floor, framed. None: the whole station. */

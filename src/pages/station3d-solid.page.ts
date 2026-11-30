@@ -1,4 +1,8 @@
 import { load } from '../lazy.ts';
+import { KANTE } from '../engine.ts';
+import { routed } from '../engine-walk.ts';
+import { StationRoute } from '../station-route.ts';
+import { stationJourneyRoute } from '../station-journey-route.ts';
 import type { SolidChange, SolidView } from '../station3d-solid.ts';
 import type { StationRouteEndpoint, StationRoutePrefs } from '../station-route.ts';
 import type { TrainCoach } from '../train-formation.ts';
@@ -55,6 +59,12 @@ const presets = ({
     ['Platform 7 → bus terminal on the Welle', 'stop:8507000:7', 'stop:8507785:U', ''],
   ],
 } as Record<string, SolidPreset[] | undefined>)[key] || [];
+const platforms = window.STATION3D_SOLID![key].labels.filter(l => l.kind === 'platform');
+if (model.layoutNote && platforms.length > 1) {
+  const first = platforms[0], last = platforms.findLast(p => p.text !== first.text);
+  if (last) presets.push([`Platform ${first.text} → platform ${last.text}`, 'stop:' + model.uics[0] + ':' + first.text,
+    'stop:' + model.uics[0] + ':' + last.text, '']);
+}
 // "stepFree,walkKmh:3.5,date:2026-12-24": a bare name is true; walkKmh a number, date the journey's day
 const prefsOf = (s: string | undefined): StationRoutePrefs => Object.fromEntries((s || '').split(',').filter(Boolean).map((p) => {
   const i = p.indexOf(':');
@@ -64,10 +74,11 @@ const prefsOf = (s: string | undefined): StationRoutePrefs => Object.fromEntries
 }));
 let initial: SolidPreset | undefined = q.get('from') && q.get('to') ? ['Your journey', q.get('from')!, q.get('to')!, q.get('prefs') || ''] : presets[0];
 const opts = [...(initial && !presets.includes(initial) ? [initial] : []), ...presets];
-$('journey').innerHTML = opts.map((p, i) => `<option value="${i}">${p[0]}</option>`).join('') + '<option value="x">Explore the station</option>';
+$('journey').replaceChildren(...opts.map((p, i) => new Option(p[0], String(i))), new Option('Explore the station', 'x'));
 $('title').textContent = model.name;
 $('attrib').textContent = [...new Set([...(model.attribution || []), ...(window.STATION3D_SOLID![key].attribution || [])])].join(' · ');
 
+let selection = 0, layoutStatus = '';
 let view: SolidView | null = null;
 try {
   view = await open({
@@ -81,12 +92,38 @@ try {
 const levels = view!.levels.slice().reverse();
 $('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${l.id > 0 ? '+' + l.id : l.id}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
 $('floors').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.dataset.l === 'all' ? view!.whole() : view!.floor(+b.dataset.l!); };
-$('journey').onchange = () => {
+function layoutPlace(endpoint: StationRouteEndpoint | null): KantePlaceRef | null {
+  const label = endpoint?.stop?.uic === model.uics[0] && platforms.find(p => p.text === endpoint.stop?.ref);
+  const ll = endpoint?.ll || (label && StationRoute.toLngLat(model, [label.x, label.y]));
+  return ll ? { lon: ll[0], lat: ll[1], exact: true } : null;
+}
+async function selectJourney() {
+  const request = ++selection;
+  layoutStatus = '';
   const v = $('journey').value;
   if (v === 'x') { view!.plan(null, null); return; }
-  const p = opts[+v];
-  view!.plan(end(p[1]), end(p[2]), prefsOf(p[3]));
-};
+  const p = opts[+v], from = end(p[1]), to = end(p[2]), prefs = prefsOf(p[3]);
+  if (!model.layoutNote) { view!.plan(from, to, prefs); return; }
+  layoutStatus = 'Finding the walking route…';
+  view!.plan(null, null);
+  const a = layoutPlace(from), b = layoutPlace(to);
+  let route = null;
+  try {
+    if (a && b) {
+      const walk = routed(await KANTE.walk({ from: a, to: b, options: {
+        stairs: prefs.stepFree ? 'never' : prefs.fewerStairs ? 'avoid' : 'ok', wheelchair: !!prefs.wheelchair,
+        escalators: !prefs.noEscalators, walkSpeed: prefs.walkKmh && prefs.walkKmh / 3.6 } }));
+      if (walk) route = stationJourneyRoute(model, { walks: [walk], boarding: true });
+    }
+    if (request !== selection) return;
+    layoutStatus = route ? '' : 'No mapped walking path between these points.';
+  } catch {
+    if (request !== selection) return;
+    layoutStatus = 'The walking route could not be loaded.';
+  }
+  view!.plan(null, null, null, route);
+}
+$('journey').onchange = selectJourney;
 $('prev').onclick = () => view!.prev();
 $('next').onclick = () => view!.route && view!.next();
 $('wholeBtn').onclick = () => view!.whole();
@@ -110,7 +147,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
     $('sum').textContent = 'Explore: pick a floor, drag to turn, pinch to zoom';
     const lvls = window.STATION3D_SOLID![key].levels;
     $('stepText').textContent = focusLevel != null ? `Level ${focusLevel}: ${(lvls.find((l) => l.id === focusLevel) || {} as Partial<StationLevel>).name || ''}` : model.name;
-    $('stepMeta').textContent = model.layoutNote || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${lvls[0].z} m to ${lvls[lvls.length - 1].z} m`;
+    $('stepMeta').textContent = (model.layoutNote && [layoutStatus, model.layoutNote].filter(Boolean).join(' · ')) || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${lvls[0].z} m to ${lvls[lvls.length - 1].z} m`;
     $('prev').disabled = $('next').disabled = true;
     return;
   }
@@ -126,7 +163,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
     + (route.notice ? ' · ' + route.notice : '');
   $('prev').disabled = step <= 0; $('next').disabled = step >= route.steps.length - 1;
   if (step < 0) {
-    $('stepText').textContent = changes.filter((s) => s.toLevel !== s.level).map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${s.toLevel}`).join('  ·  ') || 'All on one floor';
+    $('stepText').textContent = changes.filter((s) => s.toLevel !== s.level).map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${s.toLevel}`).join('  ·  ') || (model.layoutNote ? 'Station walk' : 'All on one floor');
     $('stepMeta').textContent = 'The whole way. Next › goes step by step.';
     $('next').textContent = 'Start ›';
   } else {
@@ -138,6 +175,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
 }
 sync({ route: view!.route, step: -1, focusLevel: null });
 window.SOLID = view!;
+if (model.layoutNote && initial) await selectJourney();
 
 // ?train=demo (&ref=7): a made-up IC 2000 (Re 460, two 1st class coaches, a restaurant, 2nd class, a driving trailer)
 // at the platform the way ends at, to see the train without formation data. ?train=sectors&sectors=A-C: only the
