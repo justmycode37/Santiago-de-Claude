@@ -12,7 +12,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
 import { candidateOf, clock, lineKey, nearTrips, tripCache as trips, tripKey } from './ride-near.ts';
 import { showToast } from '../toast.ts';
-import { fixTime, gpsOn, userAccuracy, userLngLat } from './location.ts';
+import { gpsOn, rawFix } from './location.ts';
 import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf } from './journey-steps.ts';
 import { stopKms, tripLive } from './tracking.ts';
 import { renderJourney } from './pill.ts';
@@ -119,10 +119,11 @@ export function checkRide() {
     dismissed.clear(); failed.clear(); seen = null; named = null; fixes = [];
     Object.assign(near, { cands: [], next: 0, idle: 0, hit: false, crowded: false, req: -1 });
   }
-  const at = fixTime();
-  if (at <= lastFixAt || !userLngLat) return; // (the same fix again: a timer tick)
+  // (the fixes as the phone gave them: which vehicle you are on goes by them, not by where they make you out to be)
+  const f = rawFix(), at = f ? f.t : 0;
+  if (!f || at <= lastFixAt) return; // (the same fix again: a timer tick)
   lastFixAt = at;
-  fixes.push({ ll: userLngLat, t: at, acc: userAccuracy });
+  fixes.push({ ll: f.ll, t: at, acc: f.acc });
   fixes = fixes.filter((f) => f.t > at - 150000);
   // in the engine's time
   const off = clock.offset, now = Date.now() + off, fx = fixes.map((f) => ({ ...f, t: f.t + off }));

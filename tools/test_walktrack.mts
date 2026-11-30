@@ -417,5 +417,68 @@ console.log('\non a line that comes back beside itself: one stray fix does not m
   check(lost[0] < 0.6 && lost[1] < 0.6 && lost[2] > 0.8, `on the way back only from the third fix in a row there on: ${lost.map((k) => k.toFixed(2)).join(', ')} km`);
 }
 
+console.log('\ncoarse GPS (60 m): "Off the route" takes three fixes over 8 s, not two (and waits while a way back is looked for)');
+{
+  NOW = Math.max(NOW, Math.ceil(clock / 1000)); // (after every fix so far: GPS fixes come in in order)
+  await show(false);
+  for (const x of [0, 20, 40]) fixAt(at(x, 0), NOW + x, 60);
+  const off: ReturnType<typeof fixAt>[] = [];
+  for (let k = 1; k <= 12; k++) off.push(fixAt(at(40, 250), NOW + 40 + 2 * k, 60)); // 250 m north, a fix every 2 s
+  const first = off.findIndex((f) => f.off);
+  check(first >= 3, `not off at the first fixes off it (first "Off the route" at fix ${first + 1}, ${2 * (first + 1)} s)`);
+  check(first >= 0 && first < 12 && off[first].live.startsWith('Off the route'), `but said all the same, ${2 * (first + 1)} s on`);
+  const back = fixAt(at(45, 0), NOW + 66, 60);
+  check(back.off, 'one coarse fix back near the way: still off (it says little)');
+  const back2 = fixAt(at(50, 0), NOW + 68, 60), back3 = fixAt(at(55, 0), NOW + 70, 60);
+  check(back2.off && !back3.off, 'two in a row near it: back on the route (not at the first)');
+}
+
+console.log('\nin a tunnel on the bus: the bar follows the bus while GPS is lost');
+{
+  NOW = Math.max(NOW, Math.ceil(clock / 1000));
+  await show(false);
+  walkToStop();
+  // on the bus, with it as its times have it (Q to Rathaus 10 m in 20 s, then 390 m in 280 s), up to 310 m in
+  const kmAt = (tau: number) => (tau <= 20 ? 0.01 * tau / 20 : 0.01 + 0.39 * (tau - 20) / 280);
+  let last: ReturnType<typeof fixAt> | null = null;
+  for (const tau of [40, 80, 120, 160, 200, 235]) last = fixAt(at(220 - kmAt(tau) * 1000, 2), DEP + tau);
+  check(!!last && last.i === 1, `on the bus (step ${last && last.i})`);
+  clock = (DEP + 265) * 1000; // 30 s without a fix
+  const bar = (TR.progressTime().t - NOW * 1000) / 1000;
+  check(!!last && bar > last.bar + 20, `30 s into the tunnel the bar has moved on with the bus (${last && last.bar.toFixed(0)} s → ${bar.toFixed(0)} s)`);
+  const out = fixAt(at(220 - kmAt(270) * 1000, 2), DEP + 270);
+  check(out.i === 1 && Math.abs(out.km - (0.22 + kmAt(270))) < 0.01, `out of it, GPS decides again (${out.km.toFixed(3)} km)`);
+}
+
+console.log('\narrived for good only by a fix that is itself there, not by a position steadied between two either side (review)');
+{
+  NOW = Math.max(NOW, Math.ceil(clock / 1000)) + 3600;
+  const END = at(300, 0);
+  const leg = walkLeg('direct', [at(0, 0), at(100, 0), at(200, 0), END], point(at(0, 0)), point(END), NOW, 230, {});
+  await showPlan({ journeys: [], walkOnly: { id: 'w', dep: NOW, arr: NOW + 230, durationS: 230, transfers: 0, walkS: 230, walkM: 300, legs: [leg] } as unknown as KanteJourney }, END, 'Kunsthaus');
+  for (const x of [0, 100, 200]) fixAt(at(x, 0), NOW + x / 1.3);
+  for (const dt of [218, 222, 226, 230]) fixAt(at(300, 60), NOW + dt); // standing 60 m north of the destination, 10 m accurate
+  const between = fixAt(at(300, -60), NOW + 243, 40); // 60 m south of it, 40 m accurate: steadied about at it
+  check(S.tracking.arrivedAt !== S.journey.steps, `not arrived for good (${between.arrived ? 'arrived on the line' : 'not arrived'}, neither fix within 40 m of it)`);
+  const away = fixAt(at(150, 0), NOW + 300);
+  check(!away.arrived, 'walking back: not arrived');
+}
+
+console.log('\nfixes 500 m accurate: GPS is not followed (as before the steadying), never "Off the route" by them (review)');
+{
+  NOW = Math.max(NOW, Math.ceil(clock / 1000));
+  await show(false);
+  fixAt(at(20, 0), NOW + 20);
+  let off = 0, followed = 0;
+  for (let k = 1; k <= 30; k++) {
+    clock = (NOW + 20 + 2 * k) * 1000;
+    LOC.onPosition({ coords: { longitude: at(20, 250)[0], latitude: at(20, 250)[1], accuracy: 500 }, timestamp: clock });
+    const t = S.tracking.track;
+    if (t && t.off) off++;
+    if (t) followed++;
+  }
+  check(off === 0, `never "Off the route" (${off} of 30 fixes, ${followed} followed by GPS)`);
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

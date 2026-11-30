@@ -110,6 +110,35 @@ The vehicles on the map, the follow camera and the journey's fallback marker are
 Your GPS position never moves them: it shows where you are (the blue dot) and tells tracking which part of the journey
 you are on, but it is not used to pull your vehicle to you, so following a ride and riding it draw the same vehicle.
 
+## Your position on coarse GPS: `src/gps-filter.ts`, `src/app/tracking.ts`
+
+Where you are (the blue dot, `userLngLat` in `location.ts`) is the fixes steadied by `src/gps-filter.ts`
+(`tools/test_gps_filter.mts`). A fix 20 m accurate or better is taken as it is, as before. A coarser one (a street
+canyon, inside a train, a fix from the mobile network) is blended with where you were: the coarser it is next to how
+sure that still is, the less it moves you. How sure that is fades with the time since and twice as fast as you go, so
+on a train coarse fixes keep up; nothing is carried on by a speed, so a turn or a stop is never overshot. The result is
+never surer than 60 % of the fix's accuracy unless a precise fix came shortly before. A coarse fix further off than
+three times both accuracies (plus 30 m) is left out unless others agree with it: one 2 s later, both 150 m accurate
+or better, or two more of any accuracy. After 30 s without a fix the next one is where you are, and how fast you went
+no longer counts. The halo stays around the fix itself, as accurate as it says. Telling which vehicle you are on, the
+walking pace, the compass's GPS course and the 3D station view get every fix as it comes, left out or not (`rawFix()`,
+`recentFixList()`). GPS counts as on (`gpsOn()`) by the accuracy the phone gives (under 400 m), not the steadied one.
+
+What must not go by a position steadied between fixes goes by the fix behind it (`takenFix()`): how coarse GPS is,
+"Off the route" and arriving for good (the fix itself within 20 to 40 m of the destination, by its own accuracy).
+
+Following the trip (`trackOnce()`), on GPS coarser than 50 m:
+
+- **Where on the trip**: the metres off a line count less in the snap within reach (`offWeight()`: 30 / accuracy,
+  0.3 to 1), so keeping on along the trip decides more than which line a coarse fix is nearest. A jump elsewhere on the
+  trip needs the fix half its accuracy (25 m at least) nearer there.
+- **Off the route**: the tolerance by the fix's own accuracy, not the steadied one. Three fixes beyond it, the first 8 s old, rather
+  than two; back on it takes two fixes in a row near it rather than one.
+- **On board** (GPS well along a ride, 300 m from where it starts, after it has left): the blue dot sits on the ride's
+  line within 30 to 120 m of it. With no fix for 15 s (a tunnel), the bar and the live line follow the vehicle's live
+  times when they are further on, up to the ride's end, and never go back for the same fix. That is only shown, never taken as where GPS put you: it does
+  not board you, get you off or have you arrive.
+
 ## Another vehicle than planned
 
 Travellers sometimes board another vehicle than the planned one (an earlier bus that goes there too, the next run

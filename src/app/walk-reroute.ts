@@ -2,7 +2,8 @@
 // Following a journey by GPS on a walk (to the first stop, a change, to the destination): when you leave the walk's
 // way for another way that leads to the same place, the engine is asked for the walk again from where you are, and the
 // walk is drawn and timed along that, as a navigation app reroutes; the part already walked stays drawn as walked.
-// GPS noise does not do it: only fixes clearly off the way, several in a row and some seconds apart (noteFix()). The
+// GPS noise does not do it: only fixes clearly off the way, several in a row and some seconds apart (noteFix()); on
+// coarser GPS (COARSE_ACC to MAX_ACC) more of them, over longer, moving on and keeping away from the way. The
 // engine decides whether you are on a way at all: a walk from you that starts with a guess (a straight line of over
 // 20 m onto its network) or that it finds no way for is not taken, and you are off the route as before; no answer
 // (the engine down) leaves the walk as it was. The rides after it are not planned again: the walk's end, the time to
@@ -11,7 +12,7 @@
 import { KANTE } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine } from './journey-steps.ts';
-import { fixAge, fixTime, userAccuracy, userLngLat } from './location.ts';
+import { fixAge, fixTime, takenFix, userAccuracy, userLngLat } from './location.ts';
 import { distKm, lengthKm, newWalkRev, walkGoal } from './routing.ts';
 import { queueSheet } from './sheet-content.ts';
 import { scheduleProgress } from './live-line.ts';
@@ -25,8 +26,13 @@ import type { TrackState, TripSnap } from './tracking.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
 
-/** GPS worse than this (m, its accuracy) cannot tell a street beside the way from the way: nothing is rerouted. */
-export const MAX_ACC = 30;
+/** GPS worse than this (m, the accuracy the phone gives) cannot tell a street beside the way from the way: nothing is
+ *  rerouted. From COARSE_ACC on, it takes more to be sure (CONFIRM_COARSE). */
+export const MAX_ACC = 60;
+export const COARSE_ACC = 30;
+/** How accurate GPS is for this (m): the fix's own accuracy as the phone gives it (the position is the steadied one:
+ *  location.ts), never the steadied position's, which can look surer than the street it is in. */
+const gpsAcc = () => Math.max(takenFix()?.acc ?? userAccuracy, userAccuracy);
 /** Further off the walk's way than this (m) counts as off it; within clearTol() you are back on it; between the two,
  *  neither (a fix wavering about one line does not start and stop it). Below the off-route tolerance (45 m and up). */
 export const enterTol = (acc: number) => Math.max(20, acc) + 12;
@@ -35,6 +41,10 @@ export const clearTol = (acc: number) => Math.max(15, acc);
  *  over at least 3 s that have moved 10 m (not GPS wandering under arcades while you stand); a gap of more than 10 s
  *  between two of them starts the count again. Only fixes taken later than the one before count. */
 export const CONFIRM = { farN: 2, farMs: 2000, n: 3, ms: 3000, movedM: 10, gapMs: 10000 };
+/** …on coarse GPS: three beyond the off-route tolerance over 5 s, else five over 8 s that have moved 25 m (or 60 % of
+ *  the accuracy, if more) and kept as far from the way as the first of them (wandering GPS comes back; you, gone up
+ *  another street, do not); a gap of more than 15 s starts again. */
+export const CONFIRM_COARSE = { farN: 3, farMs: 5000, n: 5, ms: 8000, movedM: 25, movedAcc: 0.6, gapMs: 15000, backM: 5 };
 /** "Off the route" is held back while a reroute is being made sure of (at most this long from the first fix off the
  *  way, by the clock), or while one is being asked for (the engine's client gives up after 8 s; at most this long all
  *  the same); never taken back once it is said (a retry later does not hide it again; a reroute taken ends it). */
@@ -47,7 +57,7 @@ const END_M = 30;
 
 /** A run of fixes off the walk's way (noteFix()), for these lines of the step; farN: the last of them in a row beyond
  *  the off-route tolerance, the first of those at farAt. fromKm: where you left it, km into the step's line (stepLine()). */
-interface Candidate { st: FootStep; lines: LngLat[][]; n: number; firstAt: number; firstLL: LngLat; lastAt: number; farN: number; farAt: number; fromKm: number }
+interface Candidate { st: FootStep; lines: LngLat[][]; n: number; firstAt: number; firstLL: LngLat; firstD: number; lastAt: number; farN: number; farAt: number; fromKm: number }
 /** A request on its way: for this step, its route revision and lines (a newer one drops the answer). */
 interface Flight { st: FootStep; rev: number | undefined; lines: LngLat[][]; at: number; from: LngLat; fromKm: number }
 const R = {
@@ -83,8 +93,12 @@ export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number)
   const st = journey.steps[s.i], p = userLngLat;
   if (!p || !isFoot(st)) { R.cand = null; R.offSince = 0; return holding(null, p); }
   if (st.reroute && fresh) followEta(st, s, fixAt); // (on a guessed end too: you are where you are along it)
-  if (!eligible(st, s, p)) { R.cand = null; R.offSince = 0; return holding(st, p); }
-  const acc = userAccuracy, done = walkedKm(st), near = nearestOnLine(st.lines.flat(), p);
+  const ok = eligible(st, s, p);
+  // (one fix too coarse to tell: what was being made sure of stays, until its gap runs out)
+  if (ok === 'coarse') return holding(st, p);
+  if (!ok) { R.cand = null; R.offSince = 0; return holding(st, p); }
+  const acc = gpsAcc(), coarse = acc > COARSE_ACC, C = coarse ? CONFIRM_COARSE : CONFIRM;
+  const done = walkedKm(st), near = nearestOnLine(st.lines.flat(), p);
   if (near.d <= clearTol(acc)) {
     // back on the way: an answer still on its way for where you were off it is not wanted any more
     R.lastOn = { st, km: done + near.km, at: fixAt, v: tracking.geoVersion };
@@ -94,17 +108,18 @@ export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number)
   if (near.d <= enterTol(acc) || !fresh) return holding(st, p);
   if (!R.offSince) R.offSince = Date.now();
   let c = R.cand;
-  if (!c || c.st !== st || c.lines !== st.lines || fixAt - c.lastAt > CONFIRM.gapMs) {
+  if (!c || c.st !== st || c.lines !== st.lines || fixAt - c.lastAt > C.gapMs) {
     // where you left the way: the last fix on it (a minute ago at most, not ahead of here), else across from here
     const on = R.lastOn;
     const fromKm = on && on.st === st && on.v === tracking.geoVersion && fixAt - on.at < 60000 && on.km <= done + near.km ? on.km : done + near.km;
-    c = R.cand = { st, lines: st.lines, n: 0, firstAt: fixAt, firstLL: p, lastAt: fixAt, farN: 0, farAt: fixAt, fromKm };
+    c = R.cand = { st, lines: st.lines, n: 0, firstAt: fixAt, firstLL: p, firstD: near.d, lastAt: fixAt, farN: 0, farAt: fixAt, fromKm };
   }
   c.n++;
   c.lastAt = fixAt;
   if (near.d > tol) { if (!c.farN) c.farAt = fixAt; c.farN++; } else c.farN = 0;
-  const sure = (c.farN >= CONFIRM.farN && fixAt - c.farAt >= CONFIRM.farMs)
-    || (c.n >= CONFIRM.n && fixAt - c.firstAt >= CONFIRM.ms && distKm(c.firstLL, p) * 1000 >= CONFIRM.movedM);
+  const movedM = coarse ? Math.max(CONFIRM_COARSE.movedM, CONFIRM_COARSE.movedAcc * acc) : CONFIRM.movedM;
+  const sure = (c.farN >= C.farN && fixAt - c.farAt >= C.farMs)
+    || (c.n >= C.n && fixAt - c.firstAt >= C.ms && distKm(c.firstLL, p) * 1000 >= movedM && (!coarse || near.d >= c.firstD - CONFIRM_COARSE.backM));
   if (sure && mayAsk(p)) ask(st, c, p);
   return holding(st, p);
 }
@@ -122,17 +137,18 @@ const movedOn = (p: LngLat) => R.waitFor === 'refused' && !!R.refusedAt && Date.
 const mayAsk = (p: LngLat) => !R.flight && (Date.now() >= R.waitUntil || movedOn(p));
 
 // A walk that may be rerouted, with you where you are on it: the engine routed it (not a straight line, not a station
-// model's way, not one whose route is still on its way), GPS is sure enough and recent, you are not on a guessed
-// stretch, have not arrived or missed the next ride, and are not about at its end
-function eligible(st: FootStep, s: TripSnap, p: LngLat) {
+// model's way, not one whose route is still on its way), GPS is recent, you are not on a guessed stretch, have not
+// arrived or missed the next ride, and are not about at its end; 'coarse': all that, but this fix is too coarse to tell
+function eligible(st: FootStep, s: TripSnap, p: LngLat): boolean | 'coarse' {
   const t = tracking.track;
   if (s.guess || (t && (t.arrived || t.missed)) || tracking.arrivedAt === journey.steps) return false;
-  if (!(userAccuracy > 0 && userAccuracy <= MAX_ACC) || fixAge() > 20000) return false;
+  if (fixAge() > 20000) return false;
   if (!st.lines.length || st._modelDrawn) return false;
   if (st._askFor === st.lines && st._netFor !== st.lines) return false;
   if (!(st.walks || []).some((w) => w && w.net && !w.approx)) return false;
   const last = st.lines[st.lines.length - 1], end = last[last.length - 1];
-  return (tripLayout().lens[s.i] - s.kmIn) * 1000 > END_M && distKm(p, end) * 1000 > END_M;
+  if (!((tripLayout().lens[s.i] - s.kmIn) * 1000 > END_M && distKm(p, end) * 1000 > END_M)) return false;
+  return gpsAcc() > 0 && gpsAcc() <= MAX_ACC ? true : 'coarse';
 }
 
 // The walk from p to where the step leads (the boarding point by its id, the destination's place), at the walker's
@@ -164,9 +180,9 @@ function answered(f: Flight, w: KanteWalk) {
   R.flight = null;
   const r = KanteJourney.routed(w);
   // (GPS no longer sure enough to tell where you are: not taken)
-  if (!current(f) || !(userAccuracy > 0 && userAccuracy <= MAX_ACC)) { scheduleProgress(); return; }
+  if (!current(f) || !(gpsAcc() > 0 && gpsAcc() <= MAX_ACC)) { scheduleProgress(); return; }
   if (!r || r.approx || r.noPath || (r.approxTo != null && r.approxTo > 0)) { refused(f.from); return; }
-  if (nearestOnLine(r.coords, userLngLat!).d > enterTol(userAccuracy)) { scheduleProgress(); return; } // back on the old way meanwhile
+  if (nearestOnLine(r.coords, userLngLat!).d > enterTol(gpsAcc())) { scheduleProgress(); return; } // back on the old way meanwhile
   apply(f, r);
 }
 function failed(f: Flight, e: unknown) {
