@@ -93,7 +93,14 @@ Following a journey, a walk is rerouted from where you are when you take another
   station model draws or whose route is still on its way. While this is being made sure of (15 s at most, by the
   clock) and asked for, "Off the route" waits; once it is said, a retry does not take it back.
 - **What**: the engine's `/api/walk` from your position to the walk's end (its boarding point, or the destination's
-  place), at the time it is asked and within the time until the next ride leaves; never OSRM. A walk whose start is a
+  place), at the time it is asked and within the time until the next ride leaves; never OSRM. It sets out **the way
+  you are going** (`heading`, when the GPS fixes say it: `walkCourse()` in `src/app/heading.ts`, from the
+  `CourseTracker`, at most 10 s old and sure to 45°): the engine counts a way that leaves the 25 m around you back
+  the way you came up to 60 s longer (nothing up to 100° off your heading, all of it from 145°; route choice only,
+  never its time), so of two ways about as long it takes the one on, as you would, and turns you round only where
+  that is clearly shorter (`Heading` in `kante/engine/crates/walk/src/search.rs`). Where the walk goes after those
+  25 m does not count: on round a block to a place behind you is not turning back. A walk to a ride that only turning
+  round makes in time is still the one taken (`limitS`). A walk whose start is a
   guess (no way within 20 m of you) or that has no way is not taken: you are off the route, as before. No answer: the
   walk stays as it was. One request at a time; the next no sooner than 10 s after a reroute, 20 s after a refusal (5 s
   once you have gone 30 m on), 30 s after no answer. An answer that comes after the walk was routed again, after you

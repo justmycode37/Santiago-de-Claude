@@ -265,9 +265,10 @@ fn leave(net: &Net, t: &CostTable, state: u32, node: u32, i: usize) -> Option<f3
 }
 
 /// Seeds the two ends of the source edge, reached at a cost already (`gen0` generalised seconds, `var0` metres),
-/// tagged `tag` as the parent arc. Returns false if the snap is invalid.
+/// tagged `tag` as the parent arc; `turn(forward)`: more generalised seconds for setting out that way along it (see
+/// [`Heading`]). Returns false if the snap is invalid.
 #[allow(clippy::too_many_arguments)]
-fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(u32) -> f32, gen0: f32, var0: f32, tag: u32) -> bool {
+fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(u32) -> f32, turn: impl Fn(bool) -> f32, gen0: f32, var0: f32, tag: u32) -> bool {
     if from.edge as usize >= g.edges.len() {
         return false;
     }
@@ -287,7 +288,7 @@ fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(
         if !gc.is_finite() {
             continue;
         }
-        let (gc, var) = (gc + gen0, var + var0);
+        let (gc, var) = (gc + gen0 + turn(mark == SEED_FWD), var + var0);
         if relax(&mut s.st, net.n, a.state, a.head, gen, gc, var, fix, tag, mark) {
             s.heap.push(gc + h(a.head), a.state);
         }
@@ -349,7 +350,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
         let n = net.n;
         let mut any = false;
         for (i, (f, var0, pen)) in froms.iter().enumerate() {
-            any |= seed_with(g, net, s, f, |_| 0.0, var0 / speed + pen, *var0, seed_tag(i));
+            any |= seed_with(g, net, s, f, |_| 0.0, |_: bool| 0.0, var0 / speed + pen, *var0, seed_tag(i));
             // which source a state's label comes from (S_H)
             if (f.edge as usize) < g.edges.len() {
                 let src = net.edge_arcs(g, f.edge);
@@ -524,9 +525,76 @@ pub(crate) struct Leg {
     pub closed_m: f32,
 }
 
+/// Which way a walk sets out: the walker's direction of travel where they are (a walk asked again from where GPS has
+/// someone, on the move). Route choice only ([`route_between`] with preferences, never the quickest walk): a way that
+/// leaves the walker's surroundings ([`TURN_BACK_NEAR_M`]) back the way they came costs up to [`TURN_BACK_S`] more, so
+/// of two ways about as long the one straight on (or off to the side) is taken, as a walker already on their way
+/// would take it, and a way back only where it is clearly shorter. Where the way goes after that does not count: going
+/// on round a block to a place behind the walker is not turning back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heading {
+    /// Where the walker is (not where that is joined to the network).
+    pub at: LatLon,
+    /// Degrees, 0 = north, clockwise.
+    pub deg: f32,
+}
+
+/// What turning right round costs, in generalised seconds (about 75 m at an ordinary pace).
+pub const TURN_BACK_S: f32 = 60.0;
+/// The walker's surroundings: which way a walk leaves this circle round them is which way it sets out.
+pub const TURN_BACK_NEAR_M: f32 = 25.0;
+/// Leaving it at up to this angle from the heading costs nothing (straight on, to the side, GPS a little off); from
+/// [`TURN_BACK_FULL_DEG`] on, all of [`TURN_BACK_S`]; in between, in proportion (by the cosine).
+pub const TURN_BACK_FROM_DEG: f32 = 100.0;
+pub const TURN_BACK_FULL_DEG: f32 = 145.0;
+
+/// The walker's frame: a point's metres ahead along the heading and squared metres from the walker.
+#[derive(Clone, Copy)]
+struct TurnFrame {
+    at: (i32, i32),
+    kx: f32,
+    ky: f32,
+    ux: f32,
+    uy: f32,
+}
+
+impl TurnFrame {
+    fn new(h: &Heading) -> Option<TurnFrame> {
+        if !h.deg.is_finite() {
+            return None;
+        }
+        let r = h.deg.to_radians();
+        let kx = (1e-7 * M_PER_DEG_LAT * (h.at.lat as f64 * 1e-7).to_radians().cos()) as f32;
+        let ky = (1e-7 * M_PER_DEG_LAT) as f32;
+        Some(TurnFrame { at: (h.at.lat, h.at.lon), kx, ky, ux: r.sin(), uy: r.cos() })
+    }
+    /// (metres ahead, squared metres away) of a point.
+    #[inline]
+    fn place(&self, lat: i32, lon: i32) -> (f32, f32) {
+        let (dx, dy) = ((lon - self.at.1) as f32 * self.kx, (lat - self.at.0) as f32 * self.ky);
+        (dx * self.ux + dy * self.uy, dx * dx + dy * dy)
+    }
+    /// Within the walker's surroundings.
+    #[inline]
+    fn near(p: (f32, f32)) -> bool {
+        p.1 < TURN_BACK_NEAR_M * TURN_BACK_NEAR_M
+    }
+    /// What going from a place to another costs: leaving the walker's surroundings, by the angle it leaves them at
+    /// (of the place it gets to); else nothing.
+    #[inline]
+    fn cost(tail: (f32, f32), head: (f32, f32)) -> f32 {
+        if !Self::near(tail) || Self::near(head) {
+            return 0.0;
+        }
+        let c = head.0 / head.1.sqrt();
+        let (c0, c1) = (TURN_BACK_FROM_DEG.to_radians().cos(), TURN_BACK_FULL_DEG.to_radians().cos());
+        TURN_BACK_S * ((c0 - c) / (c0 - c1)).clamp(0.0, 1.0)
+    }
+}
+
 /// A* from `from` to `to`. Returns the legs in travel order.
 pub(crate) fn route(g: &WalkGraph, net: &Net, from: &Snap, to: &Snap, profile: &WalkProfile) -> Option<Vec<Leg>> {
-    route_between(g, net, &[(*from, 0.0, 0.0)], &[(*to, 0.0, 0.0)], profile, false).map(|r| r.2)
+    route_between(g, net, &[(*from, 0.0, 0.0)], &[(*to, 0.0, 0.0)], profile, false, None).map(|r| r.2)
 }
 
 /// `S_PARC` of a state reached straight from source `i` of a search (not along an arc).
@@ -540,7 +608,9 @@ const MAX_SOURCES: usize = 1 << 16;
 /// or from it (`var_m`) and a route-choice penalty in generalised seconds, as in [`many_to_many`], which this agrees
 /// with: for one target, the source it takes is the one that search's cost for the target comes from. Returns
 /// (source, target, legs, generalised cost including both offsets).
-pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)], tos: &[(Snap, f32, f32)], profile: &WalkProfile, walked: bool) -> Option<(usize, usize, Vec<Leg>, f32)> {
+///
+/// `heading`: which way the walk sets out ([`Heading`]; route choice only, so not with `walked`).
+pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)], tos: &[(Snap, f32, f32)], profile: &WalkProfile, walked: bool, heading: Option<&Heading>) -> Option<(usize, usize, Vec<Leg>, f32)> {
     // a route is drawn in the direction of travel (only the searches to many targets run against it)
     debug_assert!(!profile.backwards, "routes run in the direction of travel");
     let profile = &WalkProfile { backwards: false, ..*profile };
@@ -556,6 +626,24 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
         let n = net.n;
         let speed = profile.speed_mps.max(0.05);
         let off = |f: &(Snap, f32, f32)| f.1 / speed + f.2;
+        // which way the walk sets out (route choice only): a routing node's place in the walker's frame
+        let frame = if walked { None } else { heading.and_then(TurnFrame::new) };
+        let place = |f: &TurnFrame, node: u32| {
+            let p = &g.nodes[net.orig_node(node) as usize];
+            f.place(p.lat, p.lon)
+        };
+        // Setting out from a source along its edge towards `toward` (a fraction of it: 1 its end, 0 its start, or a
+        // target on it): judged by where the edge's own line is a little beyond the walker's surroundings (a bend of
+        // the street counts as the street goes), or by where it gets to when that is nearer.
+        let turn_along = |from: &Snap, toward: f32| -> f32 {
+            let Some(fr) = frame.as_ref() else { return 0.0 };
+            let len = (g.edges[from.edge as usize].len_dm as f32 / 10.0).max(0.1);
+            let (f0, toward) = (from.frac.clamp(0.0, 1.0), toward.clamp(0.0, 1.0));
+            let step = (TURN_BACK_NEAR_M + from.dist_m + 5.0) / len;
+            let f1 = if (toward - f0).abs() <= step { toward } else { f0 + step.copysign(toward - f0) };
+            let p = crate::path::point_on_edge(g, from.edge, f1);
+            TurnFrame::cost((0.0, 0.0), fr.place(p.lat, p.lon))
+        };
 
         // Admissible bound: nothing covers ground faster than walking (or an
         // escalator, for a very slow walker) on the way this walker likes best
@@ -592,11 +680,17 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
         for (k, (_, t)) in tos.iter().enumerate() {
             let ft = t.0.frac.clamp(0.0, 1.0);
             let dst = net.edge_arcs(g, t.0.edge);
+            // (the last bit, from the edge's end onto the target, turning back too)
+            let tp = frame.as_ref().map(|f| f.place(tpos[k].0, tpos[k].1));
+            let turn = |node: u32| match (frame.as_ref(), tp) {
+                (Some(f), Some(tp)) => TurnFrame::cost(place(f, node), tp),
+                _ => 0.0,
+            };
             if dst.fwd != NO_NODE {
-                fins.push((dst.ia, dst.fwd as usize - net.out(dst.ia).start, k, s.table.arc(net, &net.arcs[dst.fwd as usize], ft).0 + off(t), true));
+                fins.push((dst.ia, dst.fwd as usize - net.out(dst.ia).start, k, s.table.arc(net, &net.arcs[dst.fwd as usize], ft).0 + off(t) + turn(dst.ia), true));
             }
             if dst.back != NO_NODE {
-                fins.push((dst.ib, dst.back as usize - net.out(dst.ib).start, k, s.table.arc(net, &net.arcs[dst.back as usize], 1.0 - ft).0 + off(t), false));
+                fins.push((dst.ib, dst.back as usize - net.out(dst.ib).start, k, s.table.arc(net, &net.arcs[dst.back as usize], 1.0 - ft).0 + off(t) + turn(dst.ib), false));
             }
         }
         fins.retain(|f| f.3.is_finite());
@@ -617,7 +711,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 let (arc, scale) = if ft >= fs { (src.fwd, ft - fs) } else { (src.back, fs - ft) };
                 if arc != NO_NODE {
                     let (gc, _, _) = s.table.arc(net, &net.arcs[arc as usize], scale);
-                    let c = gc + off(f) + off(t);
+                    let c = gc + off(f) + off(t) + turn_along(&f.0, ft);
                     if gc.is_finite() && c < best.0 {
                         best = (c, 0, i, k, NO_NODE);
                     }
@@ -638,7 +732,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
         let mut any = false;
         let mut cap = 0f32;
         for &(i, f) in &froms {
-            if seed_with(g, net, s, &f.0, &h, off(f), f.1, seed_tag(i)) {
+            if seed_with(g, net, s, &f.0, &h, |fwd: bool| turn_along(&f.0, if fwd { 1.0 } else { 0.0 }), off(f), f.1, seed_tag(i)) {
                 any = true;
             }
             let src = net.edge_arcs(g, f.0.edge);
@@ -651,7 +745,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                     s.st[a.state as usize][S_H] = h(a.head).to_bits();
                 }
             }
-            cap = cap.max(h_far(src.ia).max(h_far(src.ib)) * 4.0 + 1800.0 + off(f));
+            cap = cap.max(h_far(src.ia).max(h_far(src.ib)) * 4.0 + 1800.0 + off(f) + if frame.is_some() { TURN_BACK_S } else { 0.0 });
         }
         if !any && !best.0.is_finite() {
             return None;
@@ -688,6 +782,8 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
             let (var, fix) = (f32::from_bits(su[S_VAR]), f32::from_bits(su[S_FIX]));
             let r = net.out(v);
             let base = r.start;
+            // from the walker's surroundings: which way an arc leaves them is which way the walk sets out
+            let from_here = frame.as_ref().map(|f| (f, place(f, v))).filter(|(_, p)| TurnFrame::near(*p));
             for (i, a) in net.arcs[r].iter().enumerate() {
                 if a.head_block & t.head_mask != 0 {
                     continue;
@@ -695,7 +791,8 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 let Some(tc) = leave(net, t, u, v, i) else { continue };
                 let c = a.cls as usize;
                 let sh = a.share as f32;
-                let nd = d + tc + a.len_m * t.gen_per_m(net, a) + sh * t.gen_c[c] + t.slope_gen(a);
+                let turn = from_here.map_or(0.0, |(f, p)| TurnFrame::cost(p, place(f, a.head)));
+                let nd = d + tc + a.len_m * t.gen_per_m(net, a) + sh * t.gen_c[c] + t.slope_gen(a) + turn;
                 if !(nd < best.0) {
                     continue;
                 }

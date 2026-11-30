@@ -13,6 +13,7 @@ import { KANTE } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine } from './journey-steps.ts';
 import { fixAge, fixTime, takenFix, userAccuracy, userLngLat } from './location.ts';
+import { walkCourse } from './heading.ts';
 import { distKm, lengthKm, newWalkRev, walkGoal } from './routing.ts';
 import { queueSheet } from './sheet-content.ts';
 import { scheduleProgress } from './live-line.ts';
@@ -152,14 +153,17 @@ function eligible(st: FootStep, s: TripSnap, p: LngLat): boolean | 'coarse' {
 }
 
 // The walk from p to where the step leads (the boarding point by its id, the destination's place), at the walker's
-// settings, avoiding ways closed now, and for a walk to a ride within the time there is until it leaves
+// settings, avoiding ways closed now, and for a walk to a ride within the time there is until it leaves. It sets out
+// the way you are going (heading, when the GPS fixes say it: walkCourse()): the engine counts a way back the way you
+// came as longer than it is, so of two ways about as long it takes the one on, as you would.
 function ask(st: FootStep, c: Candidate, p: LngLat) {
   const now = Date.now(), lines = st.lines, last = lines[lines.length - 1];
   const goal = walkGoal(st, last[last.length - 1]), to = lastEnd(st), { limitS } = rerouteAsk(st, now);
   const f: Flight = { st, rev: st.walkRev, lines, at: now, from: p, fromKm: c.fromKm };
   R.flight = f;
   R.cand = null;
-  const body: KanteWalkRequest = { from: { lat: p[1], lon: p[0] }, to: { lat: goal[1], lon: goal[0], ...(to.quay ? { quay: to.quay } : {}), ...(to.exact ? { exact: true } : {}) },
+  const deg = walkCourse(fixTime());
+  const body: KanteWalkRequest = { from: { lat: p[1], lon: p[0], ...(deg != null ? { heading: Math.round(deg) } : {}) }, to: { lat: goal[1], lon: goal[0], ...(to.quay ? { quay: to.quay } : {}), ...(to.exact ? { exact: true } : {}) },
     options: KanteJourney.options(), time: Math.floor(now / 1000), ...(limitS != null ? { limitS } : {}) };
   KANTE.walk(body).then((w) => answered(f, w), (e) => failed(f, e));
 }

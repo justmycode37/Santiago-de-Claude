@@ -142,6 +142,7 @@ mod net;
 mod path;
 pub use net::{rules, LevelJoin, LevelJoinKind};
 mod search;
+pub use search::{Heading, TURN_BACK_S};
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -419,7 +420,13 @@ impl WalkRouter {
     /// [`WalkRouter::many_to_many`] takes them: for one end point, the start taken is the one that search's cost
     /// for it comes from. Returns (start index, end index, walk between them, generalised seconds with both offsets).
     pub fn route_between(&self, froms: &[(Snap, f32, f32)], tos: &[(Snap, f32, f32)], profile: &WalkProfile) -> Option<(usize, usize, WalkPath, f32)> {
-        let (i, j, legs, gen) = search::route_between(&self.graph, &self.net, froms, tos, profile, false)?;
+        self.route_between_heading(froms, tos, profile, None)
+    }
+
+    /// [`WalkRouter::route_between`] for a walk that sets out one way ([`Heading`]: the walker's direction of
+    /// travel): a way that turns back on it costs [`TURN_BACK_S`] more in route choice.
+    pub fn route_between_heading(&self, froms: &[(Snap, f32, f32)], tos: &[(Snap, f32, f32)], profile: &WalkProfile, heading: Option<&Heading>) -> Option<(usize, usize, WalkPath, f32)> {
+        let (i, j, legs, gen) = search::route_between(&self.graph, &self.net, froms, tos, profile, false, heading)?;
         Some((i, j, path::build(self, &froms[i].0, &tos[j].0, profile, &legs), gen))
     }
 
@@ -429,7 +436,7 @@ impl WalkRouter {
     pub fn quickest_between(&self, froms: &[(Snap, f32, f32)], tos: &[(Snap, f32, f32)], profile: &WalkProfile) -> Option<(usize, usize, WalkPath, f32)> {
         let plain = |v: &[(Snap, f32, f32)]| v.iter().map(|&(s, m, _)| (s, m, 0.0)).collect::<Vec<_>>();
         let (f, t) = (plain(froms), plain(tos));
-        let (i, j, legs, secs) = search::route_between(&self.graph, &self.net, &f, &t, profile, true)?;
+        let (i, j, legs, secs) = search::route_between(&self.graph, &self.net, &f, &t, profile, true, None)?;
         Some((i, j, path::build(self, &f[i].0, &t[j].0, profile, &legs), secs))
     }
 

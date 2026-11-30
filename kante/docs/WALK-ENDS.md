@@ -76,6 +76,22 @@ a carriageway on the ground to reach another way, more than half a metre from it
 street; `doors::crosses_carriageway`), counts twice over a busy one (tertiary and up, or one whose sidewalks are drawn
 apart) and 1.5 times over another: the near side is taken unless it is twice as far.
 
+## Setting out one way (`/api/walk`, `from.heading`)
+
+A walk asked again from where someone is on the move (the app's reroute) can say which way they are going:
+`from.heading`, degrees from north. Route choice then counts a way that leaves the 25 m around them back the way they
+came as up to 60 s longer (`TURN_BACK_S`; nothing up to 100° off the heading, all of it from 145°, in between by the
+cosine), measured where the way first leaves that circle: from the walker along their own street, by a point of its
+line a little beyond the circle (a bend counts as the street goes), else by the node it gets to (`Heading`, `route_between` in
+`engine/crates/walk/src/search.rs`, on the drawn walk's searches only: `End::heading`, `walk_within`). The walk's
+time and metres never change, and the quickest walk (`quickest_between`, which `limitS` falls back on) ignores it, so
+a walk to a ride that only turning round makes in time is still found. Where the walk goes after those 25 m is not
+looked at: going on round a block to a place behind the walker is not turning back. A boarding point (`quay`) as
+`from` ignores it. A way that leaves forward, comes back within 25 m of the walker and then leaves behind
+them counts as turning back. Tests: `a_walk_set_out_one_way_goes_on_rather_than_turning_back`,
+`turning_back_onto_the_same_way_counts_too`, `which_way_a_bending_street_sets_out_is_where_it_goes_at_first`
+(`engine/crates/walk/src/tests.rs`).
+
 ## Doors (`kante build`, `doors.bin`)
 
 - A building's doors are its mapped entrances. A building with none gets a door at each address of the official

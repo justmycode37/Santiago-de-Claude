@@ -19,6 +19,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
 import type { KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRideStep, JourneyStep } from './journey-steps.ts';
+import type { JourneyRide } from '../engine-journey.ts';
 
 // ---------------------------------------------------------------- your place on the trip
 
@@ -326,15 +327,38 @@ function topSpeed(st: JourneyStep) {
   return m === 'train' ? 70 : m === 'bus' || m === 'tram' || m === 'boat' || m === 'cable' ? 28 : 40;
 }
 
-// Still at (or on the way to) the stop of a ride that has left without you?
+/** When a ride counts as gone without you, from when it was due to leave (its live time, ms): measured leaving (or
+ *  measured further on) after `measured`. Nothing measured (trains and buses run late without the live data saying
+ *  so yet): while you are at its stop, never (you are waiting for it, and see it come or go); on the way there, after
+ *  `forecast` when the engine has a forecast for it, `timetable` when it has only the timetable (rideGone()). */
+export const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
+/**
+ * Has a ride left where you board it, by the live data? 'measured': its departure there was measured, or the vehicle
+ * was measured at a stop after it; 'unconfirmed': nothing measured says so (its time may simply have passed: a late
+ * train the live data does not know is late yet).
+ */
+export function rideGone(s: JourneyRide): 'measured' | 'unconfirmed' {
+  const trip = rideTrip(s, 0, true), seq = s.legs[0] && s.legs[0].from.seq;
+  const info = trip && KANTE_LIVE.liveInfoOf(trip);
+  if (!info || seq == null || info.observedSeq == null) return 'unconfirmed';
+  return info.observedSeq > seq || KANTE_LIVE.depMeasured(info, seq) ? 'measured' : 'unconfirmed';
+}
+/** At a ride's stop: within this (km) of where it starts, or of the end of the walk to it. */
+const AT_STOP_KM = 0.05;
+// Still at (or on the way to) the stop of a ride that has left without you? Not as soon as its time has passed: only
+// once it was measured leaving, or, on the way there, after long enough that it is not just late (MISSED_MS).
 function missedRide(t: TripPlace, now: number): JourneyRideStep | null {
   if (fixAge() > 20000) return null;
   const st = journey.steps[t.i];
   const r = st.type === 'ride' ? st : st.nextRide;
-  if (!r || r.t0 == null || now < r.t0 + 90000) return null;
+  if (!r || r.t0 == null || now < r.t0 + MISSED_MS.measured) return null;
   if (st === r && t.kmIn > 0.1) return null; // moving along it: on board
+  if (rideGone(r.s) === 'measured') return r;
+  // (not measured: at its stop you are waiting for it; on the way, its vehicle placed by its times still about the stop)
+  if (st === r ? t.kmIn <= AT_STOP_KM : tripLayout().lens[t.i] - t.kmIn <= AT_STOP_KM) return null;
   const v = vehicleState(r, now);
-  return !v || v.km > 0.4 ? r : null;
+  if (v && v.km <= 0.4) return null;
+  return now >= r.t0 + (hasForecast(r.s.from, 'dep') && rideTrip(r.s, 0) ? MISSED_MS.forecast : MISSED_MS.timetable) ? r : null;
 }
 
 // On a walk, the blue dot sits on the walking route while GPS puts you within its accuracy of it (the halo stays

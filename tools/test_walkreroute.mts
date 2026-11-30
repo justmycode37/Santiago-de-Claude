@@ -38,7 +38,9 @@ fake('pins.ts', { armPin: nothing, pinMenu: marker });
 fake('journey-map.ts', { jBody: null, jFoot: null, jHead: null, setRoute: nothing });
 fake('platforms.ts', { platformKey: () => '' });
 fake('sprites.ts', { INK: '#000' });
-fake('live-engine.ts', { rideTrip: () => null });
+/** The engine's last answer for the bus's trip (live-engine.ts rideTrip()), as a test sets it; null: none. */
+let busTrip: { liveInfo: KanteLiveInfo } | null = null;
+fake('live-engine.ts', { rideTrip: (_s: unknown, _n: number, anyState?: boolean) => (busTrip && (anyState || busTrip.liveInfo.state !== 'timetable') ? busTrip : null) });
 fake('sheet.ts', { MODE_NAME: {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, fmtDist: (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`), levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
@@ -47,11 +49,14 @@ fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: 
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillTimes: nothing, startJourney: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
-fake('heading.ts', { noteFix: nothing, startHeading: nothing });
+/** Which way the GPS fixes say you go (heading.ts walkCourse()), as each test sets it; null: they do not say. */
+let course: number | null = null;
+fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => course });
 fake('../toast.ts', { showToast: nothing });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: (leftS: number, walkS: number) => ({ text: `${Math.round(leftS - walkS)} s spare`, level: leftS < walkS ? 'late' : 'ok' }),
-  liveInfoOf: () => ({}), advance: () => null, rideKm: () => null } });
+  liveInfoOf: (x: { liveInfo?: KanteLiveInfo } | null) => (x && x.liveInfo) || null, advance: () => null, rideKm: () => null,
+  depMeasured: (info: KanteLiveInfo | null, seq: number) => !!info && info.observedSeq === seq && /(^|\+)dep$/.test(info.observedKind || '') } });
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
 let planned: object | null = null;
@@ -175,9 +180,12 @@ console.log('2. onto the parallel street: rerouted along it, the walked part dra
 {
   await show();
   walkAnswer = async (req) => engineWalk(req);
+  course = 3; // going north, up the cross street
   const { out, t } = await walkOff(NOW, 50);
+  course = null;
   check(asked.length === 1, `one request (${asked.length})`);
   const req = asked[0] && asked[0].req, [fe, fn] = req ? en([req.from.lon!, req.from.lat!]) : [0, 0];
+  check(!!req && req.from.heading === 3, `it sets out the way you are going: north (heading ${req && req.from.heading})`);
   check(!!req && Math.abs(fe - 60) < 1 && fn > 32 && fn < 46, `asked from where you are, up the cross street (${fe.toFixed(0)}, ${fn.toFixed(0)} m), before the off-route tolerance (45 m)`);
   check(!!req && req.to.quay === 'q' && req.time === Math.floor(asked[0].at / 1000) && req.limitS != null && req.limitS > 0,
     `to the stop by its id, at the time asked, within the time there is until the bus (limitS ${req && req.limitS})`);
@@ -202,6 +210,7 @@ console.log('3. the engine finds you on no way (a guessed start): the walk stays
   const before = step0().lines;
   const { out } = await walkOff(NOW, 56);
   check(asked.length === 1 && step0().lines === before && !step0().walked, `asked once, the walk as it was (${asked.length} requests)`);
+  check(asked.length === 1 && !('heading' in asked[0].req.from), 'no heading when the fixes do not say which way you go');
   check(out[out.length - 1].off && out[out.length - 1].live.startsWith('Off the route'), `"${out[out.length - 1].live}"`);
 }
 
@@ -430,6 +439,41 @@ console.log('14. GPS coarser than 60 m (80 m): not rerouted, nor "Off the route"
   for (let n = 0; n <= 60; n += 1.3) shown.push(await coarse(60, n, ++t, 80));
   for (let e = 60; e <= 140; e += 1.3) shown.push(await coarse(e, 60, ++t, 80));
   check(asked.length === 0 && shown.every((f) => !f.live.startsWith('Off the route')), `no request (${asked.length}), never "Off the route"`);
+}
+
+console.log('15. waiting at the stop for a bus that is late without the live data saying so: no "Missed", no Replan');
+{
+  await show();
+  walkAnswer = async (req) => engineWalk(req);
+  busTrip = null;
+  // at the stop; the bus was due 4.5 min ago (by the timetable, already 430 m on): nothing says it has gone
+  const wait = await fix(300, 3, DEP + 270);
+  check(!wait.live.startsWith('Missed') && wait.live.includes('no departure reported yet'), `still waiting for it ("${wait.live}")`);
+  // at the stop, nothing measured: never "Missed", with a forecast or only the timetable, however late
+  busTrip = { liveInfo: { state: 'predicted' } };
+  const fc = await fix(300, 2, DEP + 6 * 60);
+  busTrip = null;
+  const tt = await fix(300, 3, DEP + 15 * 60);
+  check(!fc.live.startsWith('Missed') && !tt.live.startsWith('Missed') && tt.live.includes('no departure reported yet'),
+    `at the stop 6 and 15 min after it was due: still waiting ("${fc.live}", "${tt.live}")`);
+  // measured leaving the stop: missed 90 s after, "It left at"
+  await show();
+  busTrip = { liveInfo: { state: 'observed', observedSeq: 1, observedKind: 'dep' } };
+  const gone = await fix(300, 3, DEP + 100);
+  check(gone.live.startsWith('Missed') && gone.live.includes('It left at'), `at the stop, measured leaving: "${gone.live}"`);
+  // still on the way (150 m off), nothing measured: with a forecast missed 3 min after it was due, not 2
+  await show();
+  busTrip = { liveInfo: { state: 'predicted' } };
+  check(!(await fix(150, 0, DEP + 120)).live.startsWith('Missed'), 'on the way, with a forecast, 2 min after it was due: not "Missed"');
+  const late = await fix(152, 0, DEP + 250);
+  check(late.live.startsWith('Missed') && late.live.includes('It was due at'), `on the way, with a forecast, 4 min after: "${late.live}"`);
+  // …with only the timetable, 8 min after
+  await show();
+  busTrip = null;
+  check(!(await fix(150, 0, DEP + 7 * 60)).live.startsWith('Missed'), 'on the way, timetable only, 7 min after it was due: not "Missed"');
+  const long = await fix(152, 0, DEP + 8 * 60 + 5);
+  check(long.live.startsWith('Missed') && long.live.includes('It was due at'), `on the way, timetable only, 8 min after: "${long.live}"`);
+  busTrip = null;
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

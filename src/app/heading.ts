@@ -98,6 +98,19 @@ function onOrientation(ev: Event) {
   redraw();
 }
 
+/** How sure (half the angle it may be off, deg) and how recent (ms before the fix it is for) the direction you go
+ *  must be to say which way a walk asked from where you are sets out (walk-reroute.ts). */
+export const WALK_COURSE = { spread: 45, ageMs: 10000 };
+/**
+ * Which way you are going (deg), as the GPS fixes say it, for a walk asked again from the fix taken at fixAt: only a
+ * direction measured from fixes, at most WALK_COURSE.ageMs before it and sure to WALK_COURSE.spread (none while you
+ * stand still: CourseTracker forgets it).
+ */
+export function walkCourse(fixAt: number): number | null {
+  const k = courses.course;
+  return k && fixAt - k.at <= WALK_COURSE.ageMs && k.at <= fixAt + 1000 && k.spread <= WALK_COURSE.spread ? k.deg : null;
+}
+
 /** A GPS fix (location.ts passes each real one, `at` when taken): where you are, and which way you go. */
 export function noteFix(ll: LngLat, acc: number, heading: number | null | undefined, speed: number | null | undefined, at: number) {
   lng = ll[0];
