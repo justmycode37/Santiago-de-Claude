@@ -118,7 +118,8 @@ railways or paths) gets a small icon: a tunnel mouth on a round badge, light or 
 
 - **Finding the ends:** the map's tiles cut tunnels into pieces. An end of one piece that lies on another (within
   3 m) joins them, and the ends left over are the portals.
-- **Left out:** tunnels shorter than 40 m (underpasses), and ends where the map's data stops at the edge of the view.
+- **Left out:** tunnels shorter than 40 m (underpasses); tunnels of minor roads shorter than 150 m (under a station,
+  the underpasses to the platforms are minor roads too); ends within 8 m of a railway track (an underpass's stairs to a platform); and ends where the map's data stops at the edge of the view.
 
 The portals are found again from the tiles the map has whenever it settles somewhere new.
 

@@ -1,15 +1,22 @@
 // ---------- Where road tunnels begin and end: a tunnel icon (docs/map-terrain.md) ----------
-// From zoom 14, each portal of a road tunnel of the base map (swisstopo's `transportation` with `brunnel: tunnel`,
-// not railways nor paths) gets a small tunnel icon, flat or tilted. The portals are the tunnels' free ends
+// From zoom 14, each portal of a road tunnel of the base map (swisstopo's `transportation` with `brunnel: tunnel`:
+// main roads, and minor roads in tunnels of 150 m or more, not the underpasses of a station; not railways nor paths)
+// gets a small tunnel icon, flat or tilted. The portals are the tunnels' free ends
 // (ghost-geometry.ts tunnelPortals), found again from the tiles the map has whenever it settles somewhere new.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { tunnelPortals } from '../ghost-geometry.ts';
+import { nearLines, tunnelPortals } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
 
 const SOURCE = 'tunnel-portals', LAYER = 'tunnel-portals';
 const ICON_ZOOM = 14;
-const NOT_ROAD = new Set(['rail', 'transit', 'cable_car', 'gondola', 'funicular', 'path', 'footway', 'trail', 'track', 'cycleway', 'steps']);
+/** Road classes whose tunnels get icons; `minor` ones only from MINOR_LENGTH (m): under a station, the underpasses
+ *  to the platforms are minor roads too. */
+const ROADS = new Set(['motorway', 'trunk', 'primary', 'secondary', 'tertiary']);
+const MINOR_LENGTH = 150;
+/** No icon this close (m) to a railway track: there it is an underpass to the platforms (whose stairs come up beside
+ *  the tracks), not a road tunnel's portal. */
+const NEAR_TRACK = 8;
 const EMPTY: GeoJSON.FeatureCollection<GeoJSON.Point> = { type: 'FeatureCollection', features: [] };
 
 let portals = EMPTY;
@@ -86,21 +93,25 @@ function update() {
     return [(m.x - anchor.x) / s, -(m.y - anchor.y) / s];
   };
   const toLngLat = (p: XY) => new maplibregl.MercatorCoordinate(anchor.x + p[0] * s, anchor.y - p[1] * s).toLngLat();
-  const pieces: XY[][] = [];
-  for (const f of map.querySourceFeatures(source, { sourceLayer: 'transportation', filter: ['==', ['get', 'brunnel'], 'tunnel'] })) {
-    if (NOT_ROAD.has(String(f.properties.class))) continue;
+  const major: XY[][] = [], minor: XY[][] = [], tracks: XY[][] = [];
+  for (const f of map.querySourceFeatures(source, { sourceLayer: 'transportation', filter: ['in', ['get', 'class'], ['literal', [...ROADS, 'minor', 'rail']]] })) {
+    const cls = String(f.properties.class), tunnel = f.properties.brunnel === 'tunnel';
+    const into = cls === 'rail' ? (tunnel ? null : tracks) : !tunnel ? null : ROADS.has(cls) ? major : minor;
+    if (!into) continue;
     const g = f.geometry;
-    for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) pieces.push(l.map(toXY));
+    for (const l of g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []) into.push(l.map(toXY));
   }
   // (where the map's data stops, at the edge of the view, a tunnel is cut, not at its portal)
   const b = map.getBounds(), padX = (b.getEast() - b.getWest()) * 0.03, padY = (b.getNorth() - b.getSouth()) * 0.03;
+  const nearTrack = nearLines(tracks, NEAR_TRACK);
   const inside = (p: XY) => {
     const ll = toLngLat(p);
-    return ll.lng > b.getWest() + padX && ll.lng < b.getEast() - padX && ll.lat > b.getSouth() + padY && ll.lat < b.getNorth() - padY;
+    return ll.lng > b.getWest() + padX && ll.lng < b.getEast() - padX && ll.lat > b.getSouth() + padY && ll.lat < b.getNorth() - padY
+      && !nearTrack(p);
   };
   portals = {
     type: 'FeatureCollection',
-    features: tunnelPortals(pieces, inside).map((p) => {
+    features: [...tunnelPortals(major, inside), ...tunnelPortals(minor, inside, MINOR_LENGTH)].map((p) => {
       const ll = toLngLat(p);
       return { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [ll.lng, ll.lat] } };
     }),

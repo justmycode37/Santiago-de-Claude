@@ -560,8 +560,8 @@ const JOIN = 3;
 const MIN_TUNNEL = 40;
 
 /** Where road tunnels begin and end: the ends of the pieces (in metres) that do not lie on another piece, of tunnels
- *  at least MIN_TUNNEL long. `portalAt`: whether an end is one to show (not where the map's data stops). */
-export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () => true): XY[] {
+ *  at least `minLength` long. `portalAt`: whether an end is one to show (not where the map's data stops). */
+export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () => true, minLength = MIN_TUNNEL): XY[] {
   const lines = pieces.filter((l) => l.length >= 2);
   const near = new SegmentIndex(lines);
   const parent = lines.map((_, i) => i);
@@ -580,7 +580,13 @@ export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () 
     for (let k = 1; k < l.length; k++) d += Math.hypot(l[k][0] - l[k - 1][0], l[k][1] - l[k - 1][1]);
     length.set(root(i), (length.get(root(i)) ?? 0) + d);
   });
-  return free.filter((f) => length.get(root(f.piece))! >= MIN_TUNNEL && portalAt(f.end)).map((f) => f.end);
+  return free.filter((f) => length.get(root(f.piece))! >= minLength && portalAt(f.end)).map((f) => f.end);
+}
+
+/** Whether a point lies within `within` metres of any of `lines`. */
+export function nearLines(lines: XY[][], within: number): (p: XY) => boolean {
+  const index = new SegmentIndex(lines.filter((l) => l.length >= 2));
+  return (p) => index.closest(p, within, -1) >= 0;
 }
 
 /** Finds the line nearest a point among many (a grid of their segments' boxes). */

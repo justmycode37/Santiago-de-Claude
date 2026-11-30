@@ -164,6 +164,7 @@ console.log('road tunnels');
   check(has(0, 0) && has(1000, 0), 'both ends of the tunnel');
   check(!p.some((q) => q[0] > 400 && q[0] < 600 && q[1] === 0), 'not where its pieces meet');
   check(!p.some((q) => q[1] === 100), 'no icons for an underpass of 30 m');
+  check(tunnelPortals([[[0, 0], [120, 0]]], undefined, 150).length === 0 && tunnelPortals([[[0, 0], [200, 0]]], undefined, 150).length === 2, 'a minor road: only a tunnel of 150 m or more');
   check(has(0, 300) && p.length === 3, `where the map's data stops it is only cut (${p.length})`);
 }
 
