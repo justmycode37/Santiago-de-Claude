@@ -135,6 +135,10 @@ pub struct PlaceRef {
     /// `/api/walk` only: the point as it is (where a station model's own paths begin), not the door of the
     /// building it lies in.
     pub exact: bool,
+    /// `/api/walk`, `from` only: which way the walker is going there (degrees, 0 = north, clockwise; a walk asked
+    /// again from where GPS has someone on the move). A way that turns back on it counts more in route choice, so
+    /// of two ways about as long the one straight on is taken (`kante_walk::Heading`). Its time is never changed.
+    pub heading: Option<f32>,
 }
 
 #[derive(Deserialize, Clone, Debug)]

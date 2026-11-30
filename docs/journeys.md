@@ -104,6 +104,23 @@ back); buses are laid onto the roads the base map draws (`src/live-lines.ts`, fr
 the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
 
+### Waiting for a ride that is late
+
+A ride whose time has passed is not "Missed" at once: trains and buses run late before the live data says so
+(`missedRide()` and `rideGone()` in `src/app/tracking.ts`, `MISSED_MS`):
+
+- **Measured gone**: the trip's `liveInfo` has a departure measured at your stop, or anything measured at a stop after
+  it. Then 90 s after it left: "Missed S1? It left at 12:04", with Replan.
+- **Not measured, and you are at its stop** (within 50 m of where it starts, or of the end of the walk to it): never
+  "Missed". The live line says "At Platform 7 · S1 due 12:04 · no departure reported yet", with no "Replan": you are
+  waiting for it, and see it come or go.
+- **Not measured, on your way there**: 3 min after the time it was due when the engine has a live forecast for it,
+  8 min when it has only the timetable, and its vehicle (placed by its times) more than 400 m on: "Missed S1? It was
+  due at 12:04", with Replan. Till then the line says it was due, not that it left.
+
+A change the next ride can no longer make says "left" only when its departure was measured, else "was due"
+(`src/app/live-line.ts`). Tested by `tools/test_walkreroute.mts` (15).
+
 ### The vehicle you are riding
 
 The vehicles on the map, the follow camera and the journey's fallback marker are placed from the live times alone.

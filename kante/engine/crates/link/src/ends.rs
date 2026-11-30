@@ -68,6 +68,9 @@ pub struct End {
     pub no_step_free_door: bool,
     /// A railway platform's registry point, often on the track itself: the walk ends on the platform, not there.
     pub on_track: bool,
+    /// A walk from here sets out this way (the walker's direction of travel, on the move): turning back on it counts
+    /// more in route choice ([`kante_walk::Heading`]). Only for the start of a walk drawn ([`walk_within`]).
+    pub heading: Option<kante_walk::Heading>,
 }
 
 /// The extra route-choice seconds of a straight line `dist_m` long onto `edge` ([`line_weight_m`]): onto a main road
@@ -497,7 +500,7 @@ pub fn walk_within(router: &WalkRouter, a: &End, b: &End, profile: &WalkProfile,
 
 fn walk_ends(router: &WalkRouter, a: &End, b: &End, profile: &WalkProfile, limit_s: Option<f32>) -> Option<Walk> {
     let (sa, sb) = (a.sources(), b.sources());
-    let best = router.route_between(&sa, &sb, profile).map(|(i, j, path, _)| walk_of(a, b, i, j, path, profile));
+    let best = router.route_between_heading(&sa, &sb, profile, a.heading.as_ref()).map(|(i, j, path, _)| walk_of(a, b, i, j, path, profile));
     let Some(limit) = limit_s else {
         // a long walk whose preferences make it feel longer than the search gives itself (four times the beeline
         // and half an hour): the quickest one, as before preferences counted
@@ -519,7 +522,7 @@ fn walk_ends(router: &WalkRouter, a: &End, b: &End, profile: &WalkProfile, limit
         let (pa, pb) = (preferred(&sa, &doubts(a)), preferred(&sb, &doubts(b)));
         for &i in &pa {
             for &j in &pb {
-                if let Some((_, _, path, gen)) = router.route_between(&sa[i..=i], &sb[j..=j], profile) {
+                if let Some((_, _, path, gen)) = router.route_between_heading(&sa[i..=i], &sb[j..=j], profile, a.heading.as_ref()) {
                     let w = walk_of(a, b, i, j, path, profile);
                     if within(&w) && pick.as_ref().is_none_or(|p| gen < p.0) {
                         pick = Some((gen, w));

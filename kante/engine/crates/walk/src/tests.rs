@@ -1845,3 +1845,88 @@ fn a_search_on_another_network_starts_afresh() {
         assert!(close(qa.cost.var_m, 76.0, 0.5) && close(qb.cost.var_m, 106.0, 0.5), "{:?} {:?}", qa.cost, qb.cost);
     }
 }
+
+#[test]
+fn a_walk_set_out_one_way_goes_on_rather_than_turning_back() {
+    // A block, 60 m by 100 m. The walker is half way up its west side (0, 50); the target is on its east side, y m
+    // up. Back round the south-west corner is 50 + 60 + y m; on round the north-west corner 50 + 60 + (100 - y) m.
+    // Answers: whether the walk goes round the north-west corner, and its metres.
+    let walk = |y: f32, heading: Option<f32>| {
+        let mut b = Gb::new();
+        let (j, k, a, ne) = (b.node(0.0, 0.0), b.node(0.0, 100.0), b.node(60.0, 0.0), b.node(60.0, 100.0));
+        let west = b.edge(j, k, EdgeKind::Footway);
+        b.edge(j, a, EdgeKind::Footway);
+        b.edge(k, ne, EdgeKind::Footway);
+        let east = b.edge(a, ne, EdgeKind::Footway);
+        let r = b.build();
+        let (s, t) = (on(west, 0.5, &r), on(east, y / 100.0, &r));
+        let h = heading.map(|deg| Heading { at: pt(0.0, 50.0), deg });
+        let (_, _, p, _) = r.route_between_heading(&[(s, 0.0, 0.0)], &[(t, 0.0, 0.0)], &NORMAL, h.as_ref()).unwrap();
+        let corner = r.graph().nodes[k as usize];
+        (p.geometry.iter().any(|q| q.dist_m(&corner) < 1.0), p.dist_m.round())
+    };
+    // back is 20 m shorter: taken without a heading, and by a walker going south
+    assert_eq!(walk(40.0, None), (false, 150.0));
+    assert_eq!(walk(40.0, Some(180.0)), (false, 150.0));
+    // a walker going north goes on round the other corner; also heading a little off north (GPS)
+    assert_eq!(walk(40.0, Some(0.0)), (true, 170.0));
+    assert_eq!(walk(40.0, Some(25.0)), (true, 170.0));
+    // walking east, across the way: neither way turns back
+    assert_eq!(walk(40.0, Some(90.0)), (false, 150.0));
+    // back is 90 m shorter: worth turning round for
+    assert_eq!(walk(5.0, Some(0.0)), (false, 115.0));
+    // the quickest walk never minds the heading
+    let mut b = Gb::new();
+    let (j, k, a, ne) = (b.node(0.0, 0.0), b.node(0.0, 100.0), b.node(60.0, 0.0), b.node(60.0, 100.0));
+    let west = b.edge(j, k, EdgeKind::Footway);
+    b.edge(j, a, EdgeKind::Footway);
+    b.edge(k, ne, EdgeKind::Footway);
+    let east = b.edge(a, ne, EdgeKind::Footway);
+    let r = b.build();
+    let (s, t) = (on(west, 0.5, &r), on(east, 0.4, &r));
+    assert_eq!(r.quickest_between(&[(s, 0.0, 0.0)], &[(t, 0.0, 0.0)], &NORMAL).unwrap().2.dist_m.round(), 150.0);
+}
+
+#[test]
+fn turning_back_onto_the_same_way_counts_too() {
+    // One straight way, the walker in the middle going north, the target 40 m behind them on it: still the walk back
+    // (there is no other), only dearer in route choice. 20 m behind, still about them: not dearer.
+    let mut b = Gb::new();
+    let (s0, s1) = (b.node(0.0, 0.0), b.node(0.0, 100.0));
+    let way = b.edge(s0, s1, EdgeKind::Footway);
+    let r = b.build();
+    let h = Heading { at: pt(0.0, 50.0), deg: 0.0 };
+    let s = on(way, 0.5, &r);
+    let gens = |frac: f32| {
+        let t = on(way, frac, &r);
+        let (_, _, p, gen) = r.route_between_heading(&[(s, 0.0, 0.0)], &[(t, 0.0, 0.0)], &NORMAL, Some(&h)).unwrap();
+        let (_, _, _, plain) = r.route_between(&[(s, 0.0, 0.0)], &[(t, 0.0, 0.0)], &NORMAL).unwrap();
+        (p.dist_m.round(), gen - plain)
+    };
+    let (m, extra) = gens(0.1);
+    assert_eq!(m, 40.0);
+    assert!(close(extra, TURN_BACK_S, 0.5), "{extra}");
+    let (m, extra) = gens(0.3);
+    assert_eq!(m, 20.0);
+    assert!(close(extra, 0.0, 0.01), "{extra}");
+    // ahead on it: nothing either
+    assert!(close(gens(0.9).1, 0.0, 0.01));
+}
+
+#[test]
+fn which_way_a_bending_street_sets_out_is_where_it_goes_at_first() {
+    // The walker is 50 m up a street that goes on north, east and then back south to K (220 m in all); behind them it
+    // starts at J, from where another way leads to K, 65 m. On round the bend is 170 m, back 115 m: 55 m more, within
+    // what turning back costs. The street's far end K lies behind the walker, but the street sets out north: going on.
+    let mut b = Gb::new();
+    let (j, k) = (b.node(0.0, 0.0), b.node(40.0, 20.0));
+    let bend = b.edge_via(j, k, EdgeKind::Footway, &[(0.0, 100.0), (40.0, 100.0)]);
+    let short = b.edge_via(j, k, EdgeKind::Footway, &[(20.0, -15.0)]);
+    let r = b.build();
+    let s = r.snap_at(bend, 50.0 / 220.0);
+    let t = r.snap_at(short, 1.0);
+    let walk = |h: Option<Heading>| r.route_between_heading(&[(s, 0.0, 0.0)], &[(t, 0.0, 0.0)], &NORMAL, h.as_ref()).unwrap().2.dist_m.round();
+    assert_eq!(walk(None), 115.0);
+    assert_eq!(walk(Some(Heading { at: pt(0.0, 50.0), deg: 0.0 })), 170.0);
+    assert_eq!(walk(Some(Heading { at: pt(0.0, 50.0), deg: 180.0 })), 115.0);
+}

@@ -310,7 +310,9 @@ type KanteRoutingOptions = KantePlanOptions & Required<Pick<KantePlanOptions, 'w
 /** A place by the engine's id, or by coordinate. */
 /** `quay` (/api/walk only): a boarding point by its id, walked from or to on its own platform and floor; `exact`
  *  (/api/walk only): the point as it is, not the door of the building it lies in. An older engine ignores both. */
-type KantePlaceRef = { id?: string; lat?: number; lon?: number; name?: string; quay?: string; exact?: boolean };
+/** heading (`/api/walk`, `from` only): which way the walker is going there (deg, 0 = north, clockwise); a way back
+ *  the way they came counts more in the engine's route choice (its time does not change). */
+type KantePlaceRef = { id?: string; lat?: number; lon?: number; name?: string; quay?: string; exact?: boolean; heading?: number };
 type KantePlanRequest = {
   from?: KantePlaceRef;
   to: KantePlaceRef;

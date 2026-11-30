@@ -1040,7 +1040,11 @@ impl App {
             };
             Ok(WalkEnd { name: p.place.name.clone(), pos: p.pos, stop: None, end })
         };
-        let (ea, eb) = (end(&req.from)?, end(&req.to)?);
+        let (mut ea, eb) = (end(&req.from)?, end(&req.to)?);
+        // on the move: the walk sets out the way the walker is going (a point, not a boarding point)
+        if let (Some(deg), None) = (req.from.heading.filter(|d| d.is_finite()), ea.stop) {
+            ea.end.heading = Some(kante_walk::Heading { at: ea.pos, deg: deg.rem_euclid(360.0) });
+        }
         let limit = req.limit_s.filter(|l| l.is_finite() && *l >= 0.0);
         // a change asked again (after a live platform change or a delay), with the time there is for it: walked and
         // timed as a journey's change is (change_walk): by its footpath when there is one between the two, else each

@@ -2,7 +2,7 @@
 import { gpsOn } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName } from './journey-steps.ts';
-import { journeyProgress, stopKms, tripLayout } from './tracking.ts';
+import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
 import { fmtDist, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
@@ -13,6 +13,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { KanteRunOrWait } from '../live.ts';
 import type { JourneyChangeStep, JourneyRideStep } from './journey-steps.ts';
+import type { JourneyRide } from '../engine-journey.ts';
 
 // ---------------------------------------------------------------- the live line in the sheet's header
 
@@ -37,8 +38,10 @@ function boardName(r: JourneyRideStep) {
   const num = splitPlatform(raw === '–' ? '' : raw).num || (edge && edge.ref) || '';
   return num ? `${platformWord(r.s.line)} ${num}` : stopName(r.s.from);
 }
-const leaves = (t: number, now: number) => {
+// r: the ride, when it has only "left" once that was measured (rideGone()): before, it was due, and may just be late
+const leaves = (t: number, now: number, r?: JourneyRide) => {
   const m = Math.round((t - now) / 60000);
+  if (m < 0 && r && rideGone(r) !== 'measured') return `due ${fmtTime(t)} · no departure reported yet`;
   return m > 0 ? `in ${m} min` : m === 0 ? 'leaving now' : `left ${-m} min ago`;
 };
 const lateTag = (m: number) => (m > 0 ? kDelay(m) : '');
@@ -71,7 +74,9 @@ export function liveParts(now: number): LiveLine | null {
   if (t && t.off) return { kind: 'off', parts: [`Off the route · ${fmtDist(t.d)} away`], replan: true };
   if (t && t.missed) {
     const r = t.missed;
-    return { kind: 'off', parts: ['Missed ', kBadge(r.s.line), `? It left at ${fmtTime(r.t0)}`], replan: true };
+    // (left: measured; else it has not come for long after it was due)
+    const gone = rideGone(r.s) === 'measured';
+    return { kind: 'off', parts: ['Missed ', kBadge(r.s.line), gone ? `? It left at ${fmtTime(r.t0)}` : `? It was due at ${fmtTime(r.t0)}`], replan: true };
   }
   const cancelled = journey.steps.find((st) => st.type === 'ride' && st.s.legs.some((_, n) => rideTrip(st.s, n, true)?.cancelled)
     && (!t || journey.steps.indexOf(st) >= t.i) && now < st.t1!) as JourneyRideStep | undefined;
@@ -81,15 +86,17 @@ export function liveParts(now: number): LiveLine | null {
   const broken = brokenChange(now, t ? t.i + (walking ? 1 : 0) : 0);
   if (broken) {
     const dep = liveMs(broken.next.from, 'dep')!;
-    return { kind: 'off', replan: true, parts: [`Not enough time to change at ${stopName(broken.next.from)} · `, kBadge(broken.next.line), ` ${dep <= now ? 'left' : 'leaves'} ${fmtTime(dep)}`] };
+    const gone = dep <= now && rideGone(broken.next) === 'measured';
+    return { kind: 'off', replan: true, parts: [`Not enough time to change at ${stopName(broken.next.from)} · `, kBadge(broken.next.line), ` ${gone ? 'left' : dep <= now ? 'was due' : 'leaves'} ${fmtTime(dep)}`] };
   }
   if (t) {
     const st = journey.steps[t.i], lay = tripLayout(), left = Math.max(0, lay.lens[t.i] - t.kmIn) * 1000; // from where you are (on a guessed stretch too)
     if (t.arrived) return { kind: 'gps', parts: ['You have arrived'] };
     if (st.type === 'ride') {
       const j = st.s.line;
-      if (now < st.t0! && t.kmIn < 0.05) {
-        return { kind: 'gps', parts: [`At ${boardName(st)} · `, kBadge(j), ` ${leaves(st.t0!, now)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
+      // waiting for it: also past its time while it is not measured gone (late without the live data saying so)
+      if (t.kmIn < 0.05 && (now < st.t0! || rideGone(st.s) !== 'measured')) {
+        return { kind: 'gps', parts: [`At ${boardName(st)} · `, kBadge(j), ` ${leaves(st.t0!, now, st.s)}`, lateTag(lateMin(st.s.from, 'dep')), platChange(st)] };
       }
       // where to get off, how many stops it is, and when; once it is the next stop (or here) that is all it says
       const n = stopKms(st).filter((k) => k > t.kmIn + 0.03).length;
@@ -104,7 +111,7 @@ export function liveParts(now: number): LiveLine | null {
     const where = left < 30 ? `At ${board} ·` : `${fmtDist(left)} to ${board} ·`;
     const hr = left >= 30 ? hurry(left, r, now, st.reroute && st.reroute.sPerM) : null;
     return { kind: 'gps', rest: hr ? hr.text : '', restLevel: hr && hr.level,
-      parts: [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
+      parts: [h('span', 'live-lead', where, kBadge(r.s.line)), ` ${leaves(r.t0!, now, r.s)}`, lateTag(lateMin(r.s.from, 'dep')), platChange(r)] };
   }
   // no GPS: from the live timetable
   const ride = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!);
