@@ -59,6 +59,9 @@ The outside leads; the inside is quieter. Every outline is drawn like a blueprin
 
 The glass faces and plates are filled from the same smoothed outline.
 
+On the light map it is drawn in black ink (near-black outlines, grey glass, softer greys under ground); on the dark
+map in pale blue light.
+
 - **Outside**, from the best source there is, in this order (a lower one is left out where a higher one already
   stands):
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
@@ -83,7 +86,7 @@ The glass faces and plates are filled from the same smoothed outline.
     cadastral survey's).
   - **Connections:** stairs, escalators, ramps and lifts, as lines between the floors.
   - **Columns:** the columns that carry the halls and decks, from the cadastral survey (modelled stations).
-- **Glass ground:** over floors under ground, the ground is frosted (lavender on the light map, blue-grey on the dark
+- **Glass ground:** over floors under ground, the ground is frosted (white on the light map, blue-grey on the dark
   one), following their shape with an 8 m soft edge.
 - **Which stations:** the four train stations nearest the middle of the map. The ten modelled stations use
   `stations3d/<key>.solid.js` with their model, and every other station uses its generated layout
