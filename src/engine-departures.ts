@@ -100,7 +100,7 @@ function toBoard(st: KanteBoardStop, data: KanteDeparturesResponse): BoardDepart
       // Bus and tram lines keep their name ("101", "M80").
       const road = line.mode === 'bus' || line.mode === 'tram';
       const rest = !road && cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
-      const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '' };
+      const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '', to: d.headsign || '' };
       // whole minutes late, rounded down so that planned time + delay is the time shown
       const late = d.live && d.delayS != null ? Math.max(0, Math.floor(d.delayS / 60)) : 0;
       return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [] };

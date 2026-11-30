@@ -43,6 +43,15 @@ check(hue(bus('Autolinee FART', '3').bg) === 'yellow', `Locarno's bus 3 is yello
 check(bus('STI Bus AG', '1') !== bus('Nobody AG', '1') && bus('Bus und Service AG (Chur)', '3') !== bus('Nobody AG', '1'), 'Thun and Chur have colours');
 check(bus(BERN, 'M71').fg !== '#FFFFFF' && bus(BERN, 'M71').fg !== '#14161A', `a Moonliner has its own dark text on pale yellow (${bus(BERN, 'M71').bg}, ${bus(BERN, 'M71').fg})`);
 
+console.log('lines an operator runs under one number');
+const SBB = 'Schweizerische Bundesbahnen SBB';
+const s3 = (to?: string) => lineColorOf(SBB, ['S3', '3'], 'plain', to);
+check(s3('Wetzikon ZH') !== s3('Laufen') && s3('Laufen') !== s3('Brunnen') && s3('Brunnen') !== s3('Wetzikon ZH'), `the S3 of Zürich, of Basel and of Luzern each have their colour (${s3('Wetzikon ZH').bg}, ${s3('Laufen').bg}, ${s3('Brunnen').bg})`);
+check(s3('Wetzikon ZH') === s3('Bülach') && s3('Laufen') === s3('Olten'), 'both ways of a line are the same line');
+check(hue(s3().bg) === 'grey' && hue(s3('Nowhere').bg) === 'grey', 'a ride that does not say where it goes, or goes where none of them does, has none');
+check(s3('Nowhere | Laufen') === s3('Laufen'), 'a train that divides is known by either of its ends');
+check(lineColorOf(BERN, ['T9', '9'], 'plain', 'Wabern, Tram-Endstation') === tram(BERN, '9'), 'where it goes changes nothing for a line that is the only one of its number');
+
 console.log('lines without one');
 const plain = lineColorOf('Nobody AG', ['B1', '1'], 'plain'), sbb = lineColorOf('Schweizerische Bundesbahnen SBB', [], 'sbb');
 check(hue(plain.bg) === 'grey', `an unknown line is grey (${plain.bg})`);
@@ -53,9 +62,14 @@ check(lineColorOf(null, ['9'], 'plain') === plain && lineColorOf('', [], 'plain'
 console.log('every colour can be read and seen');
 const NIGHT = '#16191E';
 const all = new Set<string>();
-for (const of of Object.values(LINE_COLOR_DATA)) for (const v of Object.values(of)) all.add(v);
+let places = 0;
+for (const of of Object.values(LINE_COLOR_DATA)) for (const v of Object.values(of)) {
+  // "COLOUR@place;place|COLOUR@…": the lines of a number, each with where it goes
+  for (const line of v.split('|')) { const [colour, to] = line.split('@'); all.add(colour); if (line.includes('@')) places += to ? to.split(';').filter(Boolean).length : -1e9; }
+}
 check(all.size > 200, `the table has colours (${all.size} different ones, ${Object.keys(LINE_COLOR_DATA).length} operators)`);
 check([...all].every((v) => /^[0-9A-F]{6}( [0-9A-F]{6})?$/.test(v)), 'each is "RRGGBB" or "RRGGBB TTTTTT"');
+check(places > 0, `each line of a number with several goes somewhere (${places} places)`);
 check(Object.keys(LINE_COLOR_DATA).every((op) => op === op.toLowerCase().trim()), 'operators are in lower case');
 const colours = [...all].map((v) => { const [bg, text] = v.split(' '); return colorsOf('#' + bg, text ? '#' + text : null); });
 colours.push(colorsOf('#FFFFFF'), colorsOf('#000000'), colorsOf('#FFFF00'), colorsOf('#16191E'), plain, sbb);

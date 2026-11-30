@@ -19,8 +19,11 @@ import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 /** How a line runs, as far as its timetable category tells (modeOf()). */
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-/** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. */
-export interface LineLike { category?: string | null; number?: string | null; operator?: string | null }
+/**
+ * What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
+ * goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel).
+ */
+export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
 export type { LineColor };
 /**
  * One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
@@ -174,13 +177,13 @@ const lineColors = new Map<string, LineColor>();
 /** The colour a line is known by (src/line-colors.ts): its own by operator and number, else the one of its kind. */
 export function lineColor(j: LineLike): LineColor {
   const cat = (j.category || '').toUpperCase(), num = String(j.number || '');
-  const key = `${j.operator || ''}|${cat}|${num}`;
+  const key = `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
   let c = lineColors.get(key);
   if (!c) {
     const train = modeOf(cat) === 'train', numbered = /[A-Za-z0-9]/.test(num);
     const long = train && LONG_DISTANCE.test(cat);
     // the timetable's own name of the line is the number ("9"), or the category with it ("S7")
-    c = lineColorOf(j.operator, long || !numbered ? [] : [cat + num, num], long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain');
+    c = lineColorOf(j.operator, long || !numbered ? [] : [cat + num, num], long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain', j.to);
     lineColors.set(key, c);
   }
   return c;

@@ -151,11 +151,12 @@ function runOrWait(leftS: number, walkS: number): KanteRunOrWait {
 }
 
 // ---- Vehicles on the map ----
-// The engine's line ({ name: "IR15", category: "IR", operator }) as the journey object the app colours lines by
-function journeyLike(line: Partial<KanteLine> | null | undefined) {
+// The engine's line ({ name: "IR15", category: "IR", operator }) as the journey object the app colours lines by;
+// `to`: where the vehicle or trip goes (its headsign), which tells an operator's lines of one number apart
+function journeyLike(line: Partial<KanteLine> | null | undefined, to?: string | null) {
   const l = line || {}, cat = String(l.category || ''), name = String(l.name || '');
   const num = cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
-  return { category: cat, number: num || name, operator: l.operator || '', name };
+  return { category: cat, number: num || name, operator: l.operator || '', name, to: to || '' };
 }
 // ---- The way a vehicle takes between two stops (the engine's `hopPath`): Google's encoded polyline, decoded once ----
 interface HopLine { pts: LngLat[]; cum: number[] }
