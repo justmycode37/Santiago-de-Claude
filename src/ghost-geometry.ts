@@ -787,3 +787,54 @@ function simplifyRing(r: XY[], tol: number): XY[] {
   }
   return s.length >= 3 ? s : r;
 }
+
+// ---------------------------------------------------------------- the walk's slopes
+
+/** A change of level is drawn as a slope this many metres long for each metre up or down (a stair's 1:2), centred on
+ *  where the walk changes level; a lift (the walk standing still) goes straight up or down. */
+const RUN = 2;
+
+/** The walk's points (x, y metres), with the height each should be drawn at: where it changes level, the change is
+ *  spread over a slope of RUN metres a metre, along the walk on either side of where it happens, moved inwards where
+ *  the walk begins or ends too soon for it (new points are put in where each slope begins and ends). `lift(i)`: the
+ *  change between points i − 1 and i is a lift: straight up or down. */
+export function sloped(xy: number[][], z: number[], lift: (i: number) => boolean = () => false): number[][] {
+  // distance along the walk to each point
+  const along = [0];
+  for (let i = 1; i < xy.length; i++) along.push(along[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+  const total = along[along.length - 1];
+  // each change: where it happens (the middle of the piece over which the levels differ), and from and to which height
+  const changes: { at: number; from: number; to: number; half: number }[] = [];
+  for (let i = 1; i < xy.length; i++) {
+    const dz = z[i] - z[i - 1];
+    if (!dz) continue;
+    const len = along[i] - along[i - 1];
+    // drawn as a slope already (the engine's stair points): keep it; else spread it out
+    // a lift: straight down or up; drawn as a slope already (the engine's stair points): kept; else spread out, within
+    // the walk
+    const half = lift(i) ? 0.05 : Math.min(total / 2, len >= Math.abs(dz) * RUN * 0.8 ? len / 2 : Math.abs(dz) * RUN / 2);
+    const at = Math.min(Math.max((along[i] + along[i - 1]) / 2, half), total - half);
+    changes.push({ at, from: z[i - 1], to: z[i], half });
+  }
+  if (!changes.length) return xy.map((p, i) => [p[0], p[1], z[i]]);
+  // the height at a distance along the walk: the start's, then each change as a ramp over its slope
+  const height = (d: number) => {
+    let h = z[0];
+    for (const c of changes) {
+      const a = c.at - c.half, b = c.at + c.half;
+      if (d >= b) h += c.to - c.from;
+      else if (d > a) h += (c.to - c.from) * (d - a) / (b - a);
+    }
+    return h;
+  };
+  // the walk's own points, and where each slope begins and ends
+  const ds = new Set(along);
+  for (const c of changes) for (const d of [c.at - c.half, c.at + c.half]) if (d > 0 && d < total) ds.add(d);
+  const sorted = [...ds].sort((a, b) => a - b);
+  return sorted.map((d) => {
+    let k = 1;
+    while (k < along.length - 1 && along[k] < d) k++;
+    const seg = along[k] - along[k - 1], f = seg ? (d - along[k - 1]) / seg : 0;
+    return [xy[k - 1][0] + (xy[k][0] - xy[k - 1][0]) * f, xy[k - 1][1] + (xy[k][1] - xy[k - 1][1]) * f, height(d)];
+  });
+}

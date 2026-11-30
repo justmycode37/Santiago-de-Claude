@@ -2,20 +2,19 @@
 // Flat, the map draws a walk through a station as it always has: dashed where it goes under ground, shaded by depth
 // (journey-map.ts). Tilted, the stretches that leave the street (an underpass, the platforms of an underground
 // station, a footbridge, a deck) are drawn in 3D at the height of their floors, as the station's model has them, with
-// the stairs and lifts between as the line going down or up. It is drawn over everything (it is the way to go),
+// the stairs and lifts between as slopes of the walk going down or up (sloped()). It is drawn over everything (it is the way to go),
 // under ground in a deeper amber. journey-map.ts puts its flat way of showing them away meanwhile.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { journey } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { setDrawable } from './ghost-layer.ts';
-import { KIND, MeshBuilder } from '../ghost-geometry.ts';
+import { KIND, MeshBuilder, sloped } from '../ghost-geometry.ts';
 
 /** A floor's height (m over the street) where no station model gives it: a storey. */
 const STOREY = 4.5;
 /** The walk is drawn this far (m) over the floor it is on, so that it is not lost in it. */
 const LIFT = 0.4;
-
 /** The height (m over the station's street level) of a level (fractional on stairs), by the model's table of floors. */
 function levelZ(level: number, model: StationModel | undefined): number {
   const table = model?.levels;
@@ -57,12 +56,17 @@ function build() {
         to = Math.min(l.length - 1, to + 1);
         const origin = levels[from] ? l[to] : l[from];
         const anchor = maplibregl.MercatorCoordinate.fromLngLat(origin), s = anchor.meterInMercatorCoordinateUnits();
-        const pts: number[][] = [], under: boolean[] = [];
+        const xy: number[][] = [], zs: number[] = [];
         for (let j = from; j <= to; j++) {
           const m = maplibregl.MercatorCoordinate.fromLngLat(l[j]);
-          pts.push([(m.x - anchor.x) / s, -(m.y - anchor.y) / s, levelZ(levels[j], model) + LIFT]);
-          if (j < to) under.push(Math.min(levels[j], levels[j + 1]) < 0);
+          xy.push([(m.x - anchor.x) / s, -(m.y - anchor.y) / s]);
+          zs.push(levelZ(levels[j], model) + LIFT);
         }
+        // a change of level as a slope; a piece is under ground where it is below the street (by more than the lift)
+        const lifts = (st.floors ?? []).filter((f) => f.connector === 'lift').map((f) => f.at);
+        const at = (q: LngLat) => lifts.some((p) => Math.abs(p[0] - q[0]) < 1e-6 && Math.abs(p[1] - q[1]) < 1e-6);
+        const pts = sloped(xy, zs, (j) => at(l[from + j]) || at(l[from + j - 1]));
+        const under = pts.slice(1).map((q, k) => Math.min(q[2], pts[k][2]) < LIFT - 0.5);
         stretches.push({ origin, pts, under });
         i = to;
       }

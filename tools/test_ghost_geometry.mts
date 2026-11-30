@@ -4,7 +4,7 @@
 //
 //   node tools/test_ghost_geometry.mts
 import { readFileSync } from 'node:fs';
-import { KIND, floorShapes, smoothRing, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
+import { KIND, floorShapes, sloped, smoothRing, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -176,6 +176,26 @@ console.log('road tunnels');
   check(!p.some((q) => q[1] === 100), 'no icons for an underpass of 30 m');
   check(tunnelPortals([[[0, 0], [120, 0]]], undefined, 150).length === 0 && tunnelPortals([[[0, 0], [200, 0]]], undefined, 150).length === 2, 'a minor road: only a tunnel of 150 m or more');
   check(has(0, 300) && p.length === 3, `where the map's data stops it is only cut (${p.length})`);
+}
+
+console.log('the walk’s slopes');
+{
+  // along x, 0 to 40 m; at 20 m it goes 5 m down (the engine gives one point on each level, a metre apart)
+  const pts = sloped([[0, 0], [19.5, 0], [20.5, 0], [40, 0]], [0, 0, -5, -5]);
+  const at = (x: number) => { for (let i = 1; i < pts.length; i++) if (pts[i][0] >= x) { const f = (x - pts[i - 1][0]) / (pts[i][0] - pts[i - 1][0]); return pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * f; } return pts[pts.length - 1][2]; };
+  check(Math.abs(at(20) + 2.5) < 1e-6, `half way down in the middle of the change (${at(20).toFixed(2)} m)`);
+  check(at(14) === 0 && at(26) === -5, 'a slope of 10 m for 5 m down (1:2), level before and after it');
+  check(Math.abs(at(17.5) + 1.25) < 1e-6, `evenly down it (${at(17.5).toFixed(2)} m at a quarter)`);
+  const lift = sloped([[0, 0], [10, 0], [10, 0], [20, 0]], [0, 0, -8, -8], (i) => i === 2);
+  let steep = 0;
+  for (let i = 1; i < lift.length; i++) { const run = Math.abs(lift[i][0] - lift[i - 1][0]), drop = Math.abs(lift[i][2] - lift[i - 1][2]); if (drop) steep = Math.max(steep, drop / Math.max(run, 1e-9)); }
+  check(steep > 50 && lift[lift.length - 1][2] === -8, `a lift (no way along) goes straight down (${steep.toFixed(0)}:1)`);
+  // stairs at the very end of the walk, their two points nearly at one spot: the slope comes before it, not past it
+  const end = sloped([[0, 0], [40, 0], [40.02, 0]], [-4, -4, 0]);
+  const foot = end.find((p) => p[0] > 1 && p[0] < 39)!;
+  check(end[end.length - 1][2] === 0 && !!foot && Math.abs(foot[0] - 32.02) < 0.01 && foot[2] === -4, `stairs at the end slope up over its last 8 m (from ${foot?.[0].toFixed(2)} m)`);
+  const stair = sloped([[0, 0], [10, 0], [30, 0]], [0, 0, -5]);
+  check(stair.length === 3, 'a change the engine already drew as a long slope stays as it is');
 }
 
 console.log('the modelled stations');
