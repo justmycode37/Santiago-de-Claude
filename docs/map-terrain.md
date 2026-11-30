@@ -42,7 +42,7 @@ all of them:
 
 Lines are quads of constant screen width with a soft edge. The pieces of a path carry their neighbours (the point
 before and after), and the shader mitres each join, so an outline is one continuous stroke, without a seam or a dot
-where its points are. Faces are glass, lit by where they face: light from the
+where its points are. Faces are glass, drawn as one pane: they go into a buffer of their own first, where each pixel keeps only its strongest face (blending by MAX), and that buffer is laid over the map once, so overlapping walls and roofs don't add up to a dark mass. They are lit by where they face: light from the
 north-north-west, 50° up, either side alike, so sides facing the light are brighter and clearer and a building reads
 as a shape. Nothing is depth tested, so the underground shows through the ground. Each kind fades in over its own
 tilt range (the outside first, the floors from 14°), and each station over the first zoom level from 14.3.

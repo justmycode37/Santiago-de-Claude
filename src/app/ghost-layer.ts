@@ -38,7 +38,7 @@ export function setDrawable(id: string, d: Drawable | null) {
 // The outside leads: a strong outline, glass faces lit by where they face, finer corners and ridges. The inside is
 // quieter and comes later in the tilt: the floors, then what joins them, then the floor plan and the columns.
 /** Lines' widths on the screen (CSS px); faces have none. */
-const WIDTH = [2.2, 1.1, 0, 0, 0, 1.2, 0.8, 1.3, 0.8];
+const WIDTH = [2.2, 1.1, 0, 0, 0, 0.9, 0.8, 1.6, 0.8];
 /** The tilts (degrees) over which each kind fades in. */
 const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20], [24, 42], [18, 36], [26, 44]];
 type Rgba = [number, number, number, number];
@@ -47,11 +47,11 @@ const LOOKS: Record<'light' | 'dark', Look> = {
   // on the light map, black ink: near-black outlines, grey glass (lighter where it catches the light); what lies
   // under ground in softer greys, seen through white frosted ground
   light: {
-    above: [[16, 16, 20, 0.95], [40, 40, 48, 0.5], [20, 20, 26, 0.15], [20, 20, 26, 0.19], [30, 30, 40, 0.08], [18, 18, 24, 0.68],
+    above: [[16, 16, 20, 0.95], [40, 40, 48, 0.5], [20, 20, 26, 0.12], [20, 20, 26, 0.16], [30, 30, 40, 0.08], [18, 18, 24, 0.52],
       [45, 45, 55, 0.42], [28, 28, 36, 0.62], [40, 40, 50, 0.46]],
     under: [[70, 70, 84, 0.82], [80, 80, 95, 0.55], [60, 60, 75, 0.1], [60, 60, 75, 0.12], [70, 70, 88, 0.1], [70, 70, 84, 0.5],
       [88, 88, 102, 0.38], [60, 60, 75, 0.55], [80, 80, 95, 0.4]],
-    veil: [255, 255, 255, 0.55],
+    veil: [255, 255, 255, 0.45],
   },
   dark: {
     above: [[200, 235, 255, 0.92], [150, 195, 255, 0.4], [150, 200, 255, 0.17], [150, 200, 255, 0.2], [150, 190, 255, 0.06], [190, 228, 255, 0.55],
@@ -108,7 +108,9 @@ void main() {
   vec2 dOther = length(other) > 1e-3 ? normalize(other) : dir;
   vec2 tangent = normalize(dOther + dir + vec2(1e-6, 0.0));
   vec2 normal = vec2(-tangent.y, tangent.x);
-  float mitre = 1.0 / max(dot(normal, vec2(-dir.y, dir.x)), 0.35);
+  float mitre = 1.0 / max(dot(normal, vec2(-dir.y, dir.x)), 1e-3);
+  // a join sharper than about 60° would make a long spike: there the lines just meet square
+  if (mitre > 2.0) { normal = vec2(-dir.y, dir.x); mitre = 1.0; }
   int k = int(a_kind + 0.5);
   float half_w = 0.5 * u_width[k] * u_px, total = half_w + GLOW * u_px;
   vec4 c = atA ? ca : cb;
@@ -150,7 +152,25 @@ const FILL_FS = `#version 300 es
 precision mediump float;
 in vec4 v_color;
 out vec4 fragColor;
-void main() { fragColor = vec4(v_color.rgb * v_color.a, v_color.a); }`;
+// (not premultiplied: the faces go into the glass buffer, where the strongest of them wins, see drawGlass)
+void main() { fragColor = v_color; }`;
+// The glass buffer laid over the map once
+const GLASS_VS = `#version 300 es
+out vec2 v_uv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); // one triangle over the whole screen
+  v_uv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+const GLASS_FS = `#version 300 es
+precision mediump float;
+uniform sampler2D u_glass;
+in vec2 v_uv;
+out vec4 fragColor;
+void main() {
+  vec4 c = texture(u_glass, v_uv);
+  fragColor = vec4(c.rgb * c.a, c.a);
+}`;
 const VEIL_VS = `#version 300 es
 precision highp float;
 uniform mat4 u_matrix;
@@ -175,7 +195,25 @@ void main() {
 
 type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 let gl: WebGL2RenderingContext | null = null;
-let lineProg: Program | null = null, fillProg: Program | null = null, veilProg: Program | null = null;
+let lineProg: Program | null = null, fillProg: Program | null = null, veilProg: Program | null = null, glassProg: Program | null = null;
+// The glass faces are drawn into a buffer of their own first, keeping per pixel only the strongest face (blending
+// by MAX), and that is laid over the map once: overlapping walls and roofs stay one pane of glass instead of adding up
+// to a dark mass.
+let glass: { fbo: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null;
+function glassBuffer(g: WebGL2RenderingContext) {
+  const w = g.drawingBufferWidth, h = g.drawingBufferHeight;
+  if (glass && glass.w === w && glass.h === h) return glass;
+  if (glass) { g.deleteFramebuffer(glass.fbo); g.deleteTexture(glass.tex); }
+  const tex = g.createTexture()!;
+  g.bindTexture(g.TEXTURE_2D, tex);
+  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+  for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.NEAREST], [g.TEXTURE_MAG_FILTER, g.NEAREST], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+  const fbo = g.createFramebuffer()!;
+  g.bindFramebuffer(g.FRAMEBUFFER, fbo);
+  g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex, 0);
+  glass = { fbo, tex, w, h };
+  return glass;
+}
 let corners: WebGLBuffer | null = null;
 
 function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
@@ -266,18 +304,21 @@ const layer: maplibregl.CustomLayerInterface = {
     lineProg = program(g, LINE_VS, LINE_FS, [...common, 'u_half', 'u_px', 'u_width']);
     fillProg = program(g, FILL_VS, FILL_FS, common);
     veilProg = program(g, VEIL_VS, VEIL_FS, ['u_matrix', 'u_near', 'u_color']);
+    glassProg = program(g, GLASS_VS, GLASS_FS, ['u_glass']);
     corners = g.createBuffer();
     g.bindBuffer(g.ARRAY_BUFFER, corners);
     g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
   },
   onRemove() {
     for (const d of held.values()) free(d);
-    if (gl) for (const p of [lineProg, fillProg, veilProg]) if (p) gl.deleteProgram(p.p);
+    if (gl) for (const p of [lineProg, fillProg, veilProg, glassProg]) if (p) gl.deleteProgram(p.p);
+    if (gl && glass) { gl.deleteFramebuffer(glass.fbo); gl.deleteTexture(glass.tex); }
+    glass = null; glassProg = null;
     if (gl) gl.deleteBuffer(corners);
     gl = null; lineProg = fillProg = veilProg = null; corners = null;
   },
   render(g, args) {
-    if (!lineProg || !fillProg || !veilProg || !held.size) return;
+    if (!lineProg || !fillProg || !veilProg || !glassProg || !held.size) return;
     // on the GPU as soon as they come, also while the map is flat: a tilt then only draws
     for (const d of held.values()) d.gpu ||= upload(g, d);
     const pitch = map.getPitch(), zoom = map.getZoom();
@@ -295,32 +336,58 @@ const layer: maplibregl.CustomLayerInterface = {
     if (!shown.length) return;
     g.disable(g.DEPTH_TEST);
     g.disable(g.CULL_FACE);
+    g.disable(g.STENCIL_TEST);
+    g.disable(g.SCISSOR_TEST);
+    g.colorMask(true, true, true, true);
     g.enable(g.BLEND);
     g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
+    const uniforms = (prog: Program, matrix: Float32Array, alpha: number, colors: number[]) => {
+      g.useProgram(prog.p);
+      g.uniformMatrix4fv(prog.u.u_matrix, false, matrix);
+      g.uniform1f(prog.u.u_near, args.nearZ);
+      g.uniform4fv(prog.u.u_color, colors);
+      g.uniform1fv(prog.u.u_fade, fades);
+      g.uniform1f(prog.u.u_alpha, alpha);
+    };
     const draw = (under: boolean) => {
       const colors = COLORS[currentTheme()][under ? 'under' : 'above'];
-      for (const { d, matrix, alpha } of shown) {
-        const m = d.mesh, nFill = under ? m.underFills : m.fills.length / 5 - m.underFills;
-        const nLine = under ? m.underLines : m.lines.length / 13 - m.underLines;
-        for (const [prog, n] of [[fillProg!, nFill], [lineProg!, nLine]] as const) {
-          if (!n) continue;
-          g.useProgram(prog.p);
-          g.uniformMatrix4fv(prog.u.u_matrix, false, matrix);
-          g.uniform1f(prog.u.u_near, args.nearZ);
-          g.uniform4fv(prog.u.u_color, colors);
-          g.uniform1fv(prog.u.u_fade, fades);
-          g.uniform1f(prog.u.u_alpha, alpha);
-          if (prog === lineProg) {
-            g.uniform2f(prog.u.u_half, g.drawingBufferWidth / 2, g.drawingBufferHeight / 2);
-            g.uniform1f(prog.u.u_px, map.getPixelRatio());
-            g.uniform1fv(prog.u.u_width, WIDTH);
-            g.bindVertexArray(d.gpu!.vaos[under ? 0 : 1]);
-            g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, n);
-          } else {
-            g.bindVertexArray(d.gpu!.vaos[under ? 2 : 3]);
-            g.drawArrays(g.TRIANGLES, 0, n);
-          }
+      // the glass faces: into the glass buffer, the strongest face per pixel; then over the map, once
+      const faces = shown.filter(({ d }) => (under ? d.mesh.underFills : d.mesh.fills.length / 5 - d.mesh.underFills) > 0);
+      if (faces.length) {
+        const target = g.getParameter(g.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+        const viewport = g.getParameter(g.VIEWPORT) as Int32Array;
+        const buf = glassBuffer(g);
+        g.bindFramebuffer(g.FRAMEBUFFER, buf.fbo);
+        g.viewport(0, 0, buf.w, buf.h);
+        g.clearColor(0, 0, 0, 0);
+        g.clear(g.COLOR_BUFFER_BIT);
+        g.blendEquation(g.MAX);
+        for (const { d, matrix, alpha } of faces) {
+          const n = under ? d.mesh.underFills : d.mesh.fills.length / 5 - d.mesh.underFills;
+          uniforms(fillProg!, matrix, alpha, colors);
+          g.bindVertexArray(d.gpu!.vaos[under ? 2 : 3]);
+          g.drawArrays(g.TRIANGLES, 0, n);
         }
+        g.blendEquation(g.FUNC_ADD);
+        g.bindFramebuffer(g.FRAMEBUFFER, target);
+        g.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        g.useProgram(glassProg!.p);
+        g.activeTexture(g.TEXTURE0);
+        g.bindTexture(g.TEXTURE_2D, buf.tex);
+        g.uniform1i(glassProg!.u.u_glass, 0);
+        g.bindVertexArray(null);
+        g.drawArrays(g.TRIANGLES, 0, 3);
+      }
+      // the lines over them
+      for (const { d, matrix, alpha } of shown) {
+        const n = under ? d.mesh.underLines : d.mesh.lines.length / 13 - d.mesh.underLines;
+        if (!n) continue;
+        uniforms(lineProg!, matrix, alpha, colors);
+        g.uniform2f(lineProg!.u.u_half, g.drawingBufferWidth / 2, g.drawingBufferHeight / 2);
+        g.uniform1f(lineProg!.u.u_px, map.getPixelRatio());
+        g.uniform1fv(lineProg!.u.u_width, WIDTH);
+        g.bindVertexArray(d.gpu!.vaos[under ? 0 : 1]);
+        g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, n);
       }
     };
     draw(true);
