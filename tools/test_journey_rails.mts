@@ -23,7 +23,8 @@ const map = { on: (e: string, fn: () => void) => events.set(e, fn), getZoom: () 
   getBounds: () => ({ getWest: () => 7.43, getEast: () => 7.45, getSouth: () => 46.94, getNorth: () => 46.96 }),
   getSource: () => ({ setData: () => writes++ }), querySourceFeatures: () => tiles.flatMap(t => { const out: ReturnType<typeof rail>[] = []; t.querySourceFeatures(out); return out; }) };
 for (const [file, exports] of [['map.ts', { map }], ['state.ts', { journey: { steps } }],
-  ['journey-steps.ts', { journeyRailParts, stepFeatures: () => [feature] }]] as const) mock.module(new URL(file, app).href, { exports });
+  ['journey-steps.ts', { journeyRailParts, stepFeatures: () => [feature] }],
+  ['../settings.ts', { SETTINGS: { prefs: () => ({ stations3dMap: true }), onChange: () => 0 } }]] as const) mock.module(new URL(file, app).href, { exports });
 const { setRoute } = await import(new URL('journey-map.ts', app).href);
 function flush() { const fn = scheduled; scheduled = undefined; fn?.(); }
 setRoute([feature]); flush();
