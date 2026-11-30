@@ -30,7 +30,9 @@ export const KINDS = 6;
 /** What the layer draws of one thing. Each part first what lies under ground (drawn before the veil, so it is seen
  *  through it), then the rest. */
 export interface GhostMesh {
-  /** Seven numbers a line: ax, ay, az, bx, by, bz (metres) and its kind. The first `underLines` lie under ground. */
+  /** Thirteen numbers a line: the point before it, its two ends, the point after it (x, y, z each, metres) and its
+   *  kind. The points before and after (the line's own end where it has no neighbour) let the layer join the lines of
+   *  a path without a seam. The first `underLines` lie under ground. */
   lines: Float32Array;
   underLines: number;
   /** Triangles, five numbers a corner: x, y, z, the kind and how much light the face catches (0–1). The first
@@ -46,15 +48,23 @@ export class MeshBuilder {
   private lineParts: number[][][] = [[], []]; // [under, over][order of the kind]
   private fillParts: number[][] = [[], []];
   readonly veil: number[] = [];
-  /** `under`: whether it lies under ground; by default from its height (local metres, under −1.5 m). */
-  line(a: readonly number[], b: readonly number[], kind: Kind, under = Math.min(a[2], b[2]) < UNDER) {
-    if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) return;
-    const part = this.lineParts[under ? 0 : 1];
-    const k = LINE_ORDER.indexOf(kind);
-    (part[k] ||= []).push(a[0], a[1], a[2], b[0], b[1], b[2], kind);
+  /** One continuous line through `pts` (x, y, z), closed back to its start or not. Each piece lies under ground or
+   *  not by its own height (local metres, under −1.5 m). */
+  path(pts: readonly (readonly number[])[], closed: boolean, kind: Kind) {
+    const n = pts.length, k = LINE_ORDER.indexOf(kind);
+    for (let i = 0; i < (closed ? n : n - 1); i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) continue;
+      const prev = closed || i > 0 ? pts[(i + n - 1) % n] : a, next = closed || i + 2 < n ? pts[(i + 2) % n] : b;
+      const part = this.lineParts[Math.min(a[2], b[2]) < UNDER ? 0 : 1];
+      (part[k] ||= []).push(prev[0], prev[1], prev[2], a[0], a[1], a[2], b[0], b[1], b[2], next[0], next[1], next[2], kind);
+    }
+  }
+  line(a: readonly number[], b: readonly number[], kind: Kind) {
+    this.path([a, b], false, kind);
   }
   ring(r: XY[], z: number, kind: Kind) {
-    for (let i = 0; i < r.length; i++) this.line([r[i][0], r[i][1], z], [r[(i + 1) % r.length][0], r[(i + 1) % r.length][1], z], kind);
+    this.path(r.map(([x, y]) => [x, y, z]), true, kind);
   }
   tri(a: readonly number[], b: readonly number[], c: readonly number[], kind: Kind, under = Math.max(a[2], b[2], c[2]) < UNDER) {
     // lit from the north-west and above, either side alike (glass): a building's sides read as its shape
@@ -71,7 +81,7 @@ export class MeshBuilder {
   build(): GhostMesh {
     const under = this.lineParts[0].flat(2), over = this.lineParts[1].flat(2);
     return {
-      lines: new Float32Array([...under, ...over]), underLines: under.length / 7,
+      lines: new Float32Array([...under, ...over]), underLines: under.length / 13,
       fills: new Float32Array([...this.fillParts[0], ...this.fillParts[1]]), underFills: this.fillParts[0].length / 5,
       veil: new Float32Array(this.veil),
     };
@@ -85,8 +95,11 @@ const LIGHT = [-0.3, 0.55, 0.78];
 
 /** Under this z (local metres) a station's part counts as under ground (a track bed lies 1.1 m under its floor). */
 const UNDER = -1.5;
-/** A floor's pieces closer than this (m) are one shape; outlines are simplified to SIMPLIFY (m). */
-const MERGE = 1.5, SIMPLIFY = 0.8;
+/** A floor's pieces closer than this (m) are one shape; outlines are simplified to SIMPLIFY (m), traced ones (from a
+ *  grid) to at least TRACED (m) or their cell, before they are smoothed. */
+const MERGE = 1.5, SIMPLIFY = 0.8, TRACED = 1.2;
+/** An outline keeps a sharp corner where it turns more than this; elsewhere it is drawn as a smooth curve. */
+const SHARP = 50 * Math.PI / 180;
 /** Floor shapes smaller than this (m²) are left out; so are buildings and canopies under MIN_BUILDING (kiosks and stair
  *  houses on the platforms). */
 const MIN_FLOOR = 40, MIN_BUILDING = 60;
@@ -140,12 +153,12 @@ export function stationGhost(solid: StationSolid, opts: StationGhostOptions = {}
   const own = (r: XY[]) => Math.abs(area(r)) >= MIN_BUILDING && (opts.ownShell || overlap(r, floors) >= 0.5);
   for (const s of solid.shell) {
     if (s.ring.length < 3 || !own(s.ring)) continue;
-    volume(b, simplifyRing(s.ring, SIMPLIFY), s.base, s.top, s.kind === 'roof');
+    volume(b, outline(s.ring), s.base, s.top, s.kind === 'roof');
     outside.push(s.ring);
   }
   for (const c of solid.av?.canopies ?? []) {
     if (!own(c.ring)) continue;
-    volume(b, simplifyRing(c.ring, SIMPLIFY), c.top, c.top, true);
+    volume(b, outline(c.ring), c.top, c.top, true);
     outside.push(c.ring);
   }
   for (const m of opts.meshes ?? []) outside.push(...realShell(m, b));
@@ -259,23 +272,82 @@ function realShell(m: StationShellMesh, b: MeshBuilder): XY[][] {
   };
   const footprints: XY[][] = [];
   for (const r of contours(grid, nx, ny, 0.5)) {
-    const ring = simplifyRing(r.map(([i, j]): XY => [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell]), Math.max(SIMPLIFY, cell));
+    const ring = outline(r.map(([i, j]): XY => [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell]), Math.max(TRACED, cell * 1.3));
     if (ring.length < 3 || Math.abs(area(ring)) < MIN_BUILDING) continue;
     footprints.push(ring);
-    const zs = ring.map(height);
-    for (let i = 0; i < ring.length; i++) {
-      const k = (i + 1) % ring.length;
-      if (zs[i] > 0.6 && zs[k] > 0.6) b.line([ring[i][0], ring[i][1], zs[i]], [ring[k][0], ring[k][1], zs[k]], KIND.shell);
+    // round the roof at its height there; where the roof comes down to the street (the map's), the line stops
+    const pts = ring.map((q) => [q[0], q[1], height(q)]);
+    const up = pts.map((q) => q[2] > 0.6);
+    if (up.every(Boolean)) { b.path(pts, true, KIND.shell); continue; }
+    const start = up.indexOf(false);
+    let run: number[][] = [];
+    for (let i = 1; i <= pts.length; i++) {
+      const q = pts[(start + i) % pts.length];
+      if (q[2] > 0.6) run.push(q);
+      else { if (run.length > 1) b.path(run, false, KIND.shell); run = []; }
     }
   }
+  // the ridges, each joined into one line where its edges meet
+  const ridges: number[][][] = [];
   for (const { a, b: c, normals } of roofEdges.values()) {
     if (normals.length !== 2) continue;
     // (up or down: meshes are not consistently wound)
     if (Math.abs(normals[0][0] * normals[1][0] + normals[0][1] * normals[1][1] + normals[0][2] * normals[1][2]) >= RIDGE) continue;
     const pa = at(first[a]), pb = at(first[c]);
-    if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) >= MIN_RIDGE) b.line(pa, pb, KIND.ridge);
+    if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) >= MIN_RIDGE) ridges.push([pa, pb]);
   }
+  for (const l of chain(ridges)) b.path(l, false, KIND.ridge);
   return footprints;
+}
+
+/** An outline as drawn: simplified (its wobbles and the steps of a traced grid gone), then smooth: where it bends
+ *  gently it becomes a flowing curve, where it turns sharply (a building's corner) the corner stays crisp. */
+export function outline(r: XY[], tol = SIMPLIFY): XY[] {
+  return smoothRing(simplifyRing(r, tol));
+}
+
+/** Chaikin's corner cutting, three times, except at sharp corners: each gentle bend becomes a curve. */
+export function smoothRing(r: XY[]): XY[] {
+  if (r.length < 3) return r;
+  let pts = r.map((p, i) => ({ p, keep: turn(r[(i + r.length - 1) % r.length], p, r[(i + 1) % r.length]) > SHARP }));
+  for (let it = 0; it < 3; it++) {
+    const out: { p: XY; keep: boolean }[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if (a.keep) out.push(a);
+      else out.push({ p: [a.p[0] * 0.75 + b.p[0] * 0.25, a.p[1] * 0.75 + b.p[1] * 0.25], keep: false });
+      if (!b.keep) out.push({ p: [a.p[0] * 0.25 + b.p[0] * 0.75, a.p[1] * 0.25 + b.p[1] * 0.75], keep: false });
+    }
+    pts = out;
+  }
+  return pts.map((x) => x.p);
+}
+
+/** Line pieces (two points each) joined into lines where their ends meet (to the centimetre). */
+function chain(pieces: number[][][]): number[][][] {
+  const key = (p: number[]) => `${Math.round(p[0] * 100)},${Math.round(p[1] * 100)},${Math.round(p[2] * 100)}`;
+  const at = new Map<string, number[]>();
+  pieces.forEach(([a, b], i) => { for (const k of [key(a), key(b)]) at.set(k, [...(at.get(k) ?? []), i]); });
+  const used = new Uint8Array(pieces.length), lines: number[][][] = [];
+  const grow = (line: number[][]) => {
+    for (;;) {
+      const end = line[line.length - 1], next = (at.get(key(end)) ?? []).find((i) => !used[i]);
+      if (next == null) return;
+      used[next] = 1;
+      const [a, b] = pieces[next];
+      line.push(key(a) === key(end) ? b : a);
+    }
+  };
+  pieces.forEach((p, i) => {
+    if (used[i]) return;
+    used[i] = 1;
+    const line = [p[0], p[1]];
+    grow(line);
+    line.reverse();
+    grow(line);
+    lines.push(line);
+  });
+  return lines;
 }
 
 /** The corners of a building's outline worth a vertical line: where it turns most. */
@@ -302,7 +374,7 @@ export function floorShapes(rings: XY[][]): { ring: XY[]; hole: boolean }[] {
   let grid = rasterize(rings, x0, y0, cell, nx, ny);
   for (const op of [Math.max, Math.min]) grid = extreme(extreme(grid, nx, ny, radius, true, op), nx, ny, radius, false, op);
   const shapes = contours(grid, nx, ny, 0.5)
-    .map((r) => simplifyRing(r.map(([i, j]): XY => [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell]), Math.max(SIMPLIFY, cell)))
+    .map((r) => outline(r.map(([i, j]): XY => [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell]), Math.max(TRACED, cell * 1.3)))
     .filter((r) => r.length >= 3 && Math.abs(area(r)) >= MIN_FLOOR);
   return shapes.map((ring) => ({ ring, hole: shapes.some((o) => o !== ring && Math.abs(area(o)) > Math.abs(area(ring)) && inRing(ring[0], o)) }));
 }

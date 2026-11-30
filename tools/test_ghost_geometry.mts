@@ -4,13 +4,13 @@
 //
 //   node tools/test_ghost_geometry.mts
 import { readFileSync } from 'node:fs';
-import { KIND, floorShapes, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
+import { KIND, floorShapes, smoothRing, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 
 const square = (x: number, y: number, s: number): XY[] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
-const lineKinds = (m: GhostMesh) => { const n = new Map<number, number>(); for (let i = 6; i < m.lines.length; i += 7) n.set(m.lines[i], (n.get(m.lines[i]) ?? 0) + 1); return n; };
+const lineKinds = (m: GhostMesh) => { const n = new Map<number, number>(); for (let i = 12; i < m.lines.length; i += 13) n.set(m.lines[i], (n.get(m.lines[i]) ?? 0) + 1); return n; };
 const fillKinds = (m: GhostMesh) => { const n = new Map<number, number>(); for (let i = 3; i < m.fills.length; i += 5) n.set(m.fills[i], (n.get(m.fills[i]) ?? 0) + 1); return n; };
 const station = (over: Partial<StationSolid> = {}): StationSolid => ({
   key: 'test', name: 'Test', origin: [7.44, 46.95], built: '2026-11-30', attribution: [], levels: [],
@@ -26,6 +26,29 @@ console.log('helpers');
   const tris = triangulate(L), sum = tris.reduce((a, t) => a + triArea(t), 0);
   check(tris.length === 4 && Math.abs(sum - 300) < 1e-6, `an L-shaped roof in ${tris.length} triangles, ${sum} m²`);
   check(Math.abs(triangulate([...L].reverse()).reduce((a, t) => a + triArea(t), 0) - 300) < 1e-6, 'either winding');
+}
+
+console.log('smooth outlines');
+{
+  const box = smoothRing(square(0, 0, 20));
+  check(box.length === 4, `a rectangle keeps its four crisp corners (${box.length} points)`);
+  const octagon: XY[] = [...Array(8)].map((_, i) => [30 * Math.cos(i * Math.PI / 4), 30 * Math.sin(i * Math.PI / 4)]);
+  const round = smoothRing(octagon);
+  let worst = 0;
+  for (let i = 0; i < round.length; i++) {
+    const [a, b, c] = [round[(i + round.length - 1) % round.length], round[i], round[(i + 1) % round.length]];
+    const d = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+    worst = Math.max(worst, Math.abs(Math.atan2(Math.sin(d), Math.cos(d))));
+  }
+  check(worst < 10 * Math.PI / 180, `gentle bends become a curve: it turns at most ${(worst * 180 / Math.PI).toFixed(1)}° at a point`);
+  // a building's outline is one joined path: each piece's next point is the following piece's far end
+  const m = stationGhost(station({ shell: [{ kind: 'building', ring: octagon, base: 0, top: 10 }] }), { ownShell: true }).mesh;
+  let joined = true;
+  for (let i = 0; i + 13 < m.lines.length; i += 13) {
+    if (m.lines[i + 12] !== KIND.shell || m.lines[i + 25] !== KIND.shell || m.lines[i + 5] !== m.lines[i + 18]) continue;
+    joined &&= m.lines[i + 9] === m.lines[i + 19] && m.lines[i + 10] === m.lines[i + 20];
+  }
+  check(joined, 'its pieces know their neighbours, so they join without a seam');
 }
 
 console.log('a floor as one shape');
@@ -136,8 +159,8 @@ console.log('the modelled stations');
     const floors = model.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
     const t = performance.now();
     const m = stationGhost(w.STATION3D_SOLID![key], { meshes: model.shellMesh, floors }).mesh;
-    const ms = performance.now() - t, n = m.lines.length / 7, lk = lineKinds(m);
-    check(n > 10 && n < 2500, `${key}: ${n} lines (${lk.get(KIND.shell) ?? 0} outline, ${lk.get(KIND.ridge) ?? 0} corners and ridges, ${lk.get(KIND.floor) ?? 0} floors), made in ${ms.toFixed(0)} ms`);
+    const ms = performance.now() - t, n = m.lines.length / 13, lk = lineKinds(m);
+    check(n > 10 && n < 6000, `${key}: ${n} pieces of line (${lk.get(KIND.shell) ?? 0} outline, ${lk.get(KIND.ridge) ?? 0} corners and ridges, ${lk.get(KIND.floor) ?? 0} floors), made in ${ms.toFixed(0)} ms`);
     check((lk.get(KIND.shell) ?? 0) > 0, `${key}: has an outside`);
   }
 }

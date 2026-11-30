@@ -1,9 +1,10 @@
-// ---------- The x-ray layer of the tilted map: glass stations (docs/map-terrain.md) ----------
-// One WebGL layer draws whatever station-ghost.ts hands it (setDrawable), each a GhostMesh
-// (ghost-geometry.ts) in its own metres. In three passes over all of them: what lies under ground, then the frosted
-// ground (the veil) over it, so it is seen through the ground, then the rest. Lines are strips of two triangles, as
-// wide on the screen at any distance, with a soft edge; faces are faint glass. Nothing is depth tested: a ghost shows
-// through the hill and through itself. Each kind fades in over its own tilt, and each thing with its zoom.
+// ---------- The glass layer of the tilted map: train stations (docs/map-terrain.md) ----------
+// One WebGL layer draws whatever station-ghost.ts hands it (setDrawable), each a GhostMesh (ghost-geometry.ts) in its
+// own metres. In three passes over all of them: what lies under ground, then the frosted ground (the veil) over it, so
+// it is seen through the ground, then the rest. Lines are strips of two triangles, as wide on the screen at any
+// distance, with a soft edge; the lines of a path are mitred into each other, so a curve is one continuous stroke,
+// without a seam or a dot at its points. Faces are glass. Nothing is depth tested: what is under ground shows through
+// the ground. Each kind fades in over its own tilt, and each thing with its zoom.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { ramp } from './terrain.ts';
@@ -69,27 +70,40 @@ uniform vec2 u_half;       // half the drawing buffer (px)
 uniform float u_px;        // device pixels to a CSS pixel
 uniform float u_width[${KINDS}];
 layout(location = 0) in vec2 a_corner; // x: 0 at a, 1 at b; y: −1 / +1 across
-layout(location = 1) in vec3 a_a;
-layout(location = 2) in vec3 a_b;
-layout(location = 3) in float a_kind;
+layout(location = 1) in vec3 a_prev;   // the path's point before a (a itself at its start)
+layout(location = 2) in vec3 a_a;
+layout(location = 3) in vec3 a_b;
+layout(location = 4) in vec3 a_next;   // the point after b (b itself at its end)
+layout(location = 5) in float a_kind;
 out float v_across;
 out float v_core;
 out vec4 v_color;
 const float GLOW = 1.4; // px of soft edge on each side
+vec2 screen(vec4 c) { return c.xy / c.w * u_half; }
 void main() {
   vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0);
+  vec4 cp = u_matrix * vec4(a_prev, 1.0), cn = u_matrix * vec4(a_next, 1.0);
   // a line that passes behind the camera is cut at its near plane
   if (ca.w < u_near && cb.w < u_near) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  if (ca.w < u_near) ca = mix(ca, cb, (u_near - ca.w) / (cb.w - ca.w));
-  if (cb.w < u_near) cb = mix(cb, ca, (u_near - cb.w) / (ca.w - cb.w));
-  vec2 sa = ca.xy / ca.w * u_half, sb = cb.xy / cb.w * u_half;
+  if (ca.w < u_near) { ca = mix(ca, cb, (u_near - ca.w) / (cb.w - ca.w)); cp = ca; }
+  if (cb.w < u_near) { cb = mix(cb, ca, (u_near - cb.w) / (ca.w - cb.w)); cn = cb; }
+  if (cp.w < u_near) cp = ca;
+  if (cn.w < u_near) cn = cb;
+  vec2 sa = screen(ca), sb = screen(cb), sp = screen(cp), sn = screen(cn);
   vec2 along = sb - sa;
-  float len = length(along);
-  vec2 dir = len > 1e-4 ? along / len : vec2(1.0, 0.0);
+  vec2 dir = length(along) > 1e-4 ? normalize(along) : vec2(1.0, 0.0);
+  // the join with the neighbour at this end: offset along the bisector, as far as keeps the width (a mitre), so the
+  // two lines meet edge to edge, without a seam or an overlap
+  bool atA = a_corner.x < 0.5;
+  vec2 other = atA ? sa - sp : sn - sb;
+  vec2 dOther = length(other) > 1e-3 ? normalize(other) : dir;
+  vec2 tangent = normalize(dOther + dir + vec2(1e-6, 0.0));
+  vec2 normal = vec2(-tangent.y, tangent.x);
+  float mitre = 1.0 / max(dot(normal, vec2(-dir.y, dir.x)), 0.35);
   int k = int(a_kind + 0.5);
   float half_w = 0.5 * u_width[k] * u_px, total = half_w + GLOW * u_px;
-  vec4 c = a_corner.x < 0.5 ? ca : cb;
-  vec2 off = vec2(-dir.y, dir.x) * a_corner.y * total + dir * (a_corner.x * 2.0 - 1.0) * total;
+  vec4 c = atA ? ca : cb;
+  vec2 off = normal * a_corner.y * total * mitre;
   gl_Position = vec4(c.xy + off / u_half * c.w, 0.0, c.w);
   v_across = a_corner.y;
   v_core = half_w / total;
@@ -187,9 +201,9 @@ function upload(g: WebGL2RenderingContext, d: Held): Gpu {
     g.enableVertexAttribArray(0);
     g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
     g.bindBuffer(g.ARRAY_BUFFER, lineBuf);
-    for (const [loc, size, offset] of [[1, 3, 0], [2, 3, 3], [3, 1, 6]] as const) {
+    for (const [loc, size, offset] of [[1, 3, 0], [2, 3, 3], [3, 3, 6], [4, 3, 9], [5, 1, 12]] as const) {
       g.enableVertexAttribArray(loc);
-      g.vertexAttribPointer(loc, size, g.FLOAT, false, 7 * 4, (first * 7 + offset) * 4);
+      g.vertexAttribPointer(loc, size, g.FLOAT, false, 13 * 4, (first * 13 + offset) * 4);
       g.vertexAttribDivisor(loc, 1);
     }
     return vao;
@@ -278,7 +292,7 @@ const layer: maplibregl.CustomLayerInterface = {
       const colors = flat(under ? look.under : look.above);
       for (const { d, matrix, alpha } of shown) {
         const m = d.mesh, nFill = under ? m.underFills : m.fills.length / 5 - m.underFills;
-        const nLine = under ? m.underLines : m.lines.length / 7 - m.underLines;
+        const nLine = under ? m.underLines : m.lines.length / 13 - m.underLines;
         for (const [prog, n] of [[fillProg!, nFill], [lineProg!, nLine]] as const) {
           if (!n) continue;
           g.useProgram(prog.p);

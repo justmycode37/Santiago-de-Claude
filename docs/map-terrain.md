@@ -36,14 +36,24 @@ all of them:
 2. the frosted ground (the veil) over it, so the underground is seen through the ground,
 3. the rest.
 
-Lines are quads of constant screen width with a soft edge. Faces are glass, lit by where they face: light from the
+Lines are quads of constant screen width with a soft edge. The pieces of a path carry their neighbours (the point
+before and after), and the shader mitres each join, so an outline is one continuous stroke, without a seam or a dot
+where its points are. Faces are glass, lit by where they face: light from the
 north-north-west, 50° up, either side alike, so sides facing the light are brighter and clearer and a building reads
 as a shape. Nothing is depth tested, so the underground shows through the ground. Each kind fades in over its own
 tilt range (the outside first, the floors from 14°), and each station over the first zoom level from 14.3.
 
 ## Glass stations (`src/app/station-ghost.ts`, `stationGhost()`, `stationExtras()`)
 
-The outside leads; the inside is quieter.
+The outside leads; the inside is quieter. Every outline is drawn like a blueprint's, not as the polygon in the data
+(`outline()`):
+
+1. It is simplified first, which removes the data's wobbles and the steps of a shape traced on a grid.
+2. Gentle bends are then smoothed into flowing curves (Chaikin's corner cutting, three times).
+3. Real corners, where the outline turns more than 50°, stay crisp, so a rectangular hall keeps its four sharp
+   corners and a curved roof becomes one smooth curve.
+
+The glass faces and plates are filled from the same smoothed outline.
 
 - **Outside:**
   - **Buildings:** each station building is a glass volume, with a strong outline round its top and its foot and
