@@ -1,16 +1,18 @@
-// ---------- Train stations as ghosts on the tilted map (docs/map-terrain.md) ----------
+// ---------- Train stations as glass on the tilted map (docs/map-terrain.md) ----------
 // The tilted map stands no building up except train stations: their buildings as glass volumes with a clean outline,
 // their floors over and under the street as glass plates, the ground over what lies under it frosted
 // (ghost-geometry.ts). Not for finding the way (that is the route's), but to see at a glance what the station is like.
-// The four stations nearest the middle of the map are drawn (ghost-layer.ts). Their data is fetched as soon as the
-// map is close enough, also while it is flat, so a tilt shows them at once.
+// To the buildings the station's data has, the base map's buildings that stand over its platforms and halls are added
+// (its halls and platform roofs, with their heights), once the map has their tiles. The four stations nearest the
+// middle of the map are drawn (ghost-layer.ts). Their data is fetched as soon as the map is close enough, also while
+// it is flat, so a tilt shows them at once.
 import { map } from './map.ts';
 import { PLATFORMS } from './platforms.ts';
 import { GHOST_ZOOM, ramp } from './terrain.ts';
 import { setDrawable } from './ghost-layer.ts';
 import { loadScript, loadSolid } from '../station-solid-data.ts';
 import { isRailLayout, loadRailLayout } from '../station-layout.ts';
-import { stationGhost, type GhostMesh } from '../ghost-geometry.ts';
+import { stationExtras, stationGhost, type GhostMesh, type MapBuilding } from '../ghost-geometry.ts';
 
 /** Stations drawn at once: those nearest the middle of the map. */
 const SHOWN = 4;
@@ -38,7 +40,15 @@ function allStations(): Station[] | null {
   return stations;
 }
 
-interface Ghost { origin: LngLat; mesh: GhostMesh }
+interface Ghost {
+  origin: LngLat;
+  mesh: GhostMesh;
+  /** Its own floors at and above the street, and the footprints of its buildings drawn (for the base map's). */
+  floors: XY[][];
+  outside: XY[][];
+  /** The base map's buildings over it, once looked for in the map's tiles. */
+  extras?: GhostMesh;
+}
 const made = new Map<string, Ghost | Promise<void>>();
 let shown: string[] = [];
 
@@ -46,7 +56,7 @@ async function make(key: string): Promise<Ghost> {
   if (isRailLayout(key)) {
     await loadRailLayout(key);
     const solid = window.STATION3D_SOLID![key];
-    return { origin: solid.origin, mesh: stationGhost(solid, { ownShell: true }) };
+    return { origin: solid.origin, ...stationGhost(solid, { ownShell: true }) };
   }
   const solid = await loadSolid(key);
   // the model itself for its real roofs and walls, where it has them, and for which floors are the station's own
@@ -56,7 +66,7 @@ async function make(key: string): Promise<Ghost> {
     model = window.STATION3D?.[key];
   } catch (e) { /* the slabs and the shell do */ }
   const floors = model?.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
-  return { origin: solid.origin, mesh: stationGhost(solid, { meshes: model?.shellMesh, floors }) };
+  return { origin: solid.origin, ...stationGhost(solid, { meshes: model?.shellMesh, floors }) };
 }
 
 const zoomFade = (zoom: number) => ramp(zoom, GHOST_ZOOM, GHOST_ZOOM + 1);
@@ -81,11 +91,14 @@ function update() {
       console.warn('No ghost for ' + key, e);
     }));
   }
-  for (const key of shown) if (!near.includes(key)) setDrawable('station:' + key, null);
+  for (const key of shown) if (!near.includes(key)) { setDrawable('station:' + key, null); setDrawable('station-extras:' + key, null); }
   shown = near.filter((key) => {
     const g = made.get(key);
     if (!g || g instanceof Promise) return false;
-    if (!shown.includes(key)) setDrawable('station:' + key, { origin: g.origin, mesh: g.mesh, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+    if (!shown.includes(key)) {
+      setDrawable('station:' + key, { origin: g.origin, mesh: g.mesh, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+      if (g.extras) setDrawable('station-extras:' + key, { origin: g.origin, mesh: g.extras, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+    }
     return true;
   });
   // forget the ones made longest ago once there are too many
@@ -93,8 +106,45 @@ function update() {
   for (const k of others.slice(0, Math.max(0, others.length + near.length - KEPT))) made.delete(k);
 }
 
+/** From this zoom the base map has its buildings' heights. */
+const BUILDINGS_ZOOM = 15;
+
+/** The base map's buildings over the stations drawn, for those that do not have them yet (when the map has settled,
+ *  so its tiles are there). */
+function addExtras() {
+  if (map.getZoom() < BUILDINGS_ZOOM) return;
+  const layer = map.getStyle().layers.find((l) => 'source-layer' in l && l['source-layer'] === 'building');
+  if (!layer || !('source' in layer)) return;
+  let features: ReturnType<typeof map.querySourceFeatures> | null = null;
+  for (const key of shown) {
+    const g = made.get(key);
+    if (!g || g instanceof Promise || g.extras || !g.floors.length) continue;
+    features ??= map.querySourceFeatures(String(layer.source), { sourceLayer: 'building' });
+    // in the station's own metres (as its data: x east, y north from its origin)
+    const [lng0, lat0] = g.origin, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
+    const xy = (c: number[]): XY => [(c[0] - lng0) * kx, (c[1] - lat0) * ky];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of g.floors) for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const buildings: MapBuilding[] = [];
+    for (const f of features) {
+      const geom = f.geometry;
+      const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+      for (const poly of polys) {
+        const ring = poly[0].map(xy);
+        if (!ring.some(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1)) continue;
+        const top = Number(f.properties.render_height), base = Number(f.properties.render_min_height) || 0;
+        if (Number.isFinite(top)) buildings.push({ ring, base, top, roof: f.properties.class === 'roof' });
+      }
+    }
+    if (!buildings.length) continue; // (not in the tiles yet: the next settle looks again)
+    g.extras = stationExtras(buildings, g.floors, g.outside);
+    setDrawable('station-extras:' + key, { origin: g.origin, mesh: g.extras, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+  }
+}
+
 /** What this part does when it starts (xray.ts). */
 export function start() {
   map.on('moveend', update);
+  map.on('idle', addExtras);
   update();
 }

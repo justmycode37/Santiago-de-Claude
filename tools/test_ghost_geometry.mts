@@ -1,17 +1,17 @@
-// Tests for what the tilted map draws in x-ray (src/ghost-geometry.ts): ghost stations (their glass volumes, one
-// clean outline a floor, the frosted ground over what lies under it) and tunnels inside the hill. Offline; exit code
-// 1 on any failure.
+// Tests for what the tilted map draws of train stations (src/ghost-geometry.ts): their glass volumes with outline,
+// corners and lit faces, one clean outline a floor, the frosted ground over what lies under it; and where road
+// tunnels begin and end. Offline; exit code 1 on any failure.
 //
 //   node tools/test_ghost_geometry.mts
 import { readFileSync } from 'node:fs';
-import { KIND, densify, floorShapes, overlap, simplifyLine, stationGhost, triangulate, tunnelGhost, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
+import { KIND, floorShapes, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 
 const square = (x: number, y: number, s: number): XY[] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
 const lineKinds = (m: GhostMesh) => { const n = new Map<number, number>(); for (let i = 6; i < m.lines.length; i += 7) n.set(m.lines[i], (n.get(m.lines[i]) ?? 0) + 1); return n; };
-const fillKinds = (m: GhostMesh) => { const n = new Map<number, number>(); for (let i = 3; i < m.fills.length; i += 4) n.set(m.fills[i], (n.get(m.fills[i]) ?? 0) + 1); return n; };
+const fillKinds = (m: GhostMesh) => { const n = new Map<number, number>(); for (let i = 3; i < m.fills.length; i += 5) n.set(m.fills[i], (n.get(m.fills[i]) ?? 0) + 1); return n; };
 const station = (over: Partial<StationSolid> = {}): StationSolid => ({
   key: 'test', name: 'Test', origin: [7.44, 46.95], built: '2026-11-30', attribution: [], levels: [],
   slabs: [], walls: [], rooms: [], pins: [], connectors: [], tracks: [], labels: [], shell: [], ...over,
@@ -26,7 +26,6 @@ console.log('helpers');
   const tris = triangulate(L), sum = tris.reduce((a, t) => a + triArea(t), 0);
   check(tris.length === 4 && Math.abs(sum - 300) < 1e-6, `an L-shaped roof in ${tris.length} triangles, ${sum} m²`);
   check(Math.abs(triangulate([...L].reverse()).reduce((a, t) => a + triArea(t), 0) - 300) < 1e-6, 'either winding');
-  check(densify([[0, 0], [100, 0]], 25).length === 5, 'a long step is cut into steps of 25 m');
 }
 
 console.log('a floor as one shape');
@@ -57,18 +56,44 @@ console.log('a small station');
     connectors: [{ kind: 'stairs', pts: [[45, 1, -4], [45, 8, 0]], width: 2, levels: [-1, 0] }],
     tracks: [{ z: -6, line: [[45, -500], [45, 500]] }],
   });
-  const m = stationGhost(s, { ownShell: true }), lk = lineKinds(m), fk = fillKinds(m);
+  const m = stationGhost(s, { ownShell: true }).mesh, lk = lineKinds(m), fk = fillKinds(m);
   const fl = lk.get(KIND.floor) ?? 0;
   check(fl >= 4 && fl <= 6, `the underpass's two pieces are one outline of a few lines, the platform none (${fl})`);
-  check((lk.get(KIND.shell) ?? 0) === 8, `the building's top and the canopy's edge, no kiosk (${lk.get(KIND.shell)})`);
+  check((lk.get(KIND.shell) ?? 0) === 12, `the building's top and foot, the canopy's edge, no kiosk (${lk.get(KIND.shell)})`);
+  check((lk.get(KIND.ridge) ?? 0) === 4, `the building's four corners (${lk.get(KIND.ridge)})`);
   check((fk.get(KIND.wall) ?? 0) === 4 * 6, `four glass walls (${(fk.get(KIND.wall) ?? 0) / 6})`);
+  const light = new Set<number>();
+  for (let i = 0; i < m.fills.length; i += 5) if (m.fills[i + 3] === KIND.wall) light.add(Math.round(m.fills[i + 4] * 100));
+  check(light.size >= 2, 'walls facing different ways catch different light');
   check((fk.get(KIND.roof) ?? 0) === 2 * 6 && (fk.get(KIND.plate) ?? 0) >= 6, 'a roof each for the building and the canopy, a plate for the underpass');
-  check(lk.size === 2, 'no stairs, no tracks, no rooms: only outlines');
+  check(lk.size === 3, 'no stairs, no tracks, no rooms: outlines and corners only');
   check(m.underLines === fl && m.underFills === fk.get(KIND.plate), 'the underpass comes first (drawn under the glass)');
   check(m.veil.length > 0 && m.veil.length % 12 === 0, 'frosted ground over the underpass');
-  check((lineKinds(stationGhost(s, { floors: [square(0, 0, 100)] })).get(KIND.shell) ?? 0) === 4, 'a modelled station: a building beside its floors is not its own (the canopy over them is)');
-  const flat = stationGhost(station({ slabs: [{ level: 0, z: 0, rings: [square(0, 0, 50)] }] }));
+  check((lineKinds(stationGhost(s, { floors: [square(0, 0, 100)] }).mesh).get(KIND.shell) ?? 0) === 4, 'a modelled station: a building beside its floors is not its own (the canopy over them is)');
+  // a gabled roof, as a real roof mesh: two slopes meeting along a ridge 10 m up
+  const gable = { kind: 'roof' as const, positions: [0, 0, 6, 20, 0, 6, 20, 5, 10, 0, 5, 10, 20, 10, 6, 0, 10, 6], indices: [0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5] };
+  const roofed = lineKinds(stationGhost(station(), { meshes: [gable] }).mesh);
+  check((roofed.get(KIND.ridge) ?? 0) === 1, `a real roof's ridge (${roofed.get(KIND.ridge)})`);
+  check((roofed.get(KIND.shell) ?? 0) >= 4, 'and its outline round it');
+  const flat = stationGhost(station({ slabs: [{ level: 0, z: 0, rings: [square(0, 0, 50)] }] })).mesh;
   check(!flat.lines.length && !flat.fills.length && !flat.veil.length, 'a station all at street level, without buildings: nothing');
+}
+
+console.log('the base map’s buildings over a station');
+{
+  const platforms = [square(0, 0, 100)];
+  const m = stationExtras([
+    { ring: [[10, 10], [50, 10], [50, 60], [10, 60]], base: 0, top: 18, roof: false }, // a hall, cut in two by the map's tiles
+    { ring: [[50, 10], [90, 10], [90, 60], [50, 60]], base: 0, top: 18, roof: false },
+    { ring: [[10, 70], [90, 70], [90, 90], [10, 90]], base: 0, top: 6, roof: true },   // a platform roof
+    { ring: square(200, 0, 30), base: 0, top: 20, roof: false },                         // a house across the street
+    { ring: square(0, -40, 30), base: 0, top: 12, roof: false },                         // beside the platforms
+  ], platforms, [square(-5, 65, 10)]);
+  const lk = lineKinds(m), fk = fillKinds(m);
+  const shells = lk.get(KIND.shell) ?? 0;
+  check(shells === 12 && (lk.get(KIND.ridge) ?? 0) === 4, `the hall as one volume with its four corners (top and foot), the roof's edge, nothing else (${shells} lines)`);
+  check((fk.get(KIND.wall) ?? 0) === 4 * 6, 'four walls: none where the tiles cut the hall');
+  check(stationExtras([{ ring: [[10, 10], [90, 10], [90, 60], [10, 60]], base: 0, top: 18, roof: false }], platforms, [[[0, 0], [100, 0], [100, 70], [0, 70]]]).lines.length === 0, 'not where the station’s data has a building already');
 }
 
 console.log('the frosted ground');
@@ -89,32 +114,15 @@ console.log('the frosted ground');
   check(minX > -20 && maxX < 60, 'gone close round it');
 }
 
-console.log('tunnels');
+console.log('road tunnels');
 {
-  // a hill 100 m high between x 0 and 1000 (ground at 500 m outside it), a road tunnel through it, cut in two at x 500
-  const ground = (p: XY) => 500 + (p[0] > 0 && p[0] < 1000 ? 100 * Math.sin(Math.PI * p[0] / 1000) : 0);
-  const { tunnels: m, portals: arches } = tunnelGhost([
-    { line: [[0, 0], [500, 0]], kind: KIND.road },
-    { line: [[499, 0], [1000, 0]], kind: KIND.road },
-  ], { ground });
-  let under = true, deepest = 0, ends = 0;
-  for (let i = 0; i < m.underLines * 7; i += 7) {
-    for (const [x, z] of [[m.lines[i], m.lines[i + 2]], [m.lines[i + 3], m.lines[i + 5]]]) {
-      under &&= z <= ground([x, 0]) + 1e-6;
-      deepest = Math.max(deepest, ground([x, 0]) - z);
-      if (x === 0 || x === 1000) ends = Math.max(ends, Math.abs(z - 500));
-    }
-  }
-  check(m.underLines > 0 && under, 'the tunnel runs under the ground all the way');
-  check(ends < 1e-6, 'from portal to portal at their heights');
-  check(deepest > 90, `under the top of the hill it is deep inside (${deepest.toFixed(0)} m)`);
-  const portals = (lineKinds(arches).get(KIND.portal) ?? 0) / 11;
-  check(portals === 2, `an arch at each portal, none where the pieces meet (${portals})`);
-  check(m.veil.length > 0, 'frosted ground over it');
-  const hidden = tunnelGhost([{ line: [[0, 0], [500, 0]], kind: KIND.rail }], { ground, portalAt: (p) => p[0] < 100 });
-  check((lineKinds(hidden.portals).get(KIND.portal) ?? 0) / 11 === 1, 'no arch where the map’s data stops');
-  check(!tunnelGhost([{ line: [[0, 0], [30, 0]], kind: KIND.road }], { ground }).portals.lines.length, 'an underpass of 30 m: no arches');
-  check(tunnelGhost([{ line: [[0, 0], [500, 0]], kind: KIND.path }], { ground: () => null }).tunnels.lines.length === 0, 'no ground known yet: nothing');
+  // a tunnel cut in two by the map's tiles, an underpass of 30 m, and one that runs out of the view
+  const p = tunnelPortals([[[0, 0], [500, 0]], [[499, 0], [1000, 0]], [[0, 100], [30, 100]], [[0, 300], [400, 300]]], (q) => !(q[1] === 300 && q[0] > 300));
+  const has = (x: number, y: number) => p.some((q) => Math.hypot(q[0] - x, q[1] - y) < 1e-6);
+  check(has(0, 0) && has(1000, 0), 'both ends of the tunnel');
+  check(!p.some((q) => q[0] > 400 && q[0] < 600 && q[1] === 0), 'not where its pieces meet');
+  check(!p.some((q) => q[1] === 100), 'no icons for an underpass of 30 m');
+  check(has(0, 300) && p.length === 3, `where the map's data stops it is only cut (${p.length})`);
 }
 
 console.log('the modelled stations');
@@ -127,9 +135,9 @@ console.log('the modelled stations');
     const model = w.STATION3D![key];
     const floors = model.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
     const t = performance.now();
-    const m = stationGhost(w.STATION3D_SOLID![key], { meshes: model.shellMesh, floors });
+    const m = stationGhost(w.STATION3D_SOLID![key], { meshes: model.shellMesh, floors }).mesh;
     const ms = performance.now() - t, n = m.lines.length / 7, lk = lineKinds(m);
-    check(n > 10 && n < 2500, `${key}: ${n} lines (${lk.get(KIND.shell) ?? 0} outside, ${lk.get(KIND.floor) ?? 0} floors), made in ${ms.toFixed(0)} ms`);
+    check(n > 10 && n < 2500, `${key}: ${n} lines (${lk.get(KIND.shell) ?? 0} outline, ${lk.get(KIND.ridge) ?? 0} corners and ridges, ${lk.get(KIND.floor) ?? 0} floors), made in ${ms.toFixed(0)} ms`);
     check((lk.get(KIND.shell) ?? 0) > 0, `${key}: has an outside`);
   }
 }

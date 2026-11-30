@@ -1,5 +1,5 @@
-// ---------- The x-ray layer of the tilted map: ghost stations and tunnels (docs/map-terrain.md) ----------
-// One WebGL layer draws whatever station-ghost.ts and tunnel-xray.ts hand it (setDrawable), each a GhostMesh
+// ---------- The x-ray layer of the tilted map: glass stations (docs/map-terrain.md) ----------
+// One WebGL layer draws whatever station-ghost.ts hands it (setDrawable), each a GhostMesh
 // (ghost-geometry.ts) in its own metres. In three passes over all of them: what lies under ground, then the frosted
 // ground (the veil) over it, so it is seen through the ground, then the rest. Lines are strips of two triangles, as
 // wide on the screen at any distance, with a soft edge; faces are faint glass. Nothing is depth tested: a ghost shows
@@ -33,26 +33,24 @@ export function setDrawable(id: string, d: Drawable | null) {
   map.triggerRepaint();
 }
 
-// ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, rail, road, path, portal) ----
+// ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, ridge) ----
+// The outside leads: a strong outline, glass faces lit by where they face, finer corners and ridges. The floors inside
+// are quieter.
 /** Lines' widths on the screen (CSS px); faces have none. */
-const WIDTH = [2.0, 1.3, 0, 0, 0, 1.7, 1.7, 1.1, 1.4];
+const WIDTH = [2.2, 1.1, 0, 0, 0, 1.2];
 /** The tilts (degrees) over which each kind fades in: the building first, the floors once the map is well tilted. */
-const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [8, 24], [8, 24], [8, 24], [8, 24]];
+const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20]];
 type Rgba = [number, number, number, number];
 interface Look { above: Rgba[]; under: Rgba[]; veil: Rgba }
 const LOOKS: Record<'light' | 'dark', Look> = {
   light: {
-    above: [[30, 75, 165, 0.85], [70, 110, 190, 0.6], [70, 120, 210, 0.08], [70, 120, 210, 0.13], [80, 115, 205, 0.1],
-      [190, 60, 70, 0.75], [80, 85, 115, 0.7], [100, 100, 120, 0.55], [75, 85, 120, 0.6]],
-    under: [[95, 65, 190, 0.8], [100, 75, 205, 0.65], [100, 80, 200, 0.07], [100, 80, 200, 0.1], [110, 80, 210, 0.13],
-      [190, 60, 70, 0.75], [80, 85, 115, 0.7], [100, 100, 120, 0.55], [75, 85, 120, 0.6]],
+    above: [[25, 70, 160, 0.92], [80, 115, 190, 0.42], [55, 105, 200, 0.2], [55, 105, 200, 0.24], [85, 115, 200, 0.07], [30, 75, 160, 0.6]],
+    under: [[95, 65, 190, 0.85], [105, 80, 205, 0.48], [100, 80, 200, 0.14], [100, 80, 200, 0.16], [110, 85, 210, 0.09], [95, 65, 190, 0.55]],
     veil: [236, 232, 255, 0.5],
   },
   dark: {
-    above: [[195, 232, 255, 0.85], [150, 200, 255, 0.55], [150, 200, 255, 0.07], [150, 200, 255, 0.11], [150, 190, 255, 0.09],
-      [255, 125, 135, 0.7], [205, 210, 235, 0.6], [180, 180, 200, 0.45], [220, 228, 255, 0.6]],
-    under: [[185, 170, 255, 0.8], [170, 155, 255, 0.62], [170, 160, 255, 0.06], [170, 160, 255, 0.09], [170, 155, 255, 0.12],
-      [255, 125, 135, 0.7], [205, 210, 235, 0.6], [180, 180, 200, 0.45], [220, 228, 255, 0.6]],
+    above: [[200, 235, 255, 0.92], [150, 195, 255, 0.4], [150, 200, 255, 0.17], [150, 200, 255, 0.2], [150, 190, 255, 0.06], [190, 228, 255, 0.55]],
+    under: [[190, 175, 255, 0.85], [170, 155, 255, 0.45], [170, 160, 255, 0.12], [170, 160, 255, 0.14], [170, 155, 255, 0.08], [185, 170, 255, 0.5]],
     veil: [70, 82, 118, 0.42],
   },
 };
@@ -113,6 +111,7 @@ void main() {
 }`;
 const FILL_VS = COMMON + `
 layout(location = 0) in vec4 a_v; // x, y, z, kind
+layout(location = 1) in float a_light; // how much light the face catches (0-1)
 out vec4 v_color;
 void main() {
   vec4 c = u_matrix * vec4(a_v.xyz, 1.0);
@@ -120,7 +119,9 @@ void main() {
   gl_Position = vec4(c.xy, 0.0, c.w);
   int k = int(a_v.w + 0.5);
   v_color = u_color[k];
-  v_color.a *= u_fade[k] * u_alpha;
+  // sides that face the light brighter and clearer, those turned away darker: the volume reads as a shape
+  v_color.rgb = mix(v_color.rgb * 0.55, mix(v_color.rgb, vec3(1.0), 0.35), a_light);
+  v_color.a *= u_fade[k] * u_alpha * mix(0.7, 1.4, a_light);
 }`;
 const FILL_FS = `#version 300 es
 precision mediump float;
@@ -193,16 +194,24 @@ function upload(g: WebGL2RenderingContext, d: Held): Gpu {
     }
     return vao;
   };
-  // four numbers a corner, from corner `first` on
-  const vec4Vao = (b: WebGLBuffer, first: number) => {
+  // faces: five numbers a corner (x, y, z, kind, light), from corner `first` on
+  const fillVao = (first: number) => {
     const vao = g.createVertexArray()!;
     g.bindVertexArray(vao);
-    g.bindBuffer(g.ARRAY_BUFFER, b);
+    g.bindBuffer(g.ARRAY_BUFFER, fillBuf);
     g.enableVertexAttribArray(0);
-    g.vertexAttribPointer(0, 4, g.FLOAT, false, 16, first * 16);
+    g.vertexAttribPointer(0, 4, g.FLOAT, false, 20, first * 20);
+    g.enableVertexAttribArray(1);
+    g.vertexAttribPointer(1, 1, g.FLOAT, false, 20, first * 20 + 16);
     return vao;
   };
-  const vaos = [lineVao(0), lineVao(underLines), vec4Vao(fillBuf, 0), vec4Vao(fillBuf, underFills), vec4Vao(veilBuf, 0)];
+  // the veil: four numbers a corner (x, y, z, strength)
+  const veilVao = g.createVertexArray()!;
+  g.bindVertexArray(veilVao);
+  g.bindBuffer(g.ARRAY_BUFFER, veilBuf);
+  g.enableVertexAttribArray(0);
+  g.vertexAttribPointer(0, 4, g.FLOAT, false, 16, 0);
+  const vaos = [lineVao(0), lineVao(underLines), fillVao(0), fillVao(underFills), veilVao];
   g.bindVertexArray(null);
   return { vaos, buffers: [lineBuf, fillBuf, veilBuf] };
 }
@@ -268,7 +277,7 @@ const layer: maplibregl.CustomLayerInterface = {
     const draw = (under: boolean) => {
       const colors = flat(under ? look.under : look.above);
       for (const { d, matrix, alpha } of shown) {
-        const m = d.mesh, nFill = under ? m.underFills : m.fills.length / 4 - m.underFills;
+        const m = d.mesh, nFill = under ? m.underFills : m.fills.length / 5 - m.underFills;
         const nLine = under ? m.underLines : m.lines.length / 7 - m.underLines;
         for (const [prog, n] of [[fillProg!, nFill], [lineProg!, nLine]] as const) {
           if (!n) continue;
