@@ -7,7 +7,7 @@
 // the ground. Each kind fades in over its own tilt, and each thing with its zoom.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { ramp } from './terrain.ts';
+import { overDraped, ramp } from './terrain.ts';
 import { KIND, KINDS, LINE_ORDER, type GhostMesh } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
 
@@ -23,7 +23,7 @@ export interface Drawable {
 interface Held extends Drawable { gpu: Gpu | null; matrix: Float32Array; alpha: number }
 interface Gpu { vaos: WebGLVertexArrayObject[]; buffers: WebGLBuffer[]; lineBuf: WebGLBuffer; pointed: number[] }
 
-const LAYER = 'ghosts';
+export const LAYER = 'ghosts';
 const held = new Map<string, Held>();
 
 /** Draws `d` under the name `id` (replacing what had it), or stops drawing it (null). */
@@ -486,14 +486,15 @@ const layer: maplibregl.CustomLayerInterface = {
   },
 };
 
-/** The layer under the route and the names: the route stays sharp over the glass, and names over the lines. */
+/** The layer over the map and the route's lines, under the names. (Under the route's lines, it would split the layers
+ *  the tilted map drapes over the land into two runs, each drawn on its own: terrain.ts oneDrapeRun.) */
 function addLayer() {
   try {
     if (!map.getSource('route')) return;
-    // over the base map: just under the route and the first of the names. A style rebuilt by a diff (theme, view)
-    // keeps the layer but not its place among the new layers, so it is put back where it belongs each time
+    // just over the last draped layer. A style rebuilt by a diff (theme, view) keeps the layer but not its place among
+    // the new layers, so it is put back where it belongs each time
     const order = map.getLayersOrder();
-    const before = order.find((id) => id !== LAYER && (id.startsWith('route-') || map.getLayer(id)?.type === 'symbol'));
+    const before = overDraped(LAYER);
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
     else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }

@@ -7,6 +7,8 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { nearLines, tunnelPortals } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
+import { overDraped } from './terrain.ts';
+import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
 
 const SOURCE = 'tunnel-portals', LAYER = 'tunnel-portals';
 const ICON_ZOOM = 14;
@@ -65,22 +67,27 @@ function ensure() {
     const id = iconId();
     if (!map.hasImage(id)) map.addImage(id, icon(id === 'tunnel-dark'), { pixelRatio: 2 });
     if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: portals });
+    // over the map's draped layers and the glass stations (terrain.ts overDraped), under the names
     const order = map.getLayersOrder();
-    const before = order.find((l) => l.startsWith('route-'));
+    const before = overDraped(LAYER, GHOST_LAYER);
     if (!map.getLayer(LAYER)) {
       map.addLayer({
         id: LAYER, type: 'symbol', source: SOURCE, minzoom: ICON_ZOOM,
         layout: { 'icon-image': id, 'icon-size': 1, 'icon-padding': 1 },
       }, before);
-    } else if (before && order.indexOf(LAYER) > order.indexOf(before)) map.moveLayer(LAYER, before); // (a rebuilt style)
+    } else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before); // (a rebuilt style)
     if (map.getLayoutProperty(LAYER, 'icon-image') !== id) map.setLayoutProperty(LAYER, 'icon-image', id);
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
 }
 
 /** The base map's source of roads (its name differs between the normal and the satellite style). */
 function transportSource(): string | null {
-  const l = map.getStyle().layers.find((x) => 'source-layer' in x && x['source-layer'] === 'transportation');
-  return l && 'source' in l ? String(l.source) : null;
+  // (by the layers, not getStyle(), which copies the whole style)
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id);
+    if (l?.sourceLayer === 'transportation') return l.source;
+  }
+  return null;
 }
 
 function update() {
@@ -96,7 +103,12 @@ function update() {
   };
   const toLngLat = (p: XY) => new maplibregl.MercatorCoordinate(anchor.x + p[0] * s, anchor.y - p[1] * s).toLngLat();
   const major: XY[][] = [], minor: XY[][] = [], tracks: XY[][] = [];
-  for (const f of map.querySourceFeatures(source, { sourceLayer: 'transportation', filter: ['in', ['get', 'class'], ['literal', [...ROADS, 'minor', 'rail']]] })) {
+  // only road tunnels and the railway tracks out in the open (asking for all roads of the classes, as before, read
+  // every street in the tiles: 0.1 s with the CPU slowed 4×, at every settle somewhere new)
+  const filter: maplibregl.FilterSpecification = ['any',
+    ['all', ['==', ['get', 'brunnel'], 'tunnel'], ['in', ['get', 'class'], ['literal', [...ROADS, 'minor']]]],
+    ['all', ['==', ['get', 'class'], 'rail'], ['!=', ['get', 'brunnel'], 'tunnel']]];
+  for (const f of map.querySourceFeatures(source, { sourceLayer: 'transportation', filter })) {
     const cls = String(f.properties.class), tunnel = f.properties.brunnel === 'tunnel';
     const into = cls === 'rail' ? (tunnel ? null : tracks) : !tunnel ? null : ROADS.has(cls) ? major : minor;
     if (!into) continue;

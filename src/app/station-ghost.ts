@@ -141,17 +141,31 @@ function update() {
 /** From this zoom the base map has its buildings' heights. */
 const BUILDINGS_ZOOM = 15;
 
+/** The base map's source of buildings (its name differs between the normal and the satellite style). */
+function buildingSource(): string | undefined {
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id);
+    if (l?.sourceLayer === 'building') return l.source;
+  }
+  return undefined;
+}
+/** The stations already looked for in the base map's tiles as the map has them now (looked for again when new tiles
+ *  come or the map has moved, which may bring back tiles it kept): the map is idle after every frame drawn at rest,
+ *  and looking reads every building the map has. */
+const looked = new Set<string>();
+
 /** The base map's buildings over the stations drawn, for those that do not have them yet (when the map has settled,
  *  so its tiles are there). */
 function addExtras() {
   if (map.getZoom() < BUILDINGS_ZOOM) return;
-  const layer = map.getStyle().layers.find((l) => 'source-layer' in l && l['source-layer'] === 'building');
-  if (!layer || !('source' in layer)) return;
+  const source = buildingSource();
+  if (!source) return;
   let features: ReturnType<typeof map.querySourceFeatures> | null = null;
   for (const key of shown) {
     const g = made.get(key);
-    if (!g || g instanceof Promise || g.extras || !g.floors.length) continue;
-    features ??= map.querySourceFeatures(String(layer.source), { sourceLayer: 'building' });
+    if (!g || g instanceof Promise || g.extras !== undefined || !g.floors.length || looked.has(key)) continue;
+    looked.add(key);
+    features ??= map.querySourceFeatures(source, { sourceLayer: 'building' });
     // in the station's own metres (as its data: x east, y north from its origin)
     const [lng0, lat0] = g.origin, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
     const xy = (c: number[]): XY => [(c[0] - lng0) * kx, (c[1] - lat0) * ky];
@@ -168,12 +182,12 @@ function addExtras() {
         if (Number.isFinite(top)) buildings.push({ ring, base, top, roof: f.properties.class === 'roof' });
       }
     }
-    if (!buildings.length) continue; // (not in the tiles yet: the next settle looks again)
+    if (!buildings.length) continue; // (not in the tiles yet: looked for again when they change)
     g.extras = buildExtras(buildings, g.floors, g.outside).then((mesh) => {
       g.extras = mesh;
       void keep(key, 'extras', mesh);
       if (shown.includes(key)) setDrawable('station-extras:' + key, { origin: g.origin, mesh, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
-    }, () => { g.extras = undefined; });
+    }, () => { g.extras = undefined; looked.delete(key); });
   }
 }
 
@@ -181,6 +195,8 @@ function addExtras() {
 export function start() {
   map.on('moveend', update);
   map.on('idle', addExtras);
+  map.on('sourcedata', (e) => { if (e.tile && e.sourceId === buildingSource()) looked.clear(); });
+  map.on('moveend', () => looked.clear());
   SETTINGS.onChange((patch) => { if ('stations3dMap' in patch) update(); });
   update();
 }

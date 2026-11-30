@@ -18,9 +18,34 @@ an icon at each end, flat or tilted.
 - **Nothing is compiled during a tilt.** The first frame on the terrain compiles the terrain version of every layer's
   shaders (up to a second). So once the map has settled, it is drawn on the terrain for one frame while nobody is
   touching it, then switched back; MapLibre keeps the compiled shaders.
-- **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles, three times a
-  frame). The terrain model is coarser than that at street level, so the grid is 32 from zoom 15 and 64 further out
-  (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins its version).
+- **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
+  model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
+  tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
+  its version).
+- **A lean drape.** Tilted, MapLibre draws the flat map (every area and line layer) into a texture for each terrain
+  tile and lays those over the land. On a phone that is most of a tilted frame's cost, so (`drapeLean()`,
+  `leanPainter()`, `oneDrapeRun()`):
+  - **One run of draped layers.** MapLibre drapes each run of area and line layers on its own: a layer of names or
+    icons between two of them starts a new run, with a texture of its own for every tile and its own pass over the
+    terrain every frame. There were three (the glass stations and the tunnel icons under the route's lines, and the
+    base map's hazard areas over its names). The area and line layers over a label are put under the first label
+    (`terrainStyle`), and the glass stations and tunnel icons go just over the last area or line layer
+    (`overDraped()`), so over the route's lines.
+  - **Drapes of 512 px**, not MapLibre's 1024 (as 1024 × 1024 textures, not 2048 × 2048): as sharp, a quarter of the
+    pixels each time a drape is drawn again (whenever a tile under it changes), and less drawn beyond the screen's
+    edges. The terrain model's tiles stay a zoom level coarser.
+  - **Textures kept for the next gesture:** MapLibre frees every unused drape texture whenever the map comes to rest;
+    6 are kept.
+  - **Anisotropic filtering at 4**, not the phone's up to 16 samples a pixel.
+  - **Where each tile lies in each drape** (a matrix for every pair, worked out every frame by MapLibre) is kept until
+    the drapes' tiles change.
+
+  Measured in headless Chromium with a software GPU and the CPU slowed down 4× (a stand-in for a phone), the pixels
+  drawn into drapes fell 6 to 12 times for a tilt, a pan, a turn and a zoom; a tilted pan, turn or zoom out settled
+  2 to 3 times sooner, a tilt 1.4 times.
+- **The terrain model's tiles not loaded again at the tilt.** MapLibre loads all of them again when the terrain comes
+  on, and each one that arrives draws the drapes over it again; the relief shading has them already, so that is
+  skipped (`setTerrain`).
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
   `setSourceTileLodParams`); the far ones come a zoom level coarser.
 - **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
@@ -30,11 +55,13 @@ an icon at each end, flat or tilted.
 - **The local area, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `area-cache.ts` quietly
   fetches the tiles a tilted view of that place would need, in every direction: the 3 × 3 round the middle at the
   map's zoom and the two below it, for the base map and the terrain, two at a time. The service worker keeps them
-  (`src/sw/sw.ts`, terrain tiles for 30 days), so a tilt draws from the device.
+  (`src/sw/sw.ts`, terrain tiles for 30 days), so a tilt draws from the device. (MapLibre says the map is idle
+  after every frame drawn at rest; the area is listed only when the map's middle is in a new tile.)
 
 ## The glass layer (`src/app/ghost-layer.ts`)
 
-One WebGL custom layer, placed under the route and the names, draws everything `setDrawable()` gives it: a
+One WebGL custom layer, over the map and the route's lines and under the names (see the lean drape above), draws
+everything `setDrawable()` gives it: a
 `GhostMesh` (`src/ghost-geometry.ts`) in its own metres, at its origin and base height. It draws in three passes over
 all of them:
 
@@ -95,7 +122,9 @@ map in pale blue light.
      over the station's own platforms and halls are kept (the model's area kinds).
   3. **The base map**: halls and platform roofs from swisstopo's `building`, which has `render_height` and marks
      platform roofs as `class: roof`. Those that stand over the station's floors are added once the map has their
-     tiles. Their pieces (cut by the tiles) are merged into one shape per height first.
+     tiles. Their pieces (cut by the tiles) are merged into one shape per height first. Reading the map's buildings
+     reads every one in its tiles, so a station is looked for again only when new tiles come or the map has moved
+     (MapLibre says the map is idle after every frame drawn at rest).
 
   Kiosks under 60 m² are left out.
 - **Inside**, quieter, and fading in later in the tilt:
@@ -180,7 +209,8 @@ railways or paths) gets a small icon: a tunnel mouth on a round badge, light or 
 - **Left out:** tunnels shorter than 40 m (underpasses); tunnels of minor roads shorter than 150 m (under a station,
   the underpasses to the platforms are minor roads too); ends within 8 m of a railway track (an underpass's stairs to a platform); and ends where the map's data stops at the edge of the view.
 
-The portals are found again from the tiles the map has whenever it settles somewhere new.
+The portals are found again from the tiles the map has whenever it settles somewhere new, reading only their road
+tunnels and open railway tracks (reading every road of those classes took 0.1 s with the CPU slowed 4×, a stand-in for a phone).
 
 `node tools/test_ghost_geometry.mts` checks the stations' shapes, light and roofs, the base map's buildings over a
 station, the glass, the tunnel portals, and the helpers.

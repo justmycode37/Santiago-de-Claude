@@ -9,6 +9,11 @@
 // a tilt; the stations' code, their glass (built in a worker, ghost-build.ts) and the tiles a tilted view of the area
 // will need (area-cache.ts) are ready before it too. The terrain is switched off again once the map has lain flat for
 // a few seconds: drawing the map onto it costs every frame, and seen from straight above it changes nothing.
+//
+// Tilted, MapLibre draws the flat map into a texture per terrain tile and lays those over the land (its drape). Most
+// of a tilted frame's cost on a phone is that drawing, so it is kept small: one run of draped layers (oneDrapeRun),
+// drapes of 512 px (drapeLean), textures kept for the next gesture (leanPainter), and the terrain model's tiles not
+// loaded again at the tilt (setTerrain).
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
@@ -68,14 +73,51 @@ export function terrainStyle(style: maplibregl.StyleSpecification, theme: Theme,
       'hillshade-illumination-anchor': 'viewport',
     },
   });
+  oneDrapeRun(style);
   if (terrainOn) style.terrain = { source: DEM, exaggeration: EXAGGERATION };
+}
+
+/** MapLibre drapes each run of draped layers on its own: a label between two of them starts a new run, with a texture
+ *  of its own for every tile and a pass of its own over the terrain every frame. So the draped layers that lie over a
+ *  label (the base map's hazard areas, the add-ons' areas and lines) are put under the first label, in their order:
+ *  one run. The layers that are not draped but must lie over the route (the glass stations, the tunnel icons) go over
+ *  the last draped layer (overDraped). */
+function oneDrapeRun(style: maplibregl.StyleSpecification) {
+  const first = style.layers.findIndex((l) => !DRAPED.has(l.type));
+  if (first < 0) return;
+  const rest = style.layers.slice(first);
+  if (!rest.some((l) => DRAPED.has(l.type))) return;
+  style.layers = [...style.layers.slice(0, first), ...rest.filter((l) => DRAPED.has(l.type)), ...rest.filter((l) => !DRAPED.has(l.type))];
+}
+
+/** The layer to put a layer under that is not draped, so that it lies over all the draped ones without splitting them
+ *  into two runs (oneDrapeRun): the first one after the last draped layer, other than those in `skip`. */
+export function overDraped(...skip: string[]): string | undefined {
+  const order = map.getLayersOrder();
+  let last = -1;
+  order.forEach((id, i) => { if (!skip.includes(id) && DRAPED.has(map.getLayer(id)?.type ?? '')) last = i; });
+  return order.slice(last + 1).find((id) => !skip.includes(id));
 }
 
 /** Switches the terrain on (once: it stays), and loads the x-ray parts. */
 /** How finely the terrain is drawn: a grid of this many squares a tile side (MapLibre's own is 128, some 33 000
- *  triangles a tile, drawn three times a frame). The terrain model has about 6 m a pixel and is scaled up at street
- *  level, so close in a coarse grid looks the same: 32 from MESH_ZOOM, 64 further out, where mountains need more. */
-const MESH_FAR = 64, MESH_NEAR = 32, MESH_ZOOM = 15;
+ *  triangles a tile). The terrain model has about 6 m a pixel and is scaled up at street level, so close in a coarse
+ *  grid looks the same: 16 from MESH_ZOOM, 32 further out, where mountains need more (on DRAPE_TILE tiles: about 50 m
+ *  a square at zoom 15, as before on tiles twice as wide). */
+const MESH_FAR = 32, MESH_NEAR = 16, MESH_ZOOM = 15;
+/** The size (px) of a terrain tile's drape: the map drawn into a texture for that tile. MapLibre's own is 1024, at
+ *  twice that in texture pixels: 2048 x 2048, three or four of them for a phone's screen, each drawn again whole
+ *  whenever a tile under it changes. At 512 (1024 x 1024 in the texture) the map is as sharp, each redraw a quarter,
+ *  and a tilted view draws less beyond the screen's edges. The terrain model's tiles stay a zoom level coarser. */
+const DRAPE_TILE = 512;
+/** Drape textures kept for the next gesture when the map comes to rest (MapLibre frees them all, so every gesture
+ *  made them again): about 5.6 MB each. */
+const KEEP_DRAPES = 6;
+/** Anisotropic filtering of the drapes (and the aerial images): phones offer up to 16 samples a pixel, which the
+ *  tilted map pays on every pixel of every frame; 4 keeps the far land sharp. */
+const ANISOTROPY = 4;
+/** The layer types MapLibre draws into the drapes (the others, names and icons, are drawn over the terrain). */
+const DRAPED = new Set(['background', 'fill', 'line', 'raster', 'hillshade', 'color-relief']);
 /** Sets the terrain's grid for the zoom (MapLibre has no option for it: its Terrain's meshSize, in the version this app
  *  pins, package.json). Its tiles' meshes are made again only when the grid changes. */
 function meshDetail() {
@@ -88,6 +130,69 @@ function meshDetail() {
   map.triggerRepaint();
 }
 
+// The parts of MapLibre the lean drape changes (none of them has an option; the app pins its version, package.json)
+interface Internals {
+  painter: {
+    renderToTexture: { rttSize: number } | null;
+    context: { extTextureFilterAnisotropicMax?: number };
+    _rttObjectRecyclePool?: { texture: { destroy(): void } }[];
+    clearRTTPool(): void;
+  };
+  style: null | { tileManagers: Record<string, { reload(): void; getIds(): string[] } | undefined> };
+}
+const internals = () => map as unknown as Internals;
+
+interface DrapeTiles {
+  tileSize: number;
+  _renderableTilesKeys: string[];
+  getTerrainCoords(id: { key: string }, ranges?: unknown): unknown;
+}
+
+/** Makes a new terrain's drape lean (DRAPE_TILE) and sets its grid. */
+function drapeLean() {
+  const t = map.terrain as unknown as { tileManager: DrapeTiles; qualityFactor: number } | null;
+  const rtt = internals().painter.renderToTexture;
+  if (t && rtt && t.tileManager.tileSize !== DRAPE_TILE) {
+    const tiles = t.tileManager;
+    tiles.tileSize = DRAPE_TILE; // (only the drapes' tiles: the terrain model's keep theirs)
+    rtt.rttSize = DRAPE_TILE * t.qualityFactor;
+    // Every frame MapLibre works out again, for each tile of each source drawn into the drapes, where it lies in each
+    // drape (a matrix for every pair, all new objects). That only changes with the drapes' tiles: kept until then
+    const find = tiles.getTerrainCoords.bind(tiles);
+    const found = new Map<string, unknown>();
+    let drapes = '';
+    tiles.getTerrainCoords = (id, ranges) => {
+      if (ranges) return find(id, ranges); // (image sources: their own ranges)
+      const now = tiles._renderableTilesKeys.join();
+      if (now !== drapes) { drapes = now; found.clear(); }
+      let coords = found.get(id.key);
+      if (!coords) found.set(id.key, coords = find(id));
+      return coords;
+    };
+  }
+  leanPainter();
+  meshDetail();
+}
+
+/** Once a painter (MapLibre makes a new one when the phone gives the map's WebGL back after taking it): drape
+ *  textures kept from one gesture to the next (KEEP_DRAPES), less anisotropic filtering (ANISOTROPY). */
+const leanPainters = new WeakSet<object>();
+function leanPainter() {
+  const p = internals().painter;
+  if (!p || leanPainters.has(p)) return;
+  leanPainters.add(p);
+  const max = p.context.extTextureFilterAnisotropicMax;
+  if (typeof max === 'number') p.context.extTextureFilterAnisotropicMax = Math.min(max, ANISOTROPY);
+  const pool = p._rttObjectRecyclePool;
+  if (!Array.isArray(pool) || typeof p.clearRTTPool !== 'function') return;
+  const clear = p.clearRTTPool.bind(p);
+  // (MapLibre clears the pool at every frame at rest, and all of it when the terrain goes: then it still does)
+  p.clearRTTPool = () => {
+    if (!map.terrain) clear();
+    else while (pool.length > KEEP_DRAPES) pool.shift()!.texture.destroy();
+  };
+}
+
 /** Fewer tiles in a tilted view, for every source of the map's style (a new style has new sources). */
 function fewerTiles() {
   try { map.setSourceTileLodParams(9.314, TILT_TILES); } catch (e) { /* no style yet */ }
@@ -97,10 +202,19 @@ function fewerTiles() {
  *  costs every frame, and seen from straight above it changes nothing). */
 function setTerrain(on: boolean) {
   if (on === terrainOn) return;
+  // MapLibre loads all the terrain model's tiles again when the terrain comes on (and each one that comes draws the
+  // drapes over it again). The relief shading has them loaded already, so that is skipped
+  let dem: { reload(): void; getIds(): string[] } | undefined, reload: (() => void) | undefined;
   try {
+    // (no style while the phone has taken the map's WebGL away)
+    dem = on ? internals().style?.tileManagers[DEM] : undefined;
+    reload = dem?.reload;
+    if (dem && reload && dem.getIds().length) dem.reload = () => {};
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
     terrainOn = on;
-  } catch (e) { /* no style with the terrain yet: the next settle tries again */ }
+  } catch (e) { /* no style with the terrain yet: the next settle tries again */ } finally {
+    if (dem && reload) dem.reload = reload;
+  }
 }
 function warm() {
   setTerrain(true);
@@ -134,7 +248,8 @@ export function start() {
   // a tilt before it was warm: at once
   map.on('pitchstart', () => { clearTimeout(flatTimer); warm(); });
   map.on('moveend', flatLater);
-  map.on('terrain', meshDetail); // (a new terrain: MapLibre's own grid)
+  map.on('terrain', drapeLean); // (a new terrain: MapLibre's own drape and grid)
+  leanPainter();
   map.on('zoomend', meshDetail);
   map.on('style.load', fewerTiles);
   // ready shortly after the map first settles with its real style
