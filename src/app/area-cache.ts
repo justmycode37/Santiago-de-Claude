@@ -58,8 +58,16 @@ function areaTiles(): { key: string; urls: string[] } | null {
   return { key, urls };
 }
 
+/** The place and style last looked at: the map is idle after every frame drawn at rest, and listing the area's tiles
+ *  reads the whole style. */
+let lastPlace = '', styles = 0;
+
 function warmArea() {
   if (map.isMoving()) return;
+  const zoom = Math.floor(map.getZoom()), { lng, lat } = map.getCenter(), n = 2 ** zoom;
+  const place = `${styles}/${zoom}/${Math.floor((lng + 180) / 360 * n)}/${Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n)}`;
+  if (place === lastPlace) return;
+  lastPlace = place;
   const area = areaTiles();
   if (!area || area.key === lastArea) return;
   lastArea = area.key;
@@ -72,6 +80,7 @@ function warmArea() {
 
 /** Starts fetching the area round wherever the map settles (terrain.ts, once the map is warm). */
 export function startAreaCache() {
+  map.on('styledata', () => { styles++; }); // (a new style or view may have other sources)
   map.on('idle', warmArea);
   warmArea();
 }
