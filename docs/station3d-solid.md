@@ -2,6 +2,23 @@
 
 In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extensions/station-3d/`, [extensions.md](extensions.md)): its "3D view" buttons, the view and the indoor position. The walk through a modelled station on the 2D map (the model and its router, `Station3D.loadData`) is core and works without it.
 
+**3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
+
+The bundled snapshot adds 1,791 layouts. Of these, 1,488 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+
+The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](station-platform-accuracy.md)
+
+### Rebuilding the nationwide layouts
+
+Install Python packages `osmium` and `shapely>=2`. Supply a [Switzerland OSM PBF](https://download.geofabrik.de/europe/switzerland.html), the ATLAS traffic-point CSV used by `tools/build_platforms.py`, and the [SBB platform-edge CSV](https://data.sbb.ch/api/explore/v2.1/catalog/datasets/21196_behig-haltekantepunkt/exports/csv?select=haltekante_fid,punkt_stationierung,geopos,kundengleisnr,bps). The builder uses the checked-in ATLAS catalogue. It caches OSM map extracts for cross-border stations and stops with sparse platform mapping. Five trackside paved areas are traced from SWISSIMAGE by swisstopo. These surfaces are identified separately from platform outlines.
+
+```sh
+python tools/build_station_layouts.py switzerland.osm.pbf --traffic traffic-point.csv --kerbs kerbs.csv --cache station-features.json --border-cache border-extracts
+node tools/test_station_layouts.mts
+```
+
+Use fresh cache paths when updating inputs. The generated database in `stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits. The app fetches only the requested pack. To open a generated layout directly, use e.g. `station3d-solid.html?key=rail-8509251` for Samedan.
+
 `station3d-solid.html?key=zurich` shows a station as **one building at true heights**, not as floors pulled apart:
 
 - floors as slabs at their real heights (stretched ×2.2 upwards by default, so the floors read; ↕ switches to 1×),

@@ -1,0 +1,201 @@
+{
+  "type": "FeatureCollection",
+  "source": "Digitised from SWISSIMAGE, Federal Office of Topography swisstopo, WMS current mosaic retrieved 2026-11-30",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "uic": "8501087",
+        "name": "Mauraz",
+        "kind": "trackside paving"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              6.4297593,
+              46.5849035
+            ],
+            [
+              6.4298517,
+              46.5848458
+            ],
+            [
+              6.4298263,
+              46.5848119
+            ],
+            [
+              6.4297642,
+              46.5848181
+            ],
+            [
+              6.429741,
+              46.5848336
+            ],
+            [
+              6.4297593,
+              46.5849035
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "uic": "8501088",
+        "name": "Tuilerie",
+        "kind": "trackside paving"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              6.4142455,
+              46.5928875
+            ],
+            [
+              6.4143405,
+              46.5928681
+            ],
+            [
+              6.4143185,
+              46.5928252
+            ],
+            [
+              6.4142365,
+              46.5928447
+            ],
+            [
+              6.4142455,
+              46.5928875
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "uic": "8501089",
+        "name": "Villars-Bozon",
+        "kind": "trackside paving"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              6.4022069,
+              46.6104185
+            ],
+            [
+              6.4023006,
+              46.6104666
+            ],
+            [
+              6.4023785,
+              46.6104853
+            ],
+            [
+              6.4024016,
+              46.610472
+            ],
+            [
+              6.4022369,
+              46.6103851
+            ],
+            [
+              6.4022069,
+              46.6104185
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "uic": "8501385",
+        "name": "Sendy-Sollard",
+        "kind": "trackside paving"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              6.9298979,
+              46.4468943
+            ],
+            [
+              6.9300011,
+              46.4469959
+            ],
+            [
+              6.9300526,
+              46.4470501
+            ],
+            [
+              6.9300885,
+              46.4470436
+            ],
+            [
+              6.9300113,
+              46.446951
+            ],
+            [
+              6.9299274,
+              46.4468742
+            ],
+            [
+              6.9298979,
+              46.4468943
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "uic": "8505473",
+        "name": "Ponte Brolla",
+        "kind": "trackside paving"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              8.7533162,
+              46.1858414
+            ],
+            [
+              8.7533389,
+              46.1858433
+            ],
+            [
+              8.7533702,
+              46.1853954
+            ],
+            [
+              8.7533312,
+              46.1853913
+            ],
+            [
+              8.7533259,
+              46.1855736
+            ],
+            [
+              8.7533162,
+              46.1858414
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -63,7 +63,7 @@ interface SolidOpenOptions {
   mount: HTMLElement; key: string;
   from?: StationRouteEndpoint | null; to?: StationRouteEndpoint | null; prefs?: StationRoutePrefs | null;
   /** Names for the two ends of the route, where the router has none ("Platform 7" it knows). */
-  fromLabel?: string; toLabel?: string;
+  fromLabel?: string; toLabel?: string; platformRef?: string; journeyRoute?: StationRouteResult | null;
   onChange?(c: SolidChange): void;
   onUser?(u: SolidUserState): void;
 }
@@ -78,25 +78,16 @@ import type { TrainCar, TrainLayout } from './train-layout.ts';
 import { endOf, loadTrain, sectorList } from './train-formation.ts';
 import { planCoach, planNearestDoor } from './coach-plan.ts';
 import type { CoachPlan, CoachPlanContext } from './coach-plan.ts';
+import { ready, has as hasSolid, loadScript, loadSolid } from './station-solid-data.ts';
+import { isRailLayout, loadRailLayout } from './station-layout.ts';
 import { Station3D } from './station3d.ts';
+import { stationJourneyRoute } from './station-journey-route.ts';
 import { StationRoute } from './station-route.ts';
 import { KANTE } from './engine.ts';
 import type { Station3DTrain, TrainCoach, TrainCrowd, TrainShown } from './train-formation.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
 // ------------------------------------------------------------------ loading
-const scripts = new Map<string, Promise<void>>();
-function loadScript(src: string): Promise<void> {
-  if (!scripts.has(src)) scripts.set(src, new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => { scripts.delete(src); s.remove(); reject(new Error('Could not load ' + src)); };
-    document.head.appendChild(s);
-  }));
-  return scripts.get(src)!;
-}
 let cssP: Promise<void> | null = null;
 function loadCss(): Promise<void> {
   if (!cssP) cssP = new Promise<void>((resolve, reject) => {
@@ -109,14 +100,7 @@ function loadCss(): Promise<void> {
   });
   return cssP;
 }
-let indexP: Promise<void> | null = null;
-/** Loads the list of stations with a continuous model (stations3d/solid-index.js). */
-function ready(): Promise<void> {
-  if (!indexP) indexP = (window.STATION3D_SOLID_INDEX ? Promise.resolve() : loadScript('stations3d/solid-index.js'))
-    .catch((e) => { indexP = null; throw e; });
-  return indexP;
-}
-const has = (key: string) => !!(window.STATION3D_SOLID_INDEX && window.STATION3D_SOLID_INDEX[key]);
+const has = (key: string) => isRailLayout(key) ? !!window.STATION_LAYOUT_IDS?.includes(key.slice(5)) : hasSolid(key);
 let rendererP: Promise<SolidModule> | null = null;
 function loadRenderer(): Promise<SolidModule> {
   // three.js and its addons through the import map in index.html (the renderer imports 'three')
@@ -125,9 +109,9 @@ function loadRenderer(): Promise<SolidModule> {
   return rendererP;
 }
 function loadStation(key: string): Promise<void> {
-  const need: Promise<void>[] = [];
+  if (isRailLayout(key)) return loadRailLayout(key);
+  const need: Promise<unknown>[] = [loadSolid(key)];
   if (!(window.STATION3D && window.STATION3D[key])) need.push(loadScript('stations3d/' + key + '.js'));
-  if (!(window.STATION3D_SOLID && window.STATION3D_SOLID[key])) need.push(ready().then(() => loadScript(window.STATION3D_SOLID_INDEX![key].file)));
   return Promise.all(need).then(() => {
     if (!(window.STATION3D && window.STATION3D[key]) || !(window.STATION3D_SOLID && window.STATION3D_SOLID[key])) throw new Error('No 3D model for ' + key);
   });
@@ -433,9 +417,16 @@ function open(opts: Station3DOpenOptions) {
     sources = [...new Set([...(model.attribution || []), ...((solid && solid.attribution) || [])])].join(' · ');
     ui.root.setAttribute('aria-label', '3D view of ' + model.name);
     const from = opts.from || null, to = opts.to || null;
+    const platformRef = model.layoutNote && to?.stop ? String(to.stop.ref || '') : undefined;
+    const platform = platformRef && solid?.labels.find(l => l.kind === 'platform' && l.text === platformRef);
+    const platformLevel = platform ? model.levels.find(l => l.z === platform.z)?.id : undefined;
+    const walk = model.layoutNote && opts.journeyWalk ? await opts.journeyWalk() : null;
+    if (id !== seq || !ui) return;
     const v = await mod.open({
       mount: ui.mount, key: opts.key, from: from && to ? from : null, to: from && to ? to : null, prefs: opts.prefs || null,
       fromLabel: from && from.label ? from.label : undefined, toLabel: to && to.label ? to.label : undefined,
+      journeyRoute: walk ? stationJourneyRoute(model, walk, platformLevel) : null,
+      platformRef,
       onChange: (c) => { lastChange = c; render(); },
       onUser: (u) => renderYou(u),
     });
@@ -446,7 +437,7 @@ function open(opts: Station3DOpenOptions) {
     insets();
     // one end only (a platform from the map): that floor, framed
     if (!v.route && (from || to)) { const lv = levelOf(model, (to || from)!); if (lv != null) v.floor(lv); }
-    if (v.setUser && user && (user.at == null || Date.now() - user.at < RECENT_MS) && performance.now() - userAt < 10 * RECENT_MS) v.setUser(user);
+    if ((!model.layoutNote || v.route) && v.setUser && user && (user.at == null || Date.now() - user.at < RECENT_MS) && performance.now() - userAt < 10 * RECENT_MS) v.setUser(user);
     if ((opts.board || opts.alight) && v.setTrain) startTrains(v, opts, id);
     render();
     // the sheet as remembered, now that there are steps (the list at full), then the way framed in what it leaves free
@@ -580,6 +571,12 @@ function render() {
 function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, focusLevel: number | null, g: HTMLElement) {
   if (!ui) return;
   const ui0 = ui;
+  if (!r && v.model.layoutNote) {
+    ui0.sub.textContent = focusLevel == null ? 'Station layout · Drag to turn, pinch to zoom' : 'Level ' + levelTag(focusLevel);
+    if (cur?.opts.journeyWalk) g.append(el('div', 'stv-text', 'No mapped walking path is available for this part of the journey.'));
+    g.append(el('div', 'stv-text', v.model.layoutNote));
+    return;
+  }
   if (!r) {
     const lv = focusLevel != null ? v.levels.find((l) => l.id === focusLevel) : null;
     ui0.sub.textContent = lv ? `Level ${levelTag(lv.id)}${lv.name ? ' · ' + lv.name : ''}` : 'Drag to turn, pinch to zoom';
@@ -591,7 +588,9 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     return;
   }
   const changes = r.steps.filter((s) => s.kind !== 'walk' && s.kind !== 'arrive' && Math.round(s.toLevel) !== Math.round(s.level));
-  ui0.sub.textContent = `${Math.round(r.length)} m · ${Math.max(1, Math.round(r.seconds / 60))} min · ${changes.length ? changes.length + ' change' + (changes.length === 1 ? '' : 's') + ' of floor' : 'all on one floor'}`;
+  const floors = changes.length ? changes.length + ' change' + (changes.length === 1 ? '' : 's') + ' of floor'
+    : v.model.layoutNote ? 'station walk' : 'all on one floor';
+  ui0.sub.textContent = `${Math.round(r.length)} m · ${Math.max(1, Math.round(r.seconds / 60))} min · ${floors}`;
   const n = r.steps.length;
   const bar = el('div', 'stv-bar');
   if (focusLevel != null) {
@@ -602,7 +601,8 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
-    g.append(el('div', 'stv-text', r.same ? 'You are already there.' : `The way to ${endName(r)}`), chips);
+    g.append(el('div', 'stv-text', r.same ? 'You are already there.' : v.model.layoutNote ? 'Your walk through ' + v.model.name : `The way to ${endName(r)}`), chips);
+    if (v.model.layoutNote) g.append(el('div', 'stv-meta', v.model.layoutNote));
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)
       .map(([c, t]) => el('span', null, el('i', c), t))));
@@ -669,6 +669,7 @@ function povBtn(v: SolidView, on: boolean) {
 function endName(r: StationRouteResult) {
   const s = r.toStop, to = cur && cur.opts.to;
   if (s && s.mode === 'train' && s.ref) return `platform ${s.ref}${r.toSectors && r.toSectors.length ? ', sector ' + r.toSectors.join('–') : ''}`;
+  if (cur?.opts.journeyWalk) return 'the end of the station walk';
   if (to && to.label) return to.label;
   if (s) return `the ${s.mode === 'tram' ? 'tram' : s.mode === 'bus' ? 'bus' : ''} stop`.replace('the  stop', 'the stop');
   return 'the destination';
@@ -1024,7 +1025,7 @@ export const StationView = {
   isOpen: (): boolean => !!cur,
   setUser: (u: Station3DUser | null | undefined): void => {
     user = u || null; userAt = performance.now();
-    if (view && view.setUser) view.setUser(user);
+    if (view && (!view.model.layoutNote || view.route) && view.setUser) view.setUser(user);
   },
   /** fn(detail) at every 'opening', 'open', 'close', 'step', 'done', 'error' of the view; returns what takes it off. */
   on: on as <K extends keyof Station3DEventMap>(name: K, fn: (detail: Station3DEventMap[K]) => void) => () => void,

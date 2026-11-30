@@ -4,6 +4,7 @@
 // routed walks (footWalk()): its line and directions, never a time (the engine's stays). The engine's rides only give stop coordinates, so the lines between them are routed:
 // trains → BRouter rail profile (brouter.de), buses/trams → OSM road routing. Anything implausible falls back to the
 // straight line.
+import { stationPieces } from './route-stations.ts';
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { userLngLat } from './location.ts';
@@ -39,6 +40,7 @@ import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
  * way and it is the straight line), and its directions written out in `dirs` (a station model's, the engine's).
  */
 export interface RoutedWalk {
+  stationPieces?: ReturnType<typeof stationPieces>;
   levels?: (number | null)[];
   coords: LngLat[];
   steps: null;
@@ -199,7 +201,8 @@ export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan:
     return d;
   });
   parts.push(inside);
-  walks.push({ levels: route.points.map((p) => p[2]), coords: inside, steps: null, dist: route.length, dirs, walkS: route.seconds });
+  const corridor = route.steps.length ? stationPieces(model!.origin, route, level => stationRouter()!.z(model!, level)) : undefined;
+  walks.push({ stationPieces: corridor?.length ? corridor : undefined, levels: route.points.map((p) => p[2]), coords: inside, steps: null, dist: route.length, dirs, walkS: route.seconds });
   // to the destination: to the place itself, so that the engine picks its door
   if (!route.toStop) await join(inside[inside.length - 1], walkGoal(st, b), [{ exact: true }, (ends[ends.length - 1] || [])[1] || {}], st.type === 'walk' && !!st.final);
   // the model's floor changes, and any on the street parts before and after it

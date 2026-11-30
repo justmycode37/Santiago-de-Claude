@@ -49,6 +49,8 @@ export interface SolidUserState {
 export interface SolidOptions {
   mount: HTMLElement;
   key: string;
+  platformRef?: string;
+  journeyRoute?: StationRouteResult | null;
   from?: SolidEnd;
   to?: SolidEnd;
   prefs?: StationRoutePrefs | null;
@@ -526,6 +528,12 @@ export async function open(opts: SolidOptions) {
         const a = sh.ring[i], c = sh.ring[(i + 1) % sh.ring.length];
         fp.push(new THREE.Vector3(a[0] - cx, y, -(a[1] - cy)), new THREE.Vector3(c[0] - cx, y, -(c[1] - cy)));
       }
+    }
+    if (model!.layoutNote && solid!.shell.length) {
+      const volumes = solid!.shell.map(sh => prism(sh.ring, sh.base * S, (sh.top - sh.base) * S, sh.holes));
+      const geometry = merged(volumes);
+      const material = cutaway(new THREE.MeshLambertMaterial({ color: P.room, transparent: true, opacity: 0.34, depthWrite: false }));
+      world.add(new THREE.Mesh(geometry, material), new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 40), shared.outline));
     }
     if (fp.length) world.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(fp), cutaway(new THREE.LineBasicMaterial({ color: P.outline, transparent: true, opacity: 0.4, depthWrite: false }))));
     singlePass(world);
@@ -1016,14 +1024,18 @@ export async function open(opts: SolidOptions) {
     }
     return out;
   }
+  function prism(ring: XY[], y0: number, depth: number, holes: XY[][] = []) {
+    const points = (r: XY[]) => r.map(([x, y]) => new THREE.Vector2(x - cx, y - cy));
+    const shape = new THREE.Shape(points(ring));
+    for (const hole of holes) shape.holes.push(new THREE.Path(points(hole)));
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 1 });
+    geometry.rotateX(-Math.PI / 2);
+    geometry.translate(0, y0, 0);
+    return geometry;
+  }
   /** The cadastral survey's pieces in first person: the floor up to a measured wall, pillars, platform canopies. */
   const AV_BAND = 1.8;   // m: a schematic edge this near a measured wall gives way to it
   function surveyed(P: SolidPalette, a: StationSolidAv) {
-    const prism = (ring: XY[], y0: number, depth: number) => {
-      const g = new THREE.ExtrudeGeometry(new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x - cx, y - cy))), { depth, bevelEnabled: false, curveSegments: 1 });
-      g.rotateX(-Math.PI / 2); g.translate(0, y0, 0);
-      return g;
-    };
     const fills = new Map<number, THREE.BufferGeometry[]>();
     for (const f of a.fills) {
       if (!onLevel(f.level) || !lineIn(f.ring)) continue;
@@ -1376,8 +1388,8 @@ export async function open(opts: SolidOptions) {
 
   // ------------------------------------------------------------------ the route
   let route: StationRouteResult | null = null, routeGroup: THREE.Group | null = null, stepIdx = -1;
-  function plan(from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null, first?: boolean) {
-    route = from && to ? SR.route(model!, from, to, Object.assign({}, p || {})) : null;
+  function plan(from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null, first?: boolean, journeyRoute?: StationRouteResult | null) {
+    route = model!.layoutNote ? journeyRoute ?? null : from && to ? SR.route(model!, from, to, p || {}) : null;
     stepIdx = -1; here = null; playT = 0; snapPrev = null;   // nothing of the old way's steps or progress is kept
     routeN++;
     const had = focus;
@@ -2244,7 +2256,10 @@ export async function open(opts: SolidOptions) {
     }
     for (const l of solid!.labels) {
       if (!keep(levelOfZ(l.z), l.x, l.y)) continue;
-      if (l.kind === 'platform') add(l.text, l.x, l.y, l.z, 'sx-plat', used.has(Math.round(levelOfZ(l.z))) ? 70 : 45);
+      if (l.kind === 'platform') {
+        const selected = l.text === opts.platformRef;
+        add(l.text, l.x, l.y, l.z, selected ? 'sx-plat sx-selected' : 'sx-plat', selected ? 95 : used.has(Math.round(levelOfZ(l.z))) ? 70 : 45);
+      }
       else if (l.kind === 'place') add(l.text, l.x, l.y, l.z, 'sx-place', 55);
       else if (l.kind === 'entrance') add(l.text, l.x, l.y, l.z, 'sx-entr', 50);
       else if (l.kind === 'sector') add(l.text, l.x, l.y, l.z, 'sx-sector', 25, { near: 140 });
@@ -3067,6 +3082,10 @@ export async function open(opts: SolidOptions) {
   }
   function overview() {
     const pts = solid!.slabs.flatMap((s) => s.rings[0].map(([x, y]) => V(x, y, s.z)));
+    if (model!.layoutNote) {
+      for (const t of solid!.tracks) for (const [x, y] of t.line) pts.push(V(x, y, t.z));
+      for (const l of solid!.labels) pts.push(V(l.x, l.y, l.z));
+    }
     frame(pts, { elev: 32, yaw: 30, pad: 0.8 });
   }
   /** You took over (a button, a floor): the play-through stops, and your position does not move the step for a while. */
@@ -3165,7 +3184,8 @@ export async function open(opts: SolidOptions) {
   }
 
   // ------------------------------------------------------------------ start
-  if (opts.from && opts.to) plan(opts.from, opts.to, opts.prefs, true);
+  if (opts.journeyRoute) { route = opts.journeyRoute; routeN++; setFocus(); }
+  else if (opts.from && opts.to) plan(opts.from, opts.to, opts.prefs, true);
   build();
   resize();
   whole();
@@ -3174,7 +3194,7 @@ export async function open(opts: SolidOptions) {
   return {
     model, solid, levels,
     get route() { return route; },
-    plan: (from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null) => { prewarmSoon(); const wasPov = pov; if (pov) { const tr = trains.map((t) => t.input); leavePov(); tr.forEach((t) => drawTrain(t)); } halt(); snapPrev = null; plan(from, to, p); if (wasPov) replayFix(); whole(); return route; },
+    plan: (from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null, journeyRoute?: StationRouteResult | null) => { prewarmSoon(); const wasPov = pov; if (pov) { const tr = trains.map((t) => t.input); leavePov(); tr.forEach((t) => drawTrain(t)); } halt(); snapPrev = null; plan(from, to, p, false, journeyRoute); if (wasPov) replayFix(); whole(); return route; },
     /** As plan, keeping where you are in the steps, first person and the play-through (station-view.ts: a coach's door
      *  that became known later). */
     reaim: (from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null) => { prewarmSoon(); return reaim(from, to, p); },

@@ -201,6 +201,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv .sx-label { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 12px; font-weight: 600; padding: 2px 6px; border-radius: 6px;
   background: var(--stv-card); border: 1px solid var(--stv-hair); color: var(--stv-text); will-change: transform; }
 .stv .sx-level { background: transparent; border: 0; color: var(--stv-sub); font-size: 13px; font-weight: 800; text-shadow: 0 0 3px var(--stv-card), 0 0 6px var(--stv-card); }
+.stv .sx-plat.sx-selected { background: #ffca28; color: #171717; }
 .stv .sx-plat { background: #14161a; color: #fff; border-color: #14161a; font-size: 13px; }
 .stv .sx-place { font-style: italic; }
 .stv .sx-landmark { background: transparent; border: 0; color: var(--stv-sub); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 0 3px var(--stv-card), 0 0 6px var(--stv-card); }

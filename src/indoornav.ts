@@ -15,6 +15,7 @@
 //   - INDOORNAV.record() / stopRecording() keep a raw sensor log for tuning (export with .exportLog()).
 //
 // INDOORNAV.state() → { active, open, away, key, sensors, estimate } for a debug panel.
+import { isRailLayout } from './station-layout.ts';
 import { Station3D } from './station3d.ts';
 import { INDOORLOC } from './indoorloc.ts';
 import { SIGNLOC } from './signloc.ts';
@@ -126,6 +127,7 @@ function journeyPrior(route: StationRouteResult | null | undefined) {
 
 async function opened(info: Station3DEventMap['open']) {
   if (!info || !info.key || !INDOORLOC) return;
+  if (isRailLayout(info.key)) { end(); return; }
   if (ses && ses.key === info.key) {          // the same station again: carry on (a new journey start counts)
     clearTimeout(ses.retainTimer); ses.open = true; ses.closedAt = null;
     if (ses.filter) { journeyPrior(info.route); push(); } else ses.pendingRoute = info.route;

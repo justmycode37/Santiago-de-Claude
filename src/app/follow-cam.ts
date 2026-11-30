@@ -194,6 +194,9 @@ export function start() {
     pauseFollowCam();
     showNorth();
   });
+  map.on('rotatestart', (e) => {
+    if (e.originalEvent && state === 'on') { pinching = false; pauseFollowCam(); }
+  });
   map.on('zoomstart', (e) => { if (e.originalEvent && state === 'on') pinching = true; });
   // two fingers dragged up or down (under way only) tilt the map or lay it flat
   // (measured from where the fingers came down: the tilt has already begun when the map says it starts; they may
