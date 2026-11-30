@@ -85,3 +85,9 @@ vehicleFollow.start();
 lineSearch.start();
 addonsPage.start();
 startExtensions();
+
+// Open a reproducible platform transfer in the ordinary journey planner and map.
+if (new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
+  tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
+  showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
+}

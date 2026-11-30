@@ -85,7 +85,7 @@ function applyMapTheme(diff: boolean) {
     }
   }
   const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
-  style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...station, ...route.below);
+  style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below, ...station);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
   style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(theme), ...route.above);
   map.setStyle(style, { diff });

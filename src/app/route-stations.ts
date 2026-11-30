@@ -4,6 +4,7 @@ import type { Theme } from '../theme.ts';
 type Surface = 'edge' | 'lift' | 'tread' | 'path' | 'arrow';
 type Piece = GeoJSON.Feature<GeoJSON.Polygon, { kind: 'station'; surface: Surface; base: number; top: number; metres: number; below: boolean; stairHeight?: number }>;
 export const stationZoom = 17;
+export const stairZoom = 16;
 export const walkYellow = '#FFD34B';
 export const walkInk = '#14161A';
 export const passageYellow = '#FFE199';
@@ -73,16 +74,22 @@ export function stationPieces(origin: LngLat, route: { points: XYL[]; steps: Pic
         return [x + dx * fraction + nx * across, y + dy * fraction + ny * across];
       };
       const changing = Math.abs(start - end) > .05;
-      const n = changing ? Math.max(1, Math.ceil(Math.abs(end - start) / .32)) : 1;
+      const stairs = changing && step.kind === 'stairs';
+      // At station scale a single drawn tread stands for several physical steps.
+      const n = changing ? Math.max(1, Math.ceil(Math.abs(end - start) / (stairs ? .65 : .32))) : 1;
       // Reserve a small level landing at each end of a stair run. The middle 80% carries
       // the full rise, keeping the mapped endpoints and walking distances intact.
-      const landing = changing && step.kind === 'stairs' ? .10 : 0;
+      const landing = stairs ? .10 : 0;
       function drawStrip(a: number, b: number, base: number, alternateTread = false) {
         metres = segmentStart + len * (a + b) / 2;
         const strip = (half: number) => [corner(a, -half), corner(b, -half), corner(b, half), corner(a, half)];
         // A hairline casing around the yellow stroke. The riser is exposed only where height changes.
-        add(strip(1.06), 'edge', Math.max(0, base - (changing ? .30 : .04)), base + .10);
-        add(strip(.84), alternateTread ? 'tread' : 'path', base + .10, base + .14, step.kind === 'stairs' && rise ? (base - low) / rise : undefined);
+        const height = stairs ? (base - low) / rise : undefined;
+        // Broader, light treads at the upper landing narrow into the shaded passage.
+        // The casing reaches the next tread, so each riser has a continuous face.
+        const width = height === undefined ? 1.06 : 1.35 + .55 * height;
+        add(strip(width), 'edge', Math.max(0, base - (changing ? Math.abs(end - start) / n : .04)), base + .10, height);
+        add(strip(width - .22), alternateTread ? 'tread' : 'path', base + .10, base + .14, height);
       }
       if (landing) drawStrip(0, landing, start);
       const treadLength = (1 - 2 * landing) / n;
@@ -109,9 +116,13 @@ export function stationPieces(origin: LngLat, route: { points: XYL[]; steps: Pic
 
 export function stationLayers(theme: Theme): maplibregl.LayerSpecification[] {
   const dark = theme === 'dark';
-  return [{ id: 'station-route-ribbon', type: 'fill-extrusion', source: 'route', minzoom: stationZoom, filter: ['==', ['get', 'kind'], 'station'],
+  const ribbon: maplibregl.FillExtrusionLayerSpecification = { id: 'station-route-ribbon', type: 'fill-extrusion', source: 'route', minzoom: stationZoom, filter: ['==', ['get', 'kind'], 'station'],
     paint: { 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'],
-      'fill-extrusion-color': ['case', ['==', ['get', 'done'], true], dark ? '#748387' : '#97a4a5', ['match', ['get', 'surface'],
+      'fill-extrusion-color': ['case', ['==', ['get', 'done'], true],
+        ['match', ['get', 'surface'], 'edge', dark ? '#445057' : '#69777A', 'tread', dark ? '#68777A' : '#899697',
+          'arrow', walkInk, dark ? '#909DA0' : '#AFBABB'], ['match', ['get', 'surface'],
         'path', ['case', ['has', 'stairHeight'], ['interpolate', ['linear'], ['get', 'stairHeight'], 0, '#C59549', 1, '#FFF1AD'], ['get', 'below'], passageYellow, walkYellow],
-        'tread', '#B88732', 'lift', dark ? '#b5bfc3' : '#697679', walkInk]] } }];
+        'tread', ['interpolate', ['linear'], ['get', 'stairHeight'], 0, '#986B2C', 1, '#E5B14F'],
+        'lift', dark ? '#b5bfc3' : '#697679', walkInk]] } };
+  return [ribbon, { ...ribbon, id: 'station-route-stairs', minzoom: stairZoom, maxzoom: stationZoom, filter: ['has', 'stairHeight'] }];
 }

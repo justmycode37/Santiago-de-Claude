@@ -28,6 +28,7 @@ export type { LineColor };
  */
 export interface JourneyDirection {
   kind: KanteWalkDir['kind'] | 'arrive';
+  connector?: string;
   text: string;
   /** Its part of the walk's line (a single point for a floor change or the arrival); may be missing. */
   coords?: LngLat[] | null;

@@ -36,10 +36,11 @@ export function focusDir(i: number, k: number) {
   journey.overview = false;
   tracking.userPickedAt = Date.now();
   refreshRouteHighlight();
-  const cs = (d.coords || []).filter(Boolean);
-  if (cs.length > 1 && lengthKm(cs) > 0.03) fitCoords(cs, 18.5);
-  else if (cs.length) map.flyTo({ center: cs[Math.floor((cs.length - 1) / 2)], zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');
+  const cs = (d.coords || []).filter(Boolean);
+  if (d.connector === 'stairs' && cs.length > 1 && d.from !== d.to) fitCoords(cs, 20, d);
+  else if (cs.length > 1 && lengthKm(cs) > 0.03) fitCoords(cs, 18.5);
+  else if (cs.length) map.flyTo({ center: cs[Math.floor((cs.length - 1) / 2)], zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   renderSheet();
 }
 // A boarding point close up

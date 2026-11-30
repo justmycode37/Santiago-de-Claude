@@ -50,6 +50,7 @@ export interface SolidOptions {
   mount: HTMLElement;
   key: string;
   platformRef?: string;
+  journeyRoute?: StationRouteResult | null;
   from?: SolidEnd;
   to?: SolidEnd;
   prefs?: StationRoutePrefs | null;
@@ -1387,8 +1388,8 @@ export async function open(opts: SolidOptions) {
 
   // ------------------------------------------------------------------ the route
   let route: StationRouteResult | null = null, routeGroup: THREE.Group | null = null, stepIdx = -1;
-  function plan(from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null, first?: boolean) {
-    route = !model!.layoutNote && from && to ? SR.route(model!, from, to, Object.assign({}, p || {})) : null;
+  function plan(from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null, first?: boolean, journeyRoute?: StationRouteResult | null) {
+    route = model!.layoutNote ? journeyRoute ?? null : from && to ? SR.route(model!, from, to, p || {}) : null;
     stepIdx = -1; here = null; playT = 0; snapPrev = null;   // nothing of the old way's steps or progress is kept
     routeN++;
     const had = focus;
@@ -3183,7 +3184,8 @@ export async function open(opts: SolidOptions) {
   }
 
   // ------------------------------------------------------------------ start
-  if (opts.from && opts.to) plan(opts.from, opts.to, opts.prefs, true);
+  if (opts.journeyRoute) { route = opts.journeyRoute; routeN++; setFocus(); }
+  else if (opts.from && opts.to) plan(opts.from, opts.to, opts.prefs, true);
   build();
   resize();
   whole();
@@ -3192,7 +3194,7 @@ export async function open(opts: SolidOptions) {
   return {
     model, solid, levels,
     get route() { return route; },
-    plan: (from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null) => { prewarmSoon(); const wasPov = pov; if (pov) { const tr = trains.map((t) => t.input); leavePov(); tr.forEach((t) => drawTrain(t)); } halt(); snapPrev = null; plan(from, to, p); if (wasPov) replayFix(); whole(); return route; },
+    plan: (from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null, journeyRoute?: StationRouteResult | null) => { prewarmSoon(); const wasPov = pov; if (pov) { const tr = trains.map((t) => t.input); leavePov(); tr.forEach((t) => drawTrain(t)); } halt(); snapPrev = null; plan(from, to, p, false, journeyRoute); if (wasPov) replayFix(); whole(); return route; },
     /** As plan, keeping where you are in the steps, first person and the play-through (station-view.ts: a coach's door
      *  that became known later). */
     reaim: (from: SolidEnd, to: SolidEnd, p?: StationRoutePrefs | null) => { prewarmSoon(); return reaim(from, to, p); },

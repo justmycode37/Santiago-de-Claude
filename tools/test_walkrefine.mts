@@ -638,7 +638,8 @@ console.log('17. another floor at the same point, and a walk split by a station 
   await live('t2', after(quayAt('q18', B, '18', -1)));
   check(walkLines(i).length === 1, 'platform 18 is a floor down: the change has a walk on the map');
   check(c.asked.length === 1 && c.asked[0].body.to.quay === 'q18' && c.asked[0].body.from.quay === 'q7', `the engine is asked for the way to platform 18 (${c.asked.length} requests)`);
-  c.asked[0]?.d.res(walk([B, east(B, 20), B], { durationS: 150, distanceM: 60, steps: [{ ...step('stairs-down', 0, 2), level: 0, toLevel: -1 }] })); await settle();
+  // The engine can supply the landing floors on its geometry alone.
+  c.asked[0]?.d.res(walk([B, east(B, 20), B], { durationS: 150, distanceM: 60, levels: [0, null, -1], steps: [step('stairs-down', 0, 2)] })); await settle();
   const treads = JS.stepFeatures(steps).filter(f => f.properties.step === i && f.properties.surface === 'tread');
   check(treads.length > 1 && treads[0].properties.top! > treads.at(-1)!.properties.top!,
     'the main journey map receives descending stair treads for the engine-routed platform change');

@@ -168,7 +168,9 @@ export function setDetent(d: SheetDetent, refit?: boolean) {
   placeSheet(d, true);
   if (!changed) return;
   // (not while the follow camera has the map: it keeps you in the free part of it itself)
-  if (refit && d !== 'full' && journey.conn) setTimeout(() => { if (!followCamOn() && !vehicleFollowing()) (journey.overview ? fitJourney() : fitStep(journey.step)); }, 320);
+  if (refit && d !== 'full' && journey.conn) setTimeout(() => {
+    if (!sheet.focus && !followCamOn() && !vehicleFollowing()) (journey.overview ? fitJourney() : fitStep(journey.step));
+  }, 320);
 }
 export function openSheet() {
   journeyEl.style.transition = 'none';

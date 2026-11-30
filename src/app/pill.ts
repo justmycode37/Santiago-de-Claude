@@ -25,6 +25,9 @@ import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import type { Journey, JourneyRide } from '../engine-journey.ts';
 import type { JourneyDest, JourneyOrigin } from './state.ts';
+import type { JourneyDirection, JourneyStep } from './journey-steps.ts';
+import { bearingDeg } from './map-places.ts';
+import { stairZoom } from './route-stations.ts';
 const jBar = document.getElementById('jBar')!;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>) => { const e = document.createElementNS(SVG_NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k] as string); return e; };
@@ -203,19 +206,49 @@ export function mapPadding() {
   const side = window.innerWidth >= 700 && (covered || placeView.side) ? 444 : 48; // wide screens: the sheet is a panel on the left
   return { top, bottom: side > 48 ? 40 : bottom, left: side, right: 48 };
 }
-export function fitCoords(coords: LngLat[], maxZoom = 17) {
+function stationStair(st: JourneyStep) {
+  for (const [i, walk] of (st.walks || []).entries()) {
+    if (!walk.stationPieces?.length || walk.coords !== st.lines?.[i]) continue;
+    const flight = walk.dirs?.find(d => d.connector === 'stairs' && d.coords.length > 1 && d.from !== d.to);
+    if (flight) return flight;
+  }
+}
+
+export function fitCoords(coords: LngLat[], maxZoom = 17, flight?: JourneyDirection) {
   if (!coords.length) return;
   const b = coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-  map.fitBounds(b, { padding: mapPadding(), maxZoom, bearing: 0, pitch: 0, duration: 700 });
+  const padding = mapPadding();
+  const ends = flight?.coords;
+  if (ends && ends.length > 1) {
+    // Look across the stair from its lower landing. Both the tread and the riser
+    // then occupy screen space, including on flights that run north–south.
+    const downhill = bearingDeg(ends[0], ends[ends.length - 1]) + (flight?.kind === 'stairs-up' ? 180 : 0);
+    const turn = (bearing: number) => Math.abs(((bearing - map.getBearing() + 540) % 360) - 180);
+    const bearing = turn(downhill - 115) < turn(downhill + 115) ? downhill - 115 : downhill + 115;
+    const options = { padding, maxZoom, bearing, pitch: 54, absolutePadding: true };
+    const camera = map.cameraForBounds(b, options);
+    if (camera?.zoom != null && camera.zoom >= stairZoom) {
+      map.easeTo({ center: camera.center, zoom: camera.zoom, bearing, pitch: options.pitch, padding: 0,
+        offset: [(padding.left - padding.right) / 2, (padding.top - padding.bottom) / 2], duration: 700 });
+      return;
+    }
+  }
+  map.fitBounds(b, { padding, maxZoom: flight ? 17 : maxZoom, bearing: 0, pitch: 0, duration: 700 });
 }
 export function fitJourney() {
   const all: LngLat[] = [];
   journey.steps.forEach((st) => all.push(...stepCoords(st)));
-  requestAnimationFrame(() => fitCoords(all));
+  const stair = journey.steps.some(st => st.type === 'ride') ? undefined : journey.steps.map(stationStair).find(Boolean);
+  requestAnimationFrame(() => {
+    if (journey.overview && !sheet.focus) fitCoords(all, stair ? 19.5 : 17, stair);
+  });
 }
 export function fitStep(i: number) {
   const st = journey.steps[i];
-  if (st) fitCoords(stepCoords(st));
+  if (st) {
+    const stair = stationStair(st);
+    fitCoords(stepCoords(st), stair ? 19.5 : 17, stair);
+  }
 }
 
 // origin: where the trip starts and what it is called; left out: the start, else your position, else the map centre
