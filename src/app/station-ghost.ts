@@ -12,7 +12,8 @@ import { GHOST_ZOOM, ramp } from './terrain.ts';
 import { setDrawable } from './ghost-layer.ts';
 import { loadScript, loadSolid } from '../station-solid-data.ts';
 import { isRailLayout, loadRailLayout } from '../station-layout.ts';
-import { stationExtras, stationGhost, type GhostMesh, type MapBuilding } from '../ghost-geometry.ts';
+import type { GhostMesh, MapBuilding } from '../ghost-geometry.ts';
+import { buildExtras, buildStation, keep, kept, type BuiltGhost } from './ghost-build.ts';
 import { SETTINGS } from '../settings.ts';
 
 /** Stations drawn at once: those nearest the middle of the map. */
@@ -48,8 +49,8 @@ interface Ghost {
   /** Its own floors at and above the street, and the footprints of its buildings drawn (for the base map's). */
   floors: XY[][];
   outside: XY[][];
-  /** The base map's buildings over it, once looked for in the map's tiles. */
-  extras?: GhostMesh;
+  /** The base map's buildings over it, once looked for in the map's tiles (or on its way: a promise). */
+  extras?: GhostMesh | Promise<unknown>;
 }
 const made = new Map<string, Ghost | Promise<void>>();
 let shown: string[] = [];
@@ -67,11 +68,22 @@ function exterior(key: string): Promise<StationShellMesh[]> {
     : []));
 }
 
+/** A station's glass: kept on this device from before, else its data loaded and built in the worker (and kept). */
 async function make(key: string): Promise<Ghost> {
+  const stored = await kept<BuiltGhost & { origin: LngLat; extras?: GhostMesh }>(key, 'station');
+  if (stored) {
+    const extras = await kept<GhostMesh>(key, 'extras');
+    return { ...stored, ...(extras ? { extras } : {}) };
+  }
+  const g = await build(key);
+  void keep(key, 'station', g);
+  return g;
+}
+async function build(key: string): Promise<Ghost> {
   if (isRailLayout(key)) {
     const [meshes] = await Promise.all([exterior(key), loadRailLayout(key)]);
     const solid = window.STATION3D_SOLID![key];
-    return { origin: solid.origin, ...stationGhost(solid, { ownShell: true, meshes }) };
+    return { origin: solid.origin, ...await buildStation(solid, { ownShell: true, meshes }) };
   }
   const [solid, real] = await Promise.all([loadSolid(key), exterior(key)]);
   // the model itself for its hand-picked real roofs (Bern's), and for which floors are the station's own
@@ -81,7 +93,7 @@ async function make(key: string): Promise<Ghost> {
     model = window.STATION3D?.[key];
   } catch (e) { /* the slabs and the shell do */ }
   const floors = model?.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
-  return { origin: solid.origin, ...stationGhost(solid, { meshes: [...model?.shellMesh ?? [], ...real], floors }) };
+  return { origin: solid.origin, ...await buildStation(solid, { meshes: [...model?.shellMesh ?? [], ...real], floors }) };
 }
 
 const zoomFade = (zoom: number) => ramp(zoom, GHOST_ZOOM, GHOST_ZOOM + 1);
@@ -117,7 +129,7 @@ function update() {
     if (!g || g instanceof Promise) return false;
     if (!shown.includes(key)) {
       setDrawable('station:' + key, { origin: g.origin, mesh: g.mesh, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
-      if (g.extras) setDrawable('station-extras:' + key, { origin: g.origin, mesh: g.extras, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+      if (g.extras && !(g.extras instanceof Promise)) setDrawable('station-extras:' + key, { origin: g.origin, mesh: g.extras, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
     }
     return true;
   });
@@ -157,8 +169,11 @@ function addExtras() {
       }
     }
     if (!buildings.length) continue; // (not in the tiles yet: the next settle looks again)
-    g.extras = stationExtras(buildings, g.floors, g.outside);
-    setDrawable('station-extras:' + key, { origin: g.origin, mesh: g.extras, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+    g.extras = buildExtras(buildings, g.floors, g.outside).then((mesh) => {
+      g.extras = mesh;
+      void keep(key, 'extras', mesh);
+      if (shown.includes(key)) setDrawable('station-extras:' + key, { origin: g.origin, mesh, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+    }, () => { g.extras = undefined; });
   }
 }
 

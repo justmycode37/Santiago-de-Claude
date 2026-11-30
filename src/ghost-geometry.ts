@@ -53,6 +53,11 @@ export interface GhostMesh {
   underFills: number;
   /** The frosted ground, triangles, four numbers a corner: x, y, z and its strength there (0–1). */
   veil: Float32Array;
+  /** Where each kind's lines begin, in LINE_ORDER, within the lines under ground (the first LINE_ORDER.length) and
+   *  within those over it (the rest): a kind that does not show is skipped by drawing from the next one on. */
+  lineStarts: number[];
+  /** The box round all of it (local metres): x0, y0, z0, x1, y1, z1; a thing off the screen is not drawn. */
+  box: number[];
 }
 
 /** Collects lines and faces, each under ground or over it, and the veil. */
@@ -91,16 +96,32 @@ export class MeshBuilder {
     for (const [a, b, c] of triangulate(r)) this.tri([a[0], a[1], z], [b[0], b[1], z], [c[0], c[1], z], kind);
   }
   build(): GhostMesh {
+    const lineStarts: number[] = [];
+    for (const part of this.lineParts) {
+      let n = 0;
+      for (let k = 0; k < LINE_ORDER.length; k++) { lineStarts.push(n); n += (part[k]?.length ?? 0) / 13; }
+    }
     const under = this.lineParts[0].flat(2), over = this.lineParts[1].flat(2);
-    return {
-      lines: new Float32Array([...under, ...over]), underLines: under.length / 13,
-      fills: new Float32Array([...this.fillParts[0], ...this.fillParts[1]]), underFills: this.fillParts[0].length / 5,
-      veil: new Float32Array(this.veil),
+    const lines = new Float32Array(under.length + over.length);
+    lines.set(under); lines.set(over, under.length);
+    const fills = new Float32Array(this.fillParts[0].length + this.fillParts[1].length);
+    fills.set(this.fillParts[0]); fills.set(this.fillParts[1], this.fillParts[0].length);
+    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+    const grow = (a: Float32Array, stride: number, offsets: number[]) => {
+      for (let i = 0; i < a.length; i += stride) for (const o of offsets) for (let c = 0; c < 3; c++) {
+        const v = a[i + o + c];
+        if (v < box[c]) box[c] = v;
+        if (v > box[c + 3]) box[c + 3] = v;
+      }
     };
+    grow(lines, 13, [3, 6]);
+    grow(fills, 5, [0]);
+    return { lines, underLines: under.length / 13, fills, underFills: this.fillParts[0].length / 5, veil: new Float32Array(this.veil), lineStarts, box };
   }
 }
-/** The order lines are drawn in: a building's outline last, over the rest. */
-const LINE_ORDER: Kind[] = [KIND.room, KIND.column, KIND.link, KIND.floor, KIND.ridge, KIND.shell, KIND.walkUnder, KIND.walk, KIND.walkArrow];
+/** The order lines are drawn in: a building's outline over the rest, the walk over all. Also the order the kinds fade
+ *  in as the map tilts, last first (ghost-layer.ts draws from the first kind that shows on). */
+export const LINE_ORDER: Kind[] = [KIND.column, KIND.room, KIND.link, KIND.floor, KIND.ridge, KIND.shell, KIND.walkUnder, KIND.walk, KIND.walkArrow];
 /** Where the light comes from (a unit vector: north-north-west, 50 degrees up; not quite diagonal, so that the walls
  *  of a rectangular building each catch their own light). */
 const LIGHT = [-0.3, 0.55, 0.78];
@@ -278,6 +299,7 @@ function realShell(m: StationShellMesh, b: MeshBuilder): XY[][] {
   };
   const edges = new Map<string, { a: number; b: number; normals: number[][]; third: number[] }>();
   const tris: { A: number[]; B: number[]; C: number[]; n: number[] }[] = [];
+  const faces = new Set<string>();
   const flatPts: XY[] = [];
   for (let i = 0; i < p.length; i += 3) flatPts.push([p[i], p[i + 1]]);
   const [x0, y0, x1, y1] = bounds(flatPts, 3);
@@ -291,9 +313,11 @@ function realShell(m: StationShellMesh, b: MeshBuilder): XY[][] {
     const len = Math.hypot(n[0], n[1], n[2]);
     if (len < 1e-6) continue;
     const normal = n.map((x) => x / len);
-    b.tri(A, B, C, Math.abs(normal[2]) > ROOF ? KIND.roof : KIND.wall);
-    tris.push({ A, B, C, n: normal });
     const c = [idx[t], idx[t + 1], idx[t + 2]].map(id), corner = [A, B, C];
+    // the data gives most faces twice, once for each side: glass is the same from both, so each is drawn once
+    const face = [...c].sort((x, y) => x - y).join(',');
+    if (!faces.has(face)) { faces.add(face); b.tri(A, B, C, Math.abs(normal[2]) > ROOF ? KIND.roof : KIND.wall); }
+    tris.push({ A, B, C, n: normal });
     for (let e = 0; e < 3; e++) {
       const x = Math.min(c[e], c[(e + 1) % 3]), y = Math.max(c[e], c[(e + 1) % 3]);
       if (x === y) continue;

@@ -34,15 +34,17 @@ function levelZ(level: number, model: StationModel | undefined): number {
   return lo === hi ? z(lo) : z(lo) + (z(hi) - z(lo)) * (level - lo);
 }
 
-let lastKey = '';
+let lastKey: unknown[] = [];
 let drawn = 0; // how many stretches are drawn (one drawable each)
 
 function build() {
   const steps = journey.steps;
   const on = SETTINGS.prefs().stations3dMap; // (Settings: off: the walk as the flat map draws it)
   const zoom = Math.round(map.getZoom() * 2) / 2;
-  const key = on + '/' + zoom + JSON.stringify(steps.map((st) => (st.type === 'walk' || st.type === 'change' ? [st.lines, st.walks?.map((w) => w.levels)] : null)));
-  if (key === lastKey) return;
+  // the same journey, its walks routed as before, at the same zoom: nothing to do (the steps' lines and walks are new
+  // arrays whenever they change, so they are compared as they are, not by what is in them)
+  const key = [on, zoom, ...steps.flatMap((st) => (st.type === 'walk' || st.type === 'change' ? [st.lines, st.walks] : []))];
+  if (key.length === lastKey.length && key.every((v, i) => v === lastKey[i])) return;
   lastKey = key;
   // each stretch off the street, with the street point either side of it (where it goes down or comes up), in metres
   // from where it leaves the street, at its floors' heights over the street there (the ground as the map draws it)

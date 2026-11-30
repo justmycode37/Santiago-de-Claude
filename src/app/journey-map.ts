@@ -80,15 +80,19 @@ export function routeLayers(theme: Theme): RouteLayers {
         paint: { 'line-color': ['get', dark ? 'dcolor' : 'color'], 'line-width': zoomW(3, 6), 'line-dasharray': [2, 1], 'line-opacity': routeOpacity(.32, .76) } },
       ...depthBands.map((band): maplibregl.LineLayerSpecification => ({
         id: 'route-depth-' + band, type: 'line', source: 'route', minzoom: 15, filter: ['==', ['get', 'band'], band], layout: round,
-        paint: { 'line-width': zoomW(4, 9), 'line-color': ['case', ['get', 'under'], dark ? '#8997A8' : '#384151', '#717784'],
+        paint: { 'line-width': routeTilted ? 0 : zoomW(4, 9), 'line-color': ['case', ['get', 'under'], dark ? '#8997A8' : '#384151', '#717784'],
           'line-translate-anchor': 'viewport', 'line-translate-transition': { duration: 0 }, 'line-translate': depthOffset(band, map.getPitch()), 'line-opacity': routeOpacity(.15, .45) },
       })),
-      { id: 'route-walk-casing', type: 'line', source: 'route', filter: walkRouted, layout: round,
+      // (the casing, the tunnel line, the depth shading and the arrows of the stretches under ground in layers of their
+      // own: tilted, the 3D walk draws those, and they are put away by their width alone, see tiltRoute)
+      { id: 'route-walk-casing', type: 'line', source: 'route', filter: surface(walkRouted), layout: round,
         paint: { 'line-color': WALK_EDGE, 'line-width': zoomW(5, 10.5), 'line-opacity': routeOpacity(.3, .75) } },
+      { id: 'route-walk-casing-under', type: 'line', source: 'route', filter: belowGround(walkRouted), layout: round,
+        paint: { 'line-color': WALK_EDGE, 'line-width': routeTilted ? 0 : zoomW(5, 10.5), 'line-opacity': routeOpacity(.3, .75) } },
       { id: 'route-walk', type: 'line', source: 'route', filter: surface(walkRouted), layout: round,
         paint: { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-opacity': routeOpacity(.4) } },
       { id: 'route-walk-tunnel', type: 'line', source: 'route', filter: belowGround(walkRouted), layout: { 'line-join': 'round' },
-        paint: { 'line-color': '#FFE199', 'line-width': zoomW(3.5, 8), 'line-dasharray': [2.5, .85], 'line-opacity': routeOpacity(.4) } },
+        paint: { 'line-color': '#FFE199', 'line-width': routeTilted ? 0 : zoomW(3.5, 8), 'line-dasharray': [2.5, .85], 'line-opacity': routeOpacity(.4) } },
       // no walking route found: a straight line, dashed, so it does not look like a path to follow
       { id: 'route-walk-approx', type: 'line', source: 'route', filter: walkGuess,
         paint: { 'line-color': WALK, 'line-width': zoomW(3.5, 8), 'line-dasharray': [1, 1.2], 'line-opacity': routeOpacity(.4) } },
@@ -97,11 +101,14 @@ export function routeLayers(theme: Theme): RouteLayers {
         paint: { 'line-color': WALK_EDGE, 'line-width': zoomW(1, 2.2), 'line-dasharray': [2, 2], 'line-opacity': routeOpacity(.3, .8) } },
     ],
     above: [
-      { id: 'route-walk-arrows', type: 'symbol', source: 'route', filter: walkRouted, minzoom: 14.5,
+      ...[false, true].map((under): maplibregl.SymbolLayerSpecification => ({
+        id: under ? 'route-walk-arrows-under' : 'route-walk-arrows', type: 'symbol', source: 'route',
+        filter: under ? belowGround(walkRouted) : surface(walkRouted), minzoom: 14.5,
         layout: { ...fixed, 'symbol-placement': 'line', 'symbol-spacing': ['interpolate', ['linear'], ['zoom'], 14.5, 18, 18, 30],
                   'icon-image': 'arr|k|' + theme, 'icon-size': ['interpolate', ['linear'], ['zoom'], 14.5, .6, 17, 1],
                   'icon-rotation-alignment': 'map', 'icon-padding': 0 },
-        paint: { 'icon-opacity': routeOpacity(.4) } },
+        paint: { 'icon-opacity': routeOpacity(.4), ...(under ? { 'icon-translate-anchor': 'viewport' as const, 'icon-translate': routeTilted ? AWAY : [0, 0] } : {}) },
+      })),
       { id: 'route-stops', type: 'circle', source: 'route', filter: kind('stop'),
         paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, ['case', ['get', 'end'], 3, 0], 13, ['case', ['get', 'end'], 5, 2.5], 17, ['case', ['get', 'end'], 7, 4.5]],
                  'circle-color': casing, 'circle-stroke-color': ['get', dark ? 'dcolor' : 'color'], 'circle-stroke-width': ['case', ['get', 'end'], 3, 2],
@@ -133,12 +140,14 @@ export function refreshRouteHighlight() {
   map.setPaintProperty('route-ride-casing', 'line-opacity', routeOpacity(.5));
   map.setPaintProperty('route-ride', 'line-opacity', routeOpacity(.4));
   map.setPaintProperty('route-walk-casing', 'line-opacity', routeOpacity(.3, .75));
+  map.setPaintProperty('route-walk-casing-under', 'line-opacity', routeOpacity(.3, .75));
   map.setPaintProperty('route-walk', 'line-opacity', routeOpacity(.4));
   map.setPaintProperty('route-walk-approx', 'line-opacity', routeOpacity(.4));
   map.setPaintProperty('route-walk-covered', 'line-opacity', routeOpacity(.3, .8));
   map.setPaintProperty('route-door', 'circle-opacity', routeOpacity(.4));
   map.setPaintProperty('route-door', 'circle-stroke-opacity', routeOpacity(.4));
   map.setPaintProperty('route-walk-arrows', 'icon-opacity', routeOpacity(.4));
+  map.setPaintProperty('route-walk-arrows-under', 'icon-opacity', routeOpacity(.4));
   map.setPaintProperty('route-stops', 'circle-opacity', routeOpacity(.4));
   map.setPaintProperty('route-stops', 'circle-stroke-opacity', routeOpacity(.4));
 }
@@ -280,16 +289,20 @@ function syncDepth() {
 // the route's style changes while the map tilts, only as it passes TILTED.
 const TILTED = 3;
 let routeTilted = false;
-const walkCasing = (tilted: boolean): maplibregl.FilterSpecification => (tilted
-  ? ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']], ['!', ['has', 'under']]]
-  : ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']]]);
-function tiltRoute() {
+/** Where the arrows under ground go while the map is tilted: off the screen. */
+const AWAY: [number, number] = [0, 1e5];
+const routeW = (a: number, b: number): maplibregl.ExpressionSpecification => ['interpolate', ['linear'], ['zoom'], 10, a, 17, b];
+// Only paint values that are the same for every feature change here (a width by the zoom, or none; a shift): MapLibre
+// redraws with those at once. A change of a layer's filter or visibility, or of a value read from the features, would
+// lay the route out again, in the worker, while the map tilts.
+function tiltRoute(force = false) {
   const tilted = map.getPitch() > TILTED && SETTINGS.prefs().stations3dMap;
-  if (tilted === routeTilted || !map.getLayer('route-walk-tunnel')) return;
+  if ((tilted === routeTilted && !force) || !map.getLayer('route-walk-tunnel')) return;
   routeTilted = tilted;
-  for (const id of ['route-walk-tunnel', ...depthBands.map((b) => 'route-depth-' + b)]) map.setLayoutProperty(id, 'visibility', tilted ? 'none' : 'visible');
-  map.setFilter('route-walk-casing', walkCasing(tilted));
-  map.setFilter('route-walk-arrows', walkCasing(tilted)); // (the 3D walk has its own)
+  map.setPaintProperty('route-walk-tunnel', 'line-width', tilted ? 0 : routeW(3.5, 8));
+  map.setPaintProperty('route-walk-casing-under', 'line-width', tilted ? 0 : routeW(5, 10.5));
+  for (const b of depthBands) map.setPaintProperty('route-depth-' + b, 'line-width', tilted ? 0 : routeW(4, 9));
+  map.setPaintProperty('route-walk-arrows-under', 'icon-translate', tilted ? AWAY : [0, 0]);
   if (!tilted && hasDepth) syncDepth();
 }
 export function setRoute(features: RouteFeature[]) {
@@ -303,7 +316,7 @@ export function setRoute(features: RouteFeature[]) {
     map.on('sourcedata', e => { if (e.sourceId === base && (e.tile || e.sourceDataType === 'content')) refreshRails(); });
     SETTINGS.onChange((patch) => { if ('stations3dMap' in patch && map.getLayer('route-depth-1')) { tiltRoute(); syncDepth(); } });
     map.on('pitch', () => { tiltRoute(); if (hasDepth && !routeTilted && map.getLayer('route-depth-1')) syncDepth(); });
-    map.on('styledata', () => { if (map.getLayer('route-walk-tunnel') && map.getLayoutProperty('route-walk-tunnel', 'visibility') !== (routeTilted ? 'none' : 'visible')) { routeTilted = !routeTilted; tiltRoute(); } });
+    map.on('styledata', () => tiltRoute(true)); // (a new style: as tilted as the map; nothing changes when it already is)
   }
   if (features.length && railPaths().some(path => !journeyRailParts.has(path))) refreshRails();
   ROUTE_FC.features = features;

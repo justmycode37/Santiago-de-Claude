@@ -4,7 +4,7 @@
 //
 //   node tools/test_ghost_geometry.mts
 import { readFileSync } from 'node:fs';
-import { KIND, floorShapes, sloped, smoothRing, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
+import { KIND, LINE_ORDER, floorShapes, sloped, smoothRing, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -195,6 +195,29 @@ console.log('the walk’s stairs');
   const end = sloped([[0, 0], [40, 0], [40.02, 0]], [-4, -4, 0]);
   const up = end.find((p) => p[2] > -4)!;
   check(end[end.length - 1][2] === 0 && Math.abs(up[0] - (40.02 - 6.6 + 0.66)) < 0.05, `stairs at the end: the flight ends there (from ${up[0].toFixed(1)} m)`);
+}
+
+console.log('drawing ranges');
+{
+  const m = stationGhost(station({
+    slabs: [{ level: -1, z: -4, rings: [square(0, 0, 30)] }],
+    shell: [{ kind: 'building', ring: square(0, -40, 20), base: 0, top: 10, name: '' }],
+    rooms: [{ level: -1, z: -4, ring: square(2, 2, 6), name: 'Kiosk', kind: 'shop', height: 3 }],
+  }), { ownShell: true }).mesh;
+  const K = LINE_ORDER.length, total = m.lines.length / 13;
+  const ok = [0, 1].every((part) => {
+    const n = part ? total - m.underLines : m.underLines, at = m.lineStarts.slice(part * K, part * K + K);
+    return at[0] === 0 && at.every((v, i) => !i || v >= at[i - 1]) && at[K - 1] <= n;
+  });
+  check(ok, 'each part’s kinds start in order, so a kind that does not show is skipped by drawing from the next on');
+  let kindsOk = true;
+  for (let i = 0; i < m.underLines; i++) {
+    const kind = m.lines[i * 13 + 12], k = LINE_ORDER.indexOf(kind as never);
+    kindsOk &&= i >= m.lineStarts[k] && (k === K - 1 || i < m.lineStarts[k + 1]);
+  }
+  check(kindsOk, 'every line lies in its kind’s range');
+  const [x0, y0, z0, x1, y1, z1] = m.box;
+  check(x0 <= 0 && y0 <= -40 && z0 <= -4 && x1 >= 30 && y1 >= 30 && z1 >= 10, `its box holds all of it (${m.box.map((v) => v.toFixed(0)).join(', ')})`);
 }
 
 console.log('the modelled stations');

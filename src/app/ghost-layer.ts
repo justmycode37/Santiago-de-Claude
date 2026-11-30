@@ -8,7 +8,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { ramp } from './terrain.ts';
-import { KINDS, type GhostMesh } from '../ghost-geometry.ts';
+import { KIND, KINDS, LINE_ORDER, type GhostMesh } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
 
 export interface Drawable {
@@ -20,8 +20,8 @@ export interface Drawable {
   zoomFade: (zoom: number) => number;
   mesh: GhostMesh;
 }
-interface Held extends Drawable { gpu: Gpu | null }
-interface Gpu { vaos: WebGLVertexArrayObject[]; buffers: WebGLBuffer[] }
+interface Held extends Drawable { gpu: Gpu | null; matrix: Float32Array; alpha: number }
+interface Gpu { vaos: WebGLVertexArrayObject[]; buffers: WebGLBuffer[]; lineBuf: WebGLBuffer; pointed: number[] }
 
 const LAYER = 'ghosts';
 const held = new Map<string, Held>();
@@ -30,7 +30,7 @@ const held = new Map<string, Held>();
 export function setDrawable(id: string, d: Drawable | null) {
   const old = held.get(id);
   if (old) { free(old); held.delete(id); }
-  if (d) held.set(id, { ...d, gpu: null });
+  if (d) held.set(id, { ...d, gpu: null, matrix: new Float32Array(16), alpha: 0 });
   map.triggerRepaint();
 }
 
@@ -202,13 +202,14 @@ let lineProg: Program | null = null, fillProg: Program | null = null, veilProg: 
 // to a dark mass.
 let glass: { fbo: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null;
 function glassBuffer(g: WebGL2RenderingContext) {
-  const w = g.drawingBufferWidth, h = g.drawingBufferHeight;
+  // (half the screen's size: the glass is soft, and it is a quarter of the pixels to fill)
+  const w = Math.ceil(g.drawingBufferWidth / 2), h = Math.ceil(g.drawingBufferHeight / 2);
   if (glass && glass.w === w && glass.h === h) return glass;
   if (glass) { g.deleteFramebuffer(glass.fbo); g.deleteTexture(glass.tex); }
   const tex = g.createTexture()!;
   g.bindTexture(g.TEXTURE_2D, tex);
   g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null);
-  for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.NEAREST], [g.TEXTURE_MAG_FILTER, g.NEAREST], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+  for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
   const fbo = g.createFramebuffer()!;
   g.bindFramebuffer(g.FRAMEBUFFER, fbo);
   g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex, 0);
@@ -231,7 +232,8 @@ function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: st
   return { p, u: Object.fromEntries(uniforms.map((n) => [n, g.getUniformLocation(p, n)])) };
 }
 
-// VAOs of a drawable: [lines under, lines over, fills under, fills over, veil]
+// VAOs of a drawable: [lines under, lines over, fills under, fills over, veil]. The two line VAOs are pointed at the
+// first kind that shows each frame (pointLines).
 function upload(g: WebGL2RenderingContext, d: Held): Gpu {
   const buf = (data: Float32Array) => {
     const b = g.createBuffer()!;
@@ -239,21 +241,15 @@ function upload(g: WebGL2RenderingContext, d: Held): Gpu {
     g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW);
     return b;
   };
-  const { lines, underLines, fills, underFills, veil } = d.mesh;
+  const { lines, fills, underFills, veil } = d.mesh;
   const lineBuf = buf(lines), fillBuf = buf(fills), veilBuf = buf(veil);
-  // the lines from `first` on, one instance each, over the four corners of a line's strip
-  const lineVao = (first: number) => {
+  const lineVao = () => {
     const vao = g.createVertexArray()!;
     g.bindVertexArray(vao);
     g.bindBuffer(g.ARRAY_BUFFER, corners);
     g.enableVertexAttribArray(0);
     g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
-    g.bindBuffer(g.ARRAY_BUFFER, lineBuf);
-    for (const [loc, size, offset] of [[1, 3, 0], [2, 3, 3], [3, 3, 6], [4, 3, 9], [5, 1, 12]] as const) {
-      g.enableVertexAttribArray(loc);
-      g.vertexAttribPointer(loc, size, g.FLOAT, false, 13 * 4, (first * 13 + offset) * 4);
-      g.vertexAttribDivisor(loc, 1);
-    }
+    for (let loc = 1; loc <= 5; loc++) { g.enableVertexAttribArray(loc); g.vertexAttribDivisor(loc, 1); }
     return vao;
   };
   // faces: five numbers a corner (x, y, z, kind, light), from corner `first` on
@@ -273,9 +269,17 @@ function upload(g: WebGL2RenderingContext, d: Held): Gpu {
   g.bindBuffer(g.ARRAY_BUFFER, veilBuf);
   g.enableVertexAttribArray(0);
   g.vertexAttribPointer(0, 4, g.FLOAT, false, 16, 0);
-  const vaos = [lineVao(0), lineVao(underLines), fillVao(0), fillVao(underFills), veilVao];
+  const vaos = [lineVao(), lineVao(), fillVao(0), fillVao(underFills), veilVao];
   g.bindVertexArray(null);
-  return { vaos, buffers: [lineBuf, fillBuf, veilBuf] };
+  return { vaos, buffers: [lineBuf, fillBuf, veilBuf], lineBuf, pointed: [-1, -1] };
+}
+const LINE_ATTRIBS = [[1, 3, 0], [2, 3, 3], [3, 3, 6], [4, 3, 9], [5, 1, 12]] as const;
+/** Points a line VAO (bound) at its lines from line `first` on (only when that changed: the VAO keeps it). */
+function pointLines(g: WebGL2RenderingContext, gpu: Gpu, part: 0 | 1, first: number) {
+  if (gpu.pointed[part] === first) return;
+  gpu.pointed[part] = first;
+  g.bindBuffer(g.ARRAY_BUFFER, gpu.lineBuf);
+  for (const [loc, size, offset] of LINE_ATTRIBS) g.vertexAttribPointer(loc, size, g.FLOAT, false, 13 * 4, (first * 13 + offset) * 4);
 }
 function free(d: Held) {
   if (gl && d.gpu) {
@@ -285,15 +289,40 @@ function free(d: Held) {
   d.gpu = null;
 }
 
-/** a × b, 4×4 column-major, in double precision (the map's matrix is for the whole world in 0–1: its float32 copy
- *  would put things metres off). */
-function mul(a: ArrayLike<number>, b: number[]): Float32Array {
-  const o = new Float32Array(16);
+/** o = a × b, 4×4 column-major, in double precision (the map's matrix is for the whole world in 0–1: its float32
+ *  copy would put things metres off). */
+function mul(o: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>) {
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
     o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
   }
-  return o;
 }
+
+/** Where a drawable's box lies on the screen, as [x0, y0, x1, y1] in −1…1 (clip space); null: off the screen; 'all':
+ *  it reaches behind the camera, so it may be anywhere. */
+function onScreen(m: Float32Array, box: number[]): number[] | 'all' | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i < 8; i++) {
+    const x = box[i & 1 ? 3 : 0], y = box[i & 2 ? 4 : 1], z = box[i & 4 ? 5 : 2];
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (w <= 0) return 'all';
+    const cx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, cy = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+    if (cx < x0) x0 = cx;
+    if (cx > x1) x1 = cx;
+    if (cy < y0) y0 = cy;
+    if (cy > y1) y1 = cy;
+  }
+  return x1 < -1.1 || x0 > 1.1 || y1 < -1.1 || y0 > 1.1 ? null : [x0, y0, x1, y1];
+}
+
+// The kinds too fine to see from further out (rooms and walls, what joins the floors, columns): faded out below
+// FINE_ZOOM, where they are not drawn at all.
+const FINE = new Set<number>([KIND.room, KIND.link, KIND.column]);
+const FINE_ZOOM = 16;
+// per frame, kept between frames (no garbage): each kind's strength, the local matrix, the drawables shown, their box
+const fades = new Float32Array(KINDS);
+const local = new Float64Array(16);
+const shown: Held[] = [];
+const area = [-1, -1, 1, 1];
 
 const layer: maplibregl.CustomLayerInterface = {
   id: LAYER,
@@ -323,16 +352,32 @@ const layer: maplibregl.CustomLayerInterface = {
     // on the GPU as soon as they come, also while the map is flat: a tilt then only draws
     for (const d of held.values()) d.gpu ||= upload(g, d);
     const pitch = map.getPitch(), zoom = map.getZoom();
-    const fades = FADE_IN.map(([from, to]) => ramp(pitch, from, to));
-    if (Math.max(...fades) < 0.01) return;
-    const look = LOOKS[currentTheme()];
-    const shown: { d: Held; matrix: Float32Array; alpha: number }[] = [];
+    const fine = ramp(zoom, FINE_ZOOM - 0.5, FINE_ZOOM + 0.5);
+    // further out, thinner lines: a station is smaller there, and full-width outlines would run into one another
+    const thin = 0.55 + 0.45 * ramp(zoom, 15, 16.5);
+    let any = 0;
+    for (let k = 0; k < KINDS; k++) {
+      fades[k] = ramp(pitch, FADE_IN[k][0], FADE_IN[k][1]) * (FINE.has(k) ? fine : 1);
+      any = Math.max(any, fades[k]);
+    }
+    if (any < 0.01) return;
+    // which are on the screen, and the box they cover there (the glass is drawn only within it)
+    shown.length = 0;
+    area[0] = area[1] = Infinity; area[2] = area[3] = -Infinity;
     for (const d of held.values()) {
-      const alpha = d.zoomFade(zoom);
-      if (alpha < 0.01) continue;
+      d.alpha = d.zoomFade(zoom);
+      if (d.alpha < 0.01) continue;
       const at = maplibregl.MercatorCoordinate.fromLngLat(d.origin, d.base());
       const s = at.meterInMercatorCoordinateUnits();
-      shown.push({ d, alpha, matrix: mul(args.defaultProjectionData.mainMatrix, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, s, 0, at.x, at.y, at.z, 1]) });
+      local.fill(0);
+      local[0] = s; local[5] = -s; local[10] = s; local[12] = at.x; local[13] = at.y; local[14] = at.z; local[15] = 1;
+      mul(d.matrix, args.defaultProjectionData.mainMatrix, local);
+      const where = onScreen(d.matrix, d.mesh.box);
+      if (!where) continue;
+      const r = where === 'all' ? [-1, -1, 1, 1] : where;
+      area[0] = Math.max(-1, Math.min(area[0], r[0])); area[1] = Math.max(-1, Math.min(area[1], r[1]));
+      area[2] = Math.min(1, Math.max(area[2], r[2])); area[3] = Math.min(1, Math.max(area[3], r[3]));
+      shown.push(d);
     }
     if (!shown.length) return;
     g.disable(g.DEPTH_TEST);
@@ -342,65 +387,86 @@ const layer: maplibregl.CustomLayerInterface = {
     g.colorMask(true, true, true, true);
     g.enable(g.BLEND);
     g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
-    const uniforms = (prog: Program, matrix: Float32Array, alpha: number, colors: number[]) => {
+    const theme = currentTheme(), look = LOOKS[theme];
+    const uniforms = (prog: Program, d: Held, colors: number[]) => {
       g.useProgram(prog.p);
-      g.uniformMatrix4fv(prog.u.u_matrix, false, matrix);
+      g.uniformMatrix4fv(prog.u.u_matrix, false, d.matrix);
       g.uniform1f(prog.u.u_near, args.nearZ);
       g.uniform4fv(prog.u.u_color, colors);
       g.uniform1fv(prog.u.u_fade, fades);
-      g.uniform1f(prog.u.u_alpha, alpha);
+      g.uniform1f(prog.u.u_alpha, d.alpha);
+    };
+    // the box the drawables cover, in the pixels of a buffer of w × h
+    const scissor = (w: number, h: number) => {
+      const x = Math.max(0, Math.floor((area[0] + 1) / 2 * w) - 2), y = Math.max(0, Math.floor((area[1] + 1) / 2 * h) - 2);
+      g.scissor(x, y, Math.ceil((area[2] + 1) / 2 * w) + 2 - x, Math.ceil((area[3] + 1) / 2 * h) + 2 - y);
     };
     const draw = (under: boolean) => {
-      const colors = COLORS[currentTheme()][under ? 'under' : 'above'];
-      // the glass faces: into the glass buffer, the strongest face per pixel; then over the map, once
-      const faces = shown.filter(({ d }) => (under ? d.mesh.underFills : d.mesh.fills.length / 5 - d.mesh.underFills) > 0);
-      if (faces.length) {
+      const part = under ? 0 : 1;
+      const colors = COLORS[theme][under ? 'under' : 'above'];
+      // the glass faces: into the glass buffer (half the screen's size, only within the drawables' box), keeping the
+      // strongest face per pixel; then over the map, once
+      let faces = false;
+      for (const d of shown) if (under ? d.mesh.underFills : d.mesh.fills.length / 5 - d.mesh.underFills) faces = true;
+      if (faces && Math.max(fades[KIND.wall], fades[KIND.roof], fades[KIND.plate]) > 0.01) {
         const target = g.getParameter(g.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
-        const viewport = g.getParameter(g.VIEWPORT) as Int32Array;
+        const fw = g.drawingBufferWidth, fh = g.drawingBufferHeight;
         const buf = glassBuffer(g);
         g.bindFramebuffer(g.FRAMEBUFFER, buf.fbo);
         g.viewport(0, 0, buf.w, buf.h);
+        g.enable(g.SCISSOR_TEST);
+        scissor(buf.w, buf.h);
         g.clearColor(0, 0, 0, 0);
         g.clear(g.COLOR_BUFFER_BIT);
         g.blendEquation(g.MAX);
-        for (const { d, matrix, alpha } of faces) {
+        for (const d of shown) {
           const n = under ? d.mesh.underFills : d.mesh.fills.length / 5 - d.mesh.underFills;
-          uniforms(fillProg!, matrix, alpha, colors);
+          if (!n) continue;
+          uniforms(fillProg!, d, colors);
           g.bindVertexArray(d.gpu!.vaos[under ? 2 : 3]);
           g.drawArrays(g.TRIANGLES, 0, n);
         }
         g.blendEquation(g.FUNC_ADD);
         g.bindFramebuffer(g.FRAMEBUFFER, target);
-        g.viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        g.viewport(0, 0, fw, fh);
+        scissor(fw, fh);
         g.useProgram(glassProg!.p);
         g.activeTexture(g.TEXTURE0);
         g.bindTexture(g.TEXTURE_2D, buf.tex);
         g.uniform1i(glassProg!.u.u_glass, 0);
         g.bindVertexArray(null);
         g.drawArrays(g.TRIANGLES, 0, 3);
+        g.disable(g.SCISSOR_TEST);
       }
-      // the lines over them
-      for (const { d, matrix, alpha } of shown) {
-        const n = under ? d.mesh.underLines : d.mesh.lines.length / 13 - d.mesh.underLines;
-        if (!n) continue;
-        uniforms(lineProg!, matrix, alpha, colors);
+      // the lines over them: from the first kind that shows on (they are kept in the order the kinds fade in)
+      let first = 0;
+      while (first < LINE_ORDER.length && fades[LINE_ORDER[first]] < 0.01) first++;
+      if (first === LINE_ORDER.length) return;
+      for (const d of shown) {
+        const total = under ? d.mesh.underLines : d.mesh.lines.length / 13 - d.mesh.underLines;
+        const from = d.mesh.lineStarts[part * LINE_ORDER.length + first];
+        if (total - from <= 0) continue;
+        uniforms(lineProg!, d, colors);
         g.uniform2f(lineProg!.u.u_half, g.drawingBufferWidth / 2, g.drawingBufferHeight / 2);
-        g.uniform1f(lineProg!.u.u_px, map.getPixelRatio());
+        g.uniform1f(lineProg!.u.u_px, map.getPixelRatio() * thin);
         g.uniform1fv(lineProg!.u.u_width, WIDTH);
-        g.bindVertexArray(d.gpu!.vaos[under ? 0 : 1]);
-        g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, n);
+        g.bindVertexArray(d.gpu!.vaos[part]);
+        pointLines(g, d.gpu!, part, (under ? 0 : d.mesh.underLines) + from);
+        g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, total - from);
       }
     };
     draw(true);
-    g.useProgram(veilProg.p);
-    g.uniform1f(veilProg.u.u_near, args.nearZ);
-    for (const { d, matrix, alpha } of shown) {
-      if (!d.mesh.veil.length) continue;
-      g.uniformMatrix4fv(veilProg.u.u_matrix, false, matrix);
+    if (fades[KIND.shell] > 0.01) {
+      g.useProgram(veilProg.p);
+      g.uniform1f(veilProg.u.u_near, args.nearZ);
       const v = look.veil;
-      g.uniform4f(veilProg.u.u_color, v[0] / 255, v[1] / 255, v[2] / 255, v[3] * alpha * fades[0]);
-      g.bindVertexArray(d.gpu!.vaos[4]);
-      g.drawArrays(g.TRIANGLES, 0, d.mesh.veil.length / 4);
+      for (const d of shown) {
+        if (!d.mesh.veil.length) continue;
+        g.uniformMatrix4fv(veilProg.u.u_matrix, false, d.matrix);
+        g.uniform4f(veilProg.u.u_color, v[0] / 255, v[1] / 255, v[2] / 255, v[3] * d.alpha * fades[KIND.shell]);
+        g.bindVertexArray(d.gpu!.vaos[4]);
+        g.drawArrays(g.TRIANGLES, 0, d.mesh.veil.length / 4);
+      }
     }
     draw(false);
     g.bindVertexArray(null);

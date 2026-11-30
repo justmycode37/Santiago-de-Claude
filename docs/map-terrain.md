@@ -4,31 +4,33 @@ Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers
 shows the land's real shape and the train stations as glass volumes. No other building stands up. Road tunnels have
 an icon at each end, flat or tilted.
 
-## Terrain and an instant tilt (`src/app/terrain.ts`, `src/app/area-cache.ts`)
-
-- **Fewer tiles when tilted:** a tilted view may load at most 1.6 times as many tiles as a flat one (MapLibre's own
-  limit is 3; `setSourceTileLodParams`). The far ones come a zoom level coarser, so a tilt has less to fetch, decode
-  and draw.
+## Terrain and a fast tilt (`src/app/terrain.ts`, `src/app/area-cache.ts`)
 
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
   Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
   exaggerated ×1.3.
-- **Relief shading:** a `hillshade` layer on the same source (its tiles are decoded once for both), over the land and
-  under roads and names. It is always there at one gentle strength: the light map has swisstopo's own relief, and the
-  aerial images have their own shadows.
-- **Nothing changes during a tilt but the camera.** The map's style is never touched while it tilts.
-  - **Terrain:** switching it on is the slow part (it rebuilds how the map is drawn and decodes the terrain tiles
-    again). So it happens once, 1.5 s after the map first settles, and the terrain then stays on. Seen from straight
-    above it changes nothing.
-  - **Stations:** their code loads at the same time, and so does the data of the stations near the middle of the map
-    (also while the map is flat). Their meshes go to the GPU on the next frame.
-  - **Double tap:** eases in 250 ms.
-- **The local area, fetched ahead:** tilted, the map sees much further than flat, out to tiles of lower zooms and
-  the terrain under all of it. Whenever the map settles somewhere new (from zoom 12), `area-cache.ts` quietly
-  fetches the tiles a tilted view of that place would need, in every direction. That's the 3 × 3 tiles round the
-  middle at the map's zoom and the two zooms below it, for the base map and for the terrain, two at a time. The
-  service worker keeps them (`src/sw/sw.ts`, which now also stores the terrain tiles for 30 days), so a tilt draws
-  from the device.
+- **Relief shading:** a `hillshade` layer on the terrain's own source, shown only on the dark map (which hides
+  swisstopo's own relief). On the light map and the satellite view it is there too, but too faint to see. It keeps
+  the terrain tiles loaded, so a tilt has the land from its first frame.
+- **Terrain on only when needed.** Drawing the map onto the terrain costs every frame (about 45% of a flat map's
+  frame rate in measurements), and from straight above it changes nothing. It is switched on at the first frame of a
+  tilt, and off again once the map has lain flat for 10 s (so tilting back and forth doesn't switch it each time).
+- **Nothing is compiled during a tilt.** The first frame on the terrain compiles the terrain version of every layer's
+  shaders (up to a second). So once the map has settled, it is drawn on the terrain for one frame while nobody is
+  touching it, then switched back; MapLibre keeps the compiled shaders.
+- **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles, three times a
+  frame). The terrain model is coarser than that at street level, so the grid is 32 from zoom 15 and 64 further out
+  (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins its version).
+- **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
+  `setSourceTileLodParams`); the far ones come a zoom level coarser.
+- **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
+  shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
+  the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
+  from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
+- **The local area, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `area-cache.ts` quietly
+  fetches the tiles a tilted view of that place would need, in every direction: the 3 × 3 round the middle at the
+  map's zoom and the two below it, for the base map and the terrain, two at a time. The service worker keeps them
+  (`src/sw/sw.ts`, terrain tiles for 30 days), so a tilt draws from the device.
 
 ## The glass layer (`src/app/ghost-layer.ts`)
 
@@ -40,12 +42,23 @@ all of them:
 2. the frosted ground (the veil) over it, so the underground is seen through the ground,
 3. the rest.
 
-Lines are quads of constant screen width with a soft edge. The pieces of a path carry their neighbours (the point
-before and after), and the shader mitres each join, so an outline is one continuous stroke, without a seam or a dot
-where its points are. Faces are glass, drawn as one pane: they go into a buffer of their own first, where each pixel keeps only its strongest face (blending by MAX), and that buffer is laid over the map once, so overlapping walls and roofs don't add up to a dark mass. They are lit by where they face: light from the
-north-north-west, 50° up, either side alike, so sides facing the light are brighter and clearer and a building reads
-as a shape. Nothing is depth tested, so the underground shows through the ground. Each kind fades in over its own
-tilt range (the outside first, the floors from 14°), and each station over the first zoom level from 14.3.
+- **Lines** are quads of constant screen width with a soft edge. The pieces of a path carry their neighbours (the
+  point before and after), and the shader mitres each join, so an outline is one continuous stroke.
+- **Faces** are glass, drawn as one pane: into a buffer of their own first, where each pixel keeps only its strongest
+  face (blending by MAX), and that buffer is laid over the map once. They are lit by where they face.
+- **Nothing is depth tested**, so the underground shows through the ground. Each kind fades in over its own tilt
+  range, and each thing over its own zoom range.
+
+What keeps it fast:
+
+- **Only what shows is drawn.** A station whose box is off the screen is skipped. Lines are kept in the order their
+  kinds fade in (`LINE_ORDER`), with where each kind begins (`lineStarts`), so each pass draws from the first kind
+  that shows on: kinds not yet faded in at this tilt, and the fine ones (rooms, walls, stairs, columns) below zoom 16,
+  are not drawn at all. Further out, lines are thinner.
+- **The glass buffer** is half the screen's size (the glass is soft), and it is cleared and laid over the map only
+  within the box the stations cover on the screen.
+- **Nothing is allocated per frame**, and the matrix is computed in double precision from the map's mercator matrix
+  into each station's own array.
 
 ## Glass stations (`src/app/station-ghost.ts`, `stationGhost()`, `stationExtras()`)
 
@@ -95,6 +108,11 @@ map in pale blue light.
   - **Columns:** the columns that carry the halls and decks, from the cadastral survey (modelled stations).
 - **Glass ground:** over floors under ground, the ground is frosted (white on the light map, blue-grey on the dark
   one), following their shape with an 8 m soft edge.
+- **Built off the page and kept:** a station's glass is built in a worker (`ghost-worker.ts`, started by
+  `ghost-build.ts`): a big station takes a few hundred milliseconds, which used to freeze the map. The result is kept
+  on the device in IndexedDB (named by the station, the geometry's version and the app's build; at most 60 stations,
+  the oldest go first), so a station seen before is shown without even loading its data again. The base map's
+  buildings over a station are built in the worker too, and kept.
 - **Which stations:** the four train stations nearest the middle of the map, counting a station within 600 m past the
   edge of the view (a big station reaches that far round its middle, so zoomed in on one end it is still drawn). The ten modelled stations use
   `stations3d/<key>.solid.js` with their model, and every other station uses its generated layout
