@@ -63,7 +63,7 @@ interface SolidOpenOptions {
   mount: HTMLElement; key: string;
   from?: StationRouteEndpoint | null; to?: StationRouteEndpoint | null; prefs?: StationRoutePrefs | null;
   /** Names for the two ends of the route, where the router has none ("Platform 7" it knows). */
-  fromLabel?: string; toLabel?: string;
+  fromLabel?: string; toLabel?: string; platformRef?: string;
   onChange?(c: SolidChange): void;
   onUser?(u: SolidUserState): void;
 }
@@ -78,7 +78,8 @@ import type { TrainCar, TrainLayout } from './train-layout.ts';
 import { endOf, loadTrain, sectorList } from './train-formation.ts';
 import { planCoach, planNearestDoor } from './coach-plan.ts';
 import type { CoachPlan, CoachPlanContext } from './coach-plan.ts';
-import { ready, has, loadScript, loadSolid } from './station-solid-data.ts';
+import { ready, has as hasSolid, loadScript, loadSolid } from './station-solid-data.ts';
+import { isRailLayout, loadRailLayout } from './station-layout.ts';
 import { Station3D } from './station3d.ts';
 import { StationRoute } from './station-route.ts';
 import { KANTE } from './engine.ts';
@@ -98,6 +99,7 @@ function loadCss(): Promise<void> {
   });
   return cssP;
 }
+const has = (key: string) => isRailLayout(key) ? !!window.STATION_LAYOUT_IDS?.includes(key.slice(5)) : hasSolid(key);
 let rendererP: Promise<SolidModule> | null = null;
 function loadRenderer(): Promise<SolidModule> {
   // three.js and its addons through the import map in index.html (the renderer imports 'three')
@@ -106,6 +108,7 @@ function loadRenderer(): Promise<SolidModule> {
   return rendererP;
 }
 function loadStation(key: string): Promise<void> {
+  if (isRailLayout(key)) return loadRailLayout(key);
   const need: Promise<unknown>[] = [loadSolid(key)];
   if (!(window.STATION3D && window.STATION3D[key])) need.push(loadScript('stations3d/' + key + '.js'));
   return Promise.all(need).then(() => {
@@ -416,6 +419,7 @@ function open(opts: Station3DOpenOptions) {
     const v = await mod.open({
       mount: ui.mount, key: opts.key, from: from && to ? from : null, to: from && to ? to : null, prefs: opts.prefs || null,
       fromLabel: from && from.label ? from.label : undefined, toLabel: to && to.label ? to.label : undefined,
+      platformRef: model.layoutNote && to && 'stop' in to ? String(to.stop?.ref || '') : undefined,
       onChange: (c) => { lastChange = c; render(); },
       onUser: (u) => renderYou(u),
     });
@@ -426,7 +430,7 @@ function open(opts: Station3DOpenOptions) {
     insets();
     // one end only (a platform from the map): that floor, framed
     if (!v.route && (from || to)) { const lv = levelOf(model, (to || from)!); if (lv != null) v.floor(lv); }
-    if (v.setUser && user && (user.at == null || Date.now() - user.at < RECENT_MS) && performance.now() - userAt < 10 * RECENT_MS) v.setUser(user);
+    if (!model.layoutNote && v.setUser && user && (user.at == null || Date.now() - user.at < RECENT_MS) && performance.now() - userAt < 10 * RECENT_MS) v.setUser(user);
     if ((opts.board || opts.alight) && v.setTrain) startTrains(v, opts, id);
     render();
     // the sheet as remembered, now that there are steps (the list at full), then the way framed in what it leaves free
@@ -560,6 +564,11 @@ function render() {
 function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, focusLevel: number | null, g: HTMLElement) {
   if (!ui) return;
   const ui0 = ui;
+  if (!r && v.model.layoutNote) {
+    ui0.sub.textContent = focusLevel == null ? 'Station layout · Drag to turn, pinch to zoom' : 'Level ' + levelTag(focusLevel);
+    g.append(el('div', 'stv-text', v.model.layoutNote));
+    return;
+  }
   if (!r) {
     const lv = focusLevel != null ? v.levels.find((l) => l.id === focusLevel) : null;
     ui0.sub.textContent = lv ? `Level ${levelTag(lv.id)}${lv.name ? ' · ' + lv.name : ''}` : 'Drag to turn, pinch to zoom';
@@ -1004,7 +1013,7 @@ export const StationView = {
   isOpen: (): boolean => !!cur,
   setUser: (u: Station3DUser | null | undefined): void => {
     user = u || null; userAt = performance.now();
-    if (view && view.setUser) view.setUser(user);
+    if (view && !view.model.layoutNote && view.setUser) view.setUser(user);
   },
   /** fn(detail) at every 'opening', 'open', 'close', 'step', 'done', 'error' of the view; returns what takes it off. */
   on: on as <K extends keyof Station3DEventMap>(name: K, fn: (detail: Station3DEventMap[K]) => void) => () => void,

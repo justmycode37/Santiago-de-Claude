@@ -110,6 +110,8 @@ interface StationEdge {
 interface StationGraph { nodes: XYL[]; edges: StationEdge[] }
 
 interface StationModel {
+  /** Source limitations for generated, display-only layouts. */
+  layoutNote?: string;
   key: string;
   name: string;
   built: string;
@@ -136,6 +138,7 @@ interface StationModel {
 }
 
 /** stations3d/index.js: stop id → model key. */
+declare var STATION_LAYOUT_IDS: string[] | undefined;
 declare var STATION3D_INDEX: Record<string, string>;
 /** stations3d/<key>.js adds its model here when it is loaded. */
 declare var STATION3D: Record<string, StationModel> | undefined;
