@@ -136,4 +136,4 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick, pic
 }
 
 /** The line of a trip as the badges take it. */
-export const lineOf = (trip: KanteTrip) => KANTE_LIVE.journeyLike(trip.line);
+export const lineOf = (trip: KanteTrip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
