@@ -8,7 +8,6 @@ import { currentTheme, onThemeChange, root, setTheme, themeMeta } from '../theme
 import { viewOptions, viewsBtn } from './menu.ts';
 import { showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms } from './platforms.ts';
-import { stationZoom, stationLayers } from './route-stations.ts';
 import { ROUTE_FC, routeLayers } from './journey-map.ts';
 import { restoreOverlays } from './overlays.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -71,21 +70,14 @@ function applyMapTheme(diff: boolean) {
   const style = structuredClone(base);
   // Dots only show from zoom 17, so tiles past 17 are scaled up from 17 instead of being cut again
   style.sources.platforms = { type: 'geojson', data: platformsOnMap ? PLATFORM_FC : EMPTY_FC, maxzoom: PLATFORM_MIN_ZOOM };
-  style.sources.route = { type: 'geojson', data: ROUTE_FC, maxzoom: 19, tolerance: .15 };
+  style.sources.route = { type: 'geojson', data: ROUTE_FC };
   const overlays = SLOTS.list('map.overlays');
   for (const o of overlays) {
     try { Object.assign(style.sources, o.sources ? o.sources() : {}); } catch (e) { console.error(e); }
   }
   const route = routeLayers(theme);
-  const station = stationLayers(theme);
-  for (const layer of [...route.below, ...route.above]) {
-    if ('filter' in layer && layer.filter && /^route-(walk|depth)/.test(layer.id)) {
-      layer.filter = ['all', layer.filter as maplibregl.ExpressionSpecification,
-        ['any', ['!', ['has', 'indoorRibbon']], ['<', ['zoom'], stationZoom]]];
-    }
-  }
   const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
-  style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below, ...station);
+  style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
   style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(theme), ...route.above);
   map.setStyle(style, { diff });

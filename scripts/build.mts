@@ -57,7 +57,7 @@ const MARKER = /^([ \t]*)<!-- build: (src\/[\w./-]+)((?: [a-z]+="[^"]*")*) -->[ 
 export const STATIC_DIRS = ['icons', 'event-images', 'stop-images', 'stations3d', 'demo-media', 'models', 'map-places'];
 /** The demo page and the two files it plays, not the raw screen recordings next to them. */
 const DEMO_PAGE = 'demo/index.html';
-const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/bern-route-map.html'];
+const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
 
