@@ -1,5 +1,5 @@
 {
- "about": "Line colours read from the operators' and tariff networks' own published material (network plans, line icons, stylesheets), collected on 2026-11-28. tools/build-line-colors.mts uses them before OpenStreetMap's; docs/line-colours.md says how they were read and how to add to them. A network earlier in the list counts where two have the same line. Values are 'RRGGBB' or 'RRGGBB TTTTTT' (background and text). 'from' / 'until': the days a network's colours hold (a network that is renumbered at a timetable change).",
+ "about": "Line colours read from the operators' and tariff networks' own published material (network plans, line icons, stylesheets), collected on 2026-11-28 and 2026-11-30. tools/build-line-colors.mts uses them before OpenStreetMap's; docs/line-colours.md says how they were read and how to add to them. A network earlier in the list counts where two have the same line. Values are 'RRGGBB' or 'RRGGBB TTTTTT' (background and text). 'from' / 'until': the days a network's colours hold (a network that is renumbered at a timetable change).",
  "networks": [
   {
    "name": "Bern (Libero): the city's lines",
@@ -1845,6 +1845,1633 @@
      "815": "9D9FA1"
     }
    }
+  },
+  {
+   "name": "S-Bahn Zürich (ZVV)",
+   "source": "ZVV S-Bahn network plan (PDF modified 2026-05-26, downloaded by the earlier run; its URL was not recorded). The same plan, edition valid from 14.12.2025, is at https://www.stadt-zuerich.ch/content/dam/vbz/de/fahrplan/liniennetzplaene/liniennetzplaene-2026/Liniennetzplan_S-Bahn_Ganzer_Verbund.pdf and gives the same colours within ~10 steps.",
+   "how": "labels of the vector network plan, plan_label_colors.py (rendered colour; the PDF is sRGB-tagged)",
+   "confidence": "high",
+   "check": "Already coloured lines land on the plan: S7 FEBE10/FCBF10, S8 5E2D91/602D83, S6 7751A1/7E4997, THURBO S26/S29/S30/S35/S36/S41 and SOB S13/S40 identical. Further off: S12 D8242B vs plan E41E25, S14 6C421B vs 805020, S15 BDA07C vs D0B18D, S16 64B97A vs 76BD75, S5 48B4CA vs 5AB5CE (15-25 steps); S24 946644 vs B58C5C (clearly different).",
+   "notes": "S7 and S10 have black label text on the plan. ZVV's own S12 red, S14 brown etc. differ by 15-25 steps from what the app has; the plan values are given. 'S23 @ Romanshorn' is the timetable's S23 route Zürich HB–Winterthur(–Romanshorn), drawn as ZVV S23 (medium certainty that the 33-trip route is that line). S25 Zürich–Linthal is magenta here (B91D81) while SBB's Glarus plan (LPL_Glarus) draws it 0094B3: ZVV is the line's tariff network, so its colour is given. Forchbahn line 18 is the ZVV's S18 (label 'S18' on the plan, Forch–Esslingen). The ZVV night S-Bahn (SN…) plan draws every SN line black with yellow text: a class colour, not given. The plan has no RE lines.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "S2 @ Ziegelbrücke": "8ABF3F",
+     "S3 @ Wetzikon ZH": "1E90CF",
+     "S5": "5AB5CE",
+     "S6": "7E4997",
+     "S7": "FCBF10 000000",
+     "S8": "602D83",
+     "S9 @ Uster": "17A24B",
+     "S11 @ Sennhof-Kyburg": "B9A2CB",
+     "S12": "E41E25",
+     "S14": "805020",
+     "S15": "D0B18D",
+     "S16": "76BD75",
+     "S19 @ Koblenz": "F07E21",
+     "S20 @ Uerikon": "C64E96",
+     "S21 @ Regensdorf-Watt": "A5CBEC",
+     "S23 @ Romanshorn": "A3C751",
+     "S24": "B58C5C",
+     "S25 @ Linthal": "B91D81",
+     "S30 @ Frauenfeld": "1785C8",
+     "S33 @ Schaffhausen": "3FA6DB",
+     "S36": "D280B2",
+     "S42": "9B6C2F"
+    },
+    "THURBO": {
+     "S26": "1380A2",
+     "S29": "2DAB4F",
+     "S30": "1785C8",
+     "S35": "8BC0E5",
+     "S36": "D280B2",
+     "S41": "F5AF95"
+    },
+    "Schweizerische Südostbahn (sob)": {
+     "S13": "9B6C2F",
+     "S40": "B9A2CB"
+    },
+    "Forchbahn": {
+     "18": "EB4F33"
+    }
+   }
+  },
+  {
+   "name": "Trinational S-Bahn Basel (trireno)",
+   "source": "https://trireno.org/files/data/icon/Liniennetzplan_Trireno_2025_P15195_A4.pdf (linked from https://trireno.org/de/angebot-mobilitaet/angebot-heute, PDF of 2025-12-12)",
+   "how": "labels of the vector network plan (CMYK), plan_label_colors.py",
+   "confidence": "high",
+   "check": "SBB GmbH (Grenzverkehr) S6 E9583F vs plan DD5943 (within 12). SBB GmbH S5 79D4F0 vs plan B29BCA: clearly different (the plan draws S5 lilac).",
+   "notes": "SBB's own 2026 plan for the region (https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Basel.pdf.sbbdownload.pdf) draws the same lines in somewhat different CMYK shades: S1 87C87A, S3 3C71B8, S5 8C6CAF, S6 E43E2E, S9 624099, S11 B7DBA5 with dark text 231F20, S33 AFDAE7 with dark text 231F20, RB27 F7941D, RB30 FFE800 with dark text 231F20, S31 659BD2 (app 639AD2), R11 0EB04B, R22 947A66. The trireno plan (the network's own) prints every label with white text. RB27/RB30 are DB Regio's lines '27' and '30' of the timetable.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "S1 @ Frick": "87C87A",
+     "S3 @ Laufen": "3C71B8",
+     "S9 @ Läufelfingen": "966DAF",
+     "S11 @ Stein-Säckingen": "B7DBA5",
+     "S33 @ Liestal": "79CAEC"
+    },
+    "SBB GmbH": {
+     "S5": "B29BCA",
+     "S6 @ Zell (Wiesental)": "DD5943"
+    },
+    "SBB GmbH (Grenzverkehr)": {
+     "S6": "DD5943"
+    },
+    "DB Regio AG Baden-Württemberg": {
+     "27": "F99F54",
+     "30": "E5D155"
+    }
+   }
+  },
+  {
+   "name": "S-Bahn Luzern / Stadtbahn Zug",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Luzern-Zug.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "Zentralbahn S4 A62B48, S41 006180, S44 CA626C, S5 EE3D96, S55 F287B6 and SBB RE24 697428/6C762A all match. BLS S7 87BCE6 vs 78B7E4, S77 9184BE vs 8882BE, SBB S99 99AB5D vs 9AAD5D, S26 C89F3B vs B89A62 (those app values match the SBB-RV-LU-ZG-A2-26 edition of the same plan, which renders a few steps differently: S1 009D3A, S2 DE2F1E, S3 EF7C00, S6 005BA9, S7 87BCE6, S9 AFCA05, S29 17BBEE, S31 FEC800, RE6 5B92A5, RE7 9F8B76).",
+   "notes": "S31 (SOB Arth-Goldau–Biberbrugg) has dark text. Lines drawn grey on this plan (S14, S17, S24, S25, S28, S42) belong to neighbouring networks. BLS RE7 is drawn 9A8A79 here but differently elsewhere: see 'nothing'.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "S1 @ Sursee": "00AB4E",
+     "S2 @ Erstfeld": "E43E2E",
+     "S3 @ Brunnen": "F5821F",
+     "S9 @ Hochdorf": "A6CE38",
+     "S26": "B89A62",
+     "S29": "00C0F3",
+     "S99": "9AAD5D",
+     "RE6 @ Arth-Goldau": "568D9F",
+     "RE24": "6C762A"
+    },
+    "BLS AG (bls)": {
+     "S6 @ Luzern": "0066B3",
+     "S7": "78B7E4",
+     "S77": "8882BE"
+    },
+    "Schweizerische Südostbahn (sob)": {
+     "S31": "FFC708 231F20"
+    },
+    "Zentralbahn": {
+     "S4": "A62B48",
+     "S41": "006180",
+     "S44": "CA626C",
+     "S5": "EE3D96",
+     "S55": "F287B6"
+    }
+   }
+  },
+  {
+   "name": "Aargau (SBB regional plan, A-Welle)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Aargau.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "SBB S28 8C86BF vs 8882BE, RE24 697428 vs 6C762A, S26 C89F3B vs B89A62 (within ~15). S42 9A6B31 (app, ZVV) vs 95632F here.",
+   "notes": "S23 Langenthal–Olten–Brugg–Baden is yellow with dark text (Olten plan: FFD401). S25 Brugg–Muri (Aargau) is F27279; S25 of Zürich is under the ZVV entry. S27 Baden–Bad Zurzach–Koblenz(–Waldshut). This plan also has S29 14B4E9 (the Olten and Luzern plans: 00C0F3, given above), S19 F5821F, S36 CC7EB5, S17 00ABBD (BDWM), and draws the Zürich S6/S11/S12/S14 in shades that differ from ZVV's (ZVV values given there). THURBO's S27 (Bad Zurzach–Koblenz) is the same line as SBB's S27.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "S23 @ Langenthal": "FFCF01 231F20",
+     "S25 @ Muri AG": "F27279",
+     "S27": "76593B",
+     "S28": "8882BE",
+     "RE12": "F47920",
+     "RE37": "F287B6"
+    },
+    "THURBO": {
+     "S27": "76593B"
+    }
+   }
+  },
+  {
+   "name": "Olten / Solothurn (SBB regional plan)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Olten.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py; each label matched to its legend row",
+   "confidence": "high",
+   "check": "SBB R11 16B421 vs 0EB04B, R22 987C66 vs 947A66, S31 639AD2 vs 659BD2: all within ~15.",
+   "notes": "Legend rows: S11 'Solothurn–Oensingen–Langenthal' 8F81BD (the other S11 here, B7DBA5, is Basel's), S12 'Langenthal–St. Urban Ziegelei', S37 'Biel/Bienne–Täuffelen–Ins', S20 'Olten–Solothurn–Biel/Bienne/Langendorf', S21 'Solothurn–Moutier', S22 'Oensingen–Balsthal'. SBB's Bienne-Delémont plan gives S20 E84F94, S21 B13F25, S22 3E629A (same hues). Aare Seeland mobil's own plans draw all its rail lines in one red (E72E36, legend 'asm Bahnlinie'), so these SBB-plan colours are the only line colours; the Bern S-Bahn plan instead draws S37 dark olive 625D00. Treat S37 as medium.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "S20 @ Solothurn": "EF5BA1",
+     "S21 @ Moutier": "AF4725",
+     "S22": "3A6199",
+     "S23 @ Langenthal": "FFD401 231F20"
+    },
+    "Oensingen-Balsthal-Bahn": {
+     "S22": "3A6199"
+    },
+    "Aare Seeland mobil (snb)": {
+     "S11": "8F81BD"
+    },
+    "Aare Seeland mobil (rvo)": {
+     "S12": "CE626B"
+    },
+    "Aare Seeland mobil (bti)": {
+     "S37": "F47920"
+    }
+   }
+  },
+  {
+   "name": "S-Bahn Bern (Libero)",
+   "source": "BLS 'Liniennetz S-Bahn Bern / Plan du réseau RER Berne' PDF (title lay_50_s-bahn-bern_ohne-bus_DINA3_2027_V3, valid from 13.12.2026), downloaded by the earlier run from bls.ch; URL not recorded. BLS network plan lay_56_bls_liniennetz_DINA0_2027_V5 gives the same S colours.",
+   "how": "labels of the vector network plan, plan_label_colors.py, plus a look at the rendered plan",
+   "confidence": "high",
+   "check": "BLS S1 4FAE30/44AB28, S2 00A5E2/00A4DF, S3 9368AA/8F66A7, S4 51BAAA/4AB9A6, S5 84003E/83003D, S31 B0A807/ADA800, S35 F59C0E/F69900, S41, S42 E54F53/E64C50, S44 665F0D/625D00, S52 EFD100/EED000: all match.",
+   "notes": "S6 Bern–Köniz–Schwarzenburg is red E64C50 (same red as S42); BLS's S6 Luzern line is under the Luzern entry. S21 has two shades on the plan (ADA800 and F69900; the app's B0A807 is the first). BLS RE/R lines: see 'nothing'.",
+   "operators": {
+    "BLS AG (bls)": {
+     "S6 @ Schwarzenburg": "E64C50",
+     "S1": "44AB28",
+     "S2": "00A4DF",
+     "S3": "8F66A7",
+     "S4": "4AB9A6",
+     "S5": "83003D",
+     "S31": "ADA800",
+     "S35": "F69900",
+     "S36": "00A4DF",
+     "S41": "F69900",
+     "S42": "E64C50",
+     "S44": "625D00",
+     "S45": "ADA800",
+     "S52": "EED000",
+     "S21": "ADA800"
+    }
+   }
+  },
+  {
+   "name": "Ostschweiz (Ostwind; SBB regional plan)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Ostschweiz.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py; two-colour numbers resolved with the legend rows (looked at)",
+   "confidence": "high",
+   "check": "All THURBO lines already coloured match exactly (S1 006536, S2 426AB3, S5, S7, S9, S10 9285BF, S12 6B489D, S14 F7941D, S44, S65, S82, RE1 FFC322), as do SOB S4/S6/S17/S81.",
+   "notes": "Legend rows: S2 'Buchs SG–Schaan-Vaduz–Feldkirch' 799889 (the other S2, 426AB3, is THURBO's St. Gallen S2), S3 'Bregenz–St. Margrethen' AE2856, S6 'Konstanz–Singen–Engen' (Seehas) B8BB25, S62 'Schaffhausen–Singen', S64 'Schaffhausen–Beringen–Erzingen'. Also on the plan: ÖBB S1 007E81 (Lindau–Bludenz) and R5 FFDE00 with dark text (St. Margrethen–Feldkirch), not in the timetable lists. This plan draws S33 Winterthur–Schaffhausen 2BA8DF (ZVV plan: 3FA6DB, given there). THURBO's S3 (Lustenau–Weinfelden, 18 trips) is not on the plan; it may be the extended ÖBB S3, not given. The same plan is published by Ostwind as 'S-Bahn St.Gallen'.",
+   "operators": {
+    "Österreichische Bundesbahnen": {
+     "S2": "799889",
+     "S3": "AE2856"
+    },
+    "SBB GmbH": {
+     "S6 @ Konstanz": "B8BB25",
+     "S62": "8A9755"
+    },
+    "SBB GmbH (Grenzverkehr)": {
+     "S62": "8A9755",
+     "S64": "AB5E83"
+    },
+    "THURBO": {
+     "S1": "006536",
+     "S2": "426AB3",
+     "S10": "9285BF",
+     "S12": "6B489D",
+     "S14": "F7941D",
+     "RE1": "FFC322"
+    }
+   }
+  },
+  {
+   "name": "Glarus (SBB regional plan)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Glarus.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "SOB S4 EC008C, S6 66C18C, S17 79854A, S27 A7AF38 match exactly.",
+   "notes": "This plan draws SBB's S25 Zürich–Linthal 0094B3, but the ZVV plan draws it magenta B91D81 (given in the ZVV entry).",
+   "operators": {
+    "Schweizerische Südostbahn (sob)": {
+     "S4": "EC008C",
+     "S6": "66C18C",
+     "S17": "79854A",
+     "S27": "A7AF38"
+    }
+   }
+  },
+  {
+   "name": "Jura / Jura bernois / Neuchâtel (SBB regional plans)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Bienne-Delémont.pdf.sbbdownload.pdf and https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Neuchatel.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plans, plan_label_colors.py; legend looked at for numbers with two colours",
+   "confidence": "high",
+   "check": "R11 16B421 vs 19A54A, R22 987C66 vs A07F66, RE4 64B2E3 vs 67B1E0: within ~15.",
+   "notes": "RE9 Bern–Neuchâtel–Frasne(–Pontarlier) from the Neuchâtel plan (EA4F95); the rest from Bienne-Delémont (Neuchâtel's own plan agrees within a few steps: R13 9184BB, R16 18A64A, R20 FEC907, R23 7190A6, R41 632C82, RE4 68B1E0, RE6 A18168). R42 has two legend rows: Biel–La Chaux-de-Fonds/Malleray(–Moutier) purple 612C81 (shared with R41, given) and Sonceboz–Moutier green 10713E. R20 is yellow with white text. The Basel and Olten plans draw R1 0A7748 and R2 7D331A. SBB S3 Basel–Delémont is drawn dark blue 293883 here but 3C71B8 on the Basel and trireno plans (trireno given). R36/R37 (CJ) and RE6 Neuchâtel are listed for completeness: R36 AF4725 and R37 B3D334 on the Olten plan.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "R1 @ Delle": "0F713F",
+     "R2 @ Bonfol": "822F1A",
+     "R11": "19A54A",
+     "R13": "8F82BA",
+     "R16": "19A54A",
+     "R20": "FDC809",
+     "R22": "A07F66",
+     "R23": "6E8EA5",
+     "R41": "612C81",
+     "R42": "612C81",
+     "RE4": "67B1E0",
+     "RE6 @ Le Locle": "A07F66",
+     "RE9 @ Frasne": "EA4F95"
+    }
+   }
+  },
+  {
+   "name": "RER Fribourg | Freiburg (SBB regional plan)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Fribourg.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py; legend looked at",
+   "confidence": "high",
+   "check": "TPF S20 2C3687, S21 709CCF, S50 66421B, S51 B14025, RE2 E21E26, RE3 FECB05 and SBB S41 E85096/E84F94, R8, R9 all match exactly.",
+   "notes": "S30 (Yverdon–Payerne–Fribourg) has no colour of its own: the legend pairs it with S40 (teal 139097) and with S41 (pink E84F94), and the map draws S30 labels in both, because S30 trains run through as S40/S41. Not given. R7 is yellow with white text. TPF's R39 (Bulle–Montbovon–Zweisimmen, 13 trips) and 'R' are not on the plan.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "S40 @ Palézieux": "139097",
+     "S41": "E84F94",
+     "R7 @ Palézieux": "EECF16"
+    },
+    "Transports publics fribourgeois": {
+     "S20": "2C3687",
+     "S21": "709CCF",
+     "S50": "66421B",
+     "S51": "B14025",
+     "RE2": "E21E26",
+     "RE3": "FECB05"
+    }
+   }
+  },
+  {
+   "name": "RER Vaud (SBB regional plan)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Vaud.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "R3 233189 vs 2D3688, R8 94C01A vs 94C23D, R9 02671C vs 146935, RE33 5F4817 vs 634319, S41 E85096 vs E95095: all within ~20.",
+   "notes": "Vaud's R1 and R2 are 'R1 @ Grandson' (Grandson–Lausanne–St-Maurice) and 'R2 @ Villeneuve VD'; Jura's R1/R2 are in the Jura entry. S30 as in the Fribourg entry: drawn in both S40's and S41's colour, not given. RER Vaud's night lines (SN) are not on the plan. R55, R56, R57, R70–R74 etc. are drawn grey here (B4B4B3): not colours.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "R1 @ Grandson": "F29120",
+     "R2 @ Villeneuve VD": "DF2F26",
+     "R3": "2D3688",
+     "R4 @ Le Brassus": "719DD0",
+     "R7 @ Palézieux": "EFD014",
+     "R8": "94C23D",
+     "R9": "146935",
+     "R13": "9284BB",
+     "RE33": "634319",
+     "S40 @ Palézieux": "139199",
+     "S41": "E95095"
+    }
+   }
+  },
+  {
+   "name": "Léman Express (SBB regional plan Genève)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Genf.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py (the page's text export needed control characters stripped)",
+   "confidence": "high",
+   "check": "SBB's 'L5' (EXT, Genève–Satigny) C72A80 vs plan L5 C21D71: within ~10.",
+   "notes": "The plan labels the lines L1–L7; the timetable calls them RL1–RL7. The lemanexpress.com lines page carries no line colours. TER labels are all one lilac A876B0 (class).",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "RL1": "E41C3B",
+     "RL2": "1884C6",
+     "RL3": "66B345",
+     "RL4": "F7AF19",
+     "RL5": "C21D71",
+     "RL6": "0F9BAC",
+     "RL7": "314B24",
+     "L5": "C21D71"
+    }
+   }
+  },
+  {
+   "name": "Valais / Wallis (SBB regional plan)",
+   "source": "https://www.sbb.ch/content/dam/internet/sbb/downloads/multi/reiseinformationen/bahnverkehrsinformation/pdf-fahrplaene/abfahrtsplakate/2026/liniennetzplaene/LPL_Wallis.pdf.sbbdownload.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py; legend looked at",
+   "confidence": "high",
+   "check": "Regionalps R91 E30009 vs E31E25 matches; SBB RE33 5F4817 vs 624219 matches. Regionalps R82 932723 vs plan 9184B9: clearly different (the plan draws R82 Sembrancher–Orsières lilac).",
+   "notes": "R91 has two legend rows: St-Gingolph–Brig red E31E25 (given) and Monthey–Brig green 1CA54A. BLS's RE1 (Lötschberger) is drawn 1F9CD7 here: see 'nothing' for BLS. Other private railways' lines in Valais (MGB R4x, TMR R85, R70–R74) are drawn grey B4B4B3.",
+   "operators": {
+    "Regionalps": {
+     "R82": "9184B9",
+     "R91": "E31E25",
+     "R81 @ Le Châble VS": "F19120"
+    },
+    "Schweizerische Bundesbahnen SBB": {
+     "R91": "E31E25",
+     "RE33": "624219"
+    }
+   }
+  },
+  {
+   "name": "TILO (Ticino / Lombardia)",
+   "source": "https://www.tilo.ch/dam/jcr:18c8eaea-83ce-4fa7-b487-b8df967e54a7/Piano%20dei%20servizi-TILO-2026.2025-11-26-09-57-02.pdf (linked from https://www.tilo.ch/it/)",
+   "how": "labels of the vector network plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "none of these lines had a colour yet",
+   "notes": "S90 is yellow with near-black text. The plan draws non-TILO lines (FART R70, S60) grey C9C6C4.",
+   "operators": {
+    "Schweizerische Bundesbahnen SBB": {
+     "S10": "E31E25",
+     "S20 @ Locarno": "229CD7",
+     "S30 @ Gallarate": "119748",
+     "S40 @ Varese": "75BD74",
+     "S50": "7F5020",
+     "S90": "FECC04 1D1D1B",
+     "RE80": "0E509D"
+    }
+   }
+  },
+  {
+   "name": "MOB / Golden Pass region (MOB network map, raster)",
+   "source": "https://www.mob.ch/fr/pages/carte-du-reseau (map image https://images.contenthub.dev/h24dbpy2mqzk/4a0dc967d7dd6bcafe6e66652b4bece9/plan-de-zones.jpg)",
+   "how": "legend swatches of the official raster map, sampled away from the label text (JPEG noise ±10)",
+   "confidence": "medium",
+   "check": "none of MOB's or MVR's lines had a colour yet",
+   "notes": "Legend rows: R30 Montreux–Zweisimmen, R31 Zweisimmen–Lenk, R32 Gstaad–Zweisimmen–Lenk, R34 Montreux–Les Avants, R35 Vevey–Les Pléiades, R37 Montreux–Rochers-de-Naye. MOB's R39 is not in the legend. The same legend has other operators' lines, low confidence because each is on a neighbour's map only: Berner Oberland-Bahnen R61 (Interlaken Ost–Grindelwald) 58A29E and R62 (Interlaken Ost–Lauterbrunnen) D05325; Zentralbahn R70 'Interlaken Ost–Brienz' B993A8; BLS R11 Zweisimmen–Spiez B8B87C and RE1 'Spiez–Bern' C0057C; TPF S50 76779F (app and Fribourg plan: 66421B); GoldenPass Express 2E2760.",
+   "operators": {
+    "Montreux-Oberland Bernois": {
+     "R30": "4675B7",
+     "R31": "796B5C",
+     "R32": "E6B042",
+     "R34": "029ADA"
+    },
+    "Montreux-Vevey-Riviera (cev)": {
+     "R35": "C7121F"
+    },
+    "Montreux-Vevey-Riviera (mtgn)": {
+     "R37": "B46876"
+    }
+   }
+  },
+  {
+   "name": "Zimmerbergbus (SZU's own network plan)",
+   "source": "https://www.szu.ch/de/api/download-1591/ (\"Liniennetz 2025 Zimmerbergbus\", linked from https://www.szu.ch/de/ueber-die-szu/zimmerbergbus/)",
+   "how": "legend and map labels of the vector network plan (number on a box in the line's colour, the line drawn in the same colour); plan_label_colors.py, each legend row read separately. The PDF is CMYK; values are mutool's RGB rendering.",
+   "confidence": "high",
+   "check": "150 and 160 had FFCC00 in the app; the plan has FFE400 and FCD103 (both yellow, 24 and 5 steps off). No other SZU bus line had a colour.",
+   "notes": "This settles the open question for SZU: the ZVV gives these lines no colour (ZVV regional plans draw every regional bus in one blue 85C2EB with a black number on a white box; the ZVV online timetable's icon for 121-170 is black on white with a black border), but the SZU's own Zimmerbergbus plan gives each line a colour, listed in its legend. The plan reuses colours for lines that do not meet (2155A6 for 125/131/152, E24325 for 126/145/151/170, C58F67 for 123/133/142, 53AE6F for 122/140, B476B2 for 127/134, 8F6163 for 137/153) and is dated January 2025 (still the one the SZU links). The colours appear nowhere else (not on vehicles, not in the ZVV timetable). One map label '122' sits on the blue of 125 where the two run together; the legend and the other labels say green. 155's second route in the timetable (5 trips to 'Wädenswil, Chalchtaren') could not be told apart on the plan; probably the same line. Night lines N25/N26/N28/N29 are black with yellow FDD204 numbers like all night lines (class colour, the app's 000000 fits). 'E' (extra runs) has no colour. Line 76 is not on the plan (see the VBZ entry). The plan also shows, under 'lines outside SZU's responsibility', Bamert's 175 (53AE6F) and 176 (CDC02B): see the Bamert entry.",
+   "operators": {
+    "Automobildienst SZU": {
+     "121": "C86868",
+     "122": "53AE6F",
+     "123": "C58F67",
+     "125": "2155A6",
+     "126": "E24325",
+     "127": "B476B2 231F20",
+     "128": "F8AC18 231F20",
+     "129": "CD96C3 231F20",
+     "131": "2155A6",
+     "132": "EE312D",
+     "133": "C58F67",
+     "134": "B476B2 231F20",
+     "136": "9CDCF8 231F20",
+     "137": "8F6163",
+     "140": "53AE6F",
+     "142": "C58F67",
+     "145": "E24325",
+     "150": "FFE400 231F20",
+     "151": "E24325",
+     "152": "2155A6",
+     "153": "8F6163",
+     "155 @ Hirzel, Spitzen": "FCD103 231F20",
+     "156": "F16B6B",
+     "160": "FCD103 231F20",
+     "170": "E24325"
+    }
+   }
+  },
+  {
+   "name": "Zugerland Verkehrsbetriebe (network plan 2026)",
+   "source": "https://www.zvb.ch/fileadmin/Files/Fahrplan/ZVB/2026/Liniennetzplan.pdf",
+   "how": "labels of the vector network plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "every ZVB line that had a colour reads exactly as in the app (601 D42027, 603 B0CC42, 604 F4931F, 636 60C5F1, 653 96B2C2 ...)",
+   "notes": "602 shares its light blue with 636, as the plan draws it. The single 'EXB' trip of 602 has no destination of its own to key it by; it is the same line. 619 (Unterägeri local bus) is not on the plan; the ZVB website's stylesheet gives every 6xx line the same blue 004986 (a class colour) and lists no 619 page. Night lines N1-N6 are not on the plan; the website's badge for them is black with yellow FFFF00 text for all (class colour), N9 black with white text.",
+   "operators": {
+    "Zugerland Verkehrsbetriebe": {
+     "602 @ Menzingen, Kreuzegg": "60C5F1"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Rapperswil-Jona (VZO's own network plan)",
+   "source": "https://www.vzo.ch/files/files/Netzplan-Ostwind-Dezember-23.pdf (linked from https://www.vzo.ch/stadtbus-rapperswil-jona)",
+   "how": "labels of the vector network plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "all six town lines already had colours in the app and the plan's are within a few steps of them (991 ED1C24/E3000F, 992 B55314/B55000, 993 FDB912/FBBA00, 994 8F53A1/954A97, 995 F5821F/EF7C00, 996 50B848/51AE30); no gap is filled by this plan",
+   "notes": "Only a cross-check: the plan is dated December 2023; the app's values are as good. The regional lines on this plan (VZO 885, BRER 622) are drawn in one light blue 91B7D4 (622's label box), 885's label on near-white: a class colour, not a line colour. BRER 631 has a white box.",
+   "operators": {
+    "Verkehrsbetriebe Zürichsee und Oberland": {
+     "991": "E3000F",
+     "992": "B55000",
+     "993": "FBBA00 1A1A18",
+     "994": "954A97",
+     "996": "51AE30"
+    },
+    "Busbetrieb Rapperswil-Eschenbach-Rüti ZH": {
+     "995": "EF7C00"
+    }
+   }
+  },
+  {
+   "name": "Herisau town lines on the Ostwind network plan",
+   "source": "https://www.ostwind.ch/assets/resources/Dateien/Download/zonenplaene/2026/liniennetz-a4-hoch-2026.pdf (Ostwind tariff network 'Liniennetz', Stand 14.12.2025); for 173 the Regiobus website stylesheet (https://regiobus.ch/linien.html, rule '#l173 .line_number{background-color:#797979}')",
+   "how": "the plan's labels are 0.5 pt text on boxes in the line colour; rendered at 900 dpi and the box under each label sampled (labels_each.py); also looked at the crop. The PDF is CMYK, values are mutool's RGB rendering",
+   "confidence": "high",
+   "check": "the app's OpenStreetMap values have the same hues for 172 (red), 174 (orange), 175 (green), 176 (magenta/purple): the plan confirms the hues and gives the real values",
+   "notes": "Corrects the placeholder web colours (FF0000, FFA500, 008000, FF00FF). 173 (Bahnhof - Migros/Spital) is drawn on the Ostwind plan in the regional-bus light blue 80ADCE with no own colour; the 797979 grey is from the operating company Regiobus's website line badge (the app's 808080 is the same grey), confidence for 173 medium. Regiobus's website badges for the other Herisau lines are plain web colours that partly disagree with the plan (174 yellow FFCC00, 176 dark purple 660099, 172 FF0000, 175 009933); the plan was preferred because the app's other Regiobus lines (155 orange, 171 violet) also follow the plan, not the website.",
+   "operators": {
+    "Verkehrsbetriebe Herisau": {
+     "172": "ED1C24",
+     "173": "797979",
+     "174": "F7941D",
+     "175": "00A650",
+     "176": "B161A7"
+    }
+   }
+  },
+  {
+   "name": "Regiobus Gossau SG (Regiobus website line badges)",
+   "source": "https://regiobus.ch/linien.html, stylesheet rules '#l729 .line_number{background-color:#00b0f0}', '#lN23 …{background-color:#000000;color:#fecb00}', '#lN72 …' ",
+   "how": "line badge colours in the operator's website stylesheet",
+   "confidence": "medium",
+   "check": "the same stylesheet gives 731 009933, 158 663300, 159 666666, 151 FF0000 like the app (FA0000), but 150 009933 (app 33B652), 152 00CBCB (app 33BAAB), 155 FECB00 yellow (app F78B11 orange, the Ostwind plan orange F8981D), 171 0000FF blue (app EE82EE, Ostwind plan purple 7D64AC): the website badges are only partly consistent with the plan",
+   "notes": "729 (Wil - Uzwil) is drawn on the Ostwind plan in the regional light blue 80ADCE like every regional bus; only the website gives it a colour, hence medium. Timetable lines '23' and '72' are Regiobus's night lines N23 (Gossau - Herisau - Urnäsch) and N72 (Wil - Uzwil): the website badges them black with yellow FECB00 text, the night-network class colour, like the app's other night lines; use the app's night treatment if preferred.",
+   "operators": {
+    "Regiobus Gossau SG": {
+     "729": "00B0F0",
+     "23": "000000 FECB00",
+     "72": "000000 FECB00"
+    }
+   }
+  },
+  {
+   "name": "Bus Ostschweiz (its own regional network plans: bsw-bus, rtb, wilmobil)",
+   "source": "https://www.bsw-bus.ch/fileadmin/bsw/reisen/liniennetzplaene/Liniennetzplan_Buchs_Sargans.pdf, https://www.wilmobil.ch/fileadmin/wilmobil/reisen/Liniennetzplaene/Liniennetzplan_Wil_Hoch.pdf, https://www.rtb.ch/fileadmin/rtb/reisen/liniennetzplaene/Liniennetzplan_Region_Altstaetten.pdf (also …/Liniennetzplan_Goldach.pdf, …/Liniennetzplan_Unteres_Rheintal.pdf); all 'gültig ab 14. Dezember 2025'",
+   "how": "labels of the vector network plans, plan_label_colors.py",
+   "confidence": "high",
+   "check": "the other lines on the same plans read as the app has them: Sargans 430 709252, 431 A0738F, 432 0085C6, 433 E27526; Wil 702 0077B4, 703 D32127, 704 D8CB25, 705 CAB8C9, 706 A68BA4; Rheintal 300 BE2126/BD2125, 301 953C63, 304 709852, 305 E09826",
+   "notes": "400 (Buchs - Sargans) is D9534D on all five of its labels on the Buchs-Sargans plan; the separate Buchs plan draws it (and 415) in the grey of 'Buslinien übrige', a plan inconsistency. 331 is 0085C6 on three plans (Altstätten, Goldach, Unteres Rheintal); the same blue as Sargans' 432, which is far away. The keyed routes are the daytime bus routes; 400's and 732's night runs and 331's Rufbus runs are the same lines (night plans draw every night line yellow FFED00, a class colour). Not on any plan: 330 (Altstätten Allmend - Berneck), 500 (Altenrhein Flughafenfest - Rorschach, an event service), 415 (grey 'other lines' on both Buchs plans), 820 (Thurgau night line), 'B' and 'RUB' (Wil on-demand/feeder services): no colour.",
+   "operators": {
+    "Bus Ostschweiz": {
+     "400 @ Mels, Pizolcenter": "D9534D",
+     "732 @ Kirchberg SG, Post": "66638C",
+     "331 @ Eichberg, Post": "0085C6"
+    }
+   }
+  },
+  {
+   "name": "Bahn+Bus Glarnerland (SBB regional network plan)",
+   "source": "https://www.ostwind.ch/assets/resources/Dateien/Download/zonenplaene/2026/sbb-glarnerland-2026.pdf (plan 'Bahn+Bus Glarnerland', SBB-RV-GL-A2-25, 'Gültig ab 15.12.2024', linked by Ostwind among its 2026 plans)",
+   "how": "labels of the vector network plan, plan_label_colors.py; each line has its own colour on its number box",
+   "confidence": "high",
+   "check": "no Sernftal line had a colour; the plan's other lines are PostAuto's 501-519 (each in its own colour on the plan, but PostAuto stays yellow), so no check against the app was possible",
+   "notes": "554 (Rufbus Kies - Schwanden, 18 trips) is not on the plan. 521-525 (Kerenzerberg etc.) are grey A7A9AB, i.e. no colour. The plan is the 2025 timetable edition, the newest Ostwind and SBB link; the colours were stable enough to keep. Walker's Söhne's 551 (Linthal - Urnerboden) is outside my list but read from the same plan.",
+   "operators": {
+    "Autobetrieb Sernftal": {
+     "541": "9285BF",
+     "542": "C48A60",
+     "543": "55C5D0",
+     "544": "7E4E32",
+     "545": "009375",
+     "546": "66C18C"
+    },
+    "Walker's Söhne Urnerboden": {
+     "551": "F7941D"
+    }
+   }
+  },
+  {
+   "name": "Engelberg summer bus (EAB summer timetable 2026)",
+   "source": "https://www.engelberg.ch/fileadmin/redakteur/Bilder_ab_Juli_2025/Dokumente/2026_Busfahrplan_Sommer_EAB_V2.pdf (linked from https://www.engelberg.ch/gratis-bus/)",
+   "how": "the route map of the summer bus is one orange stroke, CMYK 0 60 100 0 in the PDF (mutool -F trace), rendered F5831F; the same orange heads its timetable",
+   "confidence": "medium",
+   "check": "EAB's winter timetable 2026/27 (same site) heads each winter line in the colour the app has (302 blue, 303 yellow, 304 green, 306 magenta, 307 cyan), so the timetable colours are EAB's line colours",
+   "notes": "Line 300 (Titlisbahn - Bahnhof - Fürenalpbahn, 1826 trips) is the 'Sommerbus/Summer bus' circular route, the only line of the summer timetable; the leaflet calls it 'Sommerbus' and never prints '300', so the colour is that of the summer bus as a whole (medium). 480 (Engelberg - Wolfenschiessen, 32 trips) is in neither EAB timetable (it parallels the Zentralbahn, apparently rail-replacement runs; 'ZB Bus Fahrplanbedürfnisse' has the same number): no colour.",
+   "operators": {
+    "Engelberger Auto-Betriebe": {
+     "300": "F5831F"
+    }
+   }
+  },
+  {
+   "name": "Libero, Lyss / Limpachtal-Bucheggberg / Frienisberg (RBS buses)",
+   "source": "https://www.libero-tarifverbund.ch/de/plan-lyss ; /de/plan-limpachtal-bucheggberg ; /de/plan-frienisberg ; /de/plan-bern (each URL serves the PDF directly)",
+   "how": "labels of the vector zone/network plans, plan_label_colors.py",
+   "confidence": "high",
+   "check": "RBS 8 (2BB0E6), 33 (665F0D), 34 (4E1C07), 36 (53BBAB), 40, 41 (E64F53 in plan Bern), 43, 44, 46, 47, 363 (0C6F8D), 367 (655E0D), 368 (D53B0A), 871 (665F0D), 884 (B1A907) all land exactly on the app's colours, each in the plan of its area",
+   "notes": "Libero colours a line per regional plan and the same line can differ between plans. 38 is only on the Limpachtal-Bucheggberg plan (label next to Schönbühl Platane / Hohrain / Bäriswil Mätteli): 85003F. 362 is 51BAAA on the Lyss plan (its home area) but 665F0D on the Limpachtal-Bucheggberg plan; I give Lyss. 898 is 4E1C07 on Frienisberg (4D1B06 on Lyss, same colour) but D63C0A on Limpachtal-Bucheggberg; I give Frienisberg/Lyss. 48 (Habstetten–Bolligen–Papiermühle, 34 trips) is on none of the plans Bern, Worb, Burgdorf, Frienisberg, Lyss, Limpachtal: no colour. RBS's own Liniennetz PDF (rbs.ch/sites/default/files/2025/RBS Liniennetz.pdf) draws every RBS bus in one grey 646058: a class colour, not used.",
+   "operators": {
+    "Autobusbetrieb RBS": {
+     "38": "85003F",
+     "362": "51BAAA",
+     "898": "4E1C07",
+     "8": "2BB0E6",
+     "33": "665F0D",
+     "34": "4E1C07",
+     "36": "53BBAB",
+     "40": "53BBAB",
+     "41": "E64F53",
+     "43": "AABEC9",
+     "44": "665F0D",
+     "46": "B1A907",
+     "47": "E64F53",
+     "363": "0C6F8D",
+     "367": "655E0D",
+     "368": "D53B0A",
+     "871": "665F0D",
+     "884": "B1A907"
+    }
+   }
+  },
+  {
+   "name": "Libero, Burgdorf (Busland)",
+   "source": "https://www.libero-tarifverbund.ch/de/plan-burgdorf (PDF)",
+   "how": "labels of the vector plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "Busland 461 (860440), 462 (52BBAB), 463 (A9BEC9), 465 (D63D0A), 466 (4E1B06), 467 (B2A907), 468 (67600E) all equal the app's colours",
+   "notes": "471 (Hasle-Rüegsau–Affoltern) and 483 (Huttwil–Sumiswald-Grünen) are on the Burgdorf plan at its edge; this plan uses the Burgdorf palette, so 471 shares 461's colour and 483 shares 462's.",
+   "operators": {
+    "Busland AG": {
+     "471": "860440",
+     "483": "52BBAB",
+     "461": "860440",
+     "462": "52BBAB",
+     "463": "A9BEC9",
+     "465": "D63D0A",
+     "466": "4E1B06",
+     "467": "B2A907",
+     "468": "67600E"
+    }
+   }
+  },
+  {
+   "name": "Bus Sédunois (Sion city buses, PostAuto)",
+   "source": "https://www.postauto.ch/-/media/postauto/fahrplan-und-netz/ortsbus/dokumente/horaire-des-bus-sedunois-bs11-2025-26.pdf (and -bs12, -bs13, -bs14); cross-checked with plan-de-reseau-geographique-de-sion-2025-26.pdf and liniennetz-sion.pdf",
+   "how": "fill colour (sRGB, as written in the PDF) of each line's timetable header; the two network plans' BS11–BS14 label boxes",
+   "confidence": "high",
+   "check": "the geographic plan (FOGRA39 CMYK) renders BS11 F6ACCC, BS12 0AB7EC, BS13 8B8252, BS14 24A74A, within a few steps of the timetables; the schematic plan (plain DeviceCMYK) renders them somewhat off (F2A1C6, 1995D3, A5996F, 0EA95C)",
+   "notes": "The operator brands them 'BS11'–'BS14' (Bus Sédunois). Line 11's OpenStreetMap 'pink' (FFC0CB) was not a placeholder after all: the official colour is this light pink. Label text is dark on BS11 and BS12 in the geographic plan (BS12's text is white in the schematic one). 15 (Chanoine Berchtold–Uvrier, 18 trips) is on neither plan nor the PostAuto page: no colour.",
+   "operators": {
+    "PostAuto AG (Bus Commune Sion)": {
+     "11": "F5B5D2 1D1D1B",
+     "12": "44BCED 1D1D1B",
+     "13": "8C8550",
+     "14": "37AA3E"
+    }
+   }
+  },
+  {
+   "name": "isireso Sierre (Bus Sierrois, Leuk-Leukerbad line 461)",
+   "source": "https://www.agglo-valais-central.ch/files/20250601_Plan_Sierre_2026_VDef.pdf (linked from isireso.ch; title Sierre 2025-06-01)",
+   "how": "labels of the vector plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "Bus Sierrois 3 (00AEEF) and 4 (A5378A) equal the app's colours exactly",
+   "notes": "The plan also has 421 (9E76B4) and 422 (F15A40), lines of other operators; PostAuto lines 411/412/441/451 are yellow FFCD01.",
+   "operators": {
+    "Bus Sierrois": {
+     "1": "0BB14B",
+     "2": "C9252B",
+     "3": "00AEEF",
+     "4": "A5378A"
+    },
+    "Auto Leuk-Leukerbad": {
+     "461": "A3CF62 231F20"
+    }
+   }
+  },
+  {
+   "name": "Sion network plans (Theytaz lines)",
+   "source": "https://www.postauto.ch/-/media/postauto/fahrplan-und-netz/ortsbus/dokumente/plan-de-reseau-geographique-de-sion-2025-26.pdf ; liniennetz-sion.pdf",
+   "how": "labels of the vector plans, plan_label_colors.py (rendered through the plan's FOGRA39 profile)",
+   "confidence": "medium",
+   "check": "PostAuto lines on the same plan come out FED502 (PostAuto yellow) as expected",
+   "notes": "Both PostAuto Sion plans draw Theytaz's two lines into the Val d'Hérens (371 Thyon, 372 Mâche) in one red (D12027 geographic, BF2327 schematic), while PostAuto's are yellow and a few others blue (005EA7): red looks like the operator's colour on this plan rather than a per-line one, but the app's FF0000 for 371–374 is confirmed as 'red' and should be this red. 373, 374, 365, 385 are not on the plans (365/385 not even in red in the app); I give no colour for them.",
+   "operators": {
+    "Theytaz Excursions Sion": {
+     "371": "D12027",
+     "372": "D12027"
+    }
+   }
+  },
+  {
+   "name": "TMR (Martigny city buses and TMR buses)",
+   "source": "https://www.tmrsa.ch/horaires/ (page 'Horaires des trains et bus'; also the 'Bus urbains de Martigny' page)",
+   "how": "inline background-color of each line's badge/card on the operator's site ('--on-dark' / 'texte-clair' cards carry white text, the others dark)",
+   "confidence": "high",
+   "check": "TMR 210 (ff6600), 211 (763b00), 241 (673ab7), 242 (30c5c2), 243 (ff9801), 251 (0070c0), 252 (92d050), 253 (ffd700), 271 (60bdb4), 272 (a3dcff), 273 (0070c0) equal the app's colours exactly",
+   "notes": "The site also has R85 (Mont-Blanc Express) c00000 and one badge 6666ff for 'Navettes Verbier' as a group. TMR 225, 230, 258 are not on the site (seasonal Salvan/Trient/Lourtier–Verbier runs): no colour.",
+   "operators": {
+    "Bus urbain de Martigny": {
+     "201": "268944",
+     "203": "28A2BA"
+    },
+    "Service d'automobiles TMR": {
+     "210": "FF6600 414141",
+     "211": "763B00",
+     "241": "673AB7",
+     "242": "30C5C2 414141",
+     "243": "FF9801 414141",
+     "251": "0070C0",
+     "252": "92D050 414141",
+     "253": "FFD700 414141",
+     "271": "60BDB4 414141",
+     "272": "A3DCFF 414141",
+     "273": "0070C0"
+    }
+   }
+  },
+  {
+   "name": "Ortsbus Saas-Fee",
+   "source": "Saas-Fee/Saastal 'Fahrplan Ortsbus Saas-Fee' 20.12.26–18.04.27 (PDF from saas-fee.ch); line numbers from the official timetable fields 12.501–12.504",
+   "how": "text colour of each 'Linie N' heading in the vector timetable (mutool stext)",
+   "confidence": "medium",
+   "check": "no line had a colour before; 12.501 Felsenegg–Spielboden = Linie 1, 12.502 Felsenegg–Alpin Express = Linie 2, 12.503 …–Spielboden = Linie 3, 12.504 All In–…–Alpin Express = Linie 4 (routes and termini match the flyer's Linie 1–4)",
+   "notes": "The colours are the headings' text colours (each line also has its colour in the stop legend); there are no boxed labels.",
+   "operators": {
+    "Ortsbus Saas-Fee": {
+     "501": "4BB88A",
+     "502": "CAAE36",
+     "503": "ED1C29",
+     "504": "00AEEF"
+    }
+   }
+  },
+  {
+   "name": "Elektrobus Zermatt (e-bus.ch)",
+   "source": "https://www.e-bus.ch/ (stylesheet standard.css and the line header images)",
+   "how": "stylesheet colours of .green-text / .red-text for 'Grüne Linie / Linie Bergbahnen' and 'Rote Linie / Linie Winkelmatten'; the header images' fill is the same (41A62A, C40016)",
+   "confidence": "medium",
+   "check": "no line had a colour before; 571 runs Matterhorn Talstation–Spiss (the Bergbahnen line), 572 Winkelmatten Kapelle–Bahnhof (the Winkelmatten line)",
+   "notes": "The operator names its two lines by colour ('Grüne Linie', 'Rote Linie'), so the colours are the lines' identity; the site is old-fashioned but current.",
+   "operators": {
+    "Elektrobus Zermatt": {
+     "571": "41A62A",
+     "572": "C40016"
+    }
+   }
+  },
+  {
+   "name": "tpg Aérobus (Genève Aéroport early-morning lines)",
+   "source": "tpg/Genève Aéroport flyer '2026_Aerobus_flyer_20260629_V2' (Plan et horaires, valable dès le 29.06.2026), PDF from gva.ch / tpg.ch",
+   "how": "stroke colour of each line on the vector map (DeviceCMYK, rendered by mutool and sampled on the strokes); lines told apart by their termini on the map",
+   "confidence": "medium",
+   "check": "no Aérobus line had a colour before. CMYK as written: A1 55/55/0/0, A2 100/30/90/15, A3 85/0/100/0, A4 90/15/0/0, A5 0/75/0/0, A6 10/100/90/0",
+   "notes": "A1 Carouge Rondeau (purple), A2 Genève Nations/Cornavin–Vernier (dark green), A3 Meyrin Hôpital de La Tour (green), A4 Bernex P+R/Onex (light blue), A5 Ferney mairie (pink), A6 Genève Crêts-de-Champel (red); all end at Grand-Saconnex Fret / the airport. The values are print CMYK converted naively, so a few steps off is possible.",
+   "operators": {
+    "Transports Publics Genevois": {
+     "A1": "7E78B8",
+     "A2": "00754A",
+     "A3": "00AE4D",
+     "A4": "009FE0",
+     "A5": "F067A6",
+     "A6": "DA2032"
+    }
+   }
+  },
+  {
+   "name": "CJ (Chemins de fer du Jura) network plan",
+   "source": "https://www.les-cj.ch/files/49649/nouveau%20r%C3%A9seau%20CJ/Reseau_CJ_2027_PG.pdf (from 13.12.2026); also https://www.les-cj.ch/files/2/Reseau_CJ_2026%20V2.pdf",
+   "how": "labels of the vector plan, plan_label_colors.py; the label boxes are DeviceCMYK (121 78/56/0/3, 123 100/95/0/3, 131 95/0/90/0), identical in both plans",
+   "confidence": "medium",
+   "check": "no CJ bus line had a colour before; both plans give the same CMYK, rendered 2027: 3F72B6 / 273692 / 00A95C, 2026: 4270B4 / 2C2D85 / 009A4E",
+   "notes": "121 St-Imier–Chasseral, 123 St-Imier local, 131 Tramelan–Les Reussilles–St-Imier/Le Noirmont. Values are print CMYK rendered by mutool, so a few steps of uncertainty.",
+   "operators": {
+    "Automobiles CJ": {
+     "121": "3F72B6",
+     "123": "273692",
+     "131": "00A95C"
+    }
+   }
+  },
+  {
+   "name": "SIBRA interurban (Grand Annecy)",
+   "source": "https://sibra.fr/app/uploads/2024/07/INTERURBAIN_SEPT_2024_WEB.pdf",
+   "how": "labels of the vector plan, plan_label_colors.py",
+   "confidence": "high",
+   "check": "SIBRA 1 (00A13A), 2 (E30513), 4, 5, 10 (781469 vs 771469), 12 (006B2C), 13 (57C3F0), 14 (6BBA86) and 80 (004D9D) land within a few steps of the app",
+   "notes": "The plan dates from September 2024 (the latest interurban plan found); line 40 is shown as 40A/40B, both 00ACAF.",
+   "operators": {
+    "SIBRA": {
+     "40": "00ACAF",
+     "41": "8A1D81",
+     "42": "BC601E",
+     "82": "EB5A9B",
+     "80": "004D9D",
+     "1": "00A13A",
+     "2": "E30513",
+     "10": "781469",
+     "12": "006B2C",
+     "13": "57C3F0",
+     "14": "6BBA86"
+    }
+   }
+  },
+  {
+   "name": "Léman Express",
+   "source": "https://www.lemanexpress.com/lignes/ (line icons .lex-train-line-icon.--lN, colours from the site's Elementor kit CSS --e-global-color-lN)",
+   "how": "stylesheet: .lex-train-line-icon.--l1 { --color: var(--e-global-color-l1) } with --e-global-color-l1 = --e-global-color-2fa2e81 = #C3003B etc.; label text #fff",
+   "confidence": "high",
+   "check": "none of the lines had a colour; SNCF's own TER GTFS (export of 2025-12-22) gives different, older-looking values (L1 D32C1E, L2 0076A9, L3 367900, L4 A45D0C, L6 006161, L7 FF3399), the official website's values are reported",
+   "notes": "L5 (A4126D) exists on the site but not in this operator's lines. L1–L4/L6 also carry bus routes under the same number in the timetable (replacement/substitute coaches); the colour is the line's. L7 on the website is dark green 27451F, while SNCF's GTFS has FF3399 pink for L7: the website is the operator's current branding. These numbers have 'routes' in timetable-lines.json only because the TER and its coach substitutes are filed separately: they are one line each, so the colour is given for the plain number.",
+   "operators": {
+    "Société Nationale des Chemins de fer Français": {
+     "L1": "C3003B",
+     "L2": "0085CA",
+     "L3": "81B13E",
+     "L4": "E7AF19",
+     "L6": "009AAA",
+     "L7": "27451F"
+    }
+   }
+  },
+  {
+   "name": "Soléa Mulhouse (tram 3 and tram-train)",
+   "source": "https://www.solea.info/lignes (line pictograms, inline SVG)",
+   "how": "fill of the pictogram's pill shape: TRAM 3 (Gare Centrale ↔ Lutterbach Gare) #009036 with white numeral; TRAM TRAIN (Gare Centrale ↔ Thann St Jacques) #B1C800 with text #1A171B",
+   "confidence": "high",
+   "check": "no colours before; destinations match (T3 Lutterbach Tram-train–Mulhouse Gare Centrale, T14 Mulhouse Gare Centrale–Thann St-Jacques)",
+   "notes": "The timetable names these T3 and T14 under SNCF (SNCF runs the tram-train); Soléa calls them Tram 3 and Tram-Train. T14 has a tram route and a bus route (substitute coaches) of the same line: colour given for the plain number.",
+   "operators": {
+    "Société Nationale des Chemins de fer Français": {
+     "T3": "009036",
+     "T14": "B1C800 1A171B"
+    }
+   }
+  },
+  {
+   "name": "VVV Landbus (all of Vorarlberg)",
+   "source": "https://www.vmobil.at/sites/default/files/2026-08/gesamtkarte%20VVV%2026%20platziert%20SVG.svg (VVV network map 2026, linked from https://www.vmobil.at/de/bus-bahn/das-vvv-liniennetz)",
+   "how": "vector SVG: every line-number label is a filled box polygon whose numerals are outlines; boxes and their glyphs were extracted, numerals read by OCR (tesseract) and every reading below 3 occurrences checked by eye against the glyphs. Colour = the box fill as written in the SVG",
+   "confidence": "medium",
+   "check": "none of these lines had a colour. Lines drawn with several labels give the same fill on all of them (e.g. 830 on 10 labels, 850 on 10, 160 on 7)",
+   "notes": "Exact vector values, but rated medium because these colours exist only in VVV's network maps: the palette is reused (009847 for 120, 161, 175, 305, 496, 520, 521; 3B3285 for 145, 431, 530, 531, 650), and the city plans of Dornbirn and Feldkirch draw all Landbus lines in one yellow. Label text is white except where a second colour is given. Corrections to OCR: red labels read as 640/650 are 840/850; 640 is 00793B, 650 is 3B3285. 840 appears as C72C2B (10 labels) and CE2C2C (3). The map draws the Bregenz, Dornbirn and Feldkirch city buses in one colour per town (98B9CC, C9779B, 929E6B): those are taken from the city plans instead (separate entries). Not found on the map: 167, 485, 566, 641, 832, 8R1/8R2, N1/N2/N6, SK and the 1F…8F2 lines. Lines 321/322/323 and 522 on the map are not in this operator's list (Swiss side / other operator).",
+   "operators": {
+    "Verkehrsverbund Vorarlberg": {
+     "118": "AE4C84",
+     "119": "803A61",
+     "120": "009847",
+     "121": "B0CB22",
+     "124": "F08144",
+     "125": "00A0E4",
+     "126": "AC1E70",
+     "127": "E31F26",
+     "128": "6C75B6",
+     "130": "008745",
+     "131": "C8D40F 000000",
+     "132": "F08684",
+     "135": "F2E500 000000",
+     "140": "E95323",
+     "141": "97C12C",
+     "145": "3B3285",
+     "148": "C71978",
+     "149": "008DD2",
+     "150": "85D0F5",
+     "151": "F39314",
+     "152": "AE4C84",
+     "158": "C28FBF",
+     "159": "5FB13A",
+     "160": "0078C0",
+     "161": "009847",
+     "162": "67B9E8",
+     "163": "E51B67",
+     "164": "F39314",
+     "166": "72BD87",
+     "168": "F6B4B7",
+     "170": "00B2EC",
+     "171": "B0CB22",
+     "174": "EB569A",
+     "175": "009847",
+     "177": "FFCD00 000000",
+     "180": "972A83",
+     "181": "EF801C",
+     "182": "CB549A",
+     "184": "FFEE00 000000",
+     "185": "CE2729",
+     "186": "A36941",
+     "301": "E9388B",
+     "302": "274996",
+     "303": "66C3D1",
+     "304": "B0CB22",
+     "305": "009847",
+     "306": "E9388B",
+     "307": "EE7EAF",
+     "425": "E60C80",
+     "427": "A92B2A",
+     "428": "9C4391",
+     "430": "0083CA",
+     "431": "3B3285",
+     "440": "E31F26",
+     "441": "F8AF01",
+     "445": "E1A3A8",
+     "450": "5FC6F2",
+     "455": "D0CA35",
+     "456": "FFCD00",
+     "457": "97C12C",
+     "460": "FFD900",
+     "461": "009370",
+     "462": "C18FBF",
+     "470": "53B054",
+     "480": "B9CA1E",
+     "481": "44B6A3",
+     "492": "323F84",
+     "493": "A28D2B",
+     "494": "97C12C",
+     "495": "007699",
+     "496": "009847",
+     "497": "00ADD6",
+     "501": "E41B4C",
+     "502": "006CB5",
+     "503": "BCB6DB",
+     "504": "AE4C84",
+     "520": "009847",
+     "521": "009847",
+     "524": "E41F32",
+     "525": "008DD2",
+     "530": "3B3285",
+     "531": "3B3285",
+     "532": "FBBA00",
+     "534": "F2A0C5",
+     "535": "C81E81",
+     "540": "F2E500 000000",
+     "545": "1DBBEE",
+     "550": "844F98",
+     "551": "844F98",
+     "560": "ECBE03",
+     "561": "ECBE03",
+     "565": "95D5F7",
+     "570": "FF7D00",
+     "571": "6D75B6",
+     "575": "009147",
+     "576": "009247",
+     "580": "06B4BD",
+     "581": "008295",
+     "601": "B41C51",
+     "602": "22A841",
+     "603": "22A841",
+     "605": "00A2DE",
+     "621": "F7A80A",
+     "622": "97C12C",
+     "623": "8A67A9",
+     "624": "00A0E4",
+     "640": "00793B",
+     "650": "3B3285",
+     "651": "E31F26",
+     "670": "FFD500 000000",
+     "680": "754593",
+     "701": "A7614B",
+     "702": "00A0E4",
+     "703": "844F98",
+     "704": "84CAC8",
+     "705": "FDC300 000000",
+     "706": "009F44",
+     "707": "EF801C",
+     "708": "0B54A0",
+     "709": "89BD30",
+     "711": "FFDD00 000000",
+     "720": "1F8C45",
+     "750": "B36EAA",
+     "760": "E31F26",
+     "801": "66C3D1",
+     "820": "E31F26",
+     "821": "3FB7AC",
+     "822": "6F75B6",
+     "823": "F39314",
+     "824": "1E653F",
+     "825": "57AF3B",
+     "827": "EF801C",
+     "830": "B57C24",
+     "831": "1E653F",
+     "833": "BFD130 000000",
+     "840": "C72C2B",
+     "850": "6C75B6",
+     "851": "1E6542",
+     "852": "973E8E",
+     "860": "1E6542",
+     "870": "57AF3B",
+     "890": "E086B6",
+     "891": "16B2AE"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Dornbirn",
+   "source": "https://stadtbus.dornbirn.at/fileadmin-newsportal/user_upload/stadtbusmaster_27_01.pdf",
+   "how": "labels of the legend of the vector network plan (real text on the line's colour box), plan_label_colors.py; the plan's route lines are drawn in the same colours",
+   "confidence": "high",
+   "check": "no colours before",
+   "notes": "Plan for timetable 2027. Line 212 (Dornbirn Bahnhof) of the timetable is not on the plan. The plan draws the Landbus lines all yellow (class colour). The line timetable PDFs use one red house colour for every line.",
+   "operators": {
+    "Verkehrsverbund Vorarlberg": {
+     "201": "00A1DE",
+     "202": "77BF95",
+     "203": "DAB127",
+     "204": "E61D30",
+     "205": "EF7F22",
+     "206": "B77229",
+     "207": "7C69AA",
+     "208": "283673",
+     "209": "00974D",
+     "210": "DA0E7F",
+     "211": "82B641"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Feldkirch",
+   "source": "https://www.vmobil.at/sites/default/files/2026-11/Liniennetz%20Feldkirch%2027_04%20web.pdf",
+   "how": "legend boxes of the vector network plan (numerals are outlines); fill colours from mutool -F trace (sRGB values as the PDF writes them), matched to the legend by sampling the render",
+   "confidence": "high",
+   "check": "no colours before",
+   "notes": "The plan draws all Landbus lines in one yellow FFED00 (class) and LIEmobil in E4E13B. 401's fill occurs once in the trace (the other line colours 12 times), the render matches it (148BCA after the ICC profile).",
+   "operators": {
+    "Verkehrsverbund Vorarlberg": {
+     "401": "008BCB",
+     "402": "E73037",
+     "403": "EC84B4",
+     "404": "009E99",
+     "405": "8A78B6",
+     "406": "E2B900",
+     "407": "F08013",
+     "408": "AF5F22",
+     "409": "88BF55",
+     "414": "0053A1"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Bregenz",
+   "source": "https://www.stadtwerke-bregenz.at/fileadmin/user_upload/user_upload/Dokumente/Stadtbus/Liniennetzplan_ab_14.12.2025.pdf",
+   "how": "the plan is a raster image inside the PDF; median colour of each legend box (text excluded), rendered at 300 dpi",
+   "confidence": "medium",
+   "check": "no colours before",
+   "notes": "JPEG-like raster: values may be a few steps off. Landbus lines are drawn yellow (class).",
+   "operators": {
+    "Verkehrsverbund Vorarlberg": {
+     "101": "DD2339",
+     "102": "369247",
+     "103": "D6AF37",
+     "104": "7C6EAB",
+     "105": "EA96B9"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Konstanz (Stadtwerke Konstanz, 'Roter Arnold')",
+   "source": "https://www.stadtwerke-konstanz.de/bus/fahrplan",
+   "how": "inline SVG line icons of the timetable page (rect fill; numeral white); each icon identified by rendering it and by the route text next to it",
+   "confidence": "high",
+   "check": "no colours before; routes on the page match the timetable's Konstanz routes (1 Bahnhof–Staad, 5 Bahnhof–Bodensee-Therme, 6 Bahnhof–Litzelstetten, 9 Universität–Bahnhof …)",
+   "notes": "Line 12/3 is drawn with a gradient from 12's orange E3743F to 3's pink D590BB: not reported. Lines 4 (Dingelsdorf) and 13 (Wallhausen) are not on the Stadtwerke page. The icon of 2 has a white numeral on yellow F8D757 (as published). The page also has N (night, grey hatched), AST, B (school bus, D7303E) and 908 (BB6235, Kreuzlingen–Landschlacht, a PostAuto line).",
+   "operators": {
+    "FPLAN VHB SBP": {
+     "1 @ Konstanz, Staad/Autofähre": "D7303E",
+     "2 @ Konstanz, Buhlenweg": "F8D757",
+     "3 @ Konstanz, Sternenplatz": "D590BB",
+     "5 @ Konstanz, Bodensee-Therme": "2B5A8C",
+     "6 @ Wollmatingen, Rathaus": "DB4B7A",
+     "9 @ Konstanz, Universität": "729CD1",
+     "11": "2A6A61",
+     "12": "E3743F",
+     "14": "B8D6E9",
+     "15": "B6A095",
+     "CS": "98C271"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Singen",
+   "source": "https://stadtwerke-singen.de/wp-content/uploads/Bplan2024.pdf (Buslinienplan, linked from https://www.stadtwerke-singen.de/verkehr/stadtbus/)",
+   "how": "legend swatches 'Linie 1'…'Linie 10' of the vector plan; the PDF writes the colours in CMYK, values are MuPDF's rendering of them sampled at the swatch centre",
+   "confidence": "medium",
+   "check": "no colours before",
+   "notes": "Plan dated 2024 (the newest linked on the Stadtwerke page). The plan's colours are CMYK, so the RGB values may be a few steps off. 9 @ Schlatt covers both Singen routes of 9 (bus and taxi). Line 8 is the Hohentwiel call-taxi (AST). Regional lines are all black on this plan (class). 7 has a bus and a call-taxi route, both of Singen's line 7: plain number. For 9, no destination separates Singen's bus route from its taxi route (both end at Schlatt, Im Brand), so '9 @ Schlatt (Krähen), Im Brand' matches both Singen routes (not the Konstanz one).",
+   "operators": {
+    "FPLAN VHB SBP": {
+     "1 @ Singen (Htw), Max-Porzig-Str.": "EF402F",
+     "2 @ Singen (Htw), Feldbergstrasse": "0095D9",
+     "3 @ Singen (Htw), Feldbergstrasse": "D75EA3",
+     "4 @ Singen (Htw), Freiburger Str.": "0BB14B",
+     "5 @ Singen (Htw), Berliner Platz": "F5811F",
+     "6 @ Singen (Htw), Steisslinger Str": "6850A1",
+     "7": "B7D432",
+     "8": "FECB03",
+     "9 @ Schlatt (Krähen), Im Brand": "004990",
+     "10": "AAE0F9"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Überlingen",
+   "source": "https://cms.ueberlingen.de/mediamanager/2024/11/netzplan-stadtbus-ueberlingen-druck29.10.24.pdf",
+   "how": "legend labels 'Linie N' of the vector network plan (real text on a box), plan_label_colors.py; the PDF is CMYK, so the values are MuPDF's rendering",
+   "confidence": "medium",
+   "check": "no colours before; legend routes match the timetable (5 Bambergen/Deisendorf)",
+   "notes": "Plan of 29.10.2024. For 2 the script reported white background with a yellow numeral; the legend shows a yellow box FCCB41 with a white numeral (the colour the stext gives the glyph is the box fill, picked up as text): 2 = FCCB41. 1–4 are keyed on 'Überlingen, Busbahnhof', the only destination of their Überlingen route that the Lindau and Tettnang routes of the same number lack.",
+   "operators": {
+    "FPLAN BOD RAB OMP": {
+     "1 @ Überlingen, Busbahnhof": "D74B38",
+     "2 @ Überlingen, Busbahnhof": "FCCB41",
+     "3 @ Überlingen, Busbahnhof": "11A1DB",
+     "4 @ Überlingen, Busbahnhof": "954786",
+     "5 @ Bambergen, Dorfstrasse": "0D9659",
+     "6": "3B5D97",
+     "7": "ADCC55",
+     "14": "EE7C3C"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Radolfzell",
+   "source": "https://www.stadtwerke-radolfzell.de/fileadmin/user_upload/PDF/Mobilit%C3%A4t/Linienplan_2026_2.pdf",
+   "how": "labels of the vector network plan (real text on the line's box), plan_label_colors.py; all labels of a line agree; the PDF is CMYK, so values are MuPDF's rendering",
+   "confidence": "medium",
+   "check": "no colours before; 2–3 labels per line, all on the same colour",
+   "notes": "Plan 2026. The timetable lists these lines under 'Verkehrsverbund Hegau-Bodensee' (all from Radolfzell ZOB).",
+   "operators": {
+    "Verkehrsverbund Hegau-Bodensee": {
+     "1": "D0181F",
+     "2": "066FB6",
+     "3": "1BA238",
+     "4": "EE740C",
+     "5": "009FE3",
+     "6": "961B81"
+    }
+   }
+  },
+  {
+   "name": "Stadtbus Lindau",
+   "source": "https://www.sw-lindau.de/media/filer_public/43/4b/434b56f9-6928-4b12-b5d3-2c15abfa768d/24-07-01_streckenplan.pdf (Streckenplan Stadtverkehr Lindau, linked from https://www.sw-lindau.de/de/privatkunden/stadtbus/fahrplan-befoerderungsbedingungen/)",
+   "how": "the plan is a raster image in the PDF; median colour of each legend circle (numeral excluded), rendered at 150 dpi",
+   "confidence": "medium",
+   "check": "no colours before; legend routes match the timetable's Lindau routes (1 Oberhochsteg, 2 Oberreitnau, 3 Unterreitnau/Versöhnerkirche, 4 Rehlings/Alwind, 5 Grenzsiedlung/Zech)",
+   "notes": "Plan dated 2024-07-01, the one the Stadtwerke Lindau page links. Raster: values may be a few steps off.",
+   "operators": {
+    "FPLAN BOD RAB OMP": {
+     "1 @ Oberhochsteg": "D90C53",
+     "2 @ Oberreitnau Nord": "46A94A",
+     "3 @ Unterreitnau": "F5BB20",
+     "4 @ Alwind": "7C66A7",
+     "5 @ Grenzsiedlung/Zech": "158DB8"
+    }
+   }
+  },
+  {
+   "name": "Star't (Thonon Agglomération)",
+   "source": "https://www.star-t.fr/se-deplacer/lignes-et-horaires",
+   "how": "line badges of the network's website: inline style --rd-line-bgcolor rgba(...) and text colour per line",
+   "confidence": "high",
+   "check": "no colours before; badge routes match (A Centre Médical du Chablais–Ciné Léman)",
+   "notes": "Text white on all of them (N's badge is white on yellow FCC400 as published). The site also has H, J, L, P, T, Y, NL and school services (all school services one grey C2BCC8).",
+   "operators": {
+    "Réseau de transports de l'Agglomération de Thonon": {
+     "A": "D1232A",
+     "B": "036BB4",
+     "C": "57B246",
+     "D": "D56D29",
+     "M": "178779",
+     "N": "FCC400",
+     "142": "99C620"
+    }
+   }
+  },
+  {
+   "name": "TAC Mobilités (Annemasse Agglo)",
+   "source": "https://www.tac-mobilites.fr/se-deplacer/plans-et-fiches-horaires",
+   "how": "line badges of the network's website: inline style --rd-line-bgcolor rgba(...) and text colour per line",
+   "confidence": "high",
+   "check": "no colours before; all 7 lines of the timetable on the page",
+   "notes": "T1/T2 are the BHNS (Tango) lines. School lines S… are all one grey D2D6DB.",
+   "operators": {
+    "Transports Publics de l'agglomération d'Annemasse": {
+     "T1": "0077C8",
+     "T2": "FFE400 000000",
+     "4": "EA5701",
+     "5": "651F82",
+     "6": "007738",
+     "7": "A25100",
+     "8": "E5007B"
+    }
+   }
+  },
+  {
+   "name": "EVA'D (Pays d'Évian – Vallée d'Abondance)",
+   "source": "https://www.evad.fr/ (line pictograms https://www.evad.fr/wp-content/uploads/sites/2/2026/0{8,9}/picto-ligne-N-EVAD.png)",
+   "how": "the official line pictograms (flat-colour PNG, 87 px): the dominant fill is the line colour, the second colour the numeral",
+   "confidence": "medium",
+   "check": "no colours before",
+   "notes": "Network as relaunched in September 2026 (lines 2, 3, 4, 5, 11B, 11T, 21, 22; 21 = 877DB4, 22 = FFD500 with text 856A00 are not in this operator's list). Lines 1 and 12 of the timetable are not on the EVA'D site (12 Châtel–Thonon is probably a Cars Région line): no colour. The network plan PDF (Plans-EVAD.pdf) has outlined labels; pictograms used instead.",
+   "operators": {
+    "Evian": {
+     "2": "006DA3",
+     "3": "76B82A",
+     "4": "EF7D00",
+     "5": "BC0076",
+     "11B": "84CFED 1E779A",
+     "11T": "84CFED 1E779A"
+    }
+   }
+  },
+  {
+   "name": "Mobi'Vals (Valserhône)",
+   "source": "https://www.mobivals.fr/se-deplacer/les-lignes/",
+   "how": "the network's interactive line map: each line's marker and stops carry data-couleur / background-color",
+   "confidence": "high",
+   "check": "no colours before; line A runs Châtillon Le Chatelard – Arlod as in the timetable",
+   "notes": "These are the colours of the website's line map (no line badges with text on the site), so they are the line's map colour. S5 shares 8C4091 with the demand-responsive TAD 2.",
+   "operators": {
+    "RDTAin": {
+     "A": "B4265A",
+     "B": "EE756D",
+     "S2": "AFCB08",
+     "S3": "11ADB8",
+     "S4": "00964F",
+     "S5": "8C4091"
+    }
+   }
+  },
+  {
+   "name": "RVL Lörrach – Weil am Rhein – Markgräflerland",
+   "source": "https://rvl-online.de/liniennetz-fahrplan/linien-netzplaene/ (network plans LNP__Loerrach_Weil_C-1.png, LNP__Loerrach_Weil_C-2.png, LNP__Markgraeflerland_C-1-1.png in https://rvl-online.de/wp-content/uploads/)",
+   "how": "the plans are flat-colour PNGs (2689 px); most common colour in a 15 px window on a stretch where only that line runs",
+   "confidence": "medium",
+   "check": "no colours before; the same line samples identically on two plans (15 and 55 on Weil and Markgräflerland)",
+   "notes": "The RVL palette repeats: 10, 15, 17 (and Rheinfelden's 7312) share 32A9E1; 1 and 9 share 95C11E; 4 and 16 share 83348B. Line numbers are drawn as coloured digits on white (no boxes), so no text colour applies. '8 AST' (call taxi) is drawn in yellow FDC300 next to line 8's grey: not reported. 204, 210, 632, 650B and the school lines are not on these plans (the Markgräflerland plan numbers the Kandern–Marzell line 4, the timetable 210).",
+   "operators": {
+    "SWEG Südwestdeutsche Landesverkehrs-GmbH": {
+     "1": "95C11E",
+     "2": "FDC300",
+     "3": "F39300",
+     "6": "009740",
+     "7": "302683",
+     "8": "878787",
+     "9": "95C11E",
+     "10": "32A9E1",
+     "12": "2EAD66",
+     "15": "32A9E1",
+     "16": "83348B",
+     "17": "32A9E1",
+     "54": "06A19B",
+     "55": "565656",
+     "66": "F8B132"
+    }
+   }
+  },
+  {
+   "name": "RVL Rheinfelden (Baden) and Grenzach-Wyhlen",
+   "source": "https://rvl-online.de/wp-content/uploads/LNP__Rheinfelden_D-1.png and https://rvl-online.de/wp-content/uploads/LNP__Grenzach_B-1.png (from https://rvl-online.de/liniennetz-fahrplan/linien-netzplaene/)",
+   "how": "flat-colour PNG plans; most common colour in a 15 px window on the line",
+   "confidence": "medium",
+   "check": "no colours before",
+   "notes": "The Rheinfelden plan's legend separates 'Regionalbuslinie' (all 73xx regional lines in one orange F39300: 7301, 7302, 7304, 7307, 7309 – a class colour, not reported) from 'StadtBus-Linie' 7312 (blue) and 7312.1 (green 086432, not in the timetable as such). On the Grenzach plan 7311 is teal.",
+   "operators": {
+    "Südbadenbus": {
+     "7312": "32A9E1",
+     "7311": "06A19B"
+    }
+   }
+  },
+  {
+   "name": "Distribus (Saint-Louis Agglomération)",
+   "source": "https://www.distribus.com/ (line list badges, class .ligneN; colours in the theme stylesheet of www.distribus.com, section '/*====== Bus lines ======*/')",
+   "how": "stylesheet: .ligne1 { background: #307ECD } etc.; the site's lines 3, 4 and 8 (Village-Neuf–Bâle, Saint-Louis–Bâle, Sierentz–Bâle) are the timetable's 603, 604 and 608",
+   "confidence": "high",
+   "check": "6 lines already had a colour; the stylesheet is close for 604 (F9D430 vs FFD200), 6 (F97E30 vs FF6400), 608 (F99EF9 vs FF8CFF), 603 (309630 vs 008200) and 9 (7E7E7E vs 646464); 2 differs more (C9141C vs F00000, a darker red)",
+   "notes": "The stylesheet gives 9 and 10 one grey, and 12, 13 and 15 one turquoise (shared colours, but per line in the stylesheet). No text colour is set per line. School lines 1xx have no class colour (they would fall back to the generic .itemligne blue 307ECD: not reported).",
+   "operators": {
+    "DistriBus": {
+     "1": "307ECD",
+     "2": "C9141C",
+     "603": "309630",
+     "604": "F9D430",
+     "5": "7E307E",
+     "6": "F97E30",
+     "608": "F99EF9",
+     "9": "7E7E7E",
+     "10": "7E7E7E",
+     "11": "E130CD",
+     "12": "77CDD4",
+     "13": "77CDD4",
+     "14": "A6DD31",
+     "15": "77CDD4"
+    }
+   }
+  }
+ ],
+ "checked": [
+  {
+   "operator": "Aare Seeland mobil (bti) / (snb) / (rvo)",
+   "tried": "asmobil.ch network plans (251214-liniennetzasm2026, -biel, -bielersee, -oberaargau, -solothurn, -langenthal): all ASM rail lines drawn in one red E72E36, legend 'asm Bahnlinie' (class). Colours given from SBB's Olten plan instead (S11 8F81BD, S12 CE626B, S37 F47920); the Bern S-Bahn plan draws S37 625D00."
+  },
+  {
+   "operator": "Auto AG Rothenburg",
+   "tried": "VBL/Passepartout network plans 'Agglo Luzern' valid from 14.12.2025 and from 13.12.2026: Rothenburg's 40-46 read as the app has them (40 119547, 41 169ECA, 42 7E287F, 43 E5087C, 44 CD872A, 45 778E39, 46 FDC809), but 50 (Menziken - Luzern), 51 (Rain - Luzern), 52 (Rickenbach - Luzern) are on neither plan, nor on the Passepartout zone plan (where 51 is only a zone number on a zone fill). 318 (Ennetbürgen school runs) and 381/382 (Hergiswil, 17 trips each) are occasional services in Nidwalden on no plan. The Auto AG Group website has only its brand colours. No line colours."
+  },
+  {
+   "operator": "Auto AG Schwyz",
+   "tried": "AAGS's own Liniennetzplan 2025 (https://www.aags.ch/fileadmin/Files/Documents/Linienplan/liniennetzplan_2025.pdf): every line drawn in the same grey with its number in a red-outlined white box (no line colours, 501-507 included). aags.ch pages (home, Fahrplan, Downloads, Linie 541): no line badge colours. Schwyz tariff zone plan 2026: every bus label on the same blue 0068B3 (the pale greens/oranges there are zone fills). ZVV regional plan 51: 501-555 black on white. Passepartout/VBL Agglo Luzern plan: 529 on 1568B0 (the app has FECA0A). The app's colours for 501-507, 509, 523, 529-531 are not in any official AAGS or tariff-network material read; the missing 508, 510, 532, 535, 541, 555, N33, 41, E have none either (N33 is yellow FFED00 on the Schwyz plan: night class colour)."
+  },
+  {
+   "operator": "Auto AG Uri",
+   "tried": "410 (Altdorf - Andermatt Gemsstockbahn) has 2 trips a year (a ski/event shuttle); the Auto AG Uri pages downloaded (home, Fahrplan) name no line 410 and link no network plan with it. No colour."
+  },
+  {
+   "operator": "Auto Leuk-Leukerbad",
+   "lines": [
+    "471",
+    "472",
+    "473",
+    "474",
+    "475",
+    "476",
+    "481"
+   ],
+   "tried": "leukerbad.ch (no line colours), llbreisen.ch (Cloudflare challenge, unreadable), web search for an LLB network plan (only tp-info timetable PDFs, which carry no colours). Its line 461 (Sierre–Varen) is on the isireso Sierre plan and is reported above (A3CF62). No colour found for the Leuk/Leukerbad lines."
+  },
+  {
+   "operator": "Autobusbetrieb Freienbach",
+   "tried": "No operator website with a plan found (search). ZVV regional plan 43: 188 and 189 black on white like every regional bus; ZVV timetable JSON: white icon, black text and border. Schwyz tariff zone plan 2026 (tvsz): every bus drawn in one blue 0068B3 (188/189 not labelled). No line colour."
+  },
+  {
+   "operator": "Autolinea Mendrisiense SA",
+   "lines": [
+    "511"
+   ],
+   "tried": "AMSA's network plan Mendrisiotto-A3-2026-Print.pdf (amsa.ch/orari-2026): urban lines 1 AB030F, 2 9AC302, 3 E7000D, 4 0BB5D1, 5 F69900, 7 7F6D5C, 8 005B67 (2–8 equal the app's colours exactly); every regional line 511–541 is the same grey 9D9F9E: class colour."
+  },
+  {
+   "operator": "Autolinee Bleniesi",
+   "lines": [
+    "130",
+    "131",
+    "132",
+    "133",
+    "134",
+    "135",
+    "140"
+   ],
+   "tried": "The operator's schematic 241215_sinottico_Blenio_verticale_2026.pdf (autolinee.ch/linee-e-mappa): all its lines 130–140 (and other regional lines 120, 221, 222) sit on the same grey 949698; only Biasca's town lines 22–27 have colours. Class colour."
+  },
+  {
+   "operator": "Autolinee FART",
+   "lines": [
+    "311",
+    "312",
+    "314",
+    "315",
+    "316",
+    "370"
+   ],
+   "tried": "FART's own line icons on fartiamo.ch (wp-content/uploads/2020/11/fartiamo_lineaNNN.svg): 311, 312, 314, 315, 316 are all the same grey circle 9B9B9A (a regional-line class colour), while the urban lines have their own: 1 E52324, 3 FFCC00, 4 EF7D00, 7 4A9BD5 (370 and 8 have no icon). Cross-check: 1, 3, 4 match the app; 7 differs (app 0FB5D4, icon 4A9BD5; the icons date from 2020, so the app's value may be newer). No per-line colour for the regional lines."
+  },
+  {
+   "operator": "Autolinee Regionali Luganesi",
+   "lines": [
+    "441",
+    "461",
+    "462"
+   ],
+   "tried": "ARL's own 2026 map (www3.ti.ch/DT/dstm/sm/temi/trasporti/doc_schemi/LUG.pdf, title 'ARL_Nuova Cartina_2026'): its urban line 19 is C8DC5C (app C9DC5D, matches); 441, 461, 462 and every other 4xx regional line are on the same grey 919295. ARL's line pages (arlsa.ch) have no colours. Class colour."
+  },
+  {
+   "operator": "Automobildienst Appenzeller Bahnen",
+   "tried": "B21 (Trogen - St. Gallen / Appenzell), B23 (Appenzell - Wasserauen) and B24 (Altstätten - Gais) are the buses that stand in for the Appenzeller Bahnen's rail lines S21, S23 and S24 at the edges of the day (B = Bahnersatz-style bus of the S-line of the same number); 841 is a handful of school trips to Frauenfeld Kantonsschule. None is on the Ostwind network plan or night plan 2026 (no labels B21/B23/B24/841), and they have no colour of their own. If the app wants one, the rail line they replace (S21, S23, S24) is the only candidate, but no source gives the buses that colour."
+  },
+  {
+   "operator": "Autoservizi Silvestri Livigno",
+   "tried": "https://www.silvestribus.it/it/bus-di-linea/ (line page with the timetables 90.815, 90.705, 90.707) and its line map silvestri-mappa-linee1.jpg: the map draws all three lines in the same white on dark blue, the page has no line badges or line colours; the Swiss timetable PDFs (tp-info.ch 90.815) are black and white."
+  },
+  {
+   "operator": "Autoverkehr RhB",
+   "tried": "All ten 'lines' are a handful of RhB-run buses (2-35 trips) along RhB rail lines: 32 Chur - Landquart, 33 Davos - Landquart, 41 Chur - Arosa (PostAuto's line number), 420 Ilanz - Disentis, 570 Filisur - Bergün, 613 Engadin, 701/702 Poschiavo - Tirano, 850 Scuol - Zernez, BEX (Bernina Express bus Tirano - Lugano). Supplementary or rail-replacement runs; they appear on no network plan (Chur zone plan 2025 has 41 only as PostAuto yellow) and have no line colour."
+  },
+  {
+   "operator": "BLS AG (bls)",
+   "tried": "R11, R12, R, RE1, RE2, RE7, RE8, RE9, RE11, RE12: BLS's own network plan (lay_56_bls_liniennetz_DINA0_2027_V5) draws every RE and IR in one dark blue 003778 and every R line in grey 878888 (class colours). Other plans disagree with each other: the Bern S-Bahn plan draws RE1 yellow EED000 and RE3/RE5/RE7 maroon 83003D, SBB's Luzern-Zug plan RE7 9A8A79, SBB's Valais plan RE1 1F9CD7, MOB's map RE1 C0057C and R11 B8B87C. No colour given. BLS S11, S22, S46 (a few trips) are on no plan. BLS's S6 lines are given (Luzern and Bern entries)."
+  },
+  {
+   "operator": "Baselland Transport",
+   "lines": [
+    "105",
+    "106",
+    "107",
+    "108",
+    "109",
+    "110"
+   ],
+   "tried": "TNW plans TNW_BLT_oberes-Baselbiet_379x270_Dez_26-web.pdf and TNW_Liniennetzplan_Verbundgebiet_26-web.pdf: every BLT/regional bus label (67–81, 94, 100–119, incl. 105–108) sits on the same green 8BBF3F with black text, trams have their own colours (19 6E2774). The green is TNW's regional-bus class colour, not a per-line colour; the TNW city plan draws BLT's urban buses in the same greys as BVB's. Not reported."
+  },
+  {
+   "operator": "Basler Verkehrsbetriebe",
+   "lines": [
+    "22",
+    "B06",
+    "JE"
+   ],
+   "tried": "TNW city plan Liniennetz_Stadt_Basel_tnw_A3_2026-web.pdf (labels read: trams 1 7C4524, 2 A57E3F, 3 374091, 6 1568B0, 8 ED69A1, 14 F07922, 15 119547, 16 A6C639, 21 0FA091 — all within a few steps of the app; buses grey AFAFAF/D0D0CF), BVB's line-badge stylesheet (bvb.ch infocss.css: .l1 … .l21 tram colours, every bus .l30–.l50 #bbb; no .l22, no B06/JE class), BVB's timetable page (lists 'Linie 22' with a plain tram pictogram, no colour), the Fasnacht 2026 and Marktplatz-works flyers (trams 1–21 in their colours; no 22, B06 or JE). 22 (Bahnhof SBB–Schifflände–Wiesenplatz/St-Louis Grenze, 213 trips) is a temporary/special tram line not on any plan; B06 (Morgartenring–Allschwil) looks like a bus replacing tram 6 during its diversion (BVB: tram 6 diverted until March 2027); JE (Bahnhof SBB–Universität, 258 trips) appears on no BVB page I found. No published colour for any of the three."
+  },
+  {
+   "operator": "Berner Oberland-Bahnen",
+   "tried": "jungfrau.ch BOB page: no line colours. Only MOB's map has R61/R62 (low confidence, in the MOB entry)."
+  },
+  {
+   "operator": "Busbetrieb Lichtensteig-Wattwil-Ebnat-Kappel",
+   "tried": "blwe.ch (home, 'Tarife und Fahrplan'): only timetable PDFs (Fahrplan 2026/2027, Taschenfahrplan), no plan, no line badge colour. Ostwind network plan 2026: 770 in the regional light blue 80ADCE; Ostwind night plan: 770's night runs yellow FFF200 like every night line. No line colour."
+  },
+  {
+   "operator": "Busbetrieb Rapperswil-Eschenbach-Rüti ZH",
+   "tried": "Operator (Schneider Linienbus AG) has no website with a network plan (brer.ch is an unrelated company). ZVV regional plans 26-28, 63, 64: 622, 623, 631 black on white like every regional bus; ZVV timetable JSON icons for 622/631/995: white with black text. Ostwind network plan 2026: 622, 623, 631 drawn in the one light blue 80ADCE of all regional buses. VZO's Rapperswil-Jona plan: 622 in the regional light blue 91B7D4, 631 white. Schwyz zone plan: 622 in the one bus blue 0068B3. No line colour for 622/623/631 anywhere; 995 has its colour (see the Rapperswil-Jona network)."
+  },
+  {
+   "operator": "Compagnie du chemin de fer Nyon - St-Cergue - Morez",
+   "tried": "https://www.bustpn.ch/data/dataimages/Upload/cartes/2026/carte-nstcm-tpn-2026-nocturne.pdf (NStCM-TPN plan, same Jug Cerovic design as MBC/TMR): R55 label is a black 231F20 box like other trains; nstcm.ch/bustpn.ch refuse curl (TLS), so the day plan was not checked."
+  },
+  {
+   "operator": "DB Regio AG Baden-Württemberg",
+   "tried": "Only 27 (RB27) and 30 (RB30) are on Swiss plans (trireno). The Ostschweiz plan's RB31 is 'Friedrichshafen Stadt–Radolfzell' (008397), which does not match the timetable's '31' (Basel Bad Bf–Waldshut–Erzingen–Friedrichshafen), not given. RE3, RE5, RE6, RE50, RE55 etc. (Württemberg) not looked at. The app's RE7 FFFFFF looks wrong (white)."
+  },
+  {
+   "operator": "FPLAN BOD RAB OMP (all lines except Lindau 1–5 and Überlingen 1–7, 14)",
+   "tried": "Covered Lindau (sw-lindau.de Streckenplan) and Überlingen (cms.ueberlingen.de Netzplan). Not found within budget: Tettnang 1/2, the bodo regional lines (21, 225, 238, R30, R60 …), Pfullendorf 102–106, Ravensburg/Weingarten locals. Wangen im Allgäu names its town lines by colour (1BLAU, 2ROT, 3GRUEN, 4GELB) but no published hex values were looked up."
+  },
+  {
+   "operator": "FPLAN VHB SBP (regional lines 100–404, 200S…, RB46/RB47/RB61/RB65, line 4 Dingelsdorf, 13 Wallhausen, 12/3)",
+   "tried": "vhb-info.de: /fahrplan/, /fahrplaene/ and /service/downloads/ link only single-line timetable PDFs (Regiobus-Landkreis-KN/100.pdf …), a rail fold-out timetable and tariff-zone plans; no bus network plan with line colours was found. The Stadtwerke Singen and Konstanz pages cover only their town lines; Singen’s plan draws all regional lines black. Konstanz lines 4 and 13 are not on the Stadtwerke Konstanz page; 12/3 is drawn there as a gradient of 12 and 3. RB46/47/61/65 are Stuttgart-area trains filed under this name, not researched."
+  },
+  {
+   "operator": "Ferrovie Autolinee Regionali Ticinesi",
+   "tried": "TILO Piano dei servizi 2026 draws R70 grey C9C6C4 (non-TILO); no FART network plan with line colours found (search: fartiamo.ch, ti.ch LOC.pdf only lists 'PE72-RE73')."
+  },
+  {
+   "operator": "Forchbahn",
+   "tried": "forchbahn.ch home page: no line colour; line 18 given from the ZVV S-Bahn plan (S18)."
+  },
+  {
+   "operator": "Matterhorn Gotthard Bahn (bvz) / (fo)",
+   "tried": "matterhorngotthardbahn.ch pages (strecken, fahrplan, bahnhöfe, sitemap): no line colours. SBB's Valais plan draws R41–R43 grey B4B4B3."
+  },
+  {
+   "operator": "Mouettes genevoises SA",
+   "lines": [
+    "M1",
+    "M2",
+    "M3",
+    "M4"
+   ],
+   "tried": "Boats (the Geneva harbour 'Mouettes'): no line colours by the brief's rule; not researched."
+  },
+  {
+   "operator": "NeTS Planung ÖBB",
+   "tried": "vmobil.at line pages for S2, S3 and R5 (/de/bus-bahn/das-vvv-liniennetz/s3 etc.) carry no colour (only black/white, a PDF timetable); the VVV network map (gesamtkarte VVV 26 SVG) draws all railway lines in the same greys (737371/9E9E9D, class). No line colour found."
+  },
+  {
+   "operator": "Oensingen-Balsthal-Bahn",
+   "tried": "oebb.ch Fahrplan page: no colours; S22 given from SBB's Olten plan."
+  },
+  {
+   "operator": "PostAuto AG (Bus Commune Sion)",
+   "lines": [
+    "15"
+   ],
+   "tried": "Not on either Sion plan nor on PostAuto's Bus Sédunois page (which lists BS11–BS14 only)."
+  },
+  {
+   "operator": "Regionalbus Lenzburg",
+   "lines": [
+    "390"
+   ],
+   "tried": "rbl.ch has no network plan or line badges (only Fahrplanwechsel_RBL_2027.pdf, plain text, no colours); web search found no RBL Liniennetzplan. No colour for 390."
+  },
+  {
+   "operator": "Regionalps",
+   "tried": "regionalps.ch lignes page: no colours. R81, R82, R91 given from SBB's Valais plan; 'R' (unnumbered) and R90 not on it."
+  },
+  {
+   "operator": "Regionalps",
+   "lines": [
+    "R",
+    "R81",
+    "R90"
+   ],
+   "tried": "timetable-lines.json has no operator 'Regionalps Bus'; 'Regionalps' there has only trains (R, R81, R82, R90, R91, EXT), whose gaps R/R81/R90 are rail lines outside this bus brief. Not researched."
+  },
+  {
+   "operator": "Rhätische Bahn",
+   "tried": "https://assets.eu.ctfassets.net/h76myjvzsgnd/5KPMxhHde0uzbKKefpS2kI/3a20dc0e9068846c8a72d5c1deb34431/251105_neu_rhb_linienplan_2025-26_quer_A4.pdf (RhB Linienplan 2025-26): its legend has only the lines that already have colours (IR38, RE1-RE9, RE13, RE24, R15, R16, R19, S1, S2); labels are outlines, not text, so not re-measured. The gaps R2, R4, R7, R24, R28, R38, RE38 and 'S' are not on the plan (RE38 Chur–St. Moritz may share IR38's EA8E00; not shown)."
+  },
+  {
+   "operator": "SBB GmbH / SBB GmbH (Grenzverkehr)",
+   "tried": "RE2, RE72, RE, 6, 72, 62N, N6, SN6, SN62, S72 are on no plan with a colour; S5, S6 (both), S62, S64 given."
+  },
+  {
+   "operator": "Schweizerische Bundesbahnen SBB",
+   "tried": "SN lines: the ZVV night plan draws every SN black with yellow text (class); RER Vaud/Fribourg SN lines are not on the plans. S30 Yverdon–Fribourg: drawn in both S40's and S41's colour (see Fribourg). RE12/RE37/RE24/RE6 are given; RE36, RE48, RE35, RE2, RE26, RE55, RE56, RE13 and the unnumbered R/RE/S routes are not on any plan with a colour (ZVV's plan has no RE). Networks: Zürich, Basel, Luzern/Zug, Aargau, Olten/Solothurn, Ostschweiz, Schaffhausen (S61–S65 on the Ostschweiz plan), Glarus, Jura/Neuchâtel/Biel, Fribourg, Vaud, Léman Express, Valais and Ticino are covered; Bern has no SBB S-Bahn lines."
+  },
+  {
+   "operator": "Schweizerische Südostbahn (sob)",
+   "tried": "S2 (Luzern–Biberbrugg, 37 trips), S42, SN13, SN40, SN44 not on the plans with a colour; SOB's own Liniennetz PDF (Schriftzug_F25) has no text labels to read."
+  },
+  {
+   "operator": "Service d'automobiles TMR",
+   "lines": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "225",
+    "230",
+    "258"
+   ],
+   "tried": "Verbier's village shuttles (TVB, lines 1–7 in the timetable): TMR's site gives them one group badge 'Navettes Verbier' (6666ff). The current shuttle timetable PDFs (tmrsa.ch …/2026/10/tmr-horaire-navettes-verbier.pdf and …/Mobility-2025-hiver-WEB.pdf, both autumn 2026) number the shuttles 261 (red D50D22), 262 (yellow EAB600) and 264 (cyan 00B6ED), not 1–7; the winter edition with lines 1–7 was not found (verbier.ch's 2024 winter PDF is gone). The app's plain web colours (FF0000, 008000, FFFF00, 0000FF, FFA500, 00FFFF, FF00FF) could not be confirmed and look like OpenStreetMap placeholders. 225, 230, 258 are on no TMR page."
+  },
+  {
+   "operator": "Service d'automobiles TPF",
+   "lines": [
+    "265",
+    "267"
+   ],
+   "tried": "Seasonal Charmey runs (265 Charmey–Gros Mont, 8 trips; 267 Charmey Fulateyre–télécabine, 176 trips). Every other TPF regional line in the app has the one TPF regional colour 9F1B32, a class colour, and I found no TPF/frimobil source that gives these two their own colour. Not researched further (low ridership)."
+  },
+  {
+   "operator": "Servizio d'automobili",
+   "lines": [
+    "439",
+    "490"
+   ],
+   "tried": "Same ARL/canton Lugano map: 439 and 490 are on the regional grey 919295 like all 4xx lines. Class colour."
+  },
+  {
+   "operator": "Société Nationale des Chemins de fer Français (all lines except L1–L7, T3, T14)",
+   "tried": "SNCF Voyageurs TER GTFS export of 2025-12-22 (routes.txt route_color): colours mark the region and mode, not the line — every K line (TER Auvergne-Rhône-Alpes) BF005F, every K…+ 6E1E78, every C line (TER Grand Est) 0749FF, C…+ 0F5B95, every P line (TER coach) 006600, every F line 7468AC, every D line C31632, every L1x–L5x (Nouvelle-Aquitaine) 3E844C; TGV/IC/ICE routes and the X… Cars Région coaches (X33 Divonne–Bellegarde, X37/X38 Ain, X73–X76 Ardèche/Drôme) have no colour there. Class colours, not reported. T34 (Saarbrücken–Sarreguemines) is in the same GTFS as 0749FF (class). The Léman Express lines and Mulhouse T3/tram-train are reported from their own sites."
+  },
+  {
+   "operator": "Stadtbus Frauenfeld",
+   "tried": "'NT' is the Nachttaxi: the city's page (https://www.frauenfeld.ch/wohnen-mobilitaet/mobilitaet/stadtbus/nachttaxi.html/2785) describes it as a taxi service run under contract by Ilg-Taxi from the station to the door, with a timetable PDF and no line badge. Not on any network plan, no colour. The city's per-line PDFs cover only 801-815."
+  },
+  {
+   "operator": "Städtische Verkehrsbetriebe Bern",
+   "lines": [
+    "3A",
+    "6A",
+    "7A",
+    "8A",
+    "9A",
+    "9B",
+    "80",
+    "81",
+    "82"
+   ],
+   "tried": "bernmobil.ch: the construction page 'Bauarbeiten untere Thunstrasse' names 7A and 8A as 'Ersatzbus' of tram lines 7 and 8 (and line 6 cut back); 9B is published as 'Entlastungskurse zu (9)' (relief buses of tram 9, tp-info timetable 30.099); 3A/6A/9A run the tram routes' sections and are of the same kind (tram replacement/relief buses). BERNMOBIL's line list (Fahrplan nach Linien) has none of the lettered lines nor 80/81/82, and no network plan or icon shows them; the ereignisse.oevplus.ch line-colour JSON used by bernmobil.ch has every BERNMOBIL line in plain black. 80 (Ostermundigen Kreuzweg–Aegertenstrasse–Bahnhof), 81 (Bahnhof–Mittelstrasse) and 82 (Bahnhof–Dampfzentrale) run ~50 trips a year and appear on no BERNMOBIL page: they look like event/special shuttles. No colour published for any of them; if the app wants one, the parent tram line's colour (3 AABEC9, 6 0080C9, 7 E3000F, 8 ED6EA6, 9 FDC300) is the natural choice, but that is an inference, not a source."
+  },
+  {
+   "operator": "THURBO",
+   "tried": "SN lines (SN3, SN14, SN21, SN22, SN30, SN41, SN65, SN71, SN72): the ZVV night plan draws every SN black with yellow text (class). RE13, RE8, RE75, S13, S24, S3 and 'S' are not on the Ostschweiz or ZVV plans."
+  },
+  {
+   "operator": "Theytaz Excursions Sion",
+   "lines": [
+    "365",
+    "373",
+    "374",
+    "385",
+    "2190"
+   ],
+   "tried": "Not on PostAuto's Sion plans (only 371 and 372 are, in red D12027, reported above); 2190 is a cable car. No colour."
+  },
+  {
+   "operator": "Transports Publics Genevois",
+   "lines": [
+    "CO",
+    "NM",
+    "NP",
+    "R"
+   ],
+   "tried": "tpg.ch's line pages are behind an Incapsula bot wall (every request returns 'Request unsuccessful'), so tpg's own badges could not be read. CO (Satigny–Dardagny/Russin, 698 trips) looks like a local on-demand/feeder service, NM/NP (Place de Neuve–Penthes, Cornavin; few trips) night or special runs, R (Pont-Rouge–Pré-Monnard) a short shuttle; none is on the Aérobus flyer. No colour found."
+  },
+  {
+   "operator": "Transports Publics Neuchâtelois SA (tn)",
+   "lines": [
+    "1",
+    "2",
+    "3",
+    "4",
+    "5",
+    "6",
+    "7",
+    "8",
+    "9",
+    "11",
+    "12",
+    "13",
+    "14",
+    "15",
+    "150"
+   ],
+   "tried": "These are not stale copies of the Neuchâtel city lines: each runs 2–4 trips in the whole timetable, mostly from Neuchâtel Place Pury to one town far across the canton (La Neuveville, Vaumarcus, Valangin, Le Locle, Boveresse, Marin, Gorgier, Biel…), i.e. one-night special night buses (e.g. New Year's Eve or festival nights). The regular Noctambus are numbered 151–155 (City of Neuchâtel, Noctambus_Horaire_2026.pdf) and run every weekend. No colour published for the one-off runs; they should probably not get the city lines' colours."
+  },
+  {
+   "operator": "Transports Publics de la Région Lausannoise sa",
+   "lines": [
+    "81",
+    "82",
+    "83",
+    "84",
+    "87",
+    "BUS-LEB",
+    "BUS-M1"
+   ],
+   "tried": "From the timetable alone: 81 'Circuit Vert', 82 'Circuit Rouge', 84 'Circuit Bleu' (9 trips each) and 83 ('20KM de Lausanne', Ouchy-Olympique, Théâtre de Vidy) are event shuttles (the 20 km de Lausanne race); 87 Bossons–Temple de Broye a special run; BUS-LEB and BUS-M1 are rail/metro replacement buses, which have no line colour by the brief's rule. The circuits are named by colour (vert, rouge, bleu) but no tl source gives their exact colour. Nothing to report."
+  },
+  {
+   "operator": "Transports Publics de la Région Nyonnaise",
+   "lines": [
+    "814",
+    "818"
+   ],
+   "tried": "TPN/NStCM 2026 map (bustpn.ch …/cartes/2026/carte-nstcm-tpn-2026-nocturne.pdf, the only 2026 map online; the day version is 404): lines 810 C593C2, 811 98378D, 815 AF242B match the app, but 814 (Coppet–Divonne) and 818 (Nyon–Gex–Divonne) are not drawn on it; the Vaud canton's line sheets (ligne_10.814/818.pdf) are canton maps, not operator colours. No colour found."
+  },
+  {
+   "operator": "Transports de Martigny et Régions (mc)",
+   "tried": "https://www.tmrsa.ch/wp-content/uploads/tmr-assets/plan-reseau/plan-schematique-tmr.png (plan du réseau): all train lines incl. the Mont-Blanc Express (R85) and RegionAlps drawn black; only buses are red."
+  },
+  {
+   "operator": "Transports de la région Morges-Bière-Cossonay",
+   "tried": "MBC Plan H26 (https://app.typeflow.co/rails/active_storage/blobs/redirect/eyJfcmFpbHMiOnsiZGF0YSI6NjI0OTMsInB1ciI6ImJsb2JfaWQifX0=--ef619f9bb1847923e387a579f4fceef3b2a54edb/MBC%20Plan%20H26.pdf, 'Morges MBC Plan Schematique 2025-10-10'): every train label (R1–R9, R56, R57) is the same near-black 2F2912 box (class)."
+  },
+  {
+   "operator": "Verkehrsbetrieb LIECHTENSTEINmobil",
+   "tried": "LIEmobil network plan (liemobil-netz, read with plan_label_colors.py): every regular line has its colour and all read exactly as the app has them (11 FDC300, 12 273583, 12E 6D6BA9, 13 3FA435, 14 CD1619, 21 007A8C ... 48 8A686B), but 38 (Nendeln, 5 trips), 94 (Schaan Bahnhof - Schaan LIHGA, the trade-fair shuttle), B (Vaduz - Schaanwald) and C (Vaduz - Balzers) are not on it, and the LIEmobil timetable page (liemobil.li fahrplan, the list of line timetables 88.0xx) names none of them. Occasional/event services without a line colour."
+  },
+  {
+   "operator": "Verkehrsbetrieb der Landschaft Davos",
+   "tried": "VBD has no website of its own; the municipality's VBD pages (https://www.gemeindedavos.ch/vbd, /fahrplaene, /wefdavos, also rendered in headless Chrome) have no network plan and no line badges; the canton's WEF timetable PDF (gr.ch wef_fahrplan.pdf) is from 2017/18; searches found no current Davos network plan. WEF-ROT and WEF-GELB are the WEF shuttle lines named 'red' and 'yellow' (the colour is only in the name, no official value found); N31, N34 are night lines (night class colour). No colours for the gaps."
+  },
+  {
+   "operator": "Verkehrsbetriebe Biel",
+   "lines": [
+    "23"
+   ],
+   "tried": "23 is the Leubringen/Evilard funicular (17,404 trips); its 74 bus trips (Altstadt–Evilard) are the funicular's replacement bus. Funiculars and replacement services have no line colour by the brief's rule."
+  },
+  {
+   "operator": "Verkehrsbetriebe Glattal",
+   "tried": "VBG's site (vbg.ch/liniennetz-und-haltestellen/liniennetz-fahrplaene-und-haltestellen/) has no network plan of its own: for 'Liniennetz' it links the ZVV regional plans 51, 52 and 'Regionalnetz Flughafen'. On all three every VBG bus number (449-456, 485, 491-492, 593, 640-662, 720-797) is a black number on a white box, the line drawn in the ZVV's one regional-bus blue, exactly like every other regional bus; only city networks get colours there (Winterthur 704-706, VBZ 743, 751, trams). VBG's own stop plans (Kantenplan Effretikon 2026, Flughafen 2026) draw every line, VBG's and others', on the same VBG green 76B843: a house/class colour, not a line colour. The ZVV online timetable (zvv.hafas.cloud departureBoard JSON, icon colours) gives every VBG bus line a white icon with black text and border. Result: the official material gives VBG's buses no line colours; what it shows is white box, black number (ZVV) or VBG green for all (VBG). Night lines N45, N62, N70-N78 keep the night-network black."
+  },
+  {
+   "operator": "Verkehrsbetriebe Schaffhausen",
+   "tried": "VBSH's network plans 2026 (https://api.vbsh.ch/fileadmin/data/assets/pdf/dateien-2026/netzplan-stadt-schaffhausen-zone-810-2026.pdf and …/netzplan-region-schaffhausen-2026.pdf) read: every other VBSH line matches the app (1 006834, 3 D54907, 6 FCC300, 8 51338B, 24 D24E97, 28 821D81 ...), but 8R, 24R and 28R are on neither plan and the vbsh.ch pages have no badge for them. They run the routes of 8, 24 and 28 (8R Buchthalen - Im Freien - Büsingen, 24R Opfertshofen - Thayngen, 28R Beringen - Guntmadingen) a few times a day, apparently as their on-demand/reduced variants; if the app wants them, the parent lines' colours (8 51338B, 24 D24E97, 28 821D81) are the only candidates, but no source says so."
+  },
+  {
+   "operator": "Verkehrsbetriebe Zürich INFO+",
+   "tried": "Tram 16 (Laubegg - HB - Klusplatz) is not on the ZVV city network plan (Stadt Zürich, every other tram read: 2 E61E25 ... 17 9F1F63), and the ZVV online timetable (zvv.hafas.cloud departureBoard at Zürich, Laubegg, 13 dates from Jan 2026 to Sep 2027, weekdays and weekends) never shows a 16, only 5, 13 and 89; press and city notices mention a 16 only as a temporary/event tram (e.g. Street Parade). 'E' (extra trams) is black on white in the ZVV timetable: no line colour. Neither has an official colour."
+  },
+  {
+   "operator": "Verkehrsbetriebe Zürichsee und Oberland",
+   "tried": "VZO's site (vzo.ch) has no network plan of its own except the Stadtbus Rapperswil-Jona plan (see that network); for 'Liniennetz' it links the ZVV. On the ZVV regional plans (all 27 regional plans 01-71 read) every VZO line 811-893, 921-974 and even the coloured Rapperswil-Jona lines 991-996 are a black number on a white box; the ZVV online timetable's icon for all VZO lines is white with black text and black border (811-885 checked in departureBoard JSON). On VZO's Rapperswil-Jona plan the regional line 885 is drawn in the regional light blue 91B7D4 shared with BRER 622. So the lines without a colour (all except 991-996) have none in the official material: ZVV shows white box, black number; night lines N81-N95 keep the night black."
+  },
+  {
+   "operator": "Verkehrsverbund Tirol",
+   "tried": "vvt.at line overview (page.cfm?vpath=fahrplan/fahrplanbuecher) lists 273 Landeck–Ried–Pfunds–Nauders–Mals as plain text with a timetable PDF; no badge or colour on the page."
+  },
+  {
+   "operator": "Zentralbahn",
+   "tried": "zentralbahn.ch home page: no line colours. R70/R71/IRLEX/IRLIX are not on the Luzern-Zug plan; MOB's map has R70 'Interlaken Ost–Brienz' B993A8 (low, MOB entry). S-lines given in the Luzern entry (all already coloured, they match)."
+  },
+  {
+   "operator": "Österreichische Bundesbahnen",
+   "tried": "R2 (Buchs SG, 13 trips) is not on the Ostschweiz plan; S2 and S3 given."
   }
  ]
 }

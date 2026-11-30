@@ -85,7 +85,7 @@ export function lineRows(): HTMLElement[] {
     const n = g.vehicles.length;
     const where = g.headsigns.map((x) => `to ${x}`).join(' · ');
     const many = n === 1 ? `1 on the way, ${fmtDist(g.nearestKm * 1000)} away` : `${n} on the way nearby`;
-    li.append(h('span', 'icon line-icon kj', kBadge(KANTE_LIVE.journeyLike(g.line), 'lg')),
+    li.append(h('span', 'icon line-icon kj', kBadge(KANTE_LIVE.journeyLike(g.line, g.headsigns[0]), 'lg')),
       h('div', 'text', h('div', 'title', lineName(g.line)), h('div', 'subtitle', [where, many].filter(Boolean).join(' · '))));
     onTap(li, () => choose(g));
     return li;

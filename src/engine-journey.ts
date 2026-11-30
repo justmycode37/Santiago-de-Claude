@@ -37,7 +37,11 @@ export interface Journey extends KanteJourney {
 }
 export type JourneyPart = JourneyRide | KanteWalkLeg;
 /** A line as the badges, colours and modes read it (lineLabel(), lineColor(), modeOf()): category "IC", number "8". */
-export interface ShownLine { name: string; category: string; number: string; operator: string }
+export interface ShownLine {
+  name: string; category: string; number: string; operator: string;
+  /** Where the ride goes (its headsign): which of an operator's lines of one number it is (lineColor()). */
+  to?: string;
+}
 /**
  * One ride: the trips of the engine you ride (more than one when you stay seated while the vehicle goes on as
  * another trip; it is shown under the line you board), and every stop it stops at.
@@ -153,7 +157,7 @@ const CATEGORY_MODE: [RegExp, AppMode][] = [
   [/^(FUN|PB|GB|SL|LB|ASC)$/, 'cable'],
 ];
 const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
-function lineOf(line: KanteLine): ShownLine {
+function lineOf(line: KanteLine, to: string): ShownLine {
   const mode = APP_MODE[line.mode] || 'bus';
   const name = line.name || '';
   let category = (line.category || '').toUpperCase();
@@ -161,7 +165,7 @@ function lineOf(line: KanteLine): ShownLine {
   const known = CATEGORY_MODE.find(([re]) => re.test(category));
   // a category the page would take for another mode: a plain one of the right mode, the full name as its number
   if ((known ? known[1] : 'bus') !== mode) { category = PLAIN_CATEGORY[mode]; number = name; }
-  return { name: `${category} ${number}`.trim(), category, number, operator: line.operator || '' };
+  return { name: `${category} ${number}`.trim(), category, number, operator: line.operator || '', to };
 }
 
 // ---- Rides ----
@@ -193,7 +197,7 @@ function rideOf(legs: KanteRideLeg[]): JourneyRide {
     });
   });
   const first = legs[0];
-  return { type: 'ride', legs, line: lineOf(first.line), headsign: first.headsign, stops, from: stops[0], to: stops[stops.length - 1],
+  return { type: 'ride', legs, line: lineOf(first.line, first.headsign), headsign: first.headsign, stops, from: stops[0], to: stops[stops.length - 1],
     seqIdx, live: legs.map(() => ({ at: 0, fails: 0 })) };
 }
 // An answer of /api/trip for leg n of the ride: its calls written into the ride's stops

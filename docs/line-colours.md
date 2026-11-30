@@ -31,12 +31,14 @@ sure the reading is, and the colours by operator (as the timetable names it) and
   "operators": { "Städtische Verkehrsbetriebe Bern": { "9": "FDC300", "19": "85003F" } } }
 ```
 
-A value is `RRGGBB`, or `RRGGBB TTTTTT` where the label's text is not white. A network earlier in the list counts
-where two have the same line. `from` / `until` (ISO dates) limit a network to the days its colours hold: Luzern's
+A value is `RRGGBB`, or `RRGGBB TTTTTT` where the label's text is not white. Where the operator has several lines
+of one number, the key says which: `"S3 @ Wetzikon ZH"` is its S3 that goes to Wetzikon (any destination only that
+line has, as the timetable writes it). A network earlier in the list counts where two have the same line. `from` / `until` (ISO dates) limit a network to the days its colours hold: Luzern's
 bus network is renumbered on 13 December 2026, so both editions are in the file and the build takes the one in
 force.
 
-Collected on 28 November 2026, from about 55 sources. What counts as one:
+Collected on 28 and 30 November 2026, from about 95 sources. `checked` lists the operators that were looked for
+and have no colour of their own, with what their material shows instead. What counts as a source:
 
 - **The network plan** of the operator or its tariff network (Libero, Passepartout, A-Welle, Ostwind, TNW,
   Arcobaleno, …). Most are vector PDFs whose line numbers are text on a box in the line's colour;
@@ -51,10 +53,11 @@ out where colours exist.
 
 Left out on purpose:
 
-- **A colour that is a class's, not a line's**: Ticino's regional lines are all one grey, BLS draws every RE in
-  one blue, ZVV every regional bus in one light blue with a black number (so the buses of the Glattal, the
-  Oberland and the Sihltal have no colour of their own, and none here).
-- **Readings marked low**: lines two official plans colour differently.
+- **A colour that is a class's, not a line's**: Ticino's regional lines are all one grey, Basel's regional buses
+  one green, BLS draws every RE and IR in one blue and every R in grey, the ZVV every regional bus as a black
+  number on white (so the buses of the Glattal and of the Zürichsee and Oberland have no colour of their own, and
+  none here; the Zimmerberg's do, on the SZU's own plan), and every night S-Bahn in black.
+- **Readings marked low**: lines two official plans colour differently, trips of one operator on another's line.
 - **PostAuto**, which stays yellow where a regional plan gives its lines the plan's colours.
 
 Kept although they are one colour for many lines, because that is how the operator shows them: Basel's buses
@@ -63,7 +66,8 @@ Luzern's yellow, black with a yellow number in the Aargau and in Chur).
 
 To add or correct a network: find its plan, read it, add an entry with the source, and run the build. The build
 checks every entry against the timetable and says what it left out (`--conflicts` lists them): an operator or
-line the timetable does not have, a number the operator has for several lines.
+line the timetable does not have, a number the operator has for several lines without a place that says which
+(the message lists where each goes).
 
 ### OpenStreetMap
 
@@ -71,7 +75,7 @@ line the timetable does not have, a number the operator has for several lines.
 | --- | --- |
 | OpenStreetMap (Overpass), relations `type=route` / `route_master` with `colour` in and around Switzerland | the colour, the line's number (`ref`), its operator (`operator`: mostly the abbreviation, "VBZ", "TPG", "BOS/wimo") |
 | ATLAS business organisations (opentransportdata.swiss) | the operators' abbreviations and the number the timetable knows each by |
-| The national GTFS timetable, `agency.txt` and `routes.txt` (read by range requests; the archive is 290 MB) | the operators' names as the Kante engine gives them, and the lines each has |
+| The national GTFS timetable: `agency.txt`, `routes.txt`, `trips.txt` and `stops.txt` (read by range requests: 56 MB of the archive's 290) | the operators' names as the Kante engine gives them, the lines each has, and where each line's trips go |
 
 A line gets a colour when relations of its operator carry its number and agree on the colour (three quarters of
 them; shades a few steps apart count as one). An operator that paints nearly all its lines the same (85 % of at
@@ -79,28 +83,44 @@ least eight) gives that colour to its other lines as well, under `"*"`. Today th
 operators are named in OpenStreetMap by something the register does not list ("Bernmobil" for SVB, "PAZ" for
 PostAuto in Zürich): `ALIAS` in the tool.
 
+### Several lines under one number
+
+The app is only told a line's operator and number, and an operator may run several lines under one: SBB has an S3
+in Zürich, in Basel and in Luzern, PostAuto a line 2 in four towns. They are told apart by where they go:
+
+- The build takes each line's destinations from the timetable's trips (`trip_headsign`). Routes of one number
+  that end within 3 km of each other are one line: a tram and the bus that replaces it, a line the timetable has
+  in two parts.
+- A relation of OpenStreetMap counts for the line that goes nearest the middle of the relation.
+- The table lists each line that has a colour with its destinations
+  (`"S3": "3971B8@Olten;Laufen;…|0097D8@Wetzikon ZH;Bülach;…"`), and `lineColor()` picks the one that goes where the
+  ride goes: its headsign, which the engine has from the same timetable. A ride to a place that is in none of the
+  lists (a rare short working) has no colour.
+
 ### What has no colour
 
-- **A number an operator has for several lines.** The app is only told the operator and the number, so it could
-  not tell SBB's S1 of Basel from the one of Zürich, or PostAuto's four lines "2". A tram and the bus that replaces
-  it are one line. This is why most of SBB's S-Bahn lines have none.
-- **Operators across the border** (SNCF's buses, Vorarlberg, southern Baden), which were not looked for.
-- **Lines no plan shows**: school and extra runs, replacement buses with a number of their own ("3A").
+- **Lines no plan shows**: school, event and extra runs (Lausanne's 81–84, Neuchâtel's 1–15 of a few nights a
+  year), replacement buses with a number of their own (Bern's "3A" to "9B", which BERNMOBIL gives no colour).
+- **Replacement services, cable cars, funiculars and boats**, which have no line colours.
 
-Of the timetable's bus, tram, S-Bahn and regional train lines, about six in ten have a colour.
+Of the timetable's bus, tram, S-Bahn and regional train lines, about seven in ten have a colour. Most of those
+without are regional buses whose network draws them all alike (the ZVV's, Ticino's, Basel's) and lines across the
+border that no plan of their network shows.
 
 ```bash
-node tools/build-line-colors.mts                  # downloads everything, about a minute; prints what matched
-node tools/build-line-colors.mts --osm FILE.json  # with an Overpass answer already on disk
-node tools/build-line-colors.mts --conflicts      # also lists what was left out, and why
+node tools/build-line-colors.mts                       # downloads everything, a minute or two; prints what matched
+node tools/build-line-colors.mts --osm FILE.json       # with an Overpass answer already on disk
+node tools/build-line-colors.mts --timetable FILE.zip  # with a timetable archive already on disk
+node tools/build-line-colors.mts --conflicts           # also lists what was left out, and why
 ```
 
 Run it again when the timetable year changes (the operators' names and lines are that year's, and a network's new
-edition may begin) and commit the result. The table is part of the app's script: about 25 KB, 9 KB compressed.
+edition may begin) and commit the result. The table is part of the app's script: about 40 KB, 15 KB compressed.
 
 ## Lines without a colour
 
-`lineColor()` (`src/app/journey-steps.ts`) asks the table by the operator and the line's name ("S7", then "7").
+`lineColor()` (`src/app/journey-steps.ts`) asks the table by the operator and the line's name ("S7", then "7"), and
+by where the ride goes where the operator has several lines of that name.
 A line it does not have is shown as its kind is in Switzerland:
 
 - long-distance trains (IC, IR, EC, …), the faster regional ones without a colour of their own (RE) and trains

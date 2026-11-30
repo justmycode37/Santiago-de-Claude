@@ -222,7 +222,7 @@ function noteEl() {
 /** What the notice says: on which vehicle you seem to be, and what updating does (new times, or a new route). */
 function wording(o: RideOffer): { title: (string | HTMLElement)[]; body: string; go: string } {
   const j = o.opts.best, now = Date.now(), r0 = j.parts.find(isRide);
-  const line = r0 ? r0.line : KANTE_LIVE.journeyLike(o.trip.line), mode = MODE_NAME[modeOf(line.category)] || 'Vehicle', badge = kBadge(line);
+  const line = r0 ? r0.line : KANTE_LIVE.journeyLike(o.trip.line, o.trip.headsign), mode = MODE_NAME[modeOf(line.category)] || 'Vehicle', badge = kBadge(line);
   const arr = j.arr * 1000, dt = Math.round((arr - journeyEnd()) / 60000);
   const when = `Arrive ${fmtTime(arr)}${dt >= 1 ? ` (${dt} min later)` : dt <= -1 ? ` (${-dt} min earlier)` : ''}`;
   const rides = (parts: (JourneyRide | KanteWalkLeg)[]) => parts.filter(isRide).filter((s) => (liveMs(s.to, 'arr') || 0) > now - 60000)

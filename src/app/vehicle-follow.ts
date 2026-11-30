@@ -132,7 +132,7 @@ function changed() {
  *  card to pick one (or the nearest). */
 export function showLine(g: LineGroup<KanteVehicle>, box: KanteBbox) {
   stopFollowing();
-  const j = KANTE_LIVE.journeyLike(g.line);
+  const j = KANTE_LIVE.journeyLike(g.line, g.headsigns[0]);
   lineSess = { group: g, label: lineName(j) };
   vehLine({ key: g.key, match: (l) => lineKey(l) === g.key, box });
   renderCard();
@@ -169,7 +169,7 @@ function measureFrom(): { at: LngLat; you: boolean } {
   return { at: you ? userLngLat! : map.getCenter().toArray(), you };
 }
 function followVehicle(v: KanteVehicle) {
-  followTrip({ tripId: v.tripId, serviceDate: v.serviceDate, line: KANTE_LIVE.journeyLike(v.line), headsign: v.headsign });
+  followTrip({ tripId: v.tripId, serviceDate: v.serviceDate, line: KANTE_LIVE.journeyLike(v.line, v.headsign), headsign: v.headsign });
 }
 
 // ---------------------------------------------------------------- the card at the top
@@ -204,7 +204,7 @@ function renderCard() {
       kBtn('fc-row', `Follow ${lineSess!.label} to ${v.headsign}`, () => followVehicle(v),
         h('span', 'fc-row-to', `to ${v.headsign}`), h('small', null, `Next stop: ${v.nextStop} · ${fmtDist(near(v) * 1000)}`)));
     card.replaceChildren(
-      h('div', 'fc-top', kBadge(KANTE_LIVE.journeyLike(lineSess.group.line), 'lg'),
+      h('div', 'fc-top', kBadge(KANTE_LIVE.journeyLike(lineSess.group.line, lineSess.group.headsigns[0]), 'lg'),
         h('div', 'fc-text', h('b', null, lineSess.label),
           h('small', null, vs.length ? `${vs.length} on the way nearby · tap one on the map, or here` : 'None on the way nearby right now')),
         kBtn('pill-btn small', `Close ${lineSess.label}`, closeLine, 'Close')),
@@ -270,7 +270,7 @@ function frame() {
       // (the vehicle goes on as another trip: its line and where it goes may change with it)
       const first = leg === cur.ride.legs[0];
       cur.tripId = leg.tripId; cur.serviceDate = leg.serviceDate; own = null; shownText = ''; focusSent = '';
-      cur.line = first ? cur.ride.line : KANTE_LIVE.journeyLike(leg.line);
+      cur.line = first ? cur.ride.line : KANTE_LIVE.journeyLike(leg.line, leg.headsign);
       cur.headsign = first ? cur.ride.headsign : leg.headsign;
       vehFocus(keyOf(cur));
       renderCard();
