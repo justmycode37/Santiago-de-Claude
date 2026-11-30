@@ -6,6 +6,7 @@
 // The indoor position (indoorloc.ts, signloc.ts, indoornav.ts) loads at the first opening and never holds anything
 // up: when it arrives it joins the opening that is showing then. If those three fail, the view works without them
 // and they are tried again at the next opening.
+import { loadScript } from './station-solid-data.ts';
 import { showToast } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
 import type { INDOORLOC } from './indoorloc.ts';
@@ -93,19 +94,6 @@ const listeners: Heard[] = [];         // every listener, for the view once it h
 const scans: ScanTextDetail[] = [];    // text Scan read before the indoor modules were there: { text, at }
 const onScan = (e: CustomEvent<ScanTextDetail>) => { if (!indoor.nav && e.detail && e.detail.text) scans.push({ text: e.detail.text, at: e.detail.at || Date.now() }); };
 window.addEventListener('scan:text', onScan as EventListener);
-// the station models (generated data): plain scripts that put themselves on window
-const script = (src: string) => new Promise<unknown>((resolve, reject) => {
-  const s = document.createElement('script');
-  s.src = src;
-  s.onload = resolve;
-  s.onerror = () => { s.remove(); reject(new Error('Could not load ' + src)); };
-  document.head.appendChild(s);
-});
-const once = new Map<string, Promise<unknown>>();
-const scriptOnce = (src: string) => {
-  if (!once.has(src)) once.set(src, script(src).catch((e) => { once.delete(src); throw e; }));
-  return once.get(src)!;
-};
 const loadRouter = () => load(import.meta.url, () => import('./station-route.ts')).then((m) => { router = m.StationRoute; });
 // a remembered fix is handed on only while it is recent (u.at: when it was taken); an older one would show as
 // where you are now
@@ -191,7 +179,7 @@ export const Station3D = {
   loadData: (key: string): Promise<StationModel | null> => {
     if (!/^[a-z0-9-]+$/.test(String(key))) return Promise.resolve(null);
     const have = () => window.STATION3D && window.STATION3D[key];
-    return Promise.all([have() ? null : scriptOnce('stations3d/' + key + '.js'), router ? null : loadRouter()])
+    return Promise.all([have() ? null : loadScript('stations3d/' + key + '.js'), router ? null : loadRouter()])
       .then(() => (have() && router ? have()! : null), () => null);
   },
 };

@@ -78,6 +78,7 @@ import type { TrainCar, TrainLayout } from './train-layout.ts';
 import { endOf, loadTrain, sectorList } from './train-formation.ts';
 import { planCoach, planNearestDoor } from './coach-plan.ts';
 import type { CoachPlan, CoachPlanContext } from './coach-plan.ts';
+import { ready, has, loadScript, loadSolid } from './station-solid-data.ts';
 import { Station3D } from './station3d.ts';
 import { StationRoute } from './station-route.ts';
 import { KANTE } from './engine.ts';
@@ -85,18 +86,6 @@ import type { Station3DTrain, TrainCoach, TrainCrowd, TrainShown } from './train
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
 // ------------------------------------------------------------------ loading
-const scripts = new Map<string, Promise<void>>();
-function loadScript(src: string): Promise<void> {
-  if (!scripts.has(src)) scripts.set(src, new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = true;
-    s.onload = () => resolve();
-    s.onerror = () => { scripts.delete(src); s.remove(); reject(new Error('Could not load ' + src)); };
-    document.head.appendChild(s);
-  }));
-  return scripts.get(src)!;
-}
 let cssP: Promise<void> | null = null;
 function loadCss(): Promise<void> {
   if (!cssP) cssP = new Promise<void>((resolve, reject) => {
@@ -109,14 +98,6 @@ function loadCss(): Promise<void> {
   });
   return cssP;
 }
-let indexP: Promise<void> | null = null;
-/** Loads the list of stations with a continuous model (stations3d/solid-index.js). */
-function ready(): Promise<void> {
-  if (!indexP) indexP = (window.STATION3D_SOLID_INDEX ? Promise.resolve() : loadScript('stations3d/solid-index.js'))
-    .catch((e) => { indexP = null; throw e; });
-  return indexP;
-}
-const has = (key: string) => !!(window.STATION3D_SOLID_INDEX && window.STATION3D_SOLID_INDEX[key]);
 let rendererP: Promise<SolidModule> | null = null;
 function loadRenderer(): Promise<SolidModule> {
   // three.js and its addons through the import map in index.html (the renderer imports 'three')
@@ -125,9 +106,8 @@ function loadRenderer(): Promise<SolidModule> {
   return rendererP;
 }
 function loadStation(key: string): Promise<void> {
-  const need: Promise<void>[] = [];
+  const need: Promise<unknown>[] = [loadSolid(key)];
   if (!(window.STATION3D && window.STATION3D[key])) need.push(loadScript('stations3d/' + key + '.js'));
-  if (!(window.STATION3D_SOLID && window.STATION3D_SOLID[key])) need.push(ready().then(() => loadScript(window.STATION3D_SOLID_INDEX![key].file)));
   return Promise.all(need).then(() => {
     if (!(window.STATION3D && window.STATION3D[key]) || !(window.STATION3D_SOLID && window.STATION3D_SOLID[key])) throw new Error('No 3D model for ' + key);
   });

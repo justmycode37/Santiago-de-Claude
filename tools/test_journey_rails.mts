@@ -41,3 +41,15 @@ events.get('sourcedata')({ sourceId: 'base_v1.0.0', tile: tiles[2] }); flush();
 assert.equal(reads, 3, 'only the additional coverage is decoded');
 assert.equal(writes, 2, 'new coverage with the same tunnel parts leaves the route source alone');
 console.log('Journey tunnel refresh passed during continuous follow and after settling.');
+
+const { stationPieces } = await import(new URL('route-stations.ts', app).href);
+const points = [[0,0,0],[8,0,-1],[40,0,-1],[48,0,0]];
+const segments = ['stairs','walk','stairs'].map((kind,i) => ({ kind, from: i, to: i+1 }));
+const pieces = stationPieces([7,47], { points, steps: segments }, (level: number) => level*5);
+const paths = pieces.filter((piece: { properties: { surface: string } }) => piece.properties.surface === 'path');
+assert.equal(paths[0].properties.metres, .4, 'level landing covers the first 10% of the 8 m stair');
+assert.equal(paths[0].properties.top, 5.14, 'landing retains the full modelled rise');
+assert.ok(paths[0].properties.top > paths[1].properties.top);
+assert.ok(paths.at(-1).properties.top > paths.at(-2).properties.top);
+assert.ok(paths[0].properties.metres < paths.at(-1).properties.metres);
+console.log('Station ribbon follows the descent and climb in travel order.');

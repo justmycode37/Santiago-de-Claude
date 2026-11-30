@@ -410,7 +410,7 @@ function showStill(pts: LngLat[]) {
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   onFollowVehicle((v) => followVehicle(v));
-  // dragging the map with one finger (or the mouse) stops following; a pinch, a turn or the wheel only waits
+  // dragging the map with one finger (or the mouse) stops following; a pinch or the wheel only waits
   const twoFingers = (e: { originalEvent?: Event }) => !!e.originalEvent && 'touches' in e.originalEvent && (e.originalEvent as TouchEvent).touches.length > 1;
   map.on('dragstart', (e) => {
     if (!cur || !e.originalEvent) return;
@@ -419,7 +419,7 @@ export function start() {
   });
   const wait = (e: { originalEvent?: Event }) => { if (cur && e.originalEvent) cam.gesture = true; };
   map.on('zoomstart', wait);
-  map.on('rotatestart', wait);
+  map.on('rotatestart', e => { if (cur && e.originalEvent) stopFollowing(); });
   map.on('pitchstart', wait);
   map.on('moveend', () => { if (cam.gesture) { cam.gesture = false; cam.nextAt = 0; } });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && cur) { cam.nextAt = 0; cam.last = null; startedAt = performance.now(); } });
