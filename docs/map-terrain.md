@@ -67,8 +67,15 @@ map in pale blue light.
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
      station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
      larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
-     (`shellMesh`). The faces are glass. The outline follows the roof's height, traced from its footprint on a grid
-     (the mesh's own edges are facets and cracks), and the ridges of sloping roofs are drawn.
+     (`shellMesh`). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
+     it:
+     - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
+     - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
+
+     The meshes are loose triangle soups with each face given twice, once per side (each face counts once). So for
+     each open edge, the tool looks just past it in its own plane: if the surface carries on in the same plane it is a
+     seam, not an edge. Folds gentler than 20° (a curved roof's facets) aren't edges. A roof is a thin slab, so of two
+     parallel edges closer than 0.5 m only one is drawn. Fine edges under 1 m are left out.
   2. **The station's data**: its buildings as glass volumes, with a strong outline round their top and foot and finer
      lines at their sharpest corners. Canopies become a glass roof with its edge, including the cadastral survey's
      canopies at the modelled stations. A modelled station's shell also contains its neighbours, so only buildings
@@ -88,7 +95,8 @@ map in pale blue light.
   - **Columns:** the columns that carry the halls and decks, from the cadastral survey (modelled stations).
 - **Glass ground:** over floors under ground, the ground is frosted (white on the light map, blue-grey on the dark
   one), following their shape with an 8 m soft edge.
-- **Which stations:** the four train stations nearest the middle of the map. The ten modelled stations use
+- **Which stations:** the four train stations nearest the middle of the map, counting a station within 600 m past the
+  edge of the view (a big station reaches that far round its middle, so zoomed in on one end it is still drawn). The ten modelled stations use
   `stations3d/<key>.solid.js` with their model, and every other station uses its generated layout
   (`stations3d/layouts/`).
 

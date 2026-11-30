@@ -117,9 +117,14 @@ const VEIL_SOFT = 8, VEIL_CELLS = 24000;
 const ROOF = 0.7;
 /** A building's corner is drawn where its outline turns more than CORNER, at most MAX_CORNERS of them. */
 const CORNER = 30 * Math.PI / 180, MAX_CORNERS = 14;
-/** A real roof's ridge: where two of its roof faces (facing up more than SLOPED) fold more than RIDGE; at least
- *  MIN_RIDGE (m) long (a curved roof's facets fold less). */
-const SLOPED = 0.3, RIDGE = Math.cos(20 * Math.PI / 180), MIN_RIDGE = 3;
+/** A real roof's edges: faces facing up more than SLOPED are roof; two faces that fold less than FOLD are one
+ *  surface (a curved roof's facets); edges shorter than MIN_EDGE (m), fine ones shorter than MIN_FINE, are noise; corners
+ *  closer than WELD (m) are one. */
+/** Two parallel edges of a real roof closer than this (m) are one (the top and underside of a roof slab). */
+const TWIN = 0.5;
+/** How far (m) past an open edge the surface is looked for. */
+const PROBE = 0.15;
+const SLOPED = 0.3, FOLD = Math.cos(20 * Math.PI / 180), MIN_EDGE = 0.3, MIN_FINE = 1, WELD = 0.05;
 
 // ---------------------------------------------------------------- stations
 
@@ -248,95 +253,144 @@ function meshOverlap(m: StationShellMesh, rings: XY[][]): number {
   return k ? inside / k : 0;
 }
 
-/** A real roof or wall mesh: its faces as glass, and one clean line round its roof: its footprint traced on a grid
- *  (the mesh's own edges are facets and cracks), each point at the height of the roof there. */
+/** A real roof or wall mesh, drawn as the building is designed: its faces as glass, and every edge that shapes it,
+ *  as the mesh has them: eaves and gables (where a roof meets a wall, or ends) strong; ridges, hips, valleys, dormers
+ *  and the corners of the walls finer. A mesh's own pieces are not all joined (swissBUILDINGS3D's are not watertight):
+ *  an open edge is drawn unless it lies in the plane of a face next to it (a seam in the middle of a flat roof or wall),
+ *  and a fold gentler than FOLD (the facets of a curved roof) is not an edge. Its foot is the map's. Returns its
+ *  footprint (traced on a grid, so that other sources' buildings under it are left out). */
 function realShell(m: StationShellMesh, b: MeshBuilder): XY[][] {
   const p = m.positions, idx = m.indices;
   const at = (i: number) => [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+  // corners that are the same point (to WELD) are one
+  const ids = new Map<string, number>(), first: number[] = [];
+  const id = (i: number) => {
+    const k = Math.round(p[i * 3] / WELD) + ',' + Math.round(p[i * 3 + 1] / WELD) + ',' + Math.round(p[i * 3 + 2] / WELD);
+    let v = ids.get(k);
+    if (v == null) { v = first.length; ids.set(k, v); first.push(i); }
+    return v;
+  };
+  const edges = new Map<string, { a: number; b: number; normals: number[][]; third: number[] }>();
+  const tris: { A: number[]; B: number[]; C: number[]; n: number[] }[] = [];
   const flatPts: XY[] = [];
   for (let i = 0; i < p.length; i += 3) flatPts.push([p[i], p[i + 1]]);
   const [x0, y0, x1, y1] = bounds(flatPts, 3);
   const cell = Math.max(0.75, Math.sqrt((x1 - x0) * (y1 - y0) / 60000));
   const nx = Math.ceil((x1 - x0) / cell), ny = Math.ceil((y1 - y0) / cell);
-  const cover = new Float32Array(nx * ny), top = new Float32Array(nx * ny).fill(-Infinity);
-  // the roof's ridges: edges where two sloping roof faces fold (corners that are the same point are one: by their cm)
-  const ids = new Map<string, number>(), first: number[] = [];
-  const id = (i: number) => {
-    const k = Math.round(p[i * 3] * 100) + ',' + Math.round(p[i * 3 + 1] * 100) + ',' + Math.round(p[i * 3 + 2] * 100);
-    let v = ids.get(k);
-    if (v == null) { v = first.length; ids.set(k, v); first.push(i); }
-    return v;
-  };
-  const roofEdges = new Map<string, { a: number; b: number; normals: number[][] }>();
+  const cover = new Float32Array(nx * ny);
   for (let t = 0; t + 2 < idx.length; t += 3) {
     const [A, B, C] = [at(idx[t]), at(idx[t + 1]), at(idx[t + 2])];
     const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
-    const nz = u[0] * w[1] - u[1] * w[0], len = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], nz);
+    const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    const len = Math.hypot(n[0], n[1], n[2]);
     if (len < 1e-6) continue;
-    b.tri(A, B, C, Math.abs(nz / len) > ROOF ? KIND.roof : KIND.wall);
-    if (Math.abs(nz / len) > SLOPED) {
-      const normal = [(u[1] * w[2] - u[2] * w[1]) / len, (u[2] * w[0] - u[0] * w[2]) / len, nz / len];
-      const c = [idx[t], idx[t + 1], idx[t + 2]].map(id);
-      for (let e = 0; e < 3; e++) {
-        const x = Math.min(c[e], c[(e + 1) % 3]), y = Math.max(c[e], c[(e + 1) % 3]);
-        if (x === y) continue;
-        const edge = roofEdges.get(x + ':' + y);
-        if (edge) edge.normals.push(normal); else roofEdges.set(x + ':' + y, { a: x, b: y, normals: [normal] });
-      }
+    const normal = n.map((x) => x / len);
+    b.tri(A, B, C, Math.abs(normal[2]) > ROOF ? KIND.roof : KIND.wall);
+    tris.push({ A, B, C, n: normal });
+    const c = [idx[t], idx[t + 1], idx[t + 2]].map(id), corner = [A, B, C];
+    for (let e = 0; e < 3; e++) {
+      const x = Math.min(c[e], c[(e + 1) % 3]), y = Math.max(c[e], c[(e + 1) % 3]);
+      if (x === y) continue;
+      const edge = edges.get(x + ':' + y);
+      // (a face given twice, once for each side, counts once)
+      if (!edge) edges.set(x + ':' + y, { a: x, b: y, normals: [normal], third: corner[(e + 2) % 3] });
+      else if (!edge.normals.some((m) => Math.abs(m[0] * normal[0] + m[1] * normal[1] + m[2] * normal[2]) > 0.9999)) edge.normals.push(normal);
     }
-    if (Math.abs(nz) < 1e-9) continue; // a wall seen from above is a line: the roofs next to it fill its cells
-    // the cells whose middle the triangle covers, seen from above, and the roof's height there
+    // its footprint: the cells whose middle the triangle covers, seen from above
+    if (Math.abs(n[2]) < 1e-9) continue;
     const i0 = Math.max(0, Math.floor((Math.min(A[0], B[0], C[0]) - x0) / cell)), i1 = Math.min(nx - 1, Math.ceil((Math.max(A[0], B[0], C[0]) - x0) / cell));
     const j0 = Math.max(0, Math.floor((Math.min(A[1], B[1], C[1]) - y0) / cell)), j1 = Math.min(ny - 1, Math.ceil((Math.max(A[1], B[1], C[1]) - y0) / cell));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const x = x0 + (i + 0.5) * cell - A[0], y = y0 + (j + 0.5) * cell - A[1];
-      const s1 = (x * w[1] - y * w[0]) / nz, s2 = (u[0] * y - u[1] * x) / nz;
-      if (s1 < -1e-9 || s2 < -1e-9 || s1 + s2 > 1 + 1e-9) continue;
-      const k = j * nx + i;
-      cover[k] = 1;
-      top[k] = Math.max(top[k], A[2] + s1 * u[2] + s2 * w[2]);
+      const s1 = (x * w[1] - y * w[0]) / n[2], s2 = (u[0] * y - u[1] * x) / n[2];
+      if (s1 >= -1e-9 && s2 >= -1e-9 && s1 + s2 <= 1 + 1e-9) cover[j * nx + i] = 1;
     }
   }
-  // (one blur closes the cracks between faces)
-  const grid = boxBlur(boxBlur(cover, nx, ny, 1, true), nx, ny, 1, false);
-  const height = (pt: XY) => { // the roof's height at the covered cell nearest a point
-    const ci = Math.round((pt[0] - x0) / cell - 0.5), cj = Math.round((pt[1] - y0) / cell - 0.5);
-    let best = -Infinity, bestD = Infinity;
-    for (let j = cj - 3; j <= cj + 3; j++) for (let i = ci - 3; i <= ci + 3; i++) {
-      if (i < 0 || j < 0 || i >= nx || j >= ny || top[j * nx + i] === -Infinity) continue;
-      const d = (i - ci) ** 2 + (j - cj) ** 2;
-      if (d < bestD || (d === bestD && top[j * nx + i] > best)) { bestD = d; best = top[j * nx + i]; }
+  // An open edge: the triangles by where they are, to look just past it (away from its own face, in its plane) for
+  // the surface going on: in the same plane it is a seam (not an edge); turning, a crease; nothing there, a border.
+  const cells = new Map<string, number[]>();
+  tris.forEach((t, i) => {
+    for (let x = Math.floor(Math.min(t.A[0], t.B[0], t.C[0]) / 4); x <= Math.floor(Math.max(t.A[0], t.B[0], t.C[0]) / 4); x++) {
+      for (let y = Math.floor(Math.min(t.A[1], t.B[1], t.C[1]) / 4); y <= Math.floor(Math.max(t.A[1], t.B[1], t.C[1]) / 4); y++) {
+        const k = x + ',' + y, list = cells.get(k);
+        if (list) list.push(i); else cells.set(k, [i]);
+      }
     }
-    return best;
+  });
+  const seam = (e: { a: number; b: number; normals: number[][]; third: number[] }) => {
+    const pa = at(first[e.a]), pb = at(first[e.b]), n = e.normals[0];
+    const d = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+    let out = [n[1] * d[2] - n[2] * d[1], n[2] * d[0] - n[0] * d[2], n[0] * d[1] - n[1] * d[0]]; // in the plane, across the edge
+    const ol = Math.hypot(out[0], out[1], out[2]) || 1;
+    out = out.map((v) => v / ol);
+    const mid = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (pa[2] + pb[2]) / 2];
+    if ((e.third[0] - mid[0]) * out[0] + (e.third[1] - mid[1]) * out[1] + (e.third[2] - mid[2]) * out[2] > 0) out = out.map((v) => -v);
+    // probe at a quarter and three quarters along it too: a long border may be met by several pieces
+    for (const f of [0.25, 0.5, 0.75]) {
+      const q = [pa[0] + d[0] * f + out[0] * PROBE, pa[1] + d[1] * f + out[1] * PROBE, pa[2] + d[2] * f + out[2] * PROBE];
+      for (const i of cells.get(Math.floor(q[0] / 4) + ',' + Math.floor(q[1] / 4)) ?? []) {
+        const t = tris[i];
+        if (Math.abs(t.n[0] * n[0] + t.n[1] * n[1] + t.n[2] * n[2]) < FOLD) continue;
+        if (onTriangle(q, t.A, t.B, t.C, t.n)) return true;
+      }
+    }
+    return false;
   };
-  const footprints: XY[][] = [];
-  for (const r of contours(grid, nx, ny, 0.5)) {
-    const ring = outline(r.map(([i, j]): XY => [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell]), Math.max(TRACED, cell * 1.3));
-    if (ring.length < 3 || Math.abs(area(ring)) < MIN_BUILDING) continue;
-    footprints.push(ring);
-    // round the roof at its height there; where the roof comes down to the street (the map's), the line stops
-    const pts = ring.map((q) => [q[0], q[1], height(q)]);
-    const up = pts.map((q) => q[2] > 0.6);
-    if (up.every(Boolean)) { b.path(pts, true, KIND.shell); continue; }
-    const start = up.indexOf(false);
-    let run: number[][] = [];
-    for (let i = 1; i <= pts.length; i++) {
-      const q = pts[(start + i) % pts.length];
-      if (q[2] > 0.6) run.push(q);
-      else { if (run.length > 1) b.path(run, false, KIND.shell); run = []; }
+  const strong: number[][][] = [], fine: number[][][] = [];
+  for (const e of edges.values()) {
+    const pa = at(first[e.a]), pb = at(first[e.b]);
+    if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) < MIN_EDGE) continue;
+    if (Math.abs(pa[2]) < 0.6 && Math.abs(pb[2]) < 0.6) continue; // its foot: the map has it
+    const up = e.normals.map((n) => Math.abs(n[2]) > SLOPED);
+    if (e.normals.length === 2) {
+      const [n1, n2] = e.normals;
+      if (Math.abs(n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]) >= FOLD) continue; // the same surface
+      (up[0] !== up[1] ? strong : fine).push([pa, pb]); // a roof meeting a wall: an eave; else a ridge, hip, valley, corner
+    } else if (e.normals.length === 1) {
+      if (seam(e)) continue;
+      (up[0] ? strong : fine).push([pa, pb]); // a roof's open edge is its eave or verge
+    } else strong.push([pa, pb]);
+  }
+  // A roof is a thin slab (its top, its underside, a narrow edge between): each of its edges comes twice, a few
+  // centimetres apart. One of them is drawn, and a fine edge along a strong one is not drawn at all.
+  const kept = new Map<string, number[][][]>();
+  const cellOf = (q: number[]) => Math.floor(q[0] / TWIN) + ',' + Math.floor(q[1] / TWIN) + ',' + Math.floor(q[2] / TWIN);
+  const twin = ([pa, pb]: number[][]) => {
+    const mid = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (pa[2] + pb[2]) / 2];
+    const d = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], dl = Math.hypot(d[0], d[1], d[2]);
+    const [cx, cy, cz] = cellOf(mid).split(',').map(Number);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) {
+      for (const [qa, qb] of kept.get(`${cx + i},${cy + j},${cz + k}`) ?? []) {
+        const e = [qb[0] - qa[0], qb[1] - qa[1], qb[2] - qa[2]], el = Math.hypot(e[0], e[1], e[2]);
+        if (Math.abs(d[0] * e[0] + d[1] * e[1] + d[2] * e[2]) / (dl * el) < 0.98) continue; // not parallel
+        const qm = [(qa[0] + qb[0]) / 2, (qa[1] + qb[1]) / 2, (qa[2] + qb[2]) / 2];
+        if (Math.hypot(mid[0] - qm[0], mid[1] - qm[1], mid[2] - qm[2]) < TWIN && Math.abs(dl - el) < Math.max(TWIN, 0.2 * el)) return true;
+      }
     }
-  }
-  // the ridges, each joined into one line where its edges meet
-  const ridges: number[][][] = [];
-  for (const { a, b: c, normals } of roofEdges.values()) {
-    if (normals.length !== 2) continue;
-    // (up or down: meshes are not consistently wound)
-    if (Math.abs(normals[0][0] * normals[1][0] + normals[0][1] * normals[1][1] + normals[0][2] * normals[1][2]) >= RIDGE) continue;
-    const pa = at(first[a]), pb = at(first[c]);
-    if (Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) >= MIN_RIDGE) ridges.push([pa, pb]);
-  }
-  for (const l of chain(ridges)) b.path(l, false, KIND.ridge);
-  return footprints;
+    const list = kept.get(cellOf(mid));
+    if (list) list.push([pa, pb]); else kept.set(cellOf(mid), [[pa, pb]]);
+    return false;
+  };
+  const long = ([pa, pb]: number[][]) => Math.hypot(pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]) >= MIN_FINE;
+  const strongOnce = strong.filter((e) => !twin(e)), fineOnce = fine.filter((e) => long(e) && !twin(e));
+  for (const l of chain(strongOnce)) b.path(l, false, KIND.shell);
+  for (const l of chain(fineOnce)) b.path(l, false, KIND.ridge);
+  // its footprint
+  const closed = boxBlur(boxBlur(cover, nx, ny, 1, true), nx, ny, 1, false);
+  return contours(closed, nx, ny, 0.5)
+    .map((r) => simplifyRing(r.map(([i, j]): XY => [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell]), Math.max(TRACED, cell * 1.3)))
+    .filter((r) => r.length >= 3 && Math.abs(area(r)) >= MIN_BUILDING);
+}
+
+/** Whether q lies on triangle ABC (normal n): within PROBE of its plane and inside its edges. */
+function onTriangle(q: number[], A: number[], B: number[], C: number[], n: number[]): boolean {
+  if (Math.abs((q[0] - A[0]) * n[0] + (q[1] - A[1]) * n[1] + (q[2] - A[2]) * n[2]) > PROBE) return false;
+  const side = (p: number[], r: number[]) => {
+    const u = [r[0] - p[0], r[1] - p[1], r[2] - p[2]], w = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    return (u[1] * w[2] - u[2] * w[1]) * n[0] + (u[2] * w[0] - u[0] * w[2]) * n[1] + (u[0] * w[1] - u[1] * w[0]) * n[2];
+  };
+  const s1 = side(A, B), s2 = side(B, C), s3 = side(C, A);
+  return (s1 >= 0 && s2 >= 0 && s3 >= 0) || (s1 <= 0 && s2 <= 0 && s3 <= 0);
 }
 
 /** An outline as drawn: simplified (its wobbles and the steps of a traced grid gone), then smooth: where it bends

@@ -98,6 +98,16 @@ console.log('a small station');
   const roofed = lineKinds(stationGhost(station(), { meshes: [gable] }).mesh);
   check((roofed.get(KIND.ridge) ?? 0) === 1, `a real roof's ridge (${roofed.get(KIND.ridge)})`);
   check((roofed.get(KIND.shell) ?? 0) >= 4, 'and its outline round it');
+  // a flat roof 10 m up in two pieces that are not joined: one large triangle against two small ones along its long side
+  const split = { kind: 'building' as const, positions: [0, 0, 10, 20, 0, 10, 20, 20, 10, 0, 20, 10, 10, 10, 10],
+    indices: [0, 1, 2, 0, 2, 3, 0, 4, 1] };
+  const flatRoof = stationGhost(station(), { meshes: [split] }).mesh;
+  let diagonal = false;
+  for (let i = 0; i < flatRoof.lines.length; i += 13) {
+    const [ax, ay, bx, by] = [flatRoof.lines[i + 3], flatRoof.lines[i + 4], flatRoof.lines[i + 6], flatRoof.lines[i + 7]];
+    if (Math.abs(ax - ay) < 1e-6 && Math.abs(bx - by) < 1e-6 && ax !== bx) diagonal = true;
+  }
+  check(!diagonal, 'a seam across a flat roof (its pieces not joined) is not an edge');
   const flat = stationGhost(station({ slabs: [{ level: 0, z: 0, rings: [square(0, 0, 50)] }] })).mesh;
   check(!flat.lines.length && !flat.fills.length && !flat.veil.length, 'a station all at street level, without buildings: nothing');
 }

@@ -18,8 +18,9 @@ import { stationExtras, stationGhost, type GhostMesh, type MapBuilding } from '.
 const SHOWN = 4;
 /** Stations kept made, for when the map comes back to them. */
 const KEPT = 12;
-/** How far from the middle of the map a station may be to be drawn (m), at most. */
-const REACH = 3000;
+/** How far from the middle of the map a station may be to be drawn (m), at most; and how far a station reaches round
+ *  its middle (m, about: a big one's halls and platforms), so that zoomed in on its end it is still there. */
+const REACH = 3000, STATION_SIZE = 600;
 
 // ---- Which stations: every train station that has a model or a layout ----
 interface Station { key: string; ll: LngLat }
@@ -93,7 +94,7 @@ function update() {
   const reach = Math.min(REACH, Math.hypot((b.getEast() - b.getWest()) * kx, (b.getNorth() - b.getSouth()) * ky) / 2);
   const near = all
     .map((s) => ({ s, d: Math.hypot((s.ll[0] - c.lng) * kx, (s.ll[1] - c.lat) * ky) }))
-    .filter((x) => x.d < reach)
+    .filter((x) => x.d < reach + STATION_SIZE)
     .sort((x, y) => x.d - y.d)
     .slice(0, SHOWN)
     .map((x) => x.s.key);
