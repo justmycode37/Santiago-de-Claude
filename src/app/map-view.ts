@@ -8,7 +8,7 @@ import { currentTheme, onThemeChange, root, setTheme, themeMeta } from '../theme
 import { viewOptions, viewsBtn } from './menu.ts';
 import { showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms } from './platforms.ts';
-import { stationZoom, stationPitch, stationLayers } from './route-stations.ts';
+import { stationZoom, stationLayers } from './route-stations.ts';
 import { ROUTE_FC, routeLayers } from './journey-map.ts';
 import { restoreOverlays } from './overlays.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -62,16 +62,6 @@ export function setMapView(view: MapView): Promise<void> {
   });
 }
 
-const stationFilters = new Map<string, { flat: maplibregl.FilterSpecification; tilted: maplibregl.FilterSpecification }>();
-let pitched = false;
-function updateStationPitch() {
-  const next = map.getPitch() >= stationPitch;
-  if (next === pitched || !map.getLayer('station-route-ribbon')) return;
-  pitched = next;
-  for (const [id, filters] of stationFilters) map.setFilter(id, next ? filters.tilted : filters.flat);
-  map.setLayoutProperty('station-route-ribbon', 'visibility', next ? 'visible' : 'none');
-}
-
 /** Gives the map its style again (the add-ons' overlays came or went). */
 export const restyle = (): void => applyMapTheme(true);
 function applyMapTheme(diff: boolean) {
@@ -87,19 +77,12 @@ function applyMapTheme(diff: boolean) {
     try { Object.assign(style.sources, o.sources ? o.sources() : {}); } catch (e) { console.error(e); }
   }
   const route = routeLayers(theme);
-  const station = mapView === 'map' ? stationLayers(theme) : [];
-  stationFilters.clear();
-  pitched = map.getPitch() >= stationPitch;
-  if (station.length) {
-    for (const layer of [...route.below, ...route.above]) {
-      if (!('filter' in layer) || !layer.filter || !/^route-(walk|depth)/.test(layer.id)) continue;
-      const flat = layer.filter;
-      const tilted: maplibregl.FilterSpecification = ['all', flat as maplibregl.ExpressionSpecification,
+  const station = stationLayers(theme);
+  for (const layer of [...route.below, ...route.above]) {
+    if ('filter' in layer && layer.filter && /^route-(walk|depth)/.test(layer.id)) {
+      layer.filter = ['all', layer.filter as maplibregl.ExpressionSpecification,
         ['any', ['!', ['has', 'indoorRibbon']], ['<', ['zoom'], stationZoom]]];
-      stationFilters.set(layer.id, { flat, tilted });
-      layer.filter = pitched ? tilted : flat;
     }
-    station[0].layout = { visibility: pitched ? 'visible' : 'none' };
   }
   const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...station, ...route.below);
@@ -111,7 +94,6 @@ function applyMapTheme(diff: boolean) {
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
-  map.on('pitch', updateStationPitch);
   onThemeChange(() => applyMapTheme(true)); // a new theme from Settings or the system: the map's style follows
   showView();
   // The normal style, also when the map opens in satellite view (for switching to it later)
