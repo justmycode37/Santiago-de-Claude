@@ -6,7 +6,6 @@
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
 import { drawVehiclePlatform } from './vehicle-platform.ts';
-import { passengerKey, passengerPlace, setPassengerEngineLookup } from './passenger.ts';
 import { map } from './map.ts';
 import { platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
@@ -532,15 +531,8 @@ function paint() {
   focusDrawn = null;
   try {
     layout.step(vehList, tNow, now, near);
-    // Layout queues and cuts this body in exactly the same pass as the other vehicles.
-    // Restore the engine state afterwards: the next live estimate is independent of the phone.
-    const key = passengerKey(), engine = key && layout.shown.get(key);
-    const p = engine && passengerPlace(key!, Date.now(), engine);
-    if (engine && p) layout.shown.set(key!, { ...engine, rec: { ...engine.rec, ...p.rec, hopSpan: undefined },
-      f: p.f, ll: p.ll, prev: null, v: p.speed });
     drawnTrips = drawn;
-    try { paintVehicles(ctx, zoom, now, project); }
-    finally { if (engine && p) layout.shown.set(key!, engine); }
+    paintVehicles(ctx, zoom, now, project);
   } finally { if (KANTE_LIVE.layBudget(Infinity)) layLater(); }
   if (focusKey) {
     // where it is drawn (its body's middle; held back behind the one in front, that is not where it is shown going)
@@ -835,7 +827,6 @@ export function splitPlatform(p: string | null | undefined): PlatformParts {
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
-  setPassengerEngineLookup(key => drawnTrips.has(key) ? layout.shown.get(key) : undefined);
   platformsReady.then(() => { boardingPointsReady = true; });
   KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(platformDetail.tramMarks, ll, line));
   map.on('click', (e) => {

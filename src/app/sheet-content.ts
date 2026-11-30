@@ -14,7 +14,8 @@ import { fareRow } from './fare-quote.ts';
 import { focusDir, overview, shareJourney, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { fitJourney, goToStep, renderBar, renderJourney, retryJourney, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
-import { canOnboard, chosenOnboard, findOnboard, isOnboard, lineOf, onboardState, pickOnboard, resetOnboard } from './onboard.ts';
+import { canOnboard, chosenOnboard, findOnboard, isOnboard, lineOf, onboardState, pickOnboard, resetOnboard, walkingOnboard } from './onboard.ts';
+import type { OnboardPick } from './onboard.ts';
 import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import type { StopTime } from './journey-steps.ts';
 import { journey, sheet, tracking } from './state.ts';
@@ -204,21 +205,39 @@ function onboardCard(): HTMLElement | null {
   } else if (st.kind === 'busy') {
     card.append(h('div', 'ob-ask busy', icon(), h('span', 'ob-text', h('b', null, st.what === 'find' ? 'Finding your vehicle…' : 'Planning from on board…'))));
   } else if (st.kind === 'pick') {
-    // the same line the same way twice (one behind the other): the next stop tells them apart, as their displays do
-    card.append(h('div', 'ob-q', h('b', null, 'Which one are you on?'), kBtn('ob-x', 'None of these', resetOnboard, kIcon('close', 16))),
-      h('ul', 'ob-picks', st.picks.map((p) => h('li', null, kBtn('ob-pick', null, () => pickOnboard(p),
-        kBadge(lineOf(p.trip)), h('span', 'ob-head trunc', p.trip.headsign),
-        p.next ? h('small', 'ob-next trunc', `Next: ${p.next}`) : null, kIcon('right', 16, 'ob-go'))))));
+    // the vehicles near you, the likeliest first (the same line the same way twice: the next stop tells them apart, as
+    // their displays do), and "I'm walking": first when GPS says you walk
+    const walk = walkRow();
+    const rows = st.picks.map((p) => h('li', null, kBtn('ob-pick', null, () => pickOnboard(p), kBadge(lineOf(p.trip)),
+      h('span', 'ob-main', h('span', 'ob-head trunc', p.trip.headsign), h('small', 'ob-next trunc', pickDetail(p))),
+      kIcon('right', 16, 'ob-go'))));
+    card.append(h('div', 'ob-q', h('b', null, st.picks.length ? 'Which one are you on?' : 'No vehicle found around you'),
+      h('span', 'ob-acts', kBtn('ob-x', 'Look again', findOnboard, kIcon('refresh', 16)), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))),
+      h('ul', 'ob-picks', st.walkFirst ? [walk, ...rows] : [...rows, walk]));
   } else if (st.kind === 'fail') {
     const msg = st.why === 'gps' ? 'Waiting for your location' : st.why === 'down' ? (developerMode() ? 'The Kante engine isn’t answering' : 'Live vehicles unavailable right now')
-      : st.why === 'nothing' ? 'No vehicle found around you' : `No way on from ${st.line ? lineLabel(KANTE_LIVE.journeyLike(st.line)) : 'that vehicle'}`;
+      : `No way on from ${st.line ? lineLabel(KANTE_LIVE.journeyLike(st.line)) : 'that vehicle'}`;
     card.append(h('div', 'ob-q', h('span', null, msg),
-      h('span', 'ob-acts', kBtn('pill-btn small', null, findOnboard, kIcon('refresh', 16), 'Try again'), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))));
+      h('span', 'ob-acts', kBtn('pill-btn small', null, findOnboard, kIcon('refresh', 16), 'Try again'), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))),
+      ...(st.why !== 'noroute' ? [h('ul', 'ob-picks', walkRow())] : []));
   } else {
     card.classList.add('chosen');
     card.append(optionRow(st.conn, Date.now()), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
   return card;
+}
+// "I'm walking": not on a vehicle, back to the journeys from where you are
+function walkRow() {
+  return h('li', null, kBtn('ob-pick', null, walkingOnboard, h('span', 'ob-ic sm', kIcon('walk', 18)),
+    h('span', 'ob-main', h('span', 'ob-head trunc', 'I’m walking'), h('small', 'ob-next trunc', 'Not on a vehicle · journeys from here')),
+    kIcon('right', 16, 'ob-go')));
+}
+// Under a vehicle to pick: its next stop, how far it is from you, and which way it goes against yours (by GPS; else
+// whether it heads for your destination)
+function pickDetail(p: OnboardPick) {
+  const way = p.track ? 'moving with you' : p.turn != null ? (p.turn <= 45 ? 'your direction' : p.turn >= 135 ? 'opposite direction' : null)
+    : p.toward != null ? (p.toward ? 'towards your destination' : 'away from your destination') : null;
+  return [p.next ? `Next: ${p.next}` : null, p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
 }
 // Open a journey as a row tapped in the list does (onboard.ts: the journey from on board)
 export function openJourney(conn: Journey) { openOption(conn); }

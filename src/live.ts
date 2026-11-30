@@ -35,7 +35,7 @@ export type KanteVehicleHop = Pick<KanteVehicle, 'from' | 'to' | 'dep' | 'arr'> 
   & { line?: Partial<KanteLine> }
   & { frac?: number | null; t?: number | null }
   /** Driven on onto its onward hop by the page (hopAt): it goes on after this hop, though the next one is not known yet. */
-  & { goesOn?: boolean; passengerCentre?: boolean };
+  & { goesOn?: boolean };
 /** A vehicle of /api/vehicles, as far as it tells whether it has left a stop; `info`: its liveInfoOf(), when already worked out. */
 export type KanteVehicleSeen = Partial<Pick<KanteVehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: KanteLiveInfo | null };
 /** late: the walk is longer than the time left; tight: under three minutes to spare. */
@@ -392,7 +392,7 @@ function cabMark(v: KanteVehicleHop, quay: LngLat) {
   return mark && distKm(mark, quay) <= .005 ? mark : null;
 }
 function stopInset(v: KanteVehicleHop, f: number, lenM: number) {
-  if (!lenM || !stopMark || v.line?.mode !== 'tram' || v.passengerCentre) return 0;
+  if (!lenM || !stopMark || v.line?.mode !== 'tram') return 0;
   if (standingAt(v)) return cabMark(v, v.to) ? lenM / 2 : 0;
   const length = wayLenM(v), d0 = f * length, d1 = (1 - f) * length;
   const weight = (d: number) => (1 + Math.cos(Math.PI * d / 100)) / 2;

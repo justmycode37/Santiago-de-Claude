@@ -3,7 +3,6 @@
 // stop times; you are followed by GPS, snapped onto the trip's line. Without GPS, the live times place you.
 import { developerMode } from '../dev-mode.ts';
 import * as maplibregl from 'maplibre-gl';
-import { passengerPlace } from './passenger.ts';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, userAccuracy, userLngLat, userMarker } from './location.ts';
@@ -528,17 +527,8 @@ function pointOnLine(cs: LngLat[], km: number): LngLat | null {
   const l = cum[hi] - cum[lo], t = l > 0 ? (km - cum[lo]) / l : 0, a = cs[lo], b = cs[hi];
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
-function ridePassenger(st: JourneyRideStep) {
-  for (const l of st.s.legs) {
-    const p = passengerPlace(l.tripId + '|' + l.serviceDate);
-    if (p) return p;
-  }
-  return null;
-}
 let vehDrawnKm = NaN;
 function placeVehMarker(st: JourneyRideStep, km: number) {
-  const passenger = ridePassenger(st);
-  if (passenger) { vehDrawnKm = NaN; vehMarker.setLngLat(passenger.ll); return; }
   if (Math.abs(km - vehDrawnKm) < 0.0005 && vehMarker._map) return; // under half a metre: as it is
   vehDrawnKm = km;
   vehMarker.setLngLat(pointOnLine(st.path, km)!);
@@ -559,8 +549,7 @@ export function updateNowMarker() {
   // once GPS shows you on board, your blue dot is the vehicle
   // (the live layer draws the ride's vehicle itself where it has it: live-vehicles.ts)
   const drawn = !!ride && ride.s.legs.some((l) => vehShowsTrip(l.tripId, l.serviceDate));
-  const passenger = ride && !drawn ? ridePassenger(ride) : null;
-  const v = ride && !drawn && (passenger || !(gps && journey.steps[tracking.track!.i] === ride && !tracking.track!.missed)) ? vehicleState(ride, now) : null;
+  const v = ride && !drawn && !(gps && journey.steps[tracking.track!.i] === ride && !tracking.track!.missed) ? vehicleState(ride, now) : null;
   if (v && ride!.path.length > 1) {
     const j = ride!.s.line, key = lineLabel(j) + '|' + j.category;
     if (vehEl.dataset.key !== key) {
@@ -569,7 +558,7 @@ export function updateNowMarker() {
       vehEl.appendChild(document.createTextNode(lineLabel(j)));
       lineVars(vehEl, j);
     }
-    const how = passenger?.recent ? { text: developerMode() ? "Placed along its way from your location" : "", dim: false } : vehicleHonesty(ride!, v, now);
+    const how = vehicleHonesty(ride!, v, now);
     vehEl.title = how.text;
     vehEl.setAttribute('aria-label', `${MODE_NAME[modeOf(j.category)] || 'Vehicle'} ${lineLabel(j)}${how.text ? `: ${how.text}` : ''}`);
     vehEl.classList.toggle('dim', how.dim);
