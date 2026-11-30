@@ -2,7 +2,7 @@
 //      15 s. Once a journey's route is chosen, only the vehicles of its rides, at any zoom, whether Settings has them on
 //      or not (the one coming to your stop too). Not while the page is hidden.
 //      Drawn on a canvas over the map, every frame, in the map's frame when it draws one (paintLoop()): below zoom 15
-//      each as a pictogram, from zoom 15 as itself. Where each is: src/live-layout.ts (the same code the replay
+//      each as a pictogram, from zoom 15 as itself; tilted, in 3D on the land, and under it in a tunnel (vehicle-3d.ts). Where each is: src/live-layout.ts (the same code the replay
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
 import { drawVehiclePlatform } from './vehicle-platform.ts';
@@ -24,6 +24,7 @@ import { SETTINGS } from '../settings.ts';
 import type { KanteJourneyLike, KanteShownVehicle } from '../live.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import type { LineLike, LineMode } from './journey-steps.ts';
+import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map
 
@@ -529,6 +530,7 @@ function paint() {
   labelsLeft = 3;
   const project = projector(), near = (p: LngLat) => { const q = project(p); return q.x > -cssW && q.y > -cssH && q.x < 2 * cssW && q.y < 2 * cssH; };
   focusDrawn = null;
+  layout.depths = !!view3D(); // (where each carriage is in a tunnel: only drawn tilted)
   try {
     layout.step(vehList, tNow, now, near);
     drawnTrips = drawn;
@@ -552,11 +554,22 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   if (zoom < BODY_MIN_ZOOM) {
     // the pictograms, as large as the map's symbols were (from 0.62 at zoom 14 to 0.8 at 16, exponentially)
     const size = Math.max(0.5, 0.62 + (0.8 - 0.62) * (1.5 ** (zoom - VEH_MIN_ZOOM) - 1) / (1.5 ** 2 - 1));
+    const v3 = view3D();
     vehList.forEach((v, i) => {
       const s = layout.shown.get(vehKey(v));
       if (!s) return;
-      const q = project(s.ll), p = propsOf(v), img = spriteImage(dark ? p.iconD : p.icon);
-      if (!img || q.x < -pad || q.y < -pad || q.x > cssW + pad || q.y > cssH + pad) return;
+      let q = project(s.ll);
+      const p = propsOf(v), img = spriteImage(dark ? p.iconD : p.icon);
+      // (on the land first, with room round the screen: under it, it is drawn a little lower)
+      if (!img || q.x < -3 * pad || q.y < -3 * pad || q.x > cssW + 3 * pad || q.y > cssH + 3 * pad) return;
+      // tilted, in a tunnel: where it is under the land (as from zoom 15; where the map has its way's tracks), not on
+      // top of it
+      if (v3) {
+        const spot = KANTE_LIVE.bodyDepths(s.rec, s.f, 0, s.prev, 0, [0])[0];
+        const under = spot && project3D(v3, s.ll, wayHeight(v3, s.ll, spot));
+        if (under) q = under;
+      }
+      if (q.x < -pad || q.y < -pad || q.x > cssW + pad || q.y > cssH + pad) return;
       const w = (img.img.width / img.ratio) * size, hh = (img.img.height / img.ratio) * size;
       ctx.globalAlpha = aside(vehKey(v)) ? 0.3 : old || !p.live ? 0.45 : 1;
       ctx.drawImage(img.img, q.x - w / 2, q.y - hh / 2, w, hh);
@@ -585,6 +598,10 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   const labels: { v: LiveVehicle; x: number; y: number; dim: boolean }[] = [];
   ctx.lineJoin = 'round';
   const journeyKeys = zoom >= 17 ? journeyTrips() : null;
+  // tilted: the carriages as bodies on the land, all drawn at once after (the furthest first), with the rings round
+  // the one followed over them
+  const v3 = view3D(), boxes: { b: Body; look: CarLook; alpha: number }[] = [], rings: [Pt, number, string][] = [];
+  const glass = dark ? '#9fc3ea' : '#1c2a3d';
   for (const P of layout.place(vehList, now, inView)) {
     const { v, s, make, i, k } = P;
     drawn.add(k);
@@ -594,11 +611,36 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
     const detail = zoom >= 17 && (focusKey ? k === focusKey : !!journeyKeys?.has(k));
     if (detail) drawVehiclePlatform(ctx, s, project, dark ? '#d4dce0' : '#3b4c53');
     let centre = project(s.ll);
+    let top = W / 2; // how far over its middle its badge goes
     if (!P.cars) {
       // its way not known: a disc where it is
       ctx.beginPath(); ctx.arc(centre.x, centre.y, W * 0.8, 0, Math.PI * 2);
       ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = shade(fill, 0.55); ctx.stroke();
       vehHits.push({ i, cars: [[centre, centre, W * 0.8]] });
+    } else if (v3) {
+      // as long, wide and high as it is (at least W px wide, as flat, and as much higher), its floor on its way
+      const widthM = Math.max(make.width, W / pxPerM), heightM = vehicleHeight(v, make) * Math.min(2, widthM / make.width);
+      const n = P.cars.length, alpha = ctx.globalAlpha, hits: [Pt, Pt, number][] = [], nose = noseOf(v, make), edge = shade(fill, 0.55);
+      let mid: Body | null = null;
+      P.cars.forEach(([p, q], j) => {
+        const look: CarLook = { fill, edge, glass, front: j === n - 1 ? nose : null, back: j === 0 && make.cabs === 2 ? nose : null };
+        const b = carBody(v3, p, q, wayHeight(v3, p, P.ends?.[2 * j]), wayHeight(v3, q, P.ends?.[2 * j + 1]), widthM, heightM, look, !!P.tunnel[j]);
+        if (!b) return;
+        boxes.push({ b, alpha, look });
+        hits.push(roofLine(b));
+        if (j === n >> 1) mid = b;
+      });
+      if (!hits.length) continue;
+      vehHits.push({ i, cars: hits });
+      const [a, b] = roofLine(mid ?? boxes[boxes.length - 1].b);
+      centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      top = 2;
+      if (k === focusKey) {
+        rings.push([centre, Math.max(16, W * 1.6), fill]);
+        // followed: where its middle carriage is on the map (not where the screen's point lies on the land)
+        const [p, q] = P.cars[n >> 1];
+        focusDrawn = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      }
     } else {
       const cars = P.cars.map(([p, q]) => [project(p), project(q)] as [Pt, Pt]);
       const j = cars.length >> 1;
@@ -608,14 +650,29 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       vehHits.push({ i, cars: cars.map(([p, q]) => [p, q, W / 2 + 2]) });
     }
     ctx.globalAlpha = 1;
-    if (k === focusKey) {
+    if (k === focusKey && !(v3 && P.cars)) {
       focusRing(ctx, centre, Math.max(16, W * 1.6), fill);
       if (P.cars) { const ll = map.unproject([centre.x, centre.y]); focusDrawn = [ll.lng, ll.lat]; }
     }
-    if (!aside(k)) labels.push({ v, x: centre.x, y: centre.y - W / 2, dim: old || !live });
+    if (!aside(k)) labels.push({ v, x: centre.x, y: centre.y - top, dim: old || !live });
   }
+  if (boxes.length) drawBodies(ctx, boxes, shade);
+  for (const [c, r, color] of rings) focusRing(ctx, c, r, color);
   // over them all: each one's badge, and where it goes from zoom 17
   for (const L of labels) drawBadge(ctx, L.v, L.x, L.y, zoom, dark, L.dim);
+}
+
+/** The nose at a cab: a train's long and streamlined, its windscreen raked well back; a tram's short; a bus's nearly
+ *  upright, its corners rounded. */
+const NOSES: Record<'train' | 'tram' | 'bus', Nose> = {
+  train: { len: 2.6, tipW: 0.7, tipTop: 0.45 },
+  tram: { len: 1.1, tipW: 0.8, tipTop: 0.72 },
+  bus: { len: 0.45, tipW: 0.9, tipTop: 0.9 },
+};
+const noseOf = (v: LiveVehicle, make: Make): Nose => NOSES[make.road ? 'bus' : v.line.mode === 'tram' ? 'tram' : 'train'];
+/** How high (m) a vehicle is: a bus about 3.1 m, a tram 3.4, a train 4.1 (its coaches; double-deckers are 4.6). */
+function vehicleHeight(v: LiveVehicle, make: Make): number {
+  return make.road ? 3.1 : v.line.mode === 'tram' ? 3.4 : 4.1;
 }
 
 // The vehicle followed: a ring round it in its own colour, over a pale disc (so it is found at a glance)

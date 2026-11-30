@@ -101,7 +101,8 @@ the honest wording of how a position was worked out, and the bounding boxes. Whe
 frame by frame, is `src/live-layout.ts` (its body as rigid carriages, kept behind the one in front without ever going
 back); buses are laid onto the roads the base map draws (`src/live-lines.ts`, from the base map's own tiles read by
 `src/vector-lines.ts`, in a worker: `src/app/lines-worker.ts`); vehicles on rails keep the engine's way, which runs on
-the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. Once a journey's route
+the drawn rails already, and are drawn dashed in a tunnel by the drawn track they are matched to. On the tilted map
+they stand on the land in 3D, and under it in a tunnel ([map-terrain.md](map-terrain.md#the-live-vehicles-in-3d-srcappvehicle-3dts)). Once a journey's route
 is chosen, the vehicles of its rides show at any zoom, whether Settings has live vehicles on or not.
 
 ### The vehicle you are riding
@@ -250,8 +251,8 @@ finger rests on the map and the map draws nothing, which used to freeze them.
 ## Which way you face, and the map following you
 
 From zoom 14, a train or tram in a tunnel keeps its line colour and casing, with the colour paler and dashed.
-The selected ride reads the rails in the base map's loaded transportation tiles, even with live vehicles switched
-off. A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
+The selected ride reads the rails in the base map's loaded transportation tiles (from zoom 11), even with live
+vehicles switched off. Tilted, its tunnels are drawn under the land ([map-terrain.md](map-terrain.md#a-journeys-rides-through-tunnels-srcappride-depthts)). A small arch marks where the matched track changes between surface and tunnel and the map joins the two.
 Where the map has no matching track the line stays solid.
 
 The blue dot's beam (`src/app/heading.ts`) shows which way the phone faces, from its compass (`src/compass.ts`) turned

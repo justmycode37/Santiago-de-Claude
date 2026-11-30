@@ -19,6 +19,8 @@ export interface Drawable {
   /** How much it shows at a zoom (0–1). */
   zoomFade: (zoom: number) => number;
   mesh: GhostMesh;
+  /** Colours of its own for some kinds (r, g, b 0–255, alpha 0–1): a ride's tunnel in its line's colour. */
+  tint?: [kind: number, color: Rgba][];
 }
 interface Held extends Drawable { gpu: Gpu | null; matrix: Float32Array; alpha: number }
 interface Gpu { vaos: WebGLVertexArrayObject[]; buffers: WebGLBuffer[]; lineBuf: WebGLBuffer; pointed: number[] }
@@ -47,7 +49,7 @@ const WALK_KINDS = [KIND.walk, KIND.walkUnder, KIND.walkCasing, KIND.walkArrow, 
 const SOFT = WIDTH.map((_, k) => (WALK_KINDS.includes(k as never) ? 0.6 : 1.4));
 /** The tilts (degrees) over which each kind fades in. */
 const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20], [24, 42], [18, 36], [26, 44], [3, 12], [3, 12], [3, 12], [3, 12], [3, 12]];
-type Rgba = [number, number, number, number];
+export type Rgba = [number, number, number, number];
 interface Look { above: Rgba[]; under: Rgba[]; veil: Rgba }
 const LOOKS: Record<'light' | 'dark', Look> = {
   // on the light map, black ink: near-black outlines, grey glass (lighter where it catches the light); what lies
@@ -324,7 +326,7 @@ function onScreen(m: Float32Array, box: number[]): number[] | 'all' | null {
 const FINE = new Set<number>([KIND.room, KIND.link, KIND.column]);
 const FINE_ZOOM = 16;
 // per frame, kept between frames (no garbage): each kind's strength, the local matrix, the drawables shown, their box
-const fades = new Float32Array(KINDS), widths = new Float32Array(KINDS);
+const fades = new Float32Array(KINDS), widths = new Float32Array(KINDS), tinted = new Float32Array(KINDS * 4);
 const local = new Float64Array(16);
 const shown: Held[] = [];
 const area = [-1, -1, 1, 1];
@@ -404,7 +406,11 @@ const layer: maplibregl.CustomLayerInterface = {
       g.useProgram(prog.p);
       g.uniformMatrix4fv(prog.u.u_matrix, false, d.matrix);
       g.uniform1f(prog.u.u_near, args.nearZ);
-      g.uniform4fv(prog.u.u_color, colors);
+      if (d.tint) {
+        tinted.set(colors);
+        for (const [k, [r, gr, b, a]] of d.tint) tinted.set([r / 255, gr / 255, b / 255, a], k * 4);
+        g.uniform4fv(prog.u.u_color, tinted);
+      } else g.uniform4fv(prog.u.u_color, colors);
       g.uniform1fv(prog.u.u_fade, fades);
       g.uniform1f(prog.u.u_alpha, d.alpha);
     };

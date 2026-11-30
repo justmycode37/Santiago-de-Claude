@@ -6,6 +6,7 @@
 // The helpers are plain functions without the DOM, so tools can test them with Node (module.exports).
 
 // ---------------------------------------------------------------- KANTE_LIVE (src/live.ts): live data, pure helpers
+import { tunnelSpot, type TunnelSpot } from './tunnel-depth.ts';
 
 /** A position moved on to another moment (KANTE_LIVE.advance). */
 export interface KanteAdvancedPosition extends Omit<KantePosition, 'dep' | 'arr'> {
@@ -464,12 +465,24 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
 /** Where a way on rails runs in a tunnel: per point (km along it), 1 in a tunnel; complete: every tile it crosses was there. */
 export type Tunneler = (pts: LngLat[], path: string) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
 let tunneler: Tunneler | null = null;
-const railTunnelLines = new Map<string, { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null>();
+type WayTunnels = { cum: ArrayLike<number>; tunnel: Uint8Array; pts: ArrayLike<LngLat> };
+const railTunnelLines = new Map<string, (WayTunnels & { complete: boolean }) | null>();
 const staleTunnels = new Set<string>(); // told without all the tiles they cross: told again, kept as they are meanwhile
 /** Sets (or, null, drops) how ways on rails are told to be in tunnels. */
 function setTunneler(f: Tunneler | null) { tunneler = f; railTunnelLines.clear(); staleTunnels.clear(); }
-function tunnelsOf(path: string, road: boolean): { cum: ArrayLike<number>; tunnel: Uint8Array } | null {
-  if (road) { const h = refinedLines.get(path); return h && h.tunnel ? { cum: h.cum, tunnel: h.tunnel } : null; }
+/** The points km `cum` along a way (the tunnel flags of a way on rails are for samples along it, not its points). */
+function pointsAt(raw: LngLat[], cum: ArrayLike<number>): LngLat[] {
+  const out: LngLat[] = [];
+  let k = 1, at = 0;
+  for (let i = 0; i < cum.length; i++) {
+    while (k < raw.length - 1 && at + distKm(raw[k - 1], raw[k]) < cum[i]) { at += distKm(raw[k - 1], raw[k]); k++; }
+    const a = raw[k - 1], b = raw[k] ?? a, len = distKm(a, b), t = len > 0 ? Math.min(1, Math.max(0, (cum[i] - at) / len)) : 0;
+    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+  }
+  return out;
+}
+function tunnelsOf(path: string, road: boolean): WayTunnels | null {
+  if (road) { const h = refinedLines.get(path); return h && h.tunnel ? { cum: h.cum, tunnel: h.tunnel, pts: h.pts } : null; }
   if (!tunneler) return null;
   let t = railTunnelLines.get(path);
   if (t === undefined || staleTunnels.has(path)) {
@@ -477,7 +490,7 @@ function tunnelsOf(path: string, road: boolean): { cum: ArrayLike<number>; tunne
     // being told again: as it was until then (none of its carriages comes up out of a tunnel for a moment)
     if (got === 'pending') return t || null;
     staleTunnels.delete(path);
-    t = got;
+    t = got && { ...got, pts: pointsAt(raw, got.cum) };
     if (railTunnelLines.size > 3000) railTunnelLines.clear();
     railTunnelLines.set(path, t);
   }
@@ -499,6 +512,23 @@ function bodyTunnels(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVeh
     let lo = 0, hi = t.cum.length - 1;
     while (lo < hi) { const mid = (lo + hi) >> 1; if (t.cum[mid] < km) lo = mid + 1; else hi = mid; }
     return t.tunnel[lo] === 1;
+  });
+}
+
+/**
+ * Per point of a vehicle placed as bodyAt() places it (`ms`, metres from the back of its body), where it is in a
+ * tunnel (tunnel-depth.ts tunnelSpot), or null out of one: for the tilted map, which draws a train in a tunnel at its
+ * depth. A tunnel that runs on past the hop's end has no mouth there (its height then comes from the ground over it).
+ */
+function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[]): (TunnelSpot | null)[] {
+  const b = bodyPlace(v, f, lenM, prev, backM), road = onRoad(v);
+  if (!b) return ms.map(() => null);
+  const total = lineEnd(b.h);
+  return ms.map((m) => {
+    let km = b.c - b.half + m / 1000, path = b.hs;
+    if (km < 0 && b.behind) { km += lineEnd(b.behind); path = b.bs; } else if (km > total && b.next) { km -= total; path = b.ns; }
+    const t = path ? tunnelsOf(path, road) : null;
+    return t && tunnelSpot(t.pts, t.cum, t.tunnel, km);
   });
 }
 
@@ -711,5 +741,5 @@ export const KANTE_LIVE = {
   /** The largest box the engine answers /api/vehicles for (its diagonal, km). */
   MAX_BBOX_KM, liveInfoOf, isLive, liveArr, liveDep, depMeasured, nextCall, advance, rideKm, liveText,
   /** Seconds until it leaves, seconds of walking left. */
-  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, isLaid, engineClock, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam, distKm,
+  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, bodyDepths, isLaid, engineClock, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam, distKm,
 };

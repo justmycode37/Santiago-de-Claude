@@ -1,8 +1,9 @@
-# The tilted map: terrain, glass stations and road tunnel icons
+# The tilted map: terrain, glass stations, vehicles in 3D and road tunnel icons
 
 Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers under way, the follow camera), it
-shows the land's real shape and the train stations as glass volumes. No other building stands up. Road tunnels have
-an icon at each end, flat or tilted.
+shows the land's real shape and the train stations as glass volumes. The live vehicles stand on the land as bodies,
+and go under it in tunnels, as a journey's rides do. No other building stands up. Road tunnels have an icon at each
+end, flat or tilted.
 
 ## Terrain and a fast tilt (`src/app/terrain.ts`, `src/app/area-cache.ts`)
 
@@ -193,11 +194,71 @@ lifts show as the line going down or up:
 - **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
   tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
 
+## How deep a tunnel runs (`src/tunnel-depth.ts`)
+
+The map's data says where a track is in a tunnel, not how deep. A tunnel's height along it (`tunnelProfile()`):
+
+- **No steeper than a railway climbs:** nowhere higher than the ground anywhere along it plus 4 % of the distance
+  from there (its envelope). Through a mountain it stays near the valley floors at its ends, straight through,
+  never following the land's shape.
+- **An even grade from end to end:** at a mouth (a portal) at the ground; at an end that is no known mouth (an
+  underground station at the end of a ride, or where the map's tiles end) as high as its envelope lets it.
+- **Under a city:** leaving a mouth it goes down to 12 m under that over 300 m, and keeps at least 8 m of ground
+  over it.
+
+`node tools/test_tunnel_depth.mts` checks it.
+
+## A journey's rides through tunnels (`src/app/ride-depth.ts`)
+
+Flat, a ride's stretch in a tunnel is dashed. Tilted, it is drawn in 3D at the tunnel's depth, in its line's colour
+in its edge, seen through the ground. The draped dashed line and its casing are put away while tilted, by their width
+only (`journey-map.ts tiltRoute`; the ride's casing has a layer of its own under ground for that).
+
+- **Which stretches:** the base map's rail tracks in its tiles, from **zoom 11** (swisstopo's tiles from zoom 11
+  mark tunnels; before, only from 14, so a tilted view of the Alps had none and the line ran over the mountains).
+  The coarser a tile, the further its lines lie from the tracks, so a ride is matched to them within 4 m at zoom 14,
+  8 m at 13, 15 m at 12 and 30 m at 11.
+- **One tunnel, not pieces:** a stretch by no drawn track between two stretches in a tunnel is in the tunnel too (a
+  coarse tile's line strays from the way; a long straight piece of the way is matched on its own).
+- **Mouths:** only where a drawn tunnel meets a drawn track out of it (as the portal icons); the ride's ends and the
+  edge of the map's tiles are no mouths.
+- Each stretch is a point every 40 m, drawn again when the ground at its ends changes (the terrain coming in).
+- The tracks are indexed by the cells along each piece of line, not all the cells of its box, which for a coarse
+  tile's straight piece kilometres long would be tens of thousands (`live-lines.ts DrawnLines`).
+
+## The live vehicles in 3D (`src/app/vehicle-3d.ts`)
+
+Flat, each vehicle is drawn as seen from above (`live-vehicles.ts`). Tilted (past 3°, from zoom 15), each carriage is
+a body standing on the land:
+
+- **Its size:** as long and wide as the vehicle; 3.1 m high for a bus, 3.4 for a tram, 4.1 for a train. Where the
+  flat map draws a vehicle wider than it is (to be seen), the body is as much higher, up to twice.
+- **Its shape:** not a box, but as it is built: a rounded cross-section (the sides drawn in a little towards the roof
+  and rounded into it, a band of windows along them) carried along each carriage, and at a cab a nose, narrower and
+  lower at its tip, so the windscreen is raked back: a train's 2.6 m long and streamlined, a tram's 1.1 m, a bus's
+  nearly upright. Coupled ends are plain. It is lit by where each part faces (the light from the north-west, above),
+  and outlined only round its shape, not along its panels.
+- **On the land:** its floor at the ground's height at its back and at its front, so it leans with a slope.
+- **In a tunnel:** at the tunnel's depth (as above, from the tunnel flags of its way, per carriage end), seen through
+  the ground, paler, its edges dashed. Below zoom 15 its pictogram is there too.
+- **How it is drawn:** on the same canvas as the flat vehicles, every frame, with MapLibre's own matrix from a point
+  and its height to the screen (the one `map.project()` uses): exactly where the map draws the land, and nothing
+  makes the map draw again. Only the faces that face the camera, the furthest carriages first, the faces of one
+  light in one fill. By its size on the screen: from 40 px long the fine cross-section (13 points), from 10 px a
+  coarse one (8), shorter a plain shape in its colour (a tilted view reaches the horizon, with many far off).
+- **Taps, badges, following:** a carriage's roof and sides are its tap area; its badge sits on its roof; the vehicle
+  followed is where its middle carriage is on the map.
+- **Cost:** 120 carriages (half far off, half mid-way) take about 0.6 ms a frame in headless Chromium (3.2 ms with
+  the CPU slowed 4×); a few elevation lookups per carriage (about a microsecond each); a tunnel's heights are kept per
+  run of its way and worked out again every 2 s.
+
+Not yet: bridges (a train on a viaduct is drawn on the ground under it), and the land hiding a vehicle behind a hill.
+
 ### Switching it off
 
 Settings › Map and display › **3D stations when tilted** (`stations3dMap`, on by default). Off, the tilted map draws
-no stations and the route as the flat map does: no walk at its floors' heights, no shift by depth, floor changes as
-icons only. The terrain and the road tunnel icons stay.
+no stations and the route as the flat map does: no walk at its floors' heights, no ride under the land, no shift by
+depth, floor changes as icons only. The terrain, the vehicles in 3D and the road tunnel icons stay.
 
 ## Road tunnel icons (`src/app/tunnel-icons.ts`, `tunnelPortals()`)
 
