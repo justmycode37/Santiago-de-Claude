@@ -7,6 +7,7 @@
 // a vehicle where it is (it waits until there is room, then moves up), never pulls it back.
 import { KANTE_LIVE } from './live.ts';
 import type { KanteShownVehicle, KanteVehicleHop } from './live.ts';
+import type { TunnelSpot } from './tunnel-depth.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
@@ -96,6 +97,9 @@ export interface Placed<V extends LayoutVehicle> {
   cars: [LngLat, LngLat][] | null;
   /** Per carriage: in a tunnel. */
   tunnel: boolean[];
+  /** Per carriage, at its back and its front (two each), where it is in a tunnel (null: out of one); null where no
+   *  carriage is in one. For the tilted map, which draws them at the tunnel's depth (tunnel-depth.ts). */
+  ends?: (TunnelSpot | null)[] | null;
 }
 
 const KY = 110540;
@@ -118,6 +122,8 @@ const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/sÂ²: how it slows down for the 
 
 /** The vehicles' layout: what is shown of each, kept from frame to frame. */
 export class VehicleLayout<V extends LayoutVehicle> {
+  /** Work out where each carriage end is in a tunnel (Placed.ends): only the tilted map draws them at its depth. */
+  depths = false;
   readonly shown = new Map<string, KanteShownVehicle<V>>();
   /** How far each is held back (m) and where it was (to tell how far it has gone since). */
   private held = new Map<string, { back: number; ll: LngLat; u: number; inset: number }>();
@@ -269,13 +275,14 @@ export class VehicleLayout<V extends LayoutVehicle> {
       const body = back > 0.01 ? KANTE_LIVE.bodyAt(P.s.rec, P.s.f, P.len, P.s.prev, back) : P.body;
       P.cars = body && body.length > 1 ? cut(body, P.make, P.len) : null;
       if (P.cars) {
-        const mids: number[] = [];
+        const mids: number[] = [], ends: number[] = [];
         let at = 0;
-        for (const pl of P.make.parts) { mids.push(at + pl / 2); at += pl + P.make.gap; }
+        for (const pl of P.make.parts) { mids.push(at + pl / 2); ends.push(at, at + pl); at += pl + P.make.gap; }
         P.tunnel = KANTE_LIVE.bodyTunnels(P.s.rec, P.s.f, P.len, P.s.prev, back, mids);
+        P.ends = this.depths && P.tunnel.some(Boolean) ? KANTE_LIVE.bodyDepths(P.s.rec, P.s.f, P.len, P.s.prev, back, ends) : null;
       }
     }
-    return out.filter((P) => !P.near).map(({ i, k, v, s, make, cars, tunnel }) => ({ i, k, v, s, make, cars, tunnel }));
+    return out.filter((P) => !P.near).map(({ i, k, v, s, make, cars, tunnel, ends }) => ({ i, k, v, s, make, cars, tunnel, ends }));
   }
 }
 

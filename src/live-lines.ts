@@ -45,11 +45,17 @@ export class DrawnLines {
         this.xy.push(a[0], a[1], b[0], b[1]);
         this.half.push(half);
         this.flags.push(fl);
-        for (let x = Math.floor(Math.min(a[0], b[0]) / CELL); x <= Math.floor(Math.max(a[0], b[0]) / CELL); x++)
-          for (let y = Math.floor(Math.min(a[1], b[1]) / CELL); y <= Math.floor(Math.max(a[1], b[1]) / CELL); y++) {
-            const key = cellKey(x, y), list = this.cells.get(key);
-            if (list) list.push(i); else this.cells.set(key, [i]);
-          }
+        // the cells along it, half a cell at a time (near() looks in those round a point too): not all of its box, which
+        // for a long straight piece of a coarser tile (a tunnel kilometres long) would be tens of thousands of cells
+        const steps = Math.max(1, Math.ceil((Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / CELL) * 2));
+        let last = NaN;
+        for (let s = 0; s <= steps; s++) {
+          const key = cellKey(Math.floor((a[0] + ((b[0] - a[0]) * s) / steps) / CELL), Math.floor((a[1] + ((b[1] - a[1]) * s) / steps) / CELL));
+          if (key === last) continue;
+          last = key;
+          const list = this.cells.get(key);
+          if (list) list.push(i); else this.cells.set(key, [i]);
+        }
       }
     }
   }
@@ -96,6 +102,8 @@ function distKm(a: LngLat, b: LngLat) {
 const STEP_M = 5; // a sample every 5 m along the way
 const SNAP_M = 6; // drawn roads further off than this are not the one it is on
 const RAIL_SNAP_M = 4; // …drawn rails (the engine's run within 1.3 m of them, nearly always)
+/** The longest stretch (km) by no drawn track between two in a tunnel that is taken to be in the tunnel too. */
+export const FILL_KM = 3;
 const MIN_COS = Math.cos((35 * Math.PI) / 180); // …nor one crossing it
 const NONE_COST = 10; // staying on the engine's way where a drawn road is near: only to stay on the road it is on
 const SWITCH = 2.5; // changing to another road (or off the drawn ones)
@@ -173,17 +181,19 @@ export function railPortals(tracks: TileLine[]): LngLat[] {
 
 /** The selected ride, in the loaded part of the base map. An unmatched sample can end the
  *  shading, but only a change between two matched tracks can put a portal on the map. */
-export function rideTunnelParts(path: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, box: number[], portals: LngLat[]) {
-  const parts: { coords: LngLat[]; under: boolean; portal: boolean }[] = [];
+export function rideTunnelParts(path: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, box: number[], portals: LngLat[], snapM = RAIL_SNAP_M) {
+  // (`unknown`: a part out of a tunnel only because none of it lies by a drawn track: none matched, or out of the
+  // tiles; journey-map.ts puts one between two parts in a tunnel into the tunnel)
+  const parts: { coords: LngLat[]; under: boolean; portal: boolean; unknown?: boolean }[] = [];
   if (!path.length) return parts;
-  let part = { coords: [path[0]], under: false, portal: false };
+  let part: (typeof parts)[number] = { coords: [path[0]], under: false, portal: false, unknown: true };
   const change = (at: LngLat, under: boolean, portal: boolean) => {
     if (part.under === under) return;
     const start = part.coords[0];
     if (part.coords.length > 1 || start[0] !== at[0] || start[1] !== at[1]) {
       part.coords.push(at); parts.push(part);
     }
-    part = { coords: [at], under, portal };
+    part = under ? { coords: [at], under, portal } : { coords: [at], under, portal, unknown: true };
   };
   const inView = (a: LngLat, b: LngLat) => Math.max(a[0], b[0]) >= box[0] && Math.min(a[0], b[0]) <= box[2]
     && Math.max(a[1], b[1]) >= box[1] && Math.min(a[1], b[1]) <= box[3];
@@ -191,28 +201,42 @@ export function rideTunnelParts(path: LngLat[], lines: Pick<DrawnLines, 'covers'
     if (!inView(path[i - 1], path[i])) { change(path[i - 1], false, false); part.coords.push(path[i++]); continue; }
     const first = i - 1;
     while (i < path.length && inView(path[i - 1], path[i])) i++;
-    const { pts, cand, pick } = match(path.slice(first, i), lines, true);
+    const { pts, cand, pick } = match(path.slice(first, i), lines, true, snapM);
+    // samples by no drawn track (none near, or only tunnels) between two in a tunnel, for up to FILL_KM, are in it
+    // too: a coarser tile's line (zoom 11–13, for a tilted view from afar) strays from the way, and a tunnel cut in two
+    // would come up to the land in between. Not where a track out of a tunnel is near: that is a stretch out of it
+    const flags = pts.map((_, j) => cand[j][pick[j]]?.tunnel);
+    const open = (j: number) => flags[j] == null && !cand[j].some((c) => !c.tunnel);
+    for (let j = 1; j < flags.length; j++) {
+      if (!open(j)) continue;
+      let e = j;
+      while (e < flags.length && open(e)) e++;
+      if (e < flags.length && flags[j - 1] && flags[e] && (e - j) * STEP_M <= FILL_KM * 1000) flags.fill(true, j, e);
+      j = e;
+    }
     let previous: boolean | undefined;
     let vertex = first;
     for (let j = 0; j < pts.length; j++) {
-      const flag = cand[j][pick[j]]?.tunnel, q = pts[j];
+      const flag = flags[j], q = pts[j];
       if (part.under !== !!flag) {
         const a = j ? pts[j - 1] : q;
         const at: LngLat = [(a[0] + q[0]) / 2, (a[1] + q[1]) / 2];
         change(at, !!flag, previous != null && flag != null && portals.some(p => distKm(p, at) < .009));
       }
+      if (flag === false || cand[j].some((c) => !c.tunnel)) delete part.unknown;
       // match retains the original vertices; keep only these and the boundaries.
       if (q === path[vertex]) { if (vertex > first) part.coords.push(q); vertex++; }
       previous = flag;
     }
   }
   if (part.coords.length > 1) parts.push(part);
+  for (const p of parts) if (p.under || !p.unknown) delete p.unknown;
   return parts;
 }
 
 // A way matched to the drawn lines (roads, or rails: those with no width): its samples, their normals, the candidates
 // at each (offsets to the right of the way) and the one chosen for each (Viterbi; past the last candidate: none)
-function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: boolean) {
+function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: boolean, railSnapM = RAIL_SNAP_M) {
   // the samples: the way's points, and every STEP_M between; km along it
   const kx = 111320 * Math.cos((raw[0][1] * Math.PI) / 180), ky = 110540;
   const pts: LngLat[] = [raw[0]], cum = [0];
@@ -241,7 +265,7 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
         if (!sl || Math.abs((sx * dx + sy * dy) / (sl * dl)) < MIN_COS) return;
         const t = Math.max(0, Math.min(1, ((q[0] - ax) * kx * sx + (q[1] - ay) * ky * sy) / (sl * sl)));
         const ex = (ax - q[0]) * kx + t * sx, ey = (ay - q[1]) * ky + t * sy, d = Math.hypot(ex, ey);
-        if (d > (rail ? RAIL_SNAP_M : SNAP_M)) return;
+        if (d > (rail ? railSnapM : SNAP_M)) return;
         // the road's middle as an offset to the right of the way (along it, the nearest point is beside the sample)
         const o = ex * nx[k] + ey * ny[k];
         // one way roads drawn twice (a carriageway each way) come once, the same line from two tiles once
@@ -257,8 +281,11 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
   }
   // Viterbi: state j < cand[k].length is that road, the last state the engine's way (offset 0)
   const cost: Float64Array[] = [], from: Int8Array[] = [];
-  const emit = (k: number, j: number) => (j < cand[k].length ? 0.5 * Math.abs(cand[k][j].o) : NONE_COST);
-  const off = (k: number, j: number) => (j < cand[k].length ? cand[k][j].o : 0);
+  // (offsets counted against the snap: a coarser tile's track 25 m off with a snap of 30 m is as near as one 3 m off
+  // with the usual 4 m)
+  const scale = rail ? RAIL_SNAP_M / railSnapM : 1;
+  const emit = (k: number, j: number) => (j < cand[k].length ? 0.5 * Math.abs(cand[k][j].o) * scale : NONE_COST);
+  const off = (k: number, j: number) => (j < cand[k].length ? cand[k][j].o * scale : 0);
   const under = (k: number, j: number) => j < cand[k].length && cand[k][j].tunnel;
   for (let k = 0; k < n; k++) {
     const m = cand[k].length + 1, c = new Float64Array(m), f = new Int8Array(m);
