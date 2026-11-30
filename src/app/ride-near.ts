@@ -66,8 +66,11 @@ export interface NearTrips { trips: { trip: KanteTrip; at: number }[]; crowded: 
  * times, so a fast one can be a kilometre off where it really is: they are picked by how near you are to its way
  * between the stops before, at and after where it is drawn, going your way (`heading`, when known), not by where they
  * are drawn. `half`: half the box's side (m); `max`: how many trips to ask for. null: the engine did not answer.
+ * `wide` ("Already on board", onboard.ts): ways up to `wayM` from you, and those going another way than you (or, your
+ * way not known, away from `dest`) not left out but asked for after the others as near.
  */
-export async function nearTrips(ll: LngLat, heading: number | null, half: number, max: number): Promise<NearTrips | null> {
+export async function nearTrips(ll: LngLat, heading: number | null, half: number, max: number,
+  wide?: { wayM: number; dest: LngLat | null }): Promise<NearTrips | null> {
   if (!KANTE || !KANTE.base || !KANTE.ok()) return null;
   const kx = 111195 * Math.cos(ll[1] * Math.PI / 180), ky = 111195;
   const box: KanteBbox = [ll[0] - half / kx, ll[1] - half / ky, ll[0] + half / kx, ll[1] + half / ky];
@@ -77,13 +80,23 @@ export async function nearTrips(ll: LngLat, heading: number | null, half: number
   if (Number.isFinite(res.t)) clock.offset = res.t * 1000 - (sent + Date.now()) / 2;
   const turn = (x: number) => { const d = Math.abs(((x - heading!) % 360 + 360) % 360); return Math.min(d, 360 - d); };
   // (extra journeys, not in the timetable, cannot be planned from on board)
-  const picks = (res.vehicles || []).filter((v) => !v.extra).map((v) => {
+  const all = (res.vehicles || []).filter((v) => !v.extra).map((v) => {
     const d = Math.min(toHop(ll, v.from, v.to, v.hopPath), v.onward ? toHop(ll, v.to, v.onward.to, v.onward.hopPath) : Infinity,
       v.behind ? toHop(ll, v.from, v.from, v.behind.hopPath) : Infinity, v.point ? metres(ll, v.point) : Infinity);
     const standing = v.from[0] === v.to[0] && v.from[1] === v.to[1];
     const hd = v.heading != null ? v.heading : standing ? (v.onward ? bearingDeg(v.to, v.onward.to) : null) : bearingDeg(v.from, v.to);
     return { v, d, hd };
-  }).filter((x) => x.d <= 400 && (heading == null || x.hd == null || turn(x.hd) <= 100)).sort((p, q) => p.d - q.d);
+  });
+  // (wide: going another way than you, or your way not known, away from your destination, counts as up to 600 m
+  // further, and a quarter of how far the vehicle itself is, so the near ones going your way are asked for first)
+  const toward = heading ?? (wide && wide.dest ? bearingDeg(ll, wide.dest) : null);
+  const awayM = (hd: number | null) => {
+    if (hd == null || toward == null) return 0;
+    const d = Math.abs(((hd - toward) % 360 + 360) % 360), a = Math.min(d, 360 - d);
+    return 300 * (1 - Math.cos(a * Math.PI / 180));
+  };
+  const picks = all.filter((x) => wide ? x.d <= wide.wayM : x.d <= 400 && (heading == null || x.hd == null || turn(x.hd) <= 100))
+    .map((x) => ({ ...x, rank: x.d + (wide ? awayM(x.hd) + 0.25 * metres(ll, x.v.point || x.v.from) : 0) })).sort((p, q) => p.rank - q.rank);
   pruneTrips();
   const got = await Promise.all(picks.slice(0, max).map(async ({ v }) => {
     const trip = await tripOf(v);

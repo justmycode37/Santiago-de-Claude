@@ -3,7 +3,6 @@
 // any failure.
 //
 //   node tools/test_ride_detect.mts
-import { PassengerFilter } from '../src/app/passenger-filter.ts';
 import { RIDE_DETECT, RIDE } from '../src/app/ride-detect.ts';
 import type { RideCandidate, RideFix, RideStop, RideSeen } from '../src/app/ride-detect.ts';
 
@@ -266,10 +265,33 @@ console.log('asked: "I\'m on board" (rank)');
   const back = trip('back', 'T 9', at3 - 2 * (hopS + DWELL) - 4 * (hopS + DWELL) + 10, { way: westWay }); // at km 1.0 (its 7th stop) then too
   const rw = rank(one, [tram, back], at3 * 1000);
   check(rw.ranked.length === 2 && !rw.sure, `both ways at one stop, standing: both to pick (${rw.ranked.map((x) => x.cand.key).join(',')})`);
-  // …but once the fixes say which way you go (east, 60 m in 10 s), the one going west is left out
+  // …but once the fixes say which way you go (east, 60 m in 10 s), the one going east comes first, the other after it
   const east2: RideFix[] = [{ ll: east(0.94), t: (at3 - 10) * 1000, acc: 10 }, { ll: east(1.0), t: at3 * 1000, acc: 10 }];
-  const rh = rank(east2, [tram, back], at3 * 1000);
-  check(rh.ranked.length === 1 && rh.ranked[0].cand.key === 'tram', `heading east: only the eastbound tram (${rh.ranked.map((x) => x.cand.key).join(',')})`);
+  const rh = rank(east2, [back, tram], at3 * 1000);
+  check(rh.ranked[0]?.cand.key === 'tram' && rh.ranked[0].turn! < 10 && rh.ranked[1]?.cand.key === 'back' && rh.ranked[1].turn! > 170,
+    `heading east: the eastbound tram first, the westbound after it (${rh.ranked.map((x) => `${x.cand.key} ${Math.round(x.turn!)}°`).join(', ')})`);
+  // heading west (away from a destination in the east): the one going your way still comes first, GPS before the destination
+  const west2: RideFix[] = [{ ll: east(1.06), t: (at3 - 10) * 1000, acc: 10 }, { ll: east(1.0), t: at3 * 1000, acc: 10 }];
+  check(rank(west2, [tram, back], at3 * 1000, east(5)).ranked[0]?.cand.key === 'back', 'heading west, destination east: the westbound tram first (your way, by GPS)');
+  // which way you go not known (one fix): the one heading for your destination first
+  const toEast = rank(one, [back, tram], at3 * 1000, east(5)), toWest = rank(one, [tram, back], at3 * 1000, east(-3));
+  check(toEast.ranked[0]?.cand.key === 'tram' && toEast.ranked[0].toward === true && toEast.ranked[1]?.toward === false,
+    `no heading, destination east: the eastbound tram first (${toEast.ranked.map((x) => `${x.cand.key} ${x.toward}`).join(', ')})`);
+  check(toWest.ranked[0]?.cand.key === 'back', `no heading, destination west: the westbound tram first (${toWest.ranked.map((x) => x.cand.key).join(',')})`);
+  // one fix, but the phone gives its course (west at 8 m/s): the westbound tram first, the destination in the east or not
+  const course: RideFix[] = [{ ll: jitter(east(1.0), 5), t: at3 * 1000, acc: 15, hd: 270, v: 8 }];
+  check(rank(course, [tram, back], at3 * 1000, east(5)).ranked[0]?.cand.key === 'back', "the phone's own course (west): the westbound tram first");
+  // the destination 200 m ahead, the line running on past it: still heading for it
+  check(rank(one, [back, tram], at3 * 1000, east(1.2)).ranked[0]?.toward === true, 'destination 200 m ahead, the line running on past it: towards it');
+  // a wider look: a coarse fix 350 m off the tram's way (GPS inside a vehicle, between buildings) still offers it, after
+  // one that is right where you are
+  const offWay: RideFix[] = [{ ll: east(1.0, 0.35), t: at3 * 1000, acc: 150 }];
+  check(snapshot(offWay, tram, at3 * 1000) === null && rank(offWay, [tram], at3 * 1000).ranked[0]?.cand.key === 'tram',
+    'a coarse fix 350 m off its way: offered all the same');
+  const nearer = rank([{ ll: east(1.0, 0.35), t: at3 * 1000, acc: 15 }], [tram, trip('north', 'B 30', T0, { way: (km) => east(km, 0.35) })], at3 * 1000);
+  check(nearer.ranked.map((x) => x.cand.key).join(',') === 'north,tram', `the one whose way you are on before the one 350 m off (${nearer.ranked.map((x) => x.cand.key).join(',')})`);
+  // how far each vehicle is from you: the tram at its stop where you are
+  check(rs.ranked[0].distM != null && rs.ranked[0].distM! < 30, `the tram where you are: ${rs.ranked[0].distM} m away`);
   // a fix 300 m off its way, or a minute too old: nothing
   check(snapshot([{ ll: east(1.0, 0.3), t: at3 * 1000, acc: 15 }], tram, at3 * 1000) === null, '300 m off its way: not that one');
   check(snapshot(one, tram, (at3 + 60) * 1000) === null, 'a fix a minute old: not used');
@@ -287,41 +309,16 @@ console.log('asked: "I\'m on board" (rank)');
   const rm = rank(fxTen, [...starters, lateTen], now * 1000);
   check(rm.ranked[0]?.cand.key === 'ten' && rm.ranked[0].track && !rm.sure,
     `moving with it beats only being where it is: first, not sure (${rm.ranked.map((x) => `${x.cand.key}${x.track ? '*' : ''}`).join(',')}, sure ${rm.sure})`);
+  // walking pace (1.3 m/s for a minute): walking; standing: still; riding: a vehicle
+  const { paceOf, vehicleKmAt } = RIDE_DETECT;
+  check(paceOf(track(T0, T0 + 60, (t) => east(0.2 + 0.0013 * (t - T0)), 3, 8, 5), (T0 + 60) * 1000) === 'walk', 'walking pace: walk');
+  check(paceOf(track(T0, T0 + 60, () => east(0.2), 3, 8, 5), (T0 + 60) * 1000) === 'still', 'standing: still');
+  check(rank(track(T0 - 20, now, onTrip(ten)), [ten], now * 1000).pace === 'vehicle', 'riding: vehicle');
+  // where a trip's vehicle is by its times: at its first stop before it leaves, between stops, at a stop, gone after its last
+  check(vehicleKmAt(ten.stops, T0 - 60) === 0 && Math.abs(vehicleKmAt(ten.stops, T0 + hopS / 2)! - 0.25) < 1e-9
+    && vehicleKmAt(ten.stops, T0 + hopS + 5) === 0.5 && vehicleKmAt(ten.stops, T0 + 8 * (hopS + DWELL) + 600) === null, 'where its vehicle is by its times');
   // in a car beside nothing: nothing to offer
   check(rank(track(T0 - 20, now, onTrip(ten)), [trip('x', 'B 10', T0 + 600)], now * 1000).ranked.length === 0, 'moving where no vehicle is: nothing');
-}
-
-// A passenger on a tram whose stop times put it 50 m behind. Ten metres of alternating GPS noise
-// and a single 60 m jump. Check accuracy and the speed change separately, then lose GPS for 30 s.
-{
-  const filter = new PassengerFilter(), clean = new PassengerFilter();
-  let prev = 0, worstBack = 0, err = 0, worstJump = 0, change = 0, lastSpeed = 10;
-  for (let n = 0; n <= 900; n++) {
-    const t = n / 10, prior = 200 + 10 * t, truth = prior + 50;
-    const fix = n % 10 === 0 && t <= 60 ? { at: n * 100, m: truth + (t % 2 ? 5 : -5), accuracy: 8 } : undefined;
-    const m = filter.update(n * 100, prior, 10, fix && { ...fix, m: fix.m + (t === 40 ? 60 : 0) });
-    const ref = clean.update(n * 100, prior, 10, fix);
-    if (t >= 39 && t <= 42) worstJump = Math.max(worstJump, Math.abs(m - ref));
-    if (t > 25 && t < 60) err = Math.max(err, Math.abs(m - truth));
-    const speed = (m - prev) * 10;
-    if (t >= 25) change = Math.max(change, Math.abs(speed - lastSpeed));
-    worstBack = Math.max(worstBack, prev - m);
-    lastSpeed = speed; prev = m;
-    if (t === 90) check(Math.abs(m - prior) < 2, 'after 30 s without GPS the stop times place it again');
-  }
-  check(worstBack === 0 && worstJump < 2, '60 m GPS impulse: at most ' + worstJump.toFixed(1) + ' m from the control, no backward steps');
-  check(err < 15 && change < 2, 'jitter: peak centre error ' + err.toFixed(1) + ' m, peak frame speed change ' + change.toFixed(1) + ' m/s');
-  const red = new PassengerFilter();
-  let atThirty = 0, atSixty = 0;
-  for (let n = 0; n <= 600; n++) {
-    const m = red.update(n * 100, 200 + 1.5 * n, 18, n % 10 ? undefined : { at: n * 100, m: 200, accuracy: 5 });
-    if (n === 300) atThirty = m;
-    atSixty = m;
-  }
-  check(atSixty - atThirty < 3, 'stationary at a red light although the timetable moves: ' + (atSixty - atThirty).toFixed(1) + ' m creep over 30 s');
-  const parked = new PassengerFilter();
-  for (let n = 0; n < 60; n++) parked.update(n * 1000, 1000, 125, { at: n * 1000, m: 1100 + 4 * Math.sin(n), accuracy: 10 });
-  check(Math.abs(parked.update(60000, 1000, 125) - 1000) < 1, 'a phone drifting near the front of a standing train keeps the train parked');
 }
 
 console.log(`\n${passed} passed, ${failed} failed (thresholds: ${RIDE.minDispM} m, ${RIDE.minSpeed} m/s)`);

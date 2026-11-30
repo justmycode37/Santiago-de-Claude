@@ -1,10 +1,10 @@
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (sheet-content.ts onboardCard()), a card asks the engine for the journey
 // from on board the tram, bus or train you are riding, whichever it is: first which one it is (the vehicles around
-// you, matched by ride-detect.ts rank() against the last two minutes of fixes, or the newest one alone at a stop),
-// then, once that is beyond doubt or you have picked it, the way on from it (KanteJourney.onboard(): where to get
-// off, and what comes after). Nothing is asked until the card is tapped (docs/journeys.md, "Already on board").
-import { confirmPassenger } from './passenger.ts';
+// you, ranked by ride-detect.ts rank(): moving with you over the last two minutes first, then by how near each is and
+// whether it goes your way, by GPS or else towards your destination), offered as a list with "I'm walking" beside
+// them; then, for the one picked, the way on from it (KanteJourney.onboard(): where to get off, and what comes after).
+// Nothing is asked until the card is tapped (docs/journeys.md, "Already on board").
 import { KANTE } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
@@ -13,21 +13,26 @@ import { RIDE_DETECT } from './ride-detect.ts';
 import { candidateOf, clock, nearTrips, tripKey } from './ride-near.ts';
 import { openJourney, renderSheet } from './sheet-content.ts';
 import { journey, searchState } from './state.ts';
-import type { RideMatch } from './ride-detect.ts';
+import type { RideMatch, RidePace } from './ride-detect.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
 import type { JourneyDest } from './state.ts';
 
 const { rank, recentFixes, headingOf, metres, snapshot } = RIDE_DETECT;
 
-/** A vehicle you may be on, to pick: its trip (and when it was asked for), where you are along it, its next stop. */
-export interface OnboardPick { trip: KanteTrip; at: number; match: RideMatch; next: string | null }
+/** A vehicle you may be on, to pick: its trip (and when it was asked for), where you are along it, its next stop; how
+ *  far its vehicle is from you (m), whether it moves with you (track), and which way it goes against yours (turn,
+ *  degrees, by GPS) or, yours not known, whether it heads for your destination (toward). */
+export interface OnboardPick { trip: KanteTrip; at: number; match: RideMatch; next: string | null;
+  distM: number | null; track: boolean; turn: number | null; toward: boolean | null }
 /** What the card shows. */
 export type OnboardState =
   | { kind: 'idle' }
   | { kind: 'busy'; what: 'find' | 'plan' }
-  | { kind: 'pick'; picks: OnboardPick[] }
-  /** gps: no fresh position; down: the engine did not answer; nothing: no vehicle fits; noroute: no way on from it. */
-  | { kind: 'fail'; why: 'gps' | 'down' | 'nothing' | 'noroute'; line?: KanteLine }
+  /** walkFirst: GPS says you walk (and no vehicle moves with you): "I'm walking" heads the list. */
+  | { kind: 'pick'; picks: OnboardPick[]; walkFirst: boolean }
+  /** gps: no fresh position; down: the engine did not answer; noroute: no way on from it. (No vehicle near: an empty
+   *  pick, with "I'm walking".) */
+  | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: KanteLine }
   | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
 
 /** The plan this is for (the journeys on offer, or the destination when none were found), and where it stands. */
@@ -64,8 +69,7 @@ export function resetOnboard() {
   if (r) { r.seq++; set(r, { kind: 'idle' }); }
 }
 
-/** The card tapped: which vehicle you are on. Beyond doubt (moving with it, no other close): its journey at once;
- *  else the few that fit, to pick from. */
+/** The card tapped: the vehicles you may be on, nearest and going your way first, to pick from (or "I'm walking"). */
 export async function findOnboard() {
   const r = current();
   if (!r || r.state.kind === 'busy') return;
@@ -76,30 +80,36 @@ export async function findOnboard() {
   const phone = recentFixList(), win = recentFixes(phone, Date.now());
   const heading = headingOf(win), a = win[0], z = win[win.length - 1];
   const speed = a && z && z.t > a.t ? metres(a.ll, z.ll) / ((z.t - a.t) / 1000) : 0;
-  const half = Math.min(3000, Math.max(900, speed * 120));
-  const res = await nearTrips(userLngLat, heading, half, 8);
+  // (wide: a train can be a few minutes' ride from where its live times put it, GPS inside it far off its rails)
+  const half = Math.min(4000, Math.max(1500, speed * 180));
+  const dest = r.dest.lngLat;
+  const res = await nearTrips(userLngLat, heading, half, 12, { wayM: 800, dest });
   if (!wanted(r, seq)) return;
   // (vehicles found, but none of their trips to be had: the engine, not the vehicles)
   if (!res || (!res.trips.length && res.missing)) { set(r, { kind: 'fail', why: 'down' }); return; }
   const byKey = new Map(res.trips.map((t) => [tripKey(t.trip), t]));
   const cands = res.trips.map((t) => candidateOf(t.trip)).filter((c) => !!c);
   const off = clock.offset, now = Date.now() + off;
-  const ranking = rank(recentFixList().map((f) => ({ ...f, t: f.t + off })), cands, now);
+  const ranking = rank(recentFixList().map((f) => ({ ...f, t: f.t + off })), cands, now, dest);
   const picks = ranking.ranked.map((x): OnboardPick | null => {
     const t = byKey.get(x.cand.key);
-    return t ? { trip: t.trip, at: t.at, match: x.match, next: nextStop(t.trip, x.match) } : null;
+    return t ? { trip: t.trip, at: t.at, match: x.match, next: nextStop(t.trip, x.match),
+      distM: x.distM, track: x.track, turn: x.turn, toward: x.toward } : null;
   }).filter((p): p is OnboardPick => !!p);
-  if (!picks.length) { set(r, { kind: 'fail', why: 'nothing' }); return; }
-  // (too many go your way right beside you to have looked at them all, or one of them could not be looked at: never
-  // beyond doubt)
-  if (ranking.sure && !res.crowded && !res.missing && cands.length === res.trips.length) { await plan(r, seq, picks[0], false); return; }
-  set(r, { kind: 'pick', picks });
+  set(r, { kind: 'pick', picks, walkFirst: walkFirst(ranking.pace, picks) });
 }
+// "I'm walking" first: GPS says you walk, or stand where no vehicle is close, and none moves with you
+function walkFirst(pace: RidePace, picks: OnboardPick[]) {
+  if (picks.some((p) => p.track)) return false;
+  return pace === 'walk' || (pace === 'still' && !picks.some((p) => p.distM != null && p.distM <= 150));
+}
+/** "I'm walking": not on a vehicle; the journeys from where you are, as they were. */
+export function walkingOnboard() { resetOnboard(); }
 /** A vehicle picked from the card: the journey from on board it. */
 export async function pickOnboard(p: OnboardPick) {
   const r = current();
   if (!r || r.state.kind === 'busy') return;
-  await plan(r, ++r.seq, p, true);
+  await plan(r, ++r.seq, p);
 }
 // The name of the stop the vehicle comes to next (as its display says), from where you are along it
 function nextStop(trip: KanteTrip, m: RideMatch) {
@@ -109,8 +119,7 @@ function nextStop(trip: KanteTrip, m: RideMatch) {
 
 // The journey from on board the trip: asked of the engine with its newest times and where you are along it now
 // (a pick may have waited a while: the vehicle has moved on since), then shown like a journey picked from the list
-// (picked: the traveller named the vehicle, which keeps it theirs; found beyond doubt: only while it stays so)
-async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick, picked: boolean) {
+async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
   set(r, { kind: 'busy', what: 'plan' });
   let { trip, at, match } = p;
   if (Date.now() - at > 20000) {
@@ -129,7 +138,6 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick, pic
   if (!wanted(r, seq)) return;
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }
   const conn = opts.best, pick = { ...p, trip, at, match };
-  confirmPassenger(conn, trip, match.km, picked, at);
   onboardConns.add(conn);
   r.state = { kind: 'chosen', conn, pick };
   openJourney(conn);

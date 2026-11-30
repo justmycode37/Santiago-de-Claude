@@ -37,7 +37,7 @@ export const fixTime = () => lastFixAt;
 export const gpsOn = () => !!userLngLat && fixAge() < 90000 && userAccuracy < 400;
 /** The fixes of the last two and a half minutes, oldest first (where, when taken in ms, how accurate in m): "I'm on
  *  board" (onboard.ts) tells from them which vehicle moves with you, the moment it is asked. */
-let fixLog: { ll: LngLat; t: number; acc: number }[] = [];
+let fixLog: { ll: LngLat; t: number; acc: number; hd?: number | null; v?: number | null }[] = [];
 export const recentFixList = () => fixLog.slice();
 
 export const inSwitzerland = ([lng, lat]: LngLat) =>
@@ -73,7 +73,8 @@ export function onPosition(pos: PositionFix) {
   lastFixAt = takenAt;
   // (back from a walk of the developer options to an older real fix: what came after it is not the way you went)
   fixLog = fixLog.filter((f) => f.t < takenAt && f.t > takenAt - 150000);
-  fixLog.push({ ll: lngLat, t: takenAt, acc: userAccuracy });
+  const hd = pos.coords.heading, v = pos.coords.speed;
+  fixLog.push({ ll: lngLat, t: takenAt, acc: userAccuracy, hd: hd != null && Number.isFinite(hd) ? hd : null, v: v != null && Number.isFinite(v) ? v : null });
   // "Adjust to how I walk" (Settings) measures your pace from these fixes; it does nothing while switched off
   if (!pos.simulated) WALK_PACE.fix({ ll: lngLat, acc: userAccuracy, speed: pos.coords.speed, t: takenAt });
   if (!pos.simulated && now - lastSavedAt > 30000) {
