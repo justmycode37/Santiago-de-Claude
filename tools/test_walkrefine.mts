@@ -67,7 +67,7 @@ interface FakeStep {
 }
 type FakeEngineWalk = Partial<KanteWalk> & { durationS: number; geometry: LngLat[]; approximate: boolean; steps: KanteWalkStep[] };
 /** A station model as the stubbed router reads it: the route through it is in it. */
-interface FakeModel { route: { points: (LngLat | XYL)[]; steps: { kind: string; from: number; to: number; level: number; toLevel: number; text: string }[]; fromStop: boolean; toStop: boolean; length: number; seconds: number } }
+interface FakeModel { origin: LngLat; route: { points: (LngLat | XYL)[]; steps: { kind: string; from: number; to: number; level: number; toLevel: number; text: string }[]; fromStop: boolean; toStop: boolean; length: number; seconds: number } }
 /** The page around the routing code, as these tests stand in for it: what the stubs read and keep. */
 interface AppPage {
   /** What the engine's /api/walk was asked (KANTE.walk()), each answered when the test says. */
@@ -101,7 +101,7 @@ interface EngineJourneys {
   plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: object } | null>;
 }
 /** A feature of the journey's map (stepFeatures() in src/app/journey-steps.ts): a walk's line, a door, a stop… */
-interface MapFeature { properties: { kind: string; step: number; approx?: boolean }; geometry: { type: string; coordinates: LngLat | LngLat[] } }
+interface MapFeature { properties: { kind: string; surface?: string; top?: number; step: number; approx?: boolean }; geometry: { type: string; coordinates: LngLat | LngLat[] } }
 /** The journey's steps as the sheet and the map read them (src/app/journey-steps.ts). */
 interface AppSteps {
   buildSteps(conn: object, destTitle: string): FakeStep[];
@@ -151,7 +151,7 @@ fake('walk-reroute.ts', { rerouteTimes: nothing, rerouteAsk: () => ({ time: 0, l
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [] } });
 fake('../station3d.ts', { Station3D: { loadData: () => { const d = defer<FakeModel>(); page.station.push(d); return d.p; }, preload: nothing },
-  stationRouter: () => ({ route: (model: FakeModel) => model.route, toLngLat: (_model: FakeModel, p: LngLat) => p }) });
+  stationRouter: () => ({ z: (_model: FakeModel, level: number) => level * 4.5, route: (model: FakeModel) => model.route, toLngLat: (_model: FakeModel, p: LngLat) => p }) });
 fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.test', uicOf: (id: string) => id, failure: () => 'down',
   walk: (body: KanteWalkRequest) => { const d = defer<FakeEngineWalk>(); page.asked.push({ body, d }); return d.p; },
   plan: async () => page.planned, trip: async (tripId: string) => page.trips[tripId] || null } });
@@ -188,7 +188,7 @@ const step = (kind: KanteWalkStep['kind'], from: number, to: number, text: strin
 const walk = (cs: LngLat[], more: Partial<FakeEngineWalk> = {}): FakeEngineWalk => ({ kind: 'direct', durationS: 80, distanceM: 100, approximate: false,
   geometry: cs, levels: cs.map(() => null), steps: [step('walk', 0, cs.length - 1)], ...more });
 // a station model whose route is this line
-const model = (line: LngLat[], toStop = true, seconds = 80): FakeModel => ({ route: { points: line, steps: [], fromStop: true, toStop, length: 100, seconds } });
+const model = (line: LngLat[], toStop = true, seconds = 80): FakeModel => ({ origin: line[0], route: { points: line, steps: [], fromStop: true, toStop, length: 100, seconds } });
 const at = (b: KanteWalkRequest['to']) => (b.lon != null ? [b.lon, b.lat] as LngLat : null);
 const same = (p: LngLat | null, q: LngLat) => !!p && p[0] === q[0] && p[1] === q[1];
 // a moved point: n metres east of p
@@ -639,6 +639,9 @@ console.log('17. another floor at the same point, and a walk split by a station 
   check(walkLines(i).length === 1, 'platform 18 is a floor down: the change has a walk on the map');
   check(c.asked.length === 1 && c.asked[0].body.to.quay === 'q18' && c.asked[0].body.from.quay === 'q7', `the engine is asked for the way to platform 18 (${c.asked.length} requests)`);
   c.asked[0]?.d.res(walk([B, east(B, 20), B], { durationS: 150, distanceM: 60, steps: [{ ...step('stairs-down', 0, 2), level: 0, toLevel: -1 }] })); await settle();
+  const treads = JS.stepFeatures(steps).filter(f => f.properties.step === i && f.properties.surface === 'tread');
+  check(treads.length > 1 && treads[0].properties.top! > treads.at(-1)!.properties.top!,
+    'the main journey map receives descending stair treads for the engine-routed platform change');
   check(ch.walkMin === 3 && JS.spareOf(ch).text === '3 min to spare', `its minutes, and the time to spare less its walk (${ch.walkMin} min, ${JS.spareOf(ch).text})`);
 }
 {
@@ -652,7 +655,7 @@ console.log('17. another floor at the same point, and a walk split by a station 
     rideLeg('t2', ...departure(quayAt('q1', S1, '1', 0, 'st:8503000')) as [KanteStopCall, KanteStopCall])];
   const steps = await show(legs, B);
   const st = steps[0];
-  c.station[0].res({ route: { points: [joint, S1], steps: [], fromStop: false, toStop: true, length: 100, seconds: 80 } }); await settle();
+  c.station[0].res({ origin: joint, route: { points: [joint, S1], steps: [], fromStop: false, toStop: true, length: 100, seconds: 80 } }); await settle();
   await answer(0, 150);
   check(st.lines!.length === 2, 'drawn in two lines: the street up to the model, the model to the platform');
   const arrival = departure(quayAt('q1', S1, '1', 0, 'st:8503000'));

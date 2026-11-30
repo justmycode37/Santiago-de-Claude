@@ -201,8 +201,7 @@ export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan:
     return d;
   });
   parts.push(inside);
-  const railAccess = [st.prevRide?.s.legs.at(-1), st.nextRide?.s.legs[0]].some(leg => leg?.line.mode === 'rail' || leg?.line.mode === 'rack');
-  const corridor = railAccess && route.steps.length ? stationPieces(model!.origin, route, level => stationRouter()!.z(model!, level)) : undefined;
+  const corridor = route.steps.length ? stationPieces(model!.origin, route, level => stationRouter()!.z(model!, level)) : undefined;
   walks.push({ stationPieces: corridor?.length ? corridor : undefined, levels: route.points.map((p) => p[2]), coords: inside, steps: null, dist: route.length, dirs, walkS: route.seconds });
   // to the destination: to the place itself, so that the engine picks its door
   if (!route.toStop) await join(inside[inside.length - 1], walkGoal(st, b), [{ exact: true }, (ends[ends.length - 1] || [])[1] || {}], st.type === 'walk' && !!st.final);

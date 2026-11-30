@@ -10,6 +10,7 @@
 //
 // plans() gives every journey the engine offers for a trip (and walking all the way when that is near enough),
 // with the one to show first. It throws when the engine is off or cannot be reached, so the page can say so.
+import { stationPieces } from './app/route-stations.ts';
 import { KANTE } from './engine.ts';
 import { SETTINGS } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
@@ -582,6 +583,26 @@ function walkParts(leg: KanteWalk): KanteWalkParts {
     // stretches under a roof
     approxTo: to, approxFrom: from, ...(all ? { approx: true } : {}),
     covered: (leg.covered || []).map((c) => ({ kind: c.kind, from: c.from, to: c.to, coords: coords.slice(c.from, c.to + 1) })) };
+  if (path && !all && dirs.some(d => d.connector === 'stairs' && d.coords.length >= 2)) {
+    const origin = coords[r0], east = 111320 * Math.cos(origin[1] * Math.PI / 180);
+    const points = coords.slice(r0, r1 + 1).map(([lon, lat], j): XYL =>
+      [(lon - origin[0]) * east, (lat - origin[1]) * 110540, floor(levels[r0 + j])]);
+    const steps: Parameters<typeof stationPieces>[1]['steps'] = [];
+    let cursor = 0;
+    for (const s of leg.steps || []) {
+      const start = Math.max(cursor, s.from - r0), end = Math.min(points.length - 1, s.to - r0);
+      if (end <= start) continue;
+      const kind = s.kind.split('-')[0];
+      if (!['stairs', 'ramp', 'escalator', 'lift'].includes(kind)) continue;
+      if (start > cursor) steps.push({ from: cursor, to: start, kind: 'walk' });
+      steps.push({ from: start, to: end, kind: kind === 'lift' ? 'elevator' : kind as 'stairs' | 'ramp' | 'escalator' });
+      cursor = end;
+    }
+    if (cursor < points.length - 1) steps.push({ from: cursor, to: points.length - 1, kind: 'walk' });
+    walk.stationPieces = stationPieces(origin, { points, steps }, level => level * 4.5);
+    const offset = metres(coords.slice(0, r0 + 1));
+    for (const piece of walk.stationPieces) piece.properties.metres += offset;
+  }
   return { lines: [coords], walks: [walk],
     floors: dirs.filter((d) => d.from != null && d.coords.length).map((d) => ({ at: d.coords[0], from: d.from!, to: d.to!, connector: d.connector })) };
 }

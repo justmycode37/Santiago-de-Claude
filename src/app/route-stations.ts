@@ -1,10 +1,9 @@
-import type { StationRouteResult } from '../station-route.ts';
+import type { StationRouteStep } from '../station-route.ts';
 import type { Theme } from '../theme.ts';
 
-type Surface = 'edge' | 'lift' | 'path' | 'arrow';
-type Piece = GeoJSON.Feature<GeoJSON.Polygon, { kind: 'station'; surface: Surface; base: number; top: number; metres: number; below: boolean }>;
+type Surface = 'edge' | 'lift' | 'tread' | 'path' | 'arrow';
+type Piece = GeoJSON.Feature<GeoJSON.Polygon, { kind: 'station'; surface: Surface; base: number; top: number; metres: number; below: boolean; stairHeight?: number }>;
 export const stationZoom = 17;
-export const stationPitch = 15;
 export const walkYellow = '#FFD34B';
 export const walkInk = '#14161A';
 export const passageYellow = '#FFE199';
@@ -29,14 +28,14 @@ function roundedWalk(points: XYL[], first: number, last: number): XYL[] {
 
 // The schematic is cut along the walk. Heights come from its floor table, including fractional
 // levels on slopes. Only the narrow walking surface and the connectors it traverses are drawn.
-export function stationPieces(origin: LngLat, route: Pick<StationRouteResult, 'points' | 'steps'>, z: (level: number) => number): Piece[] {
+export function stationPieces(origin: LngLat, route: { points: XYL[]; steps: Pick<StationRouteStep, 'from' | 'to' | 'kind'>[] }, z: (level: number) => number): Piece[] {
   const east = 111320 * Math.cos(origin[1] * Math.PI / 180);
   const datum = Math.min(...route.points.map(p => z(p[2])));
   const pieces: Piece[] = [];
   let metres = 0, below = false, nextArrow = 12;
-  function add(ring: XY[], surface: Surface, base: number, top: number) {
+  function add(ring: XY[], surface: Surface, base: number, top: number, stairHeight?: number) {
     const ll = ring.map(([x, y]) => [origin[0] + x / east, origin[1] + y / 110540]);
-    pieces.push({ type: 'Feature', properties: { kind: 'station', surface, base, top, metres, below },
+    pieces.push({ type: 'Feature', properties: { kind: 'station', surface, base, top, metres, below, stairHeight },
       geometry: { type: 'Polygon', coordinates: [[...ll, ll[0]]] } });
   }
   // Join neighbouring strips at the same corner so the passage stays continuous around bends.
@@ -53,6 +52,8 @@ export function stationPieces(origin: LngLat, route: Pick<StationRouteResult, 'p
     if (step.from === step.to) continue;
     const points = step.kind === 'walk' ? roundedWalk(route.points, step.from, step.to) : route.points.slice(step.from, step.to + 1);
     const heights = points.map(p => z(p[2]));
+    const low = Math.min(heights[0], heights[heights.length - 1]) - datum;
+    const rise = Math.abs(heights[0] - heights[heights.length - 1]);
     for (let i = 0; i + 1 < points.length; i++) {
       const [x, y] = points[i], [ex, ey] = points[i + 1];
       const dx = ex - x, dy = ey - y, len = Math.hypot(dx, dy);
@@ -76,18 +77,18 @@ export function stationPieces(origin: LngLat, route: Pick<StationRouteResult, 'p
       // Reserve a small level landing at each end of a stair run. The middle 80% carries
       // the full rise, keeping the mapped endpoints and walking distances intact.
       const landing = changing && step.kind === 'stairs' ? .10 : 0;
-      function drawStrip(a: number, b: number, base: number) {
+      function drawStrip(a: number, b: number, base: number, alternateTread = false) {
         metres = segmentStart + len * (a + b) / 2;
         const strip = (half: number) => [corner(a, -half), corner(b, -half), corner(b, half), corner(a, half)];
         // A hairline casing around the yellow stroke. The riser is exposed only where height changes.
         add(strip(1.06), 'edge', Math.max(0, base - (changing ? .30 : .04)), base + .10);
-        add(strip(.84), 'path', base + .10, base + .14);
+        add(strip(.84), alternateTread ? 'tread' : 'path', base + .10, base + .14, step.kind === 'stairs' && rise ? (base - low) / rise : undefined);
       }
       if (landing) drawStrip(0, landing, start);
       const treadLength = (1 - 2 * landing) / n;
       for (let j = 0; j < n; j++) {
         const a = landing + j * treadLength;
-        drawStrip(a, a + treadLength, start + (end - start) * (j + .5) / n);
+        drawStrip(a, a + treadLength, start + (end - start) * (j + .5) / n, step.kind === 'stairs' && j % 2 === 1);
       }
       if (landing) drawStrip(1 - landing, 1, end);
       // Space the same notched arrow along the route independent of the graph vertex density.
@@ -111,6 +112,6 @@ export function stationLayers(theme: Theme): maplibregl.LayerSpecification[] {
   return [{ id: 'station-route-ribbon', type: 'fill-extrusion', source: 'route', minzoom: stationZoom, filter: ['==', ['get', 'kind'], 'station'],
     paint: { 'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'],
       'fill-extrusion-color': ['case', ['==', ['get', 'done'], true], dark ? '#748387' : '#97a4a5', ['match', ['get', 'surface'],
-        'path', ['case', ['get', 'below'], passageYellow, walkYellow],
-        'lift', dark ? '#b5bfc3' : '#697679', walkInk]] } }];
+        'path', ['case', ['has', 'stairHeight'], ['interpolate', ['linear'], ['get', 'stairHeight'], 0, '#C59549', 1, '#FFF1AD'], ['get', 'below'], passageYellow, walkYellow],
+        'tread', '#B88732', 'lift', dark ? '#b5bfc3' : '#697679', walkInk]] } }];
 }

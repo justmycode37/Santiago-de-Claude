@@ -64,6 +64,7 @@ export async function loadRailLayout(key: string) {
     const length = distances.at(-1)!;
     if (!length) continue;
     solid.connectors.push({ kind, levels: [Math.min(from, to), Math.max(from, to)], width: 2,
+      steps: kind === 'stairs' ? Math.max(2, Math.round(Math.abs(z(to) - z(from)) / .17)) : undefined,
       pts: line.map(([x, y], i) => [x, y, z(from + (to - from) * distances[i] / length)]) });
   }
   for (const [level, x, y, text, kind = 'platform'] of data.labels) solid.labels.push({ x, y, z: z(level), text, kind });
