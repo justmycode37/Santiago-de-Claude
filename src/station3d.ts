@@ -7,6 +7,7 @@
 // up: when it arrives it joins the opening that is showing then. If those three fail, the view works without them
 // and they are tried again at the next opening.
 import { loadScript } from './station-solid-data.ts';
+import { isRailLayout } from './station-layout.ts';
 import { showToast } from './toast.ts';
 import { load, reloadNote } from './lazy.ts';
 import type { INDOORLOC } from './indoorloc.ts';
@@ -125,7 +126,7 @@ function loadView(): Promise<typeof StationView> {
     const sv = view = m.StationView;
     for (const [name, fn] of listeners) sv.on(name, fn as AnyFn);
     // the indoor position follows what the view shows
-    sv.on('open', (info) => { lastOpen = info; if (!indoor.nav) loadIndoor(); });
+    sv.on('open', (info) => { lastOpen = isRailLayout(info.key) ? null : info; if (lastOpen && !indoor.nav) loadIndoor(); });
     sv.on('close', () => { lastOpen = null; });
     // another station on its way (it replaces the one showing without a 'close'): only its own 'open' counts
     sv.on('opening', () => { lastOpen = null; });
@@ -151,7 +152,7 @@ export const Station3D = {
       if (!sv.has(opts.key)) { failed(opts, { code: 'none', message: 'There is no 3D view of this station.' }); return; }
       wanted = null;
       sv.open(opts);
-      loadIndoor();
+      if (!isRailLayout(opts.key)) loadIndoor();
     }, (e) => { const reload = reloadNote(e, 'to open the 3D view'); failed(opts, reload ? { code: 'updated', message: reload } : undefined); });
   },
   setUser: (u: Station3DUser | null | undefined): void => { user = u || null; userAt = performance.now(); if (view) view.setUser(u); },

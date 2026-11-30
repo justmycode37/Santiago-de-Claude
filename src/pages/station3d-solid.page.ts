@@ -110,7 +110,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
     $('sum').textContent = 'Explore: pick a floor, drag to turn, pinch to zoom';
     const lvls = window.STATION3D_SOLID![key].levels;
     $('stepText').textContent = focusLevel != null ? `Level ${focusLevel}: ${(lvls.find((l) => l.id === focusLevel) || {} as Partial<StationLevel>).name || ''}` : model.name;
-    $('stepMeta').textContent = (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${lvls[0].z} m to ${lvls[lvls.length - 1].z} m`;
+    $('stepMeta').textContent = model.layoutNote || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${lvls[0].z} m to ${lvls[lvls.length - 1].z} m`;
     $('prev').disabled = $('next').disabled = true;
     return;
   }
