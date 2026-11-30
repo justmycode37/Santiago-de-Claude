@@ -122,6 +122,20 @@ python tools/build_station_exteriors.py --detailed        # the modelled station
 python tools/build_station_exteriors.py --layouts 15      # and layout stations with at least 15 platform pieces
 ```
 
+## The walk at its floors' heights (`src/app/walk-depth.ts`)
+
+Flat, a walk through a station is drawn as before: dashed where it goes under ground, shaded and shifted by depth.
+Tilted (past 3°), each stretch of the walk that leaves the street (an underpass, an underground station's platforms,
+a footbridge, a deck) is drawn in 3D at its floors' heights, with the street point at either end, so the stairs and
+lifts show as the line going down or up:
+
+- **Heights:** the engine gives each point of the walk its level, and the station's model gives each level's real
+  height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m). The street level
+  under it is the terrain's height where the stretch leaves the street.
+- **Look:** the yellow walk band, deeper amber under ground, drawn over everything because it is the way to go.
+- **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
+  tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
+
 ## Road tunnel icons (`src/app/tunnel-icons.ts`, `tunnelPortals()`)
 
 From zoom 14, each end of a road tunnel of the base map (swisstopo `transportation` with `brunnel: tunnel`; not

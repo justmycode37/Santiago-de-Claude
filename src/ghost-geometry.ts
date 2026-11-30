@@ -29,9 +29,13 @@ export const KIND = {
   link: 7,
   /** Lines: the columns that carry a hall or a deck (the cadastral survey's pillars). */
   column: 8,
+  /** Lines: the journey's walk where it leaves the street, at its floor's height: up (a footbridge, a deck) … */
+  walk: 9,
+  /** … and under ground: drawn over everything too (it is the way to go), in a deeper colour. */
+  walkUnder: 10,
 } as const;
 export type Kind = typeof KIND[keyof typeof KIND];
-export const KINDS = 9;
+export const KINDS = 11;
 
 /** What the layer draws of one thing. Each part first what lies under ground (drawn before the veil, so it is seen
  *  through it), then the rest. */
@@ -55,14 +59,14 @@ export class MeshBuilder {
   private fillParts: number[][] = [[], []];
   readonly veil: number[] = [];
   /** One continuous line through `pts` (x, y, z), closed back to its start or not. Each piece lies under ground or
-   *  not by its own height (local metres, under −1.5 m). */
-  path(pts: readonly (readonly number[])[], closed: boolean, kind: Kind) {
+   *  not by its own height (local metres, under −1.5 m), unless `under` says for each piece. */
+  path(pts: readonly (readonly number[])[], closed: boolean, kind: Kind, under?: (i: number) => boolean) {
     const n = pts.length, k = LINE_ORDER.indexOf(kind);
     for (let i = 0; i < (closed ? n : n - 1); i++) {
       const a = pts[i], b = pts[(i + 1) % n];
       if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) continue;
       const prev = closed || i > 0 ? pts[(i + n - 1) % n] : a, next = closed || i + 2 < n ? pts[(i + 2) % n] : b;
-      const part = this.lineParts[Math.min(a[2], b[2]) < UNDER ? 0 : 1];
+      const part = this.lineParts[(under ? under(i) : Math.min(a[2], b[2]) < UNDER) ? 0 : 1];
       (part[k] ||= []).push(prev[0], prev[1], prev[2], a[0], a[1], a[2], b[0], b[1], b[2], next[0], next[1], next[2], kind);
     }
   }
@@ -94,7 +98,7 @@ export class MeshBuilder {
   }
 }
 /** The order lines are drawn in: a building's outline last, over the rest. */
-const LINE_ORDER: Kind[] = [KIND.room, KIND.column, KIND.link, KIND.floor, KIND.ridge, KIND.shell];
+const LINE_ORDER: Kind[] = [KIND.room, KIND.column, KIND.link, KIND.floor, KIND.ridge, KIND.shell, KIND.walkUnder, KIND.walk];
 /** Where the light comes from (a unit vector: north-north-west, 50 degrees up; not quite diagonal, so that the walls
  *  of a rectangular building each catch their own light). */
 const LIGHT = [-0.3, 0.55, 0.78];

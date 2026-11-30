@@ -34,13 +34,14 @@ export function setDrawable(id: string, d: Drawable | null) {
   map.triggerRepaint();
 }
 
-// ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, ridge, room, link, column) ----
+// ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, ridge, room, link, column,
+//      walk, walkUnder) ----
 // The outside leads: a strong outline, glass faces lit by where they face, finer corners and ridges. The inside is
 // quieter and comes later in the tilt: the floors, then what joins them, then the floor plan and the columns.
 /** Lines' widths on the screen (CSS px); faces have none. */
-const WIDTH = [2.0, 1.1, 0, 0, 0, 1.15, 0.8, 1.6, 0.8];
+const WIDTH = [2.0, 1.1, 0, 0, 0, 1.15, 0.8, 1.6, 0.8, 5.5, 5.5];
 /** The tilts (degrees) over which each kind fades in. */
-const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20], [24, 42], [18, 36], [26, 44]];
+const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20], [24, 42], [18, 36], [26, 44], [3, 12], [3, 12]];
 type Rgba = [number, number, number, number];
 interface Look { above: Rgba[]; under: Rgba[]; veil: Rgba }
 const LOOKS: Record<'light' | 'dark', Look> = {
@@ -48,16 +49,16 @@ const LOOKS: Record<'light' | 'dark', Look> = {
   // under ground in softer greys, seen through white frosted ground
   light: {
     above: [[16, 16, 20, 0.95], [40, 40, 48, 0.5], [20, 20, 26, 0.12], [20, 20, 26, 0.16], [30, 30, 40, 0.08], [18, 18, 24, 0.78],
-      [45, 45, 55, 0.42], [28, 28, 36, 0.62], [40, 40, 50, 0.46]],
+      [45, 45, 55, 0.42], [28, 28, 36, 0.62], [40, 40, 50, 0.46], [255, 205, 50, 1], [235, 150, 20, 1]],
     under: [[70, 70, 84, 0.82], [80, 80, 95, 0.55], [60, 60, 75, 0.1], [60, 60, 75, 0.12], [70, 70, 88, 0.1], [70, 70, 84, 0.5],
-      [88, 88, 102, 0.38], [60, 60, 75, 0.55], [80, 80, 95, 0.4]],
+      [88, 88, 102, 0.38], [60, 60, 75, 0.55], [80, 80, 95, 0.4], [255, 205, 50, 1], [235, 150, 20, 1]],
     veil: [255, 255, 255, 0.45],
   },
   dark: {
     above: [[200, 235, 255, 0.92], [150, 195, 255, 0.4], [150, 200, 255, 0.17], [150, 200, 255, 0.2], [150, 190, 255, 0.06], [190, 228, 255, 0.7],
-      [160, 195, 240, 0.32], [120, 235, 220, 0.55], [170, 205, 250, 0.32]],
+      [160, 195, 240, 0.32], [120, 235, 220, 0.55], [170, 205, 250, 0.32], [255, 211, 75, 1], [255, 170, 70, 1]],
     under: [[190, 175, 255, 0.85], [170, 155, 255, 0.45], [170, 160, 255, 0.12], [170, 160, 255, 0.14], [170, 155, 255, 0.08], [185, 170, 255, 0.5],
-      [170, 160, 250, 0.3], [120, 235, 220, 0.5], [175, 165, 250, 0.3]],
+      [170, 160, 250, 0.3], [120, 235, 220, 0.5], [175, 165, 250, 0.3], [255, 211, 75, 1], [255, 170, 70, 1]],
     veil: [70, 82, 118, 0.42],
   },
 };

@@ -273,6 +273,22 @@ function matchLoadedRails() {
 function syncDepth() {
   for (const band of depthBands) map.setPaintProperty('route-depth-' + band, 'line-translate', depthOffset(band, map.getPitch()));
 }
+// Tilted, the walk's stretches off the street are drawn in 3D at their floors' heights (walk-depth.ts): the flat
+// map's way of showing them (dashed under ground, shaded and shifted by depth) is put away meanwhile, and nothing of
+// the route's style changes while the map tilts, only as it passes TILTED.
+const TILTED = 3;
+let routeTilted = false;
+const walkCasing = (tilted: boolean): maplibregl.FilterSpecification => (tilted
+  ? ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']], ['!', ['has', 'under']]]
+  : ['all', ['==', ['get', 'kind'], 'walk'], ['!', ['has', 'approx']]]);
+function tiltRoute() {
+  const tilted = map.getPitch() > TILTED;
+  if (tilted === routeTilted || !map.getLayer('route-walk-tunnel')) return;
+  routeTilted = tilted;
+  for (const id of ['route-walk-tunnel', ...depthBands.map((b) => 'route-depth-' + b)]) map.setLayoutProperty(id, 'visibility', tilted ? 'none' : 'visible');
+  map.setFilter('route-walk-casing', walkCasing(tilted));
+  if (!tilted && hasDepth) syncDepth();
+}
 export function setRoute(features: RouteFeature[]) {
   active = features.length > 0;
   const depth = features.some(f => f.properties.band);
@@ -282,7 +298,8 @@ export function setRoute(features: RouteFeature[]) {
     listening = true;
     map.on('moveend', refreshRails);
     map.on('sourcedata', e => { if (e.sourceId === base && (e.tile || e.sourceDataType === 'content')) refreshRails(); });
-    map.on('pitch', () => { if (hasDepth && map.getLayer('route-depth-1')) syncDepth(); });
+    map.on('pitch', () => { tiltRoute(); if (hasDepth && !routeTilted && map.getLayer('route-depth-1')) syncDepth(); });
+    map.on('styledata', () => { if (map.getLayer('route-walk-tunnel') && map.getLayoutProperty('route-walk-tunnel', 'visibility') !== (routeTilted ? 'none' : 'visible')) { routeTilted = !routeTilted; tiltRoute(); } });
   }
   if (features.length && railPaths().some(path => !journeyRailParts.has(path))) refreshRails();
   ROUTE_FC.features = features;
