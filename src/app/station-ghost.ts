@@ -50,7 +50,7 @@ interface Ghost {
   origin: LngLat;
   geo: GhostGeometry;
   /** On the GPU, once drawn (dropped with the layer). */
-  gpu: { lines: WebGLVertexArrayObject; veil: WebGLVertexArrayObject; buffers: WebGLBuffer[] } | null;
+  gpu: { under: WebGLVertexArrayObject; over: WebGLVertexArrayObject; veil: WebGLVertexArrayObject; buffers: WebGLBuffer[] } | null;
 }
 const ghosts = new Map<string, Ghost | Promise<void>>();
 let shown: Ghost[] = [];
@@ -100,22 +100,22 @@ function update() {
 }
 
 // ---- Drawing ----
-// Per kind of line (GHOST in station-ghost-geometry.ts: exterior, floor, detail, link, track): its width on
+// Per kind of line (GHOST in station-ghost-geometry.ts: exterior, floor, detail, link, track, canopy): its width on
 // the screen (CSS px), and its colour and strength above and under ground, light and dark.
-const WIDTH = [1.7, 1.0, 0.7, 1.2, 0.9];
-/** The tilts (degrees) over which each kind fades in: the outline first, the floor plan once the map is well tilted. */
-const FADE_IN: [number, number][] = [[6, 24], [6, 24], [24, 44], [10, 30], [14, 34]];
+const WIDTH = [1.7, 1.0, 0.85, 1.2, 0.9, 1.0];
+/** The tilts (degrees) over which each kind fades in: the silhouette first, then the floors, the floor plan last. */
+const FADE_IN: [number, number][] = [[6, 24], [16, 34], [24, 44], [10, 30], [14, 34], [10, 28]];
 type Rgba = [number, number, number, number];
 const COLORS: Record<'light' | 'dark', { above: Rgba[]; below: Rgba[]; veil: Rgba }> = {
   dark: {
-    above: [[185, 225, 255, 0.6], [150, 200, 255, 0.36], [150, 200, 255, 0.16], [130, 245, 225, 0.5], [165, 170, 255, 0.25]],
-    below: [[175, 165, 255, 0.55], [165, 155, 255, 0.55], [160, 150, 255, 0.18], [130, 245, 225, 0.45], [170, 160, 255, 0.25]],
+    above: [[185, 225, 255, 0.5], [150, 200, 255, 0.36], [120, 200, 205, 0.28], [130, 245, 225, 0.5], [165, 170, 255, 0.25], [185, 225, 255, 0.28]],
+    below: [[175, 165, 255, 0.6], [165, 155, 255, 0.62], [160, 150, 255, 0.24], [130, 245, 225, 0.55], [170, 160, 255, 0.3], [175, 165, 255, 0.3]],
     veil: [70, 82, 118, 0.42],
   },
   light: {
-    above: [[35, 85, 170, 0.65], [60, 110, 190, 0.38], [70, 110, 190, 0.18], [0, 140, 150, 0.55], [100, 85, 190, 0.25]],
-    below: [[95, 70, 195, 0.6], [100, 75, 205, 0.55], [100, 85, 200, 0.2], [0, 140, 150, 0.5], [110, 85, 200, 0.25]],
-    veil: [236, 232, 255, 0.62],
+    above: [[35, 85, 170, 0.62], [60, 110, 190, 0.38], [70, 150, 160, 0.3], [0, 140, 150, 0.55], [100, 85, 190, 0.25], [35, 85, 170, 0.32]],
+    below: [[95, 70, 195, 0.65], [100, 75, 205, 0.65], [100, 85, 200, 0.28], [0, 140, 150, 0.6], [110, 85, 200, 0.3], [95, 70, 195, 0.32]],
+    veil: [236, 232, 255, 0.55],
   },
 };
 
@@ -125,10 +125,10 @@ uniform mat4 u_matrix;     // the station's metres → clip space
 uniform vec2 u_half;       // half the drawing buffer (px)
 uniform float u_near;      // the camera's near plane, as clip w
 uniform float u_px;        // device pixels to a CSS pixel
-uniform float u_width[5];
-uniform vec4 u_above[5];
-uniform vec4 u_below[5];
-uniform float u_fade[5]; // each kind's fade-in
+uniform float u_width[6];
+uniform vec4 u_above[6];
+uniform vec4 u_below[6];
+uniform float u_fade[6]; // each kind's fade-in
 layout(location = 0) in vec2 a_corner; // x: 0 at a, 1 at b; y: −1 / +1 across
 layout(location = 1) in vec3 a_a;
 layout(location = 2) in vec3 a_b;
@@ -149,6 +149,8 @@ void main() {
   vec2 dir = len > 1e-4 ? along / len : vec2(1.0, 0.0);
   vec2 across = vec2(-dir.y, dir.x);
   int k = int(a_kind + 0.5);
+  // a wall or room edge shorter than a few pixels is only noise
+  if (k == 2 && len < 3.0 * u_px) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float half_w = 0.5 * u_width[k] * u_px, total = half_w + GLOW * u_px;
   vec4 c = a_corner.x < 0.5 ? ca : cb;
   vec2 off = across * a_corner.y * total + dir * (a_corner.x * 2.0 - 1.0) * total;
@@ -222,29 +224,35 @@ function upload(g: WebGL2RenderingContext, ghost: Ghost) {
     g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW);
     return b;
   };
-  const lines = g.createVertexArray()!;
-  g.bindVertexArray(lines);
-  g.bindBuffer(g.ARRAY_BUFFER, corners);
-  g.enableVertexAttribArray(0);
-  g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
   const segs = buf(ghost.geo.segments);
-  const F = 4;
-  for (const [loc, size, offset] of [[1, 3, 0], [2, 3, 3], [3, 1, 6]] as const) {
-    g.enableVertexAttribArray(loc);
-    g.vertexAttribPointer(loc, size, g.FLOAT, false, 7 * F, offset * F);
-    g.vertexAttribDivisor(loc, 1);
-  }
+  // the segments from `first` on, one instance each, over the four corners of a line's strip
+  const lines = (first: number) => {
+    const vao = g.createVertexArray()!;
+    g.bindVertexArray(vao);
+    g.bindBuffer(g.ARRAY_BUFFER, corners);
+    g.enableVertexAttribArray(0);
+    g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+    g.bindBuffer(g.ARRAY_BUFFER, segs);
+    for (const [loc, size, offset] of [[1, 3, 0], [2, 3, 3], [3, 1, 6]] as const) {
+      g.enableVertexAttribArray(loc);
+      g.vertexAttribPointer(loc, size, g.FLOAT, false, 7 * 4, (first * 7 + offset) * 4);
+      g.vertexAttribDivisor(loc, 1);
+    }
+    return vao;
+  };
+  const under = lines(0), over = lines(ghost.geo.under);
   const veil = g.createVertexArray()!;
   g.bindVertexArray(veil);
   const tris = buf(ghost.geo.veil);
   g.enableVertexAttribArray(0);
   g.vertexAttribPointer(0, 3, g.FLOAT, false, 0, 0);
   g.bindVertexArray(null);
-  ghost.gpu = { lines, veil, buffers: [segs, tris] };
+  ghost.gpu = { under, over, veil, buffers: [segs, tris] };
 }
 function free(ghost: Ghost) {
   if (gl && ghost.gpu) {
-    gl.deleteVertexArray(ghost.gpu.lines);
+    gl.deleteVertexArray(ghost.gpu.under);
+    gl.deleteVertexArray(ghost.gpu.over);
     gl.deleteVertexArray(ghost.gpu.veil);
     for (const b of ghost.gpu.buffers) gl.deleteBuffer(b);
   }
@@ -298,16 +306,6 @@ const layer: maplibregl.CustomLayerInterface = {
       const at = maplibregl.MercatorCoordinate.fromLngLat(ghost.origin, map.queryTerrainElevation(ghost.origin) ?? 0);
       const s = at.meterInMercatorCoordinateUnits();
       const matrix = mul(args.defaultProjectionData.mainMatrix, [s, 0, 0, 0, 0, -s, 0, 0, 0, 0, s, 0, at.x, at.y, at.z, 1]);
-      // the glass ground first, then the lines over it
-      if (ghost.geo.veil.length) {
-        g.useProgram(veilProg.p);
-        g.uniformMatrix4fv(veilProg.u.u_matrix, false, matrix);
-        g.uniform1f(veilProg.u.u_near, args.nearZ);
-        const v = colors.veil;
-        g.uniform4f(veilProg.u.u_color, v[0] / 255, v[1] / 255, v[2] / 255, v[3] * fade);
-        g.bindVertexArray(ghost.gpu!.veil);
-        g.drawArrays(g.TRIANGLES, 0, ghost.geo.veil.length / 3);
-      }
       g.useProgram(lineProg.p);
       g.uniformMatrix4fv(lineProg.u.u_matrix, false, matrix);
       g.uniform2f(lineProg.u.u_half, g.drawingBufferWidth / 2, g.drawingBufferHeight / 2);
@@ -317,8 +315,22 @@ const layer: maplibregl.CustomLayerInterface = {
       g.uniform4fv(lineProg.u.u_above, colors.above.flatMap(([r, gr, b, a]) => [r / 255, gr / 255, b / 255, a]));
       g.uniform4fv(lineProg.u.u_below, colors.below.flatMap(([r, gr, b, a]) => [r / 255, gr / 255, b / 255, a]));
       g.uniform1fv(lineProg.u.u_fade, fades);
-      g.bindVertexArray(ghost.gpu!.lines);
-      g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, ghost.geo.segments.length / 7);
+      const n = ghost.geo.segments.length / 7, under = ghost.geo.under;
+      // what lies under ground, then the glass ground over it (so it is seen through the ground), then the rest
+      g.bindVertexArray(ghost.gpu!.under);
+      if (under) g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, under);
+      if (ghost.geo.veil.length) {
+        g.useProgram(veilProg.p);
+        g.uniformMatrix4fv(veilProg.u.u_matrix, false, matrix);
+        g.uniform1f(veilProg.u.u_near, args.nearZ);
+        const v = colors.veil;
+        g.uniform4f(veilProg.u.u_color, v[0] / 255, v[1] / 255, v[2] / 255, v[3] * fade);
+        g.bindVertexArray(ghost.gpu!.veil);
+        g.drawArrays(g.TRIANGLES, 0, ghost.geo.veil.length / 3);
+        g.useProgram(lineProg.p);
+      }
+      g.bindVertexArray(ghost.gpu!.over);
+      if (n > under) g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, n - under);
     }
     g.bindVertexArray(null);
   },

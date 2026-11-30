@@ -93,7 +93,10 @@ console.log('the modelled stations');
     const g = ghostGeometry(w.STATION3D_SOLID![key], { meshes: w.STATION3D![key].shellMesh });
     const n = g.segments.length / 7, k = kinds(g.segments);
     check(n > 20 && n < 6000, `${key}: ${n} lines (enough to see, few enough to draw)`);
-    check((k.get(GHOST.exterior) ?? 0) > 0, `${key}: has an outside`);
+    check((k.get(GHOST.exterior) ?? 0) + (k.get(GHOST.canopy) ?? 0) > 0, `${key}: has an outside`);
+    let order = true;
+    for (let i = 0; i < n; i++) order &&= (Math.min(g.segments[i * 7 + 2], g.segments[i * 7 + 5]) < -1.5) === (i < g.under);
+    check(order, `${key}: the ${g.under} lines under ground come first (drawn under the glass)`);
     check(g.veil.length < 9 * 40000, `${key}: glass of ${g.veil.length / 9} triangles`);
   }
 }

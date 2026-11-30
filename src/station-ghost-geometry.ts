@@ -19,12 +19,17 @@ export const GHOST = {
   link: 3,
   /** Tracks under ground. */
   track: 4,
+  /** Canopies over the platforms: their edges, quieter than the buildings' silhouette. */
+  canopy: 5,
 } as const;
 export type GhostKind = typeof GHOST[keyof typeof GHOST];
 
 export interface GhostGeometry {
-  /** Seven numbers a segment: ax, ay, az, bx, by, bz (local metres, z over level 0) and its kind; the outside last. */
+  /** Seven numbers a segment: ax, ay, az, bx, by, bz (local metres, z over level 0) and its kind. First the `under`
+   *  segments that reach under ground (drawn before the glass, so they are seen through it), then the others; each
+   *  part with the outside last. */
   segments: Float32Array;
+  under: number;
   /** The glass ground as triangles: x, y and the veil's strength (0–1) at each corner; empty when nothing lies under ground. */
   veil: Float32Array;
   /** The lowest and the highest z drawn. */
@@ -53,7 +58,7 @@ const MIN_HOLE = 25, MIN_ROOM = 15;
 /** Buildings and canopies smaller than this (m²) are kiosks and stair houses on the platforms: left out. */
 const MIN_BUILDING = 60;
 /** The order the kinds are drawn in: the outside last, over the rest. */
-const ORDER = [GHOST.detail, GHOST.track, GHOST.floor, GHOST.link, GHOST.exterior];
+const ORDER = [GHOST.detail, GHOST.track, GHOST.floor, GHOST.link, GHOST.canopy, GHOST.exterior];
 /** Tracks under ground are drawn this far (m) past the station's floors under ground: not down the tunnel. */
 const TRACK_REACH = 40;
 /** A building's vertical edge is drawn where its outline turns more than this. */
@@ -67,7 +72,7 @@ const EDGE = Math.cos(60 * Math.PI / 180);
 const MIN_CREASE = 1.5;
 
 export function ghostGeometry(solid: StationSolid, opts: GhostOptions = {}): GhostGeometry {
-  const out: number[][] = ORDER.map(() => []);
+  const out = [ORDER.map((): number[] => []), ORDER.map((): number[] => [])]; // [under ground, over it][kind]
   const seen = new Set<string>();
   let bottom = 0, top = 0;
   const seg = (a: readonly number[], b: readonly number[], kind: GhostKind) => {
@@ -77,7 +82,7 @@ export function ghostGeometry(solid: StationSolid, opts: GhostOptions = {}): Gho
     const ka = end(a), kb = end(b), key = ka < kb ? ka + ' ' + kb : kb + ' ' + ka;
     if (seen.has(key)) return;
     seen.add(key);
-    out[ORDER.indexOf(kind)].push(a[0], a[1], a[2], b[0], b[1], b[2], kind);
+    out[Math.min(a[2], b[2]) < UNDER ? 0 : 1][ORDER.indexOf(kind)].push(a[0], a[1], a[2], b[0], b[1], b[2], kind);
     bottom = Math.min(bottom, a[2], b[2]);
     top = Math.max(top, a[2], b[2]);
   };
@@ -120,15 +125,16 @@ export function ghostGeometry(solid: StationSolid, opts: GhostOptions = {}): Gho
   for (const s of solid.shell) {
     if (s.ring.length < 3 || Math.abs(area(s.ring)) < MIN_BUILDING || !own(s.ring)) continue;
     const r = simplifyRing(s.ring);
-    if (s.kind === 'roof') ring(r, s.top, GHOST.exterior); // a canopy: its edge (its posts would only be noise)
+    if (s.kind === 'roof') ring(r, s.top, GHOST.canopy); // its edge (its posts would only be noise)
     else prism(r, s.base, s.top, seg);
   }
-  for (const c of solid.av?.canopies ?? []) if (Math.abs(area(c.ring)) >= MIN_BUILDING && own(c.ring)) ring(simplifyRing(c.ring), c.top, GHOST.exterior);
+  for (const c of solid.av?.canopies ?? []) if (Math.abs(area(c.ring)) >= MIN_BUILDING && own(c.ring)) ring(simplifyRing(c.ring), c.top, GHOST.canopy);
   for (const m of opts.meshes ?? []) creases(m, seg);
 
   // The ground over the floors under it turns to glass
   const veil = veilGrid(solid.slabs.filter((s) => s.z < UNDER).map((s) => s.rings[0]).filter((r) => r && r.length >= 3));
-  return { segments: new Float32Array(out.flat()), veil, bottom, top };
+  const under = out[0].flat();
+  return { segments: new Float32Array([...under, ...out[1].flat()]), under: under.length / 7, veil, bottom, top };
 }
 
 /** A building as a wire box: its outline at the top (and at the bottom when that is not the street, where the map
