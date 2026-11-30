@@ -89,8 +89,8 @@ console.log('a small station');
   for (let i = 0; i < m.fills.length; i += 5) if (m.fills[i + 3] === KIND.wall) light.add(Math.round(m.fills[i + 4] * 100));
   check(light.size >= 2, 'walls facing different ways catch different light');
   check((fk.get(KIND.roof) ?? 0) === 2 * 6 && (fk.get(KIND.plate) ?? 0) >= 6, 'a roof each for the building and the canopy, a plate for the underpass');
-  check(lk.size === 3, 'no stairs, no tracks, no rooms: outlines and corners only');
-  check(m.underLines === fl && m.underFills === fk.get(KIND.plate), 'the underpass comes first (drawn under the glass)');
+  check((lk.get(KIND.link) ?? 0) === 1 && lk.size === 4, 'the stairs down as one line; no tracks');
+  check(m.underLines === fl + 1 && m.underFills === fk.get(KIND.plate), 'the underpass and its stairs come first (drawn under the glass)');
   check(m.veil.length > 0 && m.veil.length % 12 === 0, 'frosted ground over the underpass');
   check((lineKinds(stationGhost(s, { floors: [square(0, 0, 100)] }).mesh).get(KIND.shell) ?? 0) === 4, 'a modelled station: a building beside its floors is not its own (the canopy over them is)');
   // a gabled roof, as a real roof mesh: two slopes meeting along a ridge 10 m up
@@ -100,6 +100,25 @@ console.log('a small station');
   check((roofed.get(KIND.shell) ?? 0) >= 4, 'and its outline round it');
   const flat = stationGhost(station({ slabs: [{ level: 0, z: 0, rings: [square(0, 0, 50)] }] })).mesh;
   check(!flat.lines.length && !flat.fills.length && !flat.veil.length, 'a station all at street level, without buildings: nothing');
+}
+
+console.log('inside, and real roofs over the rest');
+{
+  const s = station({
+    levels: [{ id: -1, z: -4, name: '' }, { id: 0, z: 0, name: '' }],
+    rooms: [{ level: -1, z: -4, ring: square(0, 0, 6), name: 'Kiosk', kind: 'shop', height: 3 }, { level: -1, z: -4, ring: square(20, 0, 2), name: '', kind: 'room', height: 3 }],
+    walls: [{ level: -1, z: -4, line: [[0, 10], [30, 10]], kind: 'wall' }],
+    connectors: [{ kind: 'elevator', xy: [5, 5], zs: [-4, 0] }],
+    av: { walls: [], fills: [], canopies: [], pillars: [{ level: 0, ring: square(50, 50, 0.6), top: 8 }, { level: 0, ring: square(60, 50, 0.6) }] },
+    shell: [{ kind: 'building', ring: square(0, 0, 20), base: 0, top: 10, name: 'Hall' }],
+  });
+  const lk = lineKinds(stationGhost(s, { ownShell: true }).mesh);
+  check((lk.get(KIND.room) ?? 0) === 4 + 1, `the kiosk's outline and the wall, not a room of 4 m² (${lk.get(KIND.room)})`);
+  check((lk.get(KIND.link) ?? 0) === 1, 'the lift as a line between its floors');
+  check((lk.get(KIND.column) ?? 0) === 2, 'a line for each column');
+  const roof = { kind: 'building' as const, positions: [0, 0, 12, 20, 0, 12, 20, 20, 12, 0, 20, 12], indices: [0, 1, 2, 0, 2, 3] };
+  const both = lineKinds(stationGhost(s, { ownShell: true, meshes: [roof] }).mesh);
+  check((both.get(KIND.ridge) ?? 0) === 0, 'under a real roof, the box of the same building is not drawn as well');
 }
 
 console.log('the base map’s buildings over a station');

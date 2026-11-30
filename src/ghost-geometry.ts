@@ -23,9 +23,15 @@ export const KIND = {
   plate: 4,
   /** Lines: a station building's corners and roof ridges, finer than its outline. */
   ridge: 5,
+  /** Lines: the floor plan inside: rooms (shops, waiting rooms) and walls. */
+  room: 6,
+  /** Lines: what joins the floors: stairs, escalators, ramps, lifts. */
+  link: 7,
+  /** Lines: the columns that carry a hall or a deck (the cadastral survey's pillars). */
+  column: 8,
 } as const;
 export type Kind = typeof KIND[keyof typeof KIND];
-export const KINDS = 6;
+export const KINDS = 9;
 
 /** What the layer draws of one thing. Each part first what lies under ground (drawn before the veil, so it is seen
  *  through it), then the rest. */
@@ -88,7 +94,7 @@ export class MeshBuilder {
   }
 }
 /** The order lines are drawn in: a building's outline last, over the rest. */
-const LINE_ORDER: Kind[] = [KIND.floor, KIND.ridge, KIND.shell];
+const LINE_ORDER: Kind[] = [KIND.room, KIND.column, KIND.link, KIND.floor, KIND.ridge, KIND.shell];
 /** Where the light comes from (a unit vector: north-north-west, 50 degrees up; not quite diagonal, so that the walls
  *  of a rectangular building each catch their own light). */
 const LIGHT = [-0.3, 0.55, 0.78];
@@ -101,8 +107,10 @@ const MERGE = 1.5, SIMPLIFY = 0.8, TRACED = 1.2;
 /** An outline keeps a sharp corner where it turns more than this; elsewhere it is drawn as a smooth curve. */
 const SHARP = 50 * Math.PI / 180;
 /** Floor shapes smaller than this (m²) are left out; so are buildings and canopies under MIN_BUILDING (kiosks and stair
- *  houses on the platforms). */
-const MIN_FLOOR = 40, MIN_BUILDING = 60;
+ *  houses on the platforms), and rooms under MIN_ROOM. */
+const MIN_FLOOR = 40, MIN_BUILDING = 60, MIN_ROOM = 15;
+/** A column without a known top stands this high (m) over its floor. */
+const COLUMN = 4.5;
 /** How far (m) the veil's edge fades out round what lies under it; its grid has at most VEIL_CELLS cells. */
 const VEIL_SOFT = 8, VEIL_CELLS = 24000;
 /** A face of a real roof mesh that faces up more than this is roof, else wall. */
@@ -148,9 +156,32 @@ export function stationGhost(solid: StationSolid, opts: StationGhostOptions = {}
     }
   }
 
-  // Outside: the station's buildings as glass volumes, canopies as glass roofs
+  // Inside, finer and quieter: the floor plan (rooms, walls), what joins the floors, the columns of the halls
+  const levelZ = new Map(solid.levels.map((l) => [l.id, l.z]));
+  for (const r of solid.rooms) if (r.ring.length >= 3 && Math.abs(area(r.ring)) >= MIN_ROOM) b.ring(outline(r.ring), r.z, KIND.room);
+  for (const w of solid.walls) if (w.kind === 'wall' && w.line.length >= 2) b.path(simplifyLine(w.line, SIMPLIFY).map(([x, y]) => [x, y, w.z]), false, KIND.room);
+  for (const w of solid.av?.walls ?? []) {
+    const z = levelZ.get(w.level);
+    if (z != null && w.line.length >= 2) b.path(simplifyLine(w.line, SIMPLIFY).map(([x, y]) => [x, y, z]), false, KIND.room);
+  }
+  for (const c of solid.connectors) {
+    if (c.kind === 'elevator') { if (c.zs.length > 1) b.line([c.xy[0], c.xy[1], Math.min(...c.zs)], [c.xy[0], c.xy[1], Math.max(...c.zs)], KIND.link); }
+    else if (c.pts.length >= 2 && c.pts.some((q) => Math.abs(q[2]) > 0.5)) b.path(c.pts, false, KIND.link);
+  }
+  for (const p of solid.av?.pillars ?? []) {
+    const z = levelZ.get(p.level);
+    if (z == null || p.ring.length < 3) continue;
+    let cx = 0, cy = 0;
+    for (const [x, y] of p.ring) { cx += x; cy += y; }
+    cx /= p.ring.length; cy /= p.ring.length;
+    b.line([cx, cy, z], [cx, cy, p.top ?? z + COLUMN], KIND.column);
+  }
+
+  // Outside: the real roofs first (where the data has them), then the station's other buildings as glass volumes
+  // (not where a real roof already stands), canopies as glass roofs
   const floors = (opts.floors ?? solid.slabs.filter((s) => s.level >= 0 && s.z > -0.5).map((s) => s.rings[0])).filter((r) => r && r.length >= 3);
-  const own = (r: XY[]) => Math.abs(area(r)) >= MIN_BUILDING && (opts.ownShell || overlap(r, floors) >= 0.5);
+  for (const m of opts.meshes ?? []) if (meshOverlap(m, outside) < 0.5) outside.push(...realShell(m, b));
+  const own = (r: XY[]) => Math.abs(area(r)) >= MIN_BUILDING && (opts.ownShell || overlap(r, floors) >= 0.5) && overlap(r, outside) < 0.5;
   for (const s of solid.shell) {
     if (s.ring.length < 3 || !own(s.ring)) continue;
     volume(b, outline(s.ring), s.base, s.top, s.kind === 'roof');
@@ -161,7 +192,6 @@ export function stationGhost(solid: StationSolid, opts: StationGhostOptions = {}
     volume(b, outline(c.ring), c.top, c.top, true);
     outside.push(c.ring);
   }
-  for (const m of opts.meshes ?? []) outside.push(...realShell(m, b));
 
   // The ground over the floors under it turns to glass
   const below = solid.slabs.filter((s) => s.z < UNDER).map((s) => s.rings[0]).filter((r) => r && r.length >= 3);
@@ -207,6 +237,15 @@ export function stationExtras(buildings: MapBuilding[], floors: XY[][], outside:
     }
   }
   return b.build();
+}
+
+/** How much of a mesh (the share of its corners, seen from above) lies inside `rings`. */
+function meshOverlap(m: StationShellMesh, rings: XY[][]): number {
+  if (!rings.length) return 0;
+  const p = m.positions, n = p.length / 3, step = Math.max(1, Math.floor(n / 100));
+  let k = 0, inside = 0;
+  for (let i = 0; i < n; i += step, k++) if (rings.some((r) => inRing([p[i * 3], p[i * 3 + 1]], r))) inside++;
+  return k ? inside / k : 0;
 }
 
 /** A real roof or wall mesh: its faces as glass, and one clean line round its roof: its footprint traced on a grid

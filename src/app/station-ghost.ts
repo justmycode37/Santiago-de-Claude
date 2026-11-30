@@ -52,21 +52,34 @@ interface Ghost {
 const made = new Map<string, Ghost | Promise<void>>();
 let shown: string[] = [];
 
+// The real outside of the stations that have it (swissBUILDINGS3D: tools/build_station_exteriors.py)
+/** stations3d/exterior/<key>.json: positions in whole units of `scale` metres. */
+interface Exterior { scale?: number; meshes: StationShellMesh[] }
+let exteriorKeys: Promise<Set<string>> | null = null;
+function exterior(key: string): Promise<StationShellMesh[]> {
+  exteriorKeys ||= fetch('stations3d/exterior/index.json').then((r) => (r.ok ? r.json() : { keys: [] }))
+    .then((j: { keys: string[] }) => new Set(j.keys), () => { exteriorKeys = null; return new Set<string>(); });
+  return exteriorKeys.then((keys) => (keys.has(key)
+    ? fetch(`stations3d/exterior/${key}.json`).then((r) => (r.ok ? r.json() : { meshes: [] }))
+      .then((e: Exterior) => e.meshes.map((m) => ({ ...m, positions: m.positions.map((v) => v * (e.scale ?? 1)) })), () => [])
+    : []));
+}
+
 async function make(key: string): Promise<Ghost> {
   if (isRailLayout(key)) {
-    await loadRailLayout(key);
+    const [meshes] = await Promise.all([exterior(key), loadRailLayout(key)]);
     const solid = window.STATION3D_SOLID![key];
-    return { origin: solid.origin, ...stationGhost(solid, { ownShell: true }) };
+    return { origin: solid.origin, ...stationGhost(solid, { ownShell: true, meshes }) };
   }
-  const solid = await loadSolid(key);
-  // the model itself for its real roofs and walls, where it has them, and for which floors are the station's own
+  const [solid, real] = await Promise.all([loadSolid(key), exterior(key)]);
+  // the model itself for its hand-picked real roofs (Bern's), and for which floors are the station's own
   let model: StationModel | undefined;
   try {
     await loadScript('stations3d/' + key + '.js');
     model = window.STATION3D?.[key];
   } catch (e) { /* the slabs and the shell do */ }
   const floors = model?.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
-  return { origin: solid.origin, ...stationGhost(solid, { meshes: model?.shellMesh, floors }) };
+  return { origin: solid.origin, ...stationGhost(solid, { meshes: [...model?.shellMesh ?? [], ...real], floors }) };
 }
 
 const zoomFade = (zoom: number) => ramp(zoom, GHOST_ZOOM, GHOST_ZOOM + 1);

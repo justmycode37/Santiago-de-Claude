@@ -34,28 +34,35 @@ export function setDrawable(id: string, d: Drawable | null) {
   map.triggerRepaint();
 }
 
-// ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, ridge) ----
-// The outside leads: a strong outline, glass faces lit by where they face, finer corners and ridges. The floors inside
-// are quieter.
+// ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, ridge, room, link, column) ----
+// The outside leads: a strong outline, glass faces lit by where they face, finer corners and ridges. The inside is
+// quieter and comes later in the tilt: the floors, then what joins them, then the floor plan and the columns.
 /** Lines' widths on the screen (CSS px); faces have none. */
-const WIDTH = [2.2, 1.1, 0, 0, 0, 1.2];
-/** The tilts (degrees) over which each kind fades in: the building first, the floors once the map is well tilted. */
-const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20]];
+const WIDTH = [2.2, 1.1, 0, 0, 0, 1.2, 0.8, 1.3, 0.8];
+/** The tilts (degrees) over which each kind fades in. */
+const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20], [24, 42], [18, 36], [26, 44]];
 type Rgba = [number, number, number, number];
 interface Look { above: Rgba[]; under: Rgba[]; veil: Rgba }
 const LOOKS: Record<'light' | 'dark', Look> = {
   light: {
-    above: [[25, 70, 160, 0.92], [80, 115, 190, 0.42], [55, 105, 200, 0.2], [55, 105, 200, 0.24], [85, 115, 200, 0.07], [30, 75, 160, 0.6]],
-    under: [[95, 65, 190, 0.85], [105, 80, 205, 0.48], [100, 80, 200, 0.14], [100, 80, 200, 0.16], [110, 85, 210, 0.09], [95, 65, 190, 0.55]],
+    above: [[25, 70, 160, 0.92], [80, 115, 190, 0.42], [55, 105, 200, 0.2], [55, 105, 200, 0.24], [85, 115, 200, 0.07], [30, 75, 160, 0.6],
+      [80, 110, 175, 0.38], [0, 140, 150, 0.6], [60, 95, 165, 0.4]],
+    under: [[95, 65, 190, 0.85], [105, 80, 205, 0.48], [100, 80, 200, 0.14], [100, 80, 200, 0.16], [110, 85, 210, 0.09], [95, 65, 190, 0.55],
+      [110, 90, 200, 0.36], [0, 140, 150, 0.55], [100, 80, 195, 0.38]],
     veil: [236, 232, 255, 0.5],
   },
   dark: {
-    above: [[200, 235, 255, 0.92], [150, 195, 255, 0.4], [150, 200, 255, 0.17], [150, 200, 255, 0.2], [150, 190, 255, 0.06], [190, 228, 255, 0.55]],
-    under: [[190, 175, 255, 0.85], [170, 155, 255, 0.45], [170, 160, 255, 0.12], [170, 160, 255, 0.14], [170, 155, 255, 0.08], [185, 170, 255, 0.5]],
+    above: [[200, 235, 255, 0.92], [150, 195, 255, 0.4], [150, 200, 255, 0.17], [150, 200, 255, 0.2], [150, 190, 255, 0.06], [190, 228, 255, 0.55],
+      [160, 195, 240, 0.32], [120, 235, 220, 0.55], [170, 205, 250, 0.32]],
+    under: [[190, 175, 255, 0.85], [170, 155, 255, 0.45], [170, 160, 255, 0.12], [170, 160, 255, 0.14], [170, 155, 255, 0.08], [185, 170, 255, 0.5],
+      [170, 160, 250, 0.3], [120, 235, 220, 0.5], [175, 165, 250, 0.3]],
     veil: [70, 82, 118, 0.42],
   },
 };
+// the colours as the shader takes them, worked out once per theme
+const COLORS = { light: { above: [] as number[], under: [] as number[] }, dark: { above: [] as number[], under: [] as number[] } };
 const flat = (c: Rgba[]) => c.flatMap(([r, g, b, a]) => [r / 255, g / 255, b / 255, a]);
+for (const t of ['light', 'dark'] as const) { COLORS[t].above = flat(LOOKS[t].above); COLORS[t].under = flat(LOOKS[t].under); }
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -289,7 +296,7 @@ const layer: maplibregl.CustomLayerInterface = {
     g.enable(g.BLEND);
     g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
     const draw = (under: boolean) => {
-      const colors = flat(under ? look.under : look.above);
+      const colors = COLORS[currentTheme()][under ? 'under' : 'above'];
       for (const { d, matrix, alpha } of shown) {
         const m = d.mesh, nFill = under ? m.underFills : m.fills.length / 5 - m.underFills;
         const nLine = under ? m.underLines : m.lines.length / 13 - m.underLines;

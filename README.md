@@ -47,6 +47,10 @@ Copy `config.example.js` to `config.js` (gitignored) to add Google Places to the
   ```bash
   node tools/build-line-colors.mts
   ```
+- **Station exteriors (`stations3d/exterior/`)** from swisstopo swissBUILDINGS3D, for the tilted map (see [docs/map-terrain.md](docs/map-terrain.md)):
+  ```bash
+  python3 tools/build_station_exteriors.py --detailed --layouts 15
+  ```
 - **Places & amenities (`map-places/`)** from `data/` (see [docs/places-data.md](docs/places-data.md)):
   ```bash
   node tools/build-map-places.mts

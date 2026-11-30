@@ -6,6 +6,10 @@ an icon at each end, flat or tilted.
 
 ## Terrain and an instant tilt (`src/app/terrain.ts`, `src/app/area-cache.ts`)
 
+- **Fewer tiles when tilted:** a tilted view may load at most 1.6 times as many tiles as a flat one (MapLibre's own
+  limit is 3; `setSourceTileLodParams`). The far ones come a zoom level coarser, so a tilt has less to fetch, decode
+  and draw.
+
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
   Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
   exaggerated ×1.3.
@@ -55,27 +59,57 @@ The outside leads; the inside is quieter. Every outline is drawn like a blueprin
 
 The glass faces and plates are filled from the same smoothed outline.
 
-- **Outside:**
-  - **Buildings:** each station building is a glass volume, with a strong outline round its top and its foot and
-    finer lines at its sharpest corners.
-  - **Canopies:** a glass roof with its edge.
-  - **Real roofs** (`shellMesh`, Bern): the outline follows the roof's height, traced from its footprint on a grid
-    (the mesh's own edges are facets and cracks), and its ridges are drawn.
-  - **Which buildings:** a modelled station's shell also contains its neighbours, so only buildings over the
-    station's own platforms and halls are kept (the model's area kinds).
-  - **Base map buildings:** the halls and platform roofs the station's data doesn't have come from the base map.
-    swisstopo's `building` has `render_height` and marks platform roofs as `class: roof`. Those that stand over the
-    station's floors are added once the map has their tiles. Their pieces (cut by the tiles) are merged into one
-    shape per height first.
-  - Kiosks under 60 m² are left out.
-- **Inside:** each floor above or below the street becomes one glass plate with one outline. Its pieces are filled
-  into a grid and closed (gaps under 1.5 m filled, corners kept square), then the outline is traced (marching squares)
-  and simplified. The street level is the map's own and isn't drawn. Rooms, walls, stairs and tracks are left out.
+- **Outside**, from the best source there is, in this order (a lower one is left out where a higher one already
+  stands):
+  1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
+     station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
+     larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
+     (`shellMesh`). The faces are glass. The outline follows the roof's height, traced from its footprint on a grid
+     (the mesh's own edges are facets and cracks), and the ridges of sloping roofs are drawn.
+  2. **The station's data**: its buildings as glass volumes, with a strong outline round their top and foot and finer
+     lines at their sharpest corners. Canopies become a glass roof with its edge, including the cadastral survey's
+     canopies at the modelled stations. A modelled station's shell also contains its neighbours, so only buildings
+     over the station's own platforms and halls are kept (the model's area kinds).
+  3. **The base map**: halls and platform roofs from swisstopo's `building`, which has `render_height` and marks
+     platform roofs as `class: roof`. Those that stand over the station's floors are added once the map has their
+     tiles. Their pieces (cut by the tiles) are merged into one shape per height first.
+
+  Kiosks under 60 m² are left out.
+- **Inside**, quieter, and fading in later in the tilt:
+  - **Floors:** each floor above or below the street becomes one glass plate with one outline. Its pieces are filled
+    into a grid and closed (gaps under 1.5 m filled, corners kept square), then the outline is traced (marching
+    squares) and simplified. The street level is the map's own and isn't drawn.
+  - **Floor plan:** rooms (shops, waiting rooms, from OpenStreetMap) and walls (OpenStreetMap's, and below ground the
+    cadastral survey's).
+  - **Connections:** stairs, escalators, ramps and lifts, as lines between the floors.
+  - **Columns:** the columns that carry the halls and decks, from the cadastral survey (modelled stations).
 - **Glass ground:** over floors under ground, the ground is frosted (lavender on the light map, blue-grey on the dark
   one), following their shape with an 8 m soft edge.
 - **Which stations:** the four train stations nearest the middle of the map. The ten modelled stations use
   `stations3d/<key>.solid.js` with their model, and every other station uses its generated layout
   (`stations3d/layouts/`).
+
+### Building the real outsides (`tools/build_station_exteriors.py`)
+
+swissBUILDINGS3D 3.0 is published as 3D Tiles (`3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/`): tilesets
+nested by region, leaf tiles of about 120 m as b3dm, holding glTF with Draco compression. Each building has its
+attributes (kind `OBJEKTART`, EGID, heights) in the batch table. For each station the tool:
+
+1. walks the tilesets to the leaf tiles over the station;
+2. decodes them (`DracoPy`) and splits each mesh into its buildings by their batch id;
+3. places each building: its node turns its local east, north and up into the tile's frame;
+4. keeps those that stand over the station's platforms and halls (an open structure, such as a platform roof, at a
+   lower share) or that hold one of its entrances (the station building);
+5. writes them in the station's own metres, in whole decimetres (`stations3d/exterior/<key>.json`, listed in
+   `index.json`), about 5–140 kB a station.
+
+Downloads are cached, so a second run is offline.
+
+```sh
+pip install DracoPy numpy
+python tools/build_station_exteriors.py --detailed        # the modelled stations
+python tools/build_station_exteriors.py --layouts 15      # and layout stations with at least 15 platform pieces
+```
 
 ## Road tunnel icons (`src/app/tunnel-icons.ts`, `tunnelPortals()`)
 

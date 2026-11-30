@@ -24,6 +24,9 @@ const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
 };
 /** A little more than true heights: Swiss towns lie on gentle slopes that would read as flat. */
 const EXAGGERATION = 1.3;
+/** How many more tiles a tilted view may load than a flat one (MapLibre's own is 3): fewer, so a tilt has less to
+ *  fetch, decode and draw; the far ones come a zoom level coarser. */
+const TILT_TILES = 1.6;
 /** How long (ms) after the map first settles the terrain is switched on: not while the first tiles still come. */
 const WARM_AFTER = 1500;
 /** From this zoom the ghost stations may show (station-ghost.ts fades them in from there). */
@@ -63,6 +66,11 @@ export function terrainStyle(style: maplibregl.StyleSpecification, theme: Theme,
 }
 
 /** Switches the terrain on (once: it stays), and loads the x-ray parts. */
+/** Fewer tiles in a tilted view, for every source of the map's style (a new style has new sources). */
+function fewerTiles() {
+  try { map.setSourceTileLodParams(9.314, TILT_TILES); } catch (e) { /* no style yet */ }
+}
+
 function warm() {
   if (!terrainOn) {
     try {
@@ -87,10 +95,12 @@ function xray() {
 export function start() {
   // a tilt before it was warm: at once
   map.on('pitchstart', warm);
+  map.on('style.load', fewerTiles);
   // ready shortly after the map first settles with its real style
   const settle = () => {
     if (!map.getSource(DEM)) return;
     map.off('idle', settle);
+    fewerTiles();
     setTimeout(() => { warm(); startAreaCache(); }, WARM_AFTER);
   };
   map.on('idle', settle);
