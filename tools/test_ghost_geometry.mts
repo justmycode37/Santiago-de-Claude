@@ -4,7 +4,7 @@
 //
 //   node tools/test_ghost_geometry.mts
 import { readFileSync } from 'node:fs';
-import { KIND, LINE_ORDER, floorShapes, sloped, smoothRing, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
+import { KIND, LINE_ORDER, floorShapes, sloped, stairTreads, smoothRing, stationExtras, overlap, simplifyLine, stationGhost, triangulate, tunnelPortals, veilGrid, type GhostMesh } from '../src/ghost-geometry.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -182,19 +182,21 @@ console.log('the walk’s stairs');
 {
   // along x, 0 to 40 m; at 20 m it goes 5 m down (the engine gives one point on each level, a metre apart)
   const pts = sloped([[0, 0], [19.5, 0], [20.5, 0], [40, 0]], [0, 0, -5, -5]);
-  const risers = pts.filter((p, i) => i && p[0] === pts[i - 1][0] && p[1] === pts[i - 1][1] && p[2] !== pts[i - 1][2]);
-  check(risers.length === 7, `5 m down in 7 steps (${risers.length})`);
-  check(pts.every((p, i) => !i || p[2] <= pts[i - 1][2]), 'always down, never up again');
-  check(pts.every((p, i) => !i || p[0] === pts[i - 1][0] || p[2] === pts[i - 1][2]), 'treads level, risers upright: stairs, not a ramp');
-  const first = pts.find((p) => p[2] < 0)!, last = pts.find((p) => p[2] === -5)!;
-  check(Math.abs(first[0] - 15.875) < 0.7 && Math.abs(last[0] - 24.125) < 0.7, `no longer than needed: from ${first[0].toFixed(1)} to ${last[0].toFixed(1)} m (8.25 m for 5 m)`);
+  const at = (x: number) => { for (let i = 1; i < pts.length; i++) if (pts[i][0] >= x) { const f = (x - pts[i - 1][0]) / ((pts[i][0] - pts[i - 1][0]) || 1); return pts[i - 1][2] + (pts[i][2] - pts[i - 1][2]) * f; } return pts[pts.length - 1][2]; };
+  check(Math.abs(at(20) + 2.5) < 1e-6, `one straight slope: half way down in its middle (${at(20).toFixed(2)} m)`);
+  check(at(15.8) === 0 && at(24.2) === -5, 'no longer than needed: 8.25 m for 5 m (17 cm on 28 cm), level before and after');
+  const grades = pts.slice(1).map((p, i) => (p[2] - pts[i][2]) / Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])).filter((g) => g);
+  check(grades.every((g) => Math.abs(g - grades[0]) < 1e-9), `one clean slope at one gradient, no zig-zag (${grades.map((g) => g.toFixed(2)).join(', ')})`);
+  const treads = stairTreads(pts);
+  check(treads.length === 6 && treads.every((t, i) => !i || t[2] < treads[i - 1][2]), `its steps drawn across it: 7 steps, 6 edges between (${treads.length})`);
+  check(treads.every((t) => Math.abs(t[3] - 1) < 1e-9 && Math.abs(t[4]) < 1e-9), 'each knows the way the walk goes there');
   const lift = sloped([[0, 0], [10, 0], [10, 0], [20, 0]], [0, 0, -8, -8], (i) => i === 2);
-  const lr = lift.filter((p, i) => i && p[0] === lift[i - 1][0] && p[2] !== lift[i - 1][2]);
-  check(lr.length === 1 && lr[0][2] === -8, 'a lift: one straight drop');
-  // stairs at the very end of the walk, its two points nearly at one spot: the flight comes before it, not past it
+  const drop = lift.filter((p, i) => i && p[0] === lift[i - 1][0] && p[1] === lift[i - 1][1] && p[2] !== lift[i - 1][2]);
+  check(drop.length === 1 && drop[0][2] === -8 && stairTreads(lift).length === 0, 'a lift: one straight drop, no steps');
+  // stairs at the very end of the walk, its two points nearly at one spot: the slope comes before it, not past it
   const end = sloped([[0, 0], [40, 0], [40.02, 0]], [-4, -4, 0]);
-  const up = end.find((p) => p[2] > -4)!;
-  check(end[end.length - 1][2] === 0 && Math.abs(up[0] - (40.02 - 6.6 + 0.66)) < 0.05, `stairs at the end: the flight ends there (from ${up[0].toFixed(1)} m)`);
+  const foot = end.find((p, i) => i && p[2] === -4 && end[i + 1] && end[i + 1][2] > -4)!;
+  check(end[end.length - 1][2] === 0 && Math.abs(foot[0] - (40.02 - 6.6)) < 0.01, `stairs at the end: the slope ends there (from ${foot[0].toFixed(2)} m)`);
 }
 
 console.log('drawing ranges');

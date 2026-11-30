@@ -150,13 +150,17 @@ lifts show as the line going down or up:
 - **Heights:** the engine gives each point of the walk its level, and the station's model gives each level's real
   height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m). The street level
   under it is the terrain's height where the stretch leaves the street.
-- **Stairs:** a change of level is a flight of stairs, no longer than it needs to be: 1.65 m along the walk per metre
-  up or down (a real stair's 17 cm rise on 28 cm treads), in steps of about 0.75 m (fewer and larger than real ones,
-  so they read from afar), centred on where the walk changes level and moved inwards where the walk begins or ends
-  too soon. A lift (the walk's floor change says `lift`) goes straight up or down (`sloped()`).
-- **Arrows:** chevrons along the 3D walk's level parts, pointing the way it goes, spaced and sized like the flat
-  map's arrows at the current zoom (rebuilt when the zoom changes by half a level).
-- **Look:** the yellow walk band, deeper amber under ground, drawn over everything because it is the way to go.
+- **Stairs:** a change of level is one clean straight slope, no longer than it needs to be: 1.65 m along the walk per
+  metre up or down (a real stair's 17 cm rise on 28 cm treads), centred on where the walk changes level and moved
+  inwards where the walk begins or ends too soon (`sloped()`). Its steps are drawn across the band as thin dark lines,
+  about 0.75 m apart in height, spread evenly over the whole stair even where the walk turns on it
+  (`stairTreads()`). A lift (the walk's floor change says `lift`) goes straight up or down, without steps.
+- **Arrows:** arrowheads along the level parts, spaced and sized by the flat map's own formulas (18 px apart at zoom
+  14.5 to 30 at 18; 0.6 of their size at 14.5 to full at 17), rebuilt when the zoom changes by half a level. On a
+  stair, its steps show the way.
+- **Look:** exactly the flat map's walk: the yellow band (#FFD34B) in its dark edge, as wide as there at each zoom
+  (3.5 → 8 px band, 5 → 10.5 px edge), with crisp edges (no glow), lighter yellow under ground (as its tunnel line).
+  It is drawn over everything because it is the way to go.
 - **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
   tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
 

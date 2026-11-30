@@ -35,13 +35,18 @@ export function setDrawable(id: string, d: Drawable | null) {
 }
 
 // ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, ridge, room, link, column,
-//      walk, walkUnder, walkArrow) ----
+//      walk, walkUnder, walkArrow, walkCasing, walkTread) ----
 // The outside leads: a strong outline, glass faces lit by where they face, finer corners and ridges. The inside is
 // quieter and comes later in the tilt: the floors, then what joins them, then the floor plan and the columns.
 /** Lines' widths on the screen (CSS px); faces have none. */
-const WIDTH = [2.0, 1.1, 0, 0, 0, 1.15, 0.8, 1.6, 0.8, 5.5, 5.5, 1.7];
+const WIDTH = [2.0, 1.1, 0, 0, 0, 1.15, 0.8, 1.6, 0.8, 8, 8, 2.4, 10.5, 1.4];
+/** The kinds of the walk: drawn as the flat map draws it (the yellow band in its dark edge, its arrows), with crisp
+ *  edges, and as wide as there at each zoom (WALK_WIDTH). */
+const WALK_KINDS = [KIND.walk, KIND.walkUnder, KIND.walkCasing, KIND.walkArrow, KIND.walkTread];
+/** px of soft edge round a line: the glass's glow; the walk's lines only a pixel's smoothing. */
+const SOFT = WIDTH.map((_, k) => (WALK_KINDS.includes(k as never) ? 0.6 : 1.4));
 /** The tilts (degrees) over which each kind fades in. */
-const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20], [24, 42], [18, 36], [26, 44], [3, 12], [3, 12], [3, 12]];
+const FADE_IN: [number, number][] = [[5, 20], [14, 30], [5, 20], [5, 20], [14, 30], [5, 20], [24, 42], [18, 36], [26, 44], [3, 12], [3, 12], [3, 12], [3, 12], [3, 12]];
 type Rgba = [number, number, number, number];
 interface Look { above: Rgba[]; under: Rgba[]; veil: Rgba }
 const LOOKS: Record<'light' | 'dark', Look> = {
@@ -49,16 +54,16 @@ const LOOKS: Record<'light' | 'dark', Look> = {
   // under ground in softer greys, seen through white frosted ground
   light: {
     above: [[16, 16, 20, 0.95], [40, 40, 48, 0.5], [20, 20, 26, 0.12], [20, 20, 26, 0.16], [30, 30, 40, 0.08], [18, 18, 24, 0.78],
-      [45, 45, 55, 0.42], [28, 28, 36, 0.62], [40, 40, 50, 0.46], [255, 205, 50, 1], [235, 150, 20, 1], [20, 22, 26, 1]],
+      [45, 45, 55, 0.42], [28, 28, 36, 0.62], [40, 40, 50, 0.46], [255, 211, 75, 1], [255, 225, 153, 1], [20, 22, 26, 1], [20, 22, 26, 0.75], [20, 22, 26, 0.8]],
     under: [[70, 70, 84, 0.82], [80, 80, 95, 0.55], [60, 60, 75, 0.1], [60, 60, 75, 0.12], [70, 70, 88, 0.1], [70, 70, 84, 0.5],
-      [88, 88, 102, 0.38], [60, 60, 75, 0.55], [80, 80, 95, 0.4], [255, 205, 50, 1], [235, 150, 20, 1], [20, 22, 26, 1]],
+      [88, 88, 102, 0.38], [60, 60, 75, 0.55], [80, 80, 95, 0.4], [255, 211, 75, 1], [255, 225, 153, 1], [20, 22, 26, 1], [20, 22, 26, 0.75], [20, 22, 26, 0.8]],
     veil: [255, 255, 255, 0.45],
   },
   dark: {
     above: [[200, 235, 255, 0.92], [150, 195, 255, 0.4], [150, 200, 255, 0.17], [150, 200, 255, 0.2], [150, 190, 255, 0.06], [190, 228, 255, 0.7],
-      [160, 195, 240, 0.32], [120, 235, 220, 0.55], [170, 205, 250, 0.32], [255, 211, 75, 1], [255, 170, 70, 1], [20, 22, 26, 1]],
+      [160, 195, 240, 0.32], [120, 235, 220, 0.55], [170, 205, 250, 0.32], [255, 211, 75, 1], [255, 225, 153, 1], [20, 22, 26, 1], [20, 22, 26, 0.75], [20, 22, 26, 0.8]],
     under: [[190, 175, 255, 0.85], [170, 155, 255, 0.45], [170, 160, 255, 0.12], [170, 160, 255, 0.14], [170, 155, 255, 0.08], [185, 170, 255, 0.5],
-      [170, 160, 250, 0.3], [120, 235, 220, 0.5], [175, 165, 250, 0.3], [255, 211, 75, 1], [255, 170, 70, 1], [20, 22, 26, 1]],
+      [170, 160, 250, 0.3], [120, 235, 220, 0.5], [175, 165, 250, 0.3], [255, 211, 75, 1], [255, 225, 153, 1], [20, 22, 26, 1], [20, 22, 26, 0.75], [20, 22, 26, 0.8]],
     veil: [70, 82, 118, 0.42],
   },
 };
@@ -79,6 +84,7 @@ const LINE_VS = COMMON + `
 uniform vec2 u_half;       // half the drawing buffer (px)
 uniform float u_px;        // device pixels to a CSS pixel
 uniform float u_width[${KINDS}];
+uniform float u_soft[${KINDS}];
 layout(location = 0) in vec2 a_corner; // x: 0 at a, 1 at b; y: −1 / +1 across
 layout(location = 1) in vec3 a_prev;   // the path's point before a (a itself at its start)
 layout(location = 2) in vec3 a_a;
@@ -88,7 +94,6 @@ layout(location = 5) in float a_kind;
 out float v_across;
 out float v_core;
 out vec4 v_color;
-const float GLOW = 1.4; // px of soft edge on each side
 vec2 screen(vec4 c) { return c.xy / c.w * u_half; }
 void main() {
   vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0);
@@ -113,7 +118,7 @@ void main() {
   // a join sharper than about 60° would make a long spike: there the lines just meet square
   if (mitre > 2.0) { normal = vec2(-dir.y, dir.x); mitre = 1.0; }
   int k = int(a_kind + 0.5);
-  float half_w = 0.5 * u_width[k] * u_px, total = half_w + GLOW * u_px;
+  float half_w = 0.5 * u_width[k] * u_px, total = half_w + u_soft[k] * u_px;
   vec4 c = atA ? ca : cb;
   vec2 off = normal * a_corner.y * total * mitre;
   gl_Position = vec4(c.xy + off / u_half * c.w, 0.0, c.w);
@@ -319,7 +324,7 @@ function onScreen(m: Float32Array, box: number[]): number[] | 'all' | null {
 const FINE = new Set<number>([KIND.room, KIND.link, KIND.column]);
 const FINE_ZOOM = 16;
 // per frame, kept between frames (no garbage): each kind's strength, the local matrix, the drawables shown, their box
-const fades = new Float32Array(KINDS);
+const fades = new Float32Array(KINDS), widths = new Float32Array(KINDS);
 const local = new Float64Array(16);
 const shown: Held[] = [];
 const area = [-1, -1, 1, 1];
@@ -331,7 +336,7 @@ const layer: maplibregl.CustomLayerInterface = {
   onAdd(_map, g) {
     gl = g;
     const common = ['u_matrix', 'u_near', 'u_color', 'u_fade', 'u_alpha'];
-    lineProg = program(g, LINE_VS, LINE_FS, [...common, 'u_half', 'u_px', 'u_width']);
+    lineProg = program(g, LINE_VS, LINE_FS, [...common, 'u_half', 'u_px', 'u_width', 'u_soft']);
     fillProg = program(g, FILL_VS, FILL_FS, common);
     veilProg = program(g, VEIL_VS, VEIL_FS, ['u_matrix', 'u_near', 'u_color']);
     glassProg = program(g, GLASS_VS, GLASS_FS, ['u_glass']);
@@ -355,6 +360,13 @@ const layer: maplibregl.CustomLayerInterface = {
     const fine = ramp(zoom, FINE_ZOOM - 0.5, FINE_ZOOM + 0.5);
     // further out, thinner lines: a station is smaller there, and full-width outlines would run into one another
     const thin = 0.55 + 0.45 * ramp(zoom, 15, 16.5);
+    // the walk as wide as the flat map draws it at this zoom (its layers' 'line-width' and icon size), and not thinned
+    widths.set(WIDTH);
+    const walkScale = (z0: number, w0: number, z1: number, w1: number) => (w0 + (w1 - w0) * Math.min(1, Math.max(0, (zoom - z0) / (z1 - z0)))) / thin;
+    widths[KIND.walk] = widths[KIND.walkUnder] = walkScale(10, 3.5, 17, 8);
+    widths[KIND.walkCasing] = walkScale(10, 5, 17, 10.5);
+    widths[KIND.walkArrow] = WIDTH[KIND.walkArrow] * walkScale(14.5, 0.6, 17, 1);
+    widths[KIND.walkTread] = WIDTH[KIND.walkTread] / thin;
     let any = 0;
     for (let k = 0; k < KINDS; k++) {
       fades[k] = ramp(pitch, FADE_IN[k][0], FADE_IN[k][1]) * (FINE.has(k) ? fine : 1);
@@ -449,7 +461,8 @@ const layer: maplibregl.CustomLayerInterface = {
         uniforms(lineProg!, d, colors);
         g.uniform2f(lineProg!.u.u_half, g.drawingBufferWidth / 2, g.drawingBufferHeight / 2);
         g.uniform1f(lineProg!.u.u_px, map.getPixelRatio() * thin);
-        g.uniform1fv(lineProg!.u.u_width, WIDTH);
+        g.uniform1fv(lineProg!.u.u_width, widths);
+        g.uniform1fv(lineProg!.u.u_soft, SOFT);
         g.bindVertexArray(d.gpu!.vaos[part]);
         pointLines(g, d.gpu!, part, (under ? 0 : d.mesh.underLines) + from);
         g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, total - from);

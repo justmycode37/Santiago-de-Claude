@@ -1,20 +1,27 @@
 // ---------- The journey's walk at its floors' heights, on the tilted map (docs/map-terrain.md) ----------
 // Flat, the map draws a walk through a station as it always has: dashed where it goes under ground, shaded by depth
 // (journey-map.ts). Tilted, the stretches that leave the street (an underpass, the platforms of an underground
-// station, a footbridge, a deck) are drawn in 3D at the height of their floors, as the station's model has them, with
-// the stairs and lifts between as slopes of the walk going down or up (sloped()). It is drawn over everything (it is the way to go),
-// under ground in a deeper amber. journey-map.ts puts its flat way of showing them away meanwhile.
+// station, a footbridge, a deck) are drawn in 3D at the height of their floors, as the station's model has them. They
+// look as the flat map's walk does: the yellow band in its dark edge with its arrows, as wide and as far apart as
+// there (lighter yellow under ground, as its tunnels). Where the walk changes level it goes up or down one clean slope
+// with the steps drawn across it, a stair (sloped(), stairTreads()); a lift goes straight up or down. It is drawn over
+// everything: it is the way to go. journey-map.ts puts its flat way of showing these stretches away meanwhile.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { journey } from './state.ts';
 import { s3Plan } from './station-walk.ts';
 import { setDrawable } from './ghost-layer.ts';
-import { KIND, MeshBuilder, sloped } from '../ghost-geometry.ts';
+import { KIND, MeshBuilder, sloped, stairTreads } from '../ghost-geometry.ts';
 import { SETTINGS } from '../settings.ts';
 
-/** The arrows on the walk, as the flat map's: every SPACING CSS pixels, ARM pixels long (at the zoom they were made
- *  for: they are made again when the zoom changes by half a level). */
-const SPACING = 30, ARM = 5;
+/** The arrows on the walk, as the flat map's (journey-map.ts 'route-walk-arrows', its 9 px arrowhead): spaced 18 px
+ *  apart at zoom 14.5 to 30 at 18, 0.6 of their size at 14.5 to full size at 17 (made for the zoom they are seen at,
+ *  and made again when it changes by half a level). */
+const lerp = (zoom: number, z0: number, v0: number, z1: number, v1: number) => v0 + (v1 - v0) * Math.min(1, Math.max(0, (zoom - z0) / (z1 - z0)));
+const arrowSpacing = (zoom: number) => lerp(zoom, 14.5, 18, 18, 30);
+const arrowSize = (zoom: number) => 6 * lerp(zoom, 14.5, 0.6, 17, 1);
+/** The walk band's width (CSS px) at a zoom, as the flat map's: across it the stair's steps are drawn. */
+const bandWidth = (zoom: number) => lerp(zoom, 10, 3.5, 17, 8);
 /** A floor's height (m over the street) where no station model gives it: a storey. */
 const STOREY = 4.5;
 /** The walk is drawn this far (m) over the floor it is on, so that it is not lost in it. */
@@ -85,14 +92,21 @@ function build() {
   stretches.forEach(({ origin, pts, under }, i) => {
     // drawn over everything, also under ground (it is the way to go), there in a deeper colour: one line for each run
     // of pieces above or under ground
-    const b = new MeshBuilder();
+    const b = new MeshBuilder(), mpp = metresPerPixel(origin, zoom);
+    // its dark edge, all along it, then the band over it
+    b.path(pts, false, KIND.walkCasing, () => false);
     for (let a = 0; a < under.length;) {
       let e = a;
       while (e + 1 < under.length && under[e + 1] === under[a]) e++;
       b.path(pts.slice(a, e + 2), false, under[a] ? KIND.walkUnder : KIND.walk, () => false);
       a = e + 1;
     }
-    arrows(b, pts, metresPerPixel(origin, zoom));
+    // the stair's steps across the band, level, as wide as the band
+    const half = bandWidth(zoom) * mpp * 0.5;
+    for (const [x, y, z, ux, uy] of stairTreads(pts)) {
+      b.path([[x - uy * half, y + ux * half, z + 0.02], [x + uy * half, y - ux * half, z + 0.02]], false, KIND.walkTread, () => false);
+    }
+    arrows(b, pts, mpp, zoom);
     setDrawable('walk-depth:' + i, { origin, base: () => map.queryTerrainElevation(origin) ?? 0, zoomFade: () => 1, mesh: b.build() });
   });
 }
@@ -102,22 +116,24 @@ function metresPerPixel(at: LngLat, zoom: number) {
 }
 
 /** Chevrons along the walk's level stretches (its treads and floors; not up a riser), pointing the way it goes. */
-function arrows(b: MeshBuilder, pts: number[][], mpp: number) {
-  const spacing = SPACING * mpp, arm = ARM * mpp;
+function arrows(b: MeshBuilder, pts: number[][], mpp: number, zoom: number) {
+  const spacing = arrowSpacing(zoom) * mpp, arm = arrowSize(zoom) * mpp;
   let next = spacing / 2;
   let d = 0;
   for (let i = 1; i < pts.length; i++) {
     const [ax, ay, az] = pts[i - 1], [bx, by, bz] = pts[i];
     const len = Math.hypot(bx - ax, by - ay);
-    if (!len || az !== bz) { d += len; continue; }
+    // only on the level parts (on a stair, its steps show the way)
+    if (!len || az !== bz) { d += len; if (next < d) next = d + spacing / 2; continue; }
     const ux = (bx - ax) / len, uy = (by - ay) / len;
     while (next <= d + len) {
-      const t = next - d, tip = [ax + ux * t, ay + uy * t, az + 0.05];
-      // two arms back from the tip, 40° either side of the way
-      for (const side of [1, -1]) {
-        const c = Math.cos(Math.PI - 0.7 * side), s = Math.sin(Math.PI - 0.7 * side);
-        b.path([[tip[0] + (ux * c - uy * s) * arm, tip[1] + (ux * s + uy * c) * arm, tip[2]], tip], false, KIND.walkArrow, () => false);
-      }
+      const t = next - d, tip = [ax + ux * t + ux * arm * 0.5, ay + uy * t + uy * arm * 0.5, az + 0.03];
+      // an arrowhead: two arms back from its tip, 35° either side of the way
+      const arms = [1, -1].map((side) => {
+        const c = Math.cos(Math.PI - 0.62 * side), s = Math.sin(Math.PI - 0.62 * side);
+        return [tip[0] + (ux * c - uy * s) * arm, tip[1] + (ux * s + uy * c) * arm, tip[2]];
+      });
+      b.path([arms[0], tip, arms[1]], false, KIND.walkArrow, () => false);
       next += spacing;
     }
     d += len;
