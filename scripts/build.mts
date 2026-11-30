@@ -37,6 +37,9 @@ export const SCRIPTS = ['src/translate.ts'];
  * it imports written into it; the modules know its name (__LINES_WORKER__).
  */
 const LINES_WORKER = 'src/app/lines-worker.ts';
+/** The tilted map's worker (src/app/ghost-build.ts starts it): dist/ghost-worker-<hash>.js, made the same way; the
+ *  modules know its name (__GHOST_WORKER__). It builds the stations' glass off the page's thread. */
+const GHOST_WORKER = 'src/app/ghost-worker.ts';
 /** The service worker (src/app/map-cache.ts registers it): dist/sw.js, under a name that stays the same. */
 const SERVICE_WORKER = 'src/sw/sw.ts';
 /**
@@ -98,11 +101,11 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(built: Built, linesWorker: string): Made[] {
+function bundle(built: Built, linesWorker: string, ghostWorker: string): Made[] {
   const result = buildSync({
     ...OUTPUT, absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
-    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __LINES_WORKER__: JSON.stringify(linesWorker) },
+    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __LINES_WORKER__: JSON.stringify(linesWorker), __GHOST_WORKER__: JSON.stringify(ghostWorker) },
   });
   const meta = result.metafile.outputs;
   const name = (f: string) => served(path.join(ROOT, f));
@@ -167,11 +170,13 @@ function classicScript(source: string, outdir?: string) {
   });
 }
 
-/** The live vehicles' worker as dist/lines-worker-<hash>.js (named by its content: a page and its worker are of one build). */
-function linesWorker(): Made {
-  const content = classicScript(LINES_WORKER).outputFiles![0].contents;
-  return { file: `lines-worker-${createHash('sha256').update(content).digest('hex').slice(0, 8).toUpperCase()}.js`, content };
+/** A worker as dist/<name>-<hash>.js (named by its content: a page and its workers are of one build). */
+function workerScript(source: string, name: string): Made {
+  const content = classicScript(source).outputFiles![0].contents;
+  return { file: `${name}-${createHash('sha256').update(content).digest('hex').slice(0, 8).toUpperCase()}.js`, content };
 }
+/** The live vehicles' worker as dist/lines-worker-<hash>.js. */
+const linesWorker = (): Made => workerScript(LINES_WORKER, 'lines-worker');
 
 /** The service worker as dist/sw.js: the browser knows it by its address, so the name has no hash. */
 function serviceWorker(): Made {
@@ -282,8 +287,8 @@ export function buildScripts(release = false): void {
 }
 function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
-  const worker = linesWorker();
-  const made = [...bundle(built, worker.file), worker, ...classicScripts(built), serviceWorker(), ...pages(release).map((p) => buildPage(p, built)),
+  const worker = linesWorker(), ghosts = workerScript(GHOST_WORKER, 'ghost-worker');
+  const made = [...bundle(built, worker.file, ghosts.file), worker, ghosts, ...classicScripts(built), serviceWorker(), ...pages(release).map((p) => buildPage(p, built)),
     ...RETIRED.filter((n) => !fs.existsSync(path.join(ROOT, n + '.js'))).map((n) => ({ file: n + '.js', content: reloadFor(n) }))];
   return made;
 }

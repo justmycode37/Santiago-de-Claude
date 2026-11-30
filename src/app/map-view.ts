@@ -11,6 +11,7 @@ import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMa
 import { ROUTE_FC, routeLayers } from './journey-map.ts';
 import { restoreOverlays } from './overlays.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { terrainStyle } from './terrain.ts';
 
 // The view is remembered on this device.
 export type MapView = 'map' | 'satellite';
@@ -80,6 +81,7 @@ function applyMapTheme(diff: boolean) {
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
   style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(theme), ...route.above);
+  terrainStyle(style, theme, mapView);
   map.setStyle(style, { diff });
 }
 

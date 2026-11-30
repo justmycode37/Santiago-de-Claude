@@ -133,7 +133,7 @@ function toggleMapTilt() {
   const layFlat = map.getPitch() > PITCH / 2;
   if (state !== 'off') setFollowFlat(layFlat);
   if (followCamOn()) step(true);
-  else map.easeTo({ pitch: layFlat ? 0 : PITCH, duration: 300 });
+  else map.easeTo({ pitch: layFlat ? 0 : PITCH, duration: 250 });
 }
 
 // MapLibre recognizes a two-finger tap for zoom-out and a single-finger double-tap for zoom-in.

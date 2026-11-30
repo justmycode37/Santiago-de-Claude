@@ -1,0 +1,186 @@
+# The tilted map: terrain, glass stations and road tunnel icons
+
+Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers under way, the follow camera), it
+shows the land's real shape and the train stations as glass volumes. No other building stands up. Road tunnels have
+an icon at each end, flat or tilted.
+
+## Terrain and a fast tilt (`src/app/terrain.ts`, `src/app/area-cache.ts`)
+
+- **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
+  Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
+  exaggerated ×1.3.
+- **Relief shading:** a `hillshade` layer on the terrain's own source, shown only on the dark map (which hides
+  swisstopo's own relief). On the light map and the satellite view it is there too, but too faint to see. It keeps
+  the terrain tiles loaded, so a tilt has the land from its first frame.
+- **Terrain on only when needed.** Drawing the map onto the terrain costs every frame (about 45% of a flat map's
+  frame rate in measurements), and from straight above it changes nothing. It is switched on at the first frame of a
+  tilt, and off again once the map has lain flat for 10 s (so tilting back and forth doesn't switch it each time).
+- **Nothing is compiled during a tilt.** The first frame on the terrain compiles the terrain version of every layer's
+  shaders (up to a second). So once the map has settled, it is drawn on the terrain for one frame while nobody is
+  touching it, then switched back; MapLibre keeps the compiled shaders.
+- **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles, three times a
+  frame). The terrain model is coarser than that at street level, so the grid is 32 from zoom 15 and 64 further out
+  (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins its version).
+- **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
+  `setSourceTileLodParams`); the far ones come a zoom level coarser.
+- **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
+  shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
+  the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
+  from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
+- **The local area, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `area-cache.ts` quietly
+  fetches the tiles a tilted view of that place would need, in every direction: the 3 × 3 round the middle at the
+  map's zoom and the two below it, for the base map and the terrain, two at a time. The service worker keeps them
+  (`src/sw/sw.ts`, terrain tiles for 30 days), so a tilt draws from the device.
+
+## The glass layer (`src/app/ghost-layer.ts`)
+
+One WebGL custom layer, placed under the route and the names, draws everything `setDrawable()` gives it: a
+`GhostMesh` (`src/ghost-geometry.ts`) in its own metres, at its origin and base height. It draws in three passes over
+all of them:
+
+1. what lies under ground,
+2. the frosted ground (the veil) over it, so the underground is seen through the ground,
+3. the rest.
+
+- **Lines** are quads of constant screen width with a soft edge. The pieces of a path carry their neighbours (the
+  point before and after), and the shader mitres each join, so an outline is one continuous stroke.
+- **Faces** are glass, drawn as one pane: into a buffer of their own first, where each pixel keeps only its strongest
+  face (blending by MAX), and that buffer is laid over the map once. They are lit by where they face.
+- **Nothing is depth tested**, so the underground shows through the ground. Each kind fades in over its own tilt
+  range, and each thing over its own zoom range.
+
+What keeps it fast:
+
+- **Only what shows is drawn.** A station whose box is off the screen is skipped. Lines are kept in the order their
+  kinds fade in (`LINE_ORDER`), with where each kind begins (`lineStarts`), so each pass draws from the first kind
+  that shows on: kinds not yet faded in at this tilt, and the fine ones (rooms, walls, stairs, columns) below zoom 16,
+  are not drawn at all. Further out, lines are thinner.
+- **The glass buffer** is half the screen's size (the glass is soft), and it is cleared and laid over the map only
+  within the box the stations cover on the screen.
+- **Nothing is allocated per frame**, and the matrix is computed in double precision from the map's mercator matrix
+  into each station's own array.
+
+## Glass stations (`src/app/station-ghost.ts`, `stationGhost()`, `stationExtras()`)
+
+The outside leads; the inside is quieter. Every outline is drawn like a blueprint's, not as the polygon in the data
+(`outline()`):
+
+1. It is simplified first, which removes the data's wobbles and the steps of a shape traced on a grid.
+2. Gentle bends are then smoothed into flowing curves (Chaikin's corner cutting, three times).
+3. Real corners, where the outline turns more than 50°, stay crisp, so a rectangular hall keeps its four sharp
+   corners and a curved roof becomes one smooth curve.
+
+The glass faces and plates are filled from the same smoothed outline.
+
+On the light map it is drawn in black ink (near-black outlines, grey glass, softer greys under ground); on the dark
+map in pale blue light.
+
+- **Outside**, from the best source there is, in this order (a lower one is left out where a higher one already
+  stands):
+  1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
+     station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
+     larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
+     (`shellMesh`). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
+     it:
+     - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
+     - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
+
+     The meshes are loose triangle soups with each face given twice, once per side (each face counts once). So for
+     each open edge, the tool looks just past it in its own plane: if the surface carries on in the same plane it is a
+     seam, not an edge. Folds gentler than 20° (a curved roof's facets) aren't edges. A roof is a thin slab, so of two
+     parallel edges closer than 0.5 m only one is drawn. Fine edges under 1 m are left out.
+  2. **The station's data**: its buildings as glass volumes, with a strong outline round their top and foot and finer
+     lines at their sharpest corners. Canopies become a glass roof with its edge, including the cadastral survey's
+     canopies at the modelled stations. A modelled station's shell also contains its neighbours, so only buildings
+     over the station's own platforms and halls are kept (the model's area kinds).
+  3. **The base map**: halls and platform roofs from swisstopo's `building`, which has `render_height` and marks
+     platform roofs as `class: roof`. Those that stand over the station's floors are added once the map has their
+     tiles. Their pieces (cut by the tiles) are merged into one shape per height first.
+
+  Kiosks under 60 m² are left out.
+- **Inside**, quieter, and fading in later in the tilt:
+  - **Floors:** each floor above or below the street becomes one glass plate with one outline. Its pieces are filled
+    into a grid and closed (gaps under 1.5 m filled, corners kept square), then the outline is traced (marching
+    squares) and simplified. The street level is the map's own and isn't drawn.
+  - **Floor plan:** rooms (shops, waiting rooms, from OpenStreetMap) and walls (OpenStreetMap's, and below ground the
+    cadastral survey's).
+  - **Connections:** stairs, escalators, ramps and lifts, as lines between the floors.
+  - **Columns:** the columns that carry the halls and decks, from the cadastral survey (modelled stations).
+- **Glass ground:** over floors under ground, the ground is frosted (white on the light map, blue-grey on the dark
+  one), following their shape with an 8 m soft edge.
+- **Built off the page and kept:** a station's glass is built in a worker (`ghost-worker.ts`, started by
+  `ghost-build.ts`): a big station takes a few hundred milliseconds, which used to freeze the map. The result is kept
+  on the device in IndexedDB (named by the station, the geometry's version and the app's build; at most 60 stations,
+  the oldest go first), so a station seen before is shown without even loading its data again. The base map's
+  buildings over a station are built in the worker too, and kept.
+- **Which stations:** the four train stations nearest the middle of the map, counting a station within 600 m past the
+  edge of the view (a big station reaches that far round its middle, so zoomed in on one end it is still drawn). The ten modelled stations use
+  `stations3d/<key>.solid.js` with their model, and every other station uses its generated layout
+  (`stations3d/layouts/`).
+
+### Building the real outsides (`tools/build_station_exteriors.py`)
+
+swissBUILDINGS3D 3.0 is published as 3D Tiles (`3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/`): tilesets
+nested by region, leaf tiles of about 120 m as b3dm, holding glTF with Draco compression. Each building has its
+attributes (kind `OBJEKTART`, EGID, heights) in the batch table. For each station the tool:
+
+1. walks the tilesets to the leaf tiles over the station;
+2. decodes them (`DracoPy`) and splits each mesh into its buildings by their batch id;
+3. places each building: its node turns its local east, north and up into the tile's frame;
+4. keeps those that stand over the station's platforms and halls (an open structure, such as a platform roof, at a
+   lower share) or that hold one of its entrances (the station building);
+5. writes them in the station's own metres, in whole decimetres (`stations3d/exterior/<key>.json`, listed in
+   `index.json`), about 5–140 kB a station.
+
+Downloads are cached, so a second run is offline.
+
+```sh
+pip install DracoPy numpy
+python tools/build_station_exteriors.py --detailed        # the modelled stations
+python tools/build_station_exteriors.py --layouts 15      # and layout stations with at least 15 platform pieces
+```
+
+## The walk at its floors' heights (`src/app/walk-depth.ts`)
+
+Flat, a walk through a station is drawn as before: dashed where it goes under ground, shaded and shifted by depth.
+Tilted (past 3°), each stretch of the walk that leaves the street (an underpass, an underground station's platforms,
+a footbridge, a deck) is drawn in 3D at its floors' heights, with the street point at either end, so the stairs and
+lifts show as the line going down or up:
+
+- **Heights:** the engine gives each point of the walk its level, and the station's model gives each level's real
+  height (between levels, as on stairs, it interpolates; outside the model, a storey is 4.5 m). The street level
+  under it is the terrain's height where the stretch leaves the street.
+- **Stairs:** a change of level is one clean straight slope, no longer than it needs to be: 1.65 m along the walk per
+  metre up or down (a real stair's 17 cm rise on 28 cm treads), centred on where the walk changes level and moved
+  inwards where the walk begins or ends too soon (`sloped()`). Its steps are drawn across the band as thin dark lines,
+  about 0.75 m apart in height, spread evenly over the whole stair even where the walk turns on it
+  (`stairTreads()`). A lift (the walk's floor change says `lift`) goes straight up or down, without steps.
+- **Arrows:** arrowheads along the level parts, spaced and sized by the flat map's own formulas (18 px apart at zoom
+  14.5 to 30 at 18; 0.6 of their size at 14.5 to full at 17), rebuilt when the zoom changes by half a level. On a
+  stair, its steps show the way.
+- **Look:** exactly the flat map's walk: the yellow band (#FFD34B) in its dark edge, as wide as there at each zoom
+  (3.5 → 8 px band, 5 → 10.5 px edge), with crisp edges (no glow), lighter yellow under ground (as its tunnel line).
+  It is drawn over everything because it is the way to go.
+- **The flat drawing** of those stretches (the dashed tunnel line, the depth shading, their casing) is hidden while
+  tilted (`journey-map.ts tiltRoute`), switched once as the map passes 3°, not every frame.
+
+### Switching it off
+
+Settings › Map and display › **3D stations when tilted** (`stations3dMap`, on by default). Off, the tilted map draws
+no stations and the route as the flat map does: no walk at its floors' heights, no shift by depth, floor changes as
+icons only. The terrain and the road tunnel icons stay.
+
+## Road tunnel icons (`src/app/tunnel-icons.ts`, `tunnelPortals()`)
+
+From zoom 14, each end of a road tunnel of the base map (swisstopo `transportation` with `brunnel: tunnel`; not
+railways or paths) gets a small icon: a tunnel mouth on a round badge, light or dark with the theme.
+
+- **Finding the ends:** the map's tiles cut tunnels into pieces. An end of one piece that lies on another (within
+  3 m) joins them, and the ends left over are the portals.
+- **Left out:** tunnels shorter than 40 m (underpasses); tunnels of minor roads shorter than 150 m (under a station,
+  the underpasses to the platforms are minor roads too); ends within 8 m of a railway track (an underpass's stairs to a platform); and ends where the map's data stops at the edge of the view.
+
+The portals are found again from the tiles the map has whenever it settles somewhere new.
+
+`node tools/test_ghost_geometry.mts` checks the stations' shapes, light and roofs, the base map's buildings over a
+station, the glass, the tunnel portals, and the helpers.

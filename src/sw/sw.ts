@@ -1,6 +1,6 @@
 // The page's service worker (dist/sw.js, registered by src/app/map-cache.ts): it keeps the base map on this device.
-// Only swisstopo's map files go through it: vector tiles, satellite photos (SWISSIMAGE), and the styles, fonts and
-// icons that come with them. Every other request, the app's own files above all, is left to the browser as if
+// Only the map's files go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and the styles, fonts
+// and icons that come with them, and the tilted map's terrain tiles (Mapterhorn). Every other request, the app's own files above all, is left to the browser as if
 // there were no service worker, so a new version of the site is never held back by it.
 //
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
@@ -19,9 +19,11 @@ interface Store { name: string; max: number; maxAgeMs: number }
 const VECTOR: Store = { name: `${PREFIX}vector-v${VERSION}`, max: 400, maxAgeMs: 7 * 864e5 };
 /** Satellite photos: ~20–40 kB each. */
 const RASTER: Store = { name: `${PREFIX}raster-v${VERSION}`, max: 3000, maxAgeMs: 7 * 864e5 };
+/** The terrain model of the tilted map (Mapterhorn, ~100 kB each): the ground's shape changes slowly. */
+const TERRAIN: Store = { name: `${PREFIX}terrain-v${VERSION}`, max: 600, maxAgeMs: 30 * 864e5 };
 /** Styles, TileJSON, fonts (glyph ranges) and icon sheets: refreshed in the background on every use. */
 const STATIC: Store = { name: `${PREFIX}static-v${VERSION}`, max: 400, maxAgeMs: 0 };
-const STORES = [VECTOR, RASTER, STATIC];
+const STORES = [VECTOR, RASTER, TERRAIN, STATIC];
 
 /** Which cache a request belongs in, or null to leave it alone. */
 function storeFor(url: URL): Store | null {
@@ -31,6 +33,7 @@ function storeFor(url: URL): Store | null {
     return null;
   }
   if (url.hostname === 'wmts.geo.admin.ch' && url.pathname.startsWith('/1.0.0/ch.swisstopo.swissimage/')) return RASTER;
+  if (url.hostname === 'tiles.mapterhorn.com' && /^\/\d+\/\d+\/\d+\.webp$/.test(url.pathname)) return TERRAIN;
   return null;
 }
 /** The same file from vectortiles0–4 or vectortiles is one entry. */
