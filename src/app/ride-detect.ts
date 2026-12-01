@@ -401,6 +401,12 @@ export function headingOf(win: RideFix[]): number | null {
   return z.hd != null && z.v != null && z.v >= ONBOARD.courseMinV ? ((z.hd % 360) + 360) % 360 : null;
 }
 
+// On trip c at km along its way now: boarded where it was last, as far as one fix can tell
+function matchAt(c: RideCandidate, score: number, km: number): RideMatch {
+  const next = c.stops.find((s) => s.km > km + 0.03);
+  const last = [...c.stops].reverse().find((s) => s.km <= km + 0.03) || c.stops[0];
+  return { key: c.key, score, boardSeq: last.seq, lastSeq: last.seq, nextSeq: next ? next.seq : null, km };
+}
 /**
  * The newest fix alone against a trip: on its way, and where its vehicle is by its live times now (a vehicle that
  * stands at a stop, or has only just left, has not moved far enough for match()). Going its way, when the fixes say
@@ -421,10 +427,7 @@ export function snapshot(fixes: RideFix[], c: RideCandidate, now: number): { mat
     if (gap > (c.live ? RIDE.gapLive : RIDE.gapTimetable)[1]) continue;
     const score = gap + q.d * ONBOARD.sPerM;
     if (best && best.score <= score) continue;
-    const next = c.stops.find((s) => s.km > q.km + 0.03);
-    const last = [...c.stops].reverse().find((s) => s.km <= q.km + 0.03) || c.stops[0];
-    // (you are on it now: it was boarded where it was last, as far as this can tell)
-    best = { match: { key: c.key, score, boardSeq: last.seq, lastSeq: last.seq, nextSeq: next ? next.seq : null, km: q.km }, score, d: q.d, gap };
+    best = { match: matchAt(c, score, q.km), score, d: q.d, gap };
   }
   return best;
 }
@@ -456,10 +459,7 @@ export function nearby(fixes: RideFix[], c: RideCandidate, now: number, dest: Ln
     const away = turn != null ? ONBOARD.turnS * (1 - Math.cos(turn * Math.PI / 180)) : toward === false ? ONBOARD.awayS : 0;
     const score = gap + q.d * ONBOARD.sPerM + distM * ONBOARD.vehSPerM + away;
     if (best && best.score <= score) continue;
-    const next = c.stops.find((s) => s.km > q.km + 0.03);
-    const last = [...c.stops].reverse().find((s) => s.km <= q.km + 0.03) || c.stops[0];
-    best = { match: { key: c.key, score, boardSeq: last.seq, lastSeq: last.seq, nextSeq: next ? next.seq : null, km: q.km },
-      score, d: q.d, gap, distM, turn, toward };
+    best = { match: matchAt(c, score, q.km), score, d: q.d, gap, distM, turn, toward };
   }
   return best;
 }
