@@ -56,16 +56,33 @@ const made = new Map<string, Ghost | Promise<void>>();
 let shown: string[] = [];
 
 // The real outside of the stations that have it (swissBUILDINGS3D: tools/build_station_exteriors.py)
-/** stations3d/exterior/<key>.json: positions in whole units of `scale` metres. */
+/** stations3d/exterior/<key>.json, or one station of a pack (rails-<uic>.json, the layout stations): positions in
+ *  whole units of `scale` metres. */
 interface Exterior { scale?: number; meshes: StationShellMesh[] }
-let exteriorKeys: Promise<Set<string>> | null = null;
+/** Each station with an exterior → the file that holds it. */
+let exteriorFiles: Promise<Map<string, string>> | null = null;
+const loadingFiles = new Map<string, Promise<Record<string, Exterior>>>(); // one request for stations of one pack
 function exterior(key: string): Promise<StationShellMesh[]> {
-  exteriorKeys ||= fetch('stations3d/exterior/index.json').then((r) => (r.ok ? r.json() : { keys: [] }))
-    .then((j: { keys: string[] }) => new Set(j.keys), () => { exteriorKeys = null; return new Set<string>(); });
-  return exteriorKeys.then((keys) => (keys.has(key)
-    ? fetch(`stations3d/exterior/${key}.json`).then((r) => (r.ok ? r.json() : { meshes: [] }))
-      .then((e: Exterior) => e.meshes.map((m) => ({ ...m, positions: m.positions.map((v) => v * (e.scale ?? 1)) })), () => [])
-    : []));
+  exteriorFiles ||= fetch('stations3d/exterior/index.json').then((r) => (r.ok ? r.json() : { keys: [] }))
+    .then((j: { keys: string[]; packs?: Record<string, string[]> }) => new Map([...j.keys.map((k) => [k, k] as const),
+      ...Object.entries(j.packs ?? {}).flatMap(([file, keys]) => keys.map((k) => [k, file] as const))]),
+    () => { exteriorFiles = null; return new Map<string, string>(); });
+  return exteriorFiles.then((files) => {
+    const file = files.get(key);
+    if (!file) return [];
+    let got = loadingFiles.get(file);
+    if (!got) {
+      got = fetch(`stations3d/exterior/${file}.json`)
+        .then((r): Promise<Exterior | { stations: Record<string, Exterior> }> => (r.ok ? r.json() : Promise.resolve({ stations: {} })))
+        .then((j) => ('stations' in j ? j.stations : { [key]: j }))
+        .finally(() => loadingFiles.delete(file));
+      loadingFiles.set(file, got);
+    }
+    return got.then((all) => {
+      const e = all[key];
+      return e?.meshes ? e.meshes.map((m) => ({ ...m, positions: m.positions.map((v) => v * (e.scale ?? 1)) })) : [];
+    }, () => []);
+  });
 }
 
 /** A station's glass: kept on this device from before, else its data loaded and built in the worker (and kept). */

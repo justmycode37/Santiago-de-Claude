@@ -159,8 +159,9 @@ attributes (kind `OBJEKTART`, EGID, heights) in the batch table. For each statio
 3. places each building: its node turns its local east, north and up into the tile's frame;
 4. keeps those that stand over the station's platforms and halls (an open structure, such as a platform roof, at a
    lower share) or that hold one of its entrances (the station building);
-5. writes them in the station's own metres, in whole decimetres (`stations3d/exterior/<key>.json`, listed in
-   `index.json`), about 5–140 kB a station.
+5. writes them in the station's own metres, in whole decimetres, about 5–140 kB a station: a modelled station in
+   `stations3d/exterior/<key>.json`, the layout stations several to a `rails-<uic>.json` (in UIC order, up to 64 kB),
+   all listed in `index.json`.
 
 Downloads are cached, so a second run is offline.
 
