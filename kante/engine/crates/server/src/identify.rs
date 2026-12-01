@@ -197,7 +197,6 @@ struct Cand {
     service_date: String,
     line: json::LineBadge,
     headsign: String,
-    vias: Vec<String>,
     /// The call the vehicle is at or heading for.
     seq: u16,
     quay_id: Option<String>,
@@ -270,7 +269,6 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
                 service_date: d.service_date,
                 line: d.line,
                 headsign: d.headsign,
-                vias: d.vias,
                 seq: d.seq,
                 quay_id: Some(d.quay_id),
                 ev,
@@ -316,7 +314,6 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
             service_date: x.service_date,
             line: x.line,
             headsign: x.headsign,
-            vias,
             seq: x.next_seq,
             quay_id: None,
             ev,

@@ -54,7 +54,7 @@ impl DayData {
             let block = &mut deps[col_off[p] as usize..col_off[p + 1] as usize];
             for (j, &t) in trips.iter().enumerate() {
                 let row = pat.times_off as usize + (t - pat.trips_off) as usize * 2 * n;
-                for (i, d) in tt.times[row..row + 2 * n].chunks_exact(2).enumerate() {
+                for (i, d) in tt.times[row..row + 2 * n].as_chunks::<2>().0.iter().enumerate() {
                     block[i * m + j] = d[1];
                 }
             }

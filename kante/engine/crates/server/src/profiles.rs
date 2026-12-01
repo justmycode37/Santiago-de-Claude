@@ -56,9 +56,6 @@ impl Profiles {
     pub fn dwell(&self, a: StationIdx, b: StationIdx, date: time::Date, aimed: Option<i64>) -> Option<i64> {
         lookup(&self.dwell, a, b, date, aimed)
     }
-    pub fn len(&self) -> (usize, usize) {
-        (self.hop.len(), self.dwell.len())
-    }
 }
 
 fn read(path: &Path, uic: &FxHashMap<u32, StationIdx>) -> std::io::Result<Table> {

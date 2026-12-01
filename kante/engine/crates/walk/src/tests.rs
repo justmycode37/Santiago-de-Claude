@@ -375,7 +375,7 @@ fn same_edge_and_speed_scaling() {
     // Both ends on one edge, in both directions.
     for (f0, f1) in [(0.2, 0.7), (0.9, 0.25)] {
         let path = r.route(&on(e, f0, &r), &on(e, f1, &r), &NORMAL).unwrap();
-        let d = 100.0 * (f1 - f0 as f32).abs();
+        let d = 100.0 * (f1 - f0).abs();
         assert!(close(path.dist_m, d, 0.05) && close(path.cost.var_m, d, 0.05) && path.cost.fix_s == 0.0);
         assert_eq!(path.geometry.len(), 2);
         assert!(path.geometry[0].dist_m(&pt(100.0 * f0, 0.0)) < 0.05 && path.geometry[1].dist_m(&pt(100.0 * f1, 0.0)) < 0.05);

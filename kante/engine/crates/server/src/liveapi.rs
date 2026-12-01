@@ -999,7 +999,7 @@ pub fn divided_parts(headsign: &str) -> Vec<String> {
 /// Whether a trip headed for `headsign` is one of those parts.
 pub fn is_part(parts: &[String], headsign: &str) -> bool {
     let h = norm(headsign);
-    !h.is_empty() && parts.iter().any(|p| *p == h)
+    !h.is_empty() && parts.contains(&h)
 }
 
 /// Run CPU-heavy work off the request threads, at most as many at once as `heavy` has

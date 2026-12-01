@@ -86,7 +86,7 @@ fn a_street_up_a_hill() {
     assert!(x.time_dm[1] < x.time_dm[0] / 4 && x.effort_dm[1] < 30, "{x:?}");
     assert!(x.steep_dm[0] > 0 && x.steep_dm[0] == x.steep_dm[1]);
     // the climb telescopes: up minus down is the height between the ends
-    assert_eq!(slopes_fingerprint(&sl) != 0, true);
+    assert!(slopes_fingerprint(&sl) != 0);
 }
 
 #[test]

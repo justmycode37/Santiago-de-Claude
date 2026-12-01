@@ -1663,7 +1663,7 @@ fn random_live(rng: &mut Rng, tt: &Timetable, dates: &[Date]) -> TestLive {
                 }
                 1 => {
                     // Early, within what the router assumes.
-                    live.delay(date, t, n, 0, -rng.range(1, (EARLY_SLACK / 30) as i32) * 30);
+                    live.delay(date, t, n, 0, -rng.range(1, EARLY_SLACK / 30) * 30);
                 }
                 2 => {
                     live.cancel(date, t);

@@ -76,7 +76,6 @@ pub struct App {
     pub fp_few: Footpaths,
     pub search: Option<SearchIndex>,
     pub stop_grid: PointGrid,
-    pub station_grid: PointGrid,
     pub station_ids: FxHashMap<String, StationIdx>,
     pub stop_ids: FxHashMap<String, StopIdx>,
     /// ATLAS SLOID → the engine's quays on it. Usually one, whose id is the SLOID; a platform
@@ -149,7 +148,7 @@ pub fn modes_list(mask: u16) -> Vec<&'static str> {
 }
 
 pub fn level_f(l: Level2) -> Option<f32> {
-    (l != LEVEL_NONE).then(|| l as f32 * 0.5)
+    (l != LEVEL_NONE).then_some(l as f32 * 0.5)
 }
 
 pub fn lonlat(p: &LatLon) -> [f64; 2] {
@@ -392,7 +391,6 @@ impl App {
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
         let stop_grid = PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0);
-        let station_grid = PointGrid::new(tt.stations.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 500.0);
         let station_ids = tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
         let stop_ids = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
         let mut sloid_stops: FxHashMap<String, Vec<StopIdx>> = FxHashMap::default();
@@ -424,7 +422,6 @@ impl App {
             fp_few,
             search,
             stop_grid,
-            station_grid,
             station_ids,
             stop_ids,
             sloid_stops,

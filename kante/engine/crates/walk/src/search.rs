@@ -732,7 +732,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
         let mut any = false;
         let mut cap = 0f32;
         for &(i, f) in &froms {
-            if seed_with(g, net, s, &f.0, &h, |fwd: bool| turn_along(&f.0, if fwd { 1.0 } else { 0.0 }), off(f), f.1, seed_tag(i)) {
+            if seed_with(g, net, s, &f.0, h, |fwd: bool| turn_along(&f.0, if fwd { 1.0 } else { 0.0 }), off(f), f.1, seed_tag(i)) {
                 any = true;
             }
             let src = net.edge_arcs(g, f.0.edge);

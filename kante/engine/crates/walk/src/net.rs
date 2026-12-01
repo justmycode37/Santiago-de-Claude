@@ -1125,11 +1125,10 @@ impl Net {
                         base |= C_Y;
                     }
                 }
-                EdgeKind::Road | EdgeKind::RoadBusy => {
-                    if flags & EF_HAS_SIDEWALK != 0 {
+                EdgeKind::Road | EdgeKind::RoadBusy
+                    if flags & EF_HAS_SIDEWALK != 0 => {
                         base |= C_X;
                     }
-                }
                 _ => {}
             }
             // Never shorter than the beeline between its ends: `len_dm` is

@@ -624,7 +624,7 @@ fn doors(data: &Path, n: usize, seed: u64) -> Result<()> {
         } else {
             other += 1
         }
-        if d.addr_of(i).split(' ').last().is_some_and(|n| n.contains('.')) {
+        if d.addr_of(i).split(' ').next_back().is_some_and(|n| n.contains('.')) {
             sub += 1;
         }
         if k < n {
@@ -780,7 +780,7 @@ fn explain(a_dir: &Path, b_dir: &Path) -> Result<()> {
             None => (start(&ra)?, start(&rb)?),
         };
         let mut cause = String::new();
-        let from_relinked = from_stop.is_some_and(|f| match (snap, snap_b) {
+        let from_relinked = from_stop.is_some_and(|_| match (snap, snap_b) {
             (Some(x), Some(y)) => x.pos.dist_m(&y.pos) > 0.5 || ga.edge_way[x.edge as usize] != gb.edge_way[y.edge as usize],
             _ => true,
         });

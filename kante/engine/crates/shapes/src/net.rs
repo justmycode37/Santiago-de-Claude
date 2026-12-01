@@ -35,11 +35,6 @@ pub const FERRY: u8 = 17;
 pub const AERIAL: u8 = 18;
 pub const NCLASS: usize = 19;
 
-/// The classes on rails (sharp kinks at a node are switches taken backwards: not allowed, see `Profile::max_turn`).
-pub fn is_rail(c: u8) -> bool {
-    (RAIL..=FUNI).contains(&c)
-}
-
 // Edge flags. "Forward" is from node a to node b.
 pub const F_FWD: u8 = 1;
 pub const F_BWD: u8 = 2;
