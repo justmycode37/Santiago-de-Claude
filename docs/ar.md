@@ -36,7 +36,7 @@ arrow while GPS and compass are good; and a two-line card at the bottom (what to
 | Part | How | Status |
 | --- | --- | --- |
 | Stop and boarding edge | Scan's sign OCR + GPS + compass. It outlines the sign and says where the next ride leaves from ([scan.md](scan.md)). | Live |
-| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `src/yolox.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone, YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](ar-reading-range.md)). | Live; speed on phones not measured |
+| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `src/yolox.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone, YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](../archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |
 | Display reading | PP-OCRv5 (mobile detector + latin recogniser, `src/ppocr.ts`, onnxruntime-web) reads one vehicle's display band at a time at full camera resolution, and a band across the road every fourth turn. Vehicles whose display is not known yet go first; a known one is read again every 1.5 s (`readTarget`). Scan's Tesseract sweeps the whole picture. The models come from Hugging Face at fixed revisions, SHA-256 checked. | Live; reads rendered LED displays near and far (`tools/check_ppocr.mts`); real displays and phone speed not measured |
 | Which vehicle | Every detected vehicle is a track (`src/artrack.ts`). Every read, stamped with the moment its picture was taken, goes to the track whose box held it then, through `ARCORE.read` → `ARCORE.decide` (`src/arcore.ts`, RightSide's display matcher) against the ride and the Kante `/api/due` board. Green, red or the display text only, by the rules below. | Live |
 | Banner | Your run, found on the board by its `tripId` and `serviceDate`: when it comes, and the boarding point when it changed. Times go stale 40 s after the last good poll. | Live |
@@ -79,8 +79,8 @@ The rules come from [ar-recognition-plan.md](ar-recognition-plan.md) and hold by
 
 `tools/test_artrack.mts` replays scripted events through this code (crossings, late reads, stale and truncated
 boards, wrong quays, twin buses, express and local with the same display, short turns, memory and its guards) and
-checks what is shown after each one. `tools/ar_bench.mts` replays the public-video bench through it at the phone's
-pace ([ar-labels-bench.md](ar-labels-bench.md)). In Developer mode, `?ardebug=1` adds "Save last 10 s" for field tests ([ar-field-test.md](ar-field-test.md)); a saved
+checks what is shown after each one. `archive/tools/ar_bench.mts` replays the public-video bench through it at the phone's
+pace ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)). In Developer mode, `?ardebug=1` adds "Save last 10 s" for field tests ([ar-field-test.md](ar-field-test.md)); a saved
 capture goes into `tools/ar-replays/` and is replayed there too.
 
 ## The decision logic
@@ -99,7 +99,7 @@ web's Tesseract on a phone.
 - `/api/identify` as a consistency check. Its `bearing` is the vehicle's travel direction, not the camera heading.
 - From [the plan](ar-recognition-plan.md): the `due` archive runs once enabled on the server
   (`deploy/units/kante-due-archive.service`); its comparison with Ist-Daten (`livemap/measure/due_compare.py`) needs
-  a few days of it. The per-track posterior (step 4) is deferred ([ar-ambiguity-audit.md](ar-ambiguity-audit.md)).
+  a few days of it. The per-track posterior (step 4) is deferred ([ar-ambiguity-audit.md](../archive/docs/ar-ambiguity-audit.md)).
   The iOS PP-OCR text detector (step 3) waits for a measurement of Vision on small displays, which needs a Mac.
 - **Only a real phone at a real stop can tell:** detector and PP-OCR speed, LED display reading, the gyro shift's
   axes, compass bias near trams, the iOS permission flow, battery and heat ([ar-field-test.md](ar-field-test.md)).

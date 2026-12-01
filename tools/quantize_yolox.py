@@ -1,5 +1,5 @@
 """Make models/yolox/yolox_tiny_int8.onnx: YOLOX-tiny (Megvii, Apache-2.0, release 0.1.1rc0) with its weights quantized
-to 8 bits, a quarter of the size and faster in onnxruntime-web (docs/ar-labels-bench.md measures it).
+to 8 bits, a quarter of the size and faster in onnxruntime-web (archive/docs/ar-labels-bench.md measures it).
 
     pip install onnx==1.23.2 onnxruntime==1.32.0
     python3 -I tools/quantize_yolox.py OUT.onnx [yolox_tiny.onnx]

@@ -6,7 +6,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 The bundled snapshot adds 1,791 layouts. Of these, 1,488 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
-The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](station-platform-accuracy.md)
+The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
 ### Rebuilding the nationwide layouts
 
