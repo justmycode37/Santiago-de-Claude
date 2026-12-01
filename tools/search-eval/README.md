@@ -13,11 +13,11 @@ npm run search-eval -- --update-baseline              # after a change that is m
 
 1. **`make-targets.mts`** picks 424 targets from data the search does not ask, so where the right answer lies is
    known: stops of every kind, stations and platforms from ATLAS (`platforms.js`), addresses, named places and kinds
-   of place from OpenStreetMap's amenities across Switzerland (`data/ch/`), towns and postcodes. → `targets.json`
+   of place from OpenStreetMap's amenities across Switzerland (`data/ch/osm-amenities.json.gz`, `toilets-ch.json`), towns and postcodes. → `targets.json`
 2. **Subagents** (GPT-6.2 Sol, reasoning high, ten batches) write five queries per target as people would type them:
    `exact`, `casual`, `partial` (stopped mid-word), `typo`, `alias` (Genf, HB, Gare de …), `descriptive`
    ("Thun train station", "nächste Apotheke"), and say whether a query only makes sense on the spot. They see the
-   names, never the coordinates. → `queries/batch-*.jsonl`
+   names, never the coordinates. → `queries.jsonl` (the batches one after the other)
 3. **`build-cases.mts`** joins the two: a query that only makes sense on the spot is asked with the map near its
    target, one that says where with the map in another town. → `cases.json`
 
@@ -40,11 +40,11 @@ npm run search-eval -- --update-baseline              # after a change that is m
 A rank says whether the right answer is there; the judges say how good the list is to the person (the town instead
 of the stop, a nearer branch, a pharmacy 4 km away). `--judge-out <file>` writes the lists not graded yet: the
 query, what was wanted, where the map is and the first three rows, each keyed by all of that. Subagents grade each
-0–3 into `judged/*.jsonl`, and every run shows the mean grade per group. A change to the search changes only some
+0–3, appended to `judged.jsonl` (a later grade of the same list wins), and every run shows the mean grade per group. A change to the search changes only some
 lists, so only those need grading again: run, `--judge-out`, have them graded, run.
 
 ## Rebuilding
 
 New targets: `node tools/search-eval/make-targets.mts --out <dir>` (the subagents' batches go to `<dir>`), queries
-from the subagents into `queries/`, `node tools/search-eval/build-cases.mts`, then `--record` and
+from the subagents into `queries.jsonl`, `node tools/search-eval/build-cases.mts`, then `--record` and
 `--update-baseline`. A full `--record` drops the answers no case asks for.
