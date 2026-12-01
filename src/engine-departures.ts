@@ -122,11 +122,9 @@ async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: KanteDepartures
 
 // uic: the stop's id in PLATFORMS, st: its entry there, edge: the edge the list is for (index; leave it out for
 // the stop as a whole). Throws (a KanteError) when the engine is off or cannot be reached.
-/**
- * The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
- * st: its entry in PLATFORMS; edge: the edge the board is for (index; left out: the stop as a whole), which gets
- * more departures of its own when the stop's board has few. Throws a KanteError when the engine is off or down.
- */
+/** The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
+ *  st: its entry in PLATFORMS; edge: the edge the board is for (index; left out: the stop as a whole), which gets
+ *  more departures of its own when the stop's board has few. Throws a KanteError when the engine is off or down. */
 async function load(uic: string | number, st: KanteBoardStop, edge?: number | null) {
   const K = KANTE;
   if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });

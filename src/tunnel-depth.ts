@@ -20,12 +20,10 @@ export const COVER = 8;
 /** How far (m) from a mouth a tunnel takes to reach its depth (a 4 % grade for DEPTH). */
 export const RAMP = 300;
 
-/**
- * A tunnel's height (m, as the map draws the ground) along it: `along` (m from its first end) and the ground `ground`
- * there (null, or 0 or less: unknown; the map has no terrain there yet, and Switzerland lies higher) at its points,
- * first end to last, and whether each end is a mouth. Gives the height at a distance along it, with the ground over
- * that point; null where nothing is known.
- */
+/** A tunnel's height (m, as the map draws the ground) along it: `along` (m from its first end) and the ground `ground`
+ *  there (null, or 0 or less: unknown; the map has no terrain there yet, and Switzerland lies higher) at its points,
+ *  first end to last, and whether each end is a mouth. Gives the height at a distance along it, with the ground over
+ *  that point; null where nothing is known. */
 export function tunnelProfile(along: ArrayLike<number>, ground: ArrayLike<number | null>, mouthA: boolean, mouthB: boolean): (s: number, zs: number | null) => number | null {
   const n = along.length;
   const g = (i: number) => { const z = ground[i]; return z != null && z > 0 ? z : Infinity; };
@@ -82,11 +80,9 @@ export function metres(p: LngLat, q: LngLat): number {
   return Math.hypot((q[0] - p[0]) * kx, (q[1] - p[1]) * 110540);
 }
 
-/**
- * A stretch of a way in a tunnel, in 3D: its points `coords` (from its mouth behind to its mouth ahead; `openStart`,
- * `openEnd`: no mouth known there), with a point every `step` m between, each with its height (null where nothing is
- * known). `ground` gives the ground's height at a point (null: unknown).
- */
+/** A stretch of a way in a tunnel, in 3D: its points `coords` (from its mouth behind to its mouth ahead; `openStart`,
+ *  `openEnd`: no mouth known there), with a point every `step` m between, each with its height (null where nothing is
+ *  known). `ground` gives the ground's height at a point (null: unknown). */
 export function tunnelLine(coords: LngLat[], openStart: boolean, openEnd: boolean, ground: (p: LngLat) => number | null,
   step = 50): { pts: LngLat[]; z: (number | null)[] } {
   const pts: LngLat[] = [], along: number[] = [];

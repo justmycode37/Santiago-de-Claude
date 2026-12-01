@@ -36,12 +36,10 @@ function compassHeading() {
   return compassOn() ? { deg: compass.deg!, spread: compass.spread } : null;
 }
 
-/**
- * Which way to turn the map while following a trip (follow-cam.ts). On a ride, the way the GPS fixes go (the
- * phone's compass says where it points, not where the vehicle goes). On foot, the compass, drawn towards the
- * direction you walk as much as each is sure; when the two disagree by more than 60°, you are looking elsewhere
- * than you go, and the map turns with the phone, as a navigation app does. Null: neither says.
- */
+/** Which way to turn the map while following a trip (follow-cam.ts). On a ride, the way the GPS fixes go (the
+ *  phone's compass says where it points, not where the vehicle goes). On foot, the compass, drawn towards the
+ *  direction you walk as much as each is sure; when the two disagree by more than 60°, you are looking elsewhere
+ *  than you go, and the map turns with the phone, as a navigation app does. Null: neither says. */
 export function headingFor(onRide: boolean): { deg: number; spread: number } | null {
   const k = freshCourse(), c = compassHeading();
   if (onRide) return k;
@@ -101,11 +99,9 @@ function onOrientation(ev: Event) {
 /** How sure (half the angle it may be off, deg) and how recent (ms before the fix it is for) the direction you go
  *  must be to say which way a walk asked from where you are sets out (walk-reroute.ts). */
 const WALK_COURSE = { spread: 45, ageMs: 10000 };
-/**
- * Which way you are going (deg), as the GPS fixes say it, for a walk asked again from the fix taken at fixAt: only a
- * direction measured from fixes, at most WALK_COURSE.ageMs before it and sure to WALK_COURSE.spread (none while you
- * stand still: CourseTracker forgets it).
- */
+/** Which way you are going (deg), as the GPS fixes say it, for a walk asked again from the fix taken at fixAt: only a
+ *  direction measured from fixes, at most WALK_COURSE.ageMs before it and sure to WALK_COURSE.spread (none while you
+ *  stand still: CourseTracker forgets it). */
 export function walkCourse(fixAt: number): number | null {
   const k = courses.course;
   return k && fixAt - k.at <= WALK_COURSE.ageMs && k.at <= fixAt + 1000 && k.spread <= WALK_COURSE.spread ? k.deg : null;
@@ -133,10 +129,8 @@ const askFn = () => {
   return Ask && typeof Ask.requestPermission === 'function' ? Ask : null;
 };
 let asking: Promise<boolean> | null = null;
-/**
- * Asks for the compass, from a tap (iOS asks only then). explicit: Start or the blue dot, which ask even after a
- * "no" and say when it stays off; else only when no "no" has been given. Resolves whether access is given.
- */
+/** Asks for the compass, from a tap (iOS asks only then). explicit: Start or the blue dot, which ask even after a
+ *  "no" and say when it stays off; else only when no "no" has been given. Resolves whether access is given. */
 export function askForCompass(explicit: boolean): Promise<boolean> {
   const Ask = askFn();
   if (!Ask) return Promise.resolve(!!window.DeviceOrientationEvent); // nothing to ask (Android, computers)

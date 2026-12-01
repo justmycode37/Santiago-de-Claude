@@ -191,10 +191,8 @@ const SMALL = 10, COARSE = 40;
 /** Where the light comes from (east, south as the world's pixels run, up): the north-west, above. */
 const LIGHT = (() => { const v = [-0.42, -0.5, 0.76], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l); })();
 
-/**
- * The body of a carriage from `p` (its back) to `q` (its front), its floor at heights z0 and z1 (m), `widthM` wide and
- * `heightM` high, shaped by `look`; null where any of it is behind the camera.
- */
+/** The body of a carriage from `p` (its back) to `q` (its front), its floor at heights z0 and z1 (m), `widthM` wide and
+ *  `heightM` high, shaped by `look`; null where any of it is behind the camera. */
 export function carBody(view: View3D, p: LngLat, q: LngLat, z0: number, z1: number, widthM: number, heightM: number, look: CarLook, under: boolean): Body | null {
   const px = mercX(p[0]) * view.ws, py = mercY(p[1]) * view.ws, qx = mercX(q[0]) * view.ws, qy = mercY(q[1]) * view.ws;
   // metres to world pixels here

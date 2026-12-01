@@ -149,10 +149,8 @@ export class VehicleLayout<V extends LayoutVehicle> {
     }
   }
   private frame = 0;
-  /**
-   * The vehicles of `list` drawn as bodies that `drawn` takes (where it is, what it is, how far its body reaches from
-   * there, metres), after step(): each one's carriages, the one behind kept behind the one in front.
-   */
+  /** The vehicles of `list` drawn as bodies that `drawn` takes (where it is, what it is, how far its body reaches from
+   *  there, metres), after step(): each one's carriages, the one behind kept behind the one in front. */
   place(list: V[], ms: number, drawn: (p: LngLat, v: V, make: Make, reachM: number) => boolean | 'near'): Placed<V>[] {
     const dt = Number.isFinite(this.lastMs) ? Math.max(0, Math.min(1, (ms - this.lastMs) / 1000)) : 0;
     this.lastMs = ms;
@@ -292,11 +290,9 @@ function first(A: { k: string; s: KanteShownVehicle<LayoutVehicle> }, B: { k: st
   const a = when(A.s), b = when(B.s);
   return a !== b ? (a < b ? A.k : B.k) : A.k < B.k ? A.k : B.k;
 }
-/**
- * Where two vehicles are along their ways through a boarding point both go through, metres (heading for it: below 0;
- * standing at it: 0; gone from it: above): by the stop either is heading for or standing at, else the one either has
- * just left. Null where they go through none together.
- */
+/** Where two vehicles are along their ways through a boarding point both go through, metres (heading for it: below 0;
+ *  standing at it: 0; gone from it: above): by the stop either is heading for or standing at, else the one either has
+ *  just left. Null where they go through none together. */
 function throughStop(A: Through, B: Through): [number, number] | null {
   for (const key of [stopOf(A, 'to'), stopOf(B, 'to'), stopOf(A, 'from'), stopOf(B, 'from')]) {
     if (!key) continue;
@@ -331,10 +327,8 @@ function cut(body: LngLat[], make: Make, len: number): [LngLat, LngLat][] {
   return cars;
 }
 
-/**
- * The vehicles of a newer answer, and those of the list before that it lacks, kept for `misses` answers (an answer for
- * another box, or one a moment off, can lack a vehicle briefly: dropped and back, it would start its gliding again).
- */
+/** The vehicles of a newer answer, and those of the list before that it lacks, kept for `misses` answers (an answer for
+ *  another box, or one a moment off, can lack a vehicle briefly: dropped and back, it would start its gliding again). */
 export function mergeAnswer<V extends LayoutVehicle & { missed?: number }>(prev: V[], next: V[], misses = 2): V[] {
   const keys = new Set(next.map((v) => VehicleLayout.key(v)));
   const kept = prev.filter((v) => !keys.has(VehicleLayout.key(v)) && (v.missed || 0) < misses).map((v) => ({ ...v, missed: (v.missed || 0) + 1 }));

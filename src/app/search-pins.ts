@@ -216,10 +216,8 @@ function row(icon: { color: string; fg?: string; svg: string }, title: string, s
   return li;
 }
 
-/**
- * Nothing typed in a field: what the list offers. Sections are added here in this order; each is skipped when it
- * has nothing to show: your recent and frequent searches first, then the categories.
- */
+/** Nothing typed in a field: what the list offers. Sections are added here in this order; each is skipped when it
+ *  has nothing to show: your recent and frequent searches first, then the categories. */
 function renderEmptyQuery() {
   const focused = document.activeElement === inputs[searchState.field];
   // your recent and frequent searches (search-history-ui.ts)

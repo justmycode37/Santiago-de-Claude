@@ -28,11 +28,9 @@ export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promis
 /** A fare row in place of core's (the fares add-on): `form` goes below the action bar, `row` beside or above it. */
 export interface FareRow { row: HTMLElement; form?: HTMLElement; refresh?: () => void }
 
-/**
- * Something drawn on the map that the ••• menu's button shows and hides (app/overlays.ts), e.g. the events' cards or
- * the places' icons. Its style parts are put into every style the map gets (theme, satellite); `update()` is called
- * whenever what should show may have changed (the button, Settings, a journey starting or ending, a category).
- */
+/** Something drawn on the map that the ••• menu's button shows and hides (app/overlays.ts), e.g. the events' cards or
+ *  the places' icons. Its style parts are put into every style the map gets (theme, satellite); `update()` is called
+ *  whenever what should show may have changed (the button, Settings, a journey starting or ending, a category). */
 export interface MapOverlay {
   id: string;
   /** For the menu button's name: "Events", "Places". */

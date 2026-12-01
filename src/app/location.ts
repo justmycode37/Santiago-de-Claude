@@ -10,10 +10,8 @@ import { SLOTS } from '../extensions/slots.ts';
 import { noteFix, startHeading } from './heading.ts';
 import { GpsFilter } from '../gps-filter.ts';
 
-/**
- * A position as onPosition() (location.ts) takes it: the browser's GeolocationPosition, or the made-up one at
- * the end of a path walked in the developer options (walk-pace.ts), which says `simulated`.
- */
+/** A position as onPosition() (location.ts) takes it: the browser's GeolocationPosition, or the made-up one at
+ *  the end of a path walked in the developer options (walk-pace.ts), which says `simulated`. */
 interface PositionFix {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: number | null; heading?: number | null };
   /** When it was taken (ms). */

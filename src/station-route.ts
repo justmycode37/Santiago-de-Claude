@@ -129,11 +129,9 @@ export interface StationRouteStopRef {
    *  within AT_MAX_M; else the sectors, else the whole platform. route.toAt / fromAt say whether it held. */
   at?: XY | null;
 }
-/**
- * Where a route starts or ends. A `{ stop }` may also carry a position (xy / ll, level), used when the model has no
- * such stop. `level` is optional on a position: without it, outdoor street level is preferred. A position within 3 m
- * of where the timetable data has a stop without a ref (`stops[].at`) is that stop, on the level the model has it on.
- */
+/** Where a route starts or ends. A `{ stop }` may also carry a position (xy / ll, level), used when the model has no
+ *  such stop. `level` is optional on a position: without it, outdoor street level is preferred. A position within 3 m
+ *  of where the timetable data has a stop without a ref (`stops[].at`) is that stop, on the level the model has it on. */
 export type StationRouteEndpoint =
   | { stop: StationRouteStopRef; xy?: StationRouteXY; ll?: LngLat; level?: number | null; node?: undefined; entrance?: undefined }
   | { node: number; stop?: undefined; entrance?: undefined; xy?: undefined; ll?: undefined; level?: undefined }
@@ -264,10 +262,8 @@ export interface StationRouteSnap {
   /** The furthest along reached so far. (Missing on a route of one point.) */
   progress?: number;
 }
-/**
- * The hint for snap(), when it is not just the level number: the previous snap() result (or at least its `along`),
- * which keeps the position continuous, and / or the level the user is known to be on.
- */
+/** The hint for snap(), when it is not just the level number: the previous snap() result (or at least its `along`),
+ *  which keeps the position continuous, and / or the level the user is known to be on. */
 export interface StationRouteSnapHint {
   along?: number;
   index?: number;

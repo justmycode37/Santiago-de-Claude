@@ -70,10 +70,8 @@ export class DrawnLines {
       if (list) for (const i of list) f(xy[4 * i], xy[4 * i + 1], xy[4 * i + 2], xy[4 * i + 3], this.half[i], this.flags[i]);
     }
   }
-  /**
-   * Whether the drawn line nearest p (within `within` metres) running the way from `a` to `b` (within 45°: not one it
-   * crosses, over or under it) runs in a tunnel.
-   */
+  /** Whether the drawn line nearest p (within `within` metres) running the way from `a` to `b` (within 45°: not one it
+   *  crosses, over or under it) runs in a tunnel. */
   tunnelAt(p: LngLat, a: LngLat, b: LngLat, within = 8): boolean {
     const kx = 111320 * Math.cos((p[1] * Math.PI) / 180), ky = 110540;
     const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky, dl = Math.hypot(dx, dy);
@@ -106,16 +104,12 @@ const SWITCH = 2.5; // changing to another road (or off the drawn ones)
 const LEVEL = 30; // a way on rails going into or out of a tunnel (as dear as some 60 m on a track 1 m further off)
 const SLOPE = 0.25; // moving across at most 25 cm per metre along (a lane's width over some 12 m)
 const BUS_HALF_W = 1.275, LANE_MARGIN = 0.25, LANE_MAX = 1.0;
-/**
- * How far right of a drawn road's middle a bus keeps: to its side (two passing each other on a wide road do not overlap),
- * well within what is drawn; in the middle of a one-way road.
- */
+/** How far right of a drawn road's middle a bus keeps: to its side (two passing each other on a wide road do not overlap),
+ *  well within what is drawn; in the middle of a one-way road. */
 const laneOf = (half: number, flags: number) => ((flags & 2) || !half ? 0 : Math.max(0, Math.min(LANE_MAX, half - BUS_HALF_W - LANE_MARGIN)));
 
-/**
- * A road vehicle's way (the engine's, [lon, lat]) laid onto the drawn roads, in its lane. `complete`: every tile it
- * crosses was in `lines` (else lay it again when they are).
- */
+/** A road vehicle's way (the engine's, [lon, lat]) laid onto the drawn roads, in its lane. `complete`: every tile it
+ *  crosses was in `lines` (else lay it again when they are). */
 export function layRoad(raw: LngLat[], lines: DrawnLines): LaidLine {
   const { pts, cum, nx, ny, kx, ky, cand, pick, complete } = match(raw, lines, false);
   const n = pts.length;
@@ -145,11 +139,9 @@ export function layRoad(raw: LngLat[], lines: DrawnLines): LaidLine {
   return { pts: out, cum, tunnel: tunnel.some((x) => x) ? tunnel : null, complete };
 }
 
-/**
- * Where a way on rails (the engine's) runs in a tunnel, by the drawn rails it runs on: per sample (km along it, every
- * 5 m), the tunnel flag of the drawn track it is matched to as a whole (Viterbi: it stays on one track, so a tunnel
- * beside or under it does not make it flicker). `complete` as for layRoad.
- */
+/** Where a way on rails (the engine's) runs in a tunnel, by the drawn rails it runs on: per sample (km along it, every
+ *  5 m), the tunnel flag of the drawn track it is matched to as a whole (Viterbi: it stays on one track, so a tunnel
+ *  beside or under it does not make it flicker). `complete` as for layRoad. */
 export function railTunnels(raw: LngLat[], lines: DrawnLines): { cum: number[]; tunnel: Uint8Array; complete: boolean } {
   const { cum, cand, pick, complete } = match(raw, lines, true);
   const tunnel = new Uint8Array(cum.length);
@@ -311,10 +303,8 @@ function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: 
   }
   return { pts, cum, nx, ny, kx, ky, cand, pick, complete };
 }
-/**
- * A road's corners as a bus drives them: rounded (a way turning at one point, as mapped, turns over some metres), so
- * its rigid parts swing round the corner instead of across it. In place; the ends stay.
- */
+/** A road's corners as a bus drives them: rounded (a way turning at one point, as mapped, turns over some metres), so
+ *  its rigid parts swing round the corner instead of across it. In place; the ends stay. */
 const ROUND_PASSES = 2;
 function roundCorners(pts: LngLat[]) {
   const n = pts.length;

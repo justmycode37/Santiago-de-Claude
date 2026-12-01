@@ -15,10 +15,8 @@ import { journey, sheet } from './state.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
 import type { JourneyDirection, JourneyRideStep, LineLike, LineMode } from './journey-steps.ts';
 
-/**
- * A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
- * and '' are skipped; arrays are flattened, however deep.
- */
+/** A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
+ *  and '' are skipped; arrays are flattened, however deep. */
 type HChild = Node | string | number | false | null | undefined | HChild[];
 /** What is left of the children once the arrays are flattened. */
 type HLeaf = Exclude<HChild, HChild[]>;
@@ -28,10 +26,8 @@ type SheetDetent = 'low' | 'mid' | 'full';
 interface SheetPositions { full: number; mid: number; low: number; h: number }
 /** A walking direction picked in the sheet: the journey step and which of its directions. */
 export interface JourneyFocus { step: number; dir: number }
-/**
- * What quayOf() (sheet.ts) reads of a ride's step: its ride, and where it stops once the step has been
- * placed. A row of the list of journeys (optionRow() in sheet-content.ts) has only the ride.
- */
+/** What quayOf() (sheet.ts) reads of a ride's step: its ride, and where it stops once the step has been
+ *  placed. A row of the list of journeys (optionRow() in sheet-content.ts) has only the ride. */
 type QuayRide = Pick<JourneyRideStep, 's'> & Partial<Pick<JourneyRideStep, 'depAt' | 'arrAt'>>;
 /** Where a ride stops, as quayOf() (sheet.ts) reads it of the ride's step. */
 export interface Quay {

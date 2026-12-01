@@ -8,10 +8,8 @@ export type TripField = 'from' | 'to';
 export interface FieldSearch { field: TripField; text: string }
 /** The round icon of a result: a glyph (the inside of a 24×24 <svg>) in white, or in `fg`, on a disc of `color`. */
 export interface SearchIcon { color: string; fg?: string; svg: string }
-/**
- * Which icon a result gets (a key of KIND in search.ts). 'place' is one of our own places (map-places/): it
- * has no entry in KIND and brings its own `icon`.
- */
+/** Which icon a result gets (a key of KIND in search.ts). 'place' is one of our own places (map-places/): it
+ *  has no entry in KIND and brings its own `icon`. */
 export type SearchKind = PlaceKind | 'address' | 'city' | 'postcode' | 'water' | 'place';
 /** The icons by kind. A kind without one gets the icon of 'other'. */
 type SearchIcons = Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon };
@@ -19,10 +17,8 @@ type SearchIcons = Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon
 export type SwisstopoOrigin = 'address' | 'gazetteer' | 'zipcode' | 'gg25';
 /** Where a result comes from: swisstopo, the Kante engine's search, a place (ours or one found online), or a pin put on the map by hand. */
 export type SearchOrigin = SwisstopoOrigin | 'kante' | 'place' | 'pin';
-/**
- * One row of the results list, whichever source it is from (swisstopo, our own places, places online), and what a
- * pin dropped on the map is made into. Choosing one makes it an end of the trip.
- */
+/** One row of the results list, whichever source it is from (swisstopo, our own places, places online), and what a
+ *  pin dropped on the map is made into. Choosing one makes it an end of the trip. */
 export interface SearchResult {
   title: string;
   /** The grey line under the title: 'Municipality · Bern', 'Pharmacy · 120 m · Neuengasse 15'; '' for a pin. */

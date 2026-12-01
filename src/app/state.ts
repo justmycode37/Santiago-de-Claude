@@ -14,10 +14,8 @@ import type { TrackState } from './tracking.ts';
 
 // ---------------------------------------------------------------- the two ends
 
-/**
- * Where a trip goes to, or starts: a search result, a place or an event picked on the map, or a dropped pin.
- * This is what the journey reads of it; a search result (SearchResult) has more.
- */
+/** Where a trip goes to, or starts: a search result, a place or an event picked on the map, or a dropped pin.
+ *  This is what the journey reads of it; a search result (SearchResult) has more. */
 export interface JourneyDest {
   title: string;
   lngLat: LngLat;
@@ -127,10 +125,8 @@ export const searchState = {
   predictions: [] as PlacePrediction[],
 };
 
-/**
- * The place sheet (place-sheet.ts, loaded the first time a list of places or a place card opens): what the rest of
- * the page needs to know of it without importing it.
- */
+/** The place sheet (place-sheet.ts, loaded the first time a list of places or a place card opens): what the rest of
+ *  the page needs to know of it without importing it. */
 export const placeView = {
   /** How much of the map it covers: px from the bottom on a phone; on a wide screen it is a panel on the left. */
   covered: 0,

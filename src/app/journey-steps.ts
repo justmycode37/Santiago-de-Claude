@@ -20,15 +20,11 @@ import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 /** How a line runs, as far as its timetable category tells (modeOf()). */
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-/**
- * What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
- * goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel).
- */
+/** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
+ *  goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel). */
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
-/**
- * One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
- * the floor change the platforms imply, and at the end "Arrive at …".
- */
+/** One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
+ *  the floor change the platforms imply, and at the end "Arrive at …". */
 export interface JourneyDirection {
   kind: KanteWalkDir['kind'] | 'arrive';
   connector?: string;

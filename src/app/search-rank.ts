@@ -26,10 +26,8 @@ export function nearPull(km: number): number {
 }
 
 
-/**
- * The list with the pull applied. `here`: where you are by GPS (null: as it is); `nearestFirst`: the list is ordered
- * by distance already (a kind of place), then it is returned as it is.
- */
+/** The list with the pull applied. `here`: where you are by GPS (null: as it is); `nearestFirst`: the list is ordered
+ *  by distance already (a kind of place), then it is returned as it is. */
 export function nudgeNearYou<T extends Ranked>(text: string, list: T[], nearestFirst: boolean, here: LngLat | null): T[] {
   if (nearestFirst || !here || list.length < 2) return list;
   const typed = fold(text);

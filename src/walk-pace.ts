@@ -16,10 +16,8 @@ interface WalkPaceFix {
   /** When the fix was taken (ms). */
   t: number;
 }
-/**
- * A made-up position: the end of a path walked in the developer options. It has what the page reads of the
- * browser's GeolocationPosition, and `simulated` to tell the two apart.
- */
+/** A made-up position: the end of a path walked in the developer options. It has what the page reads of the
+ *  browser's GeolocationPosition, and `simulated` to tell the two apart. */
 interface SimulatedPosition {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: undefined; heading?: undefined };
   timestamp: number;

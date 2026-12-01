@@ -34,10 +34,8 @@ import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 // ---------------------------------------------------------------- walks
 
-/**
- * A routed walk (routeWalk(), stationWalk(), and the engine's): its line, its metres (null when no router found a
- * way and it is the straight line), and its directions written out in `dirs` (a station model's, the engine's).
- */
+/** A routed walk (routeWalk(), stationWalk(), and the engine's): its line, its metres (null when no router found a
+ *  way and it is the straight line), and its directions written out in `dirs` (a station model's, the engine's). */
 export interface RoutedWalk {
   levels?: (number | null)[];
   coords: LngLat[];

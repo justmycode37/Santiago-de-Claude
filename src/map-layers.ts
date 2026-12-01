@@ -259,11 +259,9 @@ const humanize = (c: string) => {
 };
 
 // → [group, glyph, rank, label]
-/**
- * Sorts a data category into a map group.
- * @param category the category in data/*.json: 'pharmacy', 'drinking_water', 'cafe'
- * @param placeGroup the "group" of a record of places.json ('food_drink', 'shopping', …); left out for the other files
- */
+/** Sorts a data category into a map group.
+ *  @param category the category in data/*.json: 'pharmacy', 'drinking_water', 'cafe'
+ *  @param placeGroup the "group" of a record of places.json ('food_drink', 'shopping', …); left out for the other files */
 function classify(category: string, placeGroup?: string): PlaceClass {
   if (CATS[category]) return CATS[category];
   const label = LABELS[category] || humanize(category);

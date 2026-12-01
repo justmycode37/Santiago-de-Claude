@@ -61,14 +61,12 @@ function toHop(p: LngLat, a: LngLat, b: LngLat, path?: string) {
 /** What nearTrips() found: the trips (with when they were asked for), whether too many go your way right beside you
  *  to look at them all (a station's throat), and how many of those picked the engine gave no trip for. */
 interface NearTrips { trips: { trip: KanteTrip; at: number }[]; crowded: boolean; missing: number }
-/**
- * The trips of the vehicles around `ll` that may be the one you are on. Their positions are worked out from live stop
- * times, so a fast one can be a kilometre off where it really is: they are picked by how near you are to its way
- * between the stops before, at and after where it is drawn, going your way (`heading`, when known), not by where they
- * are drawn. `half`: half the box's side (m); `max`: how many trips to ask for. null: the engine did not answer.
- * `wide` ("Already on board", onboard.ts): ways up to `wayM` from you, and those going another way than you (or, your
- * way not known, away from `dest`) not left out but asked for after the others as near.
- */
+/** The trips of the vehicles around `ll` that may be the one you are on. Their positions are worked out from live stop
+ *  times, so a fast one can be a kilometre off where it really is: they are picked by how near you are to its way
+ *  between the stops before, at and after where it is drawn, going your way (`heading`, when known), not by where they
+ *  are drawn. `half`: half the box's side (m); `max`: how many trips to ask for. null: the engine did not answer.
+ *  `wide` ("Already on board", onboard.ts): ways up to `wayM` from you, and those going another way than you (or, your
+ *  way not known, away from `dest`) not left out but asked for after the others as near. */
 export async function nearTrips(ll: LngLat, heading: number | null, half: number, max: number,
   wide?: { wayM: number; dest: LngLat | null }): Promise<NearTrips | null> {
   if (!KANTE || !KANTE.base || !KANTE.ok()) return null;

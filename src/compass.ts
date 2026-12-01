@@ -26,13 +26,11 @@ const norm = (d: number) => ((d % 360) + 360) % 360;
 /** iOS says it has no usable compass heading (accuracy −1: unavailable or needing calibration, heading then 0). */
 export const compassOff = (e: OrientationLike) => typeof e.webkitCompassAccuracy === 'number' && e.webkitCompassAccuracy < 0;
 
-/**
- * Where you face, from one orientation event; `screenAngle` is how the screen is turned (screen.orientation.angle).
- * Flat, it is where the top of the screen points; upright, where the back camera looks; in between, a blend of the
- * two weighted by how flat the screen lies, so tilting the phone never flips it and a roll of the wrist barely moves
- * it. Null when the phone cannot tell: no compass relative to north (iOS's alpha is not), the screen facing the
- * ground, or tilted about 55° away from you (top down, screen up), where you could be on either side of it.
- */
+/** Where you face, from one orientation event; `screenAngle` is how the screen is turned (screen.orientation.angle).
+ *  Flat, it is where the top of the screen points; upright, where the back camera looks; in between, a blend of the
+ *  two weighted by how flat the screen lies, so tilting the phone never flips it and a roll of the wrist barely moves
+ *  it. Null when the phone cannot tell: no compass relative to north (iOS's alpha is not), the screen facing the
+ *  ground, or tilted about 55° away from you (top down, screen up), where you could be on either side of it. */
 export function compassReading(e: OrientationLike, screenAngle = 0): CompassReading | null {
   if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
     if (compassOff(e)) return null;
@@ -59,13 +57,11 @@ export function compassReading(e: OrientationLike, screenAngle = 0): CompassRead
   return { deg: norm(Math.atan2(east, north) / R), acc: null };
 }
 
-/**
- * How far true north lies east of magnetic north in Switzerland (deg), at a longitude and a time (ms). The phones'
- * compasses point to magnetic north (iOS's webkitCompassHeading, as Apple documents it; the absolute angles of the
- * W3C event, whose frame is magnetic north), GPS's course and the map to true north. Fitted to NOAA's World Magnetic
- * Model 2025 (Geneva 3.1°, Bern 3.4°, Zürich 3.7°, St. Gallen 3.8° in late 2026; +0.13° a year): within 0.1° of it
- * across the country, against the model's own ±0.4°. The model holds until 2030.
- */
+/** How far true north lies east of magnetic north in Switzerland (deg), at a longitude and a time (ms). The phones'
+ *  compasses point to magnetic north (iOS's webkitCompassHeading, as Apple documents it; the absolute angles of the
+ *  W3C event, whose frame is magnetic north), GPS's course and the map to true north. Fitted to NOAA's World Magnetic
+ *  Model 2025 (Geneva 3.1°, Bern 3.4°, Zürich 3.7°, St. Gallen 3.8° in late 2026; +0.13° a year): within 0.1° of it
+ *  across the country, against the model's own ±0.4°. The model holds until 2030. */
 export function swissDeclination(lng: number, t: number) {
   const year = 1970 + t / 31557600000;
   return 3.28 + 0.234 * (lng - 7.44) + 0.126 * (Math.min(2030, Math.max(2026, year)) - 2026);
@@ -82,11 +78,9 @@ const metres = (a: readonly [number, number], b: readonly [number, number]) =>
 /** The direction you go, as the GPS fixes say it: deg, half the angle it may be off (deg), when (ms). */
 export interface Course { deg: number; spread: number; at: number }
 
-/**
- * The direction you go, from the GPS fixes: the one the phone reports with a fix (iOS does while you move, Android
- * often does not), else the line from an earlier fix to this one, once you have gone clearly further than both
- * fixes may be off. Standing still (a fix saying under 0.5 m/s) forgets it.
- */
+/** The direction you go, from the GPS fixes: the one the phone reports with a fix (iOS does while you move, Android
+ *  often does not), else the line from an earlier fix to this one, once you have gone clearly further than both
+ *  fixes may be off. Standing still (a fix saying under 0.5 m/s) forgets it. */
 export class CourseTracker {
   course: Course | null = null;
   private anchor: { ll: [number, number]; acc: number; t: number } | null = null;
@@ -117,10 +111,8 @@ export const SPREAD_MIN = 15, SPREAD_MAX = 70;
 /** Half-angle for a phone that does not say how sure it is, when it holds steady. */
 const SPREAD_UNKNOWN = 22;
 
-/**
- * Smooths the readings into the beam's direction and its width: half the angle it covers (deg), the uncertainty.
- * The width is what the phone reports (iOS), at least how much the readings jump about, never under SPREAD_MIN.
- */
+/** Smooths the readings into the beam's direction and its width: half the angle it covers (deg), the uncertainty.
+ *  The width is what the phone reports (iOS), at least how much the readings jump about, never under SPREAD_MIN. */
 export class CompassFilter {
   deg: number | null = null;
   spread = SPREAD_MAX;

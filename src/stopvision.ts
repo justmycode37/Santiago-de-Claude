@@ -1874,10 +1874,8 @@ function watchCamera(mine: number) {
   }, 1000);
 }
 
-/**
- * Open the Scan screen. camera: the answer to getUserMedia(), asked by the caller while the tap still counts
- * as a user gesture; orientation: the same for the compass permission (iOS), only its failure is swallowed.
- */
+/** Open the Scan screen. camera: the answer to getUserMedia(), asked by the caller while the tap still counts
+ *  as a user gesture; orientation: the same for the compass permission (iOS), only its failure is swallowed. */
 async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStream>, orientationPromise?: Promise<unknown>) {
   if (running) { cameraPromise.then(stopStream, () => {}); return; } // already open: drop the second camera
   const mine = ++session;

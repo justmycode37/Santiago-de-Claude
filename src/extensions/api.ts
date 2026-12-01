@@ -30,16 +30,12 @@ export interface ExtensionManifest {
   icon: { path: string; color: string; ink?: string };
   /** What it needs of the device; a device without it cannot install it (the Add-ons page says why). */
   requires?: { webgl?: boolean; camera?: boolean; secureContext?: boolean };
-  /**
-   * The Kante engine (src/engine.ts): `needs` are features it cannot work without (it waits for the engine's
-   * /api/meta, and does not start on an engine without them); `uses` are features it is better with (shown on its
-   * card, with whether this engine has them).
-   */
+  /** The Kante engine (src/engine.ts): `needs` are features it cannot work without (it waits for the engine's
+   *  /api/meta, and does not start on an engine without them); `uses` are features it is better with (shown on its
+   *  card, with whether this engine has them). */
   kante?: { needs?: KanteUse[]; uses?: KanteUse[] };
-  /**
-   * Files besides its code, next to index.html: `scripts` (generated data that puts itself on window) are run before
-   * activate(), once per page; `styles` are linked while it is on. "Get" downloads them with the code.
-   */
+  /** Files besides its code, next to index.html: `scripts` (generated data that puts itself on window) are run before
+   *  activate(), once per page; `styles` are linked while it is on. "Get" downloads them with the code. */
   assets?: { scripts?: string[]; styles?: string[] };
   /** Page addresses it answers (a hash prefix: '#event/'): while it is not on, the Add-ons page offers it instead. */
   links?: string[];

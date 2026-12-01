@@ -244,10 +244,8 @@ window.addEventListener('scan:text', (e) => sign(e.detail && e.detail.text, e.de
 hook();
 
 export const INDOORNAV = {
-  /**
-   * GPS from the page, as for `Station3D.setUser`: goes through the indoor filter while a station is open in 3D.
-   * `at` (performance.now()) is for a fix handed on later: it is dropped if a newer one is already there.
-   */
+  /** GPS from the page, as for `Station3D.setUser`: goes through the indoor filter while a station is open in 3D.
+   *  `at` (performance.now()) is for a fix handed on later: it is dropped if a newer one is already there. */
   setUser: (u: Station3DUser | null, at?: number): void => setUser(u, false, at), sign: (text: string): IndoorNavSign | null => sign(text), startSensors,
   // a viewer that was already opening when this script arrived (a late load): start with that opening
   attach: (info: Station3DEventMap['open']) => { hook(); return opened(info); },

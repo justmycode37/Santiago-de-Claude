@@ -685,12 +685,10 @@ function focusRing(ctx: CanvasRenderingContext2D, c: Pt, r: number, color: strin
   ctx.globalAlpha = a0;
 }
 
-/**
- * One vehicle seen from above: its carriages (screen back and front points, back to front), W px wide. Each a body
- * with squared corners and a rounded nose at a cab, painted flat with its roof a shade lighter, a crisp darker
- * outline, the windscreen across the front behind the nose; grey bellows between the parts; a soft shadow under it.
- * In a tunnel (per carriage) dashed and paler.
- */
+/** One vehicle seen from above: its carriages (screen back and front points, back to front), W px wide. Each a body
+ *  with squared corners and a rounded nose at a cab, painted flat with its roof a shade lighter, a crisp darker
+ *  outline, the windscreen across the front behind the nose; grey bellows between the parts; a soft shadow under it.
+ *  In a tunnel (per carriage) dashed and paler. */
 function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number, fill: string,
   make: Make, tunnel: boolean[], dark: boolean, detail: boolean) {
   const edge = shade(fill, 0.55), roof = shade(fill, 1.22), glass = dark ? '#9fc3ea' : '#1c2a3d';

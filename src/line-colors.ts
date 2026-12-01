@@ -5,10 +5,8 @@
 //      the red of the departure boards, everything else in a plain grey that claims no colour. ----
 import { LINE_COLOR_DATA } from './line-color-data.ts';
 
-/**
- * A line's colours. Its badge is the same on the light and the dark theme; what is drawn in its colour straight
- * onto the page or the map (a ride's line, a bar) is moved off the background where the two would run together.
- */
+/** A line's colours. Its badge is the same on the light and the dark theme; what is drawn in its colour straight
+ *  onto the page or the map (a ride's line, a bar) is moved off the background where the two would run together. */
 export interface LineColor {
   /** The badge: background and text. */
   bg: string;
@@ -67,10 +65,8 @@ const FALLBACK: Record<LineKind, LineColor> = { sbb: colorsOf(SBB_RED), plain: c
 /** A line's number as the colour table writes it: "S 7" → "S7", "007" → "7". */
 const refOf = (s: string) => s.replace(/\s+/g, '').toUpperCase().replace(/^0+(?=\d)/, '');
 const known = new Map<string, LineColor>();
-/**
- * Which of an operator's lines of one number a ride is of ("COLOUR@place;place|COLOUR@…": SBB's S3 of Zürich,
- * of Basel and of Luzern): the one that goes where the ride goes. '' when none does, or the ride does not say.
- */
+/** Which of an operator's lines of one number a ride is of ("COLOUR@place;place|COLOUR@…": SBB's S3 of Zürich,
+ *  of Basel and of Luzern): the one that goes where the ride goes. '' when none does, or the ride does not say. */
 function lineTo(entry: string, to: string | null | undefined) {
   const ends = (to || '').split(' | '); // a train that divides goes to both
   for (const line of entry.split('|')) {
@@ -79,11 +75,9 @@ function lineTo(entry: string, to: string | null | undefined) {
   }
   return '';
 }
-/**
- * The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first that the
- * table has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it. `to`, where
- * the ride goes (its headsign), tells apart lines the operator runs under one number.
- */
+/** The colour of a line of `operator` (as the timetable names it) that goes by one of `refs` (the first that the
+ *  table has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it. `to`, where
+ *  the ride goes (its headsign), tells apart lines the operator runs under one number. */
 export function lineColorOf(operator: string | null | undefined, refs: string[], kind: LineKind, to?: string | null): LineColor {
   const of = LINE_COLOR_DATA[(operator || '').trim().toLowerCase()];
   let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);

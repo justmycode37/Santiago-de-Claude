@@ -124,11 +124,9 @@ function compareTickets(days: FareDay[], months: number, options: DailyFareOptio
   };
 }
 
-/**
- * Compare personal second-class costs in CHF for the supplied number of months.
- * Each entry represents one complete travel day in a typical month. Quoted
- * Saver Day Pass prices are used only as estimates for matching travel days.
- */
+/** Compare personal second-class costs in CHF for the supplied number of months.
+ *  Each entry represents one complete travel day in a typical month. Quoted
+ *  Saver Day Pass prices are used only as estimates for matching travel days. */
 function recommendFares({
   days, months = 1, age, hasHalfFare = false, saver, date, covered = false, seniorEligibility,
 }: FareRequest = {}) {

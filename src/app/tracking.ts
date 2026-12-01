@@ -24,10 +24,8 @@ import type { JourneyRide } from '../engine-journey.ts';
 
 // ---------------------------------------------------------------- your place on the trip
 
-/**
- * A place on the trip: the step (its index in journeySteps) and how many km into that step's line. walkedKmIn: how
- * far of it is drawn as walked, when that is less (on a walk's guessed stretch: snapToTrip()).
- */
+/** A place on the trip: the step (its index in journeySteps) and how many km into that step's line. walkedKmIn: how
+ *  far of it is drawn as walked, when that is less (on a walk's guessed stretch: snapToTrip()). */
 interface TripPlace { i: number; kmIn: number; walkedKmIn?: number }
 /** Where the live timetable says you are (timeProgress()). ended: the last timed step is over. */
 export interface TimedPlace extends TripPlace { ended?: boolean }
@@ -337,11 +335,9 @@ function topSpeed(st: JourneyStep) {
  *  so yet): while you are at its stop, never (you are waiting for it, and see it come or go); on the way there, after
  *  `forecast` when the engine has a forecast for it, `timetable` when it has only the timetable (rideGone()). */
 const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
-/**
- * Has a ride left where you board it, by the live data? 'measured': its departure there was measured, or the vehicle
- * was measured at a stop after it; 'unconfirmed': nothing measured says so (its time may simply have passed: a late
- * train the live data does not know is late yet).
- */
+/** Has a ride left where you board it, by the live data? 'measured': its departure there was measured, or the vehicle
+ *  was measured at a stop after it; 'unconfirmed': nothing measured says so (its time may simply have passed: a late
+ *  train the live data does not know is late yet). */
 export function rideGone(s: JourneyRide): 'measured' | 'unconfirmed' {
   const trip = rideTrip(s, 0, true), seq = s.legs[0] && s.legs[0].from.seq;
   const info = trip && KANTE_LIVE.liveInfoOf(trip);
@@ -405,11 +401,9 @@ function ridingPlace(t: TrackState, now: number): TripPlace {
   rodeTo = { t, kmIn: km };
   return km > t.kmIn ? { i: t.i, kmIn: km } : t;
 }
-/**
- * Where you are on the trip, for the follow camera (follow-cam.ts): on a ride or not, and which way the trip's line
- * goes there (deg; looking 25 m on, so a bend of the path or track does not swing it), null when GPS does not put you
- * on a known stretch of it (off the route, on a walk's guessed stretch, arrived, the last metres of a step).
- */
+/** Where you are on the trip, for the follow camera (follow-cam.ts): on a ride or not, and which way the trip's line
+ *  goes there (deg; looking 25 m on, so a bend of the path or track does not swing it), null when GPS does not put you
+ *  on a known stretch of it (off the route, on a walk's guessed stretch, arrived, the last metres of a step). */
 let hereFor: { t: TrackState; v: number; here: { onRide: boolean; bearing: number | null } } | null = null;
 export function tripHere(): { onRide: boolean; bearing: number | null } | null {
   const t = tracking.track;

@@ -78,10 +78,8 @@ function plannedCands(): RideCandidate[] {
     return [{ key: tripKey(st.s.legs[0]), line: lineKey(st.s.legs[0].line), planned: true, live, path: st.path, stops }];
   });
 }
-/**
- * The vehicles around you that may be the one you are on (their trips from the engine), into `near` (ride-near.ts
- * picks them: by their way, going your way over the last 20 s).
- */
+/** The vehicles around you that may be the one you are on (their trips from the engine), into `near` (ride-near.ts
+ *  picks them: by their way, going your way over the last 20 s). */
 async function lookAround(win: RideFix[]) {
   if (near.busy || Date.now() < near.next || document.hidden || !KANTE || !KANTE.base || !KANTE.ok()) return;
   const req = journey.req, a = win[0], z = win[win.length - 1];
@@ -169,12 +167,10 @@ async function propose(trip: KanteTrip, tripAt: number, m: RideMatch) {
   offer = { key, trip, tripAt, req, dest, match: m, heldAt: Date.now(), opts };
   showNote(offer);
 }
-/**
- * A sensible way there from on board: it gets there no more than half an hour after the journey on show would (or
- * after now, when that one can no longer be made), and it does not have you get off at the next stop only to ride
- * back past where you were (the vehicle goes the wrong way; a change at the next stop onto a train that goes on
- * elsewhere is fine).
- */
+/** A sensible way there from on board: it gets there no more than half an hour after the journey on show would (or
+ *  after now, when that one can no longer be made), and it does not have you get off at the next stop only to ride
+ *  back past where you were (the vehicle goes the wrong way; a change at the next stop onto a train that goes on
+ *  elsewhere is fine). */
 function sensible(j: Journey, m: RideMatch, key: string) {
   if (j.arr * 1000 > Math.max(journeyEnd(), Date.now()) + 30 * 60000) return false;
   const rides = j.parts.filter(isRide), first = rides[0];

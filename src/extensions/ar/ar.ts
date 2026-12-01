@@ -162,14 +162,12 @@ const AR_RESOLUTION = (() => {
 })();
 
 // ---------------------------------------------------------------- where the trip is: what AR guides you to now
-/**
- * What the AR camera guides you to at this moment of the trip (arPhase()):
- * - board: to where your next ride leaves from, looking for its vehicle (on a walk, at a change, waiting at the stop);
- * - ride: on board, where to get off (nothing to look for);
- * - walk: on the last walk, the way to the destination;
- * - arrived: there.
- * `key` changes when the guidance has to start afresh (another ride, or its boarding point changed).
- */
+/** What the AR camera guides you to at this moment of the trip (arPhase()):
+ *  - board: to where your next ride leaves from, looking for its vehicle (on a walk, at a change, waiting at the stop);
+ *  - ride: on board, where to get off (nothing to look for);
+ *  - walk: on the last walk, the way to the destination;
+ *  - arrived: there.
+ *  `key` changes when the guidance has to start afresh (another ride, or its boarding point changed). */
 type ArPhase =
   | { kind: 'board'; key: string; ride: JourneyRideStep; ll: LngLat; label: string; line: string; to: string }
   | { kind: 'ride'; key: string; ride: JourneyRideStep }

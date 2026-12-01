@@ -96,10 +96,8 @@ function advance(pos: KantePosition | null | undefined, calls: KanteStopCall[] |
 // …as km along the drawn ride: seqIdx = the trip's seq → the stop's place in the ride, kms = each drawn stop's km,
 // stopIdx = each drawn stop's place in the ride.
 // → { km, at } (index into the ride's stops) or { km, from, to }, or null when it isn't on this part of the trip
-/**
- * …as km along the drawn ride. seqIdx: the trip's seq → the stop's place in the ride; kms: each drawn stop's km;
- * stopIdx: each drawn stop's place in the ride. null when it is not on this part of the trip.
- */
+/** …as km along the drawn ride. seqIdx: the trip's seq → the stop's place in the ride; kms: each drawn stop's km;
+ *  stopIdx: each drawn stop's place in the ride. null when it is not on this part of the trip. */
 function rideKm(p: KanteAdvancedPosition | null | undefined, seqIdx: Map<number, number> | null | undefined, kms: (number | null | undefined)[], stopIdx: number[]): KanteRideKm | null {
   if (!p || !seqIdx || (p.state !== 'at' && p.state !== 'between')) return null;
   const place = (seq: number) => {
@@ -198,11 +196,9 @@ function setLineRefiner(f: LineRefiner | null) {
   refiner = f;
   refinedLines.clear();
 }
-/**
- * More of the map's lines have come: the ways laid without them are laid again, for up to `budgetMs` (then true: more
- * to do). Those laid in full stay as they are, and so do those a vehicle has been drawn on (laid again under it, it
- * would move sideways; its next hop is laid with them).
- */
+/** More of the map's lines have come: the ways laid without them are laid again, for up to `budgetMs` (then true: more
+ *  to do). Those laid in full stay as they are, and so do those a vehicle has been drawn on (laid again under it, it
+ *  would move sideways; its next hop is laid with them). */
 function relayLines(budgetMs = Infinity): boolean {
   if (!refiner) return false;
   const t0 = performance.now();
@@ -379,11 +375,9 @@ function ease(x: number, half: number): number {
   if (s <= 0) return Math.max(0, x);
   return x / s > 30 ? x : s * Math.log1p(Math.exp(x / s));
 }
-/**
- * The stretch of its way a vehicle shown a share f along its hop covers, `lenM` metres long, its middle `backM` metres
- * back from where it is (to keep it behind the one in front); `prev`: the hop it came along. Back to front; null where
- * its way is not known.
- */
+/** The stretch of its way a vehicle shown a share f along its hop covers, `lenM` metres long, its middle `backM` metres
+ *  back from where it is (to keep it behind the one in front); `prev`: the hop it came along. Back to front; null where
+ *  its way is not known. */
 function bodyAt(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0): LngLat[] | null {
   const b = bodyPlace(v, f, lenM, prev, backM);
   return b && stretch(b.h, b.c - b.half, b.c + b.half, b.next, b.behind);
@@ -526,11 +520,9 @@ function bodyTunnels(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVeh
     return t.tunnel[lo] === 1;
   });
 }
-/**
- * Per point (`ms`), where it is in a tunnel (tunnel-depth.ts tunnelSpot), or null out of one: for the tilted map,
- * which draws a train in a tunnel at its depth. A tunnel that runs on past the hop's end has no mouth there (its
- * height then comes from the ground over it).
- */
+/** Per point (`ms`), where it is in a tunnel (tunnel-depth.ts tunnelSpot), or null out of one: for the tilted map,
+ *  which draws a train in a tunnel at its depth. A tunnel that runs on past the hop's end has no mouth there (its
+ *  height then comes from the ground over it). */
 function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[]): (TunnelSpot | null)[] {
   return alongBody<TunnelSpot | null>(v, f, lenM, prev, backM, ms, null, (t, km) => tunnelSpot(t.pts, t.cum, t.tunnel, km));
 }
@@ -540,12 +532,10 @@ function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehi
 //      catch up, or slows down (never backwards) to let it come; a gap of more than JUMP_S of travel is jumped. ----
 const GLIDE_S = 3; // a gap is closed in about this many seconds
 const JUMP_S = 60;
-/**
- * One step of a shown place towards its target (a share of a hop, or km along a ride): `rate` is how fast the target
- * moves (per second, ≥ 0), `dt` the seconds since the last step, `jump` the gap that is jumped rather than closed
- * (default: JUMP_S of travel at `rate`). The shown place never moves backwards, and moves on at no more than twice
- * the rate (a vehicle standing still: what closes the gap in about GLIDE_S).
- */
+/** One step of a shown place towards its target (a share of a hop, or km along a ride): `rate` is how fast the target
+ *  moves (per second, ≥ 0), `dt` the seconds since the last step, `jump` the gap that is jumped rather than closed
+ *  (default: JUMP_S of travel at `rate`). The shown place never moves backwards, and moves on at no more than twice
+ *  the rate (a vehicle standing still: what closes the gap in about GLIDE_S). */
 function glide(shown: number | null | undefined, target: number, rate: number, dt: number, jump?: number): number {
   if (shown == null || !Number.isFinite(shown)) return target;
   const err = target - shown, r = Math.max(0, rate);
@@ -556,10 +546,8 @@ function glide(shown: number | null | undefined, target: number, rate: number, d
   return shown + v * Math.min(dt, 1);
 }
 
-/**
- * What is shown of a vehicle of /api/vehicles: the answer (`rec`) whose hop it is shown on, how far along it (`f`, a
- * share of the way's length) and where that is (`ll`), as of `at` (ms, the page's monotonic clock: performance.now()).
- */
+/** What is shown of a vehicle of /api/vehicles: the answer (`rec`) whose hop it is shown on, how far along it (`f`, a
+ *  share of the way's length) and where that is (`ll`), as of `at` (ms, the page's monotonic clock: performance.now()). */
 export interface KanteShownVehicle<V extends KanteVehicleHop = KanteVehicleHop> {
   rec: V; f: number; at: number; ll: LngLat;
   /** How fast it is shown going, m/s (it changes no faster than a vehicle speeds up or brakes: SHOWN_ACCEL). */

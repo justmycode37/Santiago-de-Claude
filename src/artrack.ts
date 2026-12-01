@@ -224,11 +224,9 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     if (t.against.length >= L.FORGET_FRAMES) contest(t, at, why);
   };
 
-  /**
-   * A new set of detections (one picture, taken at `at`; older than the last one: ignored). shift: how far the phone's
-   * turn moved the picture since the last one (portrait only); pan: how far it turned, as a fraction of the picture, in
-   * any orientation (default: the shift's length), for revoking every label on a jerk.
-   */
+  /** A new set of detections (one picture, taken at `at`; older than the last one: ignored). shift: how far the phone's
+   *  turn moved the picture since the last one (portrait only); pan: how far it turned, as a fraction of the picture, in
+   *  any orientation (default: the shift's length), for revoking every label on a jerk. */
   function detections(dets: ArDet[], at: number, shift: ArShift | null = null, pan: number | null = null) {
     if (at <= lastDetections) { note({ at, type: 'detections_dropped', why: 'out_of_order' }); return; }
     note({ at, type: 'detections', dets: dets.map((d) => ({ box: d.box, score: d.score, cls: d.cls })), shift, pan });
@@ -369,10 +367,8 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     return { line: ride.line, destination: ride.destination, vias: ride.vias, board: cands, stopsBefore: ride.stopsBefore };
   }
 
-  /**
-   * Display text OCR read on the picture captured at `capturedAt`, arriving at `now`. Each track gets the text that lay
-   * on its own box at that moment; a track born after it, or whose identity was in doubt since, gets nothing.
-   */
+  /** Display text OCR read on the picture captured at `capturedAt`, arriving at `now`. Each track gets the text that lay
+   *  on its own box at that moment; a track born after it, or whose identity was in doubt since, gets nothing. */
   function words(texts: ArText[], capturedAt: number, now: number) {
     const f = `ar${++frameSeq}`;
     note({ at: now, type: 'words', capturedAt, texts });

@@ -559,10 +559,8 @@ function boardEvidence(readings: ArReading[], expected: ArExpectation, positions
   return ev;
 }
 
-/**
- * Is the vehicle whose readings these are the ride you want? now/at in seconds. The answer is never stronger than
- * 'match' here: a trip binding (Kante /api/identify, the engine's live trip) is a separate, later check.
- */
+/** Is the vehicle whose readings these are the ride you want? now/at in seconds. The answer is never stronger than
+ *  'match' here: a trip binding (Kante /api/identify, the engine's live trip) is a separate, later check. */
 function decide(readingsIn: ArReading[], lastSeen: number, expected: ArExpectation | null, now: number, positions?: Record<string, number>): ArDecision {
   const ans = (state: ArDecisionState, reason: string, extra?: Partial<ArDecision>): ArDecision => ({ state, reason, ...extra });
   if (!expected || !expected.line || !expected.destination) return ans('unknown', 'missing_journey_display');

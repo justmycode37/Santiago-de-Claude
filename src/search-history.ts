@@ -150,10 +150,8 @@ const round = (p: HistoryPlace): HistoryPlace => ({ ...p, sub: stableSubtitle(p.
 let seq = 0;
 const newId = (now: number) => `${now.toString(36)}${(seq++ % 1296).toString(36).padStart(2, '0')}`;
 
-/**
- * One more use of `item` (a place picked, a category opened, a trip planned): it becomes the most recent, and counts
- * once more unless it was used a moment ago. Nothing is kept while the switch is off. Returns whether it was saved.
- */
+/** One more use of `item` (a place picked, a category opened, a trip planned): it becomes the most recent, and counts
+ *  once more unless it was used a moment ago. Nothing is kept while the switch is off. Returns whether it was saved. */
 export function record(item: HistoryItem, now = Date.now()): boolean {
   if (!isOn()) return false;
   const clean = cleanItem(item.k === 'p' ? { k: 'p', p: round(item.p) } : item.k === 'j' ? { k: 'j', from: round(item.from), to: round(item.to) } : item);

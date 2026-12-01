@@ -84,12 +84,10 @@ const R = {
 const isFoot = (st: JourneyStep | undefined): st is FootStep => !!st && (st.type === 'walk' || st.type === 'change');
 const walkedKm = (st: FootStep) => (st.walked || []).reduce((sum, pc) => sum + lengthKm(pc.coords), 0);
 
-/**
- * A fix followed on the trip (trackOnce() in tracking.ts, with every update; fresh: a fix not counted before), snapped
- * at s; tol: the off-route tolerance there. Watches for you leaving a walk's way and asks for the walk from where you
- * are once that is sure. Answers whether "Off the route" is to be held back for now (that is being made sure of, or
- * asked for).
- */
+/** A fix followed on the trip (trackOnce() in tracking.ts, with every update; fresh: a fix not counted before), snapped
+ *  at s; tol: the off-route tolerance there. Watches for you leaving a walk's way and asks for the walk from where you
+ *  are once that is sure. Answers whether "Off the route" is to be held back for now (that is being made sure of, or
+ *  asked for). */
 export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number): boolean {
   if (R.steps !== journey.steps) Object.assign(R, { steps: journey.steps, lastOn: null, cand: null, offSince: 0, flight: null, waitUntil: 0, waitFor: '', refusedAt: null });
   const st = journey.steps[s.i], p = userLngLat;
@@ -246,14 +244,12 @@ function cutPieces(st: FootStep, km: number): WalkedPiece[] {
   return out;
 }
 
-/**
- * The times of a rerouted walk: its seconds (the part walked at the walking pace, the engine's for the way on), its
- * minutes, and when you get to its end (eta), from the latest fix at the engine's pace for the way left; the step's
- * end, the arrival and the time to spare at a change follow (applyLiveTimes(), spareOf()); when it starts stays.
- * kmOn: how far along its lines you are (else where GPS puts you on them, if on this step). A part of it without the
- * engine's time is timed as the engine times a straight line, and marked as an estimate. A walk GPS has you past
- * already keeps when you got to its end.
- */
+/** The times of a rerouted walk: its seconds (the part walked at the walking pace, the engine's for the way on), its
+ *  minutes, and when you get to its end (eta), from the latest fix at the engine's pace for the way left; the step's
+ *  end, the arrival and the time to spare at a change follow (applyLiveTimes(), spareOf()); when it starts stays.
+ *  kmOn: how far along its lines you are (else where GPS puts you on them, if on this step). A part of it without the
+ *  engine's time is timed as the engine times a straight line, and marked as an estimate. A walk GPS has you past
+ *  already keeps when you got to its end. */
 export function rerouteTimes(st: FootStep, kmOn?: number) {
   const pace = KanteJourney.options().walkSpeed, walks = st.walks || [];
   let remS = 0, remM = 0, remKm = 0;

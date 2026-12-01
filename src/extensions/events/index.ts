@@ -139,11 +139,9 @@ function build(): EventFeature[] {
 }
 let built: EventFeature[] | null = null;
 
-/**
- * Is the event still on, and does it have one of the tags asked for?
- * @param preferences tags (SETTINGS.eventTags()); none = every event
- * @param now ms since 1970; left out: the present moment
- */
+/** Is the event still on, and does it have one of the tags asked for?
+ *  @param preferences tags (SETTINGS.eventTags()); none = every event
+ *  @param now ms since 1970; left out: the present moment */
 function matches(event: EventFeature, preferences: string[], now = Date.now()) {
   const { through, tags } = event.properties;
   return (!through || Date.parse(through) >= now)
