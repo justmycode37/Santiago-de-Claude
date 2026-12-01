@@ -44,7 +44,7 @@ arrow while GPS and compass are good; and a two-line card at the bottom (what to
 
 ## The labels
 
-The rules come from [ar-recognition-plan.md](ar-recognition-plan.md) and hold by construction:
+The rules come from [ar-recognition-plan.md](../archive/docs/ar-recognition-plan.md) and hold by construction:
 
 - **Green** ("Your bus 10 → Rüti"): the display matcher accepts this vehicle's own reads; the board is fresh and
   complete (`/api/due`'s `complete`); every run on the board with that display (also one timed as departed) can be
@@ -97,7 +97,7 @@ web's Tesseract on a phone.
 - Fusing what the camera sees into the position (sign as a position anchor, compass bias). The planning reviews found
   that a close sign cannot correct the compass, and that a vehicle read says little about where you are.
 - `/api/identify` as a consistency check. Its `bearing` is the vehicle's travel direction, not the camera heading.
-- From [the plan](ar-recognition-plan.md): the `due` archive runs once enabled on the server
+- From [the plan](../archive/docs/ar-recognition-plan.md): the `due` archive runs once enabled on the server
   (`deploy/units/kante-due-archive.service`); its comparison with Ist-Daten (`livemap/measure/due_compare.py`) needs
   a few days of it. The per-track posterior (step 4) is deferred ([ar-ambiguity-audit.md](../archive/docs/ar-ambiguity-audit.md)).
   The iOS PP-OCR text detector (step 3) waits for a measurement of Vision on small displays, which needs a Mac.

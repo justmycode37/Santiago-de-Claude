@@ -1,6 +1,6 @@
 # AR camera: how often a display could mean more than one run
 
-Step 2 of [the plan](../../docs/ar-recognition-plan.md) asks: given the time, the boarding point, the direction, the line and
+Step 2 of [the plan](ar-recognition-plan.md) asks: given the time, the boarding point, the direction, the line and
 same-destination express/local pairs, how often is the rider's run the only one a vehicle display could stand for?
 Its answer orders the later work. Script: `livemap/measure/ambiguity_audit.py`, on the timetable (no live data) of an
 engine built from this branch, Wednesday 25 November 2026, run 24 November.
