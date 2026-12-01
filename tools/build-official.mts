@@ -18,7 +18,6 @@ import { atlasCsv, get, gpkgXY, lv95ToWgs, metres as metresLL, readCsv, unzip } 
 const ch = process.argv.includes("--ch");
 const OUT = process.argv.slice(2).find((a) => a !== "--ch") ?? (ch ? "data/ch/official-ch.json" : "data/official-places.json");
 const metres = (lat1: number, lon1: number, lat2: number, lon2: number) => metresLL({ lat: lat1, lon: lon1 }, { lat: lat2, lon: lon2 });
-type LonLat = [lon: number, lat: number];
 
 if (ch) await swiss(); else await bern();
 

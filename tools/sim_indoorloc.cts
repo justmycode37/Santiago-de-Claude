@@ -52,7 +52,6 @@ if (arg('replay')) {
 // ------------------------------------------------------------------------------------------- ground truth walks
 const uic = RAW.uics[0];
 const P = (ref: string) => ({ stop: { uic, ref } });
-const E = (name: string) => ({ entrance: name });
 
 // a route of station-route.ts → a timeline of positions: [{ t, x, y, z, li, mode: 'walk'|'stairs'|'escalator'|'lift'|'wait' }]
 type SimWalkMode = 'walk' | 'stairs' | 'escalator' | 'lift' | 'wait';

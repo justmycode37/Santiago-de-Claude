@@ -11,7 +11,7 @@ import {
   AMENITY_SAME, BERN, BERN_BBOX, CANTONS, CH_BASIC, CULTURE_AMENITY, FOOD_AMENITY, FOOD_SHOP, HEALTH_AMENITY, LEISURE, ORDER, SERVICE_AMENITY,
   UNNAMED_OK, amenityDeduper, categorizeAmenity, categorizePlace, inBox, metres, osmAddress, overpass, prefixed, r6, readJson, rx, sleep, writeJson,
 } from "./lib.mts";
-import type { LatLon, Located, OsmTags, PlaceGroup } from "./lib.mts";
+import type { Located, OsmTags, PlaceGroup } from "./lib.mts";
 
 const args = process.argv.slice(2);
 const cacheAt = args.indexOf("--cache");

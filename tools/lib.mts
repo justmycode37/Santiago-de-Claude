@@ -64,7 +64,7 @@ export async function get(url: string, as = "json"): Promise<unknown> {
   }
 }
 
-export const RAW = "data/raw"; // downloads, not committed (.gitignore)
+const RAW = "data/raw"; // downloads, not committed (.gitignore)
 /** data/raw/<file>: an ATLAS "actual date" export, downloaded when missing. The resource ids change when the data is
  *  republished, so the current URL is looked up in the opendata.swiss catalogue. */
 export async function atlasCsv(file: "service-point.csv" | "actual-date-toilet.csv") {
@@ -86,13 +86,13 @@ export async function atlasCsv(file: "service-point.csv" | "actual-date-toilet.c
 
 export type OsmTags = Record<string, string>;
 /** An element of an Overpass answer (`out center tags`): a node has its own position, a way or relation its center. */
-export interface OverpassElement { type: "node" | "way" | "relation"; id: number; lat?: number; lon?: number; center?: LatLon; tags?: OsmTags }
+interface OverpassElement { type: "node" | "way" | "relation"; id: number; lat?: number; lon?: number; center?: LatLon; tags?: OsmTags }
 /** The element with the canton whose query returned it ("" for the Bern builds). */
 export type Located = OverpassElement & { canton: string };
 export const ORDER = { node: 0, way: 1, relation: 2 }; // nodes first, so a node wins over the way of the same thing
 
 /** The query for `statements` ("nwr[amenity=toilets]"), in the Bern box or (canton given) one canton's area. */
-export const overpassQuery = (statements: string[], canton: string | null, nonce: string) => canton
+const overpassQuery = (statements: string[], canton: string | null, nonce: string) => canton
   ? `[out:json][timeout:600];\n// nonce ${nonce}\narea["ISO3166-2"="CH-${canton}"][admin_level=4]->.a;\n(\n${statements.map((s) => `  ${s}(area.a);`).join("\n")}\n);\nout center tags;`
   : `[out:json][timeout:180][bbox:${BERN_BBOX}];\n// nonce ${nonce}\n(\n${statements.map((s) => `  ${s};`).join("\n")}\n);\nout center tags;`;
 
@@ -141,12 +141,12 @@ export const prefixed = (t: OsmTags, p: string) => {
 /** The eight kinds of place the places files are grouped by. */
 export type PlaceGroup = "lodging" | "health" | "food_drink" | "attractions_culture" | "worship" | "shopping" | "services" | "leisure_sport";
 const set = (s: string) => new Set(s.split(" "));
-export const LODGING = set("hotel hostel guest_house apartment motel camp_site caravan_site chalet alpine_hut");
+const LODGING = set("hotel hostel guest_house apartment motel camp_site caravan_site chalet alpine_hut");
 export const HEALTH_AMENITY = set("doctors dentist pharmacy hospital clinic veterinary");
 export const FOOD_AMENITY = set("restaurant cafe fast_food bar pub biergarten ice_cream food_court nightclub");
 export const FOOD_SHOP = set("bakery pastry confectionery deli butcher cheese chocolate coffee tea wine alcohol beverages greengrocer farm health_food seafood");
 export const CULTURE_AMENITY = set("theatre cinema arts_centre library events_venue conference_centre music_venue casino planetarium");
-export const CULTURE_TOURISM = set("attraction museum gallery viewpoint artwork zoo theme_park aquarium");
+const CULTURE_TOURISM = set("attraction museum gallery viewpoint artwork zoo theme_park aquarium");
 export const SERVICE_AMENITY = set("post_office bank car_rental car_wash fuel charging_station courthouse childcare kindergarten school university college language_school driving_school music_school dancing_school prep_school research_institute community_centre social_facility social_centre police fire_station townhall bureau_de_change money_transfer bicycle_rental car_sharing");
 export const LEISURE = set("park garden sports_centre fitness_centre swimming_pool stadium ice_rink pitch dog_park nature_reserve water_park miniature_golf bowling_alley sauna golf_course escape_game amusement_arcade dance horse_riding sports_hall marina");
 export const PRIVATE = set("private no permit residents employees delivery agricultural forestry");
@@ -189,7 +189,7 @@ export function categorizePlace(t: OsmTags): [group: PlaceGroup, category: strin
 export const AMENITY_SAME = ["bench", "shelter", "shower", "post_office", "post_box", "bank", "bureau_de_change", "money_transfer", "police", "townhall",
   "social_facility", "place_of_worship", "dentist", "veterinary", "telephone", "public_bookcase", "bicycle_repair_station", "bicycle_parking",
   "recycling", "water_point", "internet_cafe", "car_sharing", "taxi", "bicycle_rental", "food_sharing", "give_box", "embassy"];
-export const LOCKERS = ["locker", "lockers", "luggage_locker"];
+const LOCKERS = ["locker", "lockers", "luggage_locker"];
 /** The basic needs: the categories of data/ch/osm-amenities.json.gz. The CH places build fetches the others. */
 export const CH_BASIC = new Set(["toilets", "drinking_water", "pharmacy", "hospital", "clinic", "doctors", "library", "atm", "community_centre",
   "supermarket", "wifi", "aed", "emergency_phone", "shelter", "shower", "post_office", "bureau_de_change", "money_transfer", "police",
@@ -253,7 +253,7 @@ export function amenityDeduper() {
 // ---- Swiss coordinates (swisstopo's approximate formulas, ~1 m) ----
 
 export type LonLat = [lon: number, lat: number];
-export function lv03ToWgs(y: number, x: number): LonLat {
+function lv03ToWgs(y: number, x: number): LonLat {
   const Y = (y - 600000) / 1e6, X = (x - 200000) / 1e6;
   const lon = 2.6779094 + 4.728982 * Y + 0.791484 * Y * X + 0.1306 * Y * X * X - 0.0436 * Y ** 3;
   const lat = 16.9023892 + 3.238272 * X - 0.270978 * Y * Y - 0.002528 * X * X - 0.0447 * Y * Y * X - 0.014 * X ** 3;
@@ -311,7 +311,7 @@ export function gpkgXY(b: Buffer) {
 const REGISTER_ZIP = `${RAW}/gebaeudeadressen_ch.csv.zip`;
 const REGISTER_URL = "https://data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_ch/amtliches-gebaeudeadressverzeichnis_ch_2056.csv.zip";
 /** E;N;street;nr;zip label — the real addresses only, ~10% of the zip's CSV; delete it to re-read the zip. */
-export const REGISTER = `${RAW}/gebaeudeadressen-ch.csv.gz`;
+const REGISTER = `${RAW}/gebaeudeadressen-ch.csv.gz`;
 /** An address of the register, in LV95 metres. */
 export interface RegAddress { e: number; n: number; street: string; nr: string; /** "3011 Bern" */ zip: string }
 
