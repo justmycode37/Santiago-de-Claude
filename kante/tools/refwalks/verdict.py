@@ -16,6 +16,11 @@ def ways_of(bin_, data, walks):
     out = subprocess.run([bin_, 'metrics', data], input='\n'.join(lines) + '\n', capture_output=True, text=True, check=True).stdout
     return {m['key']: m for m in map(json.loads, out.splitlines())}
 
+def dump(doc):
+    """refwalks.json: compact, one walk per line, so it stays readable and diffs walk by walk."""
+    head = json.dumps({k: v for k, v in doc.items() if k != 'walks'}, ensure_ascii=False, separators=(',', ':'))[:-1]
+    return head + ',"walks":[\n' + ',\n'.join(json.dumps(w, ensure_ascii=False, separators=(',', ':')) for w in doc['walks']) + '\n]}\n'
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -62,7 +67,7 @@ def main():
             chk['golden'] = False
         w['check'] = chk
     with open(args.set, 'w', encoding='utf-8') as f:
-        json.dump(doc, f, indent=1, ensure_ascii=False)
+        f.write(dump(doc))
     print(f'{len(V)} verdicts, {n_golden} golden walks')
 
 

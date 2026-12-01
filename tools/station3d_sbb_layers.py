@@ -154,8 +154,8 @@ def main():
 
     for fname, data in (('boards.json', boards), ('sectors.json', sectors), ('furniture.json', furniture)):
         with open(os.path.join(out, fname), 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=0)
-            f.write('\n')
+            # one item per line: compact, and a level set by hand stays easy to edit
+            f.write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in data) + '\n]\n')
     refs = sorted({s['ref'] for s in sectors}, key=lambda r: (len(r), r))
     print(f'{args.key}: {len(boards)} sector signs, {len(sectors)} sector centres on tracks {", ".join(refs)}, '
           f'{sum(f["kind"] == "clock" for f in furniture)} clocks, '
