@@ -37,9 +37,9 @@ npm run build   # dist/ once, without the dev server
 names both by a marker, and the build writes in their files' names). Add `--release` for exactly what is published:
 without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
 sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
-The Pages workflow runs that on every push to `main`; `npm run dev` builds without minifying. The
-build makes everything before it writes anything, so one that fails (a syntax error while `npm run dev` runs) leaves
-`dist/` as it was.
+The workflow (`.github/workflows/pages.yml`) runs that on every pull request and publishes it on every push to
+`main`; `npm run dev` builds without minifying. The build makes everything before it writes anything, so one that
+fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 
 ### Files and deploys
 
@@ -154,7 +154,7 @@ the site's own files are always the browser's as without it. Raise `VERSION` in 
 generated data's format, the libraries the pages load from a CDN (maplibre, three.js, tesseract.js, onnxruntime) and
 what the browser's own types lack (`browser.d.ts`).
 
-A type error never blocks a build or a deploy; `npm run check` and the Check workflow report it.
+A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
 
 ## Outside the site
 
