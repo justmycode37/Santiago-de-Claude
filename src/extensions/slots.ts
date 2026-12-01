@@ -21,7 +21,7 @@ export interface PlatformViewArgs {
 export interface PositionFix { ll: LngLat; accuracy: number; heading?: number; at: number }
 /** A journey whose walks are being worked out (routing.ts refineJourney): `req` is journey.req at the time. */
 export interface JourneyPlanned { req: number; steps: JourneyStep[] }
-/** The trip as the fare row prices it (app/fare-quote.ts). */
+/** The trip as the fare row prices it (app/journey-actions.ts). */
 export interface FareTrip { from: string; to: string; departure: string | null; rides: (string | null)[][] }
 /** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote. */
 export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promise<TicketFare | null> }

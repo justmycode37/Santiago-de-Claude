@@ -5,7 +5,7 @@
 // new is kept; what was kept stays, and Settings › Tickets and travelcards can clear it.
 
 import { h, kBtn } from '../../app/sheet.ts';
-import { ticketAmount, ticketMoney } from '../../app/fare-quote.ts';
+import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
 import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
 import { SETTINGS } from '../../settings.ts';
 import type { FareRow, FareRowArgs } from '../slots.ts';
@@ -14,7 +14,7 @@ import { showToast } from '../../toast.ts';
 import { navRow, section, switchRow } from '../settings-ui.ts';
 import type { ExtensionContext } from '../api.ts';
 
-// ---- The fare optimizer's row in the journey's footer ('journey.fare', in place of core's price, app/fare-quote.ts),
+// ---- The fare optimizer's row in the journey's footer ('journey.fare', in place of core's price, app/journey-actions.ts),
 //      while Trip history is on: the price (live, else the one saved for the route) opens a form to confirm the trip
 //      into the trip history, with the prices paid, and leads to the fare suggestions. With Trip history off it gives
 //      no row, and core's price shows as without the add-on. ----
