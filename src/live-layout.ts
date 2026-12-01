@@ -5,13 +5,12 @@
 //
 // Nothing here moves a drawn vehicle back along its way or sideways off it: being kept behind another only ever holds
 // a vehicle where it is (it waits until there is room, then moves up), never pulls it back.
-import { KANTE_LIVE } from './live.ts';
-import type { KanteShownVehicle, KanteVehicleHop } from './live.ts';
+import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from './live.ts';
 import type { TunnelSpot } from './tunnel-depth.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
-// Swiss trams 36â€“43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
+// Swiss trams 36–43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
 // regional trains about 100 m (FLIRT, KISS in pairs), long-distance ones 300 m in coaches of 25 m
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/;
 const repeat = (n: number, len: number) => Array.from({ length: n }, () => len);
@@ -90,7 +89,7 @@ export const lengthOf = (m: Make) => m.parts.reduce((a, x) => a + x, 0) + m.gap 
 /** A vehicle the layout takes: a vehicle of /api/vehicles with the time of its answer. */
 export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<KanteLine>; t: number };
 /** A vehicle as drawn: its carriages back to front, each from where its back is to where its front is. */
-export interface Placed<V extends LayoutVehicle> {
+interface Placed<V extends LayoutVehicle> {
   /** Its index in the list. */
   i: number; k: string; v: V; s: KanteShownVehicle<V>; make: Make;
   /** Null: its way is not known (drawn as a disc at s.ll). */
@@ -113,12 +112,12 @@ function at(pts: LngLat[], cum: number[], m: number): LngLat {
 }
 
 const LANE_SIDE_M = 1.5; // two going the same way less than this apart across: the same track or lane
-const SAME_WAY = 0.9; // â€¦and facing the same way (cos)
+const SAME_WAY = 0.9; // …and facing the same way (cos)
 const ROOM_M = 2; // the room kept between one and the one in front
 const MOVE_UP = 6; // m/s: how fast one kept back moves up once there is room (on top of its own pace) at most
-const GLIDE_UP_S = 3; // â€¦closing what it is behind in about this many seconds
+const GLIDE_UP_S = 3; // …closing what it is behind in about this many seconds
 const LOOK_M = 60; // how far ahead the one in front is looked for (it is braked for in good time)
-const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/sÂ²: how it slows down for the one in front and moves up again
+const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/s²: how it slows down for the one in front and moves up again
 
 /** The vehicles' layout: what is shown of each, kept from frame to frame. */
 export class VehicleLayout<V extends LayoutVehicle> {
@@ -149,10 +148,8 @@ export class VehicleLayout<V extends LayoutVehicle> {
     }
   }
   private frame = 0;
-  /**
-   * The vehicles of `list` drawn as bodies that `drawn` takes (where it is, what it is, how far its body reaches from
-   * there, metres), after step(): each one's carriages, the one behind kept behind the one in front.
-   */
+  /** The vehicles of `list` drawn as bodies that `drawn` takes (where it is, what it is, how far its body reaches from
+   *  there, metres), after step(): each one's carriages, the one behind kept behind the one in front. */
   place(list: V[], ms: number, drawn: (p: LngLat, v: V, make: Make, reachM: number) => boolean | 'near'): Placed<V>[] {
     const dt = Number.isFinite(this.lastMs) ? Math.max(0, Math.min(1, (ms - this.lastMs) / 1000)) : 0;
     this.lastMs = ms;
@@ -292,11 +289,9 @@ function first(A: { k: string; s: KanteShownVehicle<LayoutVehicle> }, B: { k: st
   const a = when(A.s), b = when(B.s);
   return a !== b ? (a < b ? A.k : B.k) : A.k < B.k ? A.k : B.k;
 }
-/**
- * Where two vehicles are along their ways through a boarding point both go through, metres (heading for it: below 0;
- * standing at it: 0; gone from it: above): by the stop either is heading for or standing at, else the one either has
- * just left. Null where they go through none together.
- */
+/** Where two vehicles are along their ways through a boarding point both go through, metres (heading for it: below 0;
+ *  standing at it: 0; gone from it: above): by the stop either is heading for or standing at, else the one either has
+ *  just left. Null where they go through none together. */
 function throughStop(A: Through, B: Through): [number, number] | null {
   for (const key of [stopOf(A, 'to'), stopOf(B, 'to'), stopOf(A, 'from'), stopOf(B, 'from')]) {
     if (!key) continue;
@@ -331,10 +326,8 @@ function cut(body: LngLat[], make: Make, len: number): [LngLat, LngLat][] {
   return cars;
 }
 
-/**
- * The vehicles of a newer answer, and those of the list before that it lacks, kept for `misses` answers (an answer for
- * another box, or one a moment off, can lack a vehicle briefly: dropped and back, it would start its gliding again).
- */
+/** The vehicles of a newer answer, and those of the list before that it lacks, kept for `misses` answers (an answer for
+ *  another box, or one a moment off, can lack a vehicle briefly: dropped and back, it would start its gliding again). */
 export function mergeAnswer<V extends LayoutVehicle & { missed?: number }>(prev: V[], next: V[], misses = 2): V[] {
   const keys = new Set(next.map((v) => VehicleLayout.key(v)));
   const kept = prev.filter((v) => !keys.has(VehicleLayout.key(v)) && (v.missed || 0) < misses).map((v) => ({ ...v, missed: (v.missed || 0) + 1 }));

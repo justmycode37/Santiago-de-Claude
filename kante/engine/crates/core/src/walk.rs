@@ -307,7 +307,9 @@ pub fn parse_hours_entry(s: &str) -> Option<crate::Hours> {
     }
 }
 
-/// Changes whenever the attributes do.
+/// Changes whenever the attributes do. Not used yet: the cue for the links (built with the attributes) to know
+/// theirs, as they know the graph's, the timetable's and the slopes' (`LinkData`); today the attributes are only
+/// built in the step that also rebuilds the links.
 pub fn attrs_fingerprint(a: &WalkAttrs) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ a.graph;
     let mut mix = |v: u64| {

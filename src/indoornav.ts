@@ -16,13 +16,10 @@
 //
 // INDOORNAV.state() → { active, open, away, key, sensors, estimate } for a debug panel.
 import { isRailLayout } from './station-layout.ts';
-import { Station3D } from './station3d.ts';
-import { INDOORLOC } from './indoorloc.ts';
-import { SIGNLOC } from './signloc.ts';
-import type { IndoorEstimate, IndoorFilter, IndoorModel, IndoorRecorder, IndoorSensorState, IndoorSensors } from './indoorloc.ts';
-import type { SignLocMatch } from './signloc.ts';
+import { Station3D, type Station3DEventMap, type Station3DUser } from './station3d.ts';
+import { INDOORLOC, type IndoorEstimate, type IndoorFilter, type IndoorModel, type IndoorRecorder, type IndoorSensorState, type IndoorSensors } from './indoorloc.ts';
+import { SIGNLOC, type SignLocMatch } from './signloc.ts';
 import type { StationRouteResult } from './station-route.ts';
-import type { Station3DEventMap, Station3DUser } from './station3d.ts';
 
 /** `INDOORNAV.state()`. */
 export interface IndoorNavState {
@@ -244,10 +241,8 @@ window.addEventListener('scan:text', (e) => sign(e.detail && e.detail.text, e.de
 hook();
 
 export const INDOORNAV = {
-  /**
-   * GPS from the page, as for `Station3D.setUser`: goes through the indoor filter while a station is open in 3D.
-   * `at` (performance.now()) is for a fix handed on later: it is dropped if a newer one is already there.
-   */
+  /** GPS from the page, as for `Station3D.setUser`: goes through the indoor filter while a station is open in 3D.
+   *  `at` (performance.now()) is for a fix handed on later: it is dropped if a newer one is already there. */
   setUser: (u: Station3DUser | null, at?: number): void => setUser(u, false, at), sign: (text: string): IndoorNavSign | null => sign(text), startSensors,
   // a viewer that was already opening when this script arrived (a late load): start with that opening
   attach: (info: Station3DEventMap['open']) => { hook(); return opened(info); },

@@ -1,7 +1,8 @@
+// Both demo pages (demo.html, demo/index.html): the film to play is the <video>'s data-film.
 const film = document.getElementById('film') as HTMLVideoElement;
 async function restartFilm() {
   // Start a fresh media session after navigation, including a cached Back visit.
-  film.src = 'demo-media/play-1e5ef0e1b62a.mp4';
+  film.src = film.dataset.film!;
   film.load();
   film.currentTime = 0;
   film.muted = false;

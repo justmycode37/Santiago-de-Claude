@@ -3,32 +3,24 @@ import { destMarker } from './search.ts';
 import { platformKey } from './platforms.ts';
 import { journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
-import { distKm, lengthKm } from './routing.ts';
+import { distKm } from '../util.ts';
+import { lengthKm, type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import { KANTE } from '../engine.ts';
-import { lineColorOf } from '../line-colors.ts';
-import type { LineColor } from '../line-colors.ts';
-import { KanteJourney } from '../engine-journey.ts';
-import type { Journey, JourneyPart, JourneyPlatformAt, JourneyRide } from '../engine-journey.ts';
+import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
+import { lineColorOf, type LineColor } from '../line-colors.ts';
+import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide } from '../engine-journey.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
-import type { RoutedWalk, WalkEnd } from './routing.ts';
-import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 // ---------------------------------------------------------------- lines
 
 /** How a line runs, as far as its timetable category tells (modeOf()). */
 export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-/**
- * What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
- * goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel).
- */
+/** What tells a line apart: a ride's line, a departure of a board, or a live vehicle's line. `to` is where the ride
+ *  goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel). */
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
-export type { LineColor };
-/**
- * One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
- * the floor change the platforms imply, and at the end "Arrive at …".
- */
+/** One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
+ *  the floor change the platforms imply, and at the end "Arrive at …". */
 export interface JourneyDirection {
   kind: KanteWalkDir['kind'] | 'arrive';
   connector?: string;
@@ -40,13 +32,13 @@ export interface JourneyDirection {
   to?: number;
 }
 /** A floor change on a walk between platforms on different floors (levelChange()); `at`: where to show it. */
-export interface JourneyLevelChange { from: number; to: number; at: LngLat | null | undefined; text: string }
+interface JourneyLevelChange { from: number; to: number; at: LngLat | null | undefined; text: string }
 // ---------------------------------------------------------------- steps
 
 /** The fields a kind of step does not have. */
-export type JourneyStepWithout<K extends string> = { [P in K]?: undefined };
+type JourneyStepWithout<K extends string> = { [P in K]?: undefined };
 /** What every step has. */
-export interface JourneyStepBase {
+interface JourneyStepBase {
   /** The last ride before this step and the first one after it. */
   prevRide?: JourneyRideStep;
   nextRide?: JourneyRideStep;
@@ -58,7 +50,7 @@ export interface JourneyStepBase {
   _dirsV?: number;
 }
 /** What a walk and a change share: the way on foot. */
-export interface JourneyFootStep extends JourneyStepBase {
+interface JourneyFootStep extends JourneyStepBase {
   /** When it starts and ends, ms (by the live forecasts; null where a ride has no time). */
   t0: number | null;
   t1: number | null;

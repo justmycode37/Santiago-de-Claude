@@ -1,15 +1,124 @@
 // ---- The fare optimizer add-on: trips you confirm are kept on this device (Trip history), and the fare suggestions
-//      (pricing-panel.ts, pricing-engine.ts) compare what they cost with travelcards and saver tickets. Its row in the
-//      journey's footer (trip-form.ts) takes the place of core's price while Trip history is on. ----
+//      (pricing-panel.ts) compare what they cost with travelcards and saver tickets. Its row in the
+//      journey's footer (tripForm(), below) takes the place of core's price while Trip history is on. ----
 // Trips are kept only while it is on and Trip history too (pricing-history.ts keepTripsWhen). Switched off, nothing
 // new is kept; what was kept stays, and Settings › Tickets and travelcards can clear it.
+
+import { h, kBtn } from '../../app/sheet.ts';
+import { ticketAmount, ticketMoney } from '../../app/journey-actions.ts';
+import { PRICING_HISTORY, keepTripsWhen, type TicketFare } from '../../pricing-history.ts';
+import { SETTINGS } from '../../settings.ts';
+import type { FareRow, FareRowArgs } from '../slots.ts';
 import { load, reloadNote } from '../../lazy.ts';
 import { showToast } from '../../toast.ts';
-import { PRICING_HISTORY, keepTripsWhen } from '../../pricing-history.ts';
-import { SETTINGS } from '../../settings.ts';
-import { tripForm } from './trip-form.ts';
 import { navRow, section, switchRow } from '../settings-ui.ts';
 import type { ExtensionContext } from '../api.ts';
+
+// ---- The fare optimizer's row in the journey's footer ('journey.fare', in place of core's price, app/journey-actions.ts),
+//      while Trip history is on: the price (live, else the one saved for the route) opens a form to confirm the trip
+//      into the trip history, with the prices paid, and leads to the fare suggestions. With Trip history off it gives
+//      no row, and core's price shows as without the add-on. ----
+
+function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSuggestions: (trigger: HTMLElement) => void): FareRow | null {
+  const tracking = SETTINGS.prefs().fareTracking;
+  if (!tracking) return null;
+  let quote: TicketFare | null = null;
+  const fare = h('input'), halfFare = h('input');
+  const fullField = h('label', null, 'Full fare (CHF)', fare);
+  const reducedField = h('label', null, 'Half Fare (CHF)', halfFare);
+  const edited = new Set<HTMLInputElement>();
+  const submit = h('button', 'pill-btn ticket-fare-save');
+  submit.type = 'submit';
+  for (const input of [fare, halfFare]) {
+    input.type = 'number';
+    input.inputMode = 'decimal';
+    input.min = '0';
+    input.step = '0.01';
+    input.addEventListener('input', () => edited.add(input));
+  }
+  const summary = h('span', 'ticket-fare-summary');
+  summary.id = 'journeyFareSummary';
+  const detail = h('p', 'ticket-fare-context');
+  function showFare() {
+    const saved = PRICING_HISTORY.findConfirmed(trip);
+    submit.textContent = saved ? 'Save fares' : 'Confirm trip';
+    for (const [input, field] of [[fare, 'fare'], [halfFare, 'halfFare']] as const) {
+      const value = saved ? saved[field] : quote?.[field];
+      if (!edited.has(input)) input.value = ticketAmount(value) ? value.toFixed(2) : '';
+    }
+    const previous = PRICING_HISTORY.routeFare(trip.from, trip.to);
+    const reduced = PRICING_HISTORY.profile().hasHalfFare === true;
+    fullField.hidden = fare.disabled = reduced;
+    reducedField.hidden = halfFare.disabled = !reduced;
+    const field = reduced ? 'halfFare' : 'fare';
+    const rate = reduced ? 'Half Fare' : 'Full fare';
+    const live = ticketAmount(quote?.[field]);
+    const amount = live ? quote?.[field] : previous?.[field];
+    const priceKnown = ticketAmount(amount);
+    const caption = live ? '2nd class' : 'Saved price';
+    summary.replaceChildren(...(priceKnown ? [
+      h('span', 'ticket-fare-price', ticketMoney(amount)),
+      h('span', 'ticket-fare-rate', rate, h('span', live ? 'ticket-fare-class' : null, ' · ' + caption)),
+    ] : [hasTicket ? 'Check fare on SBB' : 'Trip fares']));
+    summary.title = live ? 'Standard second-class fare' : '';
+    detail.hidden = live; // the fields already hold the fare
+    detail.textContent = live ? ''
+      : priceKnown ? `Saved on ${previous?.date}. Enter the price for this trip.`
+        : 'Enter the price you paid, if known.';
+  }
+  showFare();
+  pendingQuote.then((result) => {
+    quote = result;
+    if (result && summary.isConnected) showFare();
+  });
+
+  const form = h('form', 'ticket-fare-form', detail);
+  form.id = 'journeyFareForm';
+  form.hidden = true;
+  const arrow = h('span', 'ticket-fare-chevron');
+  arrow.setAttribute('aria-hidden', 'true');
+  const toggle = kBtn('ticket-fare-row ticket-fare-toggle', 'Fare options', () => {
+    form.hidden = !form.hidden;
+    toggle.setAttribute('aria-expanded', String(!form.hidden));
+  }, summary, arrow);
+  toggle.setAttribute('aria-controls', form.id);
+  toggle.setAttribute('aria-describedby', summary.id);
+  toggle.setAttribute('aria-expanded', 'false');
+  const status = h('p', 'ticket-fare-status');
+  status.setAttribute('role', 'status');
+  const suggestions = kBtn('ticket-fare-suggestions', null, () => openSuggestions(suggestions), 'Fare suggestions');
+  form.append(h('div', 'ticket-fare-fields', fullField, reducedField),
+    h('div', 'ticket-fare-actions', submit, suggestions), status);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      // A quick confirmation can precede the price response. Use the quote for
+      // unanswered fields, while preserving every amount the rider entered.
+      const saved = PRICING_HISTORY.findConfirmed(trip);
+      const needsQuote = !saved && !quote && [fare, halfFare].some((input) => !input.value && !edited.has(input));
+      if (needsQuote) status.textContent = 'Checking the fare…';
+      const result = needsQuote ? await pendingQuote : quote;
+      const amount = (input: HTMLInputElement, field: keyof TicketFare) => input.value || edited.has(input) || saved ? input.valueAsNumber : result?.[field];
+      const outcome = PRICING_HISTORY.confirm({ ...trip, fare: amount(fare, 'fare'), halfFare: amount(halfFare, 'halfFare') });
+      const messages = {
+        saved: 'Trip saved to your trip history',
+        duplicate: 'Trip already saved',
+        updated: 'Saved fares updated',
+        unavailable: 'Could not save this trip in the browser',
+      };
+      status.textContent = messages[outcome];
+      if (outcome !== 'unavailable') {
+        edited.clear();
+        showFare();
+      }
+    } finally {
+      submit.disabled = false;
+    }
+  });
+  return { row: toggle, form, refresh: showFare };
+}
 
 const changed = () => window.dispatchEvent(new Event('pricing-history-change'));
 

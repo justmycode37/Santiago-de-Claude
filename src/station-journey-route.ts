@@ -1,5 +1,4 @@
-import { StationRoute } from './station-route.ts';
-import type { StationRouteResult, StationRouteStep, StationRouteStepKind } from './station-route.ts';
+import { StationRoute, type StationRouteResult, type StationRouteStep, type StationRouteStepKind } from './station-route.ts';
 interface WalkDirection { coords: LngLat[]; text: string; connector?: string }
 interface WalkPart {
   coords: LngLat[];

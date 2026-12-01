@@ -53,7 +53,6 @@ function rememberMode(mode: TimeMode) {
   try { if (mode === 'arr') localStorage.setItem(MODE_KEY, 'arr'); else localStorage.removeItem(MODE_KEY); } catch (e) { /* this visit only */ }
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   document.getElementById('whenChip')!.addEventListener('click', () => {
     const { mode, date, time } = journey.query;

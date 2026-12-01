@@ -160,7 +160,7 @@ Following the trip (`trackOnce()`), on GPS coarser than 50 m:
 ## Another vehicle than planned
 
 Travellers sometimes board another vehicle than the planned one (an earlier bus that goes there too, the next run
-of the line). `src/app/ride-switch.ts` notices it and offers the journey from on board it, never switching by itself:
+of the line). `src/app/pill.ts` notices it and offers the journey from on board it, never switching by itself:
 "Looks like you're on bus 10 to Wankdorf · Update the route? Arrive 14:32", "Looks like you're on an earlier 12 ·
 Update the times?" (the same line, to the same stop, the rest as planned) or "Still on 12?" (stayed on past the
 planned stop). Closing it leaves that vehicle alone for the rest of the trip; it goes by itself once the vehicle has
@@ -189,9 +189,9 @@ on board (`onboard` in `POST /api/plan`, from the stop ahead of you while the ve
 been, its first ride drawn from the stop you passed last (`tools/test_onboard.mts`). It is offered when it gets there no
 more than half an hour after the journey on show (or after now), and not when it has you get off at the next stop to
 ride back further from the destination. "Update route" asks again before it shows the new journey. The vehicles
-around you and their trips are found by `src/app/ride-near.ts`, which "Already on board" below uses too.
+around you and their trips are found by `src/app/pill.ts`, which "Already on board" below uses too.
 
-## Already on board: `src/app/onboard.ts`
+## Already on board: `src/app/sheet-content.ts`
 
 At the top of the journeys to choose from, a card asks **Already on board?**: for a traveller who is on a tram, bus or
 train already (any one, going there or not) and wants to know where to get off. It is there when the trip starts
@@ -251,7 +251,7 @@ on its way yet: due to start at … at …" with the map showing where it starts
 live data (with your stop's time by the timetable). The trip is asked again every 30 s while that lasts, and the
 journey's vehicles are asked for around where it is said to be, so the live layer picks it up as it comes.
 
-The search lists lines too (`src/app/line-search.ts`, matching in `src/vehicle-pick.ts`): "Tram 9", "9", "Bus 12",
+The search lists lines too (`src/app/search-pins.ts`, matching in `src/vehicle-pick.ts`): "Tram 9", "9", "Bus 12",
 "S1", "IC 8" typed where to go are matched against the live vehicles around where the search measures from (about
 9 km across, else 45 km; the engine has no list of lines). Choosing a line (or Enter) shows only its vehicles on the
 map, at any zoom, and the card lists the nearest to follow one, or "Follow the nearest coming your way" (with your
@@ -307,7 +307,7 @@ engine does not place on an edge has none (`[]`) and is listed under "From other
 ## The fare
 
 The fare in the journey's footer comes from transport.opendata.ch's fare service (`POST /v1/fare`,
-`src/app/fare-quote.ts`), the only call the app makes there. That service prices a connection of its own
+`src/app/journey-actions.ts`), the only call the app makes there. That service prices a connection of its own
 timetable and names operators its own way ("SBB" where the engine says "Schweizerische Bundesbahnen SBB"), so the
 engine's rides are first found among its connections by their stops and times; only an exact match is priced.
 Without an answer the footer shows no price and the SBB ticket link still works.

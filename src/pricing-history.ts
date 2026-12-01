@@ -7,7 +7,7 @@ export interface TicketFare {
   fare?: number | null;
   halfFare?: number | null;
 }
-export interface PricingTrip extends TicketFare {
+interface PricingTrip extends TicketFare {
   from: string;
   to: string;
   departure?: string | null;
@@ -35,7 +35,7 @@ export interface PricingProfile {
   saver?: { full: number | null; half: number | null };
 }
 /** What `setProfile` takes: an empty number field of the form is null. Values that are not valid are left out. */
-export type PricingProfilePatch = { [K in keyof PricingProfile]?: PricingProfile[K] | null };
+type PricingProfilePatch = { [K in keyof PricingProfile]?: PricingProfile[K] | null };
 
 const never = () => undefined;
 let tracking: () => boolean | undefined = never;

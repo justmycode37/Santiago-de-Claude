@@ -1,4 +1,4 @@
-import { developerMode } from './dev-mode.ts';
+import { developerMode } from './dom.ts';
 // The 3D view of a station inside the app: the continuous model of station3d-solid.ts (one building at true heights,
 // with the route as a tube and the floors above it cut open) in an overlay over the map, with the walk step by step.
 // Loaded the first time a station is opened (the stand-in Station3D in station3d.ts sends its open() here), together
@@ -69,22 +69,17 @@ interface SolidOpenOptions {
 }
 interface SolidModule { open(o: SolidOpenOptions): Promise<SolidView> }
 
-import type { StationRouteEndpoint, StationRouteResult, StationRouteStep, StationRouteStopRef } from './station-route.ts';
+import { StationRoute, type StationRouteEndpoint, type StationRouteResult, type StationRouteStep, type StationRouteStopRef, type StationRoutePrefs } from './station-route.ts';
 import { load, reloadNote } from './lazy.ts';
-import type { Station3DEndpoint, Station3DErrorCode, Station3DEventMap, Station3DOpenOptions, Station3DUser } from './station3d.ts';
-import type { StationRoutePrefs } from './station-route.ts';
+import { Station3D, type Station3DEndpoint, type Station3DErrorCode, type Station3DEventMap, type Station3DOpenOptions, type Station3DUser } from './station3d.ts';
 import type { SolidTrainInput } from './station3d-solid.ts';
 import type { TrainCar, TrainLayout } from './train-layout.ts';
-import { endOf, loadTrain, sectorList } from './train-formation.ts';
-import { planCoach, planNearestDoor } from './coach-plan.ts';
-import type { CoachPlan, CoachPlanContext } from './coach-plan.ts';
+import { endOf, loadTrain, sectorList, type Station3DTrain, type TrainCoach, type TrainCrowd, type TrainShown } from './train-formation.ts';
+import { planCoach, planNearestDoor, type CoachPlan, type CoachPlanContext } from './coach-plan.ts';
 import { ready, has as hasSolid, loadScript, loadSolid } from './station-solid-data.ts';
 import { isRailLayout, loadRailLayout } from './station-layout.ts';
-import { Station3D } from './station3d.ts';
 import { stationJourneyRoute } from './station-journey-route.ts';
-import { StationRoute } from './station-route.ts';
 import { KANTE } from './engine.ts';
-import type { Station3DTrain, TrainCoach, TrainCrowd, TrainShown } from './train-formation.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
 // ------------------------------------------------------------------ loading
@@ -724,15 +719,15 @@ function startTrains(v: SolidView, opts: Station3DOpenOptions, id: number) {
     loadTrain(st.train, KANTE).then((shown) => {
       if (id !== seq || view !== v || !trainStates.includes(st)) return;
       st.shown = shown;
-      if (!nearestDoor(v, st, id, false)) applyTrains(false);
+      if (!nearestDoor(v, st, id)) applyTrains();
     });
-    choose(v, st, id, false);
+    choose(v, st, id);
   }
 }
 /** No coach of your class could be chosen (the order of the coaches is not known: the engine has no key for the
  *  formation service, or the train has none; or none suits): the nearest door of the train instead, so the way still
  *  leads into it. Once both the train and the choice are in. True when it took over (it applies the trains itself). */
-function nearestDoor(v: SolidView, st: TrainState, id: number, asked: boolean): boolean {
+function nearestDoor(v: SolidView, st: TrainState, id: number): boolean {
   const t = st.train, p = st.plan;
   if (t.mode !== 'train' || t.role !== 'board' || !st.shown || !st.planned) return false;
   if (p && p.board && p.board.door && !p.nearest) return false;
@@ -740,17 +735,17 @@ function nearestDoor(v: SolidView, st: TrainState, id: number, asked: boolean): 
   planNearestDoor(t, planCtx(), st.shown.sectors, arrivalAt, st.shown.coaches, p ? p.missing : null).then((np) => {
     if (id !== seq || view !== v || !trainStates.includes(st) || ask !== classSeq) return;
     if (np) { st.nearestWhy = p ? p.missing : null; st.plan = np; }
-    applyTrains(asked);
+    applyTrains();
   });
   return true;
 }
 // the coach for this ride (once per ride and class: the same at every station of it)
-function choose(v: SolidView, st: TrainState, id: number, asked: boolean) {
+function choose(v: SolidView, st: TrainState, id: number) {
   const ask = classSeq;
   planCoach(st.train, planCtx()).then((plan) => {
     if (id !== seq || view !== v || !trainStates.includes(st) || ask !== classSeq) return;
     st.plan = plan; st.planned = true; st.nearestWhy = undefined;
-    if (!nearestDoor(v, st, id, asked)) applyTrains(asked);
+    if (!nearestDoor(v, st, id)) applyTrains();
   });
 }
 function draw(v: SolidView, st: TrainState) {
@@ -781,7 +776,7 @@ function sameBerth(): boolean {
 }
 // draws every vehicle as it now is, and aims the way at the chosen doors: while you look at the whole way (not a
 // floor you picked, and not in the middle of the steps unless you changed your class)
-function applyTrains(asked: boolean) {
+function applyTrains() {
   const v = view;
   if (!v || !cur) return;
   for (const st of trainStates) draw(v, st);
@@ -836,7 +831,7 @@ function classSwitch() {
       if (classNow === c || !view) return;
       classNow = c; setClass(c); classSeq++;
       // the coaches are chosen again for this class (each ride once); the walk follows
-      for (const st of trainStates) if (st.train.mode === 'train') { st.planned = false; choose(view, st, seq, true); }
+      for (const st of trainStates) if (st.train.mode === 'train') { st.planned = false; choose(view, st, seq); }
       renderTrain();
       // the card was drawn anew: the focus goes back to this button
       if (ui) { const again = ui.train.querySelector<HTMLButtonElement>(`.stv-seg-b[data-c="${c}"]`); if (again) again.focus({ preventScroll: true }); }
@@ -873,7 +868,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     const row = el('div', 'stv-berth', el('span', null, st.hidden ? `Same ${t.mode === 'train' ? 'track' : 'stop'} as ${other}: not drawn now.` : `Shown here; ${other} uses the same ${t.mode === 'train' ? 'track' : 'stop'}.`));
     if (st.hidden) row.append(btn('stv-btn stv-berth-b', `Show ${board ? 'the vehicle you take' : 'the vehicle you arrive in'} here`, () => {
       for (const x of trainStates) x.hidden = x !== st;
-      applyTrains(false);
+      applyTrains();
     }, 'Show it'));
     card.append(row);
   }

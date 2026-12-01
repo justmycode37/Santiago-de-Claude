@@ -12,32 +12,26 @@ import { clearPlacePins, render } from './search-pins.ts';
 import { blurSearch, setField, setFollowing, setPlanOpen } from './trip-ends.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
-import { applyLiveTimes, changeRoomS, modeOf } from './journey-steps.ts';
+import { applyLiveTimes, changeRoomS, modeOf, type JourneyChangeStep, type JourneyWalkStep, type LineMode } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
-import { fmtDist, platformOf, vehUpdate } from './live-vehicles.ts';
+import { distKm, fmtDist } from '../util.ts';
+import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet } from './sheet-content.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { stationRouter } from '../station3d.ts';
-import { Station3D } from '../station3d.ts';
-import { KANTE } from '../engine.ts';
+import { stationRouter, Station3D, type Station3DEndpoint } from '../station3d.ts';
+import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
-import type { Station3DEndpoint } from '../station3d.ts';
 import type { Station3DTrain } from '../train-formation.ts';
-import type { JourneyChangeStep, JourneyWalkStep, LineMode } from './journey-steps.ts';
-import type { LngLatFirst } from './search.ts';
-import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 // ---------------------------------------------------------------- walks
 
-/**
- * A routed walk (routeWalk(), stationWalk(), and the engine's): its line, its metres (null when no router found a
- * way and it is the straight line), and its directions written out in `dirs` (a station model's, the engine's).
- */
+/** A routed walk (routeWalk(), stationWalk(), and the engine's): its line, its metres (null when no router found a
+ *  way and it is the straight line), and its directions written out in `dirs` (a station model's, the engine's). */
 export interface RoutedWalk {
   levels?: (number | null)[];
   coords: LngLat[];
@@ -74,7 +68,7 @@ export interface WalkEnd {
   exact?: boolean;
 }
 /** What a routed walk through a station puts on its step (stationWalk()); `floors` null: routed along the streets. */
-export interface StationWalkParts { lines: LngLat[][]; walks: RoutedWalk[]; floors: KanteFloorChange[] | null; /** Routed along the streets: the model had no route. */ street?: boolean }
+interface StationWalkParts { lines: LngLat[][]; walks: RoutedWalk[]; floors: KanteFloorChange[] | null; /** Routed along the streets: the model had no route. */ street?: boolean }
 /** A walk's place in a station with a 3D model (s3Plan() in station-walk.ts): the model and the two ends. */
 /** A walk inside a modelled station; `train`: the train it leads to, when it ends at a platform to board one. */
 export interface StationWalkPlan {
@@ -85,14 +79,12 @@ export interface StationWalkPlan {
 
 const routeCache = new Map<string, Promise<unknown>>();
 function getJSON<T>(url: string) {
-  if (!routeCache.has(url)) routeCache.set(url, fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  if (!routeCache.has(url)) {
+    // (walks asked again from where you are add one each: the oldest goes, so a long walk does not pile them up)
+    if (routeCache.size >= 100) routeCache.delete(routeCache.keys().next().value!);
+    routeCache.set(url, fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  }
   return routeCache.get(url) as Promise<T | null>;
-}
-export function distKm(a: LngLatFirst, b: LngLatFirst) {
-  const R = 6371, toRad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * toRad, dLng = (b[0] - a[0]) * toRad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
 }
 export const lengthKm = (cs: LngLat[]) => cs.reduce((sum, c, i) => (i ? sum + distKm(cs[i - 1], c) : 0), 0);
 const plausible = (route: LngLat[] | false | null | undefined, straight: LngLat[]) => route && route.length > 1 && lengthKm(route) <= Math.max(lengthKm(straight) * 2.5, lengthKm(straight) + 0.4);
@@ -127,7 +119,7 @@ export async function routeWalk(a: LngLat, b: LngLat, ends?: [WalkEnd, WalkEnd],
 // straight line for this walk), as main kept the engine's times for every walk OSRM drew. null: no way found.
 const TURN: Record<string, string> = { left: 'Turn left', right: 'Turn right', 'slight left': 'Bear left', 'slight right': 'Bear right',
   'sharp left': 'Turn sharp left', 'sharp right': 'Turn sharp right', straight: 'Continue straight', uturn: 'Turn around' };
-export async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<RoutedWalk | null> {
+async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<RoutedWalk | null> {
   if (distKm(a, b) < 0.02) return null;
   const d = await getJSON<OsrmAnswer>(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${ll(a)};${ll(b)}?overview=full&geometries=geojson&steps=true`);
   const r = d && d.code === 'Ok' && d.routes[0];
@@ -210,13 +202,7 @@ export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan:
 
 // Walks only, again (after a live platform change): every walk whose line is no longer the one its last answer drew
 export function refineWalks(id: number, onlyMoved?: boolean) {
-  let scheduled = false;
-  const redraw = () => {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; if (id === journey.req) { journey.routeKey = ''; updateProgress(); } });
-  };
-  const task: WalkTask = (promise, apply) => { promise.then((res) => { if (id !== journey.req) return; apply(res); tracking.geoVersion++; redraw(); }); };
+  const task = walkTask(id);
   journey.steps.forEach((st) => {
     if (st.type !== 'walk' && st.type !== 'change') return;
     const sig = walkSig(st);
@@ -234,6 +220,16 @@ export function refineWalks(id: number, onlyMoved?: boolean) {
   });
 }
 type WalkTask = <T>(promise: Promise<T>, apply: (res: T) => void) => void;
+// An answer applied while its journey (id) is still the one asked for; the route drawn again then, once a frame
+function walkTask(id: number): WalkTask {
+  let scheduled = false;
+  const redraw = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => { scheduled = false; if (id === journey.req) { journey.routeKey = ''; updateProgress(); } });
+  };
+  return (promise, apply) => { promise.then((res) => { if (id !== journey.req) return; apply(res); tracking.geoVersion++; redraw(); }); };
+}
 // What a walk was routed for besides its line: what its two ends are and the platforms it leaves from and goes to (a
 // platform can change without its point moving, and a station model routes to the platform by its name), and for a
 // change the time there is for it: the engine chooses its way by that (round a hill only when there is time, the
@@ -365,15 +361,7 @@ function walkTime(st: JourneyWalkStep | JourneyChangeStep, walks: RoutedWalk[]) 
 export const walkGoal = (st: JourneyWalkStep | JourneyChangeStep, end: LngLat) => (st.type === 'walk' && st.final && st.toLL) || end;
 
 export function refineJourney(id: number) {
-  let scheduled = false;
-  const redraw = () => {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; if (id === journey.req) { journey.routeKey = ''; updateProgress(); } });
-  };
-  const task = <T>(promise: Promise<T>, apply: (res: T) => void) => {
-    promise.then((res) => { if (id !== journey.req) return; apply(res); tracking.geoVersion++; redraw(); });
-  };
+  const task = walkTask(id);
   // the add-ons that want to know (the 3D view gets its stations ready in the background)
   const info = { req: id, steps: journey.steps };
   SLOTS.render('journey.planned', (fn) => fn(info));

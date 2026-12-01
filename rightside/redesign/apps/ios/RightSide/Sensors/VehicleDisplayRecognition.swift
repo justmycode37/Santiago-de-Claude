@@ -123,7 +123,7 @@ enum VehicleDisplayRecognitionPolicy {
         return route.box.insetBy(dx:-route.box.height*0.2,dy:-route.box.height*0.25).intersection(detection.box)
     }
 
-    /// Where the second recognizer may read without an accepted Vision route numeral (docs/ar-recognition-plan.md,
+    /// Where the second recognizer may read without an accepted Vision route numeral (archive/docs/ar-recognition-plan.md,
     /// step 3): Vision's own low-confidence lines (0.3–0.7) in this vehicle's display band, the tallest two. A far
     /// display whose numeral Vision cannot accept otherwise never gets the second reader at all. Destination lines
     /// only: a line holding a route numeral is the route re-read's (VehicleRouteRecognitionPolicy), with its stricter

@@ -98,7 +98,6 @@ function metres(cs: LngLat[]) {
   }
   return m;
 }
-// As routeWalk() keeps it: routed, or (no path found) the straight line with the engine's time for it all the same
 /** The engine's walk as routeWalk() keeps it; without a path (`approximate`), the straight line with its time, its
  *  metres and its written direction ("Walk about 390 m to …"). */
 export function routed(leg: KanteWalk): ((KanteRoutedWalk | KanteStraightWalk) & { floors: KanteFloorChange[] }) | null {

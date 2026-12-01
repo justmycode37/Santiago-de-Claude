@@ -7,7 +7,7 @@ import { map } from './map.ts';
 import { setMenu } from './menu.ts';
 import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
-import { FIELDS, PIN_ART, destMarker, form, inputs, startMarker, toks } from './search.ts';
+import { FIELDS, PIN_ART, destMarker, form, inputs, startMarker, toks, type SearchResult, type TripField } from './search.ts';
 import { pins } from './search-pins.ts';
 import { blurSearch, closeSearch, pointOf, setField, setPlanOpen, setStart, showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
@@ -16,7 +16,6 @@ import { setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet } from './sheet-content.ts';
 import { journey, searchState } from './state.ts';
 import { PlaceSearch } from '../places.ts';
-import type { SearchResult, TripField } from './search.ts';
 const PIN_WORD = { from: 'start', to: 'destination' };
 const pinHint = document.getElementById('pinHint')!;
 let armedPin: TripField | null = null; // the pin that the next tap on the map places
@@ -162,7 +161,6 @@ export function pinTap(lngLat: LngLat) {
   return true;
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   document.getElementById('pinHintCancel')!.addEventListener('click', () => armPin(null));
   for (const f of FIELDS) {

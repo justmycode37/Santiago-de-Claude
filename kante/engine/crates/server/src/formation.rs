@@ -95,11 +95,6 @@ fn answer(k: &Kept) -> Response {
         .into_response()
 }
 
-/// "2026-11-24".
-fn is_date(s: &str) -> bool {
-    day_number(s).is_some()
-}
-
 /// "2026-11-24" → days since 1970-01-01, for a date that exists; None otherwise.
 fn day_number(s: &str) -> Option<i64> {
     let b = s.as_bytes();
@@ -245,6 +240,7 @@ mod tests {
 
     #[test]
     fn dates() {
+        let is_date = |s| day_number(s).is_some();
         assert!(is_date("2026-11-24"));
         assert!(!is_date("2026-1-24"));
         assert!(!is_date("2026/11/24"));

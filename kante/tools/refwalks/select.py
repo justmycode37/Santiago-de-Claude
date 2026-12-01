@@ -31,6 +31,11 @@ def category(w):
         return 'zigzag'
     return 'control'
 
+def dump(doc):
+    """refwalks.json: compact, one walk per line, so it stays readable and diffs walk by walk."""
+    head = json.dumps({k: v for k, v in doc.items() if k != 'walks'}, ensure_ascii=False, separators=(',', ':'))[:-1]
+    return head + ',"walks":[\n' + ',\n'.join(json.dumps(w, ensure_ascii=False, separators=(',', ':')) for w in doc['walks']) + '\n]}\n'
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -71,7 +76,7 @@ def main():
             'check': None,
         })
     with open(args.out, 'w', encoding='utf-8') as f:
-        json.dump({'data': 'OpenStreetMap Switzerland 2026-11-21 (switzerland-latest.osm.pbf), register 2026-11-24', 'walks': out}, f, indent=1, ensure_ascii=False)
+        f.write(dump({'data': 'OpenStreetMap Switzerland 2026-11-21 (switzerland-latest.osm.pbf), register 2026-11-24', 'walks': out}))
     print(Counter(w['category'] for w in out), Counter(w['city'] for w in out), Counter(w['profile'] for w in out))
 
 

@@ -30,16 +30,13 @@ export interface KanteFloorChange { at: LngLat; from: number; to: number; connec
 /** The time picker's choice: leave at or arrive by; date "2026-11-21", time "14:05"; nothing or '' = today, now. */
 export type KanteTimeQuery = { mode?: 'dep' | 'arr'; date?: string | null; time?: string | null };
 
-
 /** Query parameters; the ones that are null, undefined or '' are not sent. */
 export type KanteParams = Record<string, string | number | boolean | null | undefined>;
 /** Which engine the page uses: `url` null = none; `ignored`: a ?kante= address in the link that was not followed. */
 export interface KanteEngineUrl { url: string | null; fromLink: boolean; ignored?: string }
-/**
- * Why a call failed. off: the page has no engine (config.js, ?engine=off, ?kante=off); down: the request failed
- * (no answer, too slow, a server error, too many requests); refused: the engine said no to this request (`status`
- * 400, 404, 410 or 422: no route found, an unknown station), and is up.
- */
+/** Why a call failed. off: the page has no engine (config.js, ?engine=off, ?kante=off); down: the request failed
+ *  (no answer, too slow, a server error, too many requests); refused: the engine said no to this request (`status`
+ *  400, 404, 410 or 422: no route found, an unknown station), and is up. */
 export type KanteFailure = 'off' | 'down' | 'refused';
 export interface KanteError extends Error { reason: KanteFailure; status?: number }
 

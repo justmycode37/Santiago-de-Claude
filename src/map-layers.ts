@@ -5,12 +5,10 @@
 
 /** A colour of the app's palette (CSS: var(--navy), …). */
 export type MapColorName = 'navy' | 'rose' | 'sun' | 'tang';
-/** A palette colour for drawing on a canvas: the disc, the glyph on it, and the same as a CSS variable. */
-export interface MapColor { fill: string; ink: string; css: string }
 /** A switch under "Events and places" in Settings; 'events' is the community events, the others are groups of places. */
 export type MapGroupKey = 'events' | 'toilets' | 'water' | 'health' | 'help' | 'food' | 'shops' | 'money' | 'rest' | 'access'
   | 'transit' | 'mobility' | 'kids' | 'learn' | 'sport' | 'culture' | 'stay' | 'faith' | 'recycling' | 'business';
-export interface MapGroup {
+interface MapGroup {
   key: MapGroupKey;
   /** The switch's name: 'Drinking water'. */
   label: string;
@@ -90,8 +88,7 @@ const GLYPHS: Record<string, string> = {
   briefcase: 'M4 8h16v11H4zM9 8V5.5h6V8M4 13h16',
 };
 
-// The switches under "Events and places" in Settings, in this order. Earlier groups win where icons would overlap.
-/** The switches under "Events and places", in the order they are listed. Earlier groups win where icons would overlap. */
+/** The switches under "Events and places" in Settings, in the order they are listed. Earlier groups win where icons would overlap. */
 const GROUPS: MapGroup[] = [
   { key: 'events', label: 'Community events', color: 'rose', glyph: 'calendar', note: 'Filtered by “Events for you” below' },
   { key: 'toilets', label: 'Toilets', color: 'navy', glyph: 'wc' },
@@ -261,11 +258,9 @@ const humanize = (c: string) => {
 };
 
 // → [group, glyph, rank, label]
-/**
- * Sorts a data category into a map group.
- * @param category the category in data/*.json: 'pharmacy', 'drinking_water', 'cafe'
- * @param placeGroup the "group" of a record of places.json ('food_drink', 'shopping', …); left out for the other files
- */
+/** Sorts a data category into a map group.
+ *  @param category the category in data/*.json: 'pharmacy', 'drinking_water', 'cafe'
+ *  @param placeGroup the "group" of a record of places.json ('food_drink', 'shopping', …); left out for the other files */
 function classify(category: string, placeGroup?: string): PlaceClass {
   if (CATS[category]) return CATS[category];
   const label = LABELS[category] || humanize(category);
@@ -297,8 +292,6 @@ function classify(category: string, placeGroup?: string): PlaceClass {
   return [g[0], g[1], g[2], label];
 }
 
-// Search words (German, French, everyday English) → the words in the labels above, so "apotheke", "wc" or
-// "brunnen" find the nearest pharmacy, toilet or drinking fountain
 /** Search word (German, French, everyday English: 'apotheke', 'wc') → the words of the labels it means ('pharmacy', 'toilet'). */
 const SEARCH_ALIASES: Record<string, string> = {
   wc: 'toilet', loo: 'toilet', bathroom: 'toilet', restroom: 'toilet', washroom: 'toilet', lavatory: 'toilet',

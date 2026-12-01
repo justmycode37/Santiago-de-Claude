@@ -25,10 +25,10 @@ ImageNet mean/std. Descriptor = [CLS token, mean of patch tokens], each L2-norma
 stored as int8 (base64).
 
 Output (script files, so the app also works when opened as a file):
-  stop-images/index.js          window.STOP_IMAGES_INDEX = { v, date, model, tile, tiles: {key: count}, sources }
-  stop-images/t/<key>.js        STOP_IMAGES_TILE("<key>", { "<uic>": [[src, prov, edge, lonE5, latE5, heading,
-                                    thumb, page, credit, licence, emb_b64], ...] })
-  key = "<floor(lat*10)>_<floor(lon*10)>" (0.1° tiles, ~11 × 8 km)
+  stop-images/index.js          window.STOP_IMAGES_INDEX = { v, date, model, tile, tiles: {key: count}, packs, pca, … }
+  stop-images/p/<pack>.js       one line per tile: STOP_IMAGES_TILE("<key>", { s: {"<uic>": [[src, prov, edge, heading,
+                                    ref, credit, licence, emb_b64], …]}, d: {"<uic>": [[edge, lines, dests], …]} })
+  key = "<floor(lat / 0.02)>_<floor(lon / 0.02)>" (0.02° tiles); packs: see PACK_BYTES
 
 Usage:
   pip install onnxruntime pillow numpy
@@ -880,16 +880,70 @@ def read_index():
     return json.loads(t[t.index('{'):t.rindex('}') + 1])
 
 
-def read_tile(path):
-    with open(path, encoding='utf-8') as f:
-        t = f.read()
-    d = json.loads(t[t.index('{'):t.rindex('}') + 1])
-    return d if 's' in d or 'd' in d else {'s': d, 'd': {}}  # format 1 tiles: photos only
+# The tiles are stored in pack files, stop-images/p/<level>_<a>_<b>.js: one STOP_IMAGES_TILE(…) line per tile of the
+# aligned block of 2^level × 2^level tiles that <a>_<b> names (tile key >> level). Neighbouring tiles share a file
+# while it stays under PACK_BYTES (about 25 kB gzipped): the sparse countryside is a few files instead of thousands
+# of tiny ones, a dense city tile keeps a file of its own, and Scan needs fewer requests.
+PACK_BYTES, PACK_LEVELS = 64_000, 5
+_TILE_LINE = re.compile(r'^STOP_IMAGES_TILE\("([\d_]+)",(.*)\);$', re.M)
 
 
-def write_tile(path, key, tile):
+def tile_line(key, tile):
     tile = {'s': {k: v for k, v in tile.get('s', {}).items() if v}, 'd': {k: v for k, v in tile.get('d', {}).items() if v}}
-    atomic_write(path, f'STOP_IMAGES_TILE({json.dumps(key)},{json.dumps(tile, ensure_ascii=False, separators=(",", ":"))});\n')
+    return f'STOP_IMAGES_TILE({json.dumps(key)},{json.dumps(tile, ensure_ascii=False, separators=(",", ":"))});\n'
+
+
+def load_db():
+    """Every tile of the database: key → {s: photos by stop, d: lines by stop}."""
+    db, pdir = {}, os.path.join(OUT, 'p')
+    for name in sorted(os.listdir(pdir)) if os.path.isdir(pdir) else ():
+        if name.endswith('.js'):
+            with open(os.path.join(pdir, name), encoding='utf-8') as f:
+                for key, data in _TILE_LINE.findall(f.read()):
+                    d = json.loads(data)
+                    db[key] = {'s': d.get('s', {}), 'd': d.get('d', {})}
+    return db
+
+
+def packs(db):
+    """Pack file name → the lines of its tiles: merge aligned 2 × 2 blocks, level by level, while under PACK_BYTES."""
+    cur = {}
+    for key, tile in db.items():
+        line = tile_line(key, tile)
+        if '"s":{}' in line and '"d":{}' in line:
+            continue  # nothing in it
+        a, b = map(int, key.split('_'))
+        cur[(0, a, b)] = [(key, line)]
+    done, split = {}, set()  # split: blocks (of the level before) not in one file, so no block around them can be
+    for level in range(1, PACK_LEVELS + 1):
+        groups = {}
+        for (_, a, b), lines in cur.items():
+            groups.setdefault((a >> 1, b >> 1), []).append(((level - 1, a, b), lines))
+        cur, split = {}, {(a >> 1, b >> 1) for a, b in split}
+        for (a, b), parts in groups.items():
+            if (a, b) not in split and sum(len(line.encode()) for _, lines in parts for _, line in lines) <= PACK_BYTES:
+                cur[(level, a, b)] = [x for _, lines in parts for x in lines]
+            else:
+                done.update(parts)
+                split.add((a, b))
+    done.update(cur)
+    return {f'{lv}_{a}_{b}': sorted(lines) for (lv, a, b), lines in done.items()}
+
+
+def save_db(db):
+    """Write the database as pack files (removing packs it no longer has), then index.js."""
+    pdir = os.path.join(OUT, 'p')
+    os.makedirs(pdir, exist_ok=True)
+    files = packs(db)
+    for name, lines in files.items():
+        path = os.path.join(pdir, name + '.js')
+        text = ''.join(line for _, line in lines)
+        if not os.path.exists(path) or open(path, encoding='utf-8').read() != text:
+            atomic_write(path, text)
+    for name in os.listdir(pdir):
+        if name.endswith('.js') and name[:-3] not in files:
+            os.remove(os.path.join(pdir, name))
+    write_index(db, files)
 
 
 def atomic_write(path, text):
@@ -904,7 +958,7 @@ def write(refs_by_stop, stops, keep_srcs=(), lines_by_stop=None, keep_all=()):
     """Merge photos (and/or timetable lines) of some stops into their tiles, then rewrite index.js.
     keep_srcs: sources not queried this run (their old photos stay); keep_all: stops whose collection was incomplete
     (all their old photos stay, the new ones are added)."""
-    os.makedirs(os.path.join(OUT, 't'), exist_ok=True)
+    db = load_db()
     vectors = [r['v'] for refs in refs_by_stop.values() for r in refs]
     if pca() is None and vectors:
         fit_pca(vectors)
@@ -912,8 +966,7 @@ def write(refs_by_stop, stops, keep_srcs=(), lines_by_stop=None, keep_all=()):
     for uic in set(refs_by_stop) | set(lines_by_stop or {}):
         by_tile.setdefault(tile_key(*stops[uic]['c']), []).append(uic)
     for key, uics in by_tile.items():
-        path = os.path.join(OUT, 't', key + '.js')
-        tile = read_tile(path) if os.path.exists(path) else {'s': {}, 'd': {}}
+        tile = db.setdefault(key, {'s': {}, 'd': {}})
         for uic in uics:
             if uic in refs_by_stop:
                 refs = [[r['src'], r['prov'], r['edge'], round(r['heading']) if r['heading'] is not None else None,
@@ -924,79 +977,32 @@ def write(refs_by_stop, stops, keep_srcs=(), lines_by_stop=None, keep_all=()):
                 tile['s'][uic] = refs + kept
             if lines_by_stop and uic in lines_by_stop:
                 tile['d'][uic] = lines_by_stop[uic]
-        write_tile(path, key, tile)
-    write_index()
+    save_db(db)
     log(f'wrote {len(by_tile)} tiles')
 
 
-def write_index():
+def write_index(db, files):
     index = read_index()
-    tiles, counts, n_stops, n_lines, size = {}, {}, 0, 0, 0
-    for name in sorted(os.listdir(os.path.join(OUT, 't'))):
-        if not name.endswith('.js'):
-            continue
-        tile = read_tile(os.path.join(OUT, 't', name))
-        size += os.path.getsize(os.path.join(OUT, 't', name))
+    tiles, counts, n_stops, n_lines = {}, {}, 0, 0
+    for key, tile in sorted(db.items()):
         if tile['s'] or tile['d']:
-            tiles[name[:-3]] = len(tile['s'])
+            tiles[key] = len(tile['s'])
         n_stops += len(tile['s'])
         n_lines += len(tile['d'])
         for refs in tile['s'].values():
             for r in refs:
                 counts[r[1]] = counts.get(r[1], 0) + 1
-    index.update({'v': 2, 'date': datetime.date.today().isoformat(), 'tile': TILE, 'tiles': tiles,
+    size = sum(len(line.encode()) for lines in files.values() for _, line in lines)
+    index.update({'v': 2, 'date': datetime.date.today().isoformat(), 'tile': TILE, 'tiles': tiles, 'packs': sorted(files),
                   'model': {'repo': MODEL_REPO, 'rev': MODEL_REV, 'file': MODEL_FILE, 'input': INPUT,
                             'mean': MEAN, 'std': STD, 'desc': 'cls+meanpatch l2, /sqrt2, minus pca.mean, x pca.w*scale, l2'},
                   'pca': pca()[2] if pca() else None, 'photos': counts, 'stops': n_stops, 'stops_with_lines': n_lines,
                   'bytes': size})
     atomic_write(os.path.join(OUT, 'index.js'),
                  '// Generated by tools/build_stop_images.py: photo fingerprints and timetable lines of Swiss stops, '
-                 'per 0.02° tile.\n' + 'window.STOP_IMAGES_INDEX = ' + json.dumps(index, separators=(',', ':')) + ';\n')
+                 'per 0.02° tile, in packs of neighbouring tiles.\n' + 'window.STOP_IMAGES_INDEX = ' + json.dumps(index, separators=(',', ':')) + ';\n')
     log(f'database: {n_stops} stops with photos ({sum(counts.values())} photos: {counts}), '
         f'{n_lines} stops with lines, {size / 1e6:.1f} MB')
-
-
-def migrate(stops):
-    """Format 1 (0.1° tiles, 768-value fingerprints) → format 2. Keeps every photo; fills the local fingerprint cache."""
-    import numpy as np
-    tdir = os.path.join(OUT, 't')
-    old = []
-    for name in os.listdir(tdir):
-        if name.endswith('.js'):
-            t = read_tile(os.path.join(tdir, name))
-            if any(refs and len(refs[0]) == 11 for refs in t['s'].values()):  # format 1: 11 fields per photo
-                old.append(name)
-    if not old:
-        return log('nothing to migrate: the database is already in format 2')
-    refs_by_stop, vecs = {}, []
-    for name in old:
-        tile = read_tile(os.path.join(tdir, name))
-        for uic, refs in tile['s'].items():
-            if uic not in stops or not refs or len(refs[0]) != 11:
-                continue
-            out = []
-            for src, prov, edge, lon, lat, head, thumb, page, credit, licence, emb in refs:
-                r = {'src': src, 'prov': prov, 'edge': edge, 'heading': head, 'thumb': thumb, 'page': page,
-                     'credit': credit, 'licence': licence}
-                if src == 'mapillary':
-                    r['cache_key'] = 'mly-' + page.rsplit('=', 1)[-1]
-                elif src == 'panoramax':
-                    r['cache_key'] = 'pnx-' + page.rsplit('=', 1)[-1]
-                v = np.frombuffer(base64.b64decode(emb), dtype=np.int8).astype(np.float32)
-                r['v'] = v / np.linalg.norm(v)
-                out.append(r)
-                vecs.append(r['v'])
-            refs_by_stop[uic] = out
-    log(f'migrating {len(old)} format-1 tiles: {len(refs_by_stop)} stops, {len(vecs)} photos')
-    emb_put([(photo_key(r), r['v']) for refs in refs_by_stop.values() for r in refs])
-    if pca() is None or 'pca' not in read_index():
-        fit_pca(vecs)
-    write(refs_by_stop, stops)  # the new tiles first; only then remove the old ones
-    new_keys = {tile_key(*stops[u]['c']) + '.js' for u in refs_by_stop}
-    for name in old:
-        if name not in new_keys:
-            os.remove(os.path.join(tdir, name))
-    write_index()
 
 
 
@@ -1296,9 +1302,8 @@ def calibrate(stops):
     whose photos are most similar, and count how often that is the right stop."""
     import numpy as np
     db = {}
-    for name in os.listdir(os.path.join(OUT, 't')):
-        if name.endswith('.js'):
-            db.update(read_tile(os.path.join(OUT, 't', name))['s'])
+    for tile in load_db().values():
+        db.update(tile['s'])
     vecs = {}
     for uic, refs in db.items():
         vs = [np.frombuffer(base64.b64decode(r[7]), dtype=np.int8).astype(np.float32) for r in refs]
@@ -1340,7 +1345,6 @@ def main():
                     help='stops collected at once; each website still gets at most one request per its own interval')
     ap.add_argument('--calibrate', action='store_true', help='measure how well photos alone tell nearby stops apart')
     ap.add_argument('--fast', action='store_true', help='ask the sources per 0.02° tile instead of per stop (much faster)')
-    ap.add_argument('--migrate', action='store_true', help='convert format-1 tiles (0.1°, 768 values) to format 2')
     ap.add_argument('--gtfs', metavar='ZIP', help='add the lines and destinations of every stop edge from a Swiss GTFS zip '
                     '(opentransportdata.swiss "Fahrplan GTFS"), for all stops')
     ap.add_argument('--resume', action='store_true',
@@ -1348,8 +1352,6 @@ def main():
     a = ap.parse_args()
     if a.calibrate:
         return calibrate(load_stops())
-    if a.migrate:
-        return migrate(load_stops())
     if a.gtfs:
         return build_lines(load_stops(), a.gtfs)
     bbox = AREAS.get(a.area) if a.area else tuple(map(float, a.bbox.split(','))) if a.bbox else \

@@ -1,6 +1,6 @@
 # YOLOX
 
-The AR camera's vehicle detector (`src/app/ar.ts`); why: `docs/ar-reading-range.md`, `docs/ar-labels-bench.md`. Both
+The AR camera's vehicle detector (`src/extensions/ar/index.ts`); why: `archive/docs/ar-reading-range.md`, `archive/docs/ar-labels-bench.md`. Both
 files are Megvii's YOLOX COCO detectors (https://github.com/Megvii-BaseDetection/YOLOX, release 0.1.1rc0), Apache
 License 2.0 (`LICENSE`), checked by the page against their SHA-256 before use (`src/yolox.ts`).
 

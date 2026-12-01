@@ -1,4 +1,4 @@
-// The page's service worker (dist/sw.js, registered by src/app/map-cache.ts): it keeps the base map on this device.
+// The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map on this device.
 // Only the map's files go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and the styles, fonts
 // and icons that come with them, and the tilted map's terrain tiles (Mapterhorn). Every other request, the app's own files above all, is left to the browser as if
 // there were no service worker, so a new version of the site is never held back by it.

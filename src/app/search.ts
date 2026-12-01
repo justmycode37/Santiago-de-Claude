@@ -8,21 +8,17 @@ export type TripField = 'from' | 'to';
 export interface FieldSearch { field: TripField; text: string }
 /** The round icon of a result: a glyph (the inside of a 24×24 <svg>) in white, or in `fg`, on a disc of `color`. */
 export interface SearchIcon { color: string; fg?: string; svg: string }
-/**
- * Which icon a result gets (a key of KIND in search.ts). 'place' is one of our own places (map-places/): it
- * has no entry in KIND and brings its own `icon`.
- */
+/** Which icon a result gets (a key of KIND in search.ts). 'place' is one of our own places (map-places/): it
+ *  has no entry in KIND and brings its own `icon`. */
 export type SearchKind = PlaceKind | 'address' | 'city' | 'postcode' | 'water' | 'place';
 /** The icons by kind. A kind without one gets the icon of 'other'. */
-export type SearchIcons = Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon };
+type SearchIcons = Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon };
 /** The swisstopo SearchServer's sources of locations: addresses, names on the map, postcodes, municipalities. */
 export type SwisstopoOrigin = 'address' | 'gazetteer' | 'zipcode' | 'gg25';
 /** Where a result comes from: swisstopo, the Kante engine's search, a place (ours or one found online), or a pin put on the map by hand. */
 export type SearchOrigin = SwisstopoOrigin | 'kante' | 'place' | 'pin';
-/**
- * One row of the results list, whichever source it is from (swisstopo, our own places, places online), and what a
- * pin dropped on the map is made into. Choosing one makes it an end of the trip.
- */
+/** One row of the results list, whichever source it is from (swisstopo, our own places, places online), and what a
+ *  pin dropped on the map is made into. Choosing one makes it an end of the trip. */
 export interface SearchResult {
   title: string;
   /** The grey line under the title: 'Municipality · Bern', 'Pharmacy · 120 m · Neuengasse 15'; '' for a pin. */
@@ -104,7 +100,6 @@ const tripPin = (kind: TripField) => {
 export const destMarker = tripPin('to');
 export const startMarker = tripPin('from');
 
-const ZOOM_BY_ORIGIN = { address: 17, gazetteer: 15, zipcode: 13, gg25: 13 };
 // Result kinds → icon + colour (Apple Maps style: white glyph on a coloured circle)
 export const KIND: SearchIcons = {
   address:  { color: 'var(--tang)', svg: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>' },

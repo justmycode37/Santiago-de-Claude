@@ -1,4 +1,3 @@
-import { serviceUnavailable } from '../dev-mode.ts';
 // ---------- Platforms & stop edges ----------
 // Exact position of every platform (Gleis) and bus/tram stop edge (Kante) in Switzerland, from the
 // official ATLAS data (platforms.js, built by tools/build_platforms.py). Always drawn on the map from
@@ -9,19 +8,18 @@ import { pinTap } from './pins.ts';
 import { loadPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime } from './journey-steps.ts';
-import { badge, levelShort, mk, nounOf } from './live-vehicles.ts';
+import { mk, serviceUnavailable } from '../dom.ts';
+import { platformKey } from '../util.ts';
+import { badge, levelShort, nounOf } from './live-vehicles.ts';
 import { popup } from './state.ts';
 import { KANTE_BOARD } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
-import type { Theme } from '../theme.ts';
-
-// ---- Platforms and stop edges: the PLATFORMS index (src/app/platforms.ts, made from platforms.js) ----
 
 /** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
-export type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
+type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One platform or stop edge of a stop. */
-export interface PlatformEdge {
+interface PlatformEdge {
   /** Its name as signed: "7", "H"; '' when it has none. */
   ref: string;
   /** The comparable form of the name (platformKey()): "7A-D" → "7", "Kante H" → "H"; '' when it has none. */
@@ -33,13 +31,13 @@ export interface PlatformEdge {
   ll: LngLat;
 }
 /** A stop of PLATFORMS (by UIC number, "8507000"): its name, how it is served, its edges (at least one). */
-export interface PlatformStop { name: string; mode: PlatformMode; edges: PlatformEdge[] }
+interface PlatformStop { name: string; mode: PlatformMode; edges: PlatformEdge[] }
 /** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
-export interface PlatformDotProps { id: string; i: number; ref: string }
+interface PlatformDotProps { id: string; i: number; ref: string }
 /** A dot as the map gives it back for a tap (queryRenderedFeatures). */
-export type PlatformDotFeature = maplibregl.MapGeoJSONFeature & { properties: PlatformDotProps };
+type PlatformDotFeature = maplibregl.MapGeoJSONFeature & { properties: PlatformDotProps };
 /** What openPlatform() reads of a tapped dot. i null: the stop as a whole (Scan knows the stop, not the edge). */
-export interface PlatformTap { properties: { id: string; i: number | null } }
+interface PlatformTap { properties: { id: string; i: number | null } }
 
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = { type: 'FeatureCollection', features: [] };
 export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -55,12 +53,7 @@ function showPlatformsIfNeeded() {
 export const PLATFORMS = new Map<string, PlatformStop>(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
 const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
 
-// Comparable platform name: "7A-D" → "7", "Kante H" → "H", "K1" → "K1", "–" → ""
-export function platformKey(p: string | number | null | undefined) {
-  const s = String(p || '').toUpperCase().replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '').trim();
-  const digits = /^\d+/.exec(s);
-  return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
-}
+export { platformKey };
 
 /** The small indexes the live canvas needs after the packed stop table has been released. */
 export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
@@ -107,7 +100,7 @@ export const platformsReady = new Promise<void>((resolve) => {
 // Neutral white dots that only appear when zoomed in close (street level)
 export const PLATFORM_MIN_ZOOM = 17;
 const PLATFORM_TEXT_NUDGE = 0.135; // em down: the font sits high in its line box (measured)
-export function platformLayers(theme: Theme): maplibregl.LayerSpecification[] {
+export function platformLayers(): maplibregl.LayerSpecification[] {
   const labelled: maplibregl.ExpressionSpecification = ['!=', ['get', 'ref'], ''];
   const fadeIn: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 0, PLATFORM_MIN_ZOOM + 0.4, 1];
   return [
@@ -199,7 +192,6 @@ export const engineFailure = (e: unknown): 'off' | 'down' | null => {
 // from it; the map, search, events and places do not need it.
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   map.on('zoomend', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);

@@ -11,7 +11,7 @@ import { overDraped, ramp } from './terrain.ts';
 import { KIND, KINDS, LINE_ORDER, type GhostMesh } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
 
-export interface Drawable {
+interface Drawable {
   /** Where its metres start (x east, y north). */
   origin: LngLat;
   /** The height (m above sea, as the map draws the ground) its z 0 stands at. */

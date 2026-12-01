@@ -555,7 +555,7 @@ pub(crate) fn build(g: &WalkGraph, geom: &[LatLon], levels: &[Level2], pieces: &
                 }
                 // More of the same street or passage after a turn: say so
                 // instead of repeating its name.
-                let same_as_before = turn.is_some() && !tail.is_empty() && last_walk.as_ref().map_or(false, |(at, t)| *at + 1 == out.len() && *t == tail);
+                let same_as_before = turn.is_some() && !tail.is_empty() && last_walk.as_ref().is_some_and(|(at, t)| *at + 1 == out.len() && *t == tail);
                 last_walk = Some((out.len(), tail.clone()));
                 if same_as_before {
                     (StepKind::Walk, format!("Continue for {}", fmt_dist(dist)))

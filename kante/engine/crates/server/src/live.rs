@@ -190,39 +190,6 @@ fn live_view_of(snap: kante_rt::LiveSnapshot) -> Option<(Arc<dyn LiveView>, i64)
     Some((Arc::new(snap) as Arc<dyn LiveView>, t))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn meta_tells_a_dropped_feed() {
-        let mut feeds = Feeds::default();
-        feeds.siri = FeedState { enabled: true, ok_at: Some(1_795_260_000), journeys: 13_000, ..Default::default() };
-        let m = meta_of(&feeds, Some(1_795_260_000), Some(13_000), Some(0));
-        assert_eq!((m.source.as_deref(), m.error.as_deref()), (Some("siri-et"), None));
-        // 30 minutes without an answer: dropped
-        feeds.siri.expired = true;
-        feeds.siri.journeys = 0;
-        let m = meta_of(&feeds, None, None, None);
-        assert_eq!(m.source, None, "no feed in use");
-        assert!(m.error.as_deref().unwrap().contains("dropped"), "{:?}", m.error);
-        assert!(m.updated_at.is_none());
-        let f = &m.feeds[0];
-        assert_eq!((f.journeys, f.matched), (None, None));
-        assert_eq!(f.polled_at, Some(1_795_260_000), "when it last answered");
-        assert!(f.error.is_some());
-    }
-
-    #[test]
-    fn no_feed_means_no_live_view() {
-        assert!(live_view_of(LiveSnapshotBuilder::new().build()).is_none(), "all feeds expired: timetable only");
-        let mut b = LiveSnapshotBuilder::new();
-        b.feed(FeedMeta { timestamp: 1_795_262_000, journeys: 0, source: "siri-et", feed_version: String::new() });
-        let (_, t) = live_view_of(b.build()).expect("a feed answered, even with nothing in it");
-        assert_eq!(t, 1_795_262_000);
-    }
-}
-
 fn status(name: &'static str, f: &FeedState) -> Option<FeedStatus> {
     f.enabled.then(|| FeedStatus {
         name,
@@ -346,4 +313,37 @@ pub fn start(app: Arc<App>) {
     }
     let feeds = app.feeds.lock();
     app.live.write().meta = meta_of(&feeds, None, None, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_tells_a_dropped_feed() {
+        let mut feeds = Feeds::default();
+        feeds.siri = FeedState { enabled: true, ok_at: Some(1_795_260_000), journeys: 13_000, ..Default::default() };
+        let m = meta_of(&feeds, Some(1_795_260_000), Some(13_000), Some(0));
+        assert_eq!((m.source.as_deref(), m.error.as_deref()), (Some("siri-et"), None));
+        // 30 minutes without an answer: dropped
+        feeds.siri.expired = true;
+        feeds.siri.journeys = 0;
+        let m = meta_of(&feeds, None, None, None);
+        assert_eq!(m.source, None, "no feed in use");
+        assert!(m.error.as_deref().unwrap().contains("dropped"), "{:?}", m.error);
+        assert!(m.updated_at.is_none());
+        let f = &m.feeds[0];
+        assert_eq!((f.journeys, f.matched), (None, None));
+        assert_eq!(f.polled_at, Some(1_795_260_000), "when it last answered");
+        assert!(f.error.is_some());
+    }
+
+    #[test]
+    fn no_feed_means_no_live_view() {
+        assert!(live_view_of(LiveSnapshotBuilder::new().build()).is_none(), "all feeds expired: timetable only");
+        let mut b = LiveSnapshotBuilder::new();
+        b.feed(FeedMeta { timestamp: 1_795_262_000, journeys: 0, source: "siri-et", feed_version: String::new() });
+        let (_, t) = live_view_of(b.build()).expect("a feed answered, even with nothing in it");
+        assert_eq!(t, 1_795_262_000);
+    }
 }

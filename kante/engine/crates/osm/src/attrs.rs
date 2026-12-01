@@ -223,7 +223,7 @@ pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(W
         for grp in block.groups() {
             for r in grp.relations() {
                 let tags: Vec<(&str, &str)> = r.tags().collect();
-                if !tags.iter().any(|t| *t == ("type", "multipolygon")) {
+                if !tags.contains(&("type", "multipolygon")) {
                     continue;
                 }
                 let Some((kind, hours)) = area_kind(&tags) else { continue };
@@ -322,7 +322,7 @@ pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(W
                 coords[i].store(((lat as u32 as u64) << 32) | lon as u32 as u64, Ordering::Relaxed);
             }
             let mut no = false;
-            while let Some(t) = tags.next() {
+            for t in &mut *tags {
                 no |= t == ("crossing", "no");
             }
             if no {

@@ -1,26 +1,25 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
 import { gpsOn } from './location.ts';
 import { setRoute } from './journey-map.ts';
-import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName } from './journey-steps.ts';
+import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
 import { rideTrip } from './live-engine.ts';
-import { fmtDist, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
+import { fmtDist } from '../util.ts';
+import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
 import { startJourney, updateProgress } from './pill.ts';
 import { journey, tracking } from './state.ts';
-import { KANTE_LIVE } from '../live.ts';
+import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
-import type { KanteRunOrWait } from '../live.ts';
-import type { JourneyChangeStep, JourneyRideStep } from './journey-steps.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 
 // ---------------------------------------------------------------- the live line in the sheet's header
 
 /** One piece of the live line: text, or an element (a line badge, a delay, a platform change); null is skipped. */
-export type LiveLinePart = string | HTMLElement | null;
+type LiveLinePart = string | HTMLElement | null;
 /** liveParts(): the live line. */
-export interface LiveLine {
+interface LiveLine {
   /** off: something is wrong (off the route, a ride missed or cancelled); gps: from your position; est: from the live timetable. */
   kind: 'off' | 'gps' | 'est';
   parts: LiveLinePart[];

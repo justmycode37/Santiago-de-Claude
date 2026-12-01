@@ -276,7 +276,7 @@ impl<'a> PlatformIndex<'a> {
                     continue; // a mistagged object far away is worse than no match
                 }
                 let key = (kind_rank(self.extract.platforms[pi as usize].kind), d);
-                if best.map_or(true, |b| better(key, b.1)) {
+                if best.is_none_or(|b| better(key, b.1)) {
                     best = Some((pi, key));
                 }
             }
@@ -303,13 +303,13 @@ impl<'a> PlatformIndex<'a> {
             let key = (kind_rank(pl.kind), d);
             if label_matches(&stop.label, &pl.refs) {
                 let limit = if foreign { 15.0 } else if railish { 80.0 } else { 60.0 };
-                if d <= limit && by_label.map_or(true, |b| better(key, b.1)) {
+                if d <= limit && by_label.is_none_or(|b| better(key, b.1)) {
                     by_label = Some((pi, key));
                 }
             } else if pl.kind != PlatformKind::StopPosition && !foreign && d <= 20.0 {
                 // Only trust plain proximity when the object does not claim to be a different sign.
                 let unsigned = pl.refs.is_empty() || stop.label.is_empty();
-                if unsigned && nearest.map_or(true, |b| better(key, b.1)) {
+                if unsigned && nearest.is_none_or(|b| better(key, b.1)) {
                     nearest = Some((pi, key));
                 }
             }
@@ -599,7 +599,7 @@ fn link_stop(stop: &Stop, didok: u32, idx: &PlatformIndex, comps: &Components, r
             let mut best: Option<(u32, f32, LatLon, f32)> = None;
             for &e in &pl.edges {
                 let (frac, pos, d) = project_on_edge(g, e, &stop.pos);
-                if best.map_or(true, |b| d < b.3) {
+                if best.is_none_or(|b| d < b.3) {
                     best = Some((e, frac, pos, d));
                 }
             }
@@ -636,13 +636,13 @@ fn link_stop(stop: &Stop, didok: u32, idx: &PlatformIndex, comps: &Components, r
                 let d = snap.dist_m;
                 // A platform of another mode (the railway platform beside a
                 // bus stop) is not this stop's waiting place.
-                let foreign = ed.kind == EdgeKind::Platform && idx.by_edge.get(&snap.edge).map_or(false, |&pi| !modes_compatible(stop.modes, idx.extract.platforms[pi as usize].modes));
+                let foreign = ed.kind == EdgeKind::Platform && idx.by_edge.get(&snap.edge).is_some_and(|&pi| !modes_compatible(stop.modes, idx.extract.platforms[pi as usize].modes));
                 let score = handicap + d + 0.5 * (d - 10.0).max(0.0)
                     + if foreign { 8.0 } else { standing_penalty(ed, on_rails) }
                     + crossing_penalty(segs, at, frame.xy(&snap.pos), in_street)
                     // an isolated fragment only when nothing else is in reach
                     + if comps.is_main(g, snap.edge) { 0.0 } else { 1000.0 };
-                if best.map_or(true, |b| score < b.0) {
+                if best.is_none_or(|b| score < b.0) {
                     best = Some((score, snap));
                 }
             }

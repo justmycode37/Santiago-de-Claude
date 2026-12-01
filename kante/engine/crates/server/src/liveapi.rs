@@ -744,7 +744,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> json::Due
     out.retain(|d| d.arr.or(d.dep).is_none_or(|a| a <= q.t + q.after));
     out.sort_by_key(|d| d.arr.or(d.dep).unwrap_or(i64::MAX));
     // A board cut at `limit` or built on a stale feed can be missing the vehicle in front of the camera: the
-    // camera then never says "yours" (docs/ar-recognition-plan.md).
+    // camera then never says "yours" (archive/docs/ar-recognition-plan.md).
     let truncated = out.len() > q.limit || capped;
     out.truncate(q.limit);
     // complete only when this board was built on live data (the snapshot it used), and the feeds are fresh
@@ -999,7 +999,7 @@ pub fn divided_parts(headsign: &str) -> Vec<String> {
 /// Whether a trip headed for `headsign` is one of those parts.
 pub fn is_part(parts: &[String], headsign: &str) -> bool {
     let h = norm(headsign);
-    !h.is_empty() && parts.iter().any(|p| *p == h)
+    !h.is_empty() && parts.contains(&h)
 }
 
 /// Run CPU-heavy work off the request threads, at most as many at once as `heavy` has

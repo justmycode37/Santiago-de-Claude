@@ -11,12 +11,12 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { tunnelProfile, type TunnelSpot } from '../tunnel-depth.ts';
 
-/** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, walk-depth.ts). */
+/** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
 export const TILTED = 3;
 
 /** The camera of a frame: MapLibre's matrix from world pixels and a height (m) to screen pixels, the world's size,
  *  and the zoom its terrain is sampled at. */
-export interface View3D { m: ArrayLike<number>; ws: number; tileZoom: number }
+interface View3D { m: ArrayLike<number>; ws: number; tileZoom: number }
 type Camera = { pixelMatrix3D?: ArrayLike<number>; worldSize?: number; tileZoom?: number };
 
 /** The camera of this frame, when the map is tilted with its terrain on; else null (drawn flat). */
@@ -30,7 +30,7 @@ export function view3D(): View3D | null {
 const LL = new maplibregl.LngLat(0, 0);
 /** The ground's height (m, as the map draws it, with its exaggeration) at a point: 0 where it has no terrain yet,
  *  as the map draws it there too. */
-export function groundAt(view: View3D, p: LngLat): number {
+function groundAt(view: View3D, p: LngLat): number {
   const t = map.terrain;
   if (!t) return 0;
   LL.lng = p[0]; LL.lat = p[1];
@@ -191,10 +191,8 @@ const SMALL = 10, COARSE = 40;
 /** Where the light comes from (east, south as the world's pixels run, up): the north-west, above. */
 const LIGHT = (() => { const v = [-0.42, -0.5, 0.76], l = Math.hypot(v[0], v[1], v[2]); return v.map((x) => x / l); })();
 
-/**
- * The body of a carriage from `p` (its back) to `q` (its front), its floor at heights z0 and z1 (m), `widthM` wide and
- * `heightM` high, shaped by `look`; null where any of it is behind the camera.
- */
+/** The body of a carriage from `p` (its back) to `q` (its front), its floor at heights z0 and z1 (m), `widthM` wide and
+ *  `heightM` high, shaped by `look`; null where any of it is behind the camera. */
 export function carBody(view: View3D, p: LngLat, q: LngLat, z0: number, z1: number, widthM: number, heightM: number, look: CarLook, under: boolean): Body | null {
   const px = mercX(p[0]) * view.ws, py = mercY(p[1]) * view.ws, qx = mercX(q[0]) * view.ws, qy = mercY(q[1]) * view.ws;
   // metres to world pixels here

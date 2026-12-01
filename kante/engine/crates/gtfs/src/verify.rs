@@ -20,7 +20,7 @@ pub fn verify(tt: &Timetable) -> Result<()> {
     ensure!(tt.strings.first().is_some_and(|s| s.is_empty()), "strings[0] must be the empty string");
     ensure!(tt.n_days > 0, "n_days is 0");
     ensure!(tt.service_words as usize == (tt.n_days as usize).div_ceil(64), "service_words does not match n_days");
-    ensure!(tt.service_bits.len() % tt.service_words as usize == 0, "service_bits is not a multiple of service_words");
+    ensure!(tt.service_bits.len().is_multiple_of(tt.service_words as usize), "service_bits is not a multiple of service_words");
     let n_services = tt.service_bits.len() / tt.service_words as usize;
     let spare = tt.service_words as usize * 64 - tt.n_days as usize;
     if spare > 0 {

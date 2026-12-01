@@ -11,10 +11,9 @@
 // Everything is saved on this device only.
 import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
-import { MAP_LAYERS } from './map-layers.ts';
+import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
 import { setTheme } from './theme.ts';
-import type { MapGroupKey } from './map-layers.ts';
 
 /** A transport type the traveller can switch off in Settings. */
 export type TransportMode = 'train' | 'tram' | 'bus' | 'ship' | 'cableway';
@@ -128,7 +127,7 @@ const STEPPERS = {
   maxWalkMin: { min: 5, max: 60, step: 5 },
 };
 const JOURNEY_KEYS: (keyof Settings)[] = ['stepFree', 'fewerStairs', 'noEscalators', 'wheelchair', 'walkKmh', 'avoidHills', 'ignoreHills', 'flatterChanges', 'extraChangeMin', 'maxWalkMin', 'modes'];
-// Event tags (events.ts, swiss-workshops.js) each setting shows
+// Event tags (src/extensions/events/index.ts, swiss-workshops.js) each setting shows
 const EVENT_TAGS = {
   newcomer: ['newcomers', 'language'],
   lowVision: ['blind-low-vision'],
@@ -598,7 +597,7 @@ export const SETTINGS = {
   // the journey options as the 3D station view's router wants them (station-route.ts)
   journey: (): JourneySettings => { const s = effective(); return { stepFree: s.stepFree, fewerStairs: s.fewerStairs, noEscalators: s.noEscalators, wheelchair: s.wheelchair, walkKmh: s.walkKmh }; },
   /** The five stops of the walking speed slider, slow to fast (a copy). */
-  speedPresets: SPEED_PRESETS.map((p) => ({ ...p })), // the five stops of the walking speed slider
+  speedPresets: SPEED_PRESETS.map((p) => ({ ...p })),
   /** Changes settings, saves them and tells the listeners. `by`: 'auto' when the app changes a setting by itself. */
   set: (patch: Partial<Settings>, by?: SettingsChangedBy): void => update(patch, by),
   /** `fn` is called after every change of a setting. Returns the number of listeners. */

@@ -5,25 +5,23 @@
 //      each as a pictogram, from zoom 15 as itself; tilted, in 3D on the land, and under it in a tunnel (vehicle-3d.ts). Where each is: src/live-layout.ts (the same code the replay
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
-import { drawVehiclePlatform } from './vehicle-platform.ts';
+import { Station3D, stationRouter } from '../station3d.ts';
+import { cumKm, project as projectOnWay } from './ride-detect.ts';
+import { mk } from '../dom.ts';
 import { map } from './map.ts';
-import { platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
+import { PLATFORMS, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
-import { lineColor, lineLabel, lineVars, modeOf } from './journey-steps.ts';
+import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
 import { h, kBadge, kBtn } from './sheet.ts';
 import { journey } from './state.ts';
-import { isRide } from './journey-steps.ts';
 import { KANTE } from '../engine.ts';
-import { KANTE_LIVE, tramStopMark } from '../live.ts';
+import { KANTE_LIVE, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES, tileKey } from '../live-lines.ts';
-import { VehicleLayout, mergeAnswer } from '../live-layout.ts';
-import type { Make } from '../live-layout.ts';
+import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
-import type { KanteJourneyLike, KanteShownVehicle } from '../live.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import type { LineLike, LineMode } from './journey-steps.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map
@@ -37,7 +35,7 @@ export interface LiveVehicle extends KanteVehicle {
   missed?: number;
 }
 /** What is drawn of a vehicle's kind: sprite ids (sprites.ts), the pictogram alone and with the line number, on the light and on the dark map. */
-export interface LiveVehicleProps {
+interface LiveVehicleProps {
   label: string;
   icon: string;
   pill: string;
@@ -48,10 +46,8 @@ export interface LiveVehicleProps {
   /** Live (not the timetable alone, not stale). */
   live: boolean;
 }
-// ---------------------------------------------------------------- small helpers (the end of live-vehicles.ts)
-
 /** A platform as the timetable writes it, taken apart: "7A-D" → num "7", sectors "A–D". */
-export interface PlatformParts { num: string; sectors: string }
+interface PlatformParts { num: string; sectors: string }
 
 const VEH_MIN_ZOOM = 14;
 const BODY_MIN_ZOOM = 15; // from here a vehicle is drawn as its body
@@ -241,11 +237,11 @@ function journeyBox(): KanteBbox | null {
   }
   return Number.isFinite(w) ? [w, s, e, n] : null;
 }
-// ---- For src/app/vehicle-follow.ts and src/app/line-search.ts: one line's vehicles only (at any zoom, Settings' live
+// ---- For src/app/vehicle-follow.ts and src/app/search-pins.ts: one line's vehicles only (at any zoom, Settings' live
 //      vehicles on or not), and one vehicle followed: drawn with a ring round it (moved on every frame, as
 //      they all are), and where it was drawn last. ----
-/** One line's vehicles, as line-search.ts asks for them: its key, which vehicles are of it, the box they were found in. */
-export interface VehLineFilter { key: string; match: (line: KanteLine) => boolean; box: KanteBbox }
+/** One line's vehicles, as search-pins.ts asks for them: its key, which vehicles are of it, the box they were found in. */
+interface VehLineFilter { key: string; match: (line: KanteLine) => boolean; box: KanteBbox }
 let lineFilter: VehLineFilter | null = null;
 /** Only this line's vehicles (null: all of them again, from zoom 14 as Settings has it). */
 export function vehLine(f: VehLineFilter | null) {
@@ -261,7 +257,7 @@ let focusKey: string | null = null;
 /** A place the vehicles of a journey are asked for too (the vehicle followed, still on its way to the journey's stops). */
 let focusAt: LngLat | null = null;
 /** Where the followed vehicle was drawn (or is, off the screen), as of `at` (performance.now()). */
-export interface VehFocusSample { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; /** ms since the live data last came in, when longer than it should be (0: fresh) */ old: number }
+interface VehFocusSample { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; /** ms since the live data last came in, when longer than it should be (0: fresh) */ old: number }
 let focusSample: VehFocusSample | null = null;
 /** The vehicle followed (`tripId|serviceDate`), or none; `at`: where it is said to be, when it may be outside the box a
  *  journey's vehicles are asked for. */
@@ -575,8 +571,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       ctx.drawImage(img.img, q.x - w / 2, q.y - hh / 2, w, hh);
       vehHits.push({ i, cars: [[q, q, Math.max(w, hh) / 2 + 4]] });
       drawn.add(vehKey(v));
-      if (vehKey(v) === focusKey) focusDrawn = s.ll;
-      if (vehKey(v) === focusKey) focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line);
+      if (vehKey(v) === focusKey) { focusDrawn = s.ll; focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line); }
     });
     ctx.globalAlpha = 1;
     return;
@@ -684,12 +679,10 @@ function focusRing(ctx: CanvasRenderingContext2D, c: Pt, r: number, color: strin
   ctx.globalAlpha = a0;
 }
 
-/**
- * One vehicle seen from above: its carriages (screen back and front points, back to front), W px wide. Each a body
- * with squared corners and a rounded nose at a cab, painted flat with its roof a shade lighter, a crisp darker
- * outline, the windscreen across the front behind the nose; grey bellows between the parts; a soft shadow under it.
- * In a tunnel (per carriage) dashed and paler.
- */
+/** One vehicle seen from above: its carriages (screen back and front points, back to front), W px wide. Each a body
+ *  with squared corners and a rounded nose at a cab, painted flat with its roof a shade lighter, a crisp darker
+ *  outline, the windscreen across the front behind the nose; grey bellows between the parts; a soft shadow under it.
+ *  In a tunnel (per carriage) dashed and paler. */
 function drawVehicle(ctx: CanvasRenderingContext2D, cars: [Pt, Pt][], W: number, fill: string,
   make: Make, tunnel: boolean[], dark: boolean, detail: boolean) {
   const edge = shade(fill, 0.55), roof = shade(fill, 1.22), glass = dark ? '#9fc3ea' : '#1c2a3d';
@@ -859,7 +852,6 @@ function propsOf(v: LiveVehicle): LiveVehicleProps {
 }
 const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });
 
-export const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, text?: string | null): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 // Platform (rail, cable cars) · Bay (bus and tram edges, "Kante") · Pier (boats)
 export const nounOf = (mode: LineMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
@@ -871,7 +863,6 @@ const COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-w
 export const compassWord = (deg: number) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const levelShort = (l: number) => (l < 0 ? '−' + -l : String(l));
-export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 
 // "7A-D" → { num: '7', sectors: 'A–D' }; "H" → { num: 'H', sectors: '' }
 export function splitPlatform(p: string | null | undefined): PlatformParts {
@@ -882,7 +873,6 @@ export function splitPlatform(p: string | null | undefined): PlatformParts {
   return { num: m[1], sectors: s };
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   platformsReady.then(() => { boardingPointsReady = true; });
   KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(platformDetail.tramMarks, ll, line));
@@ -917,4 +907,80 @@ export function start() {
   map.on('render', paintWithMap);
   map.on('resize', () => { sized = false; }); // (sized and drawn with the map's next frame)
   window.addEventListener('resize', () => { sized = false; });
+}
+
+// ---- The platform edge beside a vehicle coming up to its stop: only a vehicle in focus or on the chosen journey, from
+//      zoom 17. Sector letters are ATLAS points; the kerb itself needs a surveyed span or a mapped platform outline. ----
+const keyOf = (ll: LngLat) => Math.round(ll[0] * 1e5) + ',' + Math.round(ll[1] * 1e5);
+const modelLines = new WeakMap<StationModel, Map<string, LngLat[][]>>();
+const models = new Map<string, StationModel | null>();
+let tramStops: Map<string, { uic: string; ref: string }> | undefined;
+
+function modelAt(uic: string) {
+  const key = Station3D.has(uic);
+  if (!key) return null;
+  if (!models.has(key)) {
+    models.set(key, null);
+    Station3D.loadData(key).then(m => models.set(key, m));
+  }
+  return models.get(key);
+}
+function tramEdge(s: KanteShownVehicle, key: string) {
+  if (!tramStops && PLATFORMS.size) {
+    tramStops = new Map();
+    for (const uic of Object.keys(window.STATION3D_INDEX || {})) {
+      for (const e of PLATFORMS.get(uic)?.edges || []) tramStops.set(keyOf(e.ll), { uic, ref: e.ref });
+    }
+  }
+  const edge = tramStops?.get(key), m = edge && modelAt(edge.uic), router = stationRouter();
+  if (!edge || !m || !router) return [];
+  let cache = modelLines.get(m);
+  if (!cache) { cache = new Map(); modelLines.set(m, cache); }
+  const way = [key, s.rec.hopPath, s.prev?.hopPath, s.rec.onward?.hopPath, s.rec.behind?.hopPath].join('|');
+  const cached = cache.get(way);
+  if (cached) return cached;
+  const stop = m.stops.find(st => st.mode === 'tram' && st.uic === edge.uic && st.ref === edge.ref);
+  if (!stop) return [];
+  // Only the long sides immediately beside this track, on a mapped platform with the same designation.
+  const body = KANTE_LIVE.bodyAt(s.rec, 1, 65, s.prev);
+  if (!body) return [];
+  const cum = cumKm(body), lines: LngLat[][] = [];
+  for (const area of m.areas) {
+    if (area.derived || area.level !== stop.level || area.kind !== 'platform' || !area.refs?.includes(edge.ref)) continue;
+    const ring = area.ring.map(xy => router.toLngLat(m, xy));
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const p = projectOnWay(body, cum, a), q = projectOnWay(body, cum, b);
+      if (p && q && Math.max(p.d, q.d) < 4 && Math.abs(p.km - q.km) * 1000 > 0.85 * KANTE_LIVE.distKm(a, b) * 1000) lines.push([a, b]);
+    }
+  }
+  if (cache.size > 150) cache.clear();
+  cache.set(way, lines);
+  return lines;
+}
+function drawVehiclePlatform(ctx: CanvasRenderingContext2D, s: KanteShownVehicle,
+  screen: (p: LngLat) => Pt, color: string) {
+  const mode = s.rec.line?.mode;
+  if (mode !== 'tram' && mode !== 'rail') return;
+  if (KANTE_LIVE.distKm(s.ll, s.rec.to) > 0.09) return;
+  const key = keyOf(s.rec.to), data = platformDetail.sectors?.[key];
+  let lines: LngLat[][] = [];
+  if (mode === 'rail' && data) {
+    const [uic, ref] = data, m = modelAt(uic), router = stationRouter();
+    if (m && router) lines = (m.sectorSpans || []).filter(sp => sp.ref === ref).map(sp =>
+      (sp.line || [sp.a, sp.b]).map(xy => router.toLngLat(m, xy)));
+  } else if (mode === 'tram') lines = tramEdge(s, key);
+  if (!lines.length && !data) return;
+  ctx.save();
+  ctx.globalAlpha = 0.7; ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
+  for (const line of lines) line.forEach((ll, i) => {
+    const p = screen(ll);
+    if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y);
+  });
+  ctx.stroke();
+  if (mode === 'rail' && data) {
+    ctx.fillStyle = color; ctx.font = '600 11px system-ui'; ctx.textAlign = 'center';
+    for (const [name, x, y] of data[2]) { const p = screen([x / 1e5, y / 1e5]); ctx.fillText(name, p.x, p.y - 3); }
+  }
+  ctx.restore();
 }

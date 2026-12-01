@@ -16,7 +16,7 @@ import { terrainStyle } from './terrain.ts';
 // The view is remembered on this device.
 export type MapView = 'map' | 'satellite';
 const VIEW_KEY = 'mapView';
-export let mapView: MapView = (() => {
+let mapView: MapView = (() => {
   try { return localStorage.getItem(VIEW_KEY) === 'satellite' ? 'satellite' : 'map'; } catch (e) { return 'map'; }
 })();
 // The satellite style is the same in light and dark (photos); fetched the first time it is shown
@@ -80,13 +80,11 @@ function applyMapTheme(diff: boolean) {
   const firstSymbol = style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
-  style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(theme), ...route.above);
+  style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
   terrainStyle(style, theme, mapView);
   map.setStyle(style, { diff });
 }
 
-
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   onThemeChange(() => applyMapTheme(true)); // a new theme from Settings or the system: the map's style follows
   showView();

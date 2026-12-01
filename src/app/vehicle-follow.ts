@@ -1,6 +1,5 @@
-import { developerMode } from '../dev-mode.ts';
 // ---- Following one vehicle: the one of a journey's ride (a tap on the ride in the sheet or in the bar at the top), one
-//      of a line found in the search (line-search.ts), or one tapped on the map ("Follow" on its card). The camera
+//      of a line found in the search (search-pins.ts), or one tapped on the map ("Follow" on its card). The camera
 //      keeps it in the middle of the free map as it moves; a card at the top says what is followed and how its
 //      position is known, with "Stop".
 //
@@ -16,22 +15,20 @@ import { developerMode } from '../dev-mode.ts';
 //      only zooms (it follows on at that zoom); a tap on the ride again, or "Stop", stops it. ----
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
-import type { LiveVehicle } from './live-vehicles.ts';
+import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown, type LiveVehicle } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
 import { goToStep, mapPadding, renderBar } from './pill.ts';
 import { layoutTop } from './trip-ends.ts';
 import { pauseFollowCam } from './follow-cam.ts';
-import { fmtDist } from './live-vehicles.ts';
-import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName } from './journey-steps.ts';
-import type { LineLike } from './journey-steps.ts';
+import { developerMode } from '../dom.ts';
+import { fmtDist } from '../util.ts';
+import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName, type LineLike } from './journey-steps.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { legNow, lineKey, nearestVehicle, tripPoint } from '../vehicle-pick.ts';
-import type { LineGroup } from '../vehicle-pick.ts';
+import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../vehicle-pick.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 
 const ZOOM = 16; // close enough to see it as itself (from 15) with its line number (16)
@@ -78,7 +75,7 @@ export const followsRide = (ride: JourneyRide) => !!cur && cur.ride === ride;
 // ---------------------------------------------------------------- start and stop
 
 /** Follow this trip's vehicle. */
-export function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
+function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
   pauseFollowCam(); // (under way: the map stops following you)
   cur = { ride: t.ride || null, step: t.step ?? -1, tripId: t.tripId, serviceDate: t.serviceDate, line: t.line, headsign: t.headsign };
   own = null;
@@ -127,7 +124,7 @@ function changed() {
 
 // ---------------------------------------------------------------- a line chosen in the search
 
-/** A line found in the search (line-search.ts): only its vehicles on the map, around where they were found, and the
+/** A line found in the search (search-pins.ts): only its vehicles on the map, around where they were found, and the
  *  card to pick one (or the nearest). */
 export function showLine(g: LineGroup<KanteVehicle>, box: KanteBbox) {
   stopFollowing();
@@ -397,7 +394,6 @@ function showStill(pts: LngLat[]) {
   map.fitBounds(b, { padding: cardPadding(), maxZoom: 16, duration: 800 }, OURS);
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   onFollowVehicle((v) => followVehicle(v));
   // dragging the map with one finger (or the mouse) stops following; a pinch or the wheel only waits

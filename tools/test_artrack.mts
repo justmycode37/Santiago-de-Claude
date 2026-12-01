@@ -1,11 +1,11 @@
-// Scripted event replays through src/artrack.ts, the AR camera's own decision path (src/extensions/ar/ar.ts only feeds it and
+// Scripted event replays through src/artrack.ts, the AR camera's own decision path (src/extensions/ar/index.ts only feeds it and
 // draws what it answers). Each suite is a list of events (detections, display reads that arrive late, boards, failed
 // polls) and, after every event, what each vehicle on screen must show: nothing, its display text, green or red.
 //
 //   node tools/test_artrack.mts             # all suites
 //   node tools/test_artrack.mts --verbose   # every step
 //
-// The rules under test are docs/ar-recognition-plan.md's: green only from this vehicle's own display read with a
+// The rules under test are archive/docs/ar-recognition-plan.md's: green only from this vehicle's own display read with a
 // complete, fresh board on which every run showing that display serves the rider's stop; red only from text, in two
 // distinct frames; timing never on a vehicle; labels revoked on a crossing, an ambiguous match, a lost track or a
 // stale board. A capture saved in the field ("Save last 10 s", docs/ar-field-test.md) goes into tools/ar-replays/
@@ -276,7 +276,7 @@ suite('Green and red need a complete, fresh board', [
   { at: 41.3, say: 'a new board brings them back', board: board(), det: { A: LEFT, B: RIGHT }, words: { captured: 41.3, on: { A: ['10', 'Ostermundigen Rüti'], B: ['9', 'Wabern'] } },
     expect: { A: 'green', B: 'red' } },
 ]);
-// Red needs text in two frames, not a complete board (docs/ar-recognition-plan.md): the other departure it names is
+// Red needs text in two frames, not a complete board (archive/docs/ar-recognition-plan.md): the other departure it names is
 // on the board, and what the display says does not depend on what else might be missing from it.
 suite('Red on an incomplete board, green not', [
   { at: 0, say: 'a board cut at its limit', board: board(BASE, false), det: { A: LEFT, B: RIGHT }, expect: {} },
@@ -475,7 +475,7 @@ suite('Review: two reads of one picture, one display each, joined: no label', [
   { at: 0.4, say: 'the other engine reads Wabern Tram-Endstation on the right of the same picture', det: { W: [0.05, 0.3, 0.9, 0.4] },
     words: { captured: 0.31, on: {}, free: TWO.slice(2) }, expect: { W: 'none' } },
 ]);
-// A known limit (docs/ar-labels-bench.md): a box seen once inside a remembered vehicle's box, then gone, is taken for
+// A known limit (archive/docs/ar-labels-bench.md): a box seen once inside a remembered vehicle's box, then gone, is taken for
 // flicker, so the colour comes back; only while both boxes are there is the big one left without colour.
 suite('A box seen once inside a remembered vehicle: no colour while both are seen', [
   { at: 0, say: 'board; A is my 10', board: board(), det: { A: [0.1, 0.3, 0.4, 0.45] }, words: { captured: 0, on: { A: RUTI } }, expect: { A: 'green' } },
@@ -573,7 +573,7 @@ for (const ride of [RIDE9, RIDE19]) {
 }
 
 // ---------------------------------------------------------------- field captures
-// A capture saved with "Save last 10 s" (src/extensions/ar/ar.ts: format ar-capture/1) is replayed event by event through a new
+// A capture saved with "Save last 10 s" (src/extensions/ar/index.ts: format ar-capture/1) is replayed event by event through a new
 // session. Its `expect` (added by hand once the glitch is understood) names labels that must never appear again,
 // optionally only between two moments of the capture: { "never": ["green", "red"], "during": [1764000012.5, 1764000015] }.
 interface Capture { ride: ArRide; log: ArEvent[]; expect?: { never?: ArLabelKind[]; during?: [number, number] } }

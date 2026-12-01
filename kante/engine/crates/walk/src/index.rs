@@ -68,7 +68,7 @@ impl Crumbs {
     }
     #[inline]
     pub fn contains(&self, e: u32) -> bool {
-        self.bits.get(e as usize / 64).map_or(false, |w| w >> (e % 64) & 1 != 0)
+        self.bits.get(e as usize / 64).is_some_and(|w| w >> (e % 64) & 1 != 0)
     }
     pub fn heap_bytes(&self) -> usize {
         self.bits.len() * 8

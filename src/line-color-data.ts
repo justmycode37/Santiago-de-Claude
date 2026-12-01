@@ -2,15 +2,13 @@
 // Line colours: the operators' own (tools/line-colors-official.json), else © OpenStreetMap contributors (ODbL).
 // Operators and lines: opentransportdata.swiss (timetable-2026-gtfs2020, version 20261125).
 
-/**
- * The colour each line is known by: the operator as the timetable names it, in lower case → the line's number
- * ("9", "S7") → "RRGGBB", or "RRGGBB TTTTTT" where the colour of the text is known too. "*": the operator's
- * other lines.
+/** The colour each line is known by: the operator as the timetable names it, in lower case → the line's number
+ *  ("9", "S7") → "RRGGBB", or "RRGGBB TTTTTT" where the colour of the text is known too. "*": the operator's
+ *  other lines.
  *
- * A number the operator has for several lines (the S3 of Zürich, of Basel and of Luzern) lists those that have a
- * colour, "|" between: "COLOUR@PLACE;PLACE…", the colour and where the line's rides go (their headsigns): a ride
- * is of the line that goes where it goes.
- */
+ *  A number the operator has for several lines (the S3 of Zürich, of Basel and of Luzern) lists those that have a
+ *  colour, "|" between: "COLOUR@PLACE;PLACE…", the colour and where the line's rides go (their headsigns): a ride
+ *  is of the line that goes where it goes. */
 export const LINE_COLOR_DATA: Record<string, Record<string, string>> = {
   "afa bus ag": {"230":"53BBAB","232":"67600E","235":"AABEC9","236":"D63C0A","237":"85003F","241":"85003F","242":"F0D200","275":"AABEC9","280":"F59D0E","281":"85003F","282":"67600E","283":"AABEC9","284":"B1A907","289":"D63C0A","M45":"FFFAD3 470934"},
   "aare seeland mobil (bti)": {"S37":"F47920"},

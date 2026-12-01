@@ -5,7 +5,7 @@ shows the land's real shape and the train stations as glass volumes. The live ve
 and go under it in tunnels, as a journey's rides do. No other building stands up. Road tunnels have an icon at each
 end, flat or tilted.
 
-## Terrain and a fast tilt (`src/app/terrain.ts`, `src/app/area-cache.ts`)
+## Terrain and a fast tilt (`src/app/terrain.ts`)
 
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
   Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
@@ -159,8 +159,9 @@ attributes (kind `OBJEKTART`, EGID, heights) in the batch table. For each statio
 3. places each building: its node turns its local east, north and up into the tile's frame;
 4. keeps those that stand over the station's platforms and halls (an open structure, such as a platform roof, at a
    lower share) or that hold one of its entrances (the station building);
-5. writes them in the station's own metres, in whole decimetres (`stations3d/exterior/<key>.json`, listed in
-   `index.json`), about 5–140 kB a station.
+5. writes them in the station's own metres, in whole decimetres, about 5–140 kB a station: a modelled station in
+   `stations3d/exterior/<key>.json`, the layout stations several to a `rails-<uic>.json` (in UIC order, up to 64 kB),
+   all listed in `index.json`.
 
 Downloads are cached, so a second run is offline.
 
@@ -170,7 +171,7 @@ python tools/build_station_exteriors.py --detailed        # the modelled station
 python tools/build_station_exteriors.py --layouts 15      # and layout stations with at least 15 platform pieces
 ```
 
-## The walk at its floors' heights (`src/app/walk-depth.ts`)
+## The walk at its floors' heights (`src/app/xray.ts`)
 
 Flat, a walk through a station is drawn as before: dashed where it goes under ground, shaded and shifted by depth.
 Tilted (past 3°), each stretch of the walk that leaves the street (an underpass, an underground station's platforms,
@@ -208,7 +209,7 @@ The map's data says where a track is in a tunnel, not how deep. A tunnel's heigh
 
 `node tools/test_tunnel_depth.mts` checks it.
 
-## A journey's rides through tunnels (`src/app/ride-depth.ts`)
+## A journey's rides through tunnels (`src/app/xray.ts`)
 
 Flat, a ride's stretch in a tunnel is dashed. Tilted, it is drawn in 3D at the tunnel's depth, in its line's colour
 in its edge, seen through the ground. The draped dashed line and its casing are put away while tilted, by their width
@@ -260,7 +261,7 @@ Settings › Map and display › **3D stations when tilted** (`stations3dMap`, o
 no stations and the route as the flat map does: no walk at its floors' heights, no ride under the land, no shift by
 depth, floor changes as icons only. The terrain, the vehicles in 3D and the road tunnel icons stay.
 
-## Road tunnel icons (`src/app/tunnel-icons.ts`, `tunnelPortals()`)
+## Road tunnel icons (`src/app/xray.ts`, `tunnelPortals()`)
 
 From zoom 14, each end of a road tunnel of the base map (swisstopo `transportation` with `brunnel: tunnel`; not
 railways or paths) gets a small icon: a tunnel mouth on a round badge, light or dark with the theme.

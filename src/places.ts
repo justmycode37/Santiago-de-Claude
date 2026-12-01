@@ -24,15 +24,15 @@
 // PlaceSearch.suggest(text, { center, origin }) → Google's predictions while you type ([] without Google).
 // PlaceSearch.details(place) → what the place card shows. PlaceSearch.resolve(placeId) → a prediction's point.
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
-import { openState, weekLines } from './opening-hours.ts';
-import type { OpenState } from './opening-hours.ts';
+import { distKm } from './util.ts';
+import { openState, weekLines, type OpenState } from './opening-hours.ts';
 
 /** Which icon a place gets in the list and on the map. */
 export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed'
   | 'building' | 'mountain' | 'nature' | 'station' | 'other';
 /** West, south, east, north. */
 export type PlaceBbox = [west: number, south: number, east: number, north: number];
-export interface PlaceSearchOptions {
+interface PlaceSearchOptions {
   /** Where to search: the middle of the map. Without it nothing is found. */
   center?: LngLat;
   /** Where distances are measured from (you). Left out: results carry no distance. */
@@ -290,21 +290,18 @@ const CATEGORIES = [
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const NEARBY = /\s*\b(near me|nearby|near by|around me|close by|close to me|in der nahe|in meiner nahe|pres de moi|vicino)\s*$/;
 
+// each category's words folded, once (matchCategory() runs on every key typed)
+const FOLDED = CATEGORIES.map((c) => c.words.map((w) => [w, fold(w)] as const));
 function matchCategory(text: string) {
   const q = fold(text).replace(NEARBY, '').replace(/^(the |a |an |some )/, '').replace(/^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) /, '');
   if (!q) return null;
-  for (const c of CATEGORIES) if (c.words.some((w) => fold(w) === q)) return c;
+  let i = FOLDED.findIndex((ws) => ws.some(([, f]) => f === q));
   // while typing: "restau" → Restaurants (a word long enough not to be the start of a name by chance)
-  if (q.length >= 4) for (const c of CATEGORIES) if (c.words.some((w) => w.length > q.length && fold(w).startsWith(q))) return c;
-  return null;
+  if (i < 0 && q.length >= 4) i = FOLDED.findIndex((ws) => ws.some(([w, f]) => w.length > q.length && f.startsWith(q)));
+  return i < 0 ? null : CATEGORIES[i];
 }
 
-function distance(a: LngLat, b: LngLat) {
-  const rad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * rad, dLng = (b[0] - a[0]) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLng / 2) ** 2;
-  return 12742000 * Math.asin(Math.sqrt(h));
-}
+const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
 const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
 
 // OpenStreetMap / Google place types → icon kind (index.html draws one icon per kind)
@@ -373,11 +370,11 @@ function subtitle(r: Found) {
 
 // The same place often comes twice (the shop and its building, a node and an area): keep one per name and spot
 function dedupe(list: Found[]) {
-  const out: Found[] = [];
+  const out: Found[] = [], titles: string[] = [];
   for (const r of list) {
-    const twin = out.find((o) => fold(o.title) === fold(r.title) && distance(o.lngLat, r.lngLat) < 80);
-    if (!twin) out.push(r);
-    else if (twin.building && !r.building) out[out.indexOf(twin)] = r;
+    const title = fold(r.title), i = out.findIndex((o, k) => titles[k] === title && distance(o.lngLat, r.lngLat) < 80);
+    if (i < 0) { out.push(r); titles.push(title); }
+    else if (out[i].building && !r.building) out[i] = r;
   }
   return out;
 }
@@ -428,7 +425,7 @@ async function photonByName(text: string, center: LngLat, origin: Origin, bbox: 
 // ---- Google Places API (New), called straight from the page (restrict the key to the site's address) ----
 
 /** The SKUs the page uses, by what they are billed as. */
-export type GoogleSku = 'autocomplete' | 'search' | 'details' | 'resolve' | 'photo';
+type GoogleSku = 'autocomplete' | 'search' | 'details' | 'resolve' | 'photo';
 // Requests per day on this device, about a 31st of each free monthly cap: autocomplete (Autocomplete Requests,
 // Essentials 10,000), search (Text Search Pro, 5,000), details (Place Details Enterprise + Atmosphere, 1,000),
 // resolve (Place Details Essentials, 10,000), photo (Place Details Photos, Enterprise, 1,000). config.js may lower

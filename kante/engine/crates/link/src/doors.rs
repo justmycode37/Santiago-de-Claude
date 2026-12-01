@@ -798,8 +798,8 @@ mod tests {
         // out of a building from a point inside it: through its wall
         assert!(through_building((10.0, 8.0), (10.0, -5.0), 0.0, b()));
         // to a door on the front wall from inside the house, the last half metre more than 30 cm in: through
-        assert!(through_building((10.0, -8.0), (10.0, 0.0), 0.0, b()) == false);
-        assert!(through_building((4.0, 6.0), (10.0, 0.0), 0.0, b()) == false, "from inside to its own door: stays in");
+        assert!(!through_building((10.0, -8.0), (10.0, 0.0), 0.0, b()));
+        assert!(!through_building((4.0, 6.0), (10.0, 0.0), 0.0, b()), "from inside to its own door: stays in");
         assert!(through_building((30.0, 1.0), (10.0, 0.0), 0.0, b()));
         // in through the side wall 23 cm from the corner and along inside the front wall to a door on it: through
         assert!(through_building((-3.0, 0.3), (10.0, 0.0), 0.0, b()));

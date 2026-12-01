@@ -5,13 +5,14 @@
 // a platform name and the direction of travel. KANTE_BOARD.load() answers with the engine's departures, each with
 // `edges`: the edges of the stop (platforms.js, by index) it leaves from, [] when the engine does not place its
 // boarding point on one. It throws when the engine is off or cannot be reached, so the card can say so.
+import { distM, platformKey } from './util.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
 
 // ---------------------------------------------------------------- KANTE_BOARD (src/engine-departures.ts): departure boards
 
 /** What a board needs of a stop: an entry of PLATFORMS (src/app/platforms.ts). `key`: the edge's comparable name. */
-export interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat }[] }
+interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat }[] }
 /** One departure of a stop's board: the engine's, with what the two lists that show it need. */
 export interface BoardDeparture extends KanteDeparture {
   /** Its line as the badges read it: "S7" → category S, number 7; a train without a line number by its train number. */
@@ -29,17 +30,6 @@ const FEW = 6;          // an edge with fewer departures than this on the board 
 const ONE_DOT_M = 9;    // tools/build_platforms.py draws one dot for same-named edges within 8 m (+ rounding)
 const APART_M = 25;     // edges of the same name count as separate places when every quay lies this close to one
 
-// Comparable edge name, same rule as platformKey() in index.html: "7A-D" → "7", "Kante H" → "H"
-function keyOf(p: string | null | undefined) {
-  const s = String(p || '').toUpperCase().replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '').trim();
-  const digits = /^\d+/.exec(s);
-  return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
-}
-const toRad = Math.PI / 180;
-function distM(a: LngLat, b: LngLat) {
-  const k = Math.cos((a[1] + b[1]) / 2 * toRad);
-  return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111320;
-}
 const llOf = (q: KanteQuay): LngLat => [q.lon, q.lat];
 const nearest = <T>(list: T[], dist: (x: T) => number) => list.reduce((a, b) => (dist(b) < dist(a) ? b : a));
 
@@ -55,7 +45,7 @@ function edgesOfQuays(st: KanteBoardStop, quays: KanteQuay[]) {
   for (const q of quays) {
     // the timetable only names the stop: which edge is not known
     if (q.precision === 'station') { out.set(q.id, []); continue; }
-    const key = keyOf(q.label);
+    const key = platformKey(q.label);
     if (key && edges.some((e) => e.key === key)) {
       if (!named.has(key)) named.set(key, []);
       named.get(key)!.push(q);
@@ -130,13 +120,9 @@ async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: KanteDepartures
   }
 }
 
-// uic: the stop's id in PLATFORMS, st: its entry there, edge: the edge the list is for (index; leave it out for
-// the stop as a whole). Throws (a KanteError) when the engine is off or cannot be reached.
-/**
- * The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
- * st: its entry in PLATFORMS; edge: the edge the board is for (index; left out: the stop as a whole), which gets
- * more departures of its own when the stop's board has few. Throws a KanteError when the engine is off or down.
- */
+/** The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
+ *  st: its entry in PLATFORMS; edge: the edge the board is for (index; left out: the stop as a whole), which gets
+ *  more departures of its own when the stop's board has few. Throws a KanteError when the engine is off or down. */
 async function load(uic: string | number, st: KanteBoardStop, edge?: number | null) {
   const K = KANTE;
   if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });

@@ -311,8 +311,7 @@ const KIND: StationEdgeKind[] = ['walk', 'stairs', 'escalator', 'elevator', 'ram
 const KIND_ID = { walk: 0, stairs: 1, escalator: 2, elevator: 3, ramp: 4 };
 const F_INDOOR = 1, F_ONEWAY = 2, F_NOT_STEPFREE = 4, F_OUTDOOR = 8;
 
-// closures as in SCHEMA.md: closed when from <= today < until
-/** Closed when from <= today < until (today: "YYYY-MM-DD"). */
+/** Closed when from <= today < until (today: "YYYY-MM-DD"), as in SCHEMA.md. */
 function isClosed(c: StationClosure | null | undefined, today?: string | null) {
   if (!c) return false;
   const d = today || new Date().toISOString().slice(0, 10);

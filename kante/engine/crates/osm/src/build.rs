@@ -1301,10 +1301,7 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
     for lift in &lifts {
         let mut ports: Vec<(u32, Level2, i8)> = Vec::new();
         for &p in &lift.nodes {
-            if !port_cache.contains_key(&p) {
-                let v = b.lift_ports(&adj, p, lift.node_lift);
-                port_cache.insert(p, v);
-            }
+            port_cache.entry(p).or_insert_with(|| b.lift_ports(&adj, p, lift.node_lift));
             ports.extend(port_cache[&p].iter().copied());
         }
         if lift.private {

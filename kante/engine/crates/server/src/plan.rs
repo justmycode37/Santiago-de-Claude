@@ -1379,10 +1379,10 @@ mod tests {
         let got = |near: &[Journey], long: &[Journey]| times(&with_long_walks(near.to_vec(), long.to_vec()));
         // the last train and a 25 minute walk, home at 00:10, or the first bus at five: both
         let (bus, walk) = (jn(23 * H + 26 * M, 29 * H + 26 * M), jn(22 * H + 26 * M, 24 * H + 10 * M));
-        assert_eq!(got(&[bus.clone()], &[walk.clone()]), times(&[walk.clone(), bus.clone()]));
+        assert_eq!(got(std::slice::from_ref(&bus), std::slice::from_ref(&walk)), times(&[walk.clone(), bus.clone()]));
         // and with a bus an hour before that train, home at 22:10: another departure, the walk home still stands
         let before = jn(21 * H + 26 * M, 22 * H + 10 * M);
-        assert_eq!(got(&[before.clone(), bus.clone()], &[walk.clone()]), times(&[before, walk.clone(), bus.clone()]));
+        assert_eq!(got(&[before.clone(), bus.clone()], std::slice::from_ref(&walk)), times(&[before, walk.clone(), bus.clone()]));
         // from the far station at 10:05, there at 10:59; the bus from the near stop leaves at 09:55 and is there at
         // 11:00: ten minutes later out and a minute sooner there is not worth the walk
         let near = [jn(9 * H + 55 * M, 11 * H)];
@@ -1394,7 +1394,7 @@ mod tests {
         // twenty minutes after the last bus and arriving two hours after it is not
         assert_eq!(got(&[jn(19 * H, 20 * H)], &[jn(19 * H + 20 * M, 22 * H)]), vec![(19 * H, 20 * H)]);
         // nothing within the longest walk: every journey with a longer one
-        assert_eq!(got(&[], &[walk.clone()]), times(&[walk]));
+        assert_eq!(got(&[], std::slice::from_ref(&walk)), times(&[walk]));
     }
 
     #[test]
@@ -1427,7 +1427,7 @@ mod tests {
         // a walk from a far stop at the end, home at 00:10 (searched as 00:40) and not at five: offered, with the
         // times it has
         let bus = jn(1, 23 * H + 26 * M, 2, 29 * H + 26 * M);
-        let got = run(&[bus.clone()], &[jn(1, 22 * H + 26 * M, 9, 24 * H + 40 * M), bus.clone()]);
+        let got = run(std::slice::from_ref(&bus), &[jn(1, 22 * H + 26 * M, 9, 24 * H + 40 * M), bus.clone()]);
         assert_eq!(times(&got), vec![(22 * H + 26 * M, 24 * H + 10 * M), (23 * H + 26 * M, 29 * H + 26 * M)]);
         assert_eq!(got[0].legs[1], Leg::Egress { from: 9, dep: 24 * H + 30 * M, arr: 24 * H + 10 * M });
         // from a far stop at the start: leaving when it really does
@@ -1455,7 +1455,7 @@ mod tests {
         let all = vec![j(3 * H, 6 * H + 21 * M, 2), j(5 * H, 6 * H + 21 * M, 1)];
         assert_eq!(page(all.clone(), true), main_page(&all));
         // several arrive first, main keeps none: one is added back, the one with the fewest changes
-        let all = vec![j(1 * H, 6 * H, 3), j(2 * H, 6 * H, 2), j(6 * H + 30 * M, 7 * H, 0)];
+        let all = vec![j(H, 6 * H, 3), j(2 * H, 6 * H, 2), j(6 * H + 30 * M, 7 * H, 0)];
         assert_eq!(page(all.clone(), true).0, vec![j(2 * H, 6 * H, 2), j(6 * H + 30 * M, 7 * H, 0)]);
     }
 

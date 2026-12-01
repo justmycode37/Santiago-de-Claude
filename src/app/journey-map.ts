@@ -33,9 +33,9 @@ export interface RouteFeatureProps {
   approx?: boolean;
 }
 export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
-export type RouteCollection = GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
+type RouteCollection = GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
 /** The journey's map layers: the lines go under the map's labels, the points and signs on top. */
-export interface RouteLayers { below: maplibregl.LayerSpecification[]; above: maplibregl.LayerSpecification[] }
+interface RouteLayers { below: maplibregl.LayerSpecification[]; above: maplibregl.LayerSpecification[] }
 
 export const ROUTE_FC: RouteCollection = { type: 'FeatureCollection', features: [] };
 export const journeyEl = document.getElementById('journey')!;
@@ -75,7 +75,7 @@ export function routeLayers(theme: Theme): RouteLayers {
     below: [
       { id: 'route-ride-casing', type: 'line', source: 'route', filter: surface(kind('ride')), layout: round,
         paint: { 'line-color': casing, 'line-width': zoomW(5, 10), 'line-opacity': routeOpacity(.5) } },
-      // (the stretches in tunnels in layers of their own: tilted, ride-depth.ts draws them under the land)
+      // (the stretches in tunnels in layers of their own: tilted, xray.ts draws them under the land)
       { id: 'route-ride-casing-under', type: 'line', source: 'route', filter: belowGround(kind('ride')), layout: round,
         paint: { 'line-color': casing, 'line-width': routeTilted ? 0 : zoomW(5, 10), 'line-opacity': routeOpacity(.5) } },
       { id: 'route-ride', type: 'line', source: 'route', filter: surface(kind('ride')), layout: round,
@@ -312,8 +312,8 @@ function matchLoadedRails() {
 function syncDepth() {
   for (const band of depthBands) map.setPaintProperty('route-depth-' + band, 'line-translate', depthOffset(band, map.getPitch()));
 }
-// Tilted, the walk's stretches off the street are drawn in 3D at their floors' heights (walk-depth.ts), and the rides'
-// stretches in tunnels under the land (ride-depth.ts): the flat map's way of showing them (dashed under ground, shaded
+// Tilted, the walk's stretches off the street are drawn in 3D at their floors' heights (xray.ts), and the rides'
+// stretches in tunnels under the land (xray.ts): the flat map's way of showing them (dashed under ground, shaded
 // and shifted by depth) is put away meanwhile, and nothing of
 // the route's style changes while the map tilts, only as it passes TILTED.
 const TILTED = 3;

@@ -58,11 +58,9 @@ function readValue(p: Pbf): string | number | boolean | null {
   return v;
 }
 
-/**
- * The lines of layer `layer` in tile z/x/y (its bytes, as fetched: not gzipped) whose `class` is one of `classes`, cut
- * to the tile's own square (a tile repeats a little of its neighbours' lines around its edge: cut, two neighbouring
- * tiles' lines meet without overlapping; `cut` false: as the tile has them, as the map's querySourceFeatures gives them).
- */
+/** The lines of layer `layer` in tile z/x/y (its bytes, as fetched: not gzipped) whose `class` is one of `classes`, cut
+ *  to the tile's own square (a tile repeats a little of its neighbours' lines around its edge: cut, two neighbouring
+ *  tiles' lines meet without overlapping; `cut` false: as the tile has them, as the map's querySourceFeatures gives them). */
 export function tileLines(buf: Uint8Array, z: number, x: number, y: number, layer: string, classes: Set<string>, cut = true): TileLine[] {
   const p = new Pbf(buf);
   const out: TileLine[] = [];

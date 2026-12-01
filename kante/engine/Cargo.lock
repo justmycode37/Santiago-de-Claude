@@ -579,7 +579,6 @@ dependencies = [
  "bincode",
  "chrono",
  "chrono-tz",
- "rustc-hash",
  "serde",
 ]
 

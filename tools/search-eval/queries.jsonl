@@ -1,0 +1,2120 @@
+{"t": "T001", "q": "Aarau, Kantonsspital Ost", "style": "exact", "local": false}
+{"t": "T001", "q": "kantonsspital ost aarau", "style": "casual", "local": false}
+{"t": "T001", "q": "aarau kantonsspi", "style": "partial", "local": false}
+{"t": "T001", "q": "aarau kantonspital ost", "style": "typo", "local": false}
+{"t": "T001", "q": "bus stop aarau kantonsspital ost", "style": "descriptive", "local": false}
+{"t": "T011", "q": "La Tourne, La Mauvaise-Combe", "style": "exact", "local": false}
+{"t": "T011", "q": "mauvaise combe", "style": "casual", "local": false}
+{"t": "T011", "q": "la tourne mauvaise com", "style": "partial", "local": false}
+{"t": "T011", "q": "la tourne la mauvase combe", "style": "typo", "local": false}
+{"t": "T011", "q": "arrêt la mauvaise combe", "style": "descriptive", "local": false}
+{"t": "T021", "q": "Erlenbach i.S., Bahnhof", "style": "exact", "local": false}
+{"t": "T021", "q": "erlenbach im simmental bahnhof", "style": "casual", "local": false}
+{"t": "T021", "q": "erlenbach i.s. bahn", "style": "partial", "local": false}
+{"t": "T021", "q": "erlenbach i.s. banhof", "style": "typo", "local": false}
+{"t": "T021", "q": "bus stop erlenbach im simmental station", "style": "descriptive", "local": false}
+{"t": "T031", "q": "Bonstetten, Lätten", "style": "exact", "local": false}
+{"t": "T031", "q": "lätten bonstetten", "style": "casual", "local": false}
+{"t": "T031", "q": "bonstetten lät", "style": "partial", "local": false}
+{"t": "T031", "q": "bonstetten laetten", "style": "typo", "local": false}
+{"t": "T031", "q": "haltestelle lätten", "style": "descriptive", "local": true}
+{"t": "T041", "q": "Mendrisio, Centro Studi 2", "style": "exact", "local": false}
+{"t": "T041", "q": "centro studi 2 mendrisio", "style": "casual", "local": false}
+{"t": "T041", "q": "mendrisio centro stu", "style": "partial", "local": false}
+{"t": "T041", "q": "mendrisio centro stdui 2", "style": "typo", "local": false}
+{"t": "T041", "q": "fermata centro studi 2", "style": "descriptive", "local": true}
+{"t": "T051", "q": "Olten, Höhenstrasse West", "style": "exact", "local": false}
+{"t": "T051", "q": "höhenstrasse west olten", "style": "casual", "local": false}
+{"t": "T051", "q": "olten höhenstrasse wes", "style": "partial", "local": false}
+{"t": "T051", "q": "olten hohenstrasse west", "style": "typo", "local": false}
+{"t": "T051", "q": "haltestelle höhenstrasse west", "style": "descriptive", "local": true}
+{"t": "T061", "q": "Zürich, Ottikerstrasse", "style": "exact", "local": false}
+{"t": "T061", "q": "ottikerstrasse", "style": "casual", "local": false}
+{"t": "T061", "q": "zürich ottikerstr", "style": "partial", "local": false}
+{"t": "T061", "q": "zurich ottikerstrasse", "style": "typo", "local": false}
+{"t": "T061", "q": "ottikerstrasse tram stop", "style": "descriptive", "local": false}
+{"t": "T071", "q": "Chêne-Bougeries, Grange-Canal", "style": "exact", "local": false}
+{"t": "T071", "q": "grange canal", "style": "casual", "local": false}
+{"t": "T071", "q": "chêne-bougeries grange can", "style": "partial", "local": false}
+{"t": "T071", "q": "chene-bougeries grange-canal", "style": "typo", "local": false}
+{"t": "T071", "q": "arrêt de tram grange canal", "style": "descriptive", "local": false}
+{"t": "T081", "q": "Bern, Zytglogge", "style": "exact", "local": false}
+{"t": "T081", "q": "zytglogge", "style": "casual", "local": false}
+{"t": "T081", "q": "bern zytglo", "style": "partial", "local": false}
+{"t": "T081", "q": "bern zytgloge", "style": "typo", "local": false}
+{"t": "T081", "q": "zytglogge tram stop berne", "style": "descriptive", "local": false}
+{"t": "T091", "q": "Oberwil BL, Zentrum", "style": "exact", "local": false}
+{"t": "T091", "q": "zentrum oberwil bl", "style": "casual", "local": false}
+{"t": "T091", "q": "oberwil bl zent", "style": "partial", "local": false}
+{"t": "T091", "q": "oberwil bl zenrtum", "style": "typo", "local": false}
+{"t": "T091", "q": "tramhaltestelle zentrum oberwil bl", "style": "descriptive", "local": false}
+{"t": "T101", "q": "Heimberg", "style": "exact", "local": false}
+{"t": "T101", "q": "heimberg bhf", "style": "casual", "local": false}
+{"t": "T101", "q": "bahnhof heimb", "style": "partial", "local": false}
+{"t": "T101", "q": "hiemberg bahnhof", "style": "typo", "local": false}
+{"t": "T101", "q": "Heimberg train station", "style": "descriptive", "local": false}
+{"t": "T111", "q": "Lachen SZ", "style": "exact", "local": false}
+{"t": "T111", "q": "lachen sz bahnhof", "style": "casual", "local": false}
+{"t": "T111", "q": "lachen sz bahn", "style": "partial", "local": false}
+{"t": "T111", "q": "lachen sz banhof", "style": "typo", "local": false}
+{"t": "T111", "q": "Lachen SZ train station", "style": "descriptive", "local": false}
+{"t": "T121", "q": "Zürichhorn (See)", "style": "exact", "local": false}
+{"t": "T121", "q": "zürichhorn see", "style": "casual", "local": false}
+{"t": "T121", "q": "schiffstation zürichh", "style": "partial", "local": false}
+{"t": "T121", "q": "zurichhorn see", "style": "typo", "local": false}
+{"t": "T121", "q": "zürichhorn boat landing", "style": "descriptive", "local": false}
+{"t": "T131", "q": "Curtinella", "style": "exact", "local": false}
+{"t": "T131", "q": "curtinella bahn", "style": "casual", "local": false}
+{"t": "T131", "q": "curtine", "style": "partial", "local": false}
+{"t": "T131", "q": "curtinela", "style": "typo", "local": false}
+{"t": "T131", "q": "curtinella cable car", "style": "descriptive", "local": false}
+{"t": "T141", "q": "Bern", "style": "exact", "local": false}
+{"t": "T141", "q": "bern bahnhof", "style": "casual", "local": false}
+{"t": "T141", "q": "bahnhof ber", "style": "partial", "local": false}
+{"t": "T141", "q": "bahnhoff bern", "style": "typo", "local": false}
+{"t": "T141", "q": "Berne train station", "style": "alias", "local": false}
+{"t": "T151", "q": "Thun", "style": "exact", "local": false}
+{"t": "T151", "q": "Thun Bhf", "style": "alias", "local": false}
+{"t": "T151", "q": "thun bahn", "style": "partial", "local": false}
+{"t": "T151", "q": "thun banhof", "style": "typo", "local": false}
+{"t": "T151", "q": "Thun train station", "style": "descriptive", "local": false}
+{"t": "T161", "q": "Bellinzona", "style": "exact", "local": false}
+{"t": "T161", "q": "bellinzona stazione", "style": "casual", "local": false}
+{"t": "T161", "q": "stazione bellin", "style": "partial", "local": false}
+{"t": "T161", "q": "bellinzoan stazione", "style": "typo", "local": false}
+{"t": "T161", "q": "Bellinzona train station", "style": "descriptive", "local": false}
+{"t": "T171", "q": "Vevey", "style": "exact", "local": false}
+{"t": "T171", "q": "vevey gare", "style": "casual", "local": false}
+{"t": "T171", "q": "gare vev", "style": "partial", "local": false}
+{"t": "T171", "q": "gare vevye", "style": "typo", "local": false}
+{"t": "T171", "q": "Gare de Vevey", "style": "alias", "local": false}
+{"t": "T181", "q": "Biel (Goms)", "style": "exact", "local": false}
+{"t": "T181", "q": "biel goms", "style": "casual", "local": false}
+{"t": "T181", "q": "biel goms bahn", "style": "partial", "local": false}
+{"t": "T181", "q": "biel gmos", "style": "typo", "local": false}
+{"t": "T181", "q": "Biel Goms train station", "style": "descriptive", "local": false}
+{"t": "T191", "q": "Lausanne voie 70", "style": "exact", "local": false}
+{"t": "T191", "q": "lausanne 70", "style": "casual", "local": false}
+{"t": "T191", "q": "lausanne v. 70", "style": "alias", "local": false}
+{"t": "T191", "q": "lausanne voiee 70", "style": "typo", "local": false}
+{"t": "T191", "q": "Lausanne station platform 70", "style": "descriptive", "local": false}
+{"t": "T201", "q": "Busswil BE Gleis 3", "style": "exact", "local": false}
+{"t": "T201", "q": "busswil be 3", "style": "casual", "local": false}
+{"t": "T201", "q": "busswil be gl. 3", "style": "alias", "local": false}
+{"t": "T201", "q": "busswil be gelis 3", "style": "typo", "local": false}
+{"t": "T201", "q": "Busswil BE station platform 3", "style": "descriptive", "local": false}
+{"t": "T211", "q": "Neuchâtel voie 1", "style": "exact", "local": false}
+{"t": "T211", "q": "neuchâtel 1", "style": "casual", "local": false}
+{"t": "T211", "q": "Neuchâtel Gleis 1", "style": "alias", "local": false}
+{"t": "T211", "q": "neuchatel voie 1", "style": "typo", "local": false}
+{"t": "T211", "q": "Neuchâtel station platform 1", "style": "descriptive", "local": false}
+{"t": "T221", "q": "Genève-Champel, gare/Peschier quai D", "style": "exact", "local": false}
+{"t": "T221", "q": "geneve champel gare peschier D", "style": "casual", "local": false}
+{"t": "T221", "q": "genève champel gare peschier D arr", "style": "partial", "local": false}
+{"t": "T221", "q": "genève champel gare peschir quai D", "style": "typo", "local": false}
+{"t": "T221", "q": "Geneva Champel Peschier stop platform D", "style": "descriptive", "local": false}
+{"t": "T231", "q": "Buhofstrasse 19", "style": "exact", "local": false}
+{"t": "T231", "q": "buhofstrasse 19 rheineck", "style": "casual", "local": false}
+{"t": "T231", "q": "Buhofstr. 19 Rheineck", "style": "alias", "local": false}
+{"t": "T231", "q": "buhofstrase 19 rheineck", "style": "typo", "local": false}
+{"t": "T231", "q": "Buhofstrasse 19 9424 Rheineck", "style": "descriptive", "local": false}
+{"t": "T241", "q": "Cozzera 20", "style": "exact", "local": false}
+{"t": "T241", "q": "cozzera 20 ghirone", "style": "casual", "local": false}
+{"t": "T241", "q": "cozzera 20 6720 ghi", "style": "partial", "local": false}
+{"t": "T241", "q": "cozera 20 ghirone", "style": "typo", "local": false}
+{"t": "T241", "q": "Cozzera 20 6720 Ghirone", "style": "descriptive", "local": false}
+{"t": "T251", "q": "Museumstrasse / Rue du Musée 12b", "style": "exact", "local": false}
+{"t": "T251", "q": "museumstrasse 12b", "style": "casual", "local": true}
+{"t": "T251", "q": "Rue du Musée 12b Bienne", "style": "alias", "local": false}
+{"t": "T251", "q": "rue du musee 12b bienne", "style": "typo", "local": false}
+{"t": "T251", "q": "Museumstrasse 12b 2502 Biel", "style": "descriptive", "local": false}
+{"t": "T261", "q": "Place du Collège 1", "style": "exact", "local": true}
+{"t": "T261", "q": "place du collège 1 sonvilier", "style": "casual", "local": false}
+{"t": "T261", "q": "place du collège 1 sonvi", "style": "partial", "local": false}
+{"t": "T261", "q": "place du college 1 sonvilier", "style": "typo", "local": false}
+{"t": "T261", "q": "Place du Collège 1 2615 Sonvilier", "style": "descriptive", "local": false}
+{"t": "T271", "q": "Poststrasse 4", "style": "exact", "local": true}
+{"t": "T271", "q": "poststrasse 4 rupperswil", "style": "casual", "local": false}
+{"t": "T271", "q": "Poststr. 4 Rupperswil", "style": "alias", "local": false}
+{"t": "T271", "q": "poststrase 4 rupperswil", "style": "typo", "local": false}
+{"t": "T271", "q": "Poststrasse 4 5102 Rupperswil", "style": "descriptive", "local": false}
+{"t": "T281", "q": "Dorfstrasse 25a", "style": "exact", "local": true}
+{"t": "T281", "q": "dorfstrasse 25a sool", "style": "casual", "local": false}
+{"t": "T281", "q": "Dorfstr. 25a Sool", "style": "alias", "local": false}
+{"t": "T281", "q": "dorfstrase 25a sool", "style": "typo", "local": false}
+{"t": "T281", "q": "Dorfstrasse 25a 8762 Sool", "style": "descriptive", "local": false}
+{"t": "T291", "q": "Benu", "style": "exact", "local": true}
+{"t": "T291", "q": "benu seefeldstrasse", "style": "casual", "local": false}
+{"t": "T291", "q": "benu seefeldstr", "style": "partial", "local": false}
+{"t": "T291", "q": "bneu zürich seefeldstrasse", "style": "typo", "local": false}
+{"t": "T291", "q": "Benu Apotheke Seefeldstrasse 18 Zürich", "style": "descriptive", "local": false}
+{"t": "T301", "q": "Aldi", "style": "exact", "local": true}
+{"t": "T301", "q": "aldi siebnen", "style": "casual", "local": false}
+{"t": "T301", "q": "aldi siebn", "style": "partial", "local": false}
+{"t": "T301", "q": "aldi siebenn", "style": "typo", "local": false}
+{"t": "T301", "q": "aldi supermarket siebnen", "style": "descriptive", "local": false}
+{"t": "T311", "q": "Amavita Central Basel", "style": "exact", "local": false}
+{"t": "T311", "q": "amavita centralbahnplatz", "style": "casual", "local": false}
+{"t": "T311", "q": "basel amavita cent", "style": "partial", "local": false}
+{"t": "T311", "q": "amavtia central basel", "style": "typo", "local": false}
+{"t": "T311", "q": "Amavita pharmacy Centralbahnplatz Basel", "style": "descriptive", "local": false}
+{"t": "T321", "q": "Coop", "style": "exact", "local": true}
+{"t": "T321", "q": "coop filisur", "style": "casual", "local": false}
+{"t": "T321", "q": "coop fili", "style": "partial", "local": false}
+{"t": "T321", "q": "coop filsiur", "style": "typo", "local": false}
+{"t": "T321", "q": "Coop supermarket Filisur", "style": "descriptive", "local": false}
+{"t": "T331", "q": "Feldheim", "style": "exact", "local": true}
+{"t": "T331", "q": "feldheim reiden", "style": "casual", "local": false}
+{"t": "T331", "q": "reiden feldh", "style": "partial", "local": false}
+{"t": "T331", "q": "feldhiem reiden", "style": "typo", "local": false}
+{"t": "T331", "q": "Feldheim Feldheimstrasse 1 Reiden", "style": "descriptive", "local": false}
+{"t": "T341", "q": "IWAZ Haus A", "style": "exact", "local": false}
+{"t": "T341", "q": "iwaz wetzikon haus a", "style": "casual", "local": false}
+{"t": "T341", "q": "iwaz haus a wetzi", "style": "partial", "local": false}
+{"t": "T341", "q": "iwaz haus a wetizkon", "style": "typo", "local": false}
+{"t": "T341", "q": "IWAZ Haus A Neugrundstrasse 4 Wetzikon", "style": "descriptive", "local": false}
+{"t": "T351", "q": "pharmacy", "style": "exact", "local": true}
+{"t": "T351", "q": "apotheke", "style": "casual", "local": true}
+{"t": "T351", "q": "pharm", "style": "partial", "local": true}
+{"t": "T351", "q": "apoteke", "style": "typo", "local": true}
+{"t": "T351", "q": "nächste apotheke", "style": "descriptive", "local": true}
+{"t": "T361", "q": "drinking water fountain", "style": "exact", "local": true}
+{"t": "T361", "q": "fontaine potable", "style": "casual", "local": true}
+{"t": "T361", "q": "fontaine eau pot", "style": "partial", "local": true}
+{"t": "T361", "q": "fontaine eau potabel", "style": "typo", "local": true}
+{"t": "T361", "q": "fontaine d’eau potable près de moi", "style": "descriptive", "local": true}
+{"t": "T371", "q": "police station", "style": "exact", "local": true}
+{"t": "T371", "q": "polizeiposten", "style": "casual", "local": true}
+{"t": "T371", "q": "polizeipos", "style": "partial", "local": true}
+{"t": "T371", "q": "polizeipostne", "style": "typo", "local": true}
+{"t": "T371", "q": "nächster polizeiposten", "style": "descriptive", "local": true}
+{"t": "T381", "q": "library", "style": "exact", "local": true}
+{"t": "T381", "q": "bibliothek", "style": "casual", "local": true}
+{"t": "T381", "q": "biblio", "style": "partial", "local": true}
+{"t": "T381", "q": "bilbiothek", "style": "typo", "local": true}
+{"t": "T381", "q": "library near me", "style": "descriptive", "local": true}
+{"t": "T391", "q": "drinking water fountain", "style": "exact", "local": true}
+{"t": "T391", "q": "trinkbrunnen", "style": "casual", "local": true}
+{"t": "T391", "q": "trinkbrun", "style": "partial", "local": true}
+{"t": "T391", "q": "trinkbrunen", "style": "typo", "local": true}
+{"t": "T391", "q": "trinkwasserbrunnen in der nähe", "style": "descriptive", "local": true}
+{"t": "T401", "q": "Zizers", "style": "exact", "local": false}
+{"t": "T401", "q": "zizers", "style": "casual", "local": false}
+{"t": "T401", "q": "ziz", "style": "partial", "local": false}
+{"t": "T401", "q": "zizres", "style": "typo", "local": false}
+{"t": "T401", "q": "gemeinde zizers", "style": "descriptive", "local": false}
+{"t": "T411", "q": "Schaffhausen", "style": "exact", "local": false}
+{"t": "T411", "q": "schaffhausen", "style": "casual", "local": false}
+{"t": "T411", "q": "schaffh", "style": "partial", "local": false}
+{"t": "T411", "q": "schafhausen", "style": "typo", "local": false}
+{"t": "T411", "q": "Schaffhouse", "style": "alias", "local": false}
+{"t": "T421", "q": "6677", "style": "exact", "local": false}
+{"t": "T421", "q": "ch 6677", "style": "casual", "local": false}
+{"t": "T421", "q": "667", "style": "partial", "local": false}
+{"t": "T421", "q": "CH-6677", "style": "alias", "local": false}
+{"t": "T421", "q": "CAP 6677", "style": "descriptive", "local": false}
+{"t":"T002","q":"Brienz BE, Rössliplatz","style":"exact","local":false}
+{"t":"T002","q":"rössliplatz","style":"casual","local":true}
+{"t":"T002","q":"brienz be rössli","style":"partial","local":false}
+{"t":"T002","q":"rossliplatz brienz","style":"typo","local":false}
+{"t":"T002","q":"haltestelle rössliplatz brienz","style":"descriptive","local":false}
+{"t":"T012","q":"Valzeina, Kirche","style":"exact","local":false}
+{"t":"T012","q":"kirche","style":"casual","local":true}
+{"t":"T012","q":"valzeina kir","style":"partial","local":false}
+{"t":"T012","q":"valzeina kirhce","style":"typo","local":false}
+{"t":"T012","q":"bus stop valzeina kirche","style":"descriptive","local":false}
+{"t":"T022","q":"Spiringen, Holzboden","style":"exact","local":false}
+{"t":"T022","q":"holzboden","style":"casual","local":true}
+{"t":"T022","q":"spiringen holzbo","style":"partial","local":false}
+{"t":"T022","q":"spiringen holzbodne","style":"typo","local":false}
+{"t":"T022","q":"haltestelle holzboden spiringen","style":"descriptive","local":false}
+{"t":"T032","q":"Frauenfeld, Westfeld","style":"exact","local":false}
+{"t":"T032","q":"westfeld","style":"casual","local":true}
+{"t":"T032","q":"frauenfeld westf","style":"partial","local":false}
+{"t":"T032","q":"frauenfeld westfled","style":"typo","local":false}
+{"t":"T032","q":"westfeld bus stop frauenfeld","style":"descriptive","local":false}
+{"t":"T042","q":"Altstätten SG, Industriestr.","style":"exact","local":false}
+{"t":"T042","q":"industriestrasse","style":"casual","local":true}
+{"t":"T042","q":"altstätten sg indus","style":"partial","local":false}
+{"t":"T042","q":"altstatten sg industriestr","style":"typo","local":false}
+{"t":"T042","q":"haltestelle industriestrasse altstätten","style":"descriptive","local":false}
+{"t":"T052","q":"Vernier, Grand-Champ","style":"exact","local":false}
+{"t":"T052","q":"grand champ","style":"casual","local":true}
+{"t":"T052","q":"vernier grand-cha","style":"partial","local":false}
+{"t":"T052","q":"vernier grand chmap","style":"typo","local":false}
+{"t":"T052","q":"arrêt grand champ vernier","style":"descriptive","local":false}
+{"t":"T062","q":"Schlieren, Geissweid","style":"exact","local":false}
+{"t":"T062","q":"geissweid","style":"casual","local":false}
+{"t":"T062","q":"schlieren geissw","style":"partial","local":false}
+{"t":"T062","q":"schlieren geisweid","style":"typo","local":false}
+{"t":"T062","q":"geissweid tram stop schlieren","style":"descriptive","local":false}
+{"t":"T072","q":"Zürich, Platte","style":"exact","local":false}
+{"t":"T072","q":"platte","style":"casual","local":true}
+{"t":"T072","q":"zürich plat","style":"partial","local":false}
+{"t":"T072","q":"zurich platte","style":"typo","local":false}
+{"t":"T072","q":"tram stop platte zurich","style":"descriptive","local":false}
+{"t":"T082","q":"Basel, Claraplatz","style":"exact","local":false}
+{"t":"T082","q":"claraplatz","style":"casual","local":false}
+{"t":"T082","q":"basel clarapl","style":"partial","local":false}
+{"t":"T082","q":"basel claraplat","style":"typo","local":false}
+{"t":"T082","q":"claraplatz tram stop basel","style":"descriptive","local":false}
+{"t":"T092","q":"Zürich, Letzigrund","style":"exact","local":false}
+{"t":"T092","q":"letzigrund","style":"casual","local":false}
+{"t":"T092","q":"zürich letzigr","style":"partial","local":false}
+{"t":"T092","q":"zurich letzigrund","style":"typo","local":false}
+{"t":"T092","q":"tramhaltestelle letzigrund zürich","style":"descriptive","local":false}
+{"t":"T102","q":"Meyrin","style":"exact","local":false}
+{"t":"T102","q":"meyrin gare","style":"casual","local":false}
+{"t":"T102","q":"meyrin train stat","style":"partial","local":false}
+{"t":"T102","q":"meyirn gare","style":"typo","local":false}
+{"t":"T102","q":"gare de meyrin","style":"alias","local":false}
+{"t":"T112","q":"Grafenried","style":"exact","local":false}
+{"t":"T112","q":"grafenried","style":"casual","local":false}
+{"t":"T112","q":"grafenried bahn","style":"partial","local":false}
+{"t":"T112","q":"bahnhof grafenreid","style":"typo","local":false}
+{"t":"T112","q":"grafenried train station","style":"descriptive","local":false}
+{"t":"T122","q":"Niederried (See)","style":"exact","local":false}
+{"t":"T122","q":"niederried see","style":"casual","local":false}
+{"t":"T122","q":"niederried schiffan","style":"partial","local":false}
+{"t":"T122","q":"niederried seee","style":"typo","local":false}
+{"t":"T122","q":"niederried boat landing","style":"descriptive","local":false}
+{"t":"T132","q":"Orselina (Funivia Cardada)","style":"exact","local":false}
+{"t":"T132","q":"funivia cardada","style":"casual","local":false}
+{"t":"T132","q":"orselina funivia car","style":"partial","local":false}
+{"t":"T132","q":"orselina funivia cardda","style":"typo","local":false}
+{"t":"T132","q":"cardada cable car orselina","style":"descriptive","local":false}
+{"t":"T142","q":"Zürich HB","style":"exact","local":false}
+{"t":"T142","q":"zürich hb","style":"casual","local":false}
+{"t":"T142","q":"zürich haupt","style":"partial","local":false}
+{"t":"T142","q":"zurich hb","style":"typo","local":false}
+{"t":"T142","q":"Zürich Hauptbahnhof","style":"alias","local":false}
+{"t":"T152","q":"Fribourg/Freiburg","style":"exact","local":false}
+{"t":"T152","q":"fribourg gare","style":"casual","local":false}
+{"t":"T152","q":"gare de frib","style":"partial","local":false}
+{"t":"T152","q":"gare friborug","style":"typo","local":false}
+{"t":"T152","q":"Bahnhof Freiburg im Üechtland","style":"alias","local":false}
+{"t":"T162","q":"Interlaken Ost","style":"exact","local":false}
+{"t":"T162","q":"interlaken ost","style":"casual","local":false}
+{"t":"T162","q":"interlaken ost bahn","style":"partial","local":false}
+{"t":"T162","q":"interlaken ots","style":"typo","local":false}
+{"t":"T162","q":"interlaken ost train station","style":"descriptive","local":false}
+{"t":"T172","q":"Brig","style":"exact","local":false}
+{"t":"T172","q":"brig bhf","style":"casual","local":false}
+{"t":"T172","q":"brig bahn","style":"partial","local":false}
+{"t":"T172","q":"bahnhof birg","style":"typo","local":false}
+{"t":"T172","q":"brig train station","style":"descriptive","local":false}
+{"t":"T182","q":"Ollon VD","style":"exact","local":false}
+{"t":"T182","q":"ollon","style":"casual","local":false}
+{"t":"T182","q":"ollon train stat","style":"partial","local":false}
+{"t":"T182","q":"olon vd","style":"typo","local":false}
+{"t":"T182","q":"gare d'ollon","style":"alias","local":false}
+{"t":"T192","q":"Münchenstein Gleis 1","style":"exact","local":false}
+{"t":"T192","q":"münchenstein 1","style":"casual","local":false}
+{"t":"T192","q":"münchenstein glesi 1","style":"typo","local":false}
+{"t":"T192","q":"Münchenstein Gl. 1","style":"alias","local":false}
+{"t":"T192","q":"Münchenstein station platform 1","style":"descriptive","local":false}
+{"t":"T202","q":"Basel SBB Gleis 16","style":"exact","local":false}
+{"t":"T202","q":"basel sbb 16","style":"casual","local":false}
+{"t":"T202","q":"basel sbb gelis 16","style":"typo","local":false}
+{"t":"T202","q":"Basel SBB Gl. 16","style":"alias","local":false}
+{"t":"T202","q":"Basel SBB train platform 16","style":"descriptive","local":false}
+{"t":"T212","q":"Luzern Gleis 15","style":"exact","local":false}
+{"t":"T212","q":"luzern 15","style":"casual","local":false}
+{"t":"T212","q":"luzern gleiis 15","style":"typo","local":false}
+{"t":"T212","q":"Lucerne platform 15","style":"alias","local":false}
+{"t":"T212","q":"Bahnhof Luzern Gleis 15","style":"descriptive","local":false}
+{"t":"T222","q":"Satigny, Bergère quai K","style":"exact","local":false}
+{"t":"T222","q":"satigny bergère k","style":"casual","local":false}
+{"t":"T222","q":"satigny bergere quai k","style":"typo","local":false}
+{"t":"T222","q":"satigny bergère k pla","style":"partial","local":false}
+{"t":"T222","q":"satigny bergère bus stop platform k","style":"descriptive","local":false}
+{"t":"T232","q":"Route d'Ayer 4","style":"exact","local":true}
+{"t":"T232","q":"route dayer 4 vissoie","style":"casual","local":false}
+{"t":"T232","q":"route d'ayer 4 3961 vis","style":"partial","local":false}
+{"t":"T232","q":"route d'ayre 4 vissoie","style":"typo","local":false}
+{"t":"T232","q":"rte d'ayer 4 3961","style":"alias","local":false}
+{"t":"T242","q":"Oberriedgässli 8a","style":"exact","local":false}
+{"t":"T242","q":"oberriedgässli 8a niederscherli","style":"casual","local":false}
+{"t":"T242","q":"oberriedgässli 8a 3145 nied","style":"partial","local":false}
+{"t":"T242","q":"oberriedgaessli 8a 3145","style":"typo","local":false}
+{"t":"T242","q":"niederscherli oberriedgässli hausnummer 8a","style":"descriptive","local":false}
+{"t":"T252","q":"Bahnhofstrasse 16","style":"exact","local":true}
+{"t":"T252","q":"bahnhofstrasse 16 arbon","style":"casual","local":false}
+{"t":"T252","q":"bahnhofstrasse 16 9320 arb","style":"partial","local":false}
+{"t":"T252","q":"bahnofstrasse 16 arbon","style":"typo","local":false}
+{"t":"T252","q":"bahnhofstr. 16 9320","style":"alias","local":false}
+{"t":"T262","q":"Bahnhaldenstrasse 5","style":"exact","local":false}
+{"t":"T262","q":"bahnhaldenstrasse 5 zürich","style":"casual","local":false}
+{"t":"T262","q":"bahnhaldenstrasse 5 8052 zür","style":"partial","local":false}
+{"t":"T262","q":"bahnhaldensrasse 5 zürich","style":"typo","local":false}
+{"t":"T262","q":"bahnhaldenstr. 5 8052","style":"alias","local":false}
+{"t":"T272","q":"Lützelmattstrasse 1","style":"exact","local":false}
+{"t":"T272","q":"lützelmattstrasse 1 luzern","style":"casual","local":false}
+{"t":"T272","q":"lützelmattstrasse 1 6006 luz","style":"partial","local":false}
+{"t":"T272","q":"lutzelmattstrasse 1 luzern","style":"typo","local":false}
+{"t":"T272","q":"lützelmattstr. 1 6006","style":"alias","local":false}
+{"t":"T282","q":"Stutzstrasse 20","style":"exact","local":true}
+{"t":"T282","q":"stutzstrasse 20 reichenburg","style":"casual","local":false}
+{"t":"T282","q":"stutzstrasse 20 8864 rei","style":"partial","local":false}
+{"t":"T282","q":"stutzstrase 20 reichenburg","style":"typo","local":false}
+{"t":"T282","q":"stutzstr. 20 8864","style":"alias","local":false}
+{"t":"T292","q":"Volg","style":"exact","local":true}
+{"t":"T292","q":"volg st ursen","style":"casual","local":false}
+{"t":"T292","q":"st ursen volg eng","style":"partial","local":false}
+{"t":"T292","q":"vlog st ursen","style":"typo","local":false}
+{"t":"T292","q":"supermarché volg st ursen","style":"descriptive","local":false}
+{"t":"T302","q":"Gemeindebibliothek und Ludothek Ostermundigen","style":"exact","local":false}
+{"t":"T302","q":"bibliothek ostermundigen","style":"casual","local":false}
+{"t":"T302","q":"ostermundigen gemeindebib","style":"partial","local":false}
+{"t":"T302","q":"bibliothel ostermundigen","style":"typo","local":false}
+{"t":"T302","q":"public library and toy library ostermundigen","style":"descriptive","local":false}
+{"t":"T312","q":"Krisenintervention Haus Neumünster","style":"exact","local":false}
+{"t":"T312","q":"krisenintervention neumünster","style":"casual","local":false}
+{"t":"T312","q":"zürich krisenintervention neumün","style":"partial","local":false}
+{"t":"T312","q":"krisenintervention haus neumunster","style":"typo","local":false}
+{"t":"T312","q":"crisis intervention haus neumünster zurich","style":"descriptive","local":false}
+{"t":"T322","q":"Coop","style":"exact","local":true}
+{"t":"T322","q":"coop boudry","style":"casual","local":false}
+{"t":"T322","q":"boudry coop super","style":"partial","local":false}
+{"t":"T322","q":"coop boudyr","style":"typo","local":false}
+{"t":"T322","q":"supermarché coop rue de la poste boudry","style":"descriptive","local":false}
+{"t":"T332","q":"Structure éducative pour adolescents atteints d'autisme","style":"exact","local":false}
+{"t":"T332","q":"structure éducative autisme lausanne","style":"casual","local":false}
+{"t":"T332","q":"lausanne structure éducative autis","style":"partial","local":false}
+{"t":"T332","q":"structure educative autisme lausanne","style":"typo","local":false}
+{"t":"T332","q":"autism centre for teens lausanne route d'oron","style":"descriptive","local":false}
+{"t":"T342","q":"Denner","style":"exact","local":true}
+{"t":"T342","q":"denner jona","style":"casual","local":false}
+{"t":"T342","q":"denner jona molke","style":"partial","local":false}
+{"t":"T342","q":"dener jona","style":"typo","local":false}
+{"t":"T342","q":"denner supermarket molkereistrasse jona","style":"descriptive","local":false}
+{"t":"T352","q":"defibrillator","style":"exact","local":true}
+{"t":"T352","q":"defi","style":"casual","local":true}
+{"t":"T352","q":"defibril","style":"partial","local":true}
+{"t":"T352","q":"AED","style":"alias","local":true}
+{"t":"T352","q":"nächster Defibrillator","style":"descriptive","local":true}
+{"t":"T362","q":"social services","style":"exact","local":true}
+{"t":"T362","q":"sozialdienst","style":"casual","local":true}
+{"t":"T362","q":"soziald","style":"partial","local":true}
+{"t":"T362","q":"sozialdinest","style":"typo","local":true}
+{"t":"T362","q":"soziale beratungsstelle in der nähe","style":"descriptive","local":true}
+{"t":"T372","q":"supermarket","style":"exact","local":true}
+{"t":"T372","q":"supermarché","style":"casual","local":true}
+{"t":"T372","q":"supermar","style":"partial","local":true}
+{"t":"T372","q":"supermarche","style":"typo","local":true}
+{"t":"T372","q":"supermarché près de moi","style":"descriptive","local":true}
+{"t":"T382","q":"shelter","style":"exact","local":true}
+{"t":"T382","q":"unterstand","style":"casual","local":true}
+{"t":"T382","q":"unterst","style":"partial","local":true}
+{"t":"T382","q":"unterstnad","style":"typo","local":true}
+{"t":"T382","q":"shelter near me","style":"descriptive","local":true}
+{"t":"T392","q":"cash machine","style":"exact","local":true}
+{"t":"T392","q":"bancomat","style":"casual","local":true}
+{"t":"T392","q":"bancoma","style":"partial","local":true}
+{"t":"T392","q":"ATM","style":"alias","local":true}
+{"t":"T392","q":"bancomat più vicino","style":"descriptive","local":true}
+{"t":"T402","q":"Sursee","style":"exact","local":false}
+{"t":"T402","q":"sursee","style":"casual","local":false}
+{"t":"T402","q":"surs","style":"partial","local":false}
+{"t":"T402","q":"surrsee","style":"typo","local":false}
+{"t":"T402","q":"stadt sursee","style":"descriptive","local":false}
+{"t":"T412","q":"Verbier","style":"exact","local":false}
+{"t":"T412","q":"verbier","style":"casual","local":false}
+{"t":"T412","q":"verbi","style":"partial","local":false}
+{"t":"T412","q":"verbire","style":"typo","local":false}
+{"t":"T412","q":"verbier switzerland","style":"descriptive","local":false}
+{"t":"T422","q":"3145","style":"exact","local":false}
+{"t":"T422","q":"3145 niederscherli","style":"casual","local":false}
+{"t":"T422","q":"3145 nied","style":"partial","local":false}
+{"t":"T422","q":"3145 niederscheril","style":"typo","local":false}
+{"t":"T422","q":"PLZ 3145","style":"descriptive","local":false}
+{"t": "T003", "q": "Grund b. Gstaad, Grundbrücke", "style": "exact", "local": false}
+{"t": "T003", "q": "grundbrücke", "style": "casual", "local": true}
+{"t": "T003", "q": "grundbrücke gsta", "style": "partial", "local": false}
+{"t": "T003", "q": "grundbrucke gstaad", "style": "typo", "local": false}
+{"t": "T003", "q": "arrêt grundbrücke gstaad", "style": "descriptive", "local": false}
+{"t": "T013", "q": "Oftringen,Kallernhag/Center A1", "style": "exact", "local": false}
+{"t": "T013", "q": "center a1 oftringen", "style": "casual", "local": false}
+{"t": "T013", "q": "oftringen kaller", "style": "partial", "local": false}
+{"t": "T013", "q": "kallernahg oftringen", "style": "typo", "local": false}
+{"t": "T013", "q": "haltestelle center a1 oftringen", "style": "descriptive", "local": false}
+{"t": "T023", "q": "Rehetobel, Ausserkaien", "style": "exact", "local": false}
+{"t": "T023", "q": "ausserkaien rehetobel", "style": "casual", "local": false}
+{"t": "T023", "q": "rehetobel ausserk", "style": "partial", "local": false}
+{"t": "T023", "q": "ausserkainen rehetobel", "style": "typo", "local": false}
+{"t": "T023", "q": "haltestelle ausserkaien", "style": "descriptive", "local": false}
+{"t": "T033", "q": "Burgdorf, Mühlegasse", "style": "exact", "local": false}
+{"t": "T033", "q": "mühlegasse", "style": "casual", "local": true}
+{"t": "T033", "q": "burgdorf mühleg", "style": "partial", "local": false}
+{"t": "T033", "q": "muhlegasse burgdorf", "style": "typo", "local": false}
+{"t": "T033", "q": "bus stop mühlegasse burgdorf", "style": "descriptive", "local": false}
+{"t": "T043", "q": "Luzern, Fluhmühle", "style": "exact", "local": false}
+{"t": "T043", "q": "fluhmühle luzern", "style": "casual", "local": false}
+{"t": "T043", "q": "luzern fluhmü", "style": "partial", "local": false}
+{"t": "T043", "q": "fluhmuhle luzern", "style": "typo", "local": false}
+{"t": "T043", "q": "fluhmühle lucerne", "style": "alias", "local": false}
+{"t": "T053", "q": "Oberburg, Ziegelgut", "style": "exact", "local": false}
+{"t": "T053", "q": "ziegelgut oberburg", "style": "casual", "local": false}
+{"t": "T053", "q": "oberburg ziegelg", "style": "partial", "local": false}
+{"t": "T053", "q": "ziegelgutt oberburg", "style": "typo", "local": false}
+{"t": "T053", "q": "haltestelle ziegelgut oberburg", "style": "descriptive", "local": false}
+{"t": "T063", "q": "Basel, Studio Basel", "style": "exact", "local": false}
+{"t": "T063", "q": "studio basel", "style": "casual", "local": false}
+{"t": "T063", "q": "basel stud", "style": "partial", "local": false}
+{"t": "T063", "q": "studo basel", "style": "typo", "local": false}
+{"t": "T063", "q": "studio basel tram stop", "style": "descriptive", "local": false}
+{"t": "T073", "q": "Gümligen, Bahnhof (Tram)", "style": "exact", "local": false}
+{"t": "T073", "q": "gümligen bahnhof tram", "style": "casual", "local": false}
+{"t": "T073", "q": "gümligen tram bahn", "style": "partial", "local": false}
+{"t": "T073", "q": "gumligen bahnhof tram", "style": "typo", "local": false}
+{"t": "T073", "q": "tram stop gümligen station", "style": "descriptive", "local": false}
+{"t": "T083", "q": "Carouge GE, Rondeau", "style": "exact", "local": false}
+{"t": "T083", "q": "rondeau carouge", "style": "casual", "local": false}
+{"t": "T083", "q": "carouge rond", "style": "partial", "local": false}
+{"t": "T083", "q": "rondeu carouge", "style": "typo", "local": false}
+{"t": "T083", "q": "arrêt tram rondeau carouge", "style": "descriptive", "local": false}
+{"t": "T093", "q": "Zürich, Wipkingerplatz", "style": "exact", "local": false}
+{"t": "T093", "q": "wipkingerplatz", "style": "casual", "local": false}
+{"t": "T093", "q": "zürich wipking", "style": "partial", "local": false}
+{"t": "T093", "q": "zurich wipkingerplatz", "style": "typo", "local": false}
+{"t": "T093", "q": "tram stop wipkingerplatz", "style": "descriptive", "local": false}
+{"t": "T103", "q": "Le Pâquier-Montbarry", "style": "exact", "local": false}
+{"t": "T103", "q": "paquier montbarry", "style": "casual", "local": false}
+{"t": "T103", "q": "le pâquier montb", "style": "partial", "local": false}
+{"t": "T103", "q": "le pâquier montbary", "style": "typo", "local": false}
+{"t": "T103", "q": "gare du pâquier montbarry", "style": "descriptive", "local": false}
+{"t": "T113", "q": "Dielsdorf", "style": "exact", "local": false}
+{"t": "T113", "q": "bahnhof dielsdorf", "style": "casual", "local": false}
+{"t": "T113", "q": "dielsdorf bahn", "style": "partial", "local": false}
+{"t": "T113", "q": "dielsdrf bahnhof", "style": "typo", "local": false}
+{"t": "T113", "q": "dielsdorf train station", "style": "descriptive", "local": false}
+{"t": "T123", "q": "Interlaken West (See)", "style": "exact", "local": false}
+{"t": "T123", "q": "interlaken west schiff", "style": "casual", "local": false}
+{"t": "T123", "q": "interlaken west schiffl", "style": "partial", "local": false}
+{"t": "T123", "q": "interlaken west scheff", "style": "typo", "local": false}
+{"t": "T123", "q": "interlaken west boat landing", "style": "descriptive", "local": false}
+{"t": "T133", "q": "Mörlialp (Talstation)", "style": "exact", "local": false}
+{"t": "T133", "q": "mörlialp talstation", "style": "casual", "local": false}
+{"t": "T133", "q": "mörlialp tals", "style": "partial", "local": false}
+{"t": "T133", "q": "moerlialp talstation", "style": "typo", "local": false}
+{"t": "T133", "q": "mörlialp cable car base station", "style": "descriptive", "local": false}
+{"t": "T143", "q": "Basel SBB", "style": "exact", "local": false}
+{"t": "T143", "q": "basel sbb", "style": "casual", "local": false}
+{"t": "T143", "q": "basel hauptb", "style": "partial", "local": false}
+{"t": "T143", "q": "basel sb", "style": "typo", "local": false}
+{"t": "T143", "q": "basel main train station", "style": "descriptive", "local": false}
+{"t": "T153", "q": "Chur", "style": "exact", "local": false}
+{"t": "T153", "q": "chur bahnhof", "style": "casual", "local": false}
+{"t": "T153", "q": "chur bahnho", "style": "partial", "local": false}
+{"t": "T153", "q": "churr bahnhof", "style": "typo", "local": false}
+{"t": "T153", "q": "chur train station", "style": "descriptive", "local": false}
+{"t": "T163", "q": "Montreux", "style": "exact", "local": false}
+{"t": "T163", "q": "montreux gare", "style": "casual", "local": false}
+{"t": "T163", "q": "montreux train stat", "style": "partial", "local": false}
+{"t": "T163", "q": "gare montrex", "style": "typo", "local": false}
+{"t": "T163", "q": "montreux train station", "style": "descriptive", "local": false}
+{"t": "T173", "q": "Rapperswil SG", "style": "exact", "local": false}
+{"t": "T173", "q": "rapperswil sg bahnhof", "style": "casual", "local": false}
+{"t": "T173", "q": "rapperswil sg bahn", "style": "partial", "local": false}
+{"t": "T173", "q": "rapperswli sg", "style": "typo", "local": false}
+{"t": "T173", "q": "rapperswil sg train station", "style": "descriptive", "local": false}
+{"t": "T183", "q": "Genolier", "style": "exact", "local": false}
+{"t": "T183", "q": "genolier gare", "style": "casual", "local": false}
+{"t": "T183", "q": "gare geno", "style": "partial", "local": false}
+{"t": "T183", "q": "gare genollier", "style": "typo", "local": false}
+{"t": "T183", "q": "genolier train station", "style": "descriptive", "local": false}
+{"t": "T193", "q": "Winterthur Töss, Gleis 1", "style": "exact", "local": false}
+{"t": "T193", "q": "winterthur töss gleis 1", "style": "casual", "local": false}
+{"t": "T193", "q": "winterthur töss 1 gl", "style": "alias", "local": false}
+{"t": "T193", "q": "winterthur toss gleis 1", "style": "typo", "local": false}
+{"t": "T193", "q": "winterthur töss railway platform 1", "style": "descriptive", "local": false}
+{"t": "T203", "q": "Bern Wankdorf, Gleis 1", "style": "exact", "local": false}
+{"t": "T203", "q": "wankdorf bern gleis 1", "style": "casual", "local": false}
+{"t": "T203", "q": "bern wankdorf 1 gl", "style": "alias", "local": false}
+{"t": "T203", "q": "bern wankdrof gleis 1", "style": "typo", "local": false}
+{"t": "T203", "q": "bern wankdorf train platform 1", "style": "descriptive", "local": false}
+{"t": "T213", "q": "Aarburg-Oftringen, Gleis 1", "style": "exact", "local": false}
+{"t": "T213", "q": "aarburg oftringen gleis 1", "style": "casual", "local": false}
+{"t": "T213", "q": "aarburg-oftringen 1 gl", "style": "alias", "local": false}
+{"t": "T213", "q": "aarburg oftrigen gleis 1", "style": "typo", "local": false}
+{"t": "T213", "q": "aarburg-oftringen railway platform 1", "style": "descriptive", "local": false}
+{"t": "T223", "q": "Rotkreuz, Gleis 1", "style": "exact", "local": false}
+{"t": "T223", "q": "rotkreuz gleis 1", "style": "casual", "local": false}
+{"t": "T223", "q": "rotkreuz 1 gl", "style": "alias", "local": false}
+{"t": "T223", "q": "rotkreutz gleis 1", "style": "typo", "local": false}
+{"t": "T223", "q": "rotkreuz train station platform 1", "style": "descriptive", "local": false}
+{"t": "T233", "q": "Langgasse 41", "style": "exact", "local": false}
+{"t": "T233", "q": "langgasse 41", "style": "casual", "local": true}
+{"t": "T233", "q": "langgasse 41 9008 st gallen", "style": "descriptive", "local": false}
+{"t": "T233", "q": "langgase 41 st gallen", "style": "typo", "local": false}
+{"t": "T233", "q": "langgasse 41 sankt gallen", "style": "alias", "local": false}
+{"t": "T243", "q": "Chemin du Boisy 22", "style": "exact", "local": false}
+{"t": "T243", "q": "chemin du boisy 22", "style": "casual", "local": true}
+{"t": "T243", "q": "chemin du boisy 22 1004 lausanne", "style": "descriptive", "local": false}
+{"t": "T243", "q": "chemin du boiy 22 lausanne", "style": "typo", "local": false}
+{"t": "T243", "q": "ch. du boisy 22 lausanne", "style": "alias", "local": false}
+{"t": "T253", "q": "Rathausgasse 72", "style": "exact", "local": false}
+{"t": "T253", "q": "rathausgasse 72", "style": "casual", "local": true}
+{"t": "T253", "q": "rathausgasse 72 3011 bern", "style": "descriptive", "local": false}
+{"t": "T253", "q": "rathausgase 72 bern", "style": "typo", "local": false}
+{"t": "T253", "q": "rathausgasse 72 berne", "style": "alias", "local": false}
+{"t": "T263", "q": "Länggasse 4", "style": "exact", "local": false}
+{"t": "T263", "q": "länggasse 4", "style": "casual", "local": true}
+{"t": "T263", "q": "länggasse 4 6208 oberkirch", "style": "descriptive", "local": false}
+{"t": "T263", "q": "laenggasse 4 oberkirch", "style": "typo", "local": false}
+{"t": "T263", "q": "länggasse 4 oberkirch lu", "style": "alias", "local": false}
+{"t": "T273", "q": "Via Mondacce 104c", "style": "exact", "local": false}
+{"t": "T273", "q": "via mondacce 104c", "style": "casual", "local": false}
+{"t": "T273", "q": "via mondacce 104c 6648 minusio", "style": "descriptive", "local": false}
+{"t": "T273", "q": "via mondace 104c minusio", "style": "typo", "local": false}
+{"t": "T273", "q": "v. mondacce 104c minusio", "style": "alias", "local": false}
+{"t": "T283", "q": "Dorfplatz 2", "style": "exact", "local": false}
+{"t": "T283", "q": "dorfplatz 2", "style": "casual", "local": true}
+{"t": "T283", "q": "dorfplatz 2 8737 gommiswald", "style": "descriptive", "local": false}
+{"t": "T283", "q": "dorfplaz 2 gommiswald", "style": "typo", "local": false}
+{"t": "T283", "q": "dorfpl. 2 gommiswald", "style": "alias", "local": false}
+{"t": "T293", "q": "Mediathek", "style": "exact", "local": true}
+{"t": "T293", "q": "mediathek brig glis", "style": "casual", "local": false}
+{"t": "T293", "q": "brig glis mediat", "style": "partial", "local": false}
+{"t": "T293", "q": "mediatheek brig glis", "style": "typo", "local": false}
+{"t": "T293", "q": "mediathek library brig", "style": "descriptive", "local": false}
+{"t": "T303", "q": "Vielle halle", "style": "exact", "local": true}
+{"t": "T303", "q": "vielle halle couvet", "style": "casual", "local": false}
+{"t": "T303", "q": "couvet vielle hal", "style": "partial", "local": false}
+{"t": "T303", "q": "vieille halle couvet", "style": "typo", "local": false}
+{"t": "T303", "q": "salle vielle halle couvet", "style": "descriptive", "local": false}
+{"t": "T313", "q": "Ärzteteam Unterwetzikon", "style": "exact", "local": false}
+{"t": "T313", "q": "ärzteteam wetzikon", "style": "casual", "local": false}
+{"t": "T313", "q": "ärzteteam unterwetz", "style": "partial", "local": false}
+{"t": "T313", "q": "aerzteteam unterwetzikon", "style": "typo", "local": false}
+{"t": "T313", "q": "ärzteteam clinic unterwetzikon", "style": "descriptive", "local": false}
+{"t": "T323", "q": "Durchgangsheim Anker", "style": "exact", "local": false}
+{"t": "T323", "q": "anker winterthur", "style": "casual", "local": false}
+{"t": "T323", "q": "winterthur durchgangsh", "style": "partial", "local": false}
+{"t": "T323", "q": "durchgangsheim ankr winterthur", "style": "typo", "local": false}
+{"t": "T323", "q": "durchgangsheim anker habsburgstrasse", "style": "descriptive", "local": false}
+{"t": "T333", "q": "Jungwachthütte", "style": "exact", "local": true}
+{"t": "T333", "q": "jungwachthütte rüti zh", "style": "casual", "local": false}
+{"t": "T333", "q": "rüti jungwachthüt", "style": "partial", "local": false}
+{"t": "T333", "q": "jungwachthutte rüti", "style": "typo", "local": false}
+{"t": "T333", "q": "jungwachthütte schwarz 8 rüti", "style": "descriptive", "local": false}
+{"t": "T343", "q": "Police Lavaux", "style": "exact", "local": false}
+{"t": "T343", "q": "police lavaux lutry", "style": "casual", "local": false}
+{"t": "T343", "q": "lutry police lav", "style": "partial", "local": false}
+{"t": "T343", "q": "police lavux lutry", "style": "typo", "local": false}
+{"t": "T343", "q": "poste de police lavaux lutry", "style": "descriptive", "local": false}
+{"t": "T353", "q": "pharmacy", "style": "exact", "local": true}
+{"t": "T353", "q": "pharmacie près de moi", "style": "descriptive", "local": true}
+{"t": "T353", "q": "pharmacie", "style": "alias", "local": true}
+{"t": "T353", "q": "pharmacee", "style": "typo", "local": true}
+{"t": "T353", "q": "apotheke", "style": "casual", "local": true}
+{"t": "T363", "q": "Sozialberatung", "style": "exact", "local": true}
+{"t": "T363", "q": "social services near me", "style": "descriptive", "local": true}
+{"t": "T363", "q": "sozialdienst", "style": "casual", "local": true}
+{"t": "T363", "q": "sozialberat", "style": "partial", "local": true}
+{"t": "T363", "q": "social services", "style": "alias", "local": true}
+{"t": "T373", "q": "fontaine d’eau potable", "style": "exact", "local": true}
+{"t": "T373", "q": "drinking water fountain near me", "style": "descriptive", "local": true}
+{"t": "T373", "q": "fontaine potable", "style": "casual", "local": true}
+{"t": "T373", "q": "eau potab", "style": "partial", "local": true}
+{"t": "T373", "q": "drinking fountain", "style": "alias", "local": true}
+{"t": "T383", "q": "Bibliothek", "style": "exact", "local": true}
+{"t": "T383", "q": "nächste bibliothek", "style": "descriptive", "local": true}
+{"t": "T383", "q": "library", "style": "alias", "local": true}
+{"t": "T383", "q": "bibliot", "style": "partial", "local": true}
+{"t": "T383", "q": "bibliothèque", "style": "casual", "local": true}
+{"t": "T393", "q": "Polizeiposten", "style": "exact", "local": true}
+{"t": "T393", "q": "polizei in der nähe", "style": "descriptive", "local": true}
+{"t": "T393", "q": "police station", "style": "alias", "local": true}
+{"t": "T393", "q": "polizeipos", "style": "partial", "local": true}
+{"t": "T393", "q": "poste de police", "style": "casual", "local": true}
+{"t": "T403", "q": "Bäretswil", "style": "exact", "local": false}
+{"t": "T403", "q": "bäretswil", "style": "casual", "local": false}
+{"t": "T403", "q": "bäret", "style": "partial", "local": false}
+{"t": "T403", "q": "baeretswil", "style": "typo", "local": false}
+{"t": "T403", "q": "gemeinde bäretswil", "style": "descriptive", "local": false}
+{"t": "T413", "q": "Schübelbach", "style": "exact", "local": false}
+{"t": "T413", "q": "schübelbach", "style": "casual", "local": false}
+{"t": "T413", "q": "schübelb", "style": "partial", "local": false}
+{"t": "T413", "q": "schuebelbach", "style": "typo", "local": false}
+{"t": "T413", "q": "gemeinde schübelbach", "style": "descriptive", "local": false}
+{"t": "T423", "q": "7559", "style": "exact", "local": false}
+{"t": "T423", "q": "plz7559", "style": "casual", "local": false}
+{"t": "T423", "q": "7559 schw", "style": "partial", "local": false}
+{"t": "T423", "q": "plzz 7559", "style": "typo", "local": false}
+{"t": "T423", "q": "7559 Switzerland", "style": "descriptive", "local": false}
+{"t": "T004", "q": "Genève, Rieu", "style": "exact", "local": false}
+{"t": "T004", "q": "rieu", "style": "casual", "local": true}
+{"t": "T004", "q": "genève rie", "style": "partial", "local": false}
+{"t": "T004", "q": "geneve rieu", "style": "typo", "local": false}
+{"t": "T004", "q": "arrêt rieu genève", "style": "descriptive", "local": false}
+{"t": "T014", "q": "Oberhof, Rohr", "style": "exact", "local": false}
+{"t": "T014", "q": "rohr oberhof", "style": "casual", "local": false}
+{"t": "T014", "q": "oberhof roh", "style": "partial", "local": false}
+{"t": "T014", "q": "oberhof ror", "style": "typo", "local": false}
+{"t": "T014", "q": "haltestelle rohr", "style": "descriptive", "local": true}
+{"t": "T024", "q": "Chavannes-R., Glycines", "style": "exact", "local": false}
+{"t": "T024", "q": "glycines", "style": "casual", "local": true}
+{"t": "T024", "q": "chavannes r gly", "style": "partial", "local": false}
+{"t": "T024", "q": "chavannes r glyciens", "style": "typo", "local": false}
+{"t": "T024", "q": "arrêt glycines chavannes renens", "style": "descriptive", "local": false}
+{"t": "T034", "q": "Cadempino, Ronchetto", "style": "exact", "local": false}
+{"t": "T034", "q": "ronchetto cadempino", "style": "casual", "local": false}
+{"t": "T034", "q": "cadempino ronch", "style": "partial", "local": false}
+{"t": "T034", "q": "cadempino roncheto", "style": "typo", "local": false}
+{"t": "T034", "q": "fermata ronchetto cadempino", "style": "descriptive", "local": false}
+{"t": "T044", "q": "Turbenthal, Gosswil", "style": "exact", "local": false}
+{"t": "T044", "q": "gosswil", "style": "casual", "local": false}
+{"t": "T044", "q": "turbenthal goss", "style": "partial", "local": false}
+{"t": "T044", "q": "turbenthal goswil", "style": "typo", "local": false}
+{"t": "T044", "q": "haltestelle gosswil turbenthal", "style": "descriptive", "local": false}
+{"t": "T054", "q": "Naters, Bine", "style": "exact", "local": false}
+{"t": "T054", "q": "bine naters", "style": "casual", "local": false}
+{"t": "T054", "q": "naters bin", "style": "partial", "local": false}
+{"t": "T054", "q": "naters binne", "style": "typo", "local": false}
+{"t": "T054", "q": "haltestelle bine", "style": "descriptive", "local": true}
+{"t": "T064", "q": "Zürich, Paradeplatz", "style": "exact", "local": false}
+{"t": "T064", "q": "paradeplatz", "style": "casual", "local": false}
+{"t": "T064", "q": "zürich paradepl", "style": "partial", "local": false}
+{"t": "T064", "q": "zurich paradeplatz", "style": "typo", "local": false}
+{"t": "T064", "q": "paradeplatz tram stop", "style": "descriptive", "local": false}
+{"t": "T074", "q": "Zürich, Kinkelstrasse", "style": "exact", "local": false}
+{"t": "T074", "q": "kinkelstrasse", "style": "casual", "local": false}
+{"t": "T074", "q": "zürich kinkelstr", "style": "partial", "local": false}
+{"t": "T074", "q": "zurich kinkelstrasse", "style": "typo", "local": false}
+{"t": "T074", "q": "kinkelstrasse tram stop zurich", "style": "descriptive", "local": false}
+{"t": "T084", "q": "Bern, Stöckacker (Tram)", "style": "exact", "local": false}
+{"t": "T084", "q": "stöckacker tram bern", "style": "casual", "local": false}
+{"t": "T084", "q": "bern stöcka", "style": "partial", "local": false}
+{"t": "T084", "q": "bern stockacker tram", "style": "typo", "local": false}
+{"t": "T084", "q": "tramhaltestelle stöckacker bern", "style": "descriptive", "local": false}
+{"t": "T094", "q": "Basel, Hegenheimerstrasse", "style": "exact", "local": false}
+{"t": "T094", "q": "hegenheimerstr basel", "style": "casual", "local": false}
+{"t": "T094", "q": "basel hegenheim", "style": "partial", "local": false}
+{"t": "T094", "q": "basel hegenheimerstrase", "style": "typo", "local": false}
+{"t": "T094", "q": "hegenheimerstrasse tram stop basel", "style": "descriptive", "local": false}
+{"t": "T104", "q": "Cheseaux", "style": "exact", "local": false}
+{"t": "T104", "q": "cheseaux", "style": "casual", "local": false}
+{"t": "T104", "q": "chesea", "style": "partial", "local": false}
+{"t": "T104", "q": "chesaux", "style": "typo", "local": false}
+{"t": "T104", "q": "gare de cheseaux", "style": "descriptive", "local": false}
+{"t": "T114", "q": "La Conversion", "style": "exact", "local": false}
+{"t": "T114", "q": "la conversion", "style": "casual", "local": false}
+{"t": "T114", "q": "la conver", "style": "partial", "local": false}
+{"t": "T114", "q": "la converison", "style": "typo", "local": false}
+{"t": "T114", "q": "gare de la conversion", "style": "descriptive", "local": false}
+{"t": "T124", "q": "Céligny (lac)", "style": "exact", "local": false}
+{"t": "T124", "q": "céligny lac", "style": "casual", "local": false}
+{"t": "T124", "q": "lac célig", "style": "partial", "local": false}
+{"t": "T124", "q": "celigny lac", "style": "typo", "local": false}
+{"t": "T124", "q": "embarcadère de céligny", "style": "descriptive", "local": false}
+{"t": "T134", "q": "Valbella Stätz (Stätzertäli)", "style": "exact", "local": false}
+{"t": "T134", "q": "valbella stätz", "style": "casual", "local": false}
+{"t": "T134", "q": "valbella stä", "style": "partial", "local": false}
+{"t": "T134", "q": "valbella staetz", "style": "typo", "local": false}
+{"t": "T134", "q": "seilbahnstation valbella stätz", "style": "descriptive", "local": false}
+{"t": "T144", "q": "Genève", "style": "exact", "local": false}
+{"t": "T144", "q": "genève", "style": "casual", "local": false}
+{"t": "T144", "q": "gare genè", "style": "partial", "local": false}
+{"t": "T144", "q": "gare geneve", "style": "typo", "local": false}
+{"t": "T144", "q": "genève cornavin", "style": "alias", "local": false}
+{"t": "T154", "q": "Sion", "style": "exact", "local": false}
+{"t": "T154", "q": "sion gare", "style": "casual", "local": false}
+{"t": "T154", "q": "gare sio", "style": "partial", "local": false}
+{"t": "T154", "q": "sionn gare", "style": "typo", "local": false}
+{"t": "T154", "q": "sion train station", "style": "descriptive", "local": false}
+{"t": "T164", "q": "Yverdon-les-Bains", "style": "exact", "local": false}
+{"t": "T164", "q": "yverdon les bains", "style": "casual", "local": false}
+{"t": "T164", "q": "gare yver", "style": "partial", "local": false}
+{"t": "T164", "q": "yverdon les bans", "style": "typo", "local": false}
+{"t": "T164", "q": "yverdon", "style": "alias", "local": false}
+{"t": "T174", "q": "Frauenfeld", "style": "exact", "local": false}
+{"t": "T174", "q": "frauenfeld", "style": "casual", "local": false}
+{"t": "T174", "q": "bahnhof frauenf", "style": "partial", "local": false}
+{"t": "T174", "q": "frauenfled bahnhof", "style": "typo", "local": false}
+{"t": "T174", "q": "bahnhof frauenfeld", "style": "descriptive", "local": false}
+{"t": "T184", "q": "Wienacht-Tobel", "style": "exact", "local": false}
+{"t": "T184", "q": "wienacht tobel", "style": "casual", "local": false}
+{"t": "T184", "q": "wienacht tob", "style": "partial", "local": false}
+{"t": "T184", "q": "wienacht toble", "style": "typo", "local": false}
+{"t": "T184", "q": "wienacht tobel train station", "style": "descriptive", "local": false}
+{"t": "T194", "q": "Emmenbrücke Gleis 1", "style": "exact", "local": false}
+{"t": "T194", "q": "emmenbrücke 1", "style": "casual", "local": false}
+{"t": "T194", "q": "emmenbrucke gleis 1", "style": "typo", "local": false}
+{"t": "T194", "q": "emmenbrücke gl. 1", "style": "alias", "local": false}
+{"t": "T194", "q": "bahnhof emmenbrücke gleis 1", "style": "descriptive", "local": false}
+{"t": "T204", "q": "Renens VD voie 1", "style": "exact", "local": false}
+{"t": "T204", "q": "renens vd 1", "style": "casual", "local": false}
+{"t": "T204", "q": "renens vd voiee 1", "style": "typo", "local": false}
+{"t": "T204", "q": "renens vd quai 1", "style": "alias", "local": false}
+{"t": "T204", "q": "gare de renens vd voie 1", "style": "descriptive", "local": false}
+{"t": "T214", "q": "Zürich Oerlikon Gleis 8", "style": "exact", "local": false}
+{"t": "T214", "q": "zürich oerlikon 8", "style": "casual", "local": false}
+{"t": "T214", "q": "zurich oerlikon gleis 8", "style": "typo", "local": false}
+{"t": "T214", "q": "zürich oerlikon gl. 8", "style": "alias", "local": false}
+{"t": "T214", "q": "zürich oerlikon station platform 8", "style": "descriptive", "local": false}
+{"t": "T224", "q": "Pfäffikon SZ Gleis 7", "style": "exact", "local": false}
+{"t": "T224", "q": "pfäffikon sz 7", "style": "casual", "local": false}
+{"t": "T224", "q": "pfaffikon sz gleis 7", "style": "typo", "local": false}
+{"t": "T224", "q": "pfäffikon sz gl. 7", "style": "alias", "local": false}
+{"t": "T224", "q": "bahnhof pfäffikon sz gleis 7", "style": "descriptive", "local": false}
+{"t": "T234", "q": "Aletschbord 4, 3914 Belalp", "style": "exact", "local": false}
+{"t": "T234", "q": "aletschbord 4", "style": "casual", "local": false}
+{"t": "T234", "q": "aletschbord 4 bela", "style": "partial", "local": false}
+{"t": "T234", "q": "aletschbord 4 belap", "style": "typo", "local": false}
+{"t": "T234", "q": "adresse aletschbord 4 belalp", "style": "descriptive", "local": false}
+{"t": "T244", "q": "Dörfli Bächlen 14, 3753 Oey", "style": "exact", "local": false}
+{"t": "T244", "q": "dörfli bächlen 14", "style": "casual", "local": false}
+{"t": "T244", "q": "dörfli bächlen 14 375", "style": "partial", "local": false}
+{"t": "T244", "q": "dorfli bächlen 14 oey", "style": "typo", "local": false}
+{"t": "T244", "q": "adresse dörfli bächlen 14 oey", "style": "descriptive", "local": false}
+{"t": "T254", "q": "Felsenegg 20, 6300 Zugerberg", "style": "exact", "local": false}
+{"t": "T254", "q": "felsenegg 20", "style": "casual", "local": true}
+{"t": "T254", "q": "felsenegg 20 zugerb", "style": "partial", "local": false}
+{"t": "T254", "q": "felseneg 20 zugerberg", "style": "typo", "local": false}
+{"t": "T254", "q": "adresse felsenegg 20 zugerberg", "style": "descriptive", "local": false}
+{"t": "T264", "q": "Oeligass 94, 5063 Wölflinswil", "style": "exact", "local": false}
+{"t": "T264", "q": "oeligass 94", "style": "casual", "local": false}
+{"t": "T264", "q": "oeligass 94 wölfl", "style": "partial", "local": false}
+{"t": "T264", "q": "oeligass 94 wolflinswil", "style": "typo", "local": false}
+{"t": "T264", "q": "adresse oeligass 94 wölflinswil", "style": "descriptive", "local": false}
+{"t": "T274", "q": "Via Vals 5, 7165 Breil/Brigels", "style": "exact", "local": false}
+{"t": "T274", "q": "via vals 5", "style": "casual", "local": false}
+{"t": "T274", "q": "via vals 5 brige", "style": "partial", "local": false}
+{"t": "T274", "q": "via vals 5 briegels", "style": "typo", "local": false}
+{"t": "T274", "q": "via vals 5 brigels", "style": "alias", "local": false}
+{"t": "T284", "q": "Voa da Solis 63, 7082 Vaz/Obervaz", "style": "exact", "local": false}
+{"t": "T284", "q": "voa da solis 63", "style": "casual", "local": false}
+{"t": "T284", "q": "voa da solis 63 oberv", "style": "partial", "local": false}
+{"t": "T284", "q": "voa da sollis 63 obervaz", "style": "typo", "local": false}
+{"t": "T284", "q": "voa da solis 63 obervaz", "style": "alias", "local": false}
+{"t": "T294", "q": "Post", "style": "exact", "local": true}
+{"t": "T294", "q": "lengnau be post", "style": "casual", "local": false}
+{"t": "T294", "q": "lengnau be pos", "style": "partial", "local": false}
+{"t": "T294", "q": "lengnau be psot", "style": "typo", "local": false}
+{"t": "T294", "q": "post office lengnau be", "style": "descriptive", "local": false}
+{"t": "T304", "q": "Medizinisches Forschungszentrum", "style": "exact", "local": true}
+{"t": "T304", "q": "forschungszentrum st gallen", "style": "casual", "local": false}
+{"t": "T304", "q": "st gallen medizinisches forsch", "style": "partial", "local": false}
+{"t": "T304", "q": "medizinisches forschungszetrum st gallen", "style": "typo", "local": false}
+{"t": "T304", "q": "medical research center st gallen", "style": "descriptive", "local": false}
+{"t": "T314", "q": "Jugendhaus Gaswärch", "style": "exact", "local": false}
+{"t": "T314", "q": "gaswärch glarus", "style": "casual", "local": false}
+{"t": "T314", "q": "jugendhaus gasw", "style": "partial", "local": false}
+{"t": "T314", "q": "gaswarch glarus", "style": "typo", "local": false}
+{"t": "T314", "q": "jugendtreff gaswärch glarus", "style": "descriptive", "local": false}
+{"t": "T324", "q": "Volg", "style": "exact", "local": true}
+{"t": "T324", "q": "volg schneisingen", "style": "casual", "local": false}
+{"t": "T324", "q": "volg schneis", "style": "partial", "local": false}
+{"t": "T324", "q": "volg schneisigen", "style": "typo", "local": false}
+{"t": "T324", "q": "volg dorfstrasse 9 schneisingen", "style": "descriptive", "local": false}
+{"t": "T334", "q": "Altersheim Ruttigen", "style": "exact", "local": false}
+{"t": "T334", "q": "ruttigen olten", "style": "casual", "local": false}
+{"t": "T334", "q": "altersheim rutti", "style": "partial", "local": false}
+{"t": "T334", "q": "altersheim ruttign olten", "style": "typo", "local": false}
+{"t": "T334", "q": "ruttigen retirement home olten", "style": "descriptive", "local": false}
+{"t": "T344", "q": "Denner", "style": "exact", "local": true}
+{"t": "T344", "q": "denner aarwangen", "style": "casual", "local": false}
+{"t": "T344", "q": "denner aarw", "style": "partial", "local": false}
+{"t": "T344", "q": "denner aarwagen", "style": "typo", "local": false}
+{"t": "T344", "q": "denner langenthalstrasse 21 aarwangen", "style": "descriptive", "local": false}
+{"t": "T354", "q": "post office", "style": "exact", "local": true}
+{"t": "T354", "q": "post", "style": "casual", "local": true}
+{"t": "T354", "q": "postfil", "style": "partial", "local": true}
+{"t": "T354", "q": "post ofice", "style": "typo", "local": true}
+{"t": "T354", "q": "nächste postfiliale", "style": "descriptive", "local": true}
+{"t": "T364", "q": "dentist", "style": "exact", "local": true}
+{"t": "T364", "q": "zahnarzt", "style": "casual", "local": true}
+{"t": "T364", "q": "zahnar", "style": "partial", "local": true}
+{"t": "T364", "q": "zahnarztpraxs", "style": "typo", "local": true}
+{"t": "T364", "q": "dentist near me", "style": "descriptive", "local": true}
+{"t": "T374", "q": "hospital", "style": "exact", "local": true}
+{"t": "T374", "q": "spital", "style": "casual", "local": true}
+{"t": "T374", "q": "krankenh", "style": "partial", "local": true}
+{"t": "T374", "q": "spittal", "style": "typo", "local": true}
+{"t": "T374", "q": "nächstes spital", "style": "descriptive", "local": true}
+{"t": "T384", "q": "police station", "style": "exact", "local": true}
+{"t": "T384", "q": "polizeiposten", "style": "casual", "local": true}
+{"t": "T384", "q": "polizeip", "style": "partial", "local": true}
+{"t": "T384", "q": "polizeiposen", "style": "typo", "local": true}
+{"t": "T384", "q": "nearest police station", "style": "descriptive", "local": true}
+{"t": "T394", "q": "social services", "style": "exact", "local": true}
+{"t": "T394", "q": "sozialamt", "style": "casual", "local": true}
+{"t": "T394", "q": "sozialber", "style": "partial", "local": true}
+{"t": "T394", "q": "sozialdinst", "style": "typo", "local": true}
+{"t": "T394", "q": "soziale beratung in der nähe", "style": "descriptive", "local": true}
+{"t": "T404", "q": "Valbella", "style": "exact", "local": false}
+{"t": "T404", "q": "valbella", "style": "casual", "local": false}
+{"t": "T404", "q": "valbel", "style": "partial", "local": false}
+{"t": "T404", "q": "valbela", "style": "typo", "local": false}
+{"t": "T404", "q": "valbella schweiz", "style": "descriptive", "local": false}
+{"t": "T414", "q": "Flawil", "style": "exact", "local": false}
+{"t": "T414", "q": "flawil", "style": "casual", "local": false}
+{"t": "T414", "q": "flawi", "style": "partial", "local": false}
+{"t": "T414", "q": "flawill", "style": "typo", "local": false}
+{"t": "T414", "q": "flawil st gallen", "style": "descriptive", "local": false}
+{"t": "T424", "q": "7017", "style": "exact", "local": false}
+{"t": "T424", "q": "7017 flims", "style": "casual", "local": false}
+{"t": "T424", "q": "7017 fli", "style": "partial", "local": false}
+{"t": "T424", "q": "70177", "style": "typo", "local": false}
+{"t": "T424", "q": "plz 7017", "style": "descriptive", "local": false}
+{"t": "T005", "q": "Oberwangen TG, Sonnenhof", "style": "exact", "local": false}
+{"t": "T005", "q": "sonnenhof oberwangen", "style": "casual", "local": false}
+{"t": "T005", "q": "oberwangen sonnenh", "style": "partial", "local": false}
+{"t": "T005", "q": "oberwangen sonenhof", "style": "typo", "local": false}
+{"t": "T005", "q": "bushaltestelle sonnenhof oberwangen", "style": "descriptive", "local": false}
+{"t": "T015", "q": "Vattiz, vitg", "style": "exact", "local": false}
+{"t": "T015", "q": "vattiz vitg", "style": "casual", "local": false}
+{"t": "T015", "q": "vitg vat", "style": "partial", "local": false}
+{"t": "T015", "q": "vatiz vitg", "style": "typo", "local": false}
+{"t": "T015", "q": "bus stop vattiz vitg", "style": "descriptive", "local": false}
+{"t": "T025", "q": "Lausanne, Tour Haldimand-Lac", "style": "exact", "local": false}
+{"t": "T025", "q": "tour haldimand lac lausanne", "style": "casual", "local": false}
+{"t": "T025", "q": "lausanne tour hald", "style": "partial", "local": false}
+{"t": "T025", "q": "lausanne tour haldimnad lac", "style": "typo", "local": false}
+{"t": "T025", "q": "arrêt tour haldimand lac", "style": "descriptive", "local": false}
+{"t": "T035", "q": "Niederrohrdorf, Vogelrüti", "style": "exact", "local": false}
+{"t": "T035", "q": "vogelrüti niederrohrdorf", "style": "casual", "local": false}
+{"t": "T035", "q": "niederrohrdorf vogelr", "style": "partial", "local": false}
+{"t": "T035", "q": "niederrohrdorf vogelrueti", "style": "typo", "local": false}
+{"t": "T035", "q": "haltestelle vogelrüti niederrohrdorf", "style": "descriptive", "local": false}
+{"t": "T045", "q": "Kandersteg, Talstat. Oeschinen", "style": "exact", "local": false}
+{"t": "T045", "q": "kandersteg talstat oeschinen", "style": "casual", "local": false}
+{"t": "T045", "q": "kandersteg talstation oesch", "style": "partial", "local": false}
+{"t": "T045", "q": "kandersteg talstation oeschienn", "style": "typo", "local": false}
+{"t": "T045", "q": "bus stop oeschinen valley station kandersteg", "style": "descriptive", "local": false}
+{"t": "T055", "q": "Fenil-sur-Corsier, vieille rte", "style": "exact", "local": false}
+{"t": "T055", "q": "vieille rte fenil", "style": "casual", "local": false}
+{"t": "T055", "q": "fenil sur corsier vieil", "style": "partial", "local": false}
+{"t": "T055", "q": "fenil sur corsier vieile rte", "style": "typo", "local": false}
+{"t": "T055", "q": "arrêt vieille route fenil sur corsier", "style": "descriptive", "local": false}
+{"t": "T065", "q": "Kloten Balsberg, Bahnhof", "style": "exact", "local": false}
+{"t": "T065", "q": "kloten balsberg", "style": "casual", "local": false}
+{"t": "T065", "q": "kloten balsb", "style": "partial", "local": false}
+{"t": "T065", "q": "kloten baslberg", "style": "typo", "local": false}
+{"t": "T065", "q": "tram stop kloten balsberg", "style": "descriptive", "local": false}
+{"t": "T075", "q": "Muttenz, Rothausstrasse", "style": "exact", "local": false}
+{"t": "T075", "q": "rothausstrasse muttenz", "style": "casual", "local": false}
+{"t": "T075", "q": "muttenz rothausstr", "style": "partial", "local": false}
+{"t": "T075", "q": "muttenz rothausstrase", "style": "typo", "local": false}
+{"t": "T075", "q": "tramhaltestelle rothausstrasse muttenz", "style": "descriptive", "local": false}
+{"t": "T085", "q": "Zürich, Aargauerstrasse", "style": "exact", "local": false}
+{"t": "T085", "q": "aargauerstrasse zürich", "style": "casual", "local": false}
+{"t": "T085", "q": "zürich aargauerstr", "style": "partial", "local": false}
+{"t": "T085", "q": "zurich aargauerstrasse", "style": "typo", "local": false}
+{"t": "T085", "q": "tram stop aargauerstrasse zurich", "style": "descriptive", "local": false}
+{"t": "T095", "q": "Lausanne, Port-Franc", "style": "exact", "local": false}
+{"t": "T095", "q": "port franc lausanne", "style": "casual", "local": false}
+{"t": "T095", "q": "lausanne port fra", "style": "partial", "local": false}
+{"t": "T095", "q": "lausanne port frnac", "style": "typo", "local": false}
+{"t": "T095", "q": "arrêt de tram port franc lausanne", "style": "descriptive", "local": false}
+{"t": "T105", "q": "Blankenburg", "style": "exact", "local": false}
+{"t": "T105", "q": "blankenburg bahnhof", "style": "casual", "local": false}
+{"t": "T105", "q": "blankenb", "style": "partial", "local": false}
+{"t": "T105", "q": "blankeburg", "style": "typo", "local": false}
+{"t": "T105", "q": "blankenburg train station", "style": "descriptive", "local": false}
+{"t": "T115", "q": "Aarwangen", "style": "exact", "local": false}
+{"t": "T115", "q": "aarwang", "style": "partial", "local": false}
+{"t": "T115", "q": "arwangen", "style": "typo", "local": false}
+{"t": "T115", "q": "Aarwangen Bhf", "style": "alias", "local": false}
+{"t": "T115", "q": "aarwangen train station", "style": "descriptive", "local": false}
+{"t": "T125", "q": "Rheinfall Schlössli Wörth", "style": "exact", "local": false}
+{"t": "T125", "q": "schlössli wörth", "style": "casual", "local": false}
+{"t": "T125", "q": "rheinfall schlössli wör", "style": "partial", "local": false}
+{"t": "T125", "q": "rheinfall schloessli wörth", "style": "typo", "local": false}
+{"t": "T125", "q": "boat landing schlössli wörth", "style": "descriptive", "local": false}
+{"t": "T135", "q": "Handegg", "style": "exact", "local": false}
+{"t": "T135", "q": "luftseilbahn handegg", "style": "casual", "local": false}
+{"t": "T135", "q": "hande", "style": "partial", "local": false}
+{"t": "T135", "q": "handeg", "style": "typo", "local": false}
+{"t": "T135", "q": "handegg cable car station", "style": "descriptive", "local": false}
+{"t": "T145", "q": "Lausanne", "style": "exact", "local": false}
+{"t": "T145", "q": "lausanne gare", "style": "casual", "local": false}
+{"t": "T145", "q": "gare de lausa", "style": "partial", "local": false}
+{"t": "T145", "q": "lausane gare", "style": "typo", "local": false}
+{"t": "T145", "q": "lausanne main train station", "style": "descriptive", "local": false}
+{"t": "T155", "q": "Neuchâtel", "style": "exact", "local": false}
+{"t": "T155", "q": "gare neuch", "style": "partial", "local": false}
+{"t": "T155", "q": "neuchatel gare", "style": "typo", "local": false}
+{"t": "T155", "q": "Neuchâtel CFF", "style": "alias", "local": false}
+{"t": "T155", "q": "neuchâtel train station", "style": "descriptive", "local": false}
+{"t": "T165", "q": "Baden", "style": "exact", "local": false}
+{"t": "T165", "q": "baden bahn", "style": "partial", "local": false}
+{"t": "T165", "q": "bahnhof bdaen", "style": "typo", "local": false}
+{"t": "T165", "q": "Baden Bhf", "style": "alias", "local": false}
+{"t": "T165", "q": "baden train station", "style": "descriptive", "local": false}
+{"t": "T175", "q": "Chigny", "style": "exact", "local": false}
+{"t": "T175", "q": "chigny gare", "style": "casual", "local": false}
+{"t": "T175", "q": "gare de chig", "style": "partial", "local": false}
+{"t": "T175", "q": "gare chingy", "style": "typo", "local": false}
+{"t": "T175", "q": "chigny train station", "style": "descriptive", "local": false}
+{"t": "T185", "q": "Forch, Gleis 4", "style": "exact", "local": false}
+{"t": "T185", "q": "forch gleis 4", "style": "casual", "local": false}
+{"t": "T185", "q": "Forch Gl. 4", "style": "alias", "local": false}
+{"t": "T185", "q": "forch 4 glei", "style": "partial", "local": false}
+{"t": "T185", "q": "forch station platform 4", "style": "descriptive", "local": false}
+{"t": "T195", "q": "Olten, Gleis 1", "style": "exact", "local": false}
+{"t": "T195", "q": "olten gleis 1", "style": "casual", "local": false}
+{"t": "T195", "q": "Olten Gl. 1", "style": "alias", "local": false}
+{"t": "T195", "q": "olten 1 glei", "style": "partial", "local": false}
+{"t": "T195", "q": "olten train station platform 1", "style": "descriptive", "local": false}
+{"t": "T205", "q": "Basel, Aeschenplatz, Kante A", "style": "exact", "local": false}
+{"t": "T205", "q": "aeschenplatz kante a", "style": "casual", "local": false}
+{"t": "T205", "q": "Basel Aeschenpl. Kante A", "style": "alias", "local": false}
+{"t": "T205", "q": "aeschenplatz a bas", "style": "partial", "local": false}
+{"t": "T205", "q": "basel aeschenplatz platform a", "style": "descriptive", "local": false}
+{"t": "T215", "q": "Bern, Hirschengraben, Kante A", "style": "exact", "local": false}
+{"t": "T215", "q": "hirschengraben kante a bern", "style": "casual", "local": false}
+{"t": "T215", "q": "Berne Hirschengraben quai A", "style": "alias", "local": false}
+{"t": "T215", "q": "hirschengraben a ber", "style": "partial", "local": false}
+{"t": "T215", "q": "bern hirschengraben platform a", "style": "descriptive", "local": false}
+{"t": "T225", "q": "Chemin de la Bessonnette 9", "style": "exact", "local": false}
+{"t": "T225", "q": "chêne bougeries chemin de la bessonnette 9", "style": "casual", "local": false}
+{"t": "T225", "q": "chemin de la bessonnette 9 chêne-boug", "style": "partial", "local": false}
+{"t": "T225", "q": "chemin de la bessonnette 9 chene-bougeries", "style": "typo", "local": false}
+{"t": "T225", "q": "ch. de la bessonnette 9 1224", "style": "alias", "local": false}
+{"t": "T235", "q": "Eisenbahnstrasse 8", "style": "exact", "local": true}
+{"t": "T235", "q": "langenthal eisenbahnstrasse 8", "style": "casual", "local": false}
+{"t": "T235", "q": "eisenbahnstrasse 8 langen", "style": "partial", "local": false}
+{"t": "T235", "q": "eisenbahnstrase 8 langenthal", "style": "typo", "local": false}
+{"t": "T235", "q": "eisenbahnstr. 8 4900", "style": "alias", "local": false}
+{"t": "T245", "q": "Rue des Artisans 121", "style": "exact", "local": true}
+{"t": "T245", "q": "vuadens rue des artisans 121", "style": "casual", "local": false}
+{"t": "T245", "q": "rue des artisans 121 vuad", "style": "partial", "local": false}
+{"t": "T245", "q": "rue des artissans 121 vuadens", "style": "typo", "local": false}
+{"t": "T245", "q": "121 rue des artisans 1628 vuadens", "style": "descriptive", "local": false}
+{"t": "T255", "q": "Hubstrasse 24", "style": "exact", "local": true}
+{"t": "T255", "q": "hubstrasse 24 wil", "style": "casual", "local": false}
+{"t": "T255", "q": "hubstrasse 24 will sg", "style": "typo", "local": false}
+{"t": "T255", "q": "hubstr. 24 9500", "style": "alias", "local": false}
+{"t": "T255", "q": "hubstrasse 24 9500 wil sg", "style": "descriptive", "local": false}
+{"t": "T265", "q": "Herweg 1", "style": "exact", "local": true}
+{"t": "T265", "q": "männedorf herweg 1", "style": "casual", "local": false}
+{"t": "T265", "q": "herweg 1 männe", "style": "partial", "local": false}
+{"t": "T265", "q": "herweg 1 maennedorf", "style": "typo", "local": false}
+{"t": "T265", "q": "8708 männedorf herweg 1", "style": "descriptive", "local": false}
+{"t": "T275", "q": "Senda Diavolezza 74", "style": "exact", "local": false}
+{"t": "T275", "q": "senda diavolezza 74 7504", "style": "casual", "local": false}
+{"t": "T275", "q": "senda diavolezza 74 pontre", "style": "partial", "local": false}
+{"t": "T275", "q": "senda diavoleza 74 pontresina", "style": "typo", "local": false}
+{"t": "T275", "q": "74 senda diavolezza pontresina", "style": "descriptive", "local": false}
+{"t": "T285", "q": "Apotheke zur Mühlebrücke Fernand Jolissaint", "style": "exact", "local": false}
+{"t": "T285", "q": "apotheke mühlebrücke biel", "style": "casual", "local": false}
+{"t": "T285", "q": "biel apotheke mühlebr", "style": "partial", "local": false}
+{"t": "T285", "q": "apotheke muehlebruecke biel", "style": "typo", "local": false}
+{"t": "T285", "q": "pharmacy mühlebrücke bienne", "style": "descriptive", "local": false}
+{"t": "T295", "q": "Gesundheitszentrum für das Alter Bullinger-Hardau", "style": "exact", "local": false}
+{"t": "T295", "q": "bullinger hardau gesundheitszentrum", "style": "casual", "local": false}
+{"t": "T295", "q": "zürich bullinger har", "style": "partial", "local": false}
+{"t": "T295", "q": "gesundheitszentrum bullinger hardau zurich", "style": "typo", "local": false}
+{"t": "T295", "q": "alterszentrum bullinger hardau zürich", "style": "descriptive", "local": false}
+{"t": "T305", "q": "Elim Open Doors", "style": "exact", "local": false}
+{"t": "T305", "q": "elim open doors basel", "style": "casual", "local": false}
+{"t": "T305", "q": "basel elim open doo", "style": "partial", "local": false}
+{"t": "T305", "q": "elim open dosrs", "style": "typo", "local": false}
+{"t": "T305", "q": "elim open doors claragraben", "style": "descriptive", "local": false}
+{"t": "T315", "q": "Gemeindeverwaltung Urnäsch", "style": "exact", "local": false}
+{"t": "T315", "q": "gemeinde urnäsch", "style": "casual", "local": false}
+{"t": "T315", "q": "gemeindeverwaltung urn", "style": "partial", "local": false}
+{"t": "T315", "q": "gemeindeverwaltung urnasch", "style": "typo", "local": false}
+{"t": "T315", "q": "urnäsch gemeindeverwaltung dorfplatz", "style": "descriptive", "local": false}
+{"t": "T325", "q": "Coop", "style": "exact", "local": true}
+{"t": "T325", "q": "coop reichenburg", "style": "casual", "local": false}
+{"t": "T325", "q": "coop reichenbu", "style": "partial", "local": false}
+{"t": "T325", "q": "coop reicheburg", "style": "typo", "local": false}
+{"t": "T325", "q": "coop kantonsstrasse 60 reichenburg", "style": "descriptive", "local": false}
+{"t": "T335", "q": "Résidence les Pervenches", "style": "exact", "local": false}
+{"t": "T335", "q": "les pervenches", "style": "casual", "local": true}
+{"t": "T335", "q": "carouge résidence les perv", "style": "partial", "local": false}
+{"t": "T335", "q": "residence les pervenches carouge", "style": "typo", "local": false}
+{"t": "T335", "q": "résidence les pervenches rue jacques-grosselin", "style": "descriptive", "local": false}
+{"t": "T345", "q": "playground", "style": "exact", "local": true}
+{"t": "T345", "q": "kinderspielplatz", "style": "casual", "local": true}
+{"t": "T345", "q": "spielpla", "style": "partial", "local": true}
+{"t": "T345", "q": "spielplaz", "style": "typo", "local": true}
+{"t": "T345", "q": "spielplatz in der nähe", "style": "descriptive", "local": true}
+{"t": "T355", "q": "cash machine", "style": "exact", "local": true}
+{"t": "T355", "q": "cashpoint", "style": "casual", "local": true}
+{"t": "T355", "q": "bankoma", "style": "partial", "local": true}
+{"t": "T355", "q": "ATM", "style": "alias", "local": true}
+{"t": "T355", "q": "nächster bancomat", "style": "descriptive", "local": true}
+{"t": "T365", "q": "supermarket", "style": "exact", "local": true}
+{"t": "T365", "q": "lebensmittelladen", "style": "casual", "local": true}
+{"t": "T365", "q": "supermar", "style": "partial", "local": true}
+{"t": "T365", "q": "supermakt", "style": "typo", "local": true}
+{"t": "T365", "q": "nächster supermarkt", "style": "descriptive", "local": true}
+{"t": "T375", "q": "drinking water fountain", "style": "exact", "local": true}
+{"t": "T375", "q": "trinkbrunnen", "style": "casual", "local": true}
+{"t": "T375", "q": "trinkwass", "style": "partial", "local": true}
+{"t": "T375", "q": "trinkbrunen", "style": "typo", "local": true}
+{"t": "T375", "q": "drinking water near me", "style": "descriptive", "local": true}
+{"t": "T385", "q": "cash machine", "style": "exact", "local": true}
+{"t": "T385", "q": "geldautomat", "style": "casual", "local": true}
+{"t": "T385", "q": "bancom", "style": "partial", "local": true}
+{"t": "T385", "q": "ATM", "style": "alias", "local": true}
+{"t": "T385", "q": "bancomat in der nähe", "style": "descriptive", "local": true}
+{"t": "T395", "q": "Portalban", "style": "exact", "local": false}
+{"t": "T395", "q": "portalban suisse", "style": "casual", "local": false}
+{"t": "T395", "q": "portalb", "style": "partial", "local": false}
+{"t": "T395", "q": "portalabn", "style": "typo", "local": false}
+{"t": "T395", "q": "village de portalban", "style": "descriptive", "local": false}
+{"t": "T405", "q": "Walkringen", "style": "exact", "local": false}
+{"t": "T405", "q": "walkringen bern", "style": "casual", "local": false}
+{"t": "T405", "q": "walkrin", "style": "partial", "local": false}
+{"t": "T405", "q": "walkrigen", "style": "typo", "local": false}
+{"t": "T405", "q": "dorf walkringen", "style": "descriptive", "local": false}
+{"t": "T415", "q": "7543", "style": "exact", "local": false}
+{"t": "T415", "q": "7543 schweiz", "style": "casual", "local": false}
+{"t": "T415", "q": "754", "style": "partial", "local": false}
+{"t": "T415", "q": "plz 7543", "style": "alias", "local": false}
+{"t": "T415", "q": "postcode 7543", "style": "descriptive", "local": false}
+{"t": "T006", "q": "Brunnen, Schiller", "style": "exact", "local": false}
+{"t": "T006", "q": "schiller brunnen", "style": "casual", "local": false}
+{"t": "T006", "q": "brunnen schil", "style": "partial", "local": false}
+{"t": "T006", "q": "brunen schiller", "style": "typo", "local": false}
+{"t": "T006", "q": "Bushaltestelle Schiller Brunnen", "style": "descriptive", "local": false}
+{"t": "T016", "q": "Villigen, PSI Ost", "style": "exact", "local": false}
+{"t": "T016", "q": "psi ost", "style": "casual", "local": false}
+{"t": "T016", "q": "psi ost vill", "style": "partial", "local": false}
+{"t": "T016", "q": "viligen psi ost", "style": "typo", "local": false}
+{"t": "T016", "q": "PSI Ost bus stop Villigen", "style": "descriptive", "local": false}
+{"t": "T026", "q": "Züberwangen, Weieren", "style": "exact", "local": false}
+{"t": "T026", "q": "weieren züberwangen", "style": "casual", "local": false}
+{"t": "T026", "q": "züberwangen wei", "style": "partial", "local": false}
+{"t": "T026", "q": "zuberwangen weieren", "style": "typo", "local": false}
+{"t": "T026", "q": "Bushaltestelle Weieren Züberwangen", "style": "descriptive", "local": false}
+{"t": "T036", "q": "Rorschach, Fuchsschwanz", "style": "exact", "local": false}
+{"t": "T036", "q": "fuchsschwanz rorschach", "style": "casual", "local": false}
+{"t": "T036", "q": "rorschach fuchssch", "style": "partial", "local": false}
+{"t": "T036", "q": "rorschach fuchschwanz", "style": "typo", "local": false}
+{"t": "T036", "q": "Fuchsschwanz bus stop Rorschach", "style": "descriptive", "local": false}
+{"t": "T046", "q": "Ittigen, Eyfeld", "style": "exact", "local": false}
+{"t": "T046", "q": "eyfeld ittigen", "style": "casual", "local": false}
+{"t": "T046", "q": "ittigen eyf", "style": "partial", "local": false}
+{"t": "T046", "q": "itigen eyfeld", "style": "typo", "local": false}
+{"t": "T046", "q": "Bushaltestelle Eyfeld Ittigen", "style": "descriptive", "local": false}
+{"t": "T056", "q": "Münchenstein, Loogstrasse", "style": "exact", "local": false}
+{"t": "T056", "q": "loogstrasse münchenstein", "style": "casual", "local": false}
+{"t": "T056", "q": "münchenstein loogstr", "style": "partial", "local": false}
+{"t": "T056", "q": "munchenstein loogstrasse", "style": "typo", "local": false}
+{"t": "T056", "q": "Loogstrasse tram stop Münchenstein", "style": "descriptive", "local": false}
+{"t": "T066", "q": "Pratteln, Bahnhofstrasse", "style": "exact", "local": false}
+{"t": "T066", "q": "bahnhofstrasse", "style": "casual", "local": true}
+{"t": "T066", "q": "pratteln bahnhofstr", "style": "partial", "local": false}
+{"t": "T066", "q": "prateln bahnhofstrasse", "style": "typo", "local": false}
+{"t": "T066", "q": "Tramhaltestelle Bahnhofstrasse Pratteln", "style": "descriptive", "local": false}
+{"t": "T076", "q": "Confignon, croisée", "style": "exact", "local": false}
+{"t": "T076", "q": "croisée confignon", "style": "casual", "local": false}
+{"t": "T076", "q": "confignon croi", "style": "partial", "local": false}
+{"t": "T076", "q": "confignon croisee", "style": "typo", "local": false}
+{"t": "T076", "q": "arrêt de tram croisée confignon", "style": "descriptive", "local": false}
+{"t": "T086", "q": "Zürich, Fellenbergstrasse", "style": "exact", "local": false}
+{"t": "T086", "q": "fellenbergstrasse zürich", "style": "casual", "local": false}
+{"t": "T086", "q": "zürich fellenbergstr", "style": "partial", "local": false}
+{"t": "T086", "q": "zurich fellenbergstrasse", "style": "typo", "local": false}
+{"t": "T086", "q": "Fellenbergstrasse tram stop Zurich", "style": "descriptive", "local": false}
+{"t": "T096", "q": "Meiringen", "style": "exact", "local": false}
+{"t": "T096", "q": "meiringen", "style": "casual", "local": false}
+{"t": "T096", "q": "bahnhof meiri", "style": "partial", "local": false}
+{"t": "T096", "q": "meirigen bahnhof", "style": "typo", "local": false}
+{"t": "T096", "q": "Meiringen train station", "style": "descriptive", "local": false}
+{"t": "T106", "q": "Château-d'Hauteville", "style": "exact", "local": false}
+{"t": "T106", "q": "château d hauteville", "style": "casual", "local": false}
+{"t": "T106", "q": "château d haut", "style": "partial", "local": false}
+{"t": "T106", "q": "Chateau-d'Hauteville", "style": "typo", "local": false}
+{"t": "T106", "q": "gare de Château-d'Hauteville", "style": "descriptive", "local": false}
+{"t": "T116", "q": "Samstagern", "style": "exact", "local": false}
+{"t": "T116", "q": "samstagern", "style": "casual", "local": false}
+{"t": "T116", "q": "bahnhof samstag", "style": "partial", "local": false}
+{"t": "T116", "q": "samstagen bahnhof", "style": "typo", "local": false}
+{"t": "T116", "q": "Samstagern train station", "style": "descriptive", "local": false}
+{"t": "T126", "q": "Küsnacht ZH Heslibach", "style": "exact", "local": false}
+{"t": "T126", "q": "heslibach küsnacht", "style": "casual", "local": false}
+{"t": "T126", "q": "küsnacht hesli", "style": "partial", "local": false}
+{"t": "T126", "q": "kusnacht zh heslibach", "style": "typo", "local": false}
+{"t": "T126", "q": "Schiffstation Küsnacht Heslibach", "style": "descriptive", "local": false}
+{"t": "T136", "q": "Sigeroula (station interméd.)", "style": "exact", "local": false}
+{"t": "T136", "q": "sigeroula", "style": "casual", "local": false}
+{"t": "T136", "q": "télécabine siger", "style": "partial", "local": false}
+{"t": "T136", "q": "sigerola", "style": "typo", "local": false}
+{"t": "T136", "q": "station intermédiaire de Sigeroula", "style": "descriptive", "local": false}
+{"t": "T146", "q": "Luzern", "style": "exact", "local": false}
+{"t": "T146", "q": "luzern bahnhof", "style": "casual", "local": false}
+{"t": "T146", "q": "bahnhof luz", "style": "partial", "local": false}
+{"t": "T146", "q": "Lucerne station", "style": "alias", "local": false}
+{"t": "T146", "q": "Luzern train station", "style": "descriptive", "local": false}
+{"t": "T156", "q": "Schaffhausen", "style": "exact", "local": false}
+{"t": "T156", "q": "bahnhof schaff", "style": "partial", "local": false}
+{"t": "T156", "q": "schafhausen bahnhof", "style": "typo", "local": false}
+{"t": "T156", "q": "Schaffhausen Bhf", "style": "alias", "local": false}
+{"t": "T156", "q": "Schaffhausen train station", "style": "descriptive", "local": false}
+{"t": "T166", "q": "Burgdorf", "style": "exact", "local": false}
+{"t": "T166", "q": "burgdorf bahnhof", "style": "casual", "local": false}
+{"t": "T166", "q": "bahnhof burgd", "style": "partial", "local": false}
+{"t": "T166", "q": "burgdrof bahnhof", "style": "typo", "local": false}
+{"t": "T166", "q": "Burgdorf train station", "style": "descriptive", "local": false}
+{"t": "T176", "q": "Gasel", "style": "exact", "local": false}
+{"t": "T176", "q": "gasel", "style": "casual", "local": false}
+{"t": "T176", "q": "bahnhof gas", "style": "partial", "local": false}
+{"t": "T176", "q": "gassel bahnhof", "style": "typo", "local": false}
+{"t": "T176", "q": "Gasel train station", "style": "descriptive", "local": false}
+{"t": "T186", "q": "Jestetten Gleis 1", "style": "exact", "local": false}
+{"t": "T186", "q": "jestetten 1", "style": "casual", "local": false}
+{"t": "T186", "q": "jesteten gleis 1", "style": "typo", "local": false}
+{"t": "T186", "q": "Jestetten Gl. 1", "style": "alias", "local": false}
+{"t": "T186", "q": "Jestetten station platform 1", "style": "descriptive", "local": false}
+{"t": "T196", "q": "Brig Bahnhofplatz Gleis 14", "style": "exact", "local": false}
+{"t": "T196", "q": "brig bahnhofplatz 14", "style": "casual", "local": false}
+{"t": "T196", "q": "brig bahnofplatz gleis 14", "style": "typo", "local": false}
+{"t": "T196", "q": "Brig Bahnhofplatz Gl. 14", "style": "alias", "local": false}
+{"t": "T196", "q": "Brig Bahnhofplatz platform 14", "style": "descriptive", "local": false}
+{"t": "T206", "q": "Winterthur Grüze Gleis 5", "style": "exact", "local": false}
+{"t": "T206", "q": "winterthur grüze 5", "style": "casual", "local": false}
+{"t": "T206", "q": "winterthur gruze gleis 5", "style": "typo", "local": false}
+{"t": "T206", "q": "Winterthur Grüze Gl. 5", "style": "alias", "local": false}
+{"t": "T206", "q": "Winterthur Grüze station platform 5", "style": "descriptive", "local": false}
+{"t": "T216", "q": "Vernier, Etang Casa-Bamba H", "style": "exact", "local": false}
+{"t": "T216", "q": "vernier etang casa bamba h", "style": "casual", "local": false}
+{"t": "T216", "q": "vernier etang casa bama quai h", "style": "typo", "local": false}
+{"t": "T216", "q": "Vernier Étang Casa-Bamba quai H", "style": "alias", "local": false}
+{"t": "T216", "q": "arrêt Vernier Etang Casa-Bamba quai H", "style": "descriptive", "local": false}
+{"t": "T226", "q": "Chemin du Sonalon d'en Haut 46", "style": "exact", "local": false}
+{"t": "T226", "q": "chemin du sonalon d'en haut 46 verbier", "style": "casual", "local": false}
+{"t": "T226", "q": "chemin du sonalon d'en haut 46 ver", "style": "partial", "local": false}
+{"t": "T226", "q": "chemin du sonnalon d'en haut 46 verbier", "style": "typo", "local": false}
+{"t": "T226", "q": "ch. du sonalon d'en haut 46 1936", "style": "alias", "local": false}
+{"t": "T236", "q": "Hauptstrasse 64", "style": "exact", "local": true}
+{"t": "T236", "q": "hauptstrasse 64 1715", "style": "casual", "local": false}
+{"t": "T236", "q": "hauptstrasse 64 alters", "style": "partial", "local": false}
+{"t": "T236", "q": "haupstrasse 64 alterswil", "style": "typo", "local": false}
+{"t": "T236", "q": "hauptstr. 64 alterswil fr", "style": "alias", "local": false}
+{"t": "T246", "q": "Fläscherstrasse 12", "style": "exact", "local": false}
+{"t": "T246", "q": "fläscherstrasse 12 7310", "style": "casual", "local": false}
+{"t": "T246", "q": "fläscherstrasse 12 bad rag", "style": "partial", "local": false}
+{"t": "T246", "q": "flascherstrasse 12 bad ragaz", "style": "typo", "local": false}
+{"t": "T246", "q": "fläscherstr. 12 bad ragaz", "style": "alias", "local": false}
+{"t": "T256", "q": "Kirchweg 1", "style": "exact", "local": true}
+{"t": "T256", "q": "kirchweg 1 4614", "style": "casual", "local": false}
+{"t": "T256", "q": "kirchweg 1 hägen", "style": "partial", "local": false}
+{"t": "T256", "q": "kirchweg 1 hagendorf", "style": "typo", "local": false}
+{"t": "T256", "q": "Kirchweg 1 4614 Hägendorf", "style": "descriptive", "local": false}
+{"t": "T266", "q": "Faltigbergstrasse 7", "style": "exact", "local": false}
+{"t": "T266", "q": "faltigbergstrasse 7 wald zh", "style": "casual", "local": false}
+{"t": "T266", "q": "faltigbergstrasse 7 wal", "style": "partial", "local": false}
+{"t": "T266", "q": "faltigbergstrase 7 wald zh", "style": "typo", "local": false}
+{"t": "T266", "q": "faltigbergstr. 7 8636", "style": "alias", "local": false}
+{"t": "T276", "q": "Teufenthalerstrasse 68", "style": "exact", "local": false}
+{"t": "T276", "q": "teufenthalerstrasse 68 5724", "style": "casual", "local": false}
+{"t": "T276", "q": "teufenthalerstrasse 68 dürr", "style": "partial", "local": false}
+{"t": "T276", "q": "teufenthalerstrasse 68 durrenäsch", "style": "typo", "local": false}
+{"t": "T276", "q": "teufenthalerstr. 68 dürrenäsch", "style": "alias", "local": false}
+{"t": "T286", "q": "Gemeindesaal", "style": "exact", "local": true}
+{"t": "T286", "q": "gemeindesaal kaufdorf", "style": "casual", "local": false}
+{"t": "T286", "q": "kaufdorf gemeindes", "style": "partial", "local": false}
+{"t": "T286", "q": "gemeindesal kaufdorf", "style": "typo", "local": false}
+{"t": "T286", "q": "Gemeindesaal Dorfstrasse 12 Kaufdorf", "style": "descriptive", "local": false}
+{"t": "T296", "q": "insieme Kulturlokal", "style": "exact", "local": false}
+{"t": "T296", "q": "insieme", "style": "casual", "local": true}
+{"t": "T296", "q": "insieme kultur", "style": "partial", "local": false}
+{"t": "T296", "q": "insieme kulturllokal zürich", "style": "typo", "local": false}
+{"t": "T296", "q": "insieme Kulturlokal Regensbergstrasse Zürich", "style": "descriptive", "local": false}
+{"t": "T306", "q": "Coop", "style": "exact", "local": true}
+{"t": "T306", "q": "coop étang", "style": "casual", "local": true}
+{"t": "T306", "q": "coop la chaux-de-fon", "style": "partial", "local": false}
+{"t": "T306", "q": "coop rue de l'etang la chaux-de-fonds", "style": "typo", "local": false}
+{"t": "T306", "q": "Coop rue de l’Étang La Chaux-de-Fonds", "style": "descriptive", "local": false}
+{"t": "T316", "q": "Lidl", "style": "exact", "local": true}
+{"t": "T316", "q": "lidl oberglatt", "style": "casual", "local": false}
+{"t": "T316", "q": "lidl oberg", "style": "partial", "local": false}
+{"t": "T316", "q": "lidl oberglat", "style": "typo", "local": false}
+{"t": "T316", "q": "Lidl Lägernstrasse Oberglatt", "style": "descriptive", "local": false}
+{"t": "T326", "q": "Volg", "style": "exact", "local": true}
+{"t": "T326", "q": "volg brütten", "style": "casual", "local": false}
+{"t": "T326", "q": "volg brüt", "style": "partial", "local": false}
+{"t": "T326", "q": "volg brutten", "style": "typo", "local": false}
+{"t": "T326", "q": "Volg Brüelgasse Brütten", "style": "descriptive", "local": false}
+{"t": "T336", "q": "Kantonspolizei St. Gallen", "style": "exact", "local": true}
+{"t": "T336", "q": "kantonspolizei rapperswil", "style": "casual", "local": false}
+{"t": "T336", "q": "kantonspolizei rapper", "style": "partial", "local": false}
+{"t": "T336", "q": "kantonspolizei raperswil", "style": "typo", "local": false}
+{"t": "T336", "q": "Polizeiposten Neue Jonastrasse Rapperswil", "style": "descriptive", "local": false}
+{"t": "T346", "q": "post office", "style": "exact", "local": true}
+{"t": "T346", "q": "ufficio postale", "style": "alias", "local": true}
+{"t": "T346", "q": "ufficio pos", "style": "partial", "local": true}
+{"t": "T346", "q": "ufficio postle", "style": "typo", "local": true}
+{"t": "T346", "q": "ufficio postale vicino a me", "style": "descriptive", "local": true}
+{"t": "T356", "q": "hospital", "style": "exact", "local": true}
+{"t": "T356", "q": "hôpital", "style": "alias", "local": true}
+{"t": "T356", "q": "hôp", "style": "partial", "local": true}
+{"t": "T356", "q": "hopital", "style": "typo", "local": true}
+{"t": "T356", "q": "hôpital près de moi", "style": "descriptive", "local": true}
+{"t": "T366", "q": "hôpital", "style": "exact", "local": true}
+{"t": "T366", "q": "hospital", "style": "alias", "local": true}
+{"t": "T366", "q": "nearest hosp", "style": "partial", "local": true}
+{"t": "T366", "q": "hopital", "style": "typo", "local": true}
+{"t": "T366", "q": "hôpital le plus proche", "style": "descriptive", "local": true}
+{"t": "T376", "q": "Unterstand", "style": "exact", "local": true}
+{"t": "T376", "q": "shelter", "style": "alias", "local": true}
+{"t": "T376", "q": "unterst", "style": "partial", "local": true}
+{"t": "T376", "q": "unterstad", "style": "typo", "local": true}
+{"t": "T376", "q": "Unterstand in der Nähe", "style": "descriptive", "local": true}
+{"t": "T386", "q": "Hausarzt", "style": "exact", "local": true}
+{"t": "T386", "q": "GP", "style": "alias", "local": true}
+{"t": "T386", "q": "hausar", "style": "partial", "local": true}
+{"t": "T386", "q": "huasarzt", "style": "typo", "local": true}
+{"t": "T386", "q": "closest GP", "style": "descriptive", "local": true}
+{"t": "T396", "q": "Les Acacias", "style": "exact", "local": false}
+{"t": "T396", "q": "les acacias genève", "style": "casual", "local": false}
+{"t": "T396", "q": "les aca", "style": "partial", "local": false}
+{"t": "T396", "q": "les acasias", "style": "typo", "local": false}
+{"t": "T396", "q": "quartier des Acacias Genève", "style": "descriptive", "local": false}
+{"t": "T406", "q": "Schattdorf", "style": "exact", "local": false}
+{"t": "T406", "q": "schattdorf uri", "style": "casual", "local": false}
+{"t": "T406", "q": "schattd", "style": "partial", "local": false}
+{"t": "T406", "q": "schatdorf", "style": "typo", "local": false}
+{"t": "T406", "q": "gemeinde schattdorf", "style": "descriptive", "local": false}
+{"t": "T416", "q": "7505", "style": "exact", "local": false}
+{"t": "T416", "q": "7505 celerina", "style": "casual", "local": false}
+{"t": "T416", "q": "7505 celernia", "style": "typo", "local": false}
+{"t": "T416", "q": "7505 schlarigna", "style": "alias", "local": false}
+{"t": "T416", "q": "PLZ 7505", "style": "descriptive", "local": false}
+{"t": "T007", "q": "Kollbrunn, Weissenthal", "style": "exact", "local": false}
+{"t": "T007", "q": "weissenthal kollbrunn", "style": "casual", "local": false}
+{"t": "T007", "q": "kollbrunn weisse", "style": "partial", "local": false}
+{"t": "T007", "q": "kollbrunn weisenthal", "style": "typo", "local": false}
+{"t": "T007", "q": "haltestelle weissenthal kollbrunn", "style": "descriptive", "local": false}
+{"t": "T017", "q": "Härkingen, Pfannenstiel", "style": "exact", "local": false}
+{"t": "T017", "q": "pfannenstiel", "style": "casual", "local": true}
+{"t": "T017", "q": "härkingen pfannenst", "style": "partial", "local": false}
+{"t": "T017", "q": "harkingen pfannenstiel", "style": "typo", "local": false}
+{"t": "T017", "q": "bus stop pfannenstiel härkingen", "style": "descriptive", "local": false}
+{"t": "T027", "q": "Les Diablerets, accrobranche", "style": "exact", "local": false}
+{"t": "T027", "q": "diablerets accrobranche", "style": "casual", "local": false}
+{"t": "T027", "q": "les diablerets accrob", "style": "partial", "local": false}
+{"t": "T027", "q": "les diablerets acrobranche", "style": "typo", "local": false}
+{"t": "T027", "q": "arrêt accrobranche aux diablerets", "style": "descriptive", "local": false}
+{"t": "T037", "q": "Stein AG, Kreuzstrasse", "style": "exact", "local": false}
+{"t": "T037", "q": "kreuzstrasse", "style": "casual", "local": true}
+{"t": "T037", "q": "stein ag kreuzstr", "style": "partial", "local": false}
+{"t": "T037", "q": "stein ag kreuzstrase", "style": "typo", "local": false}
+{"t": "T037", "q": "bushaltestelle kreuzstrasse stein ag", "style": "descriptive", "local": false}
+{"t": "T047", "q": "Glion-Alpes, gare", "style": "exact", "local": false}
+{"t": "T047", "q": "glion alpes gare", "style": "casual", "local": false}
+{"t": "T047", "q": "glion alpes gar", "style": "partial", "local": false}
+{"t": "T047", "q": "glion alps gare", "style": "typo", "local": false}
+{"t": "T047", "q": "arrêt de bus glion-alpes gare", "style": "descriptive", "local": false}
+{"t": "T057", "q": "Reinach BL, Landhof", "style": "exact", "local": false}
+{"t": "T057", "q": "landhof", "style": "casual", "local": true}
+{"t": "T057", "q": "reinach bl landh", "style": "partial", "local": false}
+{"t": "T057", "q": "reinach bl landof", "style": "typo", "local": false}
+{"t": "T057", "q": "tramhaltestelle landhof reinach bl", "style": "descriptive", "local": false}
+{"t": "T067", "q": "Zürich, Grünaustrasse", "style": "exact", "local": false}
+{"t": "T067", "q": "grünaustrasse", "style": "casual", "local": true}
+{"t": "T067", "q": "zürich grünaustr", "style": "partial", "local": false}
+{"t": "T067", "q": "zurich grünaustrasse", "style": "typo", "local": false}
+{"t": "T067", "q": "tram stop grünaustrasse zürich", "style": "descriptive", "local": false}
+{"t": "T077", "q": "Zürich Altstetten, Bahnhof N", "style": "exact", "local": false}
+{"t": "T077", "q": "altstetten bhf nord", "style": "casual", "local": false}
+{"t": "T077", "q": "altstetten bahnhof nor", "style": "partial", "local": false}
+{"t": "T077", "q": "zürich altsteten bahnhof n", "style": "typo", "local": false}
+{"t": "T077", "q": "tram altstetten bahnhof nord", "style": "descriptive", "local": false}
+{"t": "T087", "q": "Grand-Lancy, Palettes", "style": "exact", "local": false}
+{"t": "T087", "q": "palettes grand lancy", "style": "casual", "local": false}
+{"t": "T087", "q": "grand lancy palet", "style": "partial", "local": false}
+{"t": "T087", "q": "grand lancy paletes", "style": "typo", "local": false}
+{"t": "T087", "q": "arrêt tram palettes grand-lancy", "style": "descriptive", "local": false}
+{"t": "T097", "q": "Arbon", "style": "exact", "local": false}
+{"t": "T097", "q": "arbon", "style": "casual", "local": false}
+{"t": "T097", "q": "arbo", "style": "partial", "local": false}
+{"t": "T097", "q": "arbn", "style": "typo", "local": false}
+{"t": "T097", "q": "Arbon train station", "style": "descriptive", "local": false}
+{"t": "T107", "q": "Biberegg", "style": "exact", "local": false}
+{"t": "T107", "q": "biberegg", "style": "casual", "local": false}
+{"t": "T107", "q": "bibere", "style": "partial", "local": false}
+{"t": "T107", "q": "bibereg", "style": "typo", "local": false}
+{"t": "T107", "q": "bahnhof biberegg", "style": "descriptive", "local": false}
+{"t": "T117", "q": "Root D4", "style": "exact", "local": false}
+{"t": "T117", "q": "root d4", "style": "casual", "local": false}
+{"t": "T117", "q": "d4 roo", "style": "partial", "local": false}
+{"t": "T117", "q": "rot d4", "style": "typo", "local": false}
+{"t": "T117", "q": "root d4 train station", "style": "descriptive", "local": false}
+{"t": "T127", "q": "Gorgier-Chez-le-Bart", "style": "exact", "local": false}
+{"t": "T127", "q": "gorgier chez le bart", "style": "casual", "local": false}
+{"t": "T127", "q": "gorgier chez le bar", "style": "partial", "local": false}
+{"t": "T127", "q": "gorgier chez le bat", "style": "typo", "local": false}
+{"t": "T127", "q": "embarcadère gorgier chez-le-bart", "style": "descriptive", "local": false}
+{"t": "T137", "q": "Mayentset", "style": "exact", "local": false}
+{"t": "T137", "q": "mayentset", "style": "casual", "local": false}
+{"t": "T137", "q": "mayents", "style": "partial", "local": false}
+{"t": "T137", "q": "mayenset", "style": "typo", "local": false}
+{"t": "T137", "q": "téléphérique mayentset", "style": "descriptive", "local": false}
+{"t": "T147", "q": "St. Gallen", "style": "exact", "local": false}
+{"t": "T147", "q": "st gallen", "style": "casual", "local": false}
+{"t": "T147", "q": "st gall", "style": "partial", "local": false}
+{"t": "T147", "q": "st gallen hb", "style": "alias", "local": false}
+{"t": "T147", "q": "St Gallen train station", "style": "descriptive", "local": false}
+{"t": "T157", "q": "Zug", "style": "exact", "local": false}
+{"t": "T157", "q": "zug", "style": "casual", "local": false}
+{"t": "T157", "q": "zugg", "style": "typo", "local": false}
+{"t": "T157", "q": "zug bhf", "style": "alias", "local": false}
+{"t": "T157", "q": "Zug train station", "style": "descriptive", "local": false}
+{"t": "T167", "q": "La Chaux-de-Fonds", "style": "exact", "local": false}
+{"t": "T167", "q": "chaux de fonds", "style": "casual", "local": false}
+{"t": "T167", "q": "la chaux de fon", "style": "partial", "local": false}
+{"t": "T167", "q": "la chaux de fons", "style": "typo", "local": false}
+{"t": "T167", "q": "gare de la chaux-de-fonds", "style": "descriptive", "local": false}
+{"t": "T177", "q": "Château-d'Oex La Palaz", "style": "exact", "local": false}
+{"t": "T177", "q": "chateau d'oex palaz", "style": "casual", "local": false}
+{"t": "T177", "q": "château d'oex la pal", "style": "partial", "local": false}
+{"t": "T177", "q": "château-d'oex la pala", "style": "typo", "local": false}
+{"t": "T177", "q": "gare la palaz château-d'oex", "style": "descriptive", "local": false}
+{"t": "T187", "q": "Elgg Gleis 1", "style": "exact", "local": false}
+{"t": "T187", "q": "elgg 1", "style": "casual", "local": false}
+{"t": "T187", "q": "Elgg Gl. 1", "style": "alias", "local": false}
+{"t": "T187", "q": "Elgg Gles 1", "style": "typo", "local": false}
+{"t": "T187", "q": "Elgg train station platform 1", "style": "descriptive", "local": false}
+{"t": "T197", "q": "Zofingen Gleis 40", "style": "exact", "local": false}
+{"t": "T197", "q": "zofingen 40", "style": "casual", "local": false}
+{"t": "T197", "q": "Zofingen Gl. 40", "style": "alias", "local": false}
+{"t": "T197", "q": "Zofingen Gleiss 40", "style": "typo", "local": false}
+{"t": "T197", "q": "Bahnhof Zofingen Gleis 40", "style": "descriptive", "local": false}
+{"t": "T207", "q": "Schlieren Gleis 1", "style": "exact", "local": false}
+{"t": "T207", "q": "schlieren 1", "style": "casual", "local": false}
+{"t": "T207", "q": "Schlieren Gl. 1", "style": "alias", "local": false}
+{"t": "T207", "q": "Schlieren Glei 1", "style": "typo", "local": false}
+{"t": "T207", "q": "Schlieren station platform 1", "style": "descriptive", "local": false}
+{"t": "T217", "q": "Wettingen Gleis 5", "style": "exact", "local": false}
+{"t": "T217", "q": "wettingen 5", "style": "casual", "local": false}
+{"t": "T217", "q": "Wettingen Gl. 5", "style": "alias", "local": false}
+{"t": "T217", "q": "Wettingen Gleiis 5", "style": "typo", "local": false}
+{"t": "T217", "q": "Bahnhof Wettingen Gleis 5", "style": "descriptive", "local": false}
+{"t": "T227", "q": "Schluechtstrasse 9, 6330 Cham", "style": "exact", "local": false}
+{"t": "T227", "q": "schluechtstrasse 9", "style": "casual", "local": false}
+{"t": "T227", "q": "schluechtstrasse 9 cha", "style": "partial", "local": false}
+{"t": "T227", "q": "schluechtstrase 9 cham", "style": "typo", "local": false}
+{"t": "T227", "q": "schluechtstr. 9 cham", "style": "alias", "local": false}
+{"t": "T237", "q": "Kirchbergstrasse 102, 3400 Burgdorf", "style": "exact", "local": false}
+{"t": "T237", "q": "kirchbergstrasse 102", "style": "casual", "local": true}
+{"t": "T237", "q": "kirchbergstrasse 102 burgd", "style": "partial", "local": false}
+{"t": "T237", "q": "kirchbergstrase 102 burgdorf", "style": "typo", "local": false}
+{"t": "T237", "q": "kirchbergstr. 102 3400", "style": "alias", "local": false}
+{"t": "T247", "q": "Chemin de la Grève 2a, 2025 Chez-le-Bart", "style": "exact", "local": false}
+{"t": "T247", "q": "chemin de la grève 2a", "style": "casual", "local": true}
+{"t": "T247", "q": "chemin de la grève 2a chez-le-bar", "style": "partial", "local": false}
+{"t": "T247", "q": "chemin de la greve 2a chez-le-bart", "style": "typo", "local": false}
+{"t": "T247", "q": "ch. de la grève 2a 2025", "style": "alias", "local": false}
+{"t": "T257", "q": "Kirchrain 171, 5728 Gontenschwil", "style": "exact", "local": false}
+{"t": "T257", "q": "kirchrain 171", "style": "casual", "local": true}
+{"t": "T257", "q": "kirchrain 171 gontens", "style": "partial", "local": false}
+{"t": "T257", "q": "kirchrain 171 gontenscwhil", "style": "typo", "local": false}
+{"t": "T257", "q": "hausnummer 171 kirchrain gontenschwil", "style": "descriptive", "local": false}
+{"t": "T267", "q": "Mühlestrasse 12, 2540 Grenchen", "style": "exact", "local": false}
+{"t": "T267", "q": "mühlestrasse 12", "style": "casual", "local": true}
+{"t": "T267", "q": "mühlestrasse 12 grench", "style": "partial", "local": false}
+{"t": "T267", "q": "muehlestrasse 12 grenchen", "style": "typo", "local": false}
+{"t": "T267", "q": "mühlestr. 12 2540", "style": "alias", "local": false}
+{"t": "T277", "q": "Oberstadtweg 1, 3400 Burgdorf", "style": "exact", "local": false}
+{"t": "T277", "q": "oberstadtweg 1", "style": "casual", "local": true}
+{"t": "T277", "q": "oberstadtweg 1 burgdo", "style": "partial", "local": false}
+{"t": "T277", "q": "oberstadtwg 1 burgdorf", "style": "typo", "local": false}
+{"t": "T277", "q": "hausnummer 1 oberstadtweg burgdorf", "style": "descriptive", "local": false}
+{"t": "T287", "q": "Denner", "style": "exact", "local": true}
+{"t": "T287", "q": "denner birmensdorferstrasse 406", "style": "casual", "local": false}
+{"t": "T287", "q": "denner zürich birmensdorfers", "style": "partial", "local": false}
+{"t": "T287", "q": "denner birmensdorferstrase 406 zürich", "style": "typo", "local": false}
+{"t": "T287", "q": "denner supermarkt birmensdorferstrasse zürich", "style": "descriptive", "local": false}
+{"t": "T297", "q": "Poste Yvonand", "style": "exact", "local": false}
+{"t": "T297", "q": "poste yvonand", "style": "casual", "local": false}
+{"t": "T297", "q": "poste yvon", "style": "partial", "local": false}
+{"t": "T297", "q": "poste yvonad", "style": "typo", "local": false}
+{"t": "T297", "q": "yvonand post office", "style": "descriptive", "local": false}
+{"t": "T307", "q": "Denner", "style": "exact", "local": true}
+{"t": "T307", "q": "denner rue de carouge 64", "style": "casual", "local": false}
+{"t": "T307", "q": "denner genève rue de caro", "style": "partial", "local": false}
+{"t": "T307", "q": "denner rue de carouge 64 geneve", "style": "typo", "local": false}
+{"t": "T307", "q": "supermarché denner rue de carouge genève", "style": "descriptive", "local": false}
+{"t": "T317", "q": "PBZ Bibliothek Witikon", "style": "exact", "local": false}
+{"t": "T317", "q": "pbz witikon", "style": "casual", "local": false}
+{"t": "T317", "q": "pbz bibliothek witik", "style": "partial", "local": false}
+{"t": "T317", "q": "pbz bibliothek witkon", "style": "typo", "local": false}
+{"t": "T317", "q": "public library witikon zurich", "style": "descriptive", "local": false}
+{"t": "T327", "q": "Coop", "style": "exact", "local": true}
+{"t": "T327", "q": "coop zürcher str 204 st gallen", "style": "casual", "local": false}
+{"t": "T327", "q": "coop st gallen zürcher stras", "style": "partial", "local": false}
+{"t": "T327", "q": "coop zurcher strasse 204 st gallen", "style": "typo", "local": false}
+{"t": "T327", "q": "coop supermarkt zürcher strasse st gallen", "style": "descriptive", "local": false}
+{"t": "T337", "q": "Villa Stucki", "style": "exact", "local": false}
+{"t": "T337", "q": "villa stucki bern", "style": "casual", "local": false}
+{"t": "T337", "q": "bern villa stuc", "style": "partial", "local": false}
+{"t": "T337", "q": "villa stuki bern", "style": "typo", "local": false}
+{"t": "T337", "q": "quartierzentrum villa stucki bern", "style": "descriptive", "local": false}
+{"t": "T347", "q": "pharmacy", "style": "exact", "local": true}
+{"t": "T347", "q": "apotheke", "style": "casual", "local": true}
+{"t": "T347", "q": "apoth", "style": "partial", "local": true}
+{"t": "T347", "q": "apothekee", "style": "typo", "local": true}
+{"t": "T347", "q": "nächste apotheke", "style": "descriptive", "local": true}
+{"t": "T357", "q": "playground", "style": "exact", "local": true}
+{"t": "T357", "q": "parco giochi", "style": "casual", "local": true}
+{"t": "T357", "q": "parco gio", "style": "partial", "local": true}
+{"t": "T357", "q": "area giochi", "style": "alias", "local": true}
+{"t": "T357", "q": "parco giochi vicino a me", "style": "descriptive", "local": true}
+{"t": "T367", "q": "Hausarzt", "style": "exact", "local": true}
+{"t": "T367", "q": "family doctor", "style": "casual", "local": true}
+{"t": "T367", "q": "hausar", "style": "partial", "local": true}
+{"t": "T367", "q": "GP", "style": "alias", "local": true}
+{"t": "T367", "q": "hausarzt in der nähe", "style": "descriptive", "local": true}
+{"t": "T377", "q": "library", "style": "exact", "local": true}
+{"t": "T377", "q": "bibliothek", "style": "casual", "local": true}
+{"t": "T377", "q": "biblio", "style": "partial", "local": true}
+{"t": "T377", "q": "bibliotkek", "style": "typo", "local": true}
+{"t": "T377", "q": "nächste bibliothek", "style": "descriptive", "local": true}
+{"t": "T387", "q": "playground", "style": "exact", "local": true}
+{"t": "T387", "q": "spielplatz", "style": "casual", "local": true}
+{"t": "T387", "q": "spielpl", "style": "partial", "local": true}
+{"t": "T387", "q": "spielplaz", "style": "typo", "local": true}
+{"t": "T387", "q": "spielplatz in der nähe", "style": "descriptive", "local": true}
+{"t": "T397", "q": "Twann", "style": "exact", "local": false}
+{"t": "T397", "q": "twann", "style": "casual", "local": false}
+{"t": "T397", "q": "twan", "style": "partial", "local": false}
+{"t": "T397", "q": "twaann", "style": "typo", "local": false}
+{"t": "T397", "q": "twann am bielersee", "style": "descriptive", "local": false}
+{"t": "T407", "q": "Konolfingen", "style": "exact", "local": false}
+{"t": "T407", "q": "konolfingen", "style": "casual", "local": false}
+{"t": "T407", "q": "konolfin", "style": "partial", "local": false}
+{"t": "T407", "q": "konofingen", "style": "typo", "local": false}
+{"t": "T407", "q": "dorf konolfingen", "style": "descriptive", "local": false}
+{"t": "T417", "q": "1091", "style": "exact", "local": false}
+{"t": "T417", "q": "npa 1091", "style": "alias", "local": false}
+{"t": "T417", "q": "1091 code pos", "style": "partial", "local": false}
+{"t": "T417", "q": "code postl 1091", "style": "typo", "local": false}
+{"t": "T417", "q": "code postal 1091", "style": "descriptive", "local": false}
+{"t":"T008","q":"Fortunau (Ayent), Les Fiefs","style":"exact","local":false}
+{"t":"T008","q":"les fiefs fortunau","style":"casual","local":false}
+{"t":"T008","q":"fortunau les fie","style":"partial","local":false}
+{"t":"T008","q":"fortunau les feifs","style":"typo","local":false}
+{"t":"T008","q":"arrêt les fiefs ayent","style":"descriptive","local":false}
+{"t":"T018","q":"Bad Ragaz, Pizolbahn","style":"exact","local":false}
+{"t":"T018","q":"pizolbahn","style":"casual","local":true}
+{"t":"T018","q":"bad ragaz pizolb","style":"partial","local":false}
+{"t":"T018","q":"bad ragaz pizolban","style":"typo","local":false}
+{"t":"T018","q":"pizolbahn bus stop bad ragaz","style":"descriptive","local":false}
+{"t":"T028","q":"Neftenbach, alte Post","style":"exact","local":false}
+{"t":"T028","q":"alte post","style":"casual","local":true}
+{"t":"T028","q":"neftenbach alte pos","style":"partial","local":false}
+{"t":"T028","q":"neftenbach alte psot","style":"typo","local":false}
+{"t":"T028","q":"haltestelle alte post neftenbach","style":"descriptive","local":false}
+{"t":"T038","q":"Concise, Platet-Christine","style":"exact","local":false}
+{"t":"T038","q":"platet christine","style":"casual","local":false}
+{"t":"T038","q":"concise platet chris","style":"partial","local":false}
+{"t":"T038","q":"concise platet cristine","style":"typo","local":false}
+{"t":"T038","q":"arrêt platet christine concise","style":"descriptive","local":false}
+{"t":"T048","q":"Taverne, Paese","style":"exact","local":false}
+{"t":"T048","q":"paese","style":"casual","local":true}
+{"t":"T048","q":"taverne pae","style":"partial","local":false}
+{"t":"T048","q":"taverne pase","style":"typo","local":false}
+{"t":"T048","q":"fermata paese taverne","style":"descriptive","local":false}
+{"t":"T058","q":"Basel, Markthalle","style":"exact","local":false}
+{"t":"T058","q":"markthalle","style":"casual","local":true}
+{"t":"T058","q":"basel markthal","style":"partial","local":false}
+{"t":"T058","q":"markthalle basle","style":"alias","local":false}
+{"t":"T058","q":"markthalle tram stop basel","style":"descriptive","local":false}
+{"t":"T068","q":"Genève, Maison de la Paix","style":"exact","local":false}
+{"t":"T068","q":"maison de la paix","style":"casual","local":false}
+{"t":"T068","q":"genève maison de la pai","style":"partial","local":false}
+{"t":"T068","q":"maison de la paix geneva","style":"alias","local":false}
+{"t":"T068","q":"arrêt tram maison de la paix genève","style":"descriptive","local":false}
+{"t":"T078","q":"Birsfelden, Bären","style":"exact","local":false}
+{"t":"T078","q":"bären","style":"casual","local":true}
+{"t":"T078","q":"birsfelden bär","style":"partial","local":false}
+{"t":"T078","q":"birsfelden baren","style":"typo","local":false}
+{"t":"T078","q":"haltestelle bären birsfelden","style":"descriptive","local":false}
+{"t":"T088","q":"Zürich, Heerenwiesen","style":"exact","local":false}
+{"t":"T088","q":"heerenwiesen","style":"casual","local":false}
+{"t":"T088","q":"zürich heerenw","style":"partial","local":false}
+{"t":"T088","q":"zurich heerenwiesen","style":"typo","local":false}
+{"t":"T088","q":"heerenwiesen tram stop zurich","style":"descriptive","local":false}
+{"t":"T098","q":"Biberist Ost","style":"exact","local":false}
+{"t":"T098","q":"biberist ost","style":"casual","local":false}
+{"t":"T098","q":"biberist ost bahn","style":"partial","local":false}
+{"t":"T098","q":"biberist ots","style":"typo","local":false}
+{"t":"T098","q":"bahnhof biberist ost","style":"descriptive","local":false}
+{"t":"T108","q":"Seftigen","style":"exact","local":false}
+{"t":"T108","q":"seftigen","style":"casual","local":false}
+{"t":"T108","q":"seftig","style":"partial","local":false}
+{"t":"T108","q":"sefigen","style":"typo","local":false}
+{"t":"T108","q":"seftigen train station","style":"descriptive","local":false}
+{"t":"T118","q":"La Brinaz","style":"exact","local":false}
+{"t":"T118","q":"la brinaz","style":"casual","local":false}
+{"t":"T118","q":"la brin","style":"partial","local":false}
+{"t":"T118","q":"la brinz","style":"typo","local":false}
+{"t":"T118","q":"gare de la brinaz","style":"descriptive","local":false}
+{"t":"T128","q":"Rüschlikon (See)","style":"exact","local":false}
+{"t":"T128","q":"rüschlikon see","style":"casual","local":false}
+{"t":"T128","q":"rüschlikon schiffst","style":"partial","local":false}
+{"t":"T128","q":"rueschlikon see","style":"typo","local":false}
+{"t":"T128","q":"rüschlikon boat stop","style":"descriptive","local":false}
+{"t":"T138","q":"Verbier Les Creux","style":"exact","local":false}
+{"t":"T138","q":"les creux verbier","style":"casual","local":false}
+{"t":"T138","q":"verbier les cre","style":"partial","local":false}
+{"t":"T138","q":"verbier les cruex","style":"typo","local":false}
+{"t":"T138","q":"télécabine les creux verbier","style":"descriptive","local":false}
+{"t":"T148","q":"Lugano","style":"exact","local":false}
+{"t":"T148","q":"lugano","style":"casual","local":false}
+{"t":"T148","q":"lugan","style":"partial","local":false}
+{"t":"T148","q":"lugano ffs","style":"alias","local":false}
+{"t":"T148","q":"lugano train station","style":"descriptive","local":false}
+{"t":"T158","q":"Aarau","style":"exact","local":false}
+{"t":"T158","q":"aarau","style":"casual","local":false}
+{"t":"T158","q":"aara","style":"partial","local":false}
+{"t":"T158","q":"aarau bhf","style":"alias","local":false}
+{"t":"T158","q":"aarau train station","style":"descriptive","local":false}
+{"t":"T168","q":"Uster","style":"exact","local":false}
+{"t":"T168","q":"uster","style":"casual","local":false}
+{"t":"T168","q":"uste","style":"partial","local":false}
+{"t":"T168","q":"usetr","style":"typo","local":false}
+{"t":"T168","q":"bahnhof uster","style":"descriptive","local":false}
+{"t":"T178","q":"St-Triphon-Village","style":"exact","local":false}
+{"t":"T178","q":"st triphon village","style":"casual","local":false}
+{"t":"T178","q":"st triphon vill","style":"partial","local":false}
+{"t":"T178","q":"saint triphon village","style":"alias","local":false}
+{"t":"T178","q":"gare st triphon village","style":"descriptive","local":false}
+{"t":"T188","q":"Giubiasco, Binario 1","style":"exact","local":false}
+{"t":"T188","q":"giubiasco binario 1","style":"casual","local":false}
+{"t":"T188","q":"giubiasco 1 bina","style":"partial","local":false}
+{"t":"T188","q":"giubiasco bin. 1","style":"alias","local":false}
+{"t":"T188","q":"giubiasco train platform 1","style":"descriptive","local":false}
+{"t":"T198","q":"Luzern, Gleis 3","style":"exact","local":false}
+{"t":"T198","q":"luzern gleis 3","style":"casual","local":false}
+{"t":"T198","q":"luzern 3 glei","style":"partial","local":false}
+{"t":"T198","q":"lucerne platform 3","style":"alias","local":false}
+{"t":"T198","q":"bahnhof luzern gleis 3","style":"descriptive","local":false}
+{"t":"T208","q":"Lugano, Binario 4","style":"exact","local":false}
+{"t":"T208","q":"lugano binario 4","style":"casual","local":false}
+{"t":"T208","q":"lugano 4 bina","style":"partial","local":false}
+{"t":"T208","q":"lugano ffs bin. 4","style":"alias","local":false}
+{"t":"T208","q":"stazione lugano binario 4","style":"descriptive","local":false}
+{"t":"T218","q":"Basel, Bahnhof SBB, Kante K","style":"exact","local":false}
+{"t":"T218","q":"basel sbb kante k","style":"casual","local":false}
+{"t":"T218","q":"basel bahnhof sbb K kan","style":"partial","local":false}
+{"t":"T218","q":"basel sbb K","style":"alias","local":false}
+{"t":"T218","q":"basel sbb stop K","style":"descriptive","local":false}
+{"t":"T228","q":"Goldgasse 13, 4710 Balsthal","style":"exact","local":false}
+{"t":"T228","q":"goldgasse 13","style":"casual","local":true}
+{"t":"T228","q":"goldgasse 13 balst","style":"partial","local":false}
+{"t":"T228","q":"goldgase 13 balsthal","style":"typo","local":false}
+{"t":"T228","q":"goldgasse 13 in balsthal","style":"descriptive","local":false}
+{"t":"T238","q":"Feldstrasse 40, 9500 Wil SG","style":"exact","local":false}
+{"t":"T238","q":"feldstrasse 40","style":"casual","local":true}
+{"t":"T238","q":"feldstrasse 40 in wil sg","style":"descriptive","local":false}
+{"t":"T238","q":"feldstrase 40 wil sg","style":"typo","local":false}
+{"t":"T238","q":"feldstr. 40 wil sg","style":"alias","local":false}
+{"t":"T248","q":"Bahnweg 15, 9443 Widnau","style":"exact","local":false}
+{"t":"T248","q":"bahnweg 15","style":"casual","local":true}
+{"t":"T248","q":"bahnweg 15 widn","style":"partial","local":false}
+{"t":"T248","q":"banhweg 15 widnau","style":"typo","local":false}
+{"t":"T248","q":"bahnweg 15 in widnau","style":"descriptive","local":false}
+{"t":"T258","q":"Dammweg 29, 3013 Bern","style":"exact","local":false}
+{"t":"T258","q":"dammweg 29","style":"casual","local":true}
+{"t":"T258","q":"dammweg 29 ber","style":"partial","local":false}
+{"t":"T258","q":"damweg 29 bern","style":"typo","local":false}
+{"t":"T258","q":"dammweg 29 berne","style":"alias","local":false}
+{"t":"T268","q":"Lindenstrasse 21, 6015 Luzern","style":"exact","local":false}
+{"t":"T268","q":"lindenstrasse 21","style":"casual","local":true}
+{"t":"T268","q":"lindenstrasse 21 luze","style":"partial","local":false}
+{"t":"T268","q":"lindenstrase 21 luzern","style":"typo","local":false}
+{"t":"T268","q":"lindenstr. 21 luzern","style":"alias","local":false}
+{"t":"T278","q":"Geyisriedweg / Chemin Geyisried 4, 2504 Biel/Bienne","style":"exact","local":false}
+{"t":"T278","q":"geyisriedweg 4","style":"casual","local":false}
+{"t":"T278","q":"geyisriedweg 4 bie","style":"partial","local":false}
+{"t":"T278","q":"geyisredweg 4 biel","style":"typo","local":false}
+{"t":"T278","q":"chemin geyisried 4 bienne","style":"alias","local":false}
+{"t":"T288","q":"Coop","style":"exact","local":true}
+{"t":"T288","q":"coop seefeldstrasse 199 zürich","style":"casual","local":false}
+{"t":"T288","q":"coop zürich seefeldstr","style":"partial","local":false}
+{"t":"T288","q":"coop zurich seefeldstrasse 199","style":"typo","local":false}
+{"t":"T288","q":"coop supermarket seefeldstrasse 199","style":"descriptive","local":false}
+{"t":"T298","q":"Volg","style":"exact","local":true}
+{"t":"T298","q":"volg goldiwil","style":"casual","local":false}
+{"t":"T298","q":"volg goldiw","style":"partial","local":false}
+{"t":"T298","q":"volg goldwil","style":"typo","local":false}
+{"t":"T298","q":"volg supermarkt goldiwil","style":"descriptive","local":false}
+{"t":"T308","q":"Gemeinde- und Schulbibliothek Maur","style":"exact","local":false}
+{"t":"T308","q":"bibliothek maur","style":"casual","local":false}
+{"t":"T308","q":"maur schulbiblio","style":"partial","local":false}
+{"t":"T308","q":"bibliotek maur","style":"typo","local":false}
+{"t":"T308","q":"public library maur","style":"descriptive","local":false}
+{"t":"T318","q":"Sonnenhalde","style":"exact","local":true}
+{"t":"T318","q":"sonnenhalde st gallen","style":"casual","local":false}
+{"t":"T318","q":"st gallen sonnenhal","style":"partial","local":false}
+{"t":"T318","q":"sonenhalde st gallen","style":"typo","local":false}
+{"t":"T318","q":"sonnenhalde sonnenhaldenstrasse 57 st gallen","style":"descriptive","local":false}
+{"t":"T328","q":"Haus Ahorn","style":"exact","local":true}
+{"t":"T328","q":"haus ahorn schaffhausen","style":"casual","local":false}
+{"t":"T328","q":"schaffhausen haus aho","style":"partial","local":false}
+{"t":"T328","q":"haus ahrom schaffhausen","style":"typo","local":false}
+{"t":"T328","q":"haus ahorn ungarbühlstrasse 2a schaffhausen","style":"descriptive","local":false}
+{"t":"T338","q":"Police municipale","style":"exact","local":true}
+{"t":"T338","q":"police municipale martigny","style":"casual","local":false}
+{"t":"T338","q":"martigny police muni","style":"partial","local":false}
+{"t":"T338","q":"police muncipale martigny","style":"typo","local":false}
+{"t":"T338","q":"municipal police station martigny","style":"descriptive","local":false}
+{"t":"T348","q":"sozialdienst","style":"casual","local":true}
+{"t":"T348","q":"sozialberat","style":"partial","local":true}
+{"t":"T348","q":"sozialdinst","style":"typo","local":true}
+{"t":"T348","q":"social services","style":"alias","local":true}
+{"t":"T348","q":"social services near me","style":"descriptive","local":true}
+{"t":"T358","q":"apotheke","style":"casual","local":true}
+{"t":"T358","q":"apoth","style":"partial","local":true}
+{"t":"T358","q":"apoteke","style":"typo","local":true}
+{"t":"T358","q":"pharmacy","style":"alias","local":true}
+{"t":"T358","q":"nächste apotheke","style":"descriptive","local":true}
+{"t":"T368","q":"fontaine potable","style":"casual","local":true}
+{"t":"T368","q":"fontaine eau pot","style":"partial","local":true}
+{"t":"T368","q":"fontaine eau potabe","style":"typo","local":true}
+{"t":"T368","q":"drinking fountain","style":"alias","local":true}
+{"t":"T368","q":"fontaine d'eau potable près de moi","style":"descriptive","local":true}
+{"t":"T378","q":"notunterkunft","style":"casual","local":true}
+{"t":"T378","q":"notunterk","style":"partial","local":true}
+{"t":"T378","q":"notunterkunt","style":"typo","local":true}
+{"t":"T378","q":"emergency shelter","style":"alias","local":true}
+{"t":"T378","q":"nächste notunterkunft","style":"descriptive","local":true}
+{"t":"T388","q":"notschlafstelle","style":"casual","local":true}
+{"t":"T388","q":"notschlafst","style":"partial","local":true}
+{"t":"T388","q":"notschlafstele","style":"typo","local":true}
+{"t":"T388","q":"emergency shelter","style":"alias","local":true}
+{"t":"T388","q":"overnight shelter near me","style":"descriptive","local":true}
+{"t":"T398","q":"Hinterkappelen","style":"exact","local":false}
+{"t":"T398","q":"hinterkappelen","style":"casual","local":false}
+{"t":"T398","q":"hinterkapp","style":"partial","local":false}
+{"t":"T398","q":"hinterkapelen","style":"typo","local":false}
+{"t":"T398","q":"ort hinterkappelen","style":"descriptive","local":false}
+{"t":"T408","q":"Dällikon","style":"exact","local":false}
+{"t":"T408","q":"dällikon","style":"casual","local":false}
+{"t":"T408","q":"dällik","style":"partial","local":false}
+{"t":"T408","q":"daellikon","style":"typo","local":false}
+{"t":"T408","q":"gemeinde dällikon","style":"descriptive","local":false}
+{"t":"T418","q":"3296","style":"exact","local":false}
+{"t":"T418","q":"329","style":"partial","local":false}
+{"t":"T418","q":"32966","style":"typo","local":false}
+{"t":"T418","q":"plz 3296","style":"alias","local":false}
+{"t":"T418","q":"postal code 3296","style":"descriptive","local":false}
+{"t":"T009","q":"Bern, Galgenfeld","style":"exact","local":false}
+{"t":"T009","q":"galgenfeld bern","style":"casual","local":false}
+{"t":"T009","q":"bern galgenf","style":"partial","local":false}
+{"t":"T009","q":"bern galgenfled","style":"typo","local":false}
+{"t":"T009","q":"bus stop galgenfeld bern","style":"descriptive","local":false}
+{"t":"T019","q":"Bussigny, Tatironne","style":"exact","local":false}
+{"t":"T019","q":"tatironne","style":"casual","local":false}
+{"t":"T019","q":"bussigny tatir","style":"partial","local":false}
+{"t":"T019","q":"bussigny tatirone","style":"typo","local":false}
+{"t":"T019","q":"arrêt tatironne bussigny","style":"descriptive","local":false}
+{"t":"T029","q":"Neuchâtel, Caselle","style":"exact","local":false}
+{"t":"T029","q":"caselle neuchâtel","style":"casual","local":false}
+{"t":"T029","q":"neuchâtel cas","style":"partial","local":false}
+{"t":"T029","q":"neuchatel caselle","style":"typo","local":false}
+{"t":"T029","q":"arrêt caselle neuchâtel","style":"descriptive","local":false}
+{"t":"T039","q":"Schleinikon, Gemeindehaus","style":"exact","local":false}
+{"t":"T039","q":"gemeindehaus","style":"casual","local":true}
+{"t":"T039","q":"schleinikon gemeindeh","style":"partial","local":false}
+{"t":"T039","q":"schleinikon gemeindhaus","style":"typo","local":false}
+{"t":"T039","q":"haltestelle gemeindehaus schleinikon","style":"descriptive","local":false}
+{"t":"T049","q":"Küsnacht ZH, Bergstrasse","style":"exact","local":false}
+{"t":"T049","q":"bergstrasse","style":"casual","local":true}
+{"t":"T049","q":"küsnacht bergstr","style":"partial","local":false}
+{"t":"T049","q":"kusnacht bergstrasse","style":"typo","local":false}
+{"t":"T049","q":"haltestelle bergstrasse küsnacht","style":"descriptive","local":false}
+{"t":"T059","q":"Zürich, Sonneggstrasse","style":"exact","local":false}
+{"t":"T059","q":"sonneggstrasse zürich","style":"casual","local":false}
+{"t":"T059","q":"zürich sonneggstr","style":"partial","local":false}
+{"t":"T059","q":"zurich sonneggstrasse","style":"typo","local":false}
+{"t":"T059","q":"sonneggstrasse tram stop zurich","style":"descriptive","local":false}
+{"t":"T069","q":"Zürich, Schaffhauserplatz","style":"exact","local":false}
+{"t":"T069","q":"schaffhauserplatz","style":"casual","local":false}
+{"t":"T069","q":"zürich schaffhauserpl","style":"partial","local":false}
+{"t":"T069","q":"zürich schafhauserplatz","style":"typo","local":false}
+{"t":"T069","q":"tramhaltestelle schaffhauserplatz zürich","style":"descriptive","local":false}
+{"t":"T079","q":"Lausanne, Malley","style":"exact","local":false}
+{"t":"T079","q":"malley lausanne","style":"casual","local":false}
+{"t":"T079","q":"lausanne mall","style":"partial","local":false}
+{"t":"T079","q":"lausanne maley","style":"typo","local":false}
+{"t":"T079","q":"arrêt tram malley lausanne","style":"descriptive","local":false}
+{"t":"T089","q":"Gümligen, Melchenbühl (Tram)","style":"exact","local":false}
+{"t":"T089","q":"melchenbühl gümligen","style":"casual","local":false}
+{"t":"T089","q":"gümligen melchenb","style":"partial","local":false}
+{"t":"T089","q":"guemligen melchenbühl","style":"typo","local":false}
+{"t":"T089","q":"tramhaltestelle melchenbühl gümligen","style":"descriptive","local":false}
+{"t":"T099","q":"Weissenbach","style":"exact","local":true}
+{"t":"T099","q":"weissenbach bahnhof","style":"casual","local":true}
+{"t":"T099","q":"bahnhof weissenb","style":"partial","local":true}
+{"t":"T099","q":"bahnhof weisenbach","style":"typo","local":true}
+{"t":"T099","q":"weissenbach train station","style":"descriptive","local":true}
+{"t":"T109","q":"Oberei bei Wasen i.E.","style":"exact","local":false}
+{"t":"T109","q":"oberei wasen","style":"casual","local":false}
+{"t":"T109","q":"oberei bei was","style":"partial","local":false}
+{"t":"T109","q":"oberei bei wsaen","style":"typo","local":false}
+{"t":"T109","q":"oberei bei wasen train stop","style":"descriptive","local":false}
+{"t":"T119","q":"Balsthal","style":"exact","local":false}
+{"t":"T119","q":"balsthal bhf","style":"alias","local":false}
+{"t":"T119","q":"bahnhof balst","style":"partial","local":false}
+{"t":"T119","q":"bahnhof baslthal","style":"typo","local":false}
+{"t":"T119","q":"balsthal train station","style":"descriptive","local":false}
+{"t":"T129","q":"Kehrsiten-Bürgenstock","style":"exact","local":false}
+{"t":"T129","q":"kehrsiten bürgenstock","style":"casual","local":false}
+{"t":"T129","q":"kehrsiten bürgen","style":"partial","local":false}
+{"t":"T129","q":"kehrsiten burgenstock","style":"typo","local":false}
+{"t":"T129","q":"kehrsiten bürgenstock boat landing","style":"descriptive","local":false}
+{"t":"T139","q":"Cardada (Funivia)","style":"exact","local":false}
+{"t":"T139","q":"cardada funivia","style":"casual","local":false}
+{"t":"T139","q":"cardada funiv","style":"partial","local":false}
+{"t":"T139","q":"cardada funiva","style":"typo","local":false}
+{"t":"T139","q":"cardada cable car station","style":"descriptive","local":false}
+{"t":"T149","q":"Winterthur","style":"exact","local":false}
+{"t":"T149","q":"winterthur hb","style":"alias","local":false}
+{"t":"T149","q":"winterthur bahn","style":"partial","local":false}
+{"t":"T149","q":"winterhtur bahnhof","style":"typo","local":false}
+{"t":"T149","q":"winterthur train station","style":"descriptive","local":false}
+{"t":"T159","q":"Olten","style":"exact","local":false}
+{"t":"T159","q":"olten bhf","style":"alias","local":false}
+{"t":"T159","q":"olten bahn","style":"partial","local":false}
+{"t":"T159","q":"olten banhof","style":"typo","local":false}
+{"t":"T159","q":"olten train station","style":"descriptive","local":false}
+{"t":"T169","q":"Wil SG","style":"exact","local":false}
+{"t":"T169","q":"wil sg bahnhof","style":"casual","local":false}
+{"t":"T169","q":"wil sg bhf","style":"alias","local":false}
+{"t":"T169","q":"wil sg banhof","style":"typo","local":false}
+{"t":"T169","q":"wil sg train station","style":"descriptive","local":false}
+{"t":"T179","q":"Avenches","style":"exact","local":false}
+{"t":"T179","q":"gare d'avenches","style":"alias","local":false}
+{"t":"T179","q":"gare avench","style":"partial","local":false}
+{"t":"T179","q":"gare avneches","style":"typo","local":false}
+{"t":"T179","q":"avenches train station","style":"descriptive","local":false}
+{"t":"T189","q":"Wetzikon ZH Gleis 1","style":"exact","local":false}
+{"t":"T189","q":"wetzikon 1","style":"casual","local":false}
+{"t":"T189","q":"wetzikon zh 1 gle","style":"partial","local":false}
+{"t":"T189","q":"wetzikon zh gl. 1","style":"alias","local":false}
+{"t":"T189","q":"wetzikon zh train platform 1","style":"descriptive","local":false}
+{"t":"T199","q":"Satigny, Terre Mousson, O","style":"exact","local":false}
+{"t":"T199","q":"terre mousson satigny o","style":"casual","local":false}
+{"t":"T199","q":"satigny terre mousson o qua","style":"partial","local":false}
+{"t":"T199","q":"satigny terre mousson qaui O","style":"typo","local":false}
+{"t":"T199","q":"satigny terre mousson bus platform O","style":"descriptive","local":false}
+{"t":"T209","q":"Yverdon-les-Bains voie 3","style":"exact","local":false}
+{"t":"T209","q":"yverdon les bains 3","style":"casual","local":false}
+{"t":"T209","q":"yverdon-les-bains 3 voi","style":"partial","local":false}
+{"t":"T209","q":"yverdon voie 3","style":"alias","local":false}
+{"t":"T209","q":"yverdon-les-bains train platform 3","style":"descriptive","local":false}
+{"t":"T219","q":"Oberwinterthur Gleis 2","style":"exact","local":false}
+{"t":"T219","q":"oberwinterthur 2","style":"casual","local":false}
+{"t":"T219","q":"oberwinterthur 2 gle","style":"partial","local":false}
+{"t":"T219","q":"oberwinterthur gl. 2","style":"alias","local":false}
+{"t":"T219","q":"oberwinterthur train platform 2","style":"descriptive","local":false}
+{"t":"T229","q":"Place de la Gare 5, Echallens","style":"exact","local":false}
+{"t":"T229","q":"place de la gare 5","style":"casual","local":true}
+{"t":"T229","q":"pl. de la gare 5 echallens","style":"alias","local":false}
+{"t":"T229","q":"place de la gare 5 echalens","style":"typo","local":false}
+{"t":"T229","q":"place de la gare 5 1040 echal","style":"partial","local":false}
+{"t":"T239","q":"Route de Fribourg 19, Prez-vers-Noréaz","style":"exact","local":false}
+{"t":"T239","q":"route de fribourg 19 1746","style":"casual","local":false}
+{"t":"T239","q":"rte de fribourg 19 prez-vers-noréaz","style":"alias","local":false}
+{"t":"T239","q":"route de fribourg 19 prez-vers-noreaz","style":"typo","local":false}
+{"t":"T239","q":"route de fribourg 19 prez","style":"partial","local":false}
+{"t":"T249","q":"Viale alle Cantine 26d, Mendrisio","style":"exact","local":false}
+{"t":"T249","q":"viale alle cantine 26d","style":"casual","local":false}
+{"t":"T249","q":"v.le alle cantine 26d mendrisio","style":"alias","local":false}
+{"t":"T249","q":"viale alle catnine 26d mendrisio","style":"typo","local":false}
+{"t":"T249","q":"viale alle cantine 26d 6850 mend","style":"partial","local":false}
+{"t":"T259","q":"Bahnhofstrasse 24, Erlenbach ZH","style":"exact","local":false}
+{"t":"T259","q":"bahnhofstrasse 24","style":"casual","local":true}
+{"t":"T259","q":"bahnhofstr. 24 erlenbach zh","style":"alias","local":false}
+{"t":"T259","q":"bahnhofsrtasse 24 erlenbach zh","style":"typo","local":false}
+{"t":"T259","q":"bahnhofstrasse 24 8703 erlenb","style":"partial","local":false}
+{"t":"T269","q":"Viale Stefano Franscini 17, Bellinzona","style":"exact","local":false}
+{"t":"T269","q":"viale stefano franscini 17","style":"casual","local":false}
+{"t":"T269","q":"v.le stefano franscini 17 bellinzona","style":"alias","local":false}
+{"t":"T269","q":"viale stefano fransini 17 bellinzona","style":"typo","local":false}
+{"t":"T269","q":"viale stefano franscini 17 6500 bellin","style":"partial","local":false}
+{"t":"T279","q":"Bergstrasse 1, Rüti ZH","style":"exact","local":false}
+{"t":"T279","q":"bergstrasse 1","style":"casual","local":true}
+{"t":"T279","q":"bergstr. 1 rüti zh","style":"alias","local":false}
+{"t":"T279","q":"bergstrasse 1 ruti zh","style":"typo","local":false}
+{"t":"T279","q":"bergstrasse 1 8630 rüt","style":"partial","local":false}
+{"t":"T289","q":"Durchgangszentrum Kollbrunn","style":"exact","local":false}
+{"t":"T289","q":"durchgangszentrum","style":"casual","local":true}
+{"t":"T289","q":"kollbrunn durchgangsz","style":"partial","local":false}
+{"t":"T289","q":"durchgangszentrum kolbrunn","style":"typo","local":false}
+{"t":"T289","q":"durchgangszentrum untere bahnhofstrasse 16 kollbrunn","style":"descriptive","local":false}
+{"t":"T299","q":"Rückkehrzentrum","style":"exact","local":true}
+{"t":"T299","q":"rückkehrzentrum hinteregg","style":"casual","local":false}
+{"t":"T299","q":"hinteregg rückkehrzent","style":"partial","local":false}
+{"t":"T299","q":"ruckkehrzentrum hinteregg","style":"typo","local":false}
+{"t":"T299","q":"rückkehrzentrum ober halden 9 hinteregg","style":"descriptive","local":false}
+{"t":"T309","q":"Denner","style":"exact","local":true}
+{"t":"T309","q":"denner klybeckstrasse basel","style":"casual","local":false}
+{"t":"T309","q":"denner basel klyb","style":"partial","local":false}
+{"t":"T309","q":"dener klybeckstrasse","style":"typo","local":false}
+{"t":"T309","q":"denner supermarkt klybeckstrasse 45","style":"descriptive","local":false}
+{"t":"T319","q":"Farmacia di Besso","style":"exact","local":false}
+{"t":"T319","q":"farmacia besso lugano","style":"casual","local":false}
+{"t":"T319","q":"lugano farmacia di bes","style":"partial","local":false}
+{"t":"T319","q":"farmacia di beso lugano","style":"typo","local":false}
+{"t":"T319","q":"pharmacy via besso 23a lugano","style":"descriptive","local":false}
+{"t":"T329","q":"Ufficio postale","style":"exact","local":true}
+{"t":"T329","q":"posta sonvico","style":"casual","local":false}
+{"t":"T329","q":"sonvico ufficio pos","style":"partial","local":false}
+{"t":"T329","q":"ufficio postale sonivco","style":"typo","local":false}
+{"t":"T329","q":"sonvico post office","style":"descriptive","local":false}
+{"t":"T339","q":"Gesundheitszentrum für das Alter Stampfenbach","style":"exact","local":false}
+{"t":"T339","q":"gesundheitszentrum stampfenbach","style":"casual","local":false}
+{"t":"T339","q":"gesundheitszentrum zürich stampf","style":"partial","local":false}
+{"t":"T339","q":"gesundheitszentrum stampfenabch","style":"typo","local":false}
+{"t":"T339","q":"gesundheitszentrum stampfenbach lindenbachstrasse 1","style":"descriptive","local":false}
+{"t":"T349","q":"medico di base","style":"exact","local":true}
+{"t":"T349","q":"family doctor","style":"casual","local":true}
+{"t":"T349","q":"medico di bas","style":"partial","local":true}
+{"t":"T349","q":"medcio di base","style":"typo","local":true}
+{"t":"T349","q":"medico di famiglia vicino a me","style":"descriptive","local":true}
+{"t":"T359","q":"dentiste","style":"exact","local":true}
+{"t":"T359","q":"dentist","style":"casual","local":true}
+{"t":"T359","q":"denti","style":"partial","local":true}
+{"t":"T359","q":"dentsite","style":"typo","local":true}
+{"t":"T359","q":"dentiste près de moi","style":"descriptive","local":true}
+{"t":"T369","q":"Notunterkunft","style":"exact","local":true}
+{"t":"T369","q":"emergency shelter","style":"casual","local":true}
+{"t":"T369","q":"notunterk","style":"partial","local":true}
+{"t":"T369","q":"notunterkufnt","style":"typo","local":true}
+{"t":"T369","q":"nächste notunterkunft","style":"descriptive","local":true}
+{"t":"T379","q":"dentiste","style":"exact","local":true}
+{"t":"T379","q":"dentist","style":"casual","local":true}
+{"t":"T379","q":"cabinet dent","style":"partial","local":true}
+{"t":"T379","q":"dentise","style":"typo","local":true}
+{"t":"T379","q":"dentiste à proximité","style":"descriptive","local":true}
+{"t":"T389","q":"toilettes publiques","style":"exact","local":true}
+{"t":"T389","q":"public toilets","style":"casual","local":true}
+{"t":"T389","q":"toilettes publ","style":"partial","local":true}
+{"t":"T389","q":"wc publics","style":"alias","local":true}
+{"t":"T389","q":"toilettes près de moi","style":"descriptive","local":true}
+{"t":"T399","q":"Wangs","style":"exact","local":false}
+{"t":"T399","q":"wangs sg","style":"casual","local":false}
+{"t":"T399","q":"st gallen wan","style":"partial","local":false}
+{"t":"T399","q":"wagns","style":"typo","local":false}
+{"t":"T399","q":"dorf wangs st gallen","style":"descriptive","local":false}
+{"t":"T409","q":"Riehen","style":"exact","local":false}
+{"t":"T409","q":"riehen basel","style":"casual","local":false}
+{"t":"T409","q":"basel rieh","style":"partial","local":false}
+{"t":"T409","q":"riehn","style":"typo","local":false}
+{"t":"T409","q":"gemeinde riehen basel stadt","style":"descriptive","local":false}
+{"t":"T419","q":"8863","style":"exact","local":false}
+{"t":"T419","q":"8863 buttikon","style":"casual","local":false}
+{"t":"T419","q":"8863 butt","style":"partial","local":false}
+{"t":"T419","q":"8863 butikon","style":"typo","local":false}
+{"t":"T419","q":"plz 8863","style":"alias","local":false}
+{"t":"T010","q":"Stäfa, Kniebreche","style":"exact","local":false}
+{"t":"T010","q":"kniebreche stäfa","style":"casual","local":false}
+{"t":"T010","q":"stäfa knieb","style":"partial","local":false}
+{"t":"T010","q":"staefa kniebreche","style":"typo","local":false}
+{"t":"T010","q":"haltestelle kniebreche stäfa","style":"descriptive","local":false}
+{"t":"T020","q":"Lausanne, Parc Rivier","style":"exact","local":false}
+{"t":"T020","q":"parc rivier","style":"casual","local":false}
+{"t":"T020","q":"lausanne parc rivi","style":"partial","local":false}
+{"t":"T020","q":"parc riveir lausanne","style":"typo","local":false}
+{"t":"T020","q":"arrêt parc rivier lausanne","style":"descriptive","local":false}
+{"t":"T030","q":"La Tzoumaz, Vouatère","style":"exact","local":false}
+{"t":"T030","q":"vouatère la tzoumaz","style":"casual","local":false}
+{"t":"T030","q":"la tzoumaz vouat","style":"partial","local":false}
+{"t":"T030","q":"vouatere la tzoumaz","style":"typo","local":false}
+{"t":"T030","q":"arrêt vouatère la tzoumaz","style":"descriptive","local":false}
+{"t":"T040","q":"Wädenswil, Schluchtal","style":"exact","local":false}
+{"t":"T040","q":"schluchtal wädenswil","style":"casual","local":false}
+{"t":"T040","q":"wädenswil schluch","style":"partial","local":false}
+{"t":"T040","q":"waedenswil schluchtal","style":"typo","local":false}
+{"t":"T040","q":"bus stop schluchtal wädenswil","style":"descriptive","local":false}
+{"t":"T050","q":"St. Margarethen TG, Sedel","style":"exact","local":false}
+{"t":"T050","q":"sedel st margarethen","style":"casual","local":false}
+{"t":"T050","q":"st margarethen tg sed","style":"partial","local":false}
+{"t":"T050","q":"st margareten tg sedel","style":"typo","local":false}
+{"t":"T050","q":"haltestelle sedel st margarethen tg","style":"descriptive","local":false}
+{"t":"T060","q":"Basel, MParc","style":"exact","local":false}
+{"t":"T060","q":"mparc","style":"casual","local":true}
+{"t":"T060","q":"basel mpa","style":"partial","local":false}
+{"t":"T060","q":"basel mprac","style":"typo","local":false}
+{"t":"T060","q":"tram stop mparc basel","style":"descriptive","local":false}
+{"t":"T070","q":"Binningen, Oberdorf","style":"exact","local":false}
+{"t":"T070","q":"oberdorf","style":"casual","local":true}
+{"t":"T070","q":"binningen oberd","style":"partial","local":false}
+{"t":"T070","q":"biningen oberdorf","style":"typo","local":false}
+{"t":"T070","q":"tramhaltestelle oberdorf binningen","style":"descriptive","local":false}
+{"t":"T080","q":"Carouge GE, Armes","style":"exact","local":false}
+{"t":"T080","q":"armes carouge","style":"casual","local":false}
+{"t":"T080","q":"carouge arm","style":"partial","local":false}
+{"t":"T080","q":"caroueg armes","style":"typo","local":false}
+{"t":"T080","q":"arrêt de tram armes carouge","style":"descriptive","local":false}
+{"t":"T090","q":"Bern, Bärenplatz","style":"exact","local":false}
+{"t":"T090","q":"bärenplatz","style":"casual","local":true}
+{"t":"T090","q":"bern bärenp","style":"partial","local":false}
+{"t":"T090","q":"barenplatz bern","style":"typo","local":false}
+{"t":"T090","q":"tram stop bärenplatz bern","style":"descriptive","local":false}
+{"t":"T100","q":"Möhlin","style":"exact","local":false}
+{"t":"T100","q":"möhlin bahnhof","style":"casual","local":false}
+{"t":"T100","q":"möhli","style":"partial","local":false}
+{"t":"T100","q":"mohlin","style":"typo","local":false}
+{"t":"T100","q":"möhlin train station","style":"descriptive","local":false}
+{"t":"T110","q":"Jestetten","style":"exact","local":false}
+{"t":"T110","q":"jestet","style":"partial","local":false}
+{"t":"T110","q":"jesteten","style":"typo","local":false}
+{"t":"T110","q":"jestetten bhf","style":"alias","local":false}
+{"t":"T110","q":"bahnhof jestetten","style":"descriptive","local":false}
+{"t":"T120","q":"Rupperswil","style":"exact","local":false}
+{"t":"T120","q":"rupperswil bhf","style":"alias","local":false}
+{"t":"T120","q":"rupp","style":"partial","local":false}
+{"t":"T120","q":"ruperswil","style":"typo","local":false}
+{"t":"T120","q":"bahnhof rupperswil","style":"descriptive","local":false}
+{"t":"T130","q":"Port","style":"exact","local":true}
+{"t":"T130","q":"port schiff","style":"casual","local":true}
+{"t":"T130","q":"prot schiff","style":"typo","local":true}
+{"t":"T130","q":"port schiffstat","style":"partial","local":true}
+{"t":"T130","q":"port boat landing","style":"descriptive","local":true}
+{"t":"T140","q":"Zuoz Chaunt da Crusch","style":"exact","local":false}
+{"t":"T140","q":"chaunt da crusch","style":"casual","local":false}
+{"t":"T140","q":"zuoz chaunt da cru","style":"partial","local":false}
+{"t":"T140","q":"zuoz chaunt da cruh","style":"typo","local":false}
+{"t":"T140","q":"chaunt da crusch lift zuoz","style":"descriptive","local":false}
+{"t":"T150","q":"Biel/Bienne","style":"exact","local":false}
+{"t":"T150","q":"biel bienne","style":"casual","local":false}
+{"t":"T150","q":"biel bien","style":"partial","local":false}
+{"t":"T150","q":"gare de bienne","style":"alias","local":false}
+{"t":"T150","q":"biel train station","style":"descriptive","local":false}
+{"t":"T160","q":"Solothurn","style":"exact","local":false}
+{"t":"T160","q":"soloth","style":"partial","local":false}
+{"t":"T160","q":"soloturn","style":"typo","local":false}
+{"t":"T160","q":"soleure","style":"alias","local":false}
+{"t":"T160","q":"bahnhof solothurn","style":"descriptive","local":false}
+{"t":"T170","q":"Locarno","style":"exact","local":false}
+{"t":"T170","q":"locarno ffs","style":"alias","local":false}
+{"t":"T170","q":"locar","style":"partial","local":false}
+{"t":"T170","q":"locanro","style":"typo","local":false}
+{"t":"T170","q":"stazione di locarno","style":"descriptive","local":false}
+{"t":"T180","q":"Galmiz","style":"exact","local":false}
+{"t":"T180","q":"galm","style":"partial","local":false}
+{"t":"T180","q":"galmizz","style":"typo","local":false}
+{"t":"T180","q":"galmiz bhf","style":"alias","local":false}
+{"t":"T180","q":"gare de galmiz","style":"descriptive","local":false}
+{"t":"T190","q":"Rapperswil SG Gleis 1","style":"exact","local":false}
+{"t":"T190","q":"rapperswil sg 1","style":"casual","local":false}
+{"t":"T190","q":"rapperswil sg gleiis 1","style":"typo","local":false}
+{"t":"T190","q":"rapperswil sg gl 1","style":"alias","local":false}
+{"t":"T190","q":"rapperswil sg train platform 1","style":"descriptive","local":false}
+{"t":"T200","q":"Fribourg/Freiburg voie 1","style":"exact","local":false}
+{"t":"T200","q":"fribourg 1","style":"casual","local":false}
+{"t":"T200","q":"fribourg 1 platf","style":"partial","local":false}
+{"t":"T200","q":"freiburg gleis 1","style":"alias","local":false}
+{"t":"T200","q":"gare de fribourg voie 1","style":"descriptive","local":false}
+{"t":"T210","q":"Zollikofen Gleis 22","style":"exact","local":false}
+{"t":"T210","q":"zollikofen 22","style":"casual","local":false}
+{"t":"T210","q":"zollikofen glies 22","style":"typo","local":false}
+{"t":"T210","q":"zollikofen gl 22","style":"alias","local":false}
+{"t":"T210","q":"bahnhof zollikofen gleis 22","style":"descriptive","local":false}
+{"t":"T220","q":"Wil SG Gleis 3","style":"exact","local":false}
+{"t":"T220","q":"wil sg 3","style":"casual","local":false}
+{"t":"T220","q":"wil sg gleiss 3","style":"typo","local":false}
+{"t":"T220","q":"wil sg gl 3","style":"alias","local":false}
+{"t":"T220","q":"wil sg train platform 3","style":"descriptive","local":false}
+{"t":"T230","q":"Avenue de France 15, Lausanne","style":"exact","local":false}
+{"t":"T230","q":"avenue de france 15","style":"casual","local":true}
+{"t":"T230","q":"av de france 15 lausanne","style":"alias","local":false}
+{"t":"T230","q":"avenue de frnace 15 lausanne","style":"typo","local":false}
+{"t":"T230","q":"avenue de france 15 1004 laus","style":"partial","local":false}
+{"t":"T240","q":"Chemin de Bethléem 7, Fribourg","style":"exact","local":false}
+{"t":"T240","q":"chemin de bethléem 7","style":"casual","local":true}
+{"t":"T240","q":"ch de bethléem 7 fribourg","style":"alias","local":false}
+{"t":"T240","q":"chemin de bethleem 7 fribourg","style":"typo","local":false}
+{"t":"T240","q":"chemin de bethléem 7 1700 frib","style":"partial","local":false}
+{"t":"T250","q":"Bahnhofstrasse 27, Steinen","style":"exact","local":false}
+{"t":"T250","q":"bahnhofstrasse 27","style":"casual","local":true}
+{"t":"T250","q":"bahnhofstr. 27 steinen","style":"alias","local":false}
+{"t":"T250","q":"bahnhofsstrasse 27 steinen","style":"typo","local":false}
+{"t":"T250","q":"bahnhofstrasse 27 6422 stein","style":"partial","local":false}
+{"t":"T260","q":"Rothornstrasse 20, Sörenberg","style":"exact","local":false}
+{"t":"T260","q":"rothornstrasse 20","style":"casual","local":true}
+{"t":"T260","q":"rothornstr. 20 sörenberg","style":"alias","local":false}
+{"t":"T260","q":"rothornstrasse 20 soerenberg","style":"typo","local":false}
+{"t":"T260","q":"rothornstrasse 20 6174 sören","style":"partial","local":false}
+{"t":"T270","q":"Niuwriitiwald 1204d, Brienz BE","style":"exact","local":false}
+{"t":"T270","q":"niuwriitiwald 1204d","style":"casual","local":false}
+{"t":"T270","q":"niuwritiwald 1204d brienz","style":"typo","local":false}
+{"t":"T270","q":"niuwriitiwald 1204d 3855 brie","style":"partial","local":false}
+{"t":"T270","q":"adresse niuwriitiwald 1204d brienz","style":"descriptive","local":false}
+{"t":"T280","q":"Marktstrasse 28, Lachen SZ","style":"exact","local":false}
+{"t":"T280","q":"marktstrasse 28","style":"casual","local":true}
+{"t":"T280","q":"marktstr. 28 lachen","style":"alias","local":false}
+{"t":"T280","q":"marktstrase 28 lachen sz","style":"typo","local":false}
+{"t":"T280","q":"marktstrasse 28 8853 lach","style":"partial","local":false}
+{"t":"T290","q":"Universitätsbibliothek Basel","style":"exact","local":false}
+{"t":"T290","q":"uni bibliothek basel","style":"casual","local":false}
+{"t":"T290","q":"basel universitätsbibl","style":"partial","local":false}
+{"t":"T290","q":"ub basel","style":"alias","local":false}
+{"t":"T290","q":"basel university library","style":"descriptive","local":false}
+{"t":"T300","q":"GO Poschta","style":"exact","local":false}
+{"t":"T300","q":"go poschta widnau","style":"casual","local":false}
+{"t":"T300","q":"widnau go posch","style":"partial","local":false}
+{"t":"T300","q":"go poshta widnau","style":"typo","local":false}
+{"t":"T300","q":"go poschta supermarket widnau","style":"descriptive","local":false}
+{"t":"T310","q":"Apotheke Altorfer","style":"exact","local":false}
+{"t":"T310","q":"altorfer apotheke rüti","style":"casual","local":false}
+{"t":"T310","q":"rüti apotheke altor","style":"partial","local":false}
+{"t":"T310","q":"apotheke altorfer ruti","style":"typo","local":false}
+{"t":"T310","q":"altorfer pharmacy rüti","style":"descriptive","local":false}
+{"t":"T320","q":"Bibliothek Laubegg","style":"exact","local":false}
+{"t":"T320","q":"laubegg bibliothek bern","style":"casual","local":false}
+{"t":"T320","q":"bern bibliothek laub","style":"partial","local":false}
+{"t":"T320","q":"bibliothek laubeg bern","style":"typo","local":false}
+{"t":"T320","q":"laubegg library bern","style":"descriptive","local":false}
+{"t":"T330","q":"Poste de Corsier","style":"exact","local":true}
+{"t":"T330","q":"poste corsier-sur-vevey","style":"casual","local":false}
+{"t":"T330","q":"corsier-sur-vevey pos","style":"partial","local":false}
+{"t":"T330","q":"poste de coriser","style":"typo","local":true}
+{"t":"T330","q":"post office corsier-sur-vevey","style":"descriptive","local":false}
+{"t":"T340","q":"Volg","style":"exact","local":true}
+{"t":"T340","q":"volg vicques","style":"casual","local":false}
+{"t":"T340","q":"vicques vol","style":"partial","local":false}
+{"t":"T340","q":"volg vicqes","style":"typo","local":false}
+{"t":"T340","q":"volg supermarket vicques","style":"descriptive","local":false}
+{"t":"T350","q":"Sozialberatung","style":"exact","local":true}
+{"t":"T350","q":"social services","style":"casual","local":true}
+{"t":"T350","q":"sozialberat","style":"partial","local":true}
+{"t":"T350","q":"sozialberatng","style":"typo","local":true}
+{"t":"T350","q":"social services near me","style":"descriptive","local":true}
+{"t":"T360","q":"Notschlafstelle","style":"exact","local":true}
+{"t":"T360","q":"emergency shelter","style":"casual","local":true}
+{"t":"T360","q":"notschlafst","style":"partial","local":true}
+{"t":"T360","q":"notschlafstele","style":"typo","local":true}
+{"t":"T360","q":"nächste notschlafstelle","style":"descriptive","local":true}
+{"t":"T370","q":"Bibliothek","style":"exact","local":true}
+{"t":"T370","q":"library","style":"casual","local":true}
+{"t":"T370","q":"bibliot","style":"partial","local":true}
+{"t":"T370","q":"biblitohek","style":"typo","local":true}
+{"t":"T370","q":"library near me","style":"descriptive","local":true}
+{"t":"T380","q":"Pharmacie","style":"exact","local":true}
+{"t":"T380","q":"pharmacy","style":"casual","local":true}
+{"t":"T380","q":"pharm","style":"partial","local":true}
+{"t":"T380","q":"pharamcie","style":"typo","local":true}
+{"t":"T380","q":"pharmacie près de moi","style":"descriptive","local":true}
+{"t":"T390","q":"Spielplatz","style":"exact","local":true}
+{"t":"T390","q":"playground","style":"casual","local":true}
+{"t":"T390","q":"spielpl","style":"partial","local":true}
+{"t":"T390","q":"spielpaltz","style":"typo","local":true}
+{"t":"T390","q":"spielplatz in der nähe","style":"descriptive","local":true}
+{"t":"T400","q":"Chardonne","style":"exact","local":false}
+{"t":"T400","q":"chardonne","style":"casual","local":false}
+{"t":"T400","q":"chardon","style":"partial","local":false}
+{"t":"T400","q":"chardone","style":"typo","local":false}
+{"t":"T400","q":"commune de chardonne","style":"descriptive","local":false}
+{"t":"T410","q":"Läufelfingen","style":"exact","local":false}
+{"t":"T410","q":"läufelfingen","style":"casual","local":false}
+{"t":"T410","q":"läufelf","style":"partial","local":false}
+{"t":"T410","q":"laufelfingen","style":"typo","local":false}
+{"t":"T410","q":"gemeinde läufelfingen","style":"descriptive","local":false}
+{"t":"T420","q":"8835","style":"exact","local":false}
+{"t":"T420","q":"8835 schweiz","style":"casual","local":false}
+{"t":"T420","q":"88355","style":"typo","local":false}
+{"t":"T420","q":"CH-8835","style":"alias","local":false}
+{"t":"T420","q":"PLZ 8835","style":"descriptive","local":false}

@@ -11,7 +11,7 @@ The directory layout of that snapshot is kept, so the scripts' relative paths st
 | Path | What it is |
 | --- | --- |
 | `redesign/apps/ios/` | The active iOS app: Xcode project, sources, bundled models and data packs, XCTest targets. Its own README has the build history. |
-| `redesign/scripts/` | Development and evaluation scripts from the RightSide project. Several refer to recordings that were not transferred. |
+| `redesign/scripts/` | The scripts the app's build and data packs name. The project's other development and evaluation scripts are in [`archive/rightside/redesign/scripts/`](../archive/rightside/redesign/scripts/); several refer to recordings that were not transferred. |
 | `scripts/` | iPhone build/install helpers and the vehicle report test. |
 | `SOURCE-NOTE.txt` | The note that came with the snapshot. |
 

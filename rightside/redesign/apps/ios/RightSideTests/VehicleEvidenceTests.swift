@@ -138,7 +138,7 @@ final class VehicleEvidenceTests: XCTestCase {
         XCTAssertTrue(tracker.tracks.isEmpty)
     }
     func testBusAndRailDoNotShareTrackIdentityTramAndTrainDo() {
-        // YOLOE flickers between tram and train on the same Bern tram (docs/ar-recognition-plan.md, step 5).
+        // YOLOE flickers between tram and train on the same Bern tram (archive/docs/ar-recognition-plan.md, step 5).
         var tracker = VehicleTracker()
         tracker.update([detection(kind: .bus)], at: t)
         let bus = tracker.tracks.first?.id

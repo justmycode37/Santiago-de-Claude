@@ -1,5 +1,5 @@
 // Makes the search evaluation's cases (cases.json) from its targets (targets.json, make-targets.mts) and the queries
-// subagents wrote for them (queries/batch-*.jsonl: {"t": target id, "q": the text, "style", "local"}). A query that
+// subagents wrote for them (queries.jsonl: {"t": target id, "q": the text, "style", "local"}). A query that
 // only makes sense on the spot ("zytglogge", "closest pharmacy") is asked with the map near its target, one that says
 // where ("Bern, Zytglogge") with the map in another town.
 //   node tools/search-eval/build-cases.mts
@@ -35,7 +35,6 @@ export interface EvalCase {
 const HERE = new URL('./', import.meta.url);
 const STYLES = new Set(['exact', 'casual', 'partial', 'typo', 'alias', 'descriptive']);
 const targets = new Map((JSON.parse(fs.readFileSync(new URL('targets.json', HERE), 'utf8')) as Target[]).map((t) => [t.id, t]));
-const files = fs.readdirSync(new URL('queries/', HERE)).filter((f) => /^batch-\d+\.jsonl$/.test(f)).sort();
 /** What the person wanted, in words. */
 function wantOf(t: Target) {
   const f = t.facts;
@@ -53,8 +52,9 @@ const cases: EvalCase[] = [];
 const bad: string[] = [];
 const seen = new Set<string>();
 const perTarget = new Map<string, number>();
-for (const f of files) {
-  for (const [n, line] of fs.readFileSync(new URL(`queries/${f}`, HERE), 'utf8').split('\n').entries()) {
+const f = 'queries.jsonl';
+{
+  for (const [n, line] of fs.readFileSync(new URL(f, HERE), 'utf8').split('\n').entries()) {
     if (!line.trim()) continue;
     let r: { t?: unknown; q?: unknown; style?: unknown; local?: unknown };
     try { r = JSON.parse(line); } catch { bad.push(`${f}:${n + 1} not JSON`); continue; }
@@ -72,10 +72,10 @@ for (const f of files) {
   }
 }
 cases.sort((a, b) => a.group.localeCompare(b.group) || a.id.localeCompare(b.id, 'en', { numeric: true }));
-fs.writeFileSync(new URL('cases.json', HERE), '[\n' + cases.map((c) => JSON.stringify(c)).join(',\n') + '\n]\n');
+fs.writeFileSync(new URL('cases.json', HERE), JSON.stringify(cases) + '\n');
 
 const tally = (f: (c: EvalCase) => string) => Object.entries(cases.reduce<Record<string, number>>((a, c) => ({ ...a, [f(c)]: (a[f(c)] || 0) + 1 }), {}));
-console.log(`${cases.length} cases from ${files.length} files, ${perTarget.size} of ${targets.size} targets`);
+console.log(`${cases.length} cases, ${perTarget.size} of ${targets.size} targets`);
 console.log('  by group:', Object.fromEntries(tally((c) => c.group)));
 console.log('  by style:', Object.fromEntries(tally((c) => c.style)));
 const without = [...targets.keys()].filter((id) => !perTarget.has(id));

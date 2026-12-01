@@ -2,7 +2,7 @@
 // Not installed: "Get" downloads it and switches it on. Installed: a switch (off: everything it added goes at once)
 // and "Remove". Each card says what it does, what it uses of the Kante engine and whether this page's engine has it,
 // and why it is waiting, blocked or failed. It follows the host (EXTENSIONS.onChange) while it is open.
-import { developerMode } from '../dev-mode.ts';
+import { developerMode, mk } from '../dom.ts';
 import { EXTENSIONS } from './runtime.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
@@ -37,13 +37,6 @@ const STATUS_NOTE: Partial<Record<ExtensionInfo['status'], string>> = {
   starting: 'Starting…',
 };
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
-
 /** Runs a change of the host; a failure says so (the card shows the state the host is in). */
 function act(p: Promise<void>, failed: string) {
   p.catch((e: unknown) => showToast(`${failed} ${developerMode() && e instanceof Error && e.message ? `(${e.message})` : ''}`.trim(), 5000));
@@ -51,17 +44,17 @@ function act(p: Promise<void>, failed: string) {
 
 function card(x: ExtensionInfo): HTMLElement {
   const m = x.manifest;
-  const box = el('div', 'addon');
+  const box = mk('div', 'addon');
   box.setAttribute('role', 'listitem');
   box.dataset.addon = m.id;
-  const top = el('div', 'addon-top');
-  const text = el('span', 'set-text');
-  const title = el('b', undefined, m.name);
+  const top = mk('div', 'addon-top');
+  const text = mk('span', 'set-text');
+  const title = mk('b', undefined, m.name);
   title.id = `addonT-${m.id}`;
-  text.append(title, el('small', undefined, m.summary));
+  text.append(title, mk('small', undefined, m.summary));
   top.append(setIcon(m.icon), text);
   if (x.installed) {
-    const sw = el('input', 'switch');
+    const sw = mk('input', 'switch');
     sw.type = 'checkbox';
     sw.setAttribute('role', 'switch');
     sw.checked = x.enabled;
@@ -70,7 +63,7 @@ function card(x: ExtensionInfo): HTMLElement {
     sw.addEventListener('change', () => act(EXTENSIONS.setEnabled(m.id, sw.checked), `${m.name} could not be switched ${sw.checked ? 'on' : 'off'}.`));
     top.append(sw);
   } else {
-    const get = el('button', 'addon-get', x.status === 'downloading' ? '…' : 'Get');
+    const get = mk('button', 'addon-get', x.status === 'downloading' ? '…' : 'Get');
     get.type = 'button';
     get.dataset.key = 'get';
     get.disabled = x.status === 'downloading' || x.status === 'unsupported';
@@ -80,17 +73,17 @@ function card(x: ExtensionInfo): HTMLElement {
     top.append(get);
   }
   box.append(top);
-  const details = el('details', 'addon-about');
-  details.append(el('summary', undefined, 'About this add-on'), el('p', undefined, m.description));
+  const details = mk('details', 'addon-about');
+  details.append(mk('summary', undefined, 'About this add-on'), mk('p', undefined, m.description));
   box.append(details);
   // what it uses of the Kante engine, and whether this page's engine has it
   const uses = [...(m.kante?.needs || []).map((u) => ({ ...u, needed: true })), ...(m.kante?.uses || []).map((u) => ({ ...u, needed: false }))];
   if (uses.length) {
-    const list = el('ul', 'addon-kante');
+    const list = mk('ul', 'addon-kante');
     list.dataset.devOnly = '';
     for (const u of uses) {
       const state = EXTENSIONS.kanteState(u.feature);
-      const li = el('li', undefined, `Kante engine${u.needed ? ' (needed)' : ''}: ${u.for} — ${KANTE_WORD[state]}`);
+      const li = mk('li', undefined, `Kante engine${u.needed ? ' (needed)' : ''}: ${u.for} — ${KANTE_WORD[state]}`);
       li.dataset.state = state;
       list.append(li);
     }
@@ -100,21 +93,21 @@ function card(x: ExtensionInfo): HTMLElement {
   const note = !developerMode() && (x.status === 'failed' || x.status === 'blocked' || x.status === 'waiting')
     ? plainNote[x.status] : x.note || STATUS_NOTE[x.status];
   if (note) {
-    const p = el('p', 'addon-note', note);
+    const p = mk('p', 'addon-note', note);
     p.classList.toggle('bad', x.status === 'failed' || x.status === 'blocked' || x.status === 'unsupported');
     p.setAttribute('role', 'status');
     box.append(p);
   }
-  const acts = el('div', 'addon-acts');
+  const acts = mk('div', 'addon-acts');
   if (x.installed && (x.status === 'failed' || x.status === 'blocked')) {
-    const retry = el('button', 'addon-act', 'Try again');
+    const retry = mk('button', 'addon-act', 'Try again');
     retry.type = 'button';
     retry.dataset.key = 'retry';
     retry.addEventListener('click', () => act(EXTENSIONS.retry(m.id), `${m.name} could not be started.`));
     acts.append(retry);
   }
   if (x.installed) {
-    const remove = el('button', 'addon-act', 'Remove');
+    const remove = mk('button', 'addon-act', 'Remove');
     remove.type = 'button';
     remove.dataset.key = 'remove';
     remove.setAttribute('aria-label', `Remove ${m.name}`);
@@ -190,7 +183,6 @@ function close() {
   sync();
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   row.addEventListener('click', open);
   back.addEventListener('click', close);

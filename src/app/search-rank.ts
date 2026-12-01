@@ -9,6 +9,7 @@
 //      No imports: the caller gives where you are (tools/test_search_rank.mts runs it in Node). ----
 
 /** What it needs of a result (search.ts SearchResult). */
+import { distKm } from '../util.ts';
 interface Ranked { title: string; lngLat?: LngLat | [number, number] | null }
 
 /** At most this many places down for being far away: over one, so a much nearer neighbour can pass a far result;
@@ -24,24 +25,15 @@ export function nearPull(km: number): number {
   return NEAR_PULL * Math.min(1, Math.log10(1 + km) / Math.log10(1 + FAR_KM));
 }
 
-// Great-circle km (as routing.ts distKm)
-function km(a: readonly number[], b: readonly number[]) {
-  const r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;
-  const x = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(x)));
-}
-
-/**
- * The list with the pull applied. `here`: where you are by GPS (null: as it is); `nearestFirst`: the list is ordered
- * by distance already (a kind of place), then it is returned as it is.
- */
+/** The list with the pull applied. `here`: where you are by GPS (null: as it is); `nearestFirst`: the list is ordered
+ *  by distance already (a kind of place), then it is returned as it is. */
 export function nudgeNearYou<T extends Ranked>(text: string, list: T[], nearestFirst: boolean, here: LngLat | null): T[] {
   if (nearestFirst || !here || list.length < 2) return list;
   const typed = fold(text);
   const scored = list.map((r, i) => {
     const exact = !!typed && fold(r.title || '') === typed;
     const ll = r.lngLat;
-    const d = ll && Number.isFinite(ll[0]) && Number.isFinite(ll[1]) ? km(here, ll) : NaN;
+    const d = ll && Number.isFinite(ll[0]) && Number.isFinite(ll[1]) ? distKm(here, ll) : NaN;
     return { r, i, s: i + (exact || Number.isNaN(d) ? 0 : nearPull(d)) };
   });
   scored.sort((a, b) => a.s - b.s || a.i - b.i);

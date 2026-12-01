@@ -286,4 +286,3 @@ export function createHost(deps: HostDeps) {
     },
   };
 }
-export type ExtensionHost = ReturnType<typeof createHost>;

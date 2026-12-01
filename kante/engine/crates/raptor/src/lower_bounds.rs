@@ -417,6 +417,8 @@ impl<'a> TargetBounds<'a> {
         best != INF && self.prune_slow(s, t, best)
     }
 
+    // Not one boolean expression: the counters below exist only in tests and with the stats feature.
+    #[allow(clippy::needless_bool)]
     fn prune_slow(&mut self, s: StopIdx, t: Secs, best: Secs) -> bool {
         if self.state == State::Idle {
             self.start();

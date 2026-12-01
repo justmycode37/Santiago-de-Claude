@@ -7,7 +7,7 @@ pub fn normalize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut space = true;
     for ch in s.chars() {
-        let mut push = |c: char, out: &mut String| {
+        let push = |c: char, out: &mut String| {
             out.push(c);
         };
         let folded: &str = match ch {

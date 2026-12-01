@@ -29,7 +29,6 @@ chrono-tz = "0.10"
 quick-xml = "0.42"
 osmpbf = "0.3"
 flate2 = "1"
-memmap2 = "0.9"
 parking_lot = "0.13"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
@@ -37,11 +36,14 @@ axum = "0.8"
 tower-http = { version = "0.7", features = ["fs", "compression-gzip", "compression-br", "cors"] }
 ureq = "3"
 
+# The engine is built once per release on the host that runs it (deploy/deploy.sh) and then answers every request:
+# one codegen unit and whole-program LTO let the optimizer inline across crates (raptor, walk, link, search), for a
+# faster engine at the price of a slower build. Line tables stay in (debug = 1) for profiling.
 [profile.release]
 opt-level = 3
 debug = 1
-codegen-units = 16
-lto = "thin"
+codegen-units = 1
+lto = "fat"
 
 [profile.dev]
 opt-level = 1

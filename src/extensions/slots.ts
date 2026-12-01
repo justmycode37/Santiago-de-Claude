@@ -21,18 +21,16 @@ export interface PlatformViewArgs {
 export interface PositionFix { ll: LngLat; accuracy: number; heading?: number; at: number }
 /** A journey whose walks are being worked out (routing.ts refineJourney): `req` is journey.req at the time. */
 export interface JourneyPlanned { req: number; steps: JourneyStep[] }
-/** The trip as the fare row prices it (app/fare-quote.ts). */
+/** The trip as the fare row prices it (app/journey-actions.ts). */
 export interface FareTrip { from: string; to: string; departure: string | null; rides: (string | null)[][] }
 /** What the journey's fare row gets: the trip, whether there is a ticket link, and the fare service's quote. */
 export interface FareRowArgs { trip: FareTrip; hasTicket: boolean; quote: Promise<TicketFare | null> }
 /** A fare row in place of core's (the fares add-on): `form` goes below the action bar, `row` beside or above it. */
 export interface FareRow { row: HTMLElement; form?: HTMLElement; refresh?: () => void }
 
-/**
- * Something drawn on the map that the ••• menu's button shows and hides (app/overlays.ts), e.g. the events' cards or
- * the places' icons. Its style parts are put into every style the map gets (theme, satellite); `update()` is called
- * whenever what should show may have changed (the button, Settings, a journey starting or ending, a category).
- */
+/** Something drawn on the map that the ••• menu's button shows and hides (app/overlays.ts), e.g. the events' cards or
+ *  the places' icons. Its style parts are put into every style the map gets (theme, satellite); `update()` is called
+ *  whenever what should show may have changed (the button, Settings, a journey starting or ending, a category). */
 export interface MapOverlay {
   id: string;
   /** For the menu button's name: "Events", "Places". */

@@ -323,7 +323,7 @@ fn footpaths(c: &Ctx) {
             let a = &tt.stops[s as usize];
             let mut prev = None;
             for (t, var, fix) in fp.from(s) {
-                if prev.map_or(false, |p| p >= t) {
+                if prev.is_some_and(|p| p >= t) {
                     unsorted += 1;
                 }
                 prev = Some(t);

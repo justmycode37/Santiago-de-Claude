@@ -6,6 +6,7 @@
 // The helpers are plain functions without the DOM, so tools can test them with Node (module.exports).
 
 // ---------------------------------------------------------------- KANTE_LIVE (src/live.ts): live data, pure helpers
+import { distKm } from './util.ts';
 import { tunnelSpot, type TunnelSpot } from './tunnel-depth.ts';
 
 /** A position moved on to another moment (KANTE_LIVE.advance). */
@@ -16,9 +17,9 @@ export interface KanteAdvancedPosition extends Omit<KantePosition, 'dep' | 'arr'
   stepped?: boolean;
 }
 /** Where a vehicle is along the drawn ride: at a stop of the ride (index), or between two. */
-export type KanteRideKm = { km: number; at: number; from?: undefined; to?: undefined } | { km: number; at?: undefined; from: number; to: number };
+type KanteRideKm = { km: number; at: number; from?: undefined; to?: undefined } | { km: number; at?: undefined; from: number; to: number };
 /** What is known about how a position was worked out. */
-export interface KanteLiveContext {
+interface KanteLiveContext {
   basis?: KanteBasis | null;
   /** The stop it left, by name… */
   from?: string | null;
@@ -30,7 +31,7 @@ export interface KanteLiveContext {
 /** The line of a vehicle as the journey object the app colours lines by. */
 export interface KanteJourneyLike { category: string; number: string; operator: string; name: string }
 /** A trip or a vehicle: anything that says how live it is. */
-export type KanteLiveCarrier = { liveInfo?: KanteLiveInfo | null; live?: KanteLiveWord | boolean | null };
+type KanteLiveCarrier = { liveInfo?: KanteLiveInfo | null; live?: KanteLiveWord | boolean | null };
 /** What places a vehicle of /api/vehicles; `t`: the time of the response it came in. */
 export type KanteVehicleHop = Pick<KanteVehicle, 'from' | 'to' | 'dep' | 'arr'> & Partial<Pick<KanteVehicle, 'hopPath' | 'hopSpan' | 'hopStraight' | 'point' | 'nextSeq' | 'onward' | 'motion' | 'hopLen' | 'behind'>>
   & { line?: Partial<KanteLine> }
@@ -38,7 +39,7 @@ export type KanteVehicleHop = Pick<KanteVehicle, 'from' | 'to' | 'dep' | 'arr'> 
   /** Driven on onto its onward hop by the page (hopAt): it goes on after this hop, though the next one is not known yet. */
   & { goesOn?: boolean };
 /** A vehicle of /api/vehicles, as far as it tells whether it has left a stop; `info`: its liveInfoOf(), when already worked out. */
-export type KanteVehicleSeen = Partial<Pick<KanteVehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: KanteLiveInfo | null };
+type KanteVehicleSeen = Partial<Pick<KanteVehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: KanteLiveInfo | null };
 /** late: the walk is longer than the time left; tight: under three minutes to spare. */
 export interface KanteRunOrWait { text: string; level: 'late' | 'tight' | 'ok' }
 
@@ -54,16 +55,13 @@ function liveInfoOf(x: KanteLiveCarrier | null | undefined): KanteLiveInfo | nul
 /** Measured or forecast, and recent. */
 const isLive = (info: KanteLiveInfo | null | undefined) => !!info && (info.state === 'observed' || info.state === 'predicted');
 
-// A call's live times (unix s): the timetable plus the delay
-/** A call's live times: the timetable plus the delay. */
+/** A call's live times (unix s): the timetable plus the delay. */
 const liveArr = (c: KanteStopCall | null | undefined) => (c && c.arr != null ? c.arr + (c.arrDelayS || 0) : c && c.dep != null ? c.dep + (c.depDelayS || 0) : null);
 const liveDep = (c: KanteStopCall | null | undefined) => (c && c.dep != null ? c.dep + (c.depDelayS || 0) : liveArr(c));
 const clamp01 = (x: number | null | undefined) => (x == null || !(x > 0) ? 0 : x < 1 ? x : 1);
 
-// Was the departure from stop `seq` measured (observedKind `dep` or `arr+dep`)?
-/** Was the departure from stop `seq` measured? */
+/** Was the departure from stop `seq` measured (observedKind `dep` or `arr+dep`)? */
 const depMeasured = (info: KanteLiveInfo | null | undefined, seq: number | null | undefined) => !!info && seq != null && info.observedSeq === seq && /(^|\+)dep$/.test(info.observedKind || '');
-// The next call after seq that the vehicle stops at
 /** The next call after `seq` that the vehicle stops at. */
 const nextCall = (calls: KanteStopCall[] | null | undefined, seq: number) => (calls || []).filter((c) => c && c.seq > seq && !c.skipped).sort((x, y) => x.seq - y.seq)[0] || null;
 
@@ -92,13 +90,9 @@ function advance(pos: KantePosition | null | undefined, calls: KanteStopCall[] |
   }
   return { ...pos };
 }
-// …as km along the drawn ride: seqIdx = the trip's seq → the stop's place in the ride, kms = each drawn stop's km,
-// stopIdx = each drawn stop's place in the ride.
-// → { km, at } (index into the ride's stops) or { km, from, to }, or null when it isn't on this part of the trip
-/**
- * …as km along the drawn ride. seqIdx: the trip's seq → the stop's place in the ride; kms: each drawn stop's km;
- * stopIdx: each drawn stop's place in the ride. null when it is not on this part of the trip.
- */
+/** …as km along the drawn ride. seqIdx: the trip's seq → the stop's place in the ride; kms: each drawn stop's km;
+ *  stopIdx: each drawn stop's place in the ride. → { km, at } (index into the ride's stops) or { km, from, to }; null
+ *  when it is not on this part of the trip. */
 function rideKm(p: KanteAdvancedPosition | null | undefined, seqIdx: Map<number, number> | null | undefined, kms: (number | null | undefined)[], stopIdx: number[]): KanteRideKm | null {
   if (!p || !seqIdx || (p.state !== 'at' && p.state !== 'between')) return null;
   const place = (seq: number) => {
@@ -183,9 +177,9 @@ function decodePolyline(s: string): LngLat[] {
 // Bern, half of the time). A laid way keeps the engine's way's length as its measure (`cum`): the same share of it
 // is as far along on either.
 /** A way laid onto the map's own lines: its points, km along the engine's way at each; complete: every tile it crosses was there. */
-export interface LaidWay { pts: LngLat[]; cum: number[]; complete: boolean; tunnel?: Uint8Array | null }
+interface LaidWay { pts: LngLat[]; cum: number[]; complete: boolean; tunnel?: Uint8Array | null }
 /** Lays a way (its points, and as sent) onto the map's own lines; null: the way as it is; 'pending': not yet (laid elsewhere). */
-export type LineRefiner = (pts: LngLat[], path: string) => LaidWay | null | 'pending';
+type LineRefiner = (pts: LngLat[], path: string) => LaidWay | null | 'pending';
 let refiner: LineRefiner | null = null;
 /** A laid line: `complete` (every tile it crosses was there), `drawn` (a vehicle has been drawn on it: it stays as it is). */
 type LaidLine = HopLine & { complete: boolean; drawn?: boolean; version?: number; tunnel?: Uint8Array | null };
@@ -197,11 +191,9 @@ function setLineRefiner(f: LineRefiner | null) {
   refiner = f;
   refinedLines.clear();
 }
-/**
- * More of the map's lines have come: the ways laid without them are laid again, for up to `budgetMs` (then true: more
- * to do). Those laid in full stay as they are, and so do those a vehicle has been drawn on (laid again under it, it
- * would move sideways; its next hop is laid with them).
- */
+/** More of the map's lines have come: the ways laid without them are laid again, for up to `budgetMs` (then true: more
+ *  to do). Those laid in full stay as they are, and so do those a vehicle has been drawn on (laid again under it, it
+ *  would move sideways; its next hop is laid with them). */
 function relayLines(budgetMs = Infinity): boolean {
   if (!refiner) return false;
   const t0 = performance.now();
@@ -341,7 +333,14 @@ function pointOn(h: HopLine, km: number): LngLat {
   }
   return alongLine(h, km / t);
 }
-/** The points of line h from km a to km b: before its start along `before` (its end), past its end along `next`. */
+/** The first index from 1 on whose km is past x (a binary search: a line's km only grow). */
+function after(cum: number[], x: number) {
+  let lo = 1, hi = cum.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] > x) hi = m; else lo = m + 1; }
+  return lo;
+}
+/** The points of line h from km a to km b: before its start along `before` (its end), past its end along `next`.
+ *  (Every frame, for every vehicle drawn: only the few points of its body are looked at, not the whole line.) */
 function stretch(h: HopLine, a: number, b: number, next: HopLine | null, before: HopLine | null = null): LngLat[] {
   const total = lineEnd(h), out: LngLat[] = [];
   // all of it before the line's start, or past its end: on the line before, or the next
@@ -350,15 +349,15 @@ function stretch(h: HopLine, a: number, b: number, next: HopLine | null, before:
   if (a < 0 && before) {
     const bt = lineEnd(before), from = bt + a; // before its start: straight on back (the body keeps its length)
     out.push(pointOn(before, from));
-    for (let k = 1; k < before.pts.length - 1; k++) if (before.cum[k] > from) out.push(before.pts[k]);
+    for (let k = after(before.cum, from); k < before.pts.length - 1; k++) out.push(before.pts[k]);
     out.push(h.pts[0]);
   } else out.push(pointOn(h, a));
-  for (let k = 1; k < h.pts.length - 1; k++) if (h.cum[k] > a && h.cum[k] < b) out.push(h.pts[k]);
+  for (let k = after(h.cum, a); k < h.pts.length - 1 && h.cum[k] < b; k++) out.push(h.pts[k]);
   if (b <= total || !next) out.push(pointOn(h, b));
   else {
     out.push(h.pts[h.pts.length - 1]);
     const rest = b - total;
-    for (let k = 1; k < next.pts.length - 1; k++) if (next.cum[k] < rest) out.push(next.pts[k]);
+    for (let k = 1; k < next.pts.length - 1 && next.cum[k] < rest; k++) out.push(next.pts[k]);
     out.push(pointOn(next, rest));
   }
   return out;
@@ -371,11 +370,9 @@ function ease(x: number, half: number): number {
   if (s <= 0) return Math.max(0, x);
   return x / s > 30 ? x : s * Math.log1p(Math.exp(x / s));
 }
-/**
- * The stretch of its way a vehicle shown a share f along its hop covers, `lenM` metres long, its middle `backM` metres
- * back from where it is (to keep it behind the one in front); `prev`: the hop it came along. Back to front; null where
- * its way is not known.
- */
+/** The stretch of its way a vehicle shown a share f along its hop covers, `lenM` metres long, its middle `backM` metres
+ *  back from where it is (to keep it behind the one in front); `prev`: the hop it came along. Back to front; null where
+ *  its way is not known. */
 function bodyAt(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0): LngLat[] | null {
   const b = bodyPlace(v, f, lenM, prev, backM);
   return b && stretch(b.h, b.c - b.half, b.c + b.half, b.next, b.behind);
@@ -463,7 +460,7 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
 //      roads; one on rails: by the drawn track it is matched to as a whole, setTunneler()), so each of its carriages is
 //      drawn under ground where it is, and none flickers between the two where a tunnel runs beside or under it ----
 /** Where a way on rails runs in a tunnel: per point (km along it), 1 in a tunnel; complete: every tile it crosses was there. */
-export type Tunneler = (pts: LngLat[], path: string) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
+type Tunneler = (pts: LngLat[], path: string) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
 let tunneler: Tunneler | null = null;
 type WayTunnels = { cum: ArrayLike<number>; tunnel: Uint8Array; pts: ArrayLike<LngLat> };
 const railTunnelLines = new Map<string, (WayTunnels & { complete: boolean }) | null>();
@@ -496,40 +493,33 @@ function tunnelsOf(path: string, road: boolean): WayTunnels | null {
   }
   return t;
 }
-/**
- * Per carriage of a vehicle placed as bodyAt() places it, whether it is in a tunnel: `mids`, each carriage's middle,
- * metres from the back of its body.
- */
-function bodyTunnels(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, mids: number[]): boolean[] {
+/** Per point of a vehicle placed as bodyAt() places it (`ms`, metres from the back of its body), what `at` reads of
+ *  the tunnels of the way under it; `none` where that is not known. */
+function alongBody<R>(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[],
+  none: R, at: (t: WayTunnels, km: number) => R): R[] {
   const b = bodyPlace(v, f, lenM, prev, backM), road = onRoad(v);
-  if (!b) return mids.map(() => false);
-  const total = lineEnd(b.h);
-  return mids.map((m) => {
-    let km = b.c - b.half + m / 1000, path = b.hs;
-    if (km < 0 && b.behind) { km += lineEnd(b.behind); path = b.bs; } else if (km > total && b.next) { km -= total; path = b.ns; }
-    const t = path ? tunnelsOf(path, road) : null;
-    if (!t) return false;
-    let lo = 0, hi = t.cum.length - 1;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (t.cum[mid] < km) lo = mid + 1; else hi = mid; }
-    return t.tunnel[lo] === 1;
-  });
-}
-
-/**
- * Per point of a vehicle placed as bodyAt() places it (`ms`, metres from the back of its body), where it is in a
- * tunnel (tunnel-depth.ts tunnelSpot), or null out of one: for the tilted map, which draws a train in a tunnel at its
- * depth. A tunnel that runs on past the hop's end has no mouth there (its height then comes from the ground over it).
- */
-function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[]): (TunnelSpot | null)[] {
-  const b = bodyPlace(v, f, lenM, prev, backM), road = onRoad(v);
-  if (!b) return ms.map(() => null);
+  if (!b) return ms.map(() => none);
   const total = lineEnd(b.h);
   return ms.map((m) => {
     let km = b.c - b.half + m / 1000, path = b.hs;
     if (km < 0 && b.behind) { km += lineEnd(b.behind); path = b.bs; } else if (km > total && b.next) { km -= total; path = b.ns; }
     const t = path ? tunnelsOf(path, road) : null;
-    return t && tunnelSpot(t.pts, t.cum, t.tunnel, km);
+    return t ? at(t, km) : none;
   });
+}
+/** Per carriage (`mids`, each carriage's middle, metres from the back of its body), whether it is in a tunnel. */
+function bodyTunnels(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, mids: number[]): boolean[] {
+  return alongBody(v, f, lenM, prev, backM, mids, false, (t, km) => {
+    let lo = 0, hi = t.cum.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (t.cum[mid] < km) lo = mid + 1; else hi = mid; }
+    return t.tunnel[lo] === 1;
+  });
+}
+/** Per point (`ms`), where it is in a tunnel (tunnel-depth.ts tunnelSpot), or null out of one: for the tilted map,
+ *  which draws a train in a tunnel at its depth. A tunnel that runs on past the hop's end has no mouth there (its
+ *  height then comes from the ground over it). */
+function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehicleHop | null | undefined, backM: number, ms: number[]): (TunnelSpot | null)[] {
+  return alongBody<TunnelSpot | null>(v, f, lenM, prev, backM, ms, null, (t, km) => tunnelSpot(t.pts, t.cum, t.tunnel, km));
 }
 
 // ---- Gliding: what is shown moves smoothly towards where the data puts the vehicle, along its way. A newer answer that
@@ -537,12 +527,10 @@ function bodyDepths(v: KanteVehicleHop, f: number, lenM: number, prev: KanteVehi
 //      catch up, or slows down (never backwards) to let it come; a gap of more than JUMP_S of travel is jumped. ----
 const GLIDE_S = 3; // a gap is closed in about this many seconds
 const JUMP_S = 60;
-/**
- * One step of a shown place towards its target (a share of a hop, or km along a ride): `rate` is how fast the target
- * moves (per second, ≥ 0), `dt` the seconds since the last step, `jump` the gap that is jumped rather than closed
- * (default: JUMP_S of travel at `rate`). The shown place never moves backwards, and moves on at no more than twice
- * the rate (a vehicle standing still: what closes the gap in about GLIDE_S).
- */
+/** One step of a shown place towards its target (a share of a hop, or km along a ride): `rate` is how fast the target
+ *  moves (per second, ≥ 0), `dt` the seconds since the last step, `jump` the gap that is jumped rather than closed
+ *  (default: JUMP_S of travel at `rate`). The shown place never moves backwards, and moves on at no more than twice
+ *  the rate (a vehicle standing still: what closes the gap in about GLIDE_S). */
 function glide(shown: number | null | undefined, target: number, rate: number, dt: number, jump?: number): number {
   if (shown == null || !Number.isFinite(shown)) return target;
   const err = target - shown, r = Math.max(0, rate);
@@ -553,10 +541,8 @@ function glide(shown: number | null | undefined, target: number, rate: number, d
   return shown + v * Math.min(dt, 1);
 }
 
-/**
- * What is shown of a vehicle of /api/vehicles: the answer (`rec`) whose hop it is shown on, how far along it (`f`, a
- * share of the way's length) and where that is (`ll`), as of `at` (ms, the page's monotonic clock: performance.now()).
- */
+/** What is shown of a vehicle of /api/vehicles: the answer (`rec`) whose hop it is shown on, how far along it (`f`, a
+ *  share of the way's length) and where that is (`ll`), as of `at` (ms, the page's monotonic clock: performance.now()). */
 export interface KanteShownVehicle<V extends KanteVehicleHop = KanteVehicleHop> {
   rec: V; f: number; at: number; ll: LngLat;
   /** How fast it is shown going, m/s (it changes no faster than a vehicle speeds up or brakes: SHOWN_ACCEL). */
@@ -714,13 +700,7 @@ function engineClock() {
 /** Under way after a measured departure from the stop before. */
 const vehicleLeftMeasured = (v: KanteVehicleSeen | null | undefined) => !!v && !!v.from && !!v.to && (v.from[0] !== v.to[0] || v.from[1] !== v.to[1])
   && v.nextSeq != null && depMeasured(v.info || liveInfoOf(v), v.nextSeq - 1);
-function distKm(a: LngLat, b: LngLat) {
-  const R = 6371, r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-// [w, s, e, n] grown by a share of its size on every side, kept within the engine's limit
-/** The box grown by a share of its size on every side, kept within the engine's limit. */
+/** The box ([w, s, e, n]) grown by a share of its size on every side, kept within the engine's limit. */
 function padBbox(b: KanteBbox, share: number): KanteBbox {
   let [w, s, e, n] = b;
   const dx = (e - w) * share, dy = (n - s) * share;

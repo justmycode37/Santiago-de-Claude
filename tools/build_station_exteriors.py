@@ -6,7 +6,9 @@ Draco), and the buildings that stand over the station (its platforms and halls, 
 them; or that holds one of its entrances: the station building) are written as triangle meshes in the station's own metres, in the format of `shellMesh` (stations3d/SCHEMA.md):
 
     stations3d/exterior/<key>.json   {"key", "built", "attribution", "ground", "scale", "meshes": [{name, kind, positions, indices}]}
-    stations3d/exterior/index.json   {"built", "keys": [...]}
+    stations3d/exterior/rails-<uic>.json   {"stations": {"rail-<uic>": <as above>, …}}: the layout stations, several
+                                     to a file in UIC order (up to PACK_BYTES), so the map fetches few small files
+    stations3d/exterior/index.json   {"built", "keys": [...], "packs": {"rails-<uic>": [its keys]}}
 
 x = (lng - lng0) * 111320 * cos(lat0), y = (lat - lat0) * 110540 (metres, x east, y north, as the station's data);
 z up in metres over the station's ground (`ground`: the median foot of its buildings, metres above the ellipsoid).
@@ -242,6 +244,32 @@ def exterior(st, fetch):
             'ground': round(ground, 2), 'scale': 0.1, 'meshes': meshes}
 
 
+PACK_BYTES = 64_000
+
+
+def write_packs(rails):
+    """The layout stations' exteriors in pack files, in UIC order, each under PACK_BYTES (a station bigger than that
+    alone in one). Removes the packs of an earlier run. Returns {pack name: [its keys]}."""
+    for f in os.listdir(OUT):
+        if f.startswith('rails-') or re.fullmatch(r'rail-\d+\.json', f):
+            os.remove(os.path.join(OUT, f))
+    packs, cur, size = {}, {}, 0
+    def flush():
+        if cur:
+            name = 'rails-' + next(iter(cur))[5:]
+            json.dump({'stations': cur}, open(os.path.join(OUT, name + '.json'), 'w', encoding='utf8'), separators=(',', ':'))
+            packs[name] = list(cur)
+    for key in sorted(rails):
+        n = len(json.dumps(rails[key], separators=(',', ':')))
+        if cur and size + n > PACK_BYTES:
+            flush()
+            cur, size = {}, 0
+        cur[key] = rails[key]
+        size += n
+    flush()
+    return packs
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--detailed', action='store_true', help='the modelled stations (stations3d/index.js)')
@@ -257,6 +285,10 @@ def main():
         stations += layout_stations(a.layouts, keys)
     os.makedirs(OUT, exist_ok=True)
     fetch = Fetch(a.cache)
+    rails = {}  # the layout stations' exteriors, from the packs: this run's replace theirs
+    for f in os.listdir(OUT):
+        if f.startswith('rails-'):
+            rails.update(json.load(open(os.path.join(OUT, f), encoding='utf8'))['stations'])
     for i, st in enumerate(stations):
         try:
             ex = exterior(st, fetch)
@@ -266,11 +298,16 @@ def main():
         if not ex:
             print(f'[{i + 1}/{len(stations)}] {st["key"]}: no buildings')
             continue
-        json.dump(ex, open(os.path.join(OUT, st['key'] + '.json'), 'w', encoding='utf8'), separators=(',', ':'))
+        if st['key'].startswith('rail-'):
+            rails[st['key']] = ex
+        else:
+            json.dump(ex, open(os.path.join(OUT, st['key'] + '.json'), 'w', encoding='utf8'), separators=(',', ':'))
         print(f'[{i + 1}/{len(stations)}] {st["key"]}: {len(ex["meshes"])} buildings, '
               f'{sum(len(m["indices"]) for m in ex["meshes"]) // 3} triangles')
-    keys_out = sorted(f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f != 'index.json')
-    json.dump({'built': datetime.date.today().isoformat(), 'keys': keys_out},
+    packs = write_packs(rails)
+    keys_out = sorted([f[:-5] for f in os.listdir(OUT) if f.endswith('.json') and f != 'index.json'
+                       and not f.startswith('rails-')] + list(rails))
+    json.dump({'built': datetime.date.today().isoformat(), 'keys': keys_out, 'packs': packs},
               open(os.path.join(OUT, 'index.json'), 'w', encoding='utf8'), separators=(',', ':'))
     print(f'{len(keys_out)} stations in {os.path.relpath(OUT, ROOT)}/index.json')
 

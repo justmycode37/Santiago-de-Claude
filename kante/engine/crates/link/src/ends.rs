@@ -563,7 +563,7 @@ pub fn draw(doors: Option<&DoorIndex>, a: &End, b: &End, w: &Walk) -> Drawn {
     // (straight points before the path, straight points after it)
     let mut head: Vec<LatLon> = Vec::new();
     // (through the door itself: the line out of the building passes where the door is)
-    match w.from.door.and_then(|d| door_pos(d)) {
+    match w.from.door.and_then(&door_pos) {
         Some(dp) => {
             if w.from.inside_m > 1.5 {
                 head.push(a.pos);
@@ -576,7 +576,7 @@ pub fn draw(doors: Option<&DoorIndex>, a: &End, b: &End, w: &Walk) -> Drawn {
         None => {}
     }
     let mut tail: Vec<LatLon> = Vec::new();
-    match w.to.door.and_then(|d| door_pos(d)) {
+    match w.to.door.and_then(&door_pos) {
         // the walk ends at the door
         Some(dp) => {
             if dp.dist_m(&w.to.snap.pos) > 0.05 {
@@ -589,7 +589,7 @@ pub fn draw(doors: Option<&DoorIndex>, a: &End, b: &End, w: &Walk) -> Drawn {
     // along a carriageway the line is drawn at the road's edge (kante_walk::kerb). It never moves a door the network
     // is joined at (drawn as the path's own end), and a walk that starts or ends on the road's line steps to its
     // edge from there: that point is drawn twice, once where it is and once moved.
-    let at_door = |j: &Join| j.door.and_then(|d| door_pos(d)).is_some_and(|dp| dp.dist_m(&j.snap.pos) <= 0.05);
+    let at_door = |j: &Join| j.door.and_then(&door_pos).is_some_and(|dp| dp.dist_m(&j.snap.pos) <= 0.05);
     let path_last = p.geometry.len().saturating_sub(1) as u32;
     let kerb_at = |v: u32| p.kerb.iter().any(|k| !k.fixed && (k.v0 == v || k.v1 == v));
     let (real_head, real_tail) = (head.len(), tail.len());

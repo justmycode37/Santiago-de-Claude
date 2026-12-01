@@ -1,4 +1,4 @@
-"""Reading-range pilot, stage A: vehicles in every frame of a denser extraction (docs/ar-recognition-plan.md step 3).
+"""Reading-range pilot, stage A: vehicles in every frame of a denser extraction (archive/docs/ar-recognition-plan.md step 3).
 
 Same detector and settings as ocr_frames.py (YOLOE-11s-seg, the app's text prompts, imgsz 512, conf 0.25), but no
 minimum height and no OCR: boxes only, so far vehicles are kept. One JSON line per frame.

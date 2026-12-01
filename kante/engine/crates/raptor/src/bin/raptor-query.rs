@@ -578,7 +578,7 @@ mod bench {
     struct Sparse<'a>(&'a FakeLive, usize, DerivedSlot);
     impl LiveView for Sparse<'_> {
         fn trip(&self, date: Date, trip: TripIdx) -> Option<&TripLive> {
-            if trip % 4 == 0 || trip as usize == self.1 {
+            if trip.is_multiple_of(4) || trip as usize == self.1 {
                 self.0.trip(date, trip)
             } else {
                 None

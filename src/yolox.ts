@@ -1,5 +1,5 @@
 // YOLOX (Megvii, Apache-2.0), an off-the-shelf COCO detector, in onnxruntime-web: a candidate to replace COCO-SSD as
-// the AR camera's vehicle detector (docs/ar-recognition-plan.md step 5; docs/ar-reading-range.md measures it). Plain
+// the AR camera's vehicle detector (archive/docs/ar-recognition-plan.md step 5; archive/docs/ar-reading-range.md measures it). Plain
 // functions on RGBA pixels, like ppocr.ts, so Node can run them on the bench.
 //
 // The 0.1.1rc0 ONNX exports: input 1×3×416×416, BGR 0–255, the picture scaled into the top-left corner and the rest
@@ -14,7 +14,7 @@ export const YOLOX_MODELS = {
   tiny: { url: 'https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx',
     sha256: '427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7' },
   // YOLOX-tiny with 8-bit weights (tools/quantize_yolox.py): a quarter of its size, finds more of the far vehicles
-  // than nano and merges fewer side-by-side ones (docs/ar-labels-bench.md); about twice nano's time
+  // than nano and merges fewer side-by-side ones (archive/docs/ar-labels-bench.md); about twice nano's time
   tiny_int8: { file: 'models/yolox/yolox_tiny_int8.onnx', sha256: '133f59eee2aff39d5e0cf7e19438d4c677fb64392ce7141b6afdb085db4cafaf' },
 };
 export type YoloxModel = 'nano' | 'tiny_int8';
