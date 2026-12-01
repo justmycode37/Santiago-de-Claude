@@ -881,10 +881,10 @@ def read_index():
 
 
 # The tiles are stored in pack files, stop-images/p/<level>_<a>_<b>.js: one STOP_IMAGES_TILE(…) line per tile of the
-# aligned block of 2^level × 2^level tiles that <a>_<b> names (tile key >> level). Neighbouring tiles share a file as
-# long as it stays under PACK_BYTES, so the sparse countryside is a few files instead of thousands of tiny ones,
-# while a dense city tile still has a file of its own: Scan downloads about as much as before, in fewer requests.
-PACK_BYTES, PACK_LEVELS = 32_000, 5
+# aligned block of 2^level × 2^level tiles that <a>_<b> names (tile key >> level). Neighbouring tiles share a file
+# while it stays under PACK_BYTES (about 25 kB gzipped): the sparse countryside is a few files instead of thousands
+# of tiny ones, a dense city tile keeps a file of its own, and Scan needs fewer requests.
+PACK_BYTES, PACK_LEVELS = 64_000, 5
 _TILE_LINE = re.compile(r'^STOP_IMAGES_TILE\("([\d_]+)",(.*)\);$', re.M)
 
 
