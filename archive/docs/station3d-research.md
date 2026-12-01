@@ -3,8 +3,8 @@
 Research notes, 24 November 2026. Every source below was checked on that day, against the live catalogue APIs
 (data.sbb.ch Opendatasoft API, opendata.swiss CKAN, the swisstopo STAC API, developer.sbb.ch's portal JSON, Overpass)
 or the page named. **Unverified** marks the claims that no page could settle. The background is in
-[station3d-solid.md](station3d-solid.md), [sbb-journey-maps.md](sbb-journey-maps.md) and
-[../tools/station3d_data/README.md](../tools/station3d_data/README.md).
+[station3d-solid.md](../../docs/station3d-solid.md), [sbb-journey-maps.md](sbb-journey-maps.md) and
+[../tools/station3d_data/README.md](../../tools/station3d_data/README.md).
 
 Licence shorthand: **OGD-BY** is the opendata.swiss "Open use. Must provide the source" terms (`terms_by`), which
 data.sbb.ch (https://data.sbb.ch/page/licence), opentransportdata.swiss and swisstopo (https://www.swisstopo.admin.ch/ogd-conditions,

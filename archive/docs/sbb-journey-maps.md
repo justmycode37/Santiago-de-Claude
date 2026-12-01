@@ -46,7 +46,7 @@ What this leaves out compared with Journey Maps:
 - outlines of shops and rooms (OSM has points);
 - SBB's names for some areas.
 
-The continuous view says so instead of guessing ([station3d-solid.md](station3d-solid.md)).
+The continuous view says so instead of guessing ([station3d-solid.md](../../docs/station3d-solid.md)).
 
 The way to close that gap without SBB's data is to **improve OpenStreetMap**: survey a station on foot and map rooms,
 walls and shop outlines with level tags. The builder picks up the improvements on its next run. Tracing from SBB's

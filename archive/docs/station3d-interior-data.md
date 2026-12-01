@@ -3,7 +3,7 @@
 Research notes, 24 November 2026. The question: can Google Maps, Street View or any other source make the inside of
 the modelled stations look more correct (walls and ceilings below ground, shop outlines, signage, photos)? Background:
 [station3d-research.md](station3d-research.md) (data.sbb.ch, ATLAS, swisstopo, OSM coverage),
-[station3d-solid.md](station3d-solid.md), [sbb-journey-maps.md](sbb-journey-maps.md).
+[station3d-solid.md](../../docs/station3d-solid.md), [sbb-journey-maps.md](sbb-journey-maps.md).
 
 Every claim was checked on that day against the page or API named. **Unverified** marks what no reachable page settled.
 sbb.ch and news.sbb.ch refuse automated fetches (HTTP 403) except for some PDFs and company.sbb.ch, so some SBB rules

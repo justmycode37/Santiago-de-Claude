@@ -1,6 +1,6 @@
 # AR camera: how far away a display is read
 
-Step 3 of [the plan](ar-recognition-plan.md): re-extract the public Bern videos of the display bench
+Step 3 of [the plan](../../docs/ar-recognition-plan.md): re-extract the public Bern videos of the display bench
 (`rightside/tools/display-bench`) at 5 frames/s, keep far vehicles, and measure the reading rate by the display's glyph
 height in pixels, for the bench's front end and the web's, with single frames and with 3-frame compositing. Then step
 5's question: is the detector the bottleneck? Run 24 November 2026 on a PC; nothing here is a phone measurement.
@@ -104,7 +104,7 @@ three times the time and 5.5 times the size: the next step if phones have the ti
   frames (which the tie rule cannot see).
 - Glyph size is a per-pass estimate; it does not see focus, glare or the LED scan.
 - No metres: distance depends on the camera, the vehicle and the angle.
-- Phone speed, heat, real camera exposure and rolling shutter: [ar-field-test.md](ar-field-test.md).
+- Phone speed, heat, real camera exposure and rolling shutter: [ar-field-test.md](../../docs/ar-field-test.md).
 
 Reproduce: `rightside/tools/display-bench/range_detect.py`, `range_crops.py`, then `tools/range_eval.mts` and
 `tools/range_detector.mts` (their headers say how).

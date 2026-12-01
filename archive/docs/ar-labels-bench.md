@@ -138,7 +138,7 @@ Tried and left out, measured:
 - The reference boxes and ties come from YOLOE and the bench's IoU tracker, not from people; spot checks found two
   wrong ties (fixed above).
 - Not on a phone: detector and reader time, real exposure, the gyro, 3 rather than 5 detections a second
-  ([ar-field-test.md](ar-field-test.md)). The native iOS app has its own tracker and is not changed here.
+  ([ar-field-test.md](../../docs/ar-field-test.md)). The native iOS app has its own tracker and is not changed here.
 
 Reproduce: `tools/ar_bench.mts` (its header), after `range_detect.py` and `range_crops.py`; `tools/quantize_yolox.py`
 makes the 8-bit model.
