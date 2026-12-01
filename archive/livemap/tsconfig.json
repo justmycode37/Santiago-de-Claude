@@ -1,5 +1,5 @@
 {
   // The live map's server. Node runs it as it is (node server.mts).
-  "extends": "../scripts/tsconfig.json",
+  "extends": "../../scripts/tsconfig.json",
   "include": ["server.mts", "types.d.ts"]
 }

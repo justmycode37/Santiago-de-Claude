@@ -1,7 +1,7 @@
 {
   // The live map page's script (page.ts): server.mts writes it into index.html.
-  "extends": "../tsconfig.json",
+  "extends": "../../tsconfig.json",
   "compilerOptions": { "moduleDetection": "force" },
-  "include": ["page.ts", "types.d.ts", "../src/types/vendor.d.ts"],
+  "include": ["page.ts", "types.d.ts", "../../src/types/vendor.d.ts"],
   "exclude": []
 }

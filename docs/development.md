@@ -30,7 +30,7 @@ npm run build   # dist/ once, without the dev server
 | `src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
 | `*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
-| `event-images/`, `stop-images/`, `stations3d/`, `demo-media/` | copied as they are |
+| `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/` | copied as they are |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
 `scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
@@ -128,7 +128,7 @@ MapLibre GL JS 6 is an ES module from unpkg: the modules `import * as maplibregl
 writes the CDN address of the version in `package.json` into the bundle instead (`MAPLIBRE_URL` in
 `scripts/build.mts`; no import map, which Safari has only from 16.4). `index.html` preloads that file and loads its
 stylesheet; the build fails when their version is not the installed one. MapLibre 6 needs WebGL 2 (iOS 15 and
-later). `livemap/` still loads 4.7.1 as a plain script.
+later).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
 cuts into zoom 15–16 tiles itself (its `zoomLevelsToOverscale`, 4 by default) and scales beyond that. The normal
@@ -160,18 +160,16 @@ A type error never blocks a build or a deploy; `npm run check` and the Check wor
 
 ## Outside the site
 
-- `tools/*.mts` are the data builders and the tests, `livemap/server.mts` the live map's server. Node runs them as
+- `tools/*.mts` are the data builders and the tests. Node runs them as
   they are: `node tools/build-map-places.mts`. They import the app's modules directly
   (`import { StationRoute } from '../src/station-route.ts'`). `tools/test_walkrefine.mts` imports
   `src/app/routing.ts` with the parts of the page it imports stubbed (`node --experimental-test-module-mocks`,
   as `npm test` runs it).
 - They have their own type checks: `tools/tsconfig.json`, and `tools/tsconfig.page.json` for the few that import a
-  module of the page that uses the DOM (with the DOM's types, which clash with Node's elsewhere); `livemap/`'s own.
-- `livemap/page.ts` and `page-old.ts` are the scripts of the live map's two pages; its server writes them into
-  the HTML when it serves a page.
+  module of the page that uses the DOM (with the DOM's types, which clash with Node's elsewhere).
 - `npm run search-eval` scores the search bar against about 2,100 queries for real targets, offline, from
   recorded answers of the sources (`tools/search-eval/`, [its README](../tools/search-eval/README.md)).
-- `npm run check` checks all of it: the app, the other pages, `scripts/`, `tools/` and `livemap/`.
+- `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`.
 
 Still JavaScript, on purpose: the generated data files, `config.example.js` (a template for `config.js`, which the
 page loads as it is), the engine's playground page (`kante/engine/playground/`, served by the Rust server without

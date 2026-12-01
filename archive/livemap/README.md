@@ -1,4 +1,7 @@
-# Live map of every vehicle (prototype)
+# Live map of every vehicle (prototype, archived)
+
+Archived: the app draws the live vehicles itself now (`src/app/live-vehicles.ts`). To run it from here, read
+`livemap/` below as `archive/livemap/`.
 
 A map of every bus, tram, train, boat and cable car running in Switzerland right now, moving along the
 real rails and roads.
@@ -15,14 +18,14 @@ This is not part of the static site: it needs a server, so `livemap/` is left ou
 |---|---|
 | Kante engine (`kante/` in this repository) | Holds the timetable, polls the live feed once a minute with the API key, answers "which vehicles are under way" and "this trip's stops and delays" |
 | `server.mts` | Asks the engine for every running vehicle, builds each one's coming stops with live times, and serves the page. Holds no API keys |
-| `shaper/` | Small Rust program. Finds the path between two consecutive stops on OpenStreetMap rails, roads or ferry lines. Started by `server.mts`; only for hops the engine sends no way for (an engine built without `shapes.bin`, a long hop of which it sends only part): the engine lays each line onto the network as a whole ([LIVE-API.md](../kante/docs/LIVE-API.md#the-way-vehicles-take)) |
+| `shaper/` | Small Rust program. Finds the path between two consecutive stops on OpenStreetMap rails, roads or ferry lines. Started by `server.mts`; only for hops the engine sends no way for (an engine built without `shapes.bin`, a long hop of which it sends only part): the engine lays each line onto the network as a whole ([LIVE-API.md](../../kante/docs/LIVE-API.md#the-way-vehicles-take)) |
 | `index.html` | The map. Draws each vehicle along its path and glides to corrections instead of jumping |
-| `measure/` | What the engine's host runs: the hop times learned from the open "Ist-Daten" (`ist_daten_hops.py`, run by `deploy/refresh-data.sh`) and the archive of `/api/due` with its comparison (`due_archive.py`, `due_compare.py`) |
+| `measure/` | The scripts that measured how much vehicles jump around. The ones the engine's host still runs (`ist_daten_hops.py`, `due_archive.py`, `due_compare.py`) stay in [`livemap/measure/`](../../livemap/measure/) |
 
 ## Running it
 
 Needs Node 22+, Rust, and the Kante engine running on port 8080 with a SIRI-ET key (see
-[kante/README.md](../kante/README.md)). The path finder reads the OpenStreetMap extract of Switzerland that Kante downloads.
+[kante/README.md](../../kante/README.md)). The path finder reads the OpenStreetMap extract of Switzerland that Kante downloads.
 
 ```sh
 cd livemap
@@ -85,8 +88,7 @@ extract, which fall back to a straight line.
 
 ## Repeating the measurements
 
-The first version of the page (`index-old.html`, `page-old.ts`) and the measuring scripts are in
-[`archive/livemap/`](../archive/livemap/).
+The first version of the page is `index-old.html` and `page-old.ts`.
 Playwright is borrowed from the Kante app; set `PLAYWRIGHT_PACKAGE_JSON` to any `package.json` that has it.
 
 ```sh
