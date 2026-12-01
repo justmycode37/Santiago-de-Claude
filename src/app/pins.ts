@@ -4,6 +4,7 @@
 // dragged to move it.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
+import { WALK_PACE } from '../walk-pace.ts';
 import { setMenu } from './menu.ts';
 import { showToast } from '../toast.ts';
 import { inSwitzerland } from './location.ts';
@@ -130,6 +131,7 @@ export const pinMenu = new maplibregl.Popup({ closeButton: false, closeOnClick: 
 let pinMenuAt = 0;     // when it last opened (Android sends both a long press and a context menu)
 let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long press, not a tap to close it
 function openPinMenu(lngLat: LngLat) {
+  if (WALK_PACE.drawing()) return; // the map is for drawing a path (developer options)
   if (Date.now() - pinMenuAt < 600 || document.body.classList.contains('pin-dragging') || !inSwitzerland(lngLat)) return;
   pinMenuAt = Date.now();
   pinMenuQuiet = pinMenuAt + 700;
