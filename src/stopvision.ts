@@ -21,7 +21,7 @@ import type { LineLike } from './app/journey-steps.ts';
 import type { BoardDeparture } from './engine-departures.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
 
-// ---- what the page gives Scan (src/extensions/ar/scan.ts) ----
+// ---- what the page gives Scan (src/extensions/ar/ar.ts) ----
 
 export type StopVisionMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One edge of a stop as Scan reads it: its name on the sign ("7", "H", '' = none), the comparable form, the place. */

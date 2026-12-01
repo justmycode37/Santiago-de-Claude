@@ -128,7 +128,7 @@ const STEPPERS = {
   maxWalkMin: { min: 5, max: 60, step: 5 },
 };
 const JOURNEY_KEYS: (keyof Settings)[] = ['stepFree', 'fewerStairs', 'noEscalators', 'wheelchair', 'walkKmh', 'avoidHills', 'ignoreHills', 'flatterChanges', 'extraChangeMin', 'maxWalkMin', 'modes'];
-// Event tags (events.ts, swiss-workshops.js) each setting shows
+// Event tags (src/extensions/events/index.ts, swiss-workshops.js) each setting shows
 const EVENT_TAGS = {
   newcomer: ['newcomers', 'language'],
   lowVision: ['blind-low-vision'],
