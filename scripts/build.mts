@@ -57,10 +57,10 @@ const ALIAS = { 'maplibre-gl': MAPLIBRE_URL };
  */
 const MARKER = /^([ \t]*)<!-- build: (src\/[\w./-]+)((?: [a-z]+="[^"]*")*) -->[ \t]*$/gm;
 /** Folders the page loads files from. */
-export const STATIC_DIRS = ['icons', 'event-images', 'stop-images', 'stations3d', 'demo-media', 'models', 'map-places'];
-/** The demo page and the two files it plays, not the raw screen recordings next to them. */
+export const STATIC_DIRS = ['icons', 'event-images', 'stop-images', 'stations3d', 'models', 'map-places'];
+/** The demo page and what the two demo pages (demo.html, demo/index.html) show. */
 const DEMO_PAGE = 'demo/index.html';
-const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4'];
+const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
 

@@ -437,10 +437,6 @@ http.createServer(async (req, res) => {
     if (url.pathname === "/trip") return await trip(url, res);
     if (url.pathname === "/shapes" && req.method === "POST") return await shapesFor(req, res);
     if (url.pathname === "/state") return await state(url, res);
-    if (url.pathname === "/old") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      return res.end(await page("./index-old.html"));
-    }
     if (url.pathname === "/" || url.pathname === "/index.html") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       return res.end(await page("./index.html"));

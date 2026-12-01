@@ -34,3 +34,5 @@ tools/search-eval/answers.*.json.gz
 tools/search-eval/judged/todo/
 tools/ar-test-engine.log
 .cache/
+
+archive/livemap/measure/recordings/

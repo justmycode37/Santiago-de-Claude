@@ -17,8 +17,7 @@ This is not part of the static site: it needs a server, so `livemap/` is left ou
 | `server.mts` | Asks the engine for every running vehicle, builds each one's coming stops with live times, and serves the page. Holds no API keys |
 | `shaper/` | Small Rust program. Finds the path between two consecutive stops on OpenStreetMap rails, roads or ferry lines. Started by `server.mts`; only for hops the engine sends no way for (an engine built without `shapes.bin`, a long hop of which it sends only part): the engine lays each line onto the network as a whole ([LIVE-API.md](../kante/docs/LIVE-API.md#the-way-vehicles-take)) |
 | `index.html` | The map. Draws each vehicle along its path and glides to corrections instead of jumping |
-| `index-old.html` | The first version of the page (current hop only, no gliding), served at `/old` for comparison |
-| `measure/` | Scripts that measured how much vehicles jump around |
+| `measure/` | What the engine's host runs: the hop times learned from the open "Ist-Daten" (`ist_daten_hops.py`, run by `deploy/refresh-data.sh`) and the archive of `/api/due` with its comparison (`due_archive.py`, `due_compare.py`) |
 
 ## Running it
 
@@ -86,10 +85,12 @@ extract, which fall back to a straight line.
 
 ## Repeating the measurements
 
+The first version of the page (`index-old.html`, `page-old.ts`) and the measuring scripts are in
+[`archive/livemap/`](../archive/livemap/).
 Playwright is borrowed from the Kante app; set `PLAYWRIGHT_PACKAGE_JSON` to any `package.json` that has it.
 
 ```sh
-cd livemap/measure
+cd archive/livemap/measure   # recordings/ is git-ignored
 python3 log.py recordings/run.jsonl.gz 5 &                    # log the raw data for 5 minutes
 node browser_run.mts recordings/run-browser.json.gz 300       # what the page draws, once a second
 wait
@@ -103,4 +104,4 @@ python3 lag.py recordings/run.jsonl.gz recordings/trips.json.gz recordings/run-b
 same measures; `crosscheck.py` recounts the browser's jumps from the drawn positions; `lag.py` gives the
 offsets in seconds. `analyse.py` is the
 earlier, simpler count of jumps at each data update. The recordings behind the numbers above are in
-`measure/recordings/` on the machine that made them (git-ignored).
+`recordings/` on the machine that made them (git-ignored).

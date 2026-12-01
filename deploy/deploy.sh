@@ -13,8 +13,9 @@ log() { echo "deploy: $*"; }
 
 build_release() { # build_release <commit> <release dir>
   local commit=$1 rel=$2
-  # the engine names the commit in /api/meta
-  (cd kante/engine && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" cargo build --release --locked -p kante-server)
+  # the engine names the commit in /api/meta. It runs on the machine that builds it, so it may use all of this
+  # CPU's instructions (target-cpu=native: wider SIMD in the hot loops), unless RUSTFLAGS says otherwise.
+  (cd kante/engine && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release --locked -p kante-server)
   mkdir -p "$rel/data"
   cp "$ROOT/target/release/kante" "$rel/kante"
   echo "$commit" > "$rel/COMMIT"
