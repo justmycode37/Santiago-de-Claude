@@ -466,6 +466,8 @@ page.addEventListener('click', (e) => {
   }
   if ((e.target as HTMLElement).closest('#settingsReset')) {
     if (PRICING_HISTORY.profile().hasHalfFare) PRICING_HISTORY.setHalfFare(false); // (as stored: the fare suggestions can set it too)
+    // the developer options go off, so their dummy trips go with them (your own trips stay)
+    if (PRICING_HISTORY.hasDummy()) PRICING_HISTORY.setDummy(false);
     // the theme follows the system again
     try { localStorage.removeItem('theme'); } catch { /* it stays as it is */ }
     try { localStorage.removeItem('timeMode'); } catch { /* the time sheet's last mode (time-picker.ts) stays */ }

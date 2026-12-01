@@ -68,12 +68,16 @@ function updateAccuracy() {
 }
 
 let lastSavedAt = 0;
+let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
 let lastRealPos: PositionFix | null = null; // the newest fix from the phone itself, to come back to after a simulated walk
 export function onPosition(pos: PositionFix) {
   const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
   // (a fix without a place or an accuracy says nothing)
   if (!Number.isFinite(lngLat[0]) || !Number.isFinite(lngLat[1]) || !(pos.coords.accuracy >= 0)) return;
-  if (!pos.simulated) lastRealPos = pos;
+  if (!pos.simulated) {
+    lastRealPos = pos;
+    if (simulating) return; // or the next fix would take you straight back
+  }
   if (!inSwitzerland(lngLat)) {
     showToast('You are outside Switzerland');
     return;
@@ -142,8 +146,9 @@ export function start() {
   // Developer options: walking a path drawn on the map puts your position at its end
   WALK_PACE.attach({
     map,
-    position: (pos) => { centeredOnUser = true; onPosition(pos); }, // (don't jump the map to the first made-up fix)
+    position: (pos) => { simulating = true; centeredOnUser = true; onPosition(pos); }, // (don't jump the map to the first made-up fix)
     restore: () => {
+      simulating = false;
       if (!lastRealPos) return; // no real position: you stay where the walk ended
       lastFixAt = 0;
       raw = taken = null;

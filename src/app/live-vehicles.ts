@@ -21,6 +21,7 @@ import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
+import { WALK_PACE } from '../walk-pace.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 
@@ -877,6 +878,7 @@ export function start() {
   platformsReady.then(() => { boardingPointsReady = true; });
   KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(platformDetail.tramMarks, ll, line));
   map.on('click', (e) => {
+    if (WALK_PACE.drawing()) return; // the taps draw a path (developer options)
     if (!vehList.length) return;
     const i = vehicleAt(e.point);
     const v = i == null ? null : vehList[i];

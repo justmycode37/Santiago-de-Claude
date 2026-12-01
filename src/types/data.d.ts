@@ -5,8 +5,10 @@
 /** How a stop is served: train, tram / metro, bus, ship, cable car. */
 type PlatformModeCode = 't' | 'm' | 'b' | 's' | 'c';
 /** One platform or stop edge: longitude and latitude × 100 000, its name ("7", "H"; '' when it has none), the
- *  compass direction vehicles stop in, and the floor when it is not at street level. Trailing values may be missing. */
-type PlatformDataEdge = [lonE5: number, latE5: number, ref?: string, bearing?: number | null, level?: number | null];
+ *  compass direction vehicles stop in, the floor when it is not at street level, and where the point is not fully
+ *  official ATLAS data: 'o' position from OpenStreetMap, 'b' direction estimated from the road beside it, 's' only
+ *  the stop's own position (docs/stop-positions.md). Trailing values may be missing. */
+type PlatformDataEdge = [lonE5: number, latE5: number, ref?: string, bearing?: number | null, level?: number | null, src?: 'o' | 'b' | 's' | 'ob' | '']; // (ob: both)
 /** A stop: its name, how it is served, its edges. */
 type PlatformDataStop = [name: string, mode: PlatformModeCode, edges: PlatformDataEdge[]];
 interface PlatformData {

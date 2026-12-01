@@ -39,7 +39,7 @@ Copy `config.example.js` to `config.js` (gitignored) to add Google Places to the
 
 ## Rebuilding data
 
-- **Platforms & stop edges (`platforms.js`)** from opentransportdata.swiss ATLAS + OSM floor levels:
+- **Platforms & stop edges (`platforms.js`)** from opentransportdata.swiss ATLAS + OSM floor levels, stop poles and road directions (`tools/extract_osm_stops.py` first; see [docs/stop-positions.md](docs/stop-positions.md)):
   ```bash
   python3 tools/build_platforms.py
   ```
