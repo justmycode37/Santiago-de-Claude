@@ -1,4 +1,5 @@
 import { developerMode, serviceUnavailable } from './dev-mode.ts';
+import { distM, mk as $ } from './util.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
 // Loaded by index.html only when Scan is opened. Three kinds of evidence, used in this order:
@@ -303,15 +304,10 @@ let camAsking = false;   // a new camera is being asked for
 let sourceGen = 0;       // +1 whenever the picture source changes (a photo chosen): older readings are dropped
 
 // ---------------------------------------------------------------- small helpers
-const $ = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, text?: string | null) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const toRad = Math.PI / 180;
 const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 // Is a reading still current? With the live camera it fades after a while (you have moved on); a photo does not change.
 const fresh = (at: number | undefined, ms: number) => !!at && (!!stillImage || Date.now() - at < ms);
-function distM(a: LngLat, b: LngLat) {
-  const k = Math.cos((a[1] + b[1]) / 2 * toRad);
-  return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111320;
-}
 function bearing(a: LngLat, b: LngLat) {
   const k = Math.cos((a[1] + b[1]) / 2 * toRad);
   return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) / toRad + 360) % 360;

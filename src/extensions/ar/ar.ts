@@ -22,7 +22,7 @@ import { gpsOn, userAccuracy, userLngLat } from '../../app/location.ts';
 import { bearingDeg } from '../../app/map-places.ts';
 import { fmtTime, lineLabel, liveMs, modeOf, stopName, stopUic } from '../../app/journey-steps.ts';
 import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
-import { distKm } from '../../app/routing.ts';
+import { distKm } from '../../util.ts';
 import { journeyProgress, stopKms, vehicleState } from '../../app/tracking.ts';
 import { journey, tracking } from '../../app/state.ts';
 import type { TimedPlace } from '../../app/tracking.ts';

@@ -11,7 +11,7 @@ import { closeSearch } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
-import { fmtDist } from './live-vehicles.ts';
+import { fmtDist } from '../util.ts';
 import { lineLabel, modeOf } from './journey-steps.ts';
 import { showLine } from './vehicle-follow.ts';
 import { journey, searchState } from './state.ts';

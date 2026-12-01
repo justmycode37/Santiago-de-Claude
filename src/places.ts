@@ -24,6 +24,7 @@
 // PlaceSearch.suggest(text, { center, origin }) → Google's predictions while you type ([] without Google).
 // PlaceSearch.details(place) → what the place card shows. PlaceSearch.resolve(placeId) → a prediction's point.
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
+import { distKm } from './util.ts';
 import { openState, weekLines } from './opening-hours.ts';
 import type { OpenState } from './opening-hours.ts';
 
@@ -299,12 +300,7 @@ function matchCategory(text: string) {
   return null;
 }
 
-function distance(a: LngLat, b: LngLat) {
-  const rad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * rad, dLng = (b[0] - a[0]) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLng / 2) ** 2;
-  return 12742000 * Math.asin(Math.sqrt(h));
-}
+const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
 const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
 
 // OpenStreetMap / Google place types → icon kind (index.html draws one icon per kind)

@@ -7,7 +7,7 @@ import { fixAge, userAccuracy, userLngLat } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
 import { lineLabel, liveMs, stopName, stopUic } from '../../app/journey-steps.ts';
 import { badge, platformOf } from '../../app/live-vehicles.ts';
-import { distKm } from '../../app/routing.ts';
+import { distKm } from '../../util.ts';
 import { journey } from '../../app/state.ts';
 import { pauseFollowCam } from '../../app/follow-cam.ts';
 import { KANTE } from '../../engine.ts';

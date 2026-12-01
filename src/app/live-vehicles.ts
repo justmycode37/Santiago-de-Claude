@@ -6,6 +6,7 @@
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
 import { drawVehiclePlatform } from './vehicle-platform.ts';
+import { mk } from '../util.ts';
 import { map } from './map.ts';
 import { platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
@@ -859,7 +860,6 @@ function propsOf(v: LiveVehicle): LiveVehicleProps {
 }
 const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });
 
-export const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, text?: string | null): HTMLElementTagNameMap[K] => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 // Platform (rail, cable cars) · Bay (bus and tram edges, "Kante") · Pier (boats)
 export const nounOf = (mode: LineMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
@@ -871,7 +871,6 @@ const COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-w
 export const compassWord = (deg: number) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 export const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const levelShort = (l: number) => (l < 0 ? '−' + -l : String(l));
-export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 
 // "7A-D" → { num: '7', sectors: 'A–D' }; "H" → { num: 'H', sectors: '' }
 export function splitPlatform(p: string | null | undefined): PlatformParts {

@@ -114,6 +114,7 @@
 // per flight piece) and the turn cost need. sectorTimes runs the same search backwards from the destination.
 
 /** A position in a model's local frame. A third number (the level, as in route.points) is allowed and ignored. */
+import { fmtDist } from './util.ts';
 export type StationRouteXY = XY | XYL;
 /** The day closures are evaluated for: "YYYY-MM-DD" or a Date. Anything else means today (local). */
 export type StationRouteDate = string | Date;
@@ -1309,7 +1310,6 @@ function reconstruct(Q: Query, arcs: Arcs) {
 
 // ---------- Words ----------
 const levelShort = (l: number) => (l < 0 ? '−' + -l : String(l));
-const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 const GENERIC = /^(the )?(underpass|subway|overpass|platforms?|platform level|terrace level|concourse level|mezzanine level|gallery level|shopping level|upper deck|lower deck|concourse|hall|station hall|main hall|ticket hall|passage|passageway|tunnel|footbridge|bridge|mezzanine|gallery|basement|lower level|upper level|lower floor|upper floor|ground floor|first floor|shopping level|shops|mall|shopping centre|car park|parking|bus station|tram stop|forecourt|square|station square|terrace|deck|roof|east wing|west wing|main underpass|east underpass|west underpass|north underpass|south underpass)$/;
 // A name as it reads after "to" / "through": "Underpass" → "the underpass", "Underpass and shops" → "the underpass
 // and shops", "Welle and gallery" → "Welle and the gallery", "PostAuto deck" → "the PostAuto deck",

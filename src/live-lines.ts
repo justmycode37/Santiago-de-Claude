@@ -9,6 +9,7 @@
 // where it does change, it moves across gradually (a lane change over some 20 m), never in a step. The laid way keeps
 // the engine's way's length as its measure, so a vehicle a share of the way along is as far along on it as on the
 // engine's way, whichever part of the way was sent (`hopSpan`).
+import { distKm } from './util.ts';
 import type { TileLine } from './vector-lines.ts';
 
 /** A way as drawn: its points and, per point, km along the engine's way; per point, whether it is in a tunnel. */
@@ -93,11 +94,6 @@ export function tileKey(p: LngLat): string {
   return Math.floor(((p[0] + 180) / 360) * n) + '/' + Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n);
 }
 
-function distKm(a: LngLat, b: LngLat) {
-  const R = 6371, r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 
 const STEP_M = 5; // a sample every 5 m along the way
 const SNAP_M = 6; // drawn roads further off than this are not the one it is on

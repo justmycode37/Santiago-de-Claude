@@ -5,6 +5,7 @@
 // a platform name and the direction of travel. KANTE_BOARD.load() answers with the engine's departures, each with
 // `edges`: the edges of the stop (platforms.js, by index) it leaves from, [] when the engine does not place its
 // boarding point on one. It throws when the engine is off or cannot be reached, so the card can say so.
+import { distM } from './util.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
 
@@ -34,11 +35,6 @@ function keyOf(p: string | null | undefined) {
   const s = String(p || '').toUpperCase().replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '').trim();
   const digits = /^\d+/.exec(s);
   return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
-}
-const toRad = Math.PI / 180;
-function distM(a: LngLat, b: LngLat) {
-  const k = Math.cos((a[1] + b[1]) / 2 * toRad);
-  return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111320;
 }
 const llOf = (q: KanteQuay): LngLat => [q.lon, q.lat];
 const nearest = <T>(list: T[], dist: (x: T) => number) => list.reduce((a, b) => (dist(b) < dist(a) ? b : a));

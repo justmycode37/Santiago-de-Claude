@@ -4,7 +4,7 @@
 import { map } from '../../app/map.ts';
 import { exitCategory } from '../../app/categories.ts';
 import { searchOrigin } from '../../app/search-places.ts';
-import { distKm } from '../../app/routing.ts';
+import { distKm } from '../../util.ts';
 import { searchState } from '../../app/state.ts';
 import { showToast } from '../../toast.ts';
 import { EVENTS } from './events.ts';

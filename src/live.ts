@@ -6,6 +6,7 @@
 // The helpers are plain functions without the DOM, so tools can test them with Node (module.exports).
 
 // ---------------------------------------------------------------- KANTE_LIVE (src/live.ts): live data, pure helpers
+import { distKm } from './util.ts';
 import { tunnelSpot, type TunnelSpot } from './tunnel-depth.ts';
 
 /** A position moved on to another moment (KANTE_LIVE.advance). */
@@ -714,11 +715,6 @@ function engineClock() {
 /** Under way after a measured departure from the stop before. */
 const vehicleLeftMeasured = (v: KanteVehicleSeen | null | undefined) => !!v && !!v.from && !!v.to && (v.from[0] !== v.to[0] || v.from[1] !== v.to[1])
   && v.nextSeq != null && depMeasured(v.info || liveInfoOf(v), v.nextSeq - 1);
-function distKm(a: LngLat, b: LngLat) {
-  const R = 6371, r = Math.PI / 180, dLat = (b[1] - a[1]) * r, dLng = (b[0] - a[0]) * r;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 // [w, s, e, n] grown by a share of its size on every side, kept within the engine's limit
 /** The box grown by a share of its size on every side, kept within the engine's limit. */
 function padBbox(b: KanteBbox, share: number): KanteBbox {

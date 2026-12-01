@@ -1,21 +1,16 @@
 // Rows and sections for the Settings page, as the page's own are written (index.html: .set-row, .set-group…), for the
 // add-ons' parts of it ('settings.parts', slots.ts). A switch with `setting` is one of the saved settings (settings.ts
 // draws and saves it like the page's own); one with `id` is the add-on's to handle.
+import { mk } from '../util.ts';
 import type { ExtensionManifest } from './api.ts';
 
 type Icon = ExtensionManifest['icon'];
 let uid = 0;
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
 
 /** The coloured tile with a stroked glyph at the start of a row. */
 export function setIcon(icon: Icon): HTMLElement {
-  const ic = el('span', 'set-ic');
+  const ic = mk('span', 'set-ic');
   ic.setAttribute('aria-hidden', 'true');
   ic.style.setProperty('--c', icon.color);
   if (icon.ink) ic.style.setProperty('--f', icon.ink);
@@ -30,13 +25,13 @@ export function setIcon(icon: Icon): HTMLElement {
 
 function text(title: string, note?: string): { box: HTMLElement; titleId: string; noteId: string | null } {
   const n = ++uid;
-  const box = el('span', 'set-text');
-  const b = el('b', undefined, title);
+  const box = mk('span', 'set-text');
+  const b = mk('b', undefined, title);
   b.id = `extSetT${n}`;
   box.append(b);
   let noteId: string | null = null;
   if (note) {
-    const small = el('small', undefined, note);
+    const small = mk('small', undefined, note);
     small.id = noteId = `extSetD${n}`;
     box.append(small);
   }
@@ -45,9 +40,9 @@ function text(title: string, note?: string): { box: HTMLElement; titleId: string
 
 /** A row with a switch: `setting` (a key of the saved settings) or `id` (the add-on reads and sets it itself). */
 export function switchRow(o: { setting?: string; id?: string; title: string; note?: string; icon?: Icon }): HTMLLabelElement {
-  const row = el('label', 'set-row');
+  const row = mk('label', 'set-row');
   const t = text(o.title, o.note);
-  const input = el('input', 'switch');
+  const input = mk('input', 'switch');
   input.type = 'checkbox';
   input.setAttribute('role', 'switch');
   if (o.setting) input.dataset.setting = o.setting;
@@ -60,7 +55,7 @@ export function switchRow(o: { setting?: string; id?: string; title: string; not
 
 /** A row that opens something (a chevron at the end); `note` can be changed later through the returned `small`. */
 export function navRow(o: { title: string; note?: string; onClick: () => void }): { row: HTMLButtonElement; note: HTMLElement | null } {
-  const row = el('button', 'set-row set-nav');
+  const row = mk('button', 'set-row set-nav');
   row.type = 'button';
   row.setAttribute('aria-haspopup', 'dialog');
   const t = text(o.title, o.note ?? ' ');
@@ -76,13 +71,13 @@ export function navRow(o: { title: string; note?: string; onClick: () => void })
 
 /** A section: its heading, a group of rows, and notes under it. */
 export function section(o: { title: string; rows: HTMLElement[]; notes?: string[] }): HTMLElement {
-  const box = el('div');
-  const head = el('h2', 'set-head', o.title);
+  const box = mk('div');
+  const head = mk('h2', 'set-head', o.title);
   head.id = `extSetH${++uid}`;
-  const group = el('div', 'set-group');
+  const group = mk('div', 'set-group');
   group.setAttribute('role', 'group');
   group.setAttribute('aria-labelledby', head.id);
   group.append(...o.rows);
-  box.append(head, group, ...(o.notes || []).map((n) => el('p', 'set-foot', n)));
+  box.append(head, group, ...(o.notes || []).map((n) => mk('p', 'set-foot', n)));
   return box;
 }

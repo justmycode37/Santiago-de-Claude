@@ -23,7 +23,7 @@ import { queueSheet } from './sheet-content.ts';
 import { goToStep, mapPadding, renderBar } from './pill.ts';
 import { layoutTop } from './trip-ends.ts';
 import { pauseFollowCam } from './follow-cam.ts';
-import { fmtDist } from './live-vehicles.ts';
+import { fmtDist } from '../util.ts';
 import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName } from './journey-steps.ts';
 import type { LineLike } from './journey-steps.ts';
 import { gpsOn, userLngLat } from './location.ts';

@@ -14,7 +14,8 @@ import { armPin, pinMenu } from './pins.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
 import { applyLiveTimes, changeRoomS, modeOf } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
-import { fmtDist, platformOf, vehUpdate } from './live-vehicles.ts';
+import { distKm, fmtDist } from '../util.ts';
+import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet } from './sheet-content.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
@@ -29,7 +30,6 @@ import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import type { Station3DEndpoint } from '../station3d.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { JourneyChangeStep, JourneyWalkStep, LineMode } from './journey-steps.ts';
-import type { LngLatFirst } from './search.ts';
 import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 // ---------------------------------------------------------------- walks
@@ -87,12 +87,6 @@ const routeCache = new Map<string, Promise<unknown>>();
 function getJSON<T>(url: string) {
   if (!routeCache.has(url)) routeCache.set(url, fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null));
   return routeCache.get(url) as Promise<T | null>;
-}
-export function distKm(a: LngLatFirst, b: LngLatFirst) {
-  const R = 6371, toRad = Math.PI / 180;
-  const dLat = (b[1] - a[1]) * toRad, dLng = (b[0] - a[0]) * toRad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
 }
 export const lengthKm = (cs: LngLat[]) => cs.reduce((sum, c, i) => (i ? sum + distKm(cs[i - 1], c) : 0), 0);
 const plausible = (route: LngLat[] | false | null | undefined, straight: LngLat[]) => route && route.length > 1 && lengthKm(route) <= Math.max(lengthKm(straight) * 2.5, lengthKm(straight) + 0.4);

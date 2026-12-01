@@ -6,7 +6,7 @@ import { userLngLat } from './location.ts';
 import { stopName, stopUic } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './time-picker.ts';
-import { distKm } from './routing.ts';
+import { distKm } from '../util.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { Station3D } from '../station3d.ts';
