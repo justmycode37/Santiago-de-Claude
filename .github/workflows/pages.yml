@@ -5,7 +5,7 @@
 # Needs one setting, made once by a repository admin:
 #   Settings → Pages → Build and deployment → Source: "GitHub Actions"
 #
-# The engine (kante/) and the live map (livemap/) need their own server and are not part of this.
+# The engine (kante/) needs its own server and is not part of this.
 name: Check and deploy
 
 on:
