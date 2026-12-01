@@ -55,16 +55,13 @@ function liveInfoOf(x: KanteLiveCarrier | null | undefined): KanteLiveInfo | nul
 /** Measured or forecast, and recent. */
 const isLive = (info: KanteLiveInfo | null | undefined) => !!info && (info.state === 'observed' || info.state === 'predicted');
 
-// A call's live times (unix s): the timetable plus the delay
-/** A call's live times: the timetable plus the delay. */
+/** A call's live times (unix s): the timetable plus the delay. */
 const liveArr = (c: KanteStopCall | null | undefined) => (c && c.arr != null ? c.arr + (c.arrDelayS || 0) : c && c.dep != null ? c.dep + (c.depDelayS || 0) : null);
 const liveDep = (c: KanteStopCall | null | undefined) => (c && c.dep != null ? c.dep + (c.depDelayS || 0) : liveArr(c));
 const clamp01 = (x: number | null | undefined) => (x == null || !(x > 0) ? 0 : x < 1 ? x : 1);
 
-// Was the departure from stop `seq` measured (observedKind `dep` or `arr+dep`)?
-/** Was the departure from stop `seq` measured? */
+/** Was the departure from stop `seq` measured (observedKind `dep` or `arr+dep`)? */
 const depMeasured = (info: KanteLiveInfo | null | undefined, seq: number | null | undefined) => !!info && seq != null && info.observedSeq === seq && /(^|\+)dep$/.test(info.observedKind || '');
-// The next call after seq that the vehicle stops at
 /** The next call after `seq` that the vehicle stops at. */
 const nextCall = (calls: KanteStopCall[] | null | undefined, seq: number) => (calls || []).filter((c) => c && c.seq > seq && !c.skipped).sort((x, y) => x.seq - y.seq)[0] || null;
 
@@ -93,11 +90,9 @@ function advance(pos: KantePosition | null | undefined, calls: KanteStopCall[] |
   }
   return { ...pos };
 }
-// …as km along the drawn ride: seqIdx = the trip's seq → the stop's place in the ride, kms = each drawn stop's km,
-// stopIdx = each drawn stop's place in the ride.
-// → { km, at } (index into the ride's stops) or { km, from, to }, or null when it isn't on this part of the trip
 /** …as km along the drawn ride. seqIdx: the trip's seq → the stop's place in the ride; kms: each drawn stop's km;
- *  stopIdx: each drawn stop's place in the ride. null when it is not on this part of the trip. */
+ *  stopIdx: each drawn stop's place in the ride. → { km, at } (index into the ride's stops) or { km, from, to }; null
+ *  when it is not on this part of the trip. */
 function rideKm(p: KanteAdvancedPosition | null | undefined, seqIdx: Map<number, number> | null | undefined, kms: (number | null | undefined)[], stopIdx: number[]): KanteRideKm | null {
   if (!p || !seqIdx || (p.state !== 'at' && p.state !== 'between')) return null;
   const place = (seq: number) => {
@@ -705,8 +700,7 @@ function engineClock() {
 /** Under way after a measured departure from the stop before. */
 const vehicleLeftMeasured = (v: KanteVehicleSeen | null | undefined) => !!v && !!v.from && !!v.to && (v.from[0] !== v.to[0] || v.from[1] !== v.to[1])
   && v.nextSeq != null && depMeasured(v.info || liveInfoOf(v), v.nextSeq - 1);
-// [w, s, e, n] grown by a share of its size on every side, kept within the engine's limit
-/** The box grown by a share of its size on every side, kept within the engine's limit. */
+/** The box ([w, s, e, n]) grown by a share of its size on every side, kept within the engine's limit. */
 function padBbox(b: KanteBbox, share: number): KanteBbox {
   let [w, s, e, n] = b;
   const dx = (e - w) * share, dy = (n - s) * share;

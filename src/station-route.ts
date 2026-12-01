@@ -1335,7 +1335,6 @@ function levelObj(model: StationModel, level: number) {
   for (const l of model.levels || []) if (!best || Math.abs(l.id - level) < Math.abs(best.id - level)) best = l;
   return best && Math.abs(best.id - level) < 0.5 ? best : null;
 }
-// Name of the nearest whole level ("the underpass", "level −3")
 /** The name of the nearest whole level, as it reads in a sentence: "the underpass", "level −3". */
 function levelName(model: StationModel, level: number) {
   const l = levelObj(model, level);

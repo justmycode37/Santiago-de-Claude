@@ -1930,8 +1930,7 @@ function closeScan() {
   if (app && app.onClose) app.onClose();
 }
 
-// Benchmark (scan-bench.html): load both engines, then time sign reading and photo fingerprints on an image
-/** Load both engines, then time `runs` photo fingerprints and up to 3 sign readings on an image. */
+/** Benchmark (scan-bench.html): load both engines, then time `runs` photo fingerprints and up to 3 sign readings on an image. */
 async function bench(img: HTMLImageElement, runs = 8, log: (text: string, sofar?: Partial<StopVisionBenchResult>) => void = () => {}) {
   const fake = { videoWidth: 0, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight };
   ui = { still: img, video: fake, ring: { classList: { remove() {} } }, root: { clientWidth: 390, clientHeight: 844 } } as unknown as ScanUI;

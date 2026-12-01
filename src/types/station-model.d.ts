@@ -68,8 +68,7 @@ interface StationStop {
   closed?: StationClosure;
   /** A remark that does not close the stop. */
   note?: string;
-  // on a stop without a ref: where the timetable data (platforms.js) has this stop edge (station-route.ts reads it)
-  /** On a stop without a ref: where the timetable data (platforms.js) has this stop edge. */
+  /** On a stop without a ref: where the timetable data (platforms.js) has this stop edge (station-route.ts reads it). */
   at?: XY;
 }
 /** `level`: not in the schema; the viewer reads it when a sector has one (else the level of the platform's stop). */

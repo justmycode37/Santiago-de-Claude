@@ -192,7 +192,6 @@ function rideOf(legs: KanteRideLeg[]): JourneyRide {
   return { type: 'ride', legs, line: lineOf(first.line, first.headsign), headsign: first.headsign, stops, from: stops[0], to: stops[stops.length - 1],
     seqIdx, live: legs.map(() => ({ at: 0, fails: 0 })) };
 }
-// An answer of /api/trip for leg n of the ride: its calls written into the ride's stops
 /** Writes an answer of /api/trip for trip n of the ride (its leg) into the ride's stops. */
 function applyTrip(ride: JourneyRide, n: number, trip: KanteTrip) {
   const idx = ride.seqIdx[n], leg = ride.legs[n], last = ride.legs.length - 1;
@@ -255,9 +254,8 @@ function legWay(ride: JourneyRide, n: number, nCalls: number): { path: LngLat[];
 }
 const same = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
 
-// Where stop k of a ride is boarded or left → { ll, edge, travel }. edge is null when the engine only knows the
-// stop, not the boarding point; travel is the way the vehicle leaves, at the first stop.
-/** Where stop k of a ride is boarded or left: its boarding point, and for the first stop the way the vehicle leaves. */
+/** Where stop k of a ride is boarded or left → { ll, edge, travel }: edge is null when the engine only knows the stop,
+ *  not the boarding point; travel is the way the vehicle leaves, at the first stop. */
 function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   const q = ride.stops[k].quay;
   const ll: LngLat = [q.lon, q.lat];
@@ -413,7 +411,6 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   list.sort(byDeparture);
   return { list, walk, best, earlier: !!res.earlier, later: !!res.later, request: { body, earlier: res.earlier, later: res.later } };
 }
-// Earlier or later journeys for the same trip, added to plans()'s answer → true when there was a page to ask for
 /** Adds the earlier or later journeys for the same trip to plans()'s answer (`list`, `earlier`, `later`).
  *  → false when there was no page to ask for. Throws when the engine cannot be reached. */
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
@@ -511,8 +508,6 @@ function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: KanteWalk) {
 }
 
 // ---- Live ----
-// After live data: a platform change moves the boarding (or alighting) point. Put the ride's ends, and the
-// walks that lead to and from them, on the new one. changed() is called whenever a line on the map has moved.
 /** After live data: moves the rides' ends, and the walks to and from them, to the boarding points now in use.
  *  changed() is called whenever a line on the map has moved; refineWalks() then asks the engine for the moved walks. */
 function requay(steps: JourneyStep[], changed: () => void) {
