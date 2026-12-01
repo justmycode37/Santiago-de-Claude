@@ -14,7 +14,7 @@
 // on wide screens; never at the same time as the journey sheet (Directions closes it, opening it ends the trip on
 // show). What the rest of the page needs to know of it is in state.ts (placeView), so nothing imports this file but
 // through load().
-import { mk } from '../util.ts';
+import { mk } from '../dom.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { KIND, inputs } from './search.ts';

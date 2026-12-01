@@ -1,5 +1,5 @@
-// Small helpers shared by the page, its workers and the add-ons. Nothing here runs as it loads, nor touches the page
-// outside a call (the workers import it too).
+// Small helpers shared by the page, its workers, the add-ons and the tests in Node: nothing of the page (that is
+// src/dom.ts), and nothing runs as it loads.
 
 /** [lon, lat], and whatever comes after them. */
 type Ll = readonly [lng: number, lat: number, ...rest: unknown[]];
@@ -19,10 +19,6 @@ export function distM(a: Ll, b: Ll) {
 /** "850 m", "1.2 km" (to 10 m, at least 10 m). */
 export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 
-/** A new element, with its class and text. */
-export const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, text?: string | null): HTMLElementTagNameMap[K] => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-};
+// onnxruntime-web, from jsDelivr: one version for Scan's photo model (stopvision.ts) and the AR camera's display
+// reader (ppocr.ts, loaded by src/extensions/ar/ar.ts). The page loads ort.wasm.min.js from here; the .wasm files beside it.
+export const ORT_DIST = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';

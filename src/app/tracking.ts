@@ -1,7 +1,6 @@
 // ---------- Live tracking: where you and your vehicle are on the trip ----------
 // Swiss operators publish no open live vehicle positions, so a vehicle is placed from its live (real-time)
 // stop times; you are followed by GPS, snapped onto the trip's line. Without GPS, the live times place you.
-import { developerMode } from '../dev-mode.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
@@ -12,6 +11,7 @@ import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
+import { developerMode } from '../dom.ts';
 import { distKm } from '../util.ts';
 import { lengthKm } from './routing.ts';
 import { journey, searchState, tracking } from './state.ts';

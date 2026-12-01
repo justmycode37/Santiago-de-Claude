@@ -2,8 +2,7 @@
 // Not installed: "Get" downloads it and switches it on. Installed: a switch (off: everything it added goes at once)
 // and "Remove". Each card says what it does, what it uses of the Kante engine and whether this page's engine has it,
 // and why it is waiting, blocked or failed. It follows the host (EXTENSIONS.onChange) while it is open.
-import { mk } from '../util.ts';
-import { developerMode } from '../dev-mode.ts';
+import { developerMode, mk } from '../dom.ts';
 import { EXTENSIONS } from './runtime.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';

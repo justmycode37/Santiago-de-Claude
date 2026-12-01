@@ -1,4 +1,3 @@
-import { developerMode } from '../dev-mode.ts';
 // ---- The journey sheet's content: its header, the steps and the footer with the action bar. Add-ons put buttons into
 //      it through the extension points (src/extensions/slots.ts): a step's views ('journey.stepViews', the 3D view),
 //      the action bar ('journey.actions', AR) and the fare row ('journey.fare', the fare optimizer). ----
@@ -7,6 +6,7 @@ import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { livePoll } from './live-engine.ts';
+import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, placeSheet, quayOf, setDetent, sheetDetent } from './sheet.ts';

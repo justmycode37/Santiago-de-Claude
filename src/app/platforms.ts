@@ -1,4 +1,3 @@
-import { serviceUnavailable } from '../dev-mode.ts';
 // ---------- Platforms & stop edges ----------
 // Exact position of every platform (Gleis) and bus/tram stop edge (Kante) in Switzerland, from the
 // official ATLAS data (platforms.js, built by tools/build_platforms.py). Always drawn on the map from
@@ -9,7 +8,7 @@ import { pinTap } from './pins.ts';
 import { loadPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime } from './journey-steps.ts';
-import { mk } from '../util.ts';
+import { mk, serviceUnavailable } from '../dom.ts';
 import { badge, levelShort, nounOf } from './live-vehicles.ts';
 import { popup } from './state.ts';
 import { KANTE_BOARD } from '../engine-departures.ts';

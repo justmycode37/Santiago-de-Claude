@@ -1,4 +1,3 @@
-import { developerMode } from '../dev-mode.ts';
 // ---- Following one vehicle: the one of a journey's ride (a tap on the ride in the sheet or in the bar at the top), one
 //      of a line found in the search (line-search.ts), or one tapped on the map ("Follow" on its card). The camera
 //      keeps it in the middle of the free map as it moves; a card at the top says what is followed and how its
@@ -23,6 +22,7 @@ import { queueSheet } from './sheet-content.ts';
 import { goToStep, mapPadding, renderBar } from './pill.ts';
 import { layoutTop } from './trip-ends.ts';
 import { pauseFollowCam } from './follow-cam.ts';
+import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName } from './journey-steps.ts';
 import type { LineLike } from './journey-steps.ts';

@@ -1,4 +1,3 @@
-import { developerMode } from '../../dev-mode.ts';
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
 //      vehicle, and the direction to go; on board it says where to get off; on the last walk it points to the
@@ -22,15 +21,15 @@ import { gpsOn, userAccuracy, userLngLat } from '../../app/location.ts';
 import { bearingDeg } from '../../app/map-places.ts';
 import { fmtTime, lineLabel, liveMs, modeOf, stopName, stopUic } from '../../app/journey-steps.ts';
 import { MODE_NAME, h, kBtn, kIcon, quayOf } from '../../app/sheet.ts';
-import { distKm } from '../../util.ts';
+import { pictureTime } from '../../pictime.ts';
+import { developerMode } from '../../dom.ts';
+import { distKm, ORT_DIST } from '../../util.ts';
 import { journeyProgress, stopKms, vehicleState } from '../../app/tracking.ts';
 import { journey, tracking } from '../../app/state.ts';
 import type { TimedPlace } from '../../app/tracking.ts';
 import type { DeviceOrientationAsk } from '../../app/menu.ts';
 import { createArSession, boardOf } from '../../artrack.ts';
 import { load } from '../../lazy.ts';
-import { pictureTime } from '../../pictime.ts';
-import { ORT_DIST } from '../../ort-dist.ts';
 import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
 import type { ArBox, ArDet, ArRide, ArSession, ArShift, ArText } from '../../artrack.ts';
 import type { ScanWordsDetail } from '../../stopvision.ts';

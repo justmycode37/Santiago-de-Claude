@@ -6,7 +6,7 @@ import { menu } from './menu.ts';
 import { topUiBottom } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl } from './journey-map.ts';
 import { lineLabel, lineVars, modeOf, stopName } from './journey-steps.ts';
-import { mk } from '../util.ts';
+import { mk } from '../dom.ts';
 import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { fitJourney, fitStep } from './pill.ts';
 import { followCamOn } from './follow-cam.ts';

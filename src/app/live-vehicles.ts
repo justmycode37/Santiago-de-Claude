@@ -6,7 +6,7 @@
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
 import { drawVehiclePlatform } from './vehicle-platform.ts';
-import { mk } from '../util.ts';
+import { mk } from '../dom.ts';
 import { map } from './map.ts';
 import { platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';

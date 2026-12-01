@@ -1,4 +1,4 @@
-import { developerMode } from '../dev-mode.ts';
+import { developerMode } from '../dom.ts';
 // ---- On another vehicle than planned: "Looks like you're on 10 — update route?" ----
 // While a journey is followed by GPS, the last two minutes of fixes are matched against the journey's own rides and,
 // when they fit none of them, against the vehicles around you (ride-detect.ts tells which, if any). Once the same

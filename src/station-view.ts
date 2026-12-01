@@ -1,4 +1,4 @@
-import { developerMode } from './dev-mode.ts';
+import { developerMode } from './dom.ts';
 // The 3D view of a station inside the app: the continuous model of station3d-solid.ts (one building at true heights,
 // with the route as a tube and the floors above it cut open) in an overlay over the map, with the walk step by step.
 // Loaded the first time a station is opened (the stand-in Station3D in station3d.ts sends its open() here), together

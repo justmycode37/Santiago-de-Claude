@@ -1,7 +1,7 @@
 // Rows and sections for the Settings page, as the page's own are written (index.html: .set-row, .set-group…), for the
 // add-ons' parts of it ('settings.parts', slots.ts). A switch with `setting` is one of the saved settings (settings.ts
 // draws and saves it like the page's own); one with `id` is the add-on's to handle.
-import { mk } from '../util.ts';
+import { mk } from '../dom.ts';
 import type { ExtensionManifest } from './api.ts';
 
 type Icon = ExtensionManifest['icon'];

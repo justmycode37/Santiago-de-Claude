@@ -6,7 +6,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
-import { mk } from '../util.ts';
+import { mk } from '../dom.ts';
 import { popup } from './state.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import type { MapColorName, MapGroupKey } from '../map-layers.ts';

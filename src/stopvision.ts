@@ -1,5 +1,6 @@
-import { developerMode, serviceUnavailable } from './dev-mode.ts';
-import { distM, mk as $ } from './util.ts';
+import { pictureTime } from './pictime.ts';
+import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
+import { distM, ORT_DIST } from './util.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
 // Loaded by index.html only when Scan is opened. Three kinds of evidence, used in this order:
@@ -19,8 +20,6 @@ import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
 import type { BoardDeparture } from './engine-departures.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
-import { ORT_DIST } from './ort-dist.ts';
-import { pictureTime } from './pictime.ts';
 
 // ---- what the page gives Scan (src/extensions/ar/scan.ts) ----
 
