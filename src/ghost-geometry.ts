@@ -1,5 +1,5 @@
 // What the tilted map draws of train stations (app/ghost-layer.ts, docs/map-terrain.md), and where road tunnels
-// begin and end (app/tunnel-icons.ts).
+// begin and end (app/xray.ts).
 //
 // A station's outside comes first: each station building as a glass volume, its faces lit by where they face, with a
 // crisp line round its top and its foot, its corners, and the ridges of a real roof. Inside, quieter: each floor above

@@ -11,7 +11,7 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { tunnelProfile, type TunnelSpot } from '../tunnel-depth.ts';
 
-/** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, walk-depth.ts). */
+/** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
 export const TILTED = 3;
 
 /** The camera of a frame: MapLibre's matrix from world pixels and a height (m) to screen pixels, the world's size,
