@@ -44,7 +44,7 @@ accepted the right vehicle and warned "wrong vehicle" for 25–49 % of right veh
   path keeps the snapshot's 0.7 confidence floor. Authoritative trip binding rules are unchanged.
 - `Sensors/DepartureBoardCandidates.swift` + `UI/ContentView.swift`: opening the camera loads the boarding
   stop's departures (OJP SLOID → stationboard id: `ch:1:sloid:2905` → `8502905`) and passes them in.
-- Measured on recorded video with a PC stand-in for the phone's OCR (`archive/rightside/tools/display-bench`): on a held-out set
+- Measured on recorded video with a PC stand-in for the phone's OCR (`tools/display-bench`): on a held-out set
   labelled after the code was frozen, right vehicles accepted 0 % → 66 %, false "wrong vehicle" alarms
   49 % → 0 %, wrong vehicles accepted 0 % throughout. Matching costs ~2 ms per frame.
 
@@ -72,7 +72,7 @@ accepted the right vehicle and warned "wrong vehicle" for 25–49 % of right veh
   readable, different display (a read route number is worth 0.60).
 - **Data check**: live `/api/due` for Bern, Bahnhof (saved in `tools/portable-tests/fixtures/`) listed 23 bus/tram
   display identities; 20 are spelled exactly as on the transport.opendata.ch board.
-- **Results** (dev / held-out, `archive/rightside/tools/display-bench`): right vehicle accepted 41 % → 69 % / 66 % → 77 %; still
+- **Results** (dev / held-out, `tools/display-bench`): right vehicle accepted 41 % → 69 % / 66 % → 77 %; still
   no false "wrong vehicle" alarm and no wrong vehicle accepted. Of the held-out acceptances 22 of 27 rest on the
   best single frame. The videos carry no GPS or compass, so position evidence is measured only in simulation
   (`--positions`, `--positions-degraded` with missing vehicles, decoys at the stop and ±30° compass bias): wrong
@@ -134,7 +134,7 @@ destination-merging bug), 0 % false alarms, 0 % wrong vehicles accepted. Portabl
 | --- | --- | --- |
 | Portable logic (`tools/portable-tests`, 111 checks incl. restated snapshot XCTest assertions and live Kante fixtures) | Swift 6.4.3, Linux (WSL) | pass |
 | Swift 6 strict-concurrency type-check of the portable files | same | pass |
-| Recorded-video benchmark, dev + held-out (`archive/rightside/tools/display-bench`) | same + Python/ONNX on PC | see its README |
+| Recorded-video benchmark, dev + held-out (`tools/display-bench`) | same + Python/ONNX on PC | see its README |
 | Syntax parse of every changed iOS file | swift-frontend `-parse` | pass |
 | **iOS compile, XCTest targets, UI tests** | needs Xcode on the Mac | **not run** |
 | **Physical iPhone: camera OCR rate, AR arrow placement, compass behaviour, thermal** | needs the phone | **not run** |

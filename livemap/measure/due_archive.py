@@ -10,7 +10,7 @@ comparison needs. Only runs with live data are kept unless --all is given. Files
 """
 import argparse, datetime as dt, gzip, json, os, time, urllib.parse, urllib.request
 
-CITIES = {  # w,s,e,n (as identify_sim.py): bus and tram stops of the city centres
+CITIES = {  # w,s,e,n (as archive/livemap/measure/identify_sim.py): bus and tram stops of the city centres
     "Bern": (7.425, 46.940, 7.455, 46.955), "Zürich": (8.525, 47.365, 8.555, 47.385), "Basel": (7.575, 47.545, 7.605, 47.565),
     "Genève": (6.130, 46.195, 6.160, 46.215), "Lausanne": (6.620, 46.510, 6.650, 46.525), "Luzern": (8.295, 47.040, 8.320, 47.055),
 }
