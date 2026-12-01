@@ -443,7 +443,7 @@ export async function open(opts: SolidOptions) {
       const S2 = surfaces();
       for (const [lv, gs] of byLevel) {
         const z = (levels.find((l) => l.id === lv) || { z: 0 }).z;
-        const mat = holed(new THREE.MeshLambertMaterial({ color: P.povFloor, map: S2.floor }), connectorHoles(z - slabT(lv) - 2.3, z - 0.05, false, true), 'f' + lv);
+        const mat = holed(new THREE.MeshLambertMaterial({ color: P.povFloor, map: S2.floor }), connectorHoles(z - slabT(lv) - 2.3, z - 0.05, false, true));
         const mesh = new THREE.Mesh(merged(gs), mat);
         mesh.userData.level = lv;
         world.add(mesh);
@@ -1121,7 +1121,7 @@ export async function open(opts: SolidOptions) {
     return { holes: holes.slice(0, HOLES), r2, n, box };
   }
   /** The material with those openings cut out. */
-  function holed<M extends THREE.Material>(mat: M, h: Holes, key: string): M {
+  function holed<M extends THREE.Material>(mat: M, h: Holes): M {
     if (!h.n) return mat;
     mat.customProgramCacheKey = () => 'sx-holes';
     mat.onBeforeCompile = (sh) => {
@@ -1167,7 +1167,7 @@ export async function open(opts: SolidOptions) {
     if (!gs.length) return;
     const zc = lv.z + h / S;
     // seen from below only: from the floor above it is not there (it would look like a floor of its own)
-    world!.add(new THREE.Mesh(merged(gs), holed(ceilingMat(P), connectorHoles(zc - 2.4, zc + 0.6, true, false), 'c' + lv.id)));
+    world!.add(new THREE.Mesh(merged(gs), holed(ceilingMat(P), connectorHoles(zc - 2.4, zc + 0.6, true, false))));
   }
   function freeGroup(g: THREE.Object3D) {
     const mats = new Set<THREE.Material>();
@@ -1481,7 +1481,7 @@ export async function open(opts: SolidOptions) {
   // floor's edge, walls, railings, wells, shops, pillars, lift shafts), measured square to the way on either side. Not
   // near the ends of a walk (a stair, an escalator, a lift, a door of the train) nor where the way passes an edge (a
   // doorway): there the shift tapers off over TAPER_M. The shift is smoothed along the way (no zig-zag between pillars).
-  const OPEN_M = 2.8, SIDE_CAP = 9, TAPER_M = 4, SHIFT_W = 6;
+  const OPEN_M = 2.8, TAPER_M = 4, SHIFT_W = 6;
   /** What bounds the walkable floor of a level, for centring the way (in the model and in first person alike). */
   function openIdx(level: number): WallIdx {
     const k = 'o' + level;
@@ -1512,23 +1512,6 @@ export async function open(opts: SolidOptions) {
     const out = indexWalls(kept);
     idxCache.set(k, out);
     return out;
-  }
-  /** How far from (x, y) along (dx, dy) (a unit vector) the first piece of the index is; cap when none is nearer. */
-  function rayIdx(W: WallIdx, x: number, y: number, dx: number, dy: number, cap: number) {
-    let best = cap;
-    const ex = x + dx * cap, ey = y + dy * cap, seen = new Set<number>();
-    for (let gx = Math.floor(Math.min(x, ex) / WCELL); gx <= Math.floor(Math.max(x, ex) / WCELL); gx++)
-      for (let gy = Math.floor(Math.min(y, ey) / WCELL); gy <= Math.floor(Math.max(y, ey) / WCELL); gy++)
-        for (const i of W.grid.get(gx + ',' + gy) || []) {
-          if (seen.has(i)) continue;
-          seen.add(i);
-          const [ax, ay, bx, by] = W.segs[i], sx = bx - ax, sy = by - ay;
-          const den = dx * sy - dy * sx;
-          if (Math.abs(den) < 1e-9) continue;
-          const t = ((ax - x) * sy - (ay - y) * sx) / den, u = ((ax - x) * dy - (ay - y) * dx) / den;
-          if (t > 0.02 && t < best && u >= 0 && u <= 1) best = t;
-        }
-    return best;
   }
   /** Does the piece a → b cross a piece of the index? */
   function crossesIdx(W: WallIdx, ax: number, ay: number, bx: number, by: number) {
@@ -3155,8 +3138,8 @@ export async function open(opts: SolidOptions) {
     const holes: Holes = { holes: Array.from({ length: HOLES }, () => new THREE.Vector4()), r2: new Array(HOLES).fill(0), n: 1, box: new THREE.Vector4() };
     const glass = { color: P.glass, transparent: true, opacity: 0.2, depthWrite: false };
     warmMats = [
-      holed(new THREE.MeshLambertMaterial({ color: P.povFloor, map: S2.floor }), holes, ''),
-      holed(ceilingMat(P), holes, ''), ceilingMat(P),
+      holed(new THREE.MeshLambertMaterial({ color: P.povFloor, map: S2.floor }), holes),
+      holed(ceilingMat(P), holes), ceilingMat(P),
       new THREE.MeshLambertMaterial({ color: P.povWall, map: S2.wall, side: THREE.DoubleSide }),
       new THREE.MeshLambertMaterial({ map: S2.shop.shop.map, emissive: 0xffffff, emissiveMap: S2.shop.shop.glow, side: THREE.DoubleSide }),
       new THREE.MeshLambertMaterial({ color: P.povCeil }), new THREE.MeshLambertMaterial({ color: P.povWall, side: THREE.DoubleSide }),

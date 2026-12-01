@@ -253,7 +253,7 @@ async function send(batch: string[]) {
     w.delete(text);
     let t = Array.isArray(out[i]) ? out[i][0] : out[i];
     if (typeof t !== 'string') return;
-    t = t.replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ENTITIES[e]);
+    t = t.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
     cache.set(text, t);
     if (cbs) cbs.forEach((cb) => { try { cb(t); } catch (e) { console.error(e); } });
   });

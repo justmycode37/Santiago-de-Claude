@@ -104,7 +104,6 @@ const tripPin = (kind: TripField) => {
 export const destMarker = tripPin('to');
 export const startMarker = tripPin('from');
 
-const ZOOM_BY_ORIGIN = { address: 17, gazetteer: 15, zipcode: 13, gg25: 13 };
 // Result kinds → icon + colour (Apple Maps style: white glyph on a coloured circle)
 export const KIND: SearchIcons = {
   address:  { color: 'var(--tang)', svg: '<path d="M12 21s-6.5-6-6.5-11a6.5 6.5 0 0 1 13 0c0 5-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>' },

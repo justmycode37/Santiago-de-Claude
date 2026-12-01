@@ -254,8 +254,6 @@ interface ScanUI {
 }
 // A frame prepared for OCR, and where it came from in the picture (to put what was read back onto it)
 interface OcrShot { image: Blob | HTMLCanvasElement; r: Region; scale: number }
-// signloc.ts (feature/indoor-positioning): the app's sign parser, there once the 3D viewer has loaded
-interface SignParse { platforms?: string[]; platformWord?: boolean }
 // The live camera or the photo taken instead: a video has the one pair of sizes, a picture the other
 interface FrameSize { videoWidth?: number; videoHeight?: number; naturalWidth?: number; naturalHeight?: number }
 type Frame = (HTMLVideoElement | HTMLImageElement) & FrameSize;
@@ -1372,7 +1370,6 @@ function diagnostics() {
 // Which edge of a recognised stop you are looking at, and how we know (null = only the stop is known)
 function edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null {
   const ev = evidence.get(c.uic) || {};
-  const now = Date.now();
   if (ev.edgeOcr != null && fresh(ev.edgeOcrAt, 20000)) return { i: ev.edgeOcr, why: 'Platform sign read' };
   if (ev.edgeDest != null && fresh(ev.edgeDestAt, 20000)) return { i: ev.edgeDest, why: 'Destination read', maybe: !!ev.edgeDestWeak };
   // (Photos are not used to pick the edge: 84 % of the street-level photos look along the road, like a dashcam, so

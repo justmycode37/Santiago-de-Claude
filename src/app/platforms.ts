@@ -14,7 +14,6 @@ import { popup } from './state.ts';
 import { KANTE_BOARD } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
-import type { Theme } from '../theme.ts';
 
 // ---- Platforms and stop edges: the PLATFORMS index (src/app/platforms.ts, made from platforms.js) ----
 
@@ -107,7 +106,7 @@ export const platformsReady = new Promise<void>((resolve) => {
 // Neutral white dots that only appear when zoomed in close (street level)
 export const PLATFORM_MIN_ZOOM = 17;
 const PLATFORM_TEXT_NUDGE = 0.135; // em down: the font sits high in its line box (measured)
-export function platformLayers(theme: Theme): maplibregl.LayerSpecification[] {
+export function platformLayers(): maplibregl.LayerSpecification[] {
   const labelled: maplibregl.ExpressionSpecification = ['!=', ['get', 'ref'], ''];
   const fadeIn: maplibregl.ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], PLATFORM_MIN_ZOOM, 0, PLATFORM_MIN_ZOOM + 0.4, 1];
   return [

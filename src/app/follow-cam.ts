@@ -44,7 +44,6 @@ let aim: { center: maplibregl.LngLat; bearing: number; zoom: number; pitch: numb
  *  while the trip is on (from 30 min before it starts): a trip changed to a later time is shown, not you. */
 export const followCamOn = () => state === 'on' && gpsOn() && tripLive();
 /** Under way (after Start), whether or not you have taken the camera back. */
-export const followCamUnderWay = () => state !== 'off';
 
 // Where on the screen your dot should be, from the centre of the map (px; positive: lower)
 function dotOffset(): [number, number] {

@@ -572,7 +572,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
   const nameOf = (c: ArCandidate) => (c.group && !c.destination ? c.group.map((g) => display(g.line, g.destination)).join(' / ') : display(c.line, c.destination));
 
   /** Runs due here whose display is the rider's; and whether all of them take the rider where they are going. */
-  function plausibleRuns(now: number) {
+  function plausibleRuns() {
     const own = { line: ride.line, destination: ride.destination };
     // every run on the board with that display, also one timed as departed: a late vehicle may still be standing here
     const runs = board!.entries.filter((e) => !e.cancelled && e.line && e.headsign
@@ -613,7 +613,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
       if (!d) continue;
       if (d.state === 'match') {
         const text = display(ride.line, ride.destination);
-        let why = !board ? 'no_board' : !fresh ? 'board_stale' : !board.complete ? 'board_incomplete' : plausibleRuns(now).why;
+        let why = !board ? 'no_board' : !fresh ? 'board_stale' : !board.complete ? 'board_incomplete' : plausibleRuns().why;
         if (why) out.push({ ...base, kind: 'neutral', text: `Display: ${text}`, reason: why });
         else out.push({ ...base, kind: 'green', text: `Your ${ride.mode || 'ride'} ${text}`, reason: d.reason });
         continue;

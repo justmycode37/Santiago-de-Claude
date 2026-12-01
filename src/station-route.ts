@@ -684,7 +684,7 @@ function closedFor(P: Prepared, date: Day): ClosedOn {
   P.closedCache.set(day, c);
   return c;
 }
-function closureEntry(s: ClosureSource, model: StationModel) {
+function closureEntry(s: ClosureSource) {
   const c = s.obj.closed, o: StationRouteClosure = { what: s.what };
   if (s.kind) o.kind = s.kind;
   if (s.name) o.name = s.name;
@@ -697,7 +697,7 @@ function closureEntry(s: ClosureSource, model: StationModel) {
   }
   return o;
 }
-function closureSentence(o: StationRouteClosure, model: StationModel) {
+function closureSentence(o: StationRouteClosure) {
   if (o.note) return /[.!?]$/.test(o.note.trim()) ? o.note.trim() : o.note.trim() + '.';
   const thing: string | undefined = { stairs: 'the stairs', escalator: 'the escalator', elevator: 'the lift', ramp: 'the ramp' }[o.kind as StationRouteConnectorKind];
   const what = o.what === 'stop' ? (o.ref ? `${nounFor({ mode: o.mode })} ${o.ref}` : 'This stop')
@@ -834,7 +834,7 @@ function sectorAim(P: Prepared, model: StationModel, key: string, spec: SectorSp
 
 // Every graph node along a stop's platform: stop.nodes when the builder gives them, else the nodes on the stop's
 // level inside the platform areas whose refs include the stop's ref, else just stop.node. Cached per model.
-function stopNodes(P: Prepared, model: StationModel, s: StationStop) {
+function stopNodes(P: Prepared, s: StationStop) {
   if (!P.stopNodeCache) P.stopNodeCache = new Map();
   let ns = P.stopNodeCache.get(s);
   if (ns) return ns;
@@ -894,7 +894,7 @@ function resolve(model: StationModel, ep: Endpoint, date?: Day): StationRouteCan
     for (const s of c) {
       const extra = { stop: s, closedStop: activeOn(s.closed, day) };
       // the whole platform: you may be anywhere along it (the search picks the best node)
-      const ns = stopNodes(P, model, s);
+      const ns = stopNodes(P, s);
       if (ns.length) {
         for (const n of ns) if (!seenNode.has(n)) { seenNode.add(n); out.push(fromNode(n, Object.assign({ onPlatform: ns.length > 1 }, extra))); }
       } else if (s.xy) out.push(...fromXY(s.xy, s.level, extra, false));
@@ -942,7 +942,7 @@ function resolve(model: StationModel, ep: Endpoint, date?: Day): StationRouteCan
     }
     if (at) {
       const extra = { stop: at, closedStop: activeOn(at.closed, day) };
-      const ns = stopNodes(P, model, at);
+      const ns = stopNodes(P, at);
       if (ns.length) return ns.map((n) => fromNode(n, Object.assign({ onPlatform: ns.length > 1 }, extra)));
       if (at.xy) return fromXY(at.xy, at.level, extra, false);
     }
@@ -1415,7 +1415,7 @@ function platformAtNode(P: Prepared, model: StationModel, pt: XYL) {
     for (const s of model.stops || []) {
       const k = platformKey(s.ref);
       if (!/^\d+$/.test(k)) continue;
-      for (const n of stopNodes(P, model, s)) {
+      for (const n of stopNodes(P, s)) {
         const p = P.nodes[n], key = `${r2(p[0])},${r2(p[1])},${r2(p[2])}`;
         if (!P.platNodes.has(key)) P.platNodes.set(key, []);
         if (!P.platNodes.get(key)!.includes(k)) P.platNodes.get(key)!.push(k);
@@ -1751,7 +1751,7 @@ function plan(model: StationModel, from: Endpoint, to: Endpoint, prefs: Prefs): 
   const addClosure = (s: ClosureSource) => {
     if (seenObj.has(s.obj)) return;
     seenObj.add(s.obj);
-    const o = closureEntry(s, model);
+    const o = closureEntry(s);
     const key = o.note ? `${o.what === 'stop' || o.what === 'entrance' ? o.what + o.ref + o.name : 'way'}|${o.note}` : `${o.what}|${o.kind}|${o.name}|${o.ref}|${o.until}`;
     if (seenKey.has(key)) return;
     seenKey.add(key);
@@ -1888,7 +1888,7 @@ function route(model: StationModel, from: Endpoint, to: Endpoint, prefs?: Prefs)
     // the stop or entrance first, then what the route goes around; two sentences at most
     // a stop without its own note, on a closed platform area that says it already: one sentence
     const said = closures.filter((c) => !(c.what === 'stop' && !c.note && closures.some((a) => a.what === 'area' && a.ref && a.ref.split('/').includes(platformKey(c.ref)))));
-    const texts = [...new Set(said.map((c) => closureSentence(c, model)))];
+    const texts = [...new Set(said.map((c) => closureSentence(c)))];
     sentences.push(...texts.slice(0, 2));
     if (incomplete) sentences.push('This route goes as close as it can.');
     if (pl.through) sentences.push('The way out goes through the closed part.');
@@ -1932,7 +1932,7 @@ function sectorTimes(model: StationModel, from: Endpoint, to: Endpoint, prefs?: 
   const Q = makeQuery(P, S, C.any ? C.mask : null, cands, dst);
   const { g, nxt } = backward(Q);
   const out: SectorWalk[] = [];
-  cands.forEach((c, ci) => {
+  cands.forEach((_, ci) => {
     let best = -1, bv = Infinity;
     for (const a of Q.sOut) {
       if (Q.vCs[a - Q.B] !== ci || !(g[a] < Infinity)) continue;

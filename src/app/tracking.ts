@@ -568,7 +568,7 @@ vehEl.setAttribute('role', 'img');
 vehEl.addEventListener('click', () => { if (vehEl.title) showToast(vehEl.title, 5000); }); // phones have no hover: a tap says how it was placed
 export const vehMarker = new maplibregl.Marker({ element: vehEl });
 // How the vehicle was placed, honestly: measured, forecast or timetable → { text, dim }
-function vehicleHonesty(st: JourneyRideStep, v: VehicleState, now: number) {
+function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
   const s = st.s, n = Math.max(0, s.legs.findIndex((_, x) => !!rideTrip(s, x, true)));
   const trip = v.trip || rideTrip(s, n, true), info = trip && KANTE_LIVE.liveInfoOf(trip);
   // the engine had this ride but has stopped answering
@@ -642,7 +642,7 @@ export function updateNowMarker() {
       vehEl.appendChild(document.createTextNode(lineLabel(j)));
       lineVars(vehEl, j);
     }
-    const how = vehicleHonesty(ride!, v, now);
+    const how = vehicleHonesty(ride!, v);
     vehEl.title = how.text;
     vehEl.setAttribute('aria-label', `${MODE_NAME[modeOf(j.category)] || 'Vehicle'} ${lineLabel(j)}${how.text ? `: ${how.text}` : ''}`);
     vehEl.classList.toggle('dim', how.dim);
