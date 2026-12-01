@@ -16,8 +16,6 @@ import { KANTE_BOARD } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 
-// ---- Platforms and stop edges: the PLATFORMS index (src/app/platforms.ts, made from platforms.js) ----
-
 /** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
 type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One platform or stop edge of a stop. */

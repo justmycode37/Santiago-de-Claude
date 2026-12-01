@@ -589,4 +589,3 @@ function embedBox(d: PlaceDetails) {
   box.append(b);
   return box;
 }
-

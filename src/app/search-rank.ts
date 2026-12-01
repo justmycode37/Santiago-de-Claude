@@ -25,7 +25,6 @@ export function nearPull(km: number): number {
   return NEAR_PULL * Math.min(1, Math.log10(1 + km) / Math.log10(1 + FAR_KM));
 }
 
-
 /** The list with the pull applied. `here`: where you are by GPS (null: as it is); `nearestFirst`: the list is ordered
  *  by distance already (a kind of place), then it is returned as it is. */
 export function nudgeNearYou<T extends Ranked>(text: string, list: T[], nearestFirst: boolean, here: LngLat | null): T[] {

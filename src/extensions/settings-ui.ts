@@ -7,7 +7,6 @@ import type { ExtensionManifest } from './api.ts';
 type Icon = ExtensionManifest['icon'];
 let uid = 0;
 
-
 /** The coloured tile with a stroked glyph at the start of a row. */
 export function setIcon(icon: Icon): HTMLElement {
   const ic = mk('span', 'set-ic');

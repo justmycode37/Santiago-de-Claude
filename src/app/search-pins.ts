@@ -29,7 +29,7 @@ import { load, reloadNote } from '../lazy.ts';
 //      map to follow one (vehicle-follow.ts showLine()).
 //      A provider of its own beside the place search: it listens to the destination field itself (also to one
 //      character, which the place search leaves alone) and to Enter, and the results list asks it for its rows
-//      (lineRows() in search-pins.ts render()). Not while a journey is on show. ----
+//      (lineRows() in render() below). Not while a journey is on show. ----
 
 // Around where the search measures from: a town's lines (about 9 km across), else a region's (about 45 km)
 const BOXES: [dLon: number, dLat: number][] = [[0.06, 0.04], [0.3, 0.2]];

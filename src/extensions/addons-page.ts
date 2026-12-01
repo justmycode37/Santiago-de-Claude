@@ -37,7 +37,6 @@ const STATUS_NOTE: Partial<Record<ExtensionInfo['status'], string>> = {
   starting: 'Starting…',
 };
 
-
 /** Runs a change of the host; a failure says so (the card shows the state the host is in). */
 function act(p: Promise<void>, failed: string) {
   p.catch((e: unknown) => showToast(`${failed} ${developerMode() && e instanceof Error && e.message ? `(${e.message})` : ''}`.trim(), 5000));

@@ -92,7 +92,6 @@ export function tileKey(p: LngLat): string {
   return Math.floor(((p[0] + 180) / 360) * n) + '/' + Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n);
 }
 
-
 const STEP_M = 5; // a sample every 5 m along the way
 const SNAP_M = 6; // drawn roads further off than this are not the one it is on
 const RAIL_SNAP_M = 4; // …drawn rails (the engine's run within 1.3 m of them, nearly always)

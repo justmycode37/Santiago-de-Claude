@@ -76,7 +76,6 @@ export interface Station3DEventMap {
   error: { code: Station3DErrorCode; message: string };
 }
 
-
 type Heard = [name: keyof Station3DEventMap, fn: (detail: never) => void];
 type Opened = Station3DEventMap['open'];
 type AnyFn = (detail: unknown) => void;

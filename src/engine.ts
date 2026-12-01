@@ -30,7 +30,6 @@ export interface KanteFloorChange { at: LngLat; from: number; to: number; connec
 /** The time picker's choice: leave at or arrive by; date "2026-11-21", time "14:05"; nothing or '' = today, now. */
 export type KanteTimeQuery = { mode?: 'dep' | 'arr'; date?: string | null; time?: string | null };
 
-
 /** Query parameters; the ones that are null, undefined or '' are not sent. */
 export type KanteParams = Record<string, string | number | boolean | null | undefined>;
 /** Which engine the page uses: `url` null = none; `ignored`: a ?kante= address in the link that was not followed. */

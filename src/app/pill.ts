@@ -31,7 +31,7 @@ import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
-// Asked by pill.ts checkRide() (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
+// Asked by checkRide() below (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
 // board", from the list of journeys): the vehicles in a box around you (GET /api/vehicles), those whose way passes
 // near you going your way, and their trips (GET /api/trip), kept a minute.
 
@@ -137,7 +137,7 @@ export async function nearTrips(ll: LngLat, heading: number | null, half: number
 // trip has been named twice in a row, the engine is asked for the journey from on board it to the same destination
 // (KanteJourney.onboard()); when that is a sensible way there, a notice offers it. Nothing changes until you tap
 // "Update route"; closing the notice leaves that vehicle alone for the rest of the trip (docs/journeys.md, "Another
-// vehicle than planned"). pill.ts calls checkRide() with every update of the trip's progress.
+// vehicle than planned"). checkRide() runs with every update of the trip's progress.
 
 const { decide, confirm, motion, recentFixes } = RIDE_DETECT;
 const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);

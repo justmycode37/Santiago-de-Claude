@@ -23,4 +23,3 @@ declare var EARLY_STYLE: Promise<maplibregl.StyleSpecification> | undefined;
 
 /** version.js, written when the site is published: the commit it was built from. Not there in local builds. */
 declare var BUILD: { commit: string; committed: string; repo: string } | undefined;
-

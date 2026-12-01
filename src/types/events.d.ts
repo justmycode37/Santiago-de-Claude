@@ -41,4 +41,3 @@ interface EventSession {
 }
 /** An event with its dates (swiss-workshops.js): each session, with the rest of the series, is one EventListing. */
 type EventSeries = Omit<EventListing, keyof EventSession> & { sessions: EventSession[] };
-

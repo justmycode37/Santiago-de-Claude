@@ -31,7 +31,6 @@ export type JourneyTab = 'pt' | 'walk';
 /** Which way the list is being extended (`journeyMore`). */
 export type JourneyMoreDir = 'earlier' | 'later';
 
-
 /** The journey on show, and the plan it came from. */
 export const journey = {
   /** The step the cards show. */

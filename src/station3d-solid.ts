@@ -17,7 +17,6 @@ import { layoutAtStop, layoutTrain, type StopPose, type TrainCar, type TrainLayo
 import type { TrainCoach, TrainCrowd } from './train-formation.ts';
 import { DOOR_IN_M, NOSE_DOOR_M } from './coach-plan.ts';
 
-
 const MAX_CUT = 40;               // route pieces the cutaway can follow
 const CUT_R = 14;                 // m: half-width of the corridor cut open above the route
 const XRAY_R = 9;                 // m: the hole seen through whatever stands between the camera and the step

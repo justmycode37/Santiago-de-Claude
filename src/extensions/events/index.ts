@@ -212,7 +212,6 @@ export function openEvent(id: string) {
   location.hash = 'event/' + encodeURIComponent(id);
 }
 
-
 function renderEventPage(f: EventFeature) {
   const p = f.properties;
   pageEvent = f;

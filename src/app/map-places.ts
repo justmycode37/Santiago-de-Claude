@@ -10,8 +10,6 @@ import { mk } from '../dom.ts';
 import { popup } from './state.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 
-// ---- Places: toilets, drinking water, health, help… (src/app/map-places.ts, from map-places/) ----
-
 /** The properties of a place on the map (the places add-on's source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
  *  glyph, c: the group's colour, o: who gets the room where icons would overlap (lower first), n: its name. */
 export interface PlaceDotProps { i: number; g: MapGroupKey; gl: string; c: MapColorName; o: number; n?: string }

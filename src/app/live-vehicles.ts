@@ -46,8 +46,6 @@ interface LiveVehicleProps {
   /** Live (not the timetable alone, not stale). */
   live: boolean;
 }
-// ---------------------------------------------------------------- small helpers (the end of live-vehicles.ts)
-
 /** A platform as the timetable writes it, taken apart: "7A-D" → num "7", sectors "A–D". */
 interface PlatformParts { num: string; sectors: string }
 

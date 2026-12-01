@@ -86,7 +86,6 @@ interface TimedVehiclePlace extends VehiclePlace { engine?: undefined; tNow?: un
 /** vehicleState() */
 type VehicleState = EngineVehiclePlace | TimedVehiclePlace;
 
-
 // A step's line in travel order (a change without a walk is just the platform); a walk rerouted from where you were
 // begins with the part already walked (walkedPoints() of it)
 function stepLine(st: JourneyStep): LngLat[] {

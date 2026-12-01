@@ -85,7 +85,6 @@ function applyMapTheme(diff: boolean) {
   map.setStyle(style, { diff });
 }
 
-
 export function start() {
   onThemeChange(() => applyMapTheme(true)); // a new theme from Settings or the system: the map's style follows
   showView();

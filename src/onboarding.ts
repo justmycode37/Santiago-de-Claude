@@ -783,5 +783,4 @@ if (reset) {
 }
 SETTINGS.onChange(render);
 
-
 if (html.dataset.onboarding) open();

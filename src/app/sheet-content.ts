@@ -25,7 +25,7 @@ import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
-// At the top of the journeys to choose from (sheet-content.ts onboardCard()), a card asks the engine for the journey
+// At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
 // from on board the tram, bus or train you are riding, whichever it is: first which one it is (the vehicles around
 // you, ranked by ride-detect.ts rank(): moving with you over the last two minutes first, then by how near each is and
 // whether it goes your way, by GPS or else towards your destination), offered as a list with "I'm walking" beside
