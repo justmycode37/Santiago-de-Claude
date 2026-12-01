@@ -381,7 +381,7 @@ async function swiss() {
   interface Props { [column: string]: unknown }
   // The fee fields of an item: the raw text, what it says about paying, and the amount as written.
   interface Fee { fee: string | null; paid: "free" | "paid" | null; price: string | null }
-  // One row of `items` in data/ch/official-ch.json (docs/data-ch-official.md).
+  // One row of `items` in data/ch/official-ch.json (docs/places-data.md).
   interface OfficialItem extends Fee {
     id: string; // "<source>/<native id>"
     source: string; // "zh.zueriwc", "atlas.toilet", ...

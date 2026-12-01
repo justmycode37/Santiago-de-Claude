@@ -1,4 +1,4 @@
-"""Reading-range pilot, stages B and C (docs/ar-recognition-plan.md step 3; docs/ar-reading-range.md).
+"""Reading-range pilot, stages B and C (archive/docs/ar-recognition-plan.md step 3; archive/docs/ar-reading-range.md).
 
 B. Which vehicle is which: a simple IoU tracker links range_detect.py's boxes frame to frame. A labelled pass of the
    1 frame/s bench (data/bern-video-events.json + labels) is tied to the track whose box overlaps the pass's vehicle

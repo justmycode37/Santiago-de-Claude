@@ -529,7 +529,7 @@ do {
     if case .unavailable = far.mode {} else { check(false, "far from the route: no AR path") }
 }
 
-// MARK: - Vehicle tracker (docs/ar-recognition-plan.md, step 1: pan reset, class margin, cadence)
+// MARK: - Vehicle tracker (archive/docs/ar-recognition-plan.md, step 1: pan reset, class margin, cadence)
 
 func vd(_ kind: TransportClass, _ x: Double, _ y: Double = 0.3, w: Double = 0.3, h: Double = 0.4, margin: Float = 1, runnerUp: TransportClass? = nil) -> VehicleDetection {
     VehicleDetection(kind: kind, box: CGRect(x: x, y: y, width: w, height: h), score: 0.8,

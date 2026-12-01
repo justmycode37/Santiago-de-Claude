@@ -44,7 +44,7 @@ const LINES_WORKER = 'src/app/lines-worker.ts';
 /** The tilted map's worker (src/app/ghost-build.ts starts it): dist/ghost-worker-<hash>.js, made the same way; the
  *  modules know its name (__GHOST_WORKER__). It builds the stations' glass off the page's thread. */
 const GHOST_WORKER = 'src/app/ghost-worker.ts';
-/** The service worker (src/app/map-cache.ts registers it): dist/sw.js, under a name that stays the same. */
+/** The service worker (src/main.ts registers it): dist/sw.js, under a name that stays the same. */
 const SERVICE_WORKER = 'src/sw/sw.ts';
 /**
  * MapLibre, the version installed (package.json), from the CDN. The modules import 'maplibre-gl'; the bundle names

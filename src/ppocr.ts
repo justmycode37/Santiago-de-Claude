@@ -54,7 +54,7 @@ export const PPOCR_LIMITS = {
 /** Resize an RGBA region (x, y, w, h in source pixels) to outW × outH. Shrinking: bilinear, averaged over k × k samples
  *  per output pixel (k = the shrink factor, rounded up); point sampling would alias an LED display's dot grid into gaps
  *  that split its digits apart. Enlarging (per axis): bicubic (OpenCV's, a = −0.75), as the bench's front end enlarges
- *  small crops; bilinear blurred small glyphs (docs/ar-reading-range.md). */
+ *  small crops; bilinear blurred small glyphs (archive/docs/ar-reading-range.md). */
 export function resizeRegion(img: OcrImage, x: number, y: number, w: number, h: number, outW: number, outH: number): OcrImage {
   const out = new Uint8ClampedArray(outW * outH * 4);
   const sx = w / outW, sy = h / outH, W = img.width, H = img.height, d = img.data;

@@ -34,7 +34,7 @@
   <!-- build: src/inline/early.ts -->
   <!-- build: src/inline/updated.ts -->
   <style>
-    /* The fare under "Get ticket" (src/app/fare-quote.ts) and the form to change it (the fares add-on): first, so the
+    /* The fare under "Get ticket" (src/app/journey-actions.ts) and the form to change it (the fares add-on): first, so the
        rules below for the fare at the end of the bar come after them */
     .kj .ticket-fare-row { display: flex; align-items: center; gap: 10px; min-height: 32px; margin-top: 3px; padding: 5px 8px; }
     .kj .ticket-fare-summary { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 9px; font-size: 13px; line-height: 1.35; text-align: start; color: var(--ink-2); }
@@ -797,7 +797,7 @@
     .kj .walkcard-big b { font-size: 30px; line-height: 32px; }
     .kj .walkcard-sub { font-size: 14px; color: var(--ink-2); }
     .kj .walkcard-cta { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-weight: 700; }
-    /* "Already on board?" (src/app/onboard.ts): the first card of the journeys */
+    /* "Already on board?" (src/app/sheet-content.ts): the first card of the journeys */
     .kj .obcard { margin-bottom: 8px; border-radius: 16px; background: var(--card); }
     .kj .obcard.chosen { padding-bottom: 4px; }
     .kj .ob-ask { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 16px; border-radius: 16px; text-align: left; }
@@ -930,7 +930,7 @@
     .kj .step-views > button { margin: 0; }
     .kj .view3d, .kj .step-views > button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: 8px 8px 2px 0; padding: 0 14px; border-radius: 18px; background: var(--ink); color: var(--surface); font-size: 14px; font-weight: 700; }
     .kj .view3d:active, .kj .step-views > button:active { opacity: .7; }
-    /* AR camera (src/app/ar.ts): drawn over Scan's live view (Scan leaves out its photo button in AR) */
+    /* AR camera (src/extensions/ar/index.ts): drawn over Scan's live view (Scan leaves out its photo button in AR) */
     /* the camera fills the screen: Scan's own panel and the journey sheet underneath step aside while AR is open */
     .ar-mode .sv-sheet, .ar-mode .sv-debug { display: none !important; }
     body.ar-open #journey, body.ar-open #jFoot, body.ar-open #jPill { visibility: hidden !important; }

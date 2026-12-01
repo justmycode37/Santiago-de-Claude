@@ -2,7 +2,7 @@
 // one may carry. DOM-free like arcore.ts, so Node replays scripted events through exactly this code
 // (tools/test_artrack.mts) and the AR camera (src/extensions/ar/index.ts) only feeds it and draws what it answers.
 //
-// The plan (docs/ar-recognition-plan.md) puts safety in structural rules, not in tuned numbers:
+// The plan (archive/docs/ar-recognition-plan.md) puts safety in structural rules, not in tuned numbers:
 // - Ownership. Every detected vehicle is a track with its own id. A display read is stamped with the moment its picture
 //   was taken and goes to the track whose box held the text at that moment, never to "the biggest box now". A track
 //   whose identity may have swapped (two boxes crossing, an ambiguous match from one detection to the next, a fast
@@ -618,7 +618,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
         const text = d.reason === 'out_of_service' ? 'Not in service' : other ? `Not yours: ${other}` : 'Not yours';
         // Red only for text that names something: another departure on the board, a stop of the rider's own route
         // (a short turn), or out of service. A contradiction that names nothing listed ("7 Detrina" for "7 Ostring")
-        // is what correlated misreads of the right display look like (the reading-range bench, docs/ar-reading-range.md).
+        // is what correlated misreads of the right display look like (the reading-range bench, archive/docs/ar-reading-range.md).
         // a remembered "other departure" counts only while the board still lists it (a refresh may drop it)
         const onBoard = (c: ArCandidate) => !!board && board.entries.some((e) => !e.cancelled && e.line && e.headsign
           && ARCORE.sameDisplay({ line: e.line, destination: e.headsign }, c));

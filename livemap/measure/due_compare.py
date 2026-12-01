@@ -1,5 +1,5 @@
 """How good were the arrival times /api/due gave? Compares the archive of due_archive.py with the open "Ist-Daten"
-of the same days (the measured times, published the next day), docs/ar-recognition-plan.md step 2.
+of the same days (the measured times, published the next day), archive/docs/ar-recognition-plan.md step 2.
 
 Each archived prediction (a run due at a station, asked at time t) is matched to the Ist-Daten row of the same
 operating day, station, line and timetabled arrival minute. Reported, by how far ahead it was asked (horizon):

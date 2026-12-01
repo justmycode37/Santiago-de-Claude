@@ -39,7 +39,7 @@ import type { ExtensionContext } from '../api.ts';
 //        resolution in turn, and a band across the road every third turn; Scan's Tesseract sweeps the whole picture.
 //        What they read goes to the vehicle whose box held it when the picture was taken, through arcore.ts (RightSide's display matcher) against your ride and everything due at the stop (Kante
 //        /api/due). Green ("Your bus 10 → …") and red ("Not yours: …") follow the rules of
-//        docs/ar-recognition-plan.md; otherwise a vehicle shows only what its display says, or nothing.
+//        archive/docs/ar-recognition-plan.md; otherwise a vehicle shows only what its display says, or nothing.
 //      - The banner: your run, found on the board by its trip (not guessed by line), when it comes and from where.
 //      - The way: an arrow toward your boarding edge, from GPS + compass, only while both are fresh and good enough.
 //      ?ar=0 in the page address hides the button (remembered; ?ar=1 shows it again). ?ardebug=1 adds a
@@ -302,8 +302,8 @@ const AR_DET = (() => {
 const DET_SLOW_MS = 220, DET_PROBE = 8;
 
 // The vehicle detector: YOLOX (Megvii, Apache-2.0; src/yolox.ts), off the shelf. It replaced COCO-SSD, which on the
-// reading-range bench found a third of the vehicles whose displays were already readable (docs/ar-reading-range.md);
-// tiny rather than nano finds more far vehicles and merges fewer side by side (docs/ar-labels-bench.md). The site
+// reading-range bench found a third of the vehicles whose displays were already readable (archive/docs/ar-reading-range.md);
+// tiny rather than nano finds more far vehicles and merges fewer side by side (archive/docs/ar-labels-bench.md). The site
 // serves the models (models/yolox/), checked against their SHA-256.
 type ArDetector = { name: string; detect(video: HTMLVideoElement): Promise<{ box: ArBox; score: number; cls: string }[]> };
 let arModel: Promise<ArDetector | null> | null = null;

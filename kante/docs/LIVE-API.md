@@ -24,7 +24,7 @@ The two are merged stop by stop, never trip against trip: SIRI-ET's measured tim
 always stay; GTFS-RT only replaces SIRI-ET's *forecasts* for stops not yet reached, and only when it
 updated that trip later than SIRI-ET did. Trips that only one feed knows come from that feed.
 
-Measured on 21 Nov 2026 (`livemap/measure/compare_feeds.py`, `forecast_compare.py`): the Swiss GTFS-RT
+Measured on 21 Nov 2026 (`archive/livemap/measure/compare_feeds.py`, `forecast_compare.py`): the Swiss GTFS-RT
 carries no update time per trip (0 of 12,642), so in practice it **only fills in trips SIRI-ET lacks**.
 That is little but real: of 3,834 vehicles under way, 85.8 % have live data with both feeds against
 84.9 % with SIRI-ET alone (33 trips, most of them SNCF trains near Geneva and Basel, 16 % → 39 %, and
@@ -448,7 +448,7 @@ its arrival time a few metres away, timetable data, 21 Nov 2026):
 | destination only | 85 % | 15 % | 0 |
 | line only | 60 % | 40 % (same line both ways) | 0 |
 
-The script: `livemap/measure/identify_sim.py` (`python3 -I identify_sim.py [engine]`).
+The script: `archive/livemap/measure/identify_sim.py` (`python3 -I identify_sim.py [engine]`).
 
 ## `GET /api/stream?bbox=w,s,e,n` — vehicles as server-sent events
 

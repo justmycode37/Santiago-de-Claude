@@ -1230,7 +1230,7 @@ async function modelBytes() {
 }
 
 async function ensureModel() {
-  if (app && app.ar) return false; // paused in AR (docs/ar-recognition-plan.md, step 1)
+  if (app && app.ar) return false; // paused in AR (archive/docs/ar-recognition-plan.md, step 1)
   if (modelState === 'ready') return true;
   if (modelState === 'loading' || modelState === 'failed') return false;
   if (!(await loadIndex())) { modelState = 'failed'; return false; }

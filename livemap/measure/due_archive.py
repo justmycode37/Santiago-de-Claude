@@ -1,5 +1,5 @@
 """Archive what /api/due says, as it says it, for later comparison with what was measured (due_compare.py and
-docs/ar-recognition-plan.md, step 2). Runs next to the engine on the server (deploy/units/kante-due-archive.service).
+archive/docs/ar-recognition-plan.md, step 2). Runs next to the engine on the server (deploy/units/kante-due-archive.service).
 
 Every POLL_S seconds, for the stations inside the city boxes below (the first STATIONS of each, in a fixed order),
 asks /api/due for the next 30 minutes and appends one gzip JSON line per station to DIR/due-YYYY-MM-DD.jsonl.gz:

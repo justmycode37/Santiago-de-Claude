@@ -14,7 +14,7 @@ struct CameraVehicleOverlay: Identifiable {
 
     /// Red only where the display names something: another listed departure (observedService), a short turn, or out
     /// of service. A conflict that names nothing ("7 Detrina" for "7 Ostring") is how correlated misreads of the right
-    /// display look (docs/ar-reading-range.md): it is not drawn red.
+    /// display look (archive/docs/ar-reading-range.md): it is not drawn red.
     var redFromDisplay: Bool {
         guard decision.state == .conflicting else { return false }
         // the trip binding's own short working or cancellation (not a display read)
