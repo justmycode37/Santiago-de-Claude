@@ -21,7 +21,7 @@ import type { LineLike } from './app/journey-steps.ts';
 import type { BoardDeparture } from './engine-departures.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
 
-// ---- what the page gives Scan (src/extensions/ar/ar.ts) ----
+// ---- what the page gives Scan (src/extensions/ar/index.ts) ----
 
 export type StopVisionMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One edge of a stop as Scan reads it: its name on the sign ("7", "H", '' = none), the comparable form, the place. */
@@ -1740,7 +1740,7 @@ function renderStatus() {
   if (noCamera && !stillImage) return; // keep the "No camera" message
   if (!stillImage && camState === 'starting') { setStatus('Starting the camera…', 'Allow camera access if you are asked.'); return; }
   if (!stillImage && camState === 'paused') { setStatus('Tap the screen to start the camera', ''); return; }
-  // the AR camera (ar.ts) says itself what it is doing: no "Point at a stop" over the picture once the camera runs
+  // the AR camera (src/extensions/ar/index.ts) says itself what it is doing: no "Point at a stop" over the picture once the camera runs
   if (app && app.ar && !stillImage) { ui!.status.replaceChildren(); return; }
   const busy = ocrState === 'loading' || modelState === 'loading';
   const pos = position();

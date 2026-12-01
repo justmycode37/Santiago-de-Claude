@@ -1,5 +1,5 @@
 // ---- The fare optimizer add-on: trips you confirm are kept on this device (Trip history), and the fare suggestions
-//      (pricing-panel.ts, pricing-engine.ts) compare what they cost with travelcards and saver tickets. Its row in the
+//      (pricing-panel.ts) compare what they cost with travelcards and saver tickets. Its row in the
 //      journey's footer (tripForm(), below) takes the place of core's price while Trip history is on. ----
 // Trips are kept only while it is on and Trip history too (pricing-history.ts keepTripsWhen). Switched off, nothing
 // new is kept; what was kept stays, and Settings › Tickets and travelcards can clear it.
