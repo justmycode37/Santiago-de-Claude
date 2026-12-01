@@ -291,13 +291,15 @@ const CATEGORIES = [
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
 const NEARBY = /\s*\b(near me|nearby|near by|around me|close by|close to me|in der nahe|in meiner nahe|pres de moi|vicino)\s*$/;
 
+// each category's words folded, once (matchCategory() runs on every key typed)
+const FOLDED = CATEGORIES.map((c) => c.words.map((w) => [w, fold(w)] as const));
 function matchCategory(text: string) {
   const q = fold(text).replace(NEARBY, '').replace(/^(the |a |an |some )/, '').replace(/^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) /, '');
   if (!q) return null;
-  for (const c of CATEGORIES) if (c.words.some((w) => fold(w) === q)) return c;
+  let i = FOLDED.findIndex((ws) => ws.some(([, f]) => f === q));
   // while typing: "restau" → Restaurants (a word long enough not to be the start of a name by chance)
-  if (q.length >= 4) for (const c of CATEGORIES) if (c.words.some((w) => w.length > q.length && fold(w).startsWith(q))) return c;
-  return null;
+  if (i < 0 && q.length >= 4) i = FOLDED.findIndex((ws) => ws.some(([w, f]) => w.length > q.length && f.startsWith(q)));
+  return i < 0 ? null : CATEGORIES[i];
 }
 
 const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
@@ -369,11 +371,11 @@ function subtitle(r: Found) {
 
 // The same place often comes twice (the shop and its building, a node and an area): keep one per name and spot
 function dedupe(list: Found[]) {
-  const out: Found[] = [];
+  const out: Found[] = [], titles: string[] = [];
   for (const r of list) {
-    const twin = out.find((o) => fold(o.title) === fold(r.title) && distance(o.lngLat, r.lngLat) < 80);
-    if (!twin) out.push(r);
-    else if (twin.building && !r.building) out[out.indexOf(twin)] = r;
+    const title = fold(r.title), i = out.findIndex((o, k) => titles[k] === title && distance(o.lngLat, r.lngLat) < 80);
+    if (i < 0) { out.push(r); titles.push(title); }
+    else if (out[i].building && !r.building) out[i] = r;
   }
   return out;
 }

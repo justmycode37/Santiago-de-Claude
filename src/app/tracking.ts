@@ -128,6 +128,10 @@ function cumKm(cs: LngLat[]) {
   for (let k = 1; k < cs.length; k++) out.push(out[k - 1] + distKm(cs[k - 1], cs[k]));
   return out;
 }
+// A line's cumulative lengths, kept per line array (a line is a new array whenever it changes): every GPS fix snaps
+// onto every step's line
+const cumOf = new WeakMap<LngLat[], number[]>();
+const lineCum = (cs: LngLat[]) => { let cum = cumOf.get(cs); if (!cum) cumOf.set(cs, cum = cumKm(cs)); return cum; };
 // Closest point to p on the segment a→b (flat approximation, fine over a few km) → { d: metres, t: 0…1 }
 function projectSeg(p: LngLat, a: LngLat, b: LngLat): SegProjection {
   const kx = 111320 * Math.cos(p[1] * Math.PI / 180), ky = 110540;
@@ -296,7 +300,7 @@ function snapBoth(p: LngLat, ref: number, now: number, reach?: Reach | null, dw 
       if (!reachOnly && (!free || near < free.cost)) free = snap(near);
     };
     if (cs.length === 1) { consider(distKm(p, cs[0]) * 1000, 0); return; }
-    const cum = cumKm(cs), guesses = guessedKm(st, cum), k0 = cum[walkedPoints(st)] || 0; // (where the way on begins)
+    const cum = lineCum(cs), guesses = guessedKm(st, cum), k0 = cum[walkedPoints(st)] || 0; // (where the way on begins)
     const nearEnd = distKm(p, cs[cs.length - 1]) < 0.025; // within 25 m of the walk's end: drawn as walked up to you
     // (a rerouted walk: only onto the way from where it was rerouted, not back onto the part already walked)
     for (let j = walkedPoints(st); j < cs.length - 1; j++) {
@@ -599,12 +603,9 @@ function shownKm(st: JourneyRideStep, km: number, now: number) {
   vehShown = { st, path: st.path, km: k, at: now };
   return k;
 }
-// km along a line, from its cumulative lengths (kept per line array: the line is a new array whenever it changes)
-const cumOf = new WeakMap<LngLat[], number[]>();
 function pointOnLine(cs: LngLat[], km: number): LngLat | null {
   if (!cs.length) return null;
-  let cum = cumOf.get(cs);
-  if (!cum) { cum = cumKm(cs); cumOf.set(cs, cum); }
+  const cum = lineCum(cs);
   if (cs.length < 2 || km <= 0) return cs[0];
   if (km >= cum[cum.length - 1]) return cs[cs.length - 1];
   let lo = 0, hi = cum.length - 1;

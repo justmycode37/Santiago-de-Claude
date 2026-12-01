@@ -11,7 +11,7 @@ import type { TunnelSpot } from './tunnel-depth.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
-// Swiss trams 36â€“43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
+// Swiss trams 36–43 m in five sections (Combino, Flexity, Cobra), city buses articulated (18 m), PostAuto's 12 m,
 // regional trains about 100 m (FLIRT, KISS in pairs), long-distance ones 300 m in coaches of 25 m
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/;
 const repeat = (n: number, len: number) => Array.from({ length: n }, () => len);
@@ -113,12 +113,12 @@ function at(pts: LngLat[], cum: number[], m: number): LngLat {
 }
 
 const LANE_SIDE_M = 1.5; // two going the same way less than this apart across: the same track or lane
-const SAME_WAY = 0.9; // â€¦and facing the same way (cos)
+const SAME_WAY = 0.9; // …and facing the same way (cos)
 const ROOM_M = 2; // the room kept between one and the one in front
 const MOVE_UP = 6; // m/s: how fast one kept back moves up once there is room (on top of its own pace) at most
-const GLIDE_UP_S = 3; // â€¦closing what it is behind in about this many seconds
+const GLIDE_UP_S = 3; // …closing what it is behind in about this many seconds
 const LOOK_M = 60; // how far ahead the one in front is looked for (it is braked for in good time)
-const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/sÂ²: how it slows down for the one in front and moves up again
+const HOLD_BRAKE = 1.2, HOLD_ACCEL = 1.2; // m/s²: how it slows down for the one in front and moves up again
 
 /** The vehicles' layout: what is shown of each, kept from frame to frame. */
 export class VehicleLayout<V extends LayoutVehicle> {

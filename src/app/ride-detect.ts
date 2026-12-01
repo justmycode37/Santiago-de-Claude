@@ -99,6 +99,10 @@ export function cumKm(cs: LngLat[]) {
   for (let k = 1; k < cs.length; k++) out.push(out[k - 1] + metres(cs[k - 1], cs[k]) / 1000);
   return out;
 }
+// A trip's way's cumulative lengths, worked out once per way (a way is a new array whenever it changes): match(),
+// snapshot() and nearby() measure every trip around you against every fix
+const cumOf = new WeakMap<LngLat[], number[]>();
+const wayCum = (cs: LngLat[]) => { let cum = cumOf.get(cs); if (!cum) cumOf.set(cs, cum = cumKm(cs)); return cum; };
 /** Where p is along the way: km, and metres off it. from: only from this km on (a way that passes a place twice). */
 export function project(cs: LngLat[], cum: number[], p: LngLat, from = -Infinity): { km: number; d: number } | null {
   let best: { km: number; d: number } | null = null;
@@ -207,7 +211,7 @@ const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b), m = 
 /** Do the fixes (recentFixes(), moving at `now`) fit this trip: along its way, forward, with its vehicle? */
 export function match(all: RideFix[], c: RideCandidate, now: number): RideMatch | null {
   if (c.path.length < 2 || c.stops.length < 2 || all.length < 2) return null;
-  const cum = cumKm(c.path);
+  const cum = wayCum(c.path);
   const tol = (f: RideFix) => Math.min(90, Math.max(40, f.acc + 30));
   // the way to the stop (off the trip's way) is left out: from the first fix on it, if what is left still moves like a
   // vehicle
@@ -405,7 +409,7 @@ export function headingOf(win: RideFix[]): number | null {
 export function snapshot(fixes: RideFix[], c: RideCandidate, now: number): { match: RideMatch; score: number; d: number; gap: number } | null {
   const z = fixes[fixes.length - 1];
   if (!z || c.path.length < 2 || c.stops.length < 2 || now - z.t > ONBOARD.maxAgeMs || z.acc > ONBOARD.maxAcc) return null;
-  const cum = cumKm(c.path), tol = Math.min(ONBOARD.tolMax, Math.max(ONBOARD.tolMin, z.acc + 30));
+  const cum = wayCum(c.path), tol = Math.min(ONBOARD.tolMax, Math.max(ONBOARD.tolMin, z.acc + 30));
   const head = headingOf(fixes);
   // each pass of its way near you (a way that comes back along the same street): the one its vehicle is at now
   let best: { match: RideMatch; score: number; d: number; gap: number } | null = null;
@@ -436,7 +440,7 @@ export interface RideNear { match: RideMatch; score: number; d: number; gap: num
 export function nearby(fixes: RideFix[], c: RideCandidate, now: number, dest: LngLat | null = null): RideNear | null {
   const z = fixes[fixes.length - 1];
   if (!z || c.path.length < 2 || c.stops.length < 2 || now - z.t > ONBOARD.nearAgeMs || z.acc > ONBOARD.nearAcc) return null;
-  const cum = cumKm(c.path), tol = Math.max(ONBOARD.nearWayM, 2 * z.acc);
+  const cum = wayCum(c.path), tol = Math.max(ONBOARD.nearWayM, 2 * z.acc);
   const head = headingOf(fixes), vkm = vehicleKmAt(c.stops, now / 1000);
   if (vkm == null) return null; // its trip is over
   const vehicle = pointAt(c.path, cum, vkm), distM = Math.round(metres(z.ll, vehicle));

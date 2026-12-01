@@ -105,7 +105,8 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   // those places: the kind needs a word of its own then ("cooperative")
   const whole = (label: string[]) => tokens.every((t) => label.some((w) => w === t));
   if (cats.length && !cats.some((i) => whole(idx.cat[i]) || whole(idx.group[i]))
-    && idx.names.some((name) => name && plain.every((w) => wordsOf(name).includes(w)))) cats = [];
+    // (the names are folded already; a word of the name is in it too, which rules out most of them cheaply)
+    && idx.names.some((name) => name && plain.every((w) => name.includes(w)) && plain.every((w) => name.split(/[^a-z0-9]+/).includes(w)))) cats = [];
   const catSet = new Set(cats);
   // "closest toilet" is asked by someone who needs one now: not the ones for customers, with a key or a permit,
   // or that may be locked. "customer toilet" still lists those for customers.
@@ -122,16 +123,16 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   const names: [MapPlaceRow, number][] = [];
   if (plain.join('').length >= 3) {
     const shown = new Set(kinds.map(([r]) => r));
-    const rows: MapPlaceRow[] = [];
+    // [row, km, 0 where its name starts with the first word]
+    const rows: [MapPlaceRow, number, number][] = [];
     idx.names.forEach((name, i) => {
       const r = PLACES!.items[i];
       if (!name || shown.has(r) || catSet.has(r[2]) || !plain.every((w) => name.includes(w)) || !inArea(r)) return;
       const [g, , , label] = PLACES!.cats[r[2]];
       if (g === 'transit' || NAMED_BY_PLACE.has(label) || (r[4] && r[4].a && fold(r[4].a).startsWith(name))) return;
-      rows.push(r);
+      rows.push([r, distKm(from, r), name.startsWith(plain[0]) ? 0 : 1]);
     });
-    const starts = (r: MapPlaceRow) => (fold(r[3]).startsWith(plain[0]) ? 0 : 1);
-    names.push(...rows.map((r): [MapPlaceRow, number] => [r, distKm(from, r)]).sort((a, b) => starts(a[0]) - starts(b[0]) || a[1] - b[1]).slice(0, many ? 40 : 5));
+    names.push(...rows.sort((a, b) => a[2] - b[2] || a[1] - b[1]).slice(0, many ? 40 : 5).map(([r, km]): [MapPlaceRow, number] => [r, km]));
   }
   return { kinds: kinds.map(([r, km]) => placeResult(r, km)), names: names.map(([r, km]) => placeResult(r, km)), toilets };
 }
