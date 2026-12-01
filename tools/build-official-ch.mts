@@ -4,7 +4,7 @@
 // national hospital-site list (Kanton Solothurn), BAZL hospital helipads, BABS emergency meeting points, SBB station
 // amenities, pharmacies (BL, GE), Geneva post offices, Luzern libraries. See docs/data-ch-official.md.
 // A failed source is recorded in `sources` (fetched_ok:false) and the build continues.
-// Helpers copied from tools/build-official-places.mts / build-services.mts (importing those runs their builds).
+// Helpers copied from tools/build-official-places.mts (importing those runs their builds).
 import { writeFileSync, readFileSync, mkdtempSync, rmSync, mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
