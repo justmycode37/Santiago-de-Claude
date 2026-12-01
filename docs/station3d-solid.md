@@ -6,7 +6,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 The bundled snapshot adds 1,791 layouts. Of these, 1,488 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
-The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](station-platform-accuracy.md)
+The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
 ### Rebuilding the nationwide layouts
 
@@ -122,8 +122,8 @@ with a white casing. The full sentence ("Take the lift down to platform 32") is 
 What it does not have: inner walls (the survey has only the outer outlines of what is built below ground, and no
 heights), signs at eye level, the survey at Lausanne and Luzern (Vaud and Luzern do not publish it openly). Where such data
 could come from (the cadastral survey's underground outlines are open data and the most promising; Google's and
-Apple's indoor data cannot be used) is in [station3d-interior-data.md](station3d-interior-data.md); more open data and
-covering every Swiss station in [station3d-research.md](station3d-research.md).
+Apple's indoor data cannot be used) is in [station3d-interior-data.md](../archive/docs/station3d-interior-data.md); more open data and
+covering every Swiss station in [station3d-research.md](../archive/docs/station3d-research.md).
 
 When the walk ends at a platform to board a train, that train stands at the platform as a hologram: its coaches,
 their classes, where to get on (the walk is aimed at that sector) and how full each class is expected to be. See
@@ -200,4 +200,4 @@ page of its own, for development. (An earlier viewer with floors pulled apart an
 
 SBB's own indoor plans (the Journey Maps tiles behind the SBB app) are for SBB applications only. More detail has to
 come from better OpenStreetMap mapping; SBB's official station plan can be linked. See
-[sbb-journey-maps.md](sbb-journey-maps.md).
+[sbb-journey-maps.md](../archive/docs/sbb-journey-maps.md).

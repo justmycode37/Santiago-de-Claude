@@ -1,11 +1,12 @@
 // Picks the search evaluation's targets (targets.json): real things from data the search does not ask, so where the
 // right answer lies is known. The stops and platforms of ATLAS (platforms.js), OpenStreetMap's amenities across
-// Switzerland (data/ch/osm-*.json, toilets-ch.json). Subagents then write the queries people would type for each
-// (queries/*.jsonl), and build-cases.mts makes cases.json from the two. Seeded: the same data gives the same targets.
+// Switzerland (data/ch/osm-amenities.json.gz, toilets-ch.json). Subagents then write the queries people would type for each
+// (queries.jsonl), and build-cases.mts makes cases.json from the two. Seeded: the same data gives the same targets.
 //   node tools/search-eval/make-targets.mts [--batches 10]   (also writes the subagents' batches to --out <dir>)
 // See tools/search-eval/README.md.
 import fs from 'node:fs';
 import vm from 'node:vm';
+import zlib from 'node:zlib';
 
 const ROOT = new URL('../../', import.meta.url);
 const SEED = 20261124;
@@ -57,10 +58,9 @@ const STOPS = Object.entries(sandbox.window.PLATFORM_DATA!.stops).map(([uic, [na
 type Stop = typeof STOPS[number];
 const stopByName = new Map(STOPS.map((s) => [s.name, s]));
 interface OsmRow { id: string; lat: number; lon: number; name: string | null; address: string | null; postcode: string | null; city: string | null }
-const readItems = (file: string): OsmRow[] => JSON.parse(fs.readFileSync(new URL(file, ROOT), 'utf8')).items;
-const KINDS: Record<string, OsmRow[]> = {};
-for (const f of fs.readdirSync(new URL('data/ch/', ROOT)).filter((f) => /^osm-.*\.json$/.test(f))) KINDS[f.slice(4, -5)] = readItems(`data/ch/${f}`);
-KINDS.toilets = readItems('data/ch/toilets-ch.json');
+const osm: Record<string, OsmRow[]> = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('data/ch/osm-amenities.json.gz', ROOT))).toString('utf8')).categories;
+const KINDS: Record<string, OsmRow[]> = Object.fromEntries(Object.keys(osm).sort().map((k) => [k, osm[k]]));
+KINDS.toilets = JSON.parse(fs.readFileSync(new URL('data/ch/toilets-ch.json', ROOT), 'utf8')).items;
 const ALL = Object.values(KINDS).flat();
 
 // The towns the map can be in, at their main station, and the language spoken there
@@ -154,7 +154,7 @@ const groupBy = (f: (r: OsmRow) => string | null) => {
 fill(20, () => { const t = pick(groupBy((r) => r.city).filter((x) => x.n >= 15)); return add({ type: 'town', facts: { town: t.k, lang: langAt(t.ll) }, ll: [t.ll], m: 3000, src: `osm addresses (${t.n})` }); });
 fill(10, () => { const t = pick(groupBy((r) => r.postcode).filter((x) => x.n >= 8)); return add({ type: 'postcode', facts: { postcode: t.k, lang: langAt(t.ll) }, ll: [t.ll], m: 2500, src: `osm addresses (${t.n})` }); });
 
-fs.writeFileSync(new URL('targets.json', import.meta.url), '[\n' + targets.map((t) => JSON.stringify(t)).join(',\n') + '\n]\n');
+fs.writeFileSync(new URL('targets.json', import.meta.url), JSON.stringify(targets) + '\n');
 const counts: Record<string, number> = {};
 for (const t of targets) counts[t.type] = (counts[t.type] || 0) + 1;
 console.log(`${targets.length} targets:`, counts);

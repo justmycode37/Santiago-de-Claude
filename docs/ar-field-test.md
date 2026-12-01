@@ -1,6 +1,6 @@
 # AR camera: short field tests
 
-About an hour in total, in three sessions ([the plan](ar-recognition-plan.md), "Real-life testing"). They look for
+About an hour in total, in three sessions ([the plan](../archive/docs/ar-recognition-plan.md), "Real-life testing"). They look for
 failures; a clean session proves nothing beyond that. Any wrong green, wrong red or label that jumps to another
 vehicle blocks that path until it is fixed and tested again.
 

@@ -15,7 +15,7 @@
 //     --style <s>         with --show: only cases typed in style s (typo, descriptive, …)
 //     --show <n>          list n cases the page gets wrong (first right answer not in the 3 rows shown)
 //     --system <s>        with --show: 'site' (the default) or 'kante'
-//     --judge-out <file>  write the result lists not judged yet (judged/*.jsonl) for the judges to grade (JSONL)
+//     --judge-out <file>  write the result lists not judged yet (judged.jsonl) for the judges to grade (JSONL)
 //     --update-baseline   write these ranks to baseline.json, which later runs are compared with
 //     --check             exit 1 when the page's top-3 score falls below the baseline's
 // See tools/search-eval/README.md.
@@ -31,7 +31,7 @@ const ROOT = new URL('../../', import.meta.url);
 const SRC = new URL('src/', ROOT);
 const ANSWERS = new URL('answers.json.gz', HERE);
 const BASELINE = new URL('baseline.json', HERE);
-const JUDGED = new URL('judged/', HERE);
+const JUDGED = new URL('judged.jsonl', HERE);
 const KANTE = 'https://kante.omniroute.app';
 
 const args = process.argv.slice(2);
@@ -293,14 +293,12 @@ console.log(`\ntop3: the first right answer is in the 3 rows the list shows befo
 console.log(`The page's search ${PHOTON ? 'with' : 'without'} Photon${PHOTON ? '' : ' (--photon to include it): its place names and kinds of place come mostly from Photon'}.`);
 console.log(`Mean of the groups' top3: page ${pct(macro('site'))}, Kante ${pct(macro('kante'))}`);
 
-// ---- the judges' grades of the top three rows (judged/*.jsonl: {"k": list key, "g": 0…3, "why"}) ----
+// ---- the judges' grades of the top three rows (judged.jsonl: {"k": list key, "g": 0…3, "why"}) ----
 // A list is what the person sees: the query, what they wanted, where the map is, the first three rows. Its key
 // changes when any of that does, so a change to the search only needs its changed lists judged.
 const judged: Record<string, { g: number; why?: string }> = {};
-for (const f of fs.existsSync(JUDGED) ? fs.readdirSync(JUDGED).filter((f) => f.endsWith('.jsonl')).sort() : []) {
-  for (const line of fs.readFileSync(new URL(f, JUDGED), 'utf8').split('\n')) {
-    try { const j = JSON.parse(line); if (typeof j.k === 'string' && [0, 1, 2, 3].includes(j.g)) judged[j.k] = { g: j.g, why: j.why }; } catch { /* a blank or broken line */ }
-  }
+for (const line of fs.existsSync(JUDGED) ? fs.readFileSync(JUDGED, 'utf8').split('\n') : []) {
+  try { const j = JSON.parse(line); if (typeof j.k === 'string' && [0, 1, 2, 3].includes(j.g)) judged[j.k] = { g: j.g, why: j.why }; } catch { /* a blank or broken line */ }
 }
 const shown = (c: EvalCase, r: Row) => { const d = distM(c.at, r.ll); return `${r.title} — ${r.subtitle} [${r.kind}] · ${d < 1000 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(1)} km`} from the map's middle`; };
 const listOf = (c: EvalCase, s: SystemName) => ({ q: c.q, want: c.want, map: c.local ? 'near what they want' : 'in another town', results: rows[s][c.id].slice(0, 3).map((r) => shown(c, r)) });
@@ -353,7 +351,7 @@ if (SHOW) {
 if (args.includes('--update-baseline')) {
   if (GROUP || SHARD || missing) { console.error('\n--update-baseline needs all the cases, all recorded (no --group, --shard)'); process.exit(2); }
   const out: Baseline & { note: string } = { note: 'Ranks of the first right answer per case (null: not in the first 10), written by eval.mts --update-baseline.', photon: PHOTON, systems: ranks };
-  fs.writeFileSync(BASELINE, JSON.stringify(out, null, 0).replace(/,"(?=[a-z]+\/T\d+-\d+")/g, ',\n"') + '\n');
+  fs.writeFileSync(BASELINE, JSON.stringify(out) + '\n');
   console.log(`\nbaseline.json written`);
 }
 if (args.includes('--check') && base) {

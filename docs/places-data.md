@@ -1,28 +1,62 @@
 # Places, amenities and official location data
 
-Three JSON files in `data/` for Bern, all for the bbox S,W,N,E = 46.9, 7.34, 46.99, 7.5 (City of Bern plus edges of Köniz, Muri, Ostermundigen, Ittigen), and the same kinds of place for all of Switzerland in `data/ch/` ([below](#switzerland-wide-data-datach)). The map and the search use `map-places/`, a compact tiled copy built from all of them (see [On the map](#on-the-map)).
+What the map shows and the search looks through: OpenStreetMap places and amenities, official lists of cities,
+cantons, SBB and the federal offices, and the toilets merged from all of them, for Bern (the box S,W,N,E = 46.9,
+7.34, 46.99, 7.5: the City of Bern and the edges of Köniz, Muri, Ostermundigen, Ittigen) and for all of Switzerland
+(`data/ch/`). `tools/build-map-places.mts` makes `map-places/`, the compact tiled copy the page loads, from all of them.
 
-| File | Items | Source | Refresh (Node 24) |
-|---|---|---|---|
-| `data/amenities.json` | 7,916 | OpenStreetMap (ODbL) | `node tools/build-amenities.mts` |
-| `data/places.json` | 6,685 | OpenStreetMap (ODbL) | `node tools/build-places.mts` |
-| `data/official-places.json` | 5,418 | Stadt Bern geoportal, Kanton Bern, SBB, Velospot | `node tools/build-official-places.mts` |
+| File | Items | What | Built by |
+|---|---:|---|---|
+| `data/amenities.json` | 7,916 | Bern: OSM amenities, raw tags included | `build-amenities.mts` |
+| `data/places.json` | 6,685 | Bern: OSM places (restaurants, shops, hotels, culture, sport, services, health, worship) | `build-places.mts` |
+| `data/official-places.json` | 5,418 | Bern: Stadt Bern geoportal, Kanton Bern, SBB, Velospot | `build-official.mts` |
+| `data/toilets.json` | 176 | Bern: OSM + ATLAS station toilets + the Nette Toilette restaurants | `build-toilets.mts` |
+| `data/ch/osm-amenities.json.gz` | 94,025 | CH: OSM basic needs in 30 categories, with canton | `build-amenities.mts --ch` |
+| `data/ch/osm-places.json.gz` | 190,124 + 162,363 | CH: OSM places of the eight groups, and the amenities the file above leaves out | `build-places.mts --ch` |
+| `data/ch/official-ch.json` | 11,991 | CH: 29 official sources (city toilets and fountains, AED registers, hospitals, BABS meeting points, SBB) | `build-official.mts --ch` |
+| `data/ch/toilets-ch.json` | 7,139 | CH: OSM merged with station toilets, six cities' lists and the Nette Toilette restaurants | `build-toilets.mts --ch` |
+| `data/street-slopes.geojson` | 4,569 | Stadt Bern's street slopes, the reference the walking network's grades are checked against ([walking-routes.md](walking-routes.md)) | once, by `archive/tools/build-streets.mts` |
 
-Sources and their quirks: [amenities-sources.md](amenities-sources.md). Random-sample location check: [verification.md](verification.md).
+## Rebuilding
+
+Node 24, no npm packages; `unzip` on PATH for the first address run. The shared code (Overpass, downloads, Swiss
+coordinates, the address register, the OSM categories) is `tools/lib.mts`. Downloads are cached in `data/raw/`
+(git-ignored): the ATLAS CSVs and the address register are fetched when missing; delete a file to fetch it again.
+
+```sh
+node tools/build-places.mts             # data/places.json                (OSM, ~1 min)
+node tools/build-amenities.mts          # data/amenities.json             (OSM)
+node tools/enrich-addresses.mts         # addresses for both, in place
+node tools/build-official.mts           # data/official-places.json       (~1 min)
+node tools/build-toilets.mts            # data/toilets.json               (needs the four above)
+
+node tools/build-amenities.mts --ch     # data/ch/osm-amenities.json.gz   (~10 min, one query per canton)
+node tools/build-places.mts --ch        # data/ch/osm-places.json.gz      (~10 min; --cache <dir> keeps each answer for a re-run)
+node tools/build-official.mts --ch      # data/ch/official-ch.json        (~30 s)
+node tools/build-toilets.mts --ch       # data/ch/toilets-ch.json         (<1 s, needs data/toilets.json)
+node tools/enrich-addresses.mts --ch    # addresses for the three data/ch files above but the places, in place (~40 s)
+
+node tools/build-map-places.mts         # map-places/
+```
+
+Re-running a build resets the addresses of its output, so run the enrichment again afterwards (`build-toilets.mts --ch`
+carries `address_source` over, so it may also run after it). Every builder checks its output and writes nothing when a
+check fails: unique ids, every point inside its box, minimum counts, the LV95 formula against points published in
+both systems (worst error 2.6 m), file sizes.
 
 ## On the map
 
 `node tools/build-map-places.mts` (run after refreshing any of the files in `data/` or `data/ch/` it reads) writes `map-places/` (build of 2026-11-28: 418,141 places in 450 tiles, 29.5 MB, 8.7 MB gzipped). It sorts every category into one of the groups in `map-layers.ts` (toilets, drinking water, health, help, food, shops, money, benches, accessibility, tickets, bikes, kids, schools, sport, culture, places to stay, worship, recycling, other businesses) with an icon and a rank from 1 (hospitals, stations) to 5 (benches, bike racks). Its sources, in this order:
 
 - Bern: `data/amenities.json`, `data/places.json` (an OSM object in both is kept once, the amenity's record filled in from the place's);
-- all of Switzerland: `data/ch/osm-<category>.json` and `data/ch/osm-places-*.json.gz` (OSM, [data-ch-osm.md](data-ch-osm.md)). An OSM object Bern's files have too keeps Bern's record, which gets the fields it lacks;
+- all of Switzerland: `data/ch/osm-amenities.json.gz` and `data/ch/osm-places.json.gz` (OSM). An OSM object Bern's files have too keeps Bern's record, which gets the fields it lacks;
 - the same named place mapped twice in OSM (a point and a building) within 60 m is kept once;
 - toilets from `data/ch/toilets-ch.json` (below);
-- official items: `data/official-places.json` (Bern) and, from `data/ch/official-ch.json` ([data-ch-official.md](data-ch-official.md)), drinking water, defibrillators, SBB ticket machines, waiting rooms and Wi-Fi, pharmacies, post offices and libraries (its toilets are in `toilets-ch.json` already; fountains whose water may not be drinkable, hospitals listed per department, helipads and emergency meeting points are left out). An official item is dropped when OSM has the same kind of thing within 25 m (75 m for pharmacies, post offices and libraries), filling in OSM's missing details from it; a Swiss one also when an official item of Bern's has it (the canton's defibrillators are in both lists under other ids).
+- official items: `data/official-places.json` (Bern) and, from `data/ch/official-ch.json`, drinking water, defibrillators, SBB ticket machines, waiting rooms and Wi-Fi, pharmacies, post offices and libraries (its toilets are in `toilets-ch.json` already; fountains whose water may not be drinkable, hospitals listed per department, helipads and emergency meeting points are left out). An official item is dropped when OSM has the same kind of thing within 25 m (75 m for pharmacies, post offices and libraries), filling in OSM's missing details from it; a Swiss one also when an official item of Bern's has it (the canton's defibrillators are in both lists under other ids).
 
 **Tiles.** `map-places/index.json` has the tables every row points into (`cats`: group, glyph, rank, label; `sources`), a `version` naming those tables, and the tiles: `[file name, west, south, east, north, places]`. A tile is a cell of a 1/8° grid (about 9.5 × 14 km) cut into four, again and again down to 1/128°, while it has more than 5,000 places, so a city centre comes in several small files (the biggest 0.39 MB) and the countryside in a few. Its file (`map-places/<level>-<column>-<row>.json`, e.g. `5-273-1516.json` = west 273/32°, south 1516/32°) is `{ v: version, rows }`, each row `[lon, lat, category, name or 0, details?]` (`MapPlaceRow` in `src/types/data.d.ts`), in a stable order (category, latitude, longitude), so a rebuild from the same data gives the same files. The page reads a tile only when its `v` is the index's.
 
-Toilets are the exception: they cover all of Switzerland and come from `data/ch/toilets-ch.json` (7,139 toilets: OSM merged with station toilets, six cities' own lists and the Nette Toilette restaurants, see [data-ch-toilets.md](data-ch-toilets.md)), not from the OSM toilets in `amenities.json`. Bern's `data/toilets.json` only adds the notes the Swiss file leaves out, and the build fails if it has a toilet the Swiss file lacks. Who may use a toilet:
+Toilets are the exception: they cover all of Switzerland and come from `data/ch/toilets-ch.json` (7,139 toilets: OSM merged with station toilets, six cities' own lists and the Nette Toilette restaurants, see [Toilets](#toilets)), not from the OSM toilets in `amenities.json`. Bern's `data/toilets.json` only adds the notes the Swiss file leaves out, and the build fails if it has a toilet the Swiss file lacks. Who may use a toilet:
 
 - The 88 toilets that are not for the public (`access` private, no, military, employees) are left off the map. Where a city's own list has such a toilet it is shown as public (3), and where only the station list has it, it is shown with the warning below (4).
 - Toilets for customers or guests are labelled "Customer toilet", a Nette Toilette "Public toilet (Nette Toilette)". A Nette Toilette is recognised by its source, its notes or its name.
@@ -32,6 +66,202 @@ Toilets are the exception: they cover all of Switzerland and come from `data/ch/
 The card shows `paid` as Free, Fee (with the price) or Partly free (`mixed`), with the city's own fee text where there is one, and "Free for customers" where OpenStreetMap says so. Online search results (Photon, Google) that lie within 50 m of one of our toilets are dropped as duplicates; other online toilets, for example in Liechtenstein, stay in the list.
 
 In the app, the icons are the **Places on the map** add-on's (`src/extensions/places/`, [extensions.md](extensions.md)) and the cards the **Community events** add-on's: the ••• menu's button shows them together, for the groups switched on under Settings › Events and places (community events, toilets and drinking water at first). `src/app/map-places.ts` loads the index (for the search too, with or without the add-ons) and the add-on, from zoom 12.5 while places are shown, the tiles in and around the view (a quarter of the view more on each side) each time the map settles; the map's source gets only the places of those tiles, in one update, and a view left before its tiles came is not drawn. The search loads the tiles within 10 km of where it measures from (`ensurePlacesNear`), "Search this area" and the categories those of the part of the map in view. Every row loaded stays, under the same index, for the page's life (the cards and the search refer to rows by it). The map keeps the same spacing between icons at every zoom: where they would crowd, higher ranks are shown first and the rest appear as you zoom in. Tap an icon for its details (opening hours, fee, wheelchair access, Eurokey, address, website) and directions.
+
+## OpenStreetMap
+
+Source: `https://overpass.osm.ch/api/interpreter` (the Swiss instance; overpass-api.de times out from here). Each query
+carries a nonce comment and is tried six times with growing backoff on HTTP errors, XHTML error pages (overload,
+`duplicate_query`) and any `remark` (a timeout or out-of-memory: a partial answer). Bern asks once in its box; the
+Swiss builds ask once per canton (`area["ISO3166-2"="CH-XX"][admin_level=4]`), which drops Büsingen, Campione and
+Liechtenstein and gives every item its `canton`; a way crossing a canton border is kept with the first canton.
+
+**Categories** (`categorizeAmenity()`, `categorizePlace()` in `tools/lib.mts`, the same for Bern and Switzerland), first
+match wins, so a library with free wifi stays a library:
+
+- Amenities: toilets (`amenity=toilets`), drinking_water (`amenity=drinking_water`; a fountain or water tap with
+  `drinking_water=yes`), pharmacy, hospital, clinic, doctors, library, atm, community_centre, supermarket
+  (`shop=supermarket`), wifi (`internet_access=wlan` + `internet_access:fee=no`), aed (`emergency=defibrillator`),
+  emergency_phone, then the `amenity=*` values kept as they are (bench, shelter, shower, post_office, post_box, bank,
+  bureau_de_change, money_transfer, police, townhall, social_facility, place_of_worship, dentist, veterinary, telephone,
+  public_bookcase, bicycle_repair_station, bicycle_parking, recycling, water_point, internet_cafe, car_sharing, taxi,
+  bicycle_rental, food_sharing, give_box, embassy), embassy (`office=diplomatic`), lockers, phone_charging
+  (`device_charging_station`), ev_charging, baby_changing, ticket_machine (vending public transport tickets),
+  disabled_parking (`parking_space=disabled`, or parking with `capacity:disabled` > 0), playground, elevator. The 30
+  basic needs (`CH_BASIC`) are `osm-amenities.json.gz`; the rest of Switzerland's are under `amenities` in
+  `osm-places.json.gz`. Waste baskets are left out.
+- Places, by group: lodging (`tourism=hotel|hostel|…`) > health (`amenity=doctors|dentist|pharmacy|…`) > food_drink
+  (restaurants, cafés, bars; food shops) > attractions_culture (theatres, cinemas, museums, viewpoints, tourist
+  information) > worship > shopping (marketplace) > services (parking with a name or capacity, recycling centres,
+  coworking, embassies, schools, banks, fuel, …; `shop=car|car_repair`) > leisure_sport (`leisure=*` that is not
+  private) > shopping (any other `shop`) > health (`healthcare=*`) > services (`office=*`, `craft=*`) >
+  attractions_culture (`historic=*`). Named places only, except parking, fuel and EV charging; the queries ask for
+  named objects only where the rest would be dropped anyway.
+
+**Doubles.** Amenities: the same category within ~1 m, or the same category and name within 15 m, is kept once, the node
+before the way. Places: the same name and category within 25 m (a shop as a point and as its building) is kept once,
+the one with more tags. An object can be both (a bank: a place in `services` and the amenity `bank`):
+`build-map-places.mts` keeps it once.
+
+**Formats.** Untagged fields are `null` in the Bern files and the CH amenities, and left out in `osm-places.json.gz`.
+
+- `data/amenities.json` = `{ generated, source, items }`, an item `{ id: "node/123", lat, lon, category, name,
+  opening_hours, fee, wheelchair, website, address ("street nr, postcode city"), level, access, operator, phone,
+  description, changing_table, unisex, male, female, toilets_wheelchair, toilets_disposal, drinking_water, covered,
+  backrest, capacity, indoor, check_date, tags }` (`tags`: every OSM tag but source*/note*/fixme*/created_by).
+- `data/places.json` = `{ generated, source, bbox, counts: { [group]: { [category]: n } }, items }`, an item `{ id, lat,
+  lon, group, category, name, brand, operator, address, street, housenumber, postcode, city, phone, email, website,
+  opening_hours, wheelchair, wheelchair_description, toilets_wheelchair, cuisine, diet: {vegan: "yes", …}, outdoor_seating,
+  takeaway, delivery, payment: {cash: "yes", …}, level, internet_access, wikidata, description, check_date, tags }`;
+  `category` is the raw OSM value (a few renamed: `tourist_information`, `coworking`, `embassy`, `recycling_centre`).
+  The big categories lose their `tags` if the file would pass 15 MB.
+- `data/ch/osm-amenities.json.gz` = `{ generated, source, licence, counts, categories: { [category]: items } }`, an item
+  `{ id, lat, lon (6 decimals), name, address ("street nr"), postcode, city, canton, opening_hours, fee, access,
+  wheelchair, toilets_wheelchair, changing_table, unisex, operator, phone, website, level, indoor, drinking_water,
+  check_date }`; toilets and showers also `charge`, `fee_conditional`, `payment_coins` and `paid`: `free` when fee=no/0
+  or the charge is 0, `paid` when fee=yes or the charge is not 0 (`fee` wins), else null.
+- `data/ch/osm-places.json.gz` = `{ generated, source, licence, groups: { [group | "amenities"]: { counts, items } } }`:
+  places with the fields of `places.json` but `tags`, plus `canton`; amenities `{ id, lat, lon, category, canton, name,
+  address, opening_hours, fee, access, wheelchair, website, operator, phone, level, description, changing_table,
+  covered, backrest, capacity, check_date }`.
+
+Build of 2026-11-21/28: the largest Swiss amenity categories are bench 106,814, drinking_water 17,902, aed 17,443,
+bicycle_parking 16,997, playground 14,520; 6,834 toilets (165 in the Bern box, as many as the Bern build; `paid`:
+free 3,187, paid 405, unknown 3,242). Street addresses in OSM are common for staffed places (library 80 %, police 75 %,
+pharmacy 59 %) and rare for street furniture (toilets 3 %, drinking water and playgrounds 0 %), which is what the
+address register fills in (below).
+
+Licence: © OpenStreetMap contributors, ODbL 1.0. An app or derived database must credit "© OpenStreetMap
+contributors" and keep derived data under the ODbL.
+
+## Official data
+
+`tools/build-official.mts`. A source that fails is listed in `sources` with `fetched_ok: false` and an `error`, and
+the build goes on. Polygons are reduced to their centroid (Bern: `props.geometry_bbox = [W,S,E,N]`); LV95 sources
+are converted with swisstopo's approximate formulas (~1 m).
+
+**Bern** (`data/official-places.json`) = `{ generated, sources: [{ key, name, url, licence, count, fetched_ok, error? }],
+items }`, an item `{ id: "<source key>/<native id>", source, lat, lon, category, name, address, opening_hours,
+wheelchair_or_accessibility, phone, website, email, description, geometry_type, props }` with raw German values ("ja",
+"nein", "unbekannt") and every source attribute in `props`. Sources: the Stadt Bern geoportal (`stadtbern.*`, 44
+layers read through the ArcGIS REST query: map.bern.ch wants a browser User-Agent, and several layers have no WFS),
+Kanton Bern GPKG downloads (`kantonbern.*`: AED, hospitals, elderly and disability care), SBB data.sbb.ch
+(`sbb.*`; `mobiliar-im-bahnhof` has latitude and longitude swapped) and the Velospot GBFS v3 feed (`velospot`, ex-PubliBike;
+a status snapshot in `props`). Categories include `aed, hospital, elderly_care, disability_services, disabled_parking,
+acoustic_crossing_signal, tactile_paving, transit_stop, ticket_machine, wifi, bike_share, playground, sports, school,
+city_office`. The city publishes no toilets, fountains, WiFi, pharmacies, doctors, libraries, ATMs or supermarkets:
+for those OSM is the only machine-readable source.
+
+**Switzerland** (`data/ch/official-ch.json`) = `{ generated, sources, items }`, an item `{ id, source, category, lat, lon,
+name, address, postcode, city, canton, opening_hours, fee, paid, price, wheelchair (yes | limited | no | null), phone,
+website, props }`. `fee` is the raw fee text; `paid` (`free | paid | null`) and `price` (as written, "Fr. 1.--") are set
+for toilets and showers when the source states a fee. `free` means at least one WC of the site can be used without
+paying, even if another cabin or time costs ("Behinderten-WC Fr. 1.-- oder Eurokey, Multifunktions-WC gratis"); "free
+only with Eurokey" and "free pissoir only" do not count. `props` is the source record trimmed: blank, `n.a.` and `-`
+values and geometry copies removed, strings cut at 300 characters, and never any private data (person names, `mobile`,
+staff logins, Geneva's AED box unlock codes and contact phones, Kanton Bern AED host phones). `drinking_water` is a
+fountain the source says is drinkable, `fountain` one where that is unknown or not so.
+
+Licences: **open** = [opendata.swiss terms_open](https://opendata.swiss/terms-of-use#terms_open), **by** = terms_by
+(cite the source), **by_ask** = terms_by_ask (commercial use needs the publisher's permission), **geo.admin** = the
+[FSDI terms](https://www.geo.admin.ch/en/general-terms-of-use-fsdi).
+
+| key | what | licence | count | quirks |
+|---|---|---|---:|---|
+| atlas.toilet | ATLAS station toilets ([toilet-v2](https://opentransportdata.swiss/de/dataset/toilet-v2) joined to service points) | opentransportdata.swiss | 617 | versions valid today; "Keine Toiletten verfügbar" dropped; the position is the **station centre**; no fee field |
+| zh.zueriwc | Stadt Zürich Züri WC, fixed and mobile (WFS `Zueri_WC`) | open | 139 | the CKAN JSON links return an HTML page, so the WFS with GeoJSON/EPSG:4326; wheelchair from `kategorie`, fee from `gebuehren` |
+| bs.wc | Basel-Stadt Sanitäre Anlagen ([100031](https://data.bs.ch/explore/dataset/100031/)) | by | 155 | `typ=Dusche` → shower; closed rows dropped, seasonal ones noted in `opening_hours`; pissoirs wheelchair=no |
+| ge.wc | Ville de Genève WC publics (SITG `VDG_WC_PUBLIC`) | open | 78 | wheelchair yes when `USAGER` lists "Handicapés"; one record states a fee |
+| lu.wc | Stadt Luzern WC-Anlagen (GPKG) | open | 60 | `IN_BETRIEB=1` only; includes Nette Toilette restaurants; no fee; last updated 2022 |
+| sg.wc | Stadt St.Gallen POI "Öffentliche WC" | by | 33 | names only; ids are row numbers and can shift |
+| zg.stadtmobiliar | Stadt Zug WC-Anlagen (37) and water points (90) | by | 127 | category and inventory number only; water points are `fountain` |
+| zh.brunnen | Stadt Zürich fountains (WFS `wvz_brunnen`) | open | 1030 | private ones dropped; Züriwasser/Quellwasser drinkable; `abgestellt=ja` → `opening_hours`; `foto` (intranet) dropped |
+| bs.brunnen | Basel fountains ([100008](https://data.bs.ch/explore/dataset/100008/)) | **by_ask** | 305 | drinking, decorative and paddling pools mixed, all `fountain`; ids are row numbers |
+| sg.brunnen | St.Gallen Brunnenkataster | by | 110 | `trinkwasse=Ja` → drinkable |
+| biel.brunnen | Biel/Bienne fountains (LV95 GeoJSON) | open | 222 | `potable=1` → drinkable; `gourde` kept |
+| kantonbern.aed | Kanton Bern AED (GPKG), whole canton | open | 1906 | `telefon` dropped |
+| bs.aed | Basel-Stadt defibrillators ([100019](https://data.bs.ch/explore/dataset/100019/)) | by | 235 | |
+| ge.aed | Geneva public defibrillators (SITG) | open | 570 | unlock codes and phones dropped; `H24=OUI` → 24/7 |
+| so.spitalstandorte | hospital and clinic sites of all cantons (Kanton Solothurn, Nov 2023) | open | 447 | the best national list found; no emergency flag |
+| bazl.spitallandeplaetze | BAZL hospital helipads | geo.admin | 125 | `hospital_helipad`, a proxy for emergency capability; the point is the helipad |
+| kantonbern.spital | Kanton Bern hospitals and clinics | open | 72 | acute/birth/psychiatric/rehab flags in `props.types` |
+| zh.spital, zh.spitalnotaufnahme | Stadt Zürich hospital POIs, emergency departments | open | 148, 5 | one row per department |
+| bs.spital | Basel-Stadt hospitals (STAC, zip64) | by | 13 | `props.emergency_department` |
+| ge.hopitaux | Geneva hospitals and clinics (SITG) | open | 40 | |
+| babs.notfalltreffpunkte | BABS emergency meeting points | geo.admin | 2944 | LV95; FL and DE dropped |
+| sbb.wifistation, sbb.billetautomat, sbb.haltestelle-wartehallen | SBB Wifi@Station, ticket machines, waiting rooms | data.sbb.ch | 73, 1347, 938 | rows without position skipped; repeated ids get `#n` |
+| bl.apotheken, ge.pharmacies | pharmacies of Basel-Landschaft; Geneva's that vaccinate | by; open | 48, 132 | the pharmacist's name dropped |
+| ge.poste, lu.bibliothek | Geneva post offices; Luzern libraries | open | 70, 2 | |
+
+Checked and not used: the Zentralschweiz AED layer and the Schwyz AED WFS (OSM exports, ODbL); First Responder and Swiss
+AED registries (not open); the BAG hospital list (HTTP 500, no coordinates, by_ask); Swiss Post (portal closed);
+Winterthur, Lausanne, Lugano and Bern city toilets (no open data); Glarus and Jura (Shapefiles only); a national library
+list (none found); the Eurokey map of Pro Infirmis (no open licence: Eurokey comes from OSM `centralkey` and the city
+lists only).
+
+## Toilets
+
+`tools/build-toilets.mts`. Every field but `id, lat, lon, sources` may be null (= unknown); OSM `"unknown"` becomes null.
+
+- `toilets_wheelchair`: a wheelchair-accessible WC exists. OSM `toilets:wheelchair`, else `wheelchair` (on a standalone
+  toilet it describes the toilet); ATLAS `wheelchairToilet` YES/PARTIALLY/NO → yes/limited/no; the city's normalised
+  value. `wheelchair`: step-free access to the place.
+- `eurokey = "yes"`: OSM `centralkey=eurokey` (known for Bern only; the slim Swiss file has no raw tags) or
+  `access=centralkey`, Basel `eurokey`, Luzern `EUROKEY`, "Eurokey" in a Zürich fee text. null = unknown, not "no".
+- `sources`: `osm:<id>`, `atlas:<sloid> (d m)` / `atlas.toilet/<sloid> (d m)`, `<city source>/<id> (d m)`,
+  `nette:<n>` / `nette/<n>`, `osm-place:<id>` (the restaurant record of a Nette Toilette).
+
+**Bern** (`data/toilets.json` = `{ generated, bbox, sources, items }`): 165 OSM + 12 ATLAS + 12 Nette Toilette = 176
+toilets. A record of another source within 30 m of one already there is the same toilet (ATLAS: 100 m, as it gives
+the station centre and its WCs are 30–80 m away); OSM values win, the other source fills nulls, a disagreeing wheelchair
+value goes into `notes`. The 12 Nette Toilette restaurants come from the city's 2018 flyer, geocoded exactly with the
+address register, and take wheelchair access and opening hours from the restaurant in `places.json` (10 found). ATLAS
+`operator` is the station's operator; its edition dates are bulk edits, so not `check_date`.
+
+**Switzerland** (`data/ch/toilets-ch.json`, items `{ id, lat, lon, name, address, postcode, city, canton, sources,
+access, paid, price, wheelchair, toilets_wheelchair, eurokey, changing_table, unisex, opening_hours, operator, level,
+check_date, notes, address_source?, address_distance_m? }`): 6,834 OSM + 486 city + 616 ATLAS + 12 Nette − 809 matched
+= 7,139 toilets.
+
+- Matching is one-to-one, the best pair first: a city WC and an OSM toilet within 30 m (382 of 486 matched); ATLAS and
+  OSM within 100 m, where an OSM toilet that looks like a station's (Bahnhof/gare/SBB/BLS/… in its name or operator, a
+  word of the station's name, or a `level`) gets 50 m of bonus (419 of 616); a Nette Toilette by the OSM id Bern matched
+  it to, else within 30 m. The unmatched stay as items of their own; an unmatched ATLAS item says that its position is
+  the station centre.
+- Precedence: the city's data (and Nette) over OSM for `paid`, `price`, `wheelchair`, `toilets_wheelchair`, `eurokey`,
+  a disagreement noted ("OSM says paid=free"; yes and designated count as the same); ATLAS only fills gaps. OSM wins for
+  `name`, `opening_hours` (machine-readable), `access`, `operator`. The address moves as one unit: a stated one beats
+  one derived from the register, OSM's beats the other source's.
+- `paid`: `free` (OSM fee=no, charge 0 or fee=donation; "gebührenfrei", "kostenlos", "gratuit"; every Nette Toilette),
+  `paid` (fee=yes, a charge, a price or "kostenpflichtig"; "Eurokey gratis" or "Pissoir gratis" alone is not free),
+  `mixed` (a free and a paying WC by cabin or time of day: "06:00-22:00 Gratis. Nachts 1.- oder Eurokey", "Gratuit de 8h
+  à 20h, payant de 20h à 8h"; typically the accessible WC costs CHF 1, free with a Eurokey), or null. Build of
+  2026-11-21: free 3,217, paid 379, mixed 65, unknown 3,478; `toilets_wheelchair` known for 53 %; `eurokey=yes` 144.
+- `price`: "CHF 1.00" (EUR only without a CHF amount), for paid and mixed when an amount is known (211).
+- Nothing is excluded: customers-only, private and permit toilets stay, flagged by `access` (city WCs get `yes`, ATLAS
+  null). The map leaves out those not for the public (above).
+
+## Addresses from the register
+
+`tools/enrich-addresses.mts` fills the addresses the sources lack from swisstopo's *Amtliches
+Gebäudeadressverzeichnis* (national CSV in LV95, open government data: "Source: swisstopo / Amtliches
+Gebäudeadressverzeichnis"). The first run downloads the zip and caches the 3.18 million real addresses with a street
+and a number as `data/raw/gebaeudeadressen-ch.csv.gz` (`E;N;street;nr;zip label`, 0.1 m; delete it to re-read the
+zip); each run keeps only the addresses in the 50 m cells around the items it looks up.
+
+- An item without an address takes the nearest register address within **25 m**: `address_source = "derived:gwr"`,
+  `address_distance_m`. Bern: `address = "Street Nr, PLZ City"` (and `street/housenumber/postcode/city` in
+  `places.json`); Switzerland: `address = "Street Nr"`, `postcode`, `city`. Values derived on an earlier run are redone,
+  so the script can run again. A derived address is the nearest building entrance, not a verified postal address: for
+  street furniture it means "next to this building"; a large area (a park) often gets none.
+- Bern only: an OSM address whose street (`addr:street`, else `addr:place`) the register does not have within 50 m
+  gets `address_check = "street_mismatch"` and `address_official` = the nearest register address. The comparison
+  ignores case, accents (ß = ss), punctuation, `str.` = `strasse` and a number typed into the street. Read it as
+  "check this": there are real errors (Flughafenstrasse 57 for Flugplatzstrasse 57; Hühnerbühlstrasse for
+  Hühnerhubelstrasse), but most flags are businesses in big buildings whose register entrance is on another street.
+
+Run of 2026-11-21: Bern places 29 % → 89 % with an address, amenities 11 % → 70 % (median 8–13 m to the derived
+address; 40 street mismatches); Switzerland 20 % → 79 % over 113,155 items (OSM amenities 15 % → 77 %, official
+68 % → 93 %, toilets 8 % → 82 %; median 6–13 m).
 
 ## Place search and Google Places
 
@@ -95,40 +325,3 @@ Enterprise + Atmosphere 25, Place Details Essentials 5, photos 7. With the quota
 next to a non-Google map, which the MapLibre map is (`googlePlacesKey` has done this since the first Google
 search). Check the terms for your billing country before publishing with a key. The Maps Embed card (Google's own
 map) and the OSM data are not affected: `googlePlacesMode: 'embed'` is the safe choice for a public site.
-
-## Schemas
-
-`data/amenities.json` = `{ generated, source, items: Amenity[] }`, `Amenity = { id: "node/123", lat, lon, category, name: string|null, opening_hours: string|null, fee: string|null, wheelchair: string|null, website: string|null }`, with `category` in `toilets | drinking_water | pharmacy | hospital | clinic | doctors | library | wifi | atm | supermarket | community_centre`; additive categories (renderers skip unknown ones): `bench | shelter | shower | lockers | post_office | post_box | bank | bureau_de_change | money_transfer | police | townhall | embassy | social_facility | food_sharing | give_box | place_of_worship | dentist | veterinary | aed | emergency_phone | phone_charging | telephone | public_bookcase | internet_cafe | bicycle_repair_station | bicycle_parking | bicycle_rental | recycling | playground | baby_changing | water_point | ticket_machine | ev_charging | car_sharing | taxi | disabled_parking | elevator`. Additive optional fields on every item (string|null, raw OSM values): `address, level, access, operator, phone, description, changing_table, unisex, male, female, toilets_wheelchair, toilets_disposal, drinking_water, covered, backrest, capacity, indoor, check_date`, plus `tags` = raw OSM tag object (minus source*/note*/fixme*/created_by).
-
-`data/places.json` (built by `tools/build-places.mts`, OSM/ODbL) = `{ generated, source, bbox: "S,W,N,E", counts: { [group]: { [category]: n } }, items: Place[] }`, `Place = { id: "node/123", lat, lon, group, category, name, brand, operator, address, street, housenumber, postcode, city, phone, email, website, opening_hours, wheelchair, wheelchair_description, toilets_wheelchair, cuisine, diet: {[k]: v}|null, outdoor_seating, takeaway, delivery, payment: {[k]: v}|null, level, internet_access, wikidata, description, check_date, tags?: {raw OSM tags} }`; every field except `id/lat/lon/group/category` may be `null`, `address` is "street housenumber, postcode city". `group` is one of `food_drink | shopping | lodging | attractions_culture | leisure_sport | services | health | worship`; `category` is the raw OSM value (e.g. `restaurant`, `hairdresser`, `hotel`; a few are renamed: `tourist_information`, `coworking`, `embassy`, `recycling_centre`). One category per place (precedence in the script). Named places only, except `parking`, `fuel`, `charging_station`. `tags` is omitted for categories over 1000 items if the file would exceed 15 MB.
-
-`data/official-places.json` (built by `tools/build-official-places.mts`, official non-OSM data, also used to cross-check OSM) = `{ generated, sources: Source[], items: OfficialPlace[] }`, `Source = { key, name, url, licence, count, fetched_ok, error? }` (a failed source has `fetched_ok: false`, `count: 0`), `OfficialPlace = { id: "<sourceKey>/<native id>", source, lat, lon, category, name, address, opening_hours, wheelchair_or_accessibility, phone, website, email, description, geometry_type, props }`. Every field except `id/source/lat/lon/category/geometry_type/props` may be `null`. Text values are raw German source values (e.g. `wheelchair_or_accessibility` "ja" / "nein" / "unbekannt"). `props` holds every raw source property; polygons are reduced to their centroid with `props.geometry_bbox = [W,S,E,N]`. Sources: Stadt Bern geoportal (`stadtbern.*`, 44 layers), Kanton Bern (`kantonbern.*`: AED, hospitals, elderly and disability care), SBB data.sbb.ch (`sbb.*`), Velospot GBFS (`velospot`, a capacity/vehicle snapshot is in `props.status_snapshot`). Categories include `aed | hospital | elderly_care | disability_services | disabled_parking | acoustic_crossing_signal | tactile_paving | platform_sector_sign | transit_stop | ticket_machine | wifi | bike_share | playground | sports | school | city_office | ...` (list them with `new Set(items.map(i => i.category))`). Bbox 46.9,7.34,46.99,7.5. Licences are per source in `sources[].licence`.
-
-
-## More datasets (data-gaps branch)
-
-| File | What | Docs |
-|---|---|---|
-| `data/toilets.json` | 176 toilets merged from OSM, ATLAS station toilets and the city's Nette Toilette partners, with access and wheelchair fields | [data-enrichment.md](data-enrichment.md) |
-| `data/places.min.json`, `data/amenities.min.json` | Browser copies without raw tags; addresses filled from the official address register (89% / 70%) | [data-enrichment.md](data-enrichment.md) |
-| `data/services.json` | 1,686 canton/federal service points (job centres, KESB, debt collection, childcare, worship, emergency meeting points, asylum centres) | [data-services.md](data-services.md) |
-| `data/help.json`, `data/offices.json` | Hand-curated help: food distribution, fridges, day centres, shelters, legal advice, health, hotlines, language courses, discounts | [data-help.md](data-help.md) |
-| `data/fares.json` | Libero tickets, prices, where to buy, fines | [data-help.md](data-help.md) |
-| `data/bern-stop-accessibility.json`, `data/bern-stop-frequency.json` | Wheelchair verdict, kerb height and departures per hour for 387 Bern stops | [data-transit-access.md](data-transit-access.md) |
-| `data/station-lifts.json`, `data/street-slopes.geojson`, `data/construction-sites.geojson`, `data/holidays.json` | Lifts/escalators/ramps near stations, street slope %, current construction sites, public and school holidays | [data-streets.md](data-streets.md) |
-
-Sample check of these files: [verification-2.md](verification-2.md).
-
-## Switzerland-wide data (`data/ch/`)
-
-| File | What | Docs |
-|---|---|---|
-| `data/ch/toilets-ch.json` | 7,139 toilets merged from OSM, ATLAS station toilets and the official lists of Zürich, Basel, Geneva, Luzern, St. Gallen, Zug; `paid` = free (3,217) / paid (379) / mixed (65) / null (3,478), `price` where known | [data-ch-toilets.md](data-ch-toilets.md) |
-| `data/ch/osm-<category>.json` | 94,025 OSM basic amenities in 30 files (drinking water, AED, pharmacy, hospital, shower, playground, ...) with canton | [data-ch-osm.md](data-ch-osm.md) |
-| `data/ch/osm-places-<group>.json.gz` | 190,124 OSM places of `places.json`'s eight groups (restaurants, shops, hotels, culture, sport, services, health, worship) and 162,363 amenities of `amenities.json` that the file above leaves out (benches, post boxes, banks, bike parking, recycling, EV charging, ticket machines, …) in `osm-places-amenities.json.gz`, all with canton | [data-ch-osm.md](data-ch-osm.md#places-and-the-other-amenities-osm-places-groupjsongz) |
-| `data/ch/official-ch.json` | 11,991 official points from 29 sources (city toilets and fountains, AED registers, hospitals, BABS emergency meeting points, SBB) | [data-ch-official.md](data-ch-official.md) |
-| `data/ch/help-ch.json` | 543 places from national networks (Tischlein deck dich, Caritas-Markt, Madame Frigo, Nette Toilette Basel/Luzern/Solothurn, big-city shelters and soup kitchens) + 10 national hotlines | [data-ch-help.md](data-ch-help.md) |
-
-The map and the search use all of them but `help-ch.json` (see [On the map](#on-the-map)); `osm-toilets.json` only adds websites and phone numbers to `toilets-ch.json`.
-
-Addresses are filled from the national address register (`tools/enrich-addresses-ch.mts`): 20% → 79% overall. Sample check: [verification-ch.md](verification-ch.md).
