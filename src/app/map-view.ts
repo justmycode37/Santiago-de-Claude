@@ -16,7 +16,7 @@ import { terrainStyle } from './terrain.ts';
 // The view is remembered on this device.
 export type MapView = 'map' | 'satellite';
 const VIEW_KEY = 'mapView';
-export let mapView: MapView = (() => {
+let mapView: MapView = (() => {
   try { return localStorage.getItem(VIEW_KEY) === 'satellite' ? 'satellite' : 'map'; } catch (e) { return 'map'; }
 })();
 // The satellite style is the same in light and dark (photos); fetched the first time it is shown

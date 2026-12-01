@@ -15,7 +15,7 @@ const swissDate = new Intl.DateTimeFormat('en-CA', {
 });
 
 /** One complete travel day: what its tickets cost, in CHF. */
-export interface FareDay extends TicketFare {
+interface FareDay extends TicketFare {
   /** halfFare has trips in it without a reduced fare of their own, counted at half the full fare. */
   estimatedHalfFare?: boolean;
   groupSize?: number;
@@ -23,7 +23,7 @@ export interface FareDay extends TicketFare {
 }
 
 /** What `recommendFares` compares: the travel profile and the travel days of a typical month. */
-export interface FareRequest extends PricingProfile {
+interface FareRequest extends PricingProfile {
   days?: FareDay[];
   /** yyyy-mm-dd: the prices of that day's tariff are used. */
   date?: string;
@@ -41,7 +41,7 @@ export interface FareOffer {
 }
 
 /** The route travelled on the most days (in either direction), when on more than one. */
-export interface RepeatedFareRoute {
+interface RepeatedFareRoute {
   from: string;
   to: string;
   dayCount: number;
@@ -129,7 +129,7 @@ function compareTickets(days: FareDay[], months: number, options: DailyFareOptio
  * Each entry represents one complete travel day in a typical month. Quoted
  * Saver Day Pass prices are used only as estimates for matching travel days.
  */
-export function recommendFares({
+function recommendFares({
   days, months = 1, age, hasHalfFare = false, saver, date, covered = false, seniorEligibility,
 }: FareRequest = {}) {
   if (!Array.isArray(days) || !Number.isInteger(months) || months < 1 || months > 12) return [];

@@ -19,9 +19,9 @@ import type { JourneyRide } from '../engine-journey.ts';
 // ---------------------------------------------------------------- the live line in the sheet's header
 
 /** One piece of the live line: text, or an element (a line badge, a delay, a platform change); null is skipped. */
-export type LiveLinePart = string | HTMLElement | null;
+type LiveLinePart = string | HTMLElement | null;
 /** liveParts(): the live line. */
-export interface LiveLine {
+interface LiveLine {
   /** off: something is wrong (off the route, a ride missed or cancelled); gps: from your position; est: from the live timetable. */
   kind: 'off' | 'gps' | 'est';
   parts: LiveLinePart[];

@@ -174,7 +174,7 @@ const insideShare = (a: ArBox, b: ArBox) => {
 
 /** Two reads of one picture as one reading (at the first's moment). Two different line/destination pairs make it
  *  ambiguous, as two pairs in one read do; out of service from either counts. */
-export function joinReadings(a: ArReading, b: ArReading, frameId: string): ArReading {
+function joinReadings(a: ArReading, b: ArReading, frameId: string): ArReading {
   const observed = [...a.observed];
   for (const t of b.observed) if (!observed.some((o) => o.text === t.text && iou(o.box, t.box) > 0.5)) observed.push(t);
   const pa = a.line != null && a.destination != null ? a.line + '|' + a.destination : null;

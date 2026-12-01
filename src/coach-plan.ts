@@ -21,10 +21,10 @@ import type { StationRoute, StationRouteEndpoint, StationRoutePrefs } from './st
  *  on the platform from the middle of the track (m). The renderer draws the doors at the same places. */
 export const DOOR_IN_M = 2.9;
 export const NOSE_DOOR_M = 4.4;
-export const DOOR_SIDE_M = 2.6;
+const DOOR_SIDE_M = 2.6;
 
 /** A coach door: where along the platform (s), the spot on the platform in front of it, and the coach's inside. */
-export interface Door { s: number; xy: XY; inside: XY; sector: string | null }
+interface Door { s: number; xy: XY; inside: XY; sector: string | null }
 /** Where you get on or off the chosen coach, and the walk weighed there (seconds; null: not weighed). */
 export interface CoachEnd { idx: number; door: Door | null; seconds: number | null }
 export interface CoachPlan {

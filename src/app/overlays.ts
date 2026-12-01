@@ -19,10 +19,10 @@ import type { MapOverlay } from '../extensions/slots.ts';
 export const OVERLAY_MIN_ZOOM = 12.5;
 const ON_KEY = 'eventsOn'; // (its name from when the button was the events' own)
 /** The button is on (whether or not anything is drawn now). */
-export let overlaysOn = false;
+let overlaysOn = false;
 
 /** The groups the add-ons that are on can draw (map-layers.ts GROUPS keys). */
-export function overlayGroupsAvailable(): MapGroupKey[] {
+function overlayGroupsAvailable(): MapGroupKey[] {
   return [...new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups))];
 }
 /** The groups to draw now: none while the button is off or a journey is on; else those switched on in Settings. */
@@ -35,7 +35,7 @@ export function overlayGroups(): MapGroupKey[] {
 export function refreshOverlays(): void {
   SLOTS.render('map.overlays', (o) => o.update());
 }
-export function setOverlaysOn(on: boolean): void {
+function setOverlaysOn(on: boolean): void {
   overlaysOn = on;
   try { if (on) localStorage.setItem(ON_KEY, '1'); else localStorage.removeItem(ON_KEY); } catch { /* this visit only */ }
   eventsBtn.setAttribute('aria-pressed', String(on));

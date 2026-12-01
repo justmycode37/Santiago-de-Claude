@@ -25,7 +25,7 @@ const { rank, recentFixes, headingOf, metres, snapshot } = RIDE_DETECT;
 export interface OnboardPick { trip: KanteTrip; at: number; match: RideMatch; next: string | null;
   distM: number | null; track: boolean; turn: number | null; toward: boolean | null }
 /** What the card shows. */
-export type OnboardState =
+type OnboardState =
   | { kind: 'idle' }
   | { kind: 'busy'; what: 'find' | 'plan' }
   /** walkFirst: GPS says you walk (and no vehicle moves with you): "I'm walking" heads the list. */

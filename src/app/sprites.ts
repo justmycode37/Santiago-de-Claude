@@ -6,7 +6,7 @@ import type { MapColorName } from '../map-layers.ts';
 import { contrast } from '../line-colors.ts';
 
 /** A map symbol drawn on a canvas (sprites.ts), as map.addImage() takes it. */
-export interface MapSprite { data: ImageData; ratio: number }
+interface MapSprite { data: ImageData; ratio: number }
 
 const SPRITE_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 export const INK = '#14161A';

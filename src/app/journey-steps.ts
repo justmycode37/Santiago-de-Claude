@@ -25,7 +25,6 @@ export type LineMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
  * goes (its headsign), for the operators that run several lines under one number (the S3 of Zürich and of Basel).
  */
 export interface LineLike { category?: string | null; number?: string | null; operator?: string | null; to?: string | null }
-export type { LineColor };
 /**
  * One written direction of a walk as the sheet lists them (walkDirections() in sheet-content.ts): a router's,
  * the floor change the platforms imply, and at the end "Arrive at …".
@@ -41,13 +40,13 @@ export interface JourneyDirection {
   to?: number;
 }
 /** A floor change on a walk between platforms on different floors (levelChange()); `at`: where to show it. */
-export interface JourneyLevelChange { from: number; to: number; at: LngLat | null | undefined; text: string }
+interface JourneyLevelChange { from: number; to: number; at: LngLat | null | undefined; text: string }
 // ---------------------------------------------------------------- steps
 
 /** The fields a kind of step does not have. */
-export type JourneyStepWithout<K extends string> = { [P in K]?: undefined };
+type JourneyStepWithout<K extends string> = { [P in K]?: undefined };
 /** What every step has. */
-export interface JourneyStepBase {
+interface JourneyStepBase {
   /** The last ride before this step and the first one after it. */
   prevRide?: JourneyRideStep;
   nextRide?: JourneyRideStep;
@@ -59,7 +58,7 @@ export interface JourneyStepBase {
   _dirsV?: number;
 }
 /** What a walk and a change share: the way on foot. */
-export interface JourneyFootStep extends JourneyStepBase {
+interface JourneyFootStep extends JourneyStepBase {
   /** When it starts and ends, ms (by the live forecasts; null where a ride has no time). */
   t0: number | null;
   t1: number | null;

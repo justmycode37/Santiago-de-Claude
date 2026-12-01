@@ -177,7 +177,7 @@ export function exitCategory() {
 }
 /** How good a place is, for ranking a category: Google's stars weighed by how many rated (a 5.0 from 3 people is not
  *  better than a 4.6 from 900), else how well known it is on OpenStreetMap; being near counts a little. */
-export function placeScore(p: { rating?: number | null; ratingCount?: number; score?: number }, km: number, inView: boolean) {
+function placeScore(p: { rating?: number | null; ratingCount?: number; score?: number }, km: number, inView: boolean) {
   const n = p.ratingCount || 0;
   const quality = p.rating ? ((p.rating * n + 3.8 * 15) / (n + 15)) * 2 + Math.log10(n + 1) * 0.6 : (p.score || 0);
   return quality - km * (p.rating ? 0.25 : 0.6) - (inView ? 0 : 3);

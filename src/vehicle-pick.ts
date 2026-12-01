@@ -4,7 +4,7 @@
 import { KANTE_LIVE } from './live.ts';
 
 /** A line asked for: what kind of vehicle the words said (if they did), its category letters and its number. */
-export interface LineQuery {
+interface LineQuery {
   /** 'tram', 'bus', 'rail', 'boat' when a word said so ("Tram 9", "Bus 12", "Zug", "S-Bahn"); else null. */
   mode: 'tram' | 'bus' | 'rail' | 'boat' | null;
   /** The letters before the number, folded: 's', 'ic', 'n', ''. */
@@ -39,7 +39,7 @@ const MODE_LETTERS: Record<string, LineQuery['mode']> = { t: 'tram', b: 'bus' };
 
 /** "Tram 9" → { mode: 'tram', cat: '', num: '9' }; "S1" → { cat: 's', num: '1' }; "IC 8" → { cat: 'ic', num: '8' };
  *  "Kramgasse 9" → null. Only a whole query that is a line: a number, with at most a word and letters before it. */
-export function parseLineQuery(text: string): LineQuery | null {
+function parseLineQuery(text: string): LineQuery | null {
   const m = /^(?:([a-z-]+)\.?\s+)?([a-z]{0,4})\s*-?\s*(\d{1,4}[a-z]?)$/.exec(fold(text).trim().replace(/\s+/g, ' '));
   if (!m) return null;
   let mode: LineQuery['mode'] = null, cat = m[2];
@@ -67,7 +67,7 @@ export const lineQuery = (text: string) => parseLineQuery(text) || gluedWord(tex
 const QUERY_MODE: Partial<Record<KanteMode, LineQuery['mode']>> = { tram: 'tram', metro: 'tram', bus: 'bus', ondemand: 'bus', rail: 'rail', boat: 'boat' };
 
 /** The line's category and number as the badges have them ("IC61" → IC, 61; "10" → '', 10). */
-export function lineParts(line: Partial<KanteLine>) {
+function lineParts(line: Partial<KanteLine>) {
   const j = KANTE_LIVE.journeyLike(line);
   return { cat: plain(j.category), num: noZeros(plain(j.number)), name: plain(j.name) };
 }

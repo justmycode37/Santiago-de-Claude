@@ -5,12 +5,10 @@
 
 /** A colour of the app's palette (CSS: var(--navy), …). */
 export type MapColorName = 'navy' | 'rose' | 'sun' | 'tang';
-/** A palette colour for drawing on a canvas: the disc, the glyph on it, and the same as a CSS variable. */
-export interface MapColor { fill: string; ink: string; css: string }
 /** A switch under "Events and places" in Settings; 'events' is the community events, the others are groups of places. */
 export type MapGroupKey = 'events' | 'toilets' | 'water' | 'health' | 'help' | 'food' | 'shops' | 'money' | 'rest' | 'access'
   | 'transit' | 'mobility' | 'kids' | 'learn' | 'sport' | 'culture' | 'stay' | 'faith' | 'recycling' | 'business';
-export interface MapGroup {
+interface MapGroup {
   key: MapGroupKey;
   /** The switch's name: 'Drinking water'. */
   label: string;

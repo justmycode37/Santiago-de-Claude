@@ -507,7 +507,7 @@ export function floorShapes(rings: XY[][]): { ring: XY[]; hole: boolean }[] {
 }
 
 /** The rings (in grid coordinates) where `g` crosses `level`; the grid's border must be below it. */
-export function contours(g: Float32Array, nx: number, ny: number, level: number): XY[][] {
+function contours(g: Float32Array, nx: number, ny: number, level: number): XY[][] {
   const v = (i: number, j: number) => g[j * nx + i];
   // a crossing on the edge from node (i, j) to the next node along x (h) or y (v), keyed by the edge
   const point = new Map<string, XY>();

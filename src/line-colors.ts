@@ -21,7 +21,7 @@ export interface LineColor {
   dedge: string;
 }
 /** What a line without a colour of its own is shown as: 'sbb' long-distance trains, 'plain' anything else. */
-export type LineKind = 'sbb' | 'plain';
+type LineKind = 'sbb' | 'plain';
 
 const WHITE = '#FFFFFF', INK = '#14161A';
 const NIGHT = '#16191E'; // the dark theme's surfaces, and about its map

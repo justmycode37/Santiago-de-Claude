@@ -14,7 +14,7 @@ export interface SearchIcon { color: string; fg?: string; svg: string }
  */
 export type SearchKind = PlaceKind | 'address' | 'city' | 'postcode' | 'water' | 'place';
 /** The icons by kind. A kind without one gets the icon of 'other'. */
-export type SearchIcons = Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon };
+type SearchIcons = Partial<Record<SearchKind, SearchIcon>> & { other: SearchIcon };
 /** The swisstopo SearchServer's sources of locations: addresses, names on the map, postcodes, municipalities. */
 export type SwisstopoOrigin = 'address' | 'gazetteer' | 'zipcode' | 'gg25';
 /** Where a result comes from: swisstopo, the Kante engine's search, a place (ours or one found online), or a pin put on the map by hand. */

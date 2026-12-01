@@ -41,8 +41,6 @@ export const GHOST_ZOOM = 14.3;
 
 let terrainOn = false;
 
-/** The map is tilted (and has its terrain). */
-export const tilted = () => terrainOn && map.getPitch() > 3;
 
 /** 0 below `from` … 1 above `to`, smoothly in between. */
 export function ramp(value: number, from: number, to: number): number {

@@ -33,9 +33,9 @@ export interface RouteFeatureProps {
   approx?: boolean;
 }
 export type RouteFeature = GeoJSON.Feature<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
-export type RouteCollection = GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
+type RouteCollection = GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point, RouteFeatureProps>;
 /** The journey's map layers: the lines go under the map's labels, the points and signs on top. */
-export interface RouteLayers { below: maplibregl.LayerSpecification[]; above: maplibregl.LayerSpecification[] }
+interface RouteLayers { below: maplibregl.LayerSpecification[]; above: maplibregl.LayerSpecification[] }
 
 export const ROUTE_FC: RouteCollection = { type: 'FeatureCollection', features: [] };
 export const journeyEl = document.getElementById('journey')!;

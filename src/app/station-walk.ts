@@ -17,7 +17,7 @@ import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { JourneyRideStep, JourneyStep } from './journey-steps.ts';
 import type { StationWalkPlan } from './routing.ts';
 const S3_NEAR_KM = 0.5; // a station model reaches about this far around its platforms
-export const s3Key = (stop: KanteStopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
+const s3Key = (stop: KanteStopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
 // A ride's boarding / alighting point for the station router: the platform, with its position as a fallback
 /** What s3End() fills in: the platform, its position, or both. */
 interface S3EndParts { stop?: StationRouteStopRef; ll?: LngLat; level?: number | null }

@@ -74,7 +74,7 @@ export interface WalkEnd {
   exact?: boolean;
 }
 /** What a routed walk through a station puts on its step (stationWalk()); `floors` null: routed along the streets. */
-export interface StationWalkParts { lines: LngLat[][]; walks: RoutedWalk[]; floors: KanteFloorChange[] | null; /** Routed along the streets: the model had no route. */ street?: boolean }
+interface StationWalkParts { lines: LngLat[][]; walks: RoutedWalk[]; floors: KanteFloorChange[] | null; /** Routed along the streets: the model had no route. */ street?: boolean }
 /** A walk's place in a station with a 3D model (s3Plan() in station-walk.ts): the model and the two ends. */
 /** A walk inside a modelled station; `train`: the train it leads to, when it ends at a platform to board one. */
 export interface StationWalkPlan {
@@ -125,7 +125,7 @@ export async function routeWalk(a: LngLat, b: LngLat, ends?: [WalkEnd, WalkEnd],
 // straight line for this walk), as main kept the engine's times for every walk OSRM drew. null: no way found.
 const TURN: Record<string, string> = { left: 'Turn left', right: 'Turn right', 'slight left': 'Bear left', 'slight right': 'Bear right',
   'sharp left': 'Turn sharp left', 'sharp right': 'Turn sharp right', straight: 'Continue straight', uturn: 'Turn around' };
-export async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<RoutedWalk | null> {
+async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<RoutedWalk | null> {
   if (distKm(a, b) < 0.02) return null;
   const d = await getJSON<OsrmAnswer>(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${ll(a)};${ll(b)}?overview=full&geometries=geojson&steps=true`);
   const r = d && d.code === 'Ok' && d.routes[0];

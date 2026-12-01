@@ -12,7 +12,7 @@ import type { ShownLine } from './engine-journey.ts';
 // ---------------------------------------------------------------- KANTE_BOARD (src/engine-departures.ts): departure boards
 
 /** What a board needs of a stop: an entry of PLATFORMS (src/app/platforms.ts). `key`: the edge's comparable name. */
-export interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat }[] }
+interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat }[] }
 /** One departure of a stop's board: the engine's, with what the two lists that show it need. */
 export interface BoardDeparture extends KanteDeparture {
   /** Its line as the badges read it: "S7" → category S, number 7; a train without a line number by its train number. */

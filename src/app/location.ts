@@ -14,7 +14,7 @@ import { GpsFilter } from '../gps-filter.ts';
  * A position as onPosition() (location.ts) takes it: the browser's GeolocationPosition, or the made-up one at
  * the end of a path walked in the developer options (walk-pace.ts), which says `simulated`.
  */
-export interface PositionFix {
+interface PositionFix {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: number | null; heading?: number | null };
   /** When it was taken (ms). */
   timestamp: number;

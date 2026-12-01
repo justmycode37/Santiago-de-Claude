@@ -49,7 +49,7 @@ let generation = 0;
 /** Cameras asked for by openings not yet handed to Scan: closeScan() stops them (also one granted later). */
 const pending = new Set<Promise<MediaStream>>();
 const stopCamera = (camera: Promise<MediaStream>) => camera.then((st) => st.getTracks().forEach((t) => t.stop()), () => {});
-export function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orientation: Promise<unknown>, then?: () => void) {
+function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orientation: Promise<unknown>, then?: () => void) {
   startPlatforms(); // the stop positions are needed straight away
   const mine = generation;
   pending.add(camera);
@@ -72,7 +72,7 @@ export function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream
 }
 // A ride of the journey as Scan's route: where it is boarded (the stop's edge with the same letter at the engine's
 // boarding point), its line, direction and live time. The AR camera (below) gives Scan the ride it guides you to.
-export function scanRouteOf(r: JourneyRideStep): StopVisionRoute {
+function scanRouteOf(r: JourneyRideStep): StopVisionRoute {
   const id = stopUic(r.s.from);
   const pst = PLATFORMS.get(id);
   const e = r.depAt && r.depAt.edge;
@@ -92,7 +92,7 @@ export function scanRouteOf(r: JourneyRideStep): StopVisionRoute {
 }
 
 // What Scan (the AR camera's screen) gets from the page
-export function scanHooks(): StopVisionHooks {
+function scanHooks(): StopVisionHooks {
   return {
     PLATFORMS, badge,
     position: () => (userLngLat ? { ll: userLngLat, acc: userAccuracy, age: fixAge() } : null),
@@ -123,7 +123,7 @@ export function scanHooks(): StopVisionHooks {
 }
 
 /** Closes Scan if it is open, and drops an opening on its way (the add-on is switched off). */
-export function closeScan() {
+function closeScan() {
   generation++;
   for (const camera of pending) stopCamera(camera); // at once, not when the loads it waited for settle
   pending.clear();

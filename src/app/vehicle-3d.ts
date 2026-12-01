@@ -16,7 +16,7 @@ export const TILTED = 3;
 
 /** The camera of a frame: MapLibre's matrix from world pixels and a height (m) to screen pixels, the world's size,
  *  and the zoom its terrain is sampled at. */
-export interface View3D { m: ArrayLike<number>; ws: number; tileZoom: number }
+interface View3D { m: ArrayLike<number>; ws: number; tileZoom: number }
 type Camera = { pixelMatrix3D?: ArrayLike<number>; worldSize?: number; tileZoom?: number };
 
 /** The camera of this frame, when the map is tilted with its terrain on; else null (drawn flat). */
@@ -30,7 +30,7 @@ export function view3D(): View3D | null {
 const LL = new maplibregl.LngLat(0, 0);
 /** The ground's height (m, as the map draws it, with its exaggeration) at a point: 0 where it has no terrain yet,
  *  as the map draws it there too. */
-export function groundAt(view: View3D, p: LngLat): number {
+function groundAt(view: View3D, p: LngLat): number {
   const t = map.terrain;
   if (!t) return 0;
   LL.lng = p[0]; LL.lat = p[1];

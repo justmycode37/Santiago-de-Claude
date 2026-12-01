@@ -312,14 +312,14 @@ export function confirm(seen: RideSeen | null, d: RideDecision, fixAt: number): 
  *  lower is better. distM: metres from you to where its live times put its vehicle now; turn: degrees between the way
  *  you go and the way it goes (when GPS tells which way you go); toward: it heads for your destination (when GPS does
  *  not tell which way you go). */
-export interface RideRanked { cand: RideCandidate; match: RideMatch; score: number; track: boolean; distM: number | null; turn: number | null; toward: boolean | null }
+interface RideRanked { cand: RideCandidate; match: RideMatch; score: number; track: boolean; distM: number | null; turn: number | null; toward: boolean | null }
 /** How you move by the recent fixes: standing (or not known), at walking pace, or at a vehicle's. */
 export type RidePace = 'still' | 'walk' | 'vehicle';
 /** rank()'s answer: the candidates that fit, best first, whether the first is the one beyond doubt, and your pace. */
-export interface RideRanking { ranked: RideRanked[]; sure: boolean; moving: boolean; pace: RidePace }
+interface RideRanking { ranked: RideRanked[]; sure: boolean; moving: boolean; pace: RidePace }
 
 /** The thresholds of rank() (docs/journeys.md, "Already on board"). */
-export const ONBOARD = {
+const ONBOARD = {
   /** The newest fix may be this old, and this inaccurate (m). */
   maxAgeMs: 30000,
   maxAcc: 100,
@@ -392,7 +392,7 @@ function bearing(a: LngLat, b: LngLat) {
 const turnDeg = (x: number, y: number) => { const d = Math.abs(((x - y) % 360 + 360) % 360); return Math.min(d, 360 - d); };
 /** Which way the fixes go now (degrees), when they moved far enough over the last 20 s to tell; else the course the
  *  phone gives with the newest fix, while it moves (1 m/s at least); else null. */
-export function headingOf(win: RideFix[]): number | null {
+function headingOf(win: RideFix[]): number | null {
   const z = win[win.length - 1];
   // (a coarse fix, hundreds of metres out, says nothing of which way you go)
   if (!z || z.acc > ONBOARD.headingAcc) return null;
@@ -433,7 +433,7 @@ export function snapshot(fixes: RideFix[], c: RideCandidate, now: number): { mat
 }
 
 /** nearby(): a trip around you as the newest fix sees it, more widely than snapshot(). */
-export interface RideNear { match: RideMatch; score: number; d: number; gap: number; distM: number | null; turn: number | null; toward: boolean | null }
+interface RideNear { match: RideMatch; score: number; d: number; gap: number; distM: number | null; turn: number | null; toward: boolean | null }
 /**
  * The newest fix against a trip, widely: its way passes within ONBOARD.nearWayM of you and its vehicle is within
  * ONBOARD.nearGapS of you by its live times. score (seconds, lower is better): how far its vehicle is from you in time,

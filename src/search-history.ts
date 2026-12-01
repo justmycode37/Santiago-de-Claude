@@ -26,7 +26,6 @@ export type HistoryItem =
   | { k: 'j'; from: HistoryPlace; to: HistoryPlace };
 /** A kept entry: what it is, when it was last used (ms) and how much it is used (uses, fading with time). */
 export type HistoryEntry = HistoryItem & { id: string; t: number; s: number };
-export type HistoryKind = HistoryItem['k'];
 
 /** The part of localStorage used here (the tests hand in their own). */
 interface StorageLike { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
@@ -41,7 +40,7 @@ export const HALF_LIFE_MS = 30 * 24 * 3600e3;
 /** Picking the same thing again within this time does not count as another use (only makes it recent). */
 const REPEAT_MS = 15 * 60e3;
 /** "Frequent" needs more than one use not long ago: two uses fall below this after 12 days, three after 30. */
-export const FREQUENT_MIN = 1.5;
+const FREQUENT_MIN = 1.5;
 const ORIGINS = ['address', 'gazetteer', 'zipcode', 'gg25', 'kante', 'place'];
 const MAX_TEXT = 160;
 

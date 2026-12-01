@@ -268,7 +268,7 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
 
 // Photos for the engine's places that OpenStreetMap only links to Wikidata: the place's own photo, else its brand's
 // logo (a Migros, a Coop). Fills `photo` in place; true when it found any.
-export async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
+async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
   const want = (results || []).filter((r) => !r.photo && r.info && (r.info.wikidata || r.info.brandWikidata)).slice(0, 12);
   if (!want.length) return false;
   const pics = await wikidataImages(want.flatMap((r): [string, 'P18' | 'P154'][] =>
@@ -298,7 +298,7 @@ export function searchPlacesOnline(text: string, bbox?: PlaceBbox, google = true
 
 // Google's predictions while typing: one that is a row of the list already (the same name, about as far away) gives
 // that row its Google id (its card then shows Google's details); the others are listed after the rows.
-export function attachPredictions(results: SearchResult[], predictions: PlacePrediction[]): PlacePrediction[] {
+function attachPredictions(results: SearchResult[], predictions: PlacePrediction[]): PlacePrediction[] {
   const rest: PlacePrediction[] = [];
   for (const p of predictions) {
     const t = fold(p.title);

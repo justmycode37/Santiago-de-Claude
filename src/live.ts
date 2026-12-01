@@ -17,9 +17,9 @@ export interface KanteAdvancedPosition extends Omit<KantePosition, 'dep' | 'arr'
   stepped?: boolean;
 }
 /** Where a vehicle is along the drawn ride: at a stop of the ride (index), or between two. */
-export type KanteRideKm = { km: number; at: number; from?: undefined; to?: undefined } | { km: number; at?: undefined; from: number; to: number };
+type KanteRideKm = { km: number; at: number; from?: undefined; to?: undefined } | { km: number; at?: undefined; from: number; to: number };
 /** What is known about how a position was worked out. */
-export interface KanteLiveContext {
+interface KanteLiveContext {
   basis?: KanteBasis | null;
   /** The stop it left, by name… */
   from?: string | null;
@@ -31,7 +31,7 @@ export interface KanteLiveContext {
 /** The line of a vehicle as the journey object the app colours lines by. */
 export interface KanteJourneyLike { category: string; number: string; operator: string; name: string }
 /** A trip or a vehicle: anything that says how live it is. */
-export type KanteLiveCarrier = { liveInfo?: KanteLiveInfo | null; live?: KanteLiveWord | boolean | null };
+type KanteLiveCarrier = { liveInfo?: KanteLiveInfo | null; live?: KanteLiveWord | boolean | null };
 /** What places a vehicle of /api/vehicles; `t`: the time of the response it came in. */
 export type KanteVehicleHop = Pick<KanteVehicle, 'from' | 'to' | 'dep' | 'arr'> & Partial<Pick<KanteVehicle, 'hopPath' | 'hopSpan' | 'hopStraight' | 'point' | 'nextSeq' | 'onward' | 'motion' | 'hopLen' | 'behind'>>
   & { line?: Partial<KanteLine> }
@@ -39,7 +39,7 @@ export type KanteVehicleHop = Pick<KanteVehicle, 'from' | 'to' | 'dep' | 'arr'> 
   /** Driven on onto its onward hop by the page (hopAt): it goes on after this hop, though the next one is not known yet. */
   & { goesOn?: boolean };
 /** A vehicle of /api/vehicles, as far as it tells whether it has left a stop; `info`: its liveInfoOf(), when already worked out. */
-export type KanteVehicleSeen = Partial<Pick<KanteVehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: KanteLiveInfo | null };
+type KanteVehicleSeen = Partial<Pick<KanteVehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: KanteLiveInfo | null };
 /** late: the walk is longer than the time left; tight: under three minutes to spare. */
 export interface KanteRunOrWait { text: string; level: 'late' | 'tight' | 'ok' }
 
@@ -184,9 +184,9 @@ function decodePolyline(s: string): LngLat[] {
 // Bern, half of the time). A laid way keeps the engine's way's length as its measure (`cum`): the same share of it
 // is as far along on either.
 /** A way laid onto the map's own lines: its points, km along the engine's way at each; complete: every tile it crosses was there. */
-export interface LaidWay { pts: LngLat[]; cum: number[]; complete: boolean; tunnel?: Uint8Array | null }
+interface LaidWay { pts: LngLat[]; cum: number[]; complete: boolean; tunnel?: Uint8Array | null }
 /** Lays a way (its points, and as sent) onto the map's own lines; null: the way as it is; 'pending': not yet (laid elsewhere). */
-export type LineRefiner = (pts: LngLat[], path: string) => LaidWay | null | 'pending';
+type LineRefiner = (pts: LngLat[], path: string) => LaidWay | null | 'pending';
 let refiner: LineRefiner | null = null;
 /** A laid line: `complete` (every tile it crosses was there), `drawn` (a vehicle has been drawn on it: it stays as it is). */
 type LaidLine = HopLine & { complete: boolean; drawn?: boolean; version?: number; tunnel?: Uint8Array | null };
@@ -471,7 +471,7 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
 //      roads; one on rails: by the drawn track it is matched to as a whole, setTunneler()), so each of its carriages is
 //      drawn under ground where it is, and none flickers between the two where a tunnel runs beside or under it ----
 /** Where a way on rails runs in a tunnel: per point (km along it), 1 in a tunnel; complete: every tile it crosses was there. */
-export type Tunneler = (pts: LngLat[], path: string) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
+type Tunneler = (pts: LngLat[], path: string) => { cum: ArrayLike<number>; tunnel: Uint8Array; complete: boolean } | null | 'pending';
 let tunneler: Tunneler | null = null;
 type WayTunnels = { cum: ArrayLike<number>; tunnel: Uint8Array; pts: ArrayLike<LngLat> };
 const railTunnelLines = new Map<string, (WayTunnels & { complete: boolean }) | null>();

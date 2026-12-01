@@ -75,7 +75,7 @@ export const EXTENSIONS = createHost({
 });
 
 /** Opens Settings › Add-ons (the menu's button, an add-on's link while it is not on). */
-export const openAddons = (): void => { location.hash = 'settings/addons'; };
+const openAddons = (): void => { location.hash = 'settings/addons'; };
 
 // A page address an add-on answers (#event/…) while that add-on is not on: say so, and offer it. The address is kept:
 // once that add-on is on (Get, or switched on), the page goes on to it.

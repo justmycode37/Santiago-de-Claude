@@ -39,7 +39,7 @@ export interface LiveVehicle extends KanteVehicle {
   missed?: number;
 }
 /** What is drawn of a vehicle's kind: sprite ids (sprites.ts), the pictogram alone and with the line number, on the light and on the dark map. */
-export interface LiveVehicleProps {
+interface LiveVehicleProps {
   label: string;
   icon: string;
   pill: string;
@@ -53,7 +53,7 @@ export interface LiveVehicleProps {
 // ---------------------------------------------------------------- small helpers (the end of live-vehicles.ts)
 
 /** A platform as the timetable writes it, taken apart: "7A-D" → num "7", sectors "A–D". */
-export interface PlatformParts { num: string; sectors: string }
+interface PlatformParts { num: string; sectors: string }
 
 const VEH_MIN_ZOOM = 14;
 const BODY_MIN_ZOOM = 15; // from here a vehicle is drawn as its body
@@ -247,7 +247,7 @@ function journeyBox(): KanteBbox | null {
 //      vehicles on or not), and one vehicle followed: drawn with a ring round it (moved on every frame, as
 //      they all are), and where it was drawn last. ----
 /** One line's vehicles, as line-search.ts asks for them: its key, which vehicles are of it, the box they were found in. */
-export interface VehLineFilter { key: string; match: (line: KanteLine) => boolean; box: KanteBbox }
+interface VehLineFilter { key: string; match: (line: KanteLine) => boolean; box: KanteBbox }
 let lineFilter: VehLineFilter | null = null;
 /** Only this line's vehicles (null: all of them again, from zoom 14 as Settings has it). */
 export function vehLine(f: VehLineFilter | null) {
@@ -263,7 +263,7 @@ let focusKey: string | null = null;
 /** A place the vehicles of a journey are asked for too (the vehicle followed, still on its way to the journey's stops). */
 let focusAt: LngLat | null = null;
 /** Where the followed vehicle was drawn (or is, off the screen), as of `at` (performance.now()). */
-export interface VehFocusSample { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; /** ms since the live data last came in, when longer than it should be (0: fresh) */ old: number }
+interface VehFocusSample { key: string; ll: LngLat; at: number; v: LiveVehicle; drawn: boolean; /** ms since the live data last came in, when longer than it should be (0: fresh) */ old: number }
 let focusSample: VehFocusSample | null = null;
 /** The vehicle followed (`tripId|serviceDate`), or none; `at`: where it is said to be, when it may be outside the box a
  *  journey's vehicles are asked for. */
@@ -966,7 +966,7 @@ function tramEdge(s: KanteShownVehicle, key: string) {
   cache.set(way, lines);
   return lines;
 }
-export function drawVehiclePlatform(ctx: CanvasRenderingContext2D, s: KanteShownVehicle,
+function drawVehiclePlatform(ctx: CanvasRenderingContext2D, s: KanteShownVehicle,
   screen: (p: LngLat) => Pt, color: string) {
   const mode = s.rec.line?.mode;
   if (mode !== 'tram' && mode !== 'rail') return;

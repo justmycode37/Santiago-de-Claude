@@ -13,7 +13,7 @@ export interface OrientationLike {
 }
 
 /** One compass reading: where you face (deg, clockwise from north) and how sure the phone is of it. */
-export interface CompassReading {
+interface CompassReading {
   deg: number;
   /** ± degrees as the phone reports it; null: it does not say (Android). */
   acc: number | null;

@@ -23,7 +23,7 @@ function pruneTrips() {
   for (const [k, t] of tripCache) if (now - t.at > 60000) tripCache.delete(k);
 }
 /** A trip from the engine, from the cache when it was asked for in the last minute; null when it cannot be had. */
-export async function tripOf(v: { tripId: string; serviceDate: string }): Promise<KanteTrip | null> {
+async function tripOf(v: { tripId: string; serviceDate: string }): Promise<KanteTrip | null> {
   const k = tripKey(v), had = tripCache.get(k);
   if (had && Date.now() - had.at <= 60000) return had.trip;
   if (!KANTE) return null;
@@ -60,7 +60,7 @@ function toHop(p: LngLat, a: LngLat, b: LngLat, path?: string) {
 
 /** What nearTrips() found: the trips (with when they were asked for), whether too many go your way right beside you
  *  to look at them all (a station's throat), and how many of those picked the engine gave no trip for. */
-export interface NearTrips { trips: { trip: KanteTrip; at: number }[]; crowded: boolean; missing: number }
+interface NearTrips { trips: { trip: KanteTrip; at: number }[]; crowded: boolean; missing: number }
 /**
  * The trips of the vehicles around `ll` that may be the one you are on. Their positions are worked out from live stop
  * times, so a fast one can be a kilometre off where it really is: they are picked by how near you are to its way

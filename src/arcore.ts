@@ -26,8 +26,8 @@ export interface ArCandidate {
   /** A name for several departures the text fits equally (notYours): the departures themselves. */
   group?: ArCandidate[];
 }
-export type ArLineEvidence = 'exact' | 'confusable' | 'unseen' | 'contradicted';
-export interface ArCandidateScore {
+type ArLineEvidence = 'exact' | 'confusable' | 'unseen' | 'contradicted';
+interface ArCandidateScore {
   candidate: ArCandidate;
   /** 0–1: how well the best display row fits the destination (or a via). */
   destination: number;
@@ -39,8 +39,8 @@ export interface ArCandidateScore {
   position: number;
   total: number;
 }
-export type ArMatchOutcome = 'matched' | 'ambiguous' | 'unlisted' | 'unreadable';
-export interface ArBoardMatch {
+type ArMatchOutcome = 'matched' | 'ambiguous' | 'unlisted' | 'unreadable';
+interface ArBoardMatch {
   outcome: ArMatchOutcome;
   best: ArCandidateScore | null;
   runnerUp: ArCandidateScore | null;

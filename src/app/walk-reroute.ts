@@ -30,30 +30,30 @@ type FootStep = JourneyWalkStep | JourneyChangeStep;
 
 /** GPS worse than this (m, the accuracy the phone gives) cannot tell a street beside the way from the way: nothing is
  *  rerouted. From COARSE_ACC on, it takes more to be sure (CONFIRM_COARSE). */
-export const MAX_ACC = 60;
-export const COARSE_ACC = 30;
+const MAX_ACC = 60;
+const COARSE_ACC = 30;
 /** How accurate GPS is for this (m): the fix's own accuracy as the phone gives it (the position is the steadied one:
  *  location.ts), never the steadied position's, which can look surer than the street it is in. */
 const gpsAcc = () => Math.max(takenFix()?.acc ?? userAccuracy, userAccuracy);
 /** Further off the walk's way than this (m) counts as off it; within clearTol() you are back on it; between the two,
  *  neither (a fix wavering about one line does not start and stop it). Below the off-route tolerance (45 m and up). */
-export const enterTol = (acc: number) => Math.max(20, acc) + 12;
-export const clearTol = (acc: number) => Math.max(15, acc);
+const enterTol = (acc: number) => Math.max(20, acc) + 12;
+const clearTol = (acc: number) => Math.max(15, acc);
 /** Fixes off the way in a row that are believed: two at least 2 s apart beyond the off-route tolerance, else three
  *  over at least 3 s that have moved 10 m (not GPS wandering under arcades while you stand); a gap of more than 10 s
  *  between two of them starts the count again. Only fixes taken later than the one before count. */
-export const CONFIRM = { farN: 2, farMs: 2000, n: 3, ms: 3000, movedM: 10, gapMs: 10000 };
+const CONFIRM = { farN: 2, farMs: 2000, n: 3, ms: 3000, movedM: 10, gapMs: 10000 };
 /** …on coarse GPS: three beyond the off-route tolerance over 5 s, else five over 8 s that have moved 25 m (or 60 % of
  *  the accuracy, if more) and kept as far from the way as the first of them (wandering GPS comes back; you, gone up
  *  another street, do not); a gap of more than 15 s starts again. */
-export const CONFIRM_COARSE = { farN: 3, farMs: 5000, n: 5, ms: 8000, movedM: 25, movedAcc: 0.6, gapMs: 15000, backM: 5 };
+const CONFIRM_COARSE = { farN: 3, farMs: 5000, n: 5, ms: 8000, movedM: 25, movedAcc: 0.6, gapMs: 15000, backM: 5 };
 /** "Off the route" is held back while a reroute is being made sure of (at most this long from the first fix off the
  *  way, by the clock), or while one is being asked for (the engine's client gives up after 8 s; at most this long all
  *  the same); never taken back once it is said (a retry later does not hide it again; a reroute taken ends it). */
-export const HOLD_MS = 15000, FLIGHT_MS = 10000;
+const HOLD_MS = 15000, FLIGHT_MS = 10000;
 /** How long before the walk is asked for again (ms): after a reroute was taken; after the engine found you on no way
  *  (sooner once you have gone 30 m on from there, 5 s on: out of a park onto a street); after it did not answer. */
-export const WAIT = { taken: 10000, refused: 20000, down: 30000, movedMs: 5000, movedM: 30 };
+const WAIT = { taken: 10000, refused: 20000, down: 30000, movedMs: 5000, movedM: 30 };
 /** Not within this (m) of the walk's end, along it or as the crow flies: there is nothing left to reroute. */
 const END_M = 30;
 

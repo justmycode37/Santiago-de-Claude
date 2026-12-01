@@ -78,7 +78,7 @@ export const followsRide = (ride: JourneyRide) => !!cur && cur.ride === ride;
 // ---------------------------------------------------------------- start and stop
 
 /** Follow this trip's vehicle. */
-export function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
+function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
   pauseFollowCam(); // (under way: the map stops following you)
   cur = { ride: t.ride || null, step: t.step ?? -1, tripId: t.tripId, serviceDate: t.serviceDate, line: t.line, headsign: t.headsign };
   own = null;

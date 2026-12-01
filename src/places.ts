@@ -33,7 +33,7 @@ export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 
   | 'building' | 'mountain' | 'nature' | 'station' | 'other';
 /** West, south, east, north. */
 export type PlaceBbox = [west: number, south: number, east: number, north: number];
-export interface PlaceSearchOptions {
+interface PlaceSearchOptions {
   /** Where to search: the middle of the map. Without it nothing is found. */
   center?: LngLat;
   /** Where distances are measured from (you). Left out: results carry no distance. */
@@ -426,7 +426,7 @@ async function photonByName(text: string, center: LngLat, origin: Origin, bbox: 
 // ---- Google Places API (New), called straight from the page (restrict the key to the site's address) ----
 
 /** The SKUs the page uses, by what they are billed as. */
-export type GoogleSku = 'autocomplete' | 'search' | 'details' | 'resolve' | 'photo';
+type GoogleSku = 'autocomplete' | 'search' | 'details' | 'resolve' | 'photo';
 // Requests per day on this device, about a 31st of each free monthly cap: autocomplete (Autocomplete Requests,
 // Essentials 10,000), search (Text Search Pro, 5,000), details (Place Details Enterprise + Atmosphere, 1,000),
 // resolve (Place Details Essentials, 10,000), photo (Place Details Photos, Enterprise, 1,000). config.js may lower

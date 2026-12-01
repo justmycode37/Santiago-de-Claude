@@ -90,7 +90,7 @@ export const lengthOf = (m: Make) => m.parts.reduce((a, x) => a + x, 0) + m.gap 
 /** A vehicle the layout takes: a vehicle of /api/vehicles with the time of its answer. */
 export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<KanteLine>; t: number };
 /** A vehicle as drawn: its carriages back to front, each from where its back is to where its front is. */
-export interface Placed<V extends LayoutVehicle> {
+interface Placed<V extends LayoutVehicle> {
   /** Its index in the list. */
   i: number; k: string; v: V; s: KanteShownVehicle<V>; make: Make;
   /** Null: its way is not known (drawn as a disc at s.ll). */

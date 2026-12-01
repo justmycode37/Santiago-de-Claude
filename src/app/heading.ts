@@ -32,7 +32,7 @@ const compassOn = () => compass.deg != null && compass.at > -Infinity;
 const freshCourse = (): Course | null => (courses.course && Date.now() - courses.course.at < COURSE_FRESH ? courses.course : null);
 
 /** Where the phone faces (deg, true north) and half the angle it may be off, while the compass is on. */
-export function compassHeading() {
+function compassHeading() {
   return compassOn() ? { deg: compass.deg!, spread: compass.spread } : null;
 }
 
@@ -100,7 +100,7 @@ function onOrientation(ev: Event) {
 
 /** How sure (half the angle it may be off, deg) and how recent (ms before the fix it is for) the direction you go
  *  must be to say which way a walk asked from where you are sets out (walk-reroute.ts). */
-export const WALK_COURSE = { spread: 45, ageMs: 10000 };
+const WALK_COURSE = { spread: 45, ageMs: 10000 };
 /**
  * Which way you are going (deg), as the GPS fixes say it, for a walk asked again from the fix taken at fixAt: only a
  * direction measured from fixes, at most WALK_COURSE.ageMs before it and sure to WALK_COURSE.spread (none while you
