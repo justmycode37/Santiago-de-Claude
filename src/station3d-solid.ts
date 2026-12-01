@@ -12,10 +12,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { StationRoute } from './station-route.ts';
-import { layoutAtStop, layoutTrain } from './train-layout.ts';
-import type { StationRouteEndpoint, StationRoutePrefs, StationRouteResult, StationRouteSnap, StationRouteStep } from './station-route.ts';
-import type { StopPose, TrainCar, TrainLayout } from './train-layout.ts';
+import { StationRoute, type StationRouteEndpoint, type StationRoutePrefs, type StationRouteResult, type StationRouteSnap, type StationRouteStep } from './station-route.ts';
+import { layoutAtStop, layoutTrain, type StopPose, type TrainCar, type TrainLayout } from './train-layout.ts';
 import type { TrainCoach, TrainCrowd } from './train-formation.ts';
 import { DOOR_IN_M, NOSE_DOOR_M } from './coach-plan.ts';
 

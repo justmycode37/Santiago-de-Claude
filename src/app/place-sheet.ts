@@ -17,16 +17,14 @@
 import { mk } from '../dom.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { KIND, inputs } from './search.ts';
+import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
 import { clearPlacePins, drawPlacePins } from './search-pins.ts';
 import { choose, setField, topUiBottom } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
-import { PlaceSearch, openFirst } from '../places.ts';
-import type { PlaceDetails, PlacePhoto, PlacePrediction, PlaceRef } from '../places.ts';
-import type { SearchIcon, SearchResult } from './search.ts';
+import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlacePrediction, type PlaceRef } from '../places.ts';
 
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
 export interface PlaceList {

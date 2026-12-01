@@ -9,22 +9,18 @@
 // (the engine down) leaves the walk as it was. The rides after it are not planned again: the walk's end, the time to
 // spare at a change and the arrival follow the new walk's time (rerouteTimes()), and the live line says when it is
 // too late for the next ride.
-import { KANTE } from '../engine.ts';
+import { KANTE, type KanteFloorChange } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
-import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine } from './journey-steps.ts';
+import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep, type WalkedPiece } from './journey-steps.ts';
 import { fixAge, fixTime, takenFix, userAccuracy, userLngLat } from './location.ts';
 import { walkCourse } from './heading.ts';
 import { distKm } from '../util.ts';
-import { lengthKm, newWalkRev, walkGoal } from './routing.ts';
+import { lengthKm, newWalkRev, walkGoal, type RoutedWalk, type WalkEnd } from './routing.ts';
 import { queueSheet } from './sheet-content.ts';
 import { scheduleProgress } from './live-line.ts';
-import { nearestOnLine, tripLayout } from './tracking.ts';
+import { nearestOnLine, tripLayout, type TrackState, type TripSnap } from './tracking.ts';
 import { journey, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import type { JourneyChangeStep, JourneyStep, JourneyWalkStep, WalkedPiece } from './journey-steps.ts';
-import type { RoutedWalk, WalkEnd } from './routing.ts';
-import type { KanteFloorChange } from '../engine.ts';
-import type { TrackState, TripSnap } from './tracking.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
 

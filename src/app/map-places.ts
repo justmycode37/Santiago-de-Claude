@@ -8,8 +8,7 @@ import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
 import { mk } from '../dom.ts';
 import { popup } from './state.ts';
-import { MAP_LAYERS } from '../map-layers.ts';
-import type { MapColorName, MapGroupKey } from '../map-layers.ts';
+import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 
 // ---- Places: toilets, drinking water, health, help… (src/app/map-places.ts, from map-places/) ----
 

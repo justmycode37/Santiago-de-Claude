@@ -10,10 +10,8 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import { SLOTS } from '../extensions/slots.ts';
-import { MAP_LAYERS } from '../map-layers.ts';
-import type { MapGroupKey } from '../map-layers.ts';
-import type { MapOverlay } from '../extensions/slots.ts';
+import { SLOTS, type MapOverlay } from '../extensions/slots.ts';
+import { MAP_LAYERS, type MapGroupKey } from '../map-layers.ts';
 
 /** The zoom from which the overlays show (events and places alike). */
 export const OVERLAY_MIN_ZOOM = 12.5;

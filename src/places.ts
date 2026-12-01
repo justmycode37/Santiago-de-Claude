@@ -25,8 +25,7 @@
 // PlaceSearch.details(place) → what the place card shows. PlaceSearch.resolve(placeId) → a prediction's point.
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
 import { distKm } from './util.ts';
-import { openState, weekLines } from './opening-hours.ts';
-import type { OpenState } from './opening-hours.ts';
+import { openState, weekLines, type OpenState } from './opening-hours.ts';
 
 /** Which icon a place gets in the list and on the map. */
 export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed'

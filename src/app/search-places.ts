@@ -3,19 +3,17 @@
 //      "Amavita") lists the places called that, nearest first ----
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
-import { KIND, isPlaceResult, list, parseResult } from './search.ts';
+import { KIND, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
 import { render } from './search-pins.ts';
 import { GROUP_BY_KEY, PLACES, ensurePlacesNear } from './map-places.ts';
 import { distKm, fmtDist } from '../util.ts';
 import { searchState } from './state.ts';
-import { PlaceSearch, wikidataImages } from '../places.ts';
+import { PlaceSearch, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import { nudgeNearYou } from './search-rank.ts';
-import type { PlaceBbox, PlacePrediction, PlaceSearchAnswer, PlaceSearchResult } from '../places.ts';
-import type { LngLatFirst, PlaceMatches, SearchIcon, SearchResult, SwisstopoSearchAnswer } from './search.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 const stem = (w: string) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
   : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);

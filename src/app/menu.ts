@@ -1,8 +1,7 @@
 // ---------- Top-right menu: the ••• button fans out into the buttons below it ----------
 // Events and places (app/overlays.ts; there while an add-on that draws on the map is on), Add-ons, Settings, Views.
 import { showToast } from '../toast.ts';
-import { setMapView } from './map-view.ts';
-import type { MapView } from './map-view.ts';
+import { setMapView, type MapView } from './map-view.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';

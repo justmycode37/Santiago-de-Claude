@@ -11,21 +11,17 @@ import { mk } from '../dom.ts';
 import { map } from './map.ts';
 import { PLATFORMS, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
-import { lineColor, lineLabel, lineVars, modeOf } from './journey-steps.ts';
+import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
 import { h, kBadge, kBtn } from './sheet.ts';
 import { journey } from './state.ts';
-import { isRide } from './journey-steps.ts';
 import { KANTE } from '../engine.ts';
-import { KANTE_LIVE, tramStopMark } from '../live.ts';
+import { KANTE_LIVE, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES, tileKey } from '../live-lines.ts';
-import { VehicleLayout, mergeAnswer } from '../live-layout.ts';
-import type { Make } from '../live-layout.ts';
+import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
 import { SETTINGS } from '../settings.ts';
-import type { KanteJourneyLike, KanteShownVehicle } from '../live.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
-import type { LineLike, LineMode } from './journey-steps.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map

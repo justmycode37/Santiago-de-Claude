@@ -12,7 +12,7 @@ import { clearPlacePins, render } from './search-pins.ts';
 import { blurSearch, setField, setFollowing, setPlanOpen } from './trip-ends.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
-import { applyLiveTimes, changeRoomS, modeOf } from './journey-steps.ts';
+import { applyLiveTimes, changeRoomS, modeOf, type JourneyChangeStep, type JourneyWalkStep, type LineMode } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { distKm, fmtDist } from '../util.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
@@ -21,16 +21,12 @@ import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { stationRouter } from '../station3d.ts';
-import { Station3D } from '../station3d.ts';
-import { KANTE } from '../engine.ts';
+import { stationRouter, Station3D, type Station3DEndpoint } from '../station3d.ts';
+import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
-import type { Station3DEndpoint } from '../station3d.ts';
 import type { Station3DTrain } from '../train-formation.ts';
-import type { JourneyChangeStep, JourneyWalkStep, LineMode } from './journey-steps.ts';
-import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 // ---------------------------------------------------------------- walks
 

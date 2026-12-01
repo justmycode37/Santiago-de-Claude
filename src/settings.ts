@@ -11,10 +11,9 @@
 // Everything is saved on this device only.
 import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
-import { MAP_LAYERS } from './map-layers.ts';
+import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
 import { setTheme } from './theme.ts';
-import type { MapGroupKey } from './map-layers.ts';
 
 /** A transport type the traveller can switch off in Settings. */
 export type TransportMode = 'train' | 'tram' | 'bus' | 'ship' | 'cableway';

@@ -11,11 +11,9 @@
 // plans() gives every journey the engine offers for a trip (and walking all the way when that is near enough),
 // with the one to show first. It throws when the engine is off or cannot be reached, so the page can say so.
 import { routed, walkParts } from './engine-walk.ts';
-import { KANTE } from './engine.ts';
-import { SETTINGS } from './settings.ts';
+import { KANTE, type KanteTimeQuery } from './engine.ts';
+import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
-import type { TransportMode } from './settings.ts';
-import type { KanteTimeQuery } from './engine.ts';
 
 // ---------------------------------------------------------------- a journey
 

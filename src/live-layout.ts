@@ -5,8 +5,7 @@
 //
 // Nothing here moves a drawn vehicle back along its way or sideways off it: being kept behind another only ever holds
 // a vehicle where it is (it waits until there is room, then moves up), never pulls it back.
-import { KANTE_LIVE } from './live.ts';
-import type { KanteShownVehicle, KanteVehicleHop } from './live.ts';
+import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from './live.ts';
 import type { TunnelSpot } from './tunnel-depth.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */

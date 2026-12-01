@@ -6,7 +6,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, splitLine, stopName } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, splitLine, stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
@@ -16,10 +16,8 @@ import { distKm } from '../util.ts';
 import { lengthKm } from './routing.ts';
 import { journey, searchState, tracking } from './state.ts';
 import { noteFix } from './walk-reroute.ts';
-import { KANTE_LIVE } from '../live.ts';
+import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
-import type { KanteAdvancedPosition } from '../live.ts';
-import type { JourneyRideStep, JourneyStep } from './journey-steps.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 
 // ---------------------------------------------------------------- your place on the trip

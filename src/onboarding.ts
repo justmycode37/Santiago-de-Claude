@@ -4,9 +4,8 @@
 // the location prompt until it is over. Settings › "Show the introduction again" opens it once more.
 // Nothing is kept here: every answer goes straight into settings.ts (SETTINGS).
 import * as maplibregl from 'maplibre-gl';
-import { SETTINGS } from './settings.ts';
+import { SETTINGS, type Settings } from './settings.ts';
 import { STYLES, STYLE_URL, makeDarkStyle } from './map-style.ts';
-import type { Settings } from './settings.ts';
 /** The access needs asked for: switches of the settings page. */
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 interface Need { key: NeedKey; color: string; title: string; note: string; icon: string }

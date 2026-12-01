@@ -8,8 +8,7 @@
 // again. Access already given is picked up without a tap as the page loads.
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
-import { CompassFilter, CourseTracker, angDiff, compassOff, compassReading, swissDeclination } from '../compass.ts';
-import type { Course, OrientationLike } from '../compass.ts';
+import { CompassFilter, CourseTracker, angDiff, compassOff, compassReading, swissDeclination, type Course, type OrientationLike } from '../compass.ts';
 
 // (absolute: also the magnetometer, which the compass needs: W3C Device Orientation; Safari and Chrome take no argument)
 type AskOrientation = typeof DeviceOrientationEvent & { requestPermission?: (absolute?: boolean) => Promise<'granted' | 'denied'> };

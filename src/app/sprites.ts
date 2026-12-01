@@ -1,8 +1,7 @@
 // ---- Map symbols drawn on a canvas when MapLibre first needs them (ids: "sg|l|7|Platform|dark", "arr|k|light", …) ----
 import { map } from './map.ts';
 import { WALK } from './journey-map.ts';
-import { MAP_LAYERS } from '../map-layers.ts';
-import type { MapColorName } from '../map-layers.ts';
+import { MAP_LAYERS, type MapColorName } from '../map-layers.ts';
 import { contrast } from '../line-colors.ts';
 
 /** A map symbol drawn on a canvas (sprites.ts), as map.addImage() takes it. */

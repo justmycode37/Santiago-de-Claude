@@ -4,17 +4,13 @@ import { platformKey } from './platforms.ts';
 import { journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { distKm } from '../util.ts';
-import { lengthKm } from './routing.ts';
+import { lengthKm, type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import { KANTE } from '../engine.ts';
-import { lineColorOf } from '../line-colors.ts';
-import type { LineColor } from '../line-colors.ts';
-import { KanteJourney } from '../engine-journey.ts';
-import type { Journey, JourneyPart, JourneyPlatformAt, JourneyRide } from '../engine-journey.ts';
+import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
+import { lineColorOf, type LineColor } from '../line-colors.ts';
+import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide } from '../engine-journey.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
-import type { RoutedWalk, WalkEnd } from './routing.ts';
-import type { KanteFloorChange, KanteWalkDir } from '../engine.ts';
 
 // ---------------------------------------------------------------- lines
 

@@ -69,22 +69,17 @@ interface SolidOpenOptions {
 }
 interface SolidModule { open(o: SolidOpenOptions): Promise<SolidView> }
 
-import type { StationRouteEndpoint, StationRouteResult, StationRouteStep, StationRouteStopRef } from './station-route.ts';
+import { StationRoute, type StationRouteEndpoint, type StationRouteResult, type StationRouteStep, type StationRouteStopRef, type StationRoutePrefs } from './station-route.ts';
 import { load, reloadNote } from './lazy.ts';
-import type { Station3DEndpoint, Station3DErrorCode, Station3DEventMap, Station3DOpenOptions, Station3DUser } from './station3d.ts';
-import type { StationRoutePrefs } from './station-route.ts';
+import { Station3D, type Station3DEndpoint, type Station3DErrorCode, type Station3DEventMap, type Station3DOpenOptions, type Station3DUser } from './station3d.ts';
 import type { SolidTrainInput } from './station3d-solid.ts';
 import type { TrainCar, TrainLayout } from './train-layout.ts';
-import { endOf, loadTrain, sectorList } from './train-formation.ts';
-import { planCoach, planNearestDoor } from './coach-plan.ts';
-import type { CoachPlan, CoachPlanContext } from './coach-plan.ts';
+import { endOf, loadTrain, sectorList, type Station3DTrain, type TrainCoach, type TrainCrowd, type TrainShown } from './train-formation.ts';
+import { planCoach, planNearestDoor, type CoachPlan, type CoachPlanContext } from './coach-plan.ts';
 import { ready, has as hasSolid, loadScript, loadSolid } from './station-solid-data.ts';
 import { isRailLayout, loadRailLayout } from './station-layout.ts';
-import { Station3D } from './station3d.ts';
 import { stationJourneyRoute } from './station-journey-route.ts';
-import { StationRoute } from './station-route.ts';
 import { KANTE } from './engine.ts';
-import type { Station3DTrain, TrainCoach, TrainCrowd, TrainShown } from './train-formation.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
 // ------------------------------------------------------------------ loading

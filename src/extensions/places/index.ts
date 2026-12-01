@@ -3,12 +3,10 @@
 //      openPlace in app/map-places.ts, which also loads the data the search uses). ----
 import { map } from '../../app/map.ts';
 import { EMPTY_FC, platformPopup } from '../../app/platforms.ts';
-import { featuresOf, loadBox, openPlace, tileLoaded } from '../../app/map-places.ts';
+import { featuresOf, loadBox, openPlace, tileLoaded, type PlaceDotProps } from '../../app/map-places.ts';
 import { overlayGroups, OVERLAY_MIN_ZOOM } from '../../app/overlays.ts';
 import { popup } from '../../app/state.ts';
-import { MAP_LAYERS } from '../../map-layers.ts';
-import type { PlaceDotProps } from '../../app/map-places.ts';
-import type { MapGroupKey } from '../../map-layers.ts';
+import { MAP_LAYERS, type MapGroupKey } from '../../map-layers.ts';
 import type { Theme } from '../../theme.ts';
 import type { ExtensionContext } from '../api.ts';
 

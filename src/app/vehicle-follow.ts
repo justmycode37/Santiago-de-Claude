@@ -15,8 +15,7 @@
 //      only zooms (it follows on at that zoom); a tap on the ride again, or "Stop", stops it. ----
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown } from './live-vehicles.ts';
-import type { LiveVehicle } from './live-vehicles.ts';
+import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown, type LiveVehicle } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
 import { goToStep, mapPadding, renderBar } from './pill.ts';
@@ -24,14 +23,12 @@ import { layoutTop } from './trip-ends.ts';
 import { pauseFollowCam } from './follow-cam.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
-import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName } from './journey-steps.ts';
-import type { LineLike } from './journey-steps.ts';
+import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName, type LineLike } from './journey-steps.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { legNow, lineKey, nearestVehicle, tripPoint } from '../vehicle-pick.ts';
-import type { LineGroup } from '../vehicle-pick.ts';
+import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../vehicle-pick.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 
 const ZOOM = 16; // close enough to see it as itself (from 15) with its line number (16)

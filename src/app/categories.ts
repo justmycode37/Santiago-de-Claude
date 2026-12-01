@@ -9,7 +9,7 @@
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { showToast, toast } from '../toast.ts';
-import { KIND, inputs, list } from './search.ts';
+import { KIND, inputs, list, type SearchIcon, type SearchResult } from './search.ts';
 import { NEAR_PHRASE, fold, searchOrigin, searchPlaces, searchPlacesOnline } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, onTap } from './search-pins.ts';
 import { closeSearch, setField } from './trip-ends.ts';
@@ -18,11 +18,9 @@ import { distKm } from '../util.ts';
 import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
 import { journey, searchState } from './state.ts';
-import { PlaceSearch } from '../places.ts';
+import { PlaceSearch, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import type { PlaceBbox } from '../places.ts';
-import type { SearchIcon, SearchResult } from './search.ts';
 
 export interface SearchCategory {
   key: string;

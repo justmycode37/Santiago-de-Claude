@@ -15,10 +15,9 @@ import { distM, ORT_DIST } from './util.ts';
 //      Only the photos' fingerprints are stored; the phone fingerprints its own camera frame with the same model
 //      (DINOv2-small) and compares. Photo similarity only breaks ties: stops without photos are not penalised.
 // A stop is shown as recognised when a sign was read, or when the photo match clearly and repeatedly favours it.
-import type { KANTE_BOARD } from './engine-departures.ts';
+import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
 import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
-import type { BoardDeparture } from './engine-departures.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
 
 // ---- what the page gives Scan (src/extensions/ar/index.ts) ----

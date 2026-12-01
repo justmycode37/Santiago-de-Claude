@@ -1,10 +1,9 @@
 import { load } from '../lazy.ts';
 import { KANTE } from '../engine.ts';
 import { routed } from '../engine-walk.ts';
-import { StationRoute } from '../station-route.ts';
+import { StationRoute, type StationRouteEndpoint, type StationRoutePrefs } from '../station-route.ts';
 import { stationJourneyRoute } from '../station-journey-route.ts';
 import type { SolidChange, SolidView } from '../station3d-solid.ts';
-import type { StationRouteEndpoint, StationRoutePrefs } from '../station-route.ts';
 import type { TrainCoach } from '../train-formation.ts';
 declare global {
   /** The view, for the console. */

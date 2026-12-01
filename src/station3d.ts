@@ -15,8 +15,7 @@ import type { INDOORLOC } from './indoorloc.ts';
 import type { SIGNLOC } from './signloc.ts';
 import type { INDOORNAV } from './indoornav.ts';
 import type { StationView } from './station-view.ts';
-import type { StationRoute } from './station-route.ts';
-import type { StationRouteEndpoint, StationRoutePrefs, StationRouteResult, StationRouteStep, StationRouteWhy } from './station-route.ts';
+import type { StationRoute, StationRouteEndpoint, StationRoutePrefs, StationRouteResult, StationRouteStep, StationRouteWhy } from './station-route.ts';
 import type { Station3DTrain } from './train-formation.ts';
 
 /** An end of the route as `open()` takes it: an endpoint of the router, which may carry the name to show for it. */

@@ -11,10 +11,8 @@
 //
 // Crowding does not take part: the occupancy forecast is one figure per class for the whole train (no open source
 // has it per coach), so it cannot tell two coaches of your class apart. The card shows it as it is.
-import { coachesAt, coachesFor, formationFor } from './train-formation.ts';
-import type { Station3DTrain, TrainCoach, TrainEngine, TrainPickMissing } from './train-formation.ts';
-import { FILLER, layoutTrain } from './train-layout.ts';
-import type { TrainLayout } from './train-layout.ts';
+import { coachesAt, coachesFor, formationFor, type Station3DTrain, type TrainCoach, type TrainEngine, type TrainPickMissing } from './train-formation.ts';
+import { FILLER, layoutTrain, type TrainLayout } from './train-layout.ts';
 import type { StationRoute, StationRouteEndpoint, StationRoutePrefs } from './station-route.ts';
 
 /** A door's middle from the end of its coach (m; from a driving end with its sloped nose, NOSE_DOOR_M), and its spot

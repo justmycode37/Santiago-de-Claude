@@ -15,8 +15,7 @@
 // - No "probably yours" on a vehicle.
 //
 // Times are seconds (Date.now() / 1000 on the phone). Boxes are arcore.ts's: [x, y, w, h], 0–1 of the picture.
-import { ARCORE } from './arcore.ts';
-import type { ArBox, ArCandidate, ArDecision, ArExpectation, ArReading, ArText } from './arcore.ts';
+import { ARCORE, type ArBox, type ArCandidate, type ArDecision, type ArExpectation, type ArReading, type ArText } from './arcore.ts';
 export type { ArBox, ArText };
 
 /** One detected vehicle in one picture. cls is kept for the box's caption only: tracking ignores it (a tram flickers between "bus" and "train"). */

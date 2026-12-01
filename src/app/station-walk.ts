@@ -3,18 +3,16 @@
 //      the 3D station view (the station-3d add-on, src/extensions/station-3d/) opens on the same plan. Core: the 2D
 //      walk needs it whether the add-on is installed or not. ----
 import { userLngLat } from './location.ts';
-import { stopName, stopUic } from './journey-steps.ts';
+import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './time-picker.ts';
 import { distKm } from '../util.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import { Station3D } from '../station3d.ts';
+import { Station3D, type Station3DEndpoint } from '../station3d.ts';
 import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { StationRouteStopRef } from '../station-route.ts';
-import type { Station3DEndpoint } from '../station3d.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
-import type { JourneyRideStep, JourneyStep } from './journey-steps.ts';
 import type { StationWalkPlan } from './routing.ts';
 const S3_NEAR_KM = 0.5; // a station model reaches about this far around its platforms
 const s3Key = (stop: KanteStopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
