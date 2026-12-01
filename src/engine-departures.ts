@@ -5,7 +5,7 @@
 // a platform name and the direction of travel. KANTE_BOARD.load() answers with the engine's departures, each with
 // `edges`: the edges of the stop (platforms.js, by index) it leaves from, [] when the engine does not place its
 // boarding point on one. It throws when the engine is off or cannot be reached, so the card can say so.
-import { distM } from './util.ts';
+import { distM, platformKey } from './util.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
 
@@ -30,12 +30,6 @@ const FEW = 6;          // an edge with fewer departures than this on the board 
 const ONE_DOT_M = 9;    // tools/build_platforms.py draws one dot for same-named edges within 8 m (+ rounding)
 const APART_M = 25;     // edges of the same name count as separate places when every quay lies this close to one
 
-// Comparable edge name, same rule as platformKey() in index.html: "7A-D" → "7", "Kante H" → "H"
-function keyOf(p: string | null | undefined) {
-  const s = String(p || '').toUpperCase().replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '').trim();
-  const digits = /^\d+/.exec(s);
-  return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
-}
 const llOf = (q: KanteQuay): LngLat => [q.lon, q.lat];
 const nearest = <T>(list: T[], dist: (x: T) => number) => list.reduce((a, b) => (dist(b) < dist(a) ? b : a));
 
@@ -51,7 +45,7 @@ function edgesOfQuays(st: KanteBoardStop, quays: KanteQuay[]) {
   for (const q of quays) {
     // the timetable only names the stop: which edge is not known
     if (q.precision === 'station') { out.set(q.id, []); continue; }
-    const key = keyOf(q.label);
+    const key = platformKey(q.label);
     if (key && edges.some((e) => e.key === key)) {
       if (!named.has(key)) named.set(key, []);
       named.get(key)!.push(q);

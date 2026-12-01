@@ -598,7 +598,7 @@ export const SETTINGS = {
   // the journey options as the 3D station view's router wants them (station-route.ts)
   journey: (): JourneySettings => { const s = effective(); return { stepFree: s.stepFree, fewerStairs: s.fewerStairs, noEscalators: s.noEscalators, wheelchair: s.wheelchair, walkKmh: s.walkKmh }; },
   /** The five stops of the walking speed slider, slow to fast (a copy). */
-  speedPresets: SPEED_PRESETS.map((p) => ({ ...p })), // the five stops of the walking speed slider
+  speedPresets: SPEED_PRESETS.map((p) => ({ ...p })),
   /** Changes settings, saves them and tells the listeners. `by`: 'auto' when the app changes a setting by itself. */
   set: (patch: Partial<Settings>, by?: SettingsChangedBy): void => update(patch, by),
   /** `fn` is called after every change of a setting. Returns the number of listeners. */

@@ -9,6 +9,7 @@ import { loadPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime } from './journey-steps.ts';
 import { mk, serviceUnavailable } from '../dom.ts';
+import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf } from './live-vehicles.ts';
 import { popup } from './state.ts';
 import { KANTE_BOARD } from '../engine-departures.ts';
@@ -54,12 +55,7 @@ function showPlatformsIfNeeded() {
 export const PLATFORMS = new Map<string, PlatformStop>(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
 const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
 
-// Comparable platform name: "7A-D" → "7", "Kante H" → "H", "K1" → "K1", "–" → ""
-export function platformKey(p: string | number | null | undefined) {
-  const s = String(p || '').toUpperCase().replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '').trim();
-  const digits = /^\d+/.exec(s);
-  return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
-}
+export { platformKey };
 
 /** The small indexes the live canvas needs after the packed stop table has been released. */
 export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};

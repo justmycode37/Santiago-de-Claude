@@ -16,6 +16,13 @@ export function distM(a: Ll, b: Ll) {
   return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111320;
 }
 
+/** A platform's or stop edge's name as it compares: "7A-D" → "7", "Kante H" → "H", "K1" → "K1", "–" → "". */
+export function platformKey(p: string | number | null | undefined) {
+  const s = String(p || '').toUpperCase().replace(/^(GLEIS|GL\.|KANTE|QUAI|VOIE|BINARIO|STEG|PERRON)\s*/, '').trim();
+  const digits = /^\d+/.exec(s);
+  return digits ? digits[0] : s.replace(/[^0-9A-Z]/g, '');
+}
+
 /** "850 m", "1.2 km" (to 10 m, at least 10 m). */
 export const fmtDist = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`);
 
