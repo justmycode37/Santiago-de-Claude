@@ -33,9 +33,9 @@ export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
 
 /** The pages' modules. A page loads one with the marker "<!-- build: src/main.ts type="module" -->". */
-export const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
+const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
 /** Plain scripts beside the bundle, loaded with their own <script src>: translate.js runs before maplibre has downloaded. */
-export const SCRIPTS = ['src/translate.ts'];
+const SCRIPTS = ['src/translate.ts'];
 /**
  * The live vehicles' worker (src/app/live-vehicles.ts starts it): dist/lines-worker-<hash>.js, a plain script with what
  * it imports written into it; the modules know its name (__LINES_WORKER__).
@@ -50,7 +50,7 @@ const SERVICE_WORKER = 'src/sw/sw.ts';
  * MapLibre, the version installed (package.json), from the CDN. The modules import 'maplibre-gl'; the bundle names
  * its full address instead, so the page needs no import map for it (Safari has import maps only from 16.4).
  */
-export const MAPLIBRE_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/package.json'), 'utf8')) as { version: string }).version;
+const MAPLIBRE_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/package.json'), 'utf8')) as { version: string }).version;
 const MAPLIBRE_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.mjs`;
 /** Loaded by the pages from the CDN, through their import map (three.js) or by their address (maplibre): left as imports. */
 const EXTERNAL = ['three', 'three/addons/*', MAPLIBRE_URL];
@@ -68,7 +68,6 @@ const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
 
-const rel = (file: string) => path.relative(ROOT, file);
 const web = (file: string) => file.split(path.sep).join('/');
 
 /** What esbuild writes: today's syntax as it is (nothing lowered), and the text as written (no \u escapes). */
@@ -83,11 +82,7 @@ function failed(e: unknown): Error {
   return new Error(errors.map((m) => (m.location ? `${m.location.file}:${m.location.line}:${m.location.column}: ` : '') + m.text).join('\n'), { cause: e });
 }
 function buildSync<T extends esbuild.BuildOptions>(options: esbuild.SameShape<esbuild.BuildOptions, T>): esbuild.BuildResult<T> {
-  try {
-    return esbuild.buildSync(options);
-  } catch (e) {
-    throw failed(e);
-  }
+  try { return esbuild.buildSync(options); } catch (e) { throw failed(e); }
 }
 
 /** A file of dist/ the build makes: its path under dist/ and its content. */
@@ -251,28 +246,22 @@ function slimPage(html: string): string {
 
 /** A stylesheet minified, as a release publishes it. */
 function minifyCss(css: string): string {
-  try {
-    return esbuild.transformSync(css, { ...output(true), loader: 'css' }).code.trimEnd();
-  } catch (e) {
-    throw failed(e);
-  }
+  try { return esbuild.transformSync(css, { ...output(true), loader: 'css' }).code.trimEnd(); } catch (e) { throw failed(e); }
 }
 
-/** The pages in the repository root (and the demo page). */
-export function pages(release: boolean): string[] {
-  return [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE];
-}
-
-/** Copy a file unless dist/ already has it unchanged (same size, not older). */
+/**
+ * Copy a file unless dist/ already has it unchanged (same size, not older); its folder is there. Where the disk can
+ * (APFS, Btrfs), the copy is a clone that shares the file's blocks until one of them changes: no bytes are copied.
+ */
 function copy(from: string, to: string): void {
   const a = fs.statSync(from);
   const b = fs.statSync(to, { throwIfNoEntry: false });
   if (b && b.size === a.size && b.mtimeMs >= a.mtimeMs) return;
-  fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.copyFileSync(from, to);
+  fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
 }
 
 function copyDir(from: string, to: string): void {
+  fs.mkdirSync(to, { recursive: true });
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
     const a = path.join(from, entry.name), b = path.join(to, entry.name);
     if (entry.isDirectory()) copyDir(a, b);
@@ -280,19 +269,16 @@ function copyDir(from: string, to: string): void {
   }
 }
 
-/** The stylesheets and scripts in the repository root that are served as they are. */
-export function rootFiles(release: boolean): string[] {
-  return fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)));
-}
-
+/** The files served as they are: the stylesheets, scripts and manifest in the repository root, STATIC_DIRS and DEMO. */
 export function copyStatic(release: boolean): void {
-  for (const f of rootFiles(release)) {
+  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)))) {
     // a release minifies the stylesheets; the data scripts stay as they are (minified, they are only a few percent
     // smaller once zipped)
     if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(fs.readFileSync(path.join(ROOT, f), 'utf8')) + '\n');
     else copy(path.join(ROOT, f), path.join(DIST, f));
   }
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
+  fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
 }
 
@@ -309,7 +295,8 @@ function makeScripts(release: boolean): Made[] {
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
   return [...bundle(release, built, lines.file, ghosts.file), ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
-    ...pages(release).map((p) => buildPage(release, p, built))];
+    // the pages in the repository root, and the demo page
+    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built))];
 }
 
 /** Writes what makeScripts() made, and removes the files of the build before that are not among them. */
