@@ -85,7 +85,11 @@ export interface StationWalkPlan {
 
 const routeCache = new Map<string, Promise<unknown>>();
 function getJSON<T>(url: string) {
-  if (!routeCache.has(url)) routeCache.set(url, fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  if (!routeCache.has(url)) {
+    // (walks asked again from where you are add one each: the oldest goes, so a long walk does not pile them up)
+    if (routeCache.size >= 100) routeCache.delete(routeCache.keys().next().value!);
+    routeCache.set(url, fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  }
   return routeCache.get(url) as Promise<T | null>;
 }
 export const lengthKm = (cs: LngLat[]) => cs.reduce((sum, c, i) => (i ? sum + distKm(cs[i - 1], c) : 0), 0);
