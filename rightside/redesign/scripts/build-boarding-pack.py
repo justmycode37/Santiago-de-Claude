@@ -36,5 +36,5 @@ pack = dict(schemaVersion=1, id='bern-atlas-boarding', version=now.strftime('%Y%
             sourceSHA256=hashlib.sha256(source.read_bytes()).hexdigest(),
             coverage=[7.40,46.925,7.49,46.975], boardingPoints=records)
 target = root / 'apps/ios/RightSide/Resources/TransportPacks/bern-boarding.json'
-target.write_text(json.dumps(pack, ensure_ascii=False, indent=2)+'\n')
+target.write_text(json.dumps(pack, ensure_ascii=False, separators=(',', ':'))+'\n')
 print(f'{len(records)} official boarding points; 0 surveyed pedestrian areas; {target.stat().st_size} bytes')
