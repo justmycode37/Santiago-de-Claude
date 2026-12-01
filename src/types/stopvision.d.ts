@@ -18,15 +18,13 @@ type StopImagesPhoto = [src: StopImagesSource, prov: StopImagesProvenance, edge:
   ref: string, credit: string, licence: string, fingerprint: string];
 /** The timetable of one edge (null = the stop as a whole): line numbers separated by spaces, destinations by '|'. */
 type StopImagesLines = [edge: number | null, lines: string, dests: string];
-/** A tile file, stop-images/t/<lat>_<lon>.js: photos (s) and lines (d) by UIC number. */
+/** A tile (one line of a pack file, stop-images/p/<pack>.js): photos (s) and lines (d) by UIC number. */
 interface StopImagesTile {
   s?: Record<string, StopImagesPhoto[]>;
   d?: Record<string, StopImagesLines[]>;
 }
-/** Database format 1: photos only. */
-type StopImagesTileV1 = Record<string, StopImagesPhoto[]>;
-/** Every tile file is one call of this; src/stopvision.ts defines it. */
-declare var STOP_IMAGES_TILE: (key: string, data: StopImagesTile | StopImagesTileV1) => void;
+/** Every tile of a pack file is one call of this; src/stopvision.ts defines it. */
+declare var STOP_IMAGES_TILE: (key: string, data: StopImagesTile) => void;
 
 /** stop-images/index.js. */
 interface StopImagesIndex {
@@ -38,6 +36,8 @@ interface StopImagesIndex {
   tile: number;
   /** Tile "<lat / tile>_<lon / tile>" (rounded down) → number of stops with photos in it (0: timetable lines only). */
   tiles: Record<string, number>;
+  /** The pack files, "<level>_<lat key >> level>_<lon key >> level>": each holds the tiles of its 2^level × 2^level block. */
+  packs: string[];
   /** The image model the fingerprints were made with, on huggingface.co. */
   model: { repo: string; rev: string; file: string; input: number; mean: number[]; std: number[]; desc: string };
   /** 768 model values → k fingerprint values. Base64: mean = 768 float32, w = 768 × k int8, scale = k float32. */

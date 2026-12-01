@@ -1,1 +1,0 @@
-STOP_IMAGES_TILE("2365_399",{"s":{},"d":{"8502367":[[null,"613","Zofingen, Bahnhof|Schöftland, Bahnhof|Bottenwil, Vorstatt"]],"8502583":[[null,"613","Zofingen, Bahnhof|Schöftland, Bahnhof|Bottenwil, Vorstatt"]]}});

@@ -205,6 +205,8 @@ export interface StopVisionTile {
   d: Record<string, StopImagesLines[]>;
   refs: Map<string, StopVisionPhoto[]>;
   at: number;
+  /** Still loading: the pack file it comes in. */
+  pack?: string;
 }
 /** What bench() measured (scan-bench.html). Times in ms. */
 export interface StopVisionBenchResult {
@@ -1056,10 +1058,18 @@ async function departures(c: StopVisionCandidate) {
 // Database format 2 (tools/build_stop_images.py): 0.02° tiles with, per stop, its reference photos
 // [src, prov, edge, heading, ref, credit, licence, fingerprint] and its timetable lines per edge [edge, lines, dests].
 // Fingerprints are 128 int8 values: DINOv2 [CLS, mean patch] (768), centred and projected with index.pca.
-let index: StopImagesIndex | null = null;
+// Neighbouring tiles come together in pack files (stop-images/p/<level>_<lat key >> level>_<lon key >> level>.js).
+let index: StopImagesIndex | null = null, packs = new Set<string>();
 function loadIndex() {
-  if (window.STOP_IMAGES_INDEX) return Promise.resolve(index = window.STOP_IMAGES_INDEX);
-  return loadScript('stop-images/index.js').then(() => (index = window.STOP_IMAGES_INDEX || null)).catch(() => null);
+  const got = () => { index = window.STOP_IMAGES_INDEX || null; packs = new Set(index?.packs); return index; };
+  if (window.STOP_IMAGES_INDEX) return Promise.resolve(got());
+  return loadScript('stop-images/index.js').then(got).catch(() => null);
+}
+/** The pack file that holds a tile. */
+function packOf(key: string) {
+  const [a, b] = key.split('_').map(Number);
+  for (let l = 0; l <= 8; l++) if (packs.has(`${l}_${a >> l}_${b >> l}`)) return `${l}_${a >> l}_${b >> l}`;
+  return null;
 }
 
 function b64bytes(b64: string) {
@@ -1086,9 +1096,8 @@ function refLinks(ref: string): { thumb: string | null; page: string } {
   return { thumb: rest, page: rest };
 }
 
-const tileBytes = new Map<string, number>(); // key → size of its script (diagnostics)
-window.STOP_IMAGES_TILE = (key, data) => {
-  const t = (data.s || data.d ? data : { s: data, d: {} }) as StopImagesTile;
+const tileBytes = new Map<string, number>(); // pack → size of its script (diagnostics)
+window.STOP_IMAGES_TILE = (key, t) => {
   tiles.set(key, { s: t.s || {}, d: t.d || {}, refs: new Map(), at: Date.now() });
 };
 
@@ -1106,20 +1115,26 @@ async function loadTilesAround(ll: LngLat) {
       if (!Object.prototype.hasOwnProperty.call(index!.tiles, key)) continue; // 0 photos can still mean lines
       want.add(key);
       if (tiles.has(key)) { tiles.get(key)!.at = Date.now(); continue; }
-      tiles.set(key, { s: {}, d: {}, refs: new Map(), at: Date.now() }); // loading
-      const src = `stop-images/t/${key}.js`;
+      const pack = packOf(key);
+      if (!pack) continue;
+      // loading: one request per pack, however many of its tiles are wanted
+      const loading = [...tiles.values()].some((t) => t.pack === pack);
+      tiles.set(key, { s: {}, d: {}, refs: new Map(), at: Date.now(), pack });
+      if (loading) continue;
+      const src = `stop-images/p/${pack}.js`;
       loadScript(src).then(() => {
         const s = [...document.querySelectorAll('script')].find((e) => e.src.endsWith(src));
         if (s) s.remove(); // the data is in memory now
         const entry = performance.getEntriesByName(new URL(src, location.href).href).pop() as PerformanceResourceTiming | undefined;
-        if (entry) tileBytes.set(key, entry.transferSize || entry.encodedBodySize || 0);
-      }).catch(() => tiles.delete(key));
+        if (entry) tileBytes.set(pack, entry.transferSize || entry.encodedBodySize || 0);
+        for (const [k, t] of tiles) if (t.pack === pack) tiles.delete(k); // not in it after all
+      }).catch(() => { for (const [k, t] of tiles) if (t.pack === pack) tiles.delete(k); });
     }
   }
   // keep memory bounded: forget the tiles you walked away from
   if (tiles.size > 24) {
     [...tiles].filter(([k]) => !want.has(k)).sort((a, b) => a[1].at - b[1].at)
-      .slice(0, tiles.size - 24).forEach(([k]) => { tiles.delete(k); tileBytes.delete(k); });
+      .slice(0, tiles.size - 24).forEach(([k]) => tiles.delete(k));
   }
 }
 
