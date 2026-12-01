@@ -10,11 +10,9 @@ import { SLOTS } from '../extensions/slots.ts';
 import { noteFix, startHeading } from './heading.ts';
 import { GpsFilter } from '../gps-filter.ts';
 
-/**
- * A position as onPosition() (location.ts) takes it: the browser's GeolocationPosition, or the made-up one at
- * the end of a path walked in the developer options (walk-pace.ts), which says `simulated`.
- */
-export interface PositionFix {
+/** A position as onPosition() (location.ts) takes it: the browser's GeolocationPosition, or the made-up one at
+ *  the end of a path walked in the developer options (walk-pace.ts), which says `simulated`. */
+interface PositionFix {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: number | null; heading?: number | null };
   /** When it was taken (ms). */
   timestamp: number;
@@ -33,7 +31,7 @@ export let userAccuracy = 0;
 let lastFixAt = 0;
 const filter = new GpsFilter();
 /** The newest fix as the phone gave it (where, when taken in ms, how accurate in m), left out or not: for telling
- *  which vehicle you are on (ride-switch.ts), which goes by the fixes themselves. */
+ *  which vehicle you are on (pill.ts checkRide()), which goes by the fixes themselves. */
 let raw: { ll: LngLat; t: number; acc: number } | null = null;
 export const rawFix = () => raw;
 /** The fix behind where you are now (userLngLat), as the phone gave it: what tracking decides by where it must not
@@ -49,7 +47,7 @@ export const fixTime = () => lastFixAt;
 // phone says it is (a steadied position can look surer than the fixes it comes from)
 export const gpsOn = () => !!userLngLat && fixAge() < 90000 && (taken ? taken.acc : userAccuracy) < 400;
 /** The fixes of the last two and a half minutes, oldest first (where, when taken in ms, how accurate in m): "I'm on
- *  board" (onboard.ts) tells from them which vehicle moves with you, the moment it is asked. */
+ *  board" (sheet-content.ts) tells from them which vehicle moves with you, the moment it is asked. */
 let fixLog: { ll: LngLat; t: number; acc: number; hd?: number | null; v?: number | null }[] = [];
 export const recentFixList = () => fixLog.slice();
 
@@ -129,7 +127,6 @@ export function onPositionError(err: GeolocationPositionError) {
   showToast(msg, 6000);
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   map.on('zoom', updateAccuracy);
   startHeading(dotEl, () => (userMarker._map ? userMarker.getLngLat().toArray() as LngLat : null)); // the beam of which way you face

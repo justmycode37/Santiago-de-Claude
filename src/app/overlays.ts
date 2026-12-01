@@ -10,19 +10,17 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import { SLOTS } from '../extensions/slots.ts';
-import { MAP_LAYERS } from '../map-layers.ts';
-import type { MapGroupKey } from '../map-layers.ts';
-import type { MapOverlay } from '../extensions/slots.ts';
+import { SLOTS, type MapOverlay } from '../extensions/slots.ts';
+import { MAP_LAYERS, type MapGroupKey } from '../map-layers.ts';
 
 /** The zoom from which the overlays show (events and places alike). */
 export const OVERLAY_MIN_ZOOM = 12.5;
 const ON_KEY = 'eventsOn'; // (its name from when the button was the events' own)
 /** The button is on (whether or not anything is drawn now). */
-export let overlaysOn = false;
+let overlaysOn = false;
 
 /** The groups the add-ons that are on can draw (map-layers.ts GROUPS keys). */
-export function overlayGroupsAvailable(): MapGroupKey[] {
+function overlayGroupsAvailable(): MapGroupKey[] {
   return [...new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups))];
 }
 /** The groups to draw now: none while the button is off or a journey is on; else those switched on in Settings. */
@@ -35,7 +33,7 @@ export function overlayGroups(): MapGroupKey[] {
 export function refreshOverlays(): void {
   SLOTS.render('map.overlays', (o) => o.update());
 }
-export function setOverlaysOn(on: boolean): void {
+function setOverlaysOn(on: boolean): void {
   overlaysOn = on;
   try { if (on) localStorage.setItem(ON_KEY, '1'); else localStorage.removeItem(ON_KEY); } catch { /* this visit only */ }
   eventsBtn.setAttribute('aria-pressed', String(on));
@@ -63,7 +61,6 @@ function syncButton() {
   layoutMenu();
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   syncButton();
   eventsBtn.addEventListener('click', () => {

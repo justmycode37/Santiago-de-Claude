@@ -12,10 +12,10 @@
 // where the next one says. Pure: tools/test_gps_filter.mts tests it.
 
 /** A fix as the filter takes it: where, how accurate (m), when taken (ms), and the speed the phone gives (m/s), if any. */
-export interface GpsFixIn { ll: LngLat; acc: number; t: number; speed?: number | null }
+interface GpsFixIn { ll: LngLat; acc: number; t: number; speed?: number | null }
 /** What the filter makes of it: where you are, how sure (m), as of when; taken: this fix counted (false: left out);
  *  raw: it is the fix as it came. */
-export interface GpsEstimate { ll: LngLat; acc: number; t: number; taken: boolean; raw: boolean }
+interface GpsEstimate { ll: LngLat; acc: number; t: number; taken: boolean; raw: boolean }
 
 export const GPS_FILTER = {
   /** As precise as this (m), a fix is taken as it is. */

@@ -4,10 +4,8 @@
 
 /** How a stop is served: train, tram / metro, bus, ship, cable car. */
 type PlatformModeCode = 't' | 'm' | 'b' | 's' | 'c';
-/**
- * One platform or stop edge: longitude and latitude × 100 000, its name ("7", "H"; '' when it has none), the
- * compass direction vehicles stop in, and the floor when it is not at street level. Trailing values may be missing.
- */
+/** One platform or stop edge: longitude and latitude × 100 000, its name ("7", "H"; '' when it has none), the
+ *  compass direction vehicles stop in, and the floor when it is not at street level. Trailing values may be missing. */
 type PlatformDataEdge = [lonE5: number, latE5: number, ref?: string, bearing?: number | null, level?: number | null];
 /** A stop: its name, how it is served, its edges. */
 type PlatformDataStop = [name: string, mode: PlatformModeCode, edges: PlatformDataEdge[]];
@@ -22,7 +20,7 @@ interface PlatformData {
 /** Loaded on demand; src/app/platforms.ts deletes it again once it has indexed it. */
 declare var PLATFORM_DATA: PlatformData | undefined;
 
-// ---- bern-events.js, swiss-workshops.js, community-programmes.js: community events (src/extensions/events/events.ts joins them; the events add-on runs them) ----
+// ---- bern-events.js, swiss-workshops.js, community-programmes.js: community events (src/extensions/events/index.ts joins them; the events add-on runs them) ----
 
 /** Events of Bern-area calendars, one listing per date. */
 declare var BERN_EVENTS: EventListing[] | undefined;
@@ -82,10 +80,8 @@ interface MapPlaces {
   cats: import('../map-layers.ts').PlaceClass[];
   items: MapPlaceRow[];
 }
-/**
- * A tile of map-places/: its file name ('4-123-750' → map-places/4-123-750.json, a MapPlaceTileFile), its box and how
- * many places it has.
- */
+/** A tile of map-places/: its file name ('4-123-750' → map-places/4-123-750.json, a MapPlaceTileFile), its box and how
+ *  many places it has. */
 type MapPlaceTile = [key: string, west: number, south: number, east: number, north: number, count: number];
 /** map-places/index.json: the tables every tile's rows refer to, and the tiles. */
 interface MapPlacesIndex {

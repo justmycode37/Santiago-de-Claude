@@ -2,10 +2,18 @@
 // how an add-on's files besides its code are downloaded and attached. main.ts starts it once the page's own parts
 // have started, so the add-ons find every extension point ready.
 import { createHost, STORE_KEY } from './host.ts';
-import { CATALOG } from './catalog.ts';
+import { manifest as station3d } from './station-3d/manifest.ts';
+import { manifest as ar } from './ar/manifest.ts';
+import { manifest as events } from './events/manifest.ts';
+import { manifest as places } from './places/manifest.ts';
+import { manifest as fares } from './fares/manifest.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import type { ExtensionManifest } from './api.ts';
+
+// The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
+// src/extensions/ with its manifest.ts and index.ts (docs/extensions.md), and one line here.
+const CATALOG: readonly ExtensionManifest[] = [station3d, ar, events, places, fares];
 
 const at = (file: string) => new URL(file, document.baseURI).href;
 
@@ -67,7 +75,7 @@ export const EXTENSIONS = createHost({
 });
 
 /** Opens Settings › Add-ons (the menu's button, an add-on's link while it is not on). */
-export const openAddons = (): void => { location.hash = 'settings/addons'; };
+const openAddons = (): void => { location.hash = 'settings/addons'; };
 
 // A page address an add-on answers (#event/…) while that add-on is not on: say so, and offer it. The address is kept:
 // once that add-on is on (Get, or switched on), the page goes on to it.

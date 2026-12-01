@@ -9,19 +9,18 @@
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { showToast, toast } from '../toast.ts';
-import { KIND, inputs, list } from './search.ts';
+import { KIND, inputs, list, type SearchIcon, type SearchResult } from './search.ts';
 import { NEAR_PHRASE, fold, searchOrigin, searchPlaces, searchPlacesOnline } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, onTap } from './search-pins.ts';
 import { closeSearch, setField } from './trip-ends.ts';
 import { loadPlaces } from './map-places.ts';
-import { distKm, endJourney } from './routing.ts';
+import { distKm } from '../util.ts';
+import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
 import { journey, searchState } from './state.ts';
-import { PlaceSearch } from '../places.ts';
+import { PlaceSearch, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import type { PlaceBbox } from '../places.ts';
-import type { SearchIcon, SearchResult } from './search.ts';
 
 export interface SearchCategory {
   key: string;
@@ -176,7 +175,7 @@ export function exitCategory() {
 }
 /** How good a place is, for ranking a category: Google's stars weighed by how many rated (a 5.0 from 3 people is not
  *  better than a 4.6 from 900), else how well known it is on OpenStreetMap; being near counts a little. */
-export function placeScore(p: { rating?: number | null; ratingCount?: number; score?: number }, km: number, inView: boolean) {
+function placeScore(p: { rating?: number | null; ratingCount?: number; score?: number }, km: number, inView: boolean) {
   const n = p.ratingCount || 0;
   const quality = p.rating ? ((p.rating * n + 3.8 * 15) / (n + 15)) * 2 + Math.log10(n + 1) * 0.6 : (p.score || 0);
   return quality - km * (p.rating ? 0.25 : 0.6) - (inView ? 0 : 3);
@@ -220,6 +219,3 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   places = rank();
   mod.updateResults(shown, places); // the card opened meanwhile stays open
 }
-
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
-export function start() { /* nothing: the place sheet keeps a category's places on the map */ }

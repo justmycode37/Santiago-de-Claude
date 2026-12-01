@@ -1,5 +1,5 @@
 // What the tilted map draws of train stations (app/ghost-layer.ts, docs/map-terrain.md), and where road tunnels
-// begin and end (app/tunnel-icons.ts).
+// begin and end (app/xray.ts).
 //
 // A station's outside comes first: each station building as a glass volume, its faces lit by where they face, with a
 // crisp line round its top and its foot, its corners, and the ridges of a real roof. Inside, quieter: each floor above
@@ -507,7 +507,7 @@ export function floorShapes(rings: XY[][]): { ring: XY[]; hole: boolean }[] {
 }
 
 /** The rings (in grid coordinates) where `g` crosses `level`; the grid's border must be below it. */
-export function contours(g: Float32Array, nx: number, ny: number, level: number): XY[][] {
+function contours(g: Float32Array, nx: number, ny: number, level: number): XY[][] {
   const v = (i: number, j: number) => g[j * nx + i];
   // a crossing on the edge from node (i, j) to the next node along x (h) or y (v), keyed by the edge
   const point = new Map<string, XY>();

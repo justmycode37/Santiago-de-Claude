@@ -1,9 +1,10 @@
-// The listings the community events are made from: the event data files (data.d.ts) and src/extensions/events/events.ts's own.
+// The listings the community events are made from: the event data files (data.d.ts) and src/extensions/events/index.ts's own.
 
-/** A community event or programme as its organizer lists it (events.ts and the data files in data.d.ts). */
+/** A community event or programme as its organizer lists it (the events add-on and the data files in data.d.ts). */
 interface EventListing {
   id: string;
-  cat: import('../extensions/events/events.ts').EventCategory;
+  /** Its kind, which gives it its colour, glyph and name. */
+  cat: 'language' | 'food' | 'legal' | 'jobs' | 'workshop' | 'community' | 'sport' | 'kids' | 'health';
   title: string;
   coordinates: LngLat;
   city: string;
@@ -40,4 +41,3 @@ interface EventSession {
 }
 /** An event with its dates (swiss-workshops.js): each session, with the rest of the series, is one EventListing. */
 type EventSeries = Omit<EventListing, keyof EventSession> & { sessions: EventSession[] };
-

@@ -1,33 +1,30 @@
 // ---------- Live tracking: where you and your vehicle are on the trip ----------
 // Swiss operators publish no open live vehicle positions, so a vehicle is placed from its live (real-time)
 // stop times; you are followed by GPS, snapped onto the trip's line. Without GPS, the live times place you.
-import { developerMode } from '../dev-mode.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, splitLine, stopName } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, splitLine, stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
-import { distKm, lengthKm } from './routing.ts';
+import { developerMode } from '../dom.ts';
+import { distKm } from '../util.ts';
+import { lengthKm } from './routing.ts';
 import { journey, searchState, tracking } from './state.ts';
 import { noteFix } from './walk-reroute.ts';
-import { KANTE_LIVE } from '../live.ts';
+import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
-import type { KanteAdvancedPosition } from '../live.ts';
-import type { JourneyRideStep, JourneyStep } from './journey-steps.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 
 // ---------------------------------------------------------------- your place on the trip
 
-/**
- * A place on the trip: the step (its index in journeySteps) and how many km into that step's line. walkedKmIn: how
- * far of it is drawn as walked, when that is less (on a walk's guessed stretch: snapToTrip()).
- */
-export interface TripPlace { i: number; kmIn: number; walkedKmIn?: number }
+/** A place on the trip: the step (its index in journeySteps) and how many km into that step's line. walkedKmIn: how
+ *  far of it is drawn as walked, when that is less (on a walk's guessed stretch: snapToTrip()). */
+interface TripPlace { i: number; kmIn: number; walkedKmIn?: number }
 /** Where the live timetable says you are (timeProgress()). ended: the last timed step is over. */
 export interface TimedPlace extends TripPlace { ended?: boolean }
 /** A GPS position snapped onto the trip (snapToTrip()). */
@@ -63,7 +60,7 @@ export interface TrackState extends TripSnap {
   arrived?: boolean;
 }
 /** The trip's steps laid end to end (tripLayout()): each step's length and where it starts, in km. */
-export interface TripLayout {
+interface TripLayout {
   /** The geoVersion and the steps it was measured for. */
   v: number;
   steps: JourneyStep[];
@@ -72,27 +69,26 @@ export interface TripLayout {
   total: number;
 }
 /** The closest point of a segment to a position (projectSeg()): metres away, and 0…1 along the segment. */
-export interface SegProjection { d: number; t: number }
+interface SegProjection { d: number; t: number }
 // ---------------------------------------------------------------- the vehicle of a ride
 
 /** Where a ride's vehicle is along the ride's line: at a stop (its name), or between two. */
-export interface VehiclePlace {
+interface VehiclePlace {
   km: number;
   at?: string | null;
   from?: string | null;
   to?: string | null;
 }
 /** …placed by the Kante engine: its position moved on to `tNow` (the engine's clock, unix seconds), and the trip it is of. */
-export interface EngineVehiclePlace extends VehiclePlace { engine: KanteAdvancedPosition; tNow: number; trip: KanteTrip }
+interface EngineVehiclePlace extends VehiclePlace { engine: KanteAdvancedPosition; tNow: number; trip: KanteTrip }
 /** …placed from the ride's live stop times. */
-export interface TimedVehiclePlace extends VehiclePlace { engine?: undefined; tNow?: undefined; trip?: undefined }
+interface TimedVehiclePlace extends VehiclePlace { engine?: undefined; tNow?: undefined; trip?: undefined }
 /** vehicleState() */
-export type VehicleState = EngineVehiclePlace | TimedVehiclePlace;
-
+type VehicleState = EngineVehiclePlace | TimedVehiclePlace;
 
 // A step's line in travel order (a change without a walk is just the platform); a walk rerouted from where you were
 // begins with the part already walked (walkedPoints() of it)
-export function stepLine(st: JourneyStep): LngLat[] {
+function stepLine(st: JourneyStep): LngLat[] {
   if (st._lv === tracking.geoVersion) return st._line!;
   let cs = st.type === 'ride' ? st.path : [...(st.walked || []).flatMap((pc) => pc.coords), ...(st.lines || []).flat()];
   if (!cs.length && st.type === 'change') cs = st.points.filter(Boolean).slice(-1) as LngLat[];
@@ -127,6 +123,10 @@ function cumKm(cs: LngLat[]) {
   for (let k = 1; k < cs.length; k++) out.push(out[k - 1] + distKm(cs[k - 1], cs[k]));
   return out;
 }
+// A line's cumulative lengths, kept per line array (a line is a new array whenever it changes): every GPS fix snaps
+// onto every step's line
+const cumOf = new WeakMap<LngLat[], number[]>();
+const lineCum = (cs: LngLat[]) => { let cum = cumOf.get(cs); if (!cum) cumOf.set(cs, cum = cumKm(cs)); return cum; };
 // Closest point to p on the segment a→b (flat approximation, fine over a few km) → { d: metres, t: 0…1 }
 function projectSeg(p: LngLat, a: LngLat, b: LngLat): SegProjection {
   const kx = 111320 * Math.cos(p[1] * Math.PI / 180), ky = 110540;
@@ -253,6 +253,15 @@ function guessedKm(st: JourneyStep, cum: number[]): [number, number][] {
   });
   return out;
 }
+/** GPS coarser than this (m, as the phone gives it) is "coarse": more fixes, and longer, before it says much. */
+const POOR_ACC = 50;
+/** On coarse GPS, "Off the route" only after the first fix off it is this old (ms). */
+const OFF_POOR_MS = 8000;
+/** How much the metres off the line count in the snap within reach: all of them on precise GPS, less as it gets
+ *  coarser (down to 0.3 at 100 m), so that keeping on along the trip decides where a coarse fix puts you. */
+const offWeight = (acc: number) => Math.min(1, Math.max(0.3, 30 / Math.max(1, acc)));
+/** Where you can have got to since the last fix: km into the trip. */
+interface Reach { lo: number; hi: number }
 // Snap a GPS position onto the trip. Ties go to the earlier step (waiting at the stop, not yet riding);
 // going backwards and boarding before the vehicle has left are penalised, so loops and parallel lines stay right.
 // On a walk's guessed stretch (guessedKm()) you are where you are, as on any line (how far you are from it, where along
@@ -263,15 +272,6 @@ function guessedKm(st: JourneyStep, cum: number[]): [number, number][] {
 export function snapToTrip(p: LngLat, ref: number, now: number, reach?: Reach | null): TripSnap | null {
   return snapBoth(p, ref, now, reach).best;
 }
-/** GPS coarser than this (m, as the phone gives it) is "coarse": more fixes, and longer, before it says much. */
-export const POOR_ACC = 50;
-/** On coarse GPS, "Off the route" only after the first fix off it is this old (ms). */
-export const OFF_POOR_MS = 8000;
-/** How much the metres off the line count in the snap within reach: all of them on precise GPS, less as it gets
- *  coarser (down to 0.3 at 100 m), so that keeping on along the trip decides where a coarse fix puts you. */
-export const offWeight = (acc: number) => Math.min(1, Math.max(0.3, 30 / Math.max(1, acc)));
-/** Where you can have got to since the last fix: km into the trip. */
-export interface Reach { lo: number; hi: number }
 // The snap within `reach` (best), and the best anywhere on the trip (free): a place outside reach is not taken from one
 // fix (it costs a kilometre and more), however near the line it is.
 // dw: how much the metres off the line count in the snap within reach (offWeight()); the free one counts them all
@@ -295,7 +295,7 @@ function snapBoth(p: LngLat, ref: number, now: number, reach?: Reach | null, dw 
       if (!reachOnly && (!free || near < free.cost)) free = snap(near);
     };
     if (cs.length === 1) { consider(distKm(p, cs[0]) * 1000, 0); return; }
-    const cum = cumKm(cs), guesses = guessedKm(st, cum), k0 = cum[walkedPoints(st)] || 0; // (where the way on begins)
+    const cum = lineCum(cs), guesses = guessedKm(st, cum), k0 = cum[walkedPoints(st)] || 0; // (where the way on begins)
     const nearEnd = distKm(p, cs[cs.length - 1]) < 0.025; // within 25 m of the walk's end: drawn as walked up to you
     // (a rerouted walk: only onto the way from where it was rerouted, not back onto the part already walked)
     for (let j = walkedPoints(st); j < cs.length - 1; j++) {
@@ -331,12 +331,10 @@ function topSpeed(st: JourneyStep) {
  *  measured further on) after `measured`. Nothing measured (trains and buses run late without the live data saying
  *  so yet): while you are at its stop, never (you are waiting for it, and see it come or go); on the way there, after
  *  `forecast` when the engine has a forecast for it, `timetable` when it has only the timetable (rideGone()). */
-export const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
-/**
- * Has a ride left where you board it, by the live data? 'measured': its departure there was measured, or the vehicle
- * was measured at a stop after it; 'unconfirmed': nothing measured says so (its time may simply have passed: a late
- * train the live data does not know is late yet).
- */
+const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 };
+/** Has a ride left where you board it, by the live data? 'measured': its departure there was measured, or the vehicle
+ *  was measured at a stop after it; 'unconfirmed': nothing measured says so (its time may simply have passed: a late
+ *  train the live data does not know is late yet). */
 export function rideGone(s: JourneyRide): 'measured' | 'unconfirmed' {
   const trip = rideTrip(s, 0, true), seq = s.legs[0] && s.legs[0].from.seq;
   const info = trip && KANTE_LIVE.liveInfoOf(trip);
@@ -384,7 +382,7 @@ export function boarded(t: TrackState, now: number): boolean {
   return st?.type === 'ride' && !t.off && !t.missed && !t.arrived && t.kmIn >= BOARDED_KM && st.t0 != null && now >= st.t0;
 }
 /** No fix for this long (ms) on board (a tunnel, GPS lost in the train): your place follows the vehicle meanwhile. */
-export const RIDE_STALE_MS = 15000;
+const RIDE_STALE_MS = 15000;
 // Where you are on board: where the last fix put you, or once that is RIDE_STALE_MS old, where the vehicle is by its
 // live times when that is further on (no further than the ride's end). Only shown (the bar, the live line, the dot),
 // never taken as where GPS put you: it cannot tell boarding, getting off or arrival.
@@ -400,11 +398,9 @@ function ridingPlace(t: TrackState, now: number): TripPlace {
   rodeTo = { t, kmIn: km };
   return km > t.kmIn ? { i: t.i, kmIn: km } : t;
 }
-/**
- * Where you are on the trip, for the follow camera (follow-cam.ts): on a ride or not, and which way the trip's line
- * goes there (deg; looking 25 m on, so a bend of the path or track does not swing it), null when GPS does not put you
- * on a known stretch of it (off the route, on a walk's guessed stretch, arrived, the last metres of a step).
- */
+/** Where you are on the trip, for the follow camera (follow-cam.ts): on a ride or not, and which way the trip's line
+ *  goes there (deg; looking 25 m on, so a bend of the path or track does not swing it), null when GPS does not put you
+ *  on a known stretch of it (off the route, on a walk's guessed stretch, arrived, the last metres of a step). */
 let hereFor: { t: TrackState; v: number; here: { onRide: boolean; bearing: number | null } } | null = null;
 export function tripHere(): { onRide: boolean; bearing: number | null } | null {
   const t = tracking.track;
@@ -568,7 +564,7 @@ vehEl.setAttribute('role', 'img');
 vehEl.addEventListener('click', () => { if (vehEl.title) showToast(vehEl.title, 5000); }); // phones have no hover: a tap says how it was placed
 export const vehMarker = new maplibregl.Marker({ element: vehEl });
 // How the vehicle was placed, honestly: measured, forecast or timetable → { text, dim }
-function vehicleHonesty(st: JourneyRideStep, v: VehicleState, now: number) {
+function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
   const s = st.s, n = Math.max(0, s.legs.findIndex((_, x) => !!rideTrip(s, x, true)));
   const trip = v.trip || rideTrip(s, n, true), info = trip && KANTE_LIVE.liveInfoOf(trip);
   // the engine had this ride but has stopped answering
@@ -598,12 +594,9 @@ function shownKm(st: JourneyRideStep, km: number, now: number) {
   vehShown = { st, path: st.path, km: k, at: now };
   return k;
 }
-// km along a line, from its cumulative lengths (kept per line array: the line is a new array whenever it changes)
-const cumOf = new WeakMap<LngLat[], number[]>();
 function pointOnLine(cs: LngLat[], km: number): LngLat | null {
   if (!cs.length) return null;
-  let cum = cumOf.get(cs);
-  if (!cum) { cum = cumKm(cs); cumOf.set(cs, cum); }
+  const cum = lineCum(cs);
   if (cs.length < 2 || km <= 0) return cs[0];
   if (km >= cum[cum.length - 1]) return cs[cs.length - 1];
   let lo = 0, hi = cum.length - 1;
@@ -642,7 +635,7 @@ export function updateNowMarker() {
       vehEl.appendChild(document.createTextNode(lineLabel(j)));
       lineVars(vehEl, j);
     }
-    const how = vehicleHonesty(ride!, v, now);
+    const how = vehicleHonesty(ride!, v);
     vehEl.title = how.text;
     vehEl.setAttribute('aria-label', `${MODE_NAME[modeOf(j.category)] || 'Vehicle'} ${lineLabel(j)}${how.text ? `: ${how.text}` : ''}`);
     vehEl.classList.toggle('dim', how.dim);

@@ -3,11 +3,11 @@
 import type { Theme } from './theme.ts';
 
 /** A colour as parseColor() reads it: red, green, blue 0–255 and alpha 0–1. */
-export type Rgba = [r: number, g: number, b: number, a: number];
+type Rgba = [r: number, g: number, b: number, a: number];
 /** Hue in degrees, saturation and lightness 0–1. */
-export type Hsl = [h: number, s: number, l: number];
+type Hsl = [h: number, s: number, l: number];
 /** How the dark map style changes one colour of the light style. */
-export type HslRemap = (h: number, s: number, l: number) => Hsl;
+type HslRemap = (h: number, s: number, l: number) => Hsl;
 
 export const STYLE_URL = 'https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json';
 /** Satellite view (••• › Views): swisstopo's aerial images (SWISSIMAGE) with roads, names and labels drawn over them. */

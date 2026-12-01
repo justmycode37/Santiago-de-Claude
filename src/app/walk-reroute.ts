@@ -9,50 +9,47 @@
 // (the engine down) leaves the walk as it was. The rides after it are not planned again: the walk's end, the time to
 // spare at a change and the arrival follow the new walk's time (rerouteTimes()), and the live line says when it is
 // too late for the next ride.
-import { KANTE } from '../engine.ts';
+import { KANTE, type KanteFloorChange } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
-import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine } from './journey-steps.ts';
+import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep, type WalkedPiece } from './journey-steps.ts';
 import { fixAge, fixTime, takenFix, userAccuracy, userLngLat } from './location.ts';
 import { walkCourse } from './heading.ts';
-import { distKm, lengthKm, newWalkRev, walkGoal } from './routing.ts';
+import { distKm } from '../util.ts';
+import { lengthKm, newWalkRev, walkGoal, type RoutedWalk, type WalkEnd } from './routing.ts';
 import { queueSheet } from './sheet-content.ts';
 import { scheduleProgress } from './live-line.ts';
-import { nearestOnLine, tripLayout } from './tracking.ts';
+import { nearestOnLine, tripLayout, type TrackState, type TripSnap } from './tracking.ts';
 import { journey, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import type { JourneyChangeStep, JourneyStep, JourneyWalkStep, WalkedPiece } from './journey-steps.ts';
-import type { RoutedWalk, WalkEnd } from './routing.ts';
-import type { KanteFloorChange } from '../engine.ts';
-import type { TrackState, TripSnap } from './tracking.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
 
 /** GPS worse than this (m, the accuracy the phone gives) cannot tell a street beside the way from the way: nothing is
  *  rerouted. From COARSE_ACC on, it takes more to be sure (CONFIRM_COARSE). */
-export const MAX_ACC = 60;
-export const COARSE_ACC = 30;
+const MAX_ACC = 60;
+const COARSE_ACC = 30;
 /** How accurate GPS is for this (m): the fix's own accuracy as the phone gives it (the position is the steadied one:
  *  location.ts), never the steadied position's, which can look surer than the street it is in. */
 const gpsAcc = () => Math.max(takenFix()?.acc ?? userAccuracy, userAccuracy);
 /** Further off the walk's way than this (m) counts as off it; within clearTol() you are back on it; between the two,
  *  neither (a fix wavering about one line does not start and stop it). Below the off-route tolerance (45 m and up). */
-export const enterTol = (acc: number) => Math.max(20, acc) + 12;
-export const clearTol = (acc: number) => Math.max(15, acc);
+const enterTol = (acc: number) => Math.max(20, acc) + 12;
+const clearTol = (acc: number) => Math.max(15, acc);
 /** Fixes off the way in a row that are believed: two at least 2 s apart beyond the off-route tolerance, else three
  *  over at least 3 s that have moved 10 m (not GPS wandering under arcades while you stand); a gap of more than 10 s
  *  between two of them starts the count again. Only fixes taken later than the one before count. */
-export const CONFIRM = { farN: 2, farMs: 2000, n: 3, ms: 3000, movedM: 10, gapMs: 10000 };
+const CONFIRM = { farN: 2, farMs: 2000, n: 3, ms: 3000, movedM: 10, gapMs: 10000 };
 /** …on coarse GPS: three beyond the off-route tolerance over 5 s, else five over 8 s that have moved 25 m (or 60 % of
  *  the accuracy, if more) and kept as far from the way as the first of them (wandering GPS comes back; you, gone up
  *  another street, do not); a gap of more than 15 s starts again. */
-export const CONFIRM_COARSE = { farN: 3, farMs: 5000, n: 5, ms: 8000, movedM: 25, movedAcc: 0.6, gapMs: 15000, backM: 5 };
+const CONFIRM_COARSE = { farN: 3, farMs: 5000, n: 5, ms: 8000, movedM: 25, movedAcc: 0.6, gapMs: 15000, backM: 5 };
 /** "Off the route" is held back while a reroute is being made sure of (at most this long from the first fix off the
  *  way, by the clock), or while one is being asked for (the engine's client gives up after 8 s; at most this long all
  *  the same); never taken back once it is said (a retry later does not hide it again; a reroute taken ends it). */
-export const HOLD_MS = 15000, FLIGHT_MS = 10000;
+const HOLD_MS = 15000, FLIGHT_MS = 10000;
 /** How long before the walk is asked for again (ms): after a reroute was taken; after the engine found you on no way
  *  (sooner once you have gone 30 m on from there, 5 s on: out of a park onto a street); after it did not answer. */
-export const WAIT = { taken: 10000, refused: 20000, down: 30000, movedMs: 5000, movedM: 30 };
+const WAIT = { taken: 10000, refused: 20000, down: 30000, movedMs: 5000, movedM: 30 };
 /** Not within this (m) of the walk's end, along it or as the crow flies: there is nothing left to reroute. */
 const END_M = 30;
 
@@ -83,12 +80,10 @@ const R = {
 const isFoot = (st: JourneyStep | undefined): st is FootStep => !!st && (st.type === 'walk' || st.type === 'change');
 const walkedKm = (st: FootStep) => (st.walked || []).reduce((sum, pc) => sum + lengthKm(pc.coords), 0);
 
-/**
- * A fix followed on the trip (trackOnce() in tracking.ts, with every update; fresh: a fix not counted before), snapped
- * at s; tol: the off-route tolerance there. Watches for you leaving a walk's way and asks for the walk from where you
- * are once that is sure. Answers whether "Off the route" is to be held back for now (that is being made sure of, or
- * asked for).
- */
+/** A fix followed on the trip (trackOnce() in tracking.ts, with every update; fresh: a fix not counted before), snapped
+ *  at s; tol: the off-route tolerance there. Watches for you leaving a walk's way and asks for the walk from where you
+ *  are once that is sure. Answers whether "Off the route" is to be held back for now (that is being made sure of, or
+ *  asked for). */
 export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number): boolean {
   if (R.steps !== journey.steps) Object.assign(R, { steps: journey.steps, lastOn: null, cand: null, offSince: 0, flight: null, waitUntil: 0, waitFor: '', refusedAt: null });
   const st = journey.steps[s.i], p = userLngLat;
@@ -245,14 +240,12 @@ function cutPieces(st: FootStep, km: number): WalkedPiece[] {
   return out;
 }
 
-/**
- * The times of a rerouted walk: its seconds (the part walked at the walking pace, the engine's for the way on), its
- * minutes, and when you get to its end (eta), from the latest fix at the engine's pace for the way left; the step's
- * end, the arrival and the time to spare at a change follow (applyLiveTimes(), spareOf()); when it starts stays.
- * kmOn: how far along its lines you are (else where GPS puts you on them, if on this step). A part of it without the
- * engine's time is timed as the engine times a straight line, and marked as an estimate. A walk GPS has you past
- * already keeps when you got to its end.
- */
+/** The times of a rerouted walk: its seconds (the part walked at the walking pace, the engine's for the way on), its
+ *  minutes, and when you get to its end (eta), from the latest fix at the engine's pace for the way left; the step's
+ *  end, the arrival and the time to spare at a change follow (applyLiveTimes(), spareOf()); when it starts stays.
+ *  kmOn: how far along its lines you are (else where GPS puts you on them, if on this step). A part of it without the
+ *  engine's time is timed as the engine times a straight line, and marked as an estimate. A walk GPS has you past
+ *  already keeps when you got to its end. */
 export function rerouteTimes(st: FootStep, kmOn?: number) {
   const pace = KanteJourney.options().walkSpeed, walks = st.walks || [];
   let remS = 0, remM = 0, remKm = 0;

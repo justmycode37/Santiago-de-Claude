@@ -248,7 +248,6 @@ function match(text: string | SignLocParse, M: IndoorModel, opts: SignLocOptions
   };
 }
 
-// Feed every observation of a match into an indoor Filter
 /** Feeds every observation of a match into a filter. null: there was none. */
 function apply(filter: IndoorFilter, result: SignLocMatch, t: number) {
   let est = null;

@@ -2,16 +2,12 @@
 //      while typing (above the results, so Enter opens what is on top). What is kept and how it is ranked:
 //      search-history.ts. search-pins.ts render() calls the two render functions; choosing a result, a category or
 //      a trip calls the remember functions. ----
-import { KIND, inputs, isPlaceResult, list } from './search.ts';
+import { KIND, inputs, isPlaceResult, list, type SearchIcon, type SearchKind, type SearchOrigin, type SearchResult, type TripField } from './search.ts';
 import { loadPlaceSheet, onTap, render } from './search-pins.ts';
 import { blurSearch, choose, chooseTrip } from './trip-ends.ts';
-import { categoryForText, categoryFromHistory, enterCategory } from './categories.ts';
-import { journey, searchState } from './state.ts';
-import { clear, frequent, isOn, list as historyList, matching, recent, record, remove, samePlace } from '../search-history.ts';
-import type { SearchCategory } from './categories.ts';
-import type { HistoryEntry, HistoryFilter, HistoryPlace } from '../search-history.ts';
-import type { SearchIcon, SearchKind, SearchOrigin, SearchResult, TripField } from './search.ts';
-import type { JourneyDest } from './state.ts';
+import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
+import { journey, searchState, type JourneyDest } from './state.ts';
+import { clear, frequent, isOn, list as historyList, matching, recent, record, remove, samePlace, type HistoryEntry, type HistoryFilter, type HistoryPlace } from '../search-history.ts';
 
 const RECENT = 4, FREQUENT = 3, TYPED = 2;
 

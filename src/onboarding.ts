@@ -4,9 +4,8 @@
 // the location prompt until it is over. Settings › "Show the introduction again" opens it once more.
 // Nothing is kept here: every answer goes straight into settings.ts (SETTINGS).
 import * as maplibregl from 'maplibre-gl';
-import { SETTINGS } from './settings.ts';
+import { SETTINGS, type Settings } from './settings.ts';
 import { STYLES, STYLE_URL, makeDarkStyle } from './map-style.ts';
-import type { Settings } from './settings.ts';
 /** The access needs asked for: switches of the settings page. */
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 interface Need { key: NeedKey; color: string; title: string; note: string; icon: string }
@@ -21,16 +20,9 @@ const KEY = 'onboarding';
 const html = document.documentElement;
 const reducedMotion = () => !!((window.matchMedia as typeof matchMedia | undefined) && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-// The five stops of the walking speed slider: settings.ts exports them once the walking-speed-auto branch is in
-// (SETTINGS.speedPresets); until then this is the same list
+// The five stops of the walking speed slider (settings.ts), each with a word on what it is like
 const SPEED_NOTES = ['A careful pace, or with small children', 'A stroll', 'The pace timetables assume', 'Walking with a purpose', 'Almost a jog'];
-const SPEEDS = ((SETTINGS && SETTINGS.speedPresets) || [
-  { label: 'Slow', kmh: 3 },
-  { label: 'Relaxed', kmh: 4 },
-  { label: 'Normal', kmh: 4.7 },
-  { label: 'Brisk', kmh: 5.5 },
-  { label: 'Fast', kmh: 6.5 },
-]).map((s, i, all) => ({ label: s.label, kmh: s.kmh, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
+const SPEEDS = SETTINGS.speedPresets.map((s, i, all) => ({ label: s.label, kmh: s.kmh, note: all.length === SPEED_NOTES.length ? SPEED_NOTES[i] : '' }));
 // Access needs → the switches of the settings page (same keys, icons and colours)
 const NEEDS: Need[] = [
   { key: 'wheelchair', color: 'navy', title: 'I use a wheelchair', note: 'Step-free routes that also avoid barriers a wheelchair can’t pass.',
@@ -651,7 +643,7 @@ function build() {
 
 // The answers as the settings have them now
 function render() {
-  if (!el || !SETTINGS) return;
+  if (!el) return;
   const p = SETTINGS.prefs();
   let best = 0;
   SPEEDS.forEach((s, i) => { if (Math.abs(s.kmh - p.walkKmh) < Math.abs(SPEEDS[best].kmh - p.walkKmh)) best = i; });
@@ -778,7 +770,7 @@ function abort() {
 // ---------- Settings › "Show the introduction again" ----------
 let replay = false;
 const reset = document.getElementById('settingsReset');
-if (reset && SETTINGS) {
+if (reset) {
   const b = document.createElement('button');
   b.className = 'set-reset';
   b.id = 'settingsIntro';
@@ -789,11 +781,6 @@ if (reset && SETTINGS) {
   b.addEventListener('click', () => { replay = true; SETTINGS.close(); });
   SETTINGS.onClose(() => { if (replay) { replay = false; open(); } });
 }
-if (SETTINGS) SETTINGS.onChange(render);
+SETTINGS.onChange(render);
 
-export const ONBOARDING = { open, isOpen: (): boolean => isOpen };
-
-if (html.dataset.onboarding) {
-  if (SETTINGS) open();
-  else abort();
-}
+if (html.dataset.onboarding) open();

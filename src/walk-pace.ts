@@ -7,7 +7,7 @@
 import { SETTINGS } from './settings.ts';
 
 /** A location fix as the pace measurement takes it. */
-export interface WalkPaceFix {
+interface WalkPaceFix {
   ll: LngLat;
   /** Accuracy in metres. */
   acc: number;
@@ -16,17 +16,15 @@ export interface WalkPaceFix {
   /** When the fix was taken (ms). */
   t: number;
 }
-/**
- * A made-up position: the end of a path walked in the developer options. It has what the page reads of the
- * browser's GeolocationPosition, and `simulated` to tell the two apart.
- */
-export interface SimulatedPosition {
+/** A made-up position: the end of a path walked in the developer options. It has what the page reads of the
+ *  browser's GeolocationPosition, and `simulated` to tell the two apart. */
+interface SimulatedPosition {
   coords: { longitude: number; latitude: number; accuracy: number; speed?: undefined; heading?: undefined };
   timestamp: number;
   simulated: true;
 }
 /** What the page's script hands over (`WALK_PACE.attach`) so that a path can be drawn on the map and walked. */
-export interface WalkPaceHooks {
+interface WalkPaceHooks {
   map: maplibregl.Map;
   /** Puts you at a made-up position. */
   position(pos: SimulatedPosition): void;

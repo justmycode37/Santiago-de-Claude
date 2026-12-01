@@ -43,7 +43,7 @@ let busTrip: { liveInfo: KanteLiveInfo } | null = null;
 fake('live-engine.ts', { rideTrip: (_s: unknown, _n: number, anyState?: boolean) => (busTrip && (anyState || busTrip.liveInfo.state !== 'timetable') ? busTrip : null) });
 fake('sheet.ts', { MODE_NAME: {}, h: (_tag: string, _cls: string, ...kids: unknown[]) => kids.join(''), kBadge: (j: { name: string }) => j.name,
   kDelay: (m: number) => `+${m}`, quayOf: () => null });
-fake('live-vehicles.ts', { vehShowsTrip: () => false, fmtDist: (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.max(10, Math.round(m / 10) * 10)} m`), levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
+fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platformOf: () => '–', platformWord: () => 'Platform',
   splitPlatform: () => ({}), vehUpdate: nothing });
 fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, renderHead: nothing });
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });

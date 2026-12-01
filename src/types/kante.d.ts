@@ -115,18 +115,8 @@ type KanteLiveWord = 'observed' | 'predicted' | 'timetable';
 type KanteBasis = 'observed-stop' | 'forecast' | 'timetable';
 
 /** Where a vehicle is at `t`: standing at stop `seq`, or `frac` of the time from leaving `seq` to reaching `nextSeq`. */
-interface KantePosition {
-  state: 'before-start' | 'at' | 'between' | 'ended';
-  seq: number;
-  from: LngLat;
-  to: LngLat;
-  frac: number;
-  basis: KanteBasis;
-  t: number;
-  nextSeq?: number;
-  /** The times the position is timed by: leaving `seq` and reaching `nextSeq`; `at`: arriving at and leaving `seq`. */
-  dep?: number;
-  arr?: number;
+/** A vehicle's way between two stops, and where on it it is (positions and /api/vehicles). */
+interface KanteHopWay {
   /** `between`: the way from `from` to `to` on the rails and roads (Google encoded polyline, precision 5), from where
    *  the vehicle stands at one stop to where it stands at the next. Absent where only the straight line is known. */
   hopPath?: string;
@@ -144,6 +134,19 @@ interface KantePosition {
   motion?: [number, number, number];
   /** The hop's length on its way, metres (with `motion`). */
   hopLen?: number;
+}
+interface KantePosition extends KanteHopWay {
+  state: 'before-start' | 'at' | 'between' | 'ended';
+  seq: number;
+  from: LngLat;
+  to: LngLat;
+  frac: number;
+  basis: KanteBasis;
+  t: number;
+  nextSeq?: number;
+  /** The times the position is timed by: leaving `seq` and reaching `nextSeq`; `at`: arriving at and leaving `seq`. */
+  dep?: number;
+  arr?: number;
 }
 
 // ---- GET /api/meta
@@ -223,7 +226,7 @@ interface KanteTrip {
 }
 
 // ---- GET /api/vehicles, and the 'vehicles' events of /api/stream
-interface KanteVehicle {
+interface KanteVehicle extends KanteHopWay {
   tripId: string;
   serviceDate: string;
   line: KanteLine;
@@ -241,23 +244,6 @@ interface KanteVehicle {
   basis: KanteBasis;
   liveInfo: KanteLiveInfo;
   extra?: boolean;
-  /** `between`: the way from `from` to `to` on the rails and roads (Google encoded polyline, precision 5), from where
-   *  the vehicle stands at one stop to where it stands at the next. Absent where only the straight line is known. */
-  hopPath?: string;
-  /** Some of `hopPath` is a straight line (a stop off the map). */
-  hopStraight?: boolean;
-  /** When `hopPath` is only part of the hop's way (/api/vehicles, near the window asked about): the shares of the
-   *  whole way's length it starts and ends at. */
-  hopSpan?: [number, number];
-  /** Where the vehicle is at `t` on its track or road (`between`: as far as `motion` takes it in `frac` of the time; otherwise where it
-   *  stands at `seq`). */
-  point?: LngLat;
-  /** `between`: the direction it drives in at `point`, degrees from north. */
-  heading?: number;
-  /** How it moves on the hop: [accel, brake, cruise] (m/s², m/s², m/s), from `dep` to `arr`; absent: at an even pace. */
-  motion?: [number, number, number];
-  /** The hop's length on its way, metres (with `motion`). */
-  hopLen?: number;
   /** The hop after this one, so a page can drive the vehicle on through the stop until the next answer. */
   onward?: KanteOnward;
   /** The hop before: the way it came along into the stop it stands at (or has left), for its tail. */

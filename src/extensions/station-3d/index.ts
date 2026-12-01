@@ -5,20 +5,20 @@
 // What the map needs of the station models without 3D (the walk along the model's paths) is core: Station3D.loadData
 // and app/station-walk.ts. The view itself (three.js, the model, the indoor position) loads the first time it opens.
 import { PLATFORMS, platformKey } from '../../app/platforms.ts';
-import { stopName, stopUic } from '../../app/journey-steps.ts';
+import { stopName, stopUic, type JourneyStep } from '../../app/journey-steps.ts';
 import type { JourneyRide } from '../../engine-journey.ts';
 import { Station3D, indoor } from '../../station3d.ts';
 import { s3Plan, s3Prefs } from '../../app/station-walk.ts';
 import { kBtn, kIcon } from '../../app/sheet.ts';
-import { mk } from '../../app/live-vehicles.ts';
 import { goToStep } from '../../app/pill.ts';
 import { userLngLat } from '../../app/location.ts';
-import { distKm, routeWalk } from '../../app/routing.ts';
+import { mk } from '../../dom.ts';
+import { distKm } from '../../util.ts';
+import { routeWalk } from '../../app/routing.ts';
 import { journey, sheet } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
 import { switchRow } from '../settings-ui.ts';
 import type { ExtensionContext } from '../api.ts';
-import type { JourneyStep } from '../../app/journey-steps.ts';
 import type { StationRouteStopRef } from '../../station-route.ts';
 
 /** How long after a journey is shown its stations are got ready in the background (the map's own work first). */

@@ -11,20 +11,18 @@
 //
 // Crowding does not take part: the occupancy forecast is one figure per class for the whole train (no open source
 // has it per coach), so it cannot tell two coaches of your class apart. The card shows it as it is.
-import { coachesAt, coachesFor, formationFor } from './train-formation.ts';
-import type { Station3DTrain, TrainCoach, TrainEngine, TrainPickMissing } from './train-formation.ts';
-import { FILLER, layoutTrain } from './train-layout.ts';
-import type { TrainLayout } from './train-layout.ts';
+import { coachesAt, coachesFor, formationFor, type Station3DTrain, type TrainCoach, type TrainEngine, type TrainPickMissing } from './train-formation.ts';
+import { FILLER, layoutTrain, type TrainLayout } from './train-layout.ts';
 import type { StationRoute, StationRouteEndpoint, StationRoutePrefs } from './station-route.ts';
 
 /** A door's middle from the end of its coach (m; from a driving end with its sloped nose, NOSE_DOOR_M), and its spot
  *  on the platform from the middle of the track (m). The renderer draws the doors at the same places. */
 export const DOOR_IN_M = 2.9;
 export const NOSE_DOOR_M = 4.4;
-export const DOOR_SIDE_M = 2.6;
+const DOOR_SIDE_M = 2.6;
 
 /** A coach door: where along the platform (s), the spot on the platform in front of it, and the coach's inside. */
-export interface Door { s: number; xy: XY; inside: XY; sector: string | null }
+interface Door { s: number; xy: XY; inside: XY; sector: string | null }
 /** Where you get on or off the chosen coach, and the walk weighed there (seconds; null: not weighed). */
 export interface CoachEnd { idx: number; door: Door | null; seconds: number | null }
 export interface CoachPlan {
@@ -95,7 +93,7 @@ export function planCoach(t: Station3DTrain, ctx: CoachPlanContext): Promise<Coa
 }
 
 /** What a ride offers to choose from: its coaches at both ends, the ones that suit you, and how each is laid out. */
-interface Stage { t: Station3DTrain; atB: TrainCoach[]; atA: TrainCoach[]; picks: number[]; idxA(c: TrainCoach): number }
+interface Stage { t: Station3DTrain; atB: TrainCoach[]; atA: TrainCoach[] | null; picks: number[]; idxA(c: TrainCoach): number }
 async function stageOf(t: Station3DTrain, ctx: CoachPlanContext): Promise<Stage | { missing: CoachPlan['missing'] } | null> {
   const boardT: Station3DTrain = { ...t, role: 'board', uic: t.board.uic, ref: t.board.ref, sectors: t.board.sectors, toUic: t.alight.uic, toName: t.alight.name };
   const f = await formationFor(boardT, ctx.engine);
@@ -107,7 +105,7 @@ async function stageOf(t: Station3DTrain, ctx: CoachPlanContext): Promise<Stage 
   // the coach must be there at the other end too (a coach that is not would be one left on the way)
   const idxA = (c: TrainCoach) => (atA ? atA.findIndex((x) => x.id === c.id) : -1);
   const picks = atA ? fit.picks.filter((i) => idxA(atB[i]) >= 0) : fit.picks;
-  if (!picks.length || !atA) return picks.length ? null : { missing: 'unmatched' };
+  if (!picks.length) return { missing: 'unmatched' };
   return { t, atB, atA, picks, idxA };
 }
 
@@ -127,8 +125,8 @@ function planChain(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<
 async function chainPlan(chain: Station3DTrain[], ctx: CoachPlanContext): Promise<Map<string, CoachPlan>> {
   const out = new Map<string, CoachPlan>();
   const stages = await Promise.all(chain.map((t) => stageOf({ ...t, role: "board" }, ctx)));
-  if (stages.some((s) => !s || 'missing' in s)) return out;   // each ride on its own
-  const S = stages as Stage[], n = S.length;
+  if (stages.some((s) => !s || 'missing' in s || !s.atA)) return out;   // each ride on its own
+  const S = stages as (Stage & { atA: TrainCoach[] })[], n = S.length;
   const SR = ctx.router();
   if (!SR) return out;
   const prefs = Object.assign({}, ctx.prefs || {});
@@ -217,18 +215,10 @@ async function plan(t: Station3DTrain, ctx: CoachPlanContext): Promise<CoachPlan
   // the end you board is the one the coach is chosen at; across trips (staying seated on another train number) only
   // the end shown can be weighed, so only a boarding view chooses then
   if (!t.through && t.role === 'alight') return null;
-  const boardT: Station3DTrain = { ...t, role: 'board', uic: t.board.uic, ref: t.board.ref, sectors: t.board.sectors, toUic: t.alight.uic, toName: t.alight.name };
-  const f = await formationFor(boardT, ctx.engine);
-  const atB = coachesAt(f, boardT).coaches;
-  if (!atB) return null;
-  const atA = t.through ? coachesAt(f, { ...t, role: 'alight', uic: t.alight.uic, ref: t.alight.ref, sectors: t.alight.sectors }).coaches : null;
-  const wheelchair = !!(ctx.prefs && ctx.prefs.wheelchair);
-  const fit = coachesFor(atB, ctx.cls, wheelchair);
-  if (fit.missing) return { coachId: null, board: null, alight: null, missing: fit.missing, weighed: [] };
-  // the coach must be there at the other end too (a coach that is not would be one left on the way)
-  const idxA = (c: TrainCoach) => (atA ? atA.findIndex((x) => x.id === c.id) : -1);
-  const picks = atA ? fit.picks.filter((i) => idxA(atB[i]) >= 0) : fit.picks;
-  if (!picks.length) return { coachId: null, board: null, alight: null, missing: 'unmatched', weighed: [] };
+  const stage = await stageOf(t, ctx);
+  if (!stage) return null;
+  if ('missing' in stage) return { coachId: null, board: null, alight: null, missing: stage.missing, weighed: [] };
+  const { atB, atA, picks, idxA } = stage;
 
   const sideB = await side(ctx, t.board.key, t.board.uic, t.board.ref, atB, 'in', await anchorIn(t, ctx));
   const sideA = t.through && atA ? await side(ctx, t.alight.key, t.alight.uic, t.alight.ref, atA, 'out', t.alight.walk) : null;

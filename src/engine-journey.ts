@@ -11,24 +11,18 @@
 // plans() gives every journey the engine offers for a trip (and walking all the way when that is near enough),
 // with the one to show first. It throws when the engine is off or cannot be reached, so the page can say so.
 import { routed, walkParts } from './engine-walk.ts';
-import { KANTE } from './engine.ts';
-import { SETTINGS } from './settings.ts';
+import { KANTE, type KanteTimeQuery } from './engine.ts';
+import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
-import type { TransportMode } from './settings.ts';
-import type { KanteTimeQuery } from './engine.ts';
 
 // ---------------------------------------------------------------- a journey
 
-/**
- * A journey as the app keeps it: the engine's journey (POST /api/plan, kante/engine/crates/server/src/json.rs),
- * with its legs laid out as the trip is shown (`parts`) and the times the app shows for it. KanteJourney.plans()
- * (src/engine-journey.ts) makes them.
- */
+/** A journey as the app keeps it: the engine's journey (POST /api/plan, kante/engine/crates/server/src/json.rs),
+ *  with its legs laid out as the trip is shown (`parts`) and the times the app shows for it. KanteJourney.plans()
+ *  (src/engine-journey.ts) makes them. */
 export interface Journey extends KanteJourney {
-  /**
-   * The legs as the trip is shown, in order: rides (each one or more of the engine's ride legs) and the engine's
-   * walk legs. A change at the very same boarding point has no walk.
-   */
+  /** The legs as the trip is shown, in order: rides (each one or more of the engine's ride legs) and the engine's
+   *  walk legs. A change at the very same boarding point has no walk. */
   parts: JourneyPart[];
   /** When it starts, ms: the engine's `dep`. */
   t0: number;
@@ -42,10 +36,8 @@ export interface ShownLine {
   /** Where the ride goes (its headsign): which of an operator's lines of one number it is (lineColor()). */
   to?: string;
 }
-/**
- * One ride: the trips of the engine you ride (more than one when you stay seated while the vehicle goes on as
- * another trip; it is shown under the line you board), and every stop it stops at.
- */
+/** One ride: the trips of the engine you ride (more than one when you stay seated while the vehicle goes on as
+ *  another trip; it is shown under the line you board), and every stop it stops at. */
 export interface JourneyRide {
   type: 'ride';
   /** The engine's ride legs, in order. */
@@ -54,11 +46,9 @@ export interface JourneyRide {
   line: ShownLine;
   /** Where it goes (the first leg's headsign). */
   headsign: string;
-  /**
-   * The engine's calls at every stop it stops at, where you board and where you get off included (stops it skips
-   * today are left out). At a stop where the trip changes there is one, with the arrival of the trip before and
-   * the departure of the next. Live data (applyTrip()) is written into these objects, so they stay the same ones.
-   */
+  /** The engine's calls at every stop it stops at, where you board and where you get off included (stops it skips
+   *  today are left out). At a stop where the trip changes there is one, with the arrival of the trip before and
+   *  the departure of the next. Live data (applyTrip()) is written into these objects, so they stay the same ones. */
   stops: KanteStopCall[];
   /** stops[0] and the last of them: where you board and where you get off. */
   from: KanteStopCall;
@@ -200,7 +190,6 @@ function rideOf(legs: KanteRideLeg[]): JourneyRide {
   return { type: 'ride', legs, line: lineOf(first.line, first.headsign), headsign: first.headsign, stops, from: stops[0], to: stops[stops.length - 1],
     seqIdx, live: legs.map(() => ({ at: 0, fails: 0 })) };
 }
-// An answer of /api/trip for leg n of the ride: its calls written into the ride's stops
 /** Writes an answer of /api/trip for trip n of the ride (its leg) into the ride's stops. */
 function applyTrip(ride: JourneyRide, n: number, trip: KanteTrip) {
   const idx = ride.seqIdx[n], leg = ride.legs[n], last = ride.legs.length - 1;
@@ -263,9 +252,8 @@ function legWay(ride: JourneyRide, n: number, nCalls: number): { path: LngLat[];
 }
 const same = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
 
-// Where stop k of a ride is boarded or left → { ll, edge, travel }. edge is null when the engine only knows the
-// stop, not the boarding point; travel is the way the vehicle leaves, at the first stop.
-/** Where stop k of a ride is boarded or left: its boarding point, and for the first stop the way the vehicle leaves. */
+/** Where stop k of a ride is boarded or left → { ll, edge, travel }: edge is null when the engine only knows the stop,
+ *  not the boarding point; travel is the way the vehicle leaves, at the first stop. */
 function at(ride: JourneyRide, k: number): JourneyPlatformAt {
   const q = ride.stops[k].quay;
   const ll: LngLat = [q.lon, q.lat];
@@ -402,11 +390,9 @@ async function ask(body: KantePlanRequest) {
 }
 // Every way to make the trip, for the list to choose from → { list: by departure, walk: walking all the way (or
 // null), best: the one to show first, earlier / later: whether more() has any, request: what more() asks with }
-/**
- * Every journey the engine offers for the trip, and walking all the way when that is near enough. null: the engine
- * found none (or the trip has no end yet). Throws a KanteError when the engine is off or cannot be reached.
- * fromLL: where from; dest: a search result.
- */
+/** Every journey the engine offers for the trip, and walking all the way when that is near enough. null: the engine
+ *  found none (or the trip has no end yet). Throws a KanteError when the engine is off or cannot be reached.
+ *  fromLL: where from; dest: a search result. */
 async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query);
   if (!body) return null;
@@ -423,11 +409,8 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   list.sort(byDeparture);
   return { list, walk, best, earlier: !!res.earlier, later: !!res.later, request: { body, earlier: res.earlier, later: res.later } };
 }
-// Earlier or later journeys for the same trip, added to plans()'s answer → true when there was a page to ask for
-/**
- * Adds the earlier or later journeys for the same trip to plans()'s answer (`list`, `earlier`, `later`).
- * → false when there was no page to ask for. Throws when the engine cannot be reached.
- */
+/** Adds the earlier or later journeys for the same trip to plans()'s answer (`list`, `earlier`, `later`).
+ *  → false when there was no page to ask for. Throws when the engine cannot be reached. */
 async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'later') {
   const r = o && o.request, cursor = r && r[dir];
   if (!cursor) return false;
@@ -446,19 +429,17 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
 }
 
 // ---- On board ----
-// The journeys from inside a vehicle (ride-switch.ts: you are on another one than planned). The engine plans from the
+// The journeys from inside a vehicle (pill.ts checkRide(): you are on another one than planned). The engine plans from the
 // trip's next stop: `nextSeq`, the stop ahead of where GPS puts you, while the vehicle's live arrival there is still to
 // come (else left out, and the engine takes the first stop whose live arrival is: a stop given that the vehicle has
 // passed by its times would start the search back then, onto connections that have left since). A journey that would
 // get you off where you have already been, or still go wrong (a cancelled ride, a missed change), is not offered. Its
 // first ride is then the trip's own calls and way from `fromSeq` (the stop you passed last) on, so the ride covers
 // where you are now and following it by GPS goes on at once; the trip's answer is its first live data.
-/**
- * The journey to show from on board `trip` (an answer of /api/trip, taken at `tripAt`, ms) to `dest` (a search
- * result), as plans() answers (that journey alone, no earlier or later ones); null when the engine finds none worth
- * taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s). Throws a
- * KanteError when the engine is off or down.
- */
+/** The journey to show from on board `trip` (an answer of /api/trip, taken at `tripAt`, ms) to `dest` (a search
+ *  result), as plans() answers (that journey alone, no earlier or later ones); null when the engine finds none worth
+ *  taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s). Throws a
+ *  KanteError when the engine is off or down. */
 async function onboard(trip: KanteTrip, tripAt: number, fromSeq: number, nextSeq: number | null,
   dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = Date.now() / 1000): Promise<JourneyOptions | null> {
   const base = request(dest.lngLat, dest);
@@ -525,12 +506,8 @@ function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: KanteWalk) {
 }
 
 // ---- Live ----
-// After live data: a platform change moves the boarding (or alighting) point. Put the ride's ends, and the
-// walks that lead to and from them, on the new one. changed() is called whenever a line on the map has moved.
-/**
- * After live data: moves the rides' ends, and the walks to and from them, to the boarding points now in use.
- * changed() is called whenever a line on the map has moved; refineWalks() then asks the engine for the moved walks.
- */
+/** After live data: moves the rides' ends, and the walks to and from them, to the boarding points now in use.
+ *  changed() is called whenever a line on the map has moved; refineWalks() then asks the engine for the moved walks. */
 function requay(steps: JourneyStep[], changed: () => void) {
   const same = (a: LngLat | null | undefined, b: LngLat | null | undefined) => !!a && !!b && a[0] === b[0] && a[1] === b[1];
   const lastOf = (st: JourneyStep) => { const l = st.lines && st.lines[st.lines.length - 1]; return l && l[l.length - 1]; };

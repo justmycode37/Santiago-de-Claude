@@ -208,7 +208,6 @@ function addExtras() {
   }
 }
 
-/** What this part does when it starts (xray.ts). */
 export function start() {
   map.on('moveend', update);
   map.on('idle', addExtras);

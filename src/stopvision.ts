@@ -1,4 +1,6 @@
-import { developerMode, serviceUnavailable } from './dev-mode.ts';
+import { pictureTime } from './pictime.ts';
+import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
+import { distM, ORT_DIST } from './util.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
 // Loaded by index.html only when Scan is opened. Three kinds of evidence, used in this order:
@@ -13,15 +15,12 @@ import { developerMode, serviceUnavailable } from './dev-mode.ts';
 //      Only the photos' fingerprints are stored; the phone fingerprints its own camera frame with the same model
 //      (DINOv2-small) and compares. Photo similarity only breaks ties: stops without photos are not penalised.
 // A stop is shown as recognised when a sign was read, or when the photo match clearly and repeatedly favours it.
-import type { KANTE_BOARD } from './engine-departures.ts';
+import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
 import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
-import type { BoardDeparture } from './engine-departures.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
-import { ORT_DIST } from './ort-dist.ts';
-import { pictureTime } from './pictime.ts';
 
-// ---- what the page gives Scan (src/extensions/ar/scan.ts) ----
+// ---- what the page gives Scan (src/extensions/ar/index.ts) ----
 
 export type StopVisionMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One edge of a stop as Scan reads it: its name on the sign ("7", "H", '' = none), the comparable form, the place. */
@@ -256,8 +255,6 @@ interface ScanUI {
 }
 // A frame prepared for OCR, and where it came from in the picture (to put what was read back onto it)
 interface OcrShot { image: Blob | HTMLCanvasElement; r: Region; scale: number }
-// signloc.ts (feature/indoor-positioning): the app's sign parser, there once the 3D viewer has loaded
-interface SignParse { platforms?: string[]; platformWord?: boolean }
 // The live camera or the photo taken instead: a video has the one pair of sizes, a picture the other
 interface FrameSize { videoWidth?: number; videoHeight?: number; naturalWidth?: number; naturalHeight?: number }
 type Frame = (HTMLVideoElement | HTMLImageElement) & FrameSize;
@@ -307,15 +304,10 @@ let camAsking = false;   // a new camera is being asked for
 let sourceGen = 0;       // +1 whenever the picture source changes (a photo chosen): older readings are dropped
 
 // ---------------------------------------------------------------- small helpers
-const $ = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string | null, text?: string | null) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const toRad = Math.PI / 180;
 const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 // Is a reading still current? With the live camera it fades after a while (you have moved on); a photo does not change.
 const fresh = (at: number | undefined, ms: number) => !!at && (!!stillImage || Date.now() - at < ms);
-function distM(a: LngLat, b: LngLat) {
-  const k = Math.cos((a[1] + b[1]) / 2 * toRad);
-  return Math.hypot((a[0] - b[0]) * k, a[1] - b[1]) * 111320;
-}
 function bearing(a: LngLat, b: LngLat) {
   const k = Math.cos((a[1] + b[1]) / 2 * toRad);
   return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) / toRad + 360) % 360;
@@ -598,9 +590,15 @@ function findCandidates() {
   if (!pos) { if (candidatesBy === 'gps') { candidates = []; candidatesBy = ''; } return; }
   const radius = Math.min(600, Math.max(150, 3 * pos.acc + 60));
   const out: StopVisionCandidate[] = [];
+  // (an edge further north or south than the radius is further away than it: not measured, of ~52,000 edges, every 3 s)
+  const dLat = (radius + 1) / 111320, lat0 = pos.ll[1] - dLat, lat1 = pos.ll[1] + dLat;
   for (const [uic, st] of app!.PLATFORMS) {
     let best = Infinity, bestI = 0;
-    st.edges.forEach((e, i) => { const d = distM(pos.ll, e.ll); if (d < best) { best = d; bestI = i; } });
+    st.edges.forEach((e, i) => {
+      if (e.ll[1] < lat0 || e.ll[1] > lat1) return;
+      const d = distM(pos.ll, e.ll);
+      if (d < best) { best = d; bestI = i; }
+    });
     if (best <= radius) out.push({ uic, st, dist: best, nearEdge: bestI, variants: nameVariants(st.name) });
   }
   out.sort((a, b) => a.dist - b.dist);
@@ -1387,7 +1385,6 @@ function diagnostics() {
 // Which edge of a recognised stop you are looking at, and how we know (null = only the stop is known)
 function edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null {
   const ev = evidence.get(c.uic) || {};
-  const now = Date.now();
   if (ev.edgeOcr != null && fresh(ev.edgeOcrAt, 20000)) return { i: ev.edgeOcr, why: 'Platform sign read' };
   if (ev.edgeDest != null && fresh(ev.edgeDestAt, 20000)) return { i: ev.edgeDest, why: 'Destination read', maybe: !!ev.edgeDestWeak };
   // (Photos are not used to pick the edge: 84 % of the street-level photos look along the road, like a dashcam, so
@@ -1757,7 +1754,7 @@ function renderStatus() {
   if (noCamera && !stillImage) return; // keep the "No camera" message
   if (!stillImage && camState === 'starting') { setStatus('Starting the camera…', 'Allow camera access if you are asked.'); return; }
   if (!stillImage && camState === 'paused') { setStatus('Tap the screen to start the camera', ''); return; }
-  // the AR camera (ar.ts) says itself what it is doing: no "Point at a stop" over the picture once the camera runs
+  // the AR camera (src/extensions/ar/index.ts) says itself what it is doing: no "Point at a stop" over the picture once the camera runs
   if (app && app.ar && !stillImage) { ui!.status.replaceChildren(); return; }
   const busy = ocrState === 'loading' || modelState === 'loading';
   const pos = position();
@@ -1891,10 +1888,8 @@ function watchCamera(mine: number) {
   }, 1000);
 }
 
-/**
- * Open the Scan screen. camera: the answer to getUserMedia(), asked by the caller while the tap still counts
- * as a user gesture; orientation: the same for the compass permission (iOS), only its failure is swallowed.
- */
+/** Open the Scan screen. camera: the answer to getUserMedia(), asked by the caller while the tap still counts
+ *  as a user gesture; orientation: the same for the compass permission (iOS), only its failure is swallowed. */
 async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStream>, orientationPromise?: Promise<unknown>) {
   if (running) { cameraPromise.then(stopStream, () => {}); return; } // already open: drop the second camera
   const mine = ++session;
@@ -1949,8 +1944,7 @@ function closeScan() {
   if (app && app.onClose) app.onClose();
 }
 
-// Benchmark (scan-bench.html): load both engines, then time sign reading and photo fingerprints on an image
-/** Load both engines, then time `runs` photo fingerprints and up to 3 sign readings on an image. */
+/** Benchmark (scan-bench.html): load both engines, then time `runs` photo fingerprints and up to 3 sign readings on an image. */
 async function bench(img: HTMLImageElement, runs = 8, log: (text: string, sofar?: Partial<StopVisionBenchResult>) => void = () => {}) {
   const fake = { videoWidth: 0, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight };
   ui = { still: img, video: fake, ring: { classList: { remove() {} } }, root: { clientWidth: 390, clientHeight: 844 } } as unknown as ScanUI;

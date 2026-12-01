@@ -14,18 +14,17 @@
 // on wide screens; never at the same time as the journey sheet (Directions closes it, opening it ends the trip on
 // show). What the rest of the page needs to know of it is in state.ts (placeView), so nothing imports this file but
 // through load().
+import { mk } from '../dom.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
-import { KIND, inputs } from './search.ts';
+import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
 import { clearPlacePins, drawPlacePins } from './search-pins.ts';
 import { choose, setField, topUiBottom } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
-import { PlaceSearch, openFirst } from '../places.ts';
-import type { PlaceDetails, PlacePhoto, PlacePrediction, PlaceRef } from '../places.ts';
-import type { SearchIcon, SearchResult } from './search.ts';
+import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlacePrediction, type PlaceRef } from '../places.ts';
 
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
 export interface PlaceList {
@@ -39,12 +38,6 @@ export interface PlaceList {
 }
 
 // ---------------------------------------------------------------- the panel
-const el = (tag: string, cls?: string | null, text?: string) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-};
 const svg = (inner: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${inner}</svg>`;
 const ICON = {
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
@@ -60,27 +53,27 @@ const ICON = {
   photo: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>'),
 };
 
-const sheetEl = el('section', 'kj psheet');
+const sheetEl = mk('section', 'kj psheet');
 sheetEl.id = 'placeSheet';
 sheetEl.setAttribute('aria-label', 'Places');
-const top = el('div', 'ps-top');
-const handle = el('button', 'sheet-handle') as HTMLButtonElement;
+const top = mk('div', 'ps-top');
+const handle = mk('button', 'sheet-handle') as HTMLButtonElement;
 handle.type = 'button';
 handle.setAttribute('aria-label', 'Show more of the list');
-handle.append(el('span'));
-const headRow = el('div', 'ps-head');
-const backBtn = el('button', 'ps-btn') as HTMLButtonElement;
+handle.append(mk('span'));
+const headRow = mk('div', 'ps-head');
+const backBtn = mk('button', 'ps-btn') as HTMLButtonElement;
 backBtn.type = 'button';
 backBtn.innerHTML = ICON.back;
 backBtn.setAttribute('aria-label', 'Back to the list');
-const headTitle = el('div', 'ps-title');
-const closeBtn = el('button', 'ps-btn') as HTMLButtonElement;
+const headTitle = mk('div', 'ps-title');
+const closeBtn = mk('button', 'ps-btn') as HTMLButtonElement;
 closeBtn.type = 'button';
 closeBtn.innerHTML = ICON.close;
 closeBtn.setAttribute('aria-label', 'Close');
 headRow.append(backBtn, headTitle, closeBtn);
 top.append(handle, headRow);
-const body = el('div', 'ps-body');
+const body = mk('div', 'ps-body');
 sheetEl.append(top, body);
 document.body.append(sheetEl);
 
@@ -178,17 +171,17 @@ const PRICE_WORDS = ['Free', 'Inexpensive', 'Moderate', 'Expensive', 'Very expen
 const iconOf = (r: SearchResult): SearchIcon => r.icon || KIND[r.kind] || KIND.other;
 function iconEl(r: SearchResult, cls: string) {
   const k = iconOf(r);
-  const i = el('span', cls);
+  const i = mk('span', cls);
   i.style.background = k.color;
   if (k.fg) i.style.color = k.fg;
   i.innerHTML = svg(k.svg);
   return i;
 }
 function stars(rating: number) {
-  const s = el('span', 'ps-stars');
+  const s = mk('span', 'ps-stars');
   s.style.setProperty('--r', String(Math.max(0, Math.min(5, rating))));
   s.setAttribute('aria-label', `${rating.toFixed(1)} of 5 stars`);
-  s.append(el('i'));
+  s.append(mk('i'));
   return s;
 }
 /** What Google said of a place opened on this page, else what the row knows. */
@@ -204,9 +197,9 @@ function known(r: SearchResult) {
   };
 }
 function openLine(o: { open: boolean; text: string }) {
-  const s = el('span', o.open ? 'ps-open' : 'ps-closed');
+  const s = mk('span', o.open ? 'ps-open' : 'ps-closed');
   const [state, ...rest] = o.text.split(' · ');
-  s.append(el('b', null, state));
+  s.append(mk('b', null, state));
   if (rest.length) s.append(` · ${rest.join(' · ')}`);
   return s;
 }
@@ -274,22 +267,22 @@ function renderList(restore: boolean) {
   sheetEl.classList.remove('card');
   backBtn.hidden = true;
   const { list } = listState;
-  headTitle.replaceChildren(el('b', null, list.title), el('small', null, list.places.length === 1 ? '1 place' : `${list.places.length} places`));
-  const ul = el('ul', 'ps-list');
+  headTitle.replaceChildren(mk('b', null, list.title), mk('small', null, list.places.length === 1 ? '1 place' : `${list.places.length} places`));
+  const ul = mk('ul', 'ps-list');
   ul.setAttribute('role', 'list');
-  if (!list.places.length) ul.append(el('li', 'ps-empty', list.openNow ? 'Nothing open found here right now.' : 'Nothing found here.'));
+  if (!list.places.length) ul.append(mk('li', 'ps-empty', list.openNow ? 'Nothing open found here right now.' : 'Nothing found here.'));
   list.places.forEach((r, i) => {
-    const li = el('li', 'ps-row');
-    const btn = el('button', 'ps-row-btn') as HTMLButtonElement;
+    const li = mk('li', 'ps-row');
+    const btn = mk('button', 'ps-row-btn') as HTMLButtonElement;
     btn.type = 'button';
     const k = known(r);
-    const text = el('span', 'ps-row-text');
-    text.append(el('b', 'ps-name', r.title));
-    const l2 = el('span', 'ps-line');
-    if (k.rating) l2.append(el('span', 'ps-rating', k.rating.toFixed(1)), stars(k.rating), k.ratingCount ? ` (${count(k.ratingCount)})` : '');
+    const text = mk('span', 'ps-row-text');
+    text.append(mk('b', 'ps-name', r.title));
+    const l2 = mk('span', 'ps-line');
+    if (k.rating) l2.append(mk('span', 'ps-rating', k.rating.toFixed(1)), stars(k.rating), k.ratingCount ? ` (${count(k.ratingCount)})` : '');
     const words = [k.priceLevel != null && k.priceLevel > 0 ? '$'.repeat(k.priceLevel) : '', r.category || r.subtitle.split(' · ')[0]].filter(Boolean);
     if (words.length) l2.append(`${k.rating ? ' · ' : ''}${words.join(' · ')}`);
-    const l3 = el('span', 'ps-line');
+    const l3 = mk('span', 'ps-line');
     if (k.open) l3.append(openLine(k.open));
     const rest = [r.distance != null ? fmtDist(r.distance) : '', r.address || ''].filter(Boolean).join(' · ');
     if (rest) l3.append(`${k.open ? ' · ' : ''}${rest}`);
@@ -310,7 +303,7 @@ function renderList(restore: boolean) {
 }
 
 function attribution(source: 'google' | 'osm', photoFromCommons = false) {
-  const p = el('p', 'ps-attr', source === 'google' ? 'Google Maps' : 'Places © OpenStreetMap contributors');
+  const p = mk('p', 'ps-attr', source === 'google' ? 'Google Maps' : 'Places © OpenStreetMap contributors');
   if (photoFromCommons) p.append(' · Photo: Wikimedia Commons');
   return p;
 }
@@ -328,9 +321,9 @@ function setSelected(r: SearchResult | null) {
 // The category card (.ev-card.place-card) above the selected place: photo, name, rating, open state
 function mapCard(r: SearchResult) {
   const k = known(r);
-  const card = el('div', 'ev-card place-card ps-mapcard');
-  const inner = el('div', 'ev-inner');
-  const b = el('button', 'ev-body') as HTMLButtonElement;
+  const card = mk('div', 'ev-card place-card ps-mapcard');
+  const inner = mk('div', 'ev-inner');
+  const b = mk('button', 'ev-body') as HTMLButtonElement;
   b.type = 'button';
   b.setAttribute('aria-label', `${r.title}: show its card`);
   const src = k.photo || r.photo || '';
@@ -338,11 +331,11 @@ function mapCard(r: SearchResult) {
   photo.alt = '';
   photo.referrerPolicy = 'no-referrer';
   photo.addEventListener('error', () => b.classList.add('no-photo'));
-  const caption = el('span', 'ev-caption');
-  caption.append(el('strong', null, r.title));
+  const caption = mk('span', 'ev-caption');
+  caption.append(mk('strong', null, r.title));
   const line = [k.rating ? `★ ${k.rating.toFixed(1)}${k.ratingCount ? ` (${count(k.ratingCount)})` : ''}` : '', r.category || ''].filter(Boolean).join(' · ');
-  if (line) caption.append(el('small', null, line));
-  if (k.open) caption.append(el('small', null, k.open.text.split(' · ')[0]));
+  if (line) caption.append(mk('small', null, line));
+  if (k.open) caption.append(mk('small', null, k.open.text.split(' · ')[0]));
   b.append(photo, iconEl(r, 'pc-icon'), caption);
   b.classList.toggle('no-photo', !src);
   if (src) photo.src = src;
@@ -370,11 +363,11 @@ export async function showPlace(r: SearchResult, fromList = false) {
   sheetEl.classList.add('card');
   backBtn.hidden = !fromList || !listState;
   // the card has the name; the header says what list it belongs to
-  headTitle.replaceChildren(el('b', null, fromList && listState ? listState.list.title : ''));
+  headTitle.replaceChildren(mk('b', null, fromList && listState ? listState.list.title : ''));
   setSelected(r);
   reveal(r.lngLat);
   if (!wide() && detent === 'peek') setDetent('mid');
-  body.replaceChildren(el('p', 'ps-loading', `Loading ${r.title}…`));
+  body.replaceChildren(mk('p', 'ps-loading', `Loading ${r.title}…`));
   body.scrollTop = 0;
   let d = await PlaceSearch.details(refOf(r)).catch(() => null);
   if (id !== req) return;
@@ -397,12 +390,12 @@ export async function showPrediction(p: PlacePrediction) {
   sheetEl.classList.add('card');
   backBtn.hidden = true;
   headTitle.replaceChildren();
-  body.replaceChildren(el('p', 'ps-loading', `Loading ${p.title}…`));
+  body.replaceChildren(mk('p', 'ps-loading', `Loading ${p.title}…`));
   const d = await PlaceSearch.details({ title: p.title, address: p.subtitle, googleId: p.placeId }).catch(() => null);
   if (id !== req) return;
   const ll = (d && d.lngLat) || await PlaceSearch.resolve(p.placeId);
   if (id !== req) return;
-  if (!ll) { body.replaceChildren(el('p', 'ps-loading', 'This place could not be found.')); return; }
+  if (!ll) { body.replaceChildren(mk('p', 'ps-loading', 'This place could not be found.')); return; }
   const r: SearchResult = { title: (d && d.title) || p.title, subtitle: p.subtitle, kind: p.kind, origin: 'place', lngLat: ll, source: 'google',
     googleId: p.placeId, address: (d && d.address) || p.subtitle, category: (d && d.category) || '', distance: p.distance };
   pinEls = drawPlacePins([r], r.title, 'to', () => {});
@@ -426,28 +419,28 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   if (photos.length) parts.push(photoStrip(photos, d));
 
   // name, rating, kind and price, open state
-  const head = el('div', 'ps-card-head');
-  head.append(el('h2', 'ps-card-title', (d && d.title) || r.title));
+  const head = mk('div', 'ps-card-head');
+  head.append(mk('h2', 'ps-card-title', (d && d.title) || r.title));
   if (d && d.rating) {
-    const line = el('div', 'ps-line ps-rating-line');
-    line.append(el('span', 'ps-rating', d.rating.toFixed(1)), stars(d.rating));
+    const line = mk('div', 'ps-line ps-rating-line');
+    line.append(mk('span', 'ps-rating', d.rating.toFixed(1)), stars(d.rating));
     if (d.ratingCount) line.append(` (${d.ratingCount.toLocaleString('en')})`);
     head.append(line);
   }
   const what = [d && d.category || r.category || '', d ? (d.priceRange || (d.priceLevel != null && d.priceLevel > 0 ? PRICE_WORDS[d.priceLevel] : '')) : '',
     r.distance != null ? fmtDist(r.distance) : ''].filter(Boolean);
-  if (what.length) head.append(el('div', 'ps-line', what.join(' · ')));
+  if (what.length) head.append(mk('div', 'ps-line', what.join(' · ')));
   const open = d ? d.open : r.openText ? { open: !!r.openNow, text: r.openText } : null;
-  if (open) { const l = el('div', 'ps-line'); l.append(openLine(open)); head.append(l); }
-  if (d && d.summary) head.append(el('p', 'ps-summary', d.summary));
+  if (open) { const l = mk('div', 'ps-line'); l.append(openLine(open)); head.append(l); }
+  if (d && d.summary) head.append(mk('p', 'ps-summary', d.summary));
   parts.push(head);
 
   // what you can do: get there, start here, call, the website, Google Maps
-  const actions = el('div', 'ps-actions');
+  const actions = mk('div', 'ps-actions');
   const action = (label: string, icon: string, primary: boolean, fn: (() => void) | string) => {
-    const a = el(typeof fn === 'string' ? 'a' : 'button', primary ? 'ps-action primary' : 'ps-action');
+    const a = mk(typeof fn === 'string' ? 'a' : 'button', primary ? 'ps-action primary' : 'ps-action');
     a.innerHTML = icon;
-    a.append(el('span', null, label));
+    a.append(mk('span', null, label));
     if (typeof fn === 'string') {
       (a as HTMLAnchorElement).href = fn;
       if (/^https?:/.test(fn)) { (a as HTMLAnchorElement).target = '_blank'; (a as HTMLAnchorElement).rel = 'noopener noreferrer'; }
@@ -463,23 +456,23 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   parts.push(actions);
 
   // the details: address, hours, phone, website, wheelchair
-  const rows = el('ul', 'ps-info');
-  const row = (icon: string, content: Node | string) => { const li = el('li'); li.innerHTML = icon; const s = el('div'); s.append(content); li.append(s); rows.append(li); return s; };
+  const rows = mk('ul', 'ps-info');
+  const row = (icon: string, content: Node | string) => { const li = mk('li'); li.innerHTML = icon; const s = mk('div'); s.append(content); li.append(s); rows.append(li); return s; };
   const address = (d && d.address) || r.address;
   if (address) row(ICON.pin, address);
   if (d && d.weekHours.length) {
-    const det = el('details', 'ps-hours') as HTMLDetailsElement;
-    const sum = el('summary');
+    const det = mk('details', 'ps-hours') as HTMLDetailsElement;
+    const sum = mk('summary');
     sum.append(open ? openLine(open) : 'Opening hours');
-    const ul = el('ul');
+    const ul = mk('ul');
     const today = (new Date().getDay() + 6) % 7;
-    d.weekHours.forEach((line, i) => { const li = el('li', i === today ? 'today' : null, line); ul.append(li); });
+    d.weekHours.forEach((line, i) => { const li = mk('li', i === today ? 'today' : null, line); ul.append(li); });
     det.append(sum, ul);
     row(ICON.clock, det);
   } else if (d && d.hoursText) row(ICON.clock, d.hoursText);
-  if (d && d.phone) { const a = el('a', null, d.phone) as HTMLAnchorElement; a.href = 'tel:' + d.phone.replace(/[^\d+]/g, ''); row(ICON.phone, a); }
+  if (d && d.phone) { const a = mk('a', null, d.phone) as HTMLAnchorElement; a.href = 'tel:' + d.phone.replace(/[^\d+]/g, ''); row(ICON.phone, a); }
   if (d && d.website) {
-    const a = el('a', null, hostOf(d.website)) as HTMLAnchorElement;
+    const a = mk('a', null, hostOf(d.website)) as HTMLAnchorElement;
     a.href = d.website; a.target = '_blank'; a.rel = 'noopener noreferrer';
     row(ICON.web, a);
   }
@@ -497,8 +490,8 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
 }
 /** A link that opens in a new tab, or the text alone when there is no address. */
 function link(href: string, text: string, cls?: string) {
-  if (!href) return el('b', cls || null, text);
-  const a = el('a', cls || null, text) as HTMLAnchorElement;
+  if (!href) return mk('b', cls || null, text);
+  const a = mk('a', cls || null, text) as HTMLAnchorElement;
   a.href = href;
   a.target = '_blank';
   a.rel = 'noopener noreferrer';
@@ -508,13 +501,13 @@ const metres = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * 76000, (a[1]
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 function photoStrip(photos: PlacePhoto[], d: PlaceDetails | null) {
-  const strip = el('div', 'ps-photos');
+  const strip = mk('div', 'ps-photos');
   photos.forEach((p, i) => {
-    const fig = el('figure', 'ps-photo');
+    const fig = mk('figure', 'ps-photo');
     const show = async () => {
       const src = p.url || (p.googleName ? await PlaceSearch.photo(p.googleName, 640) : '');
       if (!src) { // today's photo budget is used (or it failed): Google Maps has them
-        const more = el('a', 'ps-photo-more', 'Photos on Google Maps') as HTMLAnchorElement;
+        const more = mk('a', 'ps-photo-more', 'Photos on Google Maps') as HTMLAnchorElement;
         const link = p.mapsUri || (d && d.mapsUri) || '';
         if (link) { more.href = link; more.target = '_blank'; more.rel = 'noopener noreferrer'; }
         fig.replaceChildren(more);
@@ -524,7 +517,7 @@ function photoStrip(photos: PlacePhoto[], d: PlaceDetails | null) {
       if (i === 0 && p.googleName && current) setSelected(current); // the card on the map shows it too
       // every author's credit, on the photo, and the photo on Google Maps (Google's terms)
       if (p.credits && p.credits.length) {
-        const cap = el('span', 'ps-credit');
+        const cap = mk('span', 'ps-credit');
         p.credits.forEach((c, n) => {
           if (n) cap.append(', ');
           cap.append(link(c.uri, c.name));
@@ -536,10 +529,10 @@ function photoStrip(photos: PlacePhoto[], d: PlaceDetails | null) {
     // the first one at once; Google's others when tapped (each one is a billed request), free ones at once
     if (i === 0 || !p.googleName || PlaceSearch.photoKnown(p.googleName, 640)) show();
     else {
-      const b = el('button', 'ps-photo-load') as HTMLButtonElement;
+      const b = mk('button', 'ps-photo-load') as HTMLButtonElement;
       b.type = 'button';
       b.innerHTML = ICON.photo;
-      b.append(el('span', null, 'Show photo'));
+      b.append(mk('span', null, 'Show photo'));
       b.addEventListener('click', show);
       fig.append(b);
     }
@@ -549,25 +542,25 @@ function photoStrip(photos: PlacePhoto[], d: PlaceDetails | null) {
 }
 
 function reviews(d: PlaceDetails) {
-  const sec = el('section', 'ps-reviews');
-  sec.append(el('h3', null, 'Reviews'));
+  const sec = mk('section', 'ps-reviews');
+  sec.append(mk('h3', null, 'Reviews'));
   for (const rv of d.reviews) {
-    const item = el('article', 'ps-review');
-    const who = el('div', 'ps-review-head');
+    const item = mk('article', 'ps-review');
+    const who = mk('div', 'ps-review-head');
     if (rv.avatar) who.append(img(rv.avatar, 'ps-avatar'));
     const name = link(rv.authorUri, rv.author, 'ps-author');
-    const meta = el('div', 'ps-line');
+    const meta = mk('div', 'ps-line');
     if (rv.rating) meta.append(stars(rv.rating));
     if (rv.when) meta.append(' ', rv.mapsUri ? link(rv.mapsUri, rv.when, 'ps-when') : rv.when);
-    const col = el('div');
+    const col = mk('div');
     col.append(name, meta);
     who.append(col);
     item.append(who);
     if (rv.text) {
-      const t = el('p', 'ps-review-text', rv.text);
+      const t = mk('p', 'ps-review-text', rv.text);
       item.append(t);
       if (rv.text.length > 220) {
-        const more = el('button', 'ps-more', 'More') as HTMLButtonElement;
+        const more = mk('button', 'ps-more', 'More') as HTMLButtonElement;
         more.type = 'button';
         more.addEventListener('click', () => { t.classList.add('full'); more.remove(); });
         item.append(more);
@@ -579,11 +572,11 @@ function reviews(d: PlaceDetails) {
 }
 
 function embedBox(d: PlaceDetails) {
-  const box = el('div', 'ps-embed');
-  const b = el('button', 'ps-action') as HTMLButtonElement;
+  const box = mk('div', 'ps-embed');
+  const b = mk('button', 'ps-action') as HTMLButtonElement;
   b.type = 'button';
   b.innerHTML = ICON.maps;
-  b.append(el('span', null, d.limited ? 'Ratings and reviews on Google Maps' : 'See it on Google Maps'));
+  b.append(mk('span', null, d.limited ? 'Ratings and reviews on Google Maps' : 'See it on Google Maps'));
   b.addEventListener('click', () => {
     const f = document.createElement('iframe');
     f.src = d.embed;
@@ -596,4 +589,3 @@ function embedBox(d: PlaceDetails) {
   box.append(b);
   return box;
 }
-

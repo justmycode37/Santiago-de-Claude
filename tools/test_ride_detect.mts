@@ -109,7 +109,7 @@ console.log('on another vehicle than planned');
   const fixesEarly = track(T0 + 40, now + 60, (t) => east(kmAt(other, t - 10)));
   const dl = decide(fixesEarly, [late, planned], (now + 60) * 1000);
   check(dl.kind === 'ride', `its live times 50 s off: still found (${dl.kind})`);
-  // the same line, an earlier run: found too (ride-switch.ts words it as new times)
+  // the same line, an earlier run: found too (pill.ts checkRide() words it as new times)
   const earlier = trip('early|2026-11-27', 'B 12', T0);
   const de = decide(track(T0 - 20, now, onTrip(earlier)), [earlier, planned], now * 1000);
   check(de.kind === 'ride' && de.cand.key === 'early|2026-11-27', 'an earlier run of the planned line: found');

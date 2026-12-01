@@ -253,7 +253,7 @@ async function send(batch: string[]) {
     w.delete(text);
     let t = Array.isArray(out[i]) ? out[i][0] : out[i];
     if (typeof t !== 'string') return;
-    t = t.replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => ENTITIES[e]);
+    t = t.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
     cache.set(text, t);
     if (cbs) cbs.forEach((cb) => { try { cb(t); } catch (e) { console.error(e); } });
   });
@@ -490,10 +490,8 @@ window.addEventListener('hashchange', () => {
 const appLang = {
   /** The app's language as Google Translate names it: 'en', 'de', 'zh-CN', 'iw', … */
   get code(): string { return lang; },
-  /**
-   * The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
-   * ones the service offers (['de', 'fr', 'it', 'en']), else `fallback` ('en' when left out).
-   */
+  /** The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
+   *  ones the service offers (['de', 'fr', 'it', 'en']), else `fallback` ('en' when left out). */
   pick: (offered: readonly string[], fallback = 'en'): string => {
     const base = tagOf(lang).split('-')[0];
     return offered.includes(base) ? base : fallback;

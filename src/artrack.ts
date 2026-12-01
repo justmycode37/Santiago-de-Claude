@@ -1,6 +1,6 @@
 // AR vehicles: which box on screen is which vehicle, which display read belongs to which vehicle, and what label each
 // one may carry. DOM-free like arcore.ts, so Node replays scripted events through exactly this code
-// (tools/test_artrack.mts) and the AR camera (src/extensions/ar/ar.ts) only feeds it and draws what it answers.
+// (tools/test_artrack.mts) and the AR camera (src/extensions/ar/index.ts) only feeds it and draws what it answers.
 //
 // The plan (docs/ar-recognition-plan.md) puts safety in structural rules, not in tuned numbers:
 // - Ownership. Every detected vehicle is a track with its own id. A display read is stamped with the moment its picture
@@ -15,8 +15,7 @@
 // - No "probably yours" on a vehicle.
 //
 // Times are seconds (Date.now() / 1000 on the phone). Boxes are arcore.ts's: [x, y, w, h], 0–1 of the picture.
-import { ARCORE } from './arcore.ts';
-import type { ArBox, ArCandidate, ArDecision, ArExpectation, ArReading, ArText } from './arcore.ts';
+import { ARCORE, type ArBox, type ArCandidate, type ArDecision, type ArExpectation, type ArReading, type ArText } from './arcore.ts';
 export type { ArBox, ArText };
 
 /** One detected vehicle in one picture. cls is kept for the box's caption only: tracking ignores it (a tram flickers between "bus" and "train"). */
@@ -174,7 +173,7 @@ const insideShare = (a: ArBox, b: ArBox) => {
 
 /** Two reads of one picture as one reading (at the first's moment). Two different line/destination pairs make it
  *  ambiguous, as two pairs in one read do; out of service from either counts. */
-export function joinReadings(a: ArReading, b: ArReading, frameId: string): ArReading {
+function joinReadings(a: ArReading, b: ArReading, frameId: string): ArReading {
   const observed = [...a.observed];
   for (const t of b.observed) if (!observed.some((o) => o.text === t.text && iou(o.box, t.box) > 0.5)) observed.push(t);
   const pa = a.line != null && a.destination != null ? a.line + '|' + a.destination : null;
@@ -224,11 +223,9 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     if (t.against.length >= L.FORGET_FRAMES) contest(t, at, why);
   };
 
-  /**
-   * A new set of detections (one picture, taken at `at`; older than the last one: ignored). shift: how far the phone's
-   * turn moved the picture since the last one (portrait only); pan: how far it turned, as a fraction of the picture, in
-   * any orientation (default: the shift's length), for revoking every label on a jerk.
-   */
+  /** A new set of detections (one picture, taken at `at`; older than the last one: ignored). shift: how far the phone's
+   *  turn moved the picture since the last one (portrait only); pan: how far it turned, as a fraction of the picture, in
+   *  any orientation (default: the shift's length), for revoking every label on a jerk. */
   function detections(dets: ArDet[], at: number, shift: ArShift | null = null, pan: number | null = null) {
     if (at <= lastDetections) { note({ at, type: 'detections_dropped', why: 'out_of_order' }); return; }
     note({ at, type: 'detections', dets: dets.map((d) => ({ box: d.box, score: d.score, cls: d.cls })), shift, pan });
@@ -369,10 +366,8 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     return { line: ride.line, destination: ride.destination, vias: ride.vias, board: cands, stopsBefore: ride.stopsBefore };
   }
 
-  /**
-   * Display text OCR read on the picture captured at `capturedAt`, arriving at `now`. Each track gets the text that lay
-   * on its own box at that moment; a track born after it, or whose identity was in doubt since, gets nothing.
-   */
+  /** Display text OCR read on the picture captured at `capturedAt`, arriving at `now`. Each track gets the text that lay
+   *  on its own box at that moment; a track born after it, or whose identity was in doubt since, gets nothing. */
   function words(texts: ArText[], capturedAt: number, now: number) {
     const f = `ar${++frameSeq}`;
     note({ at: now, type: 'words', capturedAt, texts });
@@ -572,7 +567,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
   const nameOf = (c: ArCandidate) => (c.group && !c.destination ? c.group.map((g) => display(g.line, g.destination)).join(' / ') : display(c.line, c.destination));
 
   /** Runs due here whose display is the rider's; and whether all of them take the rider where they are going. */
-  function plausibleRuns(now: number) {
+  function plausibleRuns() {
     const own = { line: ride.line, destination: ride.destination };
     // every run on the board with that display, also one timed as departed: a late vehicle may still be standing here
     const runs = board!.entries.filter((e) => !e.cancelled && e.line && e.headsign
@@ -613,7 +608,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
       if (!d) continue;
       if (d.state === 'match') {
         const text = display(ride.line, ride.destination);
-        let why = !board ? 'no_board' : !fresh ? 'board_stale' : !board.complete ? 'board_incomplete' : plausibleRuns(now).why;
+        let why = !board ? 'no_board' : !fresh ? 'board_stale' : !board.complete ? 'board_incomplete' : plausibleRuns().why;
         if (why) out.push({ ...base, kind: 'neutral', text: `Display: ${text}`, reason: why });
         else out.push({ ...base, kind: 'green', text: `Your ${ride.mode || 'ride'} ${text}`, reason: d.reason });
         continue;

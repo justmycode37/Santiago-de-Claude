@@ -5,33 +5,29 @@
 import { menu } from './menu.ts';
 import { topUiBottom } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl } from './journey-map.ts';
-import { lineLabel, lineVars, modeOf, stopName } from './journey-steps.ts';
-import { mk, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
+import { lineLabel, lineVars, modeOf, stopName, type JourneyDirection, type JourneyRideStep, type LineLike, type LineMode } from './journey-steps.ts';
+import { mk } from '../dom.ts';
+import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { fitJourney, fitStep } from './pill.ts';
 import { followCamOn } from './follow-cam.ts';
 import { vehicleFollowing } from './vehicle-follow.ts';
 import { journey, sheet } from './state.ts';
 import type { JourneyEdge, JourneyPlatformAt } from '../engine-journey.ts';
-import type { JourneyDirection, JourneyRideStep, LineLike, LineMode } from './journey-steps.ts';
 
-/**
- * A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
- * and '' are skipped; arrays are flattened, however deep.
- */
-export type HChild = Node | string | number | false | null | undefined | HChild[];
+/** A child of h(): an element (or any other node) or text; a number is written as text; null, undefined, false
+ *  and '' are skipped; arrays are flattened, however deep. */
+type HChild = Node | string | number | false | null | undefined | HChild[];
 /** What is left of the children once the arrays are flattened. */
-export type HLeaf = Exclude<HChild, HChild[]>;
+type HLeaf = Exclude<HChild, HChild[]>;
 /** Where the sheet rests: fitted to its header, half the screen, or up to the top bar. */
-export type SheetDetent = 'low' | 'mid' | 'full';
+type SheetDetent = 'low' | 'mid' | 'full';
 /** The sheet's top edge (px from the top of the window) at each detent, and the window's height. */
-export interface SheetPositions { full: number; mid: number; low: number; h: number }
+interface SheetPositions { full: number; mid: number; low: number; h: number }
 /** A walking direction picked in the sheet: the journey step and which of its directions. */
 export interface JourneyFocus { step: number; dir: number }
-/**
- * What quayOf() (sheet.ts) reads of a ride's step: its ride, and where it stops once the step has been
- * placed. A row of the list of journeys (optionRow() in sheet-content.ts) has only the ride.
- */
-export type QuayRide = Pick<JourneyRideStep, 's'> & Partial<Pick<JourneyRideStep, 'depAt' | 'arrAt'>>;
+/** What quayOf() (sheet.ts) reads of a ride's step: its ride, and where it stops once the step has been
+ *  placed. A row of the list of journeys (optionRow() in sheet-content.ts) has only the ride. */
+type QuayRide = Pick<JourneyRideStep, 's'> & Partial<Pick<JourneyRideStep, 'depAt' | 'arrAt'>>;
 /** Where a ride stops, as quayOf() (sheet.ts) reads it of the ride's step. */
 export interface Quay {
   /** The platform's or bay's name as signed ("7", "C"); '' at a stop without signed ones. */
@@ -183,7 +179,6 @@ export function openSheet() {
 export const openDirs = new Set<number>();     // walks and changes whose directions you opened (all start closed)
 export const openStops = new Set<number>();    // rides with all their stops listed
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   (function sheetDrag() {
     const el = journeyEl;

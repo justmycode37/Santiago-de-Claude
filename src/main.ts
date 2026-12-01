@@ -28,9 +28,7 @@ import * as location from './app/location.ts';
 import * as searchPins from './app/search-pins.ts';
 import * as tripEnds from './app/trip-ends.ts';
 import * as pins from './app/pins.ts';
-import * as categories from './app/categories.ts';
 import * as platforms from './app/platforms.ts';
-import * as mapPlaces from './app/map-places.ts';
 import * as sprites from './app/sprites.ts';
 import * as liveEngine from './app/live-engine.ts';
 import * as liveVehicles from './app/live-vehicles.ts';
@@ -38,13 +36,11 @@ import * as sheet from './app/sheet.ts';
 import * as sheetContent from './app/sheet-content.ts';
 import * as pill from './app/pill.ts';
 import * as timePicker from './app/time-picker.ts';
-import * as keyboard from './app/keyboard.ts';
-import * as mapCache from './app/map-cache.ts';
 import * as followCam from './app/follow-cam.ts';
 import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
-import * as lineSearch from './app/line-search.ts';
 import { map } from './app/map.ts';
+import { root } from './theme.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
 //    is a file of its own, loaded once the page's parts have started (startExtensions() below), while it is installed
@@ -69,9 +65,7 @@ location.start();
 searchPins.start();
 tripEnds.start();
 pins.start();
-categories.start();
 platforms.start();
-mapPlaces.start();
 sprites.start();
 liveEngine.start();
 liveVehicles.start();
@@ -79,12 +73,12 @@ sheet.start();
 sheetContent.start();
 pill.start();
 timePicker.start();
-keyboard.start();
-mapCache.start();
+keepResultsAboveKeyboard();
+cacheMap();
 followCam.start();
 terrain.start();
 vehicleFollow.start();
-lineSearch.start();
+searchPins.startLineSearch();
 addonsPage.start();
 startExtensions();
 
@@ -92,4 +86,29 @@ startExtensions();
 if (new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
   tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
   showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
+}
+
+// Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
+// (.search-wrap's max-height)
+function keepResultsAboveKeyboard() {
+  if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const place = () => root.style.setProperty('--vvh', Math.round(vv.height + vv.offsetTop) + 'px');
+    vv.addEventListener('resize', place);
+    vv.addEventListener('scroll', place);
+    place();
+  }
+}
+// Keeps the base map on this device: registers the service worker (src/sw/sw.ts → dist/sw.js) that stores
+// swisstopo's tiles, satellite photos, fonts and styles, so places already looked at draw at once when you come
+// back, also in a later visit. Registered after the page has loaded, so it never competes with the first map view.
+function cacheMap() {
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  const register = () => {
+    // relative: on GitHub Pages the site is in a folder (/<repo>/), and the worker covers that folder.
+    // updateViaCache 'none': a new sw.js is picked up on the next visit, not once the HTTP cache lets go of the old one.
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  };
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register, { once: true });
 }

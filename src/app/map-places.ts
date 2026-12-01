@@ -6,23 +6,16 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { showDestinationJourney } from './trip-ends.ts';
 import { platformPopup } from './platforms.ts';
-import { mk } from './live-vehicles.ts';
+import { mk } from '../dom.ts';
 import { popup } from './state.ts';
-import { MAP_LAYERS } from '../map-layers.ts';
-import type { MapColorName, MapGroupKey } from '../map-layers.ts';
+import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 
-// ---- Places: toilets, drinking water, health, help… (src/app/map-places.ts, from map-places/) ----
-
-/**
- * The properties of a place on the map (the places add-on's source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
- * glyph, c: the group's colour, o: who gets the room where icons would overlap (lower first), n: its name.
- */
+/** The properties of a place on the map (the places add-on's source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
+ *  glyph, c: the group's colour, o: who gets the room where icons would overlap (lower first), n: its name. */
 export interface PlaceDotProps { i: number; g: MapGroupKey; gl: string; c: MapColorName; o: number; n?: string }
 
-/**
- * The places loaded so far: the index's tables, and the rows of every tile loaded, appended as the tiles come in.
- * A row keeps its index for the page's life (PlaceDotProps.i, openPlace(i)). null until the index has come.
- */
+/** The places loaded so far: the index's tables, and the rows of every tile loaded, appended as the tiles come in.
+ *  A row keeps its index for the page's life (PlaceDotProps.i, openPlace(i)). null until the index has come. */
 export let PLACES: MapPlaces | null = null;
 let TILES: MapPlaceTile[] = [];
 let VERSION = '';
@@ -95,11 +88,9 @@ export async function ensurePlacesNear(ll: LngLat, km: number): Promise<boolean>
   await loadBox(boxAround(ll, km));
   return !!PLACES;
 }
-/**
- * Loads the places in the part of the map in view (at most 15 km from its middle) and within 10 km of its middle:
- * for the categories, and ahead of the first search. `area` ([west, south, east, north]): "Search this area" asks for
- * all of what is in view, up to 30 km from its middle (a whole canton would be tens of megabytes).
- */
+/** Loads the places in the part of the map in view (at most 15 km from its middle) and within 10 km of its middle:
+ *  for the categories, and ahead of the first search. `area` ([west, south, east, north]): "Search this area" asks for
+ *  all of what is in view, up to 30 km from its middle (a whole canton would be tens of megabytes). */
 export async function loadPlaces(area?: Box): Promise<boolean> {
   const c = map.getCenter().toArray() as LngLat, near = boxAround(c, area ? 30 : 15), b = map.getBounds();
   const a: Box = area || [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
@@ -213,6 +204,3 @@ export function bearingDeg(a: LngLat, b: LngLat) {
   const x = Math.cos(a[1] * toRad) * Math.sin(b[1] * toRad) - Math.sin(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.cos(dLng);
   return (Math.atan2(y, x) / toRad + 360) % 360;
 }
-
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
-export function start() { /* nothing: the search and the places add-on load places when they need them */ }

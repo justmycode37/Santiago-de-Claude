@@ -4,7 +4,7 @@
 // rightside/tools/display-bench/ocr_frames.py, so what the bench measures is what the web runs.
 //
 // The work is plain functions on RGBA pixels (no DOM), so Node runs them with onnxruntime-web too
-// (tools/check_ppocr.mts); src/extensions/ar/ar.ts draws the crops and calls readRegion().
+// (tools/check_ppocr.mts); src/extensions/ar/index.ts draws the crops and calls readRegion().
 //
 // Models: Apache-2.0, fetched from Hugging Face at a fixed revision and checked against their SHA-256 before use.
 import { PPOCR_LATIN_CHARS } from './ppocr-chars.ts';
@@ -51,12 +51,10 @@ export const PPOCR_LIMITS = {
 };
 
 // ---------------------------------------------------------------- pixels
-/**
- * Resize an RGBA region (x, y, w, h in source pixels) to outW × outH. Shrinking: bilinear, averaged over k × k samples
- * per output pixel (k = the shrink factor, rounded up); point sampling would alias an LED display's dot grid into gaps
- * that split its digits apart. Enlarging (per axis): bicubic (OpenCV's, a = −0.75), as the bench's front end enlarges
- * small crops; bilinear blurred small glyphs (docs/ar-reading-range.md).
- */
+/** Resize an RGBA region (x, y, w, h in source pixels) to outW × outH. Shrinking: bilinear, averaged over k × k samples
+ *  per output pixel (k = the shrink factor, rounded up); point sampling would alias an LED display's dot grid into gaps
+ *  that split its digits apart. Enlarging (per axis): bicubic (OpenCV's, a = −0.75), as the bench's front end enlarges
+ *  small crops; bilinear blurred small glyphs (docs/ar-reading-range.md). */
 export function resizeRegion(img: OcrImage, x: number, y: number, w: number, h: number, outW: number, outH: number): OcrImage {
   const out = new Uint8ClampedArray(outW * outH * 4);
   const sx = w / outW, sy = h / outH, W = img.width, H = img.height, d = img.data;
@@ -121,13 +119,11 @@ export function detInput(img: OcrImage): { data: Float32Array; width: number; he
   return { data: out, width, height };
 }
 
-/**
- * DB post-processing: the detector's probability map → text boxes, [x0, y0, x1, y1] normalised to the map. The pixels
- * above DET_THRESH, dilated by one pixel right and down (PaddleOCR's use_dilation: an LED display's dot grid otherwise
- * breaks big digits apart); each connected region whose mean probability is at least BOX_THRESH, grown by
- * area × UNCLIP / perimeter on every side (PaddleOCR grows the region's polygon the same way; displays are level, so
- * its bounding box does).
- */
+/** DB post-processing: the detector's probability map → text boxes, [x0, y0, x1, y1] normalised to the map. The pixels
+ *  above DET_THRESH, dilated by one pixel right and down (PaddleOCR's use_dilation: an LED display's dot grid otherwise
+ *  breaks big digits apart); each connected region whose mean probability is at least BOX_THRESH, grown by
+ *  area × UNCLIP / perimeter on every side (PaddleOCR grows the region's polygon the same way; displays are level, so
+ *  its bounding box does). */
 export function dbBoxes(prob: Float32Array, width: number, height: number): [number, number, number, number][] {
   const L = PPOCR_LIMITS;
   const on = new Uint8Array(width * height);
@@ -186,10 +182,8 @@ export function ctcDecode(probs: ArrayLike<number>, steps: number, classes: numb
 }
 
 // ---------------------------------------------------------------- the models
-/**
- * Read the text in `region` of `img` (pixels; default the whole image). Boxes come back normalised to `frame`
- * (the whole camera picture: its width and height, and where `img` sits in it), as the display matcher wants them.
- */
+/** Read the text in `region` of `img` (pixels; default the whole image). Boxes come back normalised to `frame`
+ *  (the whole camera picture: its width and height, and where `img` sits in it), as the display matcher wants them. */
 export async function readRegion(m: OcrModels, img: OcrImage, frame: { width: number; height: number; x: number; y: number } = { width: img.width, height: img.height, x: 0, y: 0 }): Promise<OcrWord[]> {
   const L = PPOCR_LIMITS;
   const det = detInput(img);

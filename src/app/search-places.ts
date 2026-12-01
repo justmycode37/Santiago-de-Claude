@@ -3,20 +3,17 @@
 //      "Amavita") lists the places called that, nearest first ----
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
-import { KIND, isPlaceResult, list, parseResult } from './search.ts';
+import { KIND, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
 import { render } from './search-pins.ts';
 import { GROUP_BY_KEY, PLACES, ensurePlacesNear } from './map-places.ts';
-import { fmtDist } from './live-vehicles.ts';
-import { distKm } from './routing.ts';
+import { distKm, fmtDist } from '../util.ts';
 import { searchState } from './state.ts';
-import { PlaceSearch, wikidataImages } from '../places.ts';
+import { PlaceSearch, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import { nudgeNearYou } from './search-rank.ts';
-import type { PlaceBbox, PlacePrediction, PlaceSearchAnswer, PlaceSearchResult } from '../places.ts';
-import type { LngLatFirst, PlaceMatches, SearchIcon, SearchResult, SwisstopoSearchAnswer } from './search.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 const stem = (w: string) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
   : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
@@ -106,7 +103,8 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   // those places: the kind needs a word of its own then ("cooperative")
   const whole = (label: string[]) => tokens.every((t) => label.some((w) => w === t));
   if (cats.length && !cats.some((i) => whole(idx.cat[i]) || whole(idx.group[i]))
-    && idx.names.some((name) => name && plain.every((w) => wordsOf(name).includes(w)))) cats = [];
+    // (the names are folded already; a word of the name is in it too, which rules out most of them cheaply)
+    && idx.names.some((name) => name && plain.every((w) => name.includes(w)) && plain.every((w) => name.split(/[^a-z0-9]+/).includes(w)))) cats = [];
   const catSet = new Set(cats);
   // "closest toilet" is asked by someone who needs one now: not the ones for customers, with a key or a permit,
   // or that may be locked. "customer toilet" still lists those for customers.
@@ -123,16 +121,16 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   const names: [MapPlaceRow, number][] = [];
   if (plain.join('').length >= 3) {
     const shown = new Set(kinds.map(([r]) => r));
-    const rows: MapPlaceRow[] = [];
+    // [row, km, 0 where its name starts with the first word]
+    const rows: [MapPlaceRow, number, number][] = [];
     idx.names.forEach((name, i) => {
       const r = PLACES!.items[i];
       if (!name || shown.has(r) || catSet.has(r[2]) || !plain.every((w) => name.includes(w)) || !inArea(r)) return;
       const [g, , , label] = PLACES!.cats[r[2]];
       if (g === 'transit' || NAMED_BY_PLACE.has(label) || (r[4] && r[4].a && fold(r[4].a).startsWith(name))) return;
-      rows.push(r);
+      rows.push([r, distKm(from, r), name.startsWith(plain[0]) ? 0 : 1]);
     });
-    const starts = (r: MapPlaceRow) => (fold(r[3]).startsWith(plain[0]) ? 0 : 1);
-    names.push(...rows.map((r): [MapPlaceRow, number] => [r, distKm(from, r)]).sort((a, b) => starts(a[0]) - starts(b[0]) || a[1] - b[1]).slice(0, many ? 40 : 5));
+    names.push(...rows.sort((a, b) => a[2] - b[2] || a[1] - b[1]).slice(0, many ? 40 : 5).map(([r, km]): [MapPlaceRow, number] => [r, km]));
   }
   return { kinds: kinds.map(([r, km]) => placeResult(r, km)), names: names.map(([r, km]) => placeResult(r, km)), toilets };
 }
@@ -268,7 +266,7 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
 
 // Photos for the engine's places that OpenStreetMap only links to Wikidata: the place's own photo, else its brand's
 // logo (a Migros, a Coop). Fills `photo` in place; true when it found any.
-export async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
+async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
   const want = (results || []).filter((r) => !r.photo && r.info && (r.info.wikidata || r.info.brandWikidata)).slice(0, 12);
   if (!want.length) return false;
   const pics = await wikidataImages(want.flatMap((r): [string, 'P18' | 'P154'][] =>
@@ -298,7 +296,7 @@ export function searchPlacesOnline(text: string, bbox?: PlaceBbox, google = true
 
 // Google's predictions while typing: one that is a row of the list already (the same name, about as far away) gives
 // that row its Google id (its card then shows Google's details); the others are listed after the rows.
-export function attachPredictions(results: SearchResult[], predictions: PlacePrediction[]): PlacePrediction[] {
+function attachPredictions(results: SearchResult[], predictions: PlacePrediction[]): PlacePrediction[] {
   const rest: PlacePrediction[] = [];
   for (const p of predictions) {
     const t = fold(p.title);

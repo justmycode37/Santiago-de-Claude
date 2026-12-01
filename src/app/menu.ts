@@ -1,8 +1,7 @@
 // ---------- Top-right menu: the ••• button fans out into the buttons below it ----------
 // Events and places (app/overlays.ts; there while an add-on that draws on the map is on), Add-ons, Settings, Views.
 import { showToast } from '../toast.ts';
-import { setMapView } from './map-view.ts';
-import type { MapView } from './map-view.ts';
+import { setMapView, type MapView } from './map-view.ts';
 import { vehUpdate } from './live-vehicles.ts';
 import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
@@ -40,7 +39,6 @@ export function layoutMenu() {
 /** iOS Safari: the compass has to be asked for, from a tap. */
 export type DeviceOrientationAsk = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<'granted' | 'denied'> };
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   layoutMenu();
   menuBtn.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
