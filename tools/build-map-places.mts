@@ -1,15 +1,15 @@
 // Builds map-places/ (what the map shows and the search looks through: an index and one file per tile) from
 // data/amenities.json, data/places.json, data/official-places.json (Bern), the Switzerland-wide OpenStreetMap files
-// data/ch/osm-<category>.json and data/ch/osm-places-<group>.json.gz, the official points of data/ch/official-ch.json
+// data/ch/osm-amenities.json.gz and data/ch/osm-places.json.gz, the official points of data/ch/official-ch.json
 // and the toilets of data/ch/toilets-ch.json. Run from the repo root after refreshing any of them:
 //   node tools/build-map-places.mts
-// Toilets come from data/ch/toilets-ch.json (tools/build-toilets-ch.mts: OpenStreetMap merged with station
+// Toilets come from data/ch/toilets-ch.json (tools/build-toilets.mts --ch: OpenStreetMap merged with station
 // toilets, the cities' own lists and the Nette Toilette restaurants), not from the raw OpenStreetMap ones in
 // amenities.json. data/toilets.json (Bern) adds the notes the Swiss file leaves out.
 // Each data category is sorted into a map group with map-layers.ts's classify(). An OpenStreetMap object found in
 // several files is kept once (Bern's record first, the others fill in what it lacks), and an official item is
 // dropped when OSM has the same kind of thing within 25 m (its missing details are filled in from the official one).
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { MAP_LAYERS } from '../src/map-layers.ts';
@@ -31,9 +31,9 @@ interface OsmItem {
   /** places.json only: 'food_drink', 'shopping', … */
   group?: string;
   name: string | null;
-  /** 'Neuengasse 15, 3011 Bern'; in data/ch/osm-toilets.json the street and number only */
+  /** 'Neuengasse 15, 3011 Bern'; in data/ch/osm-amenities.json.gz the street and number only */
   address: string | null;
-  /** The parts of the address: places.json has all four, data/ch/osm-toilets.json the postcode and the city */
+  /** The parts of the address: places.json has all four, data/ch/osm-amenities.json.gz the postcode and the city */
   street?: string | null;
   housenumber?: string | null;
   postcode?: string | null;
@@ -44,16 +44,16 @@ interface OsmItem {
   phone: string | null;
   website: string | null;
   level: string | null;
-  /** Not in data/ch/osm-toilets.json */
+  /** Not in data/ch/osm-amenities.json.gz */
   description?: string | null;
   /** The next three: not in places.json */
   fee?: string | null;
   access?: string | null;
   changing_table?: string | null;
 }
-/** A record of data/ch/osm-toilets.json (docs/data-ch-osm.md): the same, but the category is the file's, not the record's. */
-type OsmToiletCh = Omit<OsmItem, 'category'>;
-/** A record of data/ch/toilets-ch.json (docs/data-ch-toilets.md): one toilet, merged from its sources by tools/build-toilets-ch.mts. */
+/** A record of data/ch/osm-amenities.json.gz (docs/places-data.md): the same, but the category is the list's, not the record's. */
+type OsmItemCh = Omit<OsmItem, 'category'>;
+/** A record of data/ch/toilets-ch.json (docs/places-data.md#toilets): one toilet, merged from its sources by tools/build-toilets.mts --ch. */
 interface ToiletRecord {
   /** The OpenStreetMap id, or the source's own: 'zh.zueriwc/wc041', 'atlas.toilet/ch:1:sloid:…', 'nette/1' */
   id: string;
@@ -84,7 +84,7 @@ interface ToiletRecord {
 }
 /** A record of data/toilets.json (Bern, tools/build-toilets.mts): only its notes are taken. */
 interface BernToilet { id: string; notes: string | null }
-/** A record of data/official-places.json (tools/build-official-places.mts): an item of a list of the city, the canton, SBB or Velospot. */
+/** A record of data/official-places.json (tools/build-official.mts): an item of a list of the city, the canton, SBB or Velospot. */
 interface OfficialPlace {
   id: string;
   /** The list it is from: 'stadtbern.Sportanlage', 'kantonbern.…', 'sbb.…', 'velospot' */
@@ -101,7 +101,7 @@ interface OfficialPlace {
   website: string | null;
   description: string | null;
 }
-/** A record of data/ch/official-ch.json (docs/data-ch-official.md): a point of a city's, a canton's or SBB's own list, all of Switzerland. */
+/** A record of data/ch/official-ch.json (docs/places-data.md#official-data): a point of a city's, a canton's or SBB's own list, all of Switzerland. */
 interface OfficialChPlace {
   id: string;
   /** 'zh.brunnen', 'kantonbern.aed', 'sbb.billetautomat', … */
@@ -152,14 +152,10 @@ const places = read('data/places.json') as DataFile<OsmItem>;
 const official = read('data/official-places.json') as DataFile<OfficialPlace>;
 const toilets = read('data/ch/toilets-ch.json') as DataFile<ToiletRecord>;
 const bernToilets = read('data/toilets.json') as DataFile<BernToilet>;
-const osmToiletsCh = read('data/ch/osm-toilets.json') as DataFile<OsmToiletCh>;
-// All of Switzerland: the basic amenities (one file per category, the category is the file's), then the places
-// and the other amenities of tools/build-places-ch.mts. The toilets come from toilets-ch.json instead.
-const chFiles = readdirSync(new URL('../data/ch/', import.meta.url)).sort();
-const osmCh = chFiles.filter((f) => /^osm-(?!places-)[\w]+\.json$/.test(f) && f !== 'osm-toilets.json')
-  .map((f) => read(`data/ch/${f}`) as DataFile<Omit<OsmItem, 'category'>> & { category: string });
-const placesCh = chFiles.filter((f) => /^osm-places-[\w]+\.json\.gz$/.test(f)).map((f) => read(`data/ch/${f}`) as DataFile<OsmItem>);
-if (!placesCh.length) throw new Error('data/ch/osm-places-*.json.gz missing: run node tools/build-places-ch.mts first');
+// All of Switzerland: the basic amenities (by category), then the places and the other amenities of
+// tools/build-places.mts --ch. The toilets come from toilets-ch.json instead.
+const osmCh = read('data/ch/osm-amenities.json.gz') as { generated: string; categories: Record<string, OsmItemCh[]> };
+const placesCh = read('data/ch/osm-places.json.gz') as { generated: string; groups: Record<string, { items: OsmItem[] }> };
 const officialCh = read('data/ch/official-ch.json') as DataFile<OfficialChPlace>;
 
 const SOURCES = ['OpenStreetMap', 'Stadt Bern', 'Kanton Bern', 'SBB', 'Velospot'];
@@ -173,7 +169,7 @@ const OFFICIAL_CH_SOURCES: Record<string, string> = {
 };
 // Staffed places have their point on the building or at the door: an official one this close to OSM's is the same
 const OFFICIAL_NEAR_M: Record<string, number> = { pharmacy: 75, post_office: 75, library: 75 };
-// Who a toilet record comes from, by the key its sources start with (docs/data-ch-toilets.md)
+// Who a toilet record comes from, by the key its sources start with (docs/places-data.md#toilets)
 const TOILET_SOURCES: Record<string, string> = {
   osm: 'OpenStreetMap', 'osm-place': 'OpenStreetMap', nette: 'Stadt Bern', atlas: 'opentransportdata.swiss', 'atlas.toilet': 'opentransportdata.swiss',
   'zh.zueriwc': 'Stadt Zürich', 'bs.wc': 'Kanton Basel-Stadt', 'ge.wc': 'Ville de Genève', 'lu.wc': 'Stadt Luzern',
@@ -295,7 +291,7 @@ function fromOfficialCh(i: OfficialChPlace): Place {
   o.src = sourceId(OFFICIAL_CH_SOURCES[i.source.split('.')[0]] || i.source);
   return o;
 }
-// data/ch/osm-<category>.json has the street and the town apart: "Neuengasse 15" + 3011 Bern → "Neuengasse 15, 3011 Bern"
+// data/ch/osm-amenities.json.gz has the street and the town apart: "Neuengasse 15" + 3011 Bern → "Neuengasse 15, 3011 Bern"
 const chAddress = (i: Omit<OsmItem, 'category'>) => [i.address, [i.postcode, i.city].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null;
 
 const metres = (a: LonLat, b: LonLat) => {
@@ -306,7 +302,7 @@ const metres = (a: LonLat, b: LonLat) => {
 // OSM: amenities first; places.json repeats some of the same OSM objects with more detail
 const byId = new Map<string, Place>();
 const merge = (into: Mergeable, from: Mergeable) => { for (const k in from.x) if (into.x[k] == null && from.x[k] != null) into.x[k] = from.x[k]; if (!into.name) into.name = from.name; };
-const osmToilets = new Map<string, OsmItem | OsmToiletCh>(); // the toilets go in from data/ch/toilets-ch.json below
+const osmToilets = new Map<string, OsmItem | OsmItemCh>(); // the toilets go in from data/ch/toilets-ch.json below
 for (const i of amenities.items) {
   if (i.category === 'toilets') osmToilets.set(i.id, i);
   else byId.set(i.id, fromOsm(i));
@@ -320,8 +316,10 @@ for (const i of places.items) add(fromOsm(i, i.group));
 // The rest of Switzerland, in the same order (amenities, then places): an object Bern's files have keeps Bern's
 // record, which gets what it lacks from these
 let chAmenities = 0, chPlaces = 0;
-for (const f of osmCh) for (const i of f.items) { add(fromOsm({ ...i, category: f.category, address: chAddress(i) })); chAmenities++; }
-for (const f of placesCh) for (const i of f.items) {
+for (const [category, list] of Object.entries(osmCh.categories).sort(([a], [b]) => (a < b ? -1 : 1))) {
+  if (category !== 'toilets') for (const i of list) { add(fromOsm({ ...i, category, address: chAddress(i) })); chAmenities++; }
+}
+for (const g of Object.keys(placesCh.groups).sort()) for (const i of placesCh.groups[g].items) {
   if (i.category === 'toilets') continue;
   add(fromOsm(i, i.group));
   if (i.group) chPlaces++; else chAmenities++;
@@ -345,7 +343,7 @@ for (const it of byId.values()) {
 // what the toilet file leaves out (website, phone), and Bern's own toilet file its notes ("Pissoir", "Nur im
 // Sommer", a Nette Toilette only OpenStreetMap knows), under the same id.
 const bernNotes = new Map<string, string[]>(bernToilets.items.map((t) => [t.id.replace(/^atlas\//, 'atlas.toilet/'), (t.notes || '').split(/;\s+/).filter(Boolean)]));
-for (const i of osmToiletsCh.items) if (!osmToilets.has(i.id)) osmToilets.set(i.id, i);
+for (const i of osmCh.categories.toilets) if (!osmToilets.has(i.id)) osmToilets.set(i.id, i);
 let toiletsHidden = 0;
 const toiletIds = new Set<string>();
 for (const t of toilets.items) {
@@ -444,7 +442,7 @@ for (const [k, rows] of base) { const [x, y] = k.split(',').map(Number); cut(row
 tiles.sort((a, b) => (a.key < b.key ? -1 : 1));
 
 const generated = [amenities.generated, places.generated, official.generated, toilets.generated, officialCh.generated,
-  ...osmCh.map((f) => f.generated), ...placesCh.map((f) => f.generated)].sort().pop()!;
+  osmCh.generated, placesCh.generated].sort().pop()!;
 const about = `Generated by tools/build-map-places.mts from data/*.json and data/ch/* (${generated}). Do not edit by hand. `
   + 'Sources: OpenStreetMap contributors (ODbL); Stadt Bern geoportal, Kanton Bern (opendata.swiss terms_open); SBB (data.sbb.ch); '
   + 'Velospot (GBFS); official lists of Stadt Zürich, Kanton Basel-Stadt (CC BY 4.0), Kanton Basel-Landschaft (CC BY), Canton and Ville de Genève, '
