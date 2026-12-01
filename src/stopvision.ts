@@ -590,9 +590,15 @@ function findCandidates() {
   if (!pos) { if (candidatesBy === 'gps') { candidates = []; candidatesBy = ''; } return; }
   const radius = Math.min(600, Math.max(150, 3 * pos.acc + 60));
   const out: StopVisionCandidate[] = [];
+  // (an edge further north or south than the radius is further away than it: not measured, of ~52,000 edges, every 3 s)
+  const dLat = (radius + 1) / 111320, lat0 = pos.ll[1] - dLat, lat1 = pos.ll[1] + dLat;
   for (const [uic, st] of app!.PLATFORMS) {
     let best = Infinity, bestI = 0;
-    st.edges.forEach((e, i) => { const d = distM(pos.ll, e.ll); if (d < best) { best = d; bestI = i; } });
+    st.edges.forEach((e, i) => {
+      if (e.ll[1] < lat0 || e.ll[1] > lat1) return;
+      const d = distM(pos.ll, e.ll);
+      if (d < best) { best = d; bestI = i; }
+    });
     if (best <= radius) out.push({ uic, st, dist: best, nearEdge: bestI, variants: nameVariants(st.name) });
   }
   out.sort((a, b) => a.dist - b.dist);
