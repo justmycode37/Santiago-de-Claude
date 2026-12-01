@@ -1,5 +1,5 @@
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
-// Asked by ride-switch.ts (on another vehicle than planned, while a journey is followed) and onboard.ts ("I'm on
+// Asked by pill.ts checkRide() (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
 // board", from the list of journeys): the vehicles in a box around you (GET /api/vehicles), those whose way passes
 // near you going your way, and their trips (GET /api/trip), kept a minute.
 import { KANTE } from '../engine.ts';
@@ -65,7 +65,7 @@ interface NearTrips { trips: { trip: KanteTrip; at: number }[]; crowded: boolean
  *  times, so a fast one can be a kilometre off where it really is: they are picked by how near you are to its way
  *  between the stops before, at and after where it is drawn, going your way (`heading`, when known), not by where they
  *  are drawn. `half`: half the box's side (m); `max`: how many trips to ask for. null: the engine did not answer.
- *  `wide` ("Already on board", onboard.ts): ways up to `wayM` from you, and those going another way than you (or, your
+ *  `wide` ("Already on board", sheet-content.ts): ways up to `wayM` from you, and those going another way than you (or, your
  *  way not known, away from `dest`) not left out but asked for after the others as near. */
 export async function nearTrips(ll: LngLat, heading: number | null, half: number, max: number,
   wide?: { wayM: number; dest: LngLat | null }): Promise<NearTrips | null> {

@@ -431,7 +431,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
 }
 
 // ---- On board ----
-// The journeys from inside a vehicle (ride-switch.ts: you are on another one than planned). The engine plans from the
+// The journeys from inside a vehicle (pill.ts checkRide(): you are on another one than planned). The engine plans from the
 // trip's next stop: `nextSeq`, the stop ahead of where GPS puts you, while the vehicle's live arrival there is still to
 // come (else left out, and the engine takes the first stop whose live arrival is: a stop given that the vehicle has
 // passed by its times would start the search back then, onto connections that have left since). A journey that would

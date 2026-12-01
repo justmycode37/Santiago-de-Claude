@@ -1,4 +1,4 @@
-// ---- Which vehicle you are on: GPS fixes matched against the trips around you (pure; ride-switch.ts asks it) ----
+// ---- Which vehicle you are on: GPS fixes matched against the trips around you (pure; pill.ts checkRide() asks it) ----
 // While a journey is followed, the traveller may board another vehicle than the planned one (an earlier bus that
 // goes there too, the next train of the line). This tells, from the last two minutes of fixes, whether they ride a
 // public-transport vehicle, and which of the candidate trips it is:
@@ -297,7 +297,7 @@ export function confirm(seen: RideSeen | null, d: RideDecision, fixAt: number): 
   return { seen: next, sure: next.n >= 2 };
 }
 
-// ---------------------------------------------------------------- asked: "I'm on board" (onboard.ts)
+// ---------------------------------------------------------------- asked: "I'm on board" (sheet-content.ts)
 
 /** rank(): a candidate the traveller may be on, and how sure that is. track: from fixes moving with it (match());
  *  else from the newest fix alone (nearby(): how close its vehicle is, and whether it goes your way). score: seconds,
