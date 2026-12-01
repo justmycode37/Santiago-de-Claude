@@ -306,7 +306,6 @@ export function render(emptyText = 'No results') {
   if (!searchState.expanded) list.scrollTop = 0;
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   areaChip.addEventListener('click', searchArea);
 }

@@ -397,7 +397,6 @@ function showStill(pts: LngLat[]) {
   map.fitBounds(b, { padding: cardPadding(), maxZoom: 16, duration: 800 }, OURS);
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   onFollowVehicle((v) => followVehicle(v));
   // dragging the map with one finger (or the mouse) stops following; a pinch or the wheel only waits

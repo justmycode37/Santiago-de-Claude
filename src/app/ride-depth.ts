@@ -85,7 +85,6 @@ function build() {
   });
 }
 
-/** What this part does when it starts (xray.ts). */
 export function start() {
   // a new or changed journey (its tunnels are found bit by bit, as the map's tracks come)
   map.on('sourcedata', (e) => { if (e.sourceId === 'route' && e.sourceDataType === 'content') build(); });

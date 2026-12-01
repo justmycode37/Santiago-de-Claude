@@ -180,7 +180,6 @@ function showNorth() {
   if (!northBtn.hidden) needle.style.transform = `rotate(${-map.getBearing()}deg)`;
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   bindDoubleTapTilt();
   // dragging the map hands the camera back (the follow camera's own moves, and other code's, have no DOM event); a

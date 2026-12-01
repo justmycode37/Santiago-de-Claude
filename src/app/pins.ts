@@ -162,7 +162,6 @@ export function pinTap(lngLat: LngLat) {
   return true;
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   document.getElementById('pinHintCancel')!.addEventListener('click', () => armPin(null));
   for (const f of FIELDS) {

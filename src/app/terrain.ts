@@ -242,7 +242,6 @@ function xray() {
     .catch((e: unknown) => { xrayP = null; console.warn(e); });
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   // a tilt before it was warm: at once
   map.on('pitchstart', () => { clearTimeout(flatTimer); warm(); });

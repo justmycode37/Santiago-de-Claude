@@ -198,7 +198,6 @@ export const engineFailure = (e: unknown): 'off' | 'down' | null => {
 // from it; the map, search, events and places do not need it.
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   map.on('zoomend', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);

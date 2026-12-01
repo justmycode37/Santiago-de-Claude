@@ -129,7 +129,6 @@ export function onPositionError(err: GeolocationPositionError) {
   showToast(msg, 6000);
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   map.on('zoom', updateAccuracy);
   startHeading(dotEl, () => (userMarker._map ? userMarker.getLngLat().toArray() as LngLat : null)); // the beam of which way you face

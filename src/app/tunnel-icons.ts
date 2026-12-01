@@ -135,7 +135,6 @@ function update() {
   (map.getSource(SOURCE) as maplibregl.GeoJSONSource | undefined)?.setData(portals);
 }
 
-/** What this part does when it starts (xray.ts). */
 export function start() {
   map.on('styledata', ensure);
   map.on('idle', update);

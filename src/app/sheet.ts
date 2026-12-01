@@ -184,7 +184,6 @@ export function openSheet() {
 export const openDirs = new Set<number>();     // walks and changes whose directions you opened (all start closed)
 export const openStops = new Set<number>();    // rides with all their stops listed
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   (function sheetDrag() {
     const el = journeyEl;

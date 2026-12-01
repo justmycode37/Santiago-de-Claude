@@ -132,7 +132,6 @@ function swapEnds() {
 // "Search this area" looks for them there
 let userMove = false;
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   if (window.ResizeObserver) {
     new ResizeObserver(() => {

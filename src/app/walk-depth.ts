@@ -140,7 +140,6 @@ function arrows(b: MeshBuilder, pts: number[][], mpp: number, zoom: number) {
   }
 }
 
-/** What this part does when it starts (xray.ts). */
 export function start() {
   // a new or changed journey (its walks are routed bit by bit)
   map.on('sourcedata', (e) => { if (e.sourceId === 'route' && e.sourceDataType === 'content') build(); });

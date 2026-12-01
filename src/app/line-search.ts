@@ -92,7 +92,6 @@ export function lineRows(): HTMLElement[] {
   });
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   inputs.to.addEventListener('input', onInput);
   // back in the field: the lines found for it again (the place search has no list for one character), looked for

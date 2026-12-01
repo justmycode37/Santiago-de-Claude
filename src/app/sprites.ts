@@ -233,7 +233,6 @@ function levelSprite(up: boolean, label: string, connector: string, dark: boolea
   return spriteOut(c, ctx, ratio);
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   // Icons the style asks for are drawn here when first needed (MapLibre 6: a resolver, not 'styleimagemissing')
   map.setMissingStyleImageResolver((id) => {

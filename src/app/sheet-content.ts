@@ -643,7 +643,6 @@ export function queueSheet(times?: boolean) {
   });
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   window.addEventListener('pricing-history-change', () => {
     if (!ticketFoot?.bar.isConnected) return;

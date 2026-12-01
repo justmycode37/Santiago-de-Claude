@@ -184,7 +184,6 @@ function close() {
   sync();
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   row.addEventListener('click', open);
   back.addEventListener('click', close);

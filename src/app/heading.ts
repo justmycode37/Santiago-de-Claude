@@ -158,7 +158,6 @@ export function askForCompass(explicit: boolean): Promise<boolean> {
   return asking;
 }
 
-/** What this part of the page does when it starts: `dot` is the blue dot's element, `at` where it is (location.ts). */
 export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
   where = at;
   dot.append(beam); // between the dot's pulse (::before) and the dot itself (::after)

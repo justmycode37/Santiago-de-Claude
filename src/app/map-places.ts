@@ -213,6 +213,3 @@ export function bearingDeg(a: LngLat, b: LngLat) {
   const x = Math.cos(a[1] * toRad) * Math.sin(b[1] * toRad) - Math.sin(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.cos(dLng);
   return (Math.atan2(y, x) / toRad + 360) % 360;
 }
-
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
-export function start() { /* nothing: the search and the places add-on load places when they need them */ }

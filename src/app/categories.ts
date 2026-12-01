@@ -221,6 +221,3 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   places = rank();
   mod.updateResults(shown, places); // the card opened meanwhile stays open
 }
-
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
-export function start() { /* nothing: the place sheet keeps a category's places on the map */ }

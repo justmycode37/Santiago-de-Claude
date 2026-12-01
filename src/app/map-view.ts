@@ -86,7 +86,6 @@ function applyMapTheme(diff: boolean) {
 }
 
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   onThemeChange(() => applyMapTheme(true)); // a new theme from Settings or the system: the map's style follows
   showView();

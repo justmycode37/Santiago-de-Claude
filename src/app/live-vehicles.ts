@@ -881,7 +881,6 @@ export function splitPlatform(p: string | null | undefined): PlatformParts {
   return { num: m[1], sectors: s };
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   platformsReady.then(() => { boardingPointsReady = true; });
   KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(platformDetail.tramMarks, ll, line));

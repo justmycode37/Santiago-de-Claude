@@ -77,7 +77,6 @@ function liveUpdated(before: string) {
   updateProgress();
 }
 
-/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
   kanteConnect();
   document.addEventListener('visibilitychange', () => {
