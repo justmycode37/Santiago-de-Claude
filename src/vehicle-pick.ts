@@ -1,5 +1,5 @@
 // ---- A line typed into the search ("Tram 9", "9", "Bus 12", "S1", "IC 8"), and the live vehicles of /api/vehicles
-//      that are of it: what src/app/line-search.ts lists, and which of them is nearest. Nothing of the page: the tests
+//      that are of it: what src/app/search-pins.ts lists, and which of them is nearest. Nothing of the page: the tests
 //      import it as it is (tools/test_vehicle_pick.mts). ----
 import { KANTE_LIVE } from './live.ts';
 

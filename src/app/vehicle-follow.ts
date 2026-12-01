@@ -1,5 +1,5 @@
 // ---- Following one vehicle: the one of a journey's ride (a tap on the ride in the sheet or in the bar at the top), one
-//      of a line found in the search (line-search.ts), or one tapped on the map ("Follow" on its card). The camera
+//      of a line found in the search (search-pins.ts), or one tapped on the map ("Follow" on its card). The camera
 //      keeps it in the middle of the free map as it moves; a card at the top says what is followed and how its
 //      position is known, with "Stop".
 //
@@ -127,7 +127,7 @@ function changed() {
 
 // ---------------------------------------------------------------- a line chosen in the search
 
-/** A line found in the search (line-search.ts): only its vehicles on the map, around where they were found, and the
+/** A line found in the search (search-pins.ts): only its vehicles on the map, around where they were found, and the
  *  card to pick one (or the nearest). */
 export function showLine(g: LineGroup<KanteVehicle>, box: KanteBbox) {
   stopFollowing();

@@ -243,10 +243,10 @@ function journeyBox(): KanteBbox | null {
   }
   return Number.isFinite(w) ? [w, s, e, n] : null;
 }
-// ---- For src/app/vehicle-follow.ts and src/app/line-search.ts: one line's vehicles only (at any zoom, Settings' live
+// ---- For src/app/vehicle-follow.ts and src/app/search-pins.ts: one line's vehicles only (at any zoom, Settings' live
 //      vehicles on or not), and one vehicle followed: drawn with a ring round it (moved on every frame, as
 //      they all are), and where it was drawn last. ----
-/** One line's vehicles, as line-search.ts asks for them: its key, which vehicles are of it, the box they were found in. */
+/** One line's vehicles, as search-pins.ts asks for them: its key, which vehicles are of it, the box they were found in. */
 interface VehLineFilter { key: string; match: (line: KanteLine) => boolean; box: KanteBbox }
 let lineFilter: VehLineFilter | null = null;
 /** Only this line's vehicles (null: all of them again, from zoom 14 as Settings has it). */

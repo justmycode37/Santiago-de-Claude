@@ -39,7 +39,6 @@ import * as timePicker from './app/time-picker.ts';
 import * as followCam from './app/follow-cam.ts';
 import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
-import * as lineSearch from './app/line-search.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
@@ -79,7 +78,7 @@ cacheMap();
 followCam.start();
 terrain.start();
 vehicleFollow.start();
-lineSearch.start();
+searchPins.startLineSearch();
 addonsPage.start();
 startExtensions();
 
