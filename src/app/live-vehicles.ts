@@ -576,8 +576,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
       ctx.drawImage(img.img, q.x - w / 2, q.y - hh / 2, w, hh);
       vehHits.push({ i, cars: [[q, q, Math.max(w, hh) / 2 + 4]] });
       drawn.add(vehKey(v));
-      if (vehKey(v) === focusKey) focusDrawn = s.ll;
-      if (vehKey(v) === focusKey) focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line);
+      if (vehKey(v) === focusKey) { focusDrawn = s.ll; focusRing(ctx, q, Math.max(w, hh) / 2 + 6, dark ? lineColor(v.j).dline : lineColor(v.j).line); }
     });
     ctx.globalAlpha = 1;
     return;

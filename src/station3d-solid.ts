@@ -2477,8 +2477,10 @@ export async function open(opts: SolidOptions) {
     }
     if (Math.abs(camera.near - near) > 0.05 || Math.abs(camera.far - far) > 200) { camera.near = near; camera.far = far; camera.updateProjectionMatrix(); }
     let glowing = false;
-    if (trains.length || ambient.length) camera.updateMatrixWorld();
-    if (trains.length || ambient.length) frustum.setFromProjectionMatrix(projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    if (trains.length || ambient.length) {
+      camera.updateMatrixWorld();
+      frustum.setFromProjectionMatrix(projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    }
     for (const tr of trains.concat(ambient)) {
       // hidden when a floor below the platform is picked (everything above it is lifted away)
       tr.group.visible = CUT.uCutY.value > tr.y + 1;

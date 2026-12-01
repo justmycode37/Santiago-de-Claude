@@ -342,7 +342,14 @@ function pointOn(h: HopLine, km: number): LngLat {
   }
   return alongLine(h, km / t);
 }
-/** The points of line h from km a to km b: before its start along `before` (its end), past its end along `next`. */
+/** The first index from 1 on whose km is past x (a binary search: a line's km only grow). */
+function after(cum: number[], x: number) {
+  let lo = 1, hi = cum.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] > x) hi = m; else lo = m + 1; }
+  return lo;
+}
+/** The points of line h from km a to km b: before its start along `before` (its end), past its end along `next`.
+ *  (Every frame, for every vehicle drawn: only the few points of its body are looked at, not the whole line.) */
 function stretch(h: HopLine, a: number, b: number, next: HopLine | null, before: HopLine | null = null): LngLat[] {
   const total = lineEnd(h), out: LngLat[] = [];
   // all of it before the line's start, or past its end: on the line before, or the next
@@ -351,15 +358,15 @@ function stretch(h: HopLine, a: number, b: number, next: HopLine | null, before:
   if (a < 0 && before) {
     const bt = lineEnd(before), from = bt + a; // before its start: straight on back (the body keeps its length)
     out.push(pointOn(before, from));
-    for (let k = 1; k < before.pts.length - 1; k++) if (before.cum[k] > from) out.push(before.pts[k]);
+    for (let k = after(before.cum, from); k < before.pts.length - 1; k++) out.push(before.pts[k]);
     out.push(h.pts[0]);
   } else out.push(pointOn(h, a));
-  for (let k = 1; k < h.pts.length - 1; k++) if (h.cum[k] > a && h.cum[k] < b) out.push(h.pts[k]);
+  for (let k = after(h.cum, a); k < h.pts.length - 1 && h.cum[k] < b; k++) out.push(h.pts[k]);
   if (b <= total || !next) out.push(pointOn(h, b));
   else {
     out.push(h.pts[h.pts.length - 1]);
     const rest = b - total;
-    for (let k = 1; k < next.pts.length - 1; k++) if (next.cum[k] < rest) out.push(next.pts[k]);
+    for (let k = 1; k < next.pts.length - 1 && next.cum[k] < rest; k++) out.push(next.pts[k]);
     out.push(pointOn(next, rest));
   }
   return out;
