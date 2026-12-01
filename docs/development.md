@@ -55,10 +55,6 @@ the whole site. So the files of the bundle and the plain scripts are named by th
 - A name without a hash would be served from the cache for those ten minutes next to a new page (or the reverse),
   and would mix two builds.
 
-The first deploy of the modules publishes the scripts a page from before loaded (as it started: `settings.js`,
-`events.js`, …; on first use: `stopvision.js`, `station-view.js`, …) once more, as files that reload the page
-(`RETIRED` in `scripts/build.mts`); any later deploy can drop them.
-
 ### Installing the app
 
 `index.html` links `manifest.webmanifest`, so Chrome on Android offers to install the app and Safari on iOS adds it

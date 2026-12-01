@@ -194,21 +194,6 @@ function classicScripts(built: Built): Made[] {
 }
 
 /**
- * The scripts a page from before the modules (index.html of #61 and earlier, cached or still open) loads: as it
- * starts, and on first use (Scan, the 3D view and what it loads, the fare suggestions). Each is published once more
- * as a file that reloads the page: the reload brings the new index.html (a browser asks for the page itself again
- * on a reload). Only for the first deploy of the modules; they can go with any later one.
- */
-const RETIRED = ['translate', 'events', 'map-layers', 'pricing-history', 'settings', 'walk-pace', 'onboarding', 'engine',
-  'engine-departures', 'engine-journey', 'live', 'arcore', 'places', 'walkroute',
-  'stopvision', 'station-view', 'station-route', 'station3d-solid', 'indoorloc', 'signloc', 'indoornav', 'pricing-panel', 'pricing-engine',
-  // the places in one file, before map-places/ (its tiles): a page still open from before asks for it the first time it needs places
-  'map-places'];
-const reloadFor = (name: string) => `// ${name}.js is no longer part of the site: the page that asked for it is from before an update. Reload it, once.
-try { if (!sessionStorage.getItem('reloaded-for ${name}.js')) { sessionStorage.setItem('reloaded-for ${name}.js', '1'); location.reload(); } } catch (e) {}
-`;
-
-/**
  * A module of ENTRIES as a page loads it: the file, the files it imports fetched alongside, and the files it can
  * load later with what each imports (for src/lazy.ts and src/inline/updated.ts), all relative to the page.
  */
@@ -288,9 +273,7 @@ export function buildScripts(release = false): void {
 function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
   const worker = linesWorker(), ghosts = workerScript(GHOST_WORKER, 'ghost-worker');
-  const made = [...bundle(built, worker.file, ghosts.file), worker, ghosts, ...classicScripts(built), serviceWorker(), ...pages(release).map((p) => buildPage(p, built)),
-    ...RETIRED.filter((n) => !fs.existsSync(path.join(ROOT, n + '.js'))).map((n) => ({ file: n + '.js', content: reloadFor(n) }))];
-  return made;
+  return [...bundle(built, worker.file, ghosts.file), worker, ghosts, ...classicScripts(built), serviceWorker(), ...pages(release).map((p) => buildPage(p, built))];
 }
 
 /** Writes what makeScripts() made, and removes the files of the build before that are not among them. */
