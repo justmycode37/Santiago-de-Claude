@@ -307,6 +307,29 @@ pub fn parse_hours_entry(s: &str) -> Option<crate::Hours> {
     }
 }
 
+/// Changes whenever the attributes do. Not used yet: the cue for the links (built with the attributes) to know
+/// theirs, as they know the graph's, the timetable's and the slopes' (`LinkData`); today the attributes are only
+/// built in the step that also rebuilds the links.
+pub fn attrs_fingerprint(a: &WalkAttrs) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325 ^ a.graph;
+    let mut mix = |v: u64| {
+        h = (h ^ v).wrapping_mul(0x0000_0100_0000_01b3);
+    };
+    mix(a.edge.len() as u64);
+    for c in a.edge.chunks(8).chain(a.node.chunks(8)).chain(a.kerb.chunks(8)) {
+        mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64));
+    }
+    for &(e, i) in &a.edge_hours {
+        mix((e as u64) << 32 | i as u64);
+    }
+    for s in &a.hours {
+        for c in s.as_bytes().chunks(8) {
+            mix(c.iter().fold(0u64, |x, &b| x << 8 | b as u64));
+        }
+    }
+    h
+}
+
 /// What kind of OSM object a [`OsmPlatform`] came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
