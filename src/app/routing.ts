@@ -208,13 +208,7 @@ export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan:
 
 // Walks only, again (after a live platform change): every walk whose line is no longer the one its last answer drew
 export function refineWalks(id: number, onlyMoved?: boolean) {
-  let scheduled = false;
-  const redraw = () => {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; if (id === journey.req) { journey.routeKey = ''; updateProgress(); } });
-  };
-  const task: WalkTask = (promise, apply) => { promise.then((res) => { if (id !== journey.req) return; apply(res); tracking.geoVersion++; redraw(); }); };
+  const task = walkTask(id);
   journey.steps.forEach((st) => {
     if (st.type !== 'walk' && st.type !== 'change') return;
     const sig = walkSig(st);
@@ -232,6 +226,16 @@ export function refineWalks(id: number, onlyMoved?: boolean) {
   });
 }
 type WalkTask = <T>(promise: Promise<T>, apply: (res: T) => void) => void;
+// An answer applied while its journey (id) is still the one asked for; the route drawn again then, once a frame
+function walkTask(id: number): WalkTask {
+  let scheduled = false;
+  const redraw = () => {
+    if (scheduled) return;
+    scheduled = true;
+    requestAnimationFrame(() => { scheduled = false; if (id === journey.req) { journey.routeKey = ''; updateProgress(); } });
+  };
+  return (promise, apply) => { promise.then((res) => { if (id !== journey.req) return; apply(res); tracking.geoVersion++; redraw(); }); };
+}
 // What a walk was routed for besides its line: what its two ends are and the platforms it leaves from and goes to (a
 // platform can change without its point moving, and a station model routes to the platform by its name), and for a
 // change the time there is for it: the engine chooses its way by that (round a hill only when there is time, the
@@ -363,15 +367,7 @@ function walkTime(st: JourneyWalkStep | JourneyChangeStep, walks: RoutedWalk[]) 
 export const walkGoal = (st: JourneyWalkStep | JourneyChangeStep, end: LngLat) => (st.type === 'walk' && st.final && st.toLL) || end;
 
 export function refineJourney(id: number) {
-  let scheduled = false;
-  const redraw = () => {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; if (id === journey.req) { journey.routeKey = ''; updateProgress(); } });
-  };
-  const task = <T>(promise: Promise<T>, apply: (res: T) => void) => {
-    promise.then((res) => { if (id !== journey.req) return; apply(res); tracking.geoVersion++; redraw(); });
-  };
+  const task = walkTask(id);
   // the add-ons that want to know (the 3D view gets its stations ready in the background)
   const info = { req: id, steps: journey.steps };
   SLOTS.render('journey.planned', (fn) => fn(info));
