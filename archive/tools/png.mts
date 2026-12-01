@@ -1,4 +1,4 @@
-// A small PNG reader for the tools (8-bit RGB or RGBA, not interlaced: what OpenCV and PIL write by default).
+// A small PNG reader for archive/tools/range_eval.mts (tools/check_ppocr.mts has its own copy) (8-bit RGB or RGBA, not interlaced: what OpenCV and PIL write by default).
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import type { OcrImage } from '../src/ppocr.ts';
