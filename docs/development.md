@@ -8,7 +8,7 @@ of its own that are fetched the first time they are needed. Source maps come wit
 npm install     # once; needs Node.js 22.18 or newer
 npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file
 npm run check   # check the types
-npm test        # the tests
+npm test        # the tests, several at a time (npm test -- walk: only those with "walk" in their name)
 npm run build   # dist/ once, without the dev server
 ```
 
@@ -35,9 +35,11 @@ npm run build   # dist/ once, without the dev server
 
 `scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
 names both by a marker, and the build writes in their files' names). Add `--release` for exactly what is published:
-without the `*-dev.html` pages and a local `config.js`. The Pages workflow runs that on every push to `main`. The
-build makes everything before it writes anything, so one that fails (a syntax error while `npm run dev` runs) leaves
-`dist/` as it was.
+without the `*-dev.html` pages and a local `config.js`, and minified: the scripts (their source maps still show the
+sources), the pages' `<style>`s and the stylesheets, and without the lines of the pages that are only a comment.
+The workflow (`.github/workflows/pages.yml`) runs that on every pull request and publishes it on every push to
+`main`; `npm run dev` builds without minifying. The build makes everything before it writes anything, so one that
+fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 
 ### Files and deploys
 
@@ -54,10 +56,6 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   does nothing.
 - A name without a hash would be served from the cache for those ten minutes next to a new page (or the reverse),
   and would mix two builds.
-
-The first deploy of the modules publishes the scripts a page from before loaded (as it started: `settings.js`,
-`events.js`, …; on first use: `stopvision.js`, `station-view.js`, …) once more, as files that reload the page
-(`RETIRED` in `scripts/build.mts`); any later deploy can drop them.
 
 ### Installing the app
 
@@ -156,7 +154,7 @@ the site's own files are always the browser's as without it. Raise `VERSION` in 
 generated data's format, the libraries the pages load from a CDN (maplibre, three.js, tesseract.js, onnxruntime) and
 what the browser's own types lack (`browser.d.ts`).
 
-A type error never blocks a build or a deploy; `npm run check` and the Check workflow report it.
+A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
 
 ## Outside the site
 

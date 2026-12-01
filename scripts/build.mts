@@ -1,27 +1,31 @@
 // Builds the site into dist/: the folder GitHub Pages publishes and `npm run dev` serves.
 //
 //   node scripts/build.mts             everything, for local use
-//   node scripts/build.mts --release   only what is published (no *-dev.html pages, no local config.js)
+//   node scripts/build.mts --release   only what is published (no *-dev.html pages, no local config.js), minified
+//
+// A release is minified: the scripts (their source maps still show the browser's tools the sources), the styles in
+// the pages and the stylesheets in the repository root; the lines of the pages that are only a comment are left
+// out. A local build is not, so what runs reads like the sources.
 //
 // What goes into dist/ (esbuild does the TypeScript and the bundling):
 //   ENTRIES            → the pages' modules: each bundled with what it imports into dist/<its path under src/>-<hash>.js
 //                        (src/main.ts → main-<hash>.js). What they load with import() is a file of its own in
 //                        dist/chunks/, fetched only when it is first needed, as is code they share. Source maps.
 //                        Every file is named by its content: see "Files and deploys" in docs/development.md.
-//   SCRIPTS            → plain scripts outside the bundle, each its own file (src/translate.ts → translate-<hash>.js)
+//   SCRIPTS, workers   → plain scripts outside the bundle, each its own file with its source map (src/translate.ts →
+//                        translate-<hash>.js; the service worker as sw.js)
 //   *.html             → copied, with every line "<!-- build: src/… -->" replaced by that script: a module of
 //                        ENTRIES as <script type="module" src="…"> (with <link rel="modulepreload"> for the files it
 //                        imports, so they download alongside it), anything else written into the page as a plain
 //                        <script> (src/inline: theme, first visit, early location and map style; src/pages)
-//   *.css *.js         → copied (the .js files in the repository root are generated data and config.js), and the
-//   manifest.webmanifest   app's manifest (icons/ holds its icons)
+//   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
+//   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
 import * as esbuild from 'esbuild';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -29,9 +33,9 @@ export const DIST = path.join(ROOT, 'dist');
 export const SRC = path.join(ROOT, 'src');
 
 /** The pages' modules. A page loads one with the marker "<!-- build: src/main.ts type="module" -->". */
-export const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
+const ENTRIES = ['src/main.ts', 'src/pages/scan-bench.ts', 'src/pages/station3d-solid.page.ts'];
 /** Plain scripts beside the bundle, loaded with their own <script src>: translate.js runs before maplibre has downloaded. */
-export const SCRIPTS = ['src/translate.ts'];
+const SCRIPTS = ['src/translate.ts'];
 /**
  * The live vehicles' worker (src/app/live-vehicles.ts starts it): dist/lines-worker-<hash>.js, a plain script with what
  * it imports written into it; the modules know its name (__LINES_WORKER__).
@@ -46,7 +50,7 @@ const SERVICE_WORKER = 'src/sw/sw.ts';
  * MapLibre, the version installed (package.json), from the CDN. The modules import 'maplibre-gl'; the bundle names
  * its full address instead, so the page needs no import map for it (Safari has import maps only from 16.4).
  */
-export const MAPLIBRE_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/package.json'), 'utf8')) as { version: string }).version;
+const MAPLIBRE_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/package.json'), 'utf8')) as { version: string }).version;
 const MAPLIBRE_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.mjs`;
 /** Loaded by the pages from the CDN, through their import map (three.js) or by their address (maplibre): left as imports. */
 const EXTERNAL = ['three', 'three/addons/*', MAPLIBRE_URL];
@@ -64,11 +68,12 @@ const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.m
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
 
-const rel = (file: string) => path.relative(ROOT, file);
 const web = (file: string) => file.split(path.sep).join('/');
 
 /** What esbuild writes: today's syntax as it is (nothing lowered), and the text as written (no \u escapes). */
 const OUTPUT = { target: 'esnext', charset: 'utf8', logLevel: 'silent' } as const;
+/** esbuild's options for a build: OUTPUT, minified for a release. */
+const output = (release: boolean) => ({ ...OUTPUT, minify: release });
 
 /** esbuild's errors as one message: "src/x.ts:12:3: Expected ";" but found "}"". */
 function failed(e: unknown): Error {
@@ -77,11 +82,7 @@ function failed(e: unknown): Error {
   return new Error(errors.map((m) => (m.location ? `${m.location.file}:${m.location.line}:${m.location.column}: ` : '') + m.text).join('\n'), { cause: e });
 }
 function buildSync<T extends esbuild.BuildOptions>(options: esbuild.SameShape<esbuild.BuildOptions, T>): esbuild.BuildResult<T> {
-  try {
-    return esbuild.buildSync(options);
-  } catch (e) {
-    throw failed(e);
-  }
+  try { return esbuild.buildSync(options); } catch (e) { throw failed(e); }
 }
 
 /** A file of dist/ the build makes: its path under dist/ and its content. */
@@ -101,9 +102,9 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(built: Built, linesWorker: string, ghostWorker: string): Made[] {
+function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string): Made[] {
   const result = buildSync({
-    ...OUTPUT, absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
+    ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
     external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __LINES_WORKER__: JSON.stringify(linesWorker), __GHOST_WORKER__: JSON.stringify(ghostWorker) },
   });
@@ -127,7 +128,7 @@ function bundle(built: Built, linesWorker: string, ghostWorker: string): Made[] 
     built.set(out.entryPoint, { file: name(file), imports, graph });
     if (ENTRIES.includes(out.entryPoint)) checkAddons(out.entryPoint, [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs)));
   }
-  checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)));
+  checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)), release);
   return outputs(result.outputFiles);
 }
 
@@ -144,69 +145,55 @@ function checkAddons(entry: string, inputs: string[]): void {
 /**
  * Every import() of a file of the bundle goes through load() (src/lazy.ts), in the shape it reads:
  * `load(import.meta.url, () => import("./chunks/x-<hash>.js"))`. Anything else would load without it (and stay
- * broken after one failed download), so the build stops.
+ * broken after one failed download), so the build stops. In a release (minified) load() has another name
+ * (`Xe(import.meta.url,()=>import("./chunks/x-<hash>.js"))`): there any name is taken in that shape.
  */
-function checkLoads(files: esbuild.OutputFile[], made: Set<string>): void {
+function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boolean): void {
+  const call = release ? /[\w$]\(import\.meta\.url,\(\)=>$/ : /\bload\d*\(import\.meta\.url, \(\) => $/;
   for (const f of files) {
     if (!f.path.endsWith('.js')) continue;
     for (const m of f.text.matchAll(/\bimport\(\s*(["'])([^"']+)\1\s*\)/g)) {
       const target = served(path.resolve(path.dirname(f.path), m[2]));
       const before = f.text.slice(Math.max(0, m.index! - 60), m.index);
       if (!made.has(target)) continue; // not a file of the bundle (the import map's three.js)
-      if (!/\bload\d*\(import\.meta\.url, \(\) => $/.test(before) || f.text[m.index! + m[0].length] !== ')') {
+      if (!call.test(before) || f.text[m.index! + m[0].length] !== ')') {
         throw new Error(`${served(f.path)}: import("${m[2]}") is not loaded through load(import.meta.url, () => import(…)) (src/lazy.ts)`);
       }
     }
   }
 }
 
-/** A plain script (no import or export at run time), with what it imports written into it. */
-function classicScript(source: string, outdir?: string) {
+/**
+ * A plain script (no import or export at run time), with what it imports written into it: for a page to have in it,
+ * or (`name`) as dist/<name>.js with its source map.
+ */
+function classicScript(release: boolean, source: string, name?: string) {
   return buildSync({
-    ...OUTPUT, absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife', external: EXTERNAL, alias: ALIAS, write: false,
+    ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife', external: EXTERNAL, alias: ALIAS, write: false,
     // as they have always run: not in strict mode (esbuild would add "use strict", tsconfig.json being strict)
     tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
-    ...(outdir ? { outdir, entryNames: '[name]-[hash]', sourcemap: true, metafile: true } : {}),
-  });
-}
-
-/** A worker as dist/<name>-<hash>.js (named by its content: a page and its workers are of one build). */
-function workerScript(source: string, name: string): Made {
-  const content = classicScript(source).outputFiles![0].contents;
-  return { file: `${name}-${createHash('sha256').update(content).digest('hex').slice(0, 8).toUpperCase()}.js`, content };
-}
-/** The live vehicles' worker as dist/lines-worker-<hash>.js. */
-const linesWorker = (): Made => workerScript(LINES_WORKER, 'lines-worker');
-
-/** The service worker as dist/sw.js: the browser knows it by its address, so the name has no hash. */
-function serviceWorker(): Made {
-  return { file: 'sw.js', content: classicScript(SERVICE_WORKER).outputFiles![0].contents };
-}
-
-/** The scripts of SCRIPTS: dist/<name>-<hash>.js */
-function classicScripts(built: Built): Made[] {
-  return SCRIPTS.flatMap((source) => {
-    const result = classicScript(source, DIST);
-    const [file] = Object.keys(result.metafile!.outputs).filter((f) => f.endsWith('.js'));
-    built.set(source, { file: served(path.join(ROOT, file)), imports: [] });
-    return outputs(result.outputFiles!);
+    ...(name ? { outdir: DIST, entryNames: name, sourcemap: true, metafile: true } : {}),
   });
 }
 
 /**
- * The scripts a page from before the modules (index.html of #61 and earlier, cached or still open) loads: as it
- * starts, and on first use (Scan, the 3D view and what it loads, the fare suggestions). Each is published once more
- * as a file that reloads the page: the reload brings the new index.html (a browser asks for the page itself again
- * on a reload). Only for the first deploy of the modules; they can go with any later one.
+ * A plain script as a file of dist/ with its source map: named by its content (src/translate.ts →
+ * translate-<hash>.js; a page and the scripts and workers it loads are of one build) unless `name` says otherwise.
  */
-const RETIRED = ['translate', 'events', 'map-layers', 'pricing-history', 'settings', 'walk-pace', 'onboarding', 'engine',
-  'engine-departures', 'engine-journey', 'live', 'arcore', 'places', 'walkroute',
-  'stopvision', 'station-view', 'station-route', 'station3d-solid', 'indoorloc', 'signloc', 'indoornav', 'pricing-panel', 'pricing-engine',
-  // the places in one file, before map-places/ (its tiles): a page still open from before asks for it the first time it needs places
-  'map-places'];
-const reloadFor = (name: string) => `// ${name}.js is no longer part of the site: the page that asked for it is from before an update. Reload it, once.
-try { if (!sessionStorage.getItem('reloaded-for ${name}.js')) { sessionStorage.setItem('reloaded-for ${name}.js', '1'); location.reload(); } } catch (e) {}
-`;
+function scriptFile(release: boolean, source: string, name = '[name]-[hash]'): { file: string; made: Made[] } {
+  const result = classicScript(release, source, name);
+  const [file] = Object.keys(result.metafile!.outputs).filter((f) => f.endsWith('.js'));
+  return { file: served(path.join(ROOT, file)), made: outputs(result.outputFiles!) };
+}
+
+/** The scripts of SCRIPTS: dist/<name>-<hash>.js */
+function classicScripts(release: boolean, built: Built): Made[] {
+  return SCRIPTS.flatMap((source) => {
+    const { file, made } = scriptFile(release, source);
+    built.set(source, { file, imports: [] });
+    return made;
+  });
+}
 
 /**
  * A module of ENTRIES as a page loads it: the file, the files it imports fetched alongside, and the files it can
@@ -220,8 +207,8 @@ function moduleTags(b: { file: string; imports: string[]; graph?: Record<string,
 }
 
 /** A build marker's script written into the page. */
-function inlineScript(source: string): string {
-  const code = classicScript(source).outputFiles![0].text;
+function inlineScript(release: boolean, source: string): string {
+  const code = classicScript(release, source).outputFiles![0].text;
   const end = code.search(/<\/script/i);
   if (end >= 0) {
     const line = code.slice(0, end).split('\n').length;
@@ -231,35 +218,50 @@ function inlineScript(source: string): string {
 }
 
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
-function buildPage(page: string, built: Built): Made {
-  const html = fs.readFileSync(path.join(ROOT, page), 'utf8');
+function buildPage(release: boolean, page: string, built: Built): Made {
+  let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
   // the stylesheet and the preload of MapLibre must be of the version the bundle imports
   for (const [, v] of html.matchAll(/maplibre-gl@([\w.-]+)\/dist\/maplibre-gl\.(?:css|mjs)/g)) {
     if (v !== MAPLIBRE_VERSION) throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
   }
+  if (release) html = slimPage(html);
   return { file: page, content: html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
     if (ENTRIES.includes(source)) return moduleTags(b!, indent, page, attributes);
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${'../'.repeat(page.split('/').length - 1)}${b!.file}"></script>`;
-    return `${indent}<script${attributes}>\n${inlineScript(source)}${indent}</script>`;
+    return `${indent}<script${attributes}>\n${inlineScript(release, source)}${indent}</script>`;
   }) };
 }
 
-/** The pages in the repository root (and the demo page). */
-export function pages(release: boolean): string[] {
-  return [...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE];
+/**
+ * A page as a release publishes it: its <style>s minified (index.html's is three quarters of the page), and the lines
+ * that hold only a comment left out (not the build markers, which are replaced next). The rest stays as written:
+ * whitespace between elements can show (inline elements, `white-space: pre-wrap`) and saves little once zipped.
+ * A comment is taken only up to its own "-->", never across the markup to a later one.
+ */
+function slimPage(html: string): string {
+  return html.replace(/(<style>)([\s\S]*?)(<\/style>)/g, (_, open: string, css: string, close: string) => open + minifyCss(css) + close)
+    .replace(/^[ \t]*<!--(?! build: )(?:(?!-->)[\s\S])*-->[ \t]*\n/gm, '');
 }
 
-/** Copy a file unless dist/ already has it unchanged (same size, not older). */
+/** A stylesheet minified, as a release publishes it. */
+function minifyCss(css: string): string {
+  try { return esbuild.transformSync(css, { ...output(true), loader: 'css' }).code.trimEnd(); } catch (e) { throw failed(e); }
+}
+
+/**
+ * Copy a file unless dist/ already has it unchanged (same size, not older); its folder is there. Where the disk can
+ * (APFS, Btrfs), the copy is a clone that shares the file's blocks until one of them changes: no bytes are copied.
+ */
 function copy(from: string, to: string): void {
   const a = fs.statSync(from);
   const b = fs.statSync(to, { throwIfNoEntry: false });
   if (b && b.size === a.size && b.mtimeMs >= a.mtimeMs) return;
-  fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.copyFileSync(from, to);
+  fs.copyFileSync(from, to, fs.constants.COPYFILE_FICLONE);
 }
 
 function copyDir(from: string, to: string): void {
+  fs.mkdirSync(to, { recursive: true });
   for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
     const a = path.join(from, entry.name), b = path.join(to, entry.name);
     if (entry.isDirectory()) copyDir(a, b);
@@ -267,14 +269,16 @@ function copyDir(from: string, to: string): void {
   }
 }
 
-/** The stylesheets and scripts in the repository root that are served as they are. */
-export function rootFiles(release: boolean): string[] {
-  return fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)));
-}
-
+/** The files served as they are: the stylesheets, scripts and manifest in the repository root, STATIC_DIRS and DEMO. */
 export function copyStatic(release: boolean): void {
-  for (const f of rootFiles(release)) copy(path.join(ROOT, f), path.join(DIST, f));
+  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)))) {
+    // a release minifies the stylesheets; the data scripts stay as they are (minified, they are only a few percent
+    // smaller once zipped)
+    if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(fs.readFileSync(path.join(ROOT, f), 'utf8')) + '\n');
+    else copy(path.join(ROOT, f), path.join(DIST, f));
+  }
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
+  fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
 }
 
@@ -287,10 +291,12 @@ export function buildScripts(release = false): void {
 }
 function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
-  const worker = linesWorker(), ghosts = workerScript(GHOST_WORKER, 'ghost-worker');
-  const made = [...bundle(built, worker.file, ghosts.file), worker, ghosts, ...classicScripts(built), serviceWorker(), ...pages(release).map((p) => buildPage(p, built)),
-    ...RETIRED.filter((n) => !fs.existsSync(path.join(ROOT, n + '.js'))).map((n) => ({ file: n + '.js', content: reloadFor(n) }))];
-  return made;
+  const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER);
+  // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
+  const sw = scriptFile(release, SERVICE_WORKER, 'sw');
+  return [...bundle(release, built, lines.file, ghosts.file), ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
+    // the pages in the repository root, and the demo page
+    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built))];
 }
 
 /** Writes what makeScripts() made, and removes the files of the build before that are not among them. */

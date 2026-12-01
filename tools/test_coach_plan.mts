@@ -232,4 +232,5 @@ await test('planNearestDoor: the way leads to the door nearest the walk, in the 
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
-if (failed) process.exit(1);
+// exit now: src/train-formation.ts keeps each formation for three minutes (a timer), which would keep Node waiting
+process.exit(failed ? 1 : 0);
