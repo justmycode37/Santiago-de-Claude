@@ -8,7 +8,7 @@ of its own that are fetched the first time they are needed. Source maps come wit
 npm install     # once; needs Node.js 22.18 or newer
 npm run dev     # builds dist/, serves http://localhost:8000, rebuilds when you save a file
 npm run check   # check the types
-npm test        # the tests
+npm test        # the tests, several at a time (npm test -- walk: only those with "walk" in their name)
 npm run build   # dist/ once, without the dev server
 ```
 
