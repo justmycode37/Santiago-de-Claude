@@ -885,6 +885,26 @@
     .kj .tl-name small { color: var(--ink-2); }
     .kj .tl-row > .plat { padding-left: 12px; }
     .kj .tl-main { grid-column: 3 / -1; padding-left: 13px; min-width: 0; }
+    .kj .boarding-strip { margin: 4px 0 9px; color: var(--ink); }
+    .kj .shared-summary { display: grid; gap: 3px; padding: 8px 0; color: var(--ink-2); font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+    .kj .shared-summary strong { color: var(--ink); }
+    .kj .coach-caption, .kj .coach-cell small { color: var(--ink-2); font-size: 12px; line-height: 16px; }
+    .kj .coach-order { display: flex; gap: 3px; max-width: 100%; overflow-x: auto; padding: 2px 0 4px; }
+    .kj .coach-cell { flex: none; min-width: 32px; text-align: center; }
+    .kj .coach-cell small { display: block; }
+    .kj .coach-cell b { display: block; padding: 0 5px; border: 1px solid var(--ink-2); border-radius: 4px; background: var(--tonal); font-size: 13px; line-height: 19px; }
+    .kj .coach-cell b.first { box-shadow: inset 0 3px #e8b600; }
+    .kj .crowd-forecast { display: flex; flex-wrap: wrap; column-gap: 8px; }
+    .kj .crowd-level { display: inline-flex; align-items: center; gap: 3px; }
+    .kj .crowd-bars { display: inline-flex; align-items: end; gap: 1px; }
+    .kj .crowd-bars i { width: 3px; height: 4px; background: var(--tonal-2); }
+    .kj .crowd-bars i:nth-child(2) { height: 7px; }
+    .kj .crowd-bars i:nth-child(3) { height: 10px; }
+    .kj .crowd-bars i.filled { background: var(--ink-2); }
+    .kj .tram-profile { display: flex; gap: 2px; width: 106px; margin-bottom: 3px; }
+    .kj .tram-profile i { height: 9px; border: 1px solid var(--ink-2); background: var(--tonal); border-radius: 2px; }
+    .kj .tram-profile i:first-child { border-radius: 6px 2px 2px 2px; }
+    .kj .tram-profile i:last-child { border-radius: 2px 6px 2px 2px; }
     .kj .tl-place .tl-rail { display: grid; place-items: start center; padding-top: 8px !important; }
     .kj .tl-place .tl-name small { display: block; font-size: 14px; line-height: 20px; }
     .kj .tl-place.to .tl-rail { padding-top: 7px !important; }
@@ -1639,8 +1659,7 @@
 
     .user-accuracy {
       border-radius: 50%;
-      background: color-mix(in srgb, var(--you) 12%, transparent);
-      border: 1px solid color-mix(in srgb, var(--you) 25%, transparent);
+      border: 1px solid color-mix(in srgb, var(--you) 45%, transparent);
       pointer-events: none;
       transition: width .4s ease, height .4s ease;
     }

@@ -5,6 +5,7 @@
   let show = false;
   try {
     const flag = new URLSearchParams(location.search).get('intro');
+    if (flag === null && location.hash.startsWith('#journey=')) return;
     const seen = localStorage.getItem('onboarding');
     if (flag === '0') localStorage.setItem('onboarding', 'done');
     else if (flag !== null || seen === 'started') show = true;

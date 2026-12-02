@@ -17,6 +17,7 @@ import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
 import { PlaceSearch } from '../places.ts';
+import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
 export function setField(f: TripField, text: string) {
   inputs[f].value = text;
@@ -60,11 +61,12 @@ export function layoutTop() { root.style.setProperty('--top-ui', topUiBottom() +
 
 // A destination has been chosen (a result, a place on the map, an event, a dropped pin): plan the trip there.
 // quiet: the camera stays where it is until the trip is found (you have just put the pin there yourself)
-export function showDestinationJourney(r: JourneyDest, quiet?: boolean) {
+export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney) {
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
-  if (first) journey.query = { mode: 'dep', date: '', time: '' };
+  if (shared) journey.query = sharedQuery(shared);
+  else if (first) journey.query = { mode: 'dep', date: '', time: '' };
   clearPlacePins();
   journey.dest = r;
   setField('to', r.title);
@@ -72,7 +74,7 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean) {
   destMarker.setLngLat(r.lngLat).addTo(map);
   setPlanOpen(true);
   setFollowing(false);
-  startJourney(r, !first || !!quiet);
+  startJourney(r, !first || !!quiet, undefined, shared);
 }
 // Where the trip starts: a place, a dropped pin, or null for where you are
 export function setStart(r: JourneyDest | null, fly?: boolean) {
@@ -98,15 +100,15 @@ export function choose(r: SearchResult, field = searchState.field) {
   rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
 }
 // A trip from the search history: both ends at once, planned once, leaving now
-export function chooseTrip(from: JourneyDest, to: JourneyDest) {
+export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney) {
   searchDone();
   clearPlacePins();
   searchState.tripStart = from;
   setField('from', from.title);
   startMarker.setLngLat(from.lngLat).addTo(map);
   journey.query = { mode: 'dep', date: '', time: '' };
-  showDestinationJourney(to);
-  rememberTrip();
+  showDestinationJourney(to, !!shared, shared);
+  if (!shared) rememberTrip();
 }
 export function select(i: number) {
   const r = searchState.results[i];

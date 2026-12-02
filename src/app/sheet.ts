@@ -122,7 +122,10 @@ export const chainIcon = (j: LineLike) => !(modeOf(j.category) === 'train' && /[
 export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
   const s = r.s, stop = end === 'dep' ? s.from : s.to, at = ((end === 'dep' ? r.depAt : r.arrAt) || {}) as Partial<JourneyPlatformAt>;
   const now = platformOf(stop), plan = stop.plannedLabel; // plannedLabel: set when the platform has changed today
-  const { num, sectors } = splitPlatform(now === '–' ? '' : now);
+  const parsed = splitPlatform(now === '–' ? '' : now);
+  // Lettered tram bays and a sector list without a platform number cannot be split from the joined label.
+  const sectors = parsed.sectors || stop.quay.sectors || '';
+  const num = stop.quay.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
   const edge = at.edge || null;
   const label = num || (edge && edge.ref) || '';
   const word = platformWord(s.line); // Platform · Bay · Pier

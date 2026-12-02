@@ -115,6 +115,8 @@ export interface TrainShown {
   train: Station3DTrain;
   /** In the order of the formation (pos), or null: no formation for this train. */
   coaches: TrainCoach[] | null;
+  /** Known coach order without platform positions, for the journey sheet. */
+  unplacedCoaches?: TrainCoach[];
   /** The platform's sectors the train stands in: from the formation, else the timetable's. */
   sectors: string[];
   crowd: { first: TrainCrowd | null; second: TrainCrowd | null } | null;
@@ -341,14 +343,14 @@ export function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'da
   return formations.get(id)!;
 }
 /** The coaches standing at the end shown, as the view uses them: null when the formation does not place them there. */
-export function coachesAt(f: FormationGot, t: Station3DTrain): { coaches: TrainCoach[] | null; missing?: TrainShown['missing'] } {
+export function coachesAt(f: FormationGot, t: Station3DTrain): Pick<TrainShown, 'coaches' | 'unplacedCoaches' | 'missing'> {
   // at the boarding end, which coaches stop where you get off; at the alighting end, just the coaches there
   let coaches = parseFormation(f.json, t.uic, t.role === 'board' ? t.toUic : null, t.role === 'alight');
-  if (coaches && !coaches.some((c) => c.sectors.length)) return { coaches: null, missing: 'unplaced' };
+  if (coaches && !coaches.some((c) => c.sectors.length)) return { coaches: null, unplacedCoaches: coaches, missing: 'unplaced' };
   return coaches ? { coaches } : { coaches: null, missing: f.json ? 'none' : f.missing || 'none' };
 }
 
-const cache = new Map<string, Promise<TrainShown>>();
+const cache = new Map<string, Promise<Omit<TrainShown, 'train'>>>();
 /** The train's coaches at the end shown and how full it is; what fails is left out (the promise never rejects). */
 export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<TrainShown> {
   const id = [t.id, t.role, t.operator, t.line, t.number, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
@@ -356,17 +358,17 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<Train
     const formation = t.mode === 'train' ? formationFor(t, engine) : Promise.resolve<FormationGot>({ json: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     const p = Promise.all([formation, crowdAt(t).catch(() => null)]).then(([f, crowd]) => {
-      const { coaches, missing } = coachesAt(f, t);
+      const placement = coachesAt(f, t);
+      const { coaches } = placement;
       const fromCoaches = coaches ? [...new Set(coaches.flatMap((c) => c.sectors))].sort() : [];
-      const shown: TrainShown = { train: t, coaches, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd };
-      if (!coaches) shown.missing = missing || 'none';
+      const shown = { ...placement, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd };
       return shown;
     });
     cache.set(id, p);
     // a failed answer is asked again at the next opening; a good one is kept for the page's life (three minutes)
     p.then((s) => { if (!s.coaches && s.missing === 'failed') cache.delete(id); else setTimeout(() => cache.delete(id), 180e3); });
   }
-  return cache.get(id)!;
+  return cache.get(id)!.then(data => ({ ...data, train: t }));
 }
 
 // ------------------------------------------------------------------ where to get on

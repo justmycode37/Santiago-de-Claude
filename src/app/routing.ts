@@ -384,6 +384,7 @@ export function endJourney(keepPlan?: boolean) {
   clearInterval(journey.liveTimer);
   journey.conn = null;
   journey.dest = null;
+  journey.shared = null;
   journey.options = null;
   journey.list = false;
   journey.more = null;

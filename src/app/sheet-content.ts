@@ -3,6 +3,7 @@
 //      the action bar ('journey.actions', AR) and the fare row ('journey.fare', the fare optimizer). ----
 
 import { KANTE } from '../engine.ts';
+import { boardingStrip } from './boarding-strip.ts';
 import { KanteJourney, type Journey, type JourneyOptions } from '../engine-journey.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { gpsOn, recentFixList, userLngLat } from './location.ts';
@@ -670,6 +671,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   li.append(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
     h('div', 'tl-main',
       aboard ? null : standCard(st, i),
+      aboard ? null : boardingStrip(st),
       rideLine(st, i),
       h('div', 'ride-sum',
         stops > 0 ? kBtn('expander', null, () => { if (open) openStops.delete(i); else openStops.add(i); renderBody(); }, kIcon(open ? 'up' : 'down', 16), `${stops + 1} stops · ${kDur(rideS)}`)
@@ -696,7 +698,24 @@ function footNote() {
 function buildBody() {
   if (journey.list && journey.options) return listBody();
   const frag = document.createDocumentFragment();
+  const shared = journey.shared;
+  if (shared) {
+    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? shared.description.split('\n')[0] : shared.description),
+      shared.to.subtitle ? h('span', null, shared.to.subtitle) : null));
+  }
   if (!journey.conn) {
+    if (shared) {
+      if (journey.options) frag.append(kBtn('pill-btn', null, () => {
+        const opts = journey.options;
+        if (!opts) return;
+        journey.shared = null;
+        journey.list = optionCount() > 1;
+        journey.tab = opts.best === opts.walk ? 'walk' : 'pt';
+        showOption(opts.best);
+      }, 'See available routes'));
+      frag.append(kBtn('pill-btn', null, shareJourney, kIcon('share', 18), 'Share journey'));
+      return frag;
+    }
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));
     else if (journey.dest && !sheet.retry) { const ob = onboardCard(); if (ob) frag.append(ob); } // none from here: maybe from on board
     return frag;
