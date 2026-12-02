@@ -81,7 +81,7 @@ function applyMapTheme(diff: boolean) {
   style.layers.splice(firstSymbol < 0 ? style.layers.length : firstSymbol, 0, ...route.below);
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
   style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
-  terrainStyle(style);
+  terrainStyle(style, theme === 'dark', base === satelliteStyle);
   map.setStyle(style, { diff });
 }
 

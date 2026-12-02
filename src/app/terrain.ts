@@ -16,6 +16,7 @@ import { load } from '../lazy.ts';
 
 const DEM = 'terrain-dem';
 const SHADE = 'terrain-shade';
+let tiltedRelief = 0.38;
 /** Mapterhorn's open terrain tiles (Terrarium): swissALTI3D in Switzerland. */
 const DEM_SOURCE: maplibregl.RasterDEMSourceSpecification = {
   type: 'raster-dem', tiles: ['https://tiles.mapterhorn.com/{z}/{x}/{y}.webp'], encoding: 'terrarium', tileSize: 512,
@@ -40,11 +41,25 @@ export function ramp(value: number, from: number, to: number): number {
 
 /** Keep the DEM source in use while flat. MapLibre loads sources of visible layers even when their
  *  paint is zero, and skips the hillshade draw at zero exaggeration. */
-export function terrainStyle(style: maplibregl.StyleSpecification) {
+export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean, satellite: boolean) {
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
   style.layers = style.layers.filter(l => !/^hillshade_(grey|yellow)$/.test(l.id));
-  style.layers.unshift({ id: SHADE, type: 'hillshade', source: DEM, paint: { 'hillshade-exaggeration': 0 } });
+  // Keep slope lighting above the land fills, below water, routes and labels.
+  // The satellite imagery already contains directional light and shadows.
+  tiltedRelief = satellite ? 0 : 0.38;
+  const before = style.layers.findIndex(l => l.id === 'landuse_outline' || l.type === 'symbol');
+  style.layers.splice(before < 0 ? style.layers.length : before, 0, {
+    id: SHADE, type: 'hillshade', source: DEM,
+    paint: {
+      'hillshade-exaggeration': map.getPitch() > 0 ? tiltedRelief : 0,
+      'hillshade-exaggeration-transition': { duration: 0, delay: 0 },
+      'hillshade-shadow-color': dark ? '#000006' : '#554e49',
+      'hillshade-highlight-color': dark ? '#55627e' : '#ffffff',
+      'hillshade-accent-color': dark ? '#0b0f18' : '#625c52',
+      'hillshade-illumination-anchor': 'map',
+    },
+  });
   oneDrapeRun(style);
   if (map.getPitch() > 0) style.terrain = { source: DEM, exaggeration: EXAGGERATION };
   else delete style.terrain;
@@ -182,6 +197,7 @@ function syncTerrain() {
     reload = dem?.reload;
     if (dem && reload && dem.getIds().length) dem.reload = () => {};
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
+    if (tiltedRelief) map.setPaintProperty(SHADE, 'hillshade-exaggeration', on ? tiltedRelief : 0);
     if (on) xray();
   } catch (e) { /* no style with the terrain yet: the next settle tries again */ } finally {
     if (dem && reload) dem.reload = reload;
