@@ -36,9 +36,6 @@ function bearingOf(a: LngLat | undefined, b: LngLat | undefined): number | null 
   return dx || dy ? (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 : null;
 }
 const RIDE_MODE: Partial<Record<KanteMode, Station3DTrain['mode']>> = { rail: 'train', tram: 'tram', bus: 'bus' };
-// A ride for the 3D view, at its boarding end (role 'board') or its alighting end ('alight'), with both ends and the
-// walks before and after it, so that the coach is chosen once for the whole ride (coach-plan.ts). Only trains (from a
-// known platform), trams and buses.
 // The trains in a row with this ride: the rides before and after it reached by a change (not a walk) from train to
 // train, in order. Their coaches are chosen together (coach-plan.ts).
 function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
@@ -50,31 +47,21 @@ function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
   for (let j = i; steps[j + 1] && steps[j + 1].type === 'change' && isTrain(steps[j + 2]); j += 2) out.push(steps[j + 2] as JourneyRideStep);
   return out;
 }
-function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {
-  if (!ride) return null;
+/** Timetable data used by both the boarding strip and the station view, including at unmodelled stops. */
+export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): Station3DTrain | null {
   const legs = ride.s.legs, first = legs[0], last = legs[legs.length - 1];
   const mode = first && RIDE_MODE[first.line.mode];
   if (!first || !mode) return null;
   const bc = ride.s.stops[0], ac = ride.s.stops[ride.s.stops.length - 1];
-  if (!bc || !ac || (mode === 'train' && !(role === 'board' ? bc : ac).quay.label)) return null;
-  const steps = journey.steps, i = steps.indexOf(ride);
-  const before = i > 0 ? steps[i - 1] : null, after = i >= 0 && i + 1 < steps.length ? steps[i + 1] : null;
-  const kb = s3Key(bc), ka = s3Key(ac);
-  const wb = before && before.type !== 'ride' ? s3Core(before, true) : null, wa = after && after.type !== 'ride' ? s3Core(after, true) : null;
+  if (!bc || !ac) return null;
   const g0 = first.geometry || [], g1 = last.geometry || [];
-  const end = (c: KanteStopCall, key: string | null, walk: Station3DEndpoint | null, ll: LngLat | null, heading: number | null): RideEnd => ({
-    uic: stopUic(c), ref: c.quay.label || '', sectors: c.quay.sectors || '', name: stopName(c), key, walk, ll, heading,
+  const end = (c: KanteStopCall, ll: LngLat | null, heading: number | null): RideEnd => ({
+    uic: stopUic(c), ref: c.quay.label || '', sectors: c.quay.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
   });
-  const board = end(bc, kb, wb && wb.key === kb ? wb.from : null, ride.depLL, first.bearing ?? bearingOf(g0[0], g0[1]));
-  const alight = end(ac, ka, wa && wa.key === ka ? wa.to : null, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
-  // a change from another train: the walk to this one starts at the door of the coach you arrive in
-  if (role === 'board' && before && before.type === 'change' && before.prevRide && !inChain) board.via = s3Ride(before.prevRide, 'alight', true);
+  const board = end(bc, ride.depLL, first.bearing ?? bearingOf(g0[0], g0[1]));
+  const alight = end(ac, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
   const leg = role === 'board' ? first : last, call = role === 'board' ? bc : ac;
-  // trains in a row: each at its boarding end, without chains of their own
-  const chain = !inChain && mode === 'train' ? trainChain(ride).map((r) => (r === ride ? null : s3Ride(r, 'board', true))) : null;
-  if (chain) chain[chain.indexOf(null)] = s3Ride(ride, 'board', true);
   return {
-    chain: chain && chain.length > 1 && chain.every(Boolean) ? chain as Station3DTrain[] : null,
     id: [first.tripId, first.serviceDate, board.uic].join('|'), mode, role, board, alight, through: legs.length === 1,
     number: leg.number || '', operator: leg.line.operator || '', category: leg.line.category || '', line: leg.line.name || '',
     headsign: first.headsign || '', date: first.serviceDate, dep: bc.dep ?? null, delayS: bc.depDelayS ?? null,
@@ -82,6 +69,28 @@ function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'aligh
     // where you get off: the end of its first trip (you stay seated on any after it, in the same coaches)
     toUic: stopUic(first.to), toName: stopName(first.to),
   };
+}
+// Add the station walks and connecting rides used to choose a coach in the station view.
+function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {
+  if (!ride) return null;
+  const train = trainAtRide(ride, role);
+  if (!train || (train.mode === 'train' && !train.ref)) return null;
+  const { board, alight, mode } = train;
+  const steps = journey.steps, i = steps.indexOf(ride);
+  const before = i > 0 ? steps[i - 1] : null, after = i >= 0 && i + 1 < steps.length ? steps[i + 1] : null;
+  const kb = s3Key(ride.s.from), ka = s3Key(ride.s.to);
+  const wb = before && before.type !== 'ride' ? s3Core(before, true) : null, wa = after && after.type !== 'ride' ? s3Core(after, true) : null;
+  board.key = kb;
+  alight.key = ka;
+  board.walk = wb && wb.key === kb ? wb.from : null;
+  alight.walk = wa && wa.key === ka ? wa.to : null;
+  // a change from another train: the walk to this one starts at the door of the coach you arrive in
+  if (role === 'board' && before && before.type === 'change' && before.prevRide && !inChain) board.via = s3Ride(before.prevRide, 'alight', true);
+  // trains in a row: each at its boarding end, without chains of their own
+  const chain = !inChain && mode === 'train' ? trainChain(ride).map((r) => (r === ride ? null : s3Ride(r, 'board', true))) : null;
+  if (chain) chain[chain.indexOf(null)] = s3Ride(ride, 'board', true);
+  train.chain = chain && chain.length > 1 && chain.every(Boolean) ? chain as Station3DTrain[] : null;
+  return train;
 }
 // Where a step's walk starts and ends inside the modelled station (with the vehicles at either end: the one you
 // get off, the one you get on), or null when it is not in one

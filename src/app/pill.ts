@@ -7,7 +7,8 @@ import { KANTE_LIVE } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
-import { KanteJourney, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
+import { KanteJourney, ridesOf, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
+import type { SharedJourney } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { gpsOn, rawFix, fixAge, onPosition, userLngLat } from './location.ts';
 import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
@@ -529,6 +530,7 @@ export function updatePillTimes() {
 }
 export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing(); // (a vehicle of the journey before)
+  if (journey.shared && ridesOf(conn) !== journey.shared.rides) journey.shared = null;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
   journey.platKey = platSig();
@@ -594,12 +596,13 @@ export function fitStep(i: number) {
 }
 
 // origin: where the trip starts and what it is called; left out: the start, else your position, else the map centre
-export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin) {
+export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney) {
   const id = ++journey.req;
   closeLine(); // a line chosen in the search gives way to the trip
   stopFollowing();
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
   journey.dest = r;
+  journey.shared = shared || null;
   journey.conn = null;
   journey.steps = [];
   journey.options = null;
@@ -626,6 +629,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   placeUserDot(); // plain GPS until the new trip follows you
   renderSheet();
   if (!wasOpen) openSheet();
+  if (shared) placeSheet('mid', true);
   vehMarker.remove();
   nowMarker.remove();
   setRoute([]);
@@ -645,10 +649,16 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     // More than one way to go: the list to choose from, with the best one on the map. (Under way, a new
     // plan goes straight to its best journey.)
     journey.options = opts;
-    journey.tab = opts.best === opts.walk ? 'walk' : 'pt';
-    journey.list = optionCount() > 1 && !document.body.classList.contains('following');
+    const selected = shared ? (shared.rides ? opts.list.find(j => ridesOf(j) === shared.rides) : opts.walk) : opts.best;
+    if (!selected) {
+      sheet.msg = 'The shared connection is no longer offered.';
+      renderSheet();
+      return;
+    }
+    journey.tab = selected === opts.walk ? 'walk' : 'pt';
+    journey.list = !shared && optionCount() > 1 && !document.body.classList.contains('following');
     if (journey.list && sheetDetent === 'low') placeSheet('mid', true); // room for the first rows
-    renderJourney(opts.best, r.title);
+    renderJourney(selected, r.title);
     refineJourney(id); // swap straight lines for real walking paths and tracks/roads
     livePoll(); // live times for its rides at once
   } catch (e) {
@@ -664,7 +674,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
 // first try has moved the map, so the map centre is no longer where it started)
 export function retryJourney() {
   if (!journey.dest) return;
-  startJourney(journey.dest, true, journey.origin || undefined);
+  startJourney(journey.dest, true, journey.origin || undefined, journey.shared || undefined);
 }
 
 export function start() {

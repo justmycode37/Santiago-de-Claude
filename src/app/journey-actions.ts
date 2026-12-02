@@ -13,10 +13,11 @@ import { h, kIcon, setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from './routing.ts';
-import { journey, sheet, tracking } from './state.ts';
+import { journey, searchState, sheet, tracking } from './state.ts';
+import { sharedJourneyUrl } from '../shared-journey.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
-import type { Journey } from '../engine-journey.ts';
+import { ridesOf, type Journey } from '../engine-journey.ts';
 
 // The whole journey again
 
@@ -114,10 +115,19 @@ export function ticketLink() {
   return a;
 }
 export async function shareJourney() {
-  const title = `${journey.from} to ${journey.dest ? journey.dest.title : 'destination'}`;
-  const lines = journey.steps.filter((st) => st.type === 'ride').map((st) => lineLabel(st.s.line)).join(' → ');
-  const text = `${title}: ${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())}${lines ? ` (${lines})` : ''}`;
-  const url = location.origin + location.pathname;
+  const { conn, dest, origin, query } = journey;
+  if (!dest || !origin || (!conn && !journey.shared)) return;
+  const title = `${journey.from} to ${dest.title}`;
+  const rides = journey.steps.filter((st) => st.type === 'ride');
+  const lines = rides.map(st => lineLabel(st.s.line)).join(' → ');
+  const shared = journey.shared || {
+    from: { title: journey.from, lngLat: origin.ll, subtitle: searchState.tripStart?.subtitle }, to: dest,
+    mode: query.mode, at: query.mode === 'arr' ? conn!.arr : conn!.dep, rides: ridesOf(conn!),
+    description: [`${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())} · ${lines || 'On foot'}`,
+      ...rides.map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
+  };
+  const text = `${title}: ${shared.description}`;
+  const url = sharedJourneyUrl(location.href, shared);
   try {
     if (navigator.share) await navigator.share({ title, text, url });
     else { await navigator.clipboard.writeText(`${text}\n${url}`); showToast('Journey copied'); }

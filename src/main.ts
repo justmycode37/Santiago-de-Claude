@@ -42,6 +42,7 @@ import * as vehicleFollow from './app/vehicle-follow.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
+import { readSharedJourney } from './shared-journey.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
 //    is a file of its own, loaded once the page's parts have started (startExtensions() below), while it is installed
 //    and on. Nothing of the page imports an add-on's code: it reaches the page only through the extension points.
@@ -82,8 +83,13 @@ searchPins.startLineSearch();
 addonsPage.start();
 startExtensions();
 
-// Open a reproducible platform transfer in the ordinary journey planner and map.
-if (new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
+function openSharedJourney() {
+  const shared = readSharedJourney(window.location.hash);
+  if (shared) tripEnds.chooseTrip(shared.from, shared.to, shared);
+  return !!shared;
+}
+window.addEventListener('hashchange', openSharedJourney);
+if (!openSharedJourney() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
   tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
   showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
 }

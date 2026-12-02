@@ -357,7 +357,7 @@ function prune(list: Journey[]) {
 }
 const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
 // The rides a journey makes: the same trips on the same service days between the same stops, in order ('' with none)
-const ridesOf = (j: { legs: KanteLeg[] }) => j.legs.filter((l): l is KanteRideLeg => l.type === 'ride')
+export const ridesOf = (j: { legs: KanteLeg[] }) => j.legs.filter((l): l is KanteRideLeg => l.type === 'ride')
   .map((l) => `${l.tripId}|${l.serviceDate}|${l.from.seq}|${l.to.seq}`).join(' ');
 
 // fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time })

@@ -1,23 +1,18 @@
 // ---------- The tilted map: the land in 3D and glass stations (docs/map-terrain.md) ----------
 // Tilted (a double tap, two fingers under way, the follow camera), the map shows the land's real shape: hills,
-// valleys and mountains from a terrain model, with relief shading. No building stands up except train stations, as
+// valleys and mountains from a terrain model. No building stands up except train stations, as
 // glass volumes (xray.ts).
 //
-// So that a tilt is instant, everything it needs is ready before it and nothing about the map's style changes
-// during it, only the camera moves and the terrain is switched on. The terrain model's tiles are kept loaded all the
-// time (by the relief shading layer, too faint to see on the light map), so the land is there from the first frame of
-// a tilt; the stations' code, their glass (built in a worker, ghost-build.ts) and the tiles a tilted view of the area
-// will need (below) are ready before it too. The terrain is switched off again once the map has lain flat for
-// a few seconds: drawing the map onto it costs every frame, and seen from straight above it changes nothing.
+// The elevation tiles, station code and nearby tiles can warm up while the map is flat. Only a pitched
+// camera draws terrain, so the overhead view uses the vector map directly on its first frame back.
 //
 // Tilted, MapLibre draws the flat map into a texture per terrain tile and lays those over the land (its drape). Most
 // of a tilted frame's cost on a phone is that drawing, so it is kept small: one run of draped layers (oneDrapeRun),
 // drapes of 512 px (drapeLean), textures kept for the next gesture (leanPainter), and the terrain model's tiles not
-// loaded again at the tilt (setTerrain).
+// loaded again at the tilt (syncTerrain).
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
-import type { Theme } from '../theme.ts';
 
 const DEM = 'terrain-dem';
 const SHADE = 'terrain-shade';
@@ -32,14 +27,10 @@ const EXAGGERATION = 1.3;
 /** How many more tiles a tilted view may load than a flat one (MapLibre's own is 3): fewer, so a tilt has less to
  *  fetch, decode and draw; the far ones come a zoom level coarser. */
 const TILT_TILES = 1.6;
-/** How long (ms) the map lies flat before its terrain is switched off. */
-const FLAT_OFF = 10000;
 /** How long (ms) after the map first settles the tilted map's parts are made ready: not while the first tiles come. */
 const WARM_AFTER = 1500;
 /** From this zoom the ghost stations may show (station-ghost.ts fades them in from there). */
 export const GHOST_ZOOM = 14.3;
-
-let terrainOn = false;
 
 /** 0 below `from` … 1 above `to`, smoothly in between. */
 export function ramp(value: number, from: number, to: number): number {
@@ -47,30 +38,16 @@ export function ramp(value: number, from: number, to: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Puts the terrain into a style the map is about to get (map-view.ts): the terrain model, its shading under the
- *  roads, and the terrain itself once it is on. */
-export function terrainStyle(style: maplibregl.StyleSpecification, theme: Theme, view: string) {
+/** Keep the DEM source in use while flat. MapLibre loads sources of visible layers even when their
+ *  paint is zero, and skips the hillshade draw at zero exaggeration. */
+export function terrainStyle(style: maplibregl.StyleSpecification) {
   style.sources[DEM] = DEM_SOURCE;
-  // Relief shading from the terrain model, shown only on the dark map, which leaves swisstopo's own relief out: the
-  // light map has that (a cheap fill), and the aerial images have their own shadows. Elsewhere it is there too, too
-  // faint to see: it keeps the terrain model's tiles loaded, so a tilt has the land at once (switching the terrain on
-  // reloads them, and MapLibre draws with the tiles it has meanwhile). Over the land, under roads, water outlines and
-  // names; from the terrain's own source (its tiles are decoded once, for both).
-  const shown = theme === 'dark' && view !== 'satellite';
-  let at = style.layers.findIndex((l) => l.type === 'line' || l.type === 'symbol');
-  if (at < 0) at = style.layers.length;
-  style.layers.splice(at, 0, {
-    id: SHADE, type: 'hillshade', source: DEM,
-    paint: {
-      'hillshade-exaggeration': shown ? 0.38 : 0.001,
-      'hillshade-shadow-color': '#000006',
-      'hillshade-highlight-color': '#55627e',
-      'hillshade-accent-color': '#0b0f18',
-      'hillshade-illumination-anchor': 'viewport',
-    },
-  });
+  delete style.sky;
+  style.layers = style.layers.filter(l => !/^hillshade_(grey|yellow)$/.test(l.id));
+  style.layers.unshift({ id: SHADE, type: 'hillshade', source: DEM, paint: { 'hillshade-exaggeration': 0 } });
   oneDrapeRun(style);
-  if (terrainOn) style.terrain = { source: DEM, exaggeration: EXAGGERATION };
+  if (map.getPitch() > 0) style.terrain = { source: DEM, exaggeration: EXAGGERATION };
+  else delete style.terrain;
 }
 
 /** MapLibre drapes each run of draped layers on its own: a label between two of them starts a new run, with a texture
@@ -95,7 +72,6 @@ export function overDraped(...skip: string[]): string | undefined {
   return order.slice(last + 1).find((id) => !skip.includes(id));
 }
 
-/** Switches the terrain on (once: it stays), and loads the x-ray parts. */
 /** How finely the terrain is drawn: a grid of this many squares a tile side (MapLibre's own is 128, some 33 000
  *  triangles a tile). The terrain model has about 6 m a pixel and is scaled up at street level, so close in a coarse
  *  grid looks the same: 16 from MESH_ZOOM, 32 further out, where mountains need more (on DRAPE_TILE tiles: about 50 m
@@ -194,12 +170,11 @@ function fewerTiles() {
   try { map.setSourceTileLodParams(9.314, TILT_TILES); } catch (e) { /* no style yet */ }
 }
 
-/** Switches the terrain on or off (it is off on a map that has lain flat for FLAT_OFF ms: drawing the map onto it
- *  costs every frame, and seen from straight above it changes nothing). */
-function setTerrain(on: boolean) {
-  if (on === terrainOn) return;
+function syncTerrain() {
+  const on = map.getPitch() > 0;
+  if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
   // MapLibre loads all the terrain model's tiles again when the terrain comes on (and each one that comes draws the
-  // drapes over it again). The relief shading has them loaded already, so that is skipped
+  // drapes over it again). Reuse any tiles already loaded by the hillshade source.
   let dem: { reload(): void; getIds(): string[] } | undefined, reload: (() => void) | undefined;
   try {
     // (no style while the phone has taken the map's WebGL away)
@@ -207,31 +182,11 @@ function setTerrain(on: boolean) {
     reload = dem?.reload;
     if (dem && reload && dem.getIds().length) dem.reload = () => {};
     map.setTerrain(on ? { source: DEM, exaggeration: EXAGGERATION } : null);
-    terrainOn = on;
+    if (on) xray();
   } catch (e) { /* no style with the terrain yet: the next settle tries again */ } finally {
     if (dem && reload) dem.reload = reload;
   }
 }
-function warm() {
-  setTerrain(true);
-  xray();
-}
-// The first frame drawn on the terrain compiles the terrain's version of every layer's shaders: up to a second on a
-// phone, in the middle of the first tilt. So it is drawn once ahead, while the map lies still: the terrain on for a
-// frame, then off again (MapLibre keeps the shaders it has compiled).
-function compileAhead() {
-  if (terrainOn || map.isMoving()) return;
-  setTerrain(true);
-  map.once('render', () => requestAnimationFrame(() => { if (map.getPitch() <= 0.5 && !map.isMoving()) setTerrain(false); }));
-}
-// off once the map has lain flat for a while (not at once: tilting again soon after needs no switching back)
-let flatTimer: ReturnType<typeof setTimeout> | undefined;
-function flatLater() {
-  clearTimeout(flatTimer);
-  if (map.getPitch() > 0.5) return;
-  flatTimer = setTimeout(() => { if (map.getPitch() <= 0.5 && !map.isMoving()) setTerrain(false); }, FLAT_OFF);
-}
-
 // The tilted map's extras (glass stations, road tunnel icons): loaded with the terrain, before they are needed
 let xrayP: Promise<unknown> | null = null;
 function xray() {
@@ -240,20 +195,18 @@ function xray() {
 }
 
 export function start() {
-  // a tilt before it was warm: at once
-  map.on('pitchstart', () => { clearTimeout(flatTimer); warm(); });
-  map.on('moveend', flatLater);
+  map.on('pitch', syncTerrain);
   map.on('terrain', drapeLean); // (a new terrain: MapLibre's own drape and grid)
   leanPainter();
   map.on('zoomend', meshDetail);
-  map.on('style.load', fewerTiles);
+  map.on('style.load', () => { fewerTiles(); syncTerrain(); });
   // ready shortly after the map first settles with its real style
   const settle = () => {
     if (!map.getSource(DEM)) return;
     map.off('idle', settle);
     fewerTiles();
     // the tilted map's parts ready (its code, the stations near, the area's tiles); the terrain waits for a tilt
-    setTimeout(() => { xray(); startAreaCache(); if (map.getPitch() > 0.5) setTerrain(true); else compileAhead(); }, WARM_AFTER);
+    setTimeout(() => { xray(); startAreaCache(); syncTerrain(); }, WARM_AFTER);
   };
   map.on('idle', settle);
 }

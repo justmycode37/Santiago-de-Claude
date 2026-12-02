@@ -55,7 +55,7 @@ export const inSwitzerland = ([lng, lat]: LngLat) =>
   lng >= CH_BOUNDS[0][0] && lng <= CH_BOUNDS[1][0] &&
   lat >= CH_BOUNDS[0][1] && lat <= CH_BOUNDS[1][1];
 
-// Size the light-blue accuracy halo in metres, like Apple Maps: around the fix itself, as accurate as it says it is
+// Size the accuracy ring in metres around the fix itself, as accurate as it says it is
 // (the dot is where you are made out to be; the halo, where GPS says)
 function updateAccuracy() {
   if (!raw) return;

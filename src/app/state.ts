@@ -10,6 +10,7 @@ import type { PlacePrediction } from '../places.ts';
 import type { FieldSearch, SearchResult, TripField } from './search.ts';
 import type { JourneyFocus } from './sheet.ts';
 import type { JourneyQuery } from './time-picker.ts';
+import type { SharedJourney } from '../shared-journey.ts';
 import type { TrackState } from './tracking.ts';
 
 // ---------------------------------------------------------------- the two ends
@@ -18,6 +19,7 @@ import type { TrackState } from './tracking.ts';
  *  This is what the journey reads of it; a search result (SearchResult) has more. */
 export interface JourneyDest {
   title: string;
+  subtitle?: string;
   lngLat: LngLat;
   /** Where a search result comes from ('address', 'gg25', 'gazetteer', 'kante', 'place', 'pin', …); a place or event of the map has none. */
   origin?: string;
@@ -45,6 +47,7 @@ export const journey = {
   /** …and its place, as the last plan asked for it. */
   origin: null as JourneyOrigin | null,
   dest: null as JourneyDest | null,
+  shared: null as SharedJourney | null,
   /** Empty date and time: now. */
   query: { mode: 'dep', date: '', time: '' } as JourneyQuery,
   /** Every way on offer to make the trip: { list, walk, best, earlier, later }. */

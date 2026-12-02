@@ -10,15 +10,9 @@ end, flat or tilted.
 - **Elevation:** [Mapterhorn](https://mapterhorn.com/attribution)'s open terrain tiles (Terrarium, WebP, 512 px). In
   Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
   exaggerated ×1.3.
-- **Relief shading:** a `hillshade` layer on the terrain's own source, shown only on the dark map (which hides
-  swisstopo's own relief). On the light map and the satellite view it is there too, but too faint to see. It keeps
-  the terrain tiles loaded, so a tilt has the land from its first frame.
-- **Terrain on only when needed.** Drawing the map onto the terrain costs every frame (about 45% of a flat map's
-  frame rate in measurements), and from straight above it changes nothing. It is switched on at the first frame of a
-  tilt, and off again once the map has lain flat for 10 s (so tilting back and forth doesn't switch it each time).
-- **Nothing is compiled during a tilt.** The first frame on the terrain compiles the terrain version of every layer's
-  shaders (up to a second). So once the map has settled, it is drawn on the terrain for one frame while nobody is
-  touching it, then switched back; MapLibre keeps the compiled shaders.
+- **Flat and tilted views:** At zero pitch MapLibre renders the vector map directly. Positive pitch switches on the
+  terrain mesh. Both views omit the relief tint and atmospheric fog. A hillshade layer with zero exaggeration keeps
+  the elevation source loaded without drawing shading, so the first tilt can reuse decoded tiles.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
@@ -44,9 +38,8 @@ end, flat or tilted.
   Measured in headless Chromium with a software GPU and the CPU slowed down 4× (a stand-in for a phone), the pixels
   drawn into drapes fell 6 to 12 times for a tilt, a pan, a turn and a zoom; a tilted pan, turn or zoom out settled
   2 to 3 times sooner, a tilt 1.4 times.
-- **The terrain model's tiles not loaded again at the tilt.** MapLibre loads all of them again when the terrain comes
-  on, and each one that arrives draws the drapes over it again; the relief shading has them already, so that is
-  skipped (`setTerrain`).
+- **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
+  on tilt and draws from those tiles immediately.
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
   `setSourceTileLodParams`); the far ones come a zoom level coarser.
 - **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
