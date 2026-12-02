@@ -11,8 +11,8 @@ end, flat or tilted.
   Switzerland these are swisstopo's swissALTI3D. They are fetched up to zoom 13 (about 6 m a pixel), and heights are
   exaggerated ×1.3.
 - **Flat and tilted views:** At zero pitch MapLibre renders the vector map directly. Positive pitch switches on the
-  terrain mesh. Both views omit the relief tint and atmospheric fog. A hillshade layer with zero exaggeration keeps
-  the elevation source loaded without drawing shading, so the first tilt can reuse decoded tiles.
+  terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
+  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
