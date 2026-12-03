@@ -8,7 +8,7 @@ import { bearingDeg } from '../compass.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
 import { KanteJourney, ridesOf, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
-import { ridesKey, type SharedJourney } from '../shared-journey.ts';
+import { sameRides, type SharedJourney } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { gpsOn, rawFix, fixAge, onPosition, userLngLat } from './location.ts';
 import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
@@ -531,7 +531,7 @@ export function updatePillTimes() {
 }
 export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing(); // (a vehicle of the journey before)
-  if (journey.shared && ridesKey(ridesOf(conn)) !== journey.shared.rides) journey.shared = null;
+  if (journey.shared && !sameRides(ridesOf(conn), journey.shared.rides)) journey.shared = null;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
   journey.platKey = platSig();
@@ -651,7 +651,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     // More than one way to go: the list to choose from, with the best one on the map. (Under way, a new
     // plan goes straight to its best journey.)
     journey.options = opts;
-    const selected = shared ? (shared.rides ? opts.list.find(j => ridesKey(ridesOf(j)) === shared.rides) : opts.walk) : opts.best;
+    const selected = shared ? (shared.rides ? opts.list.find(j => sameRides(ridesOf(j), shared.rides)) : opts.walk) : opts.best;
     if (!selected) {
       sheet.msg = 'The shared connection is no longer offered.';
       renderSheet();

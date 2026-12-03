@@ -6,8 +6,32 @@ export interface SharedJourney {
   to: JourneyDest;
   mode: JourneyQuery['mode'];
   at: number; // Unix seconds for the selected connection
-  rides: string; // ridesKey() of the connection; empty for a walk
+  /** ridesOf() of the connection, or (from a '#r=' link) its ridesKey(); empty for a walk */
+  rides: string;
+  /** What the journey was, line by line ("14:05 – 15:10 · IC 8 → Tram 6", then a line a ride); not in '#r=' links */
+  description?: string;
 }
+
+// ---- Three kinds of link. The short one, '#s=' + an id, names a journey the Kante engine keeps whole (its
+//      /api/shares, kante/engine/crates/server/src/shares.rs); the engine's /s/<id> page leads to it, and that page
+//      is the link people pass on: https://kante.omniroute.app/s/Ab3dE6fG9h. Without the engine at share time the
+//      link is '#r=' (below), and the first links, '#journey=' + JSON, still open. ----
+export const shareId = (hash: string) => /^#s=([0-9A-Za-z]{10})$/.exec(hash)?.[1] || null;
+/** The link for a journey the engine keeps as `id`: its /s/ page when that leads to this app (`app`, which the engine
+ *  names), else this page itself (a development copy, which the engine's page would not reach). */
+export function shortShareUrl(page: string, app: string, engine: string, id: string): string {
+  const url = new URL(page);
+  if (url.origin + url.pathname === app) return `${engine}/s/${id}`;
+  url.hash = 's=' + id;
+  return url.href;
+}
+/** What the engine keeps of a shared journey (it takes nothing else). */
+export const shareRecord = (s: SharedJourney) => ({ from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || '' });
+/** A journey the engine gave back (`GET /api/shares/<id>`), checked like a link. */
+export const sharedFromRecord = (raw: unknown): SharedJourney | null => (raw && typeof raw === 'object' ? valid(raw as SharedJourney) : null);
+
+/** Whether a connection's rides (ridesOf()) are the shared ones: in full, or by their key from a '#r=' link. */
+export const sameRides = (rides: string, shared: string) => (shared.includes('|') ? rides === shared : ridesKey(rides) === shared);
 
 // The connection, told apart from the others the same search offers: a hash of its rides (ridesOf()), up to 7
 // characters, in place of their trip ids (some 25 characters a ride)
@@ -23,10 +47,10 @@ function endpoint({ title, lngLat, kanteId, subtitle }: JourneyDest): JourneyDes
   return { title, lngLat, kanteId, subtitle };
 }
 
-// ---- The link: '#r=' and eleven fields, separated by '~' (escaped inside a field): d|a + the time in base 36 ~ the
+// ---- The link without the engine: '#r=' and eleven fields, separated by '~' (escaped inside a field): d|a + the time in base 36 ~ the
 //      rides' key ~ start ~ its subtitle ~ destination ~ its subtitle ~ the destination's station id ~ start lng ~ lat
 //      ~ destination lng ~ lat (5 decimals, about a metre; last, so the link ends in a digit that chat apps keep in
-//      it). Text keeps ',', ':' and '/' and writes spaces as '+'. The share text says what the journey is; the link
+//      it). Text keeps ',', ':' and '/' and writes spaces as '+'. The share text says what the journey is; this link
 //      carries only what is needed to plan it again and pick the same connection. ----
 const SEP = '~';
 const enc = (s: string | undefined) => encodeURIComponent(s || '').replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/%2F/g, '/').replace(/%20/g, '+').replace(/~/g, '%7E');
@@ -38,7 +62,7 @@ export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
   const url = new URL(page);
   url.search = '';
   const { from, to } = shared;
-  url.hash = 'r=' + [(shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides),
+  url.hash = 'r=' + [(shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
     enc(from.title), enc(from.subtitle), enc(to.title), enc(to.subtitle), enc(to.kanteId?.startsWith('st:') ? to.kanteId : ''),
     ...[...from.lngLat, ...to.lngLat].map(coord)].join(SEP);
   return url.href;
@@ -53,8 +77,9 @@ function validEnd(end: JourneyDest | null): boolean {
 }
 function valid(s: SharedJourney): SharedJourney | null {
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
-    || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string') return null;
-  return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides };
+    || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
+    || (s.description !== undefined && typeof s.description !== 'string')) return null;
+  return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined };
 }
 
 function readShort(body: string): SharedJourney | null {
@@ -71,11 +96,8 @@ function readShort(body: string): SharedJourney | null {
 export function readSharedJourney(hash: string): SharedJourney | null {
   try {
     if (hash.startsWith('#r=')) return readShort(hash.slice(3));
-    // The first links: the whole journey as JSON, its rides in full (the description is left out: the share text has it)
-    if (hash.startsWith('#journey=')) {
-      const s = valid(JSON.parse(decodeURIComponent(hash.slice('#journey='.length))) as SharedJourney);
-      return s && { ...s, rides: ridesKey(s.rides) };
-    }
+    // The first links: the whole journey as JSON
+    if (hash.startsWith('#journey=')) return valid(JSON.parse(decodeURIComponent(hash.slice('#journey='.length))) as SharedJourney);
   } catch { /* a link cut short or mistyped */ }
   return null;
 }

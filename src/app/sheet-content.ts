@@ -720,7 +720,7 @@ function buildBody() {
   const frag = document.createDocumentFragment();
   const shared = journey.shared;
   if (shared) {
-    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : sharedWhen(shared)),
+    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : shared.description || sharedWhen(shared)),
       shared.to.subtitle ? h('span', null, shared.to.subtitle) : null));
   }
   if (!journey.conn) {

@@ -21,8 +21,9 @@ build_release() { # build_release <commit> <release dir>
   echo "$commit" > "$rel/COMMIT"
   ln -s "$ROOT/raw" "$rel/data/raw"
   ln -s "$ROOT/secrets" "$rel/data/secrets"
-  mkdir -p "$ROOT/profiles"
+  mkdir -p "$ROOT/profiles" "$ROOT/shares"
   ln -s "$ROOT/profiles" "$rel/data/profiles"
+  ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
@@ -139,6 +140,7 @@ main() {
   # Also on the fast path: a host whose release came from an older deploy.sh catches up here.
   sync_units
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/profiles ]] && mkdir -p "$ROOT/profiles" && ln -s "$ROOT/profiles" "$ROOT/current/data/profiles"
+  [[ -d $ROOT/current/data && ! -e $ROOT/current/data/shares ]] && mkdir -p "$ROOT/shares" && ln -s "$ROOT/shares" "$ROOT/current/data/shares"
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
   local new seen tree cur
   new=$(git rev-parse "origin/$BRANCH")
