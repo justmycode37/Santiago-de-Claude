@@ -38,9 +38,19 @@ check(openState('Mo-Sa 18:00-02:00; PH off', at('2026-04-04T03:00'))?.text === '
 check(openState('Su,PH 10:00-17:00', at('2026-08-01T11:00'))?.text === 'Open · Closes 17:00', '1 August (a Saturday): the holiday hours');
 check(weekLines(closedOnHolidays).length === 8 && weekLines(closedOnHolidays)[7] === 'Public holidays: Closed', 'the holidays as the line after the week');
 check(weekLines(shop).length === 7, 'no line for holidays the place does not name');
-check(publicHoliday(at('2026-04-05T12:00')) === '' && publicHoliday(at('2026-04-06T12:00')) === 'some' && publicHoliday(at('2027-05-06T12:00')) === 'all'
-  && publicHoliday(at('2026-09-10T12:00')) === 'some' && publicHoliday(at('2026-09-21T12:00')) === 'some' && publicHoliday(at('2026-04-02T12:00')) === 'some'
-  && publicHoliday(at('2026-09-14T12:00')) === '', 'holidays: Easter Monday, Ascension 2027, Jeûne genevois, Lundi du Jeûne, Näfelser Fahrt');
+check(publicHoliday(at('2026-04-05T12:00')) === 'some' && publicHoliday(at('2026-04-06T12:00')) === 'some' && publicHoliday(at('2027-05-06T12:00')) === 'all'
+  && publicHoliday(at('2026-09-10T12:00')) === 'some' && publicHoliday(at('2026-09-21T12:00')) === 'some' && publicHoliday(at('2026-09-20T12:00')) === 'some'
+  && publicHoliday(at('2026-09-14T12:00')) === '' && publicHoliday(at('2026-05-25T12:00')) === 'some' && publicHoliday(at('2026-06-04T12:00')) === 'some'
+  && publicHoliday(at('2026-05-24T12:00')) === 'some', 'holidays: Easter Sunday and Monday, Ascension 2027, Jeûne genevois, the federal fast and its Monday, Whitsun, Corpus Christi');
+check(publicHoliday(at('2026-04-02T12:00')) === '' && publicHoliday(at('2026-04-09T12:00')) === 'some' && publicHoliday(at('2027-04-01T12:00')) === 'some'
+  && publicHoliday(at('2027-04-08T12:00')) === '', 'Näfelser Fahrt: the first Thursday of April, a week later in 2026 (Maundy Thursday)');
+const lateThursday = 'Mo-Fr 07:30-19:00, Th 07:30-21:00, Sa 07:30-17:00';
+check(openState(lateThursday, at('2026-11-26T10:00'))?.text === 'Open · Closes 21:00' && weekLines(lateThursday)[3] === 'Thursday: 07:30–21:00', 'hours that overlap are one');
+check(openState('Mo-Fr 08:00-21:00; Su,PH 10:00-20:00; Sa 08:00-20:00', at('2026-08-01T09:00')) === null, 'a weekday named again after the holidays: 1 August on it is not said');
+check(openState('Sa 08:00-20:00; Su,PH 10:00-20:00', at('2026-08-01T09:00'))?.text === 'Closed · Opens 10:00', 'the holidays named last: they count');
+check(openState('Mo-Sa 00:00-24:00; Su,PH 10:00-24:00', at('2027-01-01T23:00'))?.text === 'Open', 'open until midnight before a day that may be a holiday: no closing time');
+check(openState('Fr 10:00-16:00; PH off', at('2026-12-24T17:00'))?.text === 'Closed', 'closed on 25 December, and the 26th may be a holiday: no promise for the next opening');
+check(openState('Tu-Su 10:00-17:00; PH off', at('2026-04-05T11:00')) === null, 'Easter Sunday: a holiday by some cantons\' laws');
 const rules = 'Mo-Fr 11:00-14:00, Sa 17:00-00:30, Mo-Fr 17:00-23:00; Su off';
 check(weekLines(rules)[0] === 'Monday: 11:00–14:00, 17:00–23:00' && weekLines(rules)[5] === 'Saturday: 17:00–00:30', 'rules after a comma add to their days');
 check(weekLines('Tu-Fr 11:30-14:00, 18:00-23:00; Sa, Su 18:00-23:00')[6] === 'Sunday: 18:00–23:00', 'spaces after commas');
