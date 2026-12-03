@@ -4,7 +4,7 @@ import { showToast } from '../toast.ts';
 import { gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
 import { refreshRouteHighlight } from './journey-map.ts';
-import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
 import { stopFollowing } from './vehicle-follow.ts';
@@ -14,7 +14,8 @@ import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from './routing.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { sharedJourneyUrl } from '../shared-journey.ts';
+import { shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
+import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { ridesOf, type Journey } from '../engine-journey.ts';
@@ -114,26 +115,55 @@ export function ticketLink() {
   a.setAttribute('aria-label', 'Get a ticket for this journey on sbb.ch');
   return a;
 }
+// "14:05 – 15:10 · IC 8 → Tram 6": the journey on show, in a line
+export function journeyHeadline() {
+  const lines = journey.steps.filter((st) => st.type === 'ride').map(st => lineLabel(st.s.line)).join(' → ');
+  return `${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())} · ${lines || 'On foot'}`;
+}
+// "Leaves 14:05 · Tomorrow": a shared journey before (or without) its connection
+export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
+// The link last made, for the journey it names: a second tap does not wait for the engine again (the link without
+// it, '#r=', only for a minute: the engine may be back)
+let lastShare: { key: string; url: string; until: number } | null = null;
+let sharing = false; // a tap while the link is made or the share sheet is open does nothing
 export async function shareJourney() {
+  if (sharing) return;
+  sharing = true;
+  try { await share(); } finally { sharing = false; }
+}
+async function share() {
   const { conn, dest, origin, query } = journey;
   if (!dest || !origin || (!conn && !journey.shared)) return;
   const title = `${journey.from} to ${dest.title}`;
-  const rides = journey.steps.filter((st) => st.type === 'ride');
-  const lines = rides.map(st => lineLabel(st.s.line)).join(' → ');
-  const shared = journey.shared || {
-    from: { title: journey.from, lngLat: origin.ll, subtitle: searchState.tripStart?.subtitle }, to: dest,
-    mode: query.mode, at: query.mode === 'arr' ? conn!.arr : conn!.dep, rides: ridesOf(conn!),
-    description: [`${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())} · ${lines || 'On foot'}`,
-      ...rides.map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
-  };
-  const text = `${title}: ${shared.description}`;
-  const url = sharedJourneyUrl(location.href, shared);
+  const start = searchState.tripStart;
+  const shared: SharedJourney = conn ? {
+    from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
+    mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn),
+    description: [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
+      .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
+  } : journey.shared!;
+  const text = `${title}: ${shared.description || sharedWhen(shared)}`;
+  const key = JSON.stringify(shareRecord(shared));
+  const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
+  lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
   try {
     if (navigator.share) await navigator.share({ title, text, url });
     else { await navigator.clipboard.writeText(`${text}\n${url}`); showToast('Journey copied'); }
   } catch (e) {
-    if ((e as Error).name !== 'AbortError') showToast('Couldn\'t share the journey');
+    const name = (e as Error).name;
+    if (name === 'AbortError') return;
+    // Waiting for the engine can outlast what the tap allows (Safari): the link is ready for the next tap
+    showToast(name === 'NotAllowedError' ? 'Link ready: tap Share again' : 'Couldn\'t share the journey');
   }
+}
+// The short link (the engine keeps the journey whole), else, without the engine, the journey in the link itself
+async function shareUrl(shared: SharedJourney) {
+  try {
+    const { id, app } = await KANTE.shareSave(shareRecord(shared));
+    // an engine the link chose (?kante=, one on this machine) is not where the /s/ page leads people
+    if (/^[0-9A-Za-z]{10}$/.test(id) && typeof app === 'string') return shortShareUrl(location.href, KANTE.fromLink ? '' : app, KANTE.base, id);
+  } catch { /* off, down or refused */ }
+  return sharedJourneyUrl(location.href, shared);
 }
 
 // ---- The fare of the journey on show. The fare service is transport.opendata.ch's (POST /v1/fare): it prices a

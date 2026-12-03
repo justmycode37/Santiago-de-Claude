@@ -195,5 +195,10 @@ export const KANTE = {
   due: (params: KanteParams, ms?: number): Promise<KanteDueResponse> => call('/api/due', { params, timeout: ms || 6000 }),
   plan: (body: KantePlanRequest): Promise<KantePlanResponse> => call('/api/plan', { body, timeout: 15000 }),
   walk: (body: KanteWalkRequest): Promise<KanteWalk> => call('/api/walk', { body }),
+  /** Keeps a shared journey (src/shared-journey.ts) → its id, and the app its /s/<id> page leads to. Quick: the Share
+   *  button waits for it. */
+  shareSave: (body: object): Promise<{ id: string; app: string }> => call('/api/shares', { body, timeout: 2500 }),
+  /** A kept shared journey, as it was sent. */
+  shareGet: (id: string): Promise<unknown> => call('/api/shares/' + encodeURIComponent(id)),
 };
 ready();

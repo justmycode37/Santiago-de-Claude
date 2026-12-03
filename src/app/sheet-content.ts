@@ -18,7 +18,7 @@ import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, openWays, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
-import { fareRow, focusDir, overview, shareJourney, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
+import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { candidateOf, clock, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, lengthKm, refineJourney } from './routing.ts';
@@ -720,7 +720,7 @@ function buildBody() {
   const frag = document.createDocumentFragment();
   const shared = journey.shared;
   if (shared) {
-    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? shared.description.split('\n')[0] : shared.description),
+    frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : shared.description || sharedWhen(shared)),
       shared.to.subtitle ? h('span', null, shared.to.subtitle) : null));
   }
   if (!journey.conn) {

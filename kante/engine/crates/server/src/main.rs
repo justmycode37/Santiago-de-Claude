@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! kante build [--data DIR] [--walk-bbox S,W,N,E] [--only a,b] [--force] [--without-register]
-//! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR]
+//! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
 //! ```
 
 mod alternatives;
@@ -16,6 +16,7 @@ mod liveapi;
 mod motion;
 mod profiles;
 mod plan;
+mod shares;
 mod state;
 
 use anyhow::{bail, Context, Result};
@@ -67,7 +68,7 @@ fn main() -> Result<()> {
         "build" => build::run(&args),
         "serve" => serve(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR]");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]");
             Ok(())
         }
     }
@@ -82,13 +83,17 @@ fn serve(args: &Args) -> Result<()> {
     let port: u16 = args.get("port").map(|p| p.parse()).transpose().context("--port")?.unwrap_or(8080);
     let bind = args.get("bind").unwrap_or("0.0.0.0").to_string();
     let app_dir = PathBuf::from(args.get("app").unwrap_or("app/dist"));
+    // Shared journeys (shares.rs): kept in <data>/shares; their short links lead to the app at --share-app
+    let shares_dir = args.get("shares").map(PathBuf::from).unwrap_or_else(|| data.join("shares"));
+    let share_app = args.get("share-app").map(str::to_string).or_else(|| std::env::var("KANTE_SHARE_APP").ok()).unwrap_or_else(|| shares::DEFAULT_APP.to_string());
+    let shares = shares::Shares::open(shares_dir, share_app);
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
     rt.block_on(async move {
         use tower_http::compression::CompressionLayer;
         use tower_http::services::ServeDir;
         let stopping = app.shutdown.clone();
-        let mut router = api::routes(app);
+        let mut router = api::routes(app).merge(shares::routes(shares));
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
             // chunk or data of another build of the app) is a 404, so the app can tell it was updated and reload
