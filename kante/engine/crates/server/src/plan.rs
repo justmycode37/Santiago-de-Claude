@@ -1,6 +1,7 @@
 //! Journey planning: endpoints → access/egress walks → RAPTOR → API journeys
 //! with boarding points and walking geometry.
 
+use crate::alternatives::Leeway;
 use crate::json::{self, Leg as JLeg};
 use crate::state::{level_f, lonlat, App, Endpoint, Reach};
 use kante_link::ends::{self, End};
@@ -385,6 +386,8 @@ impl App {
             live: Self::live_state(tl),
             towards,
             bearing,
+            other_ways: Vec::new(),
+            change_stops: Vec::new(),
         }
     }
 
@@ -849,9 +852,19 @@ impl App {
                 *n += 1;
                 *n <= 6
             });
-            let mut out: Vec<json::Journey> =
-                shown.map(|j| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)).collect();
+            let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &[], egress: &egress.stops };
+            let mut out: Vec<json::Journey> = shown
+                .map(|j| {
+                    let mut j = j.clone();
+                    self.prefer_change_stops(&mut j, &lw);
+                    let j = &j;
+                    let mut o = self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live);
+                    self.add_leeway(j, &mut o, &lw);
+                    o
+                })
+                .collect();
             keep_forward(&mut out);
+            App::fold_other_ways(&mut out);
             return Ok(json::PlanResponse {
                 from: from_place,
                 to: to_ep.place,
@@ -988,8 +1001,19 @@ impl App {
         let mut picked = near;
         picked.extend(long);
         picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
-        let mut journeys: Vec<json::Journey> =
-            picked.iter().map(|j| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)).collect();
+        let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &access.stops, egress: &egress.stops };
+        let mut journeys: Vec<json::Journey> = picked
+            .iter()
+            .map(|j| {
+                // each change at the best stop where it works
+                let mut j = j.clone();
+                self.prefer_change_stops(&mut j, &lw);
+                let j = &j;
+                let mut o = self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live);
+                self.add_leeway(j, &mut o, &lw);
+                o
+            })
+            .collect();
         // a journey's last walk is timed by the walk drawn, in travel order (the stop search ran the other way): one
         // that then arrives after the time asked to arrive by is not one to take
         if let Dir::ArriveBy(t) = dir {
@@ -999,6 +1023,8 @@ impl App {
         // every trip's times running forward, and a trip that goes on as another takes its lateness along: this
         // is the last guard)
         keep_forward(&mut journeys);
+        // one journey for each, its other ways inside it
+        App::fold_other_ways(&mut journeys);
 
         let start = match dir {
             Dir::After(t) => t,

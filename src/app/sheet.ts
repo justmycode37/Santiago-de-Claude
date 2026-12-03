@@ -181,6 +181,7 @@ export function openSheet() {
 // ---- What the sheet says about the trip ----
 export const openDirs = new Set<number>();     // walks and changes whose directions you opened (all start closed)
 export const openStops = new Set<number>();    // rides with all their stops listed
+export const openWays = new Set<string>();     // rides and changes whose other ways you opened (leeway.ts)
 
 export function start() {
   (function sheetDrag() {

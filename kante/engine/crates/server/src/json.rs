@@ -270,6 +270,62 @@ pub struct RideLeg {
     pub towards: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bearing: Option<f32>,
+    /// Other ways to do this ride that keep the rest of the journey as it is (`alternatives.rs`): soonest there first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub other_ways: Vec<OtherWay>,
+    /// Where else the change from this ride to the next one works, in the order this ride gets there; the planned
+    /// one among them. Empty when there is no other.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub change_stops: Vec<ChangeStop>,
+}
+
+/// Another way to do a ride: from where the traveller is before it (the origin, or where the ride before left them)
+/// to where the journey goes on after it (the next ride's boarding point in time for it, or the destination at
+/// about the same time).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherWay {
+    /// `ride`: another vehicle (another line, or a later one of the same); `stay`: stay on the ride before to
+    /// `alight` and walk on from there; `walk`: walk.
+    pub kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<LineBadge>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub headsign: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trip_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service_date: Option<String>,
+    /// Where a ride is boarded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub board: Option<StopCall>,
+    /// Where you get off: the ride's stop, or for `stay` the stop of the ride before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alight: Option<StopCall>,
+    /// Seconds on foot in all: to the boarding point and on from where you get off, or the whole walk.
+    pub walk_s: i64,
+    /// When you set off (unix, live): the ride leaves, you get off the ride before (`stay`), or you start walking.
+    pub dep: i64,
+    /// When you are where the journey goes on (unix, live): ready at the next ride's boarding point, or at the
+    /// destination.
+    pub arr: i64,
+}
+
+/// A stop two rides of a change share, and whether the change works there (`spare_s` ≥ 0).
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeStop {
+    /// Getting off the first ride, and boarding the second.
+    pub alight: StopCall,
+    pub board: StopCall,
+    /// The walk between the two (0: the same boarding point).
+    pub walk_s: i64,
+    /// Time to spare there, after the walk and the traveller's extra change time; negative where the second ride
+    /// leaves too soon.
+    pub spare_s: i64,
+    /// The change the journey makes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub planned: bool,
 }
 
 #[derive(Serialize, Clone)]

@@ -410,6 +410,42 @@ interface KanteRideLeg {
   towards?: string;
   /** The compass direction it leaves in. */
   bearing?: number;
+  /** Other ways to do this ride that keep the rest of the journey as it is, soonest there first (the engine's
+   *  alternatives.rs). */
+  otherWays?: KanteOtherWay[];
+  /** The stops this ride shares with the next one, in the order this ride gets there, with whether the change works
+   *  at each; the planned one among them. Absent unless it works at two. */
+  changeStops?: KanteChangeStop[];
+}
+/** Another way to do a ride: from where you are before it to where the journey goes on after it (the next ride's
+ *  boarding point in time for it, or the destination at about the same time). */
+interface KanteOtherWay {
+  /** ride: another vehicle; stay: stay on the ride before to `alight` and walk from there; walk: walk. */
+  kind: 'ride' | 'stay' | 'walk';
+  line?: KanteLine;
+  headsign?: string;
+  tripId?: string;
+  serviceDate?: string;
+  board?: KanteStopCall;
+  /** Where you get off: the ride's stop, or for `stay` the stop of the ride before. */
+  alight?: KanteStopCall;
+  /** Seconds on foot in all. */
+  walkS: number;
+  /** When you set off (unix s, live): the ride leaves, you get off the ride before, or you start walking. */
+  dep: number;
+  /** When you are where the journey goes on (unix s, live). */
+  arr: number;
+}
+/** A stop two rides of a change share, and whether the change works there (`spareS` ≥ 0). */
+interface KanteChangeStop {
+  alight: KanteStopCall;
+  board: KanteStopCall;
+  /** The walk between the two boarding points, s (0: the same one). */
+  walkS: number;
+  /** Time to spare there, s, after the walk and the extra change time of Settings; negative: the second ride
+   *  leaves too soon. */
+  spareS: number;
+  planned?: boolean;
 }
 type KanteLeg = KanteRideLeg | KanteWalkLeg;
 interface KanteJourneyAlert {
