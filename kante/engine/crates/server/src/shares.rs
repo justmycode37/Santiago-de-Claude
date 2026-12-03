@@ -12,8 +12,8 @@
 //! One JSON file per journey, `<data>/shares/<first 2 characters>/<id>.json` (deploy/ links `<data>/shares` to a
 //! folder outside the release, so links outlive deploys). Ids are 10 random characters of [0-9A-Za-z] from the
 //! operating system (59 bits: they cannot be guessed). What may be written is bounded: the size and fields of a
-//! journey, writes per address and in all per hour, and the number of journeys kept; a journey is removed 400 days
-//! after it was shared.
+//! journey, writes per address and in all per hour, and the number of journeys kept; the same journey shared again
+//! gets the id it had (and costs nothing), and a journey is removed 400 days after it was shared (looked for daily).
 
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
@@ -34,7 +34,7 @@ const MAX_BODY: usize = 16 * 1024;
 const MAX_KEPT: usize = 200_000;
 const KEEP_DAYS: u64 = 400;
 const PER_CLIENT_HOUR: usize = 60;
-const ALL_HOUR: usize = 3_000;
+const ALL_HOUR: usize = 1_000;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -89,7 +89,7 @@ pub fn valid(s: &Shared, now: i64) -> bool {
     end_ok(&s.from)
         && end_ok(&s.to)
         && (s.mode == "dep" || s.mode == "arr")
-        && (s.at - now).abs() <= 400 * 86_400
+        && s.at.checked_sub(now).is_some_and(|d| d.unsigned_abs() <= 400 * 86_400)
         && rides_ok
         && text_ok(&s.description, 4_000, true)
 }
@@ -119,19 +119,44 @@ pub struct Shares {
     kept: AtomicUsize,
     /// Write times (Unix seconds) in the last hour, per client address and ("") in all.
     writes: Mutex<FxHashMap<String, Vec<i64>>>,
+    /// The journeys kept since the engine started, by a hash of their JSON (keyed at random per start) → their id.
+    seen: Mutex<FxHashMap<u64, String>>,
 }
 
 impl Shares {
-    /// The journeys in `dir`; `app` is where `/s/{id}` leads. Journeys shared more than 400 days ago are removed
-    /// (in the background: the engine does not wait for it).
+    fn new(dir: PathBuf, app: String) -> Shares {
+        Shares { dir, app, kept: AtomicUsize::new(0), writes: Mutex::new(FxHashMap::default()), seen: Mutex::new(FxHashMap::default()) }
+    }
+
+    /// The journeys in `dir`; `app` is where `/s/{id}` leads. Journeys shared more than 400 days ago are removed, at
+    /// the start and then daily (in the background: the engine does not wait for it).
     pub fn open(dir: PathBuf, app: String) -> Arc<Shares> {
-        let shares = Arc::new(Shares { dir, app, kept: AtomicUsize::new(0), writes: Mutex::new(FxHashMap::default()) });
-        let s = shares.clone();
+        let shares = Arc::new(Shares::new(dir, app));
+        let s = Arc::downgrade(&shares);
         std::thread::spawn(move || {
-            let n = s.sweep(std::time::Duration::from_secs(KEEP_DAYS * 86_400));
-            s.kept.fetch_add(n, Ordering::Relaxed);
+            while let Some(s) = s.upgrade() {
+                let n = s.sweep(std::time::Duration::from_secs(KEEP_DAYS * 86_400));
+                s.kept.store(n, Ordering::Relaxed);
+                drop(s);
+                std::thread::sleep(std::time::Duration::from_secs(86_400));
+            }
         });
         shares
+    }
+
+    fn key(json: &[u8]) -> u64 {
+        use std::hash::{BuildHasher, Hash, Hasher};
+        static KEYS: std::sync::OnceLock<std::collections::hash_map::RandomState> = std::sync::OnceLock::new();
+        let mut h = KEYS.get_or_init(std::collections::hash_map::RandomState::new).build_hasher();
+        json.hash(&mut h);
+        h.finish()
+    }
+
+    /// The id `s` was kept under since the engine started, if it still is.
+    pub fn known(&self, s: &Shared) -> Option<String> {
+        let json = serde_json::to_vec(s).ok()?;
+        let id = self.seen.lock().get(&Shares::key(&json))?.clone();
+        (self.load(&id).as_ref() == Some(s)).then_some(id)
     }
 
     fn path(&self, id: &str) -> PathBuf {
@@ -187,6 +212,7 @@ impl Shares {
             std::fs::write(&part, &json)?;
             std::fs::rename(&part, &path)?;
             self.kept.fetch_add(1, Ordering::Relaxed);
+            self.seen.lock().insert(Shares::key(&json), id.clone());
             return Ok(id);
         }
         Err(std::io::Error::other("no free id"))
@@ -229,6 +255,11 @@ async fn create(State(shares): S, headers: HeaderMap, body: Result<Json<Shared>,
     let now = now_unix();
     if !valid(&s, now) {
         return refuse(StatusCode::BAD_REQUEST, "not a journey");
+    }
+    let sh = shares.clone();
+    let again = s.clone();
+    if let Ok(Some(id)) = tokio::task::spawn_blocking(move || sh.known(&again)).await {
+        return (StatusCode::OK, Json(serde_json::json!({ "id": id, "app": shares.app }))).into_response();
     }
     if shares.kept.load(Ordering::Relaxed) >= MAX_KEPT {
         return refuse(StatusCode::INSUFFICIENT_STORAGE, "no room for more shared journeys");
@@ -333,7 +364,8 @@ mod tests {
         let id = shares.save(&s).unwrap();
         assert!(valid_id(&id), "{id}");
         assert_eq!(shares.load(&id), Some(s.clone()));
-        assert_ne!(shares.save(&s).unwrap(), id, "each share has its own id");
+        assert_eq!(shares.known(&s), Some(id.clone()), "the same journey again has its id");
+        assert_eq!(shares.known(&Shared { description: "other".into(), ..s.clone() }), None);
         assert_eq!(shares.load("0000000000"), None);
         assert_eq!(shares.load("../../etc/x"), None);
         // what the app sends, field names and all
@@ -354,6 +386,8 @@ mod tests {
         let bad = [
             Shared { mode: "x".into(), ..trip(now) },
             Shared { at: now + 500 * 86_400, ..trip(now) },
+            Shared { at: i64::MIN, ..trip(now) },
+            Shared { at: i64::MAX, ..trip(now) },
             Shared { rides: "a|b|c".into(), ..trip(now) },
             Shared { rides: "a|b|1|x".into(), ..trip(now) },
             Shared { description: "x".repeat(4_001), ..trip(now) },
@@ -377,7 +411,7 @@ mod tests {
 
     #[test]
     fn writes_are_limited_per_client_and_in_all() {
-        let shares = Shares { dir: PathBuf::new(), app: DEFAULT_APP.into(), kept: AtomicUsize::new(0), writes: Mutex::new(FxHashMap::default()) };
+        let shares = Shares::new(PathBuf::new(), DEFAULT_APP.into());
         let t = 1_000_000;
         for _ in 0..PER_CLIENT_HOUR {
             assert!(shares.allow("1.2.3.4", t));
@@ -460,11 +494,19 @@ mod tests {
         bad.mode = "x".into();
         assert_eq!(call(router.clone(), post(serde_json::to_string(&bad).unwrap(), "1.2.3.4")).await.0, StatusCode::BAD_REQUEST);
         assert_eq!(call(router.clone(), post("x".repeat(MAX_BODY + 1), "1.2.3.4")).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+        // the same journey again: its id, and no write counted
         let json = serde_json::to_string(&s).unwrap();
-        for _ in 0..PER_CLIENT_HOUR {
-            assert_eq!(call(router.clone(), post(json.clone(), "9.9.9.9")).await.0, StatusCode::CREATED);
+        for _ in 0..PER_CLIENT_HOUR + 5 {
+            let (status, _, body) = call(router.clone(), post(json.clone(), "9.9.9.9")).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(body.contains(&id));
         }
-        assert_eq!(call(router.clone(), post(json.clone(), "9.9.9.9")).await.0, StatusCode::TOO_MANY_REQUESTS);
+        for i in 0..PER_CLIENT_HOUR {
+            let other = Shared { description: format!("{i}"), ..s.clone() };
+            assert_eq!(call(router.clone(), post(serde_json::to_string(&other).unwrap(), "9.9.9.9")).await.0, StatusCode::CREATED);
+        }
+        let more = Shared { description: "more".into(), ..s.clone() };
+        assert_eq!(call(router.clone(), post(serde_json::to_string(&more).unwrap(), "9.9.9.9")).await.0, StatusCode::TOO_MANY_REQUESTS);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

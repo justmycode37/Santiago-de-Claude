@@ -122,8 +122,9 @@ export function journeyHeadline() {
 }
 // "Leaves 14:05 · Tomorrow": a shared journey before (or without) its connection
 export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
-// The link last made, for the journey it names: a second tap does not keep the journey again
-let lastShare: { key: string; url: string } | null = null;
+// The link last made, for the journey it names: a second tap does not wait for the engine again (the link without
+// it, '#r=', only for a minute: the engine may be back)
+let lastShare: { key: string; url: string; until: number } | null = null;
 export async function shareJourney() {
   const { conn, dest, origin, query } = journey;
   if (!dest || !origin || (!conn && !journey.shared)) return;
@@ -137,8 +138,8 @@ export async function shareJourney() {
   } : journey.shared!;
   const text = `${title}: ${shared.description || sharedWhen(shared)}`;
   const key = JSON.stringify(shareRecord(shared));
-  const url = lastShare?.key === key ? lastShare.url : await shareUrl(shared);
-  if (!url.includes('#r=')) lastShare = { key, url };
+  const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
+  lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
   try {
     if (navigator.share) await navigator.share({ title, text, url });
     else { await navigator.clipboard.writeText(`${text}\n${url}`); showToast('Journey copied'); }
@@ -153,7 +154,8 @@ export async function shareJourney() {
 async function shareUrl(shared: SharedJourney) {
   try {
     const { id, app } = await KANTE.shareSave(shareRecord(shared));
-    if (/^[0-9A-Za-z]{10}$/.test(id) && typeof app === 'string') return shortShareUrl(location.href, app, KANTE.base, id);
+    // an engine the link chose (?kante=, one on this machine) is not where the /s/ page leads people
+    if (/^[0-9A-Za-z]{10}$/.test(id) && typeof app === 'string') return shortShareUrl(location.href, KANTE.fromLink ? '' : app, KANTE.base, id);
   } catch { /* off, down or refused */ }
   return sharedJourneyUrl(location.href, shared);
 }

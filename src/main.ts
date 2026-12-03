@@ -45,6 +45,7 @@ import { showDestinationJourney } from './app/trip-ends.ts';
 import { readSharedJourney, sharedFromRecord, shareId } from './shared-journey.ts';
 import { KANTE } from './engine.ts';
 import { showToast } from './toast.ts';
+import { journey, searchState } from './app/state.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
 //    is a file of its own, loaded once the page's parts have started (startExtensions() below), while it is installed
 //    and on. Nothing of the page imports an add-on's code: it reaches the page only through the extension points.
@@ -85,19 +86,22 @@ searchPins.startLineSearch();
 addonsPage.start();
 startExtensions();
 
-// A shared journey's link: '#s=<id>' (the engine keeps it: asked for, and opened when it comes if the link is still
-// the one on show), or the journey in the link itself ('#r=', '#journey=')
+// A shared journey's link: '#s=<id>' (the engine keeps it: asked for, and opened when it comes, unless another link
+// or another trip has been opened meanwhile), or the journey in the link itself ('#r=', '#journey=')
 let sharedAsked = 0;
 function openSharedJourney() {
   const hash = window.location.hash, id = shareId(hash), ask = ++sharedAsked;
   if (id) {
+    const req = journey.req, start = searchState.tripStart, dest = journey.dest;
+    const stale = () => ask !== sharedAsked || window.location.hash !== hash
+      || journey.req !== req || searchState.tripStart !== start || journey.dest !== dest;
     KANTE.shareGet(id).then((raw) => {
-      if (ask !== sharedAsked || window.location.hash !== hash) return;
+      if (stale()) return;
       const shared = sharedFromRecord(raw);
       if (shared) tripEnds.chooseTrip(shared.from, shared.to, shared);
       else showToast('This shared journey could not be read.');
     }, (e) => {
-      if (ask !== sharedAsked || window.location.hash !== hash) return;
+      if (stale()) return;
       showToast(KANTE.failure(e) === 'refused' ? 'This shared journey is not kept any more.'
         : 'The shared journey could not be loaded. Check your internet connection and open the link again.', 6000);
     });
