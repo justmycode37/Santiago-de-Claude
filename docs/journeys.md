@@ -106,10 +106,15 @@ every journey it returns, keeping the rest of the journey as it is:
   walk" is inside "70 → 7 → Polybahn", not a card of its own.
 
 The sheet shows this a step at a time. The list of journeys has nothing new. Under a ride, one quiet line says what
-else would do ("Or [6] [10] · walk"); under a change, where else it works ("Change anywhere from Butzenstrasse to
-Renggerstrasse", "Also works at Renggerstrasse"). A tap lists them with their times: when each leaves, where you
-get on and off, and when it gets you there or how much time it leaves for the next ride. They are information: the
-journey you follow stays the one planned.
+else would do ("Or [6] [10] · walk"); a tap lists them with when each leaves, where you get on and off, and when it
+gets you there or how much time it leaves for the next ride. A change whose two rides share a stretch is drawn as a
+ladder (`ladderBlock()` in `src/app/leeway.ts`): the first ride's line runs on into it, the second's runs beside it
+over the stops they share, and a capsule across the two marks each stop where the change works (outlined in the
+brand colour: the planned one; none where the second ride leaves first), with the times of both rides there and the
+time to spare. The second line then curves into the column, and its ride goes on with where to stand and its own
+stops. A ladder where the change works at more than two stops shows the planned one and "Also at …"; a tap shows
+them all. The stops in between stay folded as before. They are information: the journey you follow stays the one
+planned.
 
 ## Live data: `src/app/live-engine.ts`
 
