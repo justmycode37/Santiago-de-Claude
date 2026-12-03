@@ -25,7 +25,28 @@ check(openState('24/7', at('2026-11-25T03:00'))?.text === 'Open 24 hours', '24/7
 check(openState('Mo-Su 00:00-24:00', at('2026-11-25T03:00'))?.text === 'Open 24 hours', 'every day all day');
 check(openState('Fr-Sa 18:00-02:00', at('2026-11-28T01:00'))?.text === 'Open · Closes 02:00', 'past midnight: Friday night on Saturday at 01:00');
 check(openState('Mo-Fr 11:30-14:00,18:00-22:00', at('2026-11-25T15:00'))?.text === 'Closed · Opens 18:00', 'lunch break');
-check(openState('Mo-Fr 08:00-18:00; PH off', at('2026-11-25T10:00')) === null, 'public holidays: not understood → null, never a guess');
+const { publicHoliday } = await import(new URL('opening-hours.ts', SRC).href);
+const closedOnHolidays = 'Mo-Fr 08:00-18:00; Sa 09:00-16:00; Su,PH off';
+check(openState(closedOnHolidays, at('2026-11-25T10:00'))?.text === 'Open · Closes 18:00', 'public holidays named: an ordinary Wednesday follows the week');
+check(openState(closedOnHolidays, at('2026-12-25T10:00'))?.text === 'Closed', 'Christmas Day (a Friday, a holiday everywhere): closed, no promise for the 26th');
+check(openState(closedOnHolidays, at('2026-12-24T19:00'))?.text === 'Closed', 'the evening before: closed, and no promise for a day that is a holiday in some cantons (26 December)');
+check(openState(closedOnHolidays, at('2026-04-03T10:00')) === null, 'Good Friday (a holiday in some cantons): null, never a guess');
+check(openState(closedOnHolidays, at('2026-05-14T10:00'))?.open === false, 'Ascension (everywhere): closed');
+check(openState('Mo-Su,PH 08:00-20:00', at('2026-04-03T10:00'))?.text === 'Open · Closes 20:00', 'the same hours on holidays: Good Friday is known');
+check(openState('Mo-Sa 18:00-02:00; PH off', at('2026-04-04T01:00')) === null, 'the night after Good Friday: null (open only if it was no holiday)');
+check(openState('Mo-Sa 18:00-02:00; PH off', at('2026-04-04T03:00'))?.text === 'Closed · Opens 18:00', 'later that night: closed either way');
+check(openState('Su,PH 10:00-17:00', at('2026-08-01T11:00'))?.text === 'Open · Closes 17:00', '1 August (a Saturday): the holiday hours');
+check(weekLines(closedOnHolidays).length === 8 && weekLines(closedOnHolidays)[7] === 'Public holidays: Closed', 'the holidays as the line after the week');
+check(weekLines(shop).length === 7, 'no line for holidays the place does not name');
+check(publicHoliday(at('2026-04-05T12:00')) === '' && publicHoliday(at('2026-04-06T12:00')) === 'some' && publicHoliday(at('2027-05-06T12:00')) === 'all'
+  && publicHoliday(at('2026-09-10T12:00')) === 'some' && publicHoliday(at('2026-09-21T12:00')) === 'some' && publicHoliday(at('2026-04-02T12:00')) === 'some'
+  && publicHoliday(at('2026-09-14T12:00')) === '', 'holidays: Easter Monday, Ascension 2027, Jeûne genevois, Lundi du Jeûne, Näfelser Fahrt');
+const rules = 'Mo-Fr 11:00-14:00, Sa 17:00-00:30, Mo-Fr 17:00-23:00; Su off';
+check(weekLines(rules)[0] === 'Monday: 11:00–14:00, 17:00–23:00' && weekLines(rules)[5] === 'Saturday: 17:00–00:30', 'rules after a comma add to their days');
+check(weekLines('Tu-Fr 11:30-14:00, 18:00-23:00; Sa, Su 18:00-23:00')[6] === 'Sunday: 18:00–23:00', 'spaces after commas');
+check(openState('Sa 09:00-16:00', at('2026-11-28T17:00'))?.text === 'Closed · Opens Sat 09:00', 'open one day a week, after closing: opens in a week');
+check(openState('Sa,PH -1 day 08:00-17:00', at('2026-11-25T10:00')) === null && openState('Mo-Fr 16:00+', at('2026-11-25T10:00')) === null
+  && openState('Mo-Fr 08:00-12:99', at('2026-11-25T10:00')) === null && openState('Su[1] 10:00-16:00', at('2026-11-25T10:00')) === null, 'the day before a holiday, open ends, bad minutes, the first Sunday: null');
 check(openState('sunrise-sunset', at('2026-11-25T10:00')) === null, 'sunrise: null');
 check(parseOpeningHours('') === null, 'empty: null');
 check(weekLines(shop)[0] === 'Monday: 08:00–18:30' && weekLines(shop)[6] === 'Sunday: Closed', 'the week written out');
@@ -193,8 +214,8 @@ calls = [];
 const osm = await PlaceSearch.details({ title: 'Apotheke Zytglogge', id: 'osm:N1', lngLat: [7.447, 46.948] });
 check(osm.source === 'osm' && osm.reviews.length === 0 && osm.rating === null, 'no reviews, no rating: never made up');
 check(osm.phone === '+41 31 311 11 11' && osm.weekHours[0] === 'Monday: 08:00–20:00' && osm.wheelchair === 'Wheelchair accessible' && osm.open, 'hours, open state, phone, wheelchair from its tags');
-const row = await PlaceSearch.details({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-23:00 ; PH off', website: 'bar.ch' } });
-check(row.weekHours.length === 0 && row.hoursText === 'Mo-Su 17:00-23:00 ; PH off' && row.open === null && row.website === 'https://bar.ch',
+const row = await PlaceSearch.details({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-sunset', website: 'bar.ch' } });
+check(row.weekHours.length === 0 && row.hoursText === 'Mo-Su 17:00-sunset' && row.open === null && row.website === 'https://bar.ch',
   'hours it cannot read: shown as mapped, not as open or closed');
 
 console.log('"open now"');
