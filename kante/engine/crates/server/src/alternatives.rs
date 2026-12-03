@@ -273,10 +273,10 @@ impl App {
 
         if let (None, false, Some((leave_at, _))) = (prev, last, leave) {
             // Walking from the origin to the next ride instead (the walk all the way is the plan's `walkOnly`)
-            let walk = lw.access.iter().filter_map(|&(s, secs)| ends.get(&s).map(|&w| secs as i64 + w)).min();
-            if let Some(w) = walk.filter(|&w| leave_at + w <= by) {
-                // (the access times hold a short wait at the stop: not walking)
-                let walk_s = (w - lw.margin as i64 - crate::state::ACCESS_BUFFER_S as i64).max(1);
+            let walk = lw.access.iter().filter_map(|&(s, secs)| ends.get(&s).map(|&w| (secs as i64 + w, secs as i64, w))).min();
+            if let Some((w, access, on)) = walk.filter(|&(w, _, _)| leave_at + w <= by) {
+                // (an access time holds a short wait at the stop, as the access walk drawn leaves out: not walking)
+                let walk_s = access - access.min(crate::state::ACCESS_BUFFER_S as i64) + on - lw.margin as i64;
                 found.push(Way {
                     at: leave_at + w,
                     dep: leave_at,
@@ -398,14 +398,16 @@ impl App {
     }
 
     /// The router's journey `j` in the API shape (`shape`), each change at the best stop where it works, with the
-    /// other ways and change stops. The changes stay where the router has them when a moved one is missed as drawn
-    /// (a walk drawn longer than its footpath's time).
+    /// other ways and change stops. The changes stay where the router has them when a moved one is missed as drawn,
+    /// or leaves less than the traveller's extra change time (a walk drawn longer than its footpath's time).
     pub fn with_leeway(&self, j: &Journey, lw: &Leeway, shape: impl Fn(&Journey) -> json::Journey) -> json::Journey {
         let mut moved = j.clone();
         let (j, mut out) = match self.prefer_change_stops(&mut moved, lw) {
             true => {
                 let o = shape(&moved);
-                match o.alerts.iter().any(|a| a.kind == "missed-connection") {
+                // (missed, or leaving less than the traveller's extra change time)
+                let short = o.legs.iter().any(|l| matches!(l, json::Leg::Walk(w) if w.kind == "transfer" && w.slack_s.is_some_and(|s| s < 0)));
+                match short || o.alerts.iter().any(|a| a.kind == "missed-connection") {
                     true => (j, shape(j)),
                     false => (&moved, o),
                 }

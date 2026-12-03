@@ -98,11 +98,12 @@ export function changeWays(st: JourneyChangeStep, i: number, rerender: () => voi
   const list = changeStopsOf(st);
   if (!list.length) return null;
   const key = 'c' + i;
-  const names = list.map((c) => stopName(c.alight));
-  // one stretch of stops in a row, or a few here and there
-  const inRow = list.every((c, k) => !k || c.alight.seq === list[k - 1].alight.seq + 1);
-  const others = names.filter((_, k) => !list[k].planned);
-  const text = inRow && list.length > 2 ? `Change anywhere from ${names[0]} to ${names[names.length - 1]}` : `Also works at ${others.join(', ')}`;
+  // where it works (not a planned change that no longer does): one stretch of stops in a row, or a few here and there
+  const works = list.filter((c) => c.spareS >= 0);
+  const names = works.map((c) => stopName(c.alight));
+  const inRow = works.every((c, k) => !k || c.alight.seq === works[k - 1].alight.seq + 1);
+  const others = works.filter((c) => !c.planned).map((c) => stopName(c.alight));
+  const text = inRow && works.length > 2 ? `Change anywhere from ${names[0]} to ${names[names.length - 1]}` : `Also works at ${others.join(', ')}`;
   const btn = toggle(key, rerender, h('span', null, text));
   if (!openWays.has(key)) return btn;
   return h('div', 'leeway-box', btn, h('ol', 'ways', list.map((c) => {
