@@ -24,6 +24,7 @@ import { fitCoords, mapPadding } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
+import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlacePrediction, type PlaceRef } from '../places.ts';
 
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
@@ -465,7 +466,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
     const sum = mk('summary');
     sum.append(open ? openLine(open) : 'Opening hours');
     const ul = mk('ul');
-    const today = (new Date().getDay() + 6) % 7;
+    const today = todayLine(d.weekHours);
     d.weekHours.forEach((line, i) => { const li = mk('li', i === today ? 'today' : null, line); ul.append(li); });
     det.append(sum, ul);
     row(ICON.clock, det);

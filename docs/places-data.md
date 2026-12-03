@@ -276,7 +276,7 @@ Google has them, **Directions** (the journey planner) and **Start here**. Parts 
 photo. "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
 rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in every canton, nothing said
 on a day that is one in some cantons only, since a place does not say which canton it is in. Anything else such as
-months or `sunrise` is shown as mapped, never guessed; 92% of the places' hours are understood). No reviews or
+months or `sunrise` is shown as mapped, never guessed; 91% of the places' hours are understood). No reviews or
 ratings: OSM has none.
 
 **With `googlePlacesKey` in `config.js`** (`src/places.ts`), Google is asked only for what each step needs, to

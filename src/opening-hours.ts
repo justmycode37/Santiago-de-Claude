@@ -11,7 +11,8 @@
 // Public holidays ('PH off', 'Su,PH 10:00-17:00') are the cantons' own, and a place does not say which canton it is
 // in. So the PH rule is used on the four days that are holidays everywhere in Switzerland; on a day that is one in
 // some cantons only, nothing is said (null) unless the place keeps that weekday's hours on holidays anyway; every
-// other day follows the week.
+// other day follows the week. Where the value can be read two ways (a weekday named again after the holidays,
+// hours past midnight into a holiday), nothing is said either.
 // weekLines() writes the week out ('Monday: 08:00–18:30', and 'Public holidays: Closed') for the card, from the
 // same rules.
 
@@ -26,9 +27,9 @@ type Span = [number, number];
 /** Per weekday (0 = Monday): the open intervals. */
 type Week = Span[][];
 /**
- * The week, and the hours on public holidays where the value names them (`PH`); `later` are the weekdays a rule
- * after the holidays' names again ('Su,PH 10:00-20:00; Sa 08:00-20:00': which of the two a Saturday holiday
- * follows is read both ways, so it is not said).
+ * The week, and the hours on public holidays where the value names them (`PH`); `later` are the weekdays on which
+ * a holiday is not said to follow them: those a rule after the holidays' names again ('Su,PH 10:00-20:00; Sa
+ * 08:00-20:00' is read both ways), and all of them where the holidays come in a rule after a comma.
  */
 interface Hours { week: Week; holiday?: Span[]; later: Set<number> }
 
@@ -90,6 +91,8 @@ function parse(value: string | null | undefined): Hours | null {
   for (const part of v.split(';')) {
     splitRules(part).forEach((rule, i) => {
       const m = DAY_LIST.exec(rule)!;
+      // times without days after another rule ('Mo-Fr 09:00-12:00; 13:00-16:00'): every day, or the days before? Not read
+      if (!m[1] && any) throw new Error(rule);
       const { days, holiday } = m[1] ? parseDays(m[1]) : { days: [0, 1, 2, 3, 4, 5, 6], holiday: false };
       const what = m[2].trim();
       const times = /^(off|closed)$/i.test(what) ? [] : parseTimes(what);
@@ -100,7 +103,11 @@ function parse(value: string | null | undefined): Hours | null {
         hours.week[d] = set(hours.week[d]);
         if (holiday) hours.later.delete(d); else if (hours.holiday) hours.later.add(d);
       }
-      if (holiday) hours.holiday = set(hours.holiday);
+      if (holiday) {
+        hours.holiday = set(hours.holiday);
+        // 'Mo-Sa 06:00-20:30, Su,PH 07:00-20:30': on a holiday these hours alone, or added to the weekday's? Not said
+        if (i > 0) for (let d = 0; d < 7; d++) hours.later.add(d);
+      }
       any = true;
     });
   }
@@ -187,16 +194,23 @@ export function openState(value: string | null | undefined, now = new Date()): O
     if ([...late(week[(weekday + 6) % 7]), ...late(hours.holiday || [])].some(([, b]) => b > t)) return null;
     yesterday = [];
   }
-  const cur = [...today, ...late(yesterday)].find(([a, b]) => t >= a && t < b);
+  /** Whether a day follows the holidays' rule where the day before or after it follows the week. */
+  const holidays = (spans: Span[]) => spans === hours.holiday;
+  const fromToday = today.find(([a, b]) => t >= a && t < b);
+  const cur = fromToday || late(yesterday).find(([a, b]) => t >= a && t < b);
   if (cur) {
-    // open until midnight and from midnight the next day (Fr 18:00-24:00; Sa 00:00-03:00): it runs on
-    let end = cur[1];
-    for (let day = 1; day <= 7 && end > 0 && end === day * 1440; day++) {
-      const after = on(day);
-      if (!after) return { open: true, text: 'Open' }; // maybe a holiday there: whether it runs on past midnight is not known
-      const next = after.find(([a]) => a === 0);
-      if (!next) break;
-      end = day * 1440 + next[1];
+    // hours running past midnight into a holiday, or out of one: whether they end at midnight is read both ways
+    if (!fromToday && holidays(yesterday) !== holidays(today)) return null;
+    const unsure: OpenState = { open: true, text: 'Open' };
+    // what follows without a gap, the same day or after midnight (Fr 18:00-24:00; Sa 00:00-03:00), runs on
+    let end = cur[1], before = today;
+    for (let day = 0; day <= 7 && end >= day * 1440; day++) {
+      const spans = day ? on(day) : today;
+      if (!spans) return unsure; // maybe a holiday there: what happens at midnight is not known
+      if (end > day * 1440 && holidays(spans) !== holidays(before)) return unsure;
+      const next = spans.find(([a, b]) => day * 1440 + a <= end && day * 1440 + b > end);
+      if (next) end = day * 1440 + next[1];
+      before = spans;
     }
     if (end - t >= 7 * 1440) return { open: true, text: 'Open 24 hours' };
     return { open: true, text: `Open · Closes ${hhmm(end)}` };
@@ -209,6 +223,14 @@ export function openState(value: string | null | undefined, now = new Date()): O
     if (next != null) return { open: false, text: `Closed · Opens ${day === 0 ? '' : day === 1 ? 'tomorrow ' : SHORT[(weekday + day) % 7] + ' '}${hhmm(next)}` };
   }
   return { open: false, text: 'Closed' };
+}
+
+/**
+ * Which of weekLines()'s lines is today's: the weekday's (0 = Monday), or the holidays' (7) on a day that is a public
+ * holiday everywhere, for a place that names them.
+ */
+export function todayLine(lines: string[], now = new Date()): number {
+  return lines.length === 8 && publicHoliday(now) === 'all' ? 7 : (now.getDay() + 6) % 7;
 }
 
 /**
