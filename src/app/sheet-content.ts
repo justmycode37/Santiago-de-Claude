@@ -721,7 +721,8 @@ function buildBody() {
   const shared = journey.shared;
   if (shared) {
     frag.append(h('div', 'shared-summary', h('strong', null, 'Shared journey'), h('span', null, journey.conn ? journeyHeadline() : shared.description || sharedWhen(shared)),
-      shared.to.subtitle ? h('span', null, shared.to.subtitle) : null));
+      shared.to.subtitle ? h('span', null, shared.to.subtitle) : null,
+      journey.conn && journey.sharedBySender ? h('span', null, "Timed with the sender's settings: your walks and changes may take longer.") : null));
   }
   if (!journey.conn) {
     if (shared) {

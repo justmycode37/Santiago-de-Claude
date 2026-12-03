@@ -59,6 +59,14 @@ pub struct Shared {
     pub rides: String,
     #[serde(default)]
     pub description: String,
+    /// The sender's routing settings (walking speed, changes, …, as `/api/plan` takes them): the app looks for the rides
+    /// with them when the receiver's own settings do not offer them. Kept as sent; at most 2 KB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<serde_json::Map<String, serde_json::Value>>,
+    /// The rides that make the connection what it is (a bus, tram or metro to the first train or from the last left
+    /// out), of the form of `rides`, when that is not all of them: the receiver may get to them another way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core: Option<String>,
 }
 
 fn text_ok(s: &str, max: usize, lines: bool) -> bool {
@@ -80,18 +88,24 @@ fn end_ok(e: &End) -> bool {
 /// A journey that may be kept: both ends named and on the earth, a time within about a year of now (there is no
 /// timetable further out), rides of the app's form, text of bounded length.
 pub fn valid(s: &Shared, now: i64) -> bool {
-    let rides_ok = s.rides.len() <= 2_000
-        && s.rides.split(' ').filter(|r| !r.is_empty()).all(|r| {
-            let p: Vec<&str> = r.split('|').collect();
-            p.len() == 4 && !p[0].is_empty() && !p[1].is_empty() && p[2].parse::<u32>().is_ok() && p[3].parse::<u32>().is_ok()
-        })
-        && !s.rides.chars().any(|c| c.is_control());
     end_ok(&s.from)
         && end_ok(&s.to)
         && (s.mode == "dep" || s.mode == "arr")
         && s.at.checked_sub(now).is_some_and(|d| d.unsigned_abs() <= 400 * 86_400)
-        && rides_ok
+        && rides_ok(&s.rides)
+        && s.core.as_deref().is_none_or(|c| !c.is_empty() && rides_ok(c))
         && text_ok(&s.description, 4_000, true)
+        && s.options.as_ref().is_none_or(|o| serde_json::to_string(o).is_ok_and(|j| j.len() <= 2_000))
+}
+
+/// Rides as the app's `ridesOf()` gives them: trip|service day|boarding seq|alighting seq, space-separated.
+fn rides_ok(rides: &str) -> bool {
+    rides.len() <= 2_000
+        && !rides.chars().any(|c| c.is_control())
+        && rides.split(' ').filter(|r| !r.is_empty()).all(|r| {
+            let p: Vec<&str> = r.split('|').collect();
+            p.len() == 4 && !p[0].is_empty() && !p[1].is_empty() && p[2].parse::<u32>().is_ok() && p[3].parse::<u32>().is_ok()
+        })
 }
 
 pub fn valid_id(id: &str) -> bool {
@@ -348,6 +362,8 @@ mod tests {
             at: now + 3_600,
             rides: "1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 7|2026-12-03|1|2".into(),
             description: "12:00 – 13:00 · IC 8 → Tram 6\n12:00 Bern → 12:56 Zürich HB · IC 8".into(),
+            options: serde_json::json!({ "walkSpeed": 1.2, "transferMarginS": 120, "modes": ["rail"] }).as_object().cloned(),
+            core: Some("7|2026-12-03|1|2".into()),
         }
     }
 
@@ -396,6 +412,9 @@ mod tests {
             Shared { from: End { title: " ".into(), ..trip(now).from }, ..trip(now) },
             Shared { to: End { lng_lat: [200.0, 0.0], ..trip(now).to }, ..trip(now) },
             Shared { to: End { title: "a\nb".into(), ..trip(now).to }, ..trip(now) },
+            Shared { options: serde_json::json!({ "x": "y".repeat(2_000) }).as_object().cloned(), ..trip(now) },
+            Shared { core: Some(String::new()), ..trip(now) },
+            Shared { core: Some("a|b|1".into()), ..trip(now) },
         ];
         for b in &bad {
             assert!(!valid(b, now), "{b:?}");

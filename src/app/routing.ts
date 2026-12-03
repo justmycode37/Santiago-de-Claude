@@ -385,6 +385,7 @@ export function endJourney(keepPlan?: boolean) {
   journey.conn = null;
   journey.dest = null;
   journey.shared = null;
+  journey.sharedBySender = false;
   journey.options = null;
   journey.list = false;
   journey.more = null;
