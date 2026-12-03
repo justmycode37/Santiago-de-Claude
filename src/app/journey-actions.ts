@@ -4,7 +4,7 @@ import { showToast } from '../toast.ts';
 import { gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
 import { refreshRouteHighlight } from './journey-map.ts';
-import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
+import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
 import { stopFollowing } from './vehicle-follow.ts';
@@ -14,7 +14,7 @@ import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
 import { lengthKm } from './routing.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
-import { sharedJourneyUrl } from '../shared-journey.ts';
+import { ridesKey, sharedJourneyUrl, type SharedJourney } from '../shared-journey.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { ridesOf, type Journey } from '../engine-journey.ts';
@@ -114,19 +114,26 @@ export function ticketLink() {
   a.setAttribute('aria-label', 'Get a ticket for this journey on sbb.ch');
   return a;
 }
+// "14:05 – 15:10 · IC 8 → Tram 6": the journey on show, in a line
+export function journeyHeadline() {
+  const lines = journey.steps.filter((st) => st.type === 'ride').map(st => lineLabel(st.s.line)).join(' → ');
+  return `${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())} · ${lines || 'On foot'}`;
+}
+// "Leaves 14:05 · Tomorrow": a shared journey before (or without) its connection
+export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives by' : 'Leaves'} ${fmtTime(s.at * 1000)} · ${dayLabel(s.at * 1000)}`;
 export async function shareJourney() {
   const { conn, dest, origin, query } = journey;
   if (!dest || !origin || (!conn && !journey.shared)) return;
   const title = `${journey.from} to ${dest.title}`;
-  const rides = journey.steps.filter((st) => st.type === 'ride');
-  const lines = rides.map(st => lineLabel(st.s.line)).join(' → ');
   const shared = journey.shared || {
     from: { title: journey.from, lngLat: origin.ll, subtitle: searchState.tripStart?.subtitle }, to: dest,
-    mode: query.mode, at: query.mode === 'arr' ? conn!.arr : conn!.dep, rides: ridesOf(conn!),
-    description: [`${fmtTime(journeyStart())} – ${fmtTime(journeyEnd())} · ${lines || 'On foot'}`,
-      ...rides.map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
+    mode: query.mode, at: query.mode === 'arr' ? conn!.arr : conn!.dep, rides: ridesKey(ridesOf(conn!)),
   };
-  const text = `${title}: ${shared.description}`;
+  // The text says what the journey is; the link only lets it be planned again
+  const description = conn ? [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
+    .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n')
+    : sharedWhen(shared);
+  const text = `${title}: ${description}`;
   const url = sharedJourneyUrl(location.href, shared);
   try {
     if (navigator.share) await navigator.share({ title, text, url });
