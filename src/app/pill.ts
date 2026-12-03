@@ -650,14 +650,32 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     if (id !== journey.req) return;
     if (shared && !opts?.shared) {
       // Planned with the receiver's settings, a slower walk to the first stop leaves before the time shared (after it,
-      // arriving by): the connection is looked for from earlier on. Not there, it is planned as the sender did.
-      const sender = shared.options as KanteRoutingOptions | undefined;
-      const tries: [number, KanteRoutingOptions?][] = [[10], [30]];
-      if (sender) tries.push([0, sender], [30, sender]);
+      // arriving by): the connection is looked for from earlier on (up to an hour: the longest walk there is). Not
+      // there, it is planned at the sender's pace (walking speed, longest walk, change margin, modes), never
+      // with their stairs or lifts: the receiver's own access needs stay.
+      const tries: [number, KanteRoutingOptions?][] = [[10], [30], [60]];
+      if (shared.options) {
+        const own = KanteJourney.options(), s = shared.options;
+        const pace: KanteRoutingOptions = { ...own };
+        if (typeof s.walkSpeed === 'number') pace.walkSpeed = s.walkSpeed;
+        if (typeof s.maxWalkMin === 'number') pace.maxWalkMin = s.maxWalkMin;
+        if (typeof s.transferMarginS === 'number') pace.transferMarginS = s.transferMarginS;
+        if (Array.isArray(s.modes) && s.modes.every((m) => typeof m === 'string')) pace.modes = s.modes as KanteRoutingOptions['modes'];
+        else delete pace.modes;
+        tries.push([0, pace], [30, pace]);
+      }
       for (const [shift, routing] of tries) {
-        const again = await KanteJourney.plans(from, r, sharedQuery(shared, shift), { rides: shared.rides, options: routing });
+        const query = sharedQuery(shared, shift);
+        const again = await KanteJourney.plans(from, r, query, { rides: shared.rides, options: routing });
         if (id !== journey.req) return;
-        if (again?.shared) { opts = again; journey.sharedBySender = !!routing; break; }
+        if (again?.shared) {
+          opts = again;
+          journey.sharedBySender = !!routing;
+          // the time picker says what was asked: confirmed unchanged, it finds this journey again
+          journey.query = query;
+          updateWhenChip();
+          break;
+        }
       }
     }
     if (!opts) { sheet.msg = 'No public transport connection found for this trip.'; renderSheet(); return; }

@@ -433,7 +433,11 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   const again = new Map(fresh.map((j) => [ridesOf(j), j] as const).filter(([k]) => k));
   const kept = o.list.filter((c) => !again.has(ridesOf(c)));
   if (o.best && again.has(ridesOf(o.best))) o.best = again.get(ridesOf(o.best))!;
-  o.list = prune([...kept, ...fresh]).sort(byDeparture);
+  if (o.shared && again.has(ridesOf(o.shared))) o.shared = again.get(ridesOf(o.shared))!;
+  o.list = prune([...kept, ...fresh]);
+  // the one shown first, and a shared one, stay (as in plans()), whatever the new page beats
+  for (const keep of [o.best, o.shared]) if (keep && keep !== o.walk && !o.list.includes(keep)) o.list.push(keep);
+  o.list.sort(byDeparture);
   r[dir] = (res && res[dir]) || null;
   o[dir] = !!r[dir];
   return true;

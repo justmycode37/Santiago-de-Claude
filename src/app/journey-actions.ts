@@ -139,8 +139,8 @@ async function share() {
   const shared: SharedJourney = conn ? {
     from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn),
-    // the settings it was planned with (as found from a shared link: the sender's), for the receiver to find it again
-    options: journey.sharedBySender && journey.shared?.options || KanteJourney.options(),
+    // the settings it was planned with (opened from a link: maybe at the sender's pace), for the receiver to find it again
+    options: journey.options?.request.body.options || KanteJourney.options(),
     description: [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
       .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
   } : journey.shared!;
@@ -161,7 +161,12 @@ async function share() {
 // The short link (the engine keeps the journey whole), else, without the engine, the journey in the link itself
 async function shareUrl(shared: SharedJourney) {
   try {
-    const { id, app } = await KANTE.shareSave(shareRecord(shared));
+    const record = shareRecord(shared);
+    // an engine from before the settings went along takes the journey without them
+    const { id, app } = await KANTE.shareSave(record).catch((e) => {
+      if (KANTE.failure(e) !== 'refused' || !record.options) throw e;
+      return KANTE.shareSave({ ...record, options: undefined });
+    });
     // an engine the link chose (?kante=, one on this machine) is not where the /s/ page leads people
     if (/^[0-9A-Za-z]{10}$/.test(id) && typeof app === 'string') return shortShareUrl(location.href, KANTE.fromLink ? '' : app, KANTE.base, id);
   } catch { /* off, down or refused */ }
