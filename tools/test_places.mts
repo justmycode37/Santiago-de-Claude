@@ -25,7 +25,61 @@ check(openState('24/7', at('2026-11-25T03:00'))?.text === 'Open 24 hours', '24/7
 check(openState('Mo-Su 00:00-24:00', at('2026-11-25T03:00'))?.text === 'Open 24 hours', 'every day all day');
 check(openState('Fr-Sa 18:00-02:00', at('2026-11-28T01:00'))?.text === 'Open · Closes 02:00', 'past midnight: Friday night on Saturday at 01:00');
 check(openState('Mo-Fr 11:30-14:00,18:00-22:00', at('2026-11-25T15:00'))?.text === 'Closed · Opens 18:00', 'lunch break');
-check(openState('Mo-Fr 08:00-18:00; PH off', at('2026-11-25T10:00')) === null, 'public holidays: not understood → null, never a guess');
+const { publicHoliday } = await import(new URL('opening-hours.ts', SRC).href);
+const closedOnHolidays = 'Mo-Fr 08:00-18:00; Sa 09:00-16:00; Su,PH off';
+check(openState(closedOnHolidays, at('2026-11-25T10:00'))?.text === 'Open · Closes 18:00', 'public holidays named: an ordinary Wednesday follows the week');
+check(openState(closedOnHolidays, at('2026-12-25T10:00'))?.text === 'Closed', 'Christmas Day (a Friday, a holiday everywhere): closed, no promise for the 26th');
+check(openState(closedOnHolidays, at('2026-12-24T19:00'))?.text === 'Closed', 'the evening before: closed, and no promise for a day that is a holiday in some cantons (26 December)');
+check(openState(closedOnHolidays, at('2026-04-03T10:00')) === null, 'Good Friday (a holiday in some cantons): null, never a guess');
+check(openState(closedOnHolidays, at('2026-05-14T10:00'))?.open === false, 'Ascension (everywhere): closed');
+check(openState('Mo-Su,PH 08:00-20:00', at('2026-04-03T10:00'))?.text === 'Open · Closes 20:00', 'the same hours on holidays: Good Friday is known');
+check(openState('Mo-Sa 18:00-02:00; PH off', at('2026-04-04T01:00')) === null, 'the night after Good Friday: null (open only if it was no holiday)');
+check(openState('Mo-Sa 18:00-02:00; PH off', at('2026-04-04T03:00'))?.text === 'Closed · Opens 18:00', 'later that night: closed either way');
+check(openState('Su,PH 10:00-17:00', at('2026-08-01T11:00'))?.text === 'Open · Closes 17:00', '1 August (a Saturday): the holiday hours');
+check(weekLines(closedOnHolidays).length === 8 && weekLines(closedOnHolidays)[7] === 'Public holidays: Closed', 'the holidays as the line after the week');
+check(weekLines(shop).length === 7, 'no line for holidays the place does not name');
+check(publicHoliday(at('2026-04-05T12:00')) === 'some' && publicHoliday(at('2026-04-06T12:00')) === 'some' && publicHoliday(at('2027-05-06T12:00')) === 'all'
+  && publicHoliday(at('2026-09-10T12:00')) === 'some' && publicHoliday(at('2026-09-21T12:00')) === 'some' && publicHoliday(at('2026-09-20T12:00')) === 'some'
+  && publicHoliday(at('2026-09-14T12:00')) === '' && publicHoliday(at('2026-05-25T12:00')) === 'some' && publicHoliday(at('2026-06-04T12:00')) === 'some'
+  && publicHoliday(at('2026-05-24T12:00')) === 'some', 'holidays: Easter Sunday and Monday, Ascension 2027, Jeûne genevois, the federal fast and its Monday, Whitsun, Corpus Christi');
+check(publicHoliday(at('2026-04-02T12:00')) === '' && publicHoliday(at('2026-04-09T12:00')) === 'some' && publicHoliday(at('2027-04-01T12:00')) === 'some'
+  && publicHoliday(at('2027-04-08T12:00')) === '', 'Näfelser Fahrt: the first Thursday of April, a week later in 2026 (Maundy Thursday)');
+const lateThursday = 'Mo-Fr 07:30-19:00, Th 07:30-21:00, Sa 07:30-17:00';
+check(openState(lateThursday, at('2026-11-26T10:00'))?.text === 'Open · Closes 21:00' && weekLines(lateThursday)[3] === 'Thursday: 07:30–21:00', 'hours that overlap are one');
+check(openState('Mo-Fr 08:00-21:00; Su,PH 10:00-20:00; Sa 08:00-20:00', at('2026-08-01T09:00')) === null, 'a weekday named again after the holidays: 1 August on it is not said');
+check(openState('Sa 08:00-20:00; Su,PH 10:00-20:00', at('2026-08-01T09:00'))?.text === 'Closed · Opens 10:00', 'the holidays named last: they count');
+check(openState('Mo-Sa 00:00-24:00; Su,PH 10:00-24:00', at('2027-01-01T23:00'))?.text === 'Open', 'open until midnight before a day that may be a holiday: no closing time');
+check(openState('Fr 10:00-16:00; PH off', at('2026-12-24T17:00'))?.text === 'Closed', 'closed on 25 December, and the 26th may be a holiday: no promise for the next opening');
+check(openState('Tu-Su 10:00-17:00; PH off', at('2026-04-05T11:00')) === null, 'Easter Sunday: a holiday by some cantons\' laws');
+const bar = 'Mo-Th 17:00-01:30; Fr-Sa 17:00-02:30; Su off; PH off';
+check(openState(bar, at('2026-12-25T00:15')) === null && openState(bar, at('2026-12-24T23:45'))?.text === 'Open'
+  && openState(bar, at('2026-12-25T03:00'))?.text === 'Closed', 'hours past midnight into a holiday: open before it without a closing time, not said after it');
+check(openState(bar, at('2026-11-26T00:15'))?.text === 'Open · Closes 01:30', 'and on an ordinary night as before');
+const lift = 'Mo-Sa 06:00-20:30, Su,PH 07:00-20:30';
+check(openState(lift, at('2026-12-25T06:30')) === null && openState(lift, at('2026-11-27T06:30'))?.text === 'Open · Closes 20:30', 'holidays in a rule after a comma: a holiday is not said');
+check(openState('Mo-Fr 09:00-12:00; 13:00-16:00; Sa-Su off; PH off', at('2026-11-23T10:00')) === null, 'times without days after another rule: null');
+check(openState('Sa 16:00-03:00, Su 01:00-04:00', at('2026-11-28T23:00'))?.text === 'Open · Closes 04:00'
+  && openState('Sa 16:00-03:00, Su 01:00-04:00', at('2026-11-29T00:30'))?.text === 'Open · Closes 04:00', 'hours that overlap across midnight run on');
+const { todayLine } = await import(new URL('opening-hours.ts', SRC).href);
+check(todayLine(weekLines(closedOnHolidays), at('2026-12-25T10:00')) === 7 && todayLine(weekLines(closedOnHolidays), at('2026-11-25T10:00')) === 2
+  && todayLine(weekLines(shop), at('2026-12-25T10:00')) === 4, "today's line: the holidays' on Christmas Day, where the place names them");
+const club = 'Mo-Sa 17:00-02:00; Su,PH off';
+check(openState(club, at('2026-11-28T23:00'))?.text === 'Open · Closes 02:00' && openState(club, at('2026-11-29T00:30'))?.text === 'Open · Closes 02:00',
+  'Sundays and holidays in one rule: an ordinary Saturday night runs past midnight');
+check(openState('Sa 18:00-05:00; Su 01:00-03:00', at('2026-11-29T01:30'))?.text === 'Open · Closes 05:00', "yesterday's hours past today's: until the later end");
+check(openState('Mo-Th 18:00-03:00; Fr 08:00-18:00; PH 00:00-02:00', at('2026-12-25T01:00'))?.text === 'Open', "open by the holiday's hours and by the night before: no closing time");
+check(openState('Mo-Su 00:00-24:00; PH off', at('2026-12-21T10:00'))?.text === 'Open · Closes Fri 00:00'
+  && openState('Mo-Fr 17:00-07:00; Sa-Su, PH 00:00-24:00', at('2026-11-28T10:00'))?.text === 'Open · Closes Mon 00:00', 'closing a day or more from now: with its day');
+check(openState('PH 10:00-16:00; Mo-Fr 08:00-18:00; PH off', at('2026-12-25T10:00'))?.text === 'Closed · Opens Mon 08:00', 'the holidays named again last: they count');
+check(todayLine(weekLines(closedOnHolidays), at('2026-04-03T10:00')) === -1 && todayLine(weekLines('Mo-Su,PH 08:00-20:00'), at('2026-04-03T10:00')) === 4,
+  "today's line on Good Friday: none, unless the holidays' hours are the weekday's");
+check(openState(', Mo-Fr 08:00-18:00', at('2026-11-25T10:00')) === null && openState('Fr 24:00-05:00', at('2026-11-26T10:00')) === null, 'a comma with nothing before it, a start at 24:00: null');
+const rules = 'Mo-Fr 11:00-14:00, Sa 17:00-00:30, Mo-Fr 17:00-23:00; Su off';
+check(weekLines(rules)[0] === 'Monday: 11:00–14:00, 17:00–23:00' && weekLines(rules)[5] === 'Saturday: 17:00–00:30', 'rules after a comma add to their days');
+check(weekLines('Tu-Fr 11:30-14:00, 18:00-23:00; Sa, Su 18:00-23:00')[6] === 'Sunday: 18:00–23:00', 'spaces after commas');
+check(openState('Sa 09:00-16:00', at('2026-11-28T17:00'))?.text === 'Closed · Opens Sat 09:00', 'open one day a week, after closing: opens in a week');
+check(openState('Sa,PH -1 day 08:00-17:00', at('2026-11-25T10:00')) === null && openState('Mo-Fr 16:00+', at('2026-11-25T10:00')) === null
+  && openState('Mo-Fr 08:00-12:99', at('2026-11-25T10:00')) === null && openState('Su[1] 10:00-16:00', at('2026-11-25T10:00')) === null, 'the day before a holiday, open ends, bad minutes, the first Sunday: null');
 check(openState('sunrise-sunset', at('2026-11-25T10:00')) === null, 'sunrise: null');
 check(parseOpeningHours('') === null, 'empty: null');
 check(weekLines(shop)[0] === 'Monday: 08:00–18:30' && weekLines(shop)[6] === 'Sunday: Closed', 'the week written out');
@@ -193,8 +247,8 @@ calls = [];
 const osm = await PlaceSearch.details({ title: 'Apotheke Zytglogge', id: 'osm:N1', lngLat: [7.447, 46.948] });
 check(osm.source === 'osm' && osm.reviews.length === 0 && osm.rating === null, 'no reviews, no rating: never made up');
 check(osm.phone === '+41 31 311 11 11' && osm.weekHours[0] === 'Monday: 08:00–20:00' && osm.wheelchair === 'Wheelchair accessible' && osm.open, 'hours, open state, phone, wheelchair from its tags');
-const row = await PlaceSearch.details({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-23:00 ; PH off', website: 'bar.ch' } });
-check(row.weekHours.length === 0 && row.hoursText === 'Mo-Su 17:00-23:00 ; PH off' && row.open === null && row.website === 'https://bar.ch',
+const row = await PlaceSearch.details({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-sunset', website: 'bar.ch' } });
+check(row.weekHours.length === 0 && row.hoursText === 'Mo-Su 17:00-sunset' && row.open === null && row.website === 'https://bar.ch',
   'hours it cannot read: shown as mapped, not as open or closed');
 
 console.log('"open now"');
