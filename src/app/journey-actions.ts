@@ -18,7 +18,7 @@ import { shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from
 import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
-import { ridesOf, type Journey } from '../engine-journey.ts';
+import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 
 // The whole journey again
 
@@ -139,6 +139,8 @@ async function share() {
   const shared: SharedJourney = conn ? {
     from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn),
+    // the settings it was planned with (as found from a shared link: the sender's), for the receiver to find it again
+    options: journey.sharedBySender && journey.shared?.options || KanteJourney.options(),
     description: [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
       .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
   } : journey.shared!;

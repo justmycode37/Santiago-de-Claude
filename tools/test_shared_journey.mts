@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-const { readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
+const { makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
   await import(new URL('../src/shared-journey.ts', import.meta.url).href);
 const day = new Date(2026, 11, 2, 23, 59, 40);
 const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
@@ -25,6 +25,14 @@ const record = shareRecord({ ...full, from: { ...full.from, photo: 'x.jpg', orig
 assert.deepEqual(Object.keys(record.from).filter((k) => record.from[k] !== undefined).sort(), ['kanteId', 'lngLat', 'title']);
 assert.deepEqual(plain(sharedFromRecord(plain(record))), full);
 assert.equal(shareRecord({ ...full, description: undefined }).description, '');
+// The sender's settings go along, for the receiver to find the rides with them when their own do not offer them
+const options = { walkSpeed: 1.6, transferMarginS: 0, modes: ['rail'] };
+assert.deepEqual(sharedFromRecord(plain(shareRecord({ ...full, options }))).options, options);
+assert.equal(sharedFromRecord({ ...plain(record), options: [1] }), null);
+assert.equal(sharedFromRecord({ ...plain(record), options: 'fast' }), null);
+// A slower walk to the first stop leaves earlier (arriving by: a slower last walk gets there later): looked for from then
+assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49' });
+assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30' });
 assert.equal(sharedFromRecord(null), null);
 assert.equal(sharedFromRecord({ ...plain(record), description: 5 }), null);
 assert.equal(sharedFromRecord({ ...plain(record), to: { title: 'x', lngLat: [200, 95] } }), null);
@@ -36,6 +44,13 @@ assert.ok(!sameRides(rides.replace('|14|', '|13|'), rides));
 assert.ok(!sameRides(rides.replace('|14|', '|13|'), ridesKey(rides)), 'another boarding stop is another connection');
 assert.ok(sameRides('', '') && !sameRides(rides, ''), 'a walk has no rides');
 assert.match(ridesKey(rides), /^[0-9a-z]{1,7}$/);
+// A bus to the first ride or from the last (the receiver's settings) is still the connection shared; another train is not
+assert.ok(makesRides('bus12|2026-12-02|1|9 ' + rides, rides));
+assert.ok(makesRides(rides + ' tram6|2026-12-02|2|5', rides));
+assert.ok(!makesRides(rides.split(' ')[0], rides), 'all the rides');
+assert.ok(!makesRides(rides.split(' ').reverse().join(' '), rides), 'in order');
+assert.ok(!makesRides('bus12|2026-12-02|1|9 ' + rides, ridesKey(rides)), 'by key: only the same rides');
+assert.ok(makesRides('', '') && !makesRides(rides, ''), 'a walk is a walk');
 
 // ---- Without the engine: the journey in the link, '#r=' ----
 const trip = { ...full, from: { ...full.from, lngLat: [7.43913, 46.94883], kanteId: undefined }, rides: ridesKey(rides), description: undefined };

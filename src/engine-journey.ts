@@ -14,6 +14,7 @@ import { routed, walkParts } from './engine-walk.ts';
 import { KANTE, type KanteTimeQuery } from './engine.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
+import { makesRides, sameRides } from './shared-journey.ts';
 
 // ---------------------------------------------------------------- a journey
 
@@ -79,6 +80,8 @@ export interface JourneyOptions {
   walk: Journey | null;
   /** The one shown first: one of `list`, or `walk`. */
   best: Journey;
+  /** The shared connection plans() was asked to look for (it is `best`); null when it is not offered. */
+  shared?: Journey | null;
   /** Whether there are earlier and later ones to fetch (KanteJourney.more()). */
   earlier: boolean;
   later: boolean;
@@ -362,11 +365,12 @@ export const ridesOf = (j: { legs: KanteLeg[] }) => j.legs.filter((l): l is Kant
 
 // fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time })
 // A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle
-function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null) {
+function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+  routing?: KanteRoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to: KantePlaceRef = { lat: dest.lngLat[1], lon: dest.lngLat[0] };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
-  const body: PlanBody = { from: { lat: fromLL[1], lon: fromLL[0] }, to, options: options() };
+  const body: PlanBody = { from: { lat: fromLL[1], lon: fromLL[0] }, to, options: routing || options() };
   const { mode, date, time } = query || {};
   if (date || time) {
     const now = new Date();
@@ -393,8 +397,11 @@ async function ask(body: KantePlanRequest) {
 /** Every journey the engine offers for the trip, and walking all the way when that is near enough. null: the engine
  *  found none (or the trip has no end yet). Throws a KanteError when the engine is off or cannot be reached.
  *  fromLL: where from; dest: a search result. */
-async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null): Promise<JourneyOptions | null> {
-  const body = request(fromLL, dest, query);
+// want: a shared connection to look for (its rides, the same ones first, else one that makes them: makesRides(); '' a walk), with the routing settings to plan with
+// (else the traveller's): it is the one shown first when the engine offers it, as `shared`
+async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+  want?: { rides: string; options?: KanteRoutingOptions }): Promise<JourneyOptions | null> {
+  const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;
   const res = await ask(body);
   if (!res) return null;
@@ -403,11 +410,15 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   if (!first) return null;
   const made = new Map<KanteJourney, Journey>(o.list.map((j) => [j, journeyOf(j)]));
   const walk = o.walk ? journeyOf(o.walk) : null;
-  const best = first === o.walk ? walk! : made.get(first)!;
+  // looked for among all the engine offers: the one another beats (prune()) is still the one shared
+  const all = [...made.values()];
+  const shared = !want ? undefined : !want.rides ? walk
+    : all.find((j) => sameRides(ridesOf(j), want.rides)) || all.find((j) => makesRides(ridesOf(j), want.rides)) || null;
+  const best = shared || (first === o.walk ? walk! : made.get(first)!);
   const list = prune([...made.values()]);
   if (best !== walk && !list.includes(best)) list.push(best); // the one shown first stays, whatever else there is
   list.sort(byDeparture);
-  return { list, walk, best, earlier: !!res.earlier, later: !!res.later, request: { body, earlier: res.earlier, later: res.later } };
+  return { list, walk, best, shared, earlier: !!res.earlier, later: !!res.later, request: { body, earlier: res.earlier, later: res.later } };
 }
 /** Adds the earlier or later journeys for the same trip to plans()'s answer (`list`, `earlier`, `later`).
  *  → false when there was no page to ask for. Throws when the engine cannot be reached. */

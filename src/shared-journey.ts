@@ -10,6 +10,9 @@ export interface SharedJourney {
   rides: string;
   /** What the journey was, line by line ("14:05 – 15:10 · IC 8 → Tram 6", then a line a ride); not in '#r=' links */
   description?: string;
+  /** The sender's routing settings (walking speed, changes, stairs: KanteJourney.options()), when the engine keeps the
+   *  journey: the rides are looked for with them when the receiver's own settings do not offer them */
+  options?: Record<string, unknown>;
 }
 
 // ---- Three kinds of link. The short one, '#s=' + an id, names a journey the Kante engine keeps whole (its
@@ -26,12 +29,28 @@ export function shortShareUrl(page: string, app: string, engine: string, id: str
   return url.href;
 }
 /** What the engine keeps of a shared journey (it takes nothing else). */
-export const shareRecord = (s: SharedJourney) => ({ from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || '' });
+export const shareRecord = (s: SharedJourney) => ({ from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides,
+  description: s.description || '', options: s.options });
 /** A journey the engine gave back (`GET /api/shares/<id>`), checked like a link. */
 export const sharedFromRecord = (raw: unknown): SharedJourney | null => (raw && typeof raw === 'object' ? valid(raw as SharedJourney) : null);
 
 /** Whether a connection's rides (ridesOf()) are the shared ones: in full, or by their key from a '#r=' link. */
 export const sameRides = (rides: string, shared: string) => (shared.includes('|') ? rides === shared : ridesKey(rides) === shared);
+/** Whether a connection makes the shared rides: all of them, in order. With the receiver's settings (a slower walk, a
+ *  shorter longest walk) it may take a bus to the first of them, or from the last: still the connection shared. By the
+ *  key of a '#r=' link only the same rides are. */
+export function makesRides(rides: string, shared: string) {
+  if (sameRides(rides, shared)) return true;
+  if (!shared.includes('|')) return false;
+  const have = rides.split(' ');
+  let at = 0;
+  for (const r of shared.split(' ')) {
+    at = have.indexOf(r, at);
+    if (at < 0) return false;
+    at++;
+  }
+  return true;
+}
 
 // The connection, told apart from the others the same search offers: a hash of its rides (ridesOf()), up to 7
 // characters, in place of their trip ids (some 25 characters a ride)
@@ -78,8 +97,9 @@ function validEnd(end: JourneyDest | null): boolean {
 function valid(s: SharedJourney): SharedJourney | null {
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
     || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
-    || (s.description !== undefined && typeof s.description !== 'string')) return null;
-  return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined };
+    || (s.description !== undefined && typeof s.description !== 'string')
+    || (s.options !== undefined && (!s.options || typeof s.options !== 'object' || Array.isArray(s.options)))) return null;
+  return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined, options: s.options };
 }
 
 function readShort(body: string): SharedJourney | null {
@@ -102,9 +122,12 @@ export function readSharedJourney(hash: string): SharedJourney | null {
   return null;
 }
 
-export function sharedQuery(s: SharedJourney): JourneyQuery {
+// The receiver plans with their own settings: a slower walk to the first stop leaves before the time shared (after it,
+// for "arrive by"), so the connection is looked for from earlier (later) on too: `shiftMin` minutes
+export function sharedQuery(s: SharedJourney, shiftMin = 0): JourneyQuery {
   // The time picker reads local wall time. Round outwards to keep this connection inside the search.
-  const date = new Date((s.mode === 'arr' ? Math.ceil(s.at / 60) : Math.floor(s.at / 60)) * 60000);
+  const at = s.mode === 'arr' ? s.at + shiftMin * 60 : s.at - shiftMin * 60;
+  const date = new Date((s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000);
   const pad = (n: number) => String(n).padStart(2, '0');
   return { mode: s.mode, date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
     time: `${pad(date.getHours())}:${pad(date.getMinutes())}` };
