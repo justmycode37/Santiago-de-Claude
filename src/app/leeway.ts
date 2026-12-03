@@ -10,7 +10,7 @@ import { fmtTime, kDur, liveMs, stopName, type JourneyChangeStep, type JourneyRi
 import { KanteJourney } from '../engine-journey.ts';
 
 const ms = (unix: number) => unix * 1000;
-const spareText = (s: number) => (s < 60 ? 'tight' : `${Math.floor(s / 60)} min to spare`);
+const spareText = (s: number) => (s < 0 ? 'too late' : s < 60 ? 'tight' : `${Math.floor(s / 60)} min to spare`);
 
 /** The ride's other ways; none for a ride you stay seated on into the next (the engine has none for those). */
 export const otherWaysOf = (st: JourneyRideStep) => (st.s.legs.length === 1 ? st.s.legs[0].otherWays || [] : []);
@@ -47,12 +47,16 @@ function toggle(key: string, rerender: () => void, ...kids: (Node | string | nul
 
 function wayRow(g: WayGroup, last: boolean, nextDep: number | null) {
   const w = g.ways[0];
-  const end = last ? `there ${fmtTime(ms(w.arr))}` : nextDep != null ? spareText(nextDep - w.arr) : '';
+  // when each gets you there, or the time it leaves for the next ride
+  const endOf = (x: KanteOtherWay) => (last ? `there ${fmtTime(ms(x.arr))}` : nextDep != null ? spareText(nextDep - x.arr) : '');
+  const end = endOf(w);
   const onFoot = w.walkS >= 60 ? `${kDur(w.walkS)} on foot` : '';
   let head: (Node | string | null)[], meta: string[];
   if (w.kind === 'ride') {
-    head = [badgeOf(w), h('b', null, g.ways.map((x) => fmtTime(ms(x.dep))).join(', '))];
-    meta = [`${stopName(w.board!)} → ${stopName(w.alight!)}`, onFoot];
+    head = [badgeOf(w), h('b', null, fmtTime(ms(w.dep)))];
+    const later = g.ways.slice(1).map((x) => `${fmtTime(ms(x.dep))} (${endOf(x)})`);
+    meta = [`${stopName(w.board!)} → ${stopName(w.alight!)}`, onFoot, end, later.length ? `also ${later.join(', ')}` : ''];
+    return h('li', 'way', h('div', 'way-head', ...head), h('div', 'way-meta', meta.filter(Boolean).join(' · ')));
   } else if (w.kind === 'stay') {
     head = [badgeOf(w), h('b', null, `Stay on to ${stopName(w.alight!)}`)];
     meta = [onFoot ? `then ${onFoot}` : ''];

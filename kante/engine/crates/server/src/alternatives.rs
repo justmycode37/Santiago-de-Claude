@@ -215,7 +215,9 @@ impl App {
             let nx = rides[i + 1];
             let at = pstops(&nx)[nx.from];
             let m = lw.margin as i64;
-            (self.near(lw, at, NEAR_WALK_S).into_iter().map(|(s, w)| (s, w + m)).collect(), self.live_dep(nx.trip, nx.date, nx.from, lw.live))
+            // (the stops around it, each timed walking to it: a footpath runs one way)
+            let to_it = self.near(lw, at, NEAR_WALK_S).into_iter().filter_map(|(s, _)| self.walk_s(lw, s, at).filter(|&w| w <= NEAR_WALK_S).map(|w| (s, w + m)));
+            (to_it.collect(), self.live_dep(nx.trip, nx.date, nx.from, lw.live))
         };
         let station = |s: StopIdx| tt.stops[s as usize].station;
         let mut found: Vec<Way> = Vec::new();
@@ -269,6 +271,19 @@ impl App {
             });
         }
 
+        if let (None, false, Some((leave_at, _))) = (prev, last, leave) {
+            // Walking from the origin to the next ride instead (the walk all the way is the plan's `walkOnly`)
+            let walk = lw.access.iter().filter_map(|&(s, secs)| ends.get(&s).map(|&w| secs as i64 + w)).min();
+            if let Some(w) = walk.filter(|&w| leave_at + w <= by) {
+                let walk_s = w - lw.margin as i64;
+                found.push(Way {
+                    at: leave_at + w,
+                    dep: leave_at,
+                    group: (2, String::new(), 0, 0),
+                    out: json::OtherWay { kind: "walk", line: None, headsign: None, trip_id: None, service_date: None, board: None, alight: None, walk_s, dep: leave_at, arr: leave_at + w },
+                });
+            }
+        }
         if let Some(p) = prev {
             let ps = pstops(&p);
             let flags = tt.pattern_flags(tt.trips[p.trip as usize].pattern);
@@ -339,22 +354,26 @@ impl App {
         let fb = tt.pattern_flags(tt.trips[b.trip as usize].pattern);
         let limit = planned_walk.max(CHANGE_WALK_S);
         let mut out = Vec::new();
-        for p in a.from + 1..sa.len() {
+        // (on board, the next stop is one to get off at too)
+        let first = if a.onboard { a.from } else { a.from + 1 };
+        for p in first..sa.len() {
             if fa[p] & FLAG_NO_DROPOFF != 0 || self.skipped(a.trip, a.date, p, lw.live) {
                 continue;
             }
             let planned = p == a.to;
-            // the boarding point of `b` nearest to where `a` stops (the planned one, walked as planned, at the planned stop)
+            let off = self.live_arr(a.trip, a.date, p, lw.live);
+            let spare = |q: usize, walk: i64| self.live_dep(b.trip, b.date, q, lw.live) - off - walk - lw.margin as i64;
+            // the boarding point of `b` where the change works with the least walk, else the nearest (the planned one,
+            // walked as planned, at the planned stop)
             let best = match planned {
-                true => Some((planned_walk, b.from)),
+                true => Some((false, planned_walk, b.from)),
                 false => (0..b.to)
                     .filter(|&q| fb[q] & FLAG_NO_PICKUP == 0 && !self.skipped(b.trip, b.date, q, lw.live))
-                    .filter_map(|q| self.walk_s(lw, sa[p], sb[q]).filter(|&w| w <= limit).map(|w| (w, q)))
+                    .filter_map(|q| self.walk_s(lw, sa[p], sb[q]).filter(|&w| w <= limit).map(|w| (spare(q, w) < 0, w, q)))
                     .min(),
             };
-            let Some((walk, q)) = best else { continue };
-            let spare = self.live_dep(b.trip, b.date, q, lw.live) - self.live_arr(a.trip, a.date, p, lw.live) - walk - lw.margin as i64;
-            out.push(Shared { p, q, walk, spare, planned });
+            let Some((_, walk, q)) = best else { continue };
+            out.push(Shared { p, q, walk, spare: spare(q, walk), planned });
         }
         out
     }
@@ -454,7 +473,9 @@ impl App {
                         ry.len() == n
                             && (0..n - 1).all(same)
                             && w.trip_id.as_deref() == Some(ry[n - 1].0.as_str())
+                            && w.service_date.as_deref() == Some(ry[n - 1].1.as_str())
                             && w.board.as_ref().map(|b| b.seq) == Some(ry[n - 1].2)
+                            && w.alight.as_ref().map(|a| a.seq) == Some(ry[n - 1].3)
                     }
                     // the rides before the last, the one before it ridden on to where that way gets off
                     "stay" => {
@@ -547,7 +568,7 @@ mod tests {
             line: None,
             headsign: None,
             trip_id: trip.map(Into::into),
-            service_date: None,
+            service_date: trip.map(|_| "2026-12-03".into()),
             board: board.map(|s| call(s, 0)),
             alight: alight.map(|s| call(s, 0)),
             walk_s: 0,
@@ -609,6 +630,16 @@ mod tests {
         let slow = with_ways(journey(200, 1, vec![ride("70", 0, 9), ride("7", 2, 14)]), vec![way("ride", Some("6"), Some(2), Some(5))]);
         let fast = journey(150, 1, vec![ride("70", 0, 9), ride("6", 2, 5)]);
         let mut js = vec![slow, fast];
+        App::fold_other_ways(&mut js);
+        assert_eq!(js.len(), 2);
+    }
+
+    #[test]
+    fn the_same_vehicle_left_elsewhere_keeps_a_journey_apart() {
+        let a = with_ways(journey(100, 1, vec![ride("70", 0, 9), ride("7", 2, 14)]), vec![way("ride", Some("6"), Some(2), Some(5))]);
+        // the 6 from the same stop, but on to the stop after
+        let b = journey(160, 1, vec![ride("70", 0, 9), ride("6", 2, 6)]);
+        let mut js = vec![a, b];
         App::fold_other_ways(&mut js);
         assert_eq!(js.len(), 2);
     }
