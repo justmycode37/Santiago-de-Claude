@@ -138,9 +138,10 @@ async function share() {
   const start = searchState.tripStart;
   const shared: SharedJourney = conn ? {
     from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
-    mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn),
-    // the settings it was planned with (opened from a link: maybe at the sender's pace), for the receiver to find it again
-    options: journey.options?.request.body.options || KanteJourney.options(),
+    mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
+    // the settings it was planned with (opened from a link and found only at the sender's pace: theirs), for the
+    // receiver to find it again
+    options: (journey.sharedBySender && journey.shared?.options) || journey.options?.request.body.options || KanteJourney.options(),
     description: [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
       .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
   } : journey.shared!;

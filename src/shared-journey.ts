@@ -13,6 +13,9 @@ export interface SharedJourney {
   /** The sender's routing settings (walking speed, changes, stairs: KanteJourney.options()), when the engine keeps the
    *  journey: the rides are looked for with them when the receiver's own settings do not offer them */
   options?: Record<string, unknown>;
+  /** The rides that make the connection what it is (KanteJourney.coreOf(): a bus, tram or metro to the first train or
+   *  from the last left out), when that is not all of them: the receiver may get there by another bus. */
+  core?: string;
 }
 
 // ---- Three kinds of link. The short one, '#s=' + an id, names a journey the Kante engine keeps whole (its
@@ -30,7 +33,7 @@ export function shortShareUrl(page: string, app: string, engine: string, id: str
 }
 /** What the engine keeps of a shared journey (it takes nothing else). */
 export const shareRecord = (s: SharedJourney) => ({ from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides,
-  description: s.description || '', options: s.options });
+  description: s.description || '', options: s.options, core: s.core || undefined });
 /** A journey the engine gave back (`GET /api/shares/<id>`), checked like a link. */
 export const sharedFromRecord = (raw: unknown): SharedJourney | null => (raw && typeof raw === 'object' ? valid(raw as SharedJourney) : null);
 
@@ -98,8 +101,10 @@ function valid(s: SharedJourney): SharedJourney | null {
   if (!validEnd(s.from) || !validEnd(s.to) || (s.mode !== 'dep' && s.mode !== 'arr')
     || !Number.isSafeInteger(s.at) || !Number.isFinite(new Date(s.at * 1000).getTime()) || typeof s.rides !== 'string'
     || (s.description !== undefined && typeof s.description !== 'string')
-    || (s.options !== undefined && (!s.options || typeof s.options !== 'object' || Array.isArray(s.options)))) return null;
-  return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined, options: s.options };
+    || (s.options !== undefined && (!s.options || typeof s.options !== 'object' || Array.isArray(s.options)))
+    || (s.core !== undefined && typeof s.core !== 'string')) return null;
+  return { from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides, description: s.description || undefined,
+    options: s.options, core: s.core || undefined };
 }
 
 function readShort(body: string): SharedJourney | null {

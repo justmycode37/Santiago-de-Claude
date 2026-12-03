@@ -30,6 +30,8 @@ const options = { walkSpeed: 1.6, transferMarginS: 0, modes: ['rail'] };
 assert.deepEqual(sharedFromRecord(plain(shareRecord({ ...full, options }))).options, options);
 assert.equal(sharedFromRecord({ ...plain(record), options: [1] }), null);
 assert.equal(sharedFromRecord({ ...plain(record), options: 'fast' }), null);
+assert.equal(sharedFromRecord(plain(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
+assert.equal(sharedFromRecord({ ...plain(record), core: 5 }), null);
 // A slower walk to the first stop leaves earlier (arriving by: a slower last walk gets there later): looked for from then
 assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49' });
 assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30' });
