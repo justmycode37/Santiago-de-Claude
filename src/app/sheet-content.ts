@@ -24,7 +24,7 @@ import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { changeWays, rideWays } from './leeway.ts';
+import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -546,6 +546,35 @@ function stepRow(d: JourneyDirection, active: boolean, onClick: () => void) {
   if (active) b.setAttribute('aria-current', 'step');
   return h('li', null, b);
 }
+// What a walk or a change has below its line: the other ways to see it besides the map, from the add-ons (the 3D
+// station view in a modelled station; the AR camera is one for the whole trip, in the footer), and its directions.
+function walkExtras(st: JourneyWalkStep | JourneyChangeStep, i: number): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const views = h('div', 'step-views', ...SLOTS.render('journey.stepViews', (view) => view(st, i)));
+  if (views.childNodes.length) out.push(views);
+  const dirs = walkDirections(st);
+  const expanded = openDirs.has(i) || (!!sheet.focus && sheet.focus.step === i);
+  if (dirs.length > 1) {
+    const toggle = kBtn('expander', null, () => {
+      if (expanded) { openDirs.delete(i); if (sheet.focus && sheet.focus.step === i) sheet.focus = null; } else openDirs.add(i);
+      renderSheet();
+      const again = jBody.querySelector<HTMLElement>(`.expander[data-dirs="${i}"]`);
+      if (again) again.focus({ preventScroll: true });
+    }, kIcon(expanded ? 'up' : 'down', 16), expanded ? 'Hide directions' : `Walking directions (${dirs.length})`);
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.dataset.dirs = String(i);
+    out.push(toggle);
+    if (expanded) out.push(h('ol', 'steps', dirs.map((d, k) => stepRow(d, !!sheet.focus && sheet.focus.step === i && sheet.focus.dir === k, () => focusDir(i, k)))));
+  }
+  return out;
+}
+// A change whose two rides share a stretch: the ladder (leeway.ts), headed by the change's own button
+function ladder(st: JourneyChangeStep, i: number) {
+  const n = st.next;
+  const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${n.headsign}. Show on map`, () => goToStep(i),
+    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', `→ ${n.headsign}`)));
+  return ladderBlock(st, i, head, walkExtras(st, i), !journey.overview && journey.step === i, renderBody);
+}
 function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const transfer = st.type === 'change';
   const mins = walkMinOf(st);
@@ -556,7 +585,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     const samePlace = stopName(st.prev.to) === stopName(st.next.from);
     if (!mins && !(st.lines && st.lines.length) && samePlace && pq.label && pq.word === nq.word && pq.label === nq.label) {
       return h('li', 'tl-row tl-walk same', h('span', 'tl-time'), h('span', 'tl-rail walk'),
-        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(st), changeWays(st, i, renderBody)));
+        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(st)));
     }
   }
   const dist = walkDist(st);
@@ -573,37 +602,17 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     spare && spare.easy ? spare.text : '',
   ].filter(Boolean).join(' · ');
   const active = !journey.overview && journey.step === i;
-  const dirs = walkDirections(st);
-  const expanded = openDirs.has(i) || (!!sheet.focus && sheet.focus.step === i);
   const title = `${transfer ? 'Change to' : 'Walk to'} ${target}`;
   const main = h('div', 'tl-main',
     kBtn('walk-sum', `${title}, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}. Show on map`, () => goToStep(i),
       h('strong', null, title), meta ? h('span', 'walk-meta', meta) : null));
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
-  // the other stops where the change works (one line, a tap lists them)
-  const elsewhere = st.type === 'change' ? changeWays(st, i, renderBody) : null;
-  if (elsewhere) main.append(elsewhere);
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
   if (st.type === 'walk' && journey.conn && KanteJourney.longWalks(journey.conn).has(st.final ? 'egress' : 'access')) {
     main.append(h('div', 'spare tight', kIcon('alert', 15), h('span', null, h('b', null, 'Longer than your maximum walk'),
       h('small', null, ` — ${SETTINGS.prefs().maxWalkMin} min`))));
   }
-  // The other ways to see this step besides the map, from the add-ons (the 3D station view in a modelled station).
-  // The AR camera is one for the whole trip, in the footer.
-  const views = SLOTS.render('journey.stepViews', (view) => view(st, i));
-  if (views.length) main.append(h('div', 'step-views', ...views));
-  if (dirs.length > 1) {
-    const toggle = kBtn('expander', null, () => {
-      if (expanded) { openDirs.delete(i); if (sheet.focus && sheet.focus.step === i) sheet.focus = null; } else openDirs.add(i);
-      renderSheet();
-      const again = jBody.querySelector<HTMLElement>(`.expander[data-dirs="${i}"]`);
-      if (again) again.focus({ preventScroll: true });
-    }, kIcon(expanded ? 'up' : 'down', 16), expanded ? 'Hide directions' : `Walking directions (${dirs.length})`);
-    toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.dataset.dirs = String(i);
-    main.append(toggle);
-    if (expanded) main.append(h('ol', 'steps', dirs.map((d, k) => stepRow(d, !!sheet.focus && sheet.focus.step === i && sheet.focus.dir === k, () => focusDir(i, k)))));
-  }
+  main.append(...walkExtras(st, i));
   return h('li', 'tl-row tl-walk' + (active ? ' active' : ''),
     h('span', 'tl-time', h('small', null, kDur(secs))),
     h('span', 'tl-rail walk', kIcon('walk', 18)),
@@ -661,13 +670,17 @@ function rideLine(st: JourneyRideStep, i: number) {
 function rideBlock(st: JourneyRideStep, i: number) {
   const s = st.s, j = s.line, mode = modeOf(j.category);
   const list = s.stops;
-  const stops = Math.max(0, list.length - 2);
-  const rideS = Math.max(0, (st.t1! - st.t0!) / 1000);
+  // a ladder at either end draws the stops the two rides share, the boarding or the getting off with them
+  const { before, after } = laddersAround(journey.steps, i);
+  const [lo, hi] = ownStops(s, before, after);
+  const stops = hi - lo;
+  const t0 = before ? liveMs(before[before.length - 1].board, 'dep') : st.t0, t1 = after ? liveMs(after[0].alight, 'arr') : st.t1;
+  const rideS = Math.max(0, ((t1 || 0) - (t0 || 0)) / 1000);
   const open = openStops.has(i);
   // the ride you are on already (a journey from on board): no boarding, only where you get off
   const aboard = isOnboard(journey.conn) && journey.steps.find((x) => x.type === 'ride') === st;
-  const li = lineVars(h('li', 'tl-ride'), j);
-  li.append(h('div', 'tl-row board',
+  const li = lineVars(h('li', 'tl-ride' + (before ? ' from-ladder' : '') + (after ? ' into-ladder' : '')), j);
+  if (!before) li.append(h('div', 'tl-row board',
     aboard ? h('span', 'tl-time', h('b', null, 'Now')) : callTime(s.from, 'dep', true),
     h('span', 'tl-rail ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
     aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', `since ${stopName(s.from)}`))
@@ -679,17 +692,17 @@ function rideBlock(st: JourneyRideStep, i: number) {
       aboard ? null : boardingStrip(st),
       rideLine(st, i),
       h('div', 'ride-sum',
-        stops > 0 ? kBtn('expander', null, () => { if (open) openStops.delete(i); else openStops.add(i); renderBody(); }, kIcon(open ? 'up' : 'down', 16), `${stops + 1} stops · ${kDur(rideS)}`)
-          : h('span', 'quiet-line', `Non-stop · ${kDur(rideS)}`),
+        stops > 0 ? kBtn('expander', null, () => { if (open) openStops.delete(i); else openStops.add(i); renderBody(); }, kIcon(open ? 'up' : 'down', 16), `${before || after ? stops : stops + 1} ${stops === 1 && (before || after) ? 'stop' : 'stops'} · ${kDur(rideS)}`)
+          : h('span', 'quiet-line', before || after ? kDur(rideS) : `Non-stop · ${kDur(rideS)}`),
         liveTag(st)),
       // the other ways to do this ride (one line, a tap lists them)
       aboard ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody))));
-  if (open) list.slice(1, -1).forEach((stop) => li.append(h('div', 'tl-row mid',
+  if (open) list.slice(lo, hi).forEach((stop) => li.append(h('div', 'tl-row mid',
     h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
     h('span', 'tl-rail ride', h('i', 'tl-stopdot')),
     h('span', 'tl-name', stopName(stop)))));
-  // where to get off, said in so many words (the time beside it is when)
-  li.append(h('div', 'tl-row alight', callTime(s.to, 'arr', true), h('span', 'tl-rail ride last', h('i', 'tl-enddot')),
+  // where to get off, said in so many words (the time beside it is when); in a ladder, its rows say it
+  if (!after) li.append(h('div', 'tl-row alight', callTime(s.to, 'arr', true), h('span', 'tl-rail ride last', h('i', 'tl-enddot')),
     h('span', 'tl-name', h('small', 'tl-cue', 'Get off at'), h('strong', null, stopName(s.to))), kPlat(quayOf(st, 'arr'))));
   return li;
 }
@@ -740,6 +753,7 @@ function buildBody() {
   if (first && first.type === 'walk') tl.append(placeRow(first.t0, journey.from, 'from'));
   journey.steps.forEach((st, i) => {
     if (st.type === 'ride') tl.append(rideBlock(st, i));
+    else if (st.type === 'change' && ladderOf(st).length) tl.append(ladder(st, i));
     else if (st.type === 'walk' || st.type === 'change') tl.append(walkBlock(st, i));
   });
   const last = journey.steps.filter((st) => st.type !== 'arrive').pop();

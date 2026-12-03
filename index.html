@@ -979,6 +979,36 @@
     .pf-3d { display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--bar-text); color: var(--bar-bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
     .pf-3d:active { opacity: .7; }
     .kj .expander { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 2px; font-size: 14px; font-weight: 700; }
+    /* a change drawn as a ladder (src/app/leeway.ts): the two lines side by side over the stops they share, a capsule
+       across both at each stop where the change works (outlined in the brand colour: the planned one); each lane is coloured by its line */
+    .kj .tl-ladder { position: relative; }
+    .kj .tl-ladder.active .lad-head { text-decoration: underline; text-decoration-color: var(--brand); text-decoration-thickness: 3px; text-underline-offset: 3px; }
+    .kj .lad-row { display: grid; grid-template-columns: 56px 42px minmax(0, 1fr); min-height: 32px; }
+    .kj .lad-row > .tl-time { padding: 6px 0; }
+    .kj .lad-row.mid > .tl-time, .kj .lad-row.mid .lad-only { color: var(--ink-2); font-size: 14px; }
+    .kj .lad-rails { position: relative; }
+    .kj .lad-lane { position: absolute; left: 0; top: 0; bottom: 0; width: 16px; background: var(--Lbar); }
+    .kj .lad-lane.l1 { left: 26px; }
+    .kj .lad-lane.in { top: 12px; border-radius: 8px 8px 0 0; background: linear-gradient(to bottom, transparent, var(--Lbar) 60%); }
+    .kj .lad-lane.out { bottom: auto; height: 30px; background: linear-gradient(to bottom, var(--Lbar), transparent); }
+    .kj .lad-lane.end { bottom: auto; height: 22px; border-radius: 0 0 8px 8px; }
+    .kj .lad-swap { position: absolute; top: 8px; left: 1px; width: 40px; height: 16px; box-sizing: border-box; border-radius: 8px; background: var(--surface); border: 2px solid var(--dot); }
+    .kj .lad-swap.plan { border: 3px solid var(--brand); }
+    .kj .lad-main { min-width: 0; padding: 6px 0 6px 10px; }
+    .kj .walk-sum .lad-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+    .kj .lad-to { font-weight: 400; }
+    .kj .lad-name { font-size: 15px; }
+    .kj .lad-name.plan { font-weight: 700; }
+    .kj .lad-name.no { color: var(--ink-2); }
+    .kj .lad-meta { font-size: 13px; color: var(--ink-2); }
+    .kj .lad-row.no .lad-meta { opacity: .8; }
+    .kj .lad-row.tail { min-height: 30px; }
+    .kj .lad-jog { height: 24px; padding-left: 56px; }
+    .kj .lad-jog svg { display: block; }
+    .kj .lad-row .expander.leeway { margin-top: 0; align-items: flex-start; text-align: left; flex-wrap: nowrap; }
+    .kj .lad-row .expander.leeway .icon { flex: none; margin-top: 2px; }
+    /* the ride after a ladder goes on from it: no boarding row; the one before runs into it: no getting off */
+    .kj .tl-ride.from-ladder > .tl-row:first-child .tl-rail.ride::before { top: 0; }
     /* the leeway of a ride or a change (src/app/leeway.ts): one quiet line; a tap lists the other ways */
     .kj .expander.leeway { flex-wrap: wrap; font-weight: 400; color: var(--ink-2); text-align: left; }
     .kj .leeway-box { margin-bottom: 6px; }
