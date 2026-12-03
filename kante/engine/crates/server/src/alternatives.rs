@@ -275,7 +275,8 @@ impl App {
             // Walking from the origin to the next ride instead (the walk all the way is the plan's `walkOnly`)
             let walk = lw.access.iter().filter_map(|&(s, secs)| ends.get(&s).map(|&w| secs as i64 + w)).min();
             if let Some(w) = walk.filter(|&w| leave_at + w <= by) {
-                let walk_s = w - lw.margin as i64;
+                // (the access times hold a short wait at the stop: not walking)
+                let walk_s = (w - lw.margin as i64 - crate::state::ACCESS_BUFFER_S as i64).max(1);
                 found.push(Way {
                     at: leave_at + w,
                     dep: leave_at,
@@ -363,17 +364,16 @@ impl App {
             let planned = p == a.to;
             let off = self.live_arr(a.trip, a.date, p, lw.live);
             let spare = |q: usize, walk: i64| self.live_dep(b.trip, b.date, q, lw.live) - off - walk - lw.margin as i64;
-            // the boarding point of `b` where the change works with the least walk, else the nearest (the planned one,
-            // walked as planned, at the planned stop)
+            // the boarding point of `b` best for the change, as the stops are ranked (the planned one, walked as
+            // planned, at the planned stop)
             let best = match planned {
-                true => Some((false, planned_walk, b.from)),
+                true => Some(Shared { p, q: b.from, walk: planned_walk, spare: spare(b.from, planned_walk), planned }),
                 false => (0..b.to)
                     .filter(|&q| fb[q] & FLAG_NO_PICKUP == 0 && !self.skipped(b.trip, b.date, q, lw.live))
-                    .filter_map(|q| self.walk_s(lw, sa[p], sb[q]).filter(|&w| w <= limit).map(|w| (spare(q, w) < 0, w, q)))
-                    .min(),
+                    .filter_map(|q| self.walk_s(lw, sa[p], sb[q]).filter(|&w| w <= limit).map(|walk| Shared { p, q, walk, spare: spare(q, walk), planned }))
+                    .min_by_key(|c| (c.spare < 0, change_rank(c))),
             };
-            let Some((_, walk, q)) = best else { continue };
-            out.push(Shared { p, q, walk, spare: spare(q, walk), planned });
+            out.extend(best);
         }
         out
     }
@@ -397,10 +397,30 @@ impl App {
             .collect()
     }
 
+    /// The router's journey `j` in the API shape (`shape`), each change at the best stop where it works, with the
+    /// other ways and change stops. The changes stay where the router has them when a moved one is missed as drawn
+    /// (a walk drawn longer than its footpath's time).
+    pub fn with_leeway(&self, j: &Journey, lw: &Leeway, shape: impl Fn(&Journey) -> json::Journey) -> json::Journey {
+        let mut moved = j.clone();
+        let (j, mut out) = match self.prefer_change_stops(&mut moved, lw) {
+            true => {
+                let o = shape(&moved);
+                match o.alerts.iter().any(|a| a.kind == "missed-connection") {
+                    true => (j, shape(j)),
+                    false => (&moved, o),
+                }
+            }
+            false => (j, shape(j)),
+        };
+        self.add_leeway(j, &mut out, lw);
+        out
+    }
+
     /// Moves each change of the router's journey `j` to the best stop where it works (see the module's docs). The
     /// rest of the journey stays as it is: the rides are the same vehicles, boarded first and left last where they
-    /// were.
-    pub fn prefer_change_stops(&self, j: &mut Journey, lw: &Leeway) {
+    /// were. Whether it moved one.
+    pub fn prefer_change_stops(&self, j: &mut Journey, lw: &Leeway) -> bool {
+        let mut moved = false;
         let tt = &self.tt;
         let base = time::to_unix(lw.date, 0);
         for i in 0..j.legs.len().saturating_sub(2) {
@@ -432,7 +452,9 @@ impl App {
             if let Leg::Ride { from_pos, dep, .. } = &mut j.legs[i + 2] {
                 (*from_pos, *dep) = (best.q as u16, (self.live_dep(tb, db, best.q, lw.live) - base) as Secs);
             }
+            moved = true;
         }
+        moved
     }
 
     /// Leaves out the journeys that are only another way of one shown beside it (see the module's docs): one that
