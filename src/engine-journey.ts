@@ -14,6 +14,7 @@ import { routed, walkParts } from './engine-walk.ts';
 import { KANTE, type KanteTimeQuery } from './engine.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
+import { makesRides, sameRides } from './shared-journey.ts';
 
 // ---------------------------------------------------------------- a journey
 
@@ -79,11 +80,14 @@ export interface JourneyOptions {
   walk: Journey | null;
   /** The one shown first: one of `list`, or `walk`. */
   best: Journey;
+  /** The shared connection plans() was asked to look for (it is `best`); null when it is not offered. */
+  shared?: Journey | null;
   /** Whether there are earlier and later ones to fetch (KanteJourney.more()). */
   earlier: boolean;
   later: boolean;
-  /** What more() asks on with: the request plans() sent, and the engine's pages before and after (null: none left). */
-  request: { body: KantePlanBody; earlier?: string | null; later?: string | null };
+  /** What more() asks on with: the request plans() sent, and the engine's pages before and after (null: none left);
+   *  `want`: the shared connection plans() looked for, for more() to look for it on its pages too. */
+  request: { body: KantePlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
 }
 // ---------------------------------------------------------------- where a ride stops
 
@@ -362,11 +366,12 @@ export const ridesOf = (j: { legs: KanteLeg[] }) => j.legs.filter((l): l is Kant
 
 // fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time })
 // A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle
-function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null) {
+function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+  routing?: KanteRoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
   const to: KantePlaceRef = { lat: dest.lngLat[1], lon: dest.lngLat[0] };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
-  const body: PlanBody = { from: { lat: fromLL[1], lon: fromLL[0] }, to, options: options() };
+  const body: PlanBody = { from: { lat: fromLL[1], lon: fromLL[0] }, to, options: routing || options() };
   const { mode, date, time } = query || {};
   if (date || time) {
     const now = new Date();
@@ -393,8 +398,13 @@ async function ask(body: KantePlanRequest) {
 /** Every journey the engine offers for the trip, and walking all the way when that is near enough. null: the engine
  *  found none (or the trip has no end yet). Throws a KanteError when the engine is off or cannot be reached.
  *  fromLL: where from; dest: a search result. */
-async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null): Promise<JourneyOptions | null> {
-  const body = request(fromLL, dest, query);
+/** A shared connection to look for: its rides (ridesOf(); '' a walk) and their core (coreOf()), when not all of them. */
+export interface SharedRides { rides: string; core?: string }
+// want: a shared connection to look for (findShared()), with the routing settings to plan with (else the traveller's):
+// it is the one shown first when the engine offers it, as `shared`
+async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
+  want?: SharedRides & { options?: KanteRoutingOptions }): Promise<JourneyOptions | null> {
+  const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;
   const res = await ask(body);
   if (!res) return null;
@@ -403,11 +413,33 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   if (!first) return null;
   const made = new Map<KanteJourney, Journey>(o.list.map((j) => [j, journeyOf(j)]));
   const walk = o.walk ? journeyOf(o.walk) : null;
-  const best = first === o.walk ? walk! : made.get(first)!;
+  const shared = !want ? undefined : want.rides ? findShared([...made.values()], want, body) : walk;
+  const best = shared || (first === o.walk ? walk! : made.get(first)!);
   const list = prune([...made.values()]);
   if (best !== walk && !list.includes(best)) list.push(best); // the one shown first stays, whatever else there is
   list.sort(byDeparture);
-  return { list, walk, best, earlier: !!res.earlier, later: !!res.later, request: { body, earlier: res.earlier, later: res.later } };
+  return { list, walk, best, shared, earlier: !!res.earlier, later: !!res.later,
+    request: { body, earlier: res.earlier, later: res.later, want: want && { rides: want.rides, core: want.core } } };
+}
+// The shared connection among journeys: looked for among all the engine offers (the one another beats, prune(), is
+// still the one shared); the same rides first, else the best (as pick() weighs them) that makes them all
+// (makesRides()), else the best that makes their core (another bus to the first train)
+function findShared(all: Journey[], want: SharedRides, body: PlanBody) {
+  const cost = (j: Journey) => (body.arriveBy ? -j.dep : j.arr) + j.transfers * 180;
+  const best = (js: Journey[]) => js.reduce<Journey | null>((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
+  return best(all.filter((j) => sameRides(ridesOf(j), want.rides))) || best(all.filter((j) => makesRides(ridesOf(j), want.rides)))
+    || (want.core ? best(all.filter((j) => makesRides(ridesOf(j), want.core!))) : null);
+}
+// The rides that make a journey what it is: a bus, tram or metro (or a call bus) to the first of the others or from the
+// last is only the way to it, and left out ('' when that leaves out nothing; all of them when all are such rides)
+const LOCAL = new Set<KanteMode>(['bus', 'tram', 'metro', 'ondemand']);
+function coreOf(j: { legs: KanteLeg[] }) {
+  const rides = j.legs.filter((l): l is KanteRideLeg => l.type === 'ride');
+  let a = 0, b = rides.length;
+  while (a < b && LOCAL.has(rides[a].line.mode)) a++;
+  while (b > a && LOCAL.has(rides[b - 1].line.mode)) b--;
+  if (a >= b || (a === 0 && b === rides.length)) return '';
+  return ridesOf({ legs: rides.slice(a, b) });
 }
 /** Adds the earlier or later journeys for the same trip to plans()'s answer (`list`, `earlier`, `later`).
  *  → false when there was no page to ask for. Throws when the engine cannot be reached. */
@@ -422,7 +454,16 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
   const again = new Map(fresh.map((j) => [ridesOf(j), j] as const).filter(([k]) => k));
   const kept = o.list.filter((c) => !again.has(ridesOf(c)));
   if (o.best && again.has(ridesOf(o.best))) o.best = again.get(ridesOf(o.best))!;
-  o.list = prune([...kept, ...fresh]).sort(byDeparture);
+  if (o.shared && again.has(ridesOf(o.shared))) o.shared = again.get(ridesOf(o.shared))!;
+  // a shared connection not found yet may be on this page
+  if (o.shared === null && r.want) {
+    const found = findShared(fresh, r.want, r.body);
+    if (found) o.shared = o.best = found;
+  }
+  o.list = prune([...kept, ...fresh]);
+  // the one shown first, and a shared one, stay (as in plans()), whatever the new page beats
+  for (const keep of [o.best, o.shared]) if (keep && keep !== o.walk && !o.list.includes(keep)) o.list.push(keep);
+  o.list.sort(byDeparture);
   r[dir] = (res && res[dir]) || null;
   o[dir] = !!r[dir];
   return true;
@@ -593,4 +634,4 @@ function requay(steps: JourneyStep[], changed: () => void) {
 function longWalks(j: KanteJourney): Set<string> {
   return new Set((j.alerts || []).filter((a) => a.kind === 'long-walk' && a.leg != null && j.legs[a.leg]).map((a) => (j.legs[a.leg!] as KanteWalkLeg).kind));
 }
-export const KanteJourney = { line: lineOf, plans, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };
+export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };

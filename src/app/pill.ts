@@ -8,7 +8,7 @@ import { bearingDeg } from '../compass.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
 import { KanteJourney, ridesOf, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
-import type { SharedJourney } from '../shared-journey.ts';
+import { makesRides, sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { gpsOn, rawFix, fixAge, onPosition, userLngLat } from './location.ts';
 import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
@@ -529,9 +529,25 @@ export function updatePillTimes() {
   el.textContent = fmtTime(live);
   el.classList.toggle('late', live - plan >= 60000);
 }
+// The sender's pace (shared.options) for planning a shared journey with: walking speed, longest walk, change margin and
+// modes; the rest (stairs, lifts, escalators, hills) the receiver's own. null without (or with nothing usable).
+function paceOf(s: Record<string, unknown> | undefined): KanteRoutingOptions | null {
+  if (!s) return null;
+  const pace: KanteRoutingOptions = { ...KanteJourney.options() };
+  const num = (v: unknown, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
+  let any = false;
+  if (num(s.walkSpeed, 0.3, 3)) { pace.walkSpeed = s.walkSpeed as number; any = true; }
+  if (num(s.maxWalkMin, 1, 180)) { pace.maxWalkMin = Math.round(s.maxWalkMin as number); any = true; }
+  if (num(s.transferMarginS, 0, 1800)) { pace.transferMarginS = Math.round(s.transferMarginS as number); any = true; }
+  if (Array.isArray(s.modes) && s.modes.every((m) => typeof m === 'string')) { pace.modes = s.modes as KanteRoutingOptions['modes']; any = true; }
+  else if (s.modes === undefined) delete pace.modes;
+  return any ? pace : null;
+}
 export function renderJourney(conn: Journey, destTitle: string) {
   stopFollowing(); // (a vehicle of the journey before)
-  if (journey.shared && ridesOf(conn) !== journey.shared.rides) journey.shared = null;
+  const sh = journey.shared;
+  if (sh && !makesRides(ridesOf(conn), sh.rides) && !(sh.core && makesRides(ridesOf(conn), sh.core))) journey.shared = null;
+  if (!journey.shared) journey.sharedBySender = false;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
   journey.platKey = platSig();
@@ -604,6 +620,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
   journey.dest = r;
   journey.shared = shared || null;
+  journey.sharedBySender = false;
   journey.conn = null;
   journey.steps = [];
   journey.options = null;
@@ -645,13 +662,53 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   const from = journey.origin.ll;
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
-    const opts = await KanteJourney.plans(from, r, journey.query);
+    let opts = await KanteJourney.plans(from, r, journey.query, shared && { rides: shared.rides, core: shared.core });
     if (id !== journey.req) return;
+    if (shared && !opts?.shared) {
+      // Planned with the receiver's settings, a slower walk to the first stop leaves before the time shared (a faster
+      // one after it; arriving by, the other way round): the connection is looked for on the next page too (the
+      // engine answers a few journeys a page), then from earlier on (up to an hour: the longest walk there is).
+      // A walk all the way is a walk at any time: only the sender's pace can find it.
+      // Not there, it is planned at the sender's pace (walking speed, longest walk, change margin, modes), never
+      // with their stairs or lifts: the receiver's own access needs stay. Only that journey is at their pace: the
+      // others on offer stay the receiver's own.
+      const own = opts, dir = shared.mode === 'arr' ? 'earlier' : 'later';
+      const tries: [number, KanteRoutingOptions?][] = shared.rides ? [[0], [20], [60]] : [];
+      const pace = paceOf(shared.options);
+      if (pace) tries.push([0, pace], [30, pace]);
+      for (const [shift, routing] of tries) {
+        const query = sharedQuery(shared, shift);
+        const again = shift || routing ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }) : own;
+        if (id !== journey.req) return;
+        if (again && !again.shared && again[dir]) {
+          await KanteJourney.more(again, dir);
+          if (id !== journey.req) return;
+        }
+        const found = again?.shared;
+        if (!again || !found) continue;
+        journey.sharedBySender = !!routing;
+        if (!routing) {
+          opts = again;
+          // the time picker says what was asked: confirmed unchanged, it finds this journey again
+          journey.query = query;
+          updateWhenChip();
+        } else if (own) {
+          const isWalk = found === again.walk;
+          opts = { ...own, best: found, shared: found, walk: isWalk ? found : own.walk,
+            list: isWalk ? own.list : [...own.list, found].sort((a, b) => a.dep - b.dep) };
+        } else {
+          // nothing at the receiver's pace: the shared journey alone, not the sender's others
+          const isWalk = found === again.walk;
+          opts = { ...again, list: isWalk ? [] : [found], walk: isWalk ? found : null, earlier: false, later: false };
+        }
+        break;
+      }
+    }
     if (!opts) { sheet.msg = 'No public transport connection found for this trip.'; renderSheet(); return; }
     // More than one way to go: the list to choose from, with the best one on the map. (Under way, a new
     // plan goes straight to its best journey.)
     journey.options = opts;
-    const selected = shared ? (shared.rides ? opts.list.find(j => ridesOf(j) === shared.rides) : opts.walk) : opts.best;
+    const selected = shared ? opts.shared : opts.best;
     if (!selected) {
       sheet.msg = 'The shared connection is no longer offered.';
       renderSheet();

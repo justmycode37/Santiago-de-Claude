@@ -31,3 +31,8 @@ axum.workspace = true
 tower-http.workspace = true
 futures-util = { version = "0.3", default-features = false }
 flate2.workspace = true
+getrandom = "0.2"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

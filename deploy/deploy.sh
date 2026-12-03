@@ -21,8 +21,9 @@ build_release() { # build_release <commit> <release dir>
   echo "$commit" > "$rel/COMMIT"
   ln -s "$ROOT/raw" "$rel/data/raw"
   ln -s "$ROOT/secrets" "$rel/data/secrets"
-  mkdir -p "$ROOT/profiles"
+  mkdir -p "$ROOT/profiles" "$ROOT/shares"
   ln -s "$ROOT/profiles" "$rel/data/profiles"
+  ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
@@ -70,6 +71,19 @@ healthy() { # the engine answers, has a timetable that is valid today, and a sea
   return 1
 }
 
+# Shared journeys (shares.rs) live outside the releases, so their links outlive deploys. A release made before (or by
+# the deploy.sh that ran when this came in, which builds as the script before it did) has no link to them: the
+# journeys the engine kept in the release since are moved out, and the link made.
+link_shares() {
+  local d=$ROOT/current/data/shares
+  [[ -d $ROOT/current/data && ! -L $d ]] || return 0
+  mkdir -p "$ROOT/shares"
+  if [[ -d $d ]]; then
+    cp -a "$d/." "$ROOT/shares/" && rm -rf "$d"
+    log "moved the shared journeys out of the release"
+  fi
+  ln -s "$ROOT/shares" "$d"
+}
 sync_units() { # new or changed systemd units from the repository (e.g. a new timer) take effect without a reinstall
   local d=$HOME/.config/systemd/user f changed=0
   mkdir -p "$d"
@@ -139,6 +153,7 @@ main() {
   # Also on the fast path: a host whose release came from an older deploy.sh catches up here.
   sync_units
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/profiles ]] && mkdir -p "$ROOT/profiles" && ln -s "$ROOT/profiles" "$ROOT/current/data/profiles"
+  link_shares
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
   local new seen tree cur
   new=$(git rev-parse "origin/$BRANCH")

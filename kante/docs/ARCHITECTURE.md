@@ -399,6 +399,8 @@ See `app/src/api/types.ts` (authoritative). Summary: `GET /api/search`,
 `/api/reverse`, `/api/departures`, `/api/trip`, `/api/vehicles`, `/api/due`,
 `/api/match`, `/api/stream`, `/api/meta`; `POST /api/plan`, `/api/walk`, `/api/reach` (the stops walked to from
 a place, for comparing engine builds: `kante/tools/compare`).
+Shared journeys (`crates/server/src/shares.rs`): `POST /api/shares`, `GET /api/shares/{id}`, and `GET /s/{id}`, the
+short link's page, which leads to the app (`--share-app`) at `#s={id}`; kept in `<data>/shares`.
 The server also serves the built app from `app/dist`.
 
 ## Product rules that cut across crates

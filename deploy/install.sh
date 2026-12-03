@@ -15,7 +15,7 @@ for c in git curl cc python3 flock cargo; do
   command -v "$c" >/dev/null || { echo "missing: $c"; exit 1; }
 done
 
-mkdir -p "$ROOT"/{raw,secrets,releases,state,bin,profiles}
+mkdir -p "$ROOT"/{raw,secrets,releases,state,bin,profiles,shares}
 chmod 700 "$ROOT/secrets"
 [[ $BRANCH == main ]] || echo "KANTE_BRANCH=$BRANCH" > "$ROOT/config.env"
 [[ -d $ROOT/repo/.git ]] || git clone --quiet --branch "$BRANCH" "$REPO_URL" "$ROOT/repo"

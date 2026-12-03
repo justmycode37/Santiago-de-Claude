@@ -333,6 +333,15 @@ The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engin
 (`GET /api/departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.
 
+## Sharing a journey: `src/shared-journey.ts`
+
+Share sends the journey to the engine, which keeps it whole (both ends, the time, the exact rides, the
+description) under a 10-character id (`kante/engine/crates/server/src/shares.rs`). The link is the engine's
+page for it, `https://kante.omniroute.app/s/<id>` (about 40 characters). It names the journey for link previews and
+leads to the app at `#s=<id>`, which asks the engine for the journey and plans it again, picking the same connection
+by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
+description). Links from before (`#journey=`) still open.
+
 ## When the engine cannot answer
 
 | Where | What it says |
