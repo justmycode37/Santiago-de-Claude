@@ -5,6 +5,7 @@
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR]
 //! ```
 
+mod alternatives;
 mod api;
 mod build;
 mod json;

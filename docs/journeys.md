@@ -78,6 +78,39 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 `kante/tools/compare/fastest.py` checks all this on random trips against SBB's planner
 ([how](../kante/tools/compare/README.md#does-it-find-the-fastest-journey)).
 
+## Other ways and other change stops: `kante/engine/crates/server/src/alternatives.rs`, `src/app/leeway.ts`
+
+A journey often has leeway that a single plan hides. From the Central to the Polyterrasse the Polybahn, tram 6, tram 10
+and the walk all get you there within a few minutes of each other; the 70 and the 7 share the stretch from
+Butzenstrasse to Renggerstrasse, so the change between them works at any of its stops. The engine finds both for
+every journey it returns, keeping the rest of the journey as it is:
+
+- **Other ways of a ride** (`otherWays` on a ride leg): whatever else gets you from where you are before the ride
+  (the origin, or where the ride before left you) to where the journey goes on: the next ride's boarding point in
+  time for it, or for the last ride the destination no more than 4 minutes after the journey arrives. That is
+  another line, a later vehicle of the same line, staying on the ride before and walking from a later stop, or
+  walking. A boarding point within 5 minutes' walk counts (the Polybahn's station beside the Central). Each with
+  its departure and when it gets you there; a few departures per line, five lines at most.
+- **Change stops** (`changeStops` on the ride before a change): every stop where both rides call with time to
+  change there, judged as the router judges a change (the walk between the two boarding points, 2 minutes at
+  most unless the planned one is longer, and the *Extra change time*), with the time to spare at each.
+- **The best change stop.** The router changes at the first stop of the second ride where it can be caught,
+  whatever the walk there and the time it leaves. Of the change stops, the journey takes the one that leaves 2
+  minutes to spare, then the one with the least walk (the same boarding point first), then the one with the most
+  time to spare (`prefer_change_stops`): with the 11:20 bus the 70 and the 7 change at Morgental (one boarding point,
+  5 minutes to spare), not at Butzenstrasse (a minute's walk between the two); with the 11:10 bus at Renggerstrasse
+  (a minute to spare), not at Morgental (the tram leaves as the bus gets there). The rides and the arrival stay the
+  same.
+- **One card per journey.** A journey that is only another way of one beside it (the same rides up to the last
+  part, and that part among the other journey's other ways, arriving later) is left out of the list: "70 → 7 →
+  walk" is inside "70 → 7 → Polybahn", not a card of its own.
+
+The sheet shows this a step at a time. The list of journeys has nothing new. Under a ride, one quiet line says what
+else would do ("Or [6] [10] · walk"); under a change, where else it works ("Change anywhere from Butzenstrasse to
+Renggerstrasse", "Also works at Renggerstrasse"). A tap lists them with their times: when each leaves, where you
+get on and off, and when it gets you there or how much time it leaves for the next ride. They are information: the
+journey you follow stays the one planned.
+
 ## Live data: `src/app/live-engine.ts`
 
 Every ride knows its trips, so while a journey is on (from 30 minutes before to 30 minutes after) each trip of each

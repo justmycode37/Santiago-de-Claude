@@ -15,7 +15,7 @@ import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, jou
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
-import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openSheet, placeSheet, setDetent, sheetDetent } from './sheet.ts';
+import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, placeSheet, setDetent, sheetDetent } from './sheet.ts';
 import { journey, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
@@ -395,6 +395,7 @@ async function accept() {
   journey.query = { mode: 'dep', date: '', time: '' };
   openDirs.clear();
   openStops.clear();
+  openWays.clear();
   renderJourney(opts.best, o.dest.title);
   refineJourney(id);
   livePoll();
@@ -615,6 +616,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   sheet.focus = null;
   openDirs.clear();
   openStops.clear();
+  openWays.clear();
   refreshOverlays(); // hide events and places: only the trip and the destination
   const wasOpen = document.body.classList.contains('journey-mode');
   setPlanOpen(true);

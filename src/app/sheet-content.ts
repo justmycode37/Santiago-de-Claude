@@ -17,13 +17,14 @@ import { livePoll } from './live-engine.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
-import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
+import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, openWays, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, overview, shareJourney, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { candidateOf, clock, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { changeWays, rideWays } from './leeway.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -426,6 +427,7 @@ function showOption(conn: Journey) {
   const id = ++journey.req; // what was still being fetched for the last one is dropped
   openDirs.clear();
   openStops.clear();
+  openWays.clear();
   renderJourney(conn, journey.dest.title);
   refineJourney(id);
   livePoll(); // live times for its rides at once
@@ -554,7 +556,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     const samePlace = stopName(st.prev.to) === stopName(st.next.from);
     if (!mins && !(st.lines && st.lines.length) && samePlace && pq.label && pq.word === nq.word && pq.label === nq.label) {
       return h('li', 'tl-row tl-walk same', h('span', 'tl-time'), h('span', 'tl-rail walk'),
-        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(st)));
+        h('div', 'tl-main', h('strong', null, `Change at the same ${nq.word.toLowerCase()}`), spareLine(st), changeWays(st, i, renderBody)));
     }
   }
   const dist = walkDist(st);
@@ -578,6 +580,9 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     kBtn('walk-sum', `${title}, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}. Show on map`, () => goToStep(i),
       h('strong', null, title), meta ? h('span', 'walk-meta', meta) : null));
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
+  // the other stops where the change works (one line, a tap lists them)
+  const elsewhere = st.type === 'change' ? changeWays(st, i, renderBody) : null;
+  if (elsewhere) main.append(elsewhere);
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
   if (st.type === 'walk' && journey.conn && KanteJourney.longWalks(journey.conn).has(st.final ? 'egress' : 'access')) {
     main.append(h('div', 'spare tight', kIcon('alert', 15), h('span', null, h('b', null, 'Longer than your maximum walk'),
@@ -676,7 +681,9 @@ function rideBlock(st: JourneyRideStep, i: number) {
       h('div', 'ride-sum',
         stops > 0 ? kBtn('expander', null, () => { if (open) openStops.delete(i); else openStops.add(i); renderBody(); }, kIcon(open ? 'up' : 'down', 16), `${stops + 1} stops · ${kDur(rideS)}`)
           : h('span', 'quiet-line', `Non-stop · ${kDur(rideS)}`),
-        liveTag(st)))));
+        liveTag(st)),
+      // the other ways to do this ride (one line, a tap lists them)
+      aboard ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody))));
   if (open) list.slice(1, -1).forEach((stop) => li.append(h('div', 'tl-row mid',
     h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
     h('span', 'tl-rail ride', h('i', 'tl-stopdot')),

@@ -593,4 +593,4 @@ function requay(steps: JourneyStep[], changed: () => void) {
 function longWalks(j: KanteJourney): Set<string> {
   return new Set((j.alerts || []).filter((a) => a.kind === 'long-walk' && a.leg != null && j.legs[a.leg]).map((a) => (j.legs[a.leg!] as KanteWalkLeg).kind));
 }
-export const KanteJourney = { plans, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };
+export const KanteJourney = { line: lineOf, plans, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };

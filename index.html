@@ -979,6 +979,15 @@
     .pf-3d { display: inline-flex; align-items: center; gap: 6px; height: 36px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 18px; background: var(--bar-text); color: var(--bar-bg); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
     .pf-3d:active { opacity: .7; }
     .kj .expander { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin-top: 2px; font-size: 14px; font-weight: 700; }
+    /* the leeway of a ride or a change (src/app/leeway.ts): one quiet line; a tap lists the other ways */
+    .kj .expander.leeway { flex-wrap: wrap; font-weight: 400; color: var(--ink-2); text-align: left; }
+    .kj .leeway-box { margin-bottom: 6px; }
+    .kj .ways-note { margin: 0 0 6px; font-size: 13px; color: var(--ink-2); }
+    .kj .ways { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+    .kj .way { padding: 8px 10px; border-radius: 10px; background: var(--card); }
+    .kj .way.planned { box-shadow: inset 0 0 0 2px var(--ink); }
+    .kj .way-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; }
+    .kj .way-meta { margin-top: 2px; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
     .kj .steps { margin: 2px 0 6px -8px; }
     .kj .step { display: flex; align-items: flex-start; gap: 10px; width: 100%; min-height: 36px; padding: 8px; border-radius: 8px; font-size: 14px; }
     .kj .step-icon { flex: none; color: var(--ink-2); }
