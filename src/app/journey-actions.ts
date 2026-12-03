@@ -125,7 +125,13 @@ export const sharedWhen = (s: SharedJourney) => `${s.mode === 'arr' ? 'Arrives b
 // The link last made, for the journey it names: a second tap does not wait for the engine again (the link without
 // it, '#r=', only for a minute: the engine may be back)
 let lastShare: { key: string; url: string; until: number } | null = null;
+let sharing = false; // a tap while the link is made or the share sheet is open does nothing
 export async function shareJourney() {
+  if (sharing) return;
+  sharing = true;
+  try { await share(); } finally { sharing = false; }
+}
+async function share() {
   const { conn, dest, origin, query } = journey;
   if (!dest || !origin || (!conn && !journey.shared)) return;
   const title = `${journey.from} to ${dest.title}`;

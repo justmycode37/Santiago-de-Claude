@@ -243,7 +243,8 @@ fn refuse(status: StatusCode, msg: &str) -> Response {
 /// The address a write is counted against: the client's, as Cloudflare's tunnel passes it on (everything reaches the
 /// engine from the tunnel on this machine), else one for all.
 fn client(headers: &HeaderMap) -> String {
-    headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).unwrap_or("-").chars().take(64).collect()
+    // never "", which counts the writes of all
+    headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).filter(|v| !v.trim().is_empty()).unwrap_or("-").chars().take(64).collect()
 }
 
 async fn create(State(shares): S, headers: HeaderMap, body: Result<Json<Shared>, axum::extract::rejection::JsonRejection>) -> Response {

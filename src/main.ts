@@ -102,7 +102,9 @@ function openSharedJourney() {
       else showToast('This shared journey could not be read.');
     }, (e) => {
       if (stale()) return;
-      showToast(KANTE.failure(e) === 'refused' ? 'This shared journey is not kept any more.'
+      const why = KANTE.failure(e);
+      showToast(why === 'refused' ? 'This shared journey is not kept any more.'
+        : why === 'off' ? 'The journey planner is switched off, so the shared journey cannot be opened.'
         : 'The shared journey could not be loaded. Check your internet connection and open the link again.', 6000);
     });
     return true;
