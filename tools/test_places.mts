@@ -63,6 +63,17 @@ check(openState('Sa 16:00-03:00, Su 01:00-04:00', at('2026-11-28T23:00'))?.text 
 const { todayLine } = await import(new URL('opening-hours.ts', SRC).href);
 check(todayLine(weekLines(closedOnHolidays), at('2026-12-25T10:00')) === 7 && todayLine(weekLines(closedOnHolidays), at('2026-11-25T10:00')) === 2
   && todayLine(weekLines(shop), at('2026-12-25T10:00')) === 4, "today's line: the holidays' on Christmas Day, where the place names them");
+const club = 'Mo-Sa 17:00-02:00; Su,PH off';
+check(openState(club, at('2026-11-28T23:00'))?.text === 'Open · Closes 02:00' && openState(club, at('2026-11-29T00:30'))?.text === 'Open · Closes 02:00',
+  'Sundays and holidays in one rule: an ordinary Saturday night runs past midnight');
+check(openState('Sa 18:00-05:00; Su 01:00-03:00', at('2026-11-29T01:30'))?.text === 'Open · Closes 05:00', "yesterday's hours past today's: until the later end");
+check(openState('Mo-Th 18:00-03:00; Fr 08:00-18:00; PH 00:00-02:00', at('2026-12-25T01:00'))?.text === 'Open', "open by the holiday's hours and by the night before: no closing time");
+check(openState('Mo-Su 00:00-24:00; PH off', at('2026-12-21T10:00'))?.text === 'Open · Closes Fri 00:00'
+  && openState('Mo-Fr 17:00-07:00; Sa-Su, PH 00:00-24:00', at('2026-11-28T10:00'))?.text === 'Open · Closes Mon 00:00', 'closing a day or more from now: with its day');
+check(openState('PH 10:00-16:00; Mo-Fr 08:00-18:00; PH off', at('2026-12-25T10:00'))?.text === 'Closed · Opens Mon 08:00', 'the holidays named again last: they count');
+check(todayLine(weekLines(closedOnHolidays), at('2026-04-03T10:00')) === -1 && todayLine(weekLines('Mo-Su,PH 08:00-20:00'), at('2026-04-03T10:00')) === 4,
+  "today's line on Good Friday: none, unless the holidays' hours are the weekday's");
+check(openState(', Mo-Fr 08:00-18:00', at('2026-11-25T10:00')) === null && openState('Fr 24:00-05:00', at('2026-11-26T10:00')) === null, 'a comma with nothing before it, a start at 24:00: null');
 const rules = 'Mo-Fr 11:00-14:00, Sa 17:00-00:30, Mo-Fr 17:00-23:00; Su off';
 check(weekLines(rules)[0] === 'Monday: 11:00–14:00, 17:00–23:00' && weekLines(rules)[5] === 'Saturday: 17:00–00:30', 'rules after a comma add to their days');
 check(weekLines('Tu-Fr 11:30-14:00, 18:00-23:00; Sa, Su 18:00-23:00')[6] === 'Sunday: 18:00–23:00', 'spaces after commas');
