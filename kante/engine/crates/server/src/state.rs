@@ -2,6 +2,7 @@
 //! engine indices into API objects.
 
 use crate::json;
+use crate::manifest::{self, Check, Manifest};
 use anyhow::{Context, Result};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::time::Secs;
@@ -185,24 +186,33 @@ fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
     out
 }
 
-/// The slopes in `slopes.bin` when they belong to graph `g` (none when the file is missing, unreadable or of
-/// another build).
-pub fn load_slopes(path: &Path, g: &WalkGraph) -> Option<Vec<EdgeSlope>> {
-    if !path.exists() {
-        return None;
-    }
-    let s = io::load::<Slopes>(path, SLOPES_SCHEMA).ok()?;
-    (s.graph == graph_fingerprint(g) && s.edges.len() == g.edges.len()).then_some(s.edges)
+/// The slopes in `slopes.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which `g` is
+/// (none when there are none, or they are stale: walks then timed as if flat).
+pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<Vec<EdgeSlope>> {
+    m.id_of(manifest::SLOPES)?;
+    let s = io::load::<Slopes>(&built.join(manifest::SLOPES), SLOPES_SCHEMA).ok()?;
+    (s.edges.len() == g.edges.len()).then_some(s.edges)
 }
 
-/// The attributes in `walkattr.bin` when they belong to graph `g` (none when the file is missing, unreadable or of
-/// another build: every edge then as before they were read).
-pub fn load_attrs(path: &Path, g: &WalkGraph) -> Option<WalkAttrs> {
-    if !path.exists() {
-        return None;
+/// The attributes in `walkattr.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which
+/// `g` is (none otherwise: every edge then as before they were read).
+pub fn load_attrs(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<WalkAttrs> {
+    m.id_of(manifest::WALKATTR)?;
+    let a = io::load::<WalkAttrs>(&built.join(manifest::WALKATTR), WALKATTR_SCHEMA).ok()?;
+    a.fits(g).then_some(a)
+}
+
+/// Whether the server uses the cache `file`, by the manifest; says why not (when there is such a file).
+fn usable(m: &Manifest, built: &Path, file: &str, what_instead: &str) -> bool {
+    match m.check_file(file) {
+        Check::Stale(why) => {
+            if built.join(file).exists() {
+                eprintln!("  {file} not used ({why}): {what_instead} (run `kante build`)");
+            }
+            false
+        }
+        _ => true,
     }
-    let a = io::load::<WalkAttrs>(path, WALKATTR_SCHEMA).ok()?;
-    (a.graph == graph_fingerprint(g) && a.fits(g)).then_some(a)
 }
 
 fn timed<T>(what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -218,14 +228,34 @@ impl App {
         let t0 = Instant::now();
         eprintln!("loading caches from {}", built.display());
 
+        // Which caches still belong to the timetable and walk graph there, by the manifest `kante build` keeps
+        // (manifest.rs): those that do not are not read at all.
+        let m = Manifest::read(&built);
+        for root in [manifest::TIMETABLE, manifest::WALKGRAPH] {
+            if let Check::Stale(why) = m.check_file(root) {
+                if built.join(root).exists() {
+                    eprintln!("  {why}: nothing built from it is used (run `kante build`)");
+                }
+            }
+        }
+        let search_ok = usable(&m, &built, manifest::SEARCH, "stations-only search");
+        let links_ok = usable(&m, &built, manifest::LINKS, "straight-line footpaths");
+        if let Check::Usable(_) = m.check_file(manifest::LINKS) {
+            eprintln!("  links.bin was timed with other slopes: changes keep those times until `kante build` runs");
+        }
+        let slopes_ok = usable(&m, &built, manifest::SLOPES, "walks timed as if flat");
+        let attrs_ok = usable(&m, &built, manifest::WALKATTR, "sidewalks drawn apart, road sizes and opening hours unknown");
+        let doors_ok = usable(&m, &built, manifest::DOORS, "no doors");
+        let shapes_ok = usable(&m, &built, manifest::SHAPES, "vehicles move in straight lines");
+
         // The big caches are independent: load them side by side.
         let (tt, (walk_parts, search)) = rayon::join(
-            || timed("timetable", || io::load::<Timetable>(&built.join("timetable.bin"), TIMETABLE_SCHEMA)),
+            || timed("timetable", || io::load::<Timetable>(&built.join(manifest::TIMETABLE), TIMETABLE_SCHEMA)),
             || {
                 rayon::join(
                     || {
-                        let graph_path = ["walkgraph.bin", "walkgraph-bern.bin"].iter().map(|f| built.join(f)).find(|p| p.exists());
-                        let links_path = built.join("links.bin");
+                        // `walkgraph.bin`, or a regional one a dev tool wrote (nothing built from it is used then)
+                        let graph_path = [manifest::WALKGRAPH, "walkgraph-bern.bin"].iter().map(|f| built.join(f)).find(|p| p.exists());
                         let graph = graph_path.and_then(|p| match timed("walk graph", || io::load::<WalkGraph>(&p, WALKGRAPH_SCHEMA)) {
                             Ok(g) => Some(g),
                             Err(e) => {
@@ -233,25 +263,18 @@ impl App {
                                 None
                             }
                         });
-                        let links = if links_path.exists() {
-                            match timed("links", || io::load::<LinkData>(&links_path, LINKS_SCHEMA)) {
-                                Ok(l) => Some(l),
-                                Err(e) => {
-                                    eprintln!("  links unavailable: {e:#}");
-                                    None
-                                }
+                        let links = links_ok.then(|| timed("links", || io::load::<LinkData>(&built.join(manifest::LINKS), LINKS_SCHEMA))).and_then(|r| match r {
+                            Ok(l) => Some(l),
+                            Err(e) => {
+                                eprintln!("  links unavailable: {e:#}");
+                                None
                             }
-                        } else {
-                            None
-                        };
+                        });
                         (graph, links)
                     },
                     || {
-                        let p = built.join("search.bin");
-                        if !p.exists() {
-                            return None;
-                        }
-                        match timed("search index", || io::load::<SearchIndex>(&p, kante_search::SEARCH_SCHEMA)) {
+                        let r = search_ok.then(|| timed("search index", || io::load::<SearchIndex>(&built.join(manifest::SEARCH), kante_search::SEARCH_SCHEMA)))?;
+                        match r {
                             Ok(s) => Some(s),
                             Err(e) => {
                                 eprintln!("  search index unavailable: {e:#}");
@@ -264,22 +287,33 @@ impl App {
         );
         let tt = Arc::new(tt?);
         let (graph, links) = walk_parts;
+        // the manifest ties the index to this timetable; its stations are checked too, as `Hit::station` indexes them
+        let search = search.filter(|s| {
+            let ok = s.station_count() as usize == tt.stations.len() && s.feed_version() == tt.feed_version;
+            if !ok {
+                eprintln!("  search.bin was built for another timetable: stations-only search (run `kante build`)");
+            }
+            ok
+        });
 
         let mut walk_bbox = BBox::empty();
-        let slopes_path = built.join("slopes.bin");
-        let attrs_path = built.join("walkattr.bin");
+        let slopes_path = built.join(manifest::SLOPES);
         let walk = graph.map(|mut g| {
             for n in g.nodes.iter().step_by(64) {
                 walk_bbox.extend(n);
             }
-            match timed("slopes", || Ok(load_slopes(&slopes_path, &g))) {
-                Ok(Some(s)) => g.slopes = s,
-                _ if slopes_path.exists() => eprintln!("  slopes.bin belongs to another walk graph build: walks timed as if flat (run `kante build`)"),
-                _ => eprintln!("  no slopes.bin: walks timed as if flat (scripts/fetch-data.sh --elevation, then `kante build`)"),
+            let slopes = if slopes_ok && slopes_path.exists() { timed("slopes", || Ok(load_slopes(&m, &built, &g))).ok().flatten() } else { None };
+            match slopes {
+                Some(s) => g.slopes = s,
+                None if !slopes_path.exists() => eprintln!("  no slopes.bin: walks timed as if flat (scripts/fetch-data.sh --elevation, then `kante build`)"),
+                None if slopes_ok => eprintln!("  slopes.bin cannot be read or does not fit the walk graph: walks timed as if flat (run `kante build`)"),
+                None => {}
             }
-            match timed("walk attributes", || Ok(load_attrs(&attrs_path, &g))) {
-                Ok(Some(a)) => g.attrs = a,
-                _ => eprintln!("  no walkattr.bin for this walk graph: sidewalks drawn apart, road sizes and opening hours unknown (run `kante build`)"),
+            let attrs = if attrs_ok { timed("walk attributes", || Ok(load_attrs(&m, &built, &g))).ok().flatten() } else { None };
+            match attrs {
+                Some(a) => g.attrs = a,
+                None if attrs_ok => eprintln!("  walkattr.bin cannot be read or does not fit the walk graph: sidewalks drawn apart, road sizes and opening hours unknown (run `kante build`)"),
+                None => {}
             }
             let t = Instant::now();
             let r = WalkRouter::new(Arc::new(g));
@@ -291,12 +325,11 @@ impl App {
             walk_bbox = BBox::from_deg(0.0, 0.0, 0.0, 0.0);
         }
         // Doors and stop links refer to edges of the graph they were built with (and links to the timetable's
-        // stops by index): only with that graph and timetable.
-        let graph_fp = walk.as_ref().map(|w| graph_fingerprint(w.graph()));
-        let doors_path = built.join("doors.bin");
-        let doors = match (&walk, doors_path.exists()) {
+        // stops by index): the manifest says they belong to the graph and timetable loaded.
+        let doors_path = built.join(manifest::DOORS);
+        let doors = match (&walk, doors_ok) {
             (Some(_), true) => match timed("doors", || io::load::<Doors>(&doors_path, DOORS_SCHEMA)) {
-                Ok(d) if Some(d.graph) == graph_fp => {
+                Ok(d) => {
                     let t = Instant::now();
                     let ix = kante_link::doors::DoorIndex::new(d);
                     let m = ix.breakdown_mb();
@@ -314,10 +347,6 @@ impl App {
                     );
                     Some(ix)
                 }
-                Ok(_) => {
-                    eprintln!("  doors.bin belongs to another walk graph build: ignoring it (run `kante build --only doors`)");
-                    None
-                }
                 Err(e) => {
                     eprintln!("  doors unavailable: {e:#}");
                     None
@@ -326,19 +355,13 @@ impl App {
             _ => None,
         };
 
-        let tt_fp = tt.stops_fingerprint();
         let links = links.filter(|l| {
-            let ok = l.links.len() == tt.stops.len() && l.timetable == tt_fp && Some(l.graph) == graph_fp;
+            let ok = l.links.len() == tt.stops.len();
             if !ok {
-                eprintln!("  links.bin belongs to another timetable or walk graph build: ignoring it (run `kante build`)");
+                eprintln!("  links.bin does not fit the timetable's boarding points: ignoring it (run `kante build`)");
             }
             ok
         });
-        if let (Some(l), Some(w)) = (&links, &walk) {
-            if l.slopes != slopes_fingerprint(&w.graph().slopes) {
-                eprintln!("  links.bin was timed with other slopes: changes keep those times until `kante build` runs");
-            }
-        }
         let (stop_links, fp_normal, fp_step_free) = match links {
             Some(l) if walk.is_some() => (Some(l.links), l.normal, l.step_free),
             _ => {
@@ -355,15 +378,20 @@ impl App {
         let fp_few = merge_few(&fp_normal, &fp_step_free);
 
         // the ways vehicles take; only those made for this timetable
-        let shapes_path = built.join("shapes.bin");
-        let shapes = if shapes_path.exists() {
+        let shapes_path = built.join(manifest::SHAPES);
+        let shapes = if !shapes_path.exists() {
+            eprintln!("  no shapes.bin: vehicles move in straight lines between stops (run `kante build`)");
+            None
+        } else if !shapes_ok {
+            None
+        } else {
             match timed("shapes", || io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA)) {
-                Ok(mut sh) if sh.timetable == kante_shapes::fingerprint(&tt) && sh.pattern_shape.len() == tt.patterns.len() => {
+                Ok(mut sh) if sh.pattern_shape.len() == tt.patterns.len() => {
                     sh.measure();
                     Some(sh)
                 }
                 Ok(_) => {
-                    eprintln!("  shapes.bin belongs to another timetable: vehicles move in straight lines (run `kante build`)");
+                    eprintln!("  shapes.bin does not fit the timetable's patterns: vehicles move in straight lines (run `kante build`)");
                     None
                 }
                 Err(e) => {
@@ -371,9 +399,6 @@ impl App {
                     None
                 }
             }
-        } else {
-            eprintln!("  no shapes.bin: vehicles move in straight lines between stops (run `kante build`)");
-            None
         };
 
         let t = Instant::now();
