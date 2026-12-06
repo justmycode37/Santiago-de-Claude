@@ -987,6 +987,11 @@ message OtherRide {
 message OtherStay {
   // The stop of the ride before where you get off.
   StopCall alight = 1;
+  // The ride before: its line, where it goes, its trip.
+  Line line = 2;
+  string headsign = 3;
+  string trip_id = 4;
+  string service_date = 5;
 }
 
 message OtherWalk {}

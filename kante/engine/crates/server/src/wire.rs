@@ -640,7 +640,13 @@ impl From<json::OtherWay> for pb::OtherWay {
                 board: o.board.map(Into::into),
                 alight: o.alight.map(Into::into),
             }),
-            "stay" => Way::Stay(pb::OtherStay { alight: o.alight.map(Into::into) }),
+            "stay" => Way::Stay(pb::OtherStay {
+                alight: o.alight.map(Into::into),
+                line: o.line.map(Into::into),
+                headsign: o.headsign.unwrap_or_default(),
+                trip_id: o.trip_id.unwrap_or_default(),
+                service_date: o.service_date.unwrap_or_default(),
+            }),
             _ => Way::Walk(pb::OtherWalk {}),
         };
         pb::OtherWay { way: Some(way), walk_s: secs(o.walk_s), dep: ts(o.dep), arr: ts(o.arr) }
