@@ -465,7 +465,7 @@ function setJourneyTab(tab: JourneyTab) {
   const o = journey.options;
   if (!o || tab === journey.tab) return;
   journey.tab = tab;
-  const conn = tab === 'walk' ? o.walk : o.best !== o.walk ? o.best : o.list.find((c) => !rideCancelled(c)) || o.list[0];
+  const conn = tab === 'walk' ? o.walk : o.best !== o.walk && !rideCancelled(o.best) ? o.best : o.list.find((c) => !rideCancelled(c)) || o.list[0];
   if (conn && conn !== journey.conn) showOption(conn);
   else renderSheet();
 }
@@ -609,7 +609,8 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   // walk's own unmapped parts
   const said = journey.conn ? walkAlerts(journey.conn, legs) : [];
   said.forEach((a) => out.push(h('div', 'quiet-line' + (a.severity === 'info' ? '' : ' warn'), kIcon(a.severity === 'info' ? 'info' : 'alert', 14), h('span', null, a.text))));
-  if (!said.length && st.walks && stepFreeUnknown(st.walks, stepFreeAsked)) out.push(h('div', 'quiet-line warn', kIcon('alert', 14), STEP_FREE_UNKNOWN));
+  // (an engine warning there says why; its info, that the walking time is a guess, does not)
+  if (!said.some((a) => a.severity !== 'info') && st.walks && stepFreeUnknown(st.walks, stepFreeAsked)) out.push(h('div', 'quiet-line warn', kIcon('alert', 14), STEP_FREE_UNKNOWN));
   return out;
 }
 function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
