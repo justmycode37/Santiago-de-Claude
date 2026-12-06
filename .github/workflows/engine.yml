@@ -1,6 +1,6 @@
 # The engine (kante/engine) and its API's schema (kante/proto): on pull requests and pushes to main that touch them,
-# the schema lints, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own server,
-# deploy/deploy.sh, not from here.)
+# the schema lints and breaks no client, the engine builds, its tests pass and clippy runs. (The engine is deployed by
+# its own server, deploy/deploy.sh, not from here.)
 name: Engine
 
 on:
@@ -24,6 +24,19 @@ jobs:
           node-version: 24
       - name: Lint the API schema
         run: npx -y @bufbuild/buf@1.76.0 lint kante/proto
+      # A field renumbered, retyped or removed breaks the clients already out (buf.yaml's `breaking`): checked against
+      # the schema this merges into (a pull request's base, or main before a push).
+      - name: No breaking change to the API schema
+        env:
+          BASE: ${{ github.base_ref || github.event.before || 'main' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          mkdir -p "$RUNNER_TEMP/base"
+          if git archive FETCH_HEAD kante/proto 2>/dev/null | tar -x -C "$RUNNER_TEMP/base" 2>/dev/null && [ -f "$RUNNER_TEMP/base/kante/proto/buf.yaml" ]; then
+            npx -y @bufbuild/buf@1.76.0 breaking kante/proto --against "$RUNNER_TEMP/base/kante/proto"
+          else
+            echo "no API schema in $BASE yet: nothing to break"
+          fi
 
   engine:
     runs-on: ubuntu-latest

@@ -51,6 +51,9 @@ next night) and builds a release with it; until then walks are timed as if flat.
 4. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
    before.
 
+The scripts ask the running engine with its own `kante probe` (`engine.sh`), or, for a release from before the
+protobuf API (one gone back to), by its old JSON API.
+
 A commit is tried once. If its build fails, the running engine stays as it is and the next commit is
 tried. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
 build, not the engine. The two newest releases are kept. A deploy takes about 2 minutes on a

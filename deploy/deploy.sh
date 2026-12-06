@@ -55,31 +55,21 @@ register() {
   return 0
 }
 
-# What the running engine says about itself (GetMeta, kante/proto), as key=value lines: asked with the release's own
-# `kante probe`. `meta_field KEY` picks one from them on stdin.
-meta() { "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null; }
-meta_field() { sed -n "s/^$1=//p"; }
+# What the running engine says about itself (GetMeta, kante/proto), as key=value lines (engine.sh: by the release's own
+# `kante probe`, or by the JSON API of a release from before it). `meta_field KEY` picks one from them on stdin.
+# shellcheck source=deploy/engine.sh
+. "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
+meta() { engine_meta; }
 
 healthy() { # the engine answers, has a timetable that is valid today, and a search index
-  local i m trips valid_to results legacy=0
-  # a release from before the protobuf API (one gone back to) has no `kante probe`: asked by its JSON API instead
-  [[ $("$ROOT/current/kante" 2>&1) == *'kante probe'* ]] || legacy=1
+  local i m trips valid_to results
   for i in $(seq 1 90); do
-    if (( legacy )); then
-      if curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null \
-          | python3 -c 'import datetime,json,sys; m=json.load(sys.stdin); sys.exit(0 if m["counts"]["trips"] > 0 and m["validTo"] >= datetime.date.today().isoformat() else 1)' 2>/dev/null \
-        && curl -fsS -m 10 "http://127.0.0.1:$PORT/api/search?q=Bern" 2>/dev/null \
-          | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["results"] else 1)' 2>/dev/null; then
-        return 0
-      fi
-    else
-      m=$(meta || true)
-      trips=$(meta_field trips <<<"$m")
-      valid_to=$(meta_field valid_to <<<"$m")
-      if (( ${trips:-0} > 0 )) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
-        results=$("$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search Bern 2>/dev/null | meta_field results || true)
-        (( ${results:-0} > 0 )) && return 0
-      fi
+    m=$(meta || true)
+    trips=$(meta_field trips <<<"$m")
+    valid_to=$(meta_field valid_to <<<"$m")
+    if (( ${trips:-0} > 0 )) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
+      results=$(engine_search Bern | meta_field results || true)
+      (( ${results:-0} > 0 )) && return 0
     fi
     # it keeps dying at start: no point in waiting
     if (( $(systemctl --user show kante-engine.service -p NRestarts --value) > 2 )); then return 1; fi

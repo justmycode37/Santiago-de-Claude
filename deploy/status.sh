@@ -7,9 +7,12 @@ PORT=${KANTE_PORT:-8080}
 
 echo "release:  $(basename "$(readlink "$ROOT/current" 2>/dev/null)" 2>/dev/null || echo none)"
 echo "watching: ${KANTE_BRANCH:-main}, last commit looked at $(cut -c1-7 "$ROOT/state/seen" 2>/dev/null || echo none)"
-# the running engine's meta (GetMeta, kante/proto), as key=value lines from its own `kante probe`
-meta=$("$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null)
-field() { sed -n "s/^$1=//p" <<<"$meta"; }
+# the running engine's meta (GetMeta, kante/proto), as key=value lines (engine.sh: by the release's own `kante probe`,
+# or by the JSON API of a release from before it)
+# shellcheck source=deploy/engine.sh
+. "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
+meta=$(engine_meta)
+field() { meta_field "$1" <<<"$meta"; }
 if [[ -n $meta ]]; then
   live=off
   if [[ $(field realtime_enabled) == 1 ]]; then
