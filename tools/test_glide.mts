@@ -3,6 +3,7 @@
 //
 //   node tools/test_glide.mts
 import { KANTE_LIVE } from '../src/live.ts';
+import { distKm } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -40,7 +41,7 @@ check(glide(0.1, 0.9, 0.01, 0.08) === 0.9, 'a gap of more than a minute of trave
   let s = showVehicle(null, ab, 92, 0), worst = 0;
   for (let ms = 80; ms <= 20000; ms += 80) {
     const next = showVehicle(s, bc, 107 + ms / 1000, ms);
-    worst = Math.max(worst, KANTE_LIVE.distKm(s.ll, next.ll) * 1000);
+    worst = Math.max(worst, distKm(s.ll, next.ll) * 1000);
     s = next;
   }
   // 1.1 km in 100 s is 11 m/s: at twice that, under 2 m in a frame
@@ -53,16 +54,16 @@ check(glide(0.1, 0.9, 0.01, 0.08) === 0.9, 'a gap of more than a minute of trave
   let back = 0;
   for (let ms = 80; ms <= 5000; ms += 80) {
     const next = showVehicle(w, late, 110 + ms / 1000, ms);
-    back = Math.max(back, KANTE_LIVE.distKm(shownOut, A) * 1000 - KANTE_LIVE.distKm(next.ll, A) * 1000);
+    back = Math.max(back, distKm(shownOut, A) * 1000 - distKm(next.ll, A) * 1000);
     w = next;
   }
-  check(KANTE_LIVE.distKm(shownOut, A) > 0.05 && back < 0.5, `a delay after it was shown leaving: it waits, not back to the stop (${(back).toFixed(1)} m back)`);
+  check(distKm(shownOut, A) > 0.05 && back < 0.5, `a delay after it was shown leaving: it waits, not back to the stop (${(back).toFixed(1)} m back)`);
   // the same hop with new times (a delay) moves nothing by itself
   const hop = { from: A, to: B, dep: 0, arr: 100, nextSeq: 2, frac: 0.3, t: 30 };
   const s1 = showVehicle(null, hop, 30, 0), s2 = showVehicle(s1, { ...hop, arr: 160, frac: 0.25, t: 40 }, 30.08, 80);
   check(KanteLiveDist(s1.ll, s2.ll) < 3, `new times for the same hop: no jump (${KanteLiveDist(s1.ll, s2.ll).toFixed(1)} m in a frame)`);
 }
-function KanteLiveDist(a: LngLat, b: LngLat) { return KANTE_LIVE.distKm(a, b) * 1000; }
+function KanteLiveDist(a: LngLat, b: LngLat) { return distKm(a, b) * 1000; }
 check(glide(null, 0.4, 0.01, 0.08) === 0.4, 'nothing shown yet: where the answer puts it');
 {
   // standing still (rate 0), shown 200 m short of it: it gets there all the same
@@ -98,7 +99,7 @@ console.log('speeding up and braking (the engine\'s motion)');
   check(wayShare(null, len, t, 0.3) === 0.3, 'without a motion: an even pace');
   // the map's own lines: buses are laid onto its roads; on rails the engine's way (already on the drawn rails)
   const enc = '_~n}G_cll@?qzAo}@?';
-  const rawCum = (pts: LngLat[]) => pts.map((_, k) => pts.slice(1, k + 1).reduce((m, p, j) => m + KANTE_LIVE.distKm(pts[j], p), 0));
+  const rawCum = (pts: LngLat[]) => pts.map((_, k) => pts.slice(1, k + 1).reduce((m, p, j) => m + distKm(pts[j], p), 0));
   setLineRefiner((pts) => ({ pts: pts.map(([x, y]) => [x, y + 0.00001] as LngLat), cum: rawCum(pts), complete: true }));
   const base = { from: [0, 0] as LngLat, to: [1, 1] as LngLat, dep: 0, arr: 100, hopPath: enc };
   const tram = hopPointAt({ ...base, line: { mode: 'tram' } }, 0.25), bus = hopPointAt({ ...base, line: { mode: 'bus' } }, 0.25);
@@ -112,7 +113,7 @@ console.log('speeding up and braking (the engine\'s motion)');
 
 console.log('the vehicle\'s body');
 {
-  const { bodyAt, distKm } = KANTE_LIVE;
+  const { bodyAt } = KANTE_LIVE;
   const len = (pts: LngLat[]) => pts.slice(1).reduce((m, p, k) => m + distKm(pts[k], p) * 1000, 0);
   // the L-shaped hop (1.1 km east, 1.1 km north): a 40 m tram halfway, at the corner, bends round it
   const enc = '_~n}G_cll@?qzAo}@?';

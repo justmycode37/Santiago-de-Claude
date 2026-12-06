@@ -6,7 +6,7 @@ import { userLngLat } from './location.ts';
 import { stopName, stopUic, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { platformOf } from './live-vehicles.ts';
 import { dateValue } from './time-picker.ts';
-import { distKm } from '../util.ts';
+import { bearingDeg, distKm } from '../geo.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { Station3D, type Station3DEndpoint } from '../station3d.ts';
@@ -30,11 +30,8 @@ function s3End(stop: KanteStopCall, at: JourneyPlatformAt | null | undefined): S
   return end as Station3DEndpoint;
 }
 // Compass direction from a to b (degrees, 0 = north), or null when they are the same point
-function bearingOf(a: LngLat | undefined, b: LngLat | undefined): number | null {
-  if (!a || !b) return null;
-  const dx = (b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), dy = b[1] - a[1];
-  return dx || dy ? (Math.atan2(dx, dy) * 180 / Math.PI + 360) % 360 : null;
-}
+const bearingOf = (a: LngLat | undefined, b: LngLat | undefined): number | null =>
+  a && b && (a[0] !== b[0] || a[1] !== b[1]) ? bearingDeg(a, b) : null;
 const RIDE_MODE: Partial<Record<KanteMode, Station3DTrain['mode']>> = { rail: 'train', tram: 'tram', bus: 'bus' };
 // The trains in a row with this ride: the rides before and after it reached by a change (not a walk) from train to
 // train, in order. Their coaches are chosen together (coach-plan.ts).

@@ -4,6 +4,7 @@
 //
 //   node tools/test_live_layout.mts
 import { KANTE_LIVE } from '../src/live.ts';
+import { distKm } from '../src/geo.ts';
 import { DrawnLines, layRoad } from '../src/live-lines.ts';
 import { VehicleLayout, makeOf, lengthOf, mergeAnswer } from '../src/live-layout.ts';
 import type { LayoutVehicle } from '../src/live-layout.ts';
@@ -11,7 +12,7 @@ import { tileLines } from '../src/vector-lines.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
-const { showVehicle, distKm } = KANTE_LIVE;
+const { showVehicle } = KANTE_LIVE;
 const m = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
 // metres east / north of a point near Bern, as [lon, lat]
 const O: LngLat = [7.44, 46.95], KX = 111320 * Math.cos((O[1] * Math.PI) / 180), KY = 110540;

@@ -6,7 +6,7 @@
 //      tools/vehicle_replay.mts measures); buses on the roads the map draws: src/live-lines.ts. ----
 import * as maplibregl from 'maplibre-gl';
 import { Station3D, stationRouter } from '../station3d.ts';
-import { cumKm, project as projectOnWay } from './ride-detect.ts';
+import { cumKm, distKm, mercX, mercY, metresPerPixel, projectOnto, tileKey, tilesInBox } from '../geo.ts';
 import { mk } from '../dom.ts';
 import { map } from './map.ts';
 import { PLATFORMS, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
@@ -16,7 +16,7 @@ import { h, kBadge, kBtn } from './sheet.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
-import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES, tileKey } from '../live-lines.ts';
+import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
 import type { LinesAnswer, LinesAsk } from './lines-worker.ts';
@@ -26,6 +26,7 @@ import { currentTheme, onThemeChange } from '../theme.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
 import { CLOCK, engineNow as vehNow, nowMs } from '../now.ts';
+import { segDist } from '../geom2d.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map
 
@@ -140,18 +141,11 @@ function tileUrl() {
   const src = map.getStyle()?.sources?.[BASE_SOURCE] as maplibregl.VectorSourceSpecification | undefined;
   return (src && src.tiles && src.tiles[0]) || BASE_TILES;
 }
-function tilesOf(b: KanteBbox): string[] {
-  const n = 16384, tx = (lon: number) => Math.floor(((lon + 180) / 360) * n);
-  const ty = (lat: number) => { const s = Math.sin((lat * Math.PI) / 180); return Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n); };
-  const out: string[] = [];
-  for (let x = tx(b[0]); x <= tx(b[2]); x++) for (let y = ty(b[3]); y <= ty(b[1]); y++) out.push(x + '/' + y);
-  return out;
-}
 /** The tiles of the view (and a little round it), from zoom 15 where vehicles are drawn as themselves: asked for. */
 function linesForView() {
   if (!vehBox || map.getZoom() < BODY_MIN_ZOOM) return;
   const v = map.getBounds(), now = performance.now();
-  const want = tilesOf(KANTE_LIVE.padBbox([v.getWest(), v.getSouth(), v.getEast(), v.getNorth()], 0.1))
+  const want = tilesInBox(KANTE_LIVE.padBbox([v.getWest(), v.getSouth(), v.getEast(), v.getNorth()], 0.1), 14)
     .filter((t) => !tilesIn.has(t) && !tileBusy.has(t) && !(now - (tileFailed.get(t) || -1e9) < 20000)).slice(0, MAX_TILES);
   if (!want.length) return;
   if (tilesIn.size + want.length > MAX_TILES) {
@@ -211,7 +205,7 @@ function whenStill(f: () => void): Promise<void> {
 }
 /** A road vehicle at p is drawn as its body once the lines of its tile have come (or failed, or after a moment without
  *  them): never laid onto the road while one watches. */
-const linesReady = (p: LngLat) => tilesIn.has(tileKey(p)) || tileFailed.has(tileKey(p)) || performance.now() - linesFrom > 2500;
+const linesReady = (p: LngLat) => tilesIn.has(tileKey(p, 14)) || tileFailed.has(tileKey(p, 14)) || performance.now() - linesFrom > 2500;
 
 // During a journey: the trips of its rides (`tripId|serviceDate`), and the box around their stops
 function journeyTrips(): Set<string> | null {
@@ -221,7 +215,7 @@ function journeyTrips(): Set<string> | null {
 // The box a journey's vehicles are asked for: around all its stops where that is small enough for the engine (it answers
 // boxes up to 120 km across, padded); a longer one (Geneva to Zurich): the part the map shows, else around where its
 // first ride is boarded (never the middle of the way, where neither end is)
-const diagKm = (b: KanteBbox) => KANTE_LIVE.distKm([b[0], b[1]], [b[2], b[3]]);
+const diagKm = (b: KanteBbox) => distKm([b[0], b[1]], [b[2], b[3]]);
 function journeyView(shown: KanteBbox): KanteBbox {
   const all = journeyBox()!;
   if (focusAt) all.splice(0, 4, Math.min(all[0], focusAt[0]), Math.min(all[1], focusAt[1]), Math.max(all[2], focusAt[0]), Math.max(all[3], focusAt[1]));
@@ -464,8 +458,7 @@ function projector(): Project {
   const o = map.project(c), ex = map.project(new maplibregl.MercatorCoordinate(mc.x + d, mc.y).toLngLat()), ey = map.project(new maplibregl.MercatorCoordinate(mc.x, mc.y + d).toLngLat());
   const ax = (ex.x - o.x) / d, ay = (ex.y - o.y) / d, bx = (ey.x - o.x) / d, by = (ey.y - o.y) / d;
   return (p) => {
-    const x = (p[0] + 180) / 360 - mc.x, s = Math.sin((p[1] * Math.PI) / 180);
-    const y = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI) - mc.y;
+    const x = mercX(p[0]) - mc.x, y = mercY(p[1]) - mc.y;
     return { x: o.x + ax * x + bx * y, y: o.y + ay * x + by * y };
   };
 }
@@ -578,7 +571,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
     ctx.globalAlpha = 1;
     return;
   }
-  const lat = map.getCenter().lat, pxPerM = 1 / (40075016.686 * Math.cos((lat * Math.PI) / 180) / (512 * 2 ** zoom));
+  const lat = map.getCenter().lat, pxPerM = 1 / metresPerPixel(lat, zoom);
   // in view as far as its body reaches; a road vehicle once the roads around it have come and its way is laid onto
   // them (never laid while one watches)
   // (and around it, as far again as the screen is large: laid out, not drawn, so they are kept apart before they show)
@@ -832,9 +825,7 @@ function headsignImage(text: string, dark: boolean, make = true) {
 function vehicleAt(p: Pt): number | null {
   let best: number | null = null, bestD = 10;
   for (const hit of vehHits) for (const [a, b, half] of hit.cars) {
-    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-    const d = Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y) - half;
+    const d = segDist(p.x, p.y, a.x, a.y, b.x, b.y) - half;
     if (d < bestD) { bestD = d; best = hit.i; }
   }
   return best;
@@ -954,8 +945,8 @@ function tramEdge(s: KanteShownVehicle, key: string) {
     const ring = area.ring.map(xy => router.toLngLat(m, xy));
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], b = ring[(i + 1) % ring.length];
-      const p = projectOnWay(body, cum, a), q = projectOnWay(body, cum, b);
-      if (p && q && Math.max(p.d, q.d) < 4 && Math.abs(p.km - q.km) * 1000 > 0.85 * KANTE_LIVE.distKm(a, b) * 1000) lines.push([a, b]);
+      const p = projectOnto(body, cum, a), q = projectOnto(body, cum, b);
+      if (p && q && Math.max(p.d, q.d) < 4 && Math.abs(p.km - q.km) * 1000 > 0.85 * distKm(a, b) * 1000) lines.push([a, b]);
     }
   }
   if (cache.size > 150) cache.clear();
@@ -966,7 +957,7 @@ function drawVehiclePlatform(ctx: CanvasRenderingContext2D, s: KanteShownVehicle
   screen: (p: LngLat) => Pt, color: string) {
   const mode = s.rec.line?.mode;
   if (mode !== 'tram' && mode !== 'rail') return;
-  if (KANTE_LIVE.distKm(s.ll, s.rec.to) > 0.09) return;
+  if (distKm(s.ll, s.rec.to) > 0.09) return;
   const key = keyOf(s.rec.to), data = platformDetail.sectors?.[key];
   let lines: LngLat[][] = [];
   if (mode === 'rail' && data) {

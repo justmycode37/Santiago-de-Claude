@@ -2,6 +2,7 @@
 //      that are of it: what src/app/search-pins.ts lists, and which of them is nearest. Nothing of the page: the tests
 //      import it as it is (tools/test_vehicle_pick.mts). ----
 import { KANTE_LIVE } from './live.ts';
+import { distKm, cumKm, pointAtKm } from './geo.ts';
 
 /** A line asked for: what kind of vehicle the words said (if they did), its category letters and its number. */
 interface LineQuery {
@@ -97,7 +98,7 @@ export function groupLines<V extends KanteVehicle>(q: LineQuery, vehicles: V[], 
   }
   const out = [...groups.values()];
   for (const g of out) {
-    const d = new Map(g.vehicles.map((v) => [v, KANTE_LIVE.distKm(from, at(v))]));
+    const d = new Map(g.vehicles.map((v) => [v, distKm(from, at(v))]));
     g.vehicles.sort((a, b) => d.get(a)! - d.get(b)!);
     g.nearestKm = d.get(g.vehicles[0])!;
     const n = new Map<string, number>();
@@ -111,14 +112,14 @@ export function groupLines<V extends KanteVehicle>(q: LineQuery, vehicles: V[], 
  *  than the one it left, and that stop within 2 km of you), else the nearest; `coming` says which it is. */
 export function nearestVehicle<V extends KanteVehicle>(vehicles: V[], you: LngLat, youKnown: boolean): { v: V; coming: boolean } | null {
   if (!vehicles.length) return null;
-  const d = (v: V) => KANTE_LIVE.distKm(you, at(v));
+  const d = (v: V) => distKm(you, at(v));
   const byDist = [...vehicles].sort((a, b) => d(a) - d(b));
   if (youKnown) {
     const coming = byDist.find((v) => {
       // standing at a stop (from = to): the stop it leaves for next
       const standing = v.from[0] === v.to[0] && v.from[1] === v.to[1];
       const next = standing && v.onward ? v.onward.to : v.to;
-      const dTo = KANTE_LIVE.distKm(you, next), dFrom = KANTE_LIVE.distKm(you, v.from);
+      const dTo = distKm(you, next), dFrom = distKm(you, v.from);
       return dTo < dFrom - 0.02 && dTo < 2;
     });
     if (coming) return { v: coming, coming: true };
@@ -140,13 +141,8 @@ export function tripPoint(trip: Pick<KanteTrip, 'calls' | 'path' | 'pathAt'>, p:
   const j = idx(p.nextSeq), f = Math.min(1, Math.max(0, Number(p.frac) || 0));
   if (trip.path && trip.pathAt && i >= 0 && j > i && trip.pathAt[i] != null && trip.pathAt[j] != null && trip.pathAt[j] > trip.pathAt[i]) {
     const pts = trip.path.slice(trip.pathAt[i], trip.pathAt[j] + 1);
-    const cum = [0];
-    for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + KANTE_LIVE.distKm(pts[k - 1], pts[k]));
-    const want = cum[cum.length - 1] * f;
-    let k = 1;
-    while (k < pts.length - 1 && cum[k] < want) k++;
-    const seg = cum[k] - cum[k - 1], t = seg > 0 ? (want - cum[k - 1]) / seg : 0;
-    return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t];
+    const cum = cumKm(pts);
+    return pointAtKm(pts, cum, cum[cum.length - 1] * f);
   }
   const a = p.from || quay(i), b = p.to || quay(j);
   return a && b ? [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] : a;

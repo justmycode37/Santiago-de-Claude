@@ -28,6 +28,7 @@ import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlacePrediction, type PlaceRef } from '../places.ts';
 import { LAYERS } from '../layers.ts';
+import { distM } from '../geo.ts';
 
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
 export interface PlaceList {
@@ -398,7 +399,7 @@ export async function showPlace(r: SearchResult, fromList = false) {
   if (id !== req) return;
   // a Google prediction matched to this row by name and distance, but Google's place is elsewhere (another branch):
   // not this place's details
-  if (d && d.source === 'google' && d.lngLat && r.source !== 'google' && metres(d.lngLat, r.lngLat) > 250) {
+  if (d && d.source === 'google' && d.lngLat && r.source !== 'google' && distM(d.lngLat, r.lngLat) > 250) {
     r.googleId = undefined;
     d = await PlaceSearch.details(refOf(r)).catch(() => null);
     if (id !== req) return;
@@ -525,7 +526,6 @@ function link(href: string, text: string, cls?: string) {
   a.rel = 'noopener noreferrer';
   return a;
 }
-const metres = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * 76000, (a[1] - b[1]) * 111000);
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 function photoStrip(photos: PlacePhoto[], d: PlaceDetails | null) {

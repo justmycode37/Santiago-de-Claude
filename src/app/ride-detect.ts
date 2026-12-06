@@ -18,6 +18,7 @@ import type { Fix } from '../gps-filter.ts';
 /** A GPS fix (src/gps-filter.ts Fix): where, when (ms) and how accurate (m); the course (degrees) and speed (m/s) the
  *  phone gives with it, if any. */
 export type RideFix = Fix;
+import { bearingDeg, cumKm, distM, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
 /** A stop of a candidate trip: its seq, how far along the trip's way (km), and its live times (unix s). */
 export interface RideStop { seq: number; km: number; arr: number | null; dep: number | null }
 /** A trip the traveller may be on. */
@@ -86,42 +87,12 @@ export const RIDE = {
   confirmGapMs: 90000,
 };
 
-// ---------------------------------------------------------------- geometry (flat, fine over a few km)
+// ---------------------------------------------------------------- the trips' ways (geo.ts measures them)
 
-// (km a degree on the sphere tracking.ts measures the rides' stops on: routing.ts distKm(), R = 6371 km)
-const KY = 111195, KX = (lat: number) => KY * Math.cos(lat * Math.PI / 180);
-/** Metres between two points. */
-export function metres(a: LngLat, b: LngLat) {
-  return Math.hypot((b[0] - a[0]) * KX((a[1] + b[1]) / 2), (b[1] - a[1]) * KY);
-}
-/** A way's cumulative lengths, km. */
-export function cumKm(cs: LngLat[]) {
-  const out = [0];
-  for (let k = 1; k < cs.length; k++) out.push(out[k - 1] + metres(cs[k - 1], cs[k]) / 1000);
-  return out;
-}
 // A trip's way's cumulative lengths, worked out once per way (a way is a new array whenever it changes): match(),
 // snapshot() and nearby() measure every trip around you against every fix
 const cumOf = new WeakMap<LngLat[], number[]>();
 const wayCum = (cs: LngLat[]) => { let cum = cumOf.get(cs); if (!cum) cumOf.set(cs, cum = cumKm(cs)); return cum; };
-/** Where p is along the way: km, and metres off it. from: only from this km on (a way that passes a place twice). */
-export function project(cs: LngLat[], cum: number[], p: LngLat, from = -Infinity): { km: number; d: number } | null {
-  let best: { km: number; d: number } | null = null;
-  const kx = KX(p[1]);
-  for (let j = 0; j < cs.length - 1; j++) {
-    if (cum[j + 1] < from) continue;
-    const a = cs[j], b = cs[j + 1];
-    const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * KY, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * KY;
-    const L2 = dx * dx + dy * dy;
-    let t = L2 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / L2)) : 0;
-    let km = cum[j] + t * (cum[j + 1] - cum[j]);
-    if (km < from) { km = from; t = cum[j + 1] > cum[j] ? (from - cum[j]) / (cum[j + 1] - cum[j]) : 0; }
-    const d = Math.hypot(ax + dx * t, ay + dy * t);
-    if (!best || d < best.d - 1e-9) best = { km, d };
-  }
-  if (!best && cs.length === 1) best = { km: 0, d: metres(p, cs[0]) };
-  return best;
-}
 
 // ---------------------------------------------------------------- the fixes
 
@@ -136,7 +107,7 @@ export function recentFixes(fixes: RideFix[], now: number): RideFix[] {
   win = win.slice(Math.max(0, k)).filter((f, i, a) => !i || f.t > a[i - 1].t); // (one fix per moment)
   for (let z = win.length - 1; z > 0; z--) {
     let j = z;
-    while (j > 0 && metres(win[j - 1].ll, win[z].ll) <= RIDE.stillM) j--;
+    while (j > 0 && distM(win[j - 1].ll, win[z].ll) <= RIDE.stillM) j--;
     if (win[z].t - win[j].t >= RIDE.stillMs) return win.slice(z);
   }
   return win;
@@ -146,14 +117,14 @@ export function motion(win: RideFix[], now: number): { dispM: number; speed: num
   if (win.length < RIDE.minFixes) return null;
   const a = win[0], z = win[win.length - 1], spanMs = z.t - a.t;
   if (spanMs < RIDE.minSpanMs || now - z.t > RIDE.maxAgeMs) return null;
-  const dispM = metres(a.ll, z.ll), speed = dispM / (spanMs / 1000);
+  const dispM = distM(a.ll, z.ll), speed = dispM / (spanMs / 1000);
   if (dispM < RIDE.minDispM || speed < RIDE.minSpeed) return null;
   // somewhere a stretch of 10 s or more at vehicle speed (over 10 s, GPS jitter of a few metres is no speed)
   let peak = 0;
   for (let i = 0, j = 0; i < win.length; i++) {
     while (j < win.length && win[j].t - win[i].t < RIDE.peakMs) j++;
     if (j >= win.length) break;
-    peak = Math.max(peak, metres(win[i].ll, win[j].ll) / ((win[j].t - win[i].t) / 1000));
+    peak = Math.max(peak, distM(win[i].ll, win[j].ll) / ((win[j].t - win[i].t) / 1000));
   }
   return peak >= RIDE.peakSpeed ? { dispM, speed, spanMs } : null;
 }
@@ -196,8 +167,8 @@ export function passes(cs: LngLat[], cum: number[], p: LngLat, tol: number): { k
   const out: { km: number; d: number }[] = [];
   let cur: { km: number; d: number } | null = null;
   for (let j = 0; j < cs.length - 1; j++) {
-    const q = project([cs[j], cs[j + 1]], [cum[j], cum[j + 1]], p);
-    if (q && q.d <= tol) { if (!cur || q.d < cur.d) cur = q; }
+    const { d, t } = projectOnSeg(p, cs[j], cs[j + 1]);
+    if (d <= tol) { if (!cur || d < cur.d) cur = { km: cum[j] + t * (cum[j + 1] - cum[j]), d }; }
     else if (cur) { out.push(cur); cur = null; }
   }
   if (cur) out.push(cur);
@@ -212,7 +183,7 @@ export function match(all: RideFix[], c: RideCandidate, now: number): RideMatch 
   const tol = (f: RideFix) => Math.min(90, Math.max(40, f.acc + 30));
   // the way to the stop (off the trip's way) is left out: from the first fix on it, if what is left still moves like a
   // vehicle
-  const k0 = all.findIndex((f) => { const q = project(c.path, cum, f.ll); return !!q && q.d <= tol(f); });
+  const k0 = all.findIndex((f) => { const q = projectOnto(c.path, cum, f.ll); return !!q && q.d <= tol(f); });
   if (k0 < 0) return null;
   const win = all.slice(k0);
   if (k0 > 0 && !motion(win, now)) return null;
@@ -223,14 +194,14 @@ export function match(all: RideFix[], c: RideCandidate, now: number): RideMatch 
     const pr = [first];
     for (const f of win.slice(1)) {
       const prev = pr[pr.length - 1].km - RIDE.maxBackKm;
-      let q = project(c.path, cum, f.ll, prev);
-      if (!q || q.d > tol(f)) { const any = project(c.path, cum, f.ll); if (any && (!q || any.d < q.d)) q = any; }
+      let q = projectOnto(c.path, cum, f.ll, prev);
+      if (!q || q.d > tol(f)) { const any = projectOnto(c.path, cum, f.ll); if (any && (!q || any.d < q.d)) q = any; }
       if (!q) return null;
       pr.push(q);
     }
     return pr;
   };
-  const dispKm = metres(win[0].ll, win[win.length - 1].ll) / 1000;
+  const dispKm = distM(win[0].ll, win[win.length - 1].ll) / 1000;
   const fits = (pr: { km: number; d: number }[]) => {
     const near = pr.filter((q, k) => q.d <= tol(win[k])).length;
     if (near < RIDE.nearShare * win.length || pr[pr.length - 1].d > tol(win[win.length - 1])) return false;
@@ -360,29 +331,18 @@ const ONBOARD = {
   paceMs: 60000,
 };
 
-// The point km along a way
-function pointAt(cs: LngLat[], cum: number[], k: number): LngLat {
-  let j = cum.findIndex((c) => c >= k) - 1;
-  if (j < 0) j = k <= 0 ? 0 : cs.length - 2;
-  j = Math.max(0, Math.min(cs.length - 2, j));
-  const a = cs[j], b = cs[j + 1], f = cum[j + 1] > cum[j] ? Math.min(1, Math.max(0, (k - cum[j]) / (cum[j + 1] - cum[j]))) : 0;
-  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
-}
 // The direction of the way at km (degrees), from the stretch of 40 m around it
 function wayBearing(cs: LngLat[], cum: number[], km: number): number | null {
-  const a = pointAt(cs, cum, Math.max(0, km - 0.02)), b = pointAt(cs, cum, Math.min(cum[cum.length - 1], km + 0.02));
-  return metres(a, b) < 5 ? null : bearing(a, b);
+  const a = pointAtKm(cs, cum, Math.max(0, km - 0.02)), b = pointAtKm(cs, cum, Math.min(cum[cum.length - 1], km + 0.02));
+  return distM(a, b) < 5 ? null : bearingDeg(a, b);
 }
 // From km on, the way takes you nearer to dest (over the next ONBOARD.aheadKm, no further than dest is: a line that
 // runs on past it is still heading for it): true, false, or null where it ends
 function towards(cs: LngLat[], cum: number[], km: number, dest: LngLat): boolean | null {
-  const here = metres(pointAt(cs, cum, km), dest);
+  const here = distM(pointAtKm(cs, cum, km), dest);
   const end = cum[cum.length - 1], on = Math.min(end, km + Math.min(ONBOARD.aheadKm, Math.max(0.1, here / 1000)));
   if (on - km < 0.1) return null;
-  return metres(pointAt(cs, cum, on), dest) < here - Math.min(ONBOARD.aheadM, here / 4);
-}
-function bearing(a: LngLat, b: LngLat) {
-  return (Math.atan2((b[0] - a[0]) * KX((a[1] + b[1]) / 2), (b[1] - a[1]) * KY) * 180 / Math.PI + 360) % 360;
+  return distM(pointAtKm(cs, cum, on), dest) < here - Math.min(ONBOARD.aheadM, here / 4);
 }
 const turnDeg = (x: number, y: number) => { const d = Math.abs(((x - y) % 360 + 360) % 360); return Math.min(d, 360 - d); };
 /** Which way the fixes go now (degrees, src/compass.ts courseOf()): the course the phone gives with the newest fix while
@@ -434,7 +394,7 @@ export function nearby(fixes: RideFix[], c: RideCandidate, now: number, dest: Ln
   const cum = wayCum(c.path), tol = Math.max(ONBOARD.nearWayM, 2 * z.acc);
   const head = headingOf(fixes), vkm = vehicleKmAt(c.stops, now / 1000);
   if (vkm == null) return null; // its trip is over
-  const vehicle = pointAt(c.path, cum, vkm), distM = Math.round(metres(z.ll, vehicle));
+  const vehicle = pointAtKm(c.path, cum, vkm), vehM = Math.round(distM(z.ll, vehicle));
   let best: RideNear | null = null;
   for (const q of passes(c.path, cum, z.ll, tol)) {
     const span = vehicleTimeAt(c.stops, q.km);
@@ -445,9 +405,9 @@ export function nearby(fixes: RideFix[], c: RideCandidate, now: number, dest: Ln
     const turn = head != null && w != null ? turnDeg(w, head) : null;
     const toward = turn == null && dest ? towards(c.path, cum, q.km, dest) : null;
     const away = turn != null ? ONBOARD.turnS * (1 - Math.cos(turn * Math.PI / 180)) : toward === false ? ONBOARD.awayS : 0;
-    const score = gap + q.d * ONBOARD.sPerM + distM * ONBOARD.vehSPerM + away;
+    const score = gap + q.d * ONBOARD.sPerM + vehM * ONBOARD.vehSPerM + away;
     if (best && best.score <= score) continue;
-    best = { match: matchAt(c, score, q.km), score, d: q.d, gap, distM, turn, toward };
+    best = { match: matchAt(c, score, q.km), score, d: q.d, gap, distM: vehM, turn, toward };
   }
   return best;
 }
@@ -457,8 +417,8 @@ export function paceOf(win: RideFix[], now: number): RidePace {
   const z = win[win.length - 1];
   if (!z || z.acc > ONBOARD.headingAcc || now - z.t > ONBOARD.maxAgeMs) return 'still';
   const a = win.find((f) => f.t >= z.t - ONBOARD.paceMs && f.acc <= ONBOARD.headingAcc);
-  if (!a || z.t - a.t < 10000 || metres(a.ll, z.ll) <= a.acc + z.acc) return 'still';
-  const v = metres(a.ll, z.ll) / ((z.t - a.t) / 1000);
+  if (!a || z.t - a.t < 10000 || distM(a.ll, z.ll) <= a.acc + z.acc) return 'still';
+  const v = distM(a.ll, z.ll) / ((z.t - a.t) / 1000);
   return v > ONBOARD.walkMax ? 'vehicle' : v >= ONBOARD.walkMin ? 'walk' : 'still';
 }
 
@@ -488,4 +448,4 @@ export function rank(fixes: RideFix[], cands: RideCandidate[], now: number, dest
   return { ranked: out.slice(0, Math.max(ONBOARD.offer, 1)), sure, moving, pace: moving ? 'vehicle' : paceOf(win, now) };
 }
 
-export const RIDE_DETECT = { recentFixes, motion, match, decide, confirm, vehicleTimeAt, vehicleKmAt, cumKm, metres, project, rank, snapshot, nearby, paceOf, headingOf };
+export const RIDE_DETECT = { recentFixes, motion, match, decide, confirm, vehicleTimeAt, vehicleKmAt, rank, snapshot, nearby, paceOf, headingOf };

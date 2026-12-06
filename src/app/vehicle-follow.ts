@@ -32,6 +32,7 @@ import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../v
 import { LAYERS } from '../layers.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs } from '../now.ts';
+import { distKm } from '../geo.ts';
 
 const ZOOM = 16; // close enough to see it as itself (from 15) with its line number (16)
 const EVERY = 300, EASE_MS = 520; // ms between eases, and how long each is (longer: they overlap, the map never stops)
@@ -203,7 +204,7 @@ function renderCard() {
   } else if (lineSess) {
     const vs = lineVehicles(), from = measureFrom();
     const pick = nearestVehicle(vs, from.at, from.you);
-    const near = (v: KanteVehicle) => KANTE_LIVE.distKm(from.at, v.point || v.from);
+    const near = (v: KanteVehicle) => distKm(from.at, v.point || v.from);
     const nearest = [...vs].sort((a, b) => near(a) - near(b)).slice(0, 3);
     const rows = nearest.map((v) =>
       kBtn('fc-row', `Follow ${lineSess!.label} to ${v.headsign}`, () => followVehicle(v),
@@ -369,7 +370,7 @@ function follow(p: LngLat, t: number) {
     const dt = t - cam.last.t;
     if (dt > 0) {
       // (a jump — another answer, another source — is no speed)
-      if (KANTE_LIVE.distKm(cam.last.ll, p) > 0.3) cam.vel = [0, 0];
+      if (distKm(cam.last.ll, p) > 0.3) cam.vel = [0, 0];
       else {
         const a = Math.min(1, dt / 250), vx = (p[0] - cam.last.ll[0]) / dt, vy = (p[1] - cam.last.ll[1]) / dt;
         cam.vel = [cam.vel[0] + (vx - cam.vel[0]) * a, cam.vel[1] + (vy - cam.vel[1]) * a];

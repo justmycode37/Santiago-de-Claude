@@ -7,6 +7,7 @@
 // a vehicle where it is (it waits until there is room, then moves up), never pulls it back.
 import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from './live.ts';
 import type { TunnelSpot } from './tunnel-depth.ts';
+import { cumKm, kxAt, M_PER_DEG, pointAtKm } from './geo.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
@@ -101,15 +102,7 @@ interface Placed<V extends LayoutVehicle> {
   ends?: (TunnelSpot | null)[] | null;
 }
 
-const KY = 110540;
-const kxAt = (lat: number) => 111320 * Math.cos((lat * Math.PI) / 180);
-/** The point m metres along a line given with its cumulative metres (a binary search). */
-function at(pts: LngLat[], cum: number[], m: number): LngLat {
-  let lo = 1, hi = cum.length - 1;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < m) lo = mid + 1; else hi = mid; }
-  const k = lo, l = cum[k] - cum[k - 1], t = l > 0 ? Math.max(0, Math.min(1, (m - cum[k - 1]) / l)) : 0;
-  return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * t, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * t];
-}
+const KY = M_PER_DEG;
 
 const LANE_SIDE_M = 1.5; // two going the same way less than this apart across: the same track or lane
 const SAME_WAY = 0.9; // …and facing the same way (cos)
@@ -315,12 +308,10 @@ function alongFrom(P: Through, key: string): number | null {
 }
 /** A body (its stretch of way, back to front) cut into its carriages: each straight from its back to its front. */
 function cut(body: LngLat[], make: Make, len: number): [LngLat, LngLat][] {
-  const kx = kxAt(body[0][1]), cum = [0];
-  for (let j = 1; j < body.length; j++) cum.push(cum[j - 1] + Math.hypot((body[j][0] - body[j - 1][0]) * kx, (body[j][1] - body[j - 1][1]) * KY));
-  const scale = cum[cum.length - 1] / len || 1, cars: [LngLat, LngLat][] = [];
+  const cum = cumKm(body), scale = cum[cum.length - 1] / len || 0.001, cars: [LngLat, LngLat][] = [];
   let from = 0;
   for (const pl of make.parts) {
-    cars.push([at(body, cum, from * scale), at(body, cum, (from + pl) * scale)]);
+    cars.push([pointAtKm(body, cum, from * scale), pointAtKm(body, cum, (from + pl) * scale)]);
     from += pl + make.gap;
   }
   return cars;

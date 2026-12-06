@@ -17,6 +17,7 @@ import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/jour
 import { makesRides, sameRides } from './shared-journey.ts';
 import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
+import { bearingDeg } from './geo.ts';
 
 // ---------------------------------------------------------------- a journey
 
@@ -530,7 +531,7 @@ function fromStop(j: KanteJourney, trip: KanteTrip, fromSeq: number): KanteJourn
   delete ride.path; delete ride.pathAt; delete ride.straightHops;
   // the way it leaves where the ride now starts
   const [a, b] = ride.geometry;
-  if (a && b) ride.bearing = Math.round((Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180 / Math.PI + 360) % 360);
+  if (a && b) ride.bearing = Math.round(bearingDeg(a, b));
   const at = trip.pathAt;
   if (trip.path && at && at.length === calls.length && at[iz] > at[ia]) {
     ride.path = trip.path.slice(at[ia], at[iz] + 1);

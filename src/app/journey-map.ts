@@ -1,7 +1,7 @@
 // ---------- Journey (public transport and walks, planned by the Kante engine: src/engine-journey.ts) ----------
 import { map } from './map.ts';
 import { journeyRailParts, stepFeatures } from './journey-steps.ts';
-import { metres } from '../tunnel-depth.ts';
+import { distM, lengthKm, tileLat, tileLng } from '../geo.ts';
 import { DrawnLines, FILL_KM, railPortals, rideTunnelParts } from '../live-lines.ts';
 import type { TileLine } from '../vector-lines.ts';
 import { journey } from './state.ts';
@@ -221,9 +221,7 @@ function loadedRails() {
     const { key, x, y, z } = tile.tileID.canonical;
     if (seen.has(key)) return [];
     seen.add(key);
-    const n = 2 ** z, lon = (i: number) => i / n * 360 - 180;
-    const lat = (i: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * i / n))) * 180 / Math.PI;
-    return [{ key, tile, box: [lon(x), lat(y + 1), lon(x + 1), lat(y)] }];
+    return [{ key, tile, box: [tileLng(x, z), tileLat(y + 1, z), tileLng(x + 1, z), tileLat(y, z)] }];
   });
 }
 const intersects = (a: Box, b: Box) => a[0] <= b[2] && a[1] <= b[3] && a[2] >= b[0] && a[3] >= b[1];
@@ -272,8 +270,8 @@ function matchLoadedRails() {
       }
       const snap = snapAt(Math.min(...local.map(t => t.tile.tileID.canonical.z)));
       const parts = index.hasTracks ? rideTunnelParts(c.path, index.rails, c.box, index.portals, snap) : [];
-      const start = c.path[0], east = 111320 * Math.cos(start[1] * Math.PI / 180);
-      const startsAtPortal = index.portals.some(p => Math.hypot((p[0] - start[0]) * east, (p[1] - start[1]) * 111320) < 9);
+      const start = c.path[0];
+      const startsAtPortal = index.portals.some(p => distM(p, start) < 9);
       if (startsAtPortal !== c.startsAtPortal) { c.startsAtPortal = startsAtPortal; dirty = true; }
       const tunnels = parts.some(p => p.under) ? parts : [];
       // (none of it by a drawn track: between two tunnels, in the tunnel too, see below)
@@ -294,9 +292,7 @@ function matchLoadedRails() {
     for (let k = 1; k + 1 < parts.length; k++) {
       if (parts[k].under || !parts[k].unknown || !parts[k - 1].under || !parts[k + 1].under) continue;
       const c = parts[k].coords;
-      let len = 0;
-      for (let j = 1; j < c.length; j++) len += metres(c[j - 1], c[j]);
-      if (len > FILL_KM * 1000) continue;
+      if (lengthKm(c) > FILL_KM) continue;
       parts[k - 1].coords.push(...parts[k].coords.slice(1), ...parts[k + 1].coords.slice(1));
       parts.splice(k, 2);
       k--;

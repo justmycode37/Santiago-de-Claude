@@ -14,7 +14,7 @@ import { NEAR_PHRASE, fold, searchOrigin, searchPlaces, searchPlacesOnline } fro
 import { areaChip, clearPlacePins, loadPlaceSheet, onTap } from './search-pins.ts';
 import { closeSearch, setField } from './trip-ends.ts';
 import { loadPlaces } from './map-places.ts';
-import { distKm } from '../util.ts';
+import { distKm } from '../geo.ts';
 import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
 import { journey, searchState } from './state.ts';

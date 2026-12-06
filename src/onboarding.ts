@@ -9,6 +9,8 @@ import { LAYERS } from './layers.ts';
 import { STYLES, STYLE_URL, makeDarkStyle } from './map-style.ts';
 import { textKey } from './store.ts';
 import { ONBOARDING } from './storage-names.ts';
+import { stationFrame } from './geo.ts';
+import { cumLength, nearestOnLine, pointAtLength } from './geom2d.ts';
 /** The access needs asked for: switches of the settings page. */
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 interface Need { key: NeedKey; color: string; title: string; note: string; icon: string }
@@ -64,34 +66,19 @@ const WALK_3: XY[] = [[120.3, -126.7], [118.7, -120.3], [117.6, -116.1], [116.8,
 const TRACK: XY[] = [[-124.94, -292.28], [-101.92, -209.02], [-98.92, -201.22], [-96.81, -197.73], [-93.51, -193.85], [-88.1, -189.5],
   [-81.77, -185.81], [-68.47, -179.57], [-60.85, -176.88], [-51.79, -174.12], [-32.43, -169.1], [6.48, -159.55], [45.36, -150.04],
   [61.27, -145.76], [75.1, -141.14], [141.57, -117.85], [181.2, -104.6]];
-const MODEL_ORIGIN = [7.4391, 46.9488], KX = 111320 * Math.cos(MODEL_ORIGIN[1] * Math.PI / 180), KY = 110540;
-const toLngLat = (p: XY): [number, number] => [MODEL_ORIGIN[0] + p[0] / KX, MODEL_ORIGIN[1] + p[1] / KY];
+// (in the frame of Bern's station model, stations3d/SCHEMA.md)
+const MODEL = stationFrame([7.4391, 46.9488]);
+const toLngLat = (p: XY): [number, number] => MODEL.toLL(p[0], p[1]);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const smooth = (t: number) => { t = clamp(t, 0, 1); return t * t * t * (t * (t * 6 - 15) + 10); };
 const gentle = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 // A line by its length: the point and the compass bearing at s metres, and the s nearest to a point
 interface Line { total: number; at(s: number): XY; bearing(s: number): number; nearest(p: XY): number }
 function byLength(line: XY[]): Line {
-  const cum = [0];
-  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
-  const total = cum[cum.length - 1];
-  const seg = (s: number) => { let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; return i; };
-  const at = (s: number): XY => {
-    s = clamp(s, 0, total);
-    const i = seg(s), t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1);
-    return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * t, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * t];
-  };
+  const cum = cumLength(line), total = cum[cum.length - 1];
+  const at = (s: number): XY => pointAtLength(line, cum, clamp(s, 0, total)) as XY;
   const bearing = (s: number) => { const a = at(s - 4), b = at(s + 4); return Math.atan2(b[0] - a[0], b[1] - a[1]) * 180 / Math.PI; };
-  const nearest = (p: XY) => {
-    let best = 0, bd = Infinity;
-    for (let i = 1; i < line.length; i++) {
-      const ax = line[i - 1][0], ay = line[i - 1][1], dx = line[i][0] - ax, dy = line[i][1] - ay;
-      const t = clamp(((p[0] - ax) * dx + (p[1] - ay) * dy) / ((dx * dx + dy * dy) || 1), 0, 1);
-      const d = Math.hypot(p[0] - ax - dx * t, p[1] - ay - dy * t);
-      if (d < bd) { bd = d; best = cum[i - 1] + (cum[i] - cum[i - 1]) * t; }
-    }
-    return best;
-  };
+  const nearest = (p: XY) => nearestOnLine(line, cum, p[0], p[1])?.s ?? 0;
   return { total, at, bearing, nearest };
 }
 const track = byLength(TRACK), walk1 = byLength(WALK_1), walk3 = byLength(WALK_3);

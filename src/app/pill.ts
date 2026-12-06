@@ -4,7 +4,7 @@
 
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
-import { bearingDeg } from '../compass.ts';
+import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
 import { KanteJourney, ridesOf, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
@@ -39,7 +39,6 @@ import { nowMs, toNow } from '../now.ts';
 // board", from the list of journeys): the vehicles in a box around you (GET /api/vehicles), those whose way passes
 // near you going your way, and their trips (GET /api/trip), kept a minute.
 
-const { cumKm, metres, project } = RIDE_DETECT;
 export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;
 /** A line as two trips are told to be of the same one by: its mode, category and name as the engine has them. */
 export const lineKey = (l: KanteLine) => `${l.mode}|${l.category}|${l.name}`;
@@ -82,7 +81,7 @@ export function candidateOf(trip: KanteTrip): RideCandidate | null {
 function toHop(p: LngLat, a: LngLat, b: LngLat, path?: string) {
   let cs: LngLat[] = [a, b];
   if (path) { try { const d = KANTE_LIVE.decodePolyline(path); if (d.length > 1) cs = d; } catch (e) { /* the straight line */ } }
-  const q = project(cs, cumKm(cs), p);
+  const q = projectOnto(cs, cumKm(cs), p);
   return q ? q.d : Infinity;
 }
 
@@ -98,15 +97,14 @@ interface NearTrips { trips: { trip: KanteTrip; at: number }[]; crowded: boolean
 export async function nearTrips(ll: LngLat, heading: number | null, half: number, max: number,
   wide?: { wayM: number; dest: LngLat | null }): Promise<NearTrips | null> {
   if (!KANTE || !KANTE.base || !KANTE.ok()) return null;
-  const kx = 111195 * Math.cos(ll[1] * Math.PI / 180), ky = 111195;
-  const box: KanteBbox = [ll[0] - half / kx, ll[1] - half / ky, ll[0] + half / kx, ll[1] + half / ky];
+  const box: KanteBbox = boxAround(ll, half);
   const res = await KANTE.vehicles({ bbox: KANTE_LIVE.bboxParam(box) }).catch(() => null);
   if (!res) return null;
   const turn = (x: number) => { const d = Math.abs(((x - heading!) % 360 + 360) % 360); return Math.min(d, 360 - d); };
   // (extra journeys, not in the timetable, cannot be planned from on board)
   const all = (res.vehicles || []).filter((v) => !v.extra).map((v) => {
     const d = Math.min(toHop(ll, v.from, v.to, v.hopPath), v.onward ? toHop(ll, v.to, v.onward.to, v.onward.hopPath) : Infinity,
-      v.behind ? toHop(ll, v.from, v.from, v.behind.hopPath) : Infinity, v.point ? metres(ll, v.point) : Infinity);
+      v.behind ? toHop(ll, v.from, v.from, v.behind.hopPath) : Infinity, v.point ? distM(ll, v.point) : Infinity);
     const standing = v.from[0] === v.to[0] && v.from[1] === v.to[1];
     const hd = v.heading != null ? v.heading : standing ? (v.onward ? bearingDeg(v.to, v.onward.to) : null) : bearingDeg(v.from, v.to);
     return { v, d, hd };
@@ -120,7 +118,7 @@ export async function nearTrips(ll: LngLat, heading: number | null, half: number
     return 300 * (1 - Math.cos(a * Math.PI / 180));
   };
   const picks = all.filter((x) => wide ? x.d <= wide.wayM : x.d <= 400 && (heading == null || x.hd == null || turn(x.hd) <= 100))
-    .map((x) => ({ ...x, rank: x.d + (wide ? awayM(x.hd) + 0.25 * metres(ll, x.v.point || x.v.from) : 0) })).sort((p, q) => p.rank - q.rank);
+    .map((x) => ({ ...x, rank: x.d + (wide ? awayM(x.hd) + 0.25 * distM(ll, x.v.point || x.v.from) : 0) })).sort((p, q) => p.rank - q.rank);
   pruneTrips();
   const got = await Promise.all(picks.slice(0, max).map(async ({ v }) => {
     const trip = await tripOf(v);
@@ -290,7 +288,7 @@ function sensible(j: Journey, m: RideMatch, key: string) {
   if (journey.conn!.parts.filter(isRide).some((s) => s.legs.some((l) => tripKey(l) === key))) return true;
   const ll = (c: KanteStopCall): LngLat => [c.quay.lon, c.quay.lat], was = ll(first.from), leg = first.legs[0];
   const back = rides.length > 1 && first.legs.length === 1 && (m.nextSeq == null || leg.to.seq <= m.nextSeq)
-    && rides[1].stops.some((c) => metres(ll(c), was) < 200);
+    && rides[1].stops.some((c) => distM(ll(c), was) < 200);
   return !back;
 }
 

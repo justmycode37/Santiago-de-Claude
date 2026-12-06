@@ -28,6 +28,7 @@ export interface Fix {
   /** A made-up position (a walk of the developer options), not the phone's. */
   simulated?: boolean;
 }
+import { distM, localFrame, offset } from './geo.ts';
 /** What the filter makes of it: where you are, how sure (m), as of when; taken: this fix counted (false: left out);
  *  raw: it is the fix as it came. */
 interface GpsEstimate { ll: LngLat; acc: number; t: number; taken: boolean; raw: boolean }
@@ -53,12 +54,6 @@ export const GPS_FILTER = {
   GAP_MS: 30000,
 };
 
-const KY = 111195;
-const kx = (lat: number) => KY * Math.cos(lat * Math.PI / 180);
-/** Metres east and north from a to b. */
-function en(a: LngLat, b: LngLat): [number, number] { return [(b[0] - a[0]) * kx(a[1]), (b[1] - a[1]) * KY]; }
-function move(a: LngLat, e: number, n: number): LngLat { return [a[0] + e / kx(a[1]), a[1] + n / KY]; }
-const dist = (a: LngLat, b: LngLat) => Math.hypot(...en(a, b));
 /** How long back (ms) the fixes are looked at for how fast you go. */
 const SPEED_MS = 12000;
 
@@ -83,9 +78,9 @@ export class GpsFilter {
     if (acc <= F.GOOD_M) return this.take(f, acc);
     // how sure where you were still is: less with the time since, more so at speed
     const sp = Math.hypot(this.s, (F.WANDER + F.SPEED_K * this.speed) * dt);
-    const off = dist(this.p, f.ll);
+    const off = distM(this.p, f.ll);
     if (off > F.GATE * Math.hypot(sp, acc) + F.OUT_M) {
-      const near = (a: Fix) => dist(a.ll, f.ll) <= a.acc + acc + F.OUT_M;
+      const near = (a: Fix) => distM(a.ll, f.ll) <= a.acc + acc + F.OUT_M;
       this.out = [...this.out.filter((o) => o.t < f.t && near(o)), f];
       const first = this.out[0];
       const agreed = this.out.length >= 3 || (this.out.length >= 2 && f.t - first.t >= F.AGREE_MS && first.acc <= F.AGREE_ACC && acc <= F.AGREE_ACC);
@@ -96,8 +91,8 @@ export class GpsFilter {
     // blended: as far towards the fix as how sure each is. Never surer than FLOOR of its accuracy, unless a precise fix
     // not long ago made it so (as sure as that one, less what you can have gone since)
     const w = (sp * sp) / (sp * sp + acc * acc);
-    const [de, dn] = en(this.p, f.ll);
-    const ll = move(this.p, w * de, w * dn);
+    const [de, dn] = localFrame(this.p).toXY(f.ll);
+    const ll = offset(this.p, w * de, w * dn);
     const a = this.anchor, anchored = a ? a.acc + (F.WANDER + F.SPEED_K * this.speed) * (f.t - a.t) / 1000 : Infinity;
     const s = Math.max(Math.sqrt(w) * acc, Math.min(F.FLOOR * acc, anchored), F.MIN_M);
     this.p = ll; this.s = s; this.t = f.t;
@@ -131,7 +126,7 @@ export function speedOf(r: readonly Fix[]): number | null {
   if (f.speed != null && Number.isFinite(f.speed) && f.speed >= 0) return f.speed;
   const T = (f.t - r[0].t) / 1000;
   if (n >= 4 && T >= 3) {
-    const t0 = r[0].t, ts = r.map((x) => (x.t - t0) / 1000), xy = r.map((x) => en(r[0].ll, x.ll));
+    const t0 = r[0].t, ts = r.map((x) => (x.t - t0) / 1000), frame = localFrame(r[0].ll), xy = r.map((x) => frame.toXY(x.ll));
     const mt = ts.reduce((a, b) => a + b, 0) / n, stt = ts.reduce((a, t) => a + (t - mt) ** 2, 0);
     const slope = (k: 0 | 1) => { const m = xy.reduce((a, p) => a + p[k], 0) / n; return ts.reduce((a, t, i) => a + (t - mt) * (xy[i][k] - m), 0) / stt; };
     const acc = r.reduce((a, x) => a + x.acc, 0) / n;
@@ -139,7 +134,7 @@ export function speedOf(r: readonly Fix[]): number | null {
   }
   if (n >= 2 && T >= 1) {
     const a = r[n - 2];
-    return Math.max(0, dist(a.ll, f.ll) - a.acc - f.acc) / ((f.t - a.t) / 1000);
+    return Math.max(0, distM(a.ll, f.ll) - a.acc - f.acc) / ((f.t - a.t) / 1000);
   }
   return null;
 }

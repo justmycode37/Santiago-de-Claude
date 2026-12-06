@@ -11,6 +11,8 @@
 // - Leaving a mouth, it goes down to DEPTH under that over RAMP (a city's tunnel or underground station, with both
 //   mouths at street level, lies DEPTH under the street), and it keeps COVER of ground over it (under a valley).
 
+import { distM } from './geo.ts';
+
 /** The steepest a tunnel climbs (4 %: the steepest Swiss main lines; metre-gauge ones are steeper, rarely in tunnels). */
 export const GRADE = 0.04;
 /** How far (m) a tunnel runs under its grade line, once RAMP from its mouths. */
@@ -74,11 +76,6 @@ export function tunnelSpot(pts: ArrayLike<LngLat>, cum: ArrayLike<number>, tunne
   return { pts, cum, from: Math.max(0, i0 - 1), to: Math.min(n - 1, i1 + 1), mouthA: i0 > 0, mouthB: i1 < n - 1, km };
 }
 
-/** Metres between two points (near enough for a tunnel's length). */
-export function metres(p: LngLat, q: LngLat): number {
-  const kx = 111320 * Math.cos(((p[1] + q[1]) / 2) * Math.PI / 180);
-  return Math.hypot((q[0] - p[0]) * kx, (q[1] - p[1]) * 110540);
-}
 
 /** A stretch of a way in a tunnel, in 3D: its points `coords` (from its mouth behind to its mouth ahead; `openStart`,
  *  `openEnd`: no mouth known there), with a point every `step` m between, each with its height (null where nothing is
@@ -89,7 +86,7 @@ export function tunnelLine(coords: LngLat[], openStart: boolean, openEnd: boolea
   let d = 0;
   coords.forEach((p, i) => {
     if (i) {
-      const q = coords[i - 1], len = metres(q, p), n = Math.floor(len / step);
+      const q = coords[i - 1], len = distM(q, p), n = Math.floor(len / step);
       for (let k = 1; k <= n; k++) {
         const t = (k * step) / len;
         if (t >= 1 - 1e-6) break;

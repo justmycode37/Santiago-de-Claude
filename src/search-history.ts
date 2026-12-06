@@ -5,6 +5,8 @@
 // docs/search-history.md has the rules.
 import { storedList } from './store.ts';
 
+import { distM } from './geo.ts';
+
 /** The little a place needs to be shown and opened again. */
 export interface HistoryPlace {
   title: string;
@@ -48,12 +50,11 @@ export const isOn = () => enabled() !== false;
 
 // ---- Places: the same place from two sources is one entry ----
 export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/\s+/g, ' ').trim();
-const metres = (a: readonly number[], b: readonly number[]) => Math.hypot((a[0] - b[0]) * 76000, (a[1] - b[1]) * 111000);
 /** The same place: the same engine id, or (when one of them has none) the same name within 150 m (an address: 30 m). */
 export function samePlace(a: { title: string; ll: readonly number[]; kanteId?: string; origin?: string },
   b: { title: string; ll: readonly number[]; kanteId?: string; origin?: string }) {
   if (a.kanteId && b.kanteId) return a.kanteId === b.kanteId;
-  return fold(a.title) === fold(b.title) && metres(a.ll, b.ll) < (a.origin === 'address' || b.origin === 'address' ? 30 : 150);
+  return fold(a.title) === fold(b.title) && distM(a.ll, b.ll) < (a.origin === 'address' || b.origin === 'address' ? 30 : 150);
 }
 const sameItem = (a: HistoryItem, b: HistoryItem) => a.k === 'p' ? b.k === 'p' && samePlace(a.p, b.p)
   : a.k === 'c' ? b.k === 'c' && a.key === b.key

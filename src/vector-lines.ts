@@ -5,6 +5,8 @@
 //
 // The format: https://github.com/mapbox/vector-tile-spec (protocol buffers). Only what lines need is read.
 
+import { tileLat, tileLng } from './geo.ts';
+
 /** A line of a tile: its class, whether it runs in a tunnel, whether it is one way (a road), its points [lon, lat]. */
 export interface TileLine { cls: string; tunnel: boolean; oneway: boolean; pts: LngLat[] }
 
@@ -84,9 +86,7 @@ export function tileLines(buf: Uint8Array, z: number, x: number, y: number, laye
     p.pos = end;
     if (name !== layer) continue;
     const kClass = keys.indexOf('class'), kBrunnel = keys.indexOf('brunnel'), kOneway = keys.indexOf('oneway');
-    const n = 2 ** z;
-    const lon = (px: number) => ((x + px / extent) / n) * 360 - 180;
-    const lat = (py: number) => { const t = Math.PI * (1 - (2 * (y + py / extent)) / n); return (Math.atan(Math.sinh(t)) * 180) / Math.PI; };
+    const lon = (px: number) => tileLng(x + px / extent, z), lat = (py: number) => tileLat(y + py / extent, z);
     for (const [s, e] of feats) {
       const fp = new Pbf(buf, s, e);
       let type = 0, cls = '', tunnel = false, oneway = false, gs = -1, ge = -1;
@@ -149,11 +149,4 @@ function clipSeg(a: [number, number], b: [number, number], e: number): [[number,
   }
   if (t1 - t0 <= 0) return null;
   return [[a[0] + dx * t0, a[1] + dy * t0], [a[0] + dx * t1, a[1] + dy * t1]];
-}
-
-/** The tile (x, y) at zoom z a point is in. */
-export function tileOf(p: LngLat, z: number): [number, number] {
-  const n = 2 ** z, s = Math.sin((p[1] * Math.PI) / 180);
-  const x = Math.floor(((p[0] + 180) / 360) * n), y = Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n);
-  return [Math.min(n - 1, Math.max(0, x)), Math.min(n - 1, Math.max(0, y))];
 }

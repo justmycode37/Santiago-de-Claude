@@ -12,7 +12,7 @@ import { askForCompass } from './heading.ts';
 import { h, kIcon, setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet, walkDirections } from './sheet-content.ts';
 import { fitCoords, fitJourney, goToStep, mapPadding } from './pill.ts';
-import { lengthKm } from './routing.ts';
+import { lengthKm } from '../geo.ts';
 import { journey, searchState, sheet, tracking } from './state.ts';
 import { shareRecord, sharedJourneyUrl, shortShareUrl, type SharedJourney } from '../shared-journey.ts';
 import { KANTE } from '../engine.ts';

@@ -75,7 +75,7 @@ const JS: { buildSteps(conn: object, destTitle: string): { type: string }[]; ste
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; userMarker: { at: LngLat | null } } = await load('location.ts');
 const TR: { trackJourney(): void; progressTime(): { t: number; gps: boolean } } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
-const R: { lengthKm(cs: LngLat[]): number } = await load('routing.ts');
+const R: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
 const S: { journey: { steps: { type: string }[]; conn: object | null; list: boolean }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number; arrivedAt: object | null };
   searchState: { tripStart: null } } = await load('state.ts');
 follow = () => TR.trackJourney();

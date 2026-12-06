@@ -1,6 +1,7 @@
 import type { KanteFloorChange, KanteWalkDir } from './engine.ts';
 import type { RoutedWalk } from './app/routing.ts';
 import { factsOf } from './app/journey-notes.ts';
+import { distKm, lengthKm } from './geo.ts';
 
 /** A walk as the app keeps a routed one (RoutedWalk), from the engine's walk. Its guessed ends (approxStart /
  *  approxEnd) are its approxTo / approxFrom, and `approx` when all of it is a guess (walkParts()). */
@@ -27,7 +28,7 @@ export function walkParts(leg: KanteWalk): KanteWalkParts {
   const floors = (leg.levels || []).slice(r0, r1 + 1).filter((l) => l != null);
   const climbs = floors.some((l) => floor(l) !== floor(floors[0]))
     || (leg.steps || []).some((s) => s.from >= r0 && s.to <= r1 && s.toLevel != null && floor(s.toLevel) !== floor(s.level));
-  const all = (to != null || from != null) && (r1 <= r0 || (!climbs && metres(coords.slice(r0, r1 + 1)) < 0.5));
+  const all = (to != null || from != null) && (r1 <= r0 || (!climbs && lengthKm(coords.slice(r0, r1 + 1)) * 1000 < 0.5));
   const dirs: KanteWalkDir[] = [];
   (leg.steps || []).forEach((s) => {
     if (s.kind === 'arrive') return; // the page ends the list with its own "Arrive at …"
@@ -43,10 +44,10 @@ export function walkParts(leg: KanteWalk): KanteWalkParts {
       d.from = floor(fromLevel); d.to = floor(toLevel);
       // The engine changes the reported floor halfway along a flight. Spread its rise over
       // the distance walked, including the intermediate vertices of a curved stair.
-      const flight = coords.slice(s.from, s.to + 1), total = metres(flight);
+      const flight = coords.slice(s.from, s.to + 1), total = lengthKm(flight) * 1000;
       let walked = 0;
       for (let k = 0; k < flight.length; k++) {
-        if (k) walked += metres([flight[k - 1], flight[k]]);
+        if (k) walked += distKm(flight[k - 1], flight[k]) * 1000;
         levels[s.from + k] = k === flight.length - 1 ? d.to : d.from + (total ? walked / total : 0) * (d.to - d.from);
       }
     }
@@ -62,7 +63,7 @@ export function walkParts(leg: KanteWalk): KanteWalkParts {
   const dist = (leg.kind === 'transfer' || leg.officialMinS != null) && pathS > leg.durationS + 150 ? null : leg.distanceM;
   // its guessed ends, said as a guess, each over its own points ("Walk about 30 m where no way is mapped", "Then
   // about 60 m …"); all of it guessed: that one line instead of the engine's directions
-  const about = (cs: LngLat[]) => `about ${Math.max(10, Math.round(metres(cs) / 10) * 10)} m where no way is mapped`;
+  const about = (cs: LngLat[]) => `about ${Math.max(10, Math.round(lengthKm(cs) * 100) * 10)} m where no way is mapped`;
   if (all) dirs.splice(0, dirs.length, { kind: 'depart', text: `Walk ${about(coords)}`, coords });
   else {
     if (to != null) {
@@ -89,15 +90,6 @@ export function walkParts(leg: KanteWalk): KanteWalkParts {
 function flatterText(f: { extraS: number; lessClimbM: number }) {
   const min = Math.round(f.extraS / 60);
   return `There is time for a flatter way: ${f.lessClimbM} m less uphill${min >= 1 ? `, ${min} min longer` : ''}`;
-}
-// Metres along a line (flat, fine over a walk)
-function metres(cs: LngLat[]) {
-  let m = 0;
-  for (let i = 1; i < cs.length; i++) {
-    const k = Math.cos(cs[i][1] * Math.PI / 180);
-    m += Math.hypot((cs[i][0] - cs[i - 1][0]) * k, cs[i][1] - cs[i - 1][1]) * 111320;
-  }
-  return m;
 }
 /** The engine's walk as routeWalk() keeps it; without a path (`approximate`), the straight line with its time, its
  *  metres and its written direction ("Walk about 390 m to …"). */

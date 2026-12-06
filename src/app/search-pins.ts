@@ -24,6 +24,7 @@ import { renderShortcuts, saveAs, settingRole, starButton } from './saved-places
 import { PlaceSearch, splitOpenNow, type PlaceBbox, type PlacePrediction } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
+import { distM } from '../geo.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -211,7 +212,7 @@ export async function showPlacesOnMap() {
 // Google's list (Pro fields: no hours, no photos) takes what the free sources know of the same places
 function withOwnDetails(google: SearchResult[], own: SearchResult[]): SearchResult[] {
   const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const near = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * 76000, (a[1] - b[1]) * 111000) < 150;
+  const near = (a: LngLat, b: LngLat) => distM(a, b) < 150;
   return google.map((g) => {
     const o = own.find((r) => fold(r.title) === fold(g.title) && near(r.lngLat, g.lngLat));
     return o ? { ...g, photo: g.photo || o.photo, photoIsLogo: g.photo ? false : o.photoIsLogo, info: o.info,

@@ -9,6 +9,7 @@ import { WALK_PACE } from '../walk-pace.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { startHeading } from './heading.ts';
 import { GpsFilter, type Fix } from '../gps-filter.ts';
+import { metresPerPixel } from '../geo.ts';
 
 /** A position as onPosition() (location.ts) takes it: the browser's GeolocationPosition, or the made-up one at
  *  the end of a path walked in the developer options (walk-pace.ts), which says `simulated`. */
@@ -63,7 +64,7 @@ export const inSwitzerland = ([lng, lat]: LngLat) =>
 // (the dot is where you are made out to be; the halo, where GPS says)
 function updateAccuracy() {
   if (!raw) return;
-  const mPerPx = 40075016.686 * Math.cos(raw.ll[1] * Math.PI / 180) / (512 * 2 ** map.getZoom());
+  const mPerPx = metresPerPixel(raw.ll[1], map.getZoom());
   const d = Math.min(2 * raw.acc / mPerPx, 4000);
   // No size animation while zooming: it would lay the page out again on every frame of a pinch
   accEl.style.transition = map.isZooming() ? 'none' : '';

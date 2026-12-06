@@ -6,7 +6,7 @@
 // The helpers are plain functions without the DOM, so tools can test them with Node (module.exports).
 
 // ---------------------------------------------------------------- KANTE_LIVE (src/live.ts): live data, pure helpers
-import { distKm } from './util.ts';
+import { cumKm, distKm, pointAtKm } from './geo.ts';
 import { tunnelSpot, type TunnelSpot } from './tunnel-depth.ts';
 
 /** A position moved on to another moment (KANTE_LIVE.advance). */
@@ -230,11 +230,7 @@ function hopLine(s: string, refine?: boolean): HopLine | null {
     const laid = cache === refinedLines ? refiner!(raw, s) : null;
     // not laid yet: the way as it is for now (not kept as laid; isLaid() says so)
     if (laid === 'pending') { layLeft = true; return hopLine(s, false); }
-    let cum = laid && laid.cum;
-    if (!cum) {
-      cum = [0];
-      for (let k = 1; k < raw.length; k++) cum.push(cum[k - 1] + distKm(raw[k - 1], raw[k]));
-    }
+    const cum = (laid && laid.cum) || cumKm(raw);
     if (cache.size > 3000) cache.clear(); // the vehicles of one window are far fewer (laid again, they come out the same)
     h = { pts: laid ? laid.pts : raw, cum, complete: laid ? laid.complete : true, version: linesVersion, tunnel: laid && laid.tunnel } as LaidLine;
     cache.set(s, h);
@@ -252,20 +248,9 @@ function isLaid(v: KanteVehicleHop): boolean {
   };
   return ok(v.hopPath) && ok(v.onward && v.onward.hopPath) && ok(v.behind && v.behind.hopPath);
 }
-/** The segment of line h that km `goal` is on: k with cum[k - 1] ≤ goal ≤ cum[k] (a binary search). */
-function segAt(h: HopLine, goal: number): number {
-  let lo = 1, hi = h.cum.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (h.cum[mid] < goal) lo = mid + 1; else hi = mid;
-  }
-  return lo;
-}
 /** The point a share f (0…1) of the way along a line. */
 function alongLine(h: HopLine, f: number): LngLat {
-  const goal = clamp01(f) * h.cum[h.cum.length - 1], k = segAt(h, goal);
-  const a = h.pts[k - 1], b = h.pts[k], l = h.cum[k] - h.cum[k - 1], t = l > 0 ? clamp01((goal - h.cum[k - 1]) / l) : 0;
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  return pointAtKm(h.pts, h.cum, clamp01(f) * h.cum[h.cum.length - 1]);
 }
 
 // Where a vehicle of /api/vehicles is at tNow (unix s): from its `frac` at the response's time `t` (copied onto
@@ -331,7 +316,7 @@ function pointOn(h: HopLine, km: number): LngLat {
     const n = h.pts.length, [p, q] = [h.pts[n - 2], h.pts[n - 1]], l = distKm(p, q) || 1e-9;
     return [q[0] + (q[0] - p[0]) * ((km - t) / l), q[1] + (q[1] - p[1]) * ((km - t) / l)];
   }
-  return alongLine(h, km / t);
+  return pointAtKm(h.pts, h.cum, km);
 }
 /** The first index from 1 on whose km is past x (a binary search: a line's km only grow). */
 function after(cum: number[], x: number) {
@@ -412,9 +397,7 @@ function joinMarks(h: HopLine | null, from?: LngLat | null, to?: LngLat | null) 
   const pts = h.pts.slice();
   if (from && distKm(from, pts[0]) <= .005) pts[0] = from;
   if (to && distKm(to, pts.at(-1)!) <= .005) pts[pts.length - 1] = to;
-  const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + distKm(pts[i - 1], pts[i]));
-  const joined = { pts, cum };
+  const joined = { pts, cum: cumKm(pts) };
   variants.set(key, joined); joinedRails.set(h, variants);
   return joined;
 }
@@ -469,14 +452,8 @@ const staleTunnels = new Set<string>(); // told without all the tiles they cross
 function setTunneler(f: Tunneler | null) { tunneler = f; railTunnelLines.clear(); staleTunnels.clear(); }
 /** The points km `cum` along a way (the tunnel flags of a way on rails are for samples along it, not its points). */
 function pointsAt(raw: LngLat[], cum: ArrayLike<number>): LngLat[] {
-  const out: LngLat[] = [];
-  let k = 1, at = 0;
-  for (let i = 0; i < cum.length; i++) {
-    while (k < raw.length - 1 && at + distKm(raw[k - 1], raw[k]) < cum[i]) { at += distKm(raw[k - 1], raw[k]); k++; }
-    const a = raw[k - 1], b = raw[k] ?? a, len = distKm(a, b), t = len > 0 ? Math.min(1, Math.max(0, (cum[i] - at) / len)) : 0;
-    out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-  }
-  return out;
+  const along = cumKm(raw);
+  return Array.from(cum, (km) => pointAtKm(raw, along, km));
 }
 function tunnelsOf(path: string, road: boolean): WayTunnels | null {
   if (road) { const h = refinedLines.get(path); return h && h.tunnel ? { cum: h.cum, tunnel: h.tunnel, pts: h.pts } : null; }
@@ -697,5 +674,5 @@ export const KANTE_LIVE = {
   /** The largest box the engine answers /api/vehicles for (its diagonal, km). */
   MAX_BBOX_KM, liveInfoOf, isLive, liveArr, liveDep, depMeasured, nextCall, advance, rideKm, liveText,
   /** Seconds until it leaves, seconds of walking left. */
-  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, bodyDepths, isLaid, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam, distKm,
+  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, bodyDepths, isLaid, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam,
 };
