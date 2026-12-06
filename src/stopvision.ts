@@ -20,6 +20,7 @@ import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
 import { swissHm } from './swiss-time.ts';
+import { compassNow, onCompass, type CompassNow } from './compass.ts';
 
 // ---- what the page gives Scan (src/extensions/ar/index.ts) ----
 
@@ -260,8 +261,6 @@ interface OcrShot { image: Blob | HTMLCanvasElement; r: Region; scale: number }
 interface FrameSize { videoWidth?: number; videoHeight?: number; naturalWidth?: number; naturalHeight?: number }
 type Frame = (HTMLVideoElement | HTMLImageElement) & FrameSize;
 interface Region { x: number; y: number; w: number; h: number }
-// iOS Safari's compass, next to the standard event
-interface CompassEvent extends DeviceOrientationEvent { webkitCompassHeading?: number; webkitCompassAccuracy?: number }
 type Canvas2DNoFilter = Omit<CanvasRenderingContext2D, 'filter'>; // browsers without canvas filters
 interface ServedLine { edge: number | null; line: string | null; to: string | null }
 interface ScanPca { k: number; mean: Float32Array; w: Int8Array; scale: Float32Array }
@@ -540,34 +539,14 @@ function setStatus(title: string, detail: string) {
 }
 
 // ---------------------------------------------------------------- compass
-// Where the back camera points, from the device orientation (W3C: R = Rz(α)·Rx(β)·Ry(γ); camera = −z axis).
-function onOrientation(e: CompassEvent) {
-  let h: number | null = null, acc = 25;
-  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
-    // iOS: compass heading of the device, corrected for how the screen is turned
-    const turn = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-    h = (e.webkitCompassHeading + turn + 360) % 360;
-    acc = e.webkitCompassAccuracy! > 0 ? Math.max(10, e.webkitCompassAccuracy!) : 30;
-    if (e.beta != null && Math.abs(e.beta) < 25) acc = 60; // lying flat: the camera looks at the ground
-  } else if (e.absolute && e.alpha != null) {
-    const a = e.alpha * toRad, b = e.beta! * toRad, g = (e.gamma || 0) * toRad;
-    const east = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g));
-    const north = -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g));
-    const up = -Math.cos(b) * Math.cos(g);
-    if (Math.hypot(east, north) < 0.35 || up < -0.85) return; // pointing at the ground or the sky
-    h = (Math.atan2(east, north) / toRad + 360) % 360;
-    acc = 25;
-  }
-  if (h == null) return;
-  // smooth over the jitter of the magnetometer (circular average)
-  if (heading == null || Date.now() - headingAt > 2000) heading = h;
-  else {
-    const d = ((h - heading + 540) % 360) - 180;
-    heading = (heading + d * 0.25 + 360) % 360;
-  }
-  headingAcc = acc;
-  headingAt = Date.now();
+// Where the back camera points: the page's compass (src/compass.ts: true north, smoothed), while Scan is open.
+function onCompassReading(c: CompassNow | null) {
+  if (!c) return; // gone: what was read last goes stale (headingOk())
+  heading = c.deg;
+  headingAcc = c.spread;
+  headingAt = c.at;
 }
+let stopCompass: (() => void) | null = null;
 const headingOk = () => heading != null && Date.now() - headingAt < 3000;
 
 // Horizontal field of view of what is on screen (≈ 75° diagonal phone camera, cropped by object-fit: cover)
@@ -1901,8 +1880,9 @@ async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStre
   evidence.clear();
   findCandidates();
   renderStatus();
-  window.addEventListener('deviceorientationabsolute', onOrientation);
-  window.addEventListener('deviceorientation', onOrientation);
+  if (stopCompass) stopCompass();
+  stopCompass = onCompass(onCompassReading);
+  onCompassReading(compassNow());
   if (orientationPromise) orientationPromise.catch(() => {});
   camState = 'starting';
   loop(mine);
@@ -1927,8 +1907,8 @@ function closeScan() {
   camWatch = null;
   stopStream(stream);
   stream = null;
-  window.removeEventListener('deviceorientationabsolute', onOrientation);
-  window.removeEventListener('deviceorientation', onOrientation);
+  if (stopCompass) stopCompass();
+  stopCompass = null;
   document.removeEventListener('keydown', onKey);
   if (stillImage) URL.revokeObjectURL(stillImage);
   stillImage = null;

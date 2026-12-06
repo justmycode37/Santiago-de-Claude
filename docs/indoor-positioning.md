@@ -29,7 +29,7 @@ Evidence, all optional, each weighed for what it is worth:
 
 | Evidence | From | What it says | Caveats |
 | --- | --- | --- | --- |
-| Steps + heading | `DeviceMotionEvent` (step peaks, Weinberg length), gyro-carried heading pulled slowly to the compass | how far and which way you walked; particles follow the graph | phone in a pocket: no heading (then the graph alone); steel and trains bend the compass (the gyro carries it through) |
+| Steps + heading | `DeviceMotionEvent` (step peaks, Weinberg length), gyro-carried heading pulled slowly to the compass (the page's, `src/compass.ts`: true north, only a reading relative to north) | how far and which way you walked; particles follow the graph | phone in a pocket: no heading (then the graph alone); steel and trains bend the compass (the gyro carries it through) |
 | Time | — | escalators carry you without steps (0.5 m/s), lifts move you while you stand | — |
 | GPS | the app's fix | where, roughly; **and** that you are probably outdoors or at street level (it needs sky) | indoors 20–50 m and biased; none underground |
 | Barometer | **native wrapper only** (Capacitor plugin) or `INDOORLOC.pushPressure(hPa)` | relative height: a floor is 3–9 m ≈ 0.35–1 hPa | no browser exposes it; train piston surges, doors and ventilation (held and re-anchored, readings tempered) |

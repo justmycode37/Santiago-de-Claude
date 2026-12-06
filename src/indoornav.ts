@@ -19,6 +19,7 @@ import { isRailLayout } from './station-layout.ts';
 import { Station3D, type Station3DEventMap, type Station3DUser } from './station3d.ts';
 import { INDOORLOC, type IndoorEstimate, type IndoorFilter, type IndoorModel, type IndoorRecorder, type IndoorSensorState, type IndoorSensors } from './indoorloc.ts';
 import { SIGNLOC, type SignLocMatch } from './signloc.ts';
+import { sensorNeedsAsking } from './compass.ts';
 import type { StationRouteResult } from './station-route.ts';
 
 /** `INDOORNAV.state()`. */
@@ -61,8 +62,6 @@ const recentSigns = new Map<string, number>();
 const PENDING_SIGN_MS = 120e3; // a sign read before a station is open still counts when it opens within this time
 let pendingSigns: { text: string; at: number }[] = [];          // [{ text, at }] (at: Date.now() of the reading)
 
-/** The motion and orientation events' constructors: on iOS, access must be asked for. */
-type AskPermission = (typeof DeviceMotionEvent | typeof DeviceOrientationEvent) & { requestPermission?: () => Promise<string> };
 /** hook(), which remembers that it has run. */
 type Hook = { (): void; done?: boolean };
 
@@ -146,8 +145,7 @@ async function opened(info: Station3DEventMap['open']) {
   pendingSigns = [];
   for (const p of keep) sign(p.text);
   // no permission to ask (Android, desktop): start the sensors now; iOS asks on the first tap in the view
-  const D: AskPermission = window.DeviceMotionEvent, O: AskPermission = window.DeviceOrientationEvent;
-  if (!(D && typeof D.requestPermission === 'function') && !(O && typeof O.requestPermission === 'function')) startSensors();
+  if (!sensorNeedsAsking('motion') && !sensorNeedsAsking('orientation')) startSensors();
 }
 
 function closed() {
