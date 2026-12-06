@@ -21,8 +21,8 @@ The videos themselves are not stored here. Rebuilding the OCR (Python 3.12+, `on
 Hugging Face repos, YOLOE-11s-seg from the Ultralytics v8.3.0 release):
 
 ```sh
-mkdir -p frames/<video-id>
-ffmpeg -i video.mp4 -vf fps=1 -q:v 3 frames/<video-id>/%05d.jpg
+id=bern-video-1                                  # one folder of frames per video
+mkdir -p frames/$id && ffmpeg -i video.mp4 -vf fps=1 -q:v 3 frames/$id/%05d.jpg
 python -I tools/display-bench/ocr_frames.py --models MODELS --images frames --recursive --min-height 0.22 --skip-scene --out ocr.json
 python -I tools/display-bench/make_events.py ocr.json --frames frames --out label     # events.json + labelling sheets
 ```
