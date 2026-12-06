@@ -2,6 +2,7 @@
 import { dayLabel } from './journey-steps.ts';
 import { startJourney } from './pill.ts';
 import { journey } from './state.ts';
+import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 
@@ -41,12 +42,16 @@ function openTimeSheet(mode: TimeMode) {
   tSheet.classList.add('open');
   tDim.classList.add('open');
   tSheet.setAttribute('aria-hidden', 'false');
+  timeLayer.open();
 }
 export function closeTimeSheet() {
+  timeLayer.closed();
   tSheet.classList.remove('open');
   tDim.classList.remove('open');
   tSheet.setAttribute('aria-hidden', 'true');
 }
+// A layer of the Back stack (src/layers.ts), of the journey's (it ends with it)
+const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet });
 
 // The mode the time sheet was last used with, remembered on this device: the chip opens on it while the trip leaves
 // now. Only the choice, never a date or time, which would be out of date. (Its own key, not the settings': writing

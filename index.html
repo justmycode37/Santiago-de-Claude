@@ -1820,6 +1820,9 @@
       0%   { transform: scale(.4); opacity: 1; }
       100% { transform: scale(1.4); opacity: 0; }
     }
+    /* Back with the browser's own picture of the page before (Android's back gesture, src/layers.ts): what closes
+       goes at once, without sliding away a second time */
+    .ua-back *, .ua-back *::before, .ua-back *::after { transition: none !important; animation: none !important; }
   </style>
 </head>
 <body>

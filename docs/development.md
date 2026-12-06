@@ -20,6 +20,8 @@ npm run build   # dist/ once, without the dev server
 flag. A path walked on the map keeps you at its end until its panel is closed; "Reset all settings" also removes
 the dummy trips.
 
+Back, the address and reloads (every layer over the map has a history entry of its own) are in [back.md](back.md).
+
 Developer mode also runs the app at another time ("Test: another time"): a Swiss date and time, from which the
 clock runs on in that tab. `?clock=2026-11-23T08:00` in the address does the same, `?clock=off` ends it, and so
 does the chip at the bottom of the map that shows it is on. See "Time" below.

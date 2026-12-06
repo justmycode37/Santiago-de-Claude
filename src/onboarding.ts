@@ -5,6 +5,7 @@
 // Nothing is kept here: every answer goes straight into settings.ts (SETTINGS).
 import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
+import { LAYERS } from './layers.ts';
 import { STYLES, STYLE_URL, makeDarkStyle } from './map-style.ts';
 /** The access needs asked for: switches of the settings page. */
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
@@ -369,16 +370,9 @@ function makeTrip(host: HTMLElement, clock: Clock): Trip {
   };
 }
 
-// history.back() for the entry of a demo that has ended arrives later, as a 'popstate'. Until it has, `leaving`
-// holds back the entry of a new demo.
-let leaving: Promise<void> | null = null;
-function leaveEntry() {
-  leaving = new Promise<void>((done) => {
-    const gone = () => { window.removeEventListener('popstate', gone); leaving = null; done(); };
-    window.addEventListener('popstate', gone);
-    try { history.back(); } catch (e) { gone(); }
-  });
-}
+// While it runs the demo is a layer of the Back stack (src/layers.ts): the back gesture leads on, as the button does
+let ending: (() => void) | null = null;
+const demoLayer = LAYERS.kind('intro-demo', { close: () => { if (ending) ending(); } });
 
 // Starts the demo inside `host`. `onState` hears the act that begins (1, 2, 3), 'arrived' (the journey is at its
 // end; the last picture stays) and 'error' (the map could not be shown). `over` resolves once it has gone:
@@ -418,21 +412,8 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
   hold.addEventListener('keyup', key);
   for (const n of ['pointerup', 'pointercancel', 'blur'] as const) window.addEventListener(n, up);
 
-  // ----- the back gesture leads on, as the button does: the demo has an entry in the history while it runs -----
-  // (added once the entry of an earlier demo has gone: its 'popstate' must not end this one)
-  let pushed = false;
-  const onPop = () => { if (pushed) { pushed = false; finish(); } };
-  (leaving || Promise.resolve()).then(() => {
-    if (ended) return;
-    try {
-      // without ?intro: going forward to this entry after the introduction must not bring it back
-      const u = new URL(location.href);
-      u.searchParams.delete('intro');
-      history.pushState({ onboardingDemo: true }, '', u);
-      pushed = true;
-      window.addEventListener('popstate', onPop);
-    } catch (e) {}
-  });
+  // ----- the back gesture leads on, as the button does -----
+  demoLayer.open();
 
   const finish = () => {
     if (ended) return;
@@ -442,8 +423,8 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
     host.removeEventListener('pointerdown', down);
     host.removeEventListener('contextmenu', noMenu);
     for (const n of ['pointerup', 'pointercancel', 'blur'] as const) window.removeEventListener(n, up);
-    window.removeEventListener('popstate', onPop);
-    if (pushed) { pushed = false; leaveEntry(); }
+    if (ending === finish) ending = null;
+    demoLayer.closed();
     host.classList.remove('ob-fasting');
     hold.remove();
     trip.destroy();
@@ -506,6 +487,7 @@ function startDemo(host: HTMLElement, onState: (state: DemoState, act: Act) => v
     if (act === 3) arrive();
     return true;
   };
+  ending = finish;
   return { over, close: finish, next };
 }
 

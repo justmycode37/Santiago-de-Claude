@@ -14,6 +14,7 @@ import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
 import { setTheme } from './theme.ts';
+import { LAYERS } from './layers.ts';
 
 /** A transport type the traveller can switch off in Settings. */
 export type TransportMode = 'train' | 'tram' | 'bus' | 'ship' | 'cableway';
@@ -261,7 +262,6 @@ const themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-colo
 const changeListeners: SettingsChangeListener[] = [];
 const closeListeners: ((journeyChanged: boolean) => void)[] = [];
 let isOpen = false;
-let pushed = false;
 let scrollTo = ''; // id of the heading to open the page at
 let journeyBefore = '';
 let madeInert: HTMLElement[] = [];
@@ -509,12 +509,20 @@ function hide() {
   closeListeners.forEach((fn) => fn(journeyChanged));
 }
 
-// #settings, or one of its own pages (#settings/language)
-const onSettings = () => location.hash === '#settings' || location.hash.startsWith('#settings/');
-
-function sync() {
-  const want = onSettings();
-  if (want !== isOpen) (want ? show : hide)();
+// A layer of the Back stack (src/layers.ts) at #settings; its own pages are layers above it: the language list
+// (translate.ts) at #settings/language, Add-ons (extensions/addons-page.ts) at #settings/addons. An address with
+// one of them opens it.
+const settingsLayer = LAYERS.kind('settings', { close: () => { if (isOpen) hide(); }, reopen: () => { if (!isOpen) show(); return true; } });
+const languageLayer = LAYERS.kind('language', {
+  close: () => window.APP_LANG?.picker.hide(),
+  reopen: () => { if (!isOpen || !window.APP_LANG) return false; window.APP_LANG.picker.show(); return true; },
+});
+const SUBPAGES: Record<string, string> = { '#settings/language': 'language', '#settings/addons': 'addons' };
+LAYERS.readAddress(20, (url) => (url.hash === '#settings' || url.hash.startsWith('#settings/')
+  ? [{ k: 'settings', part: { h: 'settings' } }, ...(SUBPAGES[url.hash] ? [{ k: SUBPAGES[url.hash], part: { h: url.hash.slice(1) } }] : [])] : []));
+if (window.APP_LANG) {
+  window.APP_LANG.picker.onOpen = () => languageLayer.open({ h: 'settings/language' });
+  window.APP_LANG.picker.onClose = () => languageLayer.closed();
 }
 
 function reveal() {
@@ -526,28 +534,17 @@ function reveal() {
 // anchor: id of a heading on the page to open it at (optional); sub: one of its own pages ('addons', 'language')
 function open(anchor?: string, sub?: string) {
   scrollTo = anchor || '';
-  if (sub) {
-    if (location.hash === '#settings/' + sub) return;
-    if (!onSettings()) pushed = true; // (from the map: the back gesture closes both)
-    location.hash = 'settings/' + sub;
-    return;
+  if (isOpen) reveal();
+  else {
+    show();
+    settingsLayer.open({ h: 'settings' });
   }
-  if (isOpen) return reveal();
-  if (onSettings()) return sync();
-  pushed = true;
-  location.hash = 'settings';
+  if (sub) LAYERS.openAddress('#settings/' + sub); // (above it: Back goes to Settings, then to the map)
 }
 
 function close() {
-  if (pushed) { pushed = false; history.back(); return; }
-  history.replaceState(null, '', location.pathname + location.search);
-  sync();
+  settingsLayer.close();
 }
-
-window.addEventListener('hashchange', () => {
-  if (!onSettings()) pushed = false;
-  sync();
-});
 // Keep consent in sync when another tab pauses tracking or clears settings.
 window.addEventListener('storage', (event) => {
   if (event.storageArea !== localStorage) return;
@@ -612,4 +609,3 @@ SLOTS.onChange(['settings.parts', 'map.overlays'], mountParts);
 // the trips or the profile changed (the fare suggestions set Half Fare too): the Half Fare switch and Clear follow
 window.addEventListener('pricing-history-change', renderPricing);
 render();
-sync(); // a #settings link opens straight on the page

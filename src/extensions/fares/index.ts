@@ -130,12 +130,15 @@ export function activate(ctx: ExtensionContext): void {
     changed();
   });
 
+  // The window is a layer of the Back stack (src/layers.ts): Back closes it, as its button does
+  const layer = ctx.layer('fares', { close: () => document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close() });
   const openSuggestions = async (trigger: HTMLElement) => {
     if (!SETTINGS.prefs().fareTracking) return;
     try {
       const { openSuggestions: open } = await load(import.meta.url, () => import('./pricing-panel.ts'));
       if (ctx.signal.aborted || !SETTINGS.prefs().fareTracking || !trigger.isConnected) return;
-      open({ history: PRICING_HISTORY, trigger, onChange: () => { renderRows(); changed(); } });
+      open({ history: PRICING_HISTORY, trigger, onChange: () => { renderRows(); changed(); }, onClosed: () => layer.closed() });
+      layer.open();
     } catch (e) {
       showToast(reloadNote(e, 'to see the fare suggestions') || 'Fare suggestions could not load. Please try again.');
     }

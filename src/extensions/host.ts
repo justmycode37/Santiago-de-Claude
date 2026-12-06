@@ -13,6 +13,7 @@
 import { SLOTS } from './slots.ts';
 import type { ExtensionContext, ExtensionManifest, ExtensionModule } from './api.ts';
 import type { KANTE } from '../engine.ts';
+import type { LAYERS } from '../layers.ts';
 
 export type ExtensionStatus = 'available' | 'downloading' | 'starting' | 'on' | 'off' | 'unsupported' | 'waiting' | 'blocked' | 'failed';
 /** An add-on as the Add-ons page shows it. */
@@ -42,6 +43,8 @@ export interface HostDeps {
   downloadAssets: (m: ExtensionManifest) => Promise<void>;
   /** Runs its scripts and links its styles before activate(); returns what unlinks the styles. */
   attachAssets: (m: ExtensionManifest, signal: AbortSignal) => Promise<() => void>;
+  /** The layers over the map (src/layers.ts), for ctx.layer() and ctx.readAddress(). */
+  layers: Pick<typeof LAYERS, 'kind' | 'drop' | 'readAddress'>;
 }
 
 /** Saved under this key: { v: 1, on: { [id]: true | false } } (installed add-ons; true = switched on). */
@@ -118,6 +121,12 @@ export function createHost(deps: HostDeps) {
       kante: deps.kante,
       contribute: (slot, item) => { if (!abort.signal.aborted) keep(SLOTS.add(slot, item)); },
       onDispose: keep,
+      layer: (kind, spec) => {
+        const l = deps.layers.kind(kind, spec);
+        keep(() => deps.layers.drop(kind));
+        return l;
+      },
+      readAddress: (rank, read) => { if (!abort.signal.aborted) keep(deps.layers.readAddress(rank, read)); },
       listen: (target, type, fn, options) => {
         if (abort.signal.aborted) return;
         target.addEventListener(type, fn, options);

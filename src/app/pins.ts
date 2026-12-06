@@ -17,24 +17,28 @@ import { setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet } from './sheet-content.ts';
 import { journey, searchState } from './state.ts';
 import { PlaceSearch } from '../places.ts';
+import { LAYERS, popupLayer } from '../layers.ts';
 const PIN_WORD = { from: 'start', to: 'destination' };
 const pinHint = document.getElementById('pinHint')!;
 let armedPin: TripField | null = null; // the pin that the next tap on the map places
 // …or, instead, what the next tap on the map is for: a spot for Home or Work (saved-places-ui.ts)
 let mapPick: ((lngLat: LngLat) => void) | null = null;
+// (waiting for that tap is a layer of the Back stack, src/layers.ts: Back cancels it, as the hint's ✕ does)
+const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });
 export function armPin(f: TripField | null) {
   armedPin = f;
   mapPick = null;
   for (const k of FIELDS) toks[k].classList.toggle('armed', k === f);
   document.body.classList.toggle('pin-armed', !!f);
   pinHint.hidden = !f;
-  if (!f) return;
+  if (!f) { pickLayer.closed(); return; }
   document.getElementById('pinHintText')!.textContent = `Tap the map to set the ${PIN_WORD[f]}`;
   closeSearch();
   setMenu(false);
   pinMenu.remove();
   if (f === 'from') setPlanOpen(true);
   if (document.body.classList.contains('journey-mode') && sheetDetent !== 'low') setDetent('low'); // as much map to tap on as there is
+  pickLayer.open();
 }
 
 /** The next tap on the map calls `fn` with its point (in Switzerland), with `text` in the hint, which can cancel it. */
@@ -45,6 +49,7 @@ export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
   pinHint.hidden = false;
   document.getElementById('pinHintText')!.textContent = text;
   pinMenu.remove();
+  pickLayer.open();
 }
 
 // → false when the pin cannot go there
@@ -140,6 +145,7 @@ function endPinDrag(f: TripField, d: PinDrag, cancelled: boolean) {
 
 // Long press / right click on the map: "From here" · "To here"
 export const pinMenu = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop pin-menu', maxWidth: 'none', offset: 10 });
+popupLayer(pinMenu, 'pin-menu'); // Back closes it (src/layers.ts)
 let pinMenuAt = 0;     // when it last opened (Android sends both a long press and a context menu)
 let pinMenuQuiet = 0;  // until then, a click on the map is the end of the long press, not a tap to close it
 function openPinMenu(lngLat: LngLat) {

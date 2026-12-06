@@ -16,9 +16,12 @@ import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
-import { journey, searchState, type JourneyDest } from './state.ts';
+import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import { PlaceSearch } from '../places.ts';
 import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
+import { LAYERS } from '../layers.ts';
+import { followLayer } from './journey-nav.ts';
+import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
 import { distKm } from '../util.ts';
 import { keepScreenOn } from './wake-lock.ts';
@@ -29,6 +32,9 @@ export function setField(f: TripField, text: string) {
 }
 export function blurSearch() { for (const f of FIELDS) inputs[f].blur(); }
 export function closeSearch() { list.classList.remove('open'); blurSearch(); }
+// Typing in either field is a layer (src/layers.ts): Back closes the keyboard (Android's own first Back) and then the
+// search. It stays open when the journey under it ends because its destination is being typed anew.
+const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
 
 // The card: one pill while you are only looking around; the start row shows once a trip is being planned
 const tripBtn = document.getElementById('tripBtn')!;
@@ -42,6 +48,7 @@ export function setPlanOpen(on: boolean) {
 // Under way (after Start): the card folds into the progress pill. Changing either end brings it back.
 export function setFollowing(on: boolean) {
   if (on === document.body.classList.contains('following')) return;
+  if (!on) followLayer.closed(); // Back: the card again (journey-nav.ts)
   document.body.classList.toggle('following', on);
   keepScreenOn(on); // the screen stays on while you follow the journey
   if (on) closeSearch();
@@ -79,14 +86,18 @@ function refuseSame(f: TripField) {
 }
 
 // A destination has been chosen (a result, a place on the map, an event, a dropped pin): plan the trip there.
-// quiet: the camera stays where it is until the trip is found (you have just put the pin there yourself).
+// quiet: the camera stays where it is until the trip is found (you have just put the pin there yourself)
+// again: the trip of a history entry planned again (a reload: journey-nav.ts), at its time, from where it was planned,
+// and `shared` (restore) the journey that was open in it
 // false: not taken (it is where the trip starts).
-export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney): boolean {
+export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney,
+  again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }): boolean {
   if (sameEnds(r, searchState.tripStart)) { refuseSame('to'); return false; }
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
-  if (shared) journey.query = sharedQuery(shared);
+  if (again) journey.query = again.query;
+  else if (shared) journey.query = sharedQuery(shared);
   else if (first) journey.query = { mode: 'dep', date: '', time: '' };
   clearPlacePins();
   journey.dest = r;
@@ -95,7 +106,7 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   destMarker.setLngLat(r.lngLat).addTo(map);
   setPlanOpen(true);
   setFollowing(false);
-  startJourney(r, !first || !!quiet, undefined, shared);
+  startJourney(r, !!again || !first || !!quiet, again && again.origin, shared, again && again.restore);
   return true;
 }
 // Where the trip starts: a place, a dropped pin, or null for where you are. false: not taken (it is the destination).
@@ -179,6 +190,7 @@ export function start() {
       searchState.debounce = setTimeout(() => search(text), PlaceSearch && PlaceSearch.source === 'google' ? 350 : 200);
     });
     input.addEventListener('focus', () => {
+      searchLayer.open();
       searchState.field = f;
       document.body.classList.add('searching');
       setMenu(false);
@@ -195,6 +207,9 @@ export function start() {
       else list.classList.remove('open');
     });
     input.addEventListener('blur', () => {
+      // (the window losing focus to another app blurs the field too: the search is still open when you come back)
+      if (document.hasFocus()) searchLayer.closed();
+      else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) searchLayer.closed(); }, { once: true });
       list.classList.remove('open');
       document.body.classList.remove('searching');
       endSetting(); // setting Home or Work lasts while the box has the focus

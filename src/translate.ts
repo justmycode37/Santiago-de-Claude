@@ -330,7 +330,6 @@ const allHead = document.getElementById('langAllHead')!;
 const allGroup = document.getElementById('langAll')!;
 const none = document.getElementById('langNone')!;
 const status = document.getElementById('langStatus')!;
-const HASH = '#settings/language';
 
 // The browser's name for language `code` in language `inCode`, or null when it doesn't know it
 const namers = new Map<string, Intl.DisplayNames | null>();
@@ -426,7 +425,6 @@ function filter() {
 }
 
 let pickerOpen = false;
-let pushed = false;
 let closeTimer = 0;
 function showPicker() {
   pickerOpen = true;
@@ -447,19 +445,23 @@ function hidePicker() {
   main.inert = false;
   if (page.classList.contains('open')) row.focus({ preventScroll: true });
 }
-function syncPicker() {
-  const want = location.hash === HASH;
-  if (want !== pickerOpen) (want ? showPicker : hidePicker)();
-}
+// The list is a layer of the app's Back stack at #settings/language (src/settings.ts sets onOpen and onClose once the
+// app has loaded: Back closes it, and the address opens it)
+const pickerLayer = {
+  show: () => { if (!pickerOpen) showPicker(); },
+  hide: () => { if (pickerOpen) hidePicker(); },
+  onOpen: null as (() => void) | null,
+  onClose: null as (() => void) | null,
+};
 function openPicker() {
-  if (location.hash === HASH) return syncPicker();
-  pushed = true;
-  location.hash = HASH.slice(1);
+  if (pickerOpen) return;
+  showPicker();
+  if (pickerLayer.onOpen) pickerLayer.onOpen();
 }
 function closePicker() {
-  if (pushed) { pushed = false; history.back(); return; }
-  history.replaceState(null, '', location.pathname + location.search + '#settings');
-  syncPicker();
+  if (!pickerOpen) return;
+  hidePicker();
+  if (pickerLayer.onClose) pickerLayer.onClose();
 }
 
 function choose(code: string) {
@@ -482,12 +484,10 @@ picker.addEventListener('keydown', (e) => {
   e.stopPropagation(); // not the settings page's Escape
   closePicker();
 });
-window.addEventListener('hashchange', () => {
-  if (location.hash !== HASH) pushed = false;
-  syncPicker();
-});
 
 const appLang = {
+  /** The list of languages in Settings, for the Back stack (src/settings.ts). */
+  picker: pickerLayer,
   /** The app's language as Google Translate names it: 'en', 'de', 'zh-CN', 'iw', … */
   get code(): string { return lang; },
   /** The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
@@ -506,4 +506,3 @@ export {}; // (a module for TypeScript, for the declaration above; the build mak
 
 showValue();
 if (lang !== 'en') apply();
-syncPicker(); // a #settings/language link opens straight on the list

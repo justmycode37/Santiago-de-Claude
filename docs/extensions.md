@@ -47,6 +47,9 @@ src/extensions/
   stay in the app's settings (`app-settings`) or under `ext:<id>:<key>` (`ctx.storage`), and stay when it is removed.
 - **Links**: a manifest's `links` (`'#event/'`) are page addresses it answers; while it is not on, opening one says
   which add-on it needs and opens Settings › Add-ons.
+- **Back**: whatever an add-on opens over the map is a layer of the page's one Back stack: `ctx.layer(kind, spec)`
+  gives it a history entry and closes it on Back, and `ctx.readAddress(rank, read)` opens it from its link and after
+  a reload. Both go away when the add-on is switched off ([back.md](back.md)).
 
 ## The Kante engine
 

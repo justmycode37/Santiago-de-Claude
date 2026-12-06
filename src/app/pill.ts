@@ -30,6 +30,7 @@ import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
+import { journeyShown, planOpened, restored, stepLayer } from './journey-nav.ts';
 import { CLOCK, nowMs } from '../now.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
@@ -574,6 +575,7 @@ export function renderJourney(conn: Journey, destTitle: string) {
   updateNowMarker();
   refreshRouteHighlight();
   if (!followCamOn() && !vehicleFollowing()) fitJourney(); // the whole journey first; a step picked in the sheet (or reached by GPS) zooms in on it
+  journeyShown(); // (Back: the step picked before is gone; the history entries name this journey: journey-nav.ts)
 }
 
 // Show one step of the trip on the map (the rest dims); auto: moved there by GPS, not by you; keepCamera: the map is
@@ -584,6 +586,7 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   if (!auto && !keepCamera) stopFollowing(); // you picked another step: the map shows it, not the vehicle
   journey.step = Math.min(journey.steps.length - 1, Math.max(0, i));
   journey.overview = false;
+  if (!auto) stepLayer.open(); // Back: the whole journey again
   sheet.focus = null;
   refreshRouteHighlight();
   if (!followCamOn() && !keepCamera && !vehicleFollowing()) fitStep(journey.step); // (the follow camera shows where you are on it)
@@ -619,13 +622,15 @@ export function fitStep(i: number) {
 }
 
 // origin: where the trip starts and what it is called; left out: the start, else your position, else the map centre
-export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney) {
+// shared: a shared journey to find among the trip's and open (a link); with `restore`, the journey that was open in a
+// history entry a reload opens again (found the same way, but not shown as shared: journey-nav.ts)
+export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?: JourneyOrigin, shared?: SharedJourney, restore?: boolean) {
   const id = ++journey.req;
   closeLine(); // a line chosen in the search gives way to the trip
   stopFollowing();
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
   journey.dest = r;
-  journey.shared = shared || null;
+  journey.shared = (!restore && shared) || null;
   journey.sharedBySender = false;
   journey.conn = null;
   journey.steps = [];
@@ -635,6 +640,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.origin = origin || (searchState.tripStart ? { ll: searchState.tripStart.lngLat, label: searchState.tripStart.title }
     : userLngLat ? { ll: userLngLat, label: 'Your location' } : { ll: map.getCenter().toArray(), label: 'Map centre' });
   journey.from = journey.origin.label;
+  planOpened(); // its history entry (journey-nav.ts)
   updateWhenChip();
   sheet.focus = null;
   openDirs.clear();
@@ -684,7 +690,9 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
       if (pace) tries.push([0, pace], [30, pace]);
       for (const [shift, routing] of tries) {
         const query = sharedQuery(shared, shift);
-        const again = shift || routing ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }) : own;
+        // (a reload's journey was planned at the trip's time, maybe "now": it is looked for at its own time first)
+        const asked = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
+        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }) : own;
         if (id !== journey.req) return;
         if (again && !again.shared && again[dir]) {
           await KanteJourney.more(again, dir);
@@ -710,20 +718,22 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
-    if (!opts) { sheet.msg = 'No public transport connection found for this trip.'; renderSheet(); return; }
+    if (!opts) { sheet.msg = 'No public transport connection found for this trip.'; renderSheet(); if (restore) restored(false); return; }
     // More than one way to go: the list to choose from, with the best one on the map. (Under way, a new
     // plan goes straight to its best journey.)
     journey.options = opts;
-    const selected = shared ? opts.shared : opts.best;
+    const found = !!(shared && opts.shared);
+    const selected = shared && !restore ? opts.shared : found ? opts.shared : opts.best;
     if (!selected) {
       sheet.msg = 'The shared connection is no longer offered.';
       renderSheet();
       return;
     }
     journey.tab = selected === opts.walk ? 'walk' : 'pt';
-    journey.list = !shared && optionCount() > 1 && !document.body.classList.contains('following');
+    journey.list = !found && !(shared && !restore) && optionCount() > 1 && !document.body.classList.contains('following');
     if (journey.list && sheetDetent === 'low') placeSheet('mid', true); // room for the first rows
     renderJourney(selected, r.title);
+    if (restore) restored(found);
     refineJourney(id); // swap straight lines for real walking paths and tracks/roads
     livePoll(); // live times for its rides at once
   } catch (e) {
@@ -733,6 +743,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     sheet.msg = why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
     sheet.retry = why !== 'off';
     renderSheet();
+    if (restore) restored(false);
   }
 }
 // "Try again" after the engine could not be reached: the same trip, from the same place, at the same time (the

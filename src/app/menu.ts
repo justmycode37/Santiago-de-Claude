@@ -7,15 +7,19 @@ import { renderFoot } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
+import { LAYERS } from '../layers.ts';
 export const menu = document.getElementById('menu')!;
 export const menuBtn = document.getElementById('menuBtn')!;
 const menuItems = () => [...menu.querySelectorAll<HTMLElement>('.menu-item')];
 export function setMenu(open: boolean) {
+  if (open) menuLayer.open(); else menuLayer.closed();
   menu.classList.toggle('open', open);
   menuBtn.setAttribute('aria-expanded', String(open));
   menuItems().forEach((b) => (b.tabIndex = open && !b.hidden ? 0 : -1));
   if (!open) setViewPick(false);
 }
+// The menu is a layer of the Back stack (src/layers.ts): Back closes it
+const menuLayer = LAYERS.kind('menu', { close: () => setMenu(false) });
 // Views: the Normal / Satellite choice beside the Views button
 function setViewPick(open: boolean) {
   menu.classList.toggle('views-open', open);

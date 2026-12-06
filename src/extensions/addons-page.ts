@@ -7,6 +7,7 @@ import { EXTENSIONS } from './runtime.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import { setIcon } from './settings-ui.ts';
+import { LAYERS } from '../layers.ts';
 import type { ExtensionInfo, KanteUseState } from './host.ts';
 
 const HASH = '#settings/addons';
@@ -151,7 +152,6 @@ function render() {
 }
 
 let pageOpen = false;
-let pushed = false;
 function show() {
   pageOpen = true;
   render();
@@ -168,19 +168,17 @@ function hide() {
   main.inert = false;
   if (settingsPage.classList.contains('open')) row.focus({ preventScroll: true });
 }
-function sync() {
-  const want = location.hash === HASH;
-  if (want !== pageOpen) (want ? show : hide)();
-}
+// A layer of the Back stack (src/layers.ts) above Settings, at #settings/addons (settings.ts reads the address)
+const layer = LAYERS.kind('addons', {
+  close: () => { if (pageOpen) hide(); },
+  reopen: () => { if (!settingsPage.classList.contains('open')) return false; if (!pageOpen) show(); return true; },
+});
 function open() {
-  if (location.hash === HASH) return sync();
-  pushed = true;
-  location.hash = HASH.slice(1);
+  if (!pageOpen) show();
+  layer.open({ h: HASH.slice(1) });
 }
 function close() {
-  if (pushed) { pushed = false; history.back(); return; }
-  history.replaceState(null, '', location.pathname + location.search + '#settings');
-  sync();
+  layer.close();
 }
 
 export function start() {
@@ -191,12 +189,7 @@ export function start() {
     e.stopPropagation(); // not the settings page's Escape
     close();
   });
-  window.addEventListener('hashchange', () => {
-    if (location.hash !== HASH) pushed = false;
-    sync();
-  });
   EXTENSIONS.onChange(render);
   KANTE.onMeta(() => render());
   renderValue();
-  sync(); // a #settings/addons link opens straight on the list
 }

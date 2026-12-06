@@ -15,6 +15,7 @@ import { popup } from './state.ts';
 import { KANTE_BOARD } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
+import { popupLayer } from '../layers.ts';
 
 /** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
 type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
@@ -127,6 +128,8 @@ export function platformLayers(): maplibregl.LayerSpecification[] {
 
 // Tap a platform: its name and the next departures from exactly that platform / edge (live)
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
+// (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
+popupLayer(platformPopup, 'popup');
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
   const st = PLATFORMS.get(String(f.properties.id));
