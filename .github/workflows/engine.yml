@@ -1,14 +1,15 @@
 # The engine (kante/engine) and its API's schema (kante/proto): on pull requests and pushes to main that touch them,
-# the schema lints and breaks no client, the engine builds, its tests pass and clippy runs. (The engine is deployed by
-# its own server, deploy/deploy.sh, not from here.)
+# the schema lints and breaks no client, the code generated from it (src/gen, kante/tools/pb: `npm run proto`) is
+# what the schema makes, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own
+# server, deploy/deploy.sh, not from here.)
 name: Engine
 
 on:
   pull_request:
-    paths: ['kante/engine/**', 'kante/proto/**', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['kante/engine/**', 'kante/proto/**', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -22,8 +23,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: npm
+      - run: npm ci
       - name: Lint the API schema
-        run: npx -y @bufbuild/buf@1.76.0 lint kante/proto
+        run: npx buf lint kante/proto
       # A field renumbered, retyped or removed breaks the clients already out (buf.yaml's `breaking`): checked against
       # the schema this merges into (a pull request's base, or main before a push).
       - name: No breaking change to the API schema
@@ -33,10 +36,17 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE"
           mkdir -p "$RUNNER_TEMP/base"
           if git archive FETCH_HEAD kante/proto 2>/dev/null | tar -x -C "$RUNNER_TEMP/base" 2>/dev/null && [ -f "$RUNNER_TEMP/base/kante/proto/buf.yaml" ]; then
-            npx -y @bufbuild/buf@1.76.0 breaking kante/proto --against "$RUNNER_TEMP/base/kante/proto"
+            npx buf breaking kante/proto --against "$RUNNER_TEMP/base/kante/proto"
           else
             echo "no API schema in $BASE yet: nothing to break"
           fi
+      - run: pipx install uv
+      - name: The generated code is the schema's (npm run proto)
+        run: |
+          npm run proto
+          git add -N src/gen kante/tools/pb
+          git diff --exit-code --stat -- src/gen kante/tools/pb || {
+            echo "::error::src/gen or kante/tools/pb is not what kante/proto makes: run npm run proto and commit it"; exit 1; }
 
   engine:
     runs-on: ubuntu-latest

@@ -21,6 +21,8 @@ question a planner fails to answer is left out.
 """
 import argparse, csv, datetime, io, json, math, os, random, sys, time, urllib.error, urllib.parse, urllib.request, zipfile, zoneinfo
 from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from kante_client import Engine, KanteError  # noqa: E402
 
 ZURICH = zoneinfo.ZoneInfo('Europe/Zurich')
 SBB = 'https://transport.opendata.ch/v1/connections'
@@ -65,18 +67,18 @@ def stations(gtfs):
 
 def ref(q, end):
     e = q[end]
-    return {'lat': e['lat'], 'lon': e['lon']} if q.get('points') else {'id': e['kid']}
+    return {'pos': {'lat': e['lat'], 'lon': e['lon']}} if q.get('points') else {'id': e['kid']}
 
 
 def ask_engine(engine, q, options, at=None):
     """The engine's journeys for trip `q` (leaving at `at`, else at its own time), each with its rides and walks."""
     t0 = time.time()
     try:
-        d = http(engine + '/api/plan', {'from': ref(q, 'from'), 'to': ref(q, 'to'), 'time': at or unix(q['when']), 'options': options})
-    except urllib.error.HTTPError as e:
-        if e.code != 400:  # the engine failing is not "no journey"
+        d = Engine(engine, agent='kante-fastest').ask('Plan', {'from': ref(q, 'from'), 'to': ref(q, 'to'), 'time': at or unix(q['when']), 'options': options})
+    except KanteError as e:
+        if e.code != 'INVALID_ARGUMENT':  # the engine failing is not "no journey"
             raise
-        return {'js': [], 'err': e.read().decode()[:200]}  # no route, no stop within walking distance
+        return {'js': [], 'err': e.message[:200]}  # no route, no stop within walking distance
     js = []
     for j in d['journeys']:
         legs = []

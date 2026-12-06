@@ -3,6 +3,9 @@
 Asks two running engines — A, the reference (usually `main`), and B, the change — the same questions on national
 samples and summarises where they differ. Both must be built from the same raw data.
 
+The scripts ask the engines over their protobuf API (kante/proto) through `kante/tools/kante_client.py`, and
+need `google.protobuf`: python3-protobuf, or `uv run --with protobuf python3 …`. Both engines must serve it.
+
 ```bash
 # A: main, with the one endpoint this needs (B has it already)
 git worktree add /tmp/kante-main origin/main
@@ -34,20 +37,20 @@ target/release/compare lifts /tmp/data-a/built/walkgraph.bin /tmp/data-b/built/w
 
 What it checks (`summary.json`):
 
-- **reach** (`POST /api/reach`): the stops each point may walk to, normal, step-free and in a wheelchair, within 5,
+- **reach** (`Reach`): the stops each point may walk to, normal, step-free and in a wheelchair, within 5,
   10 and 20 minutes; how much later B reaches the stops both reach (and by which candidate: B says `point` or
   `door`); and every stop A reaches and B does not with its cause from the built data (`compare explain`: B links
   the stop elsewhere, B's graph puts the start elsewhere, or A's own walk to it, recomputed on A's graph, uses an edge,
   a joint, a node's tags or a lift B's graph does not have as it is); with `--main-probe`, also whether A's own search
   code reaches the stop on B's graph (if not, the loss is the graph's, not B's code's).
-- **walks** (`POST /api/walk`): where A routes, does B; B's length and time against A's; every pair over 1.5 ×.
+- **walks** (`PlanWalk`): where A routes, does B; B's length and time against A's; every pair over 1.5 ×.
 - **through**: the straight lines of each walk (from the point to the network and from it to the end) that run
   through a building, by B's outlines and a test of its own (`compare through`: points every 25 cm, some more than
   30 cm inside a building and some more than 30 cm outside it), and whether they are drawn solid or step-free.
-- **plans** (`POST /api/plan`, Tuesday 24 November 2026): where A has a journey, does B, and does it arrive later;
+- **plans** (`Plan`, Tuesday 24 November 2026): where A has a journey, does B, and does it arrive later;
   every trip that loses its journey or arrives more than five minutes later, with whether B reaches A's first and
   last stop and when.
-- **cost** (`--only cost`): `/api/plan` and `/api/walk` latency, four requests at a time.
+- **cost** (`--only cost`): `Plan` and `PlanWalk` latency, four requests at a time.
 
 ## Auditing one engine
 

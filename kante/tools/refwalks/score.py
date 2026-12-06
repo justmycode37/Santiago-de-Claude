@@ -16,17 +16,19 @@ lines are matched by their geometry).
   busy roads walked over from a footway where no crossing is mapped, `crossing=no` passed, metres on closed ways,
   turns, length and time.
 """
-import argparse, collections, concurrent.futures as cf, json, math, subprocess, sys, urllib.request
+import argparse, collections, concurrent.futures as cf, json, math, os, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from kante_client import Engine, flat_walk  # noqa: E402
 
 PROFILES = {'normal': {}, 'stepfree': {'stairs': 'never', 'escalators': False, 'wheelchair': True}}
 
 
-def post(base, body):
-    req = urllib.request.Request(base + '/api/walk', data=json.dumps(body).encode(), headers={'content-type': 'application/json'})
+def post(base, body, timeout=60):
+    """PlanWalk of the engine at `base`, as the line tools read a walk (kante_client.flat_walk()); an error is an
+    answer too: {'error': …}."""
     try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return json.loads(r.read())
-    except Exception as ex:
+        return flat_walk(Engine(base).ask('PlanWalk', body, timeout))
+    except Exception as ex:  # noqa: BLE001
         return {'error': str(ex)}
 
 
@@ -50,7 +52,7 @@ def main():
     W = json.load(open(args.set, encoding='utf-8'))['walks']
 
     def ask(w):
-        b = {'from': {'lat': w['from'][0], 'lon': w['from'][1]}, 'to': {'lat': w['to'][0], 'lon': w['to'][1]}, 'options': {**PROFILES[w['profile']], **({'hills': args.hills} if args.hills else {})}}
+        b = {'from': {'pos': {'lat': w['from'][0], 'lon': w['from'][1]}}, 'to': {'pos': {'lat': w['to'][0], 'lon': w['to'][1]}}, 'options': {**PROFILES[w['profile']], **({'hills': args.hills} if args.hills else {})}}
         if at:
             b['time'] = at
         return post(args.engine, b)

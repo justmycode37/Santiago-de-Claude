@@ -4,6 +4,9 @@ A fixed set of 149 walks in ten city centres (`refwalks.json`), checked by eye, 
 against it. It measures what the national comparisons (`../compare`) cannot: whether a walk is the one a person
 would take, not only whether it differs from `main`'s.
 
+The scripts ask the engines over their protobuf API (kante/proto) through `kante/tools/kante_client.py`, and
+need `google.protobuf`: python3-protobuf, or `uv run --with protobuf python3 …`. Both engines must serve it.
+
 ## The set
 
 - **Walks**: between addresses of the official building address register (a third from the main station), 200 m –

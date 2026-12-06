@@ -10,21 +10,27 @@ and B does not with its cause from the built data: `compare explain`), walks, li
 independent sampled test: `compare through`), plans (every trip that loses its journey or arrives more than five
 minutes later, with its cause), and cost. See README.md.
 """
-import argparse, collections, concurrent.futures as cf, json, os, subprocess, sys, time, urllib.request
+import argparse, collections, concurrent.futures as cf, json, os, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from kante_client import Engine, KanteError, lonlat  # noqa: E402
 
 LIMITS = [5, 10, 20]
 PROFILES = {'normal': {}, 'stepfree': {'stairs': 'never', 'escalators': False}, 'wheelchair': {'stairs': 'never', 'escalators': False, 'wheelchair': True}}
 DAY0 = 1795474800  # Tuesday 2026-11-24 00:00 in Zürich (1795489200 was 04:00: every hour asked was four hours later than its label)
 
 
-def post(base, path, body, timeout=60):
-    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={'content-type': 'application/json'})
+ENGINES = {}
+
+
+def post(base, method, body, timeout=60):
+    """One call of the engine at `base` (method: "Plan", "PlanWalk", "Reach"), the request and the answer as dicts
+    (kante_client's dict view), and the seconds it took. A failure is an answer too: {'error': …}."""
+    kante = ENGINES.setdefault(base, Engine(base))
     t = time.perf_counter()
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read()), time.perf_counter() - t
-    except urllib.error.HTTPError as e:
-        return {'error': e.read().decode(errors='replace')[:300]}, time.perf_counter() - t
+        return kante.ask(method, body, timeout), time.perf_counter() - t
+    except KanteError as e:
+        return {'error': str(e)[:300]}, time.perf_counter() - t
     except Exception as e:  # noqa: BLE001 - a failed request is a result too
         return {'error': str(e)}, time.perf_counter() - t
 
@@ -47,12 +53,12 @@ def pct(xs, p):
 
 
 def place(p):
-    return {'id': p['id']} if p.get('id') else {'lat': p['lat'], 'lon': p['lon'], 'name': p['kind']}
+    return {'id': p['id']} if p.get('id') else {'pos': {'lat': p['lat'], 'lon': p['lon']}, 'name': p['kind']}
 
 
 def stops_of(r):
-    """{stop id: (seconds, how)} from a /api/reach answer ([id, s] from A, [id, s, how] from B)."""
-    return {x[0]: (x[1], x[2] if len(x) > 2 else '') for x in r.get('stops', [])}
+    """{stop id: (seconds, how)} from a Reach answer."""
+    return {x['quayId']: (x['secs'], x.get('via', '')) for x in r.get('stops', [])}
 
 
 def explain(args, records):
@@ -98,7 +104,7 @@ def main():
         def reach(job):
             i, prof, lim = job
             body = {'from': place(S['points'][i]), 'options': {'maxWalkMin': lim, **PROFILES[prof]}}
-            return [post(e, '/api/reach', body)[0] for e in (args.a, args.b)]
+            return [post(e, 'Reach', body)[0] for e in (args.a, args.b)]
         res = run(pool, reach, jobs)
         with open(os.path.join(args.out, 'reach.jsonl'), 'w') as f:
             for job, (ra, rb) in zip(jobs, res):
@@ -111,7 +117,7 @@ def main():
             i, prof = job
             w = S['walks'][i]
             body = {'from': place(w['from']), 'to': place(w['to']), 'options': PROFILES[prof]}
-            return [post(e, '/api/walk', body)[0] for e in (args.a, args.b)]
+            return [post(e, 'PlanWalk', body)[0] for e in (args.a, args.b)]
         res = run(pool, walk, jobs)
         with open(os.path.join(args.out, 'walks.jsonl'), 'w') as f:
             for job, (wa, wb) in zip(jobs, res):
@@ -124,7 +130,7 @@ def main():
         def body_of(i):
             t = S['trips'][i]
             return {'from': place(t['from']), 'to': place(t['to']), 'time': DAY0 + t['hour'] * 3600, 'options': PROFILES[t['profile']]}
-        res = run(pool, lambda i: [post(e, '/api/plan', body_of(i), 120)[0] for e in (args.a, args.b)], jobs)
+        res = run(pool, lambda i: [post(e, 'Plan', body_of(i), 120)[0] for e in (args.a, args.b)], jobs)
         with open(os.path.join(args.out, 'plans.jsonl'), 'w') as f:
             for i, (pa, pb) in zip(jobs, res):
                 f.write(json.dumps({'trip': i, 'a': pa, 'b': pb}) + '\n')
@@ -226,7 +232,7 @@ def ends_of(w, side):
     """The first and last vertex on the network: B says (`network`); A draws one straight line at each end."""
     nv = len(w['geometry'])
     if side == 'b' and w.get('network'):
-        return tuple(w['network'])
+        return w['network']['from'], w['network']['to']
     return (1 if nv > 2 else 0), (nv - 2 if nv > 2 else nv - 1)
 
 
@@ -240,7 +246,7 @@ def through_summary(args, jobs, res):
                 # as covered, an arcade, as the engine does)
                 n0, n1 = ends_of(w, side)
                 ends = ([[n0 - 1, False]] if n0 > 0 else []) + ([[n1, True]] if n1 < len(w['geometry']) - 1 else [])
-                lines.append(json.dumps({'key': [n, side], 'geometry': w['geometry'], 'ends': ends}))
+                lines.append(json.dumps({'key': [n, side], 'geometry': lonlat(w['geometry']), 'ends': ends}))
     r = subprocess.run([args.bin, 'through', args.data_b], input='\n'.join(lines) + '\n', capture_output=True, text=True, check=True)
     hits = {}
     for line in r.stdout.splitlines():
@@ -268,7 +274,7 @@ def through_summary(args, jobs, res):
                 if solid:
                     st['connector_through_drawn_solid'] += 1
                     if len(st['solid_examples']) < 30:
-                        st['solid_examples'].append({'walk': i, 'profile': p, 'segments': solid, 'geometry': [w['geometry'][s:s + 2] for s in solid]})
+                        st['solid_examples'].append({'walk': i, 'profile': p, 'segments': solid, 'geometry': [lonlat(w['geometry'][s:s + 2]) for s in solid]})
                 if w.get('stepFree'):
                     st['connector_through_step_free'] += 1
         out[side] = st
@@ -324,8 +330,8 @@ def plan_summary(args, S, jobs, res):
             if not stop:
                 continue
             body = {'from': place(t[end]), 'options': {'maxWalkMin': 20, **PROFILES[t['profile']]}}
-            b = stops_of(post(args.b, '/api/reach', body)[0])
-            a = stops_of(post(args.a, '/api/reach', body)[0])
+            b = stops_of(post(args.b, 'Reach', body)[0])
+            a = stops_of(post(args.a, 'Reach', body)[0])
             if stop not in b:
                 w['why'].append(f'{side} stop {stop} lost')
                 lost.append({'key': [w['trip'], side], 'point': t[end], 'options': PROFILES[t['profile']], 'limit': 20, 'stop': stop, 'a_secs': a.get(stop, (secs, ''))[0]})
@@ -364,8 +370,8 @@ def cost(args, S):
     for name, base in (('a', args.a), ('b', args.b)):
         walks = [{'from': place(w['from']), 'to': place(w['to'])} for w in S['walks'][:2000]]
         plans = [{'from': place(t['from']), 'to': place(t['to']), 'time': DAY0 + 8 * 3600} for t in S['trips'][:400]]
-        tw = [x[1] for x in run(pool, lambda b: post(base, '/api/walk', b), walks)]
-        tp = [x[1] for x in run(pool, lambda b: post(base, '/api/plan', b, 120), plans)]
+        tw = [x[1] for x in run(pool, lambda b: post(base, 'PlanWalk', b), walks)]
+        tp = [x[1] for x in run(pool, lambda b: post(base, 'Plan', b, 120), plans)]
         out[name] = {'walk_ms_p50_p95': [round(pct(tw, 50) * 1e3, 1), round(pct(tw, 95) * 1e3, 1)], 'plan_ms_p50_p95': [round(pct(tp, 50) * 1e3, 1), round(pct(tp, 95) * 1e3, 1)]}
     return out
 

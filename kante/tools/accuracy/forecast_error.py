@@ -1,12 +1,23 @@
-"""Score upcoming calls from saved successive /api/trip snapshots against later measured arrivals.
+"""Score upcoming calls from saved successive GetTrip snapshots against later measured arrivals.
 
-Each input is a JSON list of [retrieval_unix_seconds, trip_response]. Give the snapshots in time order.
+Each input is a JSON list of [retrieval_unix_seconds, trip], the trip as protobuf's JSON of the engine's Trip
+(kante_client.to_json(kante.get_trip(...))). Give the snapshots in time order.
 Take one forecast per (trip, service date, call), the first time it is seen within ten minutes.
 """
 import argparse
 import csv
 import json
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from google.protobuf import json_format  # noqa: E402
+from kante_client import pb, word  # noqa: E402
+
+
+def live_arr(c):
+    """When a call is expected (live) and timetabled: (expected, aimed), or None without live data for it."""
+    return (c.arr, c.aimed_arr) if c.live and c.HasField("arr") and c.HasField("aimed_arr") else None
 
 
 def main():
@@ -21,39 +32,40 @@ def main():
     for path in args.snapshots:
         with open(path, encoding="utf-8") as f:
             trips = json.load(f)
-        for t, trip in trips:
-            info = trip.get("liveInfo", {})
-            seq = info.get("observedSeq")
-            if info.get("state") != "observed" or seq is None or trip.get("cancelled"):
+        for t, raw in trips:
+            trip = json_format.ParseDict(raw, pb.Trip(), ignore_unknown_fields=True)
+            info = trip.live_info
+            if info.state != pb.LIVE_STATE_OBSERVED or not info.HasField("observed_seq") or trip.cancelled:
                 continue
-            calls = trip["calls"]
+            seq = info.observed_seq
+            calls = trip.calls
             call = calls[seq]
-            key = (trip["tripId"], trip["serviceDate"], seq)
-            kind = info["observedKind"]
-            if "arr" in kind and key in predictions and key not in confirmed and call.get("arrDelayS") is not None:
-                actual = call["arr"] + call["arrDelayS"]
+            key = (trip.trip_id, trip.service_date, seq)
+            kind = info.observed_kind
+            arrived = live_arr(call)
+            if kind in (pb.OBSERVED_KIND_ARR, pb.OBSERVED_KIND_ARR_AND_DEP) and key in predictions and key not in confirmed and arrived:
+                actual = arrived[0]
                 asked, group, estimates = predictions[key]
                 if asked < actual <= t:
                     writer.writerow((*group, *(abs(actual - e) for e in estimates)))
                     confirmed.add(key)
-            if "dep" not in kind or call.get("depDelayS") is None:
+            if kind not in (pb.OBSERVED_KIND_DEP, pb.OBSERVED_KIND_ARR_AND_DEP) or not (call.live and call.HasField("dep") and call.HasField("aimed_dep")):
                 continue
-            delay = call["depDelayS"]
-            age = t - (call["dep"] + delay)
+            delay = call.dep - call.aimed_dep
+            age = t - call.dep
             if age < 0:
                 continue
             for n in calls[seq + 1:]:
-                if n.get("skipped") or n.get("arrDelayS") is None or not n.get("live"):
+                expected = live_arr(n)
+                if n.skipped or not expected:
                     continue
-                sched = n["arr"]
-                forecast = sched + n["arrDelayS"]
+                forecast, sched = expected
                 if not t < forecast <= t + 600:
                     continue
-                group = (trip["line"]["mode"], age, info["ageS"], n["seq"] - seq,
-                         int(bool(info.get("inaccurate") or info.get("congestion"))))
-                key = (trip["tripId"], trip["serviceDate"], n["seq"])
+                group = (word(pb.Mode, trip.line.mode), age, info.age_s, n.seq - seq,
+                         int(info.inaccurate or info.congestion))
+                key = (trip.trip_id, trip.service_date, n.seq)
                 predictions.setdefault(key, (t, group, (forecast, sched + delay, sched)))
-
 
 if __name__ == "__main__":
     main()

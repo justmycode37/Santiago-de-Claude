@@ -4,7 +4,7 @@
 #
 #   KANTE_BRANCH=main deploy/install.sh
 #
-# Needs: git, curl, cc, python3, flock, and Rust (https://rustup.rs).
+# Needs: git, curl, cc, python3, flock, and Rust (https://rustup.rs); python3-protobuf for the optional due archive.
 set -euo pipefail
 ROOT=$HOME/kante-host
 REPO_URL=${KANTE_REPO:-https://github.com/justmycode37/Santiago-de-Claude}
