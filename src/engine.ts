@@ -13,7 +13,8 @@
 //   - What it has: /api/meta, asked once it can be reached, lists its optional features ('due', 'stream', …).
 //   - What time it is: every request made while the clock is simulated (developer mode, ?clock=; src/clock.ts) asks
 //     for that time (`time` or `t`, as each endpoint takes it; the live stream has none, so it is not offered then),
-//     and every answer's Date header tells the page's clock the engine's time.
+//     and every answer tells the page's clock the engine's time: its Date header, and the `t` it was worked out for
+//     (/api/vehicles, /api/due, a trip's position), unless the request asked for a time of its own.
 //
 // Every call returns the engine's JSON, or throws a KanteError: off (no engine), down (the request failed) or
 // refused (the engine answered no: 400, 404, 410 or 422, e.g. no route found or an unknown station). The responses
@@ -101,15 +102,17 @@ function answered() {
   if (!meta && !metaBusy) setTimeout(ready, 0);
 }
 
-interface CallOptions { params?: KanteParams | null; body?: object; timeout?: number }
+/** pinned: the request asks for a time of its own (not now, nor the simulated clock's): its answer's `t` is that time,
+ *  not the engine's now, so the clock does not learn from it. */
+interface CallOptions { params?: KanteParams | null; body?: object; timeout?: number; pinned?: boolean }
 // The timeout covers the whole answer, its body included
-async function call(path: string, { params, body, timeout = 8000 }: CallOptions = {}) {
+async function call(path: string, { params, body, timeout = 8000, pinned = false }: CallOptions = {}) {
   if (!BASE) throw fail('off', 'engine switched off');
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
     let res: Response;
-    const sentAt = Date.now();
+    const era = CLOCK.era();
     try {
       res = await fetch(href(path, params), {
         signal: ctl.signal,
@@ -118,7 +121,8 @@ async function call(path: string, { params, body, timeout = 8000 }: CallOptions 
     } catch (e) {
       throw fail('down', 'engine: ' + ((e as Error).message || 'no answer')); // offline, refused or too slow
     }
-    CLOCK.noteServerDate(res.headers.get('date'), sentAt, Date.now());
+    const cameAt = performance.now();
+    CLOCK.noteDate(res.headers.get('date'), cameAt, era);
     if (NO.has(res.status)) { answered(); throw fail('refused', 'engine: HTTP ' + res.status, res.status); }
     if (!res.ok) throw fail('down', 'engine: HTTP ' + res.status, res.status); // 5xx, 429, …: failed, not a no
     let data;
@@ -127,6 +131,7 @@ async function call(path: string, { params, body, timeout = 8000 }: CallOptions 
     } catch (e) {
       throw fail('down', 'engine: ' + (ctl.signal.aborted ? 'too slow' : 'not JSON'));
     }
+    if (!pinned && data && typeof data === 'object') CLOCK.noteT(data.t ?? (data.position && data.position.t), cameAt, era);
     answered();
     return data;
   } catch (e) {
@@ -198,9 +203,9 @@ export const KANTE = {
   departures: (params: KanteDeparturesParams): Promise<KanteDeparturesResponse> => call('/api/departures', { params: { ...params, time: params.time ?? CLOCK.simS() } }), // { station | quay, time, limit }
   /** date: the trip's operating day, "2026-11-21". */
   trip: (id: string, date: string): Promise<KanteTrip> => call('/api/trip', { params: { id, date, t: CLOCK.simS() } }),
-  vehicles: (params: KanteBboxParams): Promise<KanteVehiclesResponse> => call('/api/vehicles', { params: { ...params, t: params.t ?? CLOCK.simS() } }),
+  vehicles: (params: KanteBboxParams): Promise<KanteVehiclesResponse> => call('/api/vehicles', { params: { ...params, t: params.t ?? CLOCK.simS() }, pinned: params.t != null }),
   /** What is about to stop at a place (kante/docs/LIVE-API.md); ms: the timeout. */
-  due: (params: KanteParams, ms?: number): Promise<KanteDueResponse> => call('/api/due', { params: { ...params, t: params.t ?? CLOCK.simS() }, timeout: ms || 6000 }),
+  due: (params: KanteParams, ms?: number): Promise<KanteDueResponse> => call('/api/due', { params: { ...params, t: params.t ?? CLOCK.simS() }, timeout: ms || 6000, pinned: params.t != null }),
   // (a page of more journeys has its time in its cursor)
   plan: (body: KantePlanRequest): Promise<KantePlanResponse> => call('/api/plan', { body: body.time != null || body.page ? body : { ...body, time: CLOCK.simS() }, timeout: 15000 }),
   walk: (body: KanteWalkRequest): Promise<KanteWalk> => call('/api/walk', { body: body.time != null ? body : { ...body, time: CLOCK.simS() } }),

@@ -25,7 +25,7 @@ import { WALK_PACE } from '../walk-pace.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
 import { popupLayer } from '../layers.ts';
-import { nowMs } from '../now.ts';
+import { CLOCK, engineNow as vehNow, nowMs } from '../now.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map
 
@@ -63,12 +63,10 @@ let vehRaf = 0;
 const layout = new VehicleLayout<LiveVehicle>();
 const vehKey = (v: LiveVehicle) => VehicleLayout.key(v);
 // When the vehicles' data last came in (vehAt, ms of Date.now()): older than VEH_DIM_MS (the stream stalled, polls
-// fail) they are drawn faded; older than VEH_DROP_MS they are taken off the map. The engine's clock: as its answers
-// tell it, never going back (KANTE_LIVE.engineClock()), so a wrong phone clock doesn't matter either.
+// fail) they are drawn faded; older than VEH_DROP_MS they are taken off the map. They are moved on by the engine's
+// clock (src/clock.ts engineNow(): as its answers tell it, never going back), so a wrong phone clock doesn't matter.
 let vehAt = 0;
-const clock = KANTE_LIVE.engineClock();
 const VEH_DIM_MS = 45000, VEH_DROP_MS = 120000;
-const vehNow = () => clock.now(performance.now());
 
 // ---- The lines the base map draws (swisstopo's base map, layer `transportation`), from its tiles at zoom 14 (the
 //      most it has; the same addresses as the map's, so the browser's cache serves them): buses are laid onto its roads
@@ -300,7 +298,6 @@ export function vehStop() {
   vehBox = null;
   vehList = [];
   vehAt = 0;
-  clock.reset();
   vehPopup.remove();
   paint();
 }
@@ -326,7 +323,10 @@ export function vehUpdate() {
   const bbox = KANTE_LIVE.bboxParam(vehBox), id = vehReq;
   if (KANTE!.has('stream') && window.EventSource) {
     vehES = new EventSource(KANTE!.href('/api/stream', { bbox }));
-    vehES.addEventListener('vehicles', (e) => { try { vehSet(JSON.parse(e.data)); } catch (err) { /* skip a bad event */ } });
+    // (the stream does not go through src/engine.ts: its answers tell the page's clock the engine's time here)
+    vehES.addEventListener('vehicles', (e) => {
+      try { const data = JSON.parse(e.data); CLOCK.noteT(data && data.t, performance.now()); vehSet(data); } catch (err) { /* skip a bad event */ }
+    });
     // closed for good (not a reconnect; e.g. 503 when the engine has too many streams open): poll instead
     vehES.onerror = () => {
       if (vehES && vehES.readyState === 2 && id === vehReq) { vehES = null; vehPollTimer = setInterval(() => vehFetch(bbox, id), 15000); vehFetch(bbox, id); }
@@ -347,7 +347,6 @@ async function vehFetch(bbox: string, id: number) {
 function vehSet(data: KanteVehiclesResponse) {
   const t = data && Number.isFinite(data.t) ? data.t : nowMs() / 1000;
   vehAt = Date.now();
-  clock.answer(t, performance.now());
   // the nearest the view's middle first, as many as a phone draws smoothly
   const trips = journeyTrips(), c = map.getCenter(), kx = Math.cos((c.lat * Math.PI) / 180);
   // (a line's only; the one followed is never left out)

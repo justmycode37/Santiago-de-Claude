@@ -19,7 +19,7 @@ import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
 import type { JourneyRide } from '../engine-journey.ts';
-import { nowMs } from '../now.ts';
+import { engineNow, nowMs } from '../now.ts';
 
 // ---------------------------------------------------------------- your place on the trip
 
@@ -181,10 +181,11 @@ function engineVehicle(st: JourneyRideStep, now: number): EngineVehiclePlace | n
     const k = s.seqIdx[x].get(s.legs[x].from.seq), t = k == null ? null : liveMs(s.stops[k], 'dep');
     if (t != null && now >= t) n = x;
   }
-  const k = s.live[n], trip = rideTrip(s, n), pos = trip && trip.position;
+  const trip = rideTrip(s, n), pos = trip && trip.position;
   if (!pos) return null;
-  // the engine's "now": the position's t plus the time since that answer came in (so a wrong phone clock doesn't matter)
-  const tNow = (pos.t != null ? pos.t : k.at / 1000) + (now - k.at) / 1000;
+  // moved on by the engine's clock (src/clock.ts: as its answers tell it, so a wrong phone clock doesn't matter); a
+  // `now` other than the present (a second on, for the vehicle's speed) by as much
+  const tNow = engineNow() + (now - nowMs()) / 1000;
   const p = KANTE_LIVE.advance(pos, trip!.calls, tNow);
   // the trip's stops laid onto the ride's by seq; a position elsewhere leaves the timetable placing below
   const r = KANTE_LIVE.rideKm(p, s.seqIdx[n], stopKms(st), st.stopIdx || []);
