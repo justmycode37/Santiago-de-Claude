@@ -5,6 +5,8 @@
 // brings the new page (a browser asks for the page itself again on a reload). Once for each file that was missing,
 // in case it does not: a later deploy in the same tab is recovered from too. Without a connection there is nothing
 // to do here (on a first visit the cover goes anyway: early.ts).
+import { RELOADED_FOR } from '../storage-names.ts';
+
 (function () {
   window.scriptFailed = (src) => {
     const files = [src, ...[...document.querySelectorAll('link[rel="modulepreload"]')].map((l) => (l as HTMLLinkElement).href)];
@@ -13,7 +15,7 @@
         const missing = gone.find(Boolean);
         if (!missing) return;
         try {
-          const key = 'reloaded-for ' + missing;
+          const key = RELOADED_FOR + missing;
           if (sessionStorage.getItem(key)) return;
           sessionStorage.setItem(key, '1');
         } catch (e) { return; } // nothing can be remembered: better no reload than one after another

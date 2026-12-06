@@ -23,7 +23,7 @@ interface ExtensionManifest {
 }
 interface Storage { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 interface HostDeps {
-  catalog: ExtensionManifest[]; storage: Storage; existingDevice: () => boolean; kante: unknown;
+  catalog: ExtensionManifest[]; existingDevice: () => boolean; kante: unknown;
   onKanteMeta: (fn: () => void) => Disposer;
   device: { webgl: () => boolean; camera: () => boolean; secureContext: () => boolean };
   downloadAssets: (m: ExtensionManifest) => Promise<void>; attachAssets: (m: ExtensionManifest, signal: AbortSignal) => Promise<Disposer>;
@@ -40,7 +40,8 @@ interface Slots {
   onChange(slot: string, fn: () => void): Disposer; render(slot: string, call: (item: () => unknown) => unknown): unknown[];
 }
 const SRC = new URL('../src/extensions/', import.meta.url);
-const { createHost, STORE_KEY } = await import(new URL('host.ts', SRC).href) as { createHost: (deps: HostDeps) => Host; STORE_KEY: string };
+const { createHost, EXTENSIONS_KEY } = await import(new URL('host.ts', SRC).href) as { createHost: (deps: HostDeps) => Host; EXTENSIONS_KEY: { name: string } };
+const { useBackend } = await import(new URL('../store.ts', SRC).href) as { useBackend: (b: Storage | null) => void };
 const { SLOTS } = await import(new URL('slots.ts', SRC).href) as { SLOTS: Slots };
 
 let passed = 0, failed = 0;
@@ -53,7 +54,7 @@ class MemoryStorage {
   setItem(k: string, v: string) { this.data.set(k, String(v)); }
   removeItem(k: string) { this.data.delete(k); }
 }
-const saved = (s: MemoryStorage) => JSON.parse(s.getItem(STORE_KEY) || 'null');
+const saved = (s: MemoryStorage) => JSON.parse(s.getItem(EXTENSIONS_KEY.name) || 'null');
 
 /** A test add-on: it puts one chip into 'search.categories' and logs what happens to it. */
 function addon(id: string, extra: Partial<ExtensionManifest> = {}, activate?: (ctx: ExtensionContext) => void | Promise<void>) {
@@ -76,12 +77,13 @@ function addon(id: string, extra: Partial<ExtensionManifest> = {}, activate?: (c
 const chips = (id: string) => SLOTS.list('search.categories').filter((c) => c.key === id).length;
 
 interface Kante { base: string; ok: boolean; features: string[] }
-function host(catalog: ExtensionManifest[], o: { storage?: HostDeps['storage']; existing?: boolean; kante?: Kante; webgl?: boolean; download?: () => Promise<void> } = {}) {
+/** A host, as a tab of the app opens it: what it keeps goes into `storage` (the same one for two tabs). */
+function host(catalog: ExtensionManifest[], o: { storage?: Storage; existing?: boolean; kante?: Kante; webgl?: boolean; download?: () => Promise<void> } = {}) {
   const kante = o.kante || { base: 'https://engine.test', ok: true, features: [] };
   const meta = new Set<() => void>();
+  useBackend(o.storage || new MemoryStorage());
   const deps: HostDeps = {
     catalog,
-    storage: o.storage || new MemoryStorage(),
     existingDevice: () => !!o.existing,
     kante: { get base() { return kante.base; }, ok: () => kante.ok, has: (f: string) => kante.features.includes(f) },
     onKanteMeta: (fn) => { meta.add(fn); return () => meta.delete(fn); },

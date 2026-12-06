@@ -27,6 +27,7 @@
 import { distKm } from './util.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { nowMs } from './now.ts';
+import { jsonKey } from './store.ts';
 import { swissDate, swissHm, swissParts } from './swiss-time.ts';
 
 /** Which icon a place gets in the list and on the map. */
@@ -434,17 +435,20 @@ type GoogleSku = 'autocomplete' | 'search' | 'details' | 'resolve' | 'photo';
 // them (googleDailyLimits). The project's own quotas in the Cloud console are the hard stop (docs/places-data.md).
 const DAILY: Record<GoogleSku, number> = { autocomplete: 300, search: 150, details: 30, resolve: 300, photo: 30, ...(CONFIG.googleDailyLimits || {}) };
 interface Budget { day: string; used: Partial<Record<GoogleSku, number>>; out: Partial<Record<GoogleSku, boolean>> }
-const BUDGET_KEY = 'google-places-budget';
+const BUDGET_KEY = jsonKey<Budget | null>('google-places-budget', {
+  clean: (v) => (v && typeof v === 'object' ? v as Budget : null), // (another day's: a new one, below)
+  default: () => null,
+});
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 let budget: Budget | null = null;
 function budgetNow(): Budget {
   if (!budget || budget.day !== today()) {
-    try { budget = JSON.parse(localStorage.getItem(BUDGET_KEY) || 'null'); } catch { budget = null; }
+    budget = BUDGET_KEY.get();
     if (!budget || budget.day !== today()) budget = { day: today(), used: {}, out: {} };
   }
   return budget;
 }
-function saveBudget() { try { localStorage.setItem(BUDGET_KEY, JSON.stringify(budget)); } catch { /* counted for this page only */ } }
+function saveBudget() { BUDGET_KEY.set(budget); } // (blocked: counted for this page only)
 /** A request of this SKU may still be made today (Google, budget left, no "quota exceeded" today). */
 const canAsk = (sku: GoogleSku) => { const b = budgetNow(); return GOOGLE_API && !b.out[sku] && (b.used[sku] || 0) < DAILY[sku]; };
 function spend(sku: GoogleSku) { const b = budgetNow(); b.used[sku] = (b.used[sku] || 0) + 1; saveBudget(); }

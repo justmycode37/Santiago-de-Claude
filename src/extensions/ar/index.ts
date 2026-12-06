@@ -27,6 +27,7 @@ import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import { nowMs, toNow } from '../../now.ts';
+import { flagKey, textKey } from '../../store.ts';
 
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
@@ -151,35 +152,31 @@ function closeScan() {
   if (scan) scan.close(); // (nothing when it is not open)
 }
 
+// What a field test switches with the page's address, remembered on the device
+const OFF_KEY = flagKey('arOff'), DEBUG_KEY = flagKey('arDebug'), RES_KEY = textKey('arRes'), DET_KEY = textKey('arDet');
+const query = (name: string) => new URLSearchParams(location.search).get(name);
+
 const AR_ON = (() => { // on unless switched off with ?ar=0 (remembered; ?ar=1 switches it on again)
-  try {
-    const q = new URLSearchParams(location.search).get('ar');
-    if (q === '0') localStorage.setItem('arOff', '1');
-    if (q === '1') localStorage.removeItem('arOff');
-    return localStorage.getItem('arOff') !== '1';
-  } catch (e) { return true; }
+  const q = query('ar');
+  if (q === '0') OFF_KEY.set(true);
+  if (q === '1') OFF_KEY.set(false);
+  return !OFF_KEY.get();
 })();
 
 const AR_DEBUG = (() => { // the field-test capture button: ?ardebug=1 (remembered), ?ardebug=0
-  try {
-    const q = new URLSearchParams(location.search).get('ardebug');
-    if (q === '1') localStorage.setItem('arDebug', '1');
-    if (q === '0') localStorage.removeItem('arDebug');
-    return localStorage.getItem('arDebug') === '1';
-  } catch (e) { return false; }
+  const q = query('ardebug');
+  if (q === '1') DEBUG_KEY.set(true);
+  if (q === '0') DEBUG_KEY.set(false);
+  return DEBUG_KEY.get();
 })();
 
 /** The camera resolution asked for: displays are read from full-resolution crops, so more pixels reach further. 1080p
  *  by default; ?arres=max asks for 4K (remembered; ?arres=0 goes back), to compare cost and reach in a field test. */
 const AR_RESOLUTION = (() => {
-  let max = false;
-  try {
-    const q = new URLSearchParams(location.search).get('arres');
-    if (q === 'max') localStorage.setItem('arRes', 'max');
-    if (q === '0') localStorage.removeItem('arRes');
-    max = localStorage.getItem('arRes') === 'max';
-  } catch (e) { /* storage blocked: the default */ }
-  return max ? { width: { ideal: 3840 }, height: { ideal: 2160 } } : { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  const q = query('arres');
+  if (q === 'max') RES_KEY.set('max');
+  if (q === '0') RES_KEY.remove();
+  return RES_KEY.get() === 'max' ? { width: { ideal: 3840 }, height: { ideal: 2160 } } : { width: { ideal: 1920 }, height: { ideal: 1080 } };
 })();
 
 // ---------------------------------------------------------------- where the trip is: what AR guides you to now
@@ -307,12 +304,10 @@ function arOrt(): Promise<OcrRuntime> {
 /** Which vehicle detector: YOLOX-tiny (8-bit) by default, nano when the phone is too slow for it; ?ardet=nano or
  *  ?ardet=tiny fixes one for a field test (remembered; ?ardet=0 goes back to choosing). */
 const AR_DET = (() => {
-  try {
-    const q = new URLSearchParams(location.search).get('ardet');
-    if (q === 'nano' || q === 'tiny') localStorage.setItem('arDet', q);
-    if (q === '0') localStorage.removeItem('arDet');
-    return localStorage.getItem('arDet') || 'auto';
-  } catch (e) { return 'auto'; }
+  const q = query('ardet');
+  if (q === 'nano' || q === 'tiny') DET_KEY.set(q);
+  if (q === '0') DET_KEY.remove();
+  return DET_KEY.get() || 'auto';
 })();
 /** Detections slower than this on average (over the first DET_PROBE of them) switch tiny for nano. */
 const DET_SLOW_MS = 220, DET_PROBE = 8;

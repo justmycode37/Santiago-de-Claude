@@ -4,7 +4,8 @@
 import { map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
-import { currentTheme, onThemeChange, root, setTheme, themeMeta } from '../theme.ts';
+import { THEME_KEY, currentTheme, onThemeChange, root, setTheme, themeMeta } from '../theme.ts';
+import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
 import { showToast } from '../toast.ts';
 import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms } from './platforms.ts';
@@ -15,10 +16,12 @@ import { terrainStyle } from './terrain.ts';
 
 // The view is remembered on this device.
 export type MapView = 'map' | 'satellite';
-const VIEW_KEY = 'mapView';
-let mapView: MapView = (() => {
-  try { return localStorage.getItem(VIEW_KEY) === 'satellite' ? 'satellite' : 'map'; } catch (e) { return 'map'; }
-})();
+const VIEW_KEY = defineKey<MapView>('mapView', {
+  parse: (raw) => (raw === 'satellite' ? 'satellite' : 'map'),
+  serialize: (view) => view,
+  default: () => 'map',
+});
+let mapView: MapView = VIEW_KEY.get();
 // The satellite style is the same in light and dark (photos); fetched the first time it is shown
 let satelliteStyle: maplibregl.StyleSpecification | null = null;
 let satelliteLoad: Promise<maplibregl.StyleSpecification> | null = null;
@@ -54,7 +57,7 @@ export function setMapView(view: MapView): Promise<void> {
   showView();
   return (view === 'satellite' ? loadSatellite() : loadNormal()).then(() => {
     if (mapView !== view) return; // another view was picked meanwhile
-    try { localStorage.setItem(VIEW_KEY, view); } catch (e) {}
+    VIEW_KEY.set(view);
     restyle();
   }, (e: unknown) => {
     if (mapView === view) { mapView = before; showView(); }
@@ -113,9 +116,7 @@ export function start() {
   // Follow the system setting until the user picks a theme themselves
   if (window.matchMedia as typeof matchMedia | undefined) {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-      let saved = null;
-      try { saved = localStorage.getItem('theme'); } catch (err) {}
-      if (!saved) setTheme(e.matches ? 'dark' : 'light', false);
+      if (!THEME_KEY.get()) setTheme(e.matches ? 'dark' : 'light', false);
     });
   }
 }

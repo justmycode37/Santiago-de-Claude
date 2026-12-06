@@ -5,30 +5,19 @@
 // it loads and touches no part of the page. docs/search-history.md#saved-places has the rules.
 import { ORIGINS, cleanPlace, fold, round, samePlace } from './search-history.ts';
 import type { HistoryEntry, HistoryPlace } from './search-history.ts';
+import { storedList } from './store.ts';
 
 /** What a saved place is to you: your home, your work, or one you starred. */
 export type SavedRole = 'home' | 'work' | 'fav';
 /** A kept place: what it is (as the search history keeps a place), your name for it if you gave one, when it was saved. */
 export interface SavedPlace { id: string; role: SavedRole; p: HistoryPlace; name?: string; t: number }
 
-/** The part of localStorage used here (the tests hand in their own). */
-interface StorageLike { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
-
-const KEY = 'saved-places-v1';
 /** At most this many starred places. */
 export const MAX_FAVS = 30;
 const MAX_NAME = 60;
 // a spot picked on the map is a place too (origin 'pin'), unlike in the search history
 const SAVED_ORIGINS = [...ORIGINS, 'pin'];
 const ROLES: SavedRole[] = ['home', 'work', 'fav'];
-
-let storageOverride: StorageLike | null | undefined;
-/** Tests: use this storage instead of the browser's (null: none at all, as when it is blocked). */
-export function useStorage(s: StorageLike | null | undefined) { storageOverride = s; }
-function storage(): StorageLike | null {
-  if (storageOverride !== undefined) return storageOverride;
-  try { return (globalThis as { localStorage?: StorageLike }).localStorage ?? null; } catch { return null; }
-}
 
 // ---- Reading and writing: every value checked, what is not right left out ----
 function clean(v: unknown): SavedPlace | null {
@@ -42,36 +31,25 @@ function clean(v: unknown): SavedPlace | null {
   if (typeof o.name === 'string' && o.name.trim() && o.name.length <= MAX_NAME) e.name = o.name;
   return e;
 }
+/** What is kept: { v: 1, items: SavedPlace[] }. */
+const KEY = storedList('saved-places-v1', clean);
 /** Every saved place: Home, Work, then the starred ones in the order you starred them; [] when storage is blocked. */
 export function list(): SavedPlace[] {
-  try {
-    const raw = storage()?.getItem(KEY);
-    const saved = raw ? JSON.parse(raw) : null;
-    if (!saved || !Array.isArray(saved.items)) return [];
-    const ids = new Set<string>(), roles = new Set<SavedRole>();
-    const out: SavedPlace[] = [];
-    for (const v of saved.items) {
-      const e = clean(v);
-      if (!e || ids.has(e.id) || (e.role !== 'fav' && roles.has(e.role))) continue; // one Home, one Work
-      if (out.some((x) => samePlace(x.p, e.p))) continue; // one place, one entry
-      ids.add(e.id);
-      roles.add(e.role);
-      out.push(e);
-    }
-    const rank = (e: SavedPlace) => ROLES.indexOf(e.role);
-    let favs = 0;
-    return out.sort((a, b) => rank(a) - rank(b) || a.t - b.t).filter((e) => e.role !== 'fav' || ++favs <= MAX_FAVS);
-  } catch { return []; }
+  const ids = new Set<string>(), roles = new Set<SavedRole>();
+  const out: SavedPlace[] = [];
+  for (const e of KEY.get()) {
+    if (ids.has(e.id) || (e.role !== 'fav' && roles.has(e.role))) continue; // one Home, one Work
+    if (out.some((x) => samePlace(x.p, e.p))) continue; // one place, one entry
+    ids.add(e.id);
+    roles.add(e.role);
+    out.push(e);
+  }
+  const rank = (e: SavedPlace) => ROLES.indexOf(e.role);
+  let favs = 0;
+  return out.sort((a, b) => rank(a) - rank(b) || a.t - b.t).filter((e) => e.role !== 'fav' || ++favs <= MAX_FAVS);
 }
-function save(items: SavedPlace[]) {
-  try {
-    const s = storage();
-    if (!s) return false;
-    if (items.length) s.setItem(KEY, JSON.stringify({ v: 1, items }));
-    else s.removeItem(KEY);
-    return true;
-  } catch { return false; } // full or blocked: they stay as they were
-}
+/** (full or blocked: they stay as they were, and false) */
+const save = (items: SavedPlace[]) => KEY.set(items);
 let seq = 0;
 const newId = (now: number) => `${now.toString(36)}${(seq++ % 1296).toString(36).padStart(2, '0')}`;
 

@@ -1,6 +1,6 @@
 // ---------- Current location ----------
 import * as maplibregl from 'maplibre-gl';
-import { CH_BOUNDS, map } from './map.ts';
+import { CH_BOUNDS, LAST_LOCATION_KEY, map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
@@ -121,7 +121,7 @@ export function onPosition(pos: PositionFix) {
   taken = raw;
   if (!pos.simulated && now - lastSavedAt > 30000) {
     lastSavedAt = now;
-    try { localStorage.setItem('lastLocation', JSON.stringify(lngLat.map((x) => +x.toFixed(4)))); } catch (e) {}
+    LAST_LOCATION_KEY.set(lngLat.map((x) => +x.toFixed(4)) as LngLat);
   }
   userMarker.setLngLat(userLngLat);
   if (!userMarker._map) { accMarker.addTo(map); userMarker.addTo(map); }

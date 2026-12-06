@@ -348,5 +348,6 @@ export function start() {
     startSetting(role, 'to');
     inputs.to.focus(); // its focus handler draws the list, which is now the one for setting it
   });
-  window.addEventListener('storage', (ev) => { if (ev.key === SAVED_PLACES.KEY || ev.key === null) changed(); });
+  // saved, renamed or removed in another tab: this one follows (its own changes draw what they change themselves)
+  SAVED_PLACES.KEY.onChange((elsewhere) => { if (elsewhere) changed(); });
 }

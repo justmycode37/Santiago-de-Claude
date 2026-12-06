@@ -4,6 +4,7 @@ import { startJourney } from './pill.ts';
 import { journey } from './state.ts';
 import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
+import { defineKey } from '../store.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 
 /** When the trip should be: leave at ('dep') or arrive by ('arr') a date and time; both empty = now. */
@@ -56,11 +57,14 @@ const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet 
 // The mode the time sheet was last used with, remembered on this device: the chip opens on it while the trip leaves
 // now. Only the choice, never a date or time, which would be out of date. (Its own key, not the settings': writing
 // those would save this tab's copy of all of them. "Reset all settings" removes it too.)
-const MODE_KEY = 'timeMode';
-function lastMode(): TimeMode { try { return localStorage.getItem(MODE_KEY) === 'arr' ? 'arr' : 'dep'; } catch (e) { return 'dep'; } }
-function rememberMode(mode: TimeMode) {
-  try { if (mode === 'arr') localStorage.setItem(MODE_KEY, 'arr'); else localStorage.removeItem(MODE_KEY); } catch (e) { /* this visit only */ }
-}
+const MODE_KEY = defineKey<TimeMode>('timeMode', {
+  parse: (raw) => (raw === 'arr' ? 'arr' : 'dep'),
+  serialize: (mode) => (mode === 'arr' ? 'arr' : null),
+  default: () => 'dep',
+  resets: true,
+});
+const lastMode = (): TimeMode => MODE_KEY.get();
+const rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); }; // (blocked: this visit only)
 
 export function start() {
   document.getElementById('whenChip')!.addEventListener('click', () => {

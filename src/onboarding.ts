@@ -7,6 +7,8 @@ import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
 import { STYLES, STYLE_URL, makeDarkStyle } from './map-style.ts';
+import { textKey } from './store.ts';
+import { ONBOARDING } from './storage-names.ts';
 /** The access needs asked for: switches of the settings page. */
 type NeedKey = 'wheelchair' | 'stepFree' | 'fewerStairs' | 'noEscalators' | 'lowVision';
 interface Need { key: NeedKey; color: string; title: string; note: string; icon: string }
@@ -17,7 +19,8 @@ type DemoEnd = 'finished' | 'skipped' | 'unavailable';
 interface Demo { over: Promise<DemoEnd>; close(): void; /** Reduced motion: on to the next act; false when there is none. */ next(): boolean }
 type PageName = 'welcome' | 'demo' | 'speed' | 'access';
 
-const KEY = 'onboarding';
+/** 'started' until the introduction has been finished, then 'done' (set first in the <head>: src/inline/first-visit.ts). */
+export const ONBOARDING_KEY = textKey(ONBOARDING);
 const html = document.documentElement;
 const reducedMotion = () => !!((window.matchMedia as typeof matchMedia | undefined) && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -728,7 +731,7 @@ function release() {
 }
 
 function finish() {
-  try { localStorage.setItem(KEY, 'done'); } catch (e) {}
+  ONBOARDING_KEY.set('done');
   // ?intro has done its work: a reload shows the app
   try {
     const u = new URL(location.href);

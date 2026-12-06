@@ -120,16 +120,7 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSug
   return { row: toggle, form, refresh: showFare };
 }
 
-const changed = () => window.dispatchEvent(new Event('pricing-history-change'));
-
 export function activate(ctx: ExtensionContext): void {
-  keepTripsWhen(() => SETTINGS.prefs().fareTracking);
-  ctx.onDispose(() => {
-    keepTripsWhen(null);
-    document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close();
-    changed();
-  });
-
   // The window is a layer of the Back stack (src/layers.ts): Back closes it, as its button does
   const layer = ctx.layer('fares', { close: () => document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close() });
   const openSuggestions = async (trigger: HTMLElement) => {
@@ -137,7 +128,7 @@ export function activate(ctx: ExtensionContext): void {
     try {
       const { openSuggestions: open } = await load(import.meta.url, () => import('./pricing-panel.ts'));
       if (ctx.signal.aborted || !SETTINGS.prefs().fareTracking || !trigger.isConnected) return;
-      open({ history: PRICING_HISTORY, trigger, onChange: () => { renderRows(); changed(); }, onClosed: () => layer.closed() });
+      open({ history: PRICING_HISTORY, trigger, onClosed: () => layer.closed() }); // (what it changes: PRICING_HISTORY.onChange)
       layer.open();
     } catch (e) {
       showToast(reloadNote(e, 'to see the fare suggestions') || 'Fare suggestions could not load. Please try again.');
@@ -171,23 +162,25 @@ export function activate(ctx: ExtensionContext): void {
   dummyStatus.hidden = true;
   dummyInput.addEventListener('change', () => {
     const on = dummyInput.checked; // read first: switching Trip history on draws the switches again
-    if (on && !SETTINGS.prefs().fareTracking) SETTINGS.set({ fareTracking: true });
+    const switchOn = on && !SETTINGS.prefs().fareTracking;
+    if (switchOn) SETTINGS.set({ fareTracking: true });
     const saved = PRICING_HISTORY.setDummy(on);
     dummyStatus.hidden = saved;
     if (!saved) dummyStatus.textContent = 'Could not save the dummy trips.';
     SETTINGS.render();
-    changed();
+    if (switchOn) PRICING_HISTORY.keepingChanged(); // trips are kept now: the journey's footer changes row
   });
   const dev = section({ title: 'Test: fare suggestions', rows: [dummy] });
   dev.append(dummyStatus);
   ctx.contribute('settings.parts', { where: 'dev', element: dev, render: () => { dummyInput.checked = PRICING_HISTORY.hasDummy(); } });
 
-  // the trips changed (here or in another tab): the rows and the journey's footer follow
-  ctx.listen(window, 'pricing-history-change', renderRows);
-  ctx.listen(window, 'storage', (e) => {
-    const key = (e as StorageEvent).key;
-    if (key === 'pricing-trip-history-v1' || key === null) renderRows();
+  // the trips changed (here or in another tab): the rows follow (and the journey's footer: app/sheet-content.ts)
+  ctx.onDispose(PRICING_HISTORY.onChange(renderRows));
+  // trips are kept from now on, while Trip history is on: the journey's footer changes row (renderFoot follows the
+  // setting itself); switched off, no longer
+  keepTripsWhen(() => SETTINGS.prefs().fareTracking);
+  ctx.onDispose(() => {
+    document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close();
+    keepTripsWhen(null);
   });
-  // Trip history switched on or off: the journey's footer changes row (renderFoot follows the setting itself)
-  changed();
 }

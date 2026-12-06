@@ -19,7 +19,7 @@ src/extensions/
   api.ts          what an add-on is: ExtensionManifest, activate(ctx), ExtensionContext
   slots.ts        the extension points core owns, and SLOTS (add / list / render / onChange)
   host.ts         installed / on, Get, switching, Remove, what the device and the engine must have (no DOM)
-  runtime.ts      the page's host: localStorage, the Kante client, downloading and attaching an add-on's files
+  runtime.ts      the page's host: the catalog, the Kante client, downloading and attaching an add-on's files
   catalog.ts      the add-ons this version has
   addons-page.ts  Settings › Add-ons
   settings-ui.ts  rows and sections for an add-on's part of Settings

@@ -6,6 +6,7 @@
 import * as S from '../src/saved-places.ts';
 import * as H from '../src/search-history.ts';
 import type { HistoryPlace } from '../src/search-history.ts';
+import { useBackend } from '../src/store.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -17,7 +18,7 @@ class MemoryStorage {
   removeItem(k: string) { this.data.delete(k); }
 }
 // one storage for both, as the browser's localStorage is
-const fresh = () => { const s = new MemoryStorage(); S.useStorage(s); H.useStorage(s); H.rememberWhen(() => true); return s; };
+const fresh = () => { const s = new MemoryStorage(); useBackend(s); H.rememberWhen(() => true); return s; };
 const MIN = 60e3;
 const T0 = Date.UTC(2026, 10, 29, 12);
 const place = (title: string, ll: [number, number], extra: Partial<HistoryPlace> = {}): HistoryPlace =>
@@ -112,10 +113,10 @@ console.log('kept across a reload');
   const s = fresh();
   S.setRole('home', KRAMGASSE, T0);
   S.addFav(CAFE, T0 + MIN);
-  const raw = s.getItem(S.SAVED_PLACES.KEY)!;
+  const raw = s.getItem(S.SAVED_PLACES.KEY.name)!;
   const again = new MemoryStorage(); // what the next visit reads
-  again.setItem(S.SAVED_PLACES.KEY, raw);
-  S.useStorage(again);
+  again.setItem(S.SAVED_PLACES.KEY.name, raw);
+  useBackend(again);
   check(names() === 'home:Kramgasse 12, fav:Café Fédéral', `read back: ${names()}`);
   const stored = JSON.parse(raw);
   const fav = stored.items.find((e: { role: string }) => e.role === 'fav');
@@ -131,7 +132,7 @@ check(S.setRole('home', place('One more', [8, 47]), T0 + 99) && S.count() === S.
 
 console.log('stored data that is not right');
 const bad = fresh();
-bad.setItem(S.SAVED_PLACES.KEY, JSON.stringify({ v: 1, items: [
+bad.setItem(S.SAVED_PLACES.KEY.name, JSON.stringify({ v: 1, items: [
   { id: 'a', role: 'home', t: T0, p: KRAMGASSE },
   { id: 'b', role: 'home', t: T0, p: OFFICE },                                     // a second Home
   { id: 'c', role: 'fav', t: T0, p: { ...CAFE, kind: '<img src=x onerror=alert(1)>' } },
@@ -143,14 +144,14 @@ bad.setItem(S.SAVED_PLACES.KEY, JSON.stringify({ v: 1, items: [
   null, 7,
 ] }));
 check(names() === 'home:Kramgasse 12, fav:Café Fédéral', `only what is right is read: ${names()}`);
-bad.setItem(S.SAVED_PLACES.KEY, '{not json');
+bad.setItem(S.SAVED_PLACES.KEY.name, '{not json');
 check(S.list().length === 0 && S.addFav(CAFE, T0) && S.count() === 1, 'unreadable data: empty, and written anew');
 
 console.log('storage blocked');
-S.useStorage(null);
+useBackend(null);
 check(!S.setRole('home', KRAMGASSE, T0) && !S.addFav(CAFE, T0) && S.list().length === 0, 'no storage: nothing kept, nothing thrown');
 const throwing = { getItem(): string { throw new Error('SecurityError'); }, setItem(): void { throw new Error('QuotaExceeded'); }, removeItem(): void { throw new Error('SecurityError'); } };
-S.useStorage(throwing);
+useBackend(throwing);
 check(!S.addFav(CAFE, T0) && S.list().length === 0 && S.find(CAFE) === null && S.matching('home', 3).length === 0, 'storage that throws: false and empty');
 
 console.log(`\n${passed} passed, ${failed} failed`);

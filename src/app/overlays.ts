@@ -12,10 +12,11 @@ import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS, type MapOverlay } from '../extensions/slots.ts';
 import { MAP_LAYERS, type MapGroupKey } from '../map-layers.ts';
+import { flagKey } from '../store.ts';
 
 /** The zoom from which the overlays show (events and places alike). */
 export const OVERLAY_MIN_ZOOM = 12.5;
-const ON_KEY = 'eventsOn'; // (its name from when the button was the events' own)
+const ON_KEY = flagKey('eventsOn'); // (its name from when the button was the events' own)
 /** The button is on (whether or not anything is drawn now). */
 let overlaysOn = false;
 
@@ -35,15 +36,14 @@ export function refreshOverlays(): void {
 }
 function setOverlaysOn(on: boolean): void {
   overlaysOn = on;
-  try { if (on) localStorage.setItem(ON_KEY, '1'); else localStorage.removeItem(ON_KEY); } catch { /* this visit only */ }
+  ON_KEY.set(on); // (blocked: this visit only)
   eventsBtn.setAttribute('aria-pressed', String(on));
   eventsBtn.classList.toggle('active', on);
   refreshOverlays();
 }
 /** After the first map view has drawn: on again if it was on last time (not before: their data would compete with the map's). */
 export function restoreOverlays(): void {
-  let wasOn = false;
-  try { wasOn = localStorage.getItem(ON_KEY) === '1'; } catch { /* off */ }
+  const wasOn = ON_KEY.get();
   if (wasOn && !overlaysOn) setOverlaysOn(true);
   else refreshOverlays();
 }
