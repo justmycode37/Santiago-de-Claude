@@ -134,7 +134,7 @@ export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
   map.on('rotate', redraw);
   map.on('pitch', redraw);
   if (!window.DeviceOrientationEvent) return;
-  onCompass(redraw);
+  onCompass((e, read) => { if (!e || read) redraw(); }); // a reading, or the compass gone
   if (sensorNeedsAsking('orientation')) {
     // Access given before (iOS keeps it a while): the answer comes without a tap. When it has not been given, the
     // call fails without a prompt (no tap), and the taps below ask.

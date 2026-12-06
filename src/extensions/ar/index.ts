@@ -28,7 +28,7 @@ import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import { nowMs, toNow } from '../../now.ts';
 import { flagKey, textKey } from '../../store.ts';
-import { askSensor, compassNow } from '../../compass.ts';
+import { askSensor, cameraNow } from '../../compass.ts';
 
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
@@ -657,7 +657,7 @@ function arLayer(mine: number) {
     const now = nowS(), ph = phase;
     // the way: an arrow toward the boarding point (or the destination) while GPS and compass are both good
     const to = ph && (ph.kind === 'board' || ph.kind === 'walk') ? ph : null;
-    const c = compassNow(), fresh = !!c && Date.now() - c.at < 3000, heading = c ? c.deg : null;
+    const c = cameraNow(), fresh = !!c && Date.now() - c.at < 3000, heading = c ? c.deg : null;
     // (a fix that has gone stale gives no distance and no arrow: it would point from where you were)
     const fix = gpsOn() ? userLngLat : null;
     const gpsOk = !!fix && userAccuracy != null && userAccuracy <= 30;

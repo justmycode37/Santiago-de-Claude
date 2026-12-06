@@ -1,7 +1,7 @@
 // Tests for src/compass.ts: where the phone faces, and how wide the blue dot's beam is (src/app/heading.ts).
 //
 //   node tools/test_compass.mts
-import { CompassFilter, courseOf, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
+import { CompassFilter, cameraReading, courseOf, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -71,6 +71,19 @@ check(near(swissDeclination(7.44, at2026), 3.39, 0.1), `Bern, late 2026: 3.4° (
 check(near(swissDeclination(6.14, at2026), 3.08, 0.1), 'Geneva: 3.1°');
 check(near(swissDeclination(9.37, at2026), 3.85, 0.1), 'St. Gallen: 3.8°');
 check(near(swissDeclination(7.44, Date.UTC(2029, 0, 1)), 3.66, 0.1), 'Bern, 2029: 3.7°');
+
+console.log('Where the camera looks (Scan, AR)');
+{
+  const cam = (alpha: number, beta: number, gamma: number) => cameraReading({ alpha, beta, gamma, absolute: true });
+  check(near(cam(0, 90, 0)?.deg, 0) && near(cam(270, 90, 0)?.deg, 90), 'upright, camera to the north → 0°; turned to the east → 90°');
+  check(cam(0, 0, 0) == null, 'lying flat (the camera looks at the ground): none');
+  check(cameraReading({ alpha: 10, beta: 90, gamma: 0, absolute: false }) == null, 'not relative to north: none');
+  const r = compassReading({ alpha: 0, beta: 35, gamma: 20, absolute: true }), c = cam(0, 35, 20);
+  check(!!r && !!c && Math.abs(angDiff(r.deg, c.deg)) > 10, `tilted and rolled: the camera's own direction, not the map's blend (${c?.deg.toFixed(0)}° vs ${r?.deg.toFixed(0)}°)`);
+  const ios = (beta: number, acc: number) => cameraReading({ alpha: 0, beta, gamma: 0, webkitCompassHeading: 100, webkitCompassAccuracy: acc }, 90);
+  check(near(ios(80, 15)?.deg, 190) && ios(80, 15)!.acc === 15 && ios(10, 15)!.acc === 60 && ios(80, -1) == null,
+    'iOS: its heading turned with the screen; flat: ±60°; needing calibration: none');
+}
 
 console.log('Direction you go (GPS)');
 const east = (m: number): [number, number] => [7.44 + m / (111320 * Math.cos(46.95 * Math.PI / 180)), 46.95];

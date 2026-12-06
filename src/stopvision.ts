@@ -20,7 +20,7 @@ import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
 import { swissHm } from './swiss-time.ts';
-import { compassNow, onCompass, type CompassNow } from './compass.ts';
+import { cameraNow, onCompass } from './compass.ts';
 
 // ---- what the page gives Scan (src/extensions/ar/index.ts) ----
 
@@ -539,8 +539,9 @@ function setStatus(title: string, detail: string) {
 }
 
 // ---------------------------------------------------------------- compass
-// Where the back camera points: the page's compass (src/compass.ts: true north, smoothed), while Scan is open.
-function onCompassReading(c: CompassNow | null) {
+// Where the back camera points: the page's compass (src/compass.ts cameraNow(): true north, smoothed), while Scan is open.
+function onCompassReading() {
+  const c = cameraNow();
   if (!c) return; // gone: what was read last goes stale (headingOk())
   heading = c.deg;
   headingAcc = c.spread;
@@ -1882,7 +1883,7 @@ async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStre
   renderStatus();
   if (stopCompass) stopCompass();
   stopCompass = onCompass(onCompassReading);
-  onCompassReading(compassNow());
+  onCompassReading();
   if (orientationPromise) orientationPromise.catch(() => {});
   camState = 'starting';
   loop(mine);

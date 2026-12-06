@@ -59,6 +59,27 @@ export function compassReading(e: OrientationLike, screenAngle = 0): CompassRead
   return { deg: norm(Math.atan2(east, north) / R), acc: null };
 }
 
+/** Where the back camera looks (deg, clockwise from north), from one orientation event, as Scan and AR need it: the
+ *  camera's own direction (W3C: device −z), not the blend of compassReading(). iOS: its compass heading corrected for
+ *  how the screen is turned, less sure (±60°) while the phone lies flat (the camera looks at the ground). Null when the
+ *  phone cannot tell: no compass relative to north, iOS's compass needing calibration, or the camera pointing at the
+ *  ground or the sky. */
+export function cameraReading(e: OrientationLike, screenAngle = 0): CompassReading | null {
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
+    if (compassOff(e)) return null;
+    const a = e.webkitCompassAccuracy;
+    const acc = e.beta != null && Math.abs(e.beta) < 25 ? 60 : typeof a === 'number' && a > 0 ? Math.max(10, a) : 30;
+    return { deg: norm(e.webkitCompassHeading + screenAngle), acc };
+  }
+  if (e.absolute !== true || ![e.alpha, e.beta].every(Number.isFinite)) return null;
+  const a = e.alpha! * R, b = e.beta! * R, g = (e.gamma || 0) * R;
+  const east = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g));
+  const north = -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g));
+  const up = -Math.cos(b) * Math.cos(g);
+  if (Math.hypot(east, north) < 0.35 || up < -0.85) return null; // pointing at the ground or the sky
+  return { deg: norm(Math.atan2(east, north) / R), acc: 25 };
+}
+
 /** How far true north lies east of magnetic north in Switzerland (deg), at a longitude and a time (ms). The phones'
  *  compasses point to magnetic north (iOS's webkitCompassHeading, as Apple documents it; the absolute angles of the
  *  W3C event, whose frame is magnetic north), GPS's course and the map to true north. Fitted to NOAA's World Magnetic
@@ -140,18 +161,19 @@ export class CompassFilter {
 }
 
 // ---------- The phone's compass, live: the one the page reads ----------
-// Listened to once something asks for it (startCompass(), onCompass()): every reading (compassReading(): where the
-// top of the screen points as the phone lies flat, the back camera as it stands up), turned from magnetic to true
-// north where you are (setCompassPlace()), smoothed (CompassFilter). The beam on the map (src/app/heading.ts), Scan and
+// Listened to once something asks for it (startCompass(), onCompass()): every reading, turned from magnetic to true
+// north where you are (setCompassPlace()) and smoothed (CompassFilter), twice: where the phone faces (compassReading():
+// the top of the screen as it lies flat, the back camera as it stands up; compassNow()), and where the camera looks
+// (cameraReading(); cameraNow()). The beam on the map (src/app/heading.ts), Scan and
 // AR (src/stopvision.ts, src/extensions/ar/) and the indoor position (src/indoorloc.ts) all read this one. Nothing here
 // touches the page until then, so the tests import this file as it is.
 
 /** Where the phone faces now (deg clockwise from true north), half the angle it may be off (deg), and when it was last
  *  read (ms, Date.now()). */
 export interface CompassNow { deg: number; spread: number; at: number }
-/** Called with every reading (and `e`, the event's angles), and with null when the compass is gone (iOS says it is
- *  off, the sensor is gone, the page is hidden). */
-type CompassListener = (now: CompassNow | null, e: OrientationLike | null) => void;
+/** Called with every orientation event (`e`, its angles; `read`: it gave a reading of where the phone faces), and with
+ *  null when the compass is gone (iOS says it is off, the sensor is gone, the page is hidden). */
+type CompassListener = (e: OrientationLike | null, read: boolean) => void;
 
 /** The page, as far as the live compass needs it (none in the tests, which run in node: checked without the DOM's
  *  types). */
@@ -167,7 +189,7 @@ interface PageLike {
 }
 const page = (): PageLike | null => ('document' in globalThis ? (globalThis as unknown as PageLike) : null);
 
-const live = new CompassFilter();
+const live = new CompassFilter(), liveCam = new CompassFilter();
 const liveFns = new Set<CompassListener>();
 let liveOn = false, liveSource = '', liveLng = 7.44; // (Bern until where you are is known)
 
@@ -176,26 +198,31 @@ let liveOn = false, liveSource = '', liveLng = 7.44; // (Bern until where you ar
 export function compassNow(): CompassNow | null {
   return live.deg != null && live.at > -Infinity ? { deg: live.deg, spread: live.spread, at: live.at } : null;
 }
-const notify = (e: OrientationLike | null) => {
-  const c = compassNow();
-  for (const fn of [...liveFns]) { try { fn(c, e); } catch (err) { console.error(err); } }
+/** Where the back camera looks now (as compassNow()), while the compass is on and the camera's direction can be told. */
+export function cameraNow(): CompassNow | null {
+  return liveCam.deg != null && liveCam.at > -Infinity ? { deg: liveCam.deg, spread: liveCam.spread, at: liveCam.at } : null;
+}
+const notify = (e: OrientationLike | null, read: boolean) => {
+  for (const fn of [...liveFns]) { try { fn(e, read); } catch (err) { console.error(err); } }
 };
 /** The compass is gone until its next reading. */
-function dropCompass() { live.at = -Infinity; notify(null); }
+function dropCompass() { live.at = liveCam.at = -Infinity; notify(null, false); }
 function onLiveOrientation(ev: Event) {
   const e = ev as Event & OrientationLike, W = page()!;
-  const r = compassReading(e, (W.screen && W.screen.orientation ? W.screen.orientation.angle : W.orientation) || 0);
+  const turn = (W.screen && W.screen.orientation ? W.screen.orientation.angle : W.orientation) || 0;
+  const r = compassReading(e, turn), cam = cameraReading(e, turn), now = Date.now();
+  if (cam) liveCam.update({ deg: (cam.deg + swissDeclination(liveLng, now) + 360) % 360, acc: cam.acc }, now);
   if (!r) {
     // iOS says its compass is off, or the sensor is gone (an event without angles); else held at an angle that
     // cannot tell, or an event not relative to north: the last direction stays. Only the stream the readings come
     // from can say it is gone (Chrome sends both kinds, and one without angles at first on a computer).
     if (compassOff(e) || (ev.type === liveSource && e.alpha == null && e.webkitCompassHeading == null)) dropCompass();
+    else notify(e, false);
     return;
   }
   liveSource = ev.type;
-  const now = Date.now();
   live.update({ deg: (r.deg + swissDeclination(liveLng, now) + 360) % 360, acc: r.acc }, now);
-  notify(e);
+  notify(e, true);
 }
 /** Listens to the compass (again: WebKit starts the sensor for a listener added once access is granted). Android: the
  *  absolute event is the one relative to north; iOS has only the other, with its compass heading. Both are listened
@@ -211,10 +238,11 @@ export function startCompass() {
   liveOn = true;
   W.document.addEventListener('visibilitychange', () => { if (W.document.hidden) dropCompass(); });
 }
-/** fn is called with every reading of the compass (CompassListener), which starts listening; returns its remover. */
+/** fn is called with every orientation event (CompassListener); the compass is listened to from then on. Returns its
+ *  remover. */
 export function onCompass(fn: CompassListener): () => void {
   liveFns.add(fn);
-  startCompass();
+  if (!liveOn) startCompass();
   return () => { liveFns.delete(fn); };
 }
 /** Where you are (longitude), for the declination. */

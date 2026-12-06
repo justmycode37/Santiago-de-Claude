@@ -26,7 +26,7 @@
 // seen as the filter needs it: the walking graph with each node's floor and height, a spatial index of the edges,
 // and the landmarks a sign can name. Routing stays with station-route.ts (StationRoute).
 import { SIGNLOC } from './signloc.ts';
-import { askSensor, onCompass, type CompassNow, type OrientationLike } from './compass.ts';
+import { askSensor, compassNow, onCompass, type CompassNow, type OrientationLike } from './compass.ts';
 
 // ---------------------------------------------------------------------------------------------- INDOORLOC.Model
 
@@ -1143,7 +1143,12 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
   else this.state.motion = 'denied';
   if (o) {
     // the page's compass (src/compass.ts): true north, relative to north only
-    this._h.orient = onCompass((c, e) => { if (c && e) this._orient(c, e); });
+    this._h.orient = onCompass((e, read) => {
+      // phone roughly flat or tilted towards you (reading the screen) = in hand; upright and swinging = pocket
+      if (e && e.beta != null) this.handHeld = Math.abs(e.beta) < 80;
+      const c = compassNow();
+      if (e && read && c) this._orient(c, e);
+    });
     this.state.orientation = 'on';
   } else this.state.orientation = 'denied';
   if (!this.opts.noGeo && W.navigator && W.navigator.geolocation) { // noGeo: the app feeds GPS itself (Filter.gps)
@@ -1200,8 +1205,6 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
 // as it stands up; true north, smoothed; none while iOS says it needs calibrating) and the event's angles
 (Sensors.prototype as SensorsSelf)._orient = function (c: CompassNow, e: OrientationLike) {
   const h = c.deg, acc = typeof e.webkitCompassAccuracy === 'number' ? e.webkitCompassAccuracy : null;
-  // phone roughly flat or tilted towards you (reading the screen) = in hand; upright and swinging = pocket
-  if (e.beta != null) this.handHeld = Math.abs(e.beta) < 80;
   this._raw('orient', { h, acc, a: e.alpha, b: e.beta, g: e.gamma });
   // learn the gyro sign from how compass and gyro turn together
   if (this.compass != null && this._gyroSince != null) {
