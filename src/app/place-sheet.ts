@@ -76,6 +76,9 @@ headRow.append(backBtn, headTitle, closeBtn);
 top.append(handle, headRow);
 const body = mk('div', 'ps-body');
 sheetEl.append(top, body);
+// the map's attribution and the simulated clock's chip (map-controls.ts), on the map just above the sheet
+const mapFoot = document.querySelector('body > .map-foot');
+if (mapFoot) sheetEl.prepend(mapFoot.cloneNode(true));
 document.body.append(sheetEl);
 
 type Detent = 'peek' | 'mid' | 'full';

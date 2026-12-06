@@ -52,14 +52,14 @@ async function locate() {
 // The simulated clock (developer mode, ?clock=; src/clock.ts): a chip at the bottom of the map says it runs, and when
 // it is; a tap ends it. Starting or ending it starts the page again, at that time (everything asked for and planned so
 // far was for the other).
-const chips = document.querySelectorAll<HTMLButtonElement>('.clock-chip');
+const chips = () => document.querySelectorAll<HTMLButtonElement>('.clock-chip'); // (the place sheet has a copy: place-sheet.ts)
 let chipTimer = 0;
 function showClock() {
   const on = CLOCK.simulated();
-  chips.forEach((c) => { c.hidden = !on; });
+  chips().forEach((c) => { c.hidden = !on; });
   if (!on) { clearInterval(chipTimer); chipTimer = 0; return; }
   const t = nowMs(), text = `${swissDayLabel(t, Date.now())} ${swissHm(t)}`; // (the day as seen from the real one)
-  chips.forEach((c) => {
+  chips().forEach((c) => {
     c.querySelector('.clock-chip-text')!.textContent = text;
     c.setAttribute('aria-label', `Simulated time: ${text}. Tap to go back to the real time`);
   });
@@ -82,7 +82,7 @@ function showDevClock() {
 export function start() {
   locateBtn.addEventListener('click', () => { void locate(); });
   map.on('movestart', (e) => { if (e.originalEvent) locateBtn.classList.remove('on'); });
-  chips.forEach((c) => c.addEventListener('click', () => CLOCK.stop()));
+  document.addEventListener('click', (e) => { if ((e.target as Element).closest?.('.clock-chip')) CLOCK.stop(); }); // (the place sheet's copy comes later)
   document.getElementById('devClockStart')!.addEventListener('click', () => {
     const at = fromSwiss(devDate.value, devTime.value);
     if (!Number.isFinite(at)) { devState.textContent = 'Choose a date and a time.'; return; }

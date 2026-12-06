@@ -126,7 +126,7 @@ export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number)
 // answered). Once said, it is not taken back for a retry.
 function holding(st: FootStep | null, p: LngLat | null) {
   if (!st || (tracking.track && tracking.track.off)) return false;
-  if (R.flight) return R.flight.st === st && nowMs() - R.flight.at < FLIGHT_MS;
+  if (R.flight) return R.flight.st === st && Date.now() - R.flight.at < FLIGHT_MS;
   if (!R.cand || R.cand.st !== st || !R.offSince || Date.now() - R.offSince >= HOLD_MS) return false;
   return R.waitFor === 'taken' || Date.now() >= R.waitUntil || (!!p && movedOn(p));
 }
@@ -155,7 +155,7 @@ function eligible(st: FootStep, s: TripSnap, p: LngLat): boolean | 'coarse' {
 function ask(st: FootStep, c: Candidate, p: LngLat) {
   const now = nowMs(), lines = st.lines, last = lines[lines.length - 1];
   const goal = walkGoal(st, last[last.length - 1]), to = lastEnd(st), { limitS } = rerouteAsk(st, now);
-  const f: Flight = { st, rev: st.walkRev, lines, at: now, from: p, fromKm: c.fromKm };
+  const f: Flight = { st, rev: st.walkRev, lines, at: Date.now(), from: p, fromKm: c.fromKm };
   R.flight = f;
   R.cand = null;
   const deg = walkCourse(fixTime());

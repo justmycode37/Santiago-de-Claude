@@ -582,7 +582,7 @@
     .map-foot > * { pointer-events: auto; }
     body.journey-mode > .map-foot, body.places-open > .map-foot { display: none; }
     .kj .map-foot { position: absolute; left: 10px; bottom: calc(100% + 6px); z-index: auto; }
-    .kj.ksheet[data-detent="full"] .map-foot { display: none; }
+    .kj.ksheet[data-detent="full"] .map-foot, .kj.psheet[data-detent="full"] .map-foot { display: none; }
     @media (min-width: 700px) { /* the sheets stand at the left: beside them, the map */
       body.journey-mode > .map-foot, body.places-open > .map-foot { display: flex; left: 444px; }
       .kj .map-foot { display: none; }
