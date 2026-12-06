@@ -1,5 +1,11 @@
 # RightSide (native iOS) inside Santiago de Claude
 
+> **Archived on 6 December 2026.** A frozen snapshot: the app is not maintained, gets no new engine clients, and no
+> logic is ported to Swift any more. The web app is the client. A path written below as `rightside/…` is now
+> `archive/rightside/…`. The display bench's recordings and Python OCR
+> front end stay live in [`tools/display-bench/`](../../tools/display-bench/README.md), where `tools/test_arcore.mts`
+> replays them through the web's port of the matcher; its Swift runner and results are in `tools/display-bench/` here.
+
 RightSide is the native SwiftUI/ARKit companion to the Santiago de Claude web app: journey guidance on an
 iPhone, with the camera used to find the right boarding point and to read the route number and destination on
 an arriving bus or tram.
@@ -11,8 +17,9 @@ The directory layout of that snapshot is kept, so the scripts' relative paths st
 | Path | What it is |
 | --- | --- |
 | `redesign/apps/ios/` | The active iOS app: Xcode project, sources, bundled models and data packs, XCTest targets. Its own README has the build history. |
-| `redesign/scripts/` | The scripts the app's build and data packs name. The project's other development and evaluation scripts are in [`archive/rightside/redesign/scripts/`](../archive/rightside/redesign/scripts/); several refer to recordings that were not transferred. |
+| `redesign/scripts/` | The app's build, data-pack, development and evaluation scripts; several refer to recordings that were not transferred. |
 | `scripts/` | iPhone build/install helpers and the vehicle report test. |
+| `tools/` | The portable Swift checks, the edge/level pack builder and the display bench's Swift runner. |
 | `SOURCE-NOTE.txt` | The note that came with the snapshot. |
 
 The app is built on a Mac with Xcode (see `redesign/apps/ios/README.md`). It is not part of the static site:

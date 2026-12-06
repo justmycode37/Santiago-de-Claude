@@ -1,13 +1,14 @@
 // AR core: the decisions behind the AR camera (src/arview.ts), without the DOM, the camera or the network, so that
-// Node can test them (tools/test_arcore.mts) and the iOS app (rightside/) can share them.
+// Node can test them (tools/test_arcore.mts).
 //
 // 1. Which vehicle is this? A port of RightSide's DepartureDisplayMatcher + VehicleTextRules + VehicleServiceMatcher
-//    (rightside/redesign/apps/ios/RightSide/Sensors/DepartureDisplayMatcher.swift, VehicleEvidence.swift): the text read
+//    (the archived iOS app's Sensors/DepartureDisplayMatcher.swift, VehicleEvidence.swift): the text read
 //    on a vehicle's display is compared with the services that can actually stop here (the ride you want plus the
 //    stop's other departures). A service only wins when it explains the glyphs clearly better than every other one.
 //    OCR text is never rewritten; the answer is a scored choice or an honest "ambiguous / unlisted / unreadable".
 //    Same constants, same rules, same order as the Swift, so the display bench gives the same numbers
-//    (tools/test_arcore.mts replays rightside/tools/display-bench through this file).
+//    (tools/test_arcore.mts replays tools/display-bench through this file). This file is the logic's home now: the
+//    iOS app is archived and nothing is ported back to Swift.
 //
 // Boxes are [x, y, width, height], normalised to the picture (0–1), top-left origin, as in the Swift.
 

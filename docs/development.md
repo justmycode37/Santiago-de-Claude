@@ -196,8 +196,8 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
 - `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`.
 
 Still JavaScript, on purpose: the generated data files, `config.example.js` (a template for `config.js`, which the
-page loads as it is), the engine's playground page (`kante/engine/playground/`, served by the Rust server without
-a build) and the iPhone app's `rightside/` (its `domain.js` is bundled into the app by Xcode).
+page loads as it is) and the engine's playground page (`kante/engine/playground/`, served by the Rust server without
+a build).
 
 ## Moving a branch from before the modules
 

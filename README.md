@@ -71,7 +71,6 @@ Copy `config.example.js` to `config.js` (gitignored) to add Google Places to the
 ## Other components
 
 - [`kante/`](kante/README.md) & [`deploy/`](deploy/README.md) — Rust journey planner and live-tracking engine ([live API docs](kante/docs/LIVE-API.md)) and server deployment setup.
-- [`rightside/`](rightside/README.md) — Native iPhone companion (SwiftUI/ARKit): reads bus/tram displays and shows AR guidance to the boarding point; built with Xcode, not part of the site.
 - [`docs/`](docs/places-data.md) — Detailed documentation for place and amenity datasets.
-- [`archive/`](archive/README.md) — Earlier versions, experiments, benchmarks, research notes and the pitch footage, kept for reference; not part of the build.
+- [`archive/`](archive/README.md) — Earlier versions, experiments (among them the frozen native iOS app), benchmarks, research notes and the pitch footage, kept for reference; not part of the build.
 - [`.github/workflows/pages.yml`](.github/workflows/pages.yml) — Builds the site, runs the type checks and tests on every pull request and push, and publishes it to GitHub Pages from `main`.
