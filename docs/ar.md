@@ -85,15 +85,15 @@ capture goes into `tools/ar-replays/` and is replayed there too.
 
 ## The decision logic
 
-`src/arcore.ts` is DOM-free and shared with Node (`tools/test_arcore.mts`, part of `npm test`). It reproduces the
-Swift display bench (`rightside/tools/display-bench`) exactly. Dev set: 72/111 right vehicles accepted. Held-out
-set: 26/35. No wrong vehicle accepted in either. Those numbers come from PP-OCR text on recorded video, not from the
-web's Tesseract on a phone.
+`src/arcore.ts` is DOM-free and shared with Node (`tools/test_arcore.mts`, part of `npm test`). On the display
+bench (`tools/display-bench`) it reproduces the numbers of the archived iOS app's Swift matcher exactly. Dev set:
+72/111 right vehicles accepted. Held-out set: 26/35. No wrong vehicle accepted in either. Those numbers come from
+PP-OCR text on recorded video, not from the web's Tesseract on a phone.
 
 ## Not done yet
 
-- Floor-anchored arrows. iOS Safari has no WebXR, so they belong to the native app (ARKit, `rightside/`), which can
-  reuse this logic.
+- Floor-anchored arrows. iOS Safari has no WebXR, and the native app that drew them with ARKit is archived
+  ([`archive/README.md`](../archive/README.md)).
 - Fusing what the camera sees into the position (sign as a position anchor, compass bias). The planning reviews found
   that a close sign cannot correct the compass, and that a vehicle read says little about where you are.
 - `/api/identify` as a consistency check. Its `bearing` is the vehicle's travel direction, not the camera heading.

@@ -1,7 +1,7 @@
 // PP-OCRv5 in the browser, for the AR camera's vehicle displays: PaddlePaddle's mobile text detector (DB) finds the
-// lines of text in a crop, the latin recogniser reads each one (the weights the iOS app bundles as
+// lines of text in a crop, the latin recogniser reads each one (the weights the archived iOS app bundled as
 // VehicleDisplayRecognizer). Both run in onnxruntime-web (WebAssembly). The same front end as the display bench's
-// rightside/tools/display-bench/ocr_frames.py, so what the bench measures is what the web runs.
+// tools/display-bench/ocr_frames.py, so what the bench measures is what the web runs.
 //
 // The work is plain functions on RGBA pixels (no DOM), so Node runs them with onnxruntime-web too
 // (tools/check_ppocr.mts); src/extensions/ar/index.ts draws the crops and calls readRegion().
