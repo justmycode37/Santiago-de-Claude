@@ -27,9 +27,9 @@ const compass = new CompassFilter();
  *  the phone's course from 1 m/s. It stays until a newer one, or until a fix says you stand (under 0.5 m/s). */
 const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 };
 let course: Course | null = null;
-/** The fix the next direction is measured from (when taken, ms): the one the last direction was found at, or where a fix
- *  said you stand (not from before the stop, nor across the last turn). */
-let fromAt = -Infinity;
+/** The fix the next direction is measured from: the one the last direction was found at, or where a fix said you stand
+ *  (as accurate as COURSE.maxAcc: a rough fix is no place to measure from), or a newer one once it is COURSE.withinMs old. */
+let anchor: Fix | null = null;
 let source = ''; // the event type the compass readings come from
 let lng = 7.44; // where you are, for the declination (Bern until the first fix)
 let where: (() => LngLat | null) | null = null; // where the dot is
@@ -115,14 +115,15 @@ export function walkCourse(fixAt: number): number | null {
 }
 
 /** Every GPS fix (location.ts onFix()): where you are, and which way you go. */
-function noteFix(fix: Fix, recent: readonly Fix[]) {
+function noteFix(fix: Fix) {
   lng = fix.ll[0];
   if (course && fix.t < course.at) return;
-  const before = course;
-  if (fix.speed != null && Number.isFinite(fix.speed) && fix.speed < 0.5) { course = null; fromAt = fix.t; } // standing
+  const before = course, good = fix.acc <= COURSE.maxAcc ? fix : null;
+  if (fix.speed != null && Number.isFinite(fix.speed) && fix.speed < 0.5) { course = null; anchor = good; } // standing
   else {
-    const k = courseOf(recent.filter((f) => f.t >= fromAt), COURSE);
-    if (k) { course = k; fromAt = fix.t; }
+    const k = courseOf(anchor ? [anchor, fix] : [fix], COURSE);
+    if (k) { course = k; anchor = good; }
+    else if (good && (!anchor || fix.t - anchor.t > COURSE.withinMs || fix.t <= anchor.t)) anchor = good;
   }
   if (course !== before) redraw();
 }
