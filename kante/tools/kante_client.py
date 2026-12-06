@@ -16,7 +16,11 @@ status (`code`, as its name: "INVALID_ARGUMENT") and the engine's message.
 
 Scripts that keep and compare answers as JSON use the dict view instead: `kante.ask("PlanWalk", body)` takes the
 request as a dict and answers one (as_dict(): the fields by their JSON names, enums as words, a Leg as its ride or
-walk with `type`), and `message()` makes a message of such a dict.
+walk with `type`, a position as {"lat", "lon"} in degrees, a path as a list of them), and `message()` makes a message
+of such a dict.
+
+On the wire a position (Coord) is in 10⁷ of a degree (coord() makes one, latlon() reads one) and a path is an encoded
+polyline (decode_path(), encode_path()).
 """
 import re
 import struct
@@ -29,7 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "pb"))
 from google.protobuf import json_format  # noqa: E402
 from kante.v1 import engine_pb2 as pb  # noqa: E402
 
-__all__ = ["Engine", "KanteError", "pb", "coord", "word", "to_json", "as_dict", "message", "lonlat", "flat_walk"]
+__all__ = ["Engine", "KanteError", "pb", "coord", "latlon", "decode_path", "encode_path", "HOP_PRECISION", "word", "to_json",
+           "as_dict", "message", "lonlat", "flat_walk"]
 
 AGENT = "santiago-de-claude-tools/1.0"
 SERVICE = pb.DESCRIPTOR.services_by_name["Engine"]
@@ -47,11 +52,59 @@ class KanteError(Exception):
 
 
 def coord(lat, lon):
-    """A point (Coord) from its latitude and longitude."""
-    return pb.Coord(lat=lat, lon=lon)
+    """A point (Coord) from its latitude and longitude, in degrees."""
+    return pb.Coord(lat_e7=round(lat * 1e7), lon_e7=round(lon * 1e7))
 
 
-OLD_WORDS = {"ON_DEMAND": "ondemand"}  # (where the JSON API's word was not the enum's name)
+def latlon(c):
+    """A Coord's (lat, lon) in degrees."""
+    return c.lat_e7 / 1e7, c.lon_e7 / 1e7
+
+
+# A path's precision (kante/proto's conventions): 7, except a vehicle's way between two stops (HopWay.path).
+HOP_PRECISION = 5
+# The string fields that are paths, by message, with their precision.
+PATHS = {"Trip": {"geometry": 7, "path": 7}, "RideLeg": {"geometry": 7, "path": 7}, "Walk": {"geometry": 7},
+         "HopWay": {"path": HOP_PRECISION}}
+
+
+def decode_path(s, precision=7):
+    """An encoded polyline (a path of the API) as its points, [[lon, lat], …] in degrees."""
+    out, i, lat, lon, f = [], 0, 0, 0, 10 ** precision
+    while i < len(s):
+        delta = []
+        for _ in range(2):
+            r = shift = 0
+            while True:
+                b = ord(s[i]) - 63
+                i += 1
+                r |= (b & 0x1F) << shift
+                shift += 5
+                if b < 0x20 or i >= len(s):
+                    break
+            delta.append(~(r >> 1) if r & 1 else r >> 1)
+        lat, lon = lat + delta[0], lon + delta[1]
+        out.append([lon / f, lat / f])
+    return out
+
+
+def encode_path(points, precision=7):
+    """Points ([[lon, lat], …] in degrees) as an encoded polyline."""
+    out, plat, plon, f = [], 0, 0, 10 ** precision
+    for lon, lat in points:
+        la, lo = round(lat * f), round(lon * f)
+        for v in (la - plat, lo - plon):
+            v = ~(v << 1) if v < 0 else v << 1
+            while v >= 0x20:
+                out.append(chr((0x20 | (v & 0x1F)) + 63))
+                v >>= 5
+            out.append(chr(v + 63))
+        plat, plon = la, lo
+    return "".join(out)
+
+
+# (where the JSON API's word was not the enum's name)
+OLD_WORDS = {("Mode", "ON_DEMAND"): "ondemand", ("DoorKind", "ADDRESS"): "addr"}
 
 
 def word(enum, value):
@@ -67,13 +120,15 @@ def _word(enum_desc, value):
         return "" if value == 0 else value
     prefix = re.sub(r"(?<!^)(?=[A-Z])", "_", enum_desc.name).upper() + "_"
     name = v.name[len(prefix):] if v.name.startswith(prefix) else v.name
-    return OLD_WORDS.get(name, name.lower().replace("_and_", "+").replace("_", "-"))
+    return OLD_WORDS.get((enum_desc.name, name), name.lower().replace("_and_", "+").replace("_", "-"))
 
 
 def _number(enum_desc, w):
-    """An enum's number from its word, its full name or its number."""
+    """An enum's number from its word ("" for UNSPECIFIED, as word() gives it), its full name or its number."""
     if isinstance(w, int):
         return w
+    if w in ("", None):
+        return 0
     for v in enum_desc.values:
         if v.name == w or (v.number and _word(enum_desc, v.number) == w):
             return v.number
@@ -92,6 +147,9 @@ def as_dict(msg):
     optional or message field left out is left out); enums as the engine's words (word()); a Leg, which is only a
     choice of ride or walk, as the one chosen with "type": "ride" or "walk"."""
     d = msg.DESCRIPTOR
+    if d.name == "Coord":
+        lat, lon = latlon(msg)
+        return {"lat": lat, "lon": lon}
     if d.name == "Leg":
         case = msg.WhichOneof("kind")
         return {"type": case, **as_dict(getattr(msg, case))} if case else {}
@@ -100,6 +158,8 @@ def as_dict(msg):
         # (protobuf 7 has only is_repeated; 3.x/4.x only label)
         if (f.is_repeated if hasattr(f, "is_repeated") else f.label == f.LABEL_REPEATED):
             out[f.json_name] = [_value(f, x) for x in getattr(msg, f.name)]
+        elif f.name in PATHS.get(d.name, {}):
+            out[f.json_name] = [{"lat": lat, "lon": lon} for lon, lat in decode_path(getattr(msg, f.name), PATHS[d.name][f.name])]
         elif _present(msg, f) and (f.message_type is None or msg.HasField(f.name)):
             out[f.json_name] = _value(f, getattr(msg, f.name))
     return out
@@ -120,11 +180,16 @@ def message(cls, body):
 
 
 def _numbers(desc, body):
+    if desc.name == "Coord" and ("lat" in body or "lon" in body):
+        return {"latE7": round(body.get("lat", 0) * 1e7), "lonE7": round(body.get("lon", 0) * 1e7)}
     out = {}
     for k, v in body.items():
         f = desc.fields_by_name.get(k) or next((x for x in desc.fields if x.json_name == k), None)
         if f is None:
             raise ValueError(f"{desc.name}: no field {k!r}")
+        if f.name in PATHS.get(desc.name, {}) and isinstance(v, list):
+            out[k] = encode_path(lonlat(v), PATHS[desc.name][f.name])
+            continue
         one = (lambda x: _numbers(f.message_type, x) if f.message_type is not None and isinstance(x, dict)
                else _number(f.enum_type, x) if f.enum_type is not None else x)
         out[k] = [one(x) for x in v] if isinstance(v, list) else one(v)
@@ -132,18 +197,22 @@ def _numbers(desc, body):
 
 
 def lonlat(coords):
-    """A line of Coords (as dicts or messages) as [[lon, lat], …], as the engine's tools read lines."""
-    return [[c["lon"], c["lat"]] if isinstance(c, dict) else [c.lon, c.lat] for c in coords]
+    """A line (the dict view's positions, Coord messages, or [lon, lat] pairs) as [[lon, lat], …], as the engine's
+    tools read lines."""
+    return [[c["lon"], c["lat"]] if isinstance(c, dict) else list(c) if isinstance(c, (list, tuple))
+            else list(reversed(latlon(c))) for c in coords]
 
 
 def flat_walk(w):
     """A walk of the dict view as the line tools (compare.rs, the renderers) read one: its geometry [[lon, lat], …],
-    each door's lat and lon beside its kind. Changes `w` and answers it."""
+    each door's lat and lon beside its kind (as the JSON API had them). Changes `w` and answers it."""
     if "geometry" in w:
         w["geometry"] = lonlat(w["geometry"])
     for k in ("door", "startDoor"):
         if w.get(k) and "pos" in w[k]:
-            w[k] = {**w[k], **w[k].pop("pos")}
+            door = dict(w[k])
+            pos = door.pop("pos")
+            w[k] = {**door, "lat": pos["lat"], "lon": pos["lon"]}
     return w
 
 
@@ -248,12 +317,17 @@ class Engine:
     @staticmethod
     def _answers(r, response_class):
         with r:
-            # a trailers-only answer (an error at once) has its status in the headers
-            err = _status(dict((k.lower(), v) for k, v in r.headers.items()))
-            if err:
-                raise err
+            # a trailers-only answer (an error at once, or a stream with nothing in it) has its status in the headers
+            headers = dict((k.lower(), v) for k, v in r.headers.items())
+            if "grpc-status" in headers:
+                err = _status(headers)
+                if err:
+                    raise err
+                return
             ended = False
             for flag, data in _frames(r.read):
+                if flag & 1:
+                    raise KanteError("INTERNAL", "a compressed frame (none was asked for)")
                 if flag & 0x80:
                     err = _status(_trailers(data))
                     if err:

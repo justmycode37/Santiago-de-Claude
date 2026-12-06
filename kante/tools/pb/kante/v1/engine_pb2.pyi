@@ -184,12 +184,12 @@ class ChangeStop(_message.Message):
     def __init__(self, alight: _Optional[_Union[StopCall, _Mapping]] = ..., board: _Optional[_Union[StopCall, _Mapping]] = ..., walk_s: _Optional[int] = ..., spare_s: _Optional[int] = ..., planned: bool = ...) -> None: ...
 
 class Coord(_message.Message):
-    __slots__ = ["lat", "lon"]
-    LAT_FIELD_NUMBER: _ClassVar[int]
-    LON_FIELD_NUMBER: _ClassVar[int]
-    lat: float
-    lon: float
-    def __init__(self, lat: _Optional[float] = ..., lon: _Optional[float] = ...) -> None: ...
+    __slots__ = ["lat_e7", "lon_e7"]
+    LAT_E7_FIELD_NUMBER: _ClassVar[int]
+    LON_E7_FIELD_NUMBER: _ClassVar[int]
+    lat_e7: int
+    lon_e7: int
+    def __init__(self, lat_e7: _Optional[int] = ..., lon_e7: _Optional[int] = ...) -> None: ...
 
 class Counts(_message.Message):
     __slots__ = ["doors", "quays", "register_doors", "sloped_edges", "stations", "trips", "walk_edges"]
@@ -1106,7 +1106,7 @@ class RideLeg(_message.Message):
     bearing: float
     cancelled: bool
     change_stops: _containers.RepeatedCompositeFieldContainer[ChangeStop]
-    geometry: _containers.RepeatedCompositeFieldContainer[Coord]
+    geometry: str
     headsign: str
     headway_s: int
     intermediate: _containers.RepeatedCompositeFieldContainer[StopCall]
@@ -1115,7 +1115,7 @@ class RideLeg(_message.Message):
     number: str
     onboard: bool
     other_ways: _containers.RepeatedCompositeFieldContainer[OtherWay]
-    path: _containers.RepeatedCompositeFieldContainer[Coord]
+    path: str
     path_at: _containers.RepeatedScalarFieldContainer[int]
     service_date: str
     stay_on_board: bool
@@ -1123,7 +1123,7 @@ class RideLeg(_message.Message):
     to: StopCall
     towards: str
     trip_id: str
-    def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[_Iterable[_Union[Coord, _Mapping]]] = ..., path: _Optional[_Iterable[_Union[Coord, _Mapping]]] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., **kwargs) -> None: ...
+    def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., to: _Optional[_Union[StopCall, _Mapping]] = ..., intermediate: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., stay_on_board: bool = ..., onboard: bool = ..., headway_s: _Optional[int] = ..., cancelled: bool = ..., live: _Optional[_Union[LiveState, str]] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., other_ways: _Optional[_Iterable[_Union[OtherWay, _Mapping]]] = ..., change_stops: _Optional[_Iterable[_Union[ChangeStop, _Mapping]]] = ..., **kwargs) -> None: ...
 
 class SaveShareResponse(_message.Message):
     __slots__ = ["app", "id"]
@@ -1239,20 +1239,20 @@ class Trip(_message.Message):
     calls: _containers.RepeatedCompositeFieldContainer[StopCall]
     cancelled: bool
     extra: bool
-    geometry: _containers.RepeatedCompositeFieldContainer[Coord]
+    geometry: str
     headsign: str
     headway_s: int
     line: Line
     live: LiveState
     live_info: LiveInfo
     number: str
-    path: _containers.RepeatedCompositeFieldContainer[Coord]
+    path: str
     path_at: _containers.RepeatedScalarFieldContainer[int]
     position: Position
     service_date: str
     straight_hops: _containers.RepeatedScalarFieldContainer[int]
     trip_id: str
-    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., calls: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[_Iterable[_Union[Coord, _Mapping]]] = ..., path: _Optional[_Iterable[_Union[Coord, _Mapping]]] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., live: _Optional[_Union[LiveState, str]] = ..., cancelled: bool = ..., headway_s: _Optional[int] = ..., live_info: _Optional[_Union[LiveInfo, _Mapping]] = ..., position: _Optional[_Union[Position, _Mapping]] = ..., extra: bool = ...) -> None: ...
+    def __init__(self, trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., calls: _Optional[_Iterable[_Union[StopCall, _Mapping]]] = ..., geometry: _Optional[str] = ..., path: _Optional[str] = ..., path_at: _Optional[_Iterable[int]] = ..., straight_hops: _Optional[_Iterable[int]] = ..., live: _Optional[_Union[LiveState, str]] = ..., cancelled: bool = ..., headway_s: _Optional[int] = ..., live_info: _Optional[_Union[LiveInfo, _Mapping]] = ..., position: _Optional[_Union[Position, _Mapping]] = ..., extra: bool = ...) -> None: ...
 
 class TripRequest(_message.Message):
     __slots__ = ["date", "id", "t"]
@@ -1369,7 +1369,7 @@ class Walk(_message.Message):
     duration_s: int
     escalators: int
     flatter: FlatterWay
-    geometry: _containers.RepeatedCompositeFieldContainer[Coord]
+    geometry: str
     kind: WalkKind
     levels: _containers.RepeatedCompositeFieldContainer[Floor]
     lifts: int
@@ -1384,7 +1384,7 @@ class Walk(_message.Message):
     steps: _containers.RepeatedCompositeFieldContainer[WalkStep]
     to: WalkPoint
     unmapped_level_changes: int
-    def __init__(self, kind: _Optional[_Union[WalkKind, str]] = ..., to: _Optional[_Union[WalkPoint, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., duration_s: _Optional[int] = ..., distance_m: _Optional[int] = ..., climb_m: _Optional[int] = ..., descent_m: _Optional[int] = ..., flatter: _Optional[_Union[FlatterWay, _Mapping]] = ..., stairs_up: _Optional[int] = ..., stairs_down: _Optional[int] = ..., lifts: _Optional[int] = ..., escalators: _Optional[int] = ..., step_free: bool = ..., unmapped_level_changes: _Optional[int] = ..., closed_m: _Optional[int] = ..., slack_s: _Optional[int] = ..., official_min_s: _Optional[int] = ..., approximate: bool = ..., geometry: _Optional[_Iterable[_Union[Coord, _Mapping]]] = ..., levels: _Optional[_Iterable[_Union[Floor, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[WalkStep, _Mapping]]] = ..., door: _Optional[_Union[WalkDoor, _Mapping]] = ..., start_door: _Optional[_Union[WalkDoor, _Mapping]] = ..., covered: _Optional[_Iterable[_Union[Covered, _Mapping]]] = ..., approx_start: _Optional[int] = ..., approx_end: _Optional[int] = ..., network: _Optional[_Union[Range, _Mapping]] = ..., no_step_free_door: bool = ..., **kwargs) -> None: ...
+    def __init__(self, kind: _Optional[_Union[WalkKind, str]] = ..., to: _Optional[_Union[WalkPoint, _Mapping]] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ..., duration_s: _Optional[int] = ..., distance_m: _Optional[int] = ..., climb_m: _Optional[int] = ..., descent_m: _Optional[int] = ..., flatter: _Optional[_Union[FlatterWay, _Mapping]] = ..., stairs_up: _Optional[int] = ..., stairs_down: _Optional[int] = ..., lifts: _Optional[int] = ..., escalators: _Optional[int] = ..., step_free: bool = ..., unmapped_level_changes: _Optional[int] = ..., closed_m: _Optional[int] = ..., slack_s: _Optional[int] = ..., official_min_s: _Optional[int] = ..., approximate: bool = ..., geometry: _Optional[str] = ..., levels: _Optional[_Iterable[_Union[Floor, _Mapping]]] = ..., steps: _Optional[_Iterable[_Union[WalkStep, _Mapping]]] = ..., door: _Optional[_Union[WalkDoor, _Mapping]] = ..., start_door: _Optional[_Union[WalkDoor, _Mapping]] = ..., covered: _Optional[_Iterable[_Union[Covered, _Mapping]]] = ..., approx_start: _Optional[int] = ..., approx_end: _Optional[int] = ..., network: _Optional[_Union[Range, _Mapping]] = ..., no_step_free_door: bool = ..., **kwargs) -> None: ...
 
 class WalkDoor(_message.Message):
     __slots__ = ["addr", "kind", "pos", "wheelchair"]

@@ -11,8 +11,8 @@
 import { mock } from 'node:test';
 import { create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
 import {
-  DoorKind, LegSchema, LiveState, Mode, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, WalkKind, WalkSchema, WalkStepKind, coord,
-  type Journey, type JourneySchema, type Leg, type Quay, type Walk, type WalkPoint, type WalkPointSchema,
+  DoorKind, LegSchema, LiveState, Mode, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, WalkKind, WalkSchema, WalkStepKind, coord, pathOf,
+  type Coord, type Journey, type JourneySchema, type Leg, type Quay, type Walk, type WalkPoint, type WalkPointSchema,
 } from '../src/kante-api.ts';
 
 let passed = 0, failed = 0;
@@ -76,7 +76,8 @@ interface Feature { geometry: { type: string; coordinates: LngLat[] }; propertie
 interface Track { i: number; kmIn: number; km: number; d: number; off: boolean; arrived?: boolean }
 const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: { t0: number; t1: number } } | null> } = (await load('../engine-journey.ts')).KanteJourney;
-const JS: { buildSteps(conn: object, destTitle: string): { type: string }[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string } } = await load('journey-steps.ts');
+const JS: { buildSteps(conn: object, destTitle: string): { type: string }[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
+  hasForecast(c: object, which: 'arr' | 'dep'): boolean; lateMin(c: object, which: 'arr' | 'dep'): number } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; userMarker: { at: LngLat | null } } = await load('location.ts');
 const TR: { trackJourney(): void; progressTime(): { t: number; gps: boolean } } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
@@ -94,12 +95,12 @@ let NOW = clock / 1000; // when the access walk starts: an hour on for each jour
 const quay = (id: string, ll: LngLat, name: string): Quay => create(QuaySchema, { id, sloid: id, stationId: `st:${id}`, stationName: name, label: '', noun: QuayNoun.STOP,
   pos: coord(ll), precision: QuayPrecision.STATION, level: 0, modes: [Mode.BUS] });
 /** What a test changes of a walk. */
-type WalkX = { approxStart?: number; approxEnd?: number; approximate?: boolean; door?: { pos: { lat: number; lon: number }; kind: DoorKind };
+type WalkX = { approxStart?: number; approxEnd?: number; approximate?: boolean; door?: { pos: Coord; kind: DoorKind };
   steps?: MessageInitShape<typeof WalkSchema>['steps'] };
 type PointInit = MessageInitShape<typeof WalkPointSchema>;
 const walkLeg = (kind: WalkKind, g: LngLat[], from: PointInit, to: PointInit, dep: number, durationS: number, more: WalkX): Leg => create(LegSchema, { kind: { case: 'walk', value: create(WalkSchema, {
   kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(R.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
-  escalators: 0, stepFree: true, approximate: false, geometry: g.map(coord), levels: g.map(() => ({ level: 0 })),
+  escalators: 0, stepFree: true, approximate: false, geometry: pathOf(g), levels: g.map(() => ({ level: 0 })),
   steps: [{ kind: WalkStepKind.DEPART, text: 'Head east', distM: 50, durS: 40, from: 0, to: g.length - 1 }], ...more }) } });
 const point = (ll: LngLat, q?: Quay): PointInit => ({ name: q ? q.stationName : 'Kunsthaus', pos: coord(ll), quay: q });
 /** The walk of a leg. */
@@ -389,7 +390,7 @@ console.log('\non a line that comes back beside itself: one stray fix does not m
     const arr = dep + 240;
     const loop = create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 'loop', serviceDate: '2026-11-24', line: { name: '31', category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' },
       headsign: 'Loop, C', from: { seq: 1, quay: qA, dep }, intermediate: [{ seq: 2, quay: qB, arr: dep + 120, dep: dep + 120 }], to: { seq: 3, quay: qC, arr },
-      geometry: [A, B, C].map(coord), path: [A, at(600, -400), B, at(600, -340), C].map(coord), pathAt: [0, 2, 4], live: LiveState.TIMETABLE }) } });
+      geometry: pathOf([A, B, C]), path: pathOf([A, at(600, -400), B, at(600, -340), C]), pathAt: [0, 2, 4], live: LiveState.TIMETABLE }) } });
     return { journeys: [{ id: 'loop', dep, arr, durationS: arr - dep, transfers: 0, walkS: 0, walkM: 0, legs: [loop] }] };
   };
   NOW = Math.max(NOW, clock / 1000) + 3600; // after every fix so far (the last journey was on a later day)
@@ -493,6 +494,15 @@ console.log('\nfixes 500 m accurate: GPS is not followed (as before the steadyin
     if (t) followed++;
   }
   check(off === 0, `never "Off the route" (${off} of 30 fixes, ${followed} followed by GPS)`);
+}
+
+console.log('a live time without a timetable time (an extra journey) is no forecast');
+{
+  const t = 1796000000;
+  const late = { seq: 1, dep: t + 180, aimedDep: t, live: true }, extra = { seq: 1, dep: t + 180, live: true };
+  check(JS.hasForecast(late, 'dep') && JS.lateMin(late, 'dep') === 3, 'a forecast: 3 min late');
+  check(!JS.hasForecast(extra, 'dep') && JS.lateMin(extra, 'dep') === 0, 'an extra journey: no forecast, not late');
+  check(!JS.hasForecast({ seq: 1, dep: t, aimedDep: t, live: false }, 'dep'), 'the timetable alone: no forecast');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

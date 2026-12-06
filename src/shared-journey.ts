@@ -1,7 +1,7 @@
 import type { JourneyDest } from './app/state.ts';
 import type { JourneyQuery } from './app/time-picker.ts';
 import { swissParts } from './swiss-time.ts';
-import { TimeMode, ll, type PlanOptionsSchema, type SharedJourney as SharedMessage, type SharedJourneySchema } from './kante-api.ts';
+import { TimeMode, coord as posOf, ll, type PlanOptionsSchema, type SharedJourney as SharedMessage, type SharedJourneySchema } from './kante-api.ts';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 
 /** The sender's routing options, as the engine's PlanOptions (a plain object; any of them may be missing). */
@@ -39,7 +39,7 @@ export function shortShareUrl(page: string, app: string, engine: string, id: str
 }
 /** What the engine keeps of a shared journey (it takes nothing else): its SharedJourney message. */
 export function shareRecord(s: SharedJourney): MessageInitShape<typeof SharedJourneySchema> {
-  const end = (e: JourneyDest) => ({ title: e.title, subtitle: e.subtitle, kanteId: e.kanteId, pos: { lat: e.lngLat[1], lon: e.lngLat[0] } });
+  const end = (e: JourneyDest) => ({ title: e.title, subtitle: e.subtitle, kanteId: e.kanteId, pos: posOf(e.lngLat) });
   return { from: end(s.from), to: end(s.to), mode: s.mode === 'arr' ? TimeMode.ARRIVE : TimeMode.DEPART, at: s.at, rides: s.rides,
     description: s.description || '', options: s.options, core: s.core || undefined };
 }

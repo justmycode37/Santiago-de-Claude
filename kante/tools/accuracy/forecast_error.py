@@ -30,8 +30,9 @@ def from_old_api(raw):
         return out
     info = {k: v for k, v in (raw.get("liveInfo") or {}).items()
             if k in ("state", "observedSeq", "observedKind", "ageS", "inaccurate", "congestion") and v is not None}
+    mode = (raw.get("line") or {}).get("mode")
     return message(pb.Trip, {"tripId": raw["tripId"], "serviceDate": raw["serviceDate"], "cancelled": bool(raw.get("cancelled")),
-                             "line": {"mode": (raw.get("line") or {}).get("mode", "")}, "liveInfo": info,
+                             "line": {"mode": mode} if mode else {}, "liveInfo": info,
                              "calls": [call(c) for c in raw.get("calls", [])]})
 
 

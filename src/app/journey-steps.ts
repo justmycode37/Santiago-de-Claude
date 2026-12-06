@@ -261,8 +261,9 @@ export const planMs = (c: StopCall | null | undefined, which: StopTime) => {
 export function liveMs(c: StopCall | null | undefined, which: StopTime) {
   return c && c[which] != null ? c[which]! * 1000 : null;
 }
-// The engine has a forecast (or a measured time) for it, not only the timetable
-export const hasForecast = (c: StopCall | null | undefined, which: StopTime) => !!c && c[which] != null && c.live;
+// The engine has a forecast (or a measured time) for it, beside the timetable's: an extra journey's live time with no
+// timetable time to be late against is not one
+export const hasForecast = (c: StopCall | null | undefined, which: StopTime) => !!c && c[which] != null && c.live && c[AIMED[which]] != null;
 // Minutes late (0 without live data)
 export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
   (c && hasForecast(c, which) ? Math.round((c[which]! - (c[AIMED[which]] ?? c[which]!)) / 60) : 0);

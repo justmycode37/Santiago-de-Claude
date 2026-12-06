@@ -14,7 +14,7 @@
 import { routed, walkParts } from './engine-walk.ts';
 import { KANTE, type KanteAsk, type KanteTimeQuery } from './engine.ts';
 import {
-  AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, ll, lls,
+  AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, coord, ll, lls, pathOf,
   type Journey as ApiJourney, type Leg, type Line, type PlaceRefSchema, type PlanRequestSchema, type PlanResponse,
   type RideLeg, type StopCall, type Trip, type Walk,
 } from './kante-api.ts';
@@ -283,14 +283,16 @@ function ridePath(ride: JourneyRide): { path: LngLat[]; idx: number[] } | null {
 // the leg's own
 function legWay(ride: JourneyRide, n: number, nCalls: number): { path: LngLat[]; at: number[] } | null {
   const leg = ride.legs[n], trip = ride.live[n] && ride.live[n].trip;
-  if (trip && trip.path.length > 1 && trip.pathAt.length === trip.calls.length) {
+  const tripWay = trip ? lls(trip.path) : [];
+  if (trip && tripWay.length > 1 && trip.pathAt.length === trip.calls.length) {
     const ia = trip.calls.findIndex((c) => c.seq === leg.from!.seq), ib = trip.calls.findIndex((c) => c.seq === leg.to!.seq);
     if (ia >= 0 && ib - ia + 1 === nCalls && trip.pathAt[ib] > trip.pathAt[ia]) {
       const base = trip.pathAt[ia];
-      return { path: lls(trip.path.slice(base, trip.pathAt[ib] + 1)), at: trip.pathAt.slice(ia, ib + 1).map((x) => x - base) };
+      return { path: tripWay.slice(base, trip.pathAt[ib] + 1), at: trip.pathAt.slice(ia, ib + 1).map((x) => x - base) };
     }
   }
-  return leg.path.length > 1 && leg.pathAt.length === nCalls ? { path: lls(leg.path), at: leg.pathAt } : null;
+  const way = lls(leg.path);
+  return way.length > 1 && leg.pathAt.length === nCalls ? { path: way, at: leg.pathAt } : null;
 }
 const same = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
 
@@ -420,9 +422,9 @@ export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j)
 function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
   routing?: RoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
-  const to: KanteAsk<typeof PlaceRefSchema> = { pos: { lat: dest.lngLat[1], lon: dest.lngLat[0] } };
+  const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
-  const body: PlanBody = { start: { case: 'from', value: { pos: { lat: fromLL[1], lon: fromLL[0] } } }, to, options: routing || options() };
+  const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
   const { mode, date, time } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
@@ -568,13 +570,15 @@ function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
   if (ia < 0 || iz <= ia) return j;
   const own = calls.slice(ia, iz + 1);
   const ride: RideLeg = { ...leg, from: own[0], intermediate: own.slice(1, -1), to: own[own.length - 1],
-    geometry: own.map((c) => c.quay?.pos).filter((p) => !!p), path: [], pathAt: [], straightHops: [] };
+    geometry: '', path: '', pathAt: [], straightHops: [] };
+  const line = own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos));
+  ride.geometry = pathOf(line);
   // the way it leaves where the ride now starts
-  const [a, b] = lls(ride.geometry);
+  const [a, b] = line;
   if (a && b) ride.bearing = Math.round(bearingDeg(a, b));
-  const at = trip.pathAt;
-  if (trip.path.length && at.length === calls.length && at[iz] > at[ia]) {
-    ride.path = trip.path.slice(at[ia], at[iz] + 1);
+  const at = trip.pathAt, way = lls(trip.path);
+  if (way.length && at.length === calls.length && at[iz] > at[ia]) {
+    ride.path = pathOf(way.slice(at[ia], at[iz] + 1));
     ride.pathAt = at.slice(ia, iz + 1).map((x) => x - at[ia]);
   }
   const f = ride.from!, dep = f.dep ?? f.arr ?? j.dep;
@@ -588,7 +592,7 @@ function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
 /** Gives a walk or change step the engine's walk: its time, and its path, directions and floor changes when it has one. */
 function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: Walk) {
   st.walkS = leg.durationS; // to the second, for the time to spare at a change
-  st.kanteWalk = !leg.approximate && !!leg.geometry && leg.geometry.length > 1;
+  st.kanteWalk = !leg.approximate && lls(leg.geometry).length > 1;
   if (st.kanteWalk) Object.assign(st, walkParts(leg));
   else if (leg.approximate && st.lines.length === 1) {
     const r = routed(leg);

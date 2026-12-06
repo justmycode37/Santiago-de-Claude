@@ -5,7 +5,7 @@
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
-import { ll, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
+import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
 import { KanteJourney, ridesOf, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
@@ -65,8 +65,9 @@ export function candidateOf(trip: Trip): RideCandidate | null {
   const calls = trip.calls || [];
   if (calls.length < 2 || trip.cancelled) return null;
   let path: LngLat[], kms: number[];
-  if (trip.pathAt.length === calls.length && trip.path.length > 1) {
-    path = trip.path.map(ll);
+  const way = lls(trip.path);
+  if (trip.pathAt.length === calls.length && way.length > 1) {
+    path = way;
     const cum = cumKm(path);
     kms = trip.pathAt.map((i) => cum[Math.min(i, cum.length - 1)]);
   } else {

@@ -28,7 +28,7 @@ import { create, fromBinary, fromJson, toBinary, toJson, type DescMessage, type 
 import { createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { EvalCase } from './build-cases.mts';
-import { Engine, MetaSchema, PlaceKind, SearchRequestSchema, SearchResponseSchema, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
+import { Engine, MetaSchema, PlaceKind, SearchRequestSchema, SearchResponseSchema, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
 
 const HERE = new URL('./', import.meta.url);
 const ROOT = new URL('../../', import.meta.url);
@@ -142,12 +142,12 @@ function searchOf(b: unknown): SearchResponse {
   if (x && x.pb) return fromJson(SearchResponseSchema, x.pb);
   return create(SearchResponseSchema, { results: (x?.results || []).map((p) => ({
     id: p.id || '', kind: SEARCH_JSON_KINDS[p.kind || ''] ?? PlaceKind.UNSPECIFIED, name: p.name || '', detail: p.detail,
-    pos: { lat: p.lat || 0, lon: p.lon || 0 }, modes: (p.modes || []).map(modeOf), distM: p.distM != null ? Math.round(p.distM) : undefined,
+    pos: coord([p.lon || 0, p.lat || 0]), modes: (p.modes || []).map(modeOf), distM: p.distM != null ? Math.round(p.distM) : undefined,
     icon: p.icon, category: p.category, info: p.info,
   })) });
 }
 const searchKey = (q: SearchRequest, digits: number) => `${KANTE}/api/search?` + new URLSearchParams({ q: q.q,
-  lat: (q.near?.lat ?? 0).toFixed(digits), lon: (q.near?.lon ?? 0).toFixed(digits), limit: String(q.limit ?? 10) });
+  lat: (q.near ? ll(q.near)[1] : 0).toFixed(digits), lon: (q.near ? ll(q.near)[0] : 0).toFixed(digits), limit: String(q.limit ?? 10) });
 // The live engine, for --record
 const live = createClient(Engine, createGrpcWebTransport({ baseUrl: KANTE, useBinaryFormat: true,
   fetch: (i, init) => netFetch(i, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'User-Agent': 'santiago-de-claude-search-eval/1.0' } }) }));
@@ -285,10 +285,10 @@ const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
     return state.searchState.results.map((r) => ({ title: r.title, subtitle: r.subtitle, kind: r.kind, ll: r.lngLat }));
   },
   async kante(c) {
-    const body = await engineSearch(create(SearchRequestSchema, { q: c.q, near: { lat: c.at[1], lon: c.at[0] }, limit: 10 }), 5);
+    const body = await engineSearch(create(SearchRequestSchema, { q: c.q, near: coord([c.at[0], c.at[1]]), limit: 10 }), 5);
     if (!body) return [];
     return body.results.map((p) => ({ title: p.name, subtitle: p.detail || p.modes.map(modeWord).join(', '),
-      kind: (PlaceKind[p.kind] || '').toLowerCase(), ll: [p.pos?.lon ?? NaN, p.pos?.lat ?? NaN] as LngLat }));
+      kind: (PlaceKind[p.kind] || '').toLowerCase(), ll: ll(p.pos) }));
   },
 };
 

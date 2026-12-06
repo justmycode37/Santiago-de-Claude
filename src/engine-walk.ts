@@ -104,8 +104,9 @@ function flatterText(f: FlatterWay) {
 /** The engine's walk as routeWalk() keeps it; without a path (`approximate`), the straight line with its time, its
  *  metres and its written direction ("Walk about 390 m to …"). */
 export function routed(leg: Walk): ((KanteRoutedWalk | KanteStraightWalk) & { floors: KanteFloorChange[] }) | null {
-  if (!leg.geometry || leg.geometry.length < 2) return null;
-  if (leg.approximate) return { coords: lls(leg.geometry), steps: null, dist: leg.distanceM, dirs: walkParts(leg).walks[0].dirs, approx: true, noPath: true, floors: [], walkS: leg.durationS, facts: factsOf(leg) };
+  const line = lls(leg.geometry);
+  if (line.length < 2) return null;
+  if (leg.approximate) return { coords: line, steps: null, dist: leg.distanceM, dirs: walkParts(leg).walks[0].dirs, approx: true, noPath: true, floors: [], walkS: leg.durationS, facts: factsOf(leg) };
   const p = walkParts(leg);
   return { ...p.walks[0], floors: p.floors, walkS: leg.durationS };
 }

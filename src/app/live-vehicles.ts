@@ -225,15 +225,17 @@ function journeyView(shown: KanteBbox): KanteBbox {
   if (diagKm(all) * 1.6 <= KANTE_LIVE.MAX_BBOX_KM * 0.95) return all;
   if (diagKm(shown) * 1.35 <= KANTE_LIVE.MAX_BBOX_KM * 0.95) return shown;
   const q = journey.conn!.parts.filter(isRide)[0]?.stops[0]?.quay?.pos;
-  return q ? [q.lon - 0.05, q.lat - 0.035, q.lon + 0.05, q.lat + 0.035] : shown;
+  if (!q) return shown;
+  const [lon, lat] = ll(q);
+  return [lon - 0.05, lat - 0.035, lon + 0.05, lat + 0.035];
 }
 function journeyBox(): KanteBbox | null {
   if (!journey.conn) return null;
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   for (const r of journey.conn.parts.filter(isRide)) for (const c of r.stops) {
-    const p = c.quay?.pos;
-    if (!p) continue;
-    w = Math.min(w, p.lon); e = Math.max(e, p.lon); s = Math.min(s, p.lat); n = Math.max(n, p.lat);
+    if (!c.quay?.pos) continue;
+    const [lon, lat] = ll(c.quay.pos);
+    w = Math.min(w, lon); e = Math.max(e, lon); s = Math.min(s, lat); n = Math.max(n, lat);
   }
   return Number.isFinite(w) ? [w, s, e, n] : null;
 }

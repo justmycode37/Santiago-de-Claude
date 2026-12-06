@@ -15,8 +15,8 @@ import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {
   CoverKind, DoorKind, LegSchema, LiveState, Mode, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, Stairs, StopCallSchema,
-  TripSchema, WalkKind, WalkSchema, WalkStepKind, coord,
-  type Leg, type PlanResponse, type Quay, type StopCall, type Trip, type Walk, type WalkPointSchema, type WalkRequestSchema,
+  TripSchema, WalkKind, WalkSchema, WalkStepKind, coord, ll, pathOf,
+  type Coord, type Leg, type PlanResponse, type Quay, type StopCall, type Trip, type Walk, type WalkPointSchema, type WalkRequestSchema,
 } from '../src/kante-api.ts';
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
 /** What the app asks the engine's PlanWalk: always from somewhere to somewhere. */
@@ -89,9 +89,9 @@ const enumOf = <E extends Record<string, string | number>>(e: E, w: string) => e
 /** The engine's walk of one written in these tests. */
 const pbWalk = (f: FakeEngineWalk, ends: { from?: PointInit; to?: PointInit; dep?: number; arr?: number } = {}): Walk => create(WalkSchema, {
   ...ends, kind: enumOf(WalkKind, f.kind || 'direct'), durationS: f.durationS, distanceM: f.distanceM ?? 0, approximate: f.approximate,
-  geometry: f.geometry.map(coord), levels: (f.levels || f.geometry.map(() => null)).map((l) => (l == null ? {} : { level: l })),
+  geometry: pathOf(f.geometry), levels: (f.levels || f.geometry.map(() => null)).map((l) => (l == null ? {} : { level: l })),
   steps: f.steps.map((x) => ({ ...x, kind: enumOf(WalkStepKind, x.kind) })),
-  door: f.door && { pos: { lat: f.door.lat, lon: f.door.lon }, kind: enumOf(DoorKind, f.door.kind === 'addr' ? 'address' : f.door.kind), addr: f.door.addr },
+  door: f.door && { pos: coord([f.door.lon, f.door.lat]), kind: enumOf(DoorKind, f.door.kind === 'addr' ? 'address' : f.door.kind), addr: f.door.addr },
   covered: (f.covered || []).map((c) => ({ ...c, kind: enumOf(CoverKind, c.kind) })),
   approxStart: f.approxStart, approxEnd: f.approxEnd, officialMinS: f.officialMinS, climbM: f.climbM, noStepFreeDoor: f.noStepFreeDoor, lifts: f.lifts });
 /** A station model as the stubbed router reads it: the route through it is in it. */
@@ -218,10 +218,10 @@ const walk = (cs: LngLat[], more: Partial<FakeEngineWalk> = {}): FakeEngineWalk 
   geometry: cs, levels: cs.map(() => null), steps: [step('walk', 0, cs.length - 1)], ...more });
 // a station model whose route is this line
 const model = (line: LngLat[], toStop = true, seconds = 80): FakeModel => ({ origin: line[0], route: { points: line, steps: [], fromStop: true, toStop, length: 100, seconds } });
-const at = (b: WalkReq['to']) => (b.pos && b.pos.lon != null ? [b.pos.lon, b.pos.lat] as LngLat : null);
+const at = (b: WalkReq['to']) => (b.pos ? ll(b.pos as Coord) : null);
 const same = (p: LngLat | null, q: LngLat) => !!p && p[0] === q[0] && p[1] === q[1];
-// a moved point: n metres east of p
-const east = (p: LngLat, m: number): LngLat => [p[0] + m / (111320 * Math.cos(p[1] * Math.PI / 180)), p[1]];
+// a moved point: n metres east of p (to the API's 10⁷ of a degree, as the engine's answers carry it)
+const east = (p: LngLat, m: number): LngLat => [Math.round((p[0] + m / (111320 * Math.cos(p[1] * Math.PI / 180))) * 1e7) / 1e7, p[1]];
 
 
 // ---- journeys as the app has them: the engine's journey (Plan) through KanteJourney.plans() and buildSteps(),
@@ -232,10 +232,10 @@ const quayAt = (id: string, ll: LngLat, label: string, level = 0, station = 'st:
 const callAt = (seq: number, quay: Quay, arr?: number, dep?: number): StopCall => create(StopCallSchema, { seq, quay, arr, dep });
 const rideLeg = (tripId: string, from: StopCall, to: StopCall): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, {
   tripId, serviceDate: '2026-11-23', from, to, line: { name: 'IC1', category: 'IC', mode: Mode.RAIL, operator: 'SBB' }, headsign: 'Zürich HB', intermediate: [],
-  geometry: [], live: LiveState.TIMETABLE }) } });
+  geometry: '', live: LiveState.TIMETABLE }) } });
 const point = (ll: LngLat, quay?: Quay): PointInit => ({ name: quay ? quay.stationName : 'Kunsthaus', pos: coord(ll), quay });
 const walkLeg = (kind: string, from: PointInit, to: PointInit, dep: number, durationS: number, more: Partial<FakeEngineWalk> = {}): Leg => {
-  const geometry: LngLat[] = [[from.pos!.lon!, from.pos!.lat!], [to.pos!.lon!, to.pos!.lat!]];
+  const geometry: LngLat[] = [ll(from.pos as Coord), ll(to.pos as Coord)];
   return create(LegSchema, { kind: { case: 'walk', value: pbWalk({ kind, durationS, distanceM: Math.round(durationS * 1.3), approximate: false, geometry,
     levels: [null, null], steps: [step('walk', 0, 1)], ...more }, { from, to, dep, arr: dep + durationS }) } });
 };
@@ -327,7 +327,7 @@ console.log('3. a platform change at the same point (only its name changes)');
 }
 {
   // requay(): the engine moves the boarding edge to another platform at the very same point
-  const quay = (label: string, p = B) => ({ pos: { lon: p[0], lat: p[1] }, precision: QuayPrecision.EDGE, label, level: 0 });
+  const quay = (label: string, p = B) => ({ pos: coord([p[0], p[1]]), precision: QuayPrecision.EDGE, label, level: 0 });
   const dep = { quay: quay('1') }, arr = { quay: quay('5', C) };
   const edge = (ref: string, ll: LngLat) => ({ ll, edge: { ref, bearing: null, level: 0, ll, side: '' }, travel: null });
   const w = { type: 'walk', lines: [[A, B]] };
@@ -386,8 +386,8 @@ console.log('6. what routeWalk() asks the engine, and the straight line without 
   const q = c.asked[0].body;
   c.asked[0].d.res(walk([A, [7.435, 46.945], B], { distanceM: 90 }));
   const r = await p;
-  check(q.from!.quay === 'ch:1:sloid:7000:4:7' && q.from!.pos!.lat === A[1] && q.from!.pos!.lon === A[0], 'from the boarding point by its id (and its point, for an older engine)');
-  check(q.to!.exact === true && q.to!.quay === undefined && q.to!.pos!.lat === B[1], 'to the point as it is (where a station model begins)');
+  check(q.from!.quay === 'ch:1:sloid:7000:4:7' && ll(q.from!.pos as Coord)[1] === A[1] && ll(q.from!.pos as Coord)[0] === A[0], 'from the boarding point by its id (and its point, for an older engine)');
+  check(q.to!.exact === true && q.to!.quay === undefined && ll(q.to!.pos as Coord)[1] === B[1], 'to the point as it is (where a station model begins)');
   check(!!q.options && q.options.walkSpeed === 1.3 && q.options.stairs === Stairs.OK, `with the traveller's options (${JSON.stringify(q.options)})`);
   check(r.coords.length === 3 && r.dist === 90 && !r.approx, "the engine's path");
   const p2 = R.routeWalk(A, B);
@@ -407,7 +407,7 @@ console.log('6. what routeWalk() asks the engine, and the straight line without 
 console.log('7. requay(): a change left without a walk, and a moved walk drawn straight');
 {
   const c = app();
-  const quay = (ll: LngLat, label: string) => ({ id: `q${label}`, pos: { lon: ll[0], lat: ll[1] }, precision: QuayPrecision.EDGE, label, level: 0 });
+  const quay = (ll: LngLat, label: string) => ({ id: `q${label}`, pos: coord([ll[0], ll[1]]), precision: QuayPrecision.EDGE, label, level: 0 });
   const edge = (ref: string, ll: LngLat) => ({ ll, edge: { ref, bearing: null, level: 0, ll, side: '' }, travel: null });
   // a ride as the journey has it: its first and last stop are its `from` and `to`
   const ride = (dep: string, arr: string, d: LngLat, a: LngLat) => {

@@ -7,7 +7,7 @@ import { mock } from 'node:test';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
   AlertKind, AlertSeverity, LiveState, Mode, QuayPrecision, WalkKind, JourneyAlertSchema, JourneySchema, LegSchema, PlanResponseSchema, QuaySchema,
-  RideLegSchema, StopCallSchema, TripSchema, coord, type Journey, type Leg, type PlanRequest, type PlanResponse, type RideLeg, type StopCall, type Trip,
+  RideLegSchema, StopCallSchema, TripSchema, coord, lls, pathOf, type Journey, type Leg, type PlanRequest, type PlanResponse, type RideLeg, type StopCall, type Trip,
 } from '../src/kante-api.ts';
 
 let passed = 0, failed = 0;
@@ -21,15 +21,15 @@ const call = (k: number): StopCall => create(StopCallSchema, { seq: k, quay: qua
 const path: LngLat[] = [];
 for (let k = 0; k <= 50; k++) path.push([7.40 + k * 0.00066, 46.95 + (k % 10 === 5 ? 0.0002 : 0)]);
 const trip = create(TripSchema, { tripId: 'bus10', serviceDate: '2026-11-27', line: { name: '10', category: 'B', mode: Mode.BUS, operator: 'X' }, headsign: 'East',
-  calls: [0, 1, 2, 3, 4, 5].map(call), path: path.map(coord), pathAt: [0, 10, 20, 30, 40, 50], live: LiveState.OBSERVED,
+  calls: [0, 1, 2, 3, 4, 5].map(call), path: pathOf(path), pathAt: [0, 10, 20, 30, 40, 50], live: LiveState.OBSERVED,
   liveInfo: { state: LiveState.OBSERVED } });
 // the engine's on-board leg: from the trip's next stop on
-const rideLeg = (from: number, to: number, extra: { cancelled?: boolean; tripId?: string; intermediate?: StopCall[]; path?: []; pathAt?: number[] } = {}): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, {
+const rideLeg = (from: number, to: number, extra: { cancelled?: boolean; tripId?: string; intermediate?: StopCall[]; path?: string; pathAt?: number[] } = {}): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, {
   line: trip.line, headsign: 'East', tripId: 'bus10', serviceDate: '2026-11-27', from: call(from), to: call(to),
   intermediate: Array.from({ length: Math.max(0, to - from - 1) }, (_, i) => call(from + 1 + i)),
-  path: path.slice(from * 10, to * 10 + 1).map(coord), pathAt: Array.from({ length: to - from + 1 }, (_, i) => i * 10), onboard: true, live: LiveState.OBSERVED, ...extra }) } });
+  path: pathOf(path.slice(from * 10, to * 10 + 1)), pathAt: Array.from({ length: to - from + 1 }, (_, i) => i * 10), onboard: true, live: LiveState.OBSERVED, ...extra }) } });
 const egress = (dep: number): Leg => create(LegSchema, { kind: { case: 'walk', value: { kind: WalkKind.EGRESS, dep, arr: dep + 120, durationS: 120, distanceM: 150,
-  from: { pos: { lat: 46.95, lon: 7.433 } }, to: { pos: { lat: 46.951, lon: 7.434 } }, geometry: [coord(ll(5)), coord([7.434, 46.951])] } } });
+  from: { pos: coord([7.433, 46.95]) }, to: { pos: coord([7.434, 46.951]) }, geometry: pathOf([ll(5), [7.434, 46.951]]) } } });
 const journeyOf = (id: string, legs: Leg[], arr: number, alerts: MessageInitShape<typeof JourneyAlertSchema>[] = []): Journey =>
   create(JourneySchema, { id, dep: now, arr, durationS: arr - now, transfers: 0, walkS: 120, walkM: 150, legs, alerts });
 
@@ -66,13 +66,14 @@ console.log('the first ride from the stop you passed last');
   const o = (await KanteJourney.onboard(trip, 1234, 2, 3, dest))!;
   const r = o.best.parts[0];
   check(r.type === 'ride' && r.from.seq === 2 && r.to.seq === 5 && r.stops.length === 4, `stops 2 to 5 (${r.from.seq}…${r.to.seq}, ${r.stops.length} stops)`);
-  check(r.legs[0].path!.length === 31 && r.legs[0].pathAt!.join() === '0,10,20,30', `its way from stop 2 on (${r.legs[0].path!.length} points, at ${r.legs[0].pathAt!.join()})`);
+  const way = lls(r.legs[0].path);
+  check(way.length === 31 && r.legs[0].pathAt!.join() === '0,10,20,30', `its way from stop 2 on (${way.length} points, at ${r.legs[0].pathAt!.join()})`);
   check(!!KanteJourney.ridePath(r), 'its way read back as the ride’s (ridePath())');
   check(o.best.dep === t0 + 240 && o.best.t0 === (t0 + 240) * 1000, 'it starts when the bus left stop 2');
   check(r.live[0].trip === trip && r.live[0].at === 1234, 'the trip’s answer is its first live data');
   check(o.list.length === 1 && o.best === o.list[0] && !o.earlier && !o.later && !o.walk, 'that journey alone, nothing earlier or later');
   // a single-stop leg (get off at the very next stop): from the stop passed last to it
-  respond([journeyOf('b', [rideLeg(3, 3, { intermediate: [], path: [], pathAt: [] }), egress(t0 + 340)], t0 + 460)]);
+  respond([journeyOf('b', [rideLeg(3, 3, { intermediate: [], path: '', pathAt: [] }), egress(t0 + 340)], t0 + 460)]);
   const o2 = (await KanteJourney.onboard(trip, 1, 2, 3, dest))!;
   const r2 = o2.best.parts[0];
   check(r2.from.seq === 2 && r2.to.seq === 3 && r2.stops.length === 2, `getting off at the next stop: stops 2 and 3 (${r2.stops.length})`);

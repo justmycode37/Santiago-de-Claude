@@ -1,5 +1,5 @@
 // The Kante engine's API: every request the engine answers and every answer it gives. This file is the contract; the
-// engine (kante/engine/crates/server), the web app (src/gen/) and the Python tools (kante/tools/kante_pb/) use code
+// engine (kante/engine/crates/server), the web app (src/gen/) and the Python tools (kante/tools/pb/) use code
 // generated from it (kante/proto/README.md says how).
 //
 // The engine serves it over gRPC and gRPC-Web on the same address as the app's files, e.g.
@@ -10,8 +10,11 @@
 //     are int32. `arr` / `dep` are the expected times: live where there is live data for them, else
 //     as timetabled. `aimed_arr` / `aimed_dep` are always the timetable's.
 //   - Durations are seconds (`_s`), distances metres (`_m`), bearings degrees clockwise from north.
-//   - A position is a `Coord`; a line or way of positions is a list of them, except a vehicle's way between two stops
-//     (`HopWay.path`), which is a Google encoded polyline (precision 5) to keep the live stream small.
+//   - A position is a `Coord`: degrees × 10⁷ as integers (about a centimetre). A line or way of positions (a path) is
+//     a Google encoded polyline (https://developers.google.com/maps/documentation/utilities/polylinealgorithm):
+//     latitude first, each point as the difference from the one before, at precision 7 (the same 10⁷ of a degree),
+//     except a vehicle's way between two stops (`HopWay.path`), at precision 5 (about a metre), which keeps the
+//     vehicles' answers and the live stream small.
 //   - Every enum's zero value is UNSPECIFIED: not known, or (in a request) the engine's default.
 //   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
 //     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it.
@@ -33,20 +36,20 @@ import type { Message } from "@bufbuild/protobuf";
 export declare const file_kante_v1_engine: GenFile;
 
 /**
- * A position on the earth, degrees (WGS 84).
+ * A position on the earth (WGS 84) in degrees × 10⁷: 46.9488311° is 469488311.
  *
  * @generated from message kante.v1.Coord
  */
 export declare type Coord = Message<"kante.v1.Coord"> & {
   /**
-   * @generated from field: double lat = 1;
+   * @generated from field: sfixed32 lat_e7 = 1;
    */
-  lat: number;
+  latE7: number;
 
   /**
-   * @generated from field: double lon = 2;
+   * @generated from field: sfixed32 lon_e7 = 2;
    */
-  lon: number;
+  lonE7: number;
 };
 
 /**
@@ -653,7 +656,7 @@ export declare const MotionSchema: GenMessage<Motion>;
  */
 export declare type HopWay = Message<"kante.v1.HopWay"> & {
   /**
-   * On the rails and roads, as a Google encoded polyline (precision 5). Absent where only the straight line is known.
+   * On the rails and roads (a path: an encoded polyline, precision 5). Absent where only the straight line is known.
    *
    * @generated from field: optional string path = 1;
    */
@@ -1028,19 +1031,19 @@ export declare type Trip = Message<"kante.v1.Trip"> & {
   calls: StopCall[];
 
   /**
-   * The straight line through the stops.
+   * The straight line through the stops (a path: an encoded polyline, precision 7).
    *
-   * @generated from field: repeated kante.v1.Coord geometry = 7;
+   * @generated from field: string geometry = 7;
    */
-  geometry: Coord[];
+  geometry: string;
 
   /**
    * The way the vehicle takes on the rails and roads, from where it stands at the first call to where it stands at
-   * the last; empty where not known.
+   * the last (a path); empty where not known.
    *
-   * @generated from field: repeated kante.v1.Coord path = 8;
+   * @generated from field: string path = 8;
    */
-  path: Coord[];
+  path: string;
 
   /**
    * Per call: its vertex in `path`.
@@ -2688,18 +2691,18 @@ export declare type RideLeg = Message<"kante.v1.RideLeg"> & {
   intermediate: StopCall[];
 
   /**
-   * The straight line through the stops.
+   * The straight line through the stops (a path: an encoded polyline, precision 7).
    *
-   * @generated from field: repeated kante.v1.Coord geometry = 9;
+   * @generated from field: string geometry = 9;
    */
-  geometry: Coord[];
+  geometry: string;
 
   /**
    * As on Trip, from the first call to the last.
    *
-   * @generated from field: repeated kante.v1.Coord path = 10;
+   * @generated from field: string path = 10;
    */
-  path: Coord[];
+  path: string;
 
   /**
    * @generated from field: repeated uint32 path_at = 11;
@@ -3139,9 +3142,11 @@ export declare type Walk = Message<"kante.v1.Walk"> & {
   approximate: boolean;
 
   /**
-   * @generated from field: repeated kante.v1.Coord geometry = 21;
+   * Its way (a path: an encoded polyline, precision 7).
+   *
+   * @generated from field: string geometry = 21;
    */
-  geometry: Coord[];
+  geometry: string;
 
   /**
    * The floor at each point of `geometry`.

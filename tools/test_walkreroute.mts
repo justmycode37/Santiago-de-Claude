@@ -11,8 +11,8 @@
 import { mock } from 'node:test';
 import { clone, create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
-  LegSchema, LiveState, Mode, ObservedKind, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, WalkKind, WalkSchema, WalkStepKind, coord,
-  type LiveInfo, type Leg, type Quay, type StopCall, type Walk, type WalkPointSchema, type WalkRequestSchema,
+  LegSchema, LiveState, Mode, ObservedKind, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, WalkKind, WalkSchema, WalkStepKind, coord, ll, pathOf,
+  type Coord, type LiveInfo, type Leg, type Quay, type StopCall, type Walk, type WalkPointSchema, type WalkRequestSchema,
 } from '../src/kante-api.ts';
 type WalkReq = MessageInitShape<typeof WalkRequestSchema>;
 
@@ -112,13 +112,13 @@ type WalkX = { approxStart?: number };
 const point = (ll: LngLat, q?: Quay): PointInit => ({ name: q ? q.stationName : 'Kunsthaus', pos: coord(ll), quay: q });
 const walkOf = (kind: WalkKind, g: LngLat[], from: PointInit, to: PointInit, dep: number, durationS: number, more?: WalkX): Walk => create(WalkSchema, {
   kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(G.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
-  escalators: 0, stepFree: true, approximate: false, geometry: g.map(coord), levels: g.map(() => ({ level: 0 })),
+  escalators: 0, stepFree: true, approximate: false, geometry: pathOf(g), levels: g.map(() => ({ level: 0 })),
   steps: [{ kind: WalkStepKind.DEPART, text: 'Head east', distM: 50, durS: 40, from: 0, to: g.length - 1 }], ...more });
 const walkLeg = (...a: Parameters<typeof walkOf>): Leg => create(LegSchema, { kind: { case: 'walk', value: walkOf(...a) } });
 const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, {
   tripId: id, serviceDate: '2026-11-24', line: { name: id, category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' }, headsign: 'x',
   from: { seq: 1, quay: a, dep, aimedDep: dep, live: true }, intermediate: [], to: { seq: 2, quay: b, arr, aimedArr: arr, live: true },
-  geometry: [], live: LiveState.PREDICTED }) } });
+  geometry: '', live: LiveState.PREDICTED }) } });
 // The walk to the stop Q, 300 m east along a street (n = 0); a street parallel to it 60 m north (n = 60), joined to it
 // by a cross street at e = 60. The bus from Q goes 500 m south to R; from R a 20 m walk to the destination.
 const Q = at(300, 0), R0 = at(300, -500), PIN = at(300, -520);
@@ -147,7 +147,7 @@ async function show() {
 /** The engine's walk from where it is asked: up to the parallel street, along it, and down to the target (the end of
  *  the walk asked for), at 1.3 m/s; `more`: anything else on it (a guessed start). */
 function engineWalk(req: WalkReq, more?: WalkX): Walk {
-  const from: LngLat = [req.from!.pos!.lon!, req.from!.pos!.lat!], to: LngLat = [req.to!.pos!.lon!, req.to!.pos!.lat!];
+  const from: LngLat = ll(req.from!.pos as Coord), to: LngLat = ll(req.to!.pos as Coord);
   const [fe] = en(from), [te, tn] = en(to);
   const g: LngLat[] = [from, at(Math.max(fe, 60), 60), at(te, 60), to];
   if (tn === 60) g.pop();
@@ -199,7 +199,7 @@ console.log('2. onto the parallel street: rerouted along it, the walked part dra
   const { out, t } = await walkOff(NOW, 50);
   course = null;
   check(asked.length === 1, `one request (${asked.length})`);
-  const req = asked[0] && asked[0].req, [fe, fn] = req ? en([req.from!.pos!.lon!, req.from!.pos!.lat!]) : [0, 0];
+  const req = asked[0] && asked[0].req, [fe, fn] = req ? en(ll(req.from!.pos as Coord)) : [0, 0];
   check(!!req && req.from!.heading === 3, `it sets out the way you are going: north (heading ${req && req.from!.heading})`);
   check(!!req && Math.abs(fe - 60) < 1 && fn > 32 && fn < 46, `asked from where you are, up the cross street (${fe.toFixed(0)}, ${fn.toFixed(0)} m), before the off-route tolerance (45 m)`);
   check(!!req && req.to!.quay === 'q' && req.time === Math.floor(asked[0].at / 1000) && req.limitS != null && req.limitS > 0,
@@ -327,7 +327,7 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
   J.requay(S.journey.steps, () => { JS.syncEnds(S.journey.steps); R.refineWalks(S.journey.req, true); });
   await settle();
   const again = asked[asked.length - 1], depNow = (dep + 120) * 1000;
-  check(asked.length === 2 && Math.abs(again.req.from!.pos!.lon! - start[0]) < 1e-9 && Math.abs(again.req.from!.pos!.lat! - start[1]) < 1e-9 && again.req.to!.quay === 'j2',
+  check(asked.length === 2 && Math.abs(ll(again.req.from!.pos as Coord)[0] - start[0]) < 1e-7 && Math.abs(ll(again.req.from!.pos as Coord)[1] - start[1]) < 1e-7 && again.req.to!.quay === 'j2',
     `asked again from where the new way begins to the new stop (${asked.length} requests, to ${again.req.to!.quay})`);
   check(again.req.time === Math.floor(clock / 1000) && Math.abs(again.req.limitS! - (depNow - clock) / 1000) <= 1, `at the time asked, within the ${again.req.limitS} s until the bus`);
   const end = ch.lines[ch.lines.length - 1];
@@ -424,7 +424,7 @@ console.log('12. coarse GPS (45 m): onto the parallel street, rerouted all the s
   for (let e = 0; e <= 60; e += 1.3) shown.push(await coarse(e, 0, ++t, 45));
   for (let n = 0; n <= 60; n += 1.3) shown.push(await coarse(60, n, ++t, 45));
   for (let e = 60; e <= 140; e += 1.3) shown.push(await coarse(e, 60, ++t, 45));
-  const req = asked[0] && asked[0].req, [, fn] = req ? en([req.from!.pos!.lon!, req.from!.pos!.lat!]) : [0, 0];
+  const req = asked[0] && asked[0].req, [, fn] = req ? en(ll(req.from!.pos as Coord)) : [0, 0];
   check(asked.length === 1 && fn > 35, `one request, from up by the parallel street (${asked.length}, ${fn.toFixed(0)} m north)`);
   check(shown.every((f) => !f.live.startsWith('Off the route')), `never "Off the route" (${shown.filter((f) => f.live.startsWith('Off')).length} fixes)`);
 }

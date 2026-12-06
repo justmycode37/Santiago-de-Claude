@@ -5,7 +5,7 @@
 //   node tools/test_vehicle_pick.mts
 import { create } from '@bufbuild/protobuf';
 import { groupLines, legNow, lineMatches, lineQuery, nearestVehicle, tripPoint } from '../src/vehicle-pick.ts';
-import { Basis, LiveState, LineSchema, Mode, OnwardSchema, PositionState, StopCallSchema, VehicleSchema, coord, type Line, type StopCall, type Vehicle } from '../src/kante-api.ts';
+import { Basis, LiveState, LineSchema, Mode, OnwardSchema, PositionState, StopCallSchema, VehicleSchema, coord, pathOf, type Line, type StopCall, type Vehicle } from '../src/kante-api.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -83,10 +83,10 @@ check(nearestVehicle([away, standing], here, true)?.v === standing, 'standing at
 
 console.log('where a trip\'s vehicle is by its GetTrip answer');
 {
-  const call = (seq: number, lon: number): StopCall => create(StopCallSchema, { seq, quay: { pos: { lon, lat: 46.95 } } });
+  const call = (seq: number, lon: number): StopCall => create(StopCallSchema, { seq, quay: { pos: coord([lon, 46.95]) } });
   // three stops 0.01° apart; the way bends north between the first two
   const trip = { calls: [call(1, 7.40), call(2, 7.41), call(3, 7.42)],
-    path: ([[7.40, 46.95], [7.405, 46.96], [7.41, 46.95], [7.42, 46.95]] as LngLat[]).map(coord), pathAt: [0, 2, 3] };
+    path: pathOf([[7.40, 46.95], [7.405, 46.96], [7.41, 46.95], [7.42, 46.95]]), pathAt: [0, 2, 3] };
   const near = (a: LngLat | null, b: LngLat) => !!a && Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6;
   check(near(tripPoint(trip, { state: PositionState.AT, seq: 2, frac: 0 }), [7.41, 46.95]), 'standing at a stop: at its point of the way');
   check(near(tripPoint(trip, { state: PositionState.BETWEEN, seq: 1, nextSeq: 2, frac: 0.5 }), [7.405, 46.96]), 'half way: on the bend of the way, not the straight line');

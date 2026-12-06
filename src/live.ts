@@ -7,9 +7,10 @@
 
 // ---------------------------------------------------------------- KANTE_LIVE (src/live.ts): live data, pure helpers
 import { cumKm, distKm, pointAtKm } from './geo.ts';
+import { HOP_PRECISION, decodePath } from './polyline.ts';
 import { tunnelSpot, type TunnelSpot } from './tunnel-depth.ts';
 import {
-  Basis, LiveState, Mode, ObservedKind, PositionState, coord, ll,
+  Basis, LiveState, Mode, ObservedKind, PositionState, coord, ll, sameCoord,
   type BBox, type Coord, type HopWay, type Line, type LiveInfo, type Motion, type Position, type StopCall, type Vehicle,
 } from './kante-api.ts';
 
@@ -159,25 +160,11 @@ function journeyLike(line: Partial<Line> | null | undefined, to?: string | null)
   const num = cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
   return { category: cat, number: num || name, operator: l.operator || '', name, to: to || '' };
 }
-// ---- The way a vehicle takes between two stops (the engine's HopWay `path`): Google's encoded polyline, decoded once ----
+// ---- The way a vehicle takes between two stops (the engine's HopWay `path`, src/polyline.ts), decoded once ----
 interface HopLine { pts: LngLat[]; cum: number[] }
 const hopLines = new Map<string, HopLine>();
-/** An encoded polyline (precision 5) → [lon, lat] points. */
-function decodePolyline(s: string): LngLat[] {
-  const out: LngLat[] = [];
-  let i = 0, lat = 0, lon = 0;
-  const next = () => {
-    let r = 0, sh = 0, b;
-    do { b = s.charCodeAt(i++) - 63; r |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20 && i < s.length);
-    return r & 1 ? ~(r >> 1) : r >> 1;
-  };
-  while (i < s.length) {
-    lat += next();
-    lon += next();
-    out.push([lon / 1e5, lat / 1e5]);
-  }
-  return out;
-}
+/** A hop's way (HopWay.path) → [lon, lat] points. */
+const decodePolyline = (s: string) => decodePath(s, HOP_PRECISION);
 // The map lays the ways of buses onto the roads it draws (setLineRefiner(): live-vehicles.ts with live-lines.ts, the
 // base map's roads); vehicles on rails keep the engine's way, which runs on the drawn rails already (within 0.3 m in
 // Bern, half of the time). A laid way keeps the engine's way's length as its measure (`cum`): the same share of it
@@ -537,8 +524,7 @@ export interface KanteShownVehicle<V extends KanteVehicleHop = KanteVehicleHop> 
   /** The hop it was shown on before this one (it came along it): its body's tail is on it. */
   prev?: V | null;
 }
-const sameLL = (a: Coord | null | undefined, b: Coord | null | undefined) => a?.lat === b?.lat && a?.lon === b?.lon;
-const standingAt = (v: KanteVehicleHop) => sameLL(v.from, v.to);
+const standingAt = (v: KanteVehicleHop) => sameCoord(v.from, v.to);
 // The hop a vehicle is on at tNow by its own times, when that is later than its answer: past the end of its hop it
 // stands at the stop it was heading for (where its way ends), and from the onward hop's departure it drives that one
 /** The hop vehicle v is on at tNow by its times (its `onward` hop taken once it is due). */
@@ -571,7 +557,7 @@ function showVehicle<V extends KanteVehicleHop>(s: KanteShownVehicle<V> | null |
   const rate = (x: V) => Math.max(0, share(x, tNow + 1) - share(x, tNow));
   // on average (a hop given no time, as measured times can leave one: as if driven at 25 m/s, not leapt)
   const pace = (x: V) => 1 / Math.max(x.arr - x.dep, wayLenM(x) / 25, 1);
-  const sameHop = (a: V, b: V) => a.nextSeq === b.nextSeq && sameLL(a.from, b.from) && sameLL(a.to, b.to);
+  const sameHop = (a: V, b: V) => a.nextSeq === b.nextSeq && sameCoord(a.from, b.from) && sameCoord(a.to, b.to);
   // what it follows: on hop `rec` towards share `goal` going on at `goalRate` (shares a second); `jumped`: put there
   let rec = v, goal = 0, goalRate = 0, from = s ? s.f : 0, speed = s && s.v ? s.v : 0, jumped = false;
   if (!s) jumped = true;
@@ -580,11 +566,11 @@ function showVehicle<V extends KanteVehicleHop>(s: KanteShownVehicle<V> | null |
     // the way as it was first sent while it still reaches well past the vehicle (another part sent for another box
     // is the same way, give or take a metre: none of that shows)
     if (s.rec.way?.path && v.way?.path !== s.rec.way.path && wayLeft(s.rec, s.f) > 0.4) rec = keepWay(v, s.rec);
-  } else if (!standingAt(s.rec) && s.f < 1 && (standingAt(v) ? s.rec.nextSeq === v.nextSeq : sameLL(s.rec.to, v.from))) {
+  } else if (!standingAt(s.rec) && s.f < 1 && (standingAt(v) ? s.rec.nextSeq === v.nextSeq : sameCoord(s.rec.to, v.from))) {
     rec = s.rec; goal = 1; goalRate = 0; // the answer has it at (or already past) the stop its hop leads to: into it first
-  } else if (!standingAt(v) && (standingAt(s.rec) || s.f >= 1) && sameLL(s.rec.to, v.from)) {
+  } else if (!standingAt(v) && (standingAt(s.rec) || s.f >= 1) && sameCoord(s.rec.to, v.from)) {
     from = 0; goal = share(v, tNow); goalRate = rate(v); // it has left the stop it is shown at: out of it
-  } else if (standingAt(v) && !standingAt(s.rec) && sameLL(s.rec.from, v.from)) {
+  } else if (standingAt(v) && !standingAt(s.rec) && sameCoord(s.rec.from, v.from)) {
     rec = s.rec; goal = s.f; // shown leaving a stop that a newer answer has it still standing at (a delay): it stops
   } else jumped = true;
   // never back along its way: an answer behind what is shown is waited for, the vehicle coming to a stand
@@ -614,8 +600,8 @@ function showVehicle<V extends KanteVehicleHop>(s: KanteShownVehicle<V> | null |
   }
   f = clamp01(f);
   // the hop it came along: kept while on the same hop, the one it was shown on when it went on from its end
-  const prev = !s ? null : s.rec === rec || sameHop(s.rec, rec) ? s.prev : sameLL(s.rec.to, rec.from) && !standingAt(s.rec) ? s.rec
-    : standingAt(s.rec) && sameLL(s.rec.from, rec.from) ? s.prev : null;
+  const prev = !s ? null : s.rec === rec || sameHop(s.rec, rec) ? s.prev : sameCoord(s.rec.to, rec.from) && !standingAt(s.rec) ? s.rec
+    : standingAt(s.rec) && sameCoord(s.rec.from, rec.from) ? s.prev : null;
   return { rec, f, at: ms, ll: standingAt(rec) ? standPoint(rec, prev) : pointAtShare(rec, f), prev, v: speed };
 }
 // Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies)
@@ -661,7 +647,7 @@ function standPoint(v: KanteVehicleHop, prev: KanteVehicleHop | null | undefined
 // Under way (not standing at a stop) after a measured departure from the stop before `nextSeq`. With stops
 // skipped in between this can't be told from the vehicle alone, and nothing is claimed.
 /** Under way after a measured departure from the stop before. */
-const vehicleLeftMeasured = (v: KanteVehicleSeen | null | undefined) => !!v && !!v.from && !!v.to && !sameLL(v.from, v.to)
+const vehicleLeftMeasured = (v: KanteVehicleSeen | null | undefined) => !!v && !!v.from && !!v.to && !sameCoord(v.from, v.to)
   && v.nextSeq != null && depMeasured(v.info || liveInfoOf(v), v.nextSeq - 1);
 /** The box ([w, s, e, n]) grown by a share of its size on every side, kept within the engine's limit. */
 function padBbox(b: KanteBbox, share: number): KanteBbox {

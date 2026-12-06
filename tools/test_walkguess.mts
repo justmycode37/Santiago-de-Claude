@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
 import { mock } from 'node:test';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { CoverKind, WalkKind, WalkSchema, WalkStepKind, coord, ll, type Walk as ApiWalk, type WalkStepSchema } from '../src/kante-api.ts';
+import { CoverKind, WalkKind, WalkSchema, WalkStepKind, coord, ll, lls, pathOf, type Walk as ApiWalk, type WalkStepSchema } from '../src/kante-api.ts';
 import { isDeepStrictEqual } from 'node:util';
 
 let passed = 0, failed = 0;
@@ -28,7 +28,7 @@ const distKmFlat = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * 111.195 
 // ---- places: GPS puts you at P (a mocked module's values are fixed, so the walks below are laid out around it) ----
 const P: LngLat = [7.4405, 46.9485];
 /** A point e metres east and n metres north of b. */
-const off = (b: LngLat, e: number, n: number): LngLat => [b[0] + e / (111195 * Math.cos(b[1] * Math.PI / 180)), b[1] + n / 111195];
+const off = (b: LngLat, e: number, n: number): LngLat => [b[0] + e / (111195 * Math.cos(b[1] * Math.PI / 180)), b[1] + n / 111195].map((v) => Math.round(v * 1e7) / 1e7) as LngLat; // to the API's 10⁷ of a degree
 
 // ---- the page around the modules tested, stubbed (as in test_walkrefine.mts) ----
 const APP = new URL('../src/app/', import.meta.url);
@@ -116,7 +116,7 @@ type StepInit = MessageInitShape<typeof WalkStepSchema>;
 const leg = (g: LngLat[], extra?: WalkX, dirs?: StepInit[]): ApiWalk => create(WalkSchema, {
   kind: WalkKind.EGRESS, from: { name: 'Bern, Zytglogge', pos: coord(g[0]) }, to: { name: 'Kornhausplatz', pos: coord(g[g.length - 1]) },
   dep: 1795000000, arr: 1795000300, durationS: 300, distanceM: 230, stairsUp: 0, stairsDown: 0, lifts: 0, escalators: 0, stepFree: true,
-  geometry: g.map(coord),
+  geometry: pathOf(g),
   steps: [...(dirs || [{ kind: WalkStepKind.DEPART, text: 'Head east', distM: 100, durS: 80, from: 0, to: g.length - 1 }]),
     { kind: WalkStepKind.ARRIVE, text: 'Arrive at Kornhausplatz', distM: 0, durS: 0, from: g.length - 1, to: g.length - 1 }],
   ...extra,
@@ -129,7 +129,7 @@ const legG = (extra?: WalkX) => leg(G, extra, [{ kind: WalkStepKind.DEPART, text
   { kind: WalkStepKind.WALK, text: 'Turn left onto Kornhausplatz, then 110 m', distM: 110, durS: 90, from: 2, to: 5 }]);
 /** A fresh page with one walk step for the engine's walk `l` (timed from `t0` for `secs`, when given). */
 function walkOf(l: ApiWalk, t0?: number, secs = 300): Step {
-  const st: Step = { type: 'walk', final: true, lines: [[ll(l.geometry[0]), ll(l.geometry[l.geometry.length - 1])]], t0: t0 ?? null, t1: t0 != null ? t0 + secs * 1000 : null, min: 5, from: null };
+  const st: Step = { type: 'walk', final: true, lines: [[lls(l.geometry)[0], lls(l.geometry).at(-1)!]], t0: t0 ?? null, t1: t0 != null ? t0 + secs * 1000 : null, min: 5, from: null };
   J.setWalk(st, l);
   // walking all the way: the trip is this walk
   const conn = st.t0 != null ? { t0: st.t0, t1: st.t1!, parts: [{ type: 'walk', durationS: secs, dep: st.t0 / 1000, arr: st.t1! / 1000 }], walkM: l.distanceM } : null;

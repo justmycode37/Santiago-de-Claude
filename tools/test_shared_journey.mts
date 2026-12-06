@@ -7,9 +7,9 @@ const { makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord
 const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40)); // 23:59:40 in Zurich (the times below are Swiss, in any zone)
 const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
 const description = '23:59 – 00:41 · IC 8 → Tram 6\n23:59 Bern → 00:56 Zürich HB · IC 8\n01:02 Zürich HB → 01:10 Kunsthaus · Tram 6';
-// A journey as the Share button has it: the rides in full, the description
+// A journey as the Share button has it: the rides in full, the description (its places to the API's 10⁷ of a degree)
 const full = {
-  from: { title: 'Bern, Bahnhof', lngLat: [7.439134567, 46.948831234], kanteId: 'st:8507000' },
+  from: { title: 'Bern, Bahnhof', lngLat: [7.4391346, 46.9488312], kanteId: 'st:8507000' },
   to: { title: 'Café A&B #1 ~ (Nord)', subtitle: 'Entrée · Zürich', lngLat: [8.54021, 47.37806], kanteId: 'st:test' },
   mode: 'dep', at: Math.floor(day.getTime() / 1000), rides, description,
 };
@@ -41,7 +41,7 @@ assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time:
 assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30' });
 assert.equal(sharedFromRecord(null), null);
 assert.equal(sharedFromRecord(kept({ ...record, mode: 0 })), null, 'no time mode');
-assert.equal(sharedFromRecord(kept({ ...record, to: { title: 'x', pos: { lat: 95, lon: 200 } } })), null);
+assert.equal(sharedFromRecord(kept({ ...record, to: { title: 'x', pos: { latE7: 950_000_000, lonE7: 2_000_000_000 } } })), null);
 assert.equal(sharedFromRecord(kept({ ...record, to: undefined })), null);
 
 // ---- The connection is found by its rides in full, or by their key from a '#r=' link ----

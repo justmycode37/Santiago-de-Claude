@@ -11,6 +11,7 @@ import type { LayoutVehicle } from '../src/live-layout.ts';
 import { tileLines } from '../src/vector-lines.ts';
 import { Mode } from '../src/kante-api.ts';
 import { C as coordOf, onward, way } from './kante-fixtures.mts';
+import { HOP_PRECISION, encodePath } from '../src/polyline.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -19,12 +20,7 @@ const m = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
 // metres east / north of a point near Bern, as [lon, lat]
 const O: LngLat = [7.44, 46.95], KX = 111320 * Math.cos((O[1] * Math.PI) / 180), KY = 110540;
 const at = (e: number, n: number): LngLat => [O[0] + e / KX, O[1] + n / KY];
-const enc = (pts: LngLat[]) => {
-  let out = '', pa = 0, po = 0;
-  const put = (v: number) => { v = v < 0 ? ~(v << 1) : v << 1; while (v >= 0x20) { out += String.fromCharCode(((v & 0x1f) | 0x20) + 63); v >>= 5; } out += String.fromCharCode(v + 63); };
-  for (const [lo, la] of pts) { const a = Math.round(la * 1e5), o = Math.round(lo * 1e5); put(a - pa); put(o - po); pa = a; po = o; }
-  return out;
-};
+const enc = (pts: LngLat[]) => encodePath(pts, HOP_PRECISION); // a hop's way as the engine sends it
 
 for (const [operator, name, count, length] of [
   ['Basler Verkehrsbetriebe', '3', 7, 42.86], ['Basler Verkehrsbetriebe', '15', 5, 31.63],

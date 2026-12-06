@@ -4,7 +4,7 @@
 //      rails runs in a tunnel). None of that holds up the map's frames. ----
 import { tileLines } from '../vector-lines.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
-import { KANTE_LIVE } from '../live.ts';
+import { HOP_PRECISION, decodePath } from '../polyline.ts';
 
 /** What the page asks: tiles to take in ("x/y" at zoom 14, from `url` with {x} {y}), to start again, a way to lay. */
 export type LinesAsk =
@@ -25,7 +25,7 @@ scope.onmessage = (e) => {
   if (m.type === 'reset') { roads = new DrawnLines(); rails = new DrawnLines(); return; }
   if (m.type === 'tiles') { void takeTiles(m.url, m.tiles, m.gen); return; }
   if (m.type === 'lay') {
-    const raw = KANTE_LIVE.decodePolyline(m.path);
+    const raw = decodePath(m.path, HOP_PRECISION);
     if (raw.length < 2) { scope.postMessage({ type: 'laid', kind: m.kind, path: m.path, pts: null, cum: new Float64Array(0), tunnel: null, complete: true, gen: m.gen }); return; }
     if (m.kind === 'road') {
       const l = layRoad(raw, roads), pts = new Float64Array(l.pts.length * 2);

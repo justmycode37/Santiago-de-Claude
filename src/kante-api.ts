@@ -3,15 +3,20 @@
 // (MapLibre's [longitude, latitude], the words of the CSS classes and the line colours). No side effects: the tests
 // and the workers import it too. src/engine.ts is the client that asks the engine.
 import { Mode, type Coord, type PoiInfo } from './gen/kante/v1/engine_pb.js';
+import { decodePath, encodePath } from './polyline.ts';
 
 export * from './gen/kante/v1/engine_pb.js';
 
-/** A position as MapLibre takes it, [longitude, latitude]; [NaN, NaN] when there is none. */
-export const ll = (c: Coord | null | undefined): LngLat => (c ? [c.lon, c.lat] : [NaN, NaN]);
+/** A position as MapLibre takes it, [longitude, latitude] (the API's are in 10⁷ of a degree); [NaN, NaN] when there is none. */
+export const ll = (c: Coord | null | undefined): LngLat => (c ? [c.lonE7 / 1e7, c.latE7 / 1e7] : [NaN, NaN]);
 /** [longitude, latitude] → a position of the API. */
-export const coord = (p: LngLat | readonly number[]): Coord => ({ $typeName: 'kante.v1.Coord', lat: p[1], lon: p[0] });
-/** Every point of a line, [longitude, latitude]. */
-export const lls = (cs: readonly Coord[] | null | undefined): LngLat[] => (cs || []).map(ll);
+export const coord = (p: LngLat | readonly number[]): Coord => ({ $typeName: 'kante.v1.Coord', latE7: Math.round(p[1] * 1e7), lonE7: Math.round(p[0] * 1e7) });
+/** The same position (to the API's 10⁷ of a degree). */
+export const sameCoord = (a: Coord | null | undefined, b: Coord | null | undefined) => a?.latE7 === b?.latE7 && a?.lonE7 === b?.lonE7;
+/** Every point of a path (the API's encoded polyline: src/polyline.ts), [longitude, latitude]. */
+export const lls = (path: string | null | undefined): LngLat[] => decodePath(path);
+/** Points ([longitude, latitude]) as a path of the API. */
+export const pathOf = encodePath;
 
 /** A mode as the app names it elsewhere (CSS classes, line colours, settings): 'rail', 'tram', 'ondemand' … */
 export type ModeWord = 'rail' | 'tram' | 'bus' | 'metro' | 'boat' | 'funicular' | 'cableway' | 'rack' | 'lift' | 'ondemand' | 'other';

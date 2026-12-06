@@ -104,11 +104,11 @@ const metaListeners = new Set<(meta: Meta) => void>();
 
 const available = () => !!BASE && !down;
 const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
-// The statuses that mean the engine says no to this request (it is up); any other failure is a failed request:
-// UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED (too busy), INTERNAL, UNKNOWN (no answer, or not the API's),
-// UNIMPLEMENTED (an engine without this call)
-const NO = new Set([Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.AlreadyExists, Code.PermissionDenied,
-  Code.OutOfRange, Code.Unauthenticated, Code.Aborted]);
+// The statuses the engine says no to a request with (it is up: kante/proto's conventions); any other failure is a
+// failed request: UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED (too busy), INTERNAL, UNKNOWN (no answer, or not
+// the API's), UNIMPLEMENTED (an engine without this call), and PERMISSION_DENIED / UNAUTHENTICATED, which Connect makes
+// of an HTTP 403 / 401 from something in between (a proxy, Cloudflare blocking the request), never of the engine
+const NO = new Set([Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange]);
 // The engine answered (a refusal included): it is up, and its features are asked for if they are not known yet
 function answered() {
   down = false;

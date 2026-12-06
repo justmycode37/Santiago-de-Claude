@@ -7,7 +7,7 @@ import { mock } from 'node:test';
 import { create } from '@bufbuild/protobuf';
 import {
   AlertKind, AlertSeverity, JourneySchema, LegSchema, LineSchema, LiveState, Mode, PlanResponseSchema, QuayAccess, QuayNoun, QuayPrecision, QuaySchema,
-  RideLegSchema, StopCallSchema, WalkKind, WalkSchema, type Journey, type JourneyAlert, type Leg, type Line, type PlanResponse, type RideLeg, type StopCall, type Walk,
+  RideLegSchema, StopCallSchema, WalkKind, WalkSchema, coord, pathOf, type Journey, type JourneyAlert, type Leg, type Line, type PlanResponse, type RideLeg, type StopCall, type Walk,
 } from '../src/kante-api.ts';
 
 let passed = 0, failed = 0;
@@ -44,7 +44,7 @@ const KanteJourney: { plans(from: LngLat, dest: { lngLat: LngLat }): Promise<Opt
 
 // ---- a journey: walk to Thurnen's station, the S44 to Thurnen, change to bus 323 (an 86 s walk), walk on
 const T = 1796025600; // 08:00
-const quay = (name: string, k: number) => create(QuaySchema, { id: `q${k}`, stationId: `st${k}`, stationName: name, label: '', pos: { lat: 46.8 + k * 0.01, lon: 7.5 },
+const quay = (name: string, k: number) => create(QuaySchema, { id: `q${k}`, stationId: `st${k}`, stationName: name, label: '', pos: coord([7.5, 46.8 + k * 0.01]),
   precision: QuayPrecision.EDGE, noun: QuayNoun.STOP });
 const call = (name: string, k: number, arr?: number, dep?: number, extra: { onRequest?: boolean } = {}): StopCall =>
   create(StopCallSchema, { seq: k, quay: quay(name, k), arr, dep, ...extra });
@@ -55,8 +55,8 @@ const ride = (ln: Line, headsign: string, from: StopCall, to: StopCall, extra: R
 type WalkExtra = { officialMinS?: number; slackS?: number; stairsUp?: number; stairsDown?: number; stepFree?: boolean; lifts?: number; escalators?: number; approximate?: boolean };
 const walk = (kind: WalkKind, dep: number, durationS: number, extra: WalkExtra = {}): Leg => create(LegSchema, { kind: { case: 'walk', value: create(WalkSchema, {
   kind, dep, arr: dep + durationS, durationS, distanceM: durationS,
-  from: { name: 'a', pos: { lat: 46.8, lon: 7.5 } }, to: { name: 'b', pos: { lat: 46.81, lon: 7.5 } }, stairsUp: 0, stairsDown: 0, lifts: 0, escalators: 0, stepFree: true,
-  geometry: [{ lon: 7.5, lat: 46.8 }, { lon: 7.5, lat: 46.81 }], levels: [{ level: 0 }, { level: 0 }], ...extra }) } });
+  from: { name: 'a', pos: coord([7.5, 46.8]) }, to: { name: 'b', pos: coord([7.5, 46.81]) }, stairsUp: 0, stairsDown: 0, lifts: 0, escalators: 0, stepFree: true,
+  geometry: pathOf([[7.5, 46.8], [7.5, 46.81]]), levels: [{ level: 0 }, { level: 0 }], ...extra }) } });
 /** The ride or the walk of a leg. */
 const rv = (l: Leg) => l.kind.value as RideLeg, wv = (l: Leg) => l.kind.value as Walk;
 type AlertInit = { severity: AlertSeverity; kind: AlertKind; leg?: number; text: string };

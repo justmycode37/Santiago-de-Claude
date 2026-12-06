@@ -3,7 +3,7 @@
 //      import it as it is (tools/test_vehicle_pick.mts). ----
 import { KANTE_LIVE } from './live.ts';
 import { distKm, cumKm, pointAtKm } from './geo.ts';
-import { Mode, PositionState, ll, lls, type Coord, type Line, type Trip, type Vehicle } from './kante-api.ts';
+import { Mode, PositionState, ll, lls, sameCoord, type Coord, type Line, type Trip, type Vehicle } from './kante-api.ts';
 
 /** A line asked for: what kind of vehicle the words said (if they did), its category letters and its number. */
 interface LineQuery {
@@ -119,7 +119,7 @@ export function nearestVehicle<V extends Vehicle>(vehicles: V[], you: LngLat, yo
   if (youKnown) {
     const coming = byDist.find((v) => {
       // standing at a stop (from = to): the stop it leaves for next
-      const standing = v.from?.lat === v.to?.lat && v.from?.lon === v.to?.lon;
+      const standing = sameCoord(v.from, v.to);
       const next = standing && v.onward ? v.onward.to : v.to;
       const dTo = distKm(you, ll(next)), dFrom = distKm(you, ll(v.from));
       return dTo < dFrom - 0.02 && dTo < 2;
@@ -138,13 +138,13 @@ export function tripPoint(trip: Partial<Pick<Trip, 'path' | 'pathAt'>> & Pick<Tr
   p: { state: PositionState; seq: number; nextSeq?: number; frac: number; from?: Coord; to?: Coord } | null): LngLat | null {
   if (!p || (p.state !== PositionState.AT && p.state !== PositionState.BETWEEN)) return null;
   const idx = (seq: number | undefined) => (seq == null ? -1 : trip.calls.findIndex((c) => c.seq === seq));
-  const i = idx(p.seq), c = trip.calls[i], path = trip.path || [], pathAt = trip.pathAt || [];
+  const i = idx(p.seq), c = trip.calls[i], path = lls(trip.path), pathAt = trip.pathAt || [];
   const quay = (k: number): LngLat | null => (trip.calls[k]?.quay?.pos ? ll(trip.calls[k].quay!.pos) : null);
   const pFrom = p.from ? ll(p.from) : null, pTo = p.to ? ll(p.to) : null;
-  if (p.state === PositionState.AT) return (path.length && pathAt[i] != null && path[pathAt[i]] ? ll(path[pathAt[i]]) : null) || (c ? quay(i) : pFrom);
+  if (p.state === PositionState.AT) return (path.length && pathAt[i] != null && path[pathAt[i]] ? path[pathAt[i]] : null) || (c ? quay(i) : pFrom);
   const j = idx(p.nextSeq), f = Math.min(1, Math.max(0, Number(p.frac) || 0));
   if (path.length && i >= 0 && j > i && pathAt[i] != null && pathAt[j] != null && pathAt[j] > pathAt[i]) {
-    const pts = lls(path.slice(pathAt[i], pathAt[j] + 1));
+    const pts = path.slice(pathAt[i], pathAt[j] + 1);
     const cum = cumKm(pts);
     return pointAtKm(pts, cum, cum[cum.length - 1] * f);
   }

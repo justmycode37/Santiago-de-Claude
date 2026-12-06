@@ -14,7 +14,7 @@ import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { StationRouteStopRef } from '../station-route.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
-import { Mode, ll, type StopCall } from '../kante-api.ts';
+import { Mode, ll, lls, type StopCall } from '../kante-api.ts';
 const S3_NEAR_KM = 0.5; // a station model reaches about this far around its platforms
 const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
 // A ride's boarding / alighting point for the station router: the platform, with its position as a fallback
@@ -52,7 +52,7 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   if (!first || !mode) return null;
   const bc = ride.s.stops[0], ac = ride.s.stops[ride.s.stops.length - 1];
   if (!bc || !ac) return null;
-  const g0 = (first.geometry || []).map(ll), g1 = (last.geometry || []).map(ll);
+  const g0 = lls(first.geometry), g1 = lls(last.geometry);
   const end = (c: StopCall, ll: LngLat | null, heading: number | null): RideEnd => ({
     uic: stopUic(c), ref: c.quay?.label || '', sectors: c.quay?.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
   });
