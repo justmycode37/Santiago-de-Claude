@@ -26,6 +26,7 @@
 // seen as the filter needs it: the walking graph with each node's floor and height, a spatial index of the edges,
 // and the landmarks a sign can name. Routing stays with station-route.ts (StationRoute).
 import { SIGNLOC } from './signloc.ts';
+import { askSensor, compassNow, onCompass, type CompassNow, type OrientationLike } from './compass.ts';
 
 // ---------------------------------------------------------------------------------------------- INDOORLOC.Model
 
@@ -1060,8 +1061,6 @@ function Filter(this: FilterSelf, model: IndoorModel, opts: IndoorFilterOptions 
 // Attaches to the phone's sensors and feeds a Filter. Everything is optional and detected:
 //   sensors.start() must be called from a tap (iOS asks for motion + orientation permission then).
 // Emits raw events to `onRaw` (for the Recorder) before they are interpreted.
-/** The motion and orientation events' constructors: on iOS, access must be asked for. */
-type AskPermission = (typeof DeviceMotionEvent | typeof DeviceOrientationEvent) & { requestPermission?: () => Promise<string> };
 /** A Capacitor barometer plugin (in the native wrapper), as far as it is used. */
 interface BaroPlugin {
   addListener?(name: 'measurement', fn: (d: { pressure?: number | null; hPa?: number }) => void): Promise<BaroHandle> | BaroHandle;
@@ -1071,11 +1070,10 @@ interface BaroPlugin {
 interface BaroHandle { remove?(): unknown }
 interface CapacitorPlugins { Barometer?: BaroPlugin; CapacitorBarometer?: BaroPlugin }
 type SensorsWindow = Window & typeof globalThis & { Capacitor?: { Plugins?: CapacitorPlugins } };
-/** Safari gives the compass bearing itself. */
-type CompassEvent = DeviceOrientationEvent & { webkitCompassHeading?: number | null; webkitCompassAccuracy?: number | null };
 interface SensorHandlers {
   motion?: (e: DeviceMotionEvent) => void;
-  orient?: (e: DeviceOrientationEvent) => void;
+  /** Stops listening to the compass (src/compass.ts). */
+  orient?: () => void;
   press?: (e: CustomEvent<IndoorPressureDetail>) => void;
   vis?: () => void;
 }
@@ -1107,7 +1105,7 @@ interface SensorsSelf extends IndoorSensors {
   _pb?: number[];
   _raw<K extends IndoorLogType>(type: K, data: IndoorLogData[K]): void;
   _visibility(): void;
-  _orient(e: CompassEvent): void;
+  _orient(c: CompassNow, e: OrientationLike): void;
   _motion(e: DeviceMotionEvent): void;
   _detectStep(av: number, t: number): void;
   _gps(p: GeolocationPosition): void;
@@ -1138,19 +1136,19 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
   const W: SensorsWindow | null = typeof window !== 'undefined' ? window : null;
   if (!W) return this.state;
   // iOS 13+: both permissions must be asked from the same tap
-  const ask = async (C: AskPermission | undefined) => {
-    if (C && typeof C.requestPermission === 'function') {
-      try { return (await C.requestPermission()) === 'granted'; } catch (e) { return false; }
-    }
-    return !!C;
-  };
-  const [m, o] = await Promise.all([ask(W.DeviceMotionEvent), ask(W.DeviceOrientationEvent)]);
+  const ask = (which: 'motion' | 'orientation') => askSensor(which).then((s) => s === 'granted', () => false);
+  const [m, o] = await Promise.all([ask('motion'), ask('orientation')]);
   if (this.stopped) return this.state; // stopped while the permission prompt was open
   if (m) { W.addEventListener('devicemotion', this._h.motion = (e) => this._motion(e)); this.state.motion = 'on'; }
   else this.state.motion = 'denied';
   if (o) {
-    const absolute = 'ondeviceorientationabsolute' in W;
-    W.addEventListener(absolute ? 'deviceorientationabsolute' : 'deviceorientation', this._h.orient = (e) => this._orient(e));
+    // the page's compass (src/compass.ts): true north, relative to north only
+    this._h.orient = onCompass((e, read) => {
+      // phone roughly flat or tilted towards you (reading the screen) = in hand; upright and swinging = pocket
+      if (e && e.beta != null) this.handHeld = Math.abs(e.beta) < 80;
+      const c = compassNow();
+      if (e && read && c) this._orient(c, e);
+    });
     this.state.orientation = 'on';
   } else this.state.orientation = 'denied';
   if (!this.opts.noGeo && W.navigator && W.navigator.geolocation) { // noGeo: the app feeds GPS itself (Filter.gps)
@@ -1184,7 +1182,7 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
   if (this._baroHandle && this._baroHandle.remove) { try { this._baroHandle.remove(); } catch (e) {} }
   if (this._baro && this._baro.stopMeasurementUpdates) { try { this._baro.stopMeasurementUpdates(); } catch (e) {} }
   if (this._h.motion) W.removeEventListener('devicemotion', this._h.motion);
-  if (this._h.orient) { W.removeEventListener('deviceorientationabsolute', this._h.orient); W.removeEventListener('deviceorientation', this._h.orient); }
+  if (this._h.orient) this._h.orient();
   if (this._h.press) W.removeEventListener('indoorloc:pressure', this._h.press);
   if (this._h.vis) document.removeEventListener('visibilitychange', this._h.vis);
   if (this._geo != null) navigator.geolocation.clearWatch(this._geo);
@@ -1203,17 +1201,10 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
   }
 };
 
-(Sensors.prototype as SensorsSelf)._orient = function (e: CompassEvent) {
-  let h = null, acc = null;
-  if (e.webkitCompassHeading != null) {
-    acc = e.webkitCompassAccuracy;
-    if (acc != null && acc < 0) return; // iOS: compass not calibrated
-    h = e.webkitCompassHeading;
-  }
-  else if (e.absolute !== false && e.alpha != null) h = compassFromEuler(e.alpha, e.beta, e.gamma);
-  // phone roughly flat or tilted towards you (reading the screen) = in hand; upright and swinging = pocket
-  if (e.beta != null) this.handHeld = Math.abs(e.beta) < 80;
-  if (h == null || !Number.isFinite(h)) return;
+// A reading of the page's compass (src/compass.ts: where the top of the phone points as it lies flat, the back camera
+// as it stands up; true north, smoothed; none while iOS says it needs calibrating) and the event's angles
+(Sensors.prototype as SensorsSelf)._orient = function (c: CompassNow, e: OrientationLike) {
+  const h = c.deg, acc = typeof e.webkitCompassAccuracy === 'number' ? e.webkitCompassAccuracy : null;
   this._raw('orient', { h, acc, a: e.alpha, b: e.beta, g: e.gamma });
   // learn the gyro sign from how compass and gyro turn together
   if (this.compass != null && this._gyroSince != null) {
@@ -1296,27 +1287,6 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
   this.f.pressure({ t: t || now(), hPa: med });
 };
 
-// compass heading from W3C deviceorientation angles (phone screen up or tilted; the direction the top points)
-// compass heading (deg, clockwise from north) from W3C deviceorientation angles (z-x'-y'' intrinsic, absolute alpha).
-// Walking with the phone in hand, the top edge points where you go: its horizontal direction is used while the
-// phone is flat or tilted towards you; held upright, the back (camera) direction. Null when neither is defined.
-/** Compass heading (deg, clockwise from north) from deviceorientation angles; null when it is not defined. */
-function compassFromEuler(alpha: number | null, beta: number | null, gamma: number | null) {
-  if (![alpha, beta, gamma].every(Number.isFinite)) return null;
-  const r = Math.PI / 180;
-  const cA = Math.cos(alpha! * r), sA = Math.sin(alpha! * r), cB = Math.cos(beta! * r), sB = Math.sin(beta! * r);
-  const cG = Math.cos(gamma! * r), sG = Math.sin(gamma! * r);
-  // device +y (top edge) in east/north: R·(0,1,0) = (−sinα·cosβ, cosα·cosβ, sinβ)
-  let e = -sA * cB, n = cA * cB;
-  // only while the phone tilts towards you (cos β > 0.4): past upright the top edge points back at you
-  if (cB < 0.4) {
-    // upright: device −z (back camera) = (−cosα·sinγ − sinα·sinβ·cosγ, −sinα·sinγ + cosα·sinβ·cosγ, …)
-    e = -cA * sG - sA * sB * cG; n = -sA * sG + cA * sB * cG;
-    if (Math.hypot(e, n) < 0.4) return null;
-  }
-  return (Math.atan2(e, n) / r + 360) % 360;
-}
-
 // ================================================================================================ Recorder
 // { meta, events: [[t, type, data]], checkpoints } → JSON. Replay feeds the same events through a new Filter.
 interface RecorderSelf extends IndoorRecorder {
@@ -1397,7 +1367,7 @@ export interface IndoorParts {
 
 export const INDOORLOC = {
   Model: Model as IndoorParts['Model'], Filter: Filter as IndoorParts['Filter'], Sensors: Sensors as IndoorParts['Sensors'],
-  Recorder: Recorder as IndoorParts['Recorder'], replay, load, isClosed, compassFromEuler, rng,
+  Recorder: Recorder as IndoorParts['Recorder'], replay, load, isClosed, rng,
   /** `Model.ek` → the edge's kind. */
   KIND,
   /** A barometer reading from a native wrapper. → was the event dispatched? */

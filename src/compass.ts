@@ -1,5 +1,6 @@
 // ---------- Which way the phone faces: the compass, from the device orientation ----------
-// No page state here, so the tests can run it (tools/test_compass.mts). The map's beam (src/app/heading.ts) uses it.
+// No page state here, so the tests can run it (tools/test_compass.mts); the live compass at the end listens to the page
+// only once something asks for it. The map's beam (src/app/heading.ts), Scan, AR and the indoor position use it.
 import type { Fix } from './gps-filter.ts';
 
 /** The parts of a DeviceOrientationEvent read here (iOS adds the webkit ones). */
@@ -56,6 +57,30 @@ export function compassReading(e: OrientationLike, screenAngle = 0): CompassRead
   const north = top * (sT * xN + cT * yN) + cam * camN;
   if (Math.hypot(east, north) < 0.25) return null;
   return { deg: norm(Math.atan2(east, north) / R), acc: null };
+}
+
+/** cameraReading(): where the back camera looks, how sure the phone is of it (± deg), and how far up it looks (W3C:
+ *  −1 straight down … 1 straight up; iOS: not known). */
+interface CameraReading { deg: number; acc: number; up: number | null }
+/** Where the back camera looks (deg, clockwise from north), from one orientation event, as Scan and AR need it: the
+ *  camera's own direction (W3C: device −z), not the blend of compassReading(). iOS: its compass heading corrected for
+ *  how the screen is turned, less sure (±60°) while the phone lies flat (the camera looks at the ground). Null when the
+ *  phone cannot tell: no compass relative to north, iOS's compass needing calibration, or the camera pointing (nearly)
+ *  straight down or up. How steep is too steep beyond that is the caller's (`up`). */
+export function cameraReading(e: OrientationLike, screenAngle = 0): CameraReading | null {
+  if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
+    if (compassOff(e)) return null;
+    const a = e.webkitCompassAccuracy;
+    const acc = e.beta != null && Math.abs(e.beta) < 25 ? 60 : typeof a === 'number' && a > 0 ? Math.max(10, a) : 30;
+    return { deg: norm(e.webkitCompassHeading + screenAngle), acc, up: null };
+  }
+  if (e.absolute !== true || ![e.alpha, e.beta].every(Number.isFinite)) return null;
+  const a = e.alpha! * R, b = e.beta! * R, g = (e.gamma || 0) * R;
+  const east = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g));
+  const north = -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g));
+  const up = -Math.cos(b) * Math.cos(g);
+  if (Math.hypot(east, north) < 0.35) return null; // pointing at the ground or the sky
+  return { deg: norm(Math.atan2(east, north) / R), acc: 25, up };
 }
 
 /** How far true north lies east of magnetic north in Switzerland (deg), at a longitude and a time (ms). The phones'
@@ -136,4 +161,133 @@ export class CompassFilter {
     this.spread = gap ? target : this.spread + (target - this.spread) * 0.1;
     return this;
   }
+}
+
+// ---------- The phone's compass, live: the one the page reads ----------
+// Listened to once something asks for it (startCompass(), onCompass()): every reading, turned from magnetic to true
+// north where you are (setCompassPlace()) and smoothed (CompassFilter), twice: where the phone faces (compassReading():
+// the top of the screen as it lies flat, the back camera as it stands up; compassNow()), and where the camera looks
+// (cameraReading(); cameraNow()). The beam on the map (src/app/heading.ts), Scan and
+// AR (src/stopvision.ts, src/extensions/ar/) and the indoor position (src/indoorloc.ts) all read this one. Nothing here
+// touches the page until then, so the tests import this file as it is.
+
+/** Where the phone faces now (deg clockwise from true north), half the angle it may be off (deg), and when it was last
+ *  read (ms, Date.now()). */
+export interface CompassNow { deg: number; spread: number; at: number }
+/** Called with every orientation event (`e`, its angles; `read`: it gave a reading of where the phone faces; `camera`:
+ *  of where the camera looks, cameraNow()), and with null when the compass is gone (iOS says it is off, the sensor is
+ *  gone, the page is hidden). */
+type CompassListener = (e: OrientationLike | null, read: boolean, camera: boolean) => void;
+/** cameraNow(): also the newest reading's own accuracy (± deg, as the phone or cameraReading() gives it). */
+export interface CameraNow extends CompassNow { acc: number }
+
+/** The page, as far as the live compass needs it (none in the tests, which run in node: checked without the DOM's
+ *  types). */
+interface PageLike {
+  addEventListener(type: string, fn: (e: Event) => void): void;
+  removeEventListener(type: string, fn: (e: Event) => void): void;
+  DeviceOrientationEvent?: unknown;
+  DeviceMotionEvent?: unknown;
+  screen?: { orientation?: { angle: number } };
+  /** Older iOS: how the screen is turned, before screen.orientation. */
+  orientation?: number;
+  document: { hidden: boolean; addEventListener(type: string, fn: () => void): void };
+}
+const page = (): PageLike | null => ('document' in globalThis ? (globalThis as unknown as PageLike) : null);
+
+// where the camera looks: every reading of it (AR), and those not steeply down (Scan, as it read them: cameraNow(true))
+const live = new CompassFilter(), liveCam = new CompassFilter(), liveLevel = new CompassFilter();
+let camLast: CameraReading | null = null, levelLast: CameraReading | null = null;
+const liveFns = new Set<CompassListener>();
+let liveOn = false, liveSource = '', liveLng = 7.44; // (Bern until where you are is known)
+
+/** Where the phone faces now, while the compass is on (it stays on while the phone holds still: browsers send no
+ *  reading then, so a quiet compass is not a gone one); null when off. Callers ask for it as fresh as they need it. */
+export function compassNow(): CompassNow | null {
+  return live.deg != null && live.at > -Infinity ? { deg: live.deg, spread: live.spread, at: live.at } : null;
+}
+/** Where the back camera looks now (as compassNow()), while the compass is on and the camera's direction can be told;
+ *  `level`: from the readings with the camera not looking steeply down only. */
+export function cameraNow(level = false): CameraNow | null {
+  const f = level ? liveLevel : liveCam, last = level ? levelLast : camLast;
+  return f.deg != null && f.at > -Infinity && last ? { deg: f.deg, spread: f.spread, at: f.at, acc: last.acc } : null;
+}
+const notify = (e: OrientationLike | null, read: boolean, camera = false) => {
+  for (const fn of [...liveFns]) { try { fn(e, read, camera); } catch (err) { console.error(err); } }
+};
+/** The compass is gone until its next reading. */
+function dropCompass() { live.at = liveCam.at = liveLevel.at = -Infinity; notify(null, false); }
+function onLiveOrientation(ev: Event) {
+  const e = ev as Event & OrientationLike, W = page()!;
+  const turn = (W.screen && W.screen.orientation ? W.screen.orientation.angle : W.orientation) || 0;
+  const r = compassReading(e, turn), cam = cameraReading(e, turn), now = Date.now();
+  if (cam) {
+    const seen = { deg: (cam.deg + swissDeclination(liveLng, now) + 360) % 360, acc: cam.acc };
+    camLast = cam;
+    liveCam.update(seen, now);
+    if (cam.up == null || cam.up >= -0.85) { levelLast = cam; liveLevel.update(seen, now); }
+  }
+  if (!r) {
+    // iOS says its compass is off, or the sensor is gone (an event without angles); else held at an angle that
+    // cannot tell, or an event not relative to north: the last direction stays. Only the stream the readings come
+    // from can say it is gone (Chrome sends both kinds, and one without angles at first on a computer).
+    if (compassOff(e) || (ev.type === liveSource && e.alpha == null && e.webkitCompassHeading == null)) dropCompass();
+    else notify(e, false, !!cam);
+    return;
+  }
+  liveSource = ev.type;
+  live.update({ deg: (r.deg + swissDeclination(liveLng, now) + 360) % 360, acc: r.acc }, now);
+  notify(e, true, !!cam);
+}
+/** Listens to the compass (again: WebKit starts the sensor for a listener added once access is granted). Android: the
+ *  absolute event is the one relative to north; iOS has only the other, with its compass heading. Both are listened
+ *  to: the reading decides which one says where north is (compassReading()). */
+export function startCompass() {
+  const W = page();
+  if (!W || !W.DeviceOrientationEvent) return;
+  for (const type of ['deviceorientationabsolute', 'deviceorientation']) {
+    W.removeEventListener(type, onLiveOrientation);
+    W.addEventListener(type, onLiveOrientation);
+  }
+  if (liveOn) return;
+  liveOn = true;
+  W.document.addEventListener('visibilitychange', () => { if (W.document.hidden) dropCompass(); });
+}
+/** fn is called with every orientation event (CompassListener); the compass is listened to from then on. Returns its
+ *  remover. */
+export function onCompass(fn: CompassListener): () => void {
+  liveFns.add(fn);
+  if (!liveOn) startCompass();
+  return () => { liveFns.delete(fn); };
+}
+/** Where you are (longitude), for the declination. */
+export function setCompassPlace(lng: number) { if (Number.isFinite(lng)) liveLng = lng; }
+
+/** The motion and orientation sensors' constructors: on iOS (13+), access must be asked for, from a tap. */
+type Askable = { requestPermission?: (absolute?: boolean) => Promise<string> };
+const sensorOf = (which: 'orientation' | 'motion') => {
+  const W = page();
+  return (W && (which === 'orientation' ? W.DeviceOrientationEvent : W.DeviceMotionEvent)) as Askable | undefined;
+};
+const askerOf = (which: 'orientation' | 'motion'): Askable | null => {
+  const C = sensorOf(which);
+  return C && typeof C.requestPermission === 'function' ? C : null;
+};
+/** The page must ask for the sensor (iOS) before it sends anything. */
+export const sensorNeedsAsking = (which: 'orientation' | 'motion') => !!askerOf(which);
+/** Asks for the orientation sensor (the compass; with the magnetometer: W3C's `absolute`) or the motion sensor (the
+ *  gyro), where the browser wants it asked (iOS, from a tap: put both questions in the same one): 'granted' or
+ *  'denied'; 'granted' where nothing needs asking, 'unavailable' where the browser has no such sensor. Rejects when the
+ *  question could not be put (not from a tap). Access to the compass given: it is listened to again. */
+export function askSensor(which: 'orientation' | 'motion'): Promise<'granted' | 'denied' | 'unavailable'> {
+  if (!sensorOf(which)) return Promise.resolve('unavailable');
+  const ask = askerOf(which);
+  if (!ask) return Promise.resolve('granted');
+  let p: Promise<string>;
+  try { p = which === 'orientation' ? ask.requestPermission!(true) : ask.requestPermission!(); } catch (e) { return Promise.reject(e); }
+  return p.then((s) => {
+    if (s !== 'granted') return 'denied';
+    if (which === 'orientation' && liveOn) startCompass();
+    return 'granted';
+  });
 }

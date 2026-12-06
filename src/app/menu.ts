@@ -40,8 +40,6 @@ export function layoutMenu() {
   }
 }
 
-/** iOS Safari: the compass has to be asked for, from a tap. */
-export type DeviceOrientationAsk = typeof DeviceOrientationEvent & { requestPermission?: () => Promise<'granted' | 'denied'> };
 
 export function start() {
   layoutMenu();

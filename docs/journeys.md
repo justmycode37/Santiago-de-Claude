@@ -355,7 +355,10 @@ from magnetic to true north (Swiss declination, fitted to NOAA's WMM2025: about 
 shows the direction you go: the course the phone gives with a fix, else the line between two fixes once you have
 moved clearly further than both may be off. iPhones (and recent Chrome) give a page compass readings only once it
 has asked from a tap: the page asks on Start, on a tap on the dot, and on the first tap outside a text field once
-there is a dot; access given before is picked up as the page loads.
+there is a dot; access given before is picked up as the page loads. It is the page's one compass: Scan and AR (where
+the camera looks) and the indoor position (`src/indoorloc.ts`) read the same readings, true north, from `src/compass.ts`
+(`onCompass()`, `compassNow()`), and every question to iOS for the motion or orientation sensors goes through its
+`askSensor()`.
 
 After Start, `src/app/follow-cam.ts` keeps you low in the free part of the map, tilted 45° and turned so that up is
 the way you go: on foot the compass, drawn towards the direction you walk (unless the two differ by more than 60°,

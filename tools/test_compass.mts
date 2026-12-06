@@ -1,7 +1,7 @@
 // Tests for src/compass.ts: where the phone faces, and how wide the blue dot's beam is (src/app/heading.ts).
 //
 //   node tools/test_compass.mts
-import { CompassFilter, courseOf, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
+import { CompassFilter, cameraNow, cameraReading, courseOf, onCompass, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -72,6 +72,22 @@ check(near(swissDeclination(6.14, at2026), 3.08, 0.1), 'Geneva: 3.1°');
 check(near(swissDeclination(9.37, at2026), 3.85, 0.1), 'St. Gallen: 3.8°');
 check(near(swissDeclination(7.44, Date.UTC(2029, 0, 1)), 3.66, 0.1), 'Bern, 2029: 3.7°');
 
+console.log('Where the camera looks (Scan, AR)');
+{
+  const cam = (alpha: number, beta: number, gamma: number) => cameraReading({ alpha, beta, gamma, absolute: true });
+  check(near(cam(0, 90, 0)?.deg, 0) && near(cam(270, 90, 0)?.deg, 90), 'upright, camera to the north → 0°; turned to the east → 90°');
+  check(cam(0, 0, 0) == null, 'lying flat (the camera looks at the ground): none');
+  check(cameraReading({ alpha: 10, beta: 90, gamma: 0, absolute: false }) == null, 'not relative to north: none');
+  const steep = cam(0, 25, 0);
+  check(near(steep?.deg, 0) && steep!.up! < -0.85 && near(cam(0, 90, 0)?.up, 0),
+    `looking steeply down: still a direction (AR), and how far down (Scan leaves it out): up ${steep?.up?.toFixed(2)}`);
+  const r = compassReading({ alpha: 0, beta: 35, gamma: 20, absolute: true }), c = cam(0, 35, 20);
+  check(!!r && !!c && Math.abs(angDiff(r.deg, c.deg)) > 10, `tilted and rolled: the camera's own direction, not the map's blend (${c?.deg.toFixed(0)}° vs ${r?.deg.toFixed(0)}°)`);
+  const ios = (beta: number, acc: number) => cameraReading({ alpha: 0, beta, gamma: 0, webkitCompassHeading: 100, webkitCompassAccuracy: acc }, 90);
+  check(near(ios(80, 15)?.deg, 190) && ios(80, 15)!.acc === 15 && ios(10, 15)!.acc === 60 && ios(80, -1) == null,
+    'iOS: its heading turned with the screen; flat: ±60°; needing calibration: none');
+}
+
 console.log('Direction you go (GPS)');
 const east = (m: number): [number, number] => [7.44 + m / (111320 * Math.cos(46.95 * Math.PI / 180)), 46.95];
 const north = (m: number): [number, number] => [7.44, 46.95 + m / 110540];
@@ -94,6 +110,24 @@ check(near(bearingDeg(east(0), east(100)), 90) && near(bearingDeg(north(0), nort
   check(near(o?.deg, 90), 'a rough fix indoors is not measured from: 15 m east once outside → 90°');
   const turn = courseOf([fix(east(0), 5, 0), fix(east(40), 5, 20000), fix([east(40)[0], north(15)[1]], 5, 30000)], need);
   check(near(turn?.deg, 0), 'round a corner: from the newest fix clearly behind, not the oldest');
+}
+
+console.log('The live compass (a made-up page)');
+{
+  let fire: (e: object) => void = () => {};
+  Object.assign(globalThis, {
+    DeviceOrientationEvent: function () {}, document: { hidden: false, addEventListener() {} },
+    addEventListener: (type: string, fn: (e: object) => void) => { if (type === 'deviceorientationabsolute') fire = fn; },
+    removeEventListener() {},
+  });
+  const stop = onCompass(() => {});
+  const ev = (alpha: number, beta: number) => fire({ type: 'deviceorientationabsolute', alpha, beta, gamma: 0, absolute: true });
+  for (let i = 0; i < 5; i++) ev(270, 90); // upright, the camera to the east
+  const before = cameraNow(true)!.deg;
+  for (let i = 0; i < 5; i++) ev(0, 25); // steeply down, to the north
+  check(Math.abs(angDiff(cameraNow(true)!.deg, before)) < 0.01 && Math.abs(angDiff(cameraNow()!.deg, before)) > 20,
+    `looking steeply down: AR's camera direction follows it (${cameraNow()!.deg.toFixed(0)}°), Scan's stays (${before.toFixed(0)}°)`);
+  stop();
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

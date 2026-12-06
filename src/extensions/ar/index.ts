@@ -5,7 +5,7 @@
 import { map } from '../../app/map.ts';
 import { showToast } from '../../toast.ts';
 import { load, reloadNote } from '../../lazy.ts';
-import { menuBtn, type DeviceOrientationAsk } from '../../app/menu.ts';
+import { menuBtn } from '../../app/menu.ts';
 import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
 import { lineLabel, liveMs, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep, type LineMode } from '../../app/journey-steps.ts';
@@ -28,6 +28,7 @@ import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import { nowMs, toNow } from '../../now.ts';
 import { flagKey, textKey } from '../../store.ts';
+import { askSensor, cameraNow } from '../../compass.ts';
 
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
@@ -409,11 +410,9 @@ function arOpen() {
     ? navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, ...AR_RESOLUTION }, audio: false })
     : Promise.reject(Object.assign(new Error('no camera API'), { name: 'NoApiError' })));
   const camera = askCamera();
-  const orientation = window.DeviceOrientationEvent && typeof (DeviceOrientationEvent as DeviceOrientationAsk).requestPermission === 'function'
-    ? (DeviceOrientationEvent as DeviceOrientationAsk).requestPermission!() : Promise.resolve('granted');
+  const orientation = askSensor('orientation');
   // the gyro (devicemotion) keeps vehicle boxes on their tracks while the phone turns; iOS Safari asks for it separately
-  const DM = window.DeviceMotionEvent as unknown as { requestPermission?: () => Promise<string> } | undefined;
-  const motion = DM && typeof DM.requestPermission === 'function' ? DM.requestPermission() : Promise.resolve('granted');
+  const motion = askSensor('motion');
   camera.catch(() => {}); orientation.catch(() => {});
   motion.then((r) => { arMotion = r; }, () => { arMotion = 'denied'; });
   const mine = ++arSession;
@@ -453,28 +452,7 @@ function arLayer(mine: number) {
   layer.append(boxes, arrow, info);
   root.append(layer);
 
-  // compass: where the camera looks (same rules as Scan), smoothed
-  let heading: number | null = null, headingAt = 0;
-  const onOri = (ev: Event) => {
-    const e = ev as DeviceOrientationEvent & { webkitCompassHeading?: number };
-    let hd: number | null = null;
-    if (typeof e.webkitCompassHeading === 'number' && e.webkitCompassHeading >= 0) {
-      const turn = (screen.orientation && screen.orientation.angle) || 0;
-      hd = (e.webkitCompassHeading + turn + 360) % 360;
-    } else if (e.absolute && e.alpha != null) {
-      const r = Math.PI / 180, a = e.alpha * r, b = (e.beta || 0) * r, g = (e.gamma || 0) * r;
-      const east = -(Math.cos(a) * Math.sin(g) + Math.sin(a) * Math.sin(b) * Math.cos(g));
-      const north = -(Math.sin(a) * Math.sin(g) - Math.cos(a) * Math.sin(b) * Math.cos(g));
-      if (Math.hypot(east, north) < 0.35) return;
-      hd = (Math.atan2(east, north) / r + 360) % 360;
-    }
-    if (hd == null) return;
-    if (heading == null || Date.now() - headingAt > 2000) heading = hd;
-    else heading = (heading + (((hd - heading + 540) % 360) - 180) * 0.25 + 360) % 360;
-    headingAt = Date.now();
-  };
-  window.addEventListener('deviceorientationabsolute', onOri);
-  window.addEventListener('deviceorientation', onOri);
+  // compass: where the camera looks (src/compass.ts, as Scan has it)
   const nowS = () => nowMs() / 1000;
 
   // ---- the target: what the trip needs now. A new one (another ride to board, its boarding point changed, on board,
@@ -679,7 +657,7 @@ function arLayer(mine: number) {
     const now = nowS(), ph = phase;
     // the way: an arrow toward the boarding point (or the destination) while GPS and compass are both good
     const to = ph && (ph.kind === 'board' || ph.kind === 'walk') ? ph : null;
-    const fresh = heading != null && Date.now() - headingAt < 3000;
+    const c = cameraNow(), fresh = !!c && Date.now() - c.at < 3000, heading = c ? c.deg : null;
     // (a fix that has gone stale gives no distance and no arrow: it would point from where you were)
     const fix = gpsOn() ? userLngLat : null;
     const gpsOk = !!fix && userAccuracy != null && userAccuracy <= 30;
@@ -742,8 +720,6 @@ function arLayer(mine: number) {
     gen++; ses = null;
     window.removeEventListener('scan:words', onWords);
     window.removeEventListener('devicemotion', onMotion);
-    window.removeEventListener('deviceorientationabsolute', onOri);
-    window.removeEventListener('deviceorientation', onOri);
     layer.remove();
     if (arSession !== mine) document.body.classList.remove('ar-open');
   };
