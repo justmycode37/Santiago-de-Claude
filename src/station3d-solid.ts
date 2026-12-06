@@ -700,6 +700,8 @@ export async function open(opts: SolidOptions) {
    *  a glass lift shaft (kept off, but seen through: no shop front on it, no label hidden by it). */
   /** A level's pieces in a grid; each tagged with its owner. */
   type WallIdx = SegmentGrid;
+  /** A wall index's segments as [ax, ay, bx, by] (the shape the test hooks always returned). */
+  const segList = (g: WallIdx | undefined) => (g ? Array.from({ length: g.size }, (_, i) => g.seg(i)) : []);
   let wallIndex = new Map<number, WallIdx>();
   function indexWalls(lines: XY[][], owners?: number[]): WallIdx {
     const grid = new SegmentGrid(WCELL);
@@ -3152,7 +3154,7 @@ export async function open(opts: SolidOptions) {
     },
     /** Tests: a level's plan as first person builds it (walls with their openings, rooms, floors, the way). */
     _plan: (level: number) => ({
-      walls: (wallIndex.get(level) || { segs: [] }).segs,
+      walls: segList(wallIndex.get(level)),
       rooms: solid!.rooms.filter((r) => r.level === level).map((r) => r.ring),
       slabs: solid!.slabs.filter((s) => s.level === level).map((s) => s.rings),
       av: av ? av.walls.filter((w) => w.level === level).map((w) => w.line) : [],
@@ -3163,7 +3165,7 @@ export async function open(opts: SolidOptions) {
     }),
     /** Tests: the smoothed way the walker, the eye and the line follow, and what bounds the floor round it on a level. */
     _smooth: () => (smooth ? { along: smooth.along.slice(), x: smooth.x.slice(), y: smooth.y.slice(), l: smooth.l.slice(), walk: smooth.walk.slice() } : null),
-    _open: (level: number) => openIdx(level).segs,
+    _open: (level: number) => segList(openIdx(level)),
     /** Tests and profiling: the three.js objects. */
     _three: () => ({ renderer, scene, camera, THREE }),
     _debug: () => ({ cut: CUT.uN.value, labels: labels.filter((l) => l.el.style.display !== 'none').map((l) => l.el.textContent), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, mem: Object.assign({}, renderer.info.memory) }),
