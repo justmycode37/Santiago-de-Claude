@@ -218,7 +218,8 @@ const NO: Record<Name, Partial<KanteWalk>> = { basic: {}, rerouted: {}, offRoute
 async function all(fields: Record<Name, Partial<KanteWalk>>) {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(scenarios) as Name[]) out[k] = await scenarios[k](fields[k]);
-  return JSON.parse(JSON.stringify(out)) as Record<Name, any>;
+  // (what is on a walk, `facts`, came later than the golden file, and is tested in test_journey_notes.mts)
+  return JSON.parse(JSON.stringify(out, (k, v) => (k === 'facts' ? undefined : v))) as Record<Name, any>;
 }
 if (process.env.GOLDEN) {
   console.log(`{\n${Object.entries(await all(NO)).map(([k, v]) => ` ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}`);

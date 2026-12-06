@@ -40,6 +40,7 @@ import * as followCam from './app/follow-cam.ts';
 import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as mapControls from './app/map-controls.ts';
+import * as savedPlaces from './app/saved-places-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
@@ -85,6 +86,7 @@ terrain.start();
 vehicleFollow.start();
 searchPins.startLineSearch();
 mapControls.start();
+savedPlaces.start();
 addonsPage.start();
 startExtensions();
 

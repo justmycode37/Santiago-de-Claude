@@ -15,6 +15,7 @@ import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
+import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
 import { PlaceSearch } from '../places.ts';
 import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
@@ -118,6 +119,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
 function searchDone() { clearTimeout(searchState.debounce); searchState.reqId++; }
 export function choose(r: SearchResult, field = searchState.field) {
   searchDone();
+  if (saveChoice(r)) return; // Home or Work being set: saved, no trip (saved-places-ui.ts)
   const taken = field === 'from' ? setStart(r, true) : showDestinationJourney(r);
   if (taken) rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
 }
@@ -195,6 +197,7 @@ export function start() {
     input.addEventListener('blur', () => {
       list.classList.remove('open');
       document.body.classList.remove('searching');
+      endSetting(); // setting Home or Work lasts while the box has the focus
       // back to what the field stands for, unless its search is on the map as pins
       if (pins && pins.field === f) return;
       const p = pointOf(f);
@@ -212,7 +215,8 @@ export function start() {
       clearTimeout(searchState.debounce);
       if (PlaceSearch) PlaceSearch.endSession();
       clearPlacePins();
-      if (f === 'to' && journey.dest) endJourney(true); // the card stays open for another destination
+      if (settingRole()) { /* Home or Work being set: only the text goes, the trip on show stays */ }
+      else if (f === 'to' && journey.dest) endJourney(true); // the card stays open for another destination
       else if (f === 'from' && searchState.tripStart) setStart(null);
       setField(f, '');
       render();
@@ -232,7 +236,10 @@ export function start() {
     // "restaurants" + Enter: the best restaurants here, as if the category had been tapped; "pizza", "Migros" + Enter:
     // the list of them and their pins (with Google: its results); one place: its card; an address or a stop goes
     // straight there
-    const to = searchState.field === 'to';
+    // (setting Home or Work: no categories, no list, the first result is the one)
+    const setting = !!settingRole();
+    if (setting && !inputs[searchState.field].value.trim()) return; // nothing typed: no result of an earlier search saved
+    const to = searchState.field === 'to' && !setting;
     const typed = to ? categoryForText(inputs.to.value) : null;
     const first = searchState.results[0];
     const places = searchState.results.filter(isPlaceResult).length;
@@ -240,7 +247,7 @@ export function start() {
     if (typed) enterCategory(typed);
     else if (pickTypedHistory()) return; // a search of yours it matches, the row on top (search-history-ui.ts)
     else if (to && (first ? isPlaceResult(first) : searchState.predictions.length > 0) && (places >= 2 || google)) showPlacesOnMap();
-    else if (!to && searchState.placeCategory && places >= 2) showPlacesOnMap();
+    else if (!to && !setting && searchState.placeCategory && places >= 2) showPlacesOnMap();
     else if (to && first && isPlaceResult(first)) { closeSearch(); loadPlaceSheet().then((mod) => { if (mod) mod.showPlace(first); }); }
     else if (first) select(0);
   });
