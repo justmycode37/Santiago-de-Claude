@@ -22,8 +22,7 @@ import onnxruntime as ort
 import pyclipper
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-CHARS = os.path.join(HERE, "..", "..", "redesign", "apps", "ios", "RightSide", "Resources",
-                     "VehicleDisplayRecognition", "v1", "display-characters.json")
+CHARS = os.path.join(HERE, "display-characters.json")  # latin_PP-OCRv5_mobile_rec output order, as src/ppocr-chars.ts
 PROMPTS = ["city bus", "tramway", "train"]  # model-manifest.json textPrompts
 KINDS = ["bus", "tram", "train"]
 

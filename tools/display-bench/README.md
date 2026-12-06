@@ -11,6 +11,7 @@ through `src/arcore.ts` and checks the numbers.
 | `data/bern-video-labels.json` | 111 passes labelled with the line and destination shown. Video URLs are listed in the file. |
 | `data/bern-board.json` | 39 bus/tram line–destination pairs from transport.opendata.ch stationboards at ten Bern stops (21 Nov 2026), the closed set the matcher chooses from. |
 | `data-holdout/` | The held-out set in the same format: 3,243 frames at 2 frames/s from four other videos, 36 labelled passes. |
+| `display-characters.json` | The latin recogniser's output characters (CTC blank first, space last), as in `src/ppocr-chars.ts`. From PaddlePaddle's latin_PP-OCRv5_mobile_rec, Apache-2.0. |
 | `ocr_frames.py`, `make_events.py` | Rebuild the OCR and event files from any folder of frames. `ocr_frames.py` is the same PP-OCRv5 front end as `src/ppocr.ts`. |
 | `range_detect.py`, `range_crops.py` | The reading-range pilot (`archive/docs/ar-reading-range.md`). |
 | `render_demo.py` | Draws a pass's decisions onto its frames as a video. |
@@ -20,6 +21,7 @@ The videos themselves are not stored here. Rebuilding the OCR (Python 3.12+, `on
 Hugging Face repos, YOLOE-11s-seg from the Ultralytics v8.3.0 release):
 
 ```sh
+mkdir -p frames/<video-id>
 ffmpeg -i video.mp4 -vf fps=1 -q:v 3 frames/<video-id>/%05d.jpg
 python -I tools/display-bench/ocr_frames.py --models MODELS --images frames --recursive --min-height 0.22 --skip-scene --out ocr.json
 python -I tools/display-bench/make_events.py ocr.json --frames frames --out label     # events.json + labelling sheets
