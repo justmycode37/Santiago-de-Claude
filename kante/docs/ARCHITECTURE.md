@@ -49,7 +49,7 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `engine/crates/server` | `kante` binary: `kante build`, `kante serve` |
 | `app/` | Web app; `app/src/api/types.ts` is the HTTP contract |
 | `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `register/adr.csv.zip` (optional: building addresses, for doors), `dem/swissaltiregio.tif` (optional: the terrain model, for hills) |
-| `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `slopes.bin`, `links.bin`, `search.bin`, `doors.bin` |
+| `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
 
 Prior research (data sources, formats, measured coverage, Bern test case) is in
 `/home/niknal/.t3/scratch/2026-11-20-i-want-you-to-look-59090bd5/reports/`
@@ -324,7 +324,7 @@ pub mod ends  { pub struct End;   // End::place / End::stop / End::exact; End::s
 ```rust
 /// Lays every pattern of `tt` onto OSM's rails, roads, ferry lines and aerialways (whole-pattern map matching).
 pub fn build(tt: &Timetable, pbf: &Path, threads: usize) -> anyhow::Result<(Shapes, BuildStats)>;
-pub fn fingerprint(tt: &Timetable) -> u64;      // Shapes::timetable must equal it
+pub fn fingerprint(tt: &Timetable) -> u64;      // stored in Shapes::timetable (freshness: built/manifest.json)
 impl Shapes {
     pub fn piece(&self, p: PatternIdx, from: usize, to: usize) -> Option<Piece>;  // the way between two stops
     pub fn anchor(&self, p: PatternIdx, pos: usize) -> Option<LatLon>;           // where the vehicle stands
@@ -392,6 +392,29 @@ pub fn parse_gtfs_rt(bytes: &[u8], sink: impl FnMut(RtJourney)) -> anyhow::Resul
 /// Blocking fetch with gzip; `kind` selects the endpoint.
 pub fn fetch(kind: FeedKind, api_key: &str) -> anyhow::Result<Vec<u8>>;
 ```
+
+## The build and its caches
+
+`kante build` (`crates/server/src/build.rs`) runs a fixed table of steps, `STEPS` in
+`crates/server/src/manifest.rs`: each names its inputs (raw files under `data/raw`, build options such as
+`--walk-bbox`, and caches made by earlier steps) and its outputs. After a step runs, `built/manifest.json` records
+for each output its schema, a new id for that write, the file as written (size and modification time), and the
+ids of the inputs it was built from. One rule, `Manifest::check`, decides freshness both for the build and for the
+server at start-up:
+
+- an output with no entry, another schema, or a file other than the one recorded (written by a dev tool such as
+  `link-run` or `search-cli`, or changed since) is stale;
+- an output built from a cache that has since been built again (a new id), or that is itself not usable, is stale:
+  a new timetable makes `links.bin`, `shapes.bin` and `search.bin` stale, a new walk graph `doors.bin`,
+  `slopes.bin` and `links.bin`;
+- the build also compares the raw inputs (by size and time) and options; the server does not, as `raw/` may change
+  under a running release.
+
+The build runs the steps that are stale (or named in `--only`, or all with `--force`). The server reads only the
+caches the manifest says are usable, and says which it ignores and why ("run `kante build`"); it does not
+deserialise a cache to decide. The one soft dependency is `links.bin` on `slopes.bin`: links timed with other
+slopes are still used, with a warning, until the build makes them again. The fingerprint fields some cached types
+still carry (`Doors::graph`, `LinkData::timetable`, `Shapes::timetable`, …) are no longer what decides.
 
 ## HTTP API
 

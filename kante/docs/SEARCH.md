@@ -69,6 +69,8 @@ New keys may be added; a client should draw an unknown key as `place`.
 
 ## Rebuilding
 
-The index format is `search-v2`. `kante build` rebuilds `search.bin` when it finds an older one (a few seconds
-with the Swiss extract), and the hosted engine does so on its next deploy. Until then the server answers from
-stations only.
+The index format is `search-v2`. Station hits name the timetable's stations by index, so the index belongs to
+one timetable: `kante build` rebuilds `search.bin` whenever the timetable is built again, when the OSM extract
+changes, or when it finds an older format or one it did not write (`built/manifest.json`, see
+`docs/ARCHITECTURE.md`); a few seconds with the Swiss extract. The server does not use a `search.bin` built for
+another timetable and answers from stations only until it is rebuilt.

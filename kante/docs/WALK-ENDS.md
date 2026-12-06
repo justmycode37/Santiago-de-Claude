@@ -112,10 +112,10 @@ them counts as turning back. Tests: `a_walk_set_out_one_way_goes_on_rather_than_
   --register`): without it, or with one it cannot read or that gives fewer than a million doors, the build fails;
   `--without-register` builds with OpenStreetMap's doors only (a regional extract, a test).
 - `doors.bin` also keeps the railway tracks on the ground, for the doubt of a line across one.
-- `doors.bin` names the walk graph it was built for (`graph_fingerprint`: every node, edge and point of geometry),
-  and `links.bin` the walk graph and the timetable (`Timetable::stops_fingerprint`): the server ignores one built
-  for another, and `kante build` builds it again whenever its inputs were built again, are another build, or it has
-  another schema.
+- `built/manifest.json` records which walk graph `doors.bin` was built from, and which walk graph and timetable
+  `links.bin` was (see "The build and its caches" in `docs/ARCHITECTURE.md`): the server ignores one built for
+  another, and `kante build` builds it again whenever its inputs were built again, it was written by anything else,
+  or it has another schema.
 
 Nationally (November 2026 data): 2,782,877 buildings, 2,902,150 doors (156,434 mapped, 2,745,716 from the
 register), 21,212 doors with no way out within 80 m, 55,341 joined only through a building (1.9 %: mostly sheds and

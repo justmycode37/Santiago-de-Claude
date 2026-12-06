@@ -1,25 +1,31 @@
 //! `kante build`: raw inputs in `data/raw` → caches in `data/built`.
 //!
-//! Steps (each is skipped when its output exists, unless `--force` or it is
-//! named in `--only`):
+//! The steps, what each reads and what it writes are the table [`crate::manifest::STEPS`]:
 //!
 //! | step        | input                                   | output                              |
 //! |-------------|-----------------------------------------|-------------------------------------|
-//! | `timetable` | `raw/gtfs/gtfs.zip`, `raw/atlas/*.csv`  | `timetable.bin`                     |
-//! | `osm`       | `raw/osm/switzerland-latest.osm.pbf`    | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
-//! | `links`     | the three files above                   | `links.bin`                         |
+//! | `timetable` | `raw/gtfs/gtfs.zip`, `raw/atlas/`       | `timetable.bin`                     |
+//! | `osm`       | `raw/osm/switzerland-latest.osm.pbf`, `--walk-bbox` | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
+//! | `doors`     | the PBF, the three files above, `raw/register/adr.csv.zip`, `--walk-bbox` | `doors.bin` |
+//! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
+//! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
+//! | `shapes`    | `timetable.bin`, the PBF                | `shapes.bin`: each pattern's way on rails and roads |
 //! | `search`    | `timetable.bin`, the PBF                | `search.bin`                        |
-//! | `doors`     | the PBF, `walkgraph.bin`, `osm-extract.bin`, `raw/register/adr.csv.zip` | `doors.bin` (again whenever `osm` runs) |
-//! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (again whenever `osm` runs) |
-//! | `shapes`    | `timetable.bin`, the PBF                | `shapes.bin`: each pattern's way on rails and roads (again whenever the timetable changes) |
+//!
+//! A step runs when it is named in `--only` (then only those named run), with `--force`, or when the manifest
+//! (`built/manifest.json`, see `manifest.rs`) says its outputs are stale: missing, written by something else or in
+//! another format, or made from inputs that have changed or been built again since. Each step that runs records its
+//! outputs there, so the steps after it see them as new inputs: a new timetable makes the links, shapes and search
+//! index again, a new walk graph the doors, slopes and links.
 //!
 //! Without the terrain model (`scripts/fetch-data.sh --elevation`) there is no `slopes.bin` and walks are timed
-//! as if the country were flat; the links are made again when the slopes they were timed with change.
+//! as if the country were flat.
 //!
 //! The building address register gives most buildings their doors: without it (missing, unreadable, or fewer than a
 //! million doors from it) the build fails, unless `--without-register` (a regional extract, a test) says to build
 //! with OpenStreetMap's doors only.
 
+use crate::manifest::{self, step, Check, Input, Manifest};
 use crate::Args;
 use anyhow::{bail, Context, Result};
 use kante_core::geo::BBox;
@@ -28,8 +34,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-
-fn step<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
+fn timed<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     eprintln!("== {name}");
     let t = Instant::now();
     let r = f().with_context(|| name.to_string())?;
@@ -43,8 +48,7 @@ fn step<T>(name: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     Ok(r)
 }
 
-/// What terrain model is at `path` (file name, size, modification time), if any: slopes made from another are made
-/// again.
+/// What terrain model is at `path` (file name, size, modification time), if any: what `Slopes::source` says.
 fn dem_id(path: &Path) -> Option<String> {
     let m = std::fs::metadata(path).ok()?;
     let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
@@ -59,39 +63,81 @@ fn parse_bbox(s: &str) -> Result<BBox> {
     Ok(BBox::from_deg(v[0], v[1], v[2], v[3]))
 }
 
+/// The steps' bookkeeping: which to run, and what each that ran wrote.
+struct Build<'a> {
+    m: Manifest,
+    only: Option<Vec<&'a str>>,
+    force: bool,
+    /// What a raw input or an option is now.
+    outside: Box<dyn Fn(&Input) -> String + 'a>,
+}
+
+impl Build<'_> {
+    /// Whether step `name` is to run: named in `--only`, `--force`, or its outputs stale (the one rule, `manifest.rs`).
+    fn wanted(&self, name: &str) -> bool {
+        match &self.only {
+            Some(list) => list.contains(&name),
+            None if self.force => true,
+            None => match self.m.check(step(name), Some(&*self.outside)) {
+                Check::Fresh => false,
+                Check::Usable(soft) => {
+                    eprintln!("{name}: {} built again since", soft.join(", "));
+                    true
+                }
+                Check::Stale(why) => {
+                    eprintln!("{name}: {why}");
+                    true
+                }
+            },
+        }
+    }
+
+    /// Runs step `name` and records what it wrote, made from its inputs as they were when it started.
+    fn run(&mut self, name: &str, f: impl FnOnce(&Manifest) -> Result<()>) -> Result<()> {
+        let s = step(name);
+        let inputs = self.m.inputs_now(s, &*self.outside);
+        timed(name, || f(&self.m))?;
+        self.m.record(s, inputs).context("built/manifest.json")
+    }
+}
+
 pub fn run(args: &Args) -> Result<()> {
     let data = args.data_dir();
-    let raw = data.join("raw");
     let built = data.join("built");
     std::fs::create_dir_all(&built)?;
-    let force = args.has("force");
     let without_register = args.has("without-register");
-    let only: Option<Vec<&str>> = args.get("only").map(|s| s.split(',').collect());
-    // a step runs when one of its outputs is missing or was written in an older format (a cache the server would
-    // refuse), or when it is named in --only
-    let wanted = |name: &str, outputs: &[(&Path, &str)]| match &only {
-        Some(list) => list.contains(&name),
-        None => force || outputs.iter().any(|(p, schema)| io::schema_of(p).as_deref() != Some(*schema)),
+    let only: Option<Vec<&str>> = args.get("only").map(|s| s.split(',').map(str::trim).collect());
+    if let Some(bad) = only.iter().flatten().find(|n| !manifest::STEPS.iter().any(|s| s.name == **n)) {
+        bail!("--only {bad}: no such step (steps: {})", manifest::STEPS.iter().map(|s| s.name).collect::<Vec<_>>().join(", "));
+    }
+    let bbox_arg = args.get("walk-bbox").unwrap_or("").trim().to_string();
+    let bbox = (!bbox_arg.is_empty()).then(|| parse_bbox(&bbox_arg)).transpose()?;
+    let mut b = Build {
+        m: Manifest::read(&built),
+        only,
+        force: args.has("force"),
+        outside: Box::new(|i: &Input| match i {
+            Input::Opt(manifest::WALK_BBOX) => bbox_arg.clone(),
+            i => manifest::path_id(&data.join(i.name())),
+        }),
     };
-    let bbox = args.get("walk-bbox").map(parse_bbox).transpose()?;
 
-    let tt_path = built.join("timetable.bin");
-    let graph_path = built.join("walkgraph.bin");
-    let extract_path = built.join("osm-extract.bin");
-    let attrs_path = built.join("walkattr.bin");
-    let links_path = built.join("links.bin");
-    let search_path = built.join("search.bin");
-    let doors_path = built.join("doors.bin");
-    let slopes_path = built.join("slopes.bin");
-    let dem_path = raw.join("dem/swissaltiregio.tif");
-    let pbf = raw.join("osm/switzerland-latest.osm.pbf");
+    let tt_path = built.join(manifest::TIMETABLE);
+    let graph_path = built.join(manifest::WALKGRAPH);
+    let extract_path = built.join(manifest::EXTRACT);
+    let attrs_path = built.join(manifest::WALKATTR);
+    let links_path = built.join(manifest::LINKS);
+    let search_path = built.join(manifest::SEARCH);
+    let doors_path = built.join(manifest::DOORS);
+    let slopes_path = built.join(manifest::SLOPES);
+    let dem_path = data.join(manifest::DEM);
+    let pbf = data.join(manifest::PBF);
 
-    let tt_wanted = wanted("timetable", &[(&tt_path, TIMETABLE_SCHEMA)]);
-    if tt_wanted {
-        step("timetable", || {
-            let atlas = raw.join("atlas");
+    if b.wanted("timetable") {
+        b.run("timetable", |_| {
+            let atlas = data.join(manifest::ATLAS);
             let tt = kante_gtfs::import(&kante_gtfs::ImportOptions {
-                gtfs_zip: raw.join("gtfs/gtfs.zip"),
+                gtfs_zip: data.join(manifest::GTFS),
                 atlas_dir: atlas.join("traffic-point.csv").exists().then_some(atlas),
                 min_headway_s: 300,
             })?;
@@ -102,16 +148,12 @@ pub fn run(args: &Args) -> Result<()> {
 
     // buildings: obstacles for the straight lines across squares, and the doors
     let mut buildings: Option<kante_osm::buildings::BuildingsRaw> = None;
-    let osm_wanted = wanted("osm", &[(&graph_path, WALKGRAPH_SCHEMA), (&extract_path, EXTRACT_SCHEMA), (&attrs_path, WALKATTR_SCHEMA)]);
-    // the doors refer to the graph's edges: built again with the graph, and whenever they belong to another one
-    let doors_wanted = wanted("doors", &[(&doors_path, DOORS_SCHEMA)])
-        || (!osm_wanted && only.is_none() && {
-            let g = io::load::<WalkGraph>(&graph_path, WALKGRAPH_SCHEMA).ok();
-            let d = io::load::<Doors>(&doors_path, DOORS_SCHEMA).ok();
-            !matches!((g, d), (Some(g), Some(d)) if d.graph == graph_fingerprint(&g))
-        });
+    let osm_wanted = b.wanted("osm");
+    // the doors refer to the graph's edges: built again whenever the graph is, even with `--only osm` (decided
+    // before the graph is built, as both read the buildings, read once for both)
+    let doors_wanted = osm_wanted || b.wanted("doors");
     if osm_wanted || doors_wanted {
-        step("buildings", || {
+        timed("buildings", || {
             let b = kante_osm::buildings::import_buildings(&pbf, bbox.as_ref())?;
             eprintln!("   {} buildings, {} mapped entrances", b.len(), b.entrances.len());
             buildings = Some(b);
@@ -119,7 +161,7 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
     if osm_wanted {
-        step("osm", || {
+        b.run("osm", |_| {
             let (graph, extract, _) = kante_osm::import_full(&kante_osm::OsmOptions { pbf: pbf.clone(), bbox }, buildings.as_ref())?;
             eprintln!("   {} nodes, {} edges, {} platforms", graph.nodes.len(), graph.edges.len(), extract.platforms.len());
             let (attrs, st) = kante_osm::attrs::import_attrs(&pbf, &graph, bbox.as_ref())?;
@@ -144,11 +186,11 @@ pub fn run(args: &Args) -> Result<()> {
 
     // the doors refer to the walk graph's edges: built again whenever the graph is; right after it, so that the
     // buildings are not held through the steps after (they set the build's peak memory)
-    if osm_wanted || doors_wanted {
-        step("doors", || {
+    if doors_wanted {
+        b.run("doors", |m| {
             let raw_b = buildings.take().expect("buildings read above");
             // the official address register gives the buildings without a mapped door theirs; without it, OSM's doors only
-            let reg_path = raw.join("register/adr.csv.zip");
+            let reg_path = data.join(manifest::REGISTER);
             let register = if reg_path.exists() {
                 match kante_link::register::read(&reg_path, bbox.as_ref()) {
                     Ok(r) => r,
@@ -166,7 +208,7 @@ pub fn run(args: &Args) -> Result<()> {
             };
             let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
             // the attributes say which carriageways are busy (a door's way out across one counts more)
-            graph.attrs = crate::state::load_attrs(&attrs_path, &graph).unwrap_or_default();
+            graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
             let router = kante_walk::WalkRouter::new(Arc::new(graph));
             let (doors, st) = kante_link::doors::build(&raw_b, &register, &router, &extract);
@@ -188,25 +230,10 @@ pub fn run(args: &Args) -> Result<()> {
             io::save(&doors_path, DOORS_SCHEMA, &doors)
         })?;
     }
-    // the slopes of the graph's edges, from the terrain model: made again with the graph, with another terrain model
-    // (`Slopes::source` names the file, its size and time), and whenever they belong to another graph; without the
-    // terrain model, none (a slopes.bin left from one is removed)
-    let dem = dem_id(&dem_path);
-    let slopes_wanted = match &only {
-        Some(list) => list.contains(&"elevation"),
-        None => {
-            force
-                || osm_wanted
-                || match (&dem, io::load::<Slopes>(&slopes_path, SLOPES_SCHEMA).ok()) {
-                    // no terrain model: a slopes.bin of any kind (readable or not) is removed
-                    (None, _) => slopes_path.exists(),
-                    (Some(_), None) => true,
-                    (Some(id), Some(s)) => s.source != *id || io::load::<WalkGraph>(&graph_path, WALKGRAPH_SCHEMA).map_or(true, |g| s.graph != graph_fingerprint(&g)),
-                }
-        }
-    };
-    if slopes_wanted {
-        step("elevation", || {
+    // the slopes of the graph's edges, from the terrain model; without it, none (a slopes.bin left from one is
+    // removed)
+    if b.wanted("elevation") {
+        b.run("elevation", |_| {
             let flat = |why: String| -> Result<()> {
                 eprintln!("   {why}: walks are timed as if flat");
                 if slopes_path.exists() {
@@ -214,7 +241,7 @@ pub fn run(args: &Args) -> Result<()> {
                 }
                 Ok(())
             };
-            let Some(id) = dem.clone() else {
+            let Some(id) = dem_id(&dem_path) else {
                 return flat(format!("no terrain model at {} (scripts/fetch-data.sh --elevation)", dem_path.display()));
             };
             // an input that is optional: one that cannot be read is said, not a reason to stop the build
@@ -244,23 +271,13 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
-    // the links refer to the graph's edges and the timetable's stops, and their footpaths are timed with the slopes:
-    // built again with any of them, and whenever they belong to another one (caches upgraded in place)
-    let links_wanted = wanted("links", &[(&links_path, LINKS_SCHEMA)])
-        || (only.is_none() && (osm_wanted || tt_wanted || {
-            let l = io::load::<LinkData>(&links_path, LINKS_SCHEMA).ok();
-            let g = io::load::<WalkGraph>(&graph_path, WALKGRAPH_SCHEMA).ok();
-            let t = io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA).ok();
-            !matches!((l, g, t), (Some(l), Some(g), Some(t))
-                if l.graph == graph_fingerprint(&g) && l.timetable == t.stops_fingerprint()
-                    && l.slopes == crate::state::load_slopes(&slopes_path, &g).map_or(0, |s| slopes_fingerprint(&s)))
-        }));
-    if links_wanted {
-        step("links", || {
+    // the links refer to the graph's edges and the timetable's stops, and their footpaths are timed with the slopes
+    if b.wanted("links") {
+        b.run("links", |m| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
             let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
-            graph.slopes = crate::state::load_slopes(&slopes_path, &graph).unwrap_or_default();
-            graph.attrs = crate::state::load_attrs(&attrs_path, &graph).unwrap_or_default();
+            graph.slopes = crate::state::load_slopes(m, &built, &graph).unwrap_or_default();
+            graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
             let extract: OsmExtract = io::load(&extract_path, EXTRACT_SCHEMA)?;
             let router = kante_walk::WalkRouter::new(Arc::new(graph));
             let links = kante_link::link(&tt, &router, &extract, &kante_link::LinkOptions { max_transfer_s: 720.0 });
@@ -270,17 +287,10 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
-    // the way each pattern's vehicles take on the rails and roads: made again with the timetable (the patterns) and
-    // with a new map extract
-    let shapes_path = built.join("shapes.bin");
-    let shapes_wanted = wanted("shapes", &[(&shapes_path, kante_shapes::SHAPES_SCHEMA)])
-        || (only.is_none() && (tt_wanted || osm_wanted || {
-            let t = io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA).ok();
-            let sh = io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA).ok();
-            !matches!((t, sh), (Some(t), Some(sh)) if sh.timetable == kante_shapes::fingerprint(&t))
-        }));
-    if shapes_wanted {
-        step("shapes", || {
+    // the way each pattern's vehicles take on the rails and roads
+    let shapes_path = built.join(manifest::SHAPES);
+    if b.wanted("shapes") {
+        b.run("shapes", |_| {
             // what it needs of the timetable; the rest (its trips and times, most of its memory) goes before the
             // network is read
             let input = kante_shapes::Input::of(&io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA)?);
@@ -313,8 +323,9 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
-    if wanted("search", &[(&search_path, kante_search::SEARCH_SCHEMA)]) {
-        step("search", || {
+    // the search index names the timetable's stations by index: made again with every timetable
+    if b.wanted("search") {
+        b.run("search", |_| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
             let idx = kante_search::build(&tt, pbf.exists().then_some(pbf.as_path()), None)?;
             io::save(&search_path, kante_search::SEARCH_SCHEMA, &idx)

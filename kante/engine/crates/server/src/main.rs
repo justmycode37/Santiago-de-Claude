@@ -11,6 +11,7 @@ mod build;
 mod json;
 mod formation;
 mod live;
+mod manifest;
 mod identify;
 mod liveapi;
 mod motion;
@@ -68,7 +69,7 @@ fn main() -> Result<()> {
         "build" => build::run(&args),
         "serve" => serve(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]");
             Ok(())
         }
     }
