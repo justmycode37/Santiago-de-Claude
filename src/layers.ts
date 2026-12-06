@@ -139,9 +139,11 @@ function sync() {
 function closeTo(depth: number, alsoGone?: string) {
   const closing = stack.slice(depth);
   for (let n = closing.length - 1; n >= 0; n--) {
-    const e = closing[n];
-    const i = stack.indexOf(e);
-    if (i >= 0) stack.splice(i, 1);
+    // (by id: one of them may have been rewritten meanwhile, or closed already by another's close)
+    const i = stack.findIndex((s) => s.id === closing[n].id);
+    if (i < 0) continue;
+    const e = stack[i];
+    stack.splice(i, 1);
     if (parked.delete(e.id)) continue;
     const k = kinds.get(e.k);
     const below = [...(alsoGone ? [alsoGone] : []), ...closing.slice(0, n).map((c) => c.k)];
