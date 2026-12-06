@@ -1,5 +1,6 @@
 // ---------- Which way the phone faces: the compass, from the device orientation ----------
 // No page state here, so the tests can run it (tools/test_compass.mts). The map's beam (src/app/heading.ts) uses it.
+import type { Fix } from './gps-filter.ts';
 
 /** The parts of a DeviceOrientationEvent read here (iOS adds the webkit ones). */
 export interface OrientationLike {
@@ -77,8 +78,6 @@ const metres = (a: readonly [number, number], b: readonly [number, number]) =>
 
 /** The direction you go, as the GPS fixes say it: deg, half the angle it may be off (deg), when (ms: the fix it is of). */
 export interface Course { deg: number; spread: number; at: number }
-/** A fix as courseOf() reads it (src/gps-filter.ts Fix). */
-interface CourseFix { ll: [number, number]; acc: number; t: number; speed?: number | null; course?: number | null }
 /** What a caller asks of a direction from the fixes: measured between fixes at most `withinMs` apart, both as accurate
  *  as `maxAcc` (m), and at least `minM` apart (and further than both may be off); the phone's own course counts from
  *  `courseMinV` (m/s). */
@@ -90,7 +89,7 @@ export interface CourseNeed { withinMs: number; maxAcc: number; minM: number; co
  *  `need.withinMs`, or the fixes too rough. The one way the page tells which way you go from GPS: the beam and the
  *  follow camera (src/app/heading.ts), the walks asked again from where you are, and which vehicle you are on
  *  (src/app/ride-detect.ts), each with its own need. */
-export function courseOf(fixes: readonly CourseFix[], need: CourseNeed): Course | null {
+export function courseOf(fixes: readonly Fix[], need: CourseNeed): Course | null {
   const z = fixes[fixes.length - 1];
   if (!z) return null;
   if (z.course != null && Number.isFinite(z.course) && z.course >= 0 && z.speed != null && Number.isFinite(z.speed) && z.speed >= need.courseMinV) {

@@ -17,7 +17,7 @@ import type { Fix } from '../gps-filter.ts';
 
 /** A GPS fix (src/gps-filter.ts Fix): where, when (ms) and how accurate (m); the course (degrees) and speed (m/s) the
  *  phone gives with it, if any. */
-export type RideFix = Pick<Fix, 'll' | 't' | 'acc' | 'course' | 'speed'>;
+export type RideFix = Fix;
 /** A stop of a candidate trip: its seq, how far along the trip's way (km), and its live times (unix s). */
 export interface RideStop { seq: number; km: number; arr: number | null; dep: number | null }
 /** A trip the traveller may be on. */
