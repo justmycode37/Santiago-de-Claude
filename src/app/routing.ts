@@ -1,5 +1,5 @@
 // ---------- Accurate route shapes ----------
-// Walks are the Kante engine's (its path comes with every walk of a journey, and from /api/walk). Only a walk the
+// Walks are the Kante engine's (its path comes with every walk of a journey, and from PlanWalk). Only a walk the
 // engine has no path for at all (its map ends at the border) is asked of OSRM's foot profile, as before the engine
 // routed walks (footWalk()): its line and directions, never a time (the engine's stays). The engine's rides only give stop coordinates, so the lines between them are routed:
 // trains → BRouter rail profile (brouter.de), buses/trams → OSM road routing. Anything implausible falls back to the
@@ -101,7 +101,7 @@ interface OsrmStep { distance?: number; name?: string; maneuver?: { type?: strin
 interface OsrmRoute { geometry: { coordinates: LngLat[] }; distance: number; legs?: { steps?: OsrmStep[] }[] }
 interface OsrmAnswer { code: string; routes: OsrmRoute[] }
 interface BrouterAnswer { features?: { geometry: { coordinates: number[][] } }[] }
-// A walk between two points, by the Kante engine (/api/walk): its path, metres, written directions, floor changes, the
+// A walk between two points, by the Kante engine (PlanWalk): its path, metres, written directions, floor changes, the
 // door it ends at, its stretches under a roof and its guessed ends. ends: [from, to], what each end is (WalkEnd): a
 // boarding point (by the engine's id), a point taken as it is, or a place (the walk then ends at its door). No path:
 // the straight line with the engine's time for it; no answer (the engine is off or down): the straight line.

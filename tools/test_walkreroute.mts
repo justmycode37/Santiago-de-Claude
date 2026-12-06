@@ -2,7 +2,7 @@
 // leave its way for another way to the same place, and the walk is asked of the engine again from there. A journey is
 // planned as the app plans it (KanteJourney.plans(), buildSteps()), each fix goes in through onPosition()
 // (src/app/location.ts) and is followed as updateProgress() (src/app/pill.ts) follows it: trackJourney()
-// (src/app/tracking.ts). The engine's Walk call is a fake that answers as each test says. What is checked is what the
+// (src/app/tracking.ts). The engine's PlanWalk is a fake that answers as each test says. What is checked is what the
 // page shows: the live line in the sheet's header (liveParts()), the walk drawn and drawn as walked (stepFeatures()),
 // the step's times, and how often the engine is asked. The modules are imported as they are, with the parts of the
 // page they import stubbed. Offline; exit code 1 on any failure.
@@ -68,7 +68,7 @@ fake('../live.ts', { KANTE_LIVE: { runOrWait: (leftS: number, walkS: number) => 
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
 let planned: object | null = null;
-/** What the engine's Walk call answers (set by each test), and every request it got. */
+/** What the engine's PlanWalk answers (set by each test), and every request it got. */
 let walkAnswer: (req: WalkReq) => Promise<Walk> = () => new Promise(nothing);
 const asked: { req: WalkReq; at: number }[] = [];
 fake('../engine.ts', { KANTE: { available: () => true, uicOf: () => null, failure: (e: { reason?: string } | null) => (e && e.reason) || null, plan: async () => planned,

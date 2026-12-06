@@ -1,5 +1,5 @@
 // ---- Live data from the Kante engine (kante/docs/LIVE-API.md). Every ride of the journey knows its trips (the
-//      engine planned it), so each one is asked of /api/trip every 30 s while the trip is on: measured and forecast
+//      engine planned it), so each one is asked of GetTrip every 30 s while the trip is on: measured and forecast
 //      times, platform changes, cancellations, and where the vehicle is. Without the engine nothing here runs. ----
 import { applyLiveTimes, isRide, liveMs, syncEnds } from './journey-steps.ts';
 import { tripLive } from './tracking.ts';
@@ -14,7 +14,7 @@ import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
 let kanteRetryTimer: number | null = null;
-// /api/meta: an engine that can't be reached when the page loads is asked again every 30 s (and when the tab
+// GetMeta: an engine that can't be reached when the page loads is asked again every 30 s (and when the tab
 // comes back), so it is not off for the rest of the visit
 function kanteConnect(force?: boolean) {
   if (!KANTE || !KANTE.base) return;

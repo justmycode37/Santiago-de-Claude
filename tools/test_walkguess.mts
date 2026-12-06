@@ -1,7 +1,7 @@
 // Tests for the engine's guessed walk ends (approxStart / approxEnd on a walking leg, kante/engine json.rs): the same
 // legs without them and with them, through the page's own code (KanteJourney.setWalk() and routed() in
 // src/engine-journey.ts, stepFeatures() in src/app/journey-steps.ts, snapToTrip(), trackJourney() and placeUserDot()
-// in src/app/tracking.ts, refineWalks() in src/app/routing.ts, which asks the engine's /api/walk again). Without them
+// in src/app/tracking.ts, refineWalks() in src/app/routing.ts, which asks the engine's PlanWalk again). Without them
 // everything must come out as the page made it before it said and tracked guesses (test_walkguess_plain.json: this
 // test run with GOLDEN=1 at ade69857, the engine as the one walking router before #73 was merged in, with only
 // snapToTrip() exported; the snaps' `d` and `kmIn` re-recorded, up to 0.6 % apart, when src/geo.ts gave the page one
@@ -40,7 +40,7 @@ const nothing = () => {};
 const marker = { remove: nothing, setLngLat: nothing };
 /** The destination pin: on the map (`_map`) where a test puts it (`at`). */
 const dest = { _map: null as object | null, at: P, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
-/** What the stubs count and answer: the walks asked of the engine's /api/walk and its answer, the station model, where
+/** What the stubs count and answer: the walks asked of the engine's PlanWalk and its answer, the station model, where
  *  the blue dot was put. */
 const page = { asked: 0, answer: null as ApiWalk | null, plan: null as { key: string } | null, dot: null as LngLat | null };
 fake('map.ts', { map: { flyTo: nothing } });
@@ -67,7 +67,7 @@ fake('../toast.ts', { showToast: nothing });
 fake('../live.ts', { KANTE_LIVE: {} });
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
-// the engine's /api/walk answers page.answer, or never
+// the engine's PlanWalk answers page.answer, or never
 fake('../engine.ts', { KANTE: { available: () => true, uicOf: () => null, failure: () => 'down',
   walk: () => { page.asked++; return page.answer ? Promise.resolve(page.answer) : new Promise(nothing); } } });
 // a station model without a way through (its router finds none)

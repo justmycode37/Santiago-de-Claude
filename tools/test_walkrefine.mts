@@ -4,8 +4,8 @@
 // cancelled or changed platform, are dropped. The routing module, the engine's journeys, the journey's steps
 // (src/app/journey-steps.ts: what the sheet and the map read, the time to spare at a change, the journey's times)
 // and the live updates (src/app/live-engine.ts) are imported as they are, with the parts of the page they import
-// stubbed. Journeys are planned as the app plans them (KanteJourney.plans(), buildSteps()); the engine's Plan call
-// and the Trip call answer what the test sets, its Walk call (KANTE.walk()) and the station models
+// stubbed. Journeys are planned as the app plans them (KanteJourney.plans(), buildSteps()); the engine's Plan
+// and GetTrip answer what the test sets, its Walk call (KANTE.walk()) and the station models
 // (Station3D.loadData()) with promises the test settles. Offline; exit code 1 on any failure.
 //
 //   node --experimental-test-module-mocks tools/test_walkrefine.mts
@@ -19,7 +19,7 @@ import {
   type Leg, type PlanResponse, type Quay, type StopCall, type Trip, type Walk, type WalkPointSchema, type WalkRequestSchema,
 } from '../src/kante-api.ts';
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
-/** What the app asks the engine's Walk call: always from somewhere to somewhere. */
+/** What the app asks the engine's PlanWalk: always from somewhere to somewhere. */
 type WalkReq = WalkInit & { from: NonNullable<WalkInit['from']>; to: NonNullable<WalkInit['to']> };
 type PointInit = MessageInitShape<typeof WalkPointSchema>;
 
@@ -98,12 +98,12 @@ const pbWalk = (f: FakeEngineWalk, ends: { from?: PointInit; to?: PointInit; dep
 interface FakeModel { origin: LngLat; route: { points: (LngLat | XYL)[]; steps: { kind: string; from: number; to: number; level: number; toLevel: number; text: string }[]; fromStop: boolean; toStop: boolean; length: number; seconds: number } }
 /** The page around the routing code, as these tests stand in for it: what the stubs read and keep. */
 interface AppPage {
-  /** What the engine's Walk call was asked (KANTE.walk()), each answered when the test says. */
+  /** What the engine's PlanWalk was asked (KANTE.walk()), each answered when the test says. */
   asked: { body: WalkReq; d: Deferred<FakeEngineWalk> }[];
   /** The station models asked for (Station3D.loadData()), answered when the test says with the route through it. */
   station: Deferred<FakeModel>[];
   plan: { key: string } | null;
-  /** What the engine's Plan call answers (KANTE.plan()), and the Trip call for each trip (KANTE.trip()). */
+  /** What the engine's Plan answers (KANTE.plan()), and GetTrip for each trip (KANTE.trip()). */
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
   /** The URLs fetched (the routers on the web: OSRM's foot profile, the ride routers), and what OSRM's foot profile
@@ -140,11 +140,11 @@ interface AppSteps {
   journeyStart(): number;
   journeyEnd(): number;
 }
-/** The live updates (src/app/live-engine.ts): the Trip call for every ride, and what follows from its answers. */
+/** The live updates (src/app/live-engine.ts): GetTrip for every ride, and what follows from its answers. */
 interface LiveEngine { livePoll(): Promise<void>; platSig(): string }
 
 // The app around the routing code: the parts of the page it imports, stubbed (node --experimental-test-module-mocks),
-// and what it asks: the engine's Walk call hands back promises kept in `asked`, the station models in `station`
+// and what it asks: the engine's PlanWalk hands back promises kept in `asked`, the station models in `station`
 let page: AppPage;
 const APP = new URL('../src/app/', import.meta.url);
 // The module's exports go in as `exports` from Node 24.15 and 25.9 on, as `namedExports` before (which later
@@ -213,7 +213,7 @@ const stop = (platform: string): FakeStop => ({ quay: { label: platform } });
 // a ride beside the walk under test, without times
 const aRide = (): FakeStep => ({ type: 'ride', s: { stops: [], legs: [] } });
 const step = (kind: string, from: number, to: number, text: string = kind): FakeWalkStep => ({ kind, text, distM: 10, durS: 8, from, to });
-// an answer of the engine's Walk call: a path along these points (100 m, 80 s unless said)
+// an answer of the engine's PlanWalk: a path along these points (100 m, 80 s unless said)
 const walk = (cs: LngLat[], more: Partial<FakeEngineWalk> = {}): FakeEngineWalk => ({ kind: 'direct', durationS: 80, distanceM: 100, approximate: false,
   geometry: cs, levels: cs.map(() => null), steps: [step('walk', 0, cs.length - 1)], ...more });
 // a station model whose route is this line
@@ -225,7 +225,7 @@ const east = (p: LngLat, m: number): LngLat => [p[0] + m / (111320 * Math.cos(p[
 
 
 // ---- journeys as the app has them: the engine's journey (Plan) through KanteJourney.plans() and buildSteps(),
-// its walks refined (refineJourney()), and live data through livePoll() (the Trip call) ----
+// its walks refined (refineJourney()), and live data through livePoll() (GetTrip) ----
 const NOW = Math.floor(Date.now() / 60000) * 60, T = (min: number) => NOW + min * 60; // unix seconds, whole minutes from now
 const quayAt = (id: string, ll: LngLat, label: string, level = 0, station = 'st:8507000'): Quay => create(QuaySchema, { id, sloid: id, stationId: station,
   stationName: station === 'st:8507000' ? 'Bern' : 'Zürich HB', label, noun: QuayNoun.EDGE, pos: coord(ll), precision: QuayPrecision.EDGE, level, modes: [Mode.RAIL] });
@@ -253,7 +253,7 @@ async function show(legs: Leg[], dest: LngLat) {
   R.refineWalks(1); // (refineJourney() without the rides' tracks and the 3D views' preloading)
   return S.journey.steps;
 }
-/** A live update: the Trip call answers for this trip with these calls (a platform change, new times). */
+/** A live update: GetTrip answers for this trip with these calls (a platform change, new times). */
 async function live(tripId: string, calls: StopCall[]) {
   page.trips[tripId] = create(TripSchema, { tripId, serviceDate: '2026-11-23', calls });
   await LE.livePoll();
@@ -487,7 +487,7 @@ console.log('10. a station model that does not load: one request per line, none 
   R.refineWalks(1, true);
   c.station[1].rej(new Error('404')); await settle();
   const keys = c.asked.map((x) => JSON.stringify(x.body));
-  check(c.asked.length === 2 && new Set(keys).size === 2, `moved: one Walk request per line, none twice (${c.asked.length})`);
+  check(c.asked.length === 2 && new Set(keys).size === 2, `moved: one PlanWalk per line, none twice (${c.asked.length})`);
   check(c.asked.length === 2 && c.asked[1].body.to.quay === 'q7', 'the line to the platform asks for its boarding point');
   c.asked.forEach((x, k) => x.d.res(walk([at(x.body.from)!, at(x.body.to)!], { durationS: 100 + k }))); await settle();
   check(c.asked.length === 2 && st.lines!.length === 2 && st.walks!.length === 2, `both lines routed along the streets, nothing asked again (${c.asked.length})`);
@@ -774,7 +774,7 @@ console.log('20. a walk the engine has no path for at all: OSRM foot draws it, t
     `before OSRM answers, the row and the journey opened: ${before.row.map(mins).join('–')}, ${before.opened.map(mins).join('–')}`);
   check(same2(after.row, before.row) && same2(after.opened, before.row),
     `after it answers, the same: the row ${after.row.map(mins).join('–')}, the journey opened ${after.opened.map(mins).join('–')}`);
-  // the engine answers the Walk call without a path (a walk moved by a live update): OSRM foot again
+  // the engine answers PlanWalk without a path (a walk moved by a live update): OSRM foot again
   const r = R.routeWalk(east(W1, 50), east(W2, -50));
   await settle();
   c.asked[0].d.res({ kind: 'direct', durationS: 600, distanceM: 600, approximate: true, geometry: [east(W1, 50), east(W2, -50)], levels: [null, null], steps: [] });
@@ -805,7 +805,7 @@ console.log('20. a walk the engine has no path for at all: OSRM foot draws it, t
 console.log('21. a late answer for a platform the walk no longer goes to is dropped (review finding 3)');
 {
   // the train leaves from platform 1; a live update moves it to platform 2 at the same point, then back to 1 before
-  // the Walk call answers for platform 2 (its stairs: seven minutes)
+  // PlanWalk answers for platform 2 (its stairs: seven minutes)
   const c = app();
   const S1: LngLat = east(A, 100);
   const departure = (q: Quay) => [callAt(0, q, undefined, T(10)), callAt(1, quayAt('q7', B, '7'), T(30))] as [StopCall, StopCall];

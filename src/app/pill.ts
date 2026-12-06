@@ -37,7 +37,7 @@ import { nowMs, toNow } from '../now.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
 // Asked by checkRide() below (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
-// board", from the list of journeys): the vehicles in a box around you (GET /api/vehicles), those whose way passes
+// board", from the list of journeys): the vehicles in a box around you (Vehicles), those whose way passes
 // near you going your way, and their trips (GetTrip), kept a minute.
 
 export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;

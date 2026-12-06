@@ -8,7 +8,7 @@
 //                                         │                          │
 //                                         ▼                          ▼
 //                                      failed (Try again)         Remove ──▶ available
-// and, before it starts: unsupported (the device lacks what it needs), waiting (for the Kante engine's /api/meta)
+// and, before it starts: unsupported (the device lacks what it needs), waiting (for the Kante engine's GetMeta)
 // or blocked (the engine is off, or lacks a feature the add-on needs). Installed and on stays saved through all of
 // these: an add-on that waits or failed starts again at the next start-up, or as soon as what it waited for is there.
 import { SLOTS } from './slots.ts';
@@ -27,7 +27,7 @@ export interface ExtensionInfo {
   /** Why it is unsupported, waiting, blocked or failed. */
   note?: string;
 }
-/** A Kante feature an add-on uses, and whether this page's engine has it: on, missing, unknown (no /api/meta yet), off (no engine). */
+/** A Kante feature an add-on uses, and whether this page's engine has it: on, missing, unknown (no GetMeta yet), off (no engine). */
 export type KanteUseState = 'on' | 'missing' | 'unknown' | 'off';
 
 /** What the host needs of the page (index.ts) or of a test. */
@@ -36,7 +36,7 @@ export interface HostDeps {
   /** A device that has used the app before (it keeps the features it had when they became add-ons). */
   existingDevice: () => boolean;
   kante: typeof KANTE;
-  /** `fn` is called whenever the engine's /api/meta answers; returns its remover. */
+  /** `fn` is called whenever the engine's GetMeta answers; returns its remover. */
   onKanteMeta: (fn: () => void) => () => void;
   device: { webgl: () => boolean; camera: () => boolean; secureContext: () => boolean };
   /** Fetches an add-on's files besides its code ("Get"); throws when one did not come. */
@@ -194,7 +194,7 @@ export function createHost(deps: HostDeps) {
     return { manifest: m, installed: inst, enabled: on, status: s, note };
   }
 
-  // the engine's /api/meta came: add-ons that waited for it (or for a feature) are looked at again
+  // the engine's GetMeta came: add-ons that waited for it (or for a feature) are looked at again
   deps.onKanteMeta(() => {
     if (!started) return;
     for (const m of deps.catalog) {

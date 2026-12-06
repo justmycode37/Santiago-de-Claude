@@ -70,7 +70,7 @@ export interface StopVisionRoute {
   to?: string;
   /** ISO time, live where known */
   time?: string;
-  /** what the Kante engine says about this ride now (/api/due) */
+  /** what the Kante engine says about this ride now (Due) */
   live?: StopVisionRouteLive;
 }
 /** The engine's view of the ride (checkRoute): found at the stop, its edge, and how far away it is. */
@@ -1389,7 +1389,7 @@ function recognised(c: StopVisionCandidate) {
   return null;
 }
 
-// ---- your next ride, as the Kante engine sees it now (/api/due through the engine's client, KANTE; without the engine: the route)
+// ---- your next ride, as the Kante engine sees it now (Due through the engine's client, KANTE; without the engine: the route)
 // The engine names the boarding point (quayLabel) and the direction the vehicle leaves in (departBearing): either
 // ties the ride to one edge of the stop, also where edges have no letters.
 let routeLive: StopVisionRouteLive | null = null, routeLiveBusy = false;

@@ -4,7 +4,7 @@
 //      position is known, with "Stop".
 //
 //      Where it is: as the live layer draws it (live-vehicles.ts vehFocusNow(), moved on every frame), else the
-//      engine's /api/trip answer for its trip (the journey's own, or asked here every 30 s), placed on the trip's way
+//      engine's GetTrip answer for its trip (the journey's own, or asked here every 30 s), placed on the trip's way
 //      (also before your stop), else nowhere: then the card says so and the map shows your stop. A trip not on its way
 //      yet shows where it starts and when; once the live layer has it, the camera takes it up by itself.
 //

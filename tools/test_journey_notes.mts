@@ -169,7 +169,7 @@ console.log('walks');
   check(!N.walkFeatures([{ facts: N.factsOf(wv(walk(WalkKind.ACCESS, T, 300))) }, {}], true).stepFree, 'part of it not the engine’s (a station model): not said');
   check(!N.walkFeatures([{ facts: N.factsOf(wv(walk(WalkKind.ACCESS, T, 300, { approximate: true }))) }], true).stepFree, 'no path (a straight line): not said');
   check(!N.walkFeatures([{ approxTo: 3, facts: N.factsOf(wv(walk(WalkKind.ACCESS, T, 300))) }], true).stepFree, 'its end a guess (step-free access not checked there): not said');
-  // the engine's walk as the sheet keeps it carries what is on it (KanteJourney.routed(), as /api/walk answers)
+  // the engine's walk as the sheet keeps it carries what is on it (KanteJourney.routed(), as PlanWalk answers)
   check(KanteJourney.routed(wv(walk(WalkKind.TRANSFER, T, 122, { stairsUp: 30 })))!.facts!.stairsUp === 30, 'a routed walk carries the engine’s count');
   check(KanteJourney.routed(wv(walk(WalkKind.ACCESS, T, 300, { approximate: true })))!.facts!.approximate, '…and one without a path, that it has none');
   check(N.stepFreeUnknown([{ approxTo: 3 }], true) && N.stepFreeUnknown([{ approx: true }], true), 'asked for step-free ways, a guessed stretch: not checked');

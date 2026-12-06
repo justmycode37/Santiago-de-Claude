@@ -43,7 +43,7 @@ import { askSensor, cameraNow } from '../../compass.ts';
 //        track of its own (artrack.ts). PP-OCR (ppocr.ts) reads each vehicle's display band at the camera's full
 //        resolution in turn, and a band across the road every third turn; Scan's Tesseract sweeps the whole picture.
 //        What they read goes to the vehicle whose box held it when the picture was taken, through arcore.ts (RightSide's display matcher) against your ride and everything due at the stop (Kante
-//        /api/due). Green ("Your bus 10 → …") and red ("Not yours: …") follow the rules of
+//        Due). Green ("Your bus 10 → …") and red ("Not yours: …") follow the rules of
 //        archive/docs/ar-recognition-plan.md; otherwise a vehicle shows only what its display says, or nothing.
 //      - The banner: your run, found on the board by its trip (not guessed by line), when it comes and from where.
 //      - The way: an arrow toward your boarding edge, from GPS + compass, only while both are fresh and good enough.
@@ -473,7 +473,7 @@ function arLayer(mine: number) {
     ride = arRideOf(ph);
     const s = createArSession(ride);
     ses = s;
-    // what is due at the boarding stop, every 15 s (Kante /api/due); a failed poll changes nothing now, and the board
+    // what is due at the boarding stop, every 15 s (Kante Due); a failed poll changes nothing now, and the board
     // goes stale on its own after AR_LIMITS.BOARD_STALE_S (no green or red without a fresh one). before: 300, so a late
     // vehicle timed as departed is still on the board (and still blocks green for a twin display). Answers that come
     // back out of order are dropped: an older board must never replace a newer one.

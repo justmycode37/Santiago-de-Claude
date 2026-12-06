@@ -24,7 +24,7 @@ export interface ArDet { box: ArBox; score: number; cls?: string }
 /** How far the picture moved since the last detection because the phone turned (gyro), as a fraction of its width and height. */
 export interface ArShift { dx: number; dy: number }
 import { DueState, wordOf, type DueResponse } from './kante-api.ts';
-/** One departure on the Kante board (/api/due). */
+/** One departure on the Kante board (Due). */
 export interface ArBoardEntry {
   tripId?: string; serviceDate?: string;
   line: string; headsign: string; vias?: string[];
@@ -37,7 +37,7 @@ export interface ArBoardEntry {
   /** false: riders may not board it here (it only sets down, or is skipped today). */
   pickup?: boolean;
   cancelled?: boolean;
-  /** Does it call at the rider's stop after this one? /api/due with `to=`; undefined: not told. */
+  /** Does it call at the rider's stop after this one? Due with `to`; undefined: not told. */
   servesTo?: boolean | null;
   /** Its time is live (the engine gave a delay), not only the timetable's. */
   live?: boolean;
@@ -556,7 +556,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
     else m.board = key;
   }
 
-  /** A new board (Kante /api/due). */
+  /** A new board (Kante Due). */
   function setBoard(b: ArBoard) {
     board = b;
     lastBoardEvent = { at: b.at, type: 'board', board: b }; // whole, so a saved capture replays (tools/test_artrack.mts)

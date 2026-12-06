@@ -342,7 +342,7 @@ console.log('10. the live header and the change card count the same seconds (rev
 
 console.log('11. got off the tram, the last walk doubling back beside its line: arrived at the destination (review round 4, A)');
 {
-  // The engine's journey (#60's engine, as it answered /api/plan) from Bern, Steigerhubel way [7.4121, 46.9386] to an
+  // The engine's journey (#60's engine, as it answered Plan) from Bern, Steigerhubel way [7.4121, 46.9386] to an
   // address in Bern's old town [7.44718246, 46.94711594] at 09:00 on 24 November 2026: tram 7 to Bern, Zytglogge
   // (arriving 09:26), then 68 m back west along the tram's line to the address. Moved to 09:00 on a later day.
   // (protobuf JSON of the PlanResponse)

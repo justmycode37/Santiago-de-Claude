@@ -222,7 +222,7 @@ console.log('the Kante engine');
 
   const t = host([a.manifest], { existing: true, kante: { base: 'https://engine.test', ok: false, features: [] } });
   await t.h.start();
-  check(t.h.get('k1')!.status === 'waiting', 'no /api/meta yet: waiting');
+  check(t.h.get('k1')!.status === 'waiting', 'no GetMeta yet: waiting');
   check(t.h.kanteState('due') === 'unknown', 'a feature: unknown');
   t.kante.ok = true; t.kante.features = ['formation'];
   t.meta(); await tick(); await tick();
