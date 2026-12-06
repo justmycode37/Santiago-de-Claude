@@ -5,6 +5,16 @@ use crate::json;
 use crate::moment::Moment;
 use crate::pb;
 
+/// A Unix time as the API's uint32 (good until 2106; a time before 1970 is 0).
+fn ts(t: i64) -> u32 {
+    t.clamp(0, i64::from(u32::MAX)) as u32
+}
+
+/// Seconds as the API's int32 (a duration far beyond its range is cut to it).
+fn secs(s: i64) -> i32 {
+    s.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+}
+
 pub fn coord(p: [f64; 2]) -> pb::Coord {
     pb::Coord { lat: p[1], lon: p[0] }
 }
@@ -210,10 +220,10 @@ impl From<json::StopCall> for pb::StopCall {
         pb::StopCall {
             seq: c.seq.into(),
             quay: Some(c.quay.into()),
-            arr: c.arr.map(|a| a + c.arr_delay_s.unwrap_or(0) as i64),
-            dep: c.dep.map(|d| d + c.dep_delay_s.unwrap_or(0) as i64),
-            aimed_arr: c.arr,
-            aimed_dep: c.dep,
+            arr: c.arr.map(|a| a + c.arr_delay_s.unwrap_or(0) as i64).map(ts),
+            dep: c.dep.map(|d| d + c.dep_delay_s.unwrap_or(0) as i64).map(ts),
+            aimed_arr: c.arr.map(ts),
+            aimed_dep: c.dep.map(ts),
             planned_label: c.planned_label,
             skipped: c.skipped,
             on_request: c.on_request,
@@ -235,8 +245,8 @@ impl From<json::LiveInfo> for pb::LiveInfo {
                 Some("arr+dep") => K::ArrAndDep,
                 _ => K::Unspecified,
             }) as i32,
-            updated_at: i.updated_at,
-            age_s: i.age_s,
+            updated_at: i.updated_at.map(ts),
+            age_s: i.age_s.map(secs),
             inaccurate: i.inaccurate,
             congestion: i.congestion,
         }
@@ -271,10 +281,10 @@ impl From<json::Position> for pb::Position {
             to: Some(coord(p.to)),
             frac: p.frac,
             basis: basis(p.basis),
-            t: p.t,
+            t: ts(p.t),
             next_seq: p.next_seq.map(u32::from),
-            dep: p.dep,
-            arr: p.arr,
+            dep: p.dep.map(ts),
+            arr: p.arr.map(ts),
             way: hop_way(p.hop_path, p.hop_straight, p.hop_span, p.motion, p.hop_len),
             point: p.point.map(coord),
             heading: p.heading,
@@ -291,8 +301,8 @@ impl From<json::Departure> for pb::Departure {
             trip_id: d.trip_id,
             service_date: d.service_date,
             seq: d.seq.into(),
-            dep: d.dep + d.delay_s.unwrap_or(0) as i64,
-            aimed_dep: d.dep,
+            dep: ts(d.dep + d.delay_s.unwrap_or(0) as i64),
+            aimed_dep: ts(d.dep),
             live: d.live,
             cancelled: d.cancelled,
             quay_id: d.quay_id,
@@ -347,8 +357,8 @@ impl From<json::Vehicle> for pb::Vehicle {
             headsign: v.headsign,
             from: Some(coord(v.from)),
             to: Some(coord(v.to)),
-            dep: v.dep,
-            arr: v.arr,
+            dep: ts(v.dep),
+            arr: ts(v.arr),
             next_stop: v.next_stop,
             next_seq: v.next_seq.into(),
             live: live_state(v.live),
@@ -362,8 +372,8 @@ impl From<json::Vehicle> for pb::Vehicle {
             onward: v.onward.map(|o| pb::Onward {
                 next_seq: o.next_seq.into(),
                 to: Some(coord(o.to)),
-                dep: o.dep,
-                arr: o.arr,
+                dep: ts(o.dep),
+                arr: ts(o.arr),
                 way: hop_way(o.hop_path, o.hop_straight, o.hop_span, o.motion, o.hop_len),
             }),
             behind: v.behind.map(|b| pb::HopWay { path: Some(b.hop_path), straight: false, span: span(b.hop_span), motion: None }),
@@ -373,7 +383,7 @@ impl From<json::Vehicle> for pb::Vehicle {
 
 impl From<json::VehiclesResponse> for pb::VehiclesResponse {
     fn from(r: json::VehiclesResponse) -> Self {
-        pb::VehiclesResponse { t: r.t, vehicles: r.vehicles.into_iter().map(Into::into).collect() }
+        pb::VehiclesResponse { t: ts(r.t), vehicles: r.vehicles.into_iter().map(Into::into).collect() }
     }
 }
 
@@ -391,8 +401,8 @@ impl From<json::Due> for pb::Due {
             quay_id: d.quay_id,
             quay_label: d.quay_label,
             planned_label: d.planned_label,
-            arr: d.arr,
-            dep: d.dep,
+            arr: d.arr.map(ts),
+            dep: d.dep.map(ts),
             delay_s: d.delay_s,
             cancelled: d.cancelled,
             approach_bearing: d.approach_bearing,
@@ -403,14 +413,14 @@ impl From<json::Due> for pb::Due {
                 "departed" => S::Departed,
                 _ => S::Unspecified,
             }) as i32,
-            eta_s: d.eta_s,
+            eta_s: secs(d.eta_s),
             live_info: Some(d.live_info.into()),
             extra: d.extra,
             profiled: d.profiled,
-            forecast_arr: d.forecast_arr,
-            forecast_dep: d.forecast_dep,
-            aimed_arr: d.aimed_arr,
-            aimed_dep: d.aimed_dep,
+            forecast_arr: d.forecast_arr.map(ts),
+            forecast_dep: d.forecast_dep.map(ts),
+            aimed_arr: d.aimed_arr.map(ts),
+            aimed_dep: d.aimed_dep.map(ts),
             pickup: d.pickup,
             serves_to: d.serves_to,
             prev_stop: d.prev_stop.map(coord),
@@ -421,7 +431,7 @@ impl From<json::Due> for pb::Due {
 
 impl From<json::DueResponse> for pb::DueResponse {
     fn from(r: json::DueResponse) -> Self {
-        pb::DueResponse { t: r.t, complete: r.complete, truncated: r.truncated, due: r.due.into_iter().map(Into::into).collect() }
+        pb::DueResponse { t: ts(r.t), complete: r.complete, truncated: r.truncated, due: r.due.into_iter().map(Into::into).collect() }
     }
 }
 
@@ -429,7 +439,7 @@ impl From<json::IdentifyResponse> for pb::IdentifyResponse {
     fn from(r: json::IdentifyResponse) -> Self {
         use pb::{IdentifyResult as R, LineEvidence as E};
         pb::IdentifyResponse {
-            t: r.t,
+            t: ts(r.t),
             result: (match r.result {
                 "match" => R::Match,
                 "ambiguous" => R::Ambiguous,
@@ -448,7 +458,7 @@ impl From<json::IdentifyResponse> for pb::IdentifyResponse {
                     headsign: c.headsign,
                     seq: c.seq.into(),
                     quay_id: c.quay_id,
-                    downstream: c.downstream.into_iter().map(|d| pb::DownstreamStop { seq: d.seq.into(), station: d.station, quay_id: d.quay_id, arr: d.arr }).collect(),
+                    downstream: c.downstream.into_iter().map(|d| pb::DownstreamStop { seq: d.seq.into(), station: d.station, quay_id: d.quay_id, arr: d.arr.map(ts) }).collect(),
                     evidence: Some(pb::IdentifyEvidence {
                         line: (match c.evidence.line {
                             "exact" => E::Exact,
@@ -458,7 +468,7 @@ impl From<json::IdentifyResponse> for pb::IdentifyResponse {
                         }) as i32,
                         text: c.evidence.text,
                         distance_m: c.evidence.distance_m,
-                        time_off_s: c.evidence.time_off_s,
+                        time_off_s: secs(c.evidence.time_off_s),
                         bearing_diff: c.evidence.bearing_diff,
                     }),
                     live_info: Some(c.live_info.into()),
@@ -569,13 +579,13 @@ impl From<json::WalkLeg> for pb::Walk {
             }) as i32,
             from: Some(w.from.into()),
             to: Some(w.to.into()),
-            dep: w.dep,
-            arr: w.arr,
-            duration_s: w.duration_s,
+            dep: ts(w.dep),
+            arr: ts(w.arr),
+            duration_s: secs(w.duration_s),
             distance_m: w.distance_m,
             climb_m: w.climb_m,
             descent_m: w.descent_m,
-            flatter: w.flatter.map(|f| pb::FlatterWay { extra_s: f.extra_s, less_climb_m: f.less_climb_m }),
+            flatter: w.flatter.map(|f| pb::FlatterWay { extra_s: secs(f.extra_s), less_climb_m: f.less_climb_m }),
             stairs_up: w.stairs_up.into(),
             stairs_down: w.stairs_down.into(),
             lifts: w.lifts.into(),
@@ -583,7 +593,7 @@ impl From<json::WalkLeg> for pb::Walk {
             step_free: w.step_free,
             unmapped_level_changes: w.unmapped_level_changes.into(),
             closed_m: w.closed_m,
-            slack_s: w.slack_s,
+            slack_s: w.slack_s.map(secs),
             official_min_s: w.official_min_s.map(u32::from),
             approximate: w.approximate,
             geometry: coords(w.geometry),
@@ -633,7 +643,7 @@ impl From<json::OtherWay> for pb::OtherWay {
             "stay" => Way::Stay(pb::OtherStay { alight: o.alight.map(Into::into) }),
             _ => Way::Walk(pb::OtherWalk {}),
         };
-        pb::OtherWay { way: Some(way), walk_s: o.walk_s, dep: o.dep, arr: o.arr }
+        pb::OtherWay { way: Some(way), walk_s: secs(o.walk_s), dep: ts(o.dep), arr: ts(o.arr) }
     }
 }
 
@@ -663,7 +673,7 @@ impl From<json::RideLeg> for pb::RideLeg {
             change_stops: r
                 .change_stops
                 .into_iter()
-                .map(|c| pb::ChangeStop { alight: Some(c.alight.into()), board: Some(c.board.into()), walk_s: c.walk_s, spare_s: c.spare_s, planned: c.planned })
+                .map(|c| pb::ChangeStop { alight: Some(c.alight.into()), board: Some(c.board.into()), walk_s: secs(c.walk_s), spare_s: secs(c.spare_s), planned: c.planned })
                 .collect(),
         }
     }
@@ -674,11 +684,11 @@ impl From<json::Journey> for pb::Journey {
         use pb::{leg::Kind, AlertKind as K, AlertSeverity as S};
         pb::Journey {
             id: j.id,
-            dep: j.dep,
-            arr: j.arr,
-            duration_s: j.duration_s,
+            dep: ts(j.dep),
+            arr: ts(j.arr),
+            duration_s: secs(j.duration_s),
             transfers: j.transfers.into(),
-            walk_s: j.walk_s,
+            walk_s: secs(j.walk_s),
             walk_m: j.walk_m,
             legs: j
                 .legs
@@ -744,8 +754,8 @@ impl From<json::FeedStatus> for pb::FeedStatus {
                 "gtfs-rt" => F::GtfsRt,
                 _ => F::Unspecified,
             }) as i32,
-            updated_at: f.updated_at,
-            polled_at: f.polled_at,
+            updated_at: f.updated_at.map(ts),
+            polled_at: f.polled_at.map(ts),
             journeys: f.journeys.map(|n| n as u32),
             matched: f.matched.map(|n| n as u32),
             error: f.error,
@@ -766,7 +776,7 @@ impl From<json::MetaResponse> for pb::Meta {
             realtime: Some(pb::RealtimeMeta {
                 enabled: r.enabled,
                 source: r.source.as_deref().map_or(0, live_source),
-                updated_at: r.updated_at,
+                updated_at: r.updated_at.map(ts),
                 trips: r.trips.map(|n| n as u32),
                 extras: r.extras.map(|n| n as u32),
                 error: r.error,
@@ -848,7 +858,7 @@ impl TryFrom<pb::PlanRequest> for json::PlanRequest {
             Some(Start::Onboard(o)) => (None, Some(json::OnboardRef { trip_id: o.trip_id, service_date: o.service_date, next_seq: o.next_seq.map(|s| s.min(u16::MAX as u32) as u16) })),
             None => (None, None),
         };
-        let time = r.time.map(Moment::try_from).transpose()?;
+        let time = r.time.map(|t| Moment::try_from(i64::from(t))).transpose()?;
         let page = r.page.map(crate::plan::Page::try_from).transpose()?;
         Ok(json::PlanRequest { from, to: r.to.map(Into::into).unwrap_or_default(), time, arrive_by: r.arrive_by, onboard, options: options(r.options), page })
     }
@@ -858,7 +868,7 @@ impl TryFrom<pb::PlanRequest> for json::PlanRequest {
 impl TryFrom<pb::WalkRequest> for json::WalkRequest {
     type Error = String;
     fn try_from(r: pb::WalkRequest) -> Result<Self, String> {
-        let time = r.time.map(Moment::try_from).transpose()?;
+        let time = r.time.map(|t| Moment::try_from(i64::from(t))).transpose()?;
         Ok(json::WalkRequest { from: r.from.map(Into::into).unwrap_or_default(), to: r.to.map(Into::into).unwrap_or_default(), options: options(r.options), limit_s: r.limit_s, time })
     }
 }
@@ -970,7 +980,7 @@ impl From<crate::shares::Shared> for pb::SharedJourney {
                 "arr" => pb::TimeMode::Arrive,
                 _ => pb::TimeMode::Unspecified,
             }) as i32,
-            at: s.at,
+            at: ts(s.at),
             rides: s.rides,
             description: s.description,
             options: s.options.as_ref().map(options_of),
@@ -990,7 +1000,7 @@ impl From<pb::SharedJourney> for crate::shares::Shared {
             from: end(s.from.unwrap_or_default()),
             to: end(s.to.unwrap_or_default()),
             mode: mode.into(),
-            at: s.at,
+            at: i64::from(s.at),
             rides: s.rides,
             description: s.description,
             options: s.options.as_ref().map(options_json),

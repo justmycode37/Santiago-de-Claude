@@ -6,7 +6,8 @@
 // https://kante.omniroute.app/kante.v1.Engine/Plan.
 //
 // Conventions:
-//   - Times are Unix seconds (int64, a plain number in JavaScript: jstype). `arr` / `dep` are the expected times: live where there is live data for them, else
+//   - Times are Unix seconds (uint32: a plain number in JavaScript, good until 2106); durations that may be negative
+//     are int32. `arr` / `dep` are the expected times: live where there is live data for them, else
 //     as timetabled. `aimed_arr` / `aimed_dep` are always the timetable's.
 //   - Durations are seconds (`_s`), distances metres (`_m`), bearings degrees clockwise from north.
 //   - A position is a `Coord`; a line or way of positions is a list of them, except a vehicle's way between two stops
@@ -256,11 +257,11 @@ message StopCall {
   // The boarding point in use (another than planned when `planned_label` is set).
   Quay quay = 2;
   // Expected; none at the first call (arr) and the last (dep).
-  optional int64 arr = 3 [jstype = JS_NUMBER];
-  optional int64 dep = 4 [jstype = JS_NUMBER];
+  optional uint32 arr = 3;
+  optional uint32 dep = 4;
   // As timetabled.
-  optional int64 aimed_arr = 5 [jstype = JS_NUMBER];
-  optional int64 aimed_dep = 6 [jstype = JS_NUMBER];
+  optional uint32 aimed_arr = 5;
+  optional uint32 aimed_dep = 6;
   // Set when the platform has changed: the timetable's one.
   optional string planned_label = 7;
   bool skipped = 8;
@@ -304,8 +305,8 @@ message LiveInfo {
   // The last stop with a measured time, and what was measured there.
   optional uint32 observed_seq = 3;
   ObservedKind observed_kind = 4;
-  optional int64 updated_at = 5 [jstype = JS_NUMBER];
-  optional int64 age_s = 6 [jstype = JS_NUMBER];
+  optional uint32 updated_at = 5;
+  optional int32 age_s = 6;
   bool inaccurate = 7;
   bool congestion = 8;
 }
@@ -363,13 +364,13 @@ message Position {
   Coord to = 4;
   float frac = 5;
   Basis basis = 6;
-  int64 t = 7 [jstype = JS_NUMBER];
+  uint32 t = 7;
   // BETWEEN: the stop it is heading for (`seq` + 1, or later when stops are skipped).
   optional uint32 next_seq = 8;
   // The times the position is timed by: BETWEEN, leaving `seq` and reaching `next_seq`; AT, arriving at and leaving
   // `seq`.
-  optional int64 dep = 9 [jstype = JS_NUMBER];
-  optional int64 arr = 10 [jstype = JS_NUMBER];
+  optional uint32 dep = 9;
+  optional uint32 arr = 10;
   // BETWEEN: its way.
   HopWay way = 11;
   // Where it is on its track or road: BETWEEN, as far along `way` as its motion takes it in `frac` of the time;
@@ -389,7 +390,7 @@ message DeparturesRequest {
     string quay = 2;
   }
   // From when; default now.
-  optional int64 time = 3 [jstype = JS_NUMBER];
+  optional uint32 time = 3;
   // 1…200; default 40.
   optional uint32 limit = 4;
 }
@@ -403,8 +404,8 @@ message Departure {
   string service_date = 5;
   uint32 seq = 6;
   // Expected, and as timetabled.
-  int64 dep = 7 [jstype = JS_NUMBER];
-  int64 aimed_dep = 8 [jstype = JS_NUMBER];
+  uint32 dep = 7;
+  uint32 aimed_dep = 8;
   // `dep` comes from a live feed.
   bool live = 9;
   bool cancelled = 10;
@@ -433,7 +434,7 @@ message TripRequest {
   // The operating day, "2026-11-21".
   string date = 2;
   // The moment `position` and `live_info` are for; default now.
-  optional int64 t = 3 [jstype = JS_NUMBER];
+  optional uint32 t = 3;
 }
 
 message Trip {
@@ -535,7 +536,7 @@ message VehiclesRequest {
   // At most 120 km corner to corner.
   BBox bbox = 1;
   // The moment; default now.
-  optional int64 t = 2 [jstype = JS_NUMBER];
+  optional uint32 t = 2;
 }
 
 message StreamVehiclesRequest {
@@ -543,7 +544,7 @@ message StreamVehiclesRequest {
 }
 
 message VehiclesResponse {
-  int64 t = 1 [jstype = JS_NUMBER];
+  uint32 t = 1;
   repeated Vehicle vehicles = 2;
 }
 
@@ -556,8 +557,8 @@ message Vehicle {
   // The hop it is on: the two stops' boarding points and the times it leaves one and reaches the other.
   Coord from = 5;
   Coord to = 6;
-  int64 dep = 7 [jstype = JS_NUMBER];
-  int64 arr = 8 [jstype = JS_NUMBER];
+  uint32 dep = 7;
+  uint32 arr = 8;
   string next_stop = 9;
   uint32 next_seq = 10;
   LiveState live = 11;
@@ -582,8 +583,8 @@ message Onward {
   uint32 next_seq = 1;
   Coord to = 2;
   // When it leaves that stop, and reaches `next_seq`.
-  int64 dep = 3 [jstype = JS_NUMBER];
-  int64 arr = 4 [jstype = JS_NUMBER];
+  uint32 dep = 3;
+  uint32 arr = 4;
   HopWay way = 5;
 }
 
@@ -601,10 +602,10 @@ message DueRequest {
   // With `near`: metres, 10…400; default 150.
   optional float radius = 4;
   // The moment; default now.
-  optional int64 t = 5 [jstype = JS_NUMBER];
+  optional uint32 t = 5;
   // Seconds before and after `t` to look: default 120 and 900.
-  optional int64 before = 6 [jstype = JS_NUMBER];
-  optional int64 after = 7 [jstype = JS_NUMBER];
+  optional int32 before = 6;
+  optional int32 after = 7;
   // 1…200; default 30.
   optional uint32 limit = 8;
   // The rider's station (as `station`): each entry says whether it calls there (`serves_to`).
@@ -619,7 +620,7 @@ enum DueState {
 }
 
 message DueResponse {
-  int64 t = 1 [jstype = JS_NUMBER];
+  uint32 t = 1;
   // Nothing is missing: not cut at `limit`, and every live feed answered within the last 5 minutes.
   bool complete = 2;
   // More trips were due than `limit`.
@@ -640,24 +641,24 @@ message Due {
   string quay_label = 9;
   optional string planned_label = 10;
   // Expected; `dep` absent where it only sets down.
-  optional int64 arr = 11 [jstype = JS_NUMBER];
-  optional int64 dep = 12 [jstype = JS_NUMBER];
+  optional uint32 arr = 11;
+  optional uint32 dep = 12;
   // The live delay of its departure, where it was found leaving here and its times are live.
   optional int32 delay_s = 13;
   bool cancelled = 14;
   optional float approach_bearing = 15;
   optional float depart_bearing = 16;
   DueState state = 17;
-  int64 eta_s = 18 [jstype = JS_NUMBER];
+  int32 eta_s = 18;
   LiveInfo live_info = 19;
   bool extra = 20;
   // `arr` / `dep` come from the learned hop and dwell profiles after a measured stop, not the forecast.
   bool profiled = 21;
   // Where `profiled`: the forecast's own times.
-  optional int64 forecast_arr = 22 [jstype = JS_NUMBER];
-  optional int64 forecast_dep = 23 [jstype = JS_NUMBER];
-  optional int64 aimed_arr = 24 [jstype = JS_NUMBER];
-  optional int64 aimed_dep = 25 [jstype = JS_NUMBER];
+  optional uint32 forecast_arr = 22;
+  optional uint32 forecast_dep = 23;
+  optional uint32 aimed_arr = 24;
+  optional uint32 aimed_dep = 25;
   // Riders may board here (false: it only sets down, or is skipped today).
   bool pickup = 26;
   // With `to`: whether it calls at that station after this stop and lets riders off there.
@@ -669,7 +670,7 @@ message Due {
 
 message IdentifyRequest {
   Coord pos = 1;
-  optional int64 t = 2 [jstype = JS_NUMBER];
+  optional uint32 t = 2;
   // What was read off the vehicle: its line and its destination.
   string line = 3;
   string headsign = 4;
@@ -689,7 +690,7 @@ enum IdentifyResult {
 }
 
 message IdentifyResponse {
-  int64 t = 1 [jstype = JS_NUMBER];
+  uint32 t = 1;
   IdentifyResult result = 2;
   // MATCH: the winner's score (a ranking, not a probability).
   optional float confidence = 3;
@@ -719,7 +720,7 @@ message DownstreamStop {
   string station = 2;
   string quay_id = 3;
   // Expected.
-  optional int64 arr = 4 [jstype = JS_NUMBER];
+  optional uint32 arr = 4;
 }
 
 enum LineEvidence {
@@ -734,16 +735,16 @@ message IdentifyEvidence {
   // How well the destination read fits the headsign or a via, 0…1; absent when none was read.
   optional float text = 2;
   uint32 distance_m = 3;
-  int64 time_off_s = 4 [jstype = JS_NUMBER];
+  int32 time_off_s = 4;
   optional float bearing_diff = 5;
 }
 
 message MatchRequest {
   // The station the ride starts at (station id or UIC number) and when.
   string from = 1;
-  int64 dep = 2 [jstype = JS_NUMBER];
+  uint32 dep = 2;
   optional string to = 3;
-  optional int64 arr = 4 [jstype = JS_NUMBER];
+  optional uint32 arr = 4;
   string line = 5;
   string number = 6;
 }
@@ -856,7 +857,7 @@ message PlanRequest {
   }
   PlaceRef to = 3;
   // Leave at (or with `arrive_by`: be there by); default now.
-  optional int64 time = 4 [jstype = JS_NUMBER];
+  optional uint32 time = 4;
   bool arrive_by = 5;
   PlanOptions options = 6;
   // A page of earlier or later journeys: an answer's `earlier` or `later`.
@@ -878,11 +879,11 @@ message PlanResponse {
 
 message Journey {
   string id = 1;
-  int64 dep = 2 [jstype = JS_NUMBER];
-  int64 arr = 3 [jstype = JS_NUMBER];
-  int64 duration_s = 4 [jstype = JS_NUMBER];
+  uint32 dep = 2;
+  uint32 arr = 3;
+  int32 duration_s = 4;
   uint32 transfers = 5;
-  int64 walk_s = 6 [jstype = JS_NUMBER];
+  int32 walk_s = 6;
   uint32 walk_m = 7;
   repeated Leg legs = 8;
   repeated JourneyAlert alerts = 9;
@@ -967,11 +968,11 @@ message OtherWay {
     OtherWalk walk = 3;
   }
   // Seconds on foot in all: to the boarding point and on from where you get off, or the whole walk.
-  int64 walk_s = 4 [jstype = JS_NUMBER];
+  int32 walk_s = 4;
   // When you set off (expected): the ride leaves, you get off the ride before, or you start walking.
-  int64 dep = 5 [jstype = JS_NUMBER];
+  uint32 dep = 5;
   // When you are where the journey goes on (expected).
-  int64 arr = 6 [jstype = JS_NUMBER];
+  uint32 arr = 6;
 }
 
 message OtherRide {
@@ -996,10 +997,10 @@ message ChangeStop {
   StopCall alight = 1;
   StopCall board = 2;
   // The walk between the two (0: the same boarding point).
-  int64 walk_s = 3 [jstype = JS_NUMBER];
+  int32 walk_s = 3;
   // Time to spare there, after the walk and the traveller's extra change time; negative where the second ride leaves
   // too soon.
-  int64 spare_s = 4 [jstype = JS_NUMBER];
+  int32 spare_s = 4;
   // The change the journey makes.
   bool planned = 5;
 }
@@ -1013,7 +1014,7 @@ message WalkRequest {
   optional float limit_s = 4;
   // When the walk sets out: ways closed then (opening hours) are avoided. Without it every way is open, and the walk
   // is timed from now.
-  optional int64 time = 5 [jstype = JS_NUMBER];
+  optional uint32 time = 5;
 }
 
 enum WalkKind {
@@ -1033,9 +1034,9 @@ message Walk {
   WalkKind kind = 1;
   WalkPoint from = 2;
   WalkPoint to = 3;
-  int64 dep = 4 [jstype = JS_NUMBER];
-  int64 arr = 5 [jstype = JS_NUMBER];
-  int64 duration_s = 6 [jstype = JS_NUMBER];
+  uint32 dep = 4;
+  uint32 arr = 5;
+  int32 duration_s = 6;
   uint32 distance_m = 7;
   // Metres climbed and descended (from the terrain model; 0 without one).
   uint32 climb_m = 8;
@@ -1051,7 +1052,7 @@ message Walk {
   // Metres on ways closed at the walk's time (opening hours), taken because no open way would do.
   uint32 closed_m = 17;
   // A change: the time to spare after it.
-  optional int64 slack_s = 18 [jstype = JS_NUMBER];
+  optional int32 slack_s = 18;
   // A change: the shortest the timetable allows for it.
   optional uint32 official_min_s = 19;
   // No path was found in the walking network: a straight line, timed by its length.
@@ -1089,7 +1090,7 @@ message WalkPoint {
 
 message FlatterWay {
   // Seconds longer than the quickest way.
-  int64 extra_s = 1 [jstype = JS_NUMBER];
+  int32 extra_s = 1;
   // Metres less climbed than on the quickest way.
   uint32 less_climb_m = 2;
 }
@@ -1197,7 +1198,7 @@ message ReachResponse {
 // A boarding point within reach, and the seconds counted for it (the 30 s access buffer included).
 message ReachStop {
   string quay_id = 1;
-  int64 secs = 2 [jstype = JS_NUMBER];
+  int32 secs = 2;
   ReachVia via = 3;
 }
 
@@ -1234,7 +1235,7 @@ message RealtimeMeta {
   bool enabled = 1;
   // The feeds the live data comes from now.
   LiveSource source = 2;
-  optional int64 updated_at = 3 [jstype = JS_NUMBER];
+  optional uint32 updated_at = 3;
   optional uint32 trips = 4;
   // Journeys that are not in the timetable (replacement buses, extra trains).
   optional uint32 extras = 5;
@@ -1245,9 +1246,9 @@ message RealtimeMeta {
 message FeedStatus {
   Feed name = 1;
   // The feed's own timestamp of its last document.
-  optional int64 updated_at = 2 [jstype = JS_NUMBER];
+  optional uint32 updated_at = 2;
   // When that document was fetched and parsed.
-  optional int64 polled_at = 3 [jstype = JS_NUMBER];
+  optional uint32 polled_at = 3;
   optional uint32 journeys = 4;
   optional uint32 matched = 5;
   optional string error = 6;
@@ -1281,7 +1282,7 @@ message SharedJourney {
   ShareEnd from = 1;
   ShareEnd to = 2;
   TimeMode mode = 3;
-  int64 at = 4 [jstype = JS_NUMBER];
+  uint32 at = 4;
   // The rides, trip|service day|boarding seq|alighting seq, space-separated; empty for a walk.
   string rides = 5;
   string description = 6;

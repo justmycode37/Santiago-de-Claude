@@ -42,11 +42,11 @@ fn refused(e: ApiError) -> Status {
 }
 
 /// A time a request carries, checked as every request's is (moment.rs).
-fn at(t: i64) -> Result<Moment, Status> {
-    Moment::try_from(t).map_err(|e| Status::invalid_argument(e.to_string()))
+fn at(t: u32) -> Result<Moment, Status> {
+    Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string()))
 }
 
-fn at_opt(t: Option<i64>) -> Result<Option<Moment>, Status> {
+fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
     t.map(at).transpose()
 }
 
@@ -88,7 +88,7 @@ impl Engine for Service {
 
     async fn reach(&self, r: Request<pb::ReachRequest>) -> Result<Response<pb::ReachResponse>, Status> {
         let stops = api::reach_of(self.app.clone(), r.into_inner().into()).await.map_err(refused)?;
-        let stops = stops.into_iter().map(|(quay_id, secs, via)| pb::ReachStop { quay_id, secs: secs.into(), via: wire::reach_via(via) }).collect();
+        let stops = stops.into_iter().map(|(quay_id, secs, via)| pb::ReachStop { quay_id, secs, via: wire::reach_via(via) }).collect();
         ok(pb::ReachResponse { stops })
     }
 
@@ -142,7 +142,7 @@ impl Engine for Service {
     async fn due(&self, r: Request<pb::DueRequest>) -> Result<Response<pb::DueResponse>, Status> {
         use pb::due_request::At;
         let r = r.into_inner();
-        let mut p = api::DueParams { radius: r.radius, t: at_opt(r.t)?, before: r.before, after: r.after, limit: count(r.limit), to: r.to, ..Default::default() };
+        let mut p = api::DueParams { radius: r.radius, t: at_opt(r.t)?, before: r.before.map(i64::from), after: r.after.map(i64::from), limit: count(r.limit), to: r.to, ..Default::default() };
         match r.at {
             Some(At::Quay(q)) => p.quay = Some(q),
             Some(At::Station(s)) => p.station = Some(s),
@@ -186,9 +186,9 @@ mod tests {
 
     #[test]
     fn a_time_out_of_range_is_refused_as_over_json() {
-        let now = crate::moment::now_unix();
-        assert_eq!(at(now).map(Moment::unix).ok(), Some(now));
-        assert_eq!(at(99_999_999_999_999).unwrap_err().code(), tonic::Code::InvalidArgument);
+        let now = crate::moment::now_unix() as u32;
+        assert_eq!(at(now).map(Moment::unix).ok(), Some(i64::from(now)));
+        assert_eq!(at(u32::MAX).unwrap_err().code(), tonic::Code::InvalidArgument);
         let plan = |time, page: Option<&str>| crate::json::PlanRequest::try_from(pb::PlanRequest { time, page: page.map(str::to_string), ..Default::default() }).map(|_| ());
         assert!(plan(Some(now), Some(&format!("l:{now}"))).is_ok());
         assert!(plan(Some(now + 500 * 86_400), None).is_err());
