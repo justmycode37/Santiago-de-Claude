@@ -10,7 +10,8 @@ import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { lineColorOf, type LineColor } from '../line-colors.ts';
-import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide } from '../engine-journey.ts';
+import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
+import { ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
 import { nowMs } from '../now.ts';
 import { swissDayLabel, swissHm } from '../swiss-time.ts';
@@ -72,7 +73,7 @@ interface JourneyFootStep extends JourneyStepBase {
    *  perhaps only guessed: the walk's approxTo / approxFrom). */
   kanteWalk?: boolean;
   /** The engine's walk legs it was planned as (the journey's alerts point at them; a change's official change time). */
-  engineWalks?: KanteWalkLeg[];
+  engineWalks?: JourneyWalk[];
   // what its ends are, the revision of its route, the lines its last answer drew (a walk moved since has new ones), and for the walk to the destination the place it leads to
   ends?: [WalkEnd, WalkEnd][];
   walkRev?: number;
@@ -244,25 +245,31 @@ export const fmtTime = (iso: string | number | null | undefined) => {
 export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).getTime(), nowMs());
 // (durations as the sheet writes them: journey-notes.ts)
 export { kDur, kDurExact };
-// ---- A stop of a ride: the engine's call there (KanteStopCall: its boarding point, times, delays) ----
+// ---- A stop of a ride: the engine's call there (StopCall: its boarding point, and its times: `arr` / `dep` expected,
+//      `aimedArr` / `aimedDep` as timetabled, `live` where the expected ones come from a live feed) ----
 export type StopTime = 'arr' | 'dep';
-export const stopName = (c: KanteStopCall) => c.quay.stationName;
+const AIMED = { arr: 'aimedArr', dep: 'aimedDep' } as const;
+export const stopName = (c: StopCall) => c.quay?.stationName || '';
 // The station's UIC number ("8507000"), as platforms.js and the 3D models know it; else the engine's own id
-export const stopUic = (c: KanteStopCall) => (KANTE && KANTE.uicOf(c.quay.stationId)) || c.quay.stationId;
-const delayOf = (c: KanteStopCall, which: StopTime) => (which === 'arr' ? c.arrDelayS : c.depDelayS);
+export const stopUic = (c: StopCall) => (KANTE && KANTE.uicOf(c.quay?.stationId)) || c.quay?.stationId || '';
 // The timetable's time at a stop, ms (null where the ride has none: no arrival where it starts)
-export const planMs = (c: KanteStopCall | null | undefined, which: StopTime) => (c && c[which] != null ? c[which]! * 1000 : null);
-// Live (real-time) time at a stop in ms: the timetable plus the engine's delay
-export function liveMs(c: KanteStopCall | null | undefined, which: StopTime) {
-  return c && c[which] != null ? (c[which]! + (delayOf(c, which) || 0)) * 1000 : null;
+export const planMs = (c: StopCall | null | undefined, which: StopTime) => {
+  const t = c ? c[AIMED[which]] ?? c[which] : null;
+  return t != null ? t * 1000 : null;
+};
+// Live (real-time) time at a stop in ms: the engine's expected time
+export function liveMs(c: StopCall | null | undefined, which: StopTime) {
+  return c && c[which] != null ? c[which]! * 1000 : null;
 }
-// Minutes late
-export const lateMin = (c: KanteStopCall | null | undefined, which: StopTime) => (c && c[which] != null && delayOf(c, which) != null ? Math.round(delayOf(c, which)! / 60) : 0);
-// The engine has a forecast (or a measured time) for it, not only the timetable
-export const hasForecast = (c: KanteStopCall | null | undefined, which: StopTime) => !!c && c[which] != null && delayOf(c, which) != null;
+// The engine has a forecast (or a measured time) for it, beside the timetable's: an extra journey's live time with no
+// timetable time to be late against is not one
+export const hasForecast = (c: StopCall | null | undefined, which: StopTime) => !!c && c[which] != null && c.live && c[AIMED[which]] != null;
+// Minutes late (0 without live data)
+export const lateMin = (c: StopCall | null | undefined, which: StopTime) =>
+  (c && hasForecast(c, which) ? Math.round((c[which]! - (c[AIMED[which]] ?? c[which]!)) / 60) : 0);
 
 export const isRide = (p: JourneyPart | null | undefined): p is JourneyRide => !!p && p.type === 'ride';
-const sameStation = (q: KanteQuay | null | undefined, c: KanteStopCall | null | undefined) => !!(q && c && q.stationId === c.quay.stationId);
+const sameStation = (q: Quay | null | undefined, c: StopCall | null | undefined) => !!(q && c && q.stationId === c.quay?.stationId);
 
 // Every stop of a ride on its exact boarding point, as the engine names it; the line between them the way the engine
 // laid the trip onto the rails and roads (from the boarding point onto the track, along it, off it to the last one)
@@ -297,7 +304,7 @@ export function syncEnds(steps: JourneyStep[]) {
 // Turn the journey's parts into swipeable steps: walk → ride → change → ride → … → walk → arrive
 export function buildSteps(conn: Journey, destTitle: string) {
   const steps: JourneyStep[] = [];
-  type PendingWalk = { min: number; lines: LngLat[][]; ends: [WalkEnd, WalkEnd][]; start: number | null; leg: KanteWalkLeg | null; legs: KanteWalkLeg[] };
+  type PendingWalk = { min: number; lines: LngLat[][]; ends: [WalkEnd, WalkEnd][]; start: number | null; leg: JourneyWalk | null; legs: JourneyWalk[] };
   const empty = (): PendingWalk => ({ min: 0, lines: [], ends: [], start: null, leg: null, legs: [] });
   let walk = empty();
   let lastRide = null as JourneyRide | null;
@@ -319,13 +326,13 @@ export function buildSteps(conn: Journey, destTitle: string) {
       walk.leg = s; // the last one before the next ride (or the destination) is the step's
       walk.legs.push(s);
       // walks start/end on the platform you get off / on, not at the station's centre
-      let a: LngLat = [s.from.lon, s.from.lat], b: LngLat = [s.to.lon, s.to.lat];
+      let a: LngLat = ll(s.from?.pos), b: LngLat = ll(s.to?.pos);
       // the first walk starts where you are (GPS), or at the place the trip starts from (a pin, a search result)
       let fromEnd: WalkEnd = idx === 0 ? (searchState.tripStart ? {} : { gps: true }) : { platform: true };
       let toEnd: WalkEnd = idx === conn.parts.length - 1 ? {} : { platform: true };
-      if (lastRide && sameStation(s.from.quay, lastRide.to)) { a = at.get(lastRide)!.arr; fromEnd = platformEnd(at.get(lastRide)!.arrAt); }
+      if (lastRide && sameStation(s.from?.quay, lastRide.to)) { a = at.get(lastRide)!.arr; fromEnd = platformEnd(at.get(lastRide)!.arrAt); }
       const nextRide = conn.parts.slice(idx + 1).find(isRide);
-      if (nextRide && sameStation(s.to.quay, nextRide.from)) { b = at.get(nextRide)!.dep; toEnd = platformEnd(at.get(nextRide)!.depAt); }
+      if (nextRide && sameStation(s.to?.quay, nextRide.from)) { b = at.get(nextRide)!.dep; toEnd = platformEnd(at.get(nextRide)!.depAt); }
       walk.lines.push([a, b]);
       walk.ends.push([fromEnd, toEnd]);
       return;

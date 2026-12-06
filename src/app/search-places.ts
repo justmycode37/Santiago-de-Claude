@@ -12,6 +12,7 @@ import { searchState } from './state.ts';
 import { PlaceSearch, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
+import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
 import { nudgeNearYou } from './search-rank.ts';
@@ -164,8 +165,8 @@ async function searchSwisstopo(text: string): Promise<SearchResult[]> {
 // Stops and stations, streets and house numbers, places: the Kante engine's own search (kante/engine/crates/search),
 // which knows every stop of the timetable and ranks them by how much is served there, reads "HB", "Bhf", "Genf",
 // ae/oe/ue and one typo, and puts nearer ones first among equals. null while the engine is off or does not answer.
-const MODE_WORD: Partial<Record<KanteMode, string>> = { rail: 'Train', tram: 'Tram', bus: 'Bus', metro: 'Metro', boat: 'Boat',
-  funicular: 'Funicular', cableway: 'Cable car', rack: 'Rack railway', lift: 'Lift' };
+const MODE_WORD: Partial<Record<Mode, string>> = { [Mode.RAIL]: 'Train', [Mode.TRAM]: 'Tram', [Mode.BUS]: 'Bus', [Mode.METRO]: 'Metro',
+  [Mode.BOAT]: 'Boat', [Mode.FUNICULAR]: 'Funicular', [Mode.CABLEWAY]: 'Cable car', [Mode.RACK]: 'Rack railway', [Mode.LIFT]: 'Lift' };
 // The engine's icon for a place (cats::icon in kante/engine/crates/search) → the map's glyph and colour for that
 // kind of place, and the kind of result it is
 const ICON_PATH: Record<string, string> = {
@@ -214,7 +215,7 @@ const PLATFORM_MODE: Record<string, string> = { train: 'Train', tram: 'Tram', bu
 export async function searchKante(text: string): Promise<SearchResult[] | null> {
   if (!KANTE.available()) return null;
   const from = searchOrigin();
-  const ask = (q: string) => KANTE.search({ q, lat: from[1].toFixed(4), lon: from[0].toFixed(4), limit: 10 }).then((r) => r.results);
+  const ask = (q: string) => KANTE.search({ q, near: coord([+from[0].toFixed(4), +from[1].toFixed(4)]), limit: 10 }).then((r) => r.results);
   const named = PLATFORM_WORDS.exec(text.trim()), bareRef = named ? null : BARE_REF.exec(text.trim());
   const platform = named || bareRef;
   const plain = (named ? named[1] : text).replace(STOP_WORDS, ' ').replace(/\s+/g, ' ').trim();
@@ -225,12 +226,12 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
     bareRef ? ask(bareRef[1]) : Promise.resolve(null), // "bern 7": Bern's platform 7, or a house number 7
   ]), slow]) || [null, null];
   if (!res) return null;
-  const results = stopAsked ? [...res.filter((p) => p.kind === 'station'), ...res.filter((p) => p.kind !== 'station')] : res;
+  const results = stopAsked ? [...res.filter((p) => p.kind === PlaceKind.STATION), ...res.filter((p) => p.kind !== PlaceKind.STATION)] : res;
   // the platform of the first stop found that has one of that name
   const platforms: SearchResult[] = [];
   if (platform) {
     const key = platformKey(platform[2]);
-    for (const p of (stopRes || results).filter((x) => x.kind === 'station').slice(0, 2)) {
+    for (const p of (stopRes || results).filter((x) => x.kind === PlaceKind.STATION).slice(0, 2)) {
       const st = PLATFORMS.get(KANTE.uicOf(p.id) || '');
       const e = st && st.edges.find((x) => x.key === key);
       if (!st || !e) continue;
@@ -242,24 +243,24 @@ export async function searchKante(text: string): Promise<SearchResult[] | null> 
   }
   return [...platforms, ...results.map((p): SearchResult => {
     const dist = p.distM != null ? fmtDist(p.distM) : '';
-    const base = { title: p.name, origin: 'kante' as const, lngLat: [p.lon, p.lat] as LngLat, distance: p.distM ?? null, kanteId: p.id };
-    if (p.kind === 'station') {
+    const base = { title: p.name, origin: 'kante' as const, lngLat: ll(p.pos), distance: p.distM ?? null, kanteId: p.id };
+    if (p.kind === PlaceKind.STATION) {
       const modes = [...new Set((p.modes || []).map((m) => MODE_WORD[m]).filter(Boolean))];
       return { ...base, kind: 'station', subtitle: [modes.join(', ') || 'Stop', dist].filter(Boolean).join(' · ') };
     }
-    if (p.kind === 'address') return { ...base, kind: 'address', subtitle: p.detail || '' };
+    if (p.kind === PlaceKind.ADDRESS) return { ...base, kind: 'address', subtitle: p.detail || '' };
     // a place: "Restaurant · Spitalgasse 4, Bern" → "Restaurant · Italian · 120 m · Spitalgasse 4, Bern", with the
     // icon of its kind and the photo OpenStreetMap links (or, later, Wikidata's: fillPhotos)
     const [what, ...where] = (p.detail || '').split(' · ');
     const known = engineIcon(p.icon);
     const kind = known.kind || (POI_KIND.find(([re]) => re.test(what)) || [null, 'other'])[1];
-    const info = p.info || {};
+    const info: PlaceInfo = placeInfo(p.info) || {};
     // what it serves: its first cuisine, else "Vegan" / "Vegetarian" for a place that serves nothing else; not when
     // that is what it is anyway (an ice cream parlour serving ice cream)
     const dish = (info.cuisine || '').split(', ')[0] || (info.diet === 'Vegan' || info.diet === 'Vegetarian' ? info.diet : '');
     const serves = fold(dish) === fold(what) ? '' : dish;
     const open = openState(info.openingHours);
-    return { ...base, kind, icon: known.icon, info: p.info, photo: info.image || undefined,
+    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || undefined,
       category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '), openNow: open ? open.open : null, openText: open ? open.text : '',
       subtitle: [what, serves, dist, where.join(' · ')].filter(Boolean).join(' · ') };
   })];

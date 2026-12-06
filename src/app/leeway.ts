@@ -9,16 +9,28 @@
 import { h, kBadge, kBtn, kIcon, openWays } from './sheet.ts';
 import { fmtTime, kDur, lineLabel, lineVars, liveMs, stopName, type JourneyChangeStep, type JourneyRideStep, type LineLike } from './journey-steps.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
+import type { ChangeStop, Line, OtherWay, StopCall } from '../kante-api.ts';
 
 const ms = (unix: number) => unix * 1000;
 const spareText = (s: number) => (s < 0 ? 'too late' : s < 60 ? 'tight' : `${Math.floor(s / 60)} min to spare`);
 
+/** Another way to do a ride, as a row shows it. ride: another vehicle; stay: stay on the ride before to `alight` and
+ *  walk from there (`line`: that ride's); walk: walk. */
+interface Way { kind: 'ride' | 'stay' | 'walk'; line?: Line; headsign?: string; board?: StopCall; alight?: StopCall; walkS: number; dep: number; arr: number }
+const wayOf = (w: OtherWay): Way => {
+  const base = { walkS: w.walkS, dep: w.dep, arr: w.arr };
+  if (w.way.case === 'ride') { const v = w.way.value; return { ...base, kind: 'ride', line: v.line, headsign: v.headsign, board: v.board, alight: v.alight }; }
+  if (w.way.case === 'stay') { const v = w.way.value; return { ...base, kind: 'stay', line: v.line, headsign: v.headsign, alight: v.alight }; }
+  return { ...base, kind: 'walk' };
+};
 /** The ride's other ways; none for a ride you stay seated on into the next (the engine has none for those). */
-export const otherWaysOf = (st: JourneyRideStep) => (st.s.legs.length === 1 ? st.s.legs[0].otherWays || [] : []);
+export const otherWaysOf = (st: JourneyRideStep): Way[] => (st.s.legs.length === 1 ? (st.s.legs[0].otherWays || []).map(wayOf) : []);
+/** A stop two rides of a change share (both calls known). */
+type Shared = ChangeStop & { alight: StopCall; board: StopCall };
 /** The stops the two rides of a change share, in the first ride's order, those where it does not work included: a
  *  ladder, when it works at two of them (the planned one counted). Empty otherwise. */
-export function ladderOf(st: JourneyChangeStep): KanteChangeStop[] {
-  const all = st.prev.legs[st.prev.legs.length - 1].changeStops || [];
+export function ladderOf(st: JourneyChangeStep): Shared[] {
+  const all = (st.prev.legs[st.prev.legs.length - 1].changeStops || []).filter((c): c is Shared => !!c.alight && !!c.board);
   return all.filter((c) => c.planned || c.spareS >= 0).length > 1 ? all : [];
 }
 /** The ladders at a ride's two ends (the changes before and after it, when drawn as ladders). */
@@ -29,7 +41,7 @@ export function laddersAround(steps: { type: string }[], i: number) {
 }
 /** Which of a ride's stops between boarding and getting off are its own to list: [from, to) in `stops`, less those a
  *  ladder at either end draws (the shared stops are the ladder's rows). */
-export function ownStops(s: JourneyRide, before: KanteChangeStop[] | null, after: KanteChangeStop[] | null): [number, number] {
+export function ownStops(s: JourneyRide, before: Shared[] | null, after: Shared[] | null): [number, number] {
   const n = s.stops.length;
   let lo = 1, hi = n - 1;
   if (before) lo = Math.max(lo, (s.seqIdx[0].get(before[before.length - 1].board.seq) ?? 0) + 1);
@@ -38,8 +50,8 @@ export function ownStops(s: JourneyRide, before: KanteChangeStop[] | null, after
 }
 
 /** A line's departures between the same two stops, or the stay or the walk: one row each. */
-interface WayGroup { key: string; ways: KanteOtherWay[] }
-function groups(ways: KanteOtherWay[]): WayGroup[] {
+interface WayGroup { key: string; ways: Way[] }
+function groups(ways: Way[]): WayGroup[] {
   const out: WayGroup[] = [];
   for (const w of ways) {
     const key = w.kind === 'ride' ? `ride|${w.line!.category}|${w.line!.name}|${w.board ? stopName(w.board) : ''}|${w.alight ? stopName(w.alight) : ''}` : w.kind;
@@ -49,7 +61,7 @@ function groups(ways: KanteOtherWay[]): WayGroup[] {
   }
   return out;
 }
-const badgeOf = (w: KanteOtherWay) => kBadge(KanteJourney.line(w.line!, w.headsign || ''));
+const badgeOf = (w: Way) => kBadge(KanteJourney.line(w.line!, w.headsign || ''));
 
 function toggle(key: string, rerender: () => void, ...kids: (Node | string | null)[]) {
   const open = openWays.has(key);
@@ -65,7 +77,7 @@ function toggle(key: string, rerender: () => void, ...kids: (Node | string | nul
 function wayRow(g: WayGroup, last: boolean, nextDep: number | null) {
   const w = g.ways[0];
   // when each gets you there, or the time it leaves for the next ride
-  const endOf = (x: KanteOtherWay) => (last ? `there ${fmtTime(ms(x.arr))}` : nextDep != null ? spareText(nextDep - x.arr) : '');
+  const endOf = (x: Way) => (last ? `there ${fmtTime(ms(x.arr))}` : nextDep != null ? spareText(nextDep - x.arr) : '');
   const end = endOf(w);
   const onFoot = w.walkS >= 60 ? `${kDur(w.walkS)} on foot` : '';
   let head: (Node | string | null)[], meta: string[];
@@ -135,7 +147,7 @@ export function ladderBlock(st: JourneyChangeStep, i: number, head: Node, extras
   const ends = stopName(ladder[ladder.length - 1].alight) === a.headsign;
   const li = h('li', 'tl-ladder' + (active ? ' active' : ''));
   li.append(ladRow('', [{ line: la, kind: 'full' }, { line: lb, kind: 'in' }], [head]));
-  const row = (c: KanteChangeStop, last: boolean) => {
+  const row = (c: Shared, last: boolean) => {
     const ok = c.planned || c.spareS >= 0;
     const there = stopName(c.alight), board = stopName(c.board);
     const status = c.planned ? [h('span', 'tag strong', 'Planned'), ' ', spareText(c.spareS)] : [ok ? spareText(c.spareS) : `${name(lb)} leaves first`];

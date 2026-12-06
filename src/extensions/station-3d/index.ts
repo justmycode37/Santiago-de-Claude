@@ -20,6 +20,7 @@ import { SETTINGS } from '../../settings.ts';
 import { switchRow } from '../settings-ui.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { StationRouteStopRef } from '../../station-route.ts';
+import { Mode } from '../../kante-api.ts';
 
 /** How long after a journey is shown its stations are got ready in the background (the map's own work first). */
 const PRELOAD_MS = 2500;
@@ -36,8 +37,8 @@ function railEnd(ride: JourneyRide | null | undefined, boarding: boolean) {
   const call = boarding ? ride.from : ride.to;
   const leg = boarding ? ride.legs[0] : ride.legs.at(-1);
   const uic = stopUic(call);
-  if ((leg?.line.mode !== 'rail' && leg?.line.mode !== 'rack') || !window.STATION_LAYOUT_IDS?.includes(uic)) return null;
-  return { key: 'rail-' + uic, name: stopName(call), ref: call.quay.label, boarding };
+  if ((leg?.line?.mode !== Mode.RAIL && leg?.line?.mode !== Mode.RACK) || !window.STATION_LAYOUT_IDS?.includes(uic)) return null;
+  return { key: 'rail-' + uic, name: stopName(call), ref: call.quay?.label ?? '', boarding };
 }
 
 function journeyEnds(st: JourneyStep) {
@@ -56,7 +57,7 @@ function platformWalk(uic: string, ref: string) {
     const sides = st.type === 'change' ? [st.next, st.prev] : [st.next, st.from];
     for (const [i, ride] of sides.entries()) {
       const call = i === 0 ? ride?.from : ride?.to;
-      if (call && stopUic(call) === uic && (!ref || platformKey(call.quay.label) === platformKey(ref))) return { st, boarding: i === 0 };
+      if (call && stopUic(call) === uic && (!ref || platformKey(call.quay?.label ?? '') === platformKey(ref))) return { st, boarding: i === 0 };
     }
   }
   return null;

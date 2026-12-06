@@ -43,7 +43,7 @@ import { askSensor, cameraNow } from '../../compass.ts';
 //        track of its own (artrack.ts). PP-OCR (ppocr.ts) reads each vehicle's display band at the camera's full
 //        resolution in turn, and a band across the road every third turn; Scan's Tesseract sweeps the whole picture.
 //        What they read goes to the vehicle whose box held it when the picture was taken, through arcore.ts (RightSide's display matcher) against your ride and everything due at the stop (Kante
-//        /api/due). Green ("Your bus 10 → …") and red ("Not yours: …") follow the rules of
+//        Due). Green ("Your bus 10 → …") and red ("Not yours: …") follow the rules of
 //        archive/docs/ar-recognition-plan.md; otherwise a vehicle shows only what its display says, or nothing.
 //      - The banner: your run, found on the board by its trip (not guessed by line), when it comes and from where.
 //      - The way: an arrow toward your boarding edge, from GPS + compass, only while both are fresh and good enough.
@@ -129,7 +129,7 @@ function scanHooks(): StopVisionHooks {
     board: KANTE_BOARD,
     signs: () => indoor.sign,
     onClose: () => menuBtn.focus(),
-    // What is about to stop at a place, from the Kante engine (/api/due, kante/docs/LIVE-API.md); null without it
+    // What is about to stop at a place, from the Kante engine (Due, kante/docs/LIVE-API.md); null without it
     due: (params) => (KANTE && KANTE.base
       ? KANTE.ready().then((m) => (m && KANTE!.has('due') ? KANTE!.due(params).catch(() => null) : null))
       : Promise.resolve(null)),
@@ -198,7 +198,7 @@ function boardPhase(r: JourneyRideStep | null | undefined): ArPhase | null {
   if (!r || !r.depLL) return null;
   const q = quayOf(r, 'dep');
   const label = q.label ? `${q.word} ${q.label}` : (stopName(r.s.from) || 'the stop');
-  return { kind: 'board', key: `board|${rideId(r)}|${r.s.from.quay.id || ''}|${label}`, ride: r, ll: r.depLL,
+  return { kind: 'board', key: `board|${rideId(r)}|${r.s.from.quay?.id || ''}|${label}`, ride: r, ll: r.depLL,
     label, line: lineLabel(r.s.line), to: r.s.headsign || '' };
 }
 /** Which ride it is, whatever step it is now (a journey planned again or switched keeps the key only for the same
@@ -251,8 +251,8 @@ function arRideOf(t: Extract<ArPhase, { kind: 'board' }>): ArRide {
   const s = t.ride.s, leg = s.legs[0];
   const stops = s.stops.slice(1, -1).map((c) => stopName(c)).filter(Boolean);
   return { line: t.line, destination: t.to, mode: modeWord(t.ride), tripId: leg && leg.tripId, serviceDate: leg && leg.serviceDate,
-    quayId: s.from.quay.id, quayLabel: s.from.quay.label, stopsBefore: stops,
-    dep: s.from.dep != null ? s.from.dep + (s.from.depDelayS || 0) : undefined };
+    quayId: s.from.quay?.id, quayLabel: s.from.quay?.label, stopsBefore: stops,
+    dep: s.from.dep ?? undefined };
 }
 
 /** On board: where to get off, and how many stops are left (by GPS along the ride, else by where its vehicle is). */
@@ -473,7 +473,7 @@ function arLayer(mine: number) {
     ride = arRideOf(ph);
     const s = createArSession(ride);
     ses = s;
-    // what is due at the boarding stop, every 15 s (Kante /api/due); a failed poll changes nothing now, and the board
+    // what is due at the boarding stop, every 15 s (Kante Due); a failed poll changes nothing now, and the board
     // goes stale on its own after AR_LIMITS.BOARD_STALE_S (no green or red without a fresh one). before: 300, so a late
     // vehicle timed as departed is still on the board (and still blocks green for a twin display). Answers that come
     // back out of order are dropped: an older board must never replace a newer one.
@@ -483,7 +483,7 @@ function arLayer(mine: number) {
       const hooks = scanHooks();
       if (!hooks.due || !stopId || g !== gen) return;
       const n = ++dueAsked;
-      hooks.due({ station: String(stopId), after: 900, before: 300, to: toId ? String(toId) : undefined, limit: 80 })
+      hooks.due({ at: { case: 'station', value: String(stopId) }, after: 900, before: 300, to: toId ? String(toId) : undefined, limit: 80 })
         .then((d) => {
           if (g !== gen || n < dueApplied) return;
           if (d) { dueApplied = n; s.board(boardOf(d, nowS())); } else s.boardFailed(nowS());

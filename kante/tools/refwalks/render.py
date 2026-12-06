@@ -10,23 +10,25 @@ yellow = footway or sidewalk; orange = crossing way; green dot = crossing node (
 grey outline = building; white square = door; A's door ringed red, B's blue; S start, E end.
 """
 import argparse, concurrent.futures as cf, io, json, math, os, subprocess, sys, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from kante_client import Engine, flat_walk  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont
 
 TILE = 'https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg'
 PROFILES = {'normal': {}, 'stepfree': {'stairs': 'never', 'escalators': False, 'wheelchair': True}}
 
 
-def post(base, path, body):
-    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={'content-type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read())
+def post(base, body, timeout=60):
+    """PlanWalk of the engine at `base`, as the line tools read a walk (kante_client.flat_walk()); an error is an
+    answer too: {'error': …}."""
+    try:
+        return flat_walk(Engine(base).ask('PlanWalk', body, timeout))
+    except Exception as ex:  # noqa: BLE001
+        return {'error': str(ex)}
 
 
 def ask(base, w):
-    try:
-        return post(base, '/api/walk', {'from': {'lat': w['from'][0], 'lon': w['from'][1]}, 'to': {'lat': w['to'][0], 'lon': w['to'][1]}, 'options': PROFILES[w['profile']]})
-    except Exception as ex:
-        return {'error': str(ex)}
+    return post(base, {'from': {'pos': {'lat': w['from'][0], 'lon': w['from'][1]}}, 'to': {'pos': {'lat': w['to'][0], 'lon': w['to'][1]}}, 'options': PROFILES[w['profile']]})
 
 
 def world(lon, lat, z):

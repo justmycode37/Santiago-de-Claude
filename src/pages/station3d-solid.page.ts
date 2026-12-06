@@ -1,5 +1,6 @@
 import { load } from '../lazy.ts';
-import { KANTE } from '../engine.ts';
+import { KANTE, type KanteAsk } from '../engine.ts';
+import { Stairs, coord, type PlaceRefSchema } from '../kante-api.ts';
 import { routed } from '../engine-walk.ts';
 import { StationRoute, type StationRouteEndpoint, type StationRoutePrefs } from '../station-route.ts';
 import { stationJourneyRoute } from '../station-journey-route.ts';
@@ -91,10 +92,10 @@ try {
 const levels = view!.levels.slice().reverse();
 $('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${l.id > 0 ? '+' + l.id : l.id}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
 $('floors').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.dataset.l === 'all' ? view!.whole() : view!.floor(+b.dataset.l!); };
-function layoutPlace(endpoint: StationRouteEndpoint | null): KantePlaceRef | null {
+function layoutPlace(endpoint: StationRouteEndpoint | null): KanteAsk<typeof PlaceRefSchema> | null {
   const label = endpoint?.stop?.uic === model.uics[0] && platforms.find(p => p.text === endpoint.stop?.ref);
   const ll = endpoint?.ll || (label && StationRoute.toLngLat(model, [label.x, label.y]));
-  return ll ? { lon: ll[0], lat: ll[1], exact: true } : null;
+  return ll ? { pos: coord(ll), exact: true } : null;
 }
 async function selectJourney() {
   const request = ++selection;
@@ -110,7 +111,7 @@ async function selectJourney() {
   try {
     if (a && b) {
       const walk = routed(await KANTE.walk({ from: a, to: b, options: {
-        stairs: prefs.stepFree ? 'never' : prefs.fewerStairs ? 'avoid' : 'ok', wheelchair: !!prefs.wheelchair,
+        stairs: prefs.stepFree ? Stairs.NEVER : prefs.fewerStairs ? Stairs.AVOID : Stairs.OK, wheelchair: !!prefs.wheelchair,
         escalators: !prefs.noEscalators, walkSpeed: prefs.walkKmh && prefs.walkKmh / 3.6 } }));
       if (walk) route = stationJourneyRoute(model, { walks: [walk], boarding: true });
     }

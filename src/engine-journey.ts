@@ -2,8 +2,9 @@
 //
 // A Journey (below) is the engine's journey with `parts`: its walk legs as they are, and its
 // ride legs as rides. A ride is one leg, or more when you stay seated while the vehicle goes on as another trip;
-// its `stops` are the engine's calls, so the sheet, the map and live tracking read the engine's boarding points,
-// times and delays directly. Live data from /api/trip is written into those calls (applyTrip()).
+// its `stops` are the engine's calls, so the sheet, the map and live tracking read the engine's boarding points
+// and times directly (`arr` / `dep` expected, `aimedArr` / `aimedDep` as timetabled). Live data from GetTrip is
+// written into those calls (applyTrip()).
 //
 // Walking speed, step-free, extra change time, maximum walk and transport types go in as routing options:
 // the engine only offers changes that work with them. Nothing is retimed or filtered afterwards.
@@ -11,7 +12,12 @@
 // plans() gives every journey the engine offers for a trip (and walking all the way when that is near enough),
 // with the one to show first. It throws when the engine is off or cannot be reached, so the page can say so.
 import { routed, walkParts } from './engine-walk.ts';
-import { KANTE, type KanteTimeQuery } from './engine.ts';
+import { KANTE, type KanteAsk, type KanteTimeQuery } from './engine.ts';
+import {
+  AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, coord, ll, lls, pathOf,
+  type Journey as ApiJourney, type Leg, type Line, type PlaceRefSchema, type PlanRequestSchema, type PlanResponse,
+  type RideLeg, type StopCall, type Trip, type Walk,
+} from './kante-api.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
 import { makesRides, sameRides } from './shared-journey.ts';
@@ -21,10 +27,10 @@ import { bearingDeg } from './geo.ts';
 
 // ---------------------------------------------------------------- a journey
 
-/** A journey as the app keeps it: the engine's journey (POST /api/plan, kante/engine/crates/server/src/json.rs),
- *  with its legs laid out as the trip is shown (`parts`) and the times the app shows for it. KanteJourney.plans()
+/** A journey as the app keeps it: the engine's journey (Plan, kante/proto/kante/v1/engine.proto), with its legs
+ *  laid out as the trip is shown (`parts`) and the times the app shows for it. KanteJourney.plans()
  *  (src/engine-journey.ts) makes them. */
-export interface Journey extends KanteJourney {
+export interface Journey extends ApiJourney {
   /** The legs as the trip is shown, in order: rides (each one or more of the engine's ride legs) and the engine's
    *  walk legs. A change at the very same boarding point has no walk. */
   parts: JourneyPart[];
@@ -33,7 +39,33 @@ export interface Journey extends KanteJourney {
   /** When it arrives as timetabled, ms: the last ride's arrival plus the walk after it (a later live arrival is the steps'). */
   t1: number;
 }
-export type JourneyPart = JourneyRide | KanteWalkLeg;
+export type JourneyPart = JourneyRide | JourneyWalk;
+/** A walk of the journey: the engine's walk leg, marked as a walk among the rides. */
+export type JourneyWalk = Walk & { type: 'walk' };
+/** The routing options as the app sends them, from the traveller's settings (KanteJourney.options()): the engine's
+ *  PlanOptions with every one the settings decide set. */
+export interface RoutingOptions {
+  /** m/s */
+  walkSpeed: number;
+  stairs: Stairs;
+  escalators: boolean;
+  wheelchair: boolean;
+  hills: Hills;
+  flatterChanges: boolean;
+  transferMarginS: number;
+  maxWalkMin: number;
+  /** The modes to travel with; left out: all. */
+  modes?: Mode[];
+  maxTransfers?: number;
+}
+/** A plan request as the app sends it: always with the traveller's routing options. */
+export type PlanBody = KanteAsk<typeof PlanRequestSchema> & { options: RoutingOptions };
+/** A ride leg of a journey's legs, or null for a walk. */
+export const rideLeg = (l: Leg | null | undefined): RideLeg | null => (l && l.kind.case === 'ride' ? l.kind.value : null);
+/** A walk leg of a journey's legs, or null for a ride. */
+export const walkLeg = (l: Leg | null | undefined): Walk | null => (l && l.kind.case === 'walk' ? l.kind.value : null);
+/** The ride legs of a journey, in order. */
+export const rideLegs = (j: { legs: Leg[] }): RideLeg[] => j.legs.map(rideLeg).filter((l): l is RideLeg => !!l);
 /** A line as the badges, colours and modes read it (lineLabel(), lineColor(), modeOf()): category "IC", number "8". */
 export interface ShownLine {
   name: string; category: string; number: string; operator: string;
@@ -45,7 +77,7 @@ export interface ShownLine {
 export interface JourneyRide {
   type: 'ride';
   /** The engine's ride legs, in order. */
-  legs: KanteRideLeg[];
+  legs: RideLeg[];
   /** The first leg's line, as shown. */
   line: ShownLine;
   /** Where it goes (the first leg's headsign). */
@@ -53,19 +85,19 @@ export interface JourneyRide {
   /** The engine's calls at every stop it stops at, where you board and where you get off included (stops it skips
    *  today are left out). At a stop where the trip changes there is one, with the arrival of the trip before and
    *  the departure of the next. Live data (applyTrip()) is written into these objects, so they stay the same ones. */
-  stops: KanteStopCall[];
+  stops: StopCall[];
   /** stops[0] and the last of them: where you board and where you get off. */
-  from: KanteStopCall;
-  to: KanteStopCall;
+  from: StopCall;
+  to: StopCall;
   /** For each leg: its call's seq → the stop's place in `stops`. */
   seqIdx: Map<number, number>[];
   /** For each leg: what the engine said last about its trip (live-engine.ts). */
   live: RideTripLive[];
 }
-/** What the engine said last about one trip of a ride: GET /api/trip, asked every 30 s while the trip is on. */
+/** What the engine said last about one trip of a ride: GetTrip, asked every 30 s while the trip is on. */
 export interface RideTripLive {
   /** The last answer. */
-  trip?: KanteTrip;
+  trip?: Trip;
   /** When it came in (ms; 0 = not yet). */
   at: number;
   /** Polls in a row without an answer. */
@@ -90,7 +122,7 @@ export interface JourneyOptions {
   later: boolean;
   /** What more() asks on with: the request plans() sent, and the engine's pages before and after (null: none left);
    *  `want`: the shared connection plans() looked for, for more() to look for it on its pages too. */
-  request: { body: KantePlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
+  request: { body: PlanBody; earlier?: string | null; later?: string | null; want?: SharedRides };
 }
 // ---------------------------------------------------------------- where a ride stops
 
@@ -120,18 +152,19 @@ export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engin
 
 const K = KANTE;
 
-// ---- Settings → routing options (kante/engine/crates/server/src/json.rs, PlanOptions) ----
+// ---- Settings → routing options (PlanOptions, kante/proto/kante/v1/engine.proto) ----
 // The app's transport types (settings.ts) → the engine's modes
-const ENGINE_MODES: Record<TransportMode, KanteMode[]> = { train: ['rail', 'rack'], tram: ['tram', 'metro'], bus: ['bus', 'ondemand', 'other'], ship: ['boat'], cableway: ['cableway', 'funicular', 'lift'] };
+const ENGINE_MODES: Record<TransportMode, Mode[]> = { train: [Mode.RAIL, Mode.RACK], tram: [Mode.TRAM, Mode.METRO], bus: [Mode.BUS, Mode.ON_DEMAND, Mode.OTHER],
+  ship: [Mode.BOAT], cableway: [Mode.CABLEWAY, Mode.FUNICULAR, Mode.LIFT] };
 /** The traveller's settings as routing options. */
-function options() {
+function options(): RoutingOptions {
   const p = SETTINGS.prefs();
-  const o: KanteRoutingOptions = {
+  const o: RoutingOptions = {
     walkSpeed: Math.round((p.walkKmh / 3.6) * 1000) / 1000, // m/s
-    stairs: p.stepFree ? 'never' : p.fewerStairs ? 'avoid' : 'ok',
+    stairs: p.stepFree ? Stairs.NEVER : p.fewerStairs ? Stairs.AVOID : Stairs.OK,
     escalators: !p.noEscalators,
     wheelchair: !!p.wheelchair,
-    hills: p.avoidHills ? 'avoid' : p.ignoreHills ? 'ignore' : 'normal',
+    hills: p.avoidHills ? Hills.AVOID : p.ignoreHills ? Hills.IGNORE : Hills.NORMAL,
     flatterChanges: p.flatterChanges,
     transferMarginS: p.extraChangeMin * 60,
     maxWalkMin: p.maxWalkMin,
@@ -145,7 +178,8 @@ function options() {
 // The page tells a ride's mode from its category (modeOf) and builds its label from category + number
 // (lineLabel). The engine names the mode itself; its line name often repeats the category ("IC61", "S1").
 type AppMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-const APP_MODE: Partial<Record<KanteMode, AppMode>> = { rail: 'train', rack: 'train', tram: 'tram', metro: 'tram', boat: 'boat', funicular: 'cable', cableway: 'cable', lift: 'cable' };
+const APP_MODE: Partial<Record<Mode, AppMode>> = { [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram', [Mode.BOAT]: 'boat',
+  [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable' };
 const CATEGORY_MODE: [RegExp, AppMode][] = [
   [/^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJX|TER)$/, 'train'],
   [/^(T|TRAM|M)$/, 'tram'],
@@ -153,8 +187,9 @@ const CATEGORY_MODE: [RegExp, AppMode][] = [
   [/^(FUN|PB|GB|SL|LB|ASC)$/, 'cable'],
 ];
 const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
-function lineOf(line: KanteLine, to: string): ShownLine {
-  const mode = APP_MODE[line.mode] || 'bus';
+function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
+  line = line || {};
+  const mode = (line.mode != null && APP_MODE[line.mode]) || 'bus';
   const name = line.name || '';
   let category = (line.category || '').toUpperCase();
   let number = name.toUpperCase().startsWith(category) ? name.slice(category.length).trim() : name;
@@ -167,8 +202,8 @@ function lineOf(line: KanteLine, to: string): ShownLine {
 // ---- Rides ----
 // A trip's call written into a stop of the ride. At the stop where the trip changes, the stop keeps the arrival of
 // the trip before (arr false) or the departure of the next (dep false). The object stays the same one.
-const ARR = ['arr', 'arrDelayS'] as const, DEP = ['dep', 'depDelayS'] as const;
-function writeCall(stop: KanteStopCall, call: KanteStopCall, arr: boolean, dep: boolean) {
+const ARR = ['arr', 'aimedArr'] as const, DEP = ['dep', 'aimedDep'] as const;
+function writeCall(stop: StopCall, call: StopCall, arr: boolean, dep: boolean) {
   const old: Record<string, unknown> = { ...stop }, s = stop as unknown as Record<string, unknown>;
   for (const k of Object.keys(s)) delete s[k];
   Object.assign(s, call);
@@ -176,10 +211,10 @@ function writeCall(stop: KanteStopCall, call: KanteStopCall, arr: boolean, dep: 
   if (!arr) keep(ARR);
   if (!dep) keep(DEP);
 }
-function rideOf(legs: KanteRideLeg[]): JourneyRide {
-  const stops: KanteStopCall[] = [], seqIdx = legs.map(() => new Map<number, number>());
+function rideOf(legs: RideLeg[]): JourneyRide {
+  const stops: StopCall[] = [], seqIdx = legs.map(() => new Map<number, number>());
   legs.forEach((leg, n) => {
-    const list = [leg.from, ...leg.intermediate, leg.to];
+    const list = callsOf(leg);
     list.forEach((call, k) => {
       if (call.skipped && k > 0 && k < list.length - 1) return; // the vehicle does not stop there today
       if (n > 0 && k === 0) { // the stop where the trip changes: one stop, arriving on one trip, leaving on the next
@@ -196,42 +231,43 @@ function rideOf(legs: KanteRideLeg[]): JourneyRide {
   return { type: 'ride', legs, line: lineOf(first.line, first.headsign), headsign: first.headsign, stops, from: stops[0], to: stops[stops.length - 1],
     seqIdx, live: legs.map(() => ({ at: 0, fails: 0 })) };
 }
-/** Writes an answer of /api/trip for trip n of the ride (its leg) into the ride's stops. */
-function applyTrip(ride: JourneyRide, n: number, trip: KanteTrip) {
+/** A ride leg's calls, where you board to where you get off. */
+const callsOf = (leg: RideLeg): StopCall[] => [leg.from!, ...leg.intermediate, leg.to!];
+/** Writes an answer of GetTrip for trip n of the ride (its leg) into the ride's stops. */
+function applyTrip(ride: JourneyRide, n: number, trip: Trip) {
   const idx = ride.seqIdx[n], leg = ride.legs[n], last = ride.legs.length - 1;
   if (!idx || !leg) return;
   (trip.calls || []).forEach((c) => {
     const k = idx.get(c.seq);
     if (k == null) return;
-    writeCall(ride.stops[k], c, !(n > 0 && c.seq === leg.from.seq), !(n < last && c.seq === leg.to.seq));
+    writeCall(ride.stops[k], c, !(n > 0 && c.seq === leg.from!.seq), !(n < last && c.seq === leg.to!.seq));
   });
   keepOrder(ride);
 }
 // The ride's times one after the other: its trips are asked one by one, so where the vehicle goes on as another trip
 // one may have its new answer and the next not (yet). The vehicle leaves no stop before it has got there: a time
-// before the one before it is moved up to it.
+// before the one before it is moved up to it (the expected time; the timetable's stays as it is).
 function keepOrder(ride: JourneyRide) {
   let prev = -Infinity;
   ride.stops.forEach((s) => {
-    [ARR, DEP].forEach(([t, d]) => {
+    (['arr', 'dep'] as const).forEach((t) => {
       const at = s[t];
       if (at == null || s.skipped) return;
-      const live = at + (s[d] || 0);
-      if (live < prev) s[d] = prev - at;
-      else prev = live;
+      if (at < prev) s[t] = prev;
+      else prev = at;
     });
   });
 }
 
 // The way the ride's vehicle takes on the rails and roads, as the engine laid each trip onto them, and each stop's
-// vertex in it: from the trip's last answer of /api/trip where there is one (a platform changed since the plan moves
+// vertex in it: from the trip's last answer of GetTrip where there is one (a platform changed since the plan moves
 // the way onto the new track), else as planned (the legs' `path`). null when a leg has none (an engine without its
 // shapes): the line is then drawn through the stops, and routed by the street and rail routers (routing.ts).
 /** The way the ride's vehicle takes, from the engine, and each stop's vertex in it; null when not known. */
 function ridePath(ride: JourneyRide): { path: LngLat[]; idx: number[] } | null {
   const path: LngLat[] = [], idx: (number | null)[] = ride.stops.map(() => null);
   for (let n = 0; n < ride.legs.length; n++) {
-    const leg = ride.legs[n], calls = [leg.from, ...leg.intermediate, leg.to], way = legWay(ride, n, calls.length);
+    const leg = ride.legs[n], calls = callsOf(leg), way = legWay(ride, n, calls.length);
     if (!way) return null;
     // a trip the vehicle goes on as starts where the one before ended
     const skip = path.length && same(path[path.length - 1], way.path[0]) ? 1 : 0, base = path.length - skip;
@@ -247,48 +283,52 @@ function ridePath(ride: JourneyRide): { path: LngLat[]; idx: number[] } | null {
 // the leg's own
 function legWay(ride: JourneyRide, n: number, nCalls: number): { path: LngLat[]; at: number[] } | null {
   const leg = ride.legs[n], trip = ride.live[n] && ride.live[n].trip;
-  if (trip && trip.path && trip.pathAt && trip.pathAt.length === trip.calls.length) {
-    const ia = trip.calls.findIndex((c) => c.seq === leg.from.seq), ib = trip.calls.findIndex((c) => c.seq === leg.to.seq);
+  const tripWay = trip ? lls(trip.path) : [];
+  if (trip && tripWay.length > 1 && trip.pathAt.length === trip.calls.length) {
+    const ia = trip.calls.findIndex((c) => c.seq === leg.from!.seq), ib = trip.calls.findIndex((c) => c.seq === leg.to!.seq);
     if (ia >= 0 && ib - ia + 1 === nCalls && trip.pathAt[ib] > trip.pathAt[ia]) {
       const base = trip.pathAt[ia];
-      return { path: trip.path.slice(base, trip.pathAt[ib] + 1), at: trip.pathAt.slice(ia, ib + 1).map((x) => x - base) };
+      return { path: tripWay.slice(base, trip.pathAt[ib] + 1), at: trip.pathAt.slice(ia, ib + 1).map((x) => x - base) };
     }
   }
-  return leg.path && leg.pathAt && leg.path.length > 1 && leg.pathAt.length === nCalls ? { path: leg.path, at: leg.pathAt } : null;
+  const way = lls(leg.path);
+  return way.length > 1 && leg.pathAt.length === nCalls ? { path: way, at: leg.pathAt } : null;
 }
 const same = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
 
 /** Where stop k of a ride is boarded or left → { ll, edge, travel }: edge is null when the engine only knows the stop,
  *  not the boarding point; travel is the way the vehicle leaves, at the first stop. */
 function at(ride: JourneyRide, k: number): JourneyPlatformAt {
-  const q = ride.stops[k].quay;
-  const ll: LngLat = [q.lon, q.lat];
-  const exact = q.precision === 'edge' || (q.precision === 'edge-at-station' && !!q.label);
-  const edge = exact ? { ref: q.label || '', level: q.level == null ? null : q.level, ll, side: q.side ? q.side.text : '' } : null;
+  const q = ride.stops[k].quay!;
+  const pos = ll(q.pos);
+  const exact = q.precision === QuayPrecision.EDGE || (q.precision === QuayPrecision.EDGE_AT_STATION && !!q.label);
+  const edge = exact ? { ref: q.label || '', level: q.level == null ? null : q.level, ll: pos, side: q.side ? q.side.text : '' } : null;
   const b = k === 0 ? ride.legs[0].bearing : null;
-  return { ll, edge, travel: b == null ? null : b, quay: q.id };
+  return { ll: pos, edge, travel: b == null ? null : b, quay: q.id };
 }
 
 // ---- Journeys ----
 // A walk shorter than half a minute would round to "0 min" and drop out of the trip; one that has a way
 // to go still counts as a walk
 /** A walk's time as the trip shows it, seconds: at least half a minute when it has a way to go (10 m or more). */
-const shownSecs = (leg: Pick<KanteWalk, 'distanceM' | 'durationS'>) => (leg.distanceM >= 10 ? Math.max(30, leg.durationS) : leg.durationS);
-function journeyOf(j: KanteJourney): Journey {
-  const groups: (KanteRideLeg[] | KanteWalkLeg)[] = [];
-  let ride: KanteRideLeg[] | null = null;
-  j.legs.forEach((leg) => {
-    if (leg.type === 'ride') {
+const shownSecs = (leg: Pick<Walk, 'distanceM' | 'durationS'>) => (leg.distanceM >= 10 ? Math.max(30, leg.durationS) : leg.durationS);
+function journeyOf(j: ApiJourney): Journey {
+  const groups: (RideLeg[] | JourneyWalk)[] = [];
+  let ride: RideLeg[] | null = null;
+  j.legs.forEach((l) => {
+    const leg = rideLeg(l), walk = walkLeg(l);
+    if (leg) {
       if (leg.stayOnBoard && ride) { ride.push(leg); return; }
       ride = [leg];
       groups.push(ride);
       return;
     }
     ride = null;
+    if (!walk) return;
     // changing at the very same boarding point in no time: no walk (a lift between two platforms at one point has
     // its time and its directions: kept)
-    if (leg.kind === 'transfer' && !(leg.distanceM > 0) && !(leg.durationS > 0) && !(leg.steps && leg.steps.length)) return;
-    groups.push(leg);
+    if (walk.kind === WalkKind.TRANSFER && !(walk.distanceM > 0) && !(walk.durationS > 0) && !(walk.steps && walk.steps.length)) return;
+    groups.push({ ...walk, type: 'walk' });
   });
   const parts = groups.map((g): JourneyPart => (Array.isArray(g) ? rideOf(g) : g));
   // the arrival as timetabled (the pill marks a later live arrival): the last ride's, plus the seconds of the walk
@@ -296,31 +336,32 @@ function journeyOf(j: KanteJourney): Journey {
   let arrival = j.arr;
   const last = parts.map((p) => p.type === 'ride').lastIndexOf(true);
   if (last >= 0) {
-    arrival = (parts[last] as JourneyRide).to.arr!;
-    parts.slice(last + 1).forEach((p) => { arrival += shownSecs(p as KanteWalkLeg); });
+    const end = (parts[last] as JourneyRide).to;
+    arrival = end.aimedArr ?? end.arr!;
+    parts.slice(last + 1).forEach((p) => { arrival += shownSecs(p as JourneyWalk); });
     arrival = Math.round(arrival / 60) * 60;
   }
   return { ...j, parts, t0: j.dep * 1000, t1: arrival * 1000 };
 }
 
 // ---- Planning ----
-type PlanBody = KantePlanBody;
-interface Offers { list: KanteJourney[]; walk: KanteJourney | null }
+interface Offers { list: ApiJourney[]; walk: ApiJourney | null }
 // The engine's journeys worth showing, and walking all the way when the engine offers it (up to about
 // 3.5 km and 50 minutes) → { list, walk }. A journey whose change is missed with the current delays is left out
 // where another one works. One with a cancelled ride stays, marked as such in the list (the train you meant to take
 // is not simply gone from it), but is never the one shown first and never pushes another out (pick(), prune()).
-const cancelled = (j: KanteJourney) => j.legs.some((l) => l.type === 'ride' && !!l.cancelled);
-const missed = (j: KanteJourney) => (j.alerts || []).some((a) => a.kind === 'missed-connection');
-function offers(res: KantePlanResponse, body: PlanBody): Offers {
-  const sound = (j: KanteJourney) => !cancelled(j) && !missed(j);
+const cancelled = (j: ApiJourney) => j.legs.some((l) => !!rideLeg(l)?.cancelled);
+const missed = (j: ApiJourney) => (j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION);
+function offers(res: PlanResponse, body: PlanBody): Offers {
+  const sound = (j: ApiJourney) => !cancelled(j) && !missed(j);
   let list = (res.journeys || []).filter((j) => j.legs && j.legs.length && runsForward(j));
   if (list.some(sound)) list = list.filter((j) => cancelled(j) || !missed(j));
-  let walk = res.walkOnly && res.walkOnly.legs && res.walkOnly.legs.length === 1 ? res.walkOnly : null;
-  if (walk && body.arriveBy && body.time) {
+  const only = res.walkOnly && res.walkOnly.legs.length === 1 ? walkLeg(res.walkOnly.legs[0]) : null;
+  let walk = only ? res.walkOnly! : null;
+  if (walk && only && body.arriveBy && body.time) {
     // the engine starts this walk when its last journey leaves: move it to end at the chosen time
-    const dep = body.time - walk.durationS;
-    walk = { ...walk, dep, arr: body.time, legs: [{ ...walk.legs[0] as KanteWalkLeg, dep, arr: body.time }] };
+    const dep = body.time - walk.durationS, arr = body.time;
+    walk = { ...walk, dep, arr, legs: [{ ...walk.legs[0], kind: { case: 'walk', value: { ...only, dep, arr } } }] };
   }
   return { list, walk };
 }
@@ -330,18 +371,20 @@ function offers(res: KantePlanResponse, body: PlanBody): Offers {
 // not is not offered either. A change walk that ends after the next ride has left is no time travel: the engine
 // times it so on purpose, with a `missed-connection` alert. (The vehicle's arrival where you board and its departure
 // where you get off are not the traveller's; on board, the stop you are at may be the one you get off at.)
-function runsForward(j: KanteJourney) {
-  const live = (t: number | undefined, d: number | undefined) => (t == null ? null : t + (d || 0));
+function runsForward(j: ApiJourney) {
   let arrived = -Infinity; // when the last ride (or walk to a stop) ended
-  return j.dep <= j.arr && j.legs.every((l) => {
-    if (l.type !== 'ride') {
-      if (l.dep < arrived || l.arr < l.dep) return false;
-      if (l.kind !== 'transfer') arrived = Math.max(arrived, l.arr); // a change walk may end after the next ride left (missed)
+  return j.dep <= j.arr && j.legs.every((leg) => {
+    const l = rideLeg(leg), w = walkLeg(leg);
+    if (!l) {
+      if (!w) return true;
+      if (w.dep < arrived || w.arr < w.dep) return false;
+      if (w.kind !== WalkKind.TRANSFER) arrived = Math.max(arrived, w.arr); // a change walk may end after the next ride left (missed)
       return true;
     }
-    const times = [l.onboard ? null : live(l.from.dep, l.from.depDelayS),
-      ...l.intermediate.filter((c) => !c.skipped).flatMap((c) => [live(c.arr, c.arrDelayS), live(c.dep, c.depDelayS)]),
-      live(l.to.arr, l.to.arrDelayS)].filter((t): t is number => t != null);
+    // (the expected times)
+    const times = [l.onboard ? null : l.from?.dep,
+      ...l.intermediate.filter((c) => !c.skipped).flatMap((c) => [c.arr, c.dep]),
+      l.to?.arr].filter((t): t is number => t != null);
     if (times.some((t, i) => t < (i ? times[i - 1] : arrived))) return false;
     if (times.length) arrived = times[times.length - 1];
     return true;
@@ -351,10 +394,10 @@ function runsForward(j: KanteJourney) {
 // one that leaves last. One change less is worth three minutes. Walking all the way wins when it is no
 // slower and within the maximum walk (or the journey it beats has a walk beyond the maximum itself).
 function pick({ list, walk }: Offers, body: PlanBody) {
-  const cost = (j: KanteJourney) => (body.arriveBy ? -j.dep : j.arr) + j.transfers * 180;
+  const cost = (j: ApiJourney) => (body.arriveBy ? -j.dep : j.arr) + j.transfers * 180;
   // (a cancelled one only when there is nothing else)
   const fine = list.some((j) => !cancelled(j)) ? list.filter((j) => !cancelled(j)) : list;
-  const best = fine.reduce<KanteJourney | null>((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
+  const best = fine.reduce<ApiJourney | null>((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
   if (!walk || !best) return best || walk;
   if (cancelled(best)) return walk; // every ride cancelled: walking does run
   const noSlower = body.arriveBy ? walk.dep >= best.dep : walk.arr <= best.arr;
@@ -371,17 +414,17 @@ function prune(list: Journey[]) {
 }
 const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
 // The rides a journey makes: the same trips on the same service days between the same stops, in order ('' with none)
-export const ridesOf = (j: { legs: KanteLeg[] }) => j.legs.filter((l): l is KanteRideLeg => l.type === 'ride')
-  .map((l) => `${l.tripId}|${l.serviceDate}|${l.from.seq}|${l.to.seq}`).join(' ');
+export const ridesOf = (j: { legs: Leg[] }) => rideLegs(j)
+  .map((l) => `${l.tripId}|${l.serviceDate}|${l.from?.seq}|${l.to?.seq}`).join(' ');
 
 // fromLL: [lng, lat]; dest: a search result ({ lngLat, kanteId }); query: the time picker ({ mode: 'dep' | 'arr', date, time })
 // A station found by the engine's search goes as its id: the trip then ends at the station, not at a door near its middle
 function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
-  routing?: KanteRoutingOptions) {
+  routing?: RoutingOptions) {
   if (!fromLL || !dest || !dest.lngLat) return null;
-  const to: KantePlaceRef = { lat: dest.lngLat[1], lon: dest.lngLat[0] };
+  const to: KanteAsk<typeof PlaceRefSchema> = { pos: coord(dest.lngLat) };
   if (dest.kanteId && dest.kanteId.startsWith('st:')) to.id = dest.kanteId;
-  const body: PlanBody = { from: { lat: fromLL[1], lon: fromLL[0] }, to, options: routing || options() };
+  const body: PlanBody = { start: { case: 'from', value: { pos: coord(fromLL) } }, to, options: routing || options() };
   const { mode, date, time } = query || {};
   if (date || time) {
     // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
@@ -393,8 +436,8 @@ function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | nu
   }
   return body;
 }
-// The engine's answer for a request; null when it found no route (it says no with HTTP 400)
-async function ask(body: KantePlanRequest) {
+// The engine's answer for a request; null when it found no route (it says no: INVALID_ARGUMENT)
+async function ask(body: KanteAsk<typeof PlanRequestSchema>) {
   if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   try {
     return await K.plan(body);
@@ -413,7 +456,7 @@ export interface SharedRides { rides: string; core?: string }
 // want: a shared connection to look for (findShared()), with the routing settings to plan with (else the traveller's):
 // it is the one shown first when the engine offers it, as `shared`
 async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | null; kanteId?: string } | null | undefined, query?: KanteTimeQuery | null,
-  want?: SharedRides & { options?: KanteRoutingOptions }): Promise<JourneyOptions | null> {
+  want?: SharedRides & { options?: RoutingOptions }): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;
   const res = await ask(body);
@@ -421,7 +464,7 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   const o = offers(res, body);
   const first = pick(o, body);
   if (!first) return null;
-  const made = new Map<KanteJourney, Journey>(o.list.map((j) => [j, journeyOf(j)]));
+  const made = new Map<ApiJourney, Journey>(o.list.map((j) => [j, journeyOf(j)]));
   const walk = o.walk ? journeyOf(o.walk) : null;
   const shared = !want ? undefined : want.rides ? findShared([...made.values()], want, body) : walk;
   const best = shared || (first === o.walk ? walk! : made.get(first)!);
@@ -442,14 +485,14 @@ function findShared(all: Journey[], want: SharedRides, body: PlanBody) {
 }
 // The rides that make a journey what it is: a bus, tram or metro (or a call bus) to the first of the others or from the
 // last is only the way to it, and left out ('' when that leaves out nothing; all of them when all are such rides)
-const LOCAL = new Set<KanteMode>(['bus', 'tram', 'metro', 'ondemand']);
-function coreOf(j: { legs: KanteLeg[] }) {
-  const rides = j.legs.filter((l): l is KanteRideLeg => l.type === 'ride');
-  let a = 0, b = rides.length;
-  while (a < b && LOCAL.has(rides[a].line.mode)) a++;
-  while (b > a && LOCAL.has(rides[b - 1].line.mode)) b--;
-  if (a >= b || (a === 0 && b === rides.length)) return '';
-  return ridesOf({ legs: rides.slice(a, b) });
+const LOCAL = new Set<Mode>([Mode.BUS, Mode.TRAM, Mode.METRO, Mode.ON_DEMAND]);
+function coreOf(j: { legs: Leg[] }) {
+  const legs = j.legs.filter((l) => !!rideLeg(l)), mode = (l: Leg) => rideLeg(l)?.line?.mode ?? Mode.UNSPECIFIED;
+  let a = 0, b = legs.length;
+  while (a < b && LOCAL.has(mode(legs[a]))) a++;
+  while (b > a && LOCAL.has(mode(legs[b - 1]))) b--;
+  if (a >= b || (a === 0 && b === legs.length)) return '';
+  return ridesOf({ legs: legs.slice(a, b) });
 }
 /** Adds the earlier or later journeys for the same trip to plans()'s answer (`list`, `earlier`, `later`).
  *  → false when there was no page to ask for. Throws when the engine cannot be reached. */
@@ -487,25 +530,25 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
 // get you off where you have already been, or still go wrong (a cancelled ride, a missed change), is not offered. Its
 // first ride is then the trip's own calls and way from `fromSeq` (the stop you passed last) on, so the ride covers
 // where you are now and following it by GPS goes on at once; the trip's answer is its first live data.
-/** The journey to show from on board `trip` (an answer of /api/trip, taken at `tripAt`, ms) to `dest` (a search
+/** The journey to show from on board `trip` (an answer of GetTrip, taken at `tripAt`, ms) to `dest` (a search
  *  result), as plans() answers (that journey alone, no earlier or later ones); null when the engine finds none worth
  *  taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s). Throws a
  *  KanteError when the engine is off or down. */
-async function onboard(trip: KanteTrip, tripAt: number, fromSeq: number, nextSeq: number | null,
+async function onboard(trip: Trip, tripAt: number, fromSeq: number, nextSeq: number | null,
   dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000): Promise<JourneyOptions | null> {
   const base = request(dest.lngLat, dest);
   if (!base) return null;
   const calls = trip.calls || [], next = nextSeq == null ? null : calls.find((c) => c.seq === nextSeq);
-  const nextArr = next ? (next.arr != null ? next.arr + (next.arrDelayS || 0) : next.dep != null ? next.dep + (next.depDelayS || 0) : null) : null;
+  const nextArr = next ? next.arr ?? next.dep ?? null : null;
   const ahead = nextArr != null && nextArr >= nowS - 60;
   const body: PlanBody = { to: base.to, options: base.options,
-    onboard: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(ahead ? { nextSeq: nextSeq! } : {}) } };
+    start: { case: 'onboard', value: { tripId: trip.tripId, serviceDate: trip.serviceDate, ...(ahead ? { nextSeq: nextSeq! } : {}) } } };
   const res = await ask(body);
   if (!res) return null;
-  const sound = (j: KanteJourney) => {
-    const first = j.legs[0];
-    return !!first && first.type === 'ride' && first.tripId === trip.tripId && first.serviceDate === trip.serviceDate && first.to.seq > fromSeq
-      && !j.legs.some((l) => l.type === 'ride' && l.cancelled) && !(j.alerts || []).some((a) => a.kind === 'missed-connection' || a.kind === 'cancelled');
+  const sound = (j: ApiJourney) => {
+    const first = rideLeg(j.legs[0]);
+    return !!first && first.tripId === trip.tripId && first.serviceDate === trip.serviceDate && (first.to?.seq ?? -1) > fromSeq
+      && !cancelled(j) && !(j.alerts || []).some((a) => a.kind === AlertKind.MISSED_CONNECTION || a.kind === AlertKind.CANCELLED);
   };
   const first = pick({ list: offers(res, body).list.filter(sound), walk: null }, body);
   if (!first) return null;
@@ -520,25 +563,26 @@ async function onboard(trip: KanteTrip, tripAt: number, fromSeq: number, nextSeq
 // The journey with its first ride from the trip's stop `fromSeq` on (when that comes before where the engine starts
 // it): the trip's calls from there to where you get off (the stops it skips today too, as the engine's legs have them),
 // and its way, where the trip has one (else the ride is drawn through its stops and routed as any other: routing.ts)
-function fromStop(j: KanteJourney, trip: KanteTrip, fromSeq: number): KanteJourney {
-  const leg = j.legs[0];
-  if (!leg || leg.type !== 'ride' || fromSeq >= leg.from.seq) return j;
-  const calls = trip.calls || [], ia = calls.findIndex((c) => c.seq === fromSeq), iz = calls.findIndex((c) => c.seq === leg.to.seq);
+function fromStop(j: ApiJourney, trip: Trip, fromSeq: number): ApiJourney {
+  const leg = rideLeg(j.legs[0]);
+  if (!leg || !leg.from || !leg.to || fromSeq >= leg.from.seq) return j;
+  const calls = trip.calls || [], ia = calls.findIndex((c) => c.seq === fromSeq), iz = calls.findIndex((c) => c.seq === leg.to!.seq);
   if (ia < 0 || iz <= ia) return j;
   const own = calls.slice(ia, iz + 1);
-  const ride: KanteRideLeg = { ...leg, from: own[0], intermediate: own.slice(1, -1), to: own[own.length - 1],
-    geometry: own.map((c): LngLat => [c.quay.lon, c.quay.lat]) };
-  delete ride.path; delete ride.pathAt; delete ride.straightHops;
+  const ride: RideLeg = { ...leg, from: own[0], intermediate: own.slice(1, -1), to: own[own.length - 1],
+    geometry: '', path: '', pathAt: [], straightHops: [] };
+  const line = own.filter((c) => c.quay?.pos).map((c) => ll(c.quay!.pos));
+  ride.geometry = pathOf(line);
   // the way it leaves where the ride now starts
-  const [a, b] = ride.geometry;
+  const [a, b] = line;
   if (a && b) ride.bearing = Math.round(bearingDeg(a, b));
-  const at = trip.pathAt;
-  if (trip.path && at && at.length === calls.length && at[iz] > at[ia]) {
-    ride.path = trip.path.slice(at[ia], at[iz] + 1);
+  const at = trip.pathAt, way = lls(trip.path);
+  if (way.length && at.length === calls.length && at[iz] > at[ia]) {
+    ride.path = pathOf(way.slice(at[ia], at[iz] + 1));
     ride.pathAt = at.slice(ia, iz + 1).map((x) => x - at[ia]);
   }
-  const f = ride.from, dep = f.dep != null ? f.dep + (f.depDelayS || 0) : f.arr != null ? f.arr + (f.arrDelayS || 0) : j.dep;
-  return { ...j, dep: Math.min(dep, j.dep), durationS: j.arr - Math.min(dep, j.dep), legs: [ride, ...j.legs.slice(1)] };
+  const f = ride.from!, dep = f.dep ?? f.arr ?? j.dep;
+  return { ...j, dep: Math.min(dep, j.dep), durationS: j.arr - Math.min(dep, j.dep), legs: [{ ...j.legs[0], kind: { case: 'ride', value: ride } }, ...j.legs.slice(1)] };
 }
 
 // ---- Walks ----
@@ -546,9 +590,9 @@ function fromStop(j: KanteJourney, trip: KanteTrip, fromSeq: number): KanteJourn
 // engine has routed it (its ends perhaps only guessed); an approximate one stays a dashed straight line, with the
 // engine's metres and direction
 /** Gives a walk or change step the engine's walk: its time, and its path, directions and floor changes when it has one. */
-function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: KanteWalk) {
+function setWalk(st: JourneyWalkStep | JourneyChangeStep, leg: Walk) {
   st.walkS = leg.durationS; // to the second, for the time to spare at a change
-  st.kanteWalk = !leg.approximate && !!leg.geometry && leg.geometry.length > 1;
+  st.kanteWalk = !leg.approximate && lls(leg.geometry).length > 1;
   if (st.kanteWalk) Object.assign(st, walkParts(leg));
   else if (leg.approximate && st.lines.length === 1) {
     const r = routed(leg);
@@ -641,7 +685,8 @@ function requay(steps: JourneyStep[], changed: () => void) {
 // The walks of a journey that are longer than the maximum walk of Settings (to the first stop: 'access', from the
 // last: 'egress'). The engine offers such a journey beside those that keep to the maximum where it has half an hour
 // on them (arriving sooner, leaving later), or where there is none, and says so (its `long-walk` alerts).
-function longWalks(j: KanteJourney): Set<string> {
-  return new Set((j.alerts || []).filter((a) => a.kind === 'long-walk' && a.leg != null && j.legs[a.leg]).map((a) => (j.legs[a.leg!] as KanteWalkLeg).kind));
+function longWalks(j: ApiJourney): Set<WalkKind> {
+  return new Set((j.alerts || []).filter((a) => a.kind === AlertKind.LONG_WALK && a.leg != null).map((a) => walkLeg(j.legs[a.leg!])?.kind)
+    .filter((k): k is WalkKind => k != null));
 }
 export const KanteJourney = { line: lineOf, plans, coreOf, more, onboard, at, ridePath, walkSecs: shownSecs, setWalk, routed, applyTrip, requay, options, longWalks };

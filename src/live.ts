@@ -1,5 +1,5 @@
-// Live data from the Kante engine (kante/docs/LIVE-API.md): pure helpers for what /api/trip and /api/vehicles
-// answer: measured and forecast stop times, where a vehicle is and how sure that is. The rides of a journey know
+// Live data from the Kante engine (kante/docs/LIVE-API.md): pure helpers for what GetTrip and Vehicles (and the
+// live stream) answer: measured and forecast stop times, where a vehicle is and how sure that is. The rides of a journey know
 // their trips (src/engine-journey.ts) and the page polls them (src/app/live-engine.ts); the live vehicles on the
 // map are src/app/live-vehicles.ts. The client that talks to the engine is src/engine.ts.
 //
@@ -7,10 +7,15 @@
 
 // ---------------------------------------------------------------- KANTE_LIVE (src/live.ts): live data, pure helpers
 import { cumKm, distKm, pointAtKm } from './geo.ts';
+import { HOP_PRECISION, decodePath } from './polyline.ts';
 import { tunnelSpot, type TunnelSpot } from './tunnel-depth.ts';
+import {
+  Basis, LiveState, Mode, ObservedKind, PositionState, coord, ll, sameCoord,
+  type BBox, type Coord, type HopWay, type Line, type LiveInfo, type Motion, type Position, type StopCall, type Vehicle,
+} from './kante-api.ts';
 
 /** A position moved on to another moment (KANTE_LIVE.advance). */
-export interface KanteAdvancedPosition extends Omit<KantePosition, 'dep' | 'arr'> {
+export interface KanteAdvancedPosition extends Omit<Position, 'dep' | 'arr'> {
   dep?: number | null;
   arr?: number | null;
   /** Moved on from a stop only because its departure time has passed: that departure was not measured. */
@@ -20,7 +25,7 @@ export interface KanteAdvancedPosition extends Omit<KantePosition, 'dep' | 'arr'
 type KanteRideKm = { km: number; at: number; from?: undefined; to?: undefined } | { km: number; at?: undefined; from: number; to: number };
 /** What is known about how a position was worked out. */
 interface KanteLiveContext {
-  basis?: KanteBasis | null;
+  basis?: Basis | null;
   /** The stop it left, by name… */
   from?: string | null;
   /** …and the seconds since its measured departure from there. */
@@ -31,61 +36,62 @@ interface KanteLiveContext {
 /** The line of a vehicle as the journey object the app colours lines by. */
 export interface KanteJourneyLike { category: string; number: string; operator: string; name: string }
 /** A trip or a vehicle: anything that says how live it is. */
-type KanteLiveCarrier = { liveInfo?: KanteLiveInfo | null; live?: KanteLiveWord | boolean | null };
-/** What places a vehicle of /api/vehicles; `t`: the time of the response it came in. */
-export type KanteVehicleHop = Pick<KanteVehicle, 'from' | 'to' | 'dep' | 'arr'> & Partial<Pick<KanteVehicle, 'hopPath' | 'hopSpan' | 'hopStraight' | 'point' | 'nextSeq' | 'onward' | 'motion' | 'hopLen' | 'behind'>>
-  & { line?: Partial<KanteLine> }
+type KanteLiveCarrier = { liveInfo?: LiveInfo | null };
+/** What places a vehicle (a Vehicle of the API, or a hop the page drives it on to); `t`: the time of the answer it
+ *  came in. Standing at a stop: `from` and `to` are that stop. */
+export type KanteVehicleHop = Pick<Vehicle, 'dep' | 'arr'> & Partial<Pick<Vehicle, 'from' | 'to' | 'way' | 'point' | 'nextSeq' | 'onward' | 'behind'>>
+  & { line?: Partial<Line> }
   & { frac?: number | null; t?: number | null }
   /** Driven on onto its onward hop by the page (hopAt): it goes on after this hop, though the next one is not known yet. */
   & { goesOn?: boolean };
-/** A vehicle of /api/vehicles, as far as it tells whether it has left a stop; `info`: its liveInfoOf(), when already worked out. */
-type KanteVehicleSeen = Partial<Pick<KanteVehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: KanteLiveInfo | null };
+/** A vehicle, as far as it tells whether it has left a stop; `info`: its liveInfoOf(), when already worked out. */
+type KanteVehicleSeen = Partial<Pick<Vehicle, 'from' | 'to' | 'nextSeq'>> & KanteLiveCarrier & { info?: LiveInfo | null };
 /** late: the walk is longer than the time left; tight: under three minutes to spare. */
 export interface KanteRunOrWait { text: string; level: 'late' | 'tight' | 'ok' }
 
 const MAX_BBOX_KM = 120; // the engine refuses larger boxes (diagonal)
 
-// liveInfo from the new API, or the old API's "live" word
-function liveInfoOf(x: KanteLiveCarrier | null | undefined): KanteLiveInfo | null {
-  if (!x) return null;
-  if (x.liveInfo && typeof x.liveInfo === 'object') return x.liveInfo;
-  return typeof x.live === 'string' ? { state: x.live } : null;
+/** How sure a trip's or a vehicle's times are (its liveInfo), or null. */
+function liveInfoOf(x: KanteLiveCarrier | null | undefined): LiveInfo | null {
+  return (x && x.liveInfo) || null;
 }
 // Live times only count when they are live and recent
 /** Measured or forecast, and recent. */
-const isLive = (info: KanteLiveInfo | null | undefined) => !!info && (info.state === 'observed' || info.state === 'predicted');
+const isLive = (info: LiveInfo | null | undefined) => !!info && (info.state === LiveState.OBSERVED || info.state === LiveState.PREDICTED);
 
-/** A call's live times (unix s): the timetable plus the delay. */
-const liveArr = (c: KanteStopCall | null | undefined) => (c && c.arr != null ? c.arr + (c.arrDelayS || 0) : c && c.dep != null ? c.dep + (c.depDelayS || 0) : null);
-const liveDep = (c: KanteStopCall | null | undefined) => (c && c.dep != null ? c.dep + (c.depDelayS || 0) : liveArr(c));
+/** A call's expected times (unix s: live where there is live data, else the timetable's); the arrival falls back on
+ *  the departure and the other way round. */
+const liveArr = (c: StopCall | null | undefined) => (c ? c.arr ?? c.dep ?? null : null);
+const liveDep = (c: StopCall | null | undefined) => (c ? c.dep ?? c.arr ?? null : null);
 const clamp01 = (x: number | null | undefined) => (x == null || !(x > 0) ? 0 : x < 1 ? x : 1);
 
-/** Was the departure from stop `seq` measured (observedKind `dep` or `arr+dep`)? */
-const depMeasured = (info: KanteLiveInfo | null | undefined, seq: number | null | undefined) => !!info && seq != null && info.observedSeq === seq && /(^|\+)dep$/.test(info.observedKind || '');
+/** Was the departure from stop `seq` measured (observedKind DEP or ARR_AND_DEP)? */
+const depMeasured = (info: LiveInfo | null | undefined, seq: number | null | undefined) => !!info && seq != null && info.observedSeq === seq
+  && (info.observedKind === ObservedKind.DEP || info.observedKind === ObservedKind.ARR_AND_DEP);
 /** The next call after `seq` that the vehicle stops at. */
-const nextCall = (calls: KanteStopCall[] | null | undefined, seq: number) => (calls || []).filter((c) => c && c.seq > seq && !c.skipped).sort((x, y) => x.seq - y.seq)[0] || null;
+const nextCall = (calls: StopCall[] | null | undefined, seq: number) => (calls || []).filter((c) => c && c.seq > seq && !c.skipped).sort((x, y) => x.seq - y.seq)[0] || null;
 
 // ---- Where the vehicle is at tNow (unix s), from the engine's position at pos.t: from `frac`, going on at the
 //      pace of its `dep`→`arr`. A vehicle standing at a stop past its departure is moved on towards the next stop
 //      it serves, marked `stepped` (that departure was not measured). ----
 /** Where the vehicle is at tNow, going on from the engine's position. */
-function advance(pos: KantePosition | null | undefined, calls: KanteStopCall[] | null | undefined, tNow: number): KanteAdvancedPosition | null {
+function advance(pos: Position | null | undefined, calls: StopCall[] | null | undefined, tNow: number): KanteAdvancedPosition | null {
   if (!pos || pos.seq == null) return null;
   const span = (d: number | null | undefined, a: number | null | undefined) => (d != null && a != null && a > d ? a - d : null);
-  if (pos.state === 'between') {
+  if (pos.state === PositionState.BETWEEN) {
     const nx = pos.nextSeq != null ? pos.nextSeq : (nextCall(calls, pos.seq) || {}).seq;
     let d: number | null | undefined = pos.dep, a: number | null | undefined = pos.arr;
     if (d == null || a == null) { // an older engine: time it by the calls
-      const by = new Map<number | undefined, KanteStopCall>((calls || []).map((c) => [c.seq, c]));
+      const by = new Map<number | undefined, StopCall>((calls || []).map((c) => [c.seq, c]));
       d = liveDep(by.get(pos.seq)); a = liveArr(by.get(nx));
     }
     const g = span(d, a), t0 = pos.t != null ? pos.t : tNow;
     return { ...pos, nextSeq: nx, dep: d, arr: a, frac: clamp01((Number(pos.frac) || 0) + (g ? (tNow - t0) / g : 0)) };
   }
-  if (pos.state === 'at') {
+  if (pos.state === PositionState.AT) {
     const leave = pos.dep != null ? pos.dep : liveDep((calls || []).find((c) => c.seq === pos.seq));
     const nc = nextCall(calls, pos.seq), a = liveArr(nc), g = span(leave, a);
-    if (nc && g && tNow > leave!) return { ...pos, state: 'between', nextSeq: nc.seq, dep: leave, arr: a, frac: clamp01((tNow - leave!) / g), stepped: true };
+    if (nc && g && tNow > leave!) return { ...pos, state: PositionState.BETWEEN, nextSeq: nc.seq, dep: leave, arr: a, frac: clamp01((tNow - leave!) / g), stepped: true };
     return { ...pos };
   }
   return { ...pos };
@@ -94,46 +100,47 @@ function advance(pos: KantePosition | null | undefined, calls: KanteStopCall[] |
  *  stopIdx: each drawn stop's place in the ride. → { km, at } (index into the ride's stops) or { km, from, to }; null
  *  when it is not on this part of the trip. */
 function rideKm(p: KanteAdvancedPosition | null | undefined, seqIdx: Map<number, number> | null | undefined, kms: (number | null | undefined)[], stopIdx: number[]): KanteRideKm | null {
-  if (!p || !seqIdx || (p.state !== 'at' && p.state !== 'between')) return null;
+  if (!p || !seqIdx || (p.state !== PositionState.AT && p.state !== PositionState.BETWEEN)) return null;
   const place = (seq: number) => {
     const k = seqIdx.get(seq), m = k == null ? -1 : stopIdx.indexOf(k);
     return m < 0 || kms[m] == null ? null : { k, km: kms[m] } as { k: number; km: number };
   };
   const a = place(p.seq);
   if (!a) return null;
-  if (p.state === 'at') return { km: a.km, at: a.k };
+  if (p.state === PositionState.AT) return { km: a.km, at: a.k };
   const b = place(p.nextSeq != null ? p.nextSeq : p.seq + 1);
   if (!b || b.k <= a.k) return null;
   // speeding up away from the stop and braking into the next, as the engine has it (its `motion`)
   const t = p.dep != null && p.arr != null ? p.arr - p.dep : 0;
-  return { km: a.km + (b.km - a.km) * wayShare(p.motion, p.hopLen, t, p.frac), from: a.k, to: b.k };
+  return { km: a.km + (b.km - a.km) * wayShare(p.way?.motion, t, p.frac), from: a.k, to: b.k };
 }
 
 // ---- Saying honestly how a position was worked out. ctx: { basis, from, leftS (seconds since a measured
 //      departure from `from`), observedAt (stop with the last measured time) } → { text, dim } ----
 const ago = (s: number) => (s < 60 ? 'just now' : `${Math.round(s / 60)} min ago`);
 /** Says how a position was worked out. dim: it is not live. */
-function liveText(info: Pick<KanteLiveInfo, 'state' | 'inaccurate' | 'congestion'> | null | undefined, ctx?: KanteLiveContext | null, detailed = true) {
-  const c = ctx || {}, state = (info && info.state) || 'timetable';
+function liveText(info: Partial<Pick<LiveInfo, 'state' | 'inaccurate' | 'congestion'>> | null | undefined, ctx?: KanteLiveContext | null, detailed = true) {
+  const c = ctx || {}, state = (info && info.state) || LiveState.TIMETABLE;
+  const stale = state === LiveState.STALE, timetable = state === LiveState.TIMETABLE;
   if (!detailed) {
     const notes = [];
-    if (state === 'stale') notes.push('Live updates paused');
-    else if (c.basis === 'timetable' || state === 'timetable') notes.push('Timetable only');
+    if (stale) notes.push('Live updates paused');
+    else if (c.basis === Basis.TIMETABLE || timetable) notes.push('Timetable only');
     if (info?.inaccurate) notes.push('Times may vary');
     if (info?.congestion) notes.push('Traffic delays');
-    return { text: notes.join(' · '), dim: state === 'stale' || state === 'timetable' };
+    return { text: notes.join(' · '), dim: stale || timetable };
   }
   let text;
-  if (state === 'stale') text = 'Live data is out of date: estimated from older times';
-  else if (c.basis === 'timetable' || state === 'timetable') text = 'Timetable only, no live data';
-  else if (state === 'observed' || c.basis === 'observed-stop') {
+  if (stale) text = 'Live data is out of date: estimated from older times';
+  else if (c.basis === Basis.TIMETABLE || timetable) text = 'Timetable only, no live data';
+  else if (state === LiveState.OBSERVED || c.basis === Basis.OBSERVED_STOP) {
     text = c.leftS != null && c.from ? `Left ${c.from} ${ago(c.leftS)} (measured)`
       : c.observedAt ? `Estimated from a time measured at ${c.observedAt}` : 'Estimated from a measured time';
   } else text = 'Estimated from forecasts';
   const notes = [];
   if (info && info.inaccurate) notes.push('the operator says this forecast is unreliable');
   if (info && info.congestion) notes.push('in a traffic jam');
-  return { text: notes.length ? `${text} · ${notes.join(' · ')}` : text, dim: state === 'stale' || state === 'timetable' };
+  return { text: notes.length ? `${text} · ${notes.join(' · ')}` : text, dim: stale || timetable };
 }
 
 // ---- Run or wait: seconds until it leaves, seconds of walking left → { text, level } ----
@@ -148,30 +155,16 @@ function runOrWait(leftS: number, walkS: number): KanteRunOrWait {
 // ---- Vehicles on the map ----
 // The engine's line ({ name: "IR15", category: "IR", operator }) as the journey object the app colours lines by;
 // `to`: where the vehicle or trip goes (its headsign), which tells an operator's lines of one number apart
-function journeyLike(line: Partial<KanteLine> | null | undefined, to?: string | null) {
+function journeyLike(line: Partial<Line> | null | undefined, to?: string | null) {
   const l = line || {}, cat = String(l.category || ''), name = String(l.name || '');
   const num = cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
   return { category: cat, number: num || name, operator: l.operator || '', name, to: to || '' };
 }
-// ---- The way a vehicle takes between two stops (the engine's `hopPath`): Google's encoded polyline, decoded once ----
+// ---- The way a vehicle takes between two stops (the engine's HopWay `path`, src/polyline.ts), decoded once ----
 interface HopLine { pts: LngLat[]; cum: number[] }
 const hopLines = new Map<string, HopLine>();
-/** An encoded polyline (precision 5) → [lon, lat] points. */
-function decodePolyline(s: string): LngLat[] {
-  const out: LngLat[] = [];
-  let i = 0, lat = 0, lon = 0;
-  const next = () => {
-    let r = 0, sh = 0, b;
-    do { b = s.charCodeAt(i++) - 63; r |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20 && i < s.length);
-    return r & 1 ? ~(r >> 1) : r >> 1;
-  };
-  while (i < s.length) {
-    lat += next();
-    lon += next();
-    out.push([lon / 1e5, lat / 1e5]);
-  }
-  return out;
-}
+/** A hop's way (HopWay.path) → [lon, lat] points. */
+const decodePolyline = (s: string) => decodePath(s, HOP_PRECISION);
 // The map lays the ways of buses onto the roads it draws (setLineRefiner(): live-vehicles.ts with live-lines.ts, the
 // base map's roads); vehicles on rails keep the engine's way, which runs on the drawn rails already (within 0.3 m in
 // Bern, half of the time). A laid way keeps the engine's way's length as its measure (`cum`): the same share of it
@@ -213,7 +206,7 @@ function linesCame() {
   for (const [k, t] of railTunnelLines) if (!t) railTunnelLines.delete(k); else if (!t.complete) staleTunnels.add(k);
 }
 /** Laid onto the drawn roads: road vehicles. */
-const ROAD_MODES = new Set(['bus', 'ondemand']);
+const ROAD_MODES = new Set([Mode.BUS, Mode.ON_DEMAND]);
 // How long laying ways may take within one frame (layBudget()): past it, a way not laid yet is the engine's for this
 // frame (not kept); the page draws a road vehicle only once its ways are laid (isLaid()), so none is seen moving across
 let layUntil = Infinity;
@@ -246,22 +239,22 @@ function isLaid(v: KanteVehicleHop): boolean {
     const h = refinedLines.get(path);
     return !!h && (h.complete || !!h.drawn || (h.version || 0) >= linesVersion);
   };
-  return ok(v.hopPath) && ok(v.onward && v.onward.hopPath) && ok(v.behind && v.behind.hopPath);
+  return ok(v.way?.path) && ok(v.onward?.way?.path) && ok(v.behind?.path);
 }
 /** The point a share f (0…1) of the way along a line. */
 function alongLine(h: HopLine, f: number): LngLat {
   return pointAtKm(h.pts, h.cum, clamp01(f) * h.cum[h.cum.length - 1]);
 }
 
-// Where a vehicle of /api/vehicles is at tNow (unix s): from its `frac` at the response's time `t` (copied onto
-// it), going on at the pace of its dep→arr, along the way it takes on the rails and roads (`hopPath`; only the part
-// near the window asked about, `hopSpan`) where the engine knows it, else on the straight line between the stops.
-// Standing at a stop (from = to) it stays there: beside the boarding point, on its track or road (`point`).
-/** Where a vehicle of /api/vehicles is at tNow. */
+// Where a vehicle is at tNow (unix s): from its `frac` at the answer's time `t` (copied onto it), going on at the
+// pace of its dep→arr, along the way it takes on the rails and roads (its way's `path`; only the part near the window
+// asked about, `span`) where the engine knows it, else on the straight line between the stops. Standing at a stop
+// (from = to) it stays there: beside the boarding point, on its track or road (`point`).
+/** Where a vehicle is at tNow. */
 function vehicleAt(v: KanteVehicleHop, tNow: number): LngLat {
   return hopPointAt(v, hopFrac(v, tNow));
 }
-/** How far along its hop (0…1, by time) a vehicle of /api/vehicles is at tNow. */
+/** How far along its hop (0…1, by time) a vehicle is at tNow. */
 function hopFrac(v: KanteVehicleHop, tNow: number): number {
   const span = v.arr - v.dep;
   let f;
@@ -273,37 +266,41 @@ function hopFrac(v: KanteVehicleHop, tNow: number): number {
 // from the stop, running, braking into the next (the engine's `motion`, kante/engine/crates/server/src/motion.rs);
 // at an even pace without one
 /** The share of the way a vehicle has gone a share f of the time into its hop. */
-function wayShare(m: [number, number, number] | null | undefined, len: number | null | undefined, t: number, f: number): number {
+function wayShare(m: Motion | null | undefined, t: number, f: number): number {
   f = clamp01(f);
-  if (!m || !len || len <= 0 || t <= 0) return f;
-  const [accel, brake, v] = m, tau = f * t, t1 = v / accel, t3 = v / brake;
+  const len = m ? m.lenM : 0;
+  if (!m || !len || len <= 0 || t <= 0 || !(m.accel > 0) || !(m.brake > 0)) return f;
+  const { accel, brake, cruise: v } = m, tau = f * t, t1 = v / accel, t3 = v / brake;
   const d = tau < t1 ? 0.5 * accel * tau * tau : tau < t - t3 ? 0.5 * v * t1 + v * (tau - t1) : len - 0.5 * brake * (t - tau) ** 2;
   return clamp01(d / len);
 }
 /** The point a share f (of the time) along a vehicle's hop: on its way on the rails and roads where known. */
 function hopPointAt(v: KanteVehicleHop, f: number): LngLat {
-  return pointAtShare(v, wayShare(v.motion, v.hopLen, v.arr - v.dep, f));
+  return pointAtShare(v, wayShare(v.way?.motion, v.arr - v.dep, f));
 }
+/** Where a way's part sent starts and ends in the whole way (shares of its length); all of it: [0, 1]. */
+const spanOf = (w: HopWay | null | undefined): [number, number] => (w && w.span ? [w.span.start, w.span.end] : [0, 1]);
 /** The point a share f of the way (of its length) along a vehicle's hop. */
 function pointAtShare(v: KanteVehicleHop, f: number): LngLat {
   f = clamp01(f);
-  const h = v.hopPath ? hopLine(v.hopPath, onRoad(v)) : null;
+  const h = v.way?.path ? hopLine(v.way.path, onRoad(v)) : null;
   if (h) {
     // the same share of the way's length as of the time; on the part sent, where it starts and ends in the whole way
     // (a vehicle that has run off the part sent stays at its end, outside the window, until the next answer)
-    const [a, b] = v.hopSpan || [0, 1];
+    const [a, b] = spanOf(v.way);
     return alongLine(h, b > a ? (f - a) / (b - a) : 0);
   }
-  if (v.point && v.from[0] === v.to[0] && v.from[1] === v.to[1]) return v.point;
-  return [v.from[0] + (v.to[0] - v.from[0]) * f, v.from[1] + (v.to[1] - v.from[1]) * f];
+  if (v.point && standingAt(v)) return ll(v.point);
+  const p = ll(v.from), q = ll(v.to);
+  return [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f];
 }
 // ---- The vehicle's body: the stretch of its way it covers, `len` metres long, centred where it is (the middle is estimated at
 //      the boarding point unless its position within the body is known). Ahead it runs on along its next hop; behind, along the hop it came along
 //      (`prev`). Where that is not known: a vehicle on rails carries on straight back (a platform is straight), one on
 //      the road is moved forward onto its own way, so it never sticks out across what is beside the road. ----
-const RAIL_MODES = new Set(['rail', 'tram', 'metro', 'funicular', 'rack']);
-const railish = (v: KanteVehicleHop) => !!v.line && RAIL_MODES.has(String(v.line.mode));
-const onRoad = (v: KanteVehicleHop) => !!v.line && ROAD_MODES.has(String(v.line.mode));
+const RAIL_MODES = new Set([Mode.RAIL, Mode.TRAM, Mode.METRO, Mode.FUNICULAR, Mode.RACK]);
+const railish = (v: KanteVehicleHop) => !!v.line && v.line.mode != null && RAIL_MODES.has(v.line.mode);
+const onRoad = (v: KanteVehicleHop) => !!v.line && v.line.mode != null && ROAD_MODES.has(v.line.mode);
 const lineEnd = (line: HopLine) => line.cum[line.cum.length - 1];
 /** The point km along line h (beyond its ends: straight on). */
 function pointOn(h: HopLine, km: number): LngLat {
@@ -371,16 +368,16 @@ export function tramStopMark(marks: PlatformData['tramMarks'], ll: LngLat, line:
 let stopMark: TramMark | null = null;
 function setTramMarks(find: TramMark | null) { stopMark = find; }
 function cabMark(v: KanteVehicleHop, quay: LngLat) {
-  const mark = v.line?.mode === 'tram' && stopMark ? stopMark(quay, v.line.name || '') : null;
+  const mark = v.line?.mode === Mode.TRAM && stopMark ? stopMark(quay, v.line.name || '') : null;
   return mark && distKm(mark, quay) <= .005 ? mark : null;
 }
 function stopInset(v: KanteVehicleHop, f: number, lenM: number) {
-  if (!lenM || !stopMark || v.line?.mode !== 'tram') return 0;
-  if (standingAt(v)) return cabMark(v, v.to) ? lenM / 2 : 0;
+  if (!lenM || !stopMark || v.line?.mode !== Mode.TRAM) return 0;
+  if (standingAt(v)) return cabMark(v, ll(v.to)) ? lenM / 2 : 0;
   const length = wayLenM(v), d0 = f * length, d1 = (1 - f) * length;
   const weight = (d: number) => (1 + Math.cos(Math.PI * d / 100)) / 2;
-  const from = d0 < 100 && cabMark(v, v.from) ? weight(d0) : 0;
-  const to = d1 < 100 && cabMark(v, v.to) ? weight(d1) : 0;
+  const from = d0 < 100 && cabMark(v, ll(v.from)) ? weight(d0) : 0;
+  const to = d1 < 100 && cabMark(v, ll(v.to)) ? weight(d1) : 0;
   return lenM / 2 * Math.min(1, from + to);
 }
 // Where a vehicle's body is: its middle `c` km along line h (path `hs`), with the lines before and after it (paths
@@ -404,12 +401,12 @@ function joinMarks(h: HopLine | null, from?: LngLat | null, to?: LngLat | null) 
 function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehicleHop | null, backM = 0): BodyPlace | null {
   backM += stopInset(v, f, lenM);
   const half = lenM / 2000, o = v.onward, rail = railish(v), road = onRoad(v);
-  const ns = o && o.hopPath && (!o.hopSpan || o.hopSpan[0] <= 0) ? o.hopPath : '';
-  const start = cabMark(v, v.from), end = cabMark(v, v.to);
+  const ns = o && o.way?.path && spanOf(o.way)[0] <= 0 ? o.way.path : '';
+  const start = cabMark(v, ll(v.from)), end = cabMark(v, ll(v.to));
   const next = ns ? joinMarks(hopLine(ns, road), end) : null;
   // the hop it came along: as shown, else as the answer says (`behind`)
-  const pb = prev && prev.hopPath ? prev : v.behind ? { ...v.behind, line: v.line } : null;
-  const bs = pb && pb.hopPath && (!pb.hopSpan || pb.hopSpan[1] >= 1) ? pb.hopPath : '';
+  const pb = prev && prev.way?.path ? prev.way : v.behind || null;
+  const bs = pb && pb.path && spanOf(pb)[1] >= 1 ? pb.path : '';
   const behind = bs ? joinMarks(hopLine(bs, road), null, start) : null;
   // where its middle is on line h at km; on the road with nothing known behind: not past the line's start; nothing
   // known ahead: not past its end (a bus never sticks out straight beyond its way, across what is beside the road). Eased
@@ -429,14 +426,14 @@ function bodyPlace(v: KanteVehicleHop, f: number, lenM: number, prev?: KanteVehi
     if (!rail) { const e = Math.max(half, lineEnd(behind) - half); c = e - ease(e - c, half); }
     return { h: behind, hs: bs, c, half, next: null, ns: '', behind: null, bs: '' };
   }
-  const h = v.hopPath ? joinMarks(hopLine(v.hopPath, road),
-    !v.hopSpan || v.hopSpan[0] === 0 ? start : null, !v.hopSpan || v.hopSpan[1] === 1 ? end : null) : null;
+  const [a, b] = spanOf(v.way);
+  const h = v.way?.path ? joinMarks(hopLine(v.way.path, road), a === 0 ? start : null, b === 1 ? end : null) : null;
   if (!h) return null;
   (h as LaidLine).drawn = true;
-  const [a, b] = v.hopSpan || [0, 1], total = lineEnd(h);
+  const total = lineEnd(h);
   const km = (b > a ? (clamp01(f) - a) / (b - a) : 0) * total;
   // on the hop's last part sent, the onward hop goes on from where it ends
-  return place(h, v.hopPath!, km, b >= 1 ? next : null, b >= 1 ? ns : '');
+  return place(h, v.way!.path!, km, b >= 1 ? next : null, b >= 1 ? ns : '');
 }
 
 // ---- Tunnels: where a vehicle's way runs in a tunnel, per point of it (a road vehicle's: as laid onto the drawn
@@ -518,7 +515,7 @@ function glide(shown: number | null | undefined, target: number, rate: number, d
   return shown + v * Math.min(dt, 1);
 }
 
-/** What is shown of a vehicle of /api/vehicles: the answer (`rec`) whose hop it is shown on, how far along it (`f`, a
+/** What is shown of a vehicle: the answer (`rec`) whose hop it is shown on, how far along it (`f`, a
  *  share of the way's length) and where that is (`ll`), as of `at` (ms, the page's monotonic clock: performance.now()). */
 export interface KanteShownVehicle<V extends KanteVehicleHop = KanteVehicleHop> {
   rec: V; f: number; at: number; ll: LngLat;
@@ -527,8 +524,7 @@ export interface KanteShownVehicle<V extends KanteVehicleHop = KanteVehicleHop> 
   /** The hop it was shown on before this one (it came along it): its body's tail is on it. */
   prev?: V | null;
 }
-const sameLL = (a: LngLat, b: LngLat) => a[0] === b[0] && a[1] === b[1];
-const standingAt = (v: KanteVehicleHop) => sameLL(v.from, v.to);
+const standingAt = (v: KanteVehicleHop) => sameCoord(v.from, v.to);
 // The hop a vehicle is on at tNow by its own times, when that is later than its answer: past the end of its hop it
 // stands at the stop it was heading for (where its way ends), and from the onward hop's departure it drives that one
 /** The hop vehicle v is on at tNow by its times (its `onward` hop taken once it is due). */
@@ -538,12 +534,11 @@ function hopAt<V extends KanteVehicleHop>(v: V, tNow: number): V {
   const stop = standing ? v.from : v.to;
   if (tNow < o.dep) {
     // (standing until it leaves on the onward hop: that is its departure)
-    return standing ? v : { ...v, from: stop, to: stop, dep: o.dep, point: v.hopPath ? hopPointAt(v, 1) : stop, frac: null, t: null, hopPath: undefined, hopSpan: undefined,
-      motion: undefined, hopLen: undefined, behind: v.hopPath ? { hopPath: v.hopPath, hopSpan: v.hopSpan } : undefined };
+    return standing ? v : { ...v, from: stop, to: stop, dep: o.dep, point: v.way?.path ? coord(hopPointAt(v, 1)) : stop, frac: null, t: null,
+      way: undefined, behind: v.way?.path ? v.way : undefined };
   }
-  return { ...v, from: stop, to: o.to, nextSeq: o.nextSeq, dep: o.dep, arr: o.arr, frac: null, t: null, hopPath: o.hopPath, hopSpan: o.hopSpan,
-    hopStraight: o.hopStraight, point: undefined, onward: undefined, motion: o.motion, hopLen: o.hopLen, goesOn: true,
-    behind: standing ? v.behind : v.hopPath ? { hopPath: v.hopPath, hopSpan: v.hopSpan } : undefined };
+  return { ...v, from: stop, to: o.to, nextSeq: o.nextSeq, dep: o.dep, arr: o.arr, frac: null, t: null, way: o.way,
+    point: undefined, onward: undefined, goesOn: true, behind: standing ? v.behind : v.way?.path ? v.way : undefined };
 }
 // How far along its trip a vehicle shown on hop `x` a share f along is: heading for stop n, n − ½ … n; standing at n, n
 const progress = (x: KanteVehicleHop, f: number) => (x.nextSeq != null ? x.nextSeq : 0) - (standingAt(x) ? 0 : 0.5 * (1 - f));
@@ -558,11 +553,11 @@ function showVehicle<V extends KanteVehicleHop>(s: KanteShownVehicle<V> | null |
   const dt = s ? Math.min(1, Math.max(0, (ms - s.at) / 1000)) : 0, v = hopAt(answer, tNow);
   // shares of the way's length (so a newer answer with other times or motion for the same hop moves nothing by itself),
   // and how fast that share grows (a second on)
-  const share = (x: V, t: number) => wayShare(x.motion, x.hopLen, x.arr - x.dep, hopFrac(x, t));
+  const share = (x: V, t: number) => wayShare(x.way?.motion, x.arr - x.dep, hopFrac(x, t));
   const rate = (x: V) => Math.max(0, share(x, tNow + 1) - share(x, tNow));
   // on average (a hop given no time, as measured times can leave one: as if driven at 25 m/s, not leapt)
   const pace = (x: V) => 1 / Math.max(x.arr - x.dep, wayLenM(x) / 25, 1);
-  const sameHop = (a: V, b: V) => a.nextSeq === b.nextSeq && sameLL(a.from, b.from) && sameLL(a.to, b.to);
+  const sameHop = (a: V, b: V) => a.nextSeq === b.nextSeq && sameCoord(a.from, b.from) && sameCoord(a.to, b.to);
   // what it follows: on hop `rec` towards share `goal` going on at `goalRate` (shares a second); `jumped`: put there
   let rec = v, goal = 0, goalRate = 0, from = s ? s.f : 0, speed = s && s.v ? s.v : 0, jumped = false;
   if (!s) jumped = true;
@@ -570,12 +565,12 @@ function showVehicle<V extends KanteVehicleHop>(s: KanteShownVehicle<V> | null |
     if (!standingAt(v)) { goal = share(v, tNow); goalRate = rate(v); }
     // the way as it was first sent while it still reaches well past the vehicle (another part sent for another box
     // is the same way, give or take a metre: none of that shows)
-    if (s.rec.hopPath && v.hopPath !== s.rec.hopPath && wayLeft(s.rec, s.f) > 0.4) rec = keepWay(v, s.rec);
-  } else if (!standingAt(s.rec) && s.f < 1 && (standingAt(v) ? s.rec.nextSeq === v.nextSeq : sameLL(s.rec.to, v.from))) {
+    if (s.rec.way?.path && v.way?.path !== s.rec.way.path && wayLeft(s.rec, s.f) > 0.4) rec = keepWay(v, s.rec);
+  } else if (!standingAt(s.rec) && s.f < 1 && (standingAt(v) ? s.rec.nextSeq === v.nextSeq : sameCoord(s.rec.to, v.from))) {
     rec = s.rec; goal = 1; goalRate = 0; // the answer has it at (or already past) the stop its hop leads to: into it first
-  } else if (!standingAt(v) && (standingAt(s.rec) || s.f >= 1) && sameLL(s.rec.to, v.from)) {
+  } else if (!standingAt(v) && (standingAt(s.rec) || s.f >= 1) && sameCoord(s.rec.to, v.from)) {
     from = 0; goal = share(v, tNow); goalRate = rate(v); // it has left the stop it is shown at: out of it
-  } else if (standingAt(v) && !standingAt(s.rec) && sameLL(s.rec.from, v.from)) {
+  } else if (standingAt(v) && !standingAt(s.rec) && sameCoord(s.rec.from, v.from)) {
     rec = s.rec; goal = s.f; // shown leaving a stop that a newer answer has it still standing at (a delay): it stops
   } else jumped = true;
   // never back along its way: an answer behind what is shown is waited for, the vehicle coming to a stand
@@ -605,23 +600,24 @@ function showVehicle<V extends KanteVehicleHop>(s: KanteShownVehicle<V> | null |
   }
   f = clamp01(f);
   // the hop it came along: kept while on the same hop, the one it was shown on when it went on from its end
-  const prev = !s ? null : s.rec === rec || sameHop(s.rec, rec) ? s.prev : sameLL(s.rec.to, rec.from) && !standingAt(s.rec) ? s.rec
-    : standingAt(s.rec) && sameLL(s.rec.from, rec.from) ? s.prev : null;
+  const prev = !s ? null : s.rec === rec || sameHop(s.rec, rec) ? s.prev : sameCoord(s.rec.to, rec.from) && !standingAt(s.rec) ? s.rec
+    : standingAt(s.rec) && sameCoord(s.rec.from, rec.from) ? s.prev : null;
   return { rec, f, at: ms, ll: standingAt(rec) ? standPoint(rec, prev) : pointAtShare(rec, f), prev, v: speed };
 }
-// Metres of a hop's whole way (its `hopLen`, else as sent and drawn, else as the crow flies)
+// Metres of a hop's whole way (its motion's `lenM`, else as sent and drawn, else as the crow flies)
 function wayLenM(v: KanteVehicleHop): number {
-  if (v.hopLen && v.hopLen > 0) return v.hopLen;
-  const h = v.hopPath ? hopLine(v.hopPath, onRoad(v)) : null;
-  if (h) { const [a, b] = v.hopSpan || [0, 1]; return (lineEnd(h) * 1000) / Math.max(1e-6, b - a); }
-  return Math.max(1, distKm(v.from, v.to) * 1000);
+  const len = v.way?.motion?.lenM;
+  if (len && len > 0) return len;
+  const h = v.way?.path ? hopLine(v.way.path, onRoad(v)) : null;
+  if (h) { const [a, b] = spanOf(v.way); return (lineEnd(h) * 1000) / Math.max(1e-6, b - a); }
+  return Math.max(1, distKm(ll(v.from), ll(v.to)) * 1000);
 }
 
-// km of its way sent (`hopPath`) left beyond share f (the way's whole length unknown: as if it were 1 km)
+// km of its way sent (its way's `path`) left beyond share f (the way's whole length unknown: as if it were 1 km)
 function wayLeft(v: KanteVehicleHop, f: number): number {
-  const h = v.hopPath ? hopLine(v.hopPath, onRoad(v)) : null;
+  const h = v.way?.path ? hopLine(v.way.path, onRoad(v)) : null;
   if (!h) return 0;
-  const [a, b] = v.hopSpan || [0, 1];
+  const [a, b] = spanOf(v.way);
   if (f < a) return 0;
   if (b >= 1) return Infinity;
   return b > a ? ((b - f) / (b - a)) * lineEnd(h) : 0;
@@ -631,7 +627,7 @@ const kept = new WeakMap<object, { was: object; v: KanteVehicleHop }>();
 function keepWay<V extends KanteVehicleHop>(v: V, was: V): V {
   const k = kept.get(v);
   if (k && k.was === was) return k.v as V;
-  const out = { ...v, hopPath: was.hopPath, hopSpan: was.hopSpan };
+  const out = { ...v, way: v.way && was.way ? { ...v.way, path: was.way.path, span: was.way.span } : was.way };
   kept.set(v, { was, v: out });
   return out;
 }
@@ -639,19 +635,19 @@ function keepWay<V extends KanteVehicleHop>(v: V, was: V): V {
 // the end of the way it came along, else its place beside the boarding point
 function standPoint(v: KanteVehicleHop, prev: KanteVehicleHop | null | undefined): LngLat {
   if (onRoad(v)) {
-    const o = v.onward, next = o && o.hopPath && (!o.hopSpan || o.hopSpan[0] <= 0) ? hopLine(o.hopPath, true) : null;
+    const o = v.onward, next = o && o.way?.path && spanOf(o.way)[0] <= 0 ? hopLine(o.way.path, true) : null;
     if (next) return next.pts[0];
-    const pb = prev && prev.hopPath ? prev : v.behind;
-    const behind = pb && pb.hopPath && (!pb.hopSpan || pb.hopSpan[1] >= 1) ? hopLine(pb.hopPath, true) : null;
+    const pb = prev && prev.way?.path ? prev.way : v.behind;
+    const behind = pb && pb.path && spanOf(pb)[1] >= 1 ? hopLine(pb.path, true) : null;
     if (behind) return behind.pts[behind.pts.length - 1];
   }
-  return v.point || v.from;
+  return ll(v.point || v.from);
 }
 
 // Under way (not standing at a stop) after a measured departure from the stop before `nextSeq`. With stops
 // skipped in between this can't be told from the vehicle alone, and nothing is claimed.
 /** Under way after a measured departure from the stop before. */
-const vehicleLeftMeasured = (v: KanteVehicleSeen | null | undefined) => !!v && !!v.from && !!v.to && (v.from[0] !== v.to[0] || v.from[1] !== v.to[1])
+const vehicleLeftMeasured = (v: KanteVehicleSeen | null | undefined) => !!v && !!v.from && !!v.to && !sameCoord(v.from, v.to)
   && v.nextSeq != null && depMeasured(v.info || liveInfoOf(v), v.nextSeq - 1);
 /** The box ([w, s, e, n]) grown by a share of its size on every side, kept within the engine's limit. */
 function padBbox(b: KanteBbox, share: number): KanteBbox {
@@ -667,12 +663,12 @@ function padBbox(b: KanteBbox, share: number): KanteBbox {
 const bboxContains = (o: KanteBbox | null | undefined, i: KanteBbox) => !!o && i[0] >= o[0] && i[1] >= o[1] && i[2] <= o[2] && i[3] <= o[3];
 /** Small enough for the engine. */
 const bboxOk = (b: KanteBbox) => distKm([b[0], b[1]], [b[2], b[3]]) <= MAX_BBOX_KM;
-/** "w,s,e,n" with 5 decimals. */
-const bboxParam = (b: KanteBbox) => b.map((x) => x.toFixed(5)).join(',');
+/** The box as the API takes it (a BBox of two corners). */
+const bboxOf = (b: KanteBbox): BBox => ({ $typeName: 'kante.v1.BBox', southWest: coord([b[0], b[1]]), northEast: coord([b[2], b[3]]) });
 
 export const KANTE_LIVE = {
-  /** The largest box the engine answers /api/vehicles for (its diagonal, km). */
+  /** The largest box the engine answers Vehicles for (its diagonal, km). */
   MAX_BBOX_KM, liveInfoOf, isLive, liveArr, liveDep, depMeasured, nextCall, advance, rideKm, liveText,
   /** Seconds until it leaves, seconds of walking left. */
-  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, bodyDepths, isLaid, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam,
+  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, bodyDepths, isLaid, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxOf,
 };

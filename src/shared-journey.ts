@@ -1,6 +1,11 @@
 import type { JourneyDest } from './app/state.ts';
 import type { JourneyQuery } from './app/time-picker.ts';
 import { swissParts } from './swiss-time.ts';
+import { TimeMode, coord as posOf, ll, type PlanOptionsSchema, type SharedJourney as SharedMessage, type SharedJourneySchema } from './kante-api.ts';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+
+/** The sender's routing options, as the engine's PlanOptions (a plain object; any of them may be missing). */
+export type SharedOptions = MessageInitShape<typeof PlanOptionsSchema>;
 
 export interface SharedJourney {
   from: JourneyDest;
@@ -13,14 +18,14 @@ export interface SharedJourney {
   description?: string;
   /** The sender's routing settings (walking speed, changes, stairs: KanteJourney.options()), when the engine keeps the
    *  journey: the rides are looked for with them when the receiver's own settings do not offer them */
-  options?: Record<string, unknown>;
+  options?: SharedOptions;
   /** The rides that make the connection what it is (KanteJourney.coreOf(): a bus, tram or metro to the first train or
    *  from the last left out), when that is not all of them: the receiver may get there by another bus. */
   core?: string;
 }
 
-// ---- Three kinds of link. The short one, '#s=' + an id, names a journey the Kante engine keeps whole (its
-//      /api/shares, kante/engine/crates/server/src/shares.rs); the engine's /s/<id> page leads to it, and that page
+// ---- Three kinds of link. The short one, '#s=' + an id, names a journey the Kante engine keeps whole (SaveShare and
+//      GetShare, kante/engine/crates/server/src/shares.rs); the engine's /s/<id> page leads to it, and that page
 //      is the link people pass on: https://kante.omniroute.app/s/Ab3dE6fG9h. Without the engine at share time the
 //      link is '#r=' (below), and the first links, '#journey=' + JSON, still open. ----
 export const shareId = (hash: string) => /^#s=([0-9A-Za-z]{10})$/.exec(hash)?.[1] || null;
@@ -32,11 +37,20 @@ export function shortShareUrl(page: string, app: string, engine: string, id: str
   url.hash = 's=' + id;
   return url.href;
 }
-/** What the engine keeps of a shared journey (it takes nothing else). */
-export const shareRecord = (s: SharedJourney) => ({ from: endpoint(s.from), to: endpoint(s.to), mode: s.mode, at: s.at, rides: s.rides,
-  description: s.description || '', options: s.options, core: s.core || undefined });
-/** A journey the engine gave back (`GET /api/shares/<id>`), checked like a link. */
-export const sharedFromRecord = (raw: unknown): SharedJourney | null => (raw && typeof raw === 'object' ? valid(raw as SharedJourney) : null);
+/** What the engine keeps of a shared journey (it takes nothing else): its SharedJourney message. */
+export function shareRecord(s: SharedJourney): MessageInitShape<typeof SharedJourneySchema> {
+  const end = (e: JourneyDest) => ({ title: e.title, subtitle: e.subtitle, kanteId: e.kanteId, pos: posOf(e.lngLat) });
+  return { from: end(s.from), to: end(s.to), mode: s.mode === 'arr' ? TimeMode.ARRIVE : TimeMode.DEPART, at: s.at, rides: s.rides,
+    description: s.description || '', options: s.options, core: s.core || undefined };
+}
+/** A journey the engine gave back (GetShare), checked like a link. */
+export function sharedFromRecord(m: SharedMessage | null | undefined): SharedJourney | null {
+  if (!m || !m.from || !m.to) return null;
+  const end = (e: NonNullable<SharedMessage['from']>): JourneyDest => ({ title: e.title, subtitle: e.subtitle, kanteId: e.kanteId, lngLat: ll(e.pos) });
+  const mode = m.mode === TimeMode.ARRIVE ? 'arr' : m.mode === TimeMode.DEPART ? 'dep' : null;
+  return valid({ from: end(m.from), to: end(m.to), mode: mode as SharedJourney['mode'], at: m.at, rides: m.rides,
+    description: m.description || undefined, options: m.options, core: m.core });
+}
 
 /** Whether a connection's rides (ridesOf()) are the shared ones: in full, or by their key from a '#r=' link. */
 export const sameRides = (rides: string, shared: string) => (shared.includes('|') ? rides === shared : ridesKey(rides) === shared);

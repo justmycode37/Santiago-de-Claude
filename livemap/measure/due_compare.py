@@ -1,4 +1,4 @@
-"""How good were the arrival times /api/due gave? Compares the archive of due_archive.py with the open "Ist-Daten"
+"""How good were the arrival times the engine's Due gave? Compares the archive of due_archive.py with the open "Ist-Daten"
 of the same days (the measured times, published the next day), archive/docs/ar-recognition-plan.md step 2.
 
 Each archived prediction (a run due at a station, asked at time t) is matched to the Ist-Daten row of the same
@@ -140,7 +140,7 @@ def main():
     n_pred = sum(len(v) for v in preds.values())
     real = {k: v for k, v in truth.items() if v[0] == "REAL"}
     est = {k: v for k, v in truth.items() if v[0] == "GESCHAETZT"}
-    print(f"# /api/due arrivals against Ist-Daten, {days[0]} … {days[-1]}\n")
+    print(f"# Due arrivals against Ist-Daten, {days[0]} … {days[-1]}\n")
     print(f"archived predictions of live runs: {n_pred:,} ({len(preds):,} runs at a station); runs found in Ist-Daten: "
           f"{len(truth):,} ({100 * len(truth) / max(1, len(preds)):.1f}%), of which measured (REAL) {len(real):,}, estimated {len(est):,}\n")
 

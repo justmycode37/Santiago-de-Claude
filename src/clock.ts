@@ -8,7 +8,7 @@
 //     answers carry the simulated time. It is kept for the tab (sessionStorage), so a reload goes on with it;
 //     ?clock=off, developer mode or the chip on the map (src/app/map-controls.ts) ends it.
 //   - The engine's clock. Every answer of the engine says when it was worked out: its Date header, and the `t` of
-//     those that carry one (/api/vehicles, /api/due, a trip's position), in whole seconds (src/engine.ts call() and
+//     those that carry one (Vehicles, Due, a trip's position), in whole seconds (src/engine.ts call() and
 //     the live stream note them). Each arrives a little after its second, so the engine's time is set by the answer
 //     that came soonest after its second (the least delay seen among the last ENGINE_SAMPLES), measured on the
 //     page's monotonic clock (performance.now()), and never goes back: engineNow(), smooth enough to move vehicles

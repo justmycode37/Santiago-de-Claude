@@ -1,7 +1,7 @@
 // Tests for the engine's guessed walk ends (approxStart / approxEnd on a walking leg, kante/engine json.rs): the same
 // legs without them and with them, through the page's own code (KanteJourney.setWalk() and routed() in
 // src/engine-journey.ts, stepFeatures() in src/app/journey-steps.ts, snapToTrip(), trackJourney() and placeUserDot()
-// in src/app/tracking.ts, refineWalks() in src/app/routing.ts, which asks the engine's /api/walk again). Without them
+// in src/app/tracking.ts, refineWalks() in src/app/routing.ts, which asks the engine's PlanWalk again). Without them
 // everything must come out as the page made it before it said and tracked guesses (test_walkguess_plain.json: this
 // test run with GOLDEN=1 at ade69857, the engine as the one walking router before #73 was merged in, with only
 // snapToTrip() exported; the snaps' `d` and `kmIn` re-recorded, up to 0.6 % apart, when src/geo.ts gave the page one
@@ -15,6 +15,8 @@
 import fs from 'node:fs';
 import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
 import { mock } from 'node:test';
+import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { CoverKind, WalkKind, WalkSchema, WalkStepKind, coord, ll, lls, pathOf, type Walk as ApiWalk, type WalkStepSchema } from '../src/kante-api.ts';
 import { isDeepStrictEqual } from 'node:util';
 
 let passed = 0, failed = 0;
@@ -26,7 +28,7 @@ const distKmFlat = (a: LngLat, b: LngLat) => Math.hypot((a[0] - b[0]) * 111.195 
 // ---- places: GPS puts you at P (a mocked module's values are fixed, so the walks below are laid out around it) ----
 const P: LngLat = [7.4405, 46.9485];
 /** A point e metres east and n metres north of b. */
-const off = (b: LngLat, e: number, n: number): LngLat => [b[0] + e / (111195 * Math.cos(b[1] * Math.PI / 180)), b[1] + n / 111195];
+const off = (b: LngLat, e: number, n: number): LngLat => [b[0] + e / (111195 * Math.cos(b[1] * Math.PI / 180)), b[1] + n / 111195].map((v) => Math.round(v * 1e7) / 1e7) as LngLat; // to the API's 10⁷ of a degree
 
 // ---- the page around the modules tested, stubbed (as in test_walkrefine.mts) ----
 const APP = new URL('../src/app/', import.meta.url);
@@ -38,9 +40,9 @@ const nothing = () => {};
 const marker = { remove: nothing, setLngLat: nothing };
 /** The destination pin: on the map (`_map`) where a test puts it (`at`). */
 const dest = { _map: null as object | null, at: P, getLngLat: () => ({ toArray: () => dest.at }), remove: nothing };
-/** What the stubs count and answer: the walks asked of the engine's /api/walk and its answer, the station model, where
+/** What the stubs count and answer: the walks asked of the engine's PlanWalk and its answer, the station model, where
  *  the blue dot was put. */
-const page = { asked: 0, answer: null as KanteWalk | null, plan: null as { key: string } | null, dot: null as LngLat | null };
+const page = { asked: 0, answer: null as ApiWalk | null, plan: null as { key: string } | null, dot: null as LngLat | null };
 fake('map.ts', { map: { flyTo: nothing } });
 fake('overlays.ts', { refreshOverlays: nothing });
 fake('location.ts', { fixAge: () => 0, fixTime: () => Date.now(), gpsOn: () => true, rawFix: () => null, takenFix: () => null, userAccuracy: 10, userLngLat: P, userMarker: { setLngLat: (ll: LngLat) => { page.dot = ll; } } });
@@ -65,7 +67,7 @@ fake('../toast.ts', { showToast: nothing });
 fake('../live.ts', { KANTE_LIVE: {} });
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
-// the engine's /api/walk answers page.answer, or never
+// the engine's PlanWalk answers page.answer, or never
 fake('../engine.ts', { KANTE: { available: () => true, uicOf: () => null, failure: () => 'down',
   walk: () => { page.asked++; return page.answer ? Promise.resolve(page.answer) : new Promise(nothing); } } });
 // a station model without a way through (its router finds none)
@@ -96,7 +98,7 @@ interface Track { i: number; kmIn: number; walkedKmIn?: number; km: number; d: n
 interface Conn { t0: number; t1: number; parts: { type: string; durationS: number; dep: number; arr: number }[]; walkM: number }
 const load = (file: string) => import(new URL(file, APP).href);
 type Walk = NonNullable<Step['walks']>[number];
-const J: { setWalk(st: Step, leg: KanteWalk): void; routed(leg: KanteWalk): Walk | null } = (await load('../engine-journey.ts')).KanteJourney;
+const J: { setWalk(st: Step, leg: ApiWalk): void; routed(leg: ApiWalk): Walk | null } = (await load('../engine-journey.ts')).KanteJourney;
 const steps: { stepFeatures(steps: Step[]): Feature[] } = await load('journey-steps.ts');
 const tracking: { snapToTrip(p: LngLat, ref: number, now: number): Track | null; trackJourney(): void } = await load('tracking.ts');
 const routing: { refineWalks(id: number): void } = await load('routing.ts');
@@ -108,22 +110,26 @@ const S: {
 
 // ---- the legs ----
 /** An engine's walk along `g`, with its directions: one step over all of it (or `dirs`), then the arrival. */
-const leg = (g: LngLat[], extra?: Partial<KanteWalk>, dirs?: KanteWalkStep[]): KanteWalk => ({
-  kind: 'egress', from: { name: 'Bern, Zytglogge', lat: g[0][1], lon: g[0][0] }, to: { name: 'Kornhausplatz', lat: g[g.length - 1][1], lon: g[g.length - 1][0] },
+/** What a scenario changes of the engine's walk. */
+type WalkX = { approxStart?: number; approxEnd?: number; durationS?: number; lifts?: number; levels?: number[]; covered?: { kind: CoverKind; from: number; to: number }[] };
+type StepInit = MessageInitShape<typeof WalkStepSchema>;
+const leg = (g: LngLat[], extra?: WalkX, dirs?: StepInit[]): ApiWalk => create(WalkSchema, {
+  kind: WalkKind.EGRESS, from: { name: 'Bern, Zytglogge', pos: coord(g[0]) }, to: { name: 'Kornhausplatz', pos: coord(g[g.length - 1]) },
   dep: 1795000000, arr: 1795000300, durationS: 300, distanceM: 230, stairsUp: 0, stairsDown: 0, lifts: 0, escalators: 0, stepFree: true,
-  geometry: g.map((c): LngLat => [c[0], c[1]]), levels: g.map(() => 0),
-  steps: [...(dirs || [{ kind: 'depart', text: 'Head east', distM: 100, durS: 80, from: 0, to: g.length - 1 }]),
-    { kind: 'arrive', text: 'Arrive at Kornhausplatz', distM: 0, durS: 0, from: g.length - 1, to: g.length - 1 }],
+  geometry: pathOf(g),
+  steps: [...(dirs || [{ kind: WalkStepKind.DEPART, text: 'Head east', distM: 100, durS: 80, from: 0, to: g.length - 1 }]),
+    { kind: WalkStepKind.ARRIVE, text: 'Arrive at Kornhausplatz', distM: 0, durS: 0, from: g.length - 1, to: g.length - 1 }],
   ...extra,
+  levels: (extra?.levels || g.map(() => 0)).map((level) => ({ level })),
 });
 // out of a building through no known door (0 → 1), along the paths (1 … 4), across a square (4 → 5); the engine's
 // first direction is of the paths ("Head north": its heading is the path's), from point 0 as the engine counts it
 const G: LngLat[] = [[7.4390, 46.9480], [7.4394, 46.9481], [7.4400, 46.9483], [7.4407, 46.9483], [7.4412, 46.9486], [7.4417, 46.9490]];
-const legG = (extra?: Partial<KanteWalk>) => leg(G, extra, [{ kind: 'depart', text: 'Head north, then 60 m along Kramgasse', distM: 60, durS: 50, from: 0, to: 2 },
-  { kind: 'walk', text: 'Turn left onto Kornhausplatz, then 110 m', distM: 110, durS: 90, from: 2, to: 5 }]);
+const legG = (extra?: WalkX) => leg(G, extra, [{ kind: WalkStepKind.DEPART, text: 'Head north, then 60 m along Kramgasse', distM: 60, durS: 50, from: 0, to: 2 },
+  { kind: WalkStepKind.WALK, text: 'Turn left onto Kornhausplatz, then 110 m', distM: 110, durS: 90, from: 2, to: 5 }]);
 /** A fresh page with one walk step for the engine's walk `l` (timed from `t0` for `secs`, when given). */
-function walkOf(l: KanteWalk, t0?: number, secs = 300): Step {
-  const st: Step = { type: 'walk', final: true, lines: [[l.geometry[0], l.geometry[l.geometry.length - 1]]], t0: t0 ?? null, t1: t0 != null ? t0 + secs * 1000 : null, min: 5, from: null };
+function walkOf(l: ApiWalk, t0?: number, secs = 300): Step {
+  const st: Step = { type: 'walk', final: true, lines: [[lls(l.geometry)[0], lls(l.geometry).at(-1)!]], t0: t0 ?? null, t1: t0 != null ? t0 + secs * 1000 : null, min: 5, from: null };
   J.setWalk(st, l);
   // walking all the way: the trip is this walk
   const conn = st.t0 != null ? { t0: st.t0, t1: st.t1!, parts: [{ type: 'walk', durationS: secs, dep: st.t0 / 1000, arr: st.t1! / 1000 }], walkM: l.distanceM } : null;
@@ -147,7 +153,7 @@ const walkOut = (st: Step) => ({ lines: st.lines, walk: (st.walks && st.walks[0]
 const NOW = Date.now();
 const scenarios = {
   /** The leg drawn, written out, snapped (from the start of the trip), and in a modelled station without a way through. */
-  async basic(x?: Partial<KanteWalk>) {
+  async basic(x?: WalkX) {
     const st = walkOf(legG(x));
     const features = steps.stepFeatures([st]);
     const snaps = [[7.4392, 46.94804], [7.4403, 46.94832], [7.4414, 46.94872], G[4]].map((p) => snap(p as LngLat));
@@ -158,7 +164,7 @@ const scenarios = {
   },
   /** Walking all the way, in 10 minutes; the walk routed again (as after a live platform change): the engine answers
    *  it anew, in 240 s; a fix beside the guessed start. */
-  async rerouted(x?: Partial<KanteWalk>) {
+  async rerouted(x?: WalkX) {
     const st = walkOf(legG(), NOW + 600000, 300);
     routing.refineWalks(1); // as planned: kept
     await settle();
@@ -169,7 +175,7 @@ const scenarios = {
   },
   /** 200 m out of a building eastwards, then 200 m north on paths; halfway by the timetable; two fixes 110 m along
    *  the first stretch. */
-  offRoute(x?: Partial<KanteWalk>) {
+  offRoute(x?: WalkX) {
     const a = off(P, -110, 0), b = off(a, 200, 0), c = off(b, 0, 200);
     walkOf(leg([a, b, c], x), NOW - 150000, 300);
     tracking.trackJourney();
@@ -179,7 +185,7 @@ const scenarios = {
   },
   /** 110 m to a mapped door, the last 40 m to it straight; the destination pin 76 m inside; a fix at the door, and
    *  one 30 m before it. */
-  door(x?: Partial<KanteWalk>) {
+  door(x?: WalkX) {
     walkOf(leg([off(P, -110, 0), off(P, -40, 0), P], x), NOW - 60000, 120);
     dest._map = {};
     dest.at = off(P, 0, 76);
@@ -188,26 +194,26 @@ const scenarios = {
     return { before, atDoor: tracked() };
   },
   /** Three points, guessed from both ends up to the middle one; a fix past the middle, 60 m from the end. */
-  meet(x?: Partial<KanteWalk>) {
+  meet(x?: WalkX) {
     const g = [P, off(P, 100, 0), off(P, 200, 0)];
     const st = walkOf(leg(g, x));
     return { ...walkOut(st), features: steps.stepFeatures([st]), snap: snap(off(P, 140, 0)) };
   },
   /** A point repeated where the guesses end and begin. */
-  repeated(x?: Partial<KanteWalk>) {
+  repeated(x?: WalkX) {
     const g = [P, off(P, 50, 0), off(P, 50, 0), off(P, 100, 0)];
     const st = walkOf(leg(g, x));
     return { ...walkOut(st), features: steps.stepFeatures([st]) };
   },
   /** Two points, guessed through the last; a fix past its end 60 m to the side, and one beside its end. */
-  two(x?: Partial<KanteWalk>) {
+  two(x?: WalkX) {
     const g = [P, off(P, 100, 0)];
     walkOf(leg(g, x));
     return { aside: snap(off(P, 110, 60)), atEnd: snap(off(P, 100, 10)) };
   },
   /** A walk in two parts (as on either side of a station model), 100 m east, then 200 m on; the second one's fields
    *  `x`; a fix 50 m into the second part. */
-  parts(x?: Partial<KanteWalk>) {
+  parts(x?: WalkX) {
     const a = off(P, -150, 0), b = off(P, -50, 0), c = [b, off(P, 50, 0), off(P, 150, 0)];
     const st = walkOf(leg([a, b]));
     const w = [J.routed(leg([a, b]))!, J.routed(leg(c, x))!];
@@ -217,8 +223,8 @@ const scenarios = {
   },
 };
 type Name = keyof typeof scenarios;
-const NO: Record<Name, Partial<KanteWalk>> = { basic: {}, rerouted: {}, offRoute: {}, door: {}, meet: {}, repeated: {}, two: {}, parts: {} };
-async function all(fields: Record<Name, Partial<KanteWalk>>) {
+const NO: Record<Name, WalkX> = { basic: {}, rerouted: {}, offRoute: {}, door: {}, meet: {}, repeated: {}, two: {}, parts: {} };
+async function all(fields: Record<Name, WalkX>) {
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(scenarios) as Name[]) out[k] = await scenarios[k](fields[k]);
   // (what is on a walk, `facts`, came later than the golden file, and is tested in test_journey_notes.mts)
@@ -325,12 +331,12 @@ console.log('8. a lift between two guesses: [A, B0, B2, C], B0 and B2 one place 
 {
   // 40 m out of a building to the lift (a guess), up it (mapped), 40 m on to a door (a guess); the engine's steps
   const B = off(P, 40, 0), g = [P, B, [B[0], B[1]] as LngLat, off(B, 0, 40)];
-  const lift = (x: Partial<KanteWalk>) => leg(g, { levels: [0, 0, 2, 2], lifts: 1, ...x }, [
-    { kind: 'depart', text: 'Head east', distM: 40, durS: 30, from: 0, to: 1 },
-    { kind: 'lift', text: 'Take the lift up to level 2', distM: 0, durS: 60, from: 1, to: 2, level: 0, toLevel: 2 },
-    { kind: 'walk', text: 'Head north', distM: 40, durS: 30, from: 2, to: 3, level: 2 }]);
+  const lift = (x: WalkX) => leg(g, { levels: [0, 0, 2, 2], lifts: 1, ...x }, [
+    { kind: WalkStepKind.DEPART, text: 'Head east', distM: 40, durS: 30, from: 0, to: 1 },
+    { kind: WalkStepKind.LIFT, text: 'Take the lift up to level 2', distM: 0, durS: 60, from: 1, to: 2, level: 0, toLevel: 2 },
+    { kind: WalkStepKind.WALK, text: 'Head north', distM: 40, durS: 30, from: 2, to: 3, level: 2 }]);
   const lvl = (list: Feature[]) => list.filter((f) => f.properties.kind === 'lvl').map((f) => f.geometry.coordinates);
-  const run = (x: Partial<KanteWalk>) => {
+  const run = (x: WalkX) => {
     const st = walkOf(lift(x));
     return { st: st as Step & { floors?: { at: LngLat; from: number; to: number }[] | null }, features: steps.stepFeatures([st]) };
   };
@@ -349,9 +355,9 @@ console.log('8. a lift between two guesses: [A, B0, B2, C], B0 and B2 one place 
 console.log('9. stairs, a mezzanine and an underpass, with a covered arcade at street level');
 {
   const g = Array.from({ length: 9 }, (_, i) => off(P, 10 * i, 0));
-  const stairs: KanteWalkStep = { kind: 'escalator-down', text: 'Down', from: 1, to: 3, level: 0, toLevel: -.5, distM: 20, durS: 20 };
-  const ramp: KanteWalkStep = { ...stairs, kind: 'ramp-up', text: 'Up', from: 5, to: 7, level: -.5, toLevel: 0 };
-  const st = walkOf(leg(g, { levels: [0, 0, 0, -.5, -.5, -.5, -.5, 0, 0], covered: [{ kind: 'arcade', from: 0, to: 1 }] }, [stairs, ramp]));
+  const stairs: StepInit = { kind: WalkStepKind.ESCALATOR_DOWN, text: 'Down', from: 1, to: 3, level: 0, toLevel: -.5, distM: 20, durS: 20 };
+  const ramp: StepInit = { ...stairs, kind: WalkStepKind.RAMP_UP, text: 'Up', from: 5, to: 7, level: -.5, toLevel: 0 };
+  const st = walkOf(leg(g, { levels: [0, 0, 0, -.5, -.5, -.5, -.5, 0, 0], covered: [{ kind: CoverKind.ARCADE, from: 0, to: 1 }] }, [stairs, ramp]));
   const fs = steps.stepFeatures([st]);
   const of = (k: string) => fs.filter(f => f.properties.kind === k);
   check(same(of('wcov').map(f => f.geometry.coordinates), [g.slice(0, 2)]), 'the arcade keeps its centre line');
@@ -360,7 +366,7 @@ console.log('9. stairs, a mezzanine and an underpass, with a covered arcade at s
   const bands = of('depth').map(f => f.properties.band!);
   check(bands.length > 2 && bands[0] < Math.max(...bands) && bands.at(-1)! < Math.max(...bands), 'shading deepens, then returns to the street');
   check(same(of('lvl').map(f => f.properties.img), ['lv|d|-0.5|escalator', 'lv|u|0|ramp']), 'the mapped connector and fractional floor on each chip');
-  const underpass = steps.stepFeatures([walkOf(leg(g, { covered: [{ kind: 'underpass', from: 1, to: 4 }] }))]);
+  const underpass = steps.stepFeatures([walkOf(leg(g, { covered: [{ kind: CoverKind.UNDERPASS, from: 1, to: 4 }] }))]);
   check(underpass.some(f => f.properties.under) && !underpass.some(f => f.properties.band), 'a mapped underpass of unknown depth has dashes without an invented floor');
 }
 

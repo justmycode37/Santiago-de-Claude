@@ -7,7 +7,9 @@ register (and from the main station), asked of two engines, each walk's line mea
 DATA is a data dir with raw/register/adr.csv.zip and the built graph and walkattr.bin (`compare metrics` reads them).
 Writes DIR/candidates.json: per walk its ends, profile and both engines' answers with their metrics.
 """
-import argparse, concurrent.futures as cf, csv, io, json, math, random, subprocess, sys, urllib.request, zipfile
+import argparse, concurrent.futures as cf, csv, io, json, math, os, random, subprocess, sys, zipfile
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from kante_client import Engine, flat_walk  # noqa: E402
 
 # (south, west, north, east), main station (lat, lon)
 CITIES = {
@@ -59,17 +61,17 @@ def dist(a, b):
     return math.hypot((a[0] - b[0]) * 111195, (a[1] - b[1]) * 111195 * k)
 
 
-def post(base, path, body, timeout=60):
-    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={'content-type': 'application/json'})
+def post(base, body, timeout=60):
+    """PlanWalk of the engine at `base`, as the line tools read a walk (kante_client.flat_walk()); an error is an
+    answer too: {'error': …}."""
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read())
-    except Exception as ex:  # an error is an answer too
+        return flat_walk(Engine(base).ask('PlanWalk', body, timeout))
+    except Exception as ex:  # noqa: BLE001
         return {'error': str(ex)}
 
 
 def walk_body(w, at=None):
-    b = {'from': {'lat': w['from'][0], 'lon': w['from'][1]}, 'to': {'lat': w['to'][0], 'lon': w['to'][1]}, 'options': PROFILES[w['profile']]}
+    b = {'from': {'pos': {'lat': w['from'][0], 'lon': w['from'][1]}}, 'to': {'pos': {'lat': w['to'][0], 'lon': w['to'][1]}}, 'options': PROFILES[w['profile']]}
     if at is not None:
         b['time'] = at
     return b
@@ -128,7 +130,7 @@ def main():
 
     def ask(i):
         w = walks[i]
-        return i, slim(post(args.a, '/api/walk', walk_body(w))), slim(post(args.b, '/api/walk', walk_body(w)))
+        return i, slim(post(args.a, walk_body(w))), slim(post(args.b, walk_body(w)))
 
     with cf.ThreadPoolExecutor(8) as ex:
         for i, a, b in ex.map(ask, range(len(walks))):

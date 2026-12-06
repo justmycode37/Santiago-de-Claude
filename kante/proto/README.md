@@ -10,11 +10,21 @@ The engine serves it over gRPC and gRPC-Web (for browsers) on its one port, besi
 | Language | Where | How it is made |
 |---|---|---|
 | Rust (the engine) | built with the engine, not checked in | `kante/engine/crates/server/build.rs`, at every `cargo build` (protox: no `protoc` needed) |
+| TypeScript (the app, the tools) | `src/gen/`, checked in | `npm run proto:ts`: protobuf-es through `buf generate` ([`buf.gen.yaml`](buf.gen.yaml)) |
+| Python (the scripts) | `kante/tools/pb/`, checked in | `npm run proto:py`: protoc 21 (grpcio-tools 1.51, through [uv](https://docs.astral.sh/uv/)), so that the code runs on Debian's python3-protobuf (3.21) as well as on newer ones |
+
+`npm run proto` makes both checked-in sets. Change the schema, run it, and commit what it changed: CI
+(`.github/workflows/engine.yml`) fails when the checked-in code is not what the schema makes.
+
+The app calls the engine through `src/engine.ts` (Connect, gRPC-Web, binary), with the types re-exported and the
+app's helpers in `src/kante-api.ts`. The Python scripts call it through
+[`kante/tools/kante_client.py`](../tools/kante_client.py) (gRPC-Web over the standard library; the messages, or a
+dict view for scripts that keep answers as JSON).
 
 ## Checks
 
 ```sh
-npx -y @bufbuild/buf@1.76.0 lint kante/proto       # the schema's style (buf.yaml)
+npx buf lint kante/proto       # the schema's style (buf.yaml)
 ```
 
 To try a call by hand against a running engine:

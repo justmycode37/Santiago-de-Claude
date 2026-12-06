@@ -9,6 +9,11 @@
 //
 //   node --experimental-test-module-mocks tools/test_walktrack.mts
 import { mock } from 'node:test';
+import { create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
+import {
+  DoorKind, LegSchema, LiveState, Mode, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, WalkKind, WalkSchema, WalkStepKind, coord, pathOf,
+  type Coord, type Journey, type JourneySchema, type Leg, type Quay, type Walk, type WalkPoint, type WalkPointSchema,
+} from '../src/kante-api.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -56,7 +61,7 @@ fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: '', level: null }), liveInfoOf: () => ({}), advance: () => null, rideKm: () => null } });
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [], journey: () => ({}) } });
-let planned: object | null = null;
+let planned: object | null = null; // the engine's PlanResponse
 fake('../engine.ts', { KANTE: { available: () => true, uicOf: () => null, failure: () => 'down', plan: async () => planned, walk: () => new Promise(nothing) } });
 fake('../station3d.ts', { Station3D: { loadData: () => Promise.resolve({}), preload: nothing, setUser: nothing }, indoor: { nav: null },
   stationRouter: () => ({ route: () => null, toLngLat: nothing }) });
@@ -71,7 +76,8 @@ interface Feature { geometry: { type: string; coordinates: LngLat[] }; propertie
 interface Track { i: number; kmIn: number; km: number; d: number; off: boolean; arrived?: boolean }
 const load = (file: string) => import(new URL(file, APP).href);
 const J: { plans(fromLL: LngLat, dest: { lngLat: LngLat }): Promise<{ best: { t0: number; t1: number } } | null> } = (await load('../engine-journey.ts')).KanteJourney;
-const JS: { buildSteps(conn: object, destTitle: string): { type: string }[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string } } = await load('journey-steps.ts');
+const JS: { buildSteps(conn: object, destTitle: string): { type: string }[]; stepFeatures(steps: object[]): Feature[]; spareOf(st: object): { s: number; text: string };
+  hasForecast(c: object, which: 'arr' | 'dep'): boolean; lateMin(c: object, which: 'arr' | 'dep'): number } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void; userMarker: { at: LngLat | null } } = await load('location.ts');
 const TR: { trackJourney(): void; progressTime(): { t: number; gps: boolean } } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
@@ -86,31 +92,39 @@ Date.now = () => clock;
 
 // ---- the journey: planned by the engine, laid out as the app lays it out ----
 let NOW = clock / 1000; // when the access walk starts: an hour on for each journey shown (GPS fixes come in in order)
-const quay = (id: string, ll: LngLat, name: string): KanteQuay => ({ id, sloid: id, stationId: `st:${id}`, stationName: name, label: '', noun: 'stop',
-  lat: ll[1], lon: ll[0], precision: 'station', level: 0, modes: ['bus'] });
-const step = (kind: KanteWalkStep['kind'], from: number, to: number, text: string): KanteWalkStep => ({ kind, text, distM: 50, durS: 40, from, to });
-const walkLeg = (kind: KanteWalk['kind'], g: LngLat[], from: KanteWalkPoint, to: KanteWalkPoint, dep: number, durationS: number, more: Partial<KanteWalk>): KanteWalkLeg => ({
-  type: 'walk', kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(R.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
-  escalators: 0, stepFree: true, approximate: false, geometry: g, levels: g.map(() => 0), steps: [step('depart', 0, g.length - 1, 'Head east')], ...more });
-const point = (ll: LngLat, q?: KanteQuay): KanteWalkPoint => ({ name: q ? q.stationName : 'Kunsthaus', lat: ll[1], lon: ll[0], ...(q ? { quay: q } : {}) });
+const quay = (id: string, ll: LngLat, name: string): Quay => create(QuaySchema, { id, sloid: id, stationId: `st:${id}`, stationName: name, label: '', noun: QuayNoun.STOP,
+  pos: coord(ll), precision: QuayPrecision.STATION, level: 0, modes: [Mode.BUS] });
+/** What a test changes of a walk. */
+type WalkX = { approxStart?: number; approxEnd?: number; approximate?: boolean; door?: { pos: Coord; kind: DoorKind };
+  steps?: MessageInitShape<typeof WalkSchema>['steps'] };
+type PointInit = MessageInitShape<typeof WalkPointSchema>;
+const walkLeg = (kind: WalkKind, g: LngLat[], from: PointInit, to: PointInit, dep: number, durationS: number, more: WalkX): Leg => create(LegSchema, { kind: { case: 'walk', value: create(WalkSchema, {
+  kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(R.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
+  escalators: 0, stepFree: true, approximate: false, geometry: pathOf(g), levels: g.map(() => ({ level: 0 })),
+  steps: [{ kind: WalkStepKind.DEPART, text: 'Head east', distM: 50, durS: 40, from: 0, to: g.length - 1 }], ...more }) } });
+const point = (ll: LngLat, q?: Quay): PointInit => ({ name: q ? q.stationName : 'Kunsthaus', pos: coord(ll), quay: q });
+/** The walk of a leg. */
+const walkOfLeg = (l: Leg) => l.kind.value as Walk;
+type JourneyInit = MessageInitShape<typeof JourneySchema>;
 // The access walk: 70 m east on paths, then 150 m straight on (a guess) to the stop Q, 220 m in all. The bus from Q
 // doubles back west, 2 m beside the walk, to R 400 m on. From R the last walk goes 60 m north on paths and 40 m on to
 // the door D (a guess); the destination pin is 30 m inside the building.
 const Q = at(220, 0), I = at(210, 2), R0 = at(-180, 2), D = at(-180, 102), PIN = at(-180, 132);
 const qQ = quay('q', Q, 'Bern, Zytglogge'), qI = quay('i', I, 'Bern, Rathaus'), qR = quay('r', R0, 'Bern, Kornhausplatz');
 let DEP = 0, ARR = 0; // the bus: show()
-const access = (x: Partial<KanteWalk>) => walkLeg('access', [at(0, 0), at(35, 0), at(70, 0), Q], point(at(0, 0)), point(Q, qQ), NOW, 240, x);
-const egress = (x: Partial<KanteWalk>) => walkLeg('egress', [R0, at(-180, 60), D], point(R0, qR), point(PIN), ARR, 120, { ...x, door: { lat: D[1], lon: D[0], kind: 'main' } });
-const bus = (): KanteRideLeg => ({ type: 'ride', tripId: 't1', serviceDate: '2026-11-24', line: { name: '10', category: 'B', mode: 'bus', operator: 'BERNMOBIL' },
+const access = (x: WalkX) => walkLeg(WalkKind.ACCESS, [at(0, 0), at(35, 0), at(70, 0), Q], point(at(0, 0)), point(Q, qQ), NOW, 240, x);
+const egress = (x: WalkX) => walkLeg(WalkKind.EGRESS, [R0, at(-180, 60), D], point(R0, qR), point(PIN), ARR, 120, { ...x, door: { pos: coord(D), kind: DoorKind.MAIN } });
+const bus = (): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 't1', serviceDate: '2026-11-24',
+  line: { name: '10', category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' },
   headsign: 'Kornhausplatz', from: { seq: 1, quay: qQ, dep: DEP }, intermediate: [{ seq: 2, quay: qI, arr: DEP + 20, dep: DEP + 20 }],
-  to: { seq: 3, quay: qR, arr: ARR }, geometry: [], live: 'timetable' }) as unknown as KanteRideLeg;
+  to: { seq: 3, quay: qR, arr: ARR }, live: LiveState.TIMETABLE }) } });
 /** The journey on show, with or without the guessed ends, and nothing tracked yet. */
-async function show(guessed: boolean, accessX?: Partial<KanteWalk>) {
+async function show(guessed: boolean, accessX?: WalkX) {
   NOW += 3600;
   DEP = NOW + 270; // the walk takes 240 s, then 30 s at the stop
   ARR = DEP + 300;
   const legs = [access(accessX || (guessed ? { approxEnd: 2 } : {})), bus(), egress(guessed ? { approxEnd: 1 } : {})];
-  planned = { journeys: [{ id: 'j1', dep: NOW, arr: ARR + 120, durationS: ARR + 120 - NOW, transfers: 0, walkS: 360, walkM: 320, legs }] };
+  planned = create(PlanResponseSchema, { journeys: [{ id: 'j1', dep: NOW, arr: ARR + 120, durationS: ARR + 120 - NOW, transfers: 0, walkS: 360, walkM: 320, legs }] });
   const o = await J.plans(O, { lngLat: PIN });
   Object.assign(S.journey, { conn: o!.best, steps: JS.buildSteps(o!.best, 'Kunsthaus'), list: false });
   Object.assign(S.tracking, { track: null, autoStep: -1, userPickedAt: 0 });
@@ -120,8 +134,8 @@ async function show(guessed: boolean, accessX?: Partial<KanteWalk>) {
   dest.at = PIN;
 }
 /** Another journey on show, as the engine plans it (walkOnly: walking all the way), with its destination pin. */
-async function showPlan(plan: { journeys: KanteJourney[]; walkOnly?: KanteJourney }, pin: LngLat, title: string) {
-  planned = plan;
+async function showPlan(plan: { journeys: (Journey | JourneyInit)[]; walkOnly?: Journey | JourneyInit }, pin: LngLat, title: string) {
+  planned = create(PlanResponseSchema, plan);
   const o = await J.plans(O, { lngLat: pin });
   Object.assign(S.journey, { conn: o!.best, steps: JS.buildSteps(o!.best, title), list: false });
   Object.assign(S.tracking, { track: null, autoStep: -1, userPickedAt: 0 }); // (opening it as pill.ts does)
@@ -215,8 +229,8 @@ const before = (a: LngLat, b: LngLat, m: number): LngLat => { const f = m / (R.l
 /** Walking all the way to Bern Rathaus, leaving at 09:00 (with or without a guessed start). */
 async function walkToRathaus(guessed: boolean) {
   const t0 = nineAm(), g: LngLat[] = guessed ? [W0, before(BEND, W0, 20), BEND, RATHAUS] : [W0, BEND, RATHAUS];
-  const leg = walkLeg('direct', g, point(W0), { name: 'Bern Rathaus', lat: RATHAUS[1], lon: RATHAUS[0] }, t0, 810, guessed ? { approxStart: 1 } : {});
-  await showPlan({ journeys: [], walkOnly: { id: 'w', dep: t0, arr: t0 + 810, durationS: 810, transfers: 0, walkS: 810, walkM: leg.distanceM, legs: [leg] } }, RATHAUS, 'Bern Rathaus');
+  const leg = walkLeg(WalkKind.DIRECT, g, point(W0), { name: 'Bern Rathaus', pos: coord(RATHAUS) }, t0, 810, guessed ? { approxStart: 1 } : {});
+  await showPlan({ journeys: [], walkOnly: { id: 'w', dep: t0, arr: t0 + 810, durationS: 810, transfers: 0, walkS: 810, walkM: walkOfLeg(leg).distanceM, legs: [leg] } }, RATHAUS, 'Bern Rathaus');
   return t0;
 }
 
@@ -242,7 +256,7 @@ for (const guessed of [true, false]) {
   NOW = nineAm();
   DEP = NOW + 60; ARR = DEP + 300;
   const P12 = at(-180, 14);
-  const leg = walkLeg('egress', [R0, P12], point(R0, qR), point(P12), ARR, 20, {});
+  const leg = walkLeg(WalkKind.EGRESS, [R0, P12], point(R0, qR), point(P12), ARR, 20, {});
   await showPlan({ journeys: [{ id: 'j2', dep: DEP, arr: ARR + 20, durationS: ARR + 20 - DEP, transfers: 0, walkS: 20, walkM: 12, legs: [bus(), leg] }] }, P12, 'Kunsthaus');
   check(steps().join(' ') === 'ride walk arrive', `a bus, then 12 m on foot (${steps().join(' ')})`);
   const onBus = fix(-170, 2, ARR - 5);
@@ -267,7 +281,7 @@ console.log('8. arrived for good: kept through a gap in GPS (review finding 8)')
 console.log('9. a walk that is all a guess is not drawn as walked; the blue dot stays off guessed stretches (review finding 7)');
 {
   const t0 = nineAm(), B300 = at(300, 0);
-  const leg = walkLeg('direct', [O, B300], point(O), point(B300), t0, 300, { approximate: true, steps: [step('walk', 0, 1, 'Walk about 390 m to Kunsthaus')] });
+  const leg = walkLeg(WalkKind.DIRECT, [O, B300], point(O), point(B300), t0, 300, { approximate: true, steps: [{ kind: WalkStepKind.WALK, text: 'Walk about 390 m to Kunsthaus', distM: 50, durS: 40, from: 0, to: 1 }] });
   await showPlan({ journeys: [], walkOnly: { id: 'w', dep: t0, arr: t0 + 300, durationS: 300, transfers: 0, walkS: 300, walkM: 300, legs: [leg] } }, B300, 'Kunsthaus');
   const f = fix(130, 2, t0 + 130);
   check(f.walked === 0 && f.live === '170 m to Kunsthaus', `130 m into a walk with no path: none of it drawn as walked (${f.walked} m), "${f.live}"`);
@@ -313,11 +327,11 @@ console.log('10. the live header and the change card count the same seconds (rev
   // a bus to I, 155 s on foot to the next stop, which the next bus leaves 165 s after the first arrives
   NOW = nineAm();
   const qJ = quay('j', at(210, 150), 'Bern, Theaterplatz');
-  const ride = (id: string, a: KanteQuay, dep: number, b: KanteQuay, arr: number) => ({ type: 'ride', tripId: id, serviceDate: '2026-11-24',
-    line: { name: id, category: 'B', mode: 'bus', operator: 'BERNMOBIL' }, headsign: 'x', from: { seq: 1, quay: a, dep, depDelayS: 0 }, intermediate: [],
-    to: { seq: 2, quay: b, arr, arrDelayS: 0 }, geometry: [], live: 'forecast' }) as unknown as KanteRideLeg;
+  const ride = (id: string, a: Quay, dep: number, b: Quay, arr: number): Leg => create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: id, serviceDate: '2026-11-24',
+    line: { name: id, category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' }, headsign: 'x', from: { seq: 1, quay: a, dep, aimedDep: dep, live: true },
+    to: { seq: 2, quay: b, arr, aimedArr: arr, live: true }, live: LiveState.PREDICTED }) } });
   const arr = NOW + 600, dep = arr + 165;
-  const change = walkLeg('transfer', [I, at(210, 75), at(210, 150)], point(I, qI), point(at(210, 150), qJ), arr, 155, {});
+  const change = walkLeg(WalkKind.TRANSFER, [I, at(210, 75), at(210, 150)], point(I, qI), point(at(210, 150), qJ), arr, 155, {});
   await showPlan({ journeys: [{ id: 'j3', dep: NOW, arr: dep + 300, durationS: dep + 300 - NOW, transfers: 1, walkS: 155, walkM: 150,
     legs: [ride('10', qQ, NOW, qI, arr), change, ride('12', qJ, dep, qR, dep + 300)] }] }, R0, 'Kornhausplatz');
   const ch = S.journey.steps.find((x) => x.type === 'change')!;
@@ -329,17 +343,18 @@ console.log('10. the live header and the change card count the same seconds (rev
 
 console.log('11. got off the tram, the last walk doubling back beside its line: arrived at the destination (review round 4, A)');
 {
-  // The engine's journey (#60's engine, as it answered /api/plan) from Bern, Steigerhubel way [7.4121, 46.9386] to an
+  // The engine's journey (#60's engine, as it answered Plan) from Bern, Steigerhubel way [7.4121, 46.9386] to an
   // address in Bern's old town [7.44718246, 46.94711594] at 09:00 on 24 November 2026: tram 7 to Bern, Zytglogge
   // (arriving 09:26), then 68 m back west along the tram's line to the address. Moved to 09:00 on a later day.
-  const recorded = JSON.parse((await import('node:fs')).readFileSync(new URL('test_walktrack_zytglogge.json', import.meta.url), 'utf8')) as { journeys: KanteJourney[] };
+  // (protobuf JSON of the PlanResponse)
+  const recorded = JSON.parse((await import('node:fs')).readFileSync(new URL('test_walktrack_zytglogge.json', import.meta.url), 'utf8')) as JsonValue;
   const ADDR: LngLat = [7.44718246, 46.94711594], NINE = 1795507200; // 2026-11-24 09:00 in Zürich
   /** The recorded journey, moved to 09:00 on a day after every fix so far (shift: by how many seconds). */
-  const plan = (): { journeys: KanteJourney[]; shift: number } => {
+  const plan = (): { journeys: Journey[]; shift: number } => {
     const shift = nineAm() - NINE;
     const moved = (o: unknown): unknown => (Array.isArray(o) ? o.map(moved) : o && typeof o === 'object'
       ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, (k === 'dep' || k === 'arr') && typeof v === 'number' ? v + shift : moved(v)])) : o);
-    return { journeys: (moved(recorded) as typeof recorded).journeys, shift };
+    return { journeys: fromJson(PlanResponseSchema, moved(recorded) as JsonValue).journeys, shift };
   };
   /** h:m:s on the journey's day (unix seconds). */
   const hm = (p: { shift: number }, h: number, m: number, s = 0) => NINE + p.shift + (h - 9) * 3600 + m * 60 + s;
@@ -373,10 +388,10 @@ console.log('\non a line that comes back beside itself: one stray fix does not m
   /** The bus leaving A at `dep`, as the engine plans it. */
   const planAt = (dep: number) => {
     const arr = dep + 240;
-    const loop = { type: 'ride', tripId: 'loop', serviceDate: '2026-11-24', line: { name: '31', category: 'B', mode: 'bus', operator: 'BERNMOBIL' },
+    const loop = create(LegSchema, { kind: { case: 'ride', value: create(RideLegSchema, { tripId: 'loop', serviceDate: '2026-11-24', line: { name: '31', category: 'B', mode: Mode.BUS, operator: 'BERNMOBIL' },
       headsign: 'Loop, C', from: { seq: 1, quay: qA, dep }, intermediate: [{ seq: 2, quay: qB, arr: dep + 120, dep: dep + 120 }], to: { seq: 3, quay: qC, arr },
-      geometry: [A, B, C], path: [A, at(600, -400), B, at(600, -340), C], pathAt: [0, 2, 4], live: 'timetable' };
-    return { journeys: [{ id: 'loop', dep, arr, durationS: arr - dep, transfers: 0, walkS: 0, walkM: 0, legs: [loop] }] } as unknown as { journeys: KanteJourney[] };
+      geometry: pathOf([A, B, C]), path: pathOf([A, at(600, -400), B, at(600, -340), C]), pathAt: [0, 2, 4], live: LiveState.TIMETABLE }) } });
+    return { journeys: [{ id: 'loop', dep, arr, durationS: arr - dep, transfers: 0, walkS: 0, walkM: 0, legs: [loop] }] };
   };
   NOW = Math.max(NOW, clock / 1000) + 3600; // after every fix so far (the last journey was on a later day)
   let dep = NOW + 60;
@@ -455,8 +470,8 @@ console.log('\narrived for good only by a fix that is itself there, not by a pos
 {
   NOW = Math.max(NOW, Math.ceil(clock / 1000)) + 3600;
   const END = at(300, 0);
-  const leg = walkLeg('direct', [at(0, 0), at(100, 0), at(200, 0), END], point(at(0, 0)), point(END), NOW, 230, {});
-  await showPlan({ journeys: [], walkOnly: { id: 'w', dep: NOW, arr: NOW + 230, durationS: 230, transfers: 0, walkS: 230, walkM: 300, legs: [leg] } as unknown as KanteJourney }, END, 'Kunsthaus');
+  const leg = walkLeg(WalkKind.DIRECT, [at(0, 0), at(100, 0), at(200, 0), END], point(at(0, 0)), point(END), NOW, 230, {});
+  await showPlan({ journeys: [], walkOnly: { id: 'w', dep: NOW, arr: NOW + 230, durationS: 230, transfers: 0, walkS: 230, walkM: 300, legs: [leg] } }, END, 'Kunsthaus');
   for (const x of [0, 100, 200]) fixAt(at(x, 0), NOW + x / 1.3);
   for (const dt of [218, 222, 226, 230]) fixAt(at(300, 60), NOW + dt); // standing 60 m north of the destination, 10 m accurate
   const between = fixAt(at(300, -60), NOW + 243, 40); // 60 m south of it, 40 m accurate: steadied about at it
@@ -479,6 +494,15 @@ console.log('\nfixes 500 m accurate: GPS is not followed (as before the steadyin
     if (t) followed++;
   }
   check(off === 0, `never "Off the route" (${off} of 30 fixes, ${followed} followed by GPS)`);
+}
+
+console.log('a live time without a timetable time (an extra journey) is no forecast');
+{
+  const t = 1796000000;
+  const late = { seq: 1, dep: t + 180, aimedDep: t, live: true }, extra = { seq: 1, dep: t + 180, live: true };
+  check(JS.hasForecast(late, 'dep') && JS.lateMin(late, 'dep') === 3, 'a forecast: 3 min late');
+  check(!JS.hasForecast(extra, 'dep') && JS.lateMin(extra, 'dep') === 0, 'an extra journey: no forecast, not late');
+  check(!JS.hasForecast({ seq: 1, dep: t, aimedDep: t, live: false }, 'dep'), 'the timetable alone: no forecast');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

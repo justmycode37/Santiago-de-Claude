@@ -18,6 +18,7 @@ import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs } from '../now.ts';
+import { LiveState, PositionState, type Trip } from '../kante-api.ts';
 
 // ---------------------------------------------------------------- your place on the trip
 
@@ -77,7 +78,7 @@ interface VehiclePlace {
   to?: string | null;
 }
 /** …placed by the Kante engine: its position moved on to `tNow` (the engine's clock, unix seconds), and the trip it is of. */
-interface EngineVehiclePlace extends VehiclePlace { engine: KanteAdvancedPosition; tNow: number; trip: KanteTrip }
+interface EngineVehiclePlace extends VehiclePlace { engine: KanteAdvancedPosition; tNow: number; trip: Trip }
 /** …placed from the ride's live stop times. */
 interface TimedVehiclePlace extends VehiclePlace { engine?: undefined; tNow?: undefined; trip?: undefined }
 /** vehicleState() */
@@ -152,7 +153,7 @@ function engineVehicle(st: JourneyRideStep, now: number): EngineVehiclePlace | n
   const s = st.s;
   let n = 0;
   for (let x = 1; x < s.legs.length; x++) {
-    const k = s.seqIdx[x].get(s.legs[x].from.seq), t = k == null ? null : liveMs(s.stops[k], 'dep');
+    const k = s.seqIdx[x].get(s.legs[x].from?.seq ?? -1), t = k == null ? null : liveMs(s.stops[k], 'dep');
     if (t != null && now >= t) n = x;
   }
   const trip = rideTrip(s, n), pos = trip && trip.position;
@@ -312,7 +313,7 @@ const MISSED_MS = { measured: 90000, forecast: 3 * 60000, timetable: 8 * 60000 }
  *  was measured at a stop after it; 'unconfirmed': nothing measured says so (its time may simply have passed: a late
  *  train the live data does not know is late yet). */
 export function rideGone(s: JourneyRide): 'measured' | 'unconfirmed' {
-  const trip = rideTrip(s, 0, true), seq = s.legs[0] && s.legs[0].from.seq;
+  const trip = rideTrip(s, 0, true), seq = s.legs[0] && s.legs[0].from?.seq;
   const info = trip && KANTE_LIVE.liveInfoOf(trip);
   if (!info || seq == null || info.observedSeq == null) return 'unconfirmed';
   return info.observedSeq > seq || KANTE_LIVE.depMeasured(info, seq) ? 'measured' : 'unconfirmed';
@@ -544,20 +545,20 @@ function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
   const s = st.s, n = Math.max(0, s.legs.findIndex((_, x) => !!rideTrip(s, x, true)));
   const trip = v.trip || rideTrip(s, n, true), info = trip && KANTE_LIVE.liveInfoOf(trip);
   // the engine had this ride but has stopped answering
-  if (!trip && s.live.some((k) => k.trip && k.fails >= 2)) return KANTE_LIVE.liveText({ state: 'stale' }, null, developerMode());
+  if (!trip && s.live.some((k) => k.trip && k.fails >= 2)) return KANTE_LIVE.liveText({ state: LiveState.STALE }, null, developerMode());
   if (v.engine) {
     const p = v.engine, calls = new Map((v.trip.calls || []).map((c) => [c.seq, c]));
     // "Left Zytglogge 1 min ago (measured)" only when that departure itself was measured: not when the vehicle was
     // only moved on from a stop because its departure time had passed (p.stepped)
-    const measuredHere = p.state === 'between' && !p.stepped && KANTE_LIVE.depMeasured(info, p.seq);
+    const measuredHere = p.state === PositionState.BETWEEN && !p.stepped && KANTE_LIVE.depMeasured(info, p.seq);
     const dep = measuredHere ? (p.dep != null ? p.dep : KANTE_LIVE.liveDep(calls.get(p.seq))) : null;
     const obs = info && info.observedSeq != null ? calls.get(info.observedSeq) : null;
     return KANTE_LIVE.liveText(info, { basis: p.basis, from: v.from,
       leftS: dep != null ? Math.max(0, v.tNow - dep) : null, observedAt: obs && obs.quay && obs.quay.stationName }, developerMode());
   }
-  if (info && info.state === 'stale') return KANTE_LIVE.liveText(info, null, developerMode());
+  if (info && info.state === LiveState.STALE) return KANTE_LIVE.liveText(info, null, developerMode());
   const forecast = s.stops.some((x) => hasForecast(x, 'dep') || hasForecast(x, 'arr'));
-  return forecast ? { text: developerMode() ? 'Estimated from forecasts' : '', dim: false } : KANTE_LIVE.liveText({ state: 'timetable' }, null, developerMode());
+  return forecast ? { text: developerMode() ? 'Estimated from forecasts' : '', dim: false } : KANTE_LIVE.liveText({ state: LiveState.TIMETABLE }, null, developerMode());
 }
 // The ride's vehicle as shown: glided along the ride's line (km) towards where the live data puts it, about 20 times
 // a second between the page's updates (KANTE_LIVE.glide: never backwards, catching up at up to twice its pace)

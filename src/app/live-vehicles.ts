@@ -15,6 +15,7 @@ import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type Lin
 import { h, kBadge, kBtn } from './sheet.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
+import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
 import { KANTE_LIVE, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
@@ -30,11 +31,13 @@ import { segDist } from '../geom2d.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map
 
-/** A vehicle of /api/vehicles as the map keeps it: with the response's time, its line as a journey, and how live it is. */
-export interface LiveVehicle extends KanteVehicle {
+/** A vehicle of the engine (Vehicles, the live stream) as the map keeps it: with the answer's time, its line (always
+ *  one) and that line as a journey, and how live it is. */
+export interface LiveVehicle extends Vehicle {
+  line: Line;
   t: number;
   j: KanteJourneyLike;
-  info: KanteLiveInfo | null;
+  info: LiveInfo | null;
   /** Answers since that lacked it (it is kept for two: src/live-layout.ts mergeAnswer()). */
   missed?: number;
 }
@@ -58,7 +61,7 @@ const BODY_MIN_ZOOM = 15; // from here a vehicle is drawn as its body
 const VEH_PILL_ZOOM = 16; // from here the vehicle shows its line number too
 const DEST_MIN_ZOOM = 17; // …and where it goes
 const VEH_MAX = 300; // enough for a city centre, light enough for a phone (the nearest the view's middle)
-let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehES: EventSource | null = null, vehPollTimer: number | null = null, vehBusy = false, vehReq = 0;
+let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehStreamAbort: AbortController | null = null, vehPollTimer: number | null = null, vehBusy = false, vehReq = 0;
 let vehRaf = 0;
 // What is shown of each vehicle, frame by frame
 const layout = new VehicleLayout<LiveVehicle>();
@@ -221,14 +224,18 @@ function journeyView(shown: KanteBbox): KanteBbox {
   if (focusAt) all.splice(0, 4, Math.min(all[0], focusAt[0]), Math.min(all[1], focusAt[1]), Math.max(all[2], focusAt[0]), Math.max(all[3], focusAt[1]));
   if (diagKm(all) * 1.6 <= KANTE_LIVE.MAX_BBOX_KM * 0.95) return all;
   if (diagKm(shown) * 1.35 <= KANTE_LIVE.MAX_BBOX_KM * 0.95) return shown;
-  const q = journey.conn!.parts.filter(isRide)[0]?.stops[0]?.quay;
-  return q ? [q.lon - 0.05, q.lat - 0.035, q.lon + 0.05, q.lat + 0.035] : shown;
+  const q = journey.conn!.parts.filter(isRide)[0]?.stops[0]?.quay?.pos;
+  if (!q) return shown;
+  const [lon, lat] = ll(q);
+  return [lon - 0.05, lat - 0.035, lon + 0.05, lat + 0.035];
 }
 function journeyBox(): KanteBbox | null {
   if (!journey.conn) return null;
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
   for (const r of journey.conn.parts.filter(isRide)) for (const c of r.stops) {
-    w = Math.min(w, c.quay.lon); e = Math.max(e, c.quay.lon); s = Math.min(s, c.quay.lat); n = Math.max(n, c.quay.lat);
+    if (!c.quay?.pos) continue;
+    const [lon, lat] = ll(c.quay.pos);
+    w = Math.min(w, lon); e = Math.max(e, lon); s = Math.min(s, lat); n = Math.max(n, lat);
   }
   return Number.isFinite(w) ? [w, s, e, n] : null;
 }
@@ -236,7 +243,7 @@ function journeyBox(): KanteBbox | null {
 //      vehicles on or not), and one vehicle followed: drawn with a ring round it (moved on every frame, as
 //      they all are), and where it was drawn last. ----
 /** One line's vehicles, as search-pins.ts asks for them: its key, which vehicles are of it, the box they were found in. */
-interface VehLineFilter { key: string; match: (line: KanteLine) => boolean; box: KanteBbox }
+interface VehLineFilter { key: string; match: (line: Line) => boolean; box: KanteBbox }
 let lineFilter: VehLineFilter | null = null;
 /** Only this line's vehicles (null: all of them again, from zoom 14 as Settings has it). */
 export function vehLine(f: VehLineFilter | null) {
@@ -282,7 +289,7 @@ export function vehShowsTrip(tripId: string, serviceDate: string) {
 let drawnTrips = new Set<string>();
 export function vehStop() {
   vehReq++;
-  if (vehES) { vehES.close(); vehES = null; }
+  if (vehStreamAbort) { vehStreamAbort.abort(); vehStreamAbort = null; }
   clearInterval(vehPollTimer);
   cancelAnimationFrame(vehRaf);
   vehPollTimer = null;
@@ -306,7 +313,7 @@ export function vehUpdate() {
   else {
     // the map moved on: a stream for the new box, and what is shown stays (gliding on) until its first answer
     vehReq++;
-    if (vehES) { vehES.close(); vehES = null; }
+    if (vehStreamAbort) { vehStreamAbort.abort(); vehStreamAbort = null; }
     clearInterval(vehPollTimer);
     vehPollTimer = null;
   }
@@ -314,41 +321,75 @@ export function vehUpdate() {
   vehBox = KANTE_LIVE.padBbox(view, trips || line ? .3 : .35);
   if (!KANTE_LIVE.bboxOk(vehBox)) { vehBox = null; return; }
   linesForView();
-  const bbox = KANTE_LIVE.bboxParam(vehBox), id = vehReq;
-  if (KANTE!.has('stream') && window.EventSource) {
-    vehES = new EventSource(KANTE!.href('/api/stream', { bbox }));
-    // (the stream does not go through src/engine.ts: its answers tell the page's clock the engine's time here)
-    vehES.addEventListener('vehicles', (e) => {
-      try { const data = JSON.parse(e.data); CLOCK.noteT(data && data.t, performance.now()); vehSet(data); } catch (err) { /* skip a bad event */ }
-    });
-    // closed for good (not a reconnect; e.g. 503 when the engine has too many streams open): poll instead
-    vehES.onerror = () => {
-      if (vehES && vehES.readyState === 2 && id === vehReq) { vehES = null; vehPollTimer = setInterval(() => vehFetch(bbox, id), 15000); vehFetch(bbox, id); }
-    };
-  } else {
-    vehFetch(bbox, id);
-    vehPollTimer = setInterval(() => vehFetch(bbox, id), 15000);
-  }
+  const bbox = KANTE_LIVE.bboxOf(vehBox), id = vehReq;
+  if (KANTE!.has('stream')) vehStream(bbox, id);
+  else vehPoll(bbox, id);
   paintLoop();
 }
-async function vehFetch(bbox: string, id: number) {
+// Polled every VEH_POLL_MS (no stream, or while it is down)
+const VEH_POLL_MS = 15000;
+function vehPoll(bbox: BBox, id: number) {
+  if (vehPollTimer != null || id !== vehReq) return;
+  vehFetch(bbox, id);
+  vehPollTimer = setInterval(() => vehFetch(bbox, id), VEH_POLL_MS);
+}
+function vehPollStop() { clearInterval(vehPollTimer); vehPollTimer = null; vehPollGen++; }
+let vehPollGen = 0; // a poll's answer that comes after the polls were stopped (the stream is back) is dropped
+// The live stream (StreamVehicles): an answer every few seconds while it is open. It is opened again whenever it
+// ends or breaks (the engine restarting, the network gone, too many streams open on the engine), after a pause that
+// grows with each failure in a row (STREAM_RETRY_MS, up to STREAM_RETRY_MAX_MS); meanwhile the vehicles are polled,
+// so they keep moving. A stream that is open but brings nothing for VEH_STALL_MS (held back on the way) counts as
+// broken. Ended by vehStop() or a new box (vehReq).
+const STREAM_RETRY_MS = 2000, STREAM_RETRY_MAX_MS = 60000, VEH_STALL_MS = 40000;
+async function vehStream(bbox: BBox, id: number) {
+  let fails = 0;
+  while (id === vehReq) {
+    const ctl = new AbortController();
+    vehStreamAbort = ctl;
+    let stall = 0, stalled = false;
+    const watch = () => { clearTimeout(stall); stall = setTimeout(() => { stalled = true; ctl.abort(); }, VEH_STALL_MS); };
+    watch();
+    try {
+      for await (const data of KANTE!.streamVehicles(bbox, ctl.signal)) {
+        if (id !== vehReq) return;
+        watch();
+        fails = 0;
+        vehPollStop(); // (the stream is back)
+        vehSet(data);
+      }
+    } catch (e) {
+      // (refused or failed: polled meanwhile, and asked again)
+    } finally {
+      clearTimeout(stall);
+    }
+    if (id !== vehReq || (ctl.signal.aborted && !stalled)) return; // ended here: vehStop(), another box
+    if (!KANTE!.has('stream')) { vehPoll(bbox, id); return; } // (the engine says it has none now)
+    fails++;
+    vehPoll(bbox, id); // (stopped again by the stream's first answer)
+    await new Promise((done) => setTimeout(done, Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_MS * 2 ** Math.min(fails - 1, 5))));
+  }
+}
+async function vehFetch(bbox: BBox, id: number) {
   if (vehBusy || document.hidden) return;
   vehBusy = true;
-  const data = await KANTE!.vehicles({ bbox }).catch(() => null);
+  const gen = vehPollGen;
+  const data = await KANTE!.vehicles(bbox).catch(() => null);
   vehBusy = false;
-  if (data && id === vehReq) vehSet(data);
+  if (data && id === vehReq && gen === vehPollGen) vehSet(data);
 }
-function vehSet(data: KanteVehiclesResponse) {
+/** An empty line, for a vehicle the engine sent without one. */
+const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
+function vehSet(data: VehiclesResponse) {
   const t = data && Number.isFinite(data.t) ? data.t : nowMs() / 1000;
   vehAt = Date.now();
   // the nearest the view's middle first, as many as a phone draws smoothly
   const trips = journeyTrips(), c = map.getCenter(), kx = Math.cos((c.lat * Math.PI) / 180);
   // (a line's only; the one followed is never left out)
-  const near = (v: KanteVehicle) => { const p = v.point || v.from; return focusKey === VehicleLayout.key(v) ? -1 : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2; };
+  const near = (v: Vehicle) => { const p = ll(v.point || v.from); return focusKey === VehicleLayout.key(v) ? -1 : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2; };
   const line = trips ? null : lineFilter;
-  let list = ((data && data.vehicles) || []).filter((v) => (trips ? trips.has(v.tripId + '|' + v.serviceDate) : !line || line.match(v.line)));
+  let list = ((data && data.vehicles) || []).filter((v) => (trips ? trips.has(v.tripId + '|' + v.serviceDate) : !line || line.match(v.line || NO_LINE)));
   if (list.length > VEH_MAX) list = list.map((v) => [near(v), v] as const).sort((a, b) => a[0] - b[0]).slice(0, VEH_MAX).map((x) => x[1]);
-  vehList = mergeAnswer(vehList, list.map((v) => ({ ...v, t, j: KANTE_LIVE.journeyLike(v.line, v.headsign), info: KANTE_LIVE.liveInfoOf(v) })));
+  vehList = mergeAnswer(vehList, list.map((v): LiveVehicle => ({ ...v, line: v.line || NO_LINE, t, j: KANTE_LIVE.journeyLike(v.line, v.headsign), info: KANTE_LIVE.liveInfoOf(v) })));
   layout.forget(new Set(vehList.map(vehKey)));
   layLater();
   badgesLater();
@@ -387,9 +428,9 @@ function layLater() {
     const until = performance.now() + Math.max(4, d.timeRemaining() - 1);
     for (const v of vehList) {
       if (performance.now() > until) { layLater(); return; }
-      if (v.line.mode === 'bus' || v.line.mode === 'ondemand') {
+      if (v.line.mode === Mode.BUS || v.line.mode === Mode.ON_DEMAND) {
         KANTE_LIVE.pointAtShare(v, 0.5);
-        for (const w of [v.onward, v.behind]) if (w && w.hopPath) KANTE_LIVE.pointAtShare({ ...v, hopPath: w.hopPath, hopSpan: w.hopSpan }, 0.5);
+        for (const w of [v.onward?.way, v.behind]) if (w && w.path) KANTE_LIVE.pointAtShare({ ...v, way: w }, 0.5);
       }
     }
   });
@@ -577,7 +618,7 @@ function paintVehicles(ctx: CanvasRenderingContext2D, zoom: number, now: number,
   // (and around it, as far again as the screen is large: laid out, not drawn, so they are kept apart before they show)
   const inView = (p: LngLat, v: LiveVehicle, make: Make, reachM: number): boolean | 'near' => {
     // A Basel tram waiting at a stop must use the same reference from its first drawn frame.
-    if (!boardingPointsReady && v.line.mode === 'tram' && /Basler Verkehrs|Baselland Transport/i.test(v.line.operator)) {
+    if (!boardingPointsReady && v.line.mode === Mode.TRAM && /Basler Verkehrs|Baselland Transport/i.test(v.line.operator)) {
       startPlatforms(); return false;
     }
     if (make.road && !(linesReady(p) && KANTE_LIVE.isLaid(layout.shown.get(vehKey(v))!.rec))) return false;
@@ -659,10 +700,10 @@ const NOSES: Record<'train' | 'tram' | 'bus', Nose> = {
   tram: { len: 1.1, tipW: 0.8, tipTop: 0.72 },
   bus: { len: 0.45, tipW: 0.9, tipTop: 0.9 },
 };
-const noseOf = (v: LiveVehicle, make: Make): Nose => NOSES[make.road ? 'bus' : v.line.mode === 'tram' ? 'tram' : 'train'];
+const noseOf = (v: LiveVehicle, make: Make): Nose => NOSES[make.road ? 'bus' : v.line.mode === Mode.TRAM ? 'tram' : 'train'];
 /** How high (m) a vehicle is: a bus about 3.1 m, a tram 3.4, a train 4.1 (its coaches; double-deckers are 4.6). */
 function vehicleHeight(v: LiveVehicle, make: Make): number {
-  return make.road ? 3.1 : v.line.mode === 'tram' ? 3.4 : 4.1;
+  return make.road ? 3.1 : v.line.mode === Mode.TRAM ? 3.4 : 4.1;
 }
 
 // The vehicle followed: a ring round it in its own colour, over a pale disc (so it is found at a glance)
@@ -835,9 +876,9 @@ function propsOf(v: LiveVehicle): LiveVehicleProps {
   let p = vehProps.get(v);
   if (!p) {
     const c = lineColor(v.j), st = v.info && v.info.state;
-    const glyph = vehicleGlyph(v.line.mode), x = v.extra ? 'x' : '', label = lineLabel(v.j);
+    const glyph = vehicleGlyph(modeWord(v.line.mode)), x = v.extra ? 'x' : '', label = lineLabel(v.j);
     const id = (bg: string, fg: string, text: string, theme: string) => ['vh', glyph, bg.slice(1), fg.slice(1), text, x, theme].join('|');
-    p = { label, extra: !!v.extra, live: st !== 'stale' && st !== 'timetable',
+    p = { label, extra: !!v.extra, live: st !== LiveState.STALE && st !== LiveState.TIMETABLE,
       icon: id(c.bg, c.fg, '', 'light'), pill: id(c.bg, c.fg, label, 'light'), iconD: id(c.bg, c.fg, '', 'dark'), pillD: id(c.bg, c.fg, label, 'dark') };
     vehProps.set(v, p);
   }
@@ -851,7 +892,7 @@ export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j
 export const nounOf = (mode: LineMode) => (mode === 'train' || mode === 'cable' ? 'Platform' : mode === 'boat' ? 'Pier' : 'Bay');
 export const platformWord = (j: LineLike) => nounOf(modeOf(j.category));
 // The platform a ride stops at today ('7', '7AB'): the boarding point the engine names; '–' at a stop without one
-export const platformOf = (stop: KanteStopCall) => ((stop.quay.label || '') + (stop.quay.sectors || '')) || '–';
+export const platformOf = (stop: StopCall) => ((stop.quay?.label || '') + (stop.quay?.sectors || '')) || '–';
 
 const COMPASS8 = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 export const compassWord = (deg: number) => COMPASS8[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
@@ -876,7 +917,7 @@ export function start() {
     const i = vehicleAt(e.point);
     const v = i == null ? null : vehList[i];
     const s: KanteShownVehicle<LiveVehicle> | undefined = v ? layout.shown.get(vehKey(v)) : undefined;
-    const at = s ? s.ll : v ? v.from : null;
+    const at = s ? s.ll : v && v.from ? ll(v.from) : null;
     if (!v || !at) return;
     const now = vehNow(), old = Date.now() - vehAt > VEH_DIM_MS;
     // "Left its last stop … (measured)" only when under way after a measured departure from that stop
@@ -931,7 +972,7 @@ function tramEdge(s: KanteShownVehicle, key: string) {
   if (!edge || !m || !router) return [];
   let cache = modelLines.get(m);
   if (!cache) { cache = new Map(); modelLines.set(m, cache); }
-  const way = [key, s.rec.hopPath, s.prev?.hopPath, s.rec.onward?.hopPath, s.rec.behind?.hopPath].join('|');
+  const way = [key, s.rec.way?.path, s.prev?.way?.path, s.rec.onward?.way?.path, s.rec.behind?.path].join('|');
   const cached = cache.get(way);
   if (cached) return cached;
   const stop = m.stops.find(st => st.mode === 'tram' && st.uic === edge.uic && st.ref === edge.ref);
@@ -955,16 +996,16 @@ function tramEdge(s: KanteShownVehicle, key: string) {
 }
 function drawVehiclePlatform(ctx: CanvasRenderingContext2D, s: KanteShownVehicle,
   screen: (p: LngLat) => Pt, color: string) {
-  const mode = s.rec.line?.mode;
-  if (mode !== 'tram' && mode !== 'rail') return;
-  if (distKm(s.ll, s.rec.to) > 0.09) return;
-  const key = keyOf(s.rec.to), data = platformDetail.sectors?.[key];
+  const mode = s.rec.line?.mode, to = ll(s.rec.to);
+  if (mode !== Mode.TRAM && mode !== Mode.RAIL) return;
+  if (distKm(s.ll, to) > 0.09) return;
+  const key = keyOf(to), data = platformDetail.sectors?.[key];
   let lines: LngLat[][] = [];
-  if (mode === 'rail' && data) {
+  if (mode === Mode.RAIL && data) {
     const [uic, ref] = data, m = modelAt(uic), router = stationRouter();
     if (m && router) lines = (m.sectorSpans || []).filter(sp => sp.ref === ref).map(sp =>
       (sp.line || [sp.a, sp.b]).map(xy => router.toLngLat(m, xy)));
-  } else if (mode === 'tram') lines = tramEdge(s, key);
+  } else if (mode === Mode.TRAM) lines = tramEdge(s, key);
   if (!lines.length && !data) return;
   ctx.save();
   ctx.globalAlpha = 0.7; ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.beginPath();
@@ -973,7 +1014,7 @@ function drawVehiclePlatform(ctx: CanvasRenderingContext2D, s: KanteShownVehicle
     if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y);
   });
   ctx.stroke();
-  if (mode === 'rail' && data) {
+  if (mode === Mode.RAIL && data) {
     ctx.fillStyle = color; ctx.font = '600 11px system-ui'; ctx.textAlign = 'center';
     for (const [name, x, y] of data[2]) { const p = screen([x / 1e5, y / 1e5]); ctx.fillText(name, p.x, p.y - 3); }
   }

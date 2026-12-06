@@ -12,7 +12,7 @@ import type { KANTE } from '../engine.ts';
 import type { SlotMap, SlotName } from './slots.ts';
 import type { AddressLayers, Layer, LayerKind } from '../layers.ts';
 
-/** An optional part of the Kante engine (its /api/meta `features`) and what the add-on does with it. */
+/** An optional part of the Kante engine (its GetMeta `features`) and what the add-on does with it. */
 export interface KanteUse {
   feature: string;
   /** "what is due at the stop", for the Add-ons page */
@@ -32,7 +32,7 @@ export interface ExtensionManifest {
   /** What it needs of the device; a device without it cannot install it (the Add-ons page says why). */
   requires?: { webgl?: boolean; camera?: boolean; secureContext?: boolean };
   /** The Kante engine (src/engine.ts): `needs` are features it cannot work without (it waits for the engine's
-   *  /api/meta, and does not start on an engine without them); `uses` are features it is better with (shown on its
+   *  GetMeta, and does not start on an engine without them); `uses` are features it is better with (shown on its
    *  card, with whether this engine has them). */
   kante?: { needs?: KanteUse[]; uses?: KanteUse[] };
   /** Files besides its code, next to index.html: `scripts` (generated data that puts itself on window) are run before

@@ -10,16 +10,17 @@ import { distM } from './geo.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
 import { nowS } from './now.ts';
+import { Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 
 // ---------------------------------------------------------------- KANTE_BOARD (src/engine-departures.ts): departure boards
 
 /** What a board needs of a stop: an entry of PLATFORMS (src/app/platforms.ts). `key`: the edge's comparable name. */
 interface KanteBoardStop { name: string; edges: { key: string; ll: LngLat }[] }
 /** One departure of a stop's board: the engine's, with what the two lists that show it need. */
-export interface BoardDeparture extends KanteDeparture {
+export interface BoardDeparture extends Departure {
   /** Its line as the badges read it: "S7" → category S, number 7; a train without a line number by its train number. */
   shown: ShownLine;
-  /** When it is expected to leave, ms: the timetable plus the live delay. */
+  /** When it is expected to leave, ms (its `dep`). */
   time: number;
   /** Whole minutes late, rounded down so that the planned time plus the delay is the time shown; 0 without live data. */
   late: number;
@@ -32,21 +33,21 @@ const FEW = 6;          // an edge with fewer departures than this on the board 
 const ONE_DOT_M = 9;    // tools/build_platforms.py draws one dot for same-named edges within 8 m (+ rounding)
 const APART_M = 25;     // edges of the same name count as separate places when every quay lies this close to one
 
-const llOf = (q: KanteQuay): LngLat => [q.lon, q.lat];
+const llOf = (q: Quay): LngLat => ll(q.pos);
 const nearest = <T>(list: T[], dist: (x: T) => number) => list.reduce((a, b) => (dist(b) < dist(a) ? b : a));
 
 // Which edges of the stop is each quay? → Map: quay id → [index…] ([] = a boarding point the map has no dot for,
 // or one the engine only knows as the stop)
 /** Which edges of the stop each boarding point is, by its id ([] = none of them, or the engine only knows the stop). */
-function edgesOfQuays(st: KanteBoardStop, quays: KanteQuay[]) {
+function edgesOfQuays(st: KanteBoardStop, quays: Quay[]) {
   const out = new Map<string, number[]>();
   const edges = st.edges.map((e, i) => ({ i, key: e.key, ll: e.ll }));
-  const exact = (q: KanteQuay) => q.precision === 'edge'; // the quay has a position of its own
-  const named = new Map<string, KanteQuay[]>(); // edge name → the quays that carry it
-  const loose: KanteQuay[] = [];        // quays without a name, or with one the map does not have
+  const exact = (q: Quay) => q.precision === QuayPrecision.EDGE; // the quay has a position of its own
+  const named = new Map<string, Quay[]>(); // edge name → the quays that carry it
+  const loose: Quay[] = [];        // quays without a name, or with one the map does not have
   for (const q of quays) {
     // the timetable only names the stop: which edge is not known
-    if (q.precision === 'station') { out.set(q.id, []); continue; }
+    if (q.precision === QuayPrecision.STATION) { out.set(q.id, []); continue; }
     const key = platformKey(q.label);
     if (key && edges.some((e) => e.key === key)) {
       if (!named.has(key)) named.set(key, []);
@@ -63,7 +64,7 @@ function edgesOfQuays(st: KanteBoardStop, quays: KanteQuay[]) {
   }
   for (const [key, qs] of named) {
     const same = edges.filter((e) => e.key === key);
-    const home = (q: KanteQuay) => nearest(same, (e) => distM(e.ll, llOf(q)));
+    const home = (q: Quay) => nearest(same, (e) => distM(e.ll, llOf(q)));
     // Several edges of one name are either separate places (a bay "A" per direction: each quay sits on its own
     // edge) or dots along one platform (Bern track 2 and its sectors: the quays are spread out), which share
     // everything. An edge without a quay of its own is taken with its nearest namesake that has one.
@@ -79,22 +80,22 @@ function edgesOfQuays(st: KanteBoardStop, quays: KanteQuay[]) {
 
 // The engine's answer → its departures, soonest first, each with its line as the badges read it and its edges
 /** The engine's answer as a board. Cancelled departures are left out. */
-function toBoard(st: KanteBoardStop, data: KanteDeparturesResponse): BoardDeparture[] {
+function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[] {
   const where = edgesOfQuays(st, data.quays || []);
-  const real = (d: KanteDeparture) => d.dep + (d.live && d.delayS || 0);
+  const real = (d: Departure) => d.dep;
   return (data.departures || [])
     .filter((d) => !d.cancelled) // the lists have no way to show a cancelled ride: leave it out
     .sort((a, b) => real(a) - real(b))
     .map((d) => {
-      const line = d.line || {} as Partial<KanteLine>;
+      const line = d.line || {} as Partial<NonNullable<Departure['line']>>;
       const cat = line.category || '', name = line.name || '';
       // "S7" → S + 7 and "IC1" → IC + 1; a train without a line number goes by its train number ("IC 1345").
       // Bus and tram lines keep their name ("101", "M80").
-      const road = line.mode === 'bus' || line.mode === 'tram';
+      const road = line.mode === Mode.BUS || line.mode === Mode.TRAM;
       const rest = !road && cat && name.toUpperCase().startsWith(cat.toUpperCase()) ? name.slice(cat.length).trim() : name;
       const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '', to: d.headsign || '' };
       // whole minutes late, rounded down so that planned time + delay is the time shown
-      const late = d.live && d.delayS != null ? Math.max(0, Math.floor(d.delayS / 60)) : 0;
+      const late = d.live && d.aimedDep != null ? Math.max(0, Math.floor((d.dep - d.aimedDep) / 60)) : 0;
       return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [] };
     });
 }
@@ -106,12 +107,12 @@ const stationOf = new Map<string, string | null>();
 
 // More departures of one edge than the stop's board holds (a bay served twice an hour at a busy station, or
 // only at night): the next ones of its own quays, within a day, added to `data`.
-async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: KanteDeparturesResponse, edge: number) {
+async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: DeparturesResponse, edge: number) {
   const own: string[] = [];
   for (const [id, on] of edgesOfQuays(st, data.quays || [])) if (on.includes(edge)) own.push(id);
   const have = new Set(data.departures.map((d) => d.tripId + '|' + d.serviceDate + '|' + d.seq));
   const until = nowS() + 86400;
-  const more = await Promise.all(own.slice(0, 4).map((quay) => K.departures({ quay, limit: FEW }).catch(() => null)));
+  const more = await Promise.all(own.slice(0, 4).map((quay) => K.departures({ at: { case: 'quay', value: quay }, limit: FEW }).catch(() => null)));
   for (const m of more) {
     for (const d of (m && m.departures) || []) {
       // asked by planned quay: one that now leaves from elsewhere is not ours
@@ -130,14 +131,14 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
   if (!K) throw Object.assign(new Error('engine.js not loaded'), { reason: 'off' });
   const id = K.stationIdOf(uic);
   if (!id || stationOf.get(id) === null) return [];
-  let data: KanteDeparturesResponse | null = null;
+  let data: DeparturesResponse | null = null;
   for (const station of stationOf.has(id) ? [stationOf.get(id)!] : [id, id.replace('Parent', '')]) {
     try {
-      data = await K.departures({ station, limit: LIMIT });
+      data = await K.departures({ at: { case: 'station', value: station }, limit: LIMIT });
       stationOf.set(id, station);
       break;
     } catch (e) {
-      if (K.failure(e) !== 'refused') throw e; // 400: no station of that id
+      if (K.failure(e) !== 'refused') throw e; // INVALID_ARGUMENT: no station of that id
     }
   }
   if (!data) { stationOf.set(id, null); return []; }

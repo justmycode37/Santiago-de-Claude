@@ -1,6 +1,9 @@
 [Unit]
 Description=Archive the engine's /api/due answers for later comparison with measured times (livemap/measure/due_archive.py)
 After=kante-engine.service
+# (for deploy.sh: restarted when these paths of the repository change, and the Python modules it needs)
+X-Kante-Runs=livemap/measure kante/tools
+X-Kante-Python=google.protobuf
 
 [Service]
 # Not enabled by install.sh: systemctl --user enable --now kante-due-archive.service

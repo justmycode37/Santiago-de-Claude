@@ -1,6 +1,6 @@
 // The search evaluation: every case of cases.json (build-cases.mts) through the page's own search (search() in
 // src/app/search-places.ts, with swisstopo and our own places (map-places/) as the page has them; Photon only with --photon) and
-// through the Kante engine's /api/search on its own, scored by where the first right answer is in the list.
+// through the Kante engine's Search on its own, scored by where the first right answer is in the list.
 // The sources' answers are replayed from answers.json.gz, so a run is offline and gives the same numbers every
 // time; --record asks the sources for the answers that are missing (a few minutes for swisstopo and Kante) and adds
 // them.
@@ -24,7 +24,11 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { mock } from 'node:test';
+import { create, fromBinary, fromJson, toBinary, toJson, type DescMessage, type JsonValue } from '@bufbuild/protobuf';
+import { createClient } from '@connectrpc/connect';
+import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { EvalCase } from './build-cases.mts';
+import { Engine, MetaSchema, PlaceKind, SearchRequestSchema, SearchResponseSchema, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
 
 const HERE = new URL('./', import.meta.url);
 const ROOT = new URL('../../', import.meta.url);
@@ -104,6 +108,7 @@ const used = new Set<string>();
 const respond = (a: Answer) => ({ ok: a.s >= 200 && a.s < 300, status: a.s, json: async () => structuredClone(a.b) });
 async function replayFetch(input: string | URL, init?: RequestInit) {
   const url = String(input);
+  if (url.startsWith(`${KANTE}/kante.v1.Engine/`)) return engineFetch(url, init);
   if (!PHOTON && url.startsWith('https://photon.komoot.io/')) return respond({ s: 599, b: null }); // as if Photon were down
   const key = init && init.body ? `${url} ${init.body}` : url;
   used.add(key);
@@ -125,6 +130,72 @@ async function replayFetch(input: string | URL, init?: RequestInit) {
     dirty = true;
   }
   return respond(store[key]);
+}
+
+// ---- the Kante engine's answers (gRPC-Web, src/engine.ts): kept under the keys of its JSON API's day (`${KANTE}/api/meta`,
+// `${KANTE}/api/search?q=…&lat=…&lon=…&limit=…`), so the answers recorded then are replayed too. A recorded answer is
+// either such a JSON answer (made into the message here) or the message itself as protobuf JSON ({ pb: … }).
+const SEARCH_JSON_KINDS: Record<string, PlaceKind> = { station: PlaceKind.STATION, address: PlaceKind.ADDRESS, poi: PlaceKind.POI, coord: PlaceKind.COORD };
+type LegacyPlace = { id?: string; kind?: string; name?: string; detail?: string; lat?: number; lon?: number; modes?: string[]; distM?: number; icon?: string; category?: string; info?: Record<string, string> };
+function searchOf(b: unknown): SearchResponse {
+  const x = b as { pb?: JsonValue; results?: LegacyPlace[] } | null;
+  if (x && x.pb) return fromJson(SearchResponseSchema, x.pb);
+  return create(SearchResponseSchema, { results: (x?.results || []).map((p) => ({
+    id: p.id || '', kind: SEARCH_JSON_KINDS[p.kind || ''] ?? PlaceKind.UNSPECIFIED, name: p.name || '', detail: p.detail,
+    pos: coord([p.lon || 0, p.lat || 0]), modes: (p.modes || []).map(modeOf), distM: p.distM != null ? Math.round(p.distM) : undefined,
+    icon: p.icon, category: p.category, info: p.info,
+  })) });
+}
+const searchKey = (q: SearchRequest, digits: number) => `${KANTE}/api/search?` + new URLSearchParams({ q: q.q,
+  lat: (q.near ? ll(q.near)[1] : 0).toFixed(digits), lon: (q.near ? ll(q.near)[0] : 0).toFixed(digits), limit: String(q.limit ?? 10) });
+// The live engine, for --record
+const live = createClient(Engine, createGrpcWebTransport({ baseUrl: KANTE, useBinaryFormat: true,
+  fetch: (i, init) => netFetch(i, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'User-Agent': 'santiago-de-claude-search-eval/1.0' } }) }));
+/** The engine's answer to `key` (recorded, or with --record asked), as `schema`; null when there is none. */
+async function engineAnswer<S extends DescMessage>(key: string, schema: S, of: (b: unknown) => unknown, askLive: () => Promise<unknown>) {
+  used.add(key);
+  if (!store[key]) {
+    const host = new URL(KANTE).host;
+    if (!RECORD || (failures.get(host) || 0) >= 5) { missing++; return null; }
+    await paced(host);
+    asked++;
+    try {
+      const m = await askLive();
+      store[key] = { s: 200, b: { pb: toJson(schema, m as never) } };
+      dirty = true;
+      failures.set(host, 0);
+    } catch (e) {
+      failures.set(host, (failures.get(host) || 0) + 1);
+      missing++;
+      return null;
+    }
+  }
+  return store[key].s === 200 ? of(store[key].b) : null;
+}
+/** The Kante engine's search, as the scorer asks it (5 decimals) and the page does (4: src/app/search-places.ts). */
+const engineSearch = (q: SearchRequest, digits: number) =>
+  engineAnswer(searchKey(q, digits), SearchResponseSchema, searchOf, () => live.search(q)) as Promise<SearchResponse | null>;
+// gRPC-Web on the wire: one message, then the trailers
+const frame = (flag: number, body: Uint8Array) => { const out = new Uint8Array(5 + body.length); out[0] = flag; new DataView(out.buffer).setUint32(1, body.length); out.set(body, 5); return out; };
+async function engineFetch(url: string, init?: RequestInit) {
+  const method = url.slice(`${KANTE}/kante.v1.Engine/`.length);
+  const body = new Uint8Array(init?.body as ArrayBuffer | Uint8Array).subarray(5);
+  let answer: { schema: DescMessage; m: unknown } | null = null;
+  if (method === 'GetMeta') {
+    const m = await engineAnswer(`${KANTE}/api/meta`, MetaSchema, (b) => {
+      const x = b as { pb?: JsonValue; features?: string[] };
+      return x.pb ? fromJson(MetaSchema, x.pb) : create(MetaSchema, { features: x.features || [] });
+    }, () => live.getMeta({}));
+    if (m) answer = { schema: MetaSchema, m };
+  } else if (method === 'Search') {
+    const m = await engineSearch(fromBinary(SearchRequestSchema, body), 4);
+    if (m) answer = { schema: SearchResponseSchema, m };
+  }
+  const headers = { 'content-type': 'application/grpc-web+proto' };
+  if (!answer) return new Response(null, { status: 200, headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'not recorded' } });
+  const msg = toBinary(answer.schema, answer.m as never), trailer = new TextEncoder().encode('grpc-status: 0\r\n');
+  const out = new Uint8Array([...frame(0, msg), ...frame(0x80, trailer)]);
+  return new Response(out, { status: 200, headers });
 }
 
 // ---- the page around search-places.ts, stubbed (as in tools/test_walkguess.mts) ----
@@ -214,11 +285,10 @@ const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
     return state.searchState.results.map((r) => ({ title: r.title, subtitle: r.subtitle, kind: r.kind, ll: r.lngLat }));
   },
   async kante(c) {
-    const url = `${KANTE}/api/search?` + new URLSearchParams({ q: c.q, lat: c.at[1].toFixed(5), lon: c.at[0].toFixed(5), limit: '10' });
-    const res = await replayFetch(url);
-    if (!res.ok) return [];
-    const body = (await res.json()) as KanteSearchResponse;
-    return body.results.map((p) => ({ title: p.name, subtitle: p.detail || (p.modes || []).join(', '), kind: p.kind, ll: [p.lon, p.lat] }));
+    const body = await engineSearch(create(SearchRequestSchema, { q: c.q, near: coord([c.at[0], c.at[1]]), limit: 10 }), 5);
+    if (!body) return [];
+    return body.results.map((p) => ({ title: p.name, subtitle: p.detail || p.modes.map(modeWord).join(', '),
+      kind: (PlaceKind[p.kind] || '').toLowerCase(), ll: ll(p.pos) }));
   },
 };
 

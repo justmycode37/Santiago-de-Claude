@@ -8,6 +8,7 @@
 import { KANTE_LIVE, type KanteShownVehicle, type KanteVehicleHop } from './live.ts';
 import type { TunnelSpot } from './tunnel-depth.ts';
 import { cumKm, kxAt, M_PER_DEG, pointAtKm } from './geo.ts';
+import { Mode, ll, type Line } from './kante-api.ts';
 
 /** How a vehicle of a kind is made up, metres: its parts' lengths, width, cabs at both ends, gap between parts. */
 export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number; rail: boolean; road: boolean; doors?: number[] }
@@ -16,7 +17,7 @@ export interface Make { parts: number[]; width: number; cabs: 1 | 2; gap: number
 const LONG_DISTANCE = /^(IC|ICE|ICN|IR|IRE|EC|EN|NJ|TGV|RJ|RJX|PE|EXT)$/;
 const repeat = (n: number, len: number) => Array.from({ length: n }, () => len);
 const makes = new Map<string, Make>();
-export function makeOf(line: Partial<KanteLine>): Make {
+export function makeOf(line: Partial<Line>): Make {
   const key = line.mode + '|' + (line.category || '') + '|' + (line.operator || '') + '|' + (line.name || '');
   let m = makes.get(key);
   if (!m) { m = fleet(line) || makeOfLine(line); if (makes.size > 500) makes.clear(); makes.set(key, m); }
@@ -28,15 +29,15 @@ function articulated(spans: number[], width: number, cabs: 1 | 2, doors?: number
   return { parts: spans.map((s, i) => s - (i > 0 ? gap / 2 : 0) - (i < last ? gap / 2 : 0)),
     width, cabs, gap, rail: true, road: false, doors };
 }
-function fleet(line: Partial<KanteLine>): Make | null {
+function fleet(line: Partial<Line>): Make | null {
   const op = line.operator || '', name = (line.name || '').trim().toUpperCase();
-  if (line.mode !== 'bus' && /région lausannoise/i.test(op)) {
+  if (line.mode !== Mode.BUS && /région lausannoise/i.test(op)) {
     // https://www.t-l.ch/app/uploads/2023/03/Caracteristiques_essentielles_ligne_m1.pdf (one unit)
     if (name === 'M1') return articulated([15.5, 15.5], 2.65, 2);
     // https://www.vd.ch/fileadmin/user_upload/rag/2005/RAG2005_6_DINF.pdf
     if (name === 'M2') return articulated([15, 15], 2.5, 2);
   }
-  if (line.mode !== 'tram') return null;
+  if (line.mode !== Mode.TRAM) return null;
   // BVB sheets 09.01.04/05, 09.03.01 and door centres from 04.01:
   // https://www.bvb.ch/wp-content/bvb/Dokumente/Infrastruktur/Projektierungsrichtlinie_Stand_Januar_2026.pdf
   if (/basler verkehrs-?betriebe|^BVB$/i.test(op)) {
@@ -70,25 +71,25 @@ function fleet(line: Partial<KanteLine>): Make | null {
   if (/^(verkehrsbetriebe (zürich( info\+)?|glattal)|VBZ|VBG)$/i.test(op)) return articulated([8.85, 6.00, 6.35, 5.95, 8.85], 2.4, 1);
   return null;
 }
-function makeOfLine(line: Partial<KanteLine>): Make {
+function makeOfLine(line: Partial<Line>): Make {
   const cat = (line.category || '').toUpperCase();
   switch (line.mode) {
-    case 'tram': return { parts: [9.5, 5.5, 9, 5.5, 9.5], width: 2.4, cabs: 2, gap: 0.5, rail: true, road: false };
-    case 'bus': case 'ondemand':
+    case Mode.TRAM: return { parts: [9.5, 5.5, 9, 5.5, 9.5], width: 2.4, cabs: 2, gap: 0.5, rail: true, road: false };
+    case Mode.BUS: case Mode.ON_DEMAND:
       return { parts: /PostAuto|CarPostal|AutoPostale/i.test(line.operator || '') ? [12] : [10.5, 7.2], width: 2.55, cabs: 1, gap: 0.6, rail: false, road: true };
-    case 'rail': return { parts: LONG_DISTANCE.test(cat) ? repeat(12, 25) : repeat(4, 25), width: 2.9, cabs: 2, gap: 0.9, rail: true, road: false };
-    case 'metro': return { parts: repeat(3, 20), width: 2.7, cabs: 2, gap: 0.8, rail: true, road: false };
-    case 'rack': return { parts: repeat(2, 24), width: 2.65, cabs: 2, gap: 0.8, rail: true, road: false };
-    case 'funicular': return { parts: [25], width: 2.6, cabs: 2, gap: 0, rail: true, road: false };
-    case 'cableway': return { parts: [8], width: 3, cabs: 2, gap: 0, rail: false, road: false };
-    case 'boat': return { parts: [50], width: 9, cabs: 1, gap: 0, rail: false, road: false };
+    case Mode.RAIL: return { parts: LONG_DISTANCE.test(cat) ? repeat(12, 25) : repeat(4, 25), width: 2.9, cabs: 2, gap: 0.9, rail: true, road: false };
+    case Mode.METRO: return { parts: repeat(3, 20), width: 2.7, cabs: 2, gap: 0.8, rail: true, road: false };
+    case Mode.RACK: return { parts: repeat(2, 24), width: 2.65, cabs: 2, gap: 0.8, rail: true, road: false };
+    case Mode.FUNICULAR: return { parts: [25], width: 2.6, cabs: 2, gap: 0, rail: true, road: false };
+    case Mode.CABLEWAY: return { parts: [8], width: 3, cabs: 2, gap: 0, rail: false, road: false };
+    case Mode.BOAT: return { parts: [50], width: 9, cabs: 1, gap: 0, rail: false, road: false };
     default: return { parts: [12], width: 2.5, cabs: 1, gap: 0.6, rail: false, road: true };
   }
 }
 export const lengthOf = (m: Make) => m.parts.reduce((a, x) => a + x, 0) + m.gap * (m.parts.length - 1);
 
-/** A vehicle the layout takes: a vehicle of /api/vehicles with the time of its answer. */
-export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<KanteLine>; t: number };
+/** A vehicle the layout takes: a Vehicle of the API with the time of its answer. */
+export type LayoutVehicle = KanteVehicleHop & { tripId: string; serviceDate: string; line: Partial<Line>; t: number };
 /** A vehicle as drawn: its carriages back to front, each from where its back is to where its front is. */
 interface Placed<V extends LayoutVehicle> {
   /** Its index in the list. */
@@ -278,7 +279,7 @@ export class VehicleLayout<V extends LayoutVehicle> {
 
 /** Of two at one place, the one in front: the one leaving first (standing), or arriving first (coming in); then by key. */
 function first(A: { k: string; s: KanteShownVehicle<LayoutVehicle> }, B: { k: string; s: KanteShownVehicle<LayoutVehicle> }): string {
-  const when = (x: KanteShownVehicle<LayoutVehicle>) => (x.rec.from[0] === x.rec.to[0] && x.rec.from[1] === x.rec.to[1] ? x.rec.dep : x.rec.arr);
+  const when = (x: KanteShownVehicle<LayoutVehicle>) => (llKey(ll(x.rec.from)) === llKey(ll(x.rec.to)) ? x.rec.dep : x.rec.arr);
   const a = when(A.s), b = when(B.s);
   return a !== b ? (a < b ? A.k : B.k) : A.k < B.k ? A.k : B.k;
 }
@@ -297,13 +298,13 @@ type Through = { s: KanteShownVehicle<LayoutVehicle>; make: Make; inset: number 
 const llKey = (p: LngLat) => p[0] + ',' + p[1];
 function stopOf(P: Through, end: 'to' | 'from'): string | null {
   if (!P.make.rail && !P.make.road) return null;
-  return llKey(P.s.rec[end]);
+  return llKey(ll(P.s.rec[end]));
 }
 function alongFrom(P: Through, key: string): number | null {
-  const r = P.s.rec, standing = r.from[0] === r.to[0] && r.from[1] === r.to[1];
-  if (standing) return llKey(r.from) === key ? -P.inset : null;
-  if (llKey(r.to) === key) return -(1 - P.s.f) * KANTE_LIVE.wayLenM(r) - P.inset;
-  if (llKey(r.from) === key) return P.s.f * KANTE_LIVE.wayLenM(r) - P.inset;
+  const r = P.s.rec, from = llKey(ll(r.from)), to = llKey(ll(r.to)), standing = from === to;
+  if (standing) return from === key ? -P.inset : null;
+  if (to === key) return -(1 - P.s.f) * KANTE_LIVE.wayLenM(r) - P.inset;
+  if (from === key) return P.s.f * KANTE_LIVE.wayLenM(r) - P.inset;
   return null;
 }
 /** A body (its stretch of way, back to front) cut into its carriages: each straight from its back to its front. */

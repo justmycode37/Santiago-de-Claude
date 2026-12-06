@@ -7,6 +7,8 @@ type XY = [x: number, y: number];
 /** A point with its level (the OpenStreetMap `level` number; fractional on stairs, ramps and sloping streets). */
 type XYL = [x: number, y: number, level: number];
 type LngLat = [lng: number, lat: number];
+/** A box on the map, [west, south, east, north] in degrees (the live vehicles' window: src/live.ts). */
+type KanteBbox = [w: number, s: number, e: number, n: number];
 
 /** Closed when `from <= today < until`; a missing bound is open-ended. */
 interface StationClosure { from?: string; until?: string; note?: string }

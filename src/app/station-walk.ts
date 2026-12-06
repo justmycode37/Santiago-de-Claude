@@ -14,30 +14,31 @@ import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { StationRouteStopRef } from '../station-route.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
 import type { StationWalkPlan } from './routing.ts';
+import { Mode, ll, lls, type StopCall } from '../kante-api.ts';
 const S3_NEAR_KM = 0.5; // a station model reaches about this far around its platforms
-const s3Key = (stop: KanteStopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
+const s3Key = (stop: StopCall | null | undefined) => (Station3D && stop && Station3D.has(stopUic(stop))) || null;
 // A ride's boarding / alighting point for the station router: the platform, with its position as a fallback
 /** What s3End() fills in: the platform, its position, or both. */
 interface S3EndParts { stop?: StationRouteStopRef; ll?: LngLat; level?: number | null }
-function s3End(stop: KanteStopCall, at: JourneyPlatformAt | null | undefined): Station3DEndpoint | null {
+function s3End(stop: StopCall, at: JourneyPlatformAt | null | undefined): Station3DEndpoint | null {
   const edge = at && at.edge, raw = platformOf(stop);
   const ref = raw !== '–' ? raw : (edge && edge.ref) || '';
-  const ll = (at && at.ll) || ([stop.quay.lon, stop.quay.lat] as LngLat);
+  const pos = (at && at.ll) || (stop.quay?.pos ? ll(stop.quay.pos) : null);
   const end: S3EndParts = {};
   if (ref) end.stop = { uic: stopUic(stop), ref };
-  if (ll) end.ll = ll;
+  if (pos) end.ll = pos;
   if (edge && edge.level != null) end.level = edge.level;
   return end as Station3DEndpoint;
 }
 // Compass direction from a to b (degrees, 0 = north), or null when they are the same point
 const bearingOf = (a: LngLat | undefined, b: LngLat | undefined): number | null =>
   a && b && (a[0] !== b[0] || a[1] !== b[1]) ? bearingDeg(a, b) : null;
-const RIDE_MODE: Partial<Record<KanteMode, Station3DTrain['mode']>> = { rail: 'train', tram: 'tram', bus: 'bus' };
+const RIDE_MODE: Partial<Record<Mode, Station3DTrain['mode']>> = { [Mode.RAIL]: 'train', [Mode.TRAM]: 'tram', [Mode.BUS]: 'bus' };
 // The trains in a row with this ride: the rides before and after it reached by a change (not a walk) from train to
 // train, in order. Their coaches are chosen together (coach-plan.ts).
 function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
   const steps = journey.steps, i = steps.indexOf(ride);
-  const isTrain = (st: JourneyStep | undefined): st is JourneyRideStep => !!st && st.type === 'ride' && !!st.s.legs[0] && st.s.legs[0].line.mode === 'rail';
+  const isTrain = (st: JourneyStep | undefined): st is JourneyRideStep => !!st && st.type === 'ride' && !!st.s.legs[0] && st.s.legs[0].line?.mode === Mode.RAIL;
   if (i < 0) return [ride];
   const out = [ride];
   for (let j = i; steps[j - 1] && steps[j - 1].type === 'change' && isTrain(steps[j - 2]); j -= 2) out.unshift(steps[j - 2] as JourneyRideStep);
@@ -47,24 +48,25 @@ function trainChain(ride: JourneyRideStep): JourneyRideStep[] {
 /** Timetable data used by both the boarding strip and the station view, including at unmodelled stops. */
 export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): Station3DTrain | null {
   const legs = ride.s.legs, first = legs[0], last = legs[legs.length - 1];
-  const mode = first && RIDE_MODE[first.line.mode];
+  const mode = first && first.line && RIDE_MODE[first.line.mode];
   if (!first || !mode) return null;
   const bc = ride.s.stops[0], ac = ride.s.stops[ride.s.stops.length - 1];
   if (!bc || !ac) return null;
-  const g0 = first.geometry || [], g1 = last.geometry || [];
-  const end = (c: KanteStopCall, ll: LngLat | null, heading: number | null): RideEnd => ({
-    uic: stopUic(c), ref: c.quay.label || '', sectors: c.quay.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
+  const g0 = lls(first.geometry), g1 = lls(last.geometry);
+  const end = (c: StopCall, ll: LngLat | null, heading: number | null): RideEnd => ({
+    uic: stopUic(c), ref: c.quay?.label || '', sectors: c.quay?.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
   });
   const board = end(bc, ride.depLL, first.bearing ?? bearingOf(g0[0], g0[1]));
   const alight = end(ac, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
   const leg = role === 'board' ? first : last, call = role === 'board' ? bc : ac;
   return {
     id: [first.tripId, first.serviceDate, board.uic].join('|'), mode, role, board, alight, through: legs.length === 1,
-    number: leg.number || '', operator: leg.line.operator || '', category: leg.line.category || '', line: leg.line.name || '',
-    headsign: first.headsign || '', date: first.serviceDate, dep: bc.dep ?? null, delayS: bc.depDelayS ?? null,
-    uic: stopUic(call), ref: call.quay.label || '', sectors: call.quay.sectors || '',
+    number: leg.number || '', operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
+    headsign: first.headsign || '', date: first.serviceDate, dep: bc.aimedDep ?? bc.dep ?? null,
+    delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null,
+    uic: stopUic(call), ref: call.quay?.label || '', sectors: call.quay?.sectors || '',
     // where you get off: the end of its first trip (you stay seated on any after it, in the same coaches)
-    toUic: stopUic(first.to), toName: stopName(first.to),
+    toUic: first.to ? stopUic(first.to) : '', toName: first.to ? stopName(first.to) : '',
   };
 }
 // Add the station walks and connecting rides used to choose a coach in the station view.

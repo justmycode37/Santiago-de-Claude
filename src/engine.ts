@@ -7,18 +7,28 @@
 //     ?engine=off in the page address switches it off; ?kante=<url> picks an engine on this machine (localhost,
 //     127.x, [::1]) for testing. Any other ?kante=<url> is ignored: what the page sends the engine says where you
 //     look and where you are going, so a link must not choose who gets it.
-//   - Whether it is up: a failed request (no answer, too slow, a server error, too many requests) marks it down;
-//     any answer marks it up again. Nothing is held back while it is down: every caller asks at its own pace (the
-//     live trips every 30 s, the vehicles every 15 s, the meta every RETRY_MS), so each attempt is a real request.
-//   - What it has: /api/meta, asked once it can be reached, lists its optional features ('due', 'stream', …).
+//   - How it is asked: the engine's API is one protobuf schema (kante/proto/kante/v1/engine.proto), served over
+//     gRPC-Web; src/gen/ is the code made from it (`npm run proto`), and its messages are what every call returns.
+//   - Whether it is up: a failed request (no answer, too slow, a failure of the engine, too busy) marks it down; any
+//     answer marks it up again. Nothing is held back while it is down: every caller asks at its own pace (the live
+//     trips every 30 s, the vehicles every 15 s, the meta every RETRY_MS), so each attempt is a real request.
+//   - What it has: its meta (GetMeta), asked once it can be reached, lists its optional features ('due', 'stream', …).
 //   - What time it is: every request made while the clock is simulated (developer mode, ?clock=; src/clock.ts) asks
-//     for that time (`time` or `t`, as each endpoint takes it; the live stream has none, so it is not offered then),
+//     for that time (`time` or `t`, as each call takes it; the live stream has none, so it is not offered then),
 //     and every answer tells the page's clock the engine's time: its Date header, and the `t` it was worked out for
-//     (/api/vehicles, /api/due, a trip's position), unless the request asked for a time of its own.
+//     (Vehicles, Due, a trip's position), unless the request asked for a time of its own.
 //
-// Every call returns the engine's JSON, or throws a KanteError: off (no engine), down (the request failed) or
-// refused (the engine answered no: 400, 404, 410 or 422, e.g. no route found or an unknown station). The responses
-// are described in kante/engine/crates/server/src/json.rs and kante/docs/LIVE-API.md.
+// Every call returns the engine's answer, or throws a KanteError: off (no engine), down (the request failed) or
+// refused (the engine answered no: a gRPC status such as INVALID_ARGUMENT or NOT_FOUND, e.g. no route found or an
+// unknown station). The answers are described in kante/proto/kante/v1/engine.proto and kante/docs/LIVE-API.md.
+import { Code, ConnectError, createClient, type CallOptions as RpcOptions } from '@connectrpc/connect';
+import { createGrpcWebTransport } from '@connectrpc/connect-web';
+import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
+import {
+  Engine, type BBox, type DeparturesRequestSchema, type DeparturesResponse, type DueRequestSchema, type DueResponse,
+  type Formation, type Meta, type PlanRequestSchema, type PlanResponse, type SearchRequestSchema, type SearchResponse,
+  type SharedJourney, type SharedJourneySchema, type Trip, type VehiclesResponse, type Walk, type WalkRequestSchema,
+} from './gen/kante/v1/engine_pb.js';
 import { CLOCK } from './now.ts';
 
 /** One written direction of a walk, as walkDirections() (src/app/sheet-content.ts) lists them. */
@@ -36,15 +46,17 @@ export interface KanteFloorChange { at: LngLat; from: number; to: number; connec
 /** The time picker's choice: leave at or arrive by; date "2026-11-21", time "14:05"; nothing or '' = today, now. */
 export type KanteTimeQuery = { mode?: 'dep' | 'arr'; date?: string | null; time?: string | null };
 
-/** Query parameters; the ones that are null, undefined or '' are not sent. */
-export type KanteParams = Record<string, string | number | boolean | null | undefined>;
 /** Which engine the page uses: `url` null = none; `ignored`: a ?kante= address in the link that was not followed. */
 export interface KanteEngineUrl { url: string | null; fromLink: boolean; ignored?: string }
 /** Why a call failed. off: the page has no engine (config.js, ?engine=off, ?kante=off); down: the request failed
- *  (no answer, too slow, a server error, too many requests); refused: the engine said no to this request (`status`
- *  400, 404, 410 or 422: no route found, an unknown station), and is up. */
+ *  (no answer, too slow, a failure of the engine, too busy); refused: the engine said no to this request (`code`:
+ *  INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION …: no route found, an unknown station), and is up. */
 export type KanteFailure = 'off' | 'down' | 'refused';
-export interface KanteError extends Error { reason: KanteFailure; status?: number }
+/** `code`: the gRPC status the engine answered with (none: no answer). */
+export interface KanteError extends Error { reason: KanteFailure; code?: Code }
+
+/** A request to the engine as a plain object: the fields of its message (engine.proto), every one optional. */
+export type KanteAsk<S extends DescMessage> = MessageInitShape<S>;
 
 const DEFAULT_URL = 'https://kante.omniroute.app';
 const RETRY_MS = 30000;
@@ -83,59 +95,66 @@ function engineUrl(search?: string | null, config?: { kanteUrl?: unknown } | nul
 const { url, fromLink, ignored } = engineUrl(location.search, window.APP_CONFIG);
 const BASE = url || '';
 if (ignored) console.warn('Kante engine: ?kante= only accepts an engine on this machine; ignored', ignored);
+// The engine's API over gRPC-Web (binary): one client for every call
+const rpc = createClient(Engine, createGrpcWebTransport({ baseUrl: BASE || 'http://localhost', useBinaryFormat: true }));
 let down = false;
-let meta: KanteMeta | null = null, metaP: Promise<KanteMeta | null> | null = null, metaBusy = false, features = new Set<string>();
-// called whenever /api/meta answers (the add-ons that need one of its features wait for it: src/extensions/host.ts)
-const metaListeners = new Set<(meta: KanteMeta) => void>();
+let meta: Meta | null = null, metaP: Promise<Meta | null> | null = null, metaBusy = false, features = new Set<string>();
+// called whenever the meta answers (the add-ons that need one of its features wait for it: src/extensions/host.ts)
+const metaListeners = new Set<(meta: Meta) => void>();
 
 const available = () => !!BASE && !down;
-const fail = (reason: KanteFailure, message: string, status?: number): KanteError => Object.assign(new Error(message), { reason, status });
-const href = (path: string, params?: KanteParams | null) => {
-  const qs = params ? new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '') as string[][]).toString() : '';
-  return BASE + path + (qs ? '?' + qs : '');
-};
-// The statuses that mean the engine says no to this request; any other failure is a failed request
-const NO = new Set([400, 404, 410, 422]);
+const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
+// The statuses the engine says no to a request with (it is up: kante/proto's conventions); any other failure is a
+// failed request: UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED (too busy), INTERNAL, UNKNOWN (no answer, or not
+// the API's), UNIMPLEMENTED (an engine without this call), and PERMISSION_DENIED / UNAUTHENTICATED, which Connect makes
+// of an HTTP 403 / 401 from something in between (a proxy, Cloudflare blocking the request), never of the engine
+const NO = new Set([Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange]);
+// A request that could not be put into protobuf (a NaN where the schema has an integer: coord() of no position) never
+// left the page: refused as the engine would refuse it, not a sign that the engine is down
+const unsent = (err: ConnectError) => err.code === Code.Internal && err.rawMessage.startsWith('serialize binary');
+const notSent = (err: ConnectError) => fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, Code.InvalidArgument);
 // The engine answered (a refusal included): it is up, and its features are asked for if they are not known yet
 function answered() {
   down = false;
   if (!meta && !metaBusy) setTimeout(ready, 0);
 }
 
-/** pinned: the request asks for a time of its own (not now, nor the simulated clock's): its answer's `t` is that time,
- *  not the engine's now, so the clock does not learn from it. */
-interface CallOptions { params?: KanteParams | null; body?: object; timeout?: number; pinned?: boolean }
-// The timeout covers the whole answer, its body included
-async function call(path: string, { params, body, timeout = 8000, pinned = false }: CallOptions = {}) {
+/** timeout: ms for the whole answer. pinned: the request asks for a time of its own (not now, nor the simulated
+ *  clock's): its answer's `t` is that time, not the engine's now, so the clock does not learn from it. quiet: a
+ *  failure says nothing about the engine (it asks another service for this: the train formation), so it is not
+ *  marked down. */
+interface CallOptions { timeout?: number; pinned?: boolean; quiet?: boolean }
+/** The time an answer was worked out for, where it says (unix s). */
+const tOf = (a: object): number | undefined => ('t' in a && typeof a.t === 'number' ? a.t
+  : 'position' in a && a.position && typeof a.position === 'object' && 't' in a.position && typeof a.position.t === 'number' ? a.position.t : undefined);
+
+/** Every call to the engine goes through here: `ask` makes it, with the signal and the header callback given. */
+async function call<T extends object>(ask: (o: RpcOptions) => Promise<T>, { timeout = 8000, pinned = false, quiet = false }: CallOptions = {}): Promise<T> {
   if (!BASE) throw fail('off', 'engine switched off');
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
+  const era = CLOCK.era();
+  let cameAt = NaN;
   try {
-    let res: Response;
-    const era = CLOCK.era();
+    let data: T;
     try {
-      res = await fetch(href(path, params), {
+      data = await ask({
         signal: ctl.signal,
-        ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+        onHeader: (h) => { cameAt = performance.now(); CLOCK.noteDate(h.get('date'), cameAt, era); },
       });
     } catch (e) {
-      throw fail('down', 'engine: ' + ((e as Error).message || 'no answer')); // offline, refused or too slow
+      const err = ConnectError.from(e);
+      if (ctl.signal.aborted) throw fail('down', 'engine: too slow', Code.DeadlineExceeded);
+      if (unsent(err)) throw notSent(err);
+      if (NO.has(err.code)) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
+      throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code); // offline, failed, too busy
     }
-    const cameAt = performance.now();
-    CLOCK.noteDate(res.headers.get('date'), cameAt, era);
-    if (NO.has(res.status)) { answered(); throw fail('refused', 'engine: HTTP ' + res.status, res.status); }
-    if (!res.ok) throw fail('down', 'engine: HTTP ' + res.status, res.status); // 5xx, 429, …: failed, not a no
-    let data;
-    try {
-      data = await res.json();
-    } catch (e) {
-      throw fail('down', 'engine: ' + (ctl.signal.aborted ? 'too slow' : 'not JSON'));
-    }
-    if (!pinned && data && typeof data === 'object') CLOCK.noteT(data.t ?? (data.position && data.position.t), cameAt, era);
+    if (!Number.isFinite(cameAt)) cameAt = performance.now();
+    if (!pinned) CLOCK.noteT(tOf(data), cameAt, era);
     answered();
     return data;
   } catch (e) {
-    if ((e as KanteError).reason === 'down') down = true;
+    if ((e as KanteError).reason === 'down' && !quiet) down = true;
     throw e;
   } finally {
     clearTimeout(timer);
@@ -144,18 +163,44 @@ async function call(path: string, { params, body, timeout = 8000, pinned = false
 
 // The meta, once it has answered (null while the engine is off or can't be reached). Asked again by whoever
 // calls this while it is not known (src/app/live-engine.ts: every RETRY_MS); force: also when it is known.
-function ready(force?: boolean): Promise<KanteMeta | null> {
+function ready(force?: boolean): Promise<Meta | null> {
   if (!BASE) return Promise.resolve(null);
   if (meta && !force) return Promise.resolve(meta);
   if (metaBusy) return metaP!;
   metaBusy = true;
-  metaP = call('/api/meta', { timeout: 4000 }).then((m: KanteMeta) => {
-    meta = m && typeof m === 'object' ? m : meta;
-    features = new Set((meta && Array.isArray(meta.features) && meta.features) || []);
-    if (meta) for (const fn of [...metaListeners]) { try { fn(meta); } catch (e) { console.error(e); } }
+  metaP = call((o) => rpc.getMeta({}, o), { timeout: 4000 }).then((m) => {
+    meta = m;
+    features = new Set(m.features);
+    for (const fn of [...metaListeners]) { try { fn(m); } catch (e) { console.error(e); } }
     return meta;
   }, () => meta).finally(() => { metaBusy = false; });
   return metaP;
+}
+
+/** The live vehicles in `bbox` as they move (StreamVehicles): an answer like Vehicles' every few seconds, until
+ *  `signal` aborts or the stream ends. Throws a KanteError as a call does (when it cannot start, or breaks off). */
+async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<VehiclesResponse> {
+  if (!BASE) throw fail('off', 'engine switched off');
+  const era = CLOCK.era();
+  const stream = rpc.streamVehicles({ bbox }, {
+    signal,
+    onHeader: (h) => { CLOCK.noteDate(h.get('date'), performance.now(), era); },
+  });
+  try {
+    for await (const res of stream) {
+      CLOCK.noteT(res.t, performance.now(), era);
+      answered();
+      yield res;
+    }
+  } catch (e) {
+    if (signal.aborted) return;
+    const err = ConnectError.from(e);
+    if (unsent(err)) throw notSent(err);
+    // (too many streams open: the engine is up and says no to this one stream, as the old event stream's 503 did)
+    if (NO.has(err.code) || err.code === Code.ResourceExhausted) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
+    down = true;
+    throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code);
+  }
 }
 
 // Station ids: the engine uses "st:Parentch:1:sloid:7000", the rest of the app the UIC number 8507000.
@@ -176,43 +221,55 @@ export const KANTE = {
   fromLink,
   /** A ?kante= address in the link that was not followed (only an engine on this machine is). */
   ignored,
-  /** ms between two tries of /api/meta while it cannot be reached (src/app/live-engine.ts). */
+  /** ms between two tries of the meta while it cannot be reached (src/app/live-engine.ts). */
   RETRY_MS,
   /** Switched on, and its last request did not fail. */
   available,
-  /** /api/meta has answered once (its features are known). */
+  /** The meta has answered once (its features are known). */
   ok: (): boolean => !!meta,
-  /** The engine's /api/meta: asked when it is not known yet (or with force), else the one it gave. null: off, or not reachable. */
+  /** The engine's meta: asked when it is not known yet (or with force), else the one it gave. null: off, or not reachable. */
   ready,
-  /** Whether the engine has an optional part ('due', 'stream', …), by its /api/meta. */
+  /** Whether the engine has an optional part ('due', 'stream', …), by its meta. */
   // (the live stream is of now only: not while the clock is simulated, when the vehicles are polled at that time)
   has: (f: string): boolean => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
-  /** `fn` is called every time /api/meta answers (the features may have changed); returns its remover. */
-  onMeta: (fn: (meta: KanteMeta) => void): (() => void) => { metaListeners.add(fn); return () => metaListeners.delete(fn); },
+  /** `fn` is called every time the meta answers (the features may have changed); returns its remover. */
+  onMeta: (fn: (meta: Meta) => void): (() => void) => { metaListeners.add(fn); return () => metaListeners.delete(fn); },
   /** Why a call threw: one of KanteFailure, or null for an error that did not come from a call. */
   failure: (e: unknown): KanteFailure | null => (e && typeof e === 'object' && 'reason' in e ? (e as KanteError).reason : null),
-  /** The full address of a path, e.g. for an EventSource. Only with an engine (`base`). */
-  href,
   /** "st:Parentch:1:sloid:7000" → "8507000"; null for anything but a Swiss station. */
   uicOf,
   /** 8507000 → "st:Parentch:1:sloid:7000"; null for anything but a Swiss UIC number. */
   stationIdOf,
-  meta: (): Promise<KanteMeta> => call('/api/meta'),
-  /** The engine's type-ahead search: stations, addresses and places, nearest to `lat`/`lon` first among equals. */
-  search: (params: { q: string; lat?: string; lon?: string; limit?: number }): Promise<KanteSearchResponse> => call('/api/search', { params, timeout: 3000 }),
-  departures: (params: KanteDeparturesParams): Promise<KanteDeparturesResponse> => call('/api/departures', { params: { ...params, time: params.time ?? CLOCK.simS() } }), // { station | quay, time, limit }
+  meta: (): Promise<Meta> => call((o) => rpc.getMeta({}, o)),
+  /** The engine's type-ahead search: stations, addresses and places, nearest to `near` first among equals. */
+  search: (req: KanteAsk<typeof SearchRequestSchema>): Promise<SearchResponse> => call((o) => rpc.search(req, o), { timeout: 3000 }),
+  /** A station's or a boarding point's departures (`at`), from `time` (default now). */
+  departures: (req: KanteAsk<typeof DeparturesRequestSchema>): Promise<DeparturesResponse> =>
+    call((o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),
   /** date: the trip's operating day, "2026-11-21". */
-  trip: (id: string, date: string): Promise<KanteTrip> => call('/api/trip', { params: { id, date, t: CLOCK.simS() } }),
-  vehicles: (params: KanteBboxParams): Promise<KanteVehiclesResponse> => call('/api/vehicles', { params: { ...params, t: params.t ?? CLOCK.simS() }, pinned: params.t != null }),
+  trip: (id: string, date: string): Promise<Trip> => call((o) => rpc.getTrip({ id, date, t: CLOCK.simS() }, o)),
+  /** The vehicles in `bbox` at `t` (default now). */
+  vehicles: (bbox: BBox, t?: number): Promise<VehiclesResponse> =>
+    call((o) => rpc.vehicles({ bbox, t: t ?? CLOCK.simS() }, o), { pinned: t != null }),
+  /** The live vehicles in `bbox` as they move: see streamVehicles(). Only while has('stream'). */
+  streamVehicles,
   /** What is about to stop at a place (kante/docs/LIVE-API.md); ms: the timeout. */
-  due: (params: KanteParams, ms?: number): Promise<KanteDueResponse> => call('/api/due', { params: { ...params, t: params.t ?? CLOCK.simS() }, timeout: ms || 6000, pinned: params.t != null }),
+  due: (req: KanteAsk<typeof DueRequestSchema>, ms?: number): Promise<DueResponse> =>
+    call((o) => rpc.due({ ...req, t: req.t ?? CLOCK.simS() }, o), { timeout: ms || 6000, pinned: req.t != null }),
   // (a page of more journeys has its time in its cursor)
-  plan: (body: KantePlanRequest): Promise<KantePlanResponse> => call('/api/plan', { body: body.time != null || body.page ? body : { ...body, time: CLOCK.simS() }, timeout: 15000 }),
-  walk: (body: KanteWalkRequest): Promise<KanteWalk> => call('/api/walk', { body: body.time != null ? body : { ...body, time: CLOCK.simS() } }),
+  plan: (req: KanteAsk<typeof PlanRequestSchema>): Promise<PlanResponse> =>
+    call((o) => rpc.plan(req.time != null || req.page ? req : { ...req, time: CLOCK.simS() }, o), { timeout: 15000 }),
+  walk: (req: KanteAsk<typeof WalkRequestSchema>): Promise<Walk> =>
+    call((o) => rpc.planWalk(req.time != null ? req : { ...req, time: CLOCK.simS() }, o)),
+  /** A train's formation (the Train Formation Service, through the engine's key): evu "SBBP", date "2026-11-24",
+   *  train "1083". Refused with FAILED_PRECONDITION when the engine has no key, NOT_FOUND when there is none. */
+  formation: (evu: string, date: string, train: string): Promise<Formation> =>
+    call((o) => rpc.getFormation({ evu, date, train }, o), { quiet: true }),
   /** Keeps a shared journey (src/shared-journey.ts) → its id, and the app its /s/<id> page leads to. Quick: the Share
    *  button waits for it. */
-  shareSave: (body: object): Promise<{ id: string; app: string }> => call('/api/shares', { body, timeout: 2500 }),
+  shareSave: (journey: KanteAsk<typeof SharedJourneySchema>): Promise<{ id: string; app: string }> =>
+    call((o) => rpc.saveShare(journey, o), { timeout: 2500 }),
   /** A kept shared journey, as it was sent. */
-  shareGet: (id: string): Promise<unknown> => call('/api/shares/' + encodeURIComponent(id)),
+  shareGet: (id: string): Promise<SharedJourney> => call((o) => rpc.getShare({ id }, o)),
 };
 ready();

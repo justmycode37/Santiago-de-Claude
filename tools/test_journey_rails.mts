@@ -1,11 +1,12 @@
 // The follow camera is always easing. A tile arrives between two camera updates.
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
+import { Mode } from '../src/kante-api.ts';
 const app = new URL('../src/app/', import.meta.url);
 const edge = 8531 / 16384 * 360 - 180;
 const path: LngLat[] = [[edge - .001, 46.95], [edge, 46.95], [edge + .001, 46.95]];
 const journeyRailParts = new WeakMap<LngLat[], { under: boolean }[]>();
-const steps = [{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: 'tram' } }] } }];
+const steps = [{ type: 'ride', path, stops: [], s: { legs: [{ line: { mode: Mode.TRAM } }] } }];
 const feature = { properties: { kind: 'ride' } };
 const events = new Map();
 let scheduled: (() => void) | undefined, writes = 0, reads = 0, moving = true;

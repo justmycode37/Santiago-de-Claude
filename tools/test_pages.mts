@@ -5,6 +5,8 @@
 //
 //   node --experimental-test-module-mocks tools/test_pages.mts
 import { mock } from 'node:test';
+import { create } from '@bufbuild/protobuf';
+import { JourneySchema, Mode, PlanResponseSchema } from '../src/kante-api.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -18,17 +20,19 @@ const fake = (file: string, exports: Record<string, unknown>) => mock.module(new
 
 // A journey of the engine: one ride from A to B, leaving and arriving at these times (unix seconds), with changes
 const D = 1795503600; // Tue 24 Nov 2026 08:00 in Zürich
-const journey = (dep: number, arr: number, transfers: number, trip = `t${dep}`) => ({
+const journey = (dep: number, arr: number, transfers: number, trip = `t${dep}`) => create(JourneySchema, {
   id: `${dep}-${arr}-${transfers}`, dep, arr, durationS: arr - dep, transfers, walkS: 0, walkM: 0,
-  legs: [{ type: 'ride', line: { name: 'S1', mode: 'train' }, headsign: 'B', tripId: trip, serviceDate: '2026-11-24',
-    from: { name: 'A', dep, seq: 1 }, to: { name: 'B', arr, seq: 2 }, intermediate: [], geometry: [] }],
+  legs: [{ kind: { case: 'ride', value: { line: { name: 'S1', mode: Mode.RAIL }, headsign: 'B', tripId: trip, serviceDate: '2026-11-24',
+    from: { quay: { stationName: 'A' }, dep, seq: 1 }, to: { quay: { stationName: 'B' }, arr, seq: 2 } } } }],
 });
+const tripOf = (j: ReturnType<typeof journey>) => (j.legs[0].kind.case === 'ride' ? j.legs[0].kind.value.tripId : '');
 // leaving at 07:50: 08:00–11:00 with two changes (arrives first), 08:00:30–11:30 with one, 10:30–11:45 direct
 const X = journey(D, D + 3 * 3600, 2), Y = journey(D + 30, D + 3.5 * 3600, 1), Z = journey(D + 2.5 * 3600, D + 3.75 * 3600, 0);
 // what the engine answers: main's pages (from the direct one, ±60 s) and on the first page also the one arriving first
+const page = (journeys: ReturnType<typeof journey>[], earlier: string, later: string) => create(PlanResponseSchema, { journeys, earlier, later });
 let pages: Record<string, object> = {
-  first: { journeys: [X, Z], earlier: `e:${Z.dep - 60}`, later: `l:${Z.dep + 60}` },
-  [`e:${Z.dep - 60}`]: { journeys: [X, Y], earlier: `e:${X.dep - 60}`, later: `l:${Y.dep + 60}` },
+  first: page([X, Z], `e:${Z.dep - 60}`, `l:${Z.dep + 60}`),
+  [`e:${Z.dep - 60}`]: page([X, Y], `e:${X.dep - 60}`, `l:${Y.dep + 60}`),
 };
 const asked: string[] = [];
 fake('engine.ts', { KANTE: { plan: async (body: { page?: string }) => { asked.push(body.page || 'first'); return pages[body.page || 'first']; }, failure: () => 'down', available: () => true } });
@@ -50,10 +54,10 @@ check(JSON.stringify(ids(o.list)) === JSON.stringify([X.id, Y.id, Z.id]), `the o
 // id is another; it makes the same rides, so it replaces the one in the list. (A second direct one at 10:45.)
 console.log('earlier, after a live delay of the journey added back');
 const Z2 = journey(D + 2.75 * 3600, D + 4 * 3600, 0);
-const X2 = journey(X.dep + 30, X.arr + 30, 2, X.legs[0].tripId);
+const X2 = journey(X.dep + 30, X.arr + 30, 2, tripOf(X));
 pages = {
-  first: { journeys: [X, Z, Z2], earlier: `e:${Z.dep - 60}`, later: `l:${Z2.dep + 60}` },
-  [`e:${Z.dep - 60}`]: { journeys: [X2, Y], earlier: `e:${X2.dep - 60}`, later: `l:${Y.dep + 60}` },
+  first: page([X, Z, Z2], `e:${Z.dep - 60}`, `l:${Z2.dep + 60}`),
+  [`e:${Z.dep - 60}`]: page([X2, Y], `e:${X2.dep - 60}`, `l:${Y.dep + 60}`),
 };
 const o2 = await KanteJourney.plans([7.44, 46.95], { lngLat: [7.45, 46.96] }, null);
 await KanteJourney.more(o2, 'earlier');

@@ -1,5 +1,5 @@
 // ---------- Accurate route shapes ----------
-// Walks are the Kante engine's (its path comes with every walk of a journey, and from /api/walk). Only a walk the
+// Walks are the Kante engine's (its path comes with every walk of a journey, and from PlanWalk). Only a walk the
 // engine has no path for at all (its map ends at the border) is asked of OSRM's foot profile, as before the engine
 // routed walks (footWalk()): its line and directions, never a time (the engine's stays). The engine's rides only give stop coordinates, so the lines between them are routed:
 // trains → BRouter rail profile (brouter.de), buses/trams → OSM road routing. Anything implausible falls back to the
@@ -26,6 +26,7 @@ import { stationRouter, Station3D, type Station3DEndpoint } from '../station3d.t
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney } from '../engine-journey.ts';
+import { coord } from '../kante-api.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
@@ -100,7 +101,7 @@ interface OsrmStep { distance?: number; name?: string; maneuver?: { type?: strin
 interface OsrmRoute { geometry: { coordinates: LngLat[] }; distance: number; legs?: { steps?: OsrmStep[] }[] }
 interface OsrmAnswer { code: string; routes: OsrmRoute[] }
 interface BrouterAnswer { features?: { geometry: { coordinates: number[][] } }[] }
-// A walk between two points, by the Kante engine (/api/walk): its path, metres, written directions, floor changes, the
+// A walk between two points, by the Kante engine (PlanWalk): its path, metres, written directions, floor changes, the
 // door it ends at, its stretches under a roof and its guessed ends. ends: [from, to], what each end is (WalkEnd): a
 // boarding point (by the engine's id), a point taken as it is, or a place (the walk then ends at its door). No path:
 // the straight line with the engine's time for it; no answer (the engine is off or down): the straight line.
@@ -109,7 +110,7 @@ interface BrouterAnswer { features?: { geometry: { coordinates: number[][] } }[]
 // time: when it sets out (Unix seconds; ways closed then are avoided), else every way is open.
 export async function routeWalk(a: LngLat, b: LngLat, ends?: [WalkEnd, WalkEnd], limitS?: number | null, time?: number): Promise<RoutedWalk> {
   const [from, to] = ends || [{}, {}];
-  const place = (p: LngLat, e: WalkEnd): KantePlaceRef => ({ lat: p[1], lon: p[0], ...(e.quay ? { quay: e.quay } : {}), ...(e.exact ? { exact: true } : {}) });
+  const place = (p: LngLat, e: WalkEnd) => ({ pos: coord(p), ...(e.quay ? { quay: e.quay } : {}), ...(e.exact ? { exact: true } : {}) });
   try {
     const r = KanteJourney.routed(await KANTE.walk({ from: place(a, from), to: place(b, to), options: KanteJourney.options(), ...(limitS != null ? { limitS } : {}), ...(time != null ? { time } : {}) }));
     if (r) return (r.noPath && (await footWalk(a, b, r))) || r;

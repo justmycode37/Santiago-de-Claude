@@ -31,6 +31,7 @@ import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leew
 import { tripClosed, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { speedOf } from '../gps-filter.ts';
+import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -45,7 +46,7 @@ const { rank, recentFixes, headingOf, snapshot } = RIDE_DETECT;
 /** A vehicle you may be on, to pick: its trip (and when it was asked for), where you are along it, its next stop; how
  *  far its vehicle is from you (m), whether it moves with you (track), and which way it goes against yours (turn,
  *  degrees, by GPS) or, yours not known, whether it heads for your destination (toward). */
-export interface OnboardPick { trip: KanteTrip; at: number; match: RideMatch; next: string | null;
+export interface OnboardPick { trip: Trip; at: number; match: RideMatch; next: string | null;
   distM: number | null; track: boolean; turn: number | null; toward: boolean | null }
 /** What the card shows. */
 type OnboardState =
@@ -55,7 +56,7 @@ type OnboardState =
   | { kind: 'pick'; picks: OnboardPick[]; walkFirst: boolean }
   /** gps: no fresh position; down: the engine did not answer; noroute: no way on from it. (No vehicle near: an empty
    *  pick, with "I'm walking".) */
-  | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: KanteLine }
+  | { kind: 'fail'; why: 'gps' | 'down' | 'noroute'; line?: Line }
   | { kind: 'chosen'; conn: Journey; pick: OnboardPick };
 
 /** The plan this is for (the journeys on offer, or the destination when none were found), and where it stands. */
@@ -133,9 +134,9 @@ export async function pickOnboard(p: OnboardPick) {
   await plan(r, ++r.seq, p);
 }
 // The name of the stop the vehicle comes to next (as its display says), from where you are along it
-function nextStop(trip: KanteTrip, m: RideMatch) {
+function nextStop(trip: Trip, m: RideMatch) {
   const c = m.nextSeq == null ? null : (trip.calls || []).find((x) => x.seq === m.nextSeq);
-  return c ? c.quay.stationName : null;
+  return c ? c.quay?.stationName ?? null : null;
 }
 
 // The journey from on board the trip: asked of the engine with its newest times and where you are along it now
@@ -165,7 +166,7 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
 }
 
 /** The line of a trip as the badges take it. */
-export const lineOf = (trip: KanteTrip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
+export const lineOf = (trip: Trip) => KANTE_LIVE.journeyLike(trip.line, trip.headsign);
 
 function walkTarget(st: JourneyStep) {
   const r = st.type === 'change' || !st.final ? st.nextRide : null;
@@ -619,9 +620,9 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   // what the engine says about this walk (step-free access it could not check); else, asked for step-free ways, the
   // walk's own unmapped parts
   const said = journey.conn ? walkAlerts(journey.conn, legs) : [];
-  said.forEach((a) => out.push(h('div', 'quiet-line' + (a.severity === 'info' ? '' : ' warn'), kIcon(a.severity === 'info' ? 'info' : 'alert', 14), h('span', null, a.text))));
+  said.forEach((a) => out.push(h('div', 'quiet-line' + (a.severity <= AlertSeverity.INFO ? '' : ' warn'), kIcon(a.severity <= AlertSeverity.INFO ? 'info' : 'alert', 14), h('span', null, a.text))));
   // (an engine warning there says why; its info, that the walking time is a guess, does not)
-  if (!said.some((a) => a.severity !== 'info') && st.walks && stepFreeUnknown(st.walks, stepFreeAsked)) out.push(h('div', 'quiet-line warn', kIcon('alert', 14), STEP_FREE_UNKNOWN));
+  if (!said.some((a) => a.severity > AlertSeverity.INFO) && st.walks && stepFreeUnknown(st.walks, stepFreeAsked)) out.push(h('div', 'quiet-line warn', kIcon('alert', 14), STEP_FREE_UNKNOWN));
   return out;
 }
 function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
@@ -662,7 +663,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
   main.append(...walkNotes(st, spare));
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
-  if (st.type === 'walk' && journey.conn && KanteJourney.longWalks(journey.conn).has(st.final ? 'egress' : 'access')) {
+  if (st.type === 'walk' && journey.conn && KanteJourney.longWalks(journey.conn).has(st.final ? WalkKind.EGRESS : WalkKind.ACCESS)) {
     main.append(h('div', 'spare tight', kIcon('alert', 15), h('span', null, h('b', null, 'Longer than your maximum walk'),
       h('small', null, ` — ${SETTINGS.prefs().maxWalkMin} min`))));
   }
@@ -682,7 +683,7 @@ function standCard(st: JourneyRideStep, i: number) {
   const level = edge && edge.level ? `Level ${levelShort(edge.level)}` : '';
   const next = st.s.stops[1] && stopName(st.s.stops[1]);
   // boarding without steps, for a traveller who asked for step-free ways
-  const acc = SETTINGS.prefs().stepFree && st.s.from.quay.access ? ACCESS[st.s.from.quay.access] : null;
+  const acc = SETTINGS.prefs().stepFree && st.s.from.quay?.access ? ACCESS[st.s.from.quay.access] ?? null : null;
   let compass = null;
   if (next && bearing != null) {
     compass = h('span', 'stand-compass', kIcon('arrow', 14));
@@ -711,7 +712,7 @@ function nameSpan(name: string) {
   return e;
 }
 // Scheduled time; a delay follows as "+4 min" in the alarm colour
-function callTime(stop: KanteStopCall, which: StopTime, strong?: boolean) {
+function callTime(stop: StopCall, which: StopTime, strong?: boolean) {
   const t = planMs(stop, which) || planMs(stop, which === 'dep' ? 'arr' : 'dep');
   if (!t) return h('span', 'tl-time');
   return h('span', 'tl-time', strong ? h('b', null, fmtTime(t)) : h('span', null, fmtTime(t)), kDelay(lateMin(stop, which)));

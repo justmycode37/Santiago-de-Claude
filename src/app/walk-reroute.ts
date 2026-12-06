@@ -9,7 +9,7 @@
 // (the engine down) leaves the walk as it was. The rides after it are not planned again: the walk's end, the time to
 // spare at a change and the arrival follow the new walk's time (rerouteTimes()), and the live line says when it is
 // too late for the next ride.
-import { KANTE, type KanteFloorChange } from '../engine.ts';
+import { KANTE, type KanteAsk, type KanteFloorChange } from '../engine.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { applyLiveTimes, footPieces, liveMs, spareOf, splitLine, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep, type WalkedPiece } from './journey-steps.ts';
 import { fixAge, fixTime, takenFix, userAccuracy, userLngLat } from './location.ts';
@@ -22,6 +22,7 @@ import { nearestOnLine, tripLayout, type TrackState, type TripSnap } from './tra
 import { journey, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { nowMs, toNow } from '../now.ts';
+import { coord, type Walk, type WalkRequestSchema } from '../kante-api.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
 
@@ -159,7 +160,7 @@ function ask(st: FootStep, c: Candidate, p: LngLat) {
   R.flight = f;
   R.cand = null;
   const deg = walkCourse(fixTime());
-  const body: KanteWalkRequest = { from: { lat: p[1], lon: p[0], ...(deg != null ? { heading: Math.round(deg) } : {}) }, to: { lat: goal[1], lon: goal[0], ...(to.quay ? { quay: to.quay } : {}), ...(to.exact ? { exact: true } : {}) },
+  const body: KanteAsk<typeof WalkRequestSchema> = { from: { pos: coord(p), ...(deg != null ? { heading: Math.round(deg) } : {}) }, to: { pos: coord(goal), ...(to.quay ? { quay: to.quay } : {}), ...(to.exact ? { exact: true } : {}) },
     options: KanteJourney.options(), time: Math.floor(now / 1000), ...(limitS != null ? { limitS } : {}) };
   KANTE.walk(body).then((w) => answered(f, w), (e) => failed(f, e));
 }
@@ -175,7 +176,7 @@ const lastEnd = (st: FootStep): WalkEnd => { const e = st.ends || []; return (e[
 // The answer, taken only for the walk as it was asked for, with you still on it: the same journey, step and route
 // revision (no live platform change since), GPS recent, not boarded or arrived meanwhile, and the latest fix on the
 // new way. Not on a way at all (its start a guess, no way found): not taken, and you are off the route.
-function answered(f: Flight, w: KanteWalk) {
+function answered(f: Flight, w: Walk) {
   if (R.flight !== f) return;
   R.flight = null;
   const r = KanteJourney.routed(w);
