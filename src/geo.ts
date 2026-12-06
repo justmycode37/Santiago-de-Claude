@@ -65,8 +65,9 @@ export interface Frame {
   toLL(x: number, y: number): LngLat;
 }
 
-/** The flat frame around `origin`: metres a degree east `lngM` × cos(lat0), north `latM` (by default the sphere's). */
-export function localFrame(origin: Ll, latM = M_PER_DEG, lngM = M_PER_DEG): Frame {
+/** The flat frame around `origin`: metres a degree east `lngM` × cos(lat0), north `latM` (by default the sphere's);
+ *  east before north, as everywhere here. */
+export function localFrame(origin: Ll, lngM = M_PER_DEG, latM = M_PER_DEG): Frame {
   const o: [number, number] = [origin[0], origin[1]], kx = lngM * Math.cos(o[1] * RAD), ky = latM;
   return {
     origin: o, kx, ky,
@@ -79,13 +80,14 @@ export function localFrame(origin: Ll, latM = M_PER_DEG, lngM = M_PER_DEG): Fram
  *  equator, and north. Their x/y data were written with these, so they are read with them too. */
 export const STATION_M_PER_DEG = { lng: 111320, lat: 110540 } as const;
 /** A station model's frame around its `origin`: x = (lng − lng0) × 111 320 × cos(lat0), y = (lat − lat0) × 110 540. */
-export const stationFrame = (origin: Ll): Frame => localFrame(origin, STATION_M_PER_DEG.lat, STATION_M_PER_DEG.lng);
+export const stationFrame = (origin: Ll): Frame => localFrame(origin, STATION_M_PER_DEG.lng, STATION_M_PER_DEG.lat);
 
 // ---------------------------------------------------------------- a line measured along its length (km)
 
-/** A line's cumulative lengths (km): cum[k] from its start to point k. */
+/** A line's cumulative lengths (km): cum[k] from its start to point k ([0] for a line with no points, so its last
+ *  entry is always the length). */
 export function cumKm(pts: readonly Ll[]): number[] {
-  const out = pts.length ? [0] : [];
+  const out = [0];
   for (let k = 1; k < pts.length; k++) out.push(out[k - 1] + distKm(pts[k - 1], pts[k]));
   return out;
 }
@@ -105,7 +107,7 @@ export function segAt(cum: ArrayLike<number>, km: number): number {
   return lo;
 }
 
-/** The point km along a line measured as `cum` (clamped to the line). */
+/** The point km along a line measured as `cum` (clamped to the line). The line must have a point. */
 export function pointAtKm(pts: ArrayLike<Ll>, cum: ArrayLike<number>, km: number): LngLat {
   if (pts.length < 2) return [pts[0][0], pts[0][1]];
   const k = segAt(cum, km), a = pts[k - 1], b = pts[k], l = cum[k] - cum[k - 1];
@@ -113,7 +115,8 @@ export function pointAtKm(pts: ArrayLike<Ll>, cum: ArrayLike<number>, km: number
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
 
-/** A line cut at km along it (clamped): the part before, ending at the cut, and the part after, starting there. */
+/** A line cut at km along it (clamped): the part before, ending at the cut, and the part after, starting there. The
+ *  line must have a point. */
 export function splitAtKm(pts: readonly Ll[], cum: ArrayLike<number>, km: number): [before: LngLat[], after: LngLat[], at: LngLat] {
   const ll = (p: Ll): LngLat => [p[0], p[1]];
   if (pts.length < 2) { const p = ll(pts[0]); return [[p], [p], p]; }
@@ -134,7 +137,7 @@ export function projectOnSeg(p: Ll, a: Ll, b: Ll): { d: number; t: number } {
  *  segment (from point i to i + 1). Only from km `from` on, when given (a line that passes the same place twice).
  *  null for a line with no points. */
 export function projectOnto(pts: readonly Ll[], cum: ArrayLike<number>, p: Ll, from = -Infinity): { km: number; d: number; i: number } | null {
-  if (pts.length === 1) return { km: 0, d: distM(p, pts[0]), i: 0 };
+  if (pts.length === 1) return from <= 0 ? { km: 0, d: distM(p, pts[0]), i: 0 } : null;
   let best: { km: number; d: number; i: number } | null = null;
   const kx = kxAt(p[1]), ky = M_PER_DEG;
   for (let j = 0; j < pts.length - 1; j++) {

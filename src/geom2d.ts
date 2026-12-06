@@ -1,6 +1,10 @@
 // Flat geometry in metres, (x, y): rings, segments, lines measured along their length, and a grid that finds the
 // segments near a point. For points on the map ([lng, lat]) and the frames that turn them into metres, see geo.ts.
 
+import { segAt } from './geo.ts';
+// The segment holding s along a line measured as `cum` is found as for km (src/geo.ts).
+export { segAt };
+
 /** A point: x, y and whatever comes after them (a level, a height…). */
 export type Pt = readonly [number, number, ...number[]] | readonly number[];
 export type XY = [x: number, y: number];
@@ -39,20 +43,12 @@ export function lineDist(x: number, y: number, line: readonly Pt[]): number {
 
 /** A line's cumulative lengths: cum[k] from its start to point k. */
 export function cumLength(pts: readonly Pt[]): number[] {
-  const out = pts.length ? [0] : [];
+  const out = [0];
   for (let k = 1; k < pts.length; k++) out.push(out[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
   return out;
 }
 
-/** The segment (from point k − 1 to k, 1 ≤ k ≤ n − 1) holding s along a line measured as `cum`: the first that
- *  reaches it (the first or last segment where s lies before or past the line). */
-export function segAt(cum: ArrayLike<number>, s: number): number {
-  let lo = 1, hi = cum.length - 1;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < s) lo = mid + 1; else hi = mid; }
-  return lo;
-}
-
-/** The point s along a line measured as `cum` (clamped to the line), with every coordinate the points have
+/** The point s along a line measured as `cum` (clamped to the line; the line must have a point), with every coordinate the points have
  *  (x, y, and a level or height after them) interpolated. */
 export function pointAtLength<P extends Pt>(pts: readonly P[], cum: ArrayLike<number>, s: number): number[] {
   if (pts.length < 2) return pts[0].slice();
@@ -106,7 +102,8 @@ export class SegmentGrid {
   addLine(line: readonly Pt[], tag = -1) {
     for (let k = 1; k < line.length; k++) this.add(line[k - 1][0], line[k - 1][1], line[k][0], line[k][1], tag);
   }
-  /** Calls visit once for each segment in a cell of the box [x0, x1] × [y0, y1] (every segment that comes into it,
+  /** (Not re-entrant: a visit that queries this same grid again spoils the outer query's once-each.)
+   *  Calls visit once for each segment in a cell of the box [x0, x1] × [y0, y1] (every segment that comes into it,
    *  and some near it), cell by cell from the south-west; visit returning true stops it, and then this returns true. */
   inBox(x0: number, y0: number, x1: number, y1: number, visit: (i: number) => boolean | void): boolean {
     const c = this.cell, stamp = ++this.stamp;

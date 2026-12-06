@@ -114,7 +114,7 @@ export function nearestOnLine(cs: LngLat[], p: LngLat): { d: number; km: number 
 const cumOf = new WeakMap<LngLat[], number[]>();
 const lineCum = (cs: LngLat[]) => { let cum = cumOf.get(cs); if (!cum) cumOf.set(cs, cum = cumKm(cs)); return cum; };
 // The point km along a line (clamped to it)
-const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, cumKm(cs), km) : null);
+const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, lineCum(cs), km) : null);
 // How far along a ride's line (km) each of its stops is. Where the engine laid the ride onto the rails and roads, each
 // stop is a vertex of the line (pathIdx): exact, also where the line passes the same place twice (a loop, a terminus
 // it goes round). Else each stop is projected onto the line drawn through them.
@@ -570,21 +570,11 @@ function shownKm(st: JourneyRideStep, km: number, now: number) {
   vehShown = { st, path: st.path, km: k, at: now };
   return k;
 }
-function pointOnLine(cs: LngLat[], km: number): LngLat | null {
-  if (!cs.length) return null;
-  const cum = lineCum(cs);
-  if (cs.length < 2 || km <= 0) return cs[0];
-  if (km >= cum[cum.length - 1]) return cs[cs.length - 1];
-  let lo = 0, hi = cum.length - 1;
-  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= km) lo = mid; else hi = mid; }
-  const l = cum[hi] - cum[lo], t = l > 0 ? (km - cum[lo]) / l : 0, a = cs[lo], b = cs[hi];
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-}
 let vehDrawnKm = NaN;
 function placeVehMarker(st: JourneyRideStep, km: number) {
   if (Math.abs(km - vehDrawnKm) < 0.0005 && vehMarker._map) return; // under half a metre: as it is
   vehDrawnKm = km;
-  vehMarker.setLngLat(pointOnLine(st.path, km)!);
+  vehMarker.setLngLat(pointAlong(st.path, km)!);
 }
 function animateVehMarker(t: number) {
   vehAnim = 0;
