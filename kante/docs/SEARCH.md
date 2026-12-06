@@ -1,8 +1,8 @@
-# Search (`/api/search`)
+# Search (`Search`)
 
-`GET /api/search?q=&lat=&lon=&limit=` searches one index (`kante-search`, built into `data/built/search.bin`)
+The engine's `Search` call (`q`, `near`, `limit`) searches one index (`kante-search`, built into `data/built/search.bin`)
 for stations and stops, streets and house numbers, and places from OpenStreetMap. A place can be a town, a
-restaurant, a shop, a museum, a mountain or something similar. `lat`/`lon` rank nearer results first among equal matches; `limit` is 1–30
+restaurant, a shop, a museum, a mountain or something similar. `near` ranks nearer results first among equal matches; `limit` is 1–30
 (default 10). How matching and ranking work is described at the top of `engine/crates/search/src/lib.rs`.
 
 ## Finding places
@@ -21,23 +21,25 @@ restaurant, a shop, a museum, a mountain or something similar. `lat`/`lon` rank 
 
 ## What a result carries
 
-```jsonc
-{
-  "id": "poi:3299207088", "kind": "poi", "name": "Cavallo Star",
-  "detail": "Restaurant · Bubenbergplatz 8, Bern",
-  "lat": 46.9475754, "lon": 7.4382717, "distM": 149,
-  "icon": "restaurant",          // what to draw (below)
-  "category": "Restaurant",      // places: the first part of `detail`
-  "info": {                      // places: only what is mapped; left out when nothing is
-    "cuisine": "Italian, Pizza",
-    "diet": "Vegan options, Vegetarian options",
-    "openingHours": "Mo-Sa 08:30-23:00; Su 10:00-22:00",   // OpenStreetMap's opening_hours, as mapped
-    "website": "https://www.cavallostar.ch/",
-    "phone": "+41 31 3117679",
-    "image": "https://commons.wikimedia.org/wiki/Special:FilePath/….jpg?width=400",
-    "wikidata": "Q246105",       // its photo is property P18 there, when `image` is missing
-    "brandWikidata": "Q680727",  // its brand's logo is property P154 there (Migros, Coop …)
-    "stars": "4"                 // hotels
+A `Place` in `SearchResponse.results` (kante/proto/kante/v1/engine.proto), in protobuf's text form:
+
+```text
+results {
+  id: "poi:3299207088"  kind: PLACE_KIND_POI  name: "Cavallo Star"
+  detail: "Restaurant · Bubenbergplatz 8, Bern"
+  pos { lat_e7: 469475754 lon_e7: 74382717 }  dist_m: 149   # dist_m: with `near`
+  icon: "restaurant"                                    # what to draw (below)
+  category: "Restaurant"                                # places: the first part of `detail`
+  info {                                                # places: only what is mapped; absent when nothing is
+    cuisine: "Italian, Pizza"
+    diet: "Vegan options, Vegetarian options"
+    opening_hours: "Mo-Sa 08:30-23:00; Su 10:00-22:00"  # OpenStreetMap's opening_hours, as mapped
+    website: "https://www.cavallostar.ch/"
+    phone: "+41 31 3117679"
+    image: "https://commons.wikimedia.org/wiki/Special:FilePath/….jpg?width=400"
+    wikidata: "Q246105"                                 # its photo is property P18 there, when `image` is missing
+    brand_wikidata: "Q680727"                           # its brand's logo is property P154 there (Migros, Coop …)
+    stars: "4"                                          # hotels
   }
 }
 ```
@@ -45,7 +47,7 @@ restaurant, a shop, a museum, a mountain or something similar. `lat`/`lon` rank 
 `image` is a Wikimedia Commons file (`image=File:…`, `wikimedia_commons=File:…` or a Commons page URL), scaled to
 400 px, or a direct `https` link to a `.jpg`/`.png`/`.webp`. Links to pages that only show a picture (Flickr,
 Mapillary, a Commons category) are left out. The engine does not call Wikidata. The app looks up the
-`wikidata` photo, or else the `brandWikidata` logo, after it shows the list (`fillPhotos` in
+`wikidata` photo, or else the `brand_wikidata` (`brandWikidata` in TypeScript) logo, after it shows the list (`fillPhotos` in
 `src/app/search-places.ts`).
 
 ### Icon keys

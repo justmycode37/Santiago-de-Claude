@@ -9,7 +9,7 @@
 mod alternatives;
 mod api;
 mod build;
-mod json;
+mod model;
 mod formation;
 mod grpc;
 mod live;
@@ -103,7 +103,7 @@ fn serve(args: &Args) -> Result<()> {
         let stopping = app.shutdown.clone();
         // The API (kante/proto) over gRPC and gRPC-Web (browsers), on the same address as the app's files
         let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
-        let mut router = api::routes(app).merge(shares::routes(shares)).merge(grpc);
+        let mut router = shares::routes(shares).merge(grpc).merge(gone_json_api());
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
             // chunk or data of another build of the app) is a 404, so the app can tell it was updated and reload
@@ -135,6 +135,16 @@ fn serve(args: &Args) -> Result<()> {
             .await?;
         Ok(())
     })
+}
+
+/// The JSON API (/api/…) that the protobuf one replaced: a copy of the app from before it (an open tab, an installed
+/// app not yet reloaded) is told 503 Service Unavailable with an error it shows, rather than 404 or the app's
+/// index.html, so it says the server is unavailable rather than that nothing was found. Remove after 31 January 2027,
+/// some weeks after the app that speaks protobuf is live.
+fn gone_json_api() -> axum::Router {
+    use axum::http::StatusCode;
+    let gone = || async { (StatusCode::SERVICE_UNAVAILABLE, axum::Json(serde_json::json!({ "error": "this server no longer has the JSON API: reload the app" }))) };
+    axum::Router::new().route("/api", axum::routing::any(gone)).route("/api/{*rest}", axum::routing::any(gone))
 }
 
 /// What is compressed (when the client takes it): what tower-http compresses by default, and gRPC-Web answers, but not
@@ -173,7 +183,17 @@ fn is_page_address(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_page_address;
+    use super::{gone_json_api, is_page_address};
+
+    #[tokio::test]
+    async fn the_json_api_is_unavailable_not_missing() {
+        use tower::ServiceExt;
+        for (method, path) in [("GET", "/api/meta"), ("POST", "/api/plan"), ("GET", "/api/search?q=bern"), ("GET", "/api")] {
+            let req = axum::http::Request::builder().method(method).uri(path).body(axum::body::Body::empty()).unwrap();
+            let res = gone_json_api().oneshot(req).await.unwrap();
+            assert_eq!(res.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE, "{method} {path}");
+        }
+    }
 
     #[test]
     fn page_addresses_fall_back_files_do_not() {

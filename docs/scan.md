@@ -16,7 +16,7 @@ Three separate answers, each only as far as the evidence goes:
 
 During a journey it adds where your next ride leaves: from this side, from the other side ("Cross over" only when
 the stop is recognised, the boarding edge is confirmed and your side is certain), or from another stop. The
-boarding edge comes from the route; the Kante engine's `/api/due` confirms it live (by bay letter, or by the
+boarding edge comes from the route; the Kante engine's `Due` confirms it live (by bay letter, or by the
 direction the vehicle leaves in where edges have no letters).
 
 When the sign clearly names a stop far from your GPS position, Scan says "Check location: sign and location
@@ -32,7 +32,7 @@ Reference photos help decide **which stop** (as a tie-breaker; alone they pick t
 you about two times in three). They are **not** used to decide which edge or side of the road: 84 % of the
 street-level photos look along the road, like a dashcam, so both sides of a stop look alike in them, and only about
 21 % of edges (Bern and Zürich) have a photo looking across the road at their own kerb. Edges come from the sign,
-the compass, the edge positions in `platforms.js`, the per-edge timetable and `/api/due`.
+the compass, the edge positions in `platforms.js`, the per-edge timetable and `Due`.
 
 ## How the sign is read
 
@@ -61,7 +61,7 @@ scenes, small angled signs) stay "Nearby".
 | Side of the road | `sideOf()`, `standing()` | Which of two facing edges you are at, from GPS + accuracy (abstains when unclear) |
 | Edge names | `edgeName()`, `towards()` | "Bay A (towards …)" / "the stop towards …" from platforms.js + GTFS lines |
 | Next boarding point | `route` hook in `index.html` | The next ride of the journey under way: stop, edge index (also for Kante journeys), line, time, whether the edge is confirmed |
-| Live boarding check | `checkRoute()` + `due` hook | Ties a ride to an edge with Kante `/api/due` (quay label or departure bearing) |
+| Live boarding check | `checkRoute()` + `due` hook | Ties a ride to an edge with Kante `Due` (quay label or departure bearing) |
 | Sign/GPS conflict | in `useText()` | A big, distinctive stop name far from the GPS fix |
 | Text events | `scan:text` | Everything Scan reads, for other features (indoor positioning) |
 | Word events | `scan:words` | Every word of each reading with its box in picture pixels and confidence (`ScanWordsDetail`), e.g. for vehicle displays (`ARCORE.read`) |

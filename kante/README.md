@@ -6,8 +6,8 @@ network, ties every departure to the exact bus bay, tram edge or platform, and a
 opentransportdata.swiss.
 
 The app in this repository plans its journeys and reads its departure boards and live data here: it plans with
-`/api/plan`, follows each ride's trip (`/api/trip`) and shows the vehicles around you (`/api/stream`); `/api/match`
-is for pages that plan elsewhere. The archived live map prototype (`archive/livemap/`) used it too. What the live endpoints say and how sure they are:
+`Plan`, follows each ride's trip (`GetTrip`) and shows the vehicles around you (`StreamVehicles`); `Match`
+is for pages that plan elsewhere. The archived live map prototype (`archive/livemap/`) used it too. What the live answers say and how sure they are:
 [docs/LIVE-API.md](docs/LIVE-API.md). `deploy/` hosts it and redeploys it when `main` changes; the hosted
 engine is at https://kante.omniroute.app.
 
@@ -40,11 +40,10 @@ updated app from a failed download ([docs/extensions.md](../docs/extensions.md#t
 
 ## API
 
-`GET /api/meta`, `/api/search`, `/api/reverse`, `/api/departures`, `/api/trip`,
-`/api/vehicles`, `/api/due`, `/api/identify`, `/api/match`, `/api/stream`, and `POST /api/plan`,
-`/api/walk`. Any website may call it
-(CORS is open). The parameters are in `engine/crates/server/src/api.rs`; what `/api/search` finds and
-returns (places with their icon, cuisine, hours and photo) is in [docs/SEARCH.md](docs/SEARCH.md).
+Protobuf over gRPC and gRPC-Web: [proto/kante/v1/engine.proto](proto/kante/v1/engine.proto) is the contract, and
+[proto/README.md](proto/README.md) says how to generate code from it and try a call. Any website may call it (CORS
+is open). What `Search` finds and returns (places with their icon, cuisine, hours and photo) is in
+[docs/SEARCH.md](docs/SEARCH.md).
 
 ## The live-data key
 
@@ -53,7 +52,7 @@ subscribed to SIRI-ET and, for fresher forecasts, GTFS-RT. Put it in `data/secre
 `{"siri-et": "…", "gtfs-rt": "…"}` (or the environment variables `KANTE_OTD_KEY` and `KANTE_OTD_GTFS_RT_KEY`);
 without a GTFS-RT key the SIRI-ET one is tried for both. `data/` is git-ignored: never commit the key. Without
 a key the engine runs on the timetable alone. `"formation"` (or `KANTE_OTD_FORMATION_KEY`), a key subscribed to the
-Train Formation Service, opens `GET /api/formation?evu=&date=&train=` (a train's coaches, passed on from the
+Train Formation Service, opens `GetFormation` (a train's coaches, passed on from the
 service; see `../docs/train-formation.md`).
 
 Learned travel times (optional): `data/profiles/hop.csv.gz` and `dwell.csv.gz`, made by

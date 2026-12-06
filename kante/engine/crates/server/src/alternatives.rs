@@ -1,11 +1,11 @@
 //! The leeway in a journey: what else does the same job as one of its parts.
 //!
-//! - **Other ways** of a ride ([`json::OtherWay`]): whatever else gets the traveller from where they are before the
+//! - **Other ways** of a ride ([`model::OtherWay`]): whatever else gets the traveller from where they are before the
 //!   ride (the origin, or where the ride before left them) to where the journey goes on after it: the next ride's
 //!   boarding point in time for it, or the destination within [`LAST_SLACK_S`] of the journey's arrival. Another
 //!   line, a later vehicle of the same line, staying on the ride before a little longer and walking from there, or
 //!   walking. From the Central to the Polyterrasse that is the Polybahn, tram 6 or 10, or the walk.
-//! - **Change stops** ([`json::ChangeStop`]): every stop where the two rides of a change both call with time to
+//! - **Change stops** ([`model::ChangeStop`]): every stop where the two rides of a change both call with time to
 //!   change there. Where two lines share a stretch (the 70 and the 7 from Butzenstrasse to Renggerstrasse) the
 //!   change works at any of its stops.
 //!
@@ -22,7 +22,7 @@
 //! a last part among that journey's other ways — is left out of the list ([`App::fold_other_ways`]): its way is
 //! there, one tap down, instead of a second card that differs in the last five minutes.
 
-use crate::json;
+use crate::model;
 use crate::state::App;
 use kante_core::time::{self, Date, Secs};
 use kante_core::*;
@@ -88,7 +88,7 @@ struct Way {
     dep: i64,
     /// What tells two ways apart in the list: the kind, the line, where it is boarded and left (stations).
     group: (u8, String, u32, u32),
-    out: json::OtherWay,
+    out: model::OtherWay,
 }
 
 impl App {
@@ -104,7 +104,7 @@ impl App {
     fn skipped(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> bool {
         live.and_then(|l| l.trip(date, trip)).is_some_and(|l| l.is_skipped(pos))
     }
-    fn call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> json::StopCall {
+    fn call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&dyn LiveView>) -> model::StopCall {
         self.stop_call(trip, date, pos, live.and_then(|l| l.trip(date, trip)))
     }
     fn walk_s(&self, lw: &Leeway, a: StopIdx, b: StopIdx) -> Option<i64> {
@@ -126,7 +126,7 @@ impl App {
     }
 
     /// Writes the other ways and the change stops into `out`, the API shape of the router's journey `j`.
-    pub fn add_leeway(&self, j: &Journey, out: &mut json::Journey, lw: &Leeway) {
+    pub fn add_leeway(&self, j: &Journey, out: &mut model::Journey, lw: &Leeway) {
         let tt = &self.tt;
         let rides: Vec<Ride> = j
             .legs
@@ -138,7 +138,7 @@ impl App {
                 _ => None,
             })
             .collect();
-        let at: Vec<usize> = out.legs.iter().enumerate().filter(|(_, l)| matches!(l, json::Leg::Ride(_))).map(|(i, _)| i).collect();
+        let at: Vec<usize> = out.legs.iter().enumerate().filter(|(_, l)| matches!(l, model::Leg::Ride(_))).map(|(i, _)| i).collect();
         if rides.len() != at.len() || rides.is_empty() {
             return;
         }
@@ -163,8 +163,8 @@ impl App {
             }
         }
         let n = rides.len();
-        let mut ways: Vec<Vec<json::OtherWay>> = vec![Vec::new(); n];
-        let mut changes: Vec<Vec<json::ChangeStop>> = vec![Vec::new(); n];
+        let mut ways: Vec<Vec<model::OtherWay>> = vec![Vec::new(); n];
+        let mut changes: Vec<Vec<model::ChangeStop>> = vec![Vec::new(); n];
         for (i, r) in rides.iter().enumerate() {
             // a ride you are on, or one of a run you stay seated through, is no part to swap
             let in_run = r.stay || rides.get(i + 1).is_some_and(|x| x.stay);
@@ -176,7 +176,7 @@ impl App {
             }
         }
         for (k, &li) in at.iter().enumerate() {
-            if let json::Leg::Ride(leg) = &mut out.legs[li] {
+            if let model::Leg::Ride(leg) = &mut out.legs[li] {
                 leg.other_ways = std::mem::take(&mut ways[k]);
                 leg.change_stops = std::mem::take(&mut changes[k]);
             }
@@ -185,7 +185,7 @@ impl App {
 
     /// The other ways of ride `i` (see the module's docs). `journey_arr`: when the router has the journey arrive
     /// (unix), timed as the other ways are (the walks drawn for the API may take a little more or less).
-    fn other_ways(&self, lw: &Leeway, rides: &[Ride], i: usize, leave: Option<(i64, i64)>, journey_arr: i64) -> Vec<json::OtherWay> {
+    fn other_ways(&self, lw: &Leeway, rides: &[Ride], i: usize, leave: Option<(i64, i64)>, journey_arr: i64) -> Vec<model::OtherWay> {
         let tt = &self.tt;
         let last = i + 1 == rides.len();
         let pstops = |r: &Ride| tt.pattern_stops(tt.trips[r.trip as usize].pattern);
@@ -256,7 +256,7 @@ impl App {
                 at,
                 dep,
                 group: (0, format!("{}|{}", badge.category, badge.name), station(ps[pos]), station(ps[k])),
-                out: json::OtherWay {
+                out: model::OtherWay {
                     kind: "ride",
                     line: Some(badge),
                     headsign: Some(tt.str(tt.trips[trip as usize].headsign).to_string()),
@@ -281,7 +281,7 @@ impl App {
                     at: leave_at + w,
                     dep: leave_at,
                     group: (2, String::new(), 0, 0),
-                    out: json::OtherWay { kind: "walk", line: None, headsign: None, trip_id: None, service_date: None, board: None, alight: None, walk_s, dep: leave_at, arr: leave_at + w },
+                    out: model::OtherWay { kind: "walk", line: None, headsign: None, trip_id: None, service_date: None, board: None, alight: None, walk_s, dep: leave_at, arr: leave_at + w },
                 });
             }
         }
@@ -300,7 +300,7 @@ impl App {
                     at,
                     dep: off,
                     group: (1, String::new(), station(ps[k]), 0),
-                    out: json::OtherWay {
+                    out: model::OtherWay {
                         kind: "stay",
                         line: Some(self.line_badge(p.trip)),
                         headsign: Some(tt.str(tt.trips[p.trip as usize].headsign).to_string()),
@@ -324,7 +324,7 @@ impl App {
                         at,
                         dep: off,
                         group: (2, String::new(), 0, 0),
-                        out: json::OtherWay { kind: "walk", line: None, headsign: None, trip_id: None, service_date: None, board: None, alight: None, walk_s: walk, dep: off, arr: at },
+                        out: model::OtherWay { kind: "walk", line: None, headsign: None, trip_id: None, service_date: None, board: None, alight: None, walk_s: walk, dep: off, arr: at },
                     });
                 }
             }
@@ -381,13 +381,13 @@ impl App {
     /// The stops the rides `a` and `b` share (see the module's docs), with the time to spare for the change at each
     /// (negative: it does not work there): none unless the change works at two of them.
     #[allow(clippy::too_many_arguments)]
-    fn change_stops(&self, lw: &Leeway, a: &Ride, b: &Ride, sa: &[StopIdx], sb: &[StopIdx], planned_walk: i64) -> Vec<json::ChangeStop> {
+    fn change_stops(&self, lw: &Leeway, a: &Ride, b: &Ride, sa: &[StopIdx], sb: &[StopIdx], planned_walk: i64) -> Vec<model::ChangeStop> {
         let all = self.shared_stops(lw, a, b, sa, sb, planned_walk);
         if all.iter().filter(|c| c.spare >= 0 || c.planned).count() < 2 {
             return Vec::new();
         }
         all.iter()
-            .map(|c| json::ChangeStop {
+            .map(|c| model::ChangeStop {
                 alight: self.call(a.trip, a.date, c.p, lw.live),
                 board: self.call(b.trip, b.date, c.q, lw.live),
                 walk_s: c.walk,
@@ -400,13 +400,13 @@ impl App {
     /// The router's journey `j` in the API shape (`shape`), each change at the best stop where it works, with the
     /// other ways and change stops. The changes stay where the router has them when a moved one is missed as drawn,
     /// or leaves less than the traveller's extra change time (a walk drawn longer than its footpath's time).
-    pub fn with_leeway(&self, j: &Journey, lw: &Leeway, shape: impl Fn(&Journey) -> json::Journey) -> json::Journey {
+    pub fn with_leeway(&self, j: &Journey, lw: &Leeway, shape: impl Fn(&Journey) -> model::Journey) -> model::Journey {
         let mut moved = j.clone();
         let (j, mut out) = match self.prefer_change_stops(&mut moved, lw) {
             true => {
                 let o = shape(&moved);
                 // (missed, or leaving less than the traveller's extra change time)
-                let short = o.legs.iter().any(|l| matches!(l, json::Leg::Walk(w) if w.kind == "transfer" && w.slack_s.is_some_and(|s| s < 0)));
+                let short = o.legs.iter().any(|l| matches!(l, model::Leg::Walk(w) if w.kind == "transfer" && w.slack_s.is_some_and(|s| s < 0)));
                 match short || o.alerts.iter().any(|a| a.kind == "missed-connection") {
                     true => (j, shape(j)),
                     false => (&moved, o),
@@ -461,12 +461,12 @@ impl App {
 
     /// Leaves out the journeys that are only another way of one shown beside it (see the module's docs): one that
     /// arrives later than it (or as soon, with no fewer changes) and whose last part is among its other ways.
-    pub fn fold_other_ways(journeys: &mut Vec<json::Journey>) {
-        let rides = |j: &json::Journey| -> Vec<(String, String, u16, u16)> {
+    pub fn fold_other_ways(journeys: &mut Vec<model::Journey>) {
+        let rides = |j: &model::Journey| -> Vec<(String, String, u16, u16)> {
             j.legs
                 .iter()
                 .filter_map(|l| match l {
-                    json::Leg::Ride(r) => Some((r.trip_id.clone(), r.service_date.clone(), r.from.seq, r.to.seq)),
+                    model::Leg::Ride(r) => Some((r.trip_id.clone(), r.service_date.clone(), r.from.seq, r.to.seq)),
                     _ => None,
                 })
                 .collect()
@@ -477,7 +477,7 @@ impl App {
             if gone[x] || all[x].is_empty() {
                 continue;
             }
-            let json::Leg::Ride(lastx) = journeys[x].legs.iter().rev().find(|l| matches!(l, json::Leg::Ride(_))).unwrap() else { unreachable!() };
+            let model::Leg::Ride(lastx) = journeys[x].legs.iter().rev().find(|l| matches!(l, model::Leg::Ride(_))).unwrap() else { unreachable!() };
             let ways = &lastx.other_ways;
             let rx = &all[x];
             let n = rx.len();
@@ -529,10 +529,10 @@ impl App {
 mod tests {
     use super::*;
 
-    fn call(seq: u16, t: i64) -> json::StopCall {
-        json::StopCall {
+    fn call(seq: u16, t: i64) -> model::StopCall {
+        model::StopCall {
             seq,
-            quay: json::Quay {
+            quay: model::Quay {
                 id: String::new(),
                 sloid: String::new(),
                 station_id: String::new(),
@@ -558,9 +558,9 @@ mod tests {
             live: false,
         }
     }
-    fn ride(trip: &str, from: u16, to: u16) -> json::Leg {
-        json::Leg::Ride(json::RideLeg {
-            line: json::LineBadge { name: trip.into(), category: "T".into(), mode: "tram", operator: String::new() },
+    fn ride(trip: &str, from: u16, to: u16) -> model::Leg {
+        model::Leg::Ride(model::RideLeg {
+            line: model::LineBadge { name: trip.into(), category: "T".into(), mode: "tram", operator: String::new() },
             headsign: String::new(),
             number: None,
             trip_id: trip.into(),
@@ -583,11 +583,11 @@ mod tests {
             change_stops: Vec::new(),
         })
     }
-    fn journey(arr: i64, transfers: u8, legs: Vec<json::Leg>) -> json::Journey {
-        json::Journey { id: format!("{arr}-{transfers}"), dep: 0, arr, duration_s: arr, transfers, walk_s: 0, walk_m: 0, legs, alerts: Vec::new() }
+    fn journey(arr: i64, transfers: u8, legs: Vec<model::Leg>) -> model::Journey {
+        model::Journey { id: format!("{arr}-{transfers}"), dep: 0, arr, duration_s: arr, transfers, walk_s: 0, walk_m: 0, legs, alerts: Vec::new() }
     }
-    fn way(kind: &'static str, trip: Option<&str>, board: Option<u16>, alight: Option<u16>) -> json::OtherWay {
-        json::OtherWay {
+    fn way(kind: &'static str, trip: Option<&str>, board: Option<u16>, alight: Option<u16>) -> model::OtherWay {
+        model::OtherWay {
             kind,
             line: None,
             headsign: None,
@@ -600,8 +600,8 @@ mod tests {
             arr: 0,
         }
     }
-    fn with_ways(mut j: json::Journey, ways: Vec<json::OtherWay>) -> json::Journey {
-        if let Some(json::Leg::Ride(r)) = j.legs.iter_mut().rev().find(|l| matches!(l, json::Leg::Ride(_))) {
+    fn with_ways(mut j: model::Journey, ways: Vec<model::OtherWay>) -> model::Journey {
+        if let Some(model::Leg::Ride(r)) = j.legs.iter_mut().rev().find(|l| matches!(l, model::Leg::Ride(_))) {
             r.other_ways = ways;
         }
         j

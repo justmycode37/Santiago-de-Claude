@@ -1,8 +1,8 @@
 # Journeys, departures and live data
 
 Everything the app knows about public transport comes from the team's Kante engine (`kante/`, hosted at
-`https://kante.omniroute.app`; its API is in `kante/engine/crates/server/src/json.rs` and
-[`kante/docs/LIVE-API.md`](../kante/docs/LIVE-API.md)). There is no second timetable behind it: when the engine is
+`https://kante.omniroute.app`; its API is protobuf, [`kante/proto/kante/v1/engine.proto`](../kante/proto/kante/v1/engine.proto),
+explained in [`kante/docs/LIVE-API.md`](../kante/docs/LIVE-API.md); the app's types are generated from it into `src/gen/`). There is no second timetable behind it: when the engine is
 switched off or cannot be reached, the app says so where a journey or a departure board would be, and the map,
 search, events and places go on working.
 
@@ -14,24 +14,27 @@ The one place that knows where the engine is and whether it is up.
   `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.
-- **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, a 5xx, a 429)
-  marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
+- **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
+- **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
+  RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
   caller asks at its own pace (live trips every 30 s, vehicles every 15 s, Scan every 15 s, the meta every 30 s while
   it is not known), so every attempt is a real request.
-- **Features.** `/api/meta` is asked once the engine answers; `KANTE.has('stream' | 'due' | …)` reads its list.
-- **Errors.** Every call returns the engine's JSON or throws a `KanteError` whose `reason` is `off`, `down` or
-  `refused`. Only 400, 404, 410 and 422 are `refused` (no route, unknown station, no further page); only a refusal
+- **Features.** `GetMeta` is asked once the engine answers; `KANTE.has('stream' | 'due' | …)` reads its list.
+- **Errors.** Every call returns the engine's answer (a message of `src/gen/`) or throws a `KanteError` whose
+  `reason` is `off`, `down` or `refused`, with the gRPC `code`. Only the statuses that say no to the request
+  (INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION and the like: no route, unknown station, no further page) are
+  `refused`; only a refusal
   is taken as "none" (no journey, no departures, no earlier or later page). `KANTE.failure(e)` reads it.
 
 ## The journey model: `src/engine-journey.ts` (`KanteJourney`)
 
-A `Journey` (its type is in `src/engine-journey.ts`) is the engine's journey from `POST /api/plan`, with the fields
+A `Journey` (its type is in `src/engine-journey.ts`) is the engine's journey from `Plan`, with the fields
 the app adds:
 
 | Field | What it is |
 | --- | --- |
-| everything of `KanteJourney` | `id`, `dep`, `arr`, `transfers`, `walkM`, `legs`, `alerts` as the engine sent them |
-| `parts` | the legs as the trip is shown: `JourneyRide`s and the engine's own walk legs (`KanteWalkLeg`); a change at the very same boarding point has no walk |
+| everything of the API's `Journey` (`kante/proto`) | `id`, `dep`, `arr`, `transfers`, `walkM`, `legs`, `alerts` as the engine sent them |
+| `parts` | the legs as the trip is shown: `JourneyRide`s and the engine's own walk legs (`Walk`); a change at the very same boarding point has no walk |
 | `t0`, `t1` | when it starts and arrives as timetabled, ms |
 
 A `JourneyRide` is one of the engine's ride legs, or several when you stay seated while the vehicle goes on as
@@ -40,14 +43,14 @@ another trip:
 | Field | What it is |
 | --- | --- |
 | `legs` | the engine's ride legs (`tripId`, `serviceDate`, `line`, `bearing`, …) |
-| `stops`, `from`, `to` | the engine's stop calls (`KanteStopCall`: boarding point `quay`, `arr`/`dep`, delays, `plannedLabel`) at every stop it stops at; one call at the stop where the trip changes |
+| `stops`, `from`, `to` | the engine's stop calls (`StopCall`: boarding point `quay`, `arr`/`dep` expected and `aimedArr`/`aimedDep` timetabled, `plannedLabel`) at every stop it stops at; one call at the stop where the trip changes |
 | `seqIdx` | for each leg, its call's `seq` → the stop's place in `stops` |
 | `line`, `headsign` | the first leg's line as the badges read it (`ShownLine`: category and number), and where it goes |
-| `live` | for each leg, the last `/api/trip` answer and when it came in |
+| `live` | for each leg, the last `GetTrip` answer and when it came in |
 
 The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and the fare all read these directly:
 `stopName()`, `stopUic()`, `liveMs()`, `lateMin()`, `hasForecast()` and `platformOf()` (`src/app/journey-steps.ts`,
-`live-vehicles.ts`) are thin readers of a `KanteStopCall`. Boarding points are always the engine's
+`live-vehicles.ts`) are thin readers of a `StopCall`. Boarding points are always the engine's
 (`KanteJourney.at()`); the app no longer guesses an edge from a platform name and the direction of travel.
 
 `KanteJourney.plans()` asks the engine and answers `JourneyOptions`: the journeys by departure, walking all the way
@@ -157,7 +160,7 @@ it shows only when the ride leaves later than planned.
 ## Live data: `src/app/live-engine.ts`
 
 Every ride knows its trips, so while a journey is on (from 30 minutes before to 30 minutes after) each trip of each
-ride still to come is asked of `GET /api/trip` every 30 s and when the tab comes back. `KanteJourney.applyTrip()`
+ride still to come is asked of `GetTrip` every 30 s and when the tab comes back. `KanteJourney.applyTrip()`
 writes the answer into the ride's stop calls (times, delays, boarding point); `KanteJourney.requay()` then moves the
 boarding points and the walks to them when the platform has changed. The trip's `position` places the vehicle on the
 map (`tracking.ts`), its `liveInfo` says how sure that is, and a cancelled trip offers "Replan". A change the live
@@ -172,7 +175,7 @@ wrong run, a frozen clock) and keeps every trip's times running forward
 journey whose times would go back all the same (`runsForward()` in `src/engine-journey.ts`).
 
 `src/live.ts` (`KANTE_LIVE`) holds the pure helpers this uses, and that the live vehicles on the map
-(`live-vehicles.ts`, `/api/stream` or `/api/vehicles`) use: positions moved on in time, km along the drawn ride,
+(`live-vehicles.ts`, `StreamVehicles` or `Vehicles`) use: positions moved on in time, km along the drawn ride,
 the honest wording of how a position was worked out, and the bounding boxes. Where each vehicle on the map is drawn,
 frame by frame, is `src/live-layout.ts` (its body as rigid carriages, kept behind the one in front without ever going
 back); buses are laid onto the roads the base map draws (`src/live-lines.ts`, from the base map's own tiles read by
@@ -259,10 +262,10 @@ at the stop), each within 60 m:
   least 15 s apart.
 
 The journey's own rides are checked first, without asking the engine anything. Only when none fits are the vehicles
-around you asked for (`GET /api/vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
+around you asked for (`Vehicles`, a box that grows with your speed; at most every 20 s, every 60 s while none
 fits) and the trips of up to six going your way within 400 m of their way between the stops around where they are
-drawn (`GET /api/trip`). The journey offered is the engine's from
-on board (`onboard` in `POST /api/plan`, from the stop ahead of you while the vehicle has still to get there),
+drawn (`GetTrip`). The journey offered is the engine's from
+on board (`onboard` in `Plan`, from the stop ahead of you while the vehicle has still to get there),
 `KanteJourney.onboard()`: not one with a cancelled ride or a missed change, nor one that has you get off where you have
 been, its first ride drawn from the stop you passed last (`tools/test_onboard.mts`). It is offered when it gets there no
 more than half an hour after the journey on show (or after now), and not when it has you get off at the next stop to
@@ -277,7 +280,7 @@ where you are, now (not from a start you picked, not at another time), and you a
 above the journey when there is only one, and under "No connection found". Nothing is asked of the engine until it is
 tapped. Then:
 
-1. **Which vehicle.** The vehicles around you (`GET /api/vehicles`, a box of 3 to 8 km across by your speed), those
+1. **Which vehicle.** The vehicles around you (`Vehicles`, a box of 3 to 8 km across by your speed), those
    whose way passes within 800 m of you, and the trips of up to twelve, nearest first and those going your way before
    the others (`ride-near.ts`). The fixes of the last two and a half minutes are kept from the start (`recentFixList()`
    in `location.ts`), so a tap made while riding has them. `rank()` in `ride-detect.ts` orders the trips: those moving
@@ -324,7 +327,7 @@ pinch or the wheel only zooms). A ride you stay seated on follows the trip that 
 (`live-vehicles.ts`, `vehFocus()`) draws the vehicle with a ring and moves it on every frame; the camera reads where
 it is drawn every frame and eases a little ahead of it a few times a second, so the map glides along without moving
 on every frame (each camera move runs the map's `moveend` handlers). Where the live layer does not have it, the card
-says how it is placed instead: the trip's `/api/trip` position moved on along its way (also before your stop), "Not
+says how it is placed instead: the trip's `GetTrip` position moved on along its way (also before your stop), "Not
 on its way yet: due to start at … at …" with the map showing where it starts and your stop, cancelled, ended, or no
 live data (with your stop's time by the timetable). The trip is asked again every 30 s while that lasts, and the
 journey's vehicles are asked for around where it is said to be, so the live layer picks it up as it comes.
@@ -373,7 +376,7 @@ springs back): the camera follows on that way, still turned the way you go, and 
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
-(`GET /api/departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
+(`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.
 
 ## Sharing a journey: `src/shared-journey.ts`
@@ -392,7 +395,7 @@ description). Links from before (`#journey=`) still open.
 | Journey sheet | "Journeys come from the Kante engine, which isn't answering right now." with **Try again** (from the same start as the plan that failed); "… which is switched off for this page." without it |
 | Platform card | the same for departures, with **Try again** |
 | Scan | the same for departures, with **Try again** (it also asks again by itself every 15 s); rows already shown stay, marked "Not updated since …" |
-| Live data, live vehicles, `/api/due` | nothing: the journey keeps its last times, the map shows no vehicles |
+| Live data, live vehicles, `Due` | nothing: the journey keeps its last times, the map shows no vehicles |
 
 ## The fare
 

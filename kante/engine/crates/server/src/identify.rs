@@ -1,14 +1,14 @@
-//! `GET /api/identify`: which trip is the vehicle a camera sees?
+//! Identify: which trip is the vehicle a camera sees?
 //!
 //! The camera gives what it could read (line number, destination text) and where
 //! and when it was, optionally the direction the vehicle drives in. The answer is
 //! chosen among the vehicles that can actually be there at that moment: those due
-//! at the stops around (`/api/due`) and those under way nearby (`/api/vehicles`).
+//! at the stops around (Due) and those under way nearby (Vehicles).
 //! Each candidate is scored on the evidence there is; only a clear winner is a
 //! match, else the answer is `ambiguous` (with the candidates) or `none`. The
 //! score is a ranking, not a calibrated probability.
 
-use crate::json;
+use crate::model;
 use crate::liveapi::{self, DueQuery, Run};
 use crate::state::App;
 use kante_core::geo::{BBox, LatLon};
@@ -195,13 +195,13 @@ pub fn admit_moving(d: f32, radius: f32, quay_named: bool) -> bool {
 struct Cand {
     trip_id: String,
     service_date: String,
-    line: json::LineBadge,
+    line: model::LineBadge,
     headsign: String,
     /// The call the vehicle is at or heading for.
     seq: u16,
     quay_id: Option<String>,
     ev: Evidence,
-    live_info: json::LiveInfo,
+    live_info: model::LiveInfo,
     extra: bool,
     cancelled: bool,
 }
@@ -222,7 +222,7 @@ fn run_of(app: &App, live: Option<&dyn LiveView>, trip_id: &str, date: &str) -> 
     Some(Run::of_trip(app, trip, date, live.and_then(|l| l.trip(date, trip))))
 }
 
-pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
+pub fn identify(app: &App, q: &IdentifyQuery) -> model::IdentifyResponse {
     let tt = &app.tt;
     let live_arc = app.live_view();
     let live = live_arc.as_deref();
@@ -335,7 +335,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
     } else {
         "ambiguous"
     };
-    let candidates: Vec<json::IdentifyCandidate> = ranked
+    let candidates: Vec<model::IdentifyCandidate> = ranked
         .into_iter()
         .take(5)
         .map(|(score, c)| {
@@ -346,7 +346,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
                         .enumerate()
                         .skip(c.seq as usize)
                         .filter(|(_, x)| !x.skipped)
-                        .map(|(i, x)| json::DownstreamStop {
+                        .map(|(i, x)| model::DownstreamStop {
                             seq: i as u16,
                             station: tt.stations[tt.stops[x.stop as usize].station as usize].name.clone(),
                             quay_id: tt.stops[x.stop as usize].gtfs_id.clone(),
@@ -355,7 +355,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
                         .collect()
                 })
                 .unwrap_or_default();
-            json::IdentifyCandidate {
+            model::IdentifyCandidate {
                 trip_id: c.trip_id,
                 service_date: c.service_date,
                 score: (score * 1000.0).round() / 1000.0,
@@ -364,7 +364,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
                 seq: c.seq,
                 quay_id: c.quay_id,
                 downstream,
-                evidence: json::IdentifyEvidence {
+                evidence: model::IdentifyEvidence {
                     line: match c.ev.line {
                         LineEvidence::Exact => "exact",
                         LineEvidence::Confusable => "confusable",
@@ -381,7 +381,7 @@ pub fn identify(app: &App, q: &IdentifyQuery) -> json::IdentifyResponse {
             }
         })
         .collect();
-    json::IdentifyResponse {
+    model::IdentifyResponse {
         t: q.t,
         result,
         confidence: (result == "match").then(|| (best * 1000.0).round() / 1000.0),

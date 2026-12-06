@@ -19,7 +19,7 @@ The pieces, if you set it up another way:
   **Save last 10 s** button. `?arres=max` asks for 4K instead of 1080p (remembered; `?arres=0` goes back). The vehicle detector is YOLOX-tiny
   (8-bit) unless the phone is too slow for it (then nano; the debug line says which); `?ardet=nano` or `?ardet=tiny`
   fixes one (remembered; `?ardet=0` goes back).
-- The engine must be the one from this branch: `/api/due` with `complete`, `servesTo` and `profiled`. With an older
+- The engine must be the one from this branch: `Due` with `complete`, `servesTo` and `profiled`. With an older
   engine the camera never shows green (the board is never complete). That is safe, but nothing gets tested.
 - iOS: a build of this branch. The camera's diagnostics line shows pipeline ms, track count and whether processing
   is reduced (hot phone or Low Power Mode).

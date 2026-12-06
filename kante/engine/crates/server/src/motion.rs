@@ -95,7 +95,7 @@ impl Motion {
 }
 
 /// How far (a share of `len`) a vehicle is `tau` seconds into a hop of `len` metres that takes `t` seconds, moving as
-/// `[accel, brake, v]` says: speeding up, cruising at `v`, slowing down. What `/api/vehicles` sends as `motion`, so a
+/// `[accel, brake, v]` says: speeding up, cruising at `v`, slowing down. What `Vehicles` sends as `motion`, so a
 /// page moves the vehicle the same way.
 pub fn share_at(accel: f32, brake: f32, v: f32, len: f32, t: f32, tau: f32) -> f32 {
     if len <= 0.0 || t <= 0.0 {

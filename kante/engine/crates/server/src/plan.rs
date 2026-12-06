@@ -2,7 +2,7 @@
 //! with boarding points and walking geometry.
 
 use crate::alternatives::Leeway;
-use crate::json::{self, Leg as JLeg};
+use crate::model::{self, Leg as JLeg};
 use crate::moment::Moment;
 use crate::state::{level_f, lonlat, App, Endpoint, Reach};
 use kante_link::ends::{self, End};
@@ -12,7 +12,7 @@ use kante_raptor::{Journey, Leg, Onboard, Query};
 use kante_walk::StepKind;
 use std::time::Instant;
 
-pub fn profile_from(o: &json::PlanOptions) -> WalkProfile {
+pub fn profile_from(o: &model::PlanOptions) -> WalkProfile {
     let stairs = match o.stairs.as_str() {
         "never" => StairsPref::Never,
         "avoid" => StairsPref::Avoid,
@@ -36,7 +36,7 @@ pub fn profile_from(o: &json::PlanOptions) -> WalkProfile {
 
 /// How a line is named in a sentence: "IC 8", "S3", "Bus 10", "Tram 9".
 /// The feed's line name often already contains the category ("IC8").
-pub fn line_title(l: &json::LineBadge) -> String {
+pub fn line_title(l: &model::LineBadge) -> String {
     if l.name.is_empty() {
         return match l.mode {
             "cableway" => "Cableway".into(),
@@ -71,7 +71,7 @@ pub fn noun_word(noun: &str) -> &'static str {
     }
 }
 
-fn mode_mask(o: &json::PlanOptions) -> u16 {
+fn mode_mask(o: &model::PlanOptions) -> u16 {
     match &o.modes {
         None => u16::MAX,
         Some(list) if list.is_empty() => u16::MAX,
@@ -120,11 +120,11 @@ impl App {
         WalkEnd { name: station.name.clone(), pos: stop.pos, stop: Some(s), end }
     }
 
-    fn door_json(&self, door: u32) -> Option<json::WalkDoor> {
+    fn door_json(&self, door: u32) -> Option<model::WalkDoor> {
         let ix = self.doors.as_ref()?;
         let d = &ix.doors.doors[door as usize];
         let addr = ix.doors.addr_of(door);
-        Some(json::WalkDoor {
+        Some(model::WalkDoor {
             lat: d.pos.lat_deg(),
             lon: d.pos.lon_deg(),
             kind: d.kind.as_str(),
@@ -138,13 +138,13 @@ impl App {
         })
     }
 
-    fn walk_point(&self, e: &WalkEnd) -> json::WalkPoint {
-        json::WalkPoint { name: e.name.clone(), lat: e.pos.lat_deg(), lon: e.pos.lon_deg(), quay: e.stop.map(|s| self.quay(s)) }
+    fn walk_point(&self, e: &WalkEnd) -> model::WalkPoint {
+        model::WalkPoint { name: e.name.clone(), lat: e.pos.lat_deg(), lon: e.pos.lon_deg(), quay: e.stop.map(|s| self.quay(s)) }
     }
 
     /// Build a walk leg between two points. `dep`/`arr` are the times the
     /// router planned with; the path is recomputed here for its geometry.
-    pub fn walk_leg(&self, kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64, profile: &WalkProfile) -> json::WalkLeg {
+    pub fn walk_leg(&self, kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64, profile: &WalkProfile) -> model::WalkLeg {
         // a walk a journey has timed (to its first stop, from its last): the candidate the stop search took for that
         // time, the cheapest of those within it (ends::reach_costs)
         let limit = matches!(kind, "access" | "egress").then_some((arr - dep).max(0) as f32);
@@ -154,9 +154,9 @@ impl App {
     /// [`App::walk_leg`], drawn as the walk this walker prefers when it takes at most `limit` seconds, else as the
     /// quickest ([`ends::walk_within`]).
     #[allow(clippy::too_many_arguments)]
-    fn walk_leg_within(&self, kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64, profile: &WalkProfile, limit: Option<f32>) -> json::WalkLeg {
+    fn walk_leg_within(&self, kind: &'static str, a: &WalkEnd, b: &WalkEnd, dep: i64, arr: i64, profile: &WalkProfile, limit: Option<f32>) -> model::WalkLeg {
         let speed = profile.speed_mps;
-        let mut leg = json::WalkLeg {
+        let mut leg = model::WalkLeg {
             kind,
             from: self.walk_point(a),
             to: self.walk_point(b),
@@ -212,14 +212,14 @@ impl App {
                 leg.no_step_free_door = b.end.no_step_free_door;
                 leg.unsure_end = w.from.unsure || w.to.unsure;
                 leg.drawn_s = Some(w.secs.ceil() as i64);
-                leg.covered = p.covered.iter().map(|&(v0, v1, c)| json::WalkCovered { kind: c.as_str(), from: v0 + shift, to: v1 + shift }).collect();
+                leg.covered = p.covered.iter().map(|&(v0, v1, c)| model::WalkCovered { kind: c.as_str(), from: v0 + shift, to: v1 + shift }).collect();
                 let last_vertex = leg.geometry.len().saturating_sub(1) as u32;
                 let n_steps = p.steps.len();
                 leg.steps = p
                     .steps
                     .iter()
                     .enumerate()
-                    .map(|(i, s)| json::WalkStep {
+                    .map(|(i, s)| model::WalkStep {
                         kind: step_kind(s.kind),
                         text: s.text.clone(),
                         dist_m: s.dist_m.round() as u32,
@@ -287,7 +287,7 @@ impl App {
                     leg.duration_s = secs;
                     leg.arr = dep + secs;
                 }
-                leg.steps = vec![json::WalkStep {
+                leg.steps = vec![model::WalkStep {
                     kind: "walk",
                     text: format!("Walk about {} m to {}", leg.distance_m, b.name),
                     dist_m: leg.distance_m,
@@ -300,7 +300,7 @@ impl App {
                 }];
             }
         }
-        // Where a walk leg is finished for output (journeys of every kind, the walk-only answer, /api/walk): a leg
+        // Where a walk leg is finished for output (journeys of every kind, the walk-only answer, PlanWalk): a leg
         // with a guessed end, or no path at all, is never step-free, and a step-free walker's journey says so
         // (unsure_alert)
         if leg.approx_start.is_some() || leg.approx_end.is_some() || leg.approximate {
@@ -310,7 +310,7 @@ impl App {
         leg
     }
 
-    pub fn stop_call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&TripLive>) -> json::StopCall {
+    pub fn stop_call(&self, trip: TripIdx, date: Date, pos: usize, live: Option<&TripLive>) -> model::StopCall {
         let tt = &self.tt;
         let pat = tt.trips[trip as usize].pattern;
         let stops = tt.pattern_stops(pat);
@@ -318,7 +318,7 @@ impl App {
         let planned = stops[pos];
         let actual = live.and_then(|l| l.quay.get(pos).copied()).filter(|&q| q != NONE && q != planned);
         let n = stops.len();
-        json::StopCall {
+        model::StopCall {
             seq: pos as u16,
             quay: self.quay(actual.unwrap_or(planned)),
             arr: (pos > 0).then(|| time::to_unix(date, tt.arr(trip, pos))),
@@ -342,12 +342,12 @@ impl App {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn ride_leg(&self, trip: TripIdx, date: Date, from_pos: usize, to_pos: usize, stay: bool, onboard: bool, live: Option<&dyn LiveView>) -> json::RideLeg {
+    fn ride_leg(&self, trip: TripIdx, date: Date, from_pos: usize, to_pos: usize, stay: bool, onboard: bool, live: Option<&dyn LiveView>) -> model::RideLeg {
         let tt = &self.tt;
         let t = &tt.trips[trip as usize];
         let tl = live.and_then(|l| l.trip(date, trip));
         let stops = tt.pattern_stops(t.pattern);
-        let calls: Vec<json::StopCall> = (from_pos..=to_pos).map(|p| self.stop_call(trip, date, p, tl)).collect();
+        let calls: Vec<model::StopCall> = (from_pos..=to_pos).map(|p| self.stop_call(trip, date, p, tl)).collect();
         let geometry = calls.iter().map(|c| [c.quay.lon, c.quay.lat]).collect();
         let (path, path_at, straight_hops) = if self.shapes.is_some() {
             let run = crate::liveapi::Run::of_trip(self, trip, date, tl);
@@ -365,9 +365,9 @@ impl App {
         let number = tt.str(t.short_name);
         let mut it = calls.into_iter();
         let first = it.next().expect("ride has a first call");
-        let mut rest: Vec<json::StopCall> = it.collect();
+        let mut rest: Vec<model::StopCall> = it.collect();
         let last = rest.pop().unwrap_or_else(|| first.clone());
-        json::RideLeg {
+        model::RideLeg {
             line: self.line_badge(trip),
             headsign: tt.str(t.headsign).to_string(),
             number: (!number.is_empty()).then(|| number.to_string()),
@@ -407,13 +407,13 @@ impl App {
         flatter: bool,
         longest_walk: Secs,
         live: Option<&dyn LiveView>,
-    ) -> json::Journey {
+    ) -> model::Journey {
         let tt = &self.tt;
         let ux = |s: Secs| time::to_unix(date, s);
         let mut legs: Vec<JLeg> = Vec::with_capacity(j.legs.len());
         // the stops of each change (by its index in `legs`), to walk it another way below
         let mut changes: Vec<(usize, StopIdx, StopIdx)> = Vec::new();
-        let mut alerts: Vec<json::JourneyAlert> = Vec::new();
+        let mut alerts: Vec<model::JourneyAlert> = Vec::new();
         let mut key: u64 = 1469598103934665603;
         let mut mix = |v: u64| {
             key = (key ^ v).wrapping_mul(1099511628211);
@@ -474,8 +474,8 @@ impl App {
         }
 
         // Slack on walks that lead to a departure, and alerts.
-        let live_dep = |r: &json::RideLeg| r.from.dep.unwrap_or(0) + r.from.dep_delay_s.unwrap_or(0) as i64;
-        let live_arr = |r: &json::RideLeg| r.to.arr.unwrap_or(0) + r.to.arr_delay_s.unwrap_or(0) as i64;
+        let live_dep = |r: &model::RideLeg| r.from.dep.unwrap_or(0) + r.from.dep_delay_s.unwrap_or(0) as i64;
+        let live_arr = |r: &model::RideLeg| r.to.arr.unwrap_or(0) + r.to.arr_delay_s.unwrap_or(0) as i64;
         for i in 0..legs.len() {
             let next_dep = match legs.get(i + 1) {
                 Some(JLeg::Ride(r)) => Some(live_dep(r)),
@@ -504,12 +504,12 @@ impl App {
                     if w.kind == "transfer" {
                         let spare = nd - start - w.duration_s;
                         if spare < 0 {
-                            alerts.push(json::JourneyAlert { severity: "severe", kind: "missed-connection", leg: Some(i), text: format!("You will miss this change at {} with the current delays", w.to.name) });
+                            alerts.push(model::JourneyAlert { severity: "severe", kind: "missed-connection", leg: Some(i), text: format!("You will miss this change at {} with the current delays", w.to.name) });
                         } else if spare < TIGHT_S {
-                            alerts.push(json::JourneyAlert { severity: "warning", kind: "tight-change", leg: Some(i), text: format!("Tight change at {}: {} s to spare after walking", w.to.name, spare) });
+                            alerts.push(model::JourneyAlert { severity: "warning", kind: "tight-change", leg: Some(i), text: format!("Tight change at {}: {} s to spare after walking", w.to.name, spare) });
                         } else if let Some(off) = w.official_min_s {
                             if nd - start < off as i64 {
-                                alerts.push(json::JourneyAlert {
+                                alerts.push(model::JourneyAlert {
                                     severity: "info",
                                     kind: "tight-change",
                                     leg: Some(i),
@@ -518,16 +518,16 @@ impl App {
                             }
                         }
                         if w.approximate {
-                            alerts.push(json::JourneyAlert { severity: "info", kind: "other", leg: Some(i), text: format!("Walking time for the change at {} is estimated (path not mapped)", w.to.name) });
+                            alerts.push(model::JourneyAlert { severity: "info", kind: "other", leg: Some(i), text: format!("Walking time for the change at {} is estimated (path not mapped)", w.to.name) });
                         }
                     }
                 }
             }
             if let JLeg::Ride(r) = &legs[i] {
                 if r.cancelled {
-                    alerts.push(json::JourneyAlert { severity: "severe", kind: "cancelled", leg: Some(i), text: format!("{} to {} is cancelled", line_title(&r.line), r.headsign) });
+                    alerts.push(model::JourneyAlert { severity: "severe", kind: "cancelled", leg: Some(i), text: format!("{} to {} is cancelled", line_title(&r.line), r.headsign) });
                 } else if r.from.dep_delay_s.unwrap_or(0) >= 180 {
-                    alerts.push(json::JourneyAlert {
+                    alerts.push(model::JourneyAlert {
                         severity: "info",
                         kind: "delay",
                         leg: Some(i),
@@ -535,7 +535,7 @@ impl App {
                     });
                 }
                 if r.from.planned_label.is_some() {
-                    alerts.push(json::JourneyAlert {
+                    alerts.push(model::JourneyAlert {
                         severity: "warning",
                         kind: "platform-change",
                         leg: Some(i),
@@ -572,7 +572,7 @@ impl App {
             Some(JLeg::Ride(r)) => live_arr(r),
             None => ux(j.arr),
         };
-        json::Journey { id: format!("{dep}-{arr}-{key:x}"), dep, arr, duration_s: arr - dep, transfers: j.transfers, walk_s, walk_m, legs, alerts }
+        model::Journey { id: format!("{dep}-{arr}-{key:x}"), dep, arr, duration_s: arr - dep, transfers: j.transfers, walk_s, walk_m, legs, alerts }
     }
 
     /// A change walked another way than the router timed it with, given `room` seconds for the walk (the time from
@@ -587,10 +587,10 @@ impl App {
     /// Neither leaves a change tight (under [`TIGHT_S`] to spare, `margin` included) for a flatter way. Every walk of
     /// a change is drawn within `room` (as the walker prefers when that fits, else the quickest): the footpaths time
     /// the quickest walk when the preferred one is over their bound, and the walk drawn must be one that makes it.
-    /// [`json::WalkLeg::flatter`] says by how much the walk is longer and climbs less. `own_time`: there is no
-    /// footpath's time (`/api/walk` asked for a change again): every walk is timed as drawn. `None`: walk it as it is.
+    /// [`model::WalkLeg::flatter`] says by how much the walk is longer and climbs less. `own_time`: there is no
+    /// footpath's time (PlanWalk asked for a change again): every walk is timed as drawn. `None`: walk it as it is.
     #[allow(clippy::too_many_arguments)]
-    fn change_walk(&self, w: &json::WalkLeg, a: StopIdx, b: StopIdx, room: i64, margin: i64, profile: &WalkProfile, flatter: bool, own_time: bool) -> Option<json::WalkLeg> {
+    fn change_walk(&self, w: &model::WalkLeg, a: StopIdx, b: StopIdx, room: i64, margin: i64, profile: &WalkProfile, flatter: bool, own_time: bool) -> Option<model::WalkLeg> {
         if w.approximate || w.drawn_s.is_none() || self.walk.is_none() {
             return None;
         }
@@ -604,7 +604,7 @@ impl App {
             }
             o
         };
-        let routed = |o: &json::WalkLeg| !o.approximate && o.drawn_s.is_some();
+        let routed = |o: &model::WalkLeg| !o.approximate && o.drawn_s.is_some();
         // within the time there is: the way asked for when it fits, else the quickest (ends::walk_within)
         let limit = Some(room.max(0) as f32);
         // a walk drawn longer than the time there is, and than the footpath's time (which times the quickest walk when
@@ -615,7 +615,7 @@ impl App {
         let fit = |hills: HillsPref| Some(walk(hills, limit)).filter(routed).map(|o| as_drawn(o, room));
         // too long: timed longer than the room (a quicker way may still make it), or drawn longer than it and than
         // it is timed (with no footpath's time, drawn longer than the room)
-        let too_long = |o: &json::WalkLeg| o.duration_s > room || o.drawn_s.is_some_and(|d| d > room && (own_time || d > o.duration_s));
+        let too_long = |o: &model::WalkLeg| o.duration_s > room || o.drawn_s.is_some_and(|d| d > room && (own_time || d > o.duration_s));
         // seconds the flatter way must leave beyond the margin, so that the change is not tight
         let untight = (TIGHT_S - margin).max(0);
         match profile.hills {
@@ -675,7 +675,7 @@ impl App {
         all
     }
 
-    fn direct_walk(&self, from: &WalkEnd, to: &WalkEnd, start: i64, profile: &WalkProfile) -> Option<json::Journey> {
+    fn direct_walk(&self, from: &WalkEnd, to: &WalkEnd, start: i64, profile: &WalkProfile) -> Option<model::Journey> {
         let crow = from.pos.dist_m(&to.pos);
         if crow > 3500.0 || crow < 1.0 {
             return None;
@@ -684,7 +684,7 @@ impl App {
         if w.duration_s > 50 * 60 {
             return None;
         }
-        Some(json::Journey {
+        Some(model::Journey {
             id: format!("walk-{}-{}", w.dep, w.arr),
             dep: w.dep,
             arr: w.arr,
@@ -710,9 +710,9 @@ impl App {
     /// between the seasons) — the stops within twice the longest walk are taken as if within it, then those within
     /// an hour: a hut twenty-five minutes from the nearest bus is still somewhere people go, and a journey with a
     /// long walk says more than no journey at all.
-    pub fn plan(&self, req: &json::PlanRequest) -> Result<json::PlanResponse, String> {
+    pub fn plan(&self, req: &model::PlanRequest) -> Result<model::PlanResponse, String> {
         const FARTHEST: Secs = 60 * 60;
-        let nothing = |r: &Result<json::PlanResponse, String>| match r {
+        let nothing = |r: &Result<model::PlanResponse, String>| match r {
             Ok(p) => p.journeys.is_empty(),
             Err(e) => e == NO_STOP,
         };
@@ -762,7 +762,7 @@ impl App {
     }
 
     /// [`App::plan`] with the stops within `reach` seconds' walk of the two ends.
-    fn plan_within(&self, req: &json::PlanRequest, reach: Secs) -> Result<json::PlanResponse, String> {
+    fn plan_within(&self, req: &model::PlanRequest, reach: Secs) -> Result<model::PlanResponse, String> {
         let t0 = Instant::now();
         let tt = &self.tt;
         let opt = &req.options;
@@ -833,7 +833,7 @@ impl App {
             let stops = tt.pattern_stops(tt.trips[trip as usize].pattern);
             let here = &tt.stops[stops[next] as usize];
             let badge = self.line_badge(trip);
-            let from_place = json::Place {
+            let from_place = model::Place {
                 id: format!("coord:{:.6},{:.6}", here.pos.lat_deg(), here.pos.lon_deg()),
                 kind: "coord",
                 name: format!("On board {} to {}", line_title(&badge), tt.str(tt.trips[trip as usize].headsign)),
@@ -854,12 +854,12 @@ impl App {
                 *n <= 6
             });
             let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &[], egress: &egress.stops };
-            let mut out: Vec<json::Journey> = shown
+            let mut out: Vec<model::Journey> = shown
                 .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, None, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)))
                 .collect();
             keep_forward(&mut out);
             App::fold_other_ways(&mut out);
-            return Ok(json::PlanResponse {
+            return Ok(model::PlanResponse {
                 from: from_place,
                 to: to_ep.place,
                 journeys: out,
@@ -995,7 +995,7 @@ impl App {
         picked.extend(long);
         picked.sort_by_key(|j| (j.dep, j.arr, j.transfers));
         let lw = Leeway { date: qdate, footpaths: query.footpaths, speed: profile.speed_mps, margin, modes: query.modes, live, access: &access.stops, egress: &egress.stops };
-        let mut journeys: Vec<json::Journey> = picked
+        let mut journeys: Vec<model::Journey> = picked
             .iter()
             // each change at the best stop where it works, with the other ways
             .map(|j| self.with_leeway(j, &lw, |j| self.journey(j, qdate, &from_end, &to_end, from_ep.station, to_ep.station, &profile, margin, opt.flatter_changes, max_walk, live)))
@@ -1020,7 +1020,7 @@ impl App {
 
         let earlier = pages.map(|(first, _)| format!("e:{}", time::to_unix(qdate, first) - 60));
         let later = pages.map(|(_, last)| format!("l:{}", time::to_unix(qdate, last) + 60));
-        Ok(json::PlanResponse {
+        Ok(model::PlanResponse {
             from: from_ep.place,
             to: to_ep.place,
             journeys,
@@ -1032,11 +1032,11 @@ impl App {
         })
     }
 
-    pub fn walk_direct(&self, req: &json::WalkRequest) -> Result<json::WalkLeg, String> {
+    pub fn walk_direct(&self, req: &model::WalkRequest) -> Result<model::WalkLeg, String> {
         // a walk asked for a time avoids ways closed then (opening hours); without one, every way is open
         let profile = WalkProfile { at: req.time.map(Moment::walk_time), ..profile_from(&req.options) };
         let now = req.time.unwrap_or_else(Moment::now).unix();
-        let end = |r: &json::PlaceRef| -> Result<WalkEnd, String> {
+        let end = |r: &model::PlaceRef| -> Result<WalkEnd, String> {
             // a boarding point: on its own platform and floor, as in a journey's change
             if let Some(q) = r.quay.as_deref().filter(|q| !q.is_empty()) {
                 let s = *self.quays_of(q).first().ok_or_else(|| format!("unknown quay {q}"))?;
@@ -1091,7 +1091,7 @@ impl App {
 /// `App::plan`): twice as far. No farther than `reach` (none) when asked to arrive by a time, for a step-free walker
 /// or one in a wheelchair, and when `reach` is already more than the traveller's longest walk (taken because there
 /// was nothing within it).
-fn far_reach(req: &json::PlanRequest, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
+fn far_reach(req: &model::PlanRequest, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
     match req.arrive_by || profile.wheelchair || profile.is_step_free() || reach > longest_walk {
         true => reach,
         false => (2 * reach).min(FARTHEST_REACH),
@@ -1166,8 +1166,8 @@ fn with_long_walks(near: Vec<Journey>, long: Vec<Journey>) -> Vec<Journey> {
     all
 }
 
-fn long_walk_alert(leg: usize, whither: &str, longest_walk: Secs) -> json::JourneyAlert {
-    json::JourneyAlert { severity: "info", kind: "long-walk", leg: Some(leg), text: format!("The walk {whither} is longer than your maximum walk of {} min", longest_walk / 60) }
+fn long_walk_alert(leg: usize, whither: &str, longest_walk: Secs) -> model::JourneyAlert {
+    model::JourneyAlert { severity: "info", kind: "long-walk", leg: Some(leg), text: format!("The walk {whither} is longer than your maximum walk of {} min", longest_walk / 60) }
 }
 
 /// What a plan answers when the destination has no stop within the walk.
@@ -1181,7 +1181,7 @@ const TIGHT_S: i64 = 90;
 /// drawn must leave `in_hand` seconds (a walk can be drawn longer than its footpath times it: the flatter way must
 /// fit as drawn, not only as timed); it climbs at least `less` metres less. The flatter way's extra
 /// seconds and metres less climbed.
-fn flatter_way(quick: &json::WalkLeg, flat: &json::WalkLeg, room: i64, in_hand: i64, less: u32) -> Option<json::FlatterWay> {
+fn flatter_way(quick: &model::WalkLeg, flat: &model::WalkLeg, room: i64, in_hand: i64, less: u32) -> Option<model::FlatterWay> {
     if flat.approximate {
         return None;
     }
@@ -1193,7 +1193,7 @@ fn flatter_way(quick: &json::WalkLeg, flat: &json::WalkLeg, room: i64, in_hand: 
     if (quick.duration_s + extra).max(drawn) + in_hand > room {
         return None;
     }
-    Some(json::FlatterWay { extra_s: extra, less_climb_m: quick.climb_m.saturating_sub(flat.climb_m) })
+    Some(model::FlatterWay { extra_s: extra, less_climb_m: quick.climb_m.saturating_sub(flat.climb_m) })
 }
 
 /// How a walker avoiding hills walks a change (their own way `w`, the way a walker minding hills a little takes
@@ -1201,14 +1201,14 @@ fn flatter_way(quick: &json::WalkLeg, flat: &json::WalkLeg, room: i64, in_hand: 
 #[derive(Debug, PartialEq)]
 enum AvoidChoice {
     /// Their way, timed as the quicker one and the seconds more it takes.
-    Flatter(json::FlatterWay),
+    Flatter(model::FlatterWay),
     /// Their way as it is: no longer, and no flatter, than the quicker one.
     AsItIs,
     /// There is no room for their way: the quicker one.
     Quicker,
 }
 
-fn avoid_choice(quick: &json::WalkLeg, w: &json::WalkLeg, room: i64, untight: i64) -> AvoidChoice {
+fn avoid_choice(quick: &model::WalkLeg, w: &model::WalkLeg, room: i64, untight: i64) -> AvoidChoice {
     match flatter_way(quick, w, room, untight, 0) {
         Some(f) if f.extra_s > 0 || f.less_climb_m > 0 => AvoidChoice::Flatter(f),
         Some(_) => AvoidChoice::AsItIs,
@@ -1219,7 +1219,7 @@ fn avoid_choice(quick: &json::WalkLeg, w: &json::WalkLeg, room: i64, untight: i6
 /// A change's walk longer as drawn than the time there is (`room`) and than it is timed: timed as drawn, so that the
 /// change says it is missed. Not where the timetable gives a minimum change time: the walk is drawn between the
 /// platforms' registry points, which can lie far apart, and that time is what people walk.
-fn as_drawn(mut o: json::WalkLeg, room: i64) -> json::WalkLeg {
+fn as_drawn(mut o: model::WalkLeg, room: i64) -> model::WalkLeg {
     let d = o.drawn_s.unwrap_or(o.duration_s);
     // longer as drawn than the room: missed, as drawn; timed longer than the room but drawn (the quickest way) within
     // it: made, as drawn
@@ -1232,7 +1232,7 @@ fn as_drawn(mut o: json::WalkLeg, room: i64) -> json::WalkLeg {
 
 /// The flatter walk of a change, timed as the quicker one (`quick_s`) and the seconds more it takes; it says so when
 /// it climbs at least 5 m less.
-fn retimed(mut w: json::WalkLeg, quick_s: i64, f: json::FlatterWay) -> json::WalkLeg {
+fn retimed(mut w: model::WalkLeg, quick_s: i64, f: model::FlatterWay) -> model::WalkLeg {
     w.duration_s = quick_s + f.extra_s;
     w.arr = w.dep + w.duration_s;
     w.flatter = (f.less_climb_m >= 5).then_some(f);
@@ -1241,7 +1241,7 @@ fn retimed(mut w: json::WalkLeg, quick_s: i64, f: json::FlatterWay) -> json::Wal
 
 /// A step-free walker's walk that starts or ends with a guess (through a building, onto another floor, or across
 /// ground with no mapped way): taken only where nothing else reaches (kante_link::ends::reach_costs), and said.
-fn unsure_alert(w: &json::WalkLeg, leg: Option<usize>, profile: &WalkProfile) -> Option<json::JourneyAlert> {
+fn unsure_alert(w: &model::WalkLeg, leg: Option<usize>, profile: &WalkProfile) -> Option<model::JourneyAlert> {
     (w.unsure_end && (profile.wheelchair || profile.is_step_free())).then(|| {
         // the end that is guessed: the start, the end, or both (a walk with no path at all: both)
         let (start, end) = match (w.approx_start.is_some(), w.approx_end.is_some()) {
@@ -1254,7 +1254,7 @@ fn unsure_alert(w: &json::WalkLeg, leg: Option<usize>, profile: &WalkProfile) ->
             (_, true, _) => format!("at {}", w.from.name),
             _ => format!("at {}", w.to.name),
         };
-        json::JourneyAlert {
+        model::JourneyAlert {
             severity: "warning",
             kind: "other",
             leg,
@@ -1270,7 +1270,7 @@ fn unsure_alert(w: &json::WalkLeg, leg: Option<usize>, profile: &WalkProfile) ->
 /// with a `missed-connection` alert, so that the change says it is missed. (The
 /// vehicle's arrival where you board and its departure where you get off are not the traveller's either: it may
 /// come before you, and leave after; on board, the stop you are at may be the one you get off at.)
-fn keep_forward(journeys: &mut Vec<json::Journey>) {
+fn keep_forward(journeys: &mut Vec<model::Journey>) {
     let before = journeys.len();
     journeys.retain(runs_forward);
     if journeys.len() < before {
@@ -1278,7 +1278,7 @@ fn keep_forward(journeys: &mut Vec<json::Journey>) {
     }
 }
 /// See [`keep_forward`].
-fn runs_forward(j: &json::Journey) -> bool {
+fn runs_forward(j: &model::Journey) -> bool {
     let live = |t: Option<i64>, d: Option<i32>| t.map(|t| t + d.unwrap_or(0) as i64);
     // when the last ride arrived
     let mut arrived = i64::MIN;
@@ -1373,8 +1373,8 @@ mod tests {
     #[test]
     fn the_step_free_alert_names_the_place_whose_end_is_guessed() {
         // review 7 (Neon): an access walk guessed only at the stop names the stop, not the address
-        let pt = |name: &str| json::WalkPoint { name: name.into(), lat: 0.0, lon: 0.0, quay: None };
-        let leg = |kind, s: Option<u32>, e: Option<u32>| json::WalkLeg {
+        let pt = |name: &str| model::WalkPoint { name: name.into(), lat: 0.0, lon: 0.0, quay: None };
+        let leg = |kind, s: Option<u32>, e: Option<u32>| model::WalkLeg {
             kind, from: pt("Home"), to: pt("Bern, Zytglogge"), dep: 0, arr: 0, duration_s: 0, distance_m: 0, climb_m: 0, descent_m: 0, flatter: None, stairs_up: 0,
             stairs_down: 0, lifts: 0, escalators: 0, step_free: false, unmapped_level_changes: 0, closed_m: 0, slack_s: None,
             official_min_s: None, approximate: s.is_none() && e.is_none(), geometry: vec![], levels: vec![], steps: vec![],
@@ -1382,7 +1382,7 @@ mod tests {
             no_step_free_door: false, unsure_end: true, drawn_s: None,
         };
         let wc = WalkProfile::step_free(1.0);
-        let text = |l: json::WalkLeg| unsure_alert(&l, Some(0), &wc).unwrap().text;
+        let text = |l: model::WalkLeg| unsure_alert(&l, Some(0), &wc).unwrap().text;
         assert!(text(leg("access", None, Some(3))).contains("known at Bern, Zytglogge:"));
         assert!(text(leg("access", Some(1), None)).contains("known at Home:"));
         assert!(text(leg("egress", Some(1), None)).contains("known at Home:"));
@@ -1523,9 +1523,9 @@ mod tests {
     }
 
     /// A change's walk: `secs` as the footpaths timed it, `drawn` as drawn, climbing `climb` metres.
-    fn change(secs: i64, drawn: i64, climb: u32) -> json::WalkLeg {
-        let pt = |name: &str| json::WalkPoint { name: name.into(), lat: 0.0, lon: 0.0, quay: None };
-        json::WalkLeg {
+    fn change(secs: i64, drawn: i64, climb: u32) -> model::WalkLeg {
+        let pt = |name: &str| model::WalkPoint { name: name.into(), lat: 0.0, lon: 0.0, quay: None };
+        model::WalkLeg {
             kind: "transfer", from: pt("A"), to: pt("B"), dep: 1000, arr: 1000 + secs, duration_s: secs, distance_m: 300, climb_m: climb,
             descent_m: 0, flatter: None, stairs_up: 0, stairs_down: 0, lifts: 0, escalators: 0, step_free: true, unmapped_level_changes: 0, closed_m: 0,
             slack_s: None, official_min_s: None, approximate: false, geometry: vec![], levels: vec![], steps: vec![], door: None,

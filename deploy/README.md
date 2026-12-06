@@ -14,7 +14,7 @@ lives in `~/kante-host`.
 
 ## The running instance
 
-The engine is at **https://kante.omniroute.app** (try `/api/meta`). It runs behind the
+The engine is at **https://kante.omniroute.app** (try `GetMeta`). It runs behind the
 Cloudflare tunnel `kante-lapdell1`, made the dashboard way: the hostname is set in Cloudflare and the host
 only holds the tunnel's token. Cloudflare turns away some non-browser clients on this address, among them
 Python's default `urllib` (HTTP 403); browsers, `curl` and Node are fine.
@@ -44,7 +44,7 @@ next night) and builds a release with it; until then walks are timed as if flat.
 `deploy.sh` fetches `main`. If neither `kante/engine` nor the API schema (`kante/proto/kante`) differs from the running
 release's it does nothing. Otherwise it:
 
-1. builds the engine (told its commit, which `/api/meta` then names),
+1. builds the engine (told its commit, which `GetMeta` then names),
 2. builds the data caches with the new engine, in a new folder under `~/kante-host/releases/` (the building
    address register, the doors of most buildings, is fetched first if the host has no valid one; without one it
    warns and goes on),
@@ -145,6 +145,6 @@ The downloaded data is not refreshed by itself. To refresh it, run
 
 `~/kante-host/secrets/otd.json`: `{"siri-et": "…", "gtfs-rt": "…"}`. One opentransportdata.swiss key can be
 subscribed to both products; without `"gtfs-rt"` the SIRI-ET key is tried for GTFS-RT too. `"formation"`: a key
-subscribed to the Train Formation Service, for the coaches of a train in the 3D station view (`/api/formation`,
+subscribed to the Train Formation Service, for the coaches of a train in the 3D station view (`GetFormation`,
 [docs/train-formation.md](../docs/train-formation.md)); without it the view shows only the sectors a train stops in. After a deploy,
-`deploy.sh` notes in its log whether live data is coming in; `/api/meta` → `realtime.feeds` shows each feed.
+`deploy.sh` notes in its log whether live data is coming in; `GetMeta` → `realtime.feeds` shows each feed.

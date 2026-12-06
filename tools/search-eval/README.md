@@ -4,7 +4,7 @@ Scores the search bar against about 2,100 queries for 424 real targets, the way 
 the first rows show. It is the before/after measure for changes to the search: offline, the same numbers every run.
 
 ```bash
-npm run search-eval                                   # score the page's search, and Kante's /api/search alone
+npm run search-eval                                   # score the page's search, and Kante's Search alone
 npm run search-eval -- --group stop --show 10         # one group, with ten cases it gets wrong
 npm run search-eval -- --update-baseline              # after a change that is meant to move the numbers
 ```
@@ -24,7 +24,7 @@ npm run search-eval -- --update-baseline              # after a change that is m
 ## How they are scored
 
 - **`eval.mts`** runs every case through the page's own `search()` (`src/app/search-places.ts`, the parts of the
-  page it imports stubbed, as in `tools/test_walkguess.mts`) and through the Kante engine's `/api/search` alone.
+  page it imports stubbed, as in `tools/test_walkguess.mts`) and through the Kante engine's `Search` alone.
   The rank of a case is where the first right answer is in the list (within the first ten): **top1**, **top3** (the
   rows shown before "Show more"), **top10**, **MRR**, **empty**; per kind of target and per way of typing.
 - **`answers.json.gz`** holds the sources' answers (swisstopo, Kante), with only the fields the page reads, and a

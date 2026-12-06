@@ -1,21 +1,18 @@
-//! `GET /api/formation?evu=SBBP&date=2026-11-24&train=1083`: a train's formation (its coaches in order, the sectors
-//! each one stands in at every stop, 1st and 2nd class, wheelchair and bike spaces, closed coaches), from the Train
-//! Formation Service of opentransportdata.swiss (`formation/v2/formations_full`), passed on as it comes.
+//! GetFormation (kante/proto, `grpc.rs`): a train's formation (its coaches in order, the sectors each one stands in
+//! at every stop, 1st and 2nd class, wheelchair and bike spaces, closed coaches), from the Train Formation Service of
+//! opentransportdata.swiss (`formation/v2/formations_full`), read into the API's `Formation` (`parse()`).
 //!
 //! The key stays on the server: `KANTE_OTD_FORMATION_KEY`, or `"formation"` in `data/secrets/otd.json`. It is a
-//! subscription of its own in the API manager (the SIRI-ET key does not open it). Without one the endpoint answers
-//! 503 and the app shows the train from the timetable's sectors alone.
+//! subscription of its own in the API manager (the SIRI-ET key does not open it). Without one the call answers
+//! FAILED_PRECONDITION and the app shows the train from the timetable's sectors alone.
 //!
 //! The service has today and up to three days ahead. Its plan allows 50 calls a minute and 20,000 a day: answers
 //! are kept for three minutes (ten when there is none), requests for the same train at once share one call, and no
 //! more than `PER_MINUTE` calls go out in a minute and `PER_DAY` in a day.
 
 use crate::state::App;
-use axum::extract::{Query, State};
-use axum::http::{header, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::http::StatusCode;
 use parking_lot::Mutex;
-use serde::Deserialize;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -30,20 +27,12 @@ const MAX_KEPT: usize = 4000;
 /// The railways the service has (`evu` in its OpenAPI description; SZU since 9 November 2026).
 const EVUS: &[&str] = &["BLSP", "SBBP", "MBC", "OeBB", "RhB", "SOB", "THURBO", "TPF", "TRN", "VDBB", "ZB", "SZU"];
 
-#[derive(Deserialize)]
-pub struct FormationParams {
-    evu: String,
-    date: String,
-    train: String,
-}
-
 #[derive(Clone)]
 pub struct Kept {
     at: Instant,
-    /// OK: `body` is the service's answer; NOT_FOUND: there is none for this train.
+    /// OK: the service answered; NOT_FOUND: there is no formation for this train.
     pub status: StatusCode,
-    pub body: Arc<Vec<u8>>,
-    /// OK: the answer as the API's message (`parse`), parsed once as it is kept; None where it is not JSON.
+    /// OK: the service's answer as the API's message (`parse`), parsed once as it is kept; None where it is not JSON.
     pub formation: Option<Arc<crate::pb::Formation>>,
 }
 
@@ -83,21 +72,6 @@ fn agent() -> &'static ureq::Agent {
     })
 }
 
-fn error(status: StatusCode, msg: &str) -> Response {
-    (status, [(header::CACHE_CONTROL, "no-store")], axum::Json(serde_json::json!({ "error": msg }))).into_response()
-}
-
-fn answer(k: &Kept) -> Response {
-    let keep = if k.status == StatusCode::OK { KEEP } else { KEEP_NONE };
-    let age = keep.saturating_sub(k.at.elapsed()).as_secs().max(1);
-    (
-        k.status,
-        [(header::CONTENT_TYPE, "application/json".to_string()), (header::CACHE_CONTROL, format!("public, max-age={age}"))],
-        k.body.as_ref().clone(),
-    )
-        .into_response()
-}
-
 /// "2026-11-24" → days since 1970-01-01, for a date that exists; None otherwise.
 fn day_number(s: &str) -> Option<i64> {
     let b = s.as_bytes();
@@ -125,16 +99,6 @@ fn day_number(s: &str) -> Option<i64> {
 fn in_window(day: i64) -> bool {
     let today = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64 / 86_400).unwrap_or(0);
     (today - 1..=today + 4).contains(&day)
-}
-
-pub async fn formation(State(app): State<Arc<App>>, Query(p): Query<FormationParams>) -> Response {
-    match fetch(app, &p.evu, &p.date, &p.train).await {
-        Ok(k) => answer(&k),
-        Err((status, msg)) if status == StatusCode::NOT_FOUND => {
-            (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "public, max-age=600")], axum::Json(serde_json::json!({ "error": msg }))).into_response()
-        }
-        Err((status, msg)) => error(status, msg),
-    }
 }
 
 /// The service's answer for a train: kept, or asked for (one call for all who ask at once). `Ok` holds a formation, or
@@ -303,9 +267,9 @@ async fn ask(app: Arc<App>, evu: String, date: String, train: String) -> Outcome
         Err(_) => return Outcome::Failed(StatusCode::INTERNAL_SERVER_ERROR, "the formation request failed"),
     };
     match status {
-        200 if !body.is_empty() => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::OK, formation: parse(&body).map(Arc::new), body: Arc::new(body) }),
+        200 if !body.is_empty() => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::OK, formation: parse(&body).map(Arc::new) }),
         // no formation for this train (not one of the railway's, not in the days the service has, or not planned yet)
-        200 | 204 | 400 | 404 => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, body: Arc::new(br#"{"error":"no formation for this train"}"#.to_vec()), formation: None }),
+        200 | 204 | 400 | 404 => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, formation: None }),
         401 | 403 => {
             eprintln!("formation: HTTP {status}: the key was refused (is it subscribed to the Train Formation Service?)");
             Outcome::Failed(StatusCode::SERVICE_UNAVAILABLE, "the server's key for the Train Formation Service was refused")

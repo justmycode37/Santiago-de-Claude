@@ -274,7 +274,7 @@ interface PageResult { title: string; subtitle: string; kind: string; lngLat: Ln
 const page: { search(text: string): Promise<void> } = await import(new URL('search-places.ts', APP).href);
 const state: { searchState: { field: string; results: PageResult[] } } = await import(new URL('state.ts', APP).href);
 
-// ---- the systems scored: the page's search, and the engine's /api/search on its own ----
+// ---- the systems scored: the page's search, and the engine's Search on its own ----
 type SystemName = 'site' | 'kante';
 const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
   async site(c) {
@@ -350,7 +350,7 @@ const line = (name: string, list: EvalCase[]) => {
   return `${name.padEnd(14)}${String(a.n).padStart(5)} │ ${pct(a.top1)} ${pct(a.top3)} ${delta('site', list).padStart(5)} ${pct(a.top10)} ${a.mrr.toFixed(3)} ${pct(a.empty)} │ ${pct(k.top1)} ${pct(k.top3)} ${pct(k.top10)} ${k.mrr.toFixed(3)}`;
 };
 console.log(`\n${cases.length} cases${missing ? `, ${missing} answers not recorded (run with --record)` : ''}\n`);
-console.log(`${''.padEnd(14)}      │ the page's search (%)                    │ Kante /api/search alone (%)`);
+console.log(`${''.padEnd(14)}      │ the page's search (%)                    │ Kante Search alone (%)`);
 console.log(`${'group'.padEnd(14)}${'n'.padStart(5)} │  top1  top3     Δ top10   MRR  empty │  top1  top3 top10   MRR`);
 console.log('─'.repeat(97));
 for (const g of groups) console.log(line(g, cases.filter((c) => c.group === g)));
