@@ -15,6 +15,8 @@ import { KANTE, type KanteTimeQuery } from './engine.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
 import { makesRides, sameRides } from './shared-journey.ts';
+import { nowMs, toNow } from './now.ts';
+import { fromSwiss, swissParts } from './swiss-time.ts';
 
 // ---------------------------------------------------------------- a journey
 
@@ -116,7 +118,6 @@ export interface JourneyPlatformAt {
 export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engine-walk.ts';
 
 const K = KANTE;
-const pad2 = (n: number) => String(n).padStart(2, '0');
 
 // ---- Settings → routing options (kante/engine/crates/server/src/json.rs, PlanOptions) ----
 // The app's transport types (settings.ts) → the engine's modes
@@ -305,11 +306,15 @@ function journeyOf(j: KanteJourney): Journey {
 type PlanBody = KantePlanBody;
 interface Offers { list: KanteJourney[]; walk: KanteJourney | null }
 // The engine's journeys worth showing, and walking all the way when the engine offers it (up to about
-// 3.5 km and 50 minutes) → { list, walk }
+// 3.5 km and 50 minutes) → { list, walk }. A journey whose change is missed with the current delays is left out
+// where another one works. One with a cancelled ride stays, marked as such in the list (the train you meant to take
+// is not simply gone from it), but is never the one shown first and never pushes another out (pick(), prune()).
+const cancelled = (j: KanteJourney) => j.legs.some((l) => l.type === 'ride' && !!l.cancelled);
+const missed = (j: KanteJourney) => (j.alerts || []).some((a) => a.kind === 'missed-connection');
 function offers(res: KantePlanResponse, body: PlanBody): Offers {
-  const sound = (j: KanteJourney) => !j.legs.some((l) => (l as KanteRideLeg).cancelled) && !(j.alerts || []).some((a) => a.kind === 'missed-connection');
+  const sound = (j: KanteJourney) => !cancelled(j) && !missed(j);
   let list = (res.journeys || []).filter((j) => j.legs && j.legs.length && runsForward(j));
-  if (list.some(sound)) list = list.filter(sound);
+  if (list.some(sound)) list = list.filter((j) => cancelled(j) || !missed(j));
   let walk = res.walkOnly && res.walkOnly.legs && res.walkOnly.legs.length === 1 ? res.walkOnly : null;
   if (walk && body.arriveBy && body.time) {
     // the engine starts this walk when its last journey leaves: move it to end at the chosen time
@@ -346,17 +351,21 @@ function runsForward(j: KanteJourney) {
 // slower and within the maximum walk (or the journey it beats has a walk beyond the maximum itself).
 function pick({ list, walk }: Offers, body: PlanBody) {
   const cost = (j: KanteJourney) => (body.arriveBy ? -j.dep : j.arr) + j.transfers * 180;
-  const best = list.reduce<KanteJourney | null>((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
+  // (a cancelled one only when there is nothing else)
+  const fine = list.some((j) => !cancelled(j)) ? list.filter((j) => !cancelled(j)) : list;
+  const best = fine.reduce<KanteJourney | null>((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
   if (!walk || !best) return best || walk;
+  if (cancelled(best)) return walk; // every ride cancelled: walking does run
   const noSlower = body.arriveBy ? walk.dep >= best.dep : walk.arr <= best.arr;
   return noSlower && (walk.durationS <= body.options.maxWalkMin * 60 || longWalks(best).size > 0) ? walk : best;
 }
 // Journeys that another one beats outright (leaving no earlier, arriving no later, with no more changes) are
 // left out: next to its neighbours a page of the engine's answer can hold such leftovers. A journey with a walk
-// beyond the maximum walk beats none that keeps to it: it is offered beside them, not in their place.
+// beyond the maximum walk beats none that keeps to it: it is offered beside them, not in their place. A cancelled one
+// neither beats another nor is beaten: it is there to say that it does not run.
 function prune(list: Journey[]) {
   const long = new Map(list.map((j) => [j, longWalks(j).size > 0]));
-  return list.filter((a) => !list.some((b) => b !== a && !(long.get(b) && !long.get(a)) && b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers
+  return list.filter((a) => cancelled(a) || !list.some((b) => b !== a && !cancelled(b) && !(long.get(b) && !long.get(a)) && b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers
     && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers)));
 }
 const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
@@ -374,9 +383,9 @@ function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | nu
   const body: PlanBody = { from: { lat: fromLL[1], lon: fromLL[0] }, to, options: routing || options() };
   const { mode, date, time } = query || {};
   if (date || time) {
-    const now = new Date();
-    const day = date || `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
-    const t = new Date(`${day}T${time || `${pad2(now.getHours())}:${pad2(now.getMinutes())}`}`).getTime();
+    // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
+    const now = swissParts(nowMs());
+    const t = fromSwiss(date || now.date, time || now.time);
     if (!Number.isFinite(t)) return null;
     body.time = Math.floor(t / 1000);
     if (mode === 'arr') body.arriveBy = true;
@@ -482,7 +491,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
  *  taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s). Throws a
  *  KanteError when the engine is off or down. */
 async function onboard(trip: KanteTrip, tripAt: number, fromSeq: number, nextSeq: number | null,
-  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = Date.now() / 1000): Promise<JourneyOptions | null> {
+  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000): Promise<JourneyOptions | null> {
   const base = request(dest.lngLat, dest);
   if (!base) return null;
   const calls = trip.calls || [], next = nextSeq == null ? null : calls.find((c) => c.seq === nextSeq);
@@ -502,7 +511,7 @@ async function onboard(trip: KanteTrip, tripAt: number, fromSeq: number, nextSeq
   const best = journeyOf(fromStop(first, trip, fromSeq));
   const ride = best.parts[0];
   if (ride && ride.type === 'ride') {
-    ride.live[0] = { trip, at: tripAt, fails: 0 };
+    ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }; // (tripAt: on the phone's clock)
     applyTrip(ride, 0, trip);
   }
   return { list: [best], walk: null, best, earlier: false, later: false, request: { body } };

@@ -209,6 +209,7 @@ function openLink(hash: string): boolean {
   function open(s: SharedJourney) {
     link = hash.slice(1);
     chooseTrip(s.from, s.to, s);
+    if (!journey.dest) planLayer.closed(); // refused (both ends the same place): no entry left behind
   }
 }
 /** Whether the address names a shared journey (main.ts: then nothing else is opened at start). */

@@ -115,6 +115,9 @@ The browser checks ran at phone size (412×915):
   - `#event/<id>`, with the add-on off (offered) and on (reloads too)
 - **Place card.** Pizza list → card → Back → Forward → Back → Back.
 - **Map pick.** A pin armed, then Back, or a tap on the map (the trip takes the pick's entry), then Back and Forward. Saved places' Home picked on the map: the search's entry becomes the pick, Back cancels it, and a tap saves Home and leaves the map's entry.
+- **Saved places from Settings.** Set or Change for Home or Work: Settings' entry becomes the search's, Cancel leaves the search open, and a spot picked on the map saves it and leaves the map's entry.
+- **A refused choice.** The start set to the trip's own destination: the toast, and the search's entry goes while the trip stays.
+- **Simulated clock.** With `?clock=` the address loses it and keeps its Back state; a journey reopened by a reload is the same one at the simulated time.
 - **The rest.** The pin popup, the intro demo, and the 3D station view.
 
 On the Android emulator (Android 16, gesture navigation, Chrome 133, 2 GB), edge swipes and the Back key took each of these down one layer at a time, and leaving at the map works:

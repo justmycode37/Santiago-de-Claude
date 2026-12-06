@@ -26,6 +26,7 @@ import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArS
 import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
+import { nowMs, toNow } from '../../now.ts';
 
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
@@ -133,7 +134,7 @@ function scanHooks(): StopVisionHooks {
     // exact: the engine names the platform, and it is that edge of the stop (not only a boarding point nearby).
     route: () => {
       if (!journey.steps || !journey.steps.length) return null;
-      const r = journey.steps.find((st) => st.type === 'ride' && (st.t0 || 0) > Date.now() - 60000);
+      const r = journey.steps.find((st) => st.type === 'ride' && (st.t0 || 0) > nowMs() - 60000);
       return r && r.type === 'ride' ? scanRouteOf(r) : null;
     },
   };
@@ -219,7 +220,7 @@ const gpsTrack = () => (tracking.track && !tracking.track.off && gpsOn() ? track
 /** Where on the trip you are, as AR guides it: GPS when it follows you, else the live timetable (journeyProgress()).
  *  Without GPS a ride counts as boarded only two minutes after it leaves, so someone still on the platform keeps the
  *  vehicle search; with GPS, once it has you moving along the ride. */
-function arPhase(now = Date.now()): ArPhase | null {
+function arPhase(now = nowMs()): ArPhase | null {
   const steps = journey.steps;
   if (!steps.length) return null;
   const t = gpsTrack();
@@ -479,7 +480,7 @@ function arLayer(mine: number) {
   };
   window.addEventListener('deviceorientationabsolute', onOri);
   window.addEventListener('deviceorientation', onOri);
-  const nowS = () => Date.now() / 1000;
+  const nowS = () => nowMs() / 1000;
 
   // ---- the target: what the trip needs now. A new one (another ride to board, its boarding point changed, on board,
   // the last walk) starts afresh: a new vehicle session, a new board of what is due, no labels of the last one. Every
@@ -542,7 +543,7 @@ function arLayer(mine: number) {
   const onWords = (ev: Event) => {
     const d = (ev as CustomEvent<ScanWordsDetail>).detail;
     if (!d || !d.width || d.tap || !ses) return;
-    const at = (d.capturedAt || 0) / 1000;
+    const at = d.capturedAt ? toNow(d.capturedAt) / 1000 : 0;
     if (!at || at < phaseAt) return; // without the capture time a read cannot be put on the right vehicle
     const texts: ArText[] = d.words.filter((w) => w.text && w.text.trim()).map((w) => ({ text: w.text,
       box: [w.box.x0 / d.width, w.box.y0 / d.height, (w.box.x1 - w.box.x0) / d.width, (w.box.y1 - w.box.y0) / d.height] as ArBox,
@@ -646,7 +647,7 @@ function arLayer(mine: number) {
       if (w < 24 || hh < 12) return;
       ocrCanvas.width = w; ocrCanvas.height = hh;
       const ctx = ocrCanvas.getContext('2d', { willReadFrequently: true })!;
-      const capturedAt = pictureTime(video) / 1000; // the moment this picture was shown: a stalled video reads one picture
+      const capturedAt = toNow(pictureTime(video)) / 1000; // the moment this picture was shown: a stalled video reads one picture
       ctx.drawImage(video, x0, y0, w, hh, 0, 0, w, hh);
       const px = ctx.getImageData(0, 0, w, hh);
       const t0 = performance.now();
@@ -696,7 +697,7 @@ function arLayer(mine: number) {
     const where = !to ? '' : dist == null ? to.label : dist <= 8 ? `You're at ${to.label}` : `${to.label} · ${dist} m`;
     if (!ph) say('No journey', 'Plan a journey to use the AR camera.');
     else if (ph.kind === 'board') say(ses ? ses.banner(now).text : `${ph.line} → ${ph.to}`, where);
-    else if (ph.kind === 'ride') { const [a, b] = rideText(ph.ride, Date.now()); say(a, b); }
+    else if (ph.kind === 'ride') { const [a, b] = rideText(ph.ride, nowMs()); say(a, b); }
     else if (ph.kind === 'walk') say(`Walk to ${ph.label}`, dist == null ? 'Turn on location for the way' : where);
     else say("You're there", ph.label);
     draw(now); // labels expire and are revoked between detections too

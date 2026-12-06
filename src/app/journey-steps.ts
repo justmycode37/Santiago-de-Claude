@@ -1,5 +1,6 @@
 // ---- The steps of a journey, and how its lines are named, coloured and timed ----
 import { destMarker } from './search.ts';
+import { kDur, kDurExact } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
 import { journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
@@ -11,6 +12,8 @@ import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide } from '../engine-journey.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
+import { nowMs } from '../now.ts';
+import { swissDayLabel, swissHm } from '../swiss-time.ts';
 
 // ---------------------------------------------------------------- lines
 
@@ -68,6 +71,8 @@ interface JourneyFootStep extends JourneyStepBase {
   /** The engine has routed it: `lines`, `walks` and `floors` are its path, directions and floor changes (its ends
    *  perhaps only guessed: the walk's approxTo / approxFrom). */
   kanteWalk?: boolean;
+  /** The engine's walk legs it was planned as (the journey's alerts point at them; a change's official change time). */
+  engineWalks?: KanteWalkLeg[];
   // what its ends are, the revision of its route, the lines its last answer drew (a walk moved since has new ones), and for the walk to the destination the place it leads to
   ends?: [WalkEnd, WalkEnd][];
   walkRev?: number;
@@ -122,7 +127,7 @@ export interface JourneyChangeStep extends JourneyFootStep,
   points: [off: LngLat | null, on: LngLat | null];
 }
 export interface JourneyRideStep extends JourneyStepBase,
-  JourneyStepWithout<'min' | 'start' | 'toName' | 'final' | 'from' | 'board' | 'alight' | 'prev' | 'next' | 'walkMin' | 'points' | 'lines' | 'walks' | 'floors' | 'walkS' | 'kanteWalk' | 'walked' | 'reroute' | 'destTitle' | 'time' | 'end'> {
+  JourneyStepWithout<'min' | 'start' | 'toName' | 'final' | 'from' | 'board' | 'alight' | 'prev' | 'next' | 'walkMin' | 'points' | 'lines' | 'walks' | 'floors' | 'walkS' | 'kanteWalk' | 'engineWalks' | 'walked' | 'reroute' | 'destTitle' | 'time' | 'end'> {
   type: 'ride';
   /** When it leaves and arrives, ms (by the live forecasts; null where the stop has no time). */
   t0: number | null;
@@ -146,7 +151,7 @@ export interface JourneyRideStep extends JourneyStepBase,
 }
 /** The last step: being there. */
 export interface JourneyArriveStep extends JourneyStepBase,
-  JourneyStepWithout<'t0' | 't1' | 'min' | 'start' | 'toName' | 'final' | 'board' | 'alight' | 'prev' | 'next' | 'walkMin' | 'points' | 'lines' | 'walks' | 'floors' | 'walkS' | 'kanteWalk' | 'walked' | 'reroute' | 's' | 'path' | 'stops' | 'stopIdx' | 'depLL' | 'arrLL' | 'depAt' | 'arrAt'> {
+  JourneyStepWithout<'t0' | 't1' | 'min' | 'start' | 'toName' | 'final' | 'board' | 'alight' | 'prev' | 'next' | 'walkMin' | 'points' | 'lines' | 'walks' | 'floors' | 'walkS' | 'kanteWalk' | 'engineWalks' | 'walked' | 'reroute' | 's' | 'path' | 'stops' | 'stopIdx' | 'depLL' | 'arrLL' | 'depAt' | 'arrAt'> {
   type: 'arrive';
   destTitle: string;
   /** When, ms: the timetable's arrival, then the live times'. */
@@ -231,29 +236,14 @@ export function lineLabel(j: LineLike) {
   return `${c} ${n}`.trim();
 }
 
-export const fmtTime = (iso: string | number | null | undefined) => iso ? new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }) : '--:--';
-export function dayLabel(iso: string | number) {
-  const d = new Date(iso), now = new Date();
-  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-  if (d.toDateString() === now.toDateString()) return 'Today';
-  if (d.toDateString() === tomorrow.toDateString()) return 'Tomorrow';
-  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-}
-// "< 1 min", "23 min", "1 h 05 min"; never "0 min" for a time that is not zero
-export function kDur(s: number) {
-  if (s > 0 && s < 60) return '< 1 min';
-  const m = Math.max(0, Math.round(s / 60));
-  if (m < 60) return `${m} min`;
-  const hh = Math.floor(m / 60), r = m % 60;
-  return r ? `${hh} h ${String(r).padStart(2, '0')} min` : `${hh} h`;
-}
-// where seconds decide: "45 s", "1 min 15 s", then whole minutes rounded down
-export function kDurExact(s: number) {
-  s = Math.max(0, Math.round(s));
-  if (s < 60) return `${s} s`;
-  if (s < 90) return s % 60 ? `1 min ${s % 60} s` : '1 min';
-  return kDur(Math.floor(s / 60) * 60);
-}
+// Times and days are Swiss (src/swiss-time.ts), whatever zone the phone is set to; "Today" is by the page's clock
+export const fmtTime = (iso: string | number | null | undefined) => {
+  const t = iso ? new Date(iso).getTime() : NaN;
+  return Number.isFinite(t) ? swissHm(t) : '--:--';
+};
+export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).getTime(), nowMs());
+// (durations as the sheet writes them: journey-notes.ts)
+export { kDur, kDurExact };
 // ---- A stop of a ride: the engine's call there (KanteStopCall: its boarding point, times, delays) ----
 export type StopTime = 'arr' | 'dep';
 export const stopName = (c: KanteStopCall) => c.quay.stationName;
@@ -307,14 +297,15 @@ export function syncEnds(steps: JourneyStep[]) {
 // Turn the journey's parts into swipeable steps: walk → ride → change → ride → … → walk → arrive
 export function buildSteps(conn: Journey, destTitle: string) {
   const steps: JourneyStep[] = [];
-  type PendingWalk = { min: number; lines: LngLat[][]; ends: [WalkEnd, WalkEnd][]; start: number | null; leg: KanteWalkLeg | null };
-  const empty = (): PendingWalk => ({ min: 0, lines: [], ends: [], start: null, leg: null });
+  type PendingWalk = { min: number; lines: LngLat[][]; ends: [WalkEnd, WalkEnd][]; start: number | null; leg: KanteWalkLeg | null; legs: KanteWalkLeg[] };
+  const empty = (): PendingWalk => ({ min: 0, lines: [], ends: [], start: null, leg: null, legs: [] });
   let walk = empty();
   let lastRide = null as JourneyRide | null;
   const flushWalk = () => { const w = walk; walk = empty(); return w; };
   // the engine's walk for a walk or change step: its time, and its path, directions and floor changes
   const engineWalk = (st: JourneyWalkStep | JourneyChangeStep, w: PendingWalk) => {
     if (!w.leg) return;
+    st.engineWalks = w.legs;
     KanteJourney.setWalk(st, w.leg);
     if (st.type === 'walk' && st.t0 != null) st.t1 = st.t0 + w.leg.durationS * 1000;
   };
@@ -326,6 +317,7 @@ export function buildSteps(conn: Journey, destTitle: string) {
       walk.min += Math.round(KanteJourney.walkSecs(s) / 60);
       if (walk.start == null) walk.start = s.dep * 1000;
       walk.leg = s; // the last one before the next ride (or the destination) is the step's
+      walk.legs.push(s);
       // walks start/end on the platform you get off / on, not at the station's centre
       let a: LngLat = [s.from.lon, s.from.lat], b: LngLat = [s.to.lon, s.to.lat];
       // the first walk starts where you are (GPS), or at the place the trip starts from (a pin, a search result)

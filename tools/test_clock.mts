@@ -1,0 +1,125 @@
+// Swiss time (src/swiss-time.ts) and the page's clock (src/clock.ts): times shown and taken in Swiss time whatever the
+// zone this runs in, the simulated clock (?clock=, developer mode) and the correction from the engine's Date header.
+// Offline; exit code 1 on any failure.
+//
+//   node tools/test_clock.mts
+//   TZ=America/New_York node tools/test_clock.mts      (the same results in any zone)
+import { fromSwiss, nextDay, swissDate, swissDayLabel, swissHm, swissParts, swissWallDate } from '../src/swiss-time.ts';
+import { SKEW_MIN_MS, makeClock, parseClock, serverSkew } from '../src/clock.ts';
+
+let passed = 0, failed = 0;
+const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+const H = 3600e3, MIN = 60e3;
+
+console.log(`Swiss time (this process runs in ${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
+{
+  const winter = Date.UTC(2026, 10, 23, 7, 5); // 08:05 in Zurich (UTC+1)
+  const summer = Date.UTC(2026, 6, 1, 6, 5); // 08:05 in Zurich (UTC+2)
+  check(swissHm(winter) === '08:05' && swissHm(summer) === '08:05', `08:05 in winter and in summer: ${swissHm(winter)}, ${swissHm(summer)}`);
+  check(swissDate(Date.UTC(2026, 10, 23, 23, 30)) === '2026-11-24', 'half past midnight in Zurich is already the next day there');
+  const p = swissParts(winter);
+  check(p.date === '2026-11-23' && p.weekday === 1 && p.hour === 8 && p.minute === 5, `parts: ${JSON.stringify(p)}`);
+  check(fromSwiss('2026-11-23', '08:05') === winter && fromSwiss('2026-07-01', '08:05') === summer, 'a Swiss wall time back to its moment, winter and summer');
+  check(fromSwiss('2026-11-23', '08:05:30') === winter + 30e3, 'with seconds');
+  check(Number.isNaN(fromSwiss('2026-11-23', '')) && Number.isNaN(fromSwiss('23.11.2026', '08:05')) && Number.isNaN(fromSwiss('2026-02-30', '08:00'))
+    && Number.isNaN(fromSwiss('2026-11-23', '25:00')), 'not a date or time, or one that does not exist: NaN');
+  // the clocks go forward on 29 March 2026 at 02:00 and back on 25 October at 03:00
+  check(swissHm(fromSwiss('2026-03-29', '02:30')) === '03:30', 'the hour skipped in spring: on the winter clock (02:30 is 03:30)');
+  check(fromSwiss('2026-10-25', '02:30') === Date.UTC(2026, 9, 25, 0, 30), 'the hour that comes twice in autumn: the first of the two');
+  for (const [d, t] of [['2026-03-29', '01:59'], ['2026-03-29', '03:00'], ['2026-10-25', '01:00'], ['2026-10-25', '03:30'], ['2026-12-31', '23:59']]) {
+    const ms = fromSwiss(d, t);
+    check(swissDate(ms) === d && swissHm(ms) === t, `round trip ${d} ${t}`);
+  }
+  check(nextDay('2026-12-31', 1) === '2027-01-01' && nextDay('2026-03-01', -1) === '2026-02-28', 'the day after and before');
+}
+
+console.log('Today, Tomorrow, by the Swiss day');
+{
+  const now = fromSwiss('2026-11-23', '23:30');
+  check(swissDayLabel(fromSwiss('2026-11-23', '23:55'), now) === 'Today', 'later tonight: Today');
+  check(swissDayLabel(fromSwiss('2026-11-24', '00:10'), now) === 'Tomorrow', 'ten past midnight: Tomorrow');
+  check(swissDayLabel(fromSwiss('2026-11-22', '18:00'), now) === 'Yesterday', 'yesterday evening: Yesterday');
+  check(swissDayLabel(fromSwiss('2026-11-26', '09:00'), now) === 'Thu 26 Nov', `three days on: ${swissDayLabel(fromSwiss('2026-11-26', '09:00'), now)}`);
+  // 18:30 in New York on 23 November is already the 24th in Switzerland
+  check(swissDayLabel(Date.UTC(2026, 10, 24, 0, 30), Date.UTC(2026, 10, 23, 12)) === 'Tomorrow', 'by the Swiss date, not the UTC one or the phone\'s');
+  const w = swissWallDate(fromSwiss('2026-11-28', '17:45'));
+  check(w.getDay() === 6 && w.getHours() === 17 && w.getMinutes() === 45 && w.getDate() === 28, 'a Date whose own fields read the Swiss wall clock (opening hours)');
+}
+
+console.log('?clock=');
+{
+  check(parseClock('2026-11-23T08:00', fromSwiss) === fromSwiss('2026-11-23', '08:00'), 'a Swiss time');
+  check(parseClock('2026-11-23 08:00', fromSwiss) === fromSwiss('2026-11-23', '08:00'), 'with a space');
+  check(parseClock('2026-11-23', fromSwiss) === fromSwiss('2026-11-23', '00:00'), 'a date alone: its midnight');
+  check(parseClock('2026-11-23T07:00Z', fromSwiss) === Date.UTC(2026, 10, 23, 7), 'with Z: as written');
+  check(parseClock('2026-11-23T02:00-05:00', fromSwiss) === Date.UTC(2026, 10, 23, 7), 'with an offset: as written');
+  check(parseClock('off', fromSwiss) === 'off' && parseClock('OFF', fromSwiss) === 'off', 'off');
+  check(parseClock('', fromSwiss) === null && parseClock(null, fromSwiss) === null && parseClock('tomorrow', fromSwiss) === null
+    && parseClock('2026-13-45T08:00', fromSwiss) === null, 'nothing, or not a time: null');
+}
+
+class MemoryStorage {
+  data = new Map<string, string>();
+  getItem(k: string) { return this.data.has(k) ? this.data.get(k)! : null; }
+  setItem(k: string, v: string) { this.data.set(k, String(v)); }
+  removeItem(k: string) { this.data.delete(k); }
+}
+
+console.log('the simulated clock');
+{
+  let real = Date.UTC(2026, 11, 6, 15, 0); // the phone's clock
+  const storage = new MemoryStorage();
+  const env = (param: string | null) => ({ now: () => real, storage, param, fromSwiss });
+  const at = fromSwiss('2026-11-23', '08:00');
+  const c = makeClock(env('2026-11-23T08:00'));
+  check(c.simulated() && c.nowMs() === at && c.simS() === Math.floor(at / 1000), 'starts at the moment asked for');
+  real += 90e3;
+  check(c.nowMs() === at + 90e3, 'and runs on from there');
+  const again = makeClock(env(null));
+  check(again.simulated() && again.nowMs() === at + 90e3, 'a reload (no ?clock= any more) goes on with it');
+  let changes = 0;
+  again.onChange(() => changes++);
+  again.noteServerDate(new Date(real + 10 * MIN).toUTCString(), real - 100, real);
+  check(again.nowMs() === at + 90e3 && changes === 0, 'the engine\'s Date header does not move a simulated clock');
+  again.stop();
+  check(!again.simulated() && again.nowMs() === real && again.simS() === undefined && changes === 1, 'stop: back to the real time, once');
+  check(!makeClock(env(null)).simulated(), 'and it stays ended for the tab');
+  const started = makeClock(env(null));
+  started.start(fromSwiss('2026-12-24', '18:30'));
+  check(started.simulated() && swissHm(started.nowMs()) === '18:30' && makeClock(env(null)).simulated(), 'developer mode starts it, for the tab');
+  started.start(NaN);
+  check(swissHm(started.nowMs()) === '18:30', 'not a time: it stays as it was');
+  check(!makeClock(env('off')).simulated() && !makeClock(env(null)).simulated(), '?clock=off ends it');
+  const nothing = makeClock({ now: () => real, storage: null, param: 'garbage', fromSwiss });
+  check(!nothing.simulated() && nothing.nowMs() === real, 'an unreadable ?clock= and no storage: the real clock');
+  const throwing = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
+  const blocked = makeClock({ now: () => real, storage: throwing, param: '2026-11-23T08:00', fromSwiss });
+  check(blocked.simulated() && blocked.nowMs() === at, 'storage that throws (a private window): for this page only');
+}
+
+console.log('a phone clock that is off');
+{
+  const sent = Date.UTC(2026, 11, 6, 15, 0), got = sent + 400;
+  // the engine's Date header has whole seconds: its time was half a second past it on average
+  check(serverSkew(new Date(sent + 200 - 500).toUTCString().replace(/:\d\d GMT/, ':00 GMT'), sent, got) !== null, 'a Date header is read');
+  check(serverSkew('not a date', sent, got) === null && serverSkew(null, sent, got) === null && serverSkew(new Date(sent).toUTCString(), got, sent) === null,
+    'no header, a bad one, or the answer before the request: nothing');
+  const s = serverSkew(new Date(Math.floor((sent + 200 + 7 * MIN) / 1000) * 1000).toUTCString(), sent, got)!;
+  check(Math.abs(s - 7 * MIN) <= 1000, `seven minutes behind the engine: ${Math.round(s / 1000)} s`);
+  let real = sent;
+  const c = makeClock({ now: () => real, storage: null, param: null, fromSwiss });
+  let changes = 0;
+  c.onChange(() => changes++);
+  c.noteServerDate(new Date(real + 5000).toUTCString(), real - 200, real);
+  check(c.nowMs() === real && changes === 0, `a few seconds (under ${SKEW_MIN_MS / 1000} s): the phone's clock is kept`);
+  c.noteServerDate(new Date(real - 7 * MIN).toUTCString(), real - 200, real);
+  check(Math.abs(c.nowMs() - (real - 7 * MIN)) <= 1000 && changes === 1, 'seven minutes fast: now is the engine\'s');
+  check(Math.abs(c.offset() + 7 * MIN) <= 1000, 'and a time measured on the phone is carried over by as much');
+  c.noteServerDate(new Date(real - 7 * MIN + 2000).toUTCString(), real - 200, real);
+  check(changes === 1, 'the next answer a second or two apart: no wobble');
+  c.noteServerDate(new Date(real).toUTCString(), real - 200, real);
+  check(Math.abs(c.nowMs() - real) <= 1000 && changes === 2, 'the phone set right again: its own clock once more');
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);

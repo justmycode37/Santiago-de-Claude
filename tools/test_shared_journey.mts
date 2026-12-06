@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 const { makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
   await import(new URL('../src/shared-journey.ts', import.meta.url).href);
-const day = new Date(2026, 11, 2, 23, 59, 40);
+const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40)); // 23:59:40 in Zurich (the times below are Swiss, in any zone)
 const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
 const description = '23:59 – 00:41 · IC 8 → Tram 6\n23:59 Bern → 00:56 Zürich HB · IC 8\n01:02 Zürich HB → 01:10 Kunsthaus · Tram 6';
 // A journey as the Share button has it: the rides in full, the description

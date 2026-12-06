@@ -579,11 +579,39 @@
     body.searching .menu { opacity: 0; pointer-events: none; } /* the results list opens over its place */
     /* North up (src/app/follow-cam.ts): below the menu button while the map is turned or tilted and not following you;
        the needle points north. Out of the way while the menu is open (its buttons fan out there). */
-    .north-btn { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 66px); z-index: 19; transition: top .28s var(--spring), opacity .15s ease; }
+    .north-btn { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 120px); z-index: 19; transition: top .28s var(--spring), opacity .15s ease; }
     .north-btn[hidden] { display: none; }
     .north-btn svg { width: 26px; height: 26px; }
     body.following .north-btn { top: calc(env(safe-area-inset-top) + 130px); }
     .menu.open ~ .north-btn, body.searching .north-btn { opacity: 0; pointer-events: none; }
+    /* Show my location (src/app/map-controls.ts): below the menu button, the north button below it. Not under way: the
+       map follows you then, and "Back to where you are" brings it back. */
+    .locate-btn { position: fixed; right: 12px; top: calc(env(safe-area-inset-top) + 66px); z-index: 19; transition: opacity .15s ease, background-color .3s ease, color .3s ease; }
+    .locate-btn svg { width: 22px; height: 22px; }
+    .locate-btn.on { color: var(--user-blue); }
+    .locate-btn.on svg path { fill: currentColor; }
+    .locate-btn[aria-busy="true"] svg { animation: locate-wait 1s ease-in-out infinite alternate; }
+    @keyframes locate-wait { to { opacity: .35; } }
+    body.following .locate-btn { display: none; }
+    .menu.open ~ .locate-btn, body.searching .locate-btn { opacity: 0; pointer-events: none; }
+    /* Bottom left of the map: the simulated clock while it runs (developer mode, ?clock=; src/clock.ts) and the map's
+       sources. With a journey they ride on the sheet's top edge (a copy in #journey), so the sheet never covers them. */
+    .map-foot { position: fixed; left: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); z-index: 10; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+    .map-foot > * { pointer-events: auto; }
+    body.journey-mode > .map-foot, body.places-open > .map-foot { display: none; }
+    .kj .map-foot { position: absolute; left: 10px; bottom: calc(100% + 6px); z-index: auto; }
+    .kj.ksheet[data-detent="full"] .map-foot, .kj.psheet[data-detent="full"] .map-foot { display: none; }
+    @media (min-width: 700px) { /* the sheets stand at the left: beside them, the map */
+      body.journey-mode > .map-foot, body.places-open > .map-foot { display: flex; left: 444px; }
+      .kj .map-foot { display: none; }
+    }
+    .map-attrib { padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--bar-bg) 72%, transparent); color: color-mix(in srgb, var(--bar-text) 72%, transparent); font-size: 10.5px; line-height: 15px; white-space: nowrap; }
+    .map-attrib a { color: inherit; text-decoration: none; }
+    .map-foot .clock-chip { display: flex; align-items: center; gap: 5px; height: 30px; padding: 0 6px 0 10px; border: 0; border-radius: 15px; background: var(--bar-bg); color: var(--bar-text); box-shadow: var(--shadow); font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+    .map-foot .clock-chip[hidden] { display: none; }
+    .map-foot .clock-chip:active { background: var(--pressed); }
+    .clock-chip svg { width: 15px; height: 15px; flex: none; }
+    .clock-chip .x { width: 20px; height: 20px; padding: 4px; border-radius: 10px; background: var(--pressed); color: var(--bar-secondary); }
     .menu { transition: top .28s var(--spring), opacity .15s ease; }
     .j-time {
       flex: none;
@@ -747,6 +775,7 @@
     .kj .tag { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 6px; border-radius: 4px; background: var(--tonal); color: var(--ink-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
     .kj .tag.strong { background: var(--ink); color: var(--surface); font-weight: 700; }
     .kj .tag.ok { background: var(--ok-bg); color: var(--ok); }
+    .kj .tag.warn { background: var(--warn-bg); color: var(--warn); }
     .kj .tag.lvl { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); }
     .kj .skeleton { height: 64px; margin: 8px; border-radius: 12px; background: linear-gradient(90deg, var(--tonal) 30%, var(--tonal-2) 50%, var(--tonal) 70%) 0 0 / 300% 100%; animation: kshimmer 1.4s linear infinite; }
     @keyframes kshimmer { to { background-position: -150% 0; } }
@@ -800,6 +829,11 @@
     .kj .jrow .jrow-act { flex: none; flex-wrap: nowrap; }
     /* "1 change · 8 min": the minutes drop to a second line, out of sight, when the row is too narrow for both */
     .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: 20px; min-width: 0; margin-left: auto; overflow: hidden; }
+    .kj .jrow-chg.tight { color: var(--warn); font-weight: 700; } /* the tightest change: little or no time to spare */
+    .kj .jrow-chg.missed { color: var(--alarm); font-weight: 700; }
+    .kj .jrow-alert { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; font-size: 14px; color: var(--warn); }
+    .kj .jrow-alert.severe { color: var(--alarm); }
+    .kj .jrow-alert .icon { flex: none; }
     /* the rides to scale between the two times */
     .kj .tbar { position: relative; height: 20px; }
     .kj .tbar-base { position: absolute; left: 4px; right: 4px; top: 8px; height: 4px; background: radial-gradient(circle, var(--dot) 1.6px, transparent 1.8px) 0 0 / 7px 4px repeat-x; }
@@ -946,6 +980,7 @@
     .kj .tl-row.mid { min-height: 30px; font-size: 14px; }
     .kj .tl-row.mid > * { padding-top: 5px; padding-bottom: 5px; }
     .kj .tl-row.mid .tl-stopdot { top: 12px; }
+    .kj .tl-note { padding-left: 12px; font-size: 12px; color: var(--ink-2); white-space: nowrap; } /* a stop on request */
     /* walking: grey dots */
     .kj .tl-rail.walk::before { content: ""; position: absolute; left: 3.5px; top: 0; bottom: 0; width: 9px; background: radial-gradient(circle, var(--dot) 4px, transparent 4.5px) 0 4px / 9px 18px repeat-y; }
     .kj .tl-rail.walk .icon { position: absolute; left: -3px; top: 5px; width: 22px; height: 22px; padding: 2px; border-radius: 50%; background: var(--surface); color: var(--ink); }
@@ -962,6 +997,12 @@
     .kj .spare small { font-size: 12px; font-weight: 400; }
     .kj .quiet-line { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 14px; color: var(--ink-2); }
     .kj .quiet-line b { color: var(--ink); }
+    .kj .quiet-line.warn { color: var(--warn); }
+    .kj .quiet-line .icon { flex: none; }
+    /* the engine's alerts that belong to no step, at the top of the journey */
+    .kj .notice { display: flex; gap: 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; font-size: 14px; background: var(--warn-bg); color: var(--warn); }
+    .kj .notice.severe { background: var(--alarm-bg); color: var(--alarm); font-weight: 700; }
+    .kj .notice .icon { flex: none; margin-top: 1px; }
     /* the ways to see a walk step: "3D view" (the station in 3D, station-view.js), and others that join the row */
     .kj .step-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
     .kj .step-views:empty { display: none; }
@@ -1643,6 +1684,11 @@
     .dev-speed input { display: block; width: 100%; height: 28px; margin: 8px 0 0; accent-color: var(--user-blue); }
     .dev-result { color: var(--bar-text); }
     .dev-result:empty { display: none; }
+    .dev-clock { display: flex; gap: 12px; }
+    #devClockStop:disabled { color: var(--bar-secondary); cursor: default; }
+    .set-foot code { white-space: nowrap; }
+    .dev-clock label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; font-size: 15px; color: var(--bar-secondary); }
+    .dev-clock input { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--sp-fill); color: var(--bar-text); font: inherit; font-size: 17px; }
     /* A row that opens a page: value and chevron on the right */
     .set-nav { width: 100%; border: 0; border-radius: 20px; background: transparent; color: inherit; font: inherit; text-align: left; }
     .set-nav:active { background: var(--sp-fill); }
@@ -1832,6 +1878,20 @@
   <button class="fab north-btn" id="northBtn" type="button" aria-label="Turn the map north up" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l4 9.5h-8z" fill="#e5484d" /><path d="M12 21.5l-4-9.5h8z" fill="currentColor" opacity=".45" /></svg>
   </button>
+
+  <button class="fab locate-btn" id="locateBtn" type="button" aria-label="Show my location">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 4.5L4.5 11l6.6 1.9L13 19.5z" /></svg>
+  </button>
+
+  <!-- The simulated clock and the map's sources (src/app/map-controls.ts); a copy rides on the journey sheet -->
+  <div class="map-foot">
+    <button class="clock-chip" type="button" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+      <span class="clock-chip-text"></span>
+      <svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
+    </button>
+    <div class="map-attrib">© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
+  </div>
 
   <div class="toast" id="toast" role="status"></div>
 
@@ -2085,6 +2145,18 @@
         </div>
         <p class="set-foot dev-result" id="devPaceResult" role="status"></p>
         <p class="set-foot">Walks logged here are instant, at the speed set here. They replace what was recorded, count however short they are, and turn “Adjust to how I walk” on. The app changes the walking speed when it starts, so reload it after logging, or run the start-up check here.</p>
+        <!-- The simulated clock (src/clock.ts, src/app/map-controls.ts) -->
+        <h2 class="set-head" id="devClockHead">Test: another time</h2>
+        <div class="set-group" role="group" aria-labelledby="devClockHead">
+          <div class="set-pad dev-clock">
+            <label><span>Date</span><input type="date" id="devClockDate" /></label>
+            <label><span>Time</span><input type="time" id="devClockTime" /></label>
+          </div>
+          <button class="set-reset set-line" type="button" id="devClockStart">Run the app at this time</button>
+          <button class="set-reset set-line" type="button" id="devClockStop">Back to the real time</button>
+        </div>
+        <p class="set-foot dev-result" id="devClockState" role="status"></p>
+        <p class="set-foot">Swiss time. The app starts again at that moment and the clock runs on from there, in this tab only: journeys, departures and live vehicles are asked for at that time. The chip at the bottom of the map ends it. In the address, <code>?clock=2026-11-23T08:00</code> starts it and <code>?clock=off</code> ends it.</p>
       </div>
     </div>
 
@@ -2194,6 +2266,14 @@
 
   <!-- Journey: the Kante app's journey sheet (nikitas-implementation) — header, timeline, and the action bar below -->
   <section class="kj ksheet" id="journey" aria-label="Journey details" data-detent="low">
+    <div class="map-foot">
+      <button class="clock-chip" type="button" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+        <span class="clock-chip-text"></span>
+        <svg class="x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg>
+      </button>
+      <div class="map-attrib">© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
+    </div>
     <div class="sheet-top">
       <button class="sheet-handle" id="jHandle" type="button" aria-label="Show more of the journey"><span></span></button>
       <div class="sheet-head" id="jHead"></div>

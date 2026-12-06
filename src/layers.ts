@@ -134,14 +134,17 @@ function sync() {
 }
 
 // Takes layers off the top down to `depth`, closing each on the screen, top first. `alsoGone`: the layer below that
-// has closed by itself (closed()), whose own layers are left to it.
+// has closed by itself (closed()), whose own layers are left to it. A layer that one of them opens as it closes
+// (Settings' "Set" focusing the search) stays: only those that were open are taken off.
 function closeTo(depth: number, alsoGone?: string) {
-  const closing = stack.slice(depth).map((e) => e.k);
-  while (stack.length > depth) {
-    const e = stack.pop()!;
+  const closing = stack.slice(depth);
+  for (let n = closing.length - 1; n >= 0; n--) {
+    const e = closing[n];
+    const i = stack.indexOf(e);
+    if (i >= 0) stack.splice(i, 1);
     if (parked.delete(e.id)) continue;
     const k = kinds.get(e.k);
-    const below = [...(alsoGone ? [alsoGone] : []), ...closing.slice(0, stack.length - depth)];
+    const below = [...(alsoGone ? [alsoGone] : []), ...closing.slice(0, n).map((c) => c.k)];
     if (k && k.within && k.within.some((w) => below.includes(w))) continue;
     try { if (k) k.close(); } catch (err) { console.warn(err); }
   }

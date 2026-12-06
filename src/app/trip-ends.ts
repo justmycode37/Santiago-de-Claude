@@ -22,6 +22,9 @@ import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
+import { showToast } from '../toast.ts';
+import { distKm } from '../util.ts';
+import { keepScreenOn } from './wake-lock.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
 export function setField(f: TripField, text: string) {
   inputs[f].value = text;
@@ -47,6 +50,7 @@ export function setFollowing(on: boolean) {
   if (on === document.body.classList.contains('following')) return;
   if (!on) followLayer.closed(); // Back: the card again (journey-nav.ts)
   document.body.classList.toggle('following', on);
+  keepScreenOn(on); // the screen stays on while you follow the journey
   if (on) closeSearch();
   else stopFollowCam(); // north up and flat again
   if (journey.conn) { renderHead(true); renderFoot(); } // Start has done its work; the pill has the times
@@ -67,12 +71,28 @@ export function topUiBottom() {
 }
 export function layoutTop() { root.style.setProperty('--top-ui', topUiBottom() + 'px'); }
 
+// The same place at both ends makes no trip: the same stop or place of the engine, or two points a few metres apart
+const SAME_M = 25;
+export function sameEnds(a: JourneyDest | null | undefined, b: JourneyDest | null | undefined) {
+  return !!a && !!b && ((!!a.kanteId && a.kanteId === b.kanteId) || distKm(a.lngLat, b.lngLat) * 1000 < SAME_M);
+}
+// …so choosing it is refused: the field goes back to what it was
+function refuseSame(f: TripField) {
+  searchDone();
+  closeSearch();
+  const p = pointOf(f);
+  setField(f, p ? p.title : '');
+  showToast("Start and destination can't be the same");
+}
+
 // A destination has been chosen (a result, a place on the map, an event, a dropped pin): plan the trip there.
 // quiet: the camera stays where it is until the trip is found (you have just put the pin there yourself)
 // again: the trip of a history entry planned again (a reload: journey-nav.ts), at its time, from where it was planned,
 // and `shared` (restore) the journey that was open in it
+// false: not taken (it is where the trip starts).
 export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?: SharedJourney,
-  again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }) {
+  again?: { query: JourneyQuery; origin?: JourneyOrigin; restore?: boolean }): boolean {
+  if (sameEnds(r, searchState.tripStart)) { refuseSame('to'); return false; }
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
@@ -87,9 +107,11 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   setPlanOpen(true);
   setFollowing(false);
   startJourney(r, !!again || !first || !!quiet, again && again.origin, shared, again && again.restore);
+  return true;
 }
-// Where the trip starts: a place, a dropped pin, or null for where you are
-export function setStart(r: JourneyDest | null, fly?: boolean) {
+// Where the trip starts: a place, a dropped pin, or null for where you are. false: not taken (it is the destination).
+export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
+  if (sameEnds(r, journey.dest)) { refuseSame('from'); return false; }
   clearTimeout(searchState.debounce);
   searchState.reqId++;
   clearPlacePins();
@@ -102,18 +124,19 @@ export function setStart(r: JourneyDest | null, fly?: boolean) {
   setFollowing(false);
   if (journey.dest) startJourney(journey.dest, true);
   else if (r && fly) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 });
+  return true;
 }
 // An end is picked, so the search is done: a late answer to it must not open the list again over the trip
 function searchDone() { clearTimeout(searchState.debounce); searchState.reqId++; }
 export function choose(r: SearchResult, field = searchState.field) {
   searchDone();
   if (saveChoice(r)) return; // Home or Work being set: saved, no trip (saved-places-ui.ts)
-  if (field === 'from') setStart(r, true);
-  else showDestinationJourney(r);
-  rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
+  const taken = field === 'from' ? setStart(r, true) : showDestinationJourney(r);
+  if (taken) rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
 }
 // A trip from the search history: both ends at once, planned once, leaving now
 export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney) {
+  if (sameEnds(from, to)) { refuseSame('to'); return; }
   searchDone();
   clearPlacePins();
   searchState.tripStart = from;
@@ -133,6 +156,7 @@ function swapEnds() {
   if (!a && !b) return;
   const dest = a || { title: userLngLat ? 'Your location' : 'Map centre', subtitle: '', kind: 'address', origin: 'pin',
     lngLat: userLngLat || map.getCenter().toArray() };
+  if (sameEnds(dest, b)) { refuseSame('to'); return; } // (the destination is where you are: swapped, both would be)
   searchState.tripStart = b || null;
   setField('from', searchState.tripStart ? searchState.tripStart.title : '');
   if (searchState.tripStart) startMarker.setLngLat(searchState.tripStart.lngLat).addTo(map);

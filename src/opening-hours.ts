@@ -16,6 +16,9 @@
 // weekLines() writes the week out ('Monday: 08:00–18:30', and 'Public holidays: Closed') for the card, from the
 // same rules.
 
+import { nowMs } from './now.ts';
+import { swissWallDate } from './swiss-time.ts';
+
 /** Open or closed now, and the line the card and the list show ('Open · Closes 22:00', 'Closed · Opens Mon 08:00'). */
 export interface OpenState { open: boolean; text: string }
 
@@ -176,8 +179,9 @@ function spansOn(hours: Hours, date: Date): Span[] | null {
 
 const hhmm = (min: number) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-/** Open or closed at `now` (the device's clock: the places are in Switzerland, as the traveller is), or null. */
-export function openState(value: string | null | undefined, now = new Date()): OpenState | null {
+/** Open or closed at `now` (its local fields are read; left out: the Swiss wall clock now, as the places are in
+ *  Switzerland, whatever zone the phone is set to), or null. */
+export function openState(value: string | null | undefined, now = swissWallDate(nowMs())): OpenState | null {
   const hours = parsed(value);
   if (!hours) return null;
   const { week } = hours;
@@ -232,7 +236,7 @@ export function openState(value: string | null | undefined, now = new Date()): O
  * Which of weekLines()'s lines is today's: the weekday's (0 = Monday); for a place that names the holidays with
  * other hours, theirs (7) on a day that is a public holiday everywhere, and none (-1) on one in some cantons only.
  */
-export function todayLine(lines: string[], now = new Date()): number {
+export function todayLine(lines: string[], now = swissWallDate(nowMs())): number {
   const weekday = (now.getDay() + 6) % 7, kind = publicHoliday(now);
   const hoursOf = (line: string) => line.slice(line.indexOf(': '));
   if (lines.length !== 8 || !kind || hoursOf(lines[7]) === hoursOf(lines[weekday])) return weekday;

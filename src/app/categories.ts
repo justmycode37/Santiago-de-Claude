@@ -22,6 +22,8 @@ import { PlaceSearch, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
+import { nowMs } from '../now.ts';
+import { swissParts } from '../swiss-time.ts';
 
 export interface SearchCategory {
   key: string;
@@ -57,7 +59,7 @@ const allCategories = (): SearchCategory[] => [...SLOTS.list('search.categories'
 const categoryByKey = (k: string) => CORE_CATEGORIES.find((c) => c.key === k)!;
 // For you: newcomer categories when that is switched on, then what people look for at this time of day
 function categoriesForYou(): SearchCategory[] {
-  const h = new Date().getHours();
+  const h = swissParts(nowMs()).hour; // the time of day in Switzerland
   const order = h >= 5 && h < 10 ? ['cafes', 'bakeries', 'supermarkets', 'restaurants', 'pharmacies', 'parks', 'hotels', 'museums']
     : h < 15 ? ['restaurants', 'cafes', 'supermarkets', 'museums', 'parks', 'pharmacies', 'hotels', 'bars']
     : h < 21 ? ['restaurants', 'supermarkets', 'bars', 'cafes', 'hotels', 'pharmacies', 'gyms', 'museums']

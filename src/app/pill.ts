@@ -31,6 +31,7 @@ import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { journeyShown, planOpened, restored, stepLayer } from './journey-nav.ts';
+import { CLOCK, nowMs } from '../now.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
 // Asked by checkRide() below (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
@@ -42,8 +43,13 @@ export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.trip
 /** A line as two trips are told to be of the same one by: its mode, category and name as the engine has them. */
 export const lineKey = (l: KanteLine) => `${l.mode}|${l.category}|${l.name}`;
 
-/** The engine's clock less the phone's (ms), from the last answer of /api/vehicles: fixes are compared with its times. */
-export const clock = { offset: 0 };
+/** The engine's clock less the phone's (ms), from the last answer of /api/vehicles: fixes are compared with its times.
+ *  Until it has answered, the page's clock's (src/clock.ts: simulated, or set right by the engine's Date header). */
+let measured: number | null = null;
+export const clock = {
+  get offset() { return measured ?? CLOCK.offset(); },
+  set offset(ms: number) { measured = ms; },
+};
 
 /** The engine's answers of /api/trip, by trip (kept a minute, 30 at most). */
 export const tripCache = new Map<string, { trip: KanteTrip; at: number }>();
@@ -287,7 +293,7 @@ async function propose(trip: KanteTrip, tripAt: number, m: RideMatch) {
  *  back past where you were (the vehicle goes the wrong way; a change at the next stop onto a train that goes on
  *  elsewhere is fine). */
 function sensible(j: Journey, m: RideMatch, key: string) {
-  if (j.arr * 1000 > Math.max(journeyEnd(), Date.now()) + 30 * 60000) return false;
+  if (j.arr * 1000 > Math.max(journeyEnd(), nowMs()) + 30 * 60000) return false;
   const rides = j.parts.filter(isRide), first = rides[0];
   if (!first) return false;
   // (staying on a planned trip past its stop: getting off and going back is just what to do)
@@ -324,7 +330,7 @@ function noteEl() {
 }
 /** What the notice says: on which vehicle you seem to be, and what updating does (new times, or a new route). */
 function wording(o: RideOffer): { title: (string | HTMLElement)[]; body: string; go: string } {
-  const j = o.opts.best, now = Date.now(), r0 = j.parts.find(isRide);
+  const j = o.opts.best, now = nowMs(), r0 = j.parts.find(isRide);
   const line = r0 ? r0.line : KANTE_LIVE.journeyLike(o.trip.line, o.trip.headsign), mode = MODE_NAME[modeOf(line.category)] || 'Vehicle', badge = kBadge(line);
   const arr = j.arr * 1000, dt = Math.round((arr - journeyEnd()) / 60000);
   const when = `Arrive ${fmtTime(arr)}${dt >= 1 ? ` (${dt} min later)` : dt <= -1 ? ` (${-dt} min earlier)` : ''}`;
@@ -576,7 +582,7 @@ export function renderJourney(conn: Journey, destTitle: string) {
 // left as it is (a ride whose vehicle is to be followed: vehicle-follow.ts moves it)
 export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   if (!journey.steps.length) return;
-  if (!auto) { tracking.userPickedAt = Date.now(); pauseFollowCam(); }
+  if (!auto) { tracking.userPickedAt = nowMs(); pauseFollowCam(); }
   if (!auto && !keepCamera) stopFollowing(); // you picked another step: the map shows it, not the vehicle
   journey.step = Math.min(journey.steps.length - 1, Math.max(0, i));
   journey.overview = false;

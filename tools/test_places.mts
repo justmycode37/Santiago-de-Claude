@@ -153,10 +153,11 @@ g.APP_CONFIG = { googlePlacesKey: KEY, googleDailyLimits: { details: 2 } };
 const { PlaceSearch, splitOpenNow, openFirst, googleOpen } = await import(new URL('places.ts?google', SRC).href);
 
 console.log('Google: open state (a fixed clock)');
-const wed10 = at('2026-11-25T10:00');
-check(googleOpen({ openNow: true, nextCloseTime: at('2026-11-25T18:30').toISOString() }, wed10).text === 'Open · Closes 18:30', 'open, closes today');
-check(googleOpen({ openNow: false, nextOpenTime: at('2026-11-26T08:00').toISOString() }, wed10).text === 'Closed · Opens tomorrow 08:00', 'closed, opens tomorrow');
-check(googleOpen({ openNow: false, nextOpenTime: at('2026-11-30T09:00').toISOString() }, wed10).text === 'Closed · Opens Mon 09:00', 'closed, opens on Monday');
+const zurich = (iso: string) => new Date(`${iso}+01:00`); // Google's times are moments, shown in Swiss time (November: UTC+1)
+const wed10 = zurich('2026-11-25T10:00').getTime();
+check(googleOpen({ openNow: true, nextCloseTime: zurich('2026-11-25T18:30').toISOString() }, wed10).text === 'Open · Closes 18:30', 'open, closes today');
+check(googleOpen({ openNow: false, nextOpenTime: zurich('2026-11-26T08:00').toISOString() }, wed10).text === 'Closed · Opens tomorrow 08:00', 'closed, opens tomorrow');
+check(googleOpen({ openNow: false, nextOpenTime: zurich('2026-11-30T09:00').toISOString() }, wed10).text === 'Closed · Opens Mon 09:00', 'closed, opens on Monday');
 check(googleOpen({ openNow: true }, wed10).text === 'Open' && googleOpen(undefined, wed10) === null, 'no time known: "Open"; no hours: null');
 
 console.log('results list: Text Search on the Pro SKU');

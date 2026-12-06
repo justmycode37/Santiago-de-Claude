@@ -20,6 +20,7 @@ import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
+import { nowMs } from '../now.ts';
 
 // The whole journey again
 
@@ -43,7 +44,7 @@ export function focusDir(i: number, k: number) {
   stepLayer.open(); // Back: the whole journey again
   journey.step = i;
   journey.overview = false;
-  tracking.userPickedAt = Date.now();
+  tracking.userPickedAt = nowMs();
   refreshRouteHighlight();
   const cs = (d.coords || []).filter(Boolean);
   if (cs.length > 1 && lengthKm(cs) > 0.03) fitCoords(cs, 18.5);
@@ -61,7 +62,7 @@ export function showQuay(i: number) {
   stepLayer.open();
   journey.step = i;
   journey.overview = false;
-  tracking.userPickedAt = Date.now();
+  tracking.userPickedAt = nowMs();
   refreshRouteHighlight();
   if (r.depLL) map.flyTo({ center: r.depLL, zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');

@@ -21,6 +21,7 @@ import { scheduleProgress } from './live-line.ts';
 import { nearestOnLine, tripLayout, type TrackState, type TripSnap } from './tracking.ts';
 import { journey, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
+import { nowMs, toNow } from '../now.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
 
@@ -152,9 +153,9 @@ function eligible(st: FootStep, s: TripSnap, p: LngLat): boolean | 'coarse' {
 // the way you are going (heading, when the GPS fixes say it: walkCourse()): the engine counts a way back the way you
 // came as longer than it is, so of two ways about as long it takes the one on, as you would.
 function ask(st: FootStep, c: Candidate, p: LngLat) {
-  const now = Date.now(), lines = st.lines, last = lines[lines.length - 1];
+  const now = nowMs(), lines = st.lines, last = lines[lines.length - 1];
   const goal = walkGoal(st, last[last.length - 1]), to = lastEnd(st), { limitS } = rerouteAsk(st, now);
-  const f: Flight = { st, rev: st.walkRev, lines, at: now, from: p, fromKm: c.fromKm };
+  const f: Flight = { st, rev: st.walkRev, lines, at: Date.now(), from: p, fromKm: c.fromKm };
   R.flight = f;
   R.cand = null;
   const deg = walkCourse(fixTime());
@@ -164,7 +165,7 @@ function ask(st: FootStep, c: Candidate, p: LngLat) {
 }
 /** What a walk from where you are is asked within: the time it sets out (s), and for a walk to a ride the seconds
  *  until that leaves (less the extra change time at a change). */
-export function rerouteAsk(st: FootStep, now = Date.now()): { time: number; limitS: number | null } {
+export function rerouteAsk(st: FootStep, now = nowMs()): { time: number; limitS: number | null } {
   const ride = st.type === 'change' || !st.final ? st.nextRide : null, dep = ride ? liveMs(ride.s.from, 'dep') : null;
   const extra = st.type === 'change' ? ((SETTINGS.prefs ? SETTINGS.prefs().extraChangeMin : 0) || 0) * 60 : 0;
   return { time: Math.floor(now / 1000), limitS: dep != null ? Math.max(0, Math.round((dep - now) / 1000 - extra)) : null };
@@ -257,7 +258,7 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
   });
   const t = tracking.track, i = journey.steps.indexOf(st), onIt = !!t && t.i === i && !!userLngLat;
   const on = kmOn != null ? kmOn : onIt ? nearestOnLine(st.lines.flat(), userLngLat!).km : 0;
-  const sPerM = remS / Math.max(1, remKm * 1000), at = fixAge() < 20000 ? fixTime() : Date.now();
+  const sPerM = remS / Math.max(1, remKm * 1000), at = fixAge() < 20000 ? toNow(fixTime()) : nowMs();
   const past = !!t && i >= 0 && t.i > i && !!st.reroute;
   st.reroute = { sPerM, eta: past ? st.reroute!.eta : at + Math.max(0, remKm - on) * 1e6 * sPerM };
   const doneM = walkedKm(st) * 1000;
@@ -274,7 +275,7 @@ const etaKey = (st: FootStep) => `${Math.floor(st.reroute!.eta / 60000)}|${st.ty
 // that is another minute)
 function followEta(st: FootStep, s: TripSnap, fixAt: number) {
   const left = Math.max(0, tripLayout().lens[s.i] - s.kmIn) * 1000;
-  st.reroute!.eta = fixAt + left * st.reroute!.sPerM * 1000;
+  st.reroute!.eta = toNow(fixAt) + left * st.reroute!.sPerM * 1000;
   applyLiveTimes(journey.steps);
   const k = etaKey(st);
   if (k !== R.etaKey) { R.etaKey = k; queueSheet(true); }

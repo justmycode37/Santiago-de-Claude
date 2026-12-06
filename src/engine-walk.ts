@@ -1,5 +1,6 @@
 import type { KanteFloorChange, KanteWalkDir } from './engine.ts';
 import type { RoutedWalk } from './app/routing.ts';
+import { factsOf } from './app/journey-notes.ts';
 
 /** A walk as the app keeps a routed one (RoutedWalk), from the engine's walk. Its guessed ends (approxStart /
  *  approxEnd) are its approxTo / approxFrom, and `approx` when all of it is a guess (walkParts()). */
@@ -76,7 +77,7 @@ export function walkParts(leg: KanteWalk): KanteWalkParts {
   if (door) dirs.push({ kind: 'walk', text: door.addr ? `In at the entrance, ${door.addr}` : door.type === 'main' ? 'In at the main entrance' : 'In at the door marked on the map', coords: [door.ll] });
   // a change walked round a hill because there is time for it: said first
   if (leg.flatter && dirs.length) dirs.unshift({ kind: 'walk', text: flatterText(leg.flatter), coords: [] });
-  const walk: KanteRoutedWalk = { coords, levels, steps: null, dist, dirs, net: true, door, ...(leg.climbM ? { climb: leg.climbM } : {}),
+  const walk: KanteRoutedWalk = { coords, levels, steps: null, dist, dirs, net: true, door, facts: factsOf(leg), ...(leg.climbM ? { climb: leg.climbM } : {}),
     // the guessed ends (drawn dashed, not counted as progress along the walk: snapToTrip() in tracking.ts), and the
     // stretches under a roof
     approxTo: to, approxFrom: from, ...(all ? { approx: true } : {}),
@@ -102,7 +103,7 @@ function metres(cs: LngLat[]) {
  *  metres and its written direction ("Walk about 390 m to …"). */
 export function routed(leg: KanteWalk): ((KanteRoutedWalk | KanteStraightWalk) & { floors: KanteFloorChange[] }) | null {
   if (!leg.geometry || leg.geometry.length < 2) return null;
-  if (leg.approximate) return { coords: leg.geometry, steps: null, dist: leg.distanceM, dirs: walkParts(leg).walks[0].dirs, approx: true, noPath: true, floors: [], walkS: leg.durationS };
+  if (leg.approximate) return { coords: leg.geometry, steps: null, dist: leg.distanceM, dirs: walkParts(leg).walks[0].dirs, approx: true, noPath: true, floors: [], walkS: leg.durationS, facts: factsOf(leg) };
   const p = walkParts(leg);
   return { ...p.walks[0], floors: p.floors, walkS: leg.durationS };
 }

@@ -115,6 +115,8 @@
 
 /** A position in a model's local frame. A third number (the level, as in route.points) is allowed and ignored. */
 import { fmtDist } from './util.ts';
+import { nowMs } from './now.ts';
+import { swissDate } from './swiss-time.ts';
 export type StationRouteXY = XY | XYL;
 /** The day closures are evaluated for: "YYYY-MM-DD" or a Date. Anything else means today (local). */
 export type StationRouteDate = string | Date;
@@ -486,11 +488,11 @@ function refSectors(ref: string | number | null | undefined): SectorSpec | null 
 }
 
 // ---------- Dates and closures ----------
-const pad2 = (n: number) => String(n).padStart(2, '0');
 function dateKey(d?: Day): string {
-  if (d instanceof Date && !isNaN(d as unknown as number)) return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  // (a moment's day in Switzerland, where the stations are)
+  if (d instanceof Date && !isNaN(d as unknown as number)) return swissDate(d.getTime());
   if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d)) return d.slice(0, 10);
-  return dateKey(new Date());
+  return swissDate(nowMs());
 }
 const validDay = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}/.test(s);
 function activeOn(c: ClosedValue, day: string) {

@@ -26,6 +26,8 @@
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
 import { distKm } from './util.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
+import { nowMs } from './now.ts';
+import { swissDate, swissHm, swissParts } from './swiss-time.ts';
 
 /** Which icon a place gets in the list and on the map. */
 export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed'
@@ -558,16 +560,17 @@ const DETAILS_FIELDS = ['id', 'displayName', 'shortFormattedAddress', 'location'
   'priceLevel', 'priceRange', 'currentOpeningHours', 'regularOpeningHours', 'nationalPhoneNumber', 'internationalPhoneNumber', 'websiteUri',
   'googleMapsUri', 'editorialSummary', 'accessibilityOptions', 'photos', 'reviews'].join(',');
 const PRICE: Record<string, number> = { PRICE_LEVEL_FREE: 0, PRICE_LEVEL_INEXPENSIVE: 1, PRICE_LEVEL_MODERATE: 2, PRICE_LEVEL_EXPENSIVE: 3, PRICE_LEVEL_VERY_EXPENSIVE: 4 };
-const hhmm = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? '' : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const hhmm = (iso: string) => { const t = Date.parse(iso); return Number.isFinite(t) ? swissHm(t) : ''; }; // Swiss time, as the place is
 /** Google's open state: 'Open · Closes 22:00', 'Closed · Opens 11:30' (another day: 'Opens Mon 11:30'). */
-export function googleOpen(h: GooglePlace['currentOpeningHours'], now = new Date()): OpenState | null {
+export function googleOpen(h: GooglePlace['currentOpeningHours'], now = nowMs()): OpenState | null {
   if (!h || h.openNow == null) return null;
   const at = h.openNow ? h.nextCloseTime : h.nextOpenTime;
   let when = at ? hhmm(at) : '';
   if (at && when) {
-    const d = new Date(at), days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 864e5);
+    // (days in Switzerland, where the place is)
+    const d = swissParts(Date.parse(at)), days = Math.round((Date.parse(d.date) - Date.parse(swissDate(now))) / 864e5);
     if (days === 1) when = 'tomorrow ' + when;
-    else if (days > 1) when = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' ' + when;
+    else if (days > 1) when = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.weekday] + ' ' + when;
   }
   return h.openNow ? { open: true, text: when ? `Open · Closes ${when}` : 'Open' } : { open: false, text: when ? `Closed · Opens ${when}` : 'Closed' };
 }

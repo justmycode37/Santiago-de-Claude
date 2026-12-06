@@ -136,4 +136,4 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
   return key && from && to ? { key, from, to } : null;
 }
 // The journey options for the station router, for the day of that step (closures in the model have dates)
-export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.journey(), date: st && st.t0 ? dateValue(new Date(st.t0)) : undefined });
+export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.journey(), date: st && st.t0 ? dateValue(st.t0) : undefined });
