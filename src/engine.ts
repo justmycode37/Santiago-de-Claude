@@ -11,10 +11,15 @@
 //     any answer marks it up again. Nothing is held back while it is down: every caller asks at its own pace (the
 //     live trips every 30 s, the vehicles every 15 s, the meta every RETRY_MS), so each attempt is a real request.
 //   - What it has: /api/meta, asked once it can be reached, lists its optional features ('due', 'stream', …).
+//   - What time it is: every request made while the clock is simulated (developer mode, ?clock=; src/clock.ts) asks
+//     for that time (`time` or `t`, as each endpoint takes it; the live stream has none, so it is not offered then),
+//     and every answer's Date header tells the page's clock the engine's time.
 //
 // Every call returns the engine's JSON, or throws a KanteError: off (no engine), down (the request failed) or
 // refused (the engine answered no: 400, 404, 410 or 422, e.g. no route found or an unknown station). The responses
 // are described in kante/engine/crates/server/src/json.rs and kante/docs/LIVE-API.md.
+import { CLOCK } from './now.ts';
+
 /** One written direction of a walk, as walkDirections() (src/app/sheet-content.ts) lists them. */
 export interface KanteWalkDir {
   kind: 'depart' | 'walk' | 'stairs-up' | 'stairs-down';
@@ -104,6 +109,7 @@ async function call(path: string, { params, body, timeout = 8000 }: CallOptions 
   const timer = setTimeout(() => ctl.abort(), timeout);
   try {
     let res: Response;
+    const sentAt = Date.now();
     try {
       res = await fetch(href(path, params), {
         signal: ctl.signal,
@@ -112,6 +118,7 @@ async function call(path: string, { params, body, timeout = 8000 }: CallOptions 
     } catch (e) {
       throw fail('down', 'engine: ' + ((e as Error).message || 'no answer')); // offline, refused or too slow
     }
+    CLOCK.noteServerDate(res.headers.get('date'), sentAt, Date.now());
     if (NO.has(res.status)) { answered(); throw fail('refused', 'engine: HTTP ' + res.status, res.status); }
     if (!res.ok) throw fail('down', 'engine: HTTP ' + res.status, res.status); // 5xx, 429, …: failed, not a no
     let data;
@@ -173,7 +180,8 @@ export const KANTE = {
   /** The engine's /api/meta: asked when it is not known yet (or with force), else the one it gave. null: off, or not reachable. */
   ready,
   /** Whether the engine has an optional part ('due', 'stream', …), by its /api/meta. */
-  has: (f: string): boolean => features.has(f),
+  // (the live stream is of now only: not while the clock is simulated, when the vehicles are polled at that time)
+  has: (f: string): boolean => features.has(f) && !(f === 'stream' && CLOCK.simulated()),
   /** `fn` is called every time /api/meta answers (the features may have changed); returns its remover. */
   onMeta: (fn: (meta: KanteMeta) => void): (() => void) => { metaListeners.add(fn); return () => metaListeners.delete(fn); },
   /** Why a call threw: one of KanteFailure, or null for an error that did not come from a call. */
@@ -187,14 +195,15 @@ export const KANTE = {
   meta: (): Promise<KanteMeta> => call('/api/meta'),
   /** The engine's type-ahead search: stations, addresses and places, nearest to `lat`/`lon` first among equals. */
   search: (params: { q: string; lat?: string; lon?: string; limit?: number }): Promise<KanteSearchResponse> => call('/api/search', { params, timeout: 3000 }),
-  departures: (params: KanteDeparturesParams): Promise<KanteDeparturesResponse> => call('/api/departures', { params }), // { station | quay, time, limit }
+  departures: (params: KanteDeparturesParams): Promise<KanteDeparturesResponse> => call('/api/departures', { params: { ...params, time: params.time ?? CLOCK.simS() } }), // { station | quay, time, limit }
   /** date: the trip's operating day, "2026-11-21". */
-  trip: (id: string, date: string): Promise<KanteTrip> => call('/api/trip', { params: { id, date } }),
-  vehicles: (params: KanteBboxParams): Promise<KanteVehiclesResponse> => call('/api/vehicles', { params }),
+  trip: (id: string, date: string): Promise<KanteTrip> => call('/api/trip', { params: { id, date, t: CLOCK.simS() } }),
+  vehicles: (params: KanteBboxParams): Promise<KanteVehiclesResponse> => call('/api/vehicles', { params: { ...params, t: params.t ?? CLOCK.simS() } }),
   /** What is about to stop at a place (kante/docs/LIVE-API.md); ms: the timeout. */
-  due: (params: KanteParams, ms?: number): Promise<KanteDueResponse> => call('/api/due', { params, timeout: ms || 6000 }),
-  plan: (body: KantePlanRequest): Promise<KantePlanResponse> => call('/api/plan', { body, timeout: 15000 }),
-  walk: (body: KanteWalkRequest): Promise<KanteWalk> => call('/api/walk', { body }),
+  due: (params: KanteParams, ms?: number): Promise<KanteDueResponse> => call('/api/due', { params: { ...params, t: params.t ?? CLOCK.simS() }, timeout: ms || 6000 }),
+  // (a page of more journeys has its time in its cursor)
+  plan: (body: KantePlanRequest): Promise<KantePlanResponse> => call('/api/plan', { body: body.time != null || body.page ? body : { ...body, time: CLOCK.simS() }, timeout: 15000 }),
+  walk: (body: KanteWalkRequest): Promise<KanteWalk> => call('/api/walk', { body: body.time != null ? body : { ...body, time: CLOCK.simS() } }),
   /** Keeps a shared journey (src/shared-journey.ts) → its id, and the app its /s/<id> page leads to. Quick: the Share
    *  button waits for it. */
   shareSave: (body: object): Promise<{ id: string; app: string }> => call('/api/shares', { body, timeout: 2500 }),

@@ -1,5 +1,6 @@
 import type { JourneyDest } from './app/state.ts';
 import type { JourneyQuery } from './app/time-picker.ts';
+import { swissParts } from './swiss-time.ts';
 
 export interface SharedJourney {
   from: JourneyDest;
@@ -130,10 +131,8 @@ export function readSharedJourney(hash: string): SharedJourney | null {
 // The receiver plans with their own settings: a slower walk to the first stop leaves before the time shared (after it,
 // for "arrive by"), so the connection is looked for from earlier (later) on too: `shiftMin` minutes
 export function sharedQuery(s: SharedJourney, shiftMin = 0): JourneyQuery {
-  // The time picker reads local wall time. Round outwards to keep this connection inside the search.
+  // The time picker reads Swiss wall time. Round outwards to keep this connection inside the search.
   const at = s.mode === 'arr' ? s.at + shiftMin * 60 : s.at - shiftMin * 60;
-  const date = new Date((s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return { mode: s.mode, date: `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`,
-    time: `${pad(date.getHours())}:${pad(date.getMinutes())}` };
+  const { date, time } = swissParts((s.mode === 'arr' ? Math.ceil(at / 60) : Math.floor(at / 60)) * 60000);
+  return { mode: s.mode, date, time };
 }

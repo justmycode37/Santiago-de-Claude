@@ -24,6 +24,7 @@ import { SETTINGS } from '../settings.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
+import { nowMs } from '../now.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map
 
@@ -343,7 +344,7 @@ async function vehFetch(bbox: string, id: number) {
   if (data && id === vehReq) vehSet(data);
 }
 function vehSet(data: KanteVehiclesResponse) {
-  const t = data && Number.isFinite(data.t) ? data.t : Date.now() / 1000;
+  const t = data && Number.isFinite(data.t) ? data.t : nowMs() / 1000;
   vehAt = Date.now();
   clock.answer(t, performance.now());
   // the nearest the view's middle first, as many as a phone draws smoothly

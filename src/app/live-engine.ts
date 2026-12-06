@@ -11,6 +11,7 @@ import { journey, tracking } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
+import { nowMs } from '../now.ts';
 let kanteRetryTimer: number | null = null;
 // /api/meta: an engine that can't be reached when the page loads is asked again every 30 s (and when the tab
 // comes back), so it is not off for the rest of the visit
@@ -26,13 +27,13 @@ function kanteConnect(force?: boolean) {
 // The engine's answer for trip n of a ride, while it is recent (100 s) and (unless anyState) has live data
 export function rideTrip(s: JourneyRide | null | undefined, n: number, anyState?: boolean) {
   const k = s && s.live[n];
-  if (!k || !k.trip || Date.now() - k.at > 100000) return null;
+  if (!k || !k.trip || nowMs() - k.at > 100000) return null;
   return anyState || KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(k.trip)) ? k.trip : null;
 }
 // Fresh live data for every ride still to come or under way
 export async function livePoll() {
   if (!journey.conn || document.hidden || !tripLive() || !KANTE || !KANTE.base) return;
-  const id = journey.req, now = Date.now();
+  const id = journey.req, now = nowMs();
   // rides already behind you keep their last answer
   const rides = journey.conn.parts.filter(isRide).filter((s) => (liveMs(s.to, 'arr') || 0) > now - 120000);
   const todo = rides.flatMap((s) => s.legs.map((leg, n) => ({ s, leg, n }))).filter(({ s, n }) => !s.live[n].busy);
@@ -46,7 +47,7 @@ export async function livePoll() {
     k.busy = false;
     if (id !== journey.req) return;
     if (!trip) { k.fails++; return; }
-    Object.assign(k, { trip, at: Date.now(), fails: 0 });
+    Object.assign(k, { trip, at: nowMs(), fails: 0 });
     KanteJourney.applyTrip(s, n, trip); // its live times and boarding points, into the ride's stops
   }));
   if (id !== journey.req) return;

@@ -30,6 +30,7 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../vehicle-pick.ts';
 import type { JourneyRide } from '../engine-journey.ts';
+import { nowMs } from '../now.ts';
 
 const ZOOM = 16; // close enough to see it as itself (from 15) with its line number (16)
 const EVERY = 300, EASE_MS = 520; // ms between eases, and how long each is (longer: they overlap, the map never stops)
@@ -89,7 +90,7 @@ function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | 
   raf = requestAnimationFrame(frame);
 }
 // The leg of a ride that runs now (by the live departures where its trips change)
-function rideLeg(s: JourneyRide, now = Date.now()) {
+function rideLeg(s: JourneyRide, now = nowMs()) {
   return s.legs[legNow(s.legs.map((l, x) => { const k = s.seqIdx[x].get(l.from.seq); return k == null ? null : liveMs(s.stops[k], 'dep'); }), now)];
 }
 /** Follow the vehicle of the journey's ride at step i (a tap on it in the sheet or in the bar); a second tap stops. */
@@ -257,7 +258,7 @@ function frame() {
   if (!cur || document.hidden) return;
   // the journey it is of has gone (another plan, or the journey ended)
   if (cur.ride && !(journey.conn && journey.conn.parts.includes(cur.ride))) { stopFollowing(); return; }
-  const now = Date.now(), t = performance.now();
+  const now = nowMs(), t = performance.now();
   // a ride you stay seated on: the trip that runs now
   if (cur.ride && t - legAt > 1000) {
     legAt = t;
@@ -348,7 +349,7 @@ function ask(now: number) {
   own = req;
   KANTE.trip(f.tripId, f.serviceDate).then((tr) => {
     if (own !== req) return; // stopped, or another trip since
-    req.trip = tr; req.at = Date.now(); req.busy = false; req.fail = null;
+    req.trip = tr; req.at = nowMs(); req.busy = false; req.fail = null;
   }).catch((e) => {
     if (own !== req) return;
     req.busy = false; req.fail = KANTE.failure(e) || 'down';

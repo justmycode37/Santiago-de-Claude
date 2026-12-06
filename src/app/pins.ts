@@ -51,8 +51,7 @@ export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
 function dropPin(f: TripField, lngLat: LngLat) {
   if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return false; }
   const r: SearchResult = { title: 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
-  if (f === 'from') setStart(r);
-  else showDestinationJourney(r, true);
+  if (!(f === 'from' ? setStart(r) : showDestinationJourney(r, true))) return false; // (where the other end is)
   namePin(r);
   return true;
 }

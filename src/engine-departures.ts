@@ -8,6 +8,7 @@
 import { distM, platformKey } from './util.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
+import { nowS } from './now.ts';
 
 // ---------------------------------------------------------------- KANTE_BOARD (src/engine-departures.ts): departure boards
 
@@ -108,7 +109,7 @@ async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: KanteDepartures
   const own: string[] = [];
   for (const [id, on] of edgesOfQuays(st, data.quays || [])) if (on.includes(edge)) own.push(id);
   const have = new Set(data.departures.map((d) => d.tripId + '|' + d.serviceDate + '|' + d.seq));
-  const until = Date.now() / 1000 + 86400;
+  const until = nowS() + 86400;
   const more = await Promise.all(own.slice(0, 4).map((quay) => K.departures({ quay, limit: FEW }).catch(() => null)));
   for (const m of more) {
     for (const d of (m && m.departures) || []) {

@@ -10,7 +10,7 @@
     "ar-test": "node tools/ar-test.mts",
     "check": "node scripts/parallel.mts check",
     "search-eval": "node --experimental-test-module-mocks tools/search-eval/eval.mts",
-    "test": "node scripts/parallel.mts test"
+    "test": "node scripts/parallel.mts test && TZ=America/New_York node tools/test_clock.mts && TZ=America/New_York node tools/test_shared_journey.mts"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
