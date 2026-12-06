@@ -418,7 +418,7 @@ fn hop_len(app: &App, run: &Run, i: usize, j: usize) -> f32 {
             }
         }
     }
-    let len = |pts: &[LatLon]| pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum::<f32>();
+    let len = |pts: &[LatLon]| kante_core::geo::polyline::length_m(pts);
     match hop_way(app, run, i, j) {
         Some((pts, false)) => len(&pts),
         _ => {
@@ -523,7 +523,7 @@ fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> 
             // on the way the vehicle takes: away from the stop speeding up, braking into the next (motion.rs)
             let way = hop_way(app, run, i, j);
             let len = match &way {
-                Some((pts, false)) => pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum::<f32>(),
+                Some((pts, false)) => kante_core::geo::polyline::length_m(pts),
                 _ => hop_len(app, run, i, j),
             };
             let (motion, share) = hop_motion(run, len, span as f32, (now - d_i) as f32);

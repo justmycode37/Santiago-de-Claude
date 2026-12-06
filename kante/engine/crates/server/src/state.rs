@@ -33,7 +33,7 @@ impl PointGrid {
     pub fn for_bbox(&self, bbox: &BBox, f: impl FnMut(u32)) {
         let ((x0, y0), (x1, y1)) = (bbox.min.xy(), bbox.max.xy());
         let (a, b) = (self.0.cell_of(x0 as f64, y0 as f64), self.0.cell_of(x1 as f64, y1 as f64));
-        if (b.0 - a.0) as i64 * (b.1 - a.1) as i64 > 250_000 {
+        if (b.0 as i64 - a.0 as i64) * (b.1 as i64 - a.1 as i64) > 250_000 {
             return; // absurdly large request
         }
         self.0.for_box(x0 as f64, y0 as f64, x1 as f64, y1 as f64, f)

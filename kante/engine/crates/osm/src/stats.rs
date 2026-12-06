@@ -563,7 +563,7 @@ pub fn check(g: &WalkGraph, x: &OsmExtract) -> Vec<String> {
         if geom[0] != g.nodes[e.a as usize] || geom[geom.len() - 1] != g.nodes[e.b as usize] {
             bad.push(format!("edge {i}: geometry does not start/end at its nodes"));
         }
-        let len: f32 = geom.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
+        let len: f32 = kante_core::geo::polyline::length_m(geom);
         if (len - e.len_m()).abs() > 0.2 + len * 0.001 {
             bad.push(format!("edge {i}: len_dm {} but geometry is {len:.1} m", e.len_dm));
         }

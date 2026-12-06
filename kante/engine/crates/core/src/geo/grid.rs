@@ -15,6 +15,13 @@ pub fn box_cells(size: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> impl Iterator
     (a..=c).flat_map(move |cx| (b..=d).map(move |cy| (cx, cy)))
 }
 
+/// How many cells the box x0..=x1, y0..=y1 covers: 0 for an empty box (x1 < x0 or y1 < y0), and never overflowing
+/// however large the box (it saturates), so a size guard before [`CellGrid::insert_box`] or a `for_box` holds.
+pub fn box_cell_count(size: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> i64 {
+    let (a, b, c, d) = span(size, x0, y0, x1, y1);
+    (c as i64 - a as i64 + 1).max(0).saturating_mul((d as i64 - b as i64 + 1).max(0))
+}
+
 /// The cells a box covers: columns `.0 ..= .2`, rows `.1 ..= .3`.
 #[inline]
 fn span(size: f64, x0: f64, y0: f64, x1: f64, y1: f64) -> (i32, i32, i32, i32) {
@@ -33,6 +40,7 @@ pub struct CellGrid<T> {
 impl<T: Copy> CellGrid<T> {
     /// A grid of cells `size` across.
     pub fn new(size: f64) -> Self {
+        assert!(size > 0.0 && size.is_finite(), "cell size must be positive and finite");
         CellGrid { size, cells: FxHashMap::default() }
     }
     pub fn size(&self) -> f64 {
@@ -44,8 +52,7 @@ impl<T: Copy> CellGrid<T> {
     }
     /// How many cells the box x0..=x1, y0..=y1 covers.
     pub fn box_cell_count(&self, x0: f64, y0: f64, x1: f64, y1: f64) -> i64 {
-        let (a, b, c, d) = span(self.size, x0, y0, x1, y1);
-        (c as i64 - a as i64 + 1) * (d as i64 - b as i64 + 1)
+        box_cell_count(self.size, x0, y0, x1, y1)
     }
     /// Adds an item at a point.
     pub fn insert(&mut self, x: f64, y: f64, item: T) {
@@ -171,6 +178,9 @@ mod tests {
         assert_eq!(g.cell_of(-0.1, 10.0), (-1, 1));
         assert_eq!(g.cell((0, 0)), &[1, 4]);
         assert_eq!(g.box_cell_count(0.0, 0.0, 25.0, 5.0), 3);
+        assert_eq!(g.box_cell_count(5.0, 5.0, -5.0, -5.0), 0, "an empty box covers no cell");
+        assert_eq!(g.box_cell_count(-1e12, -1e12, 1e12, 1e12), i64::MAX, "saturates");
+        assert_eq!(g.box_cell_count(f32::MAX as f64, f32::MAX as f64, f32::MIN as f64, f32::MIN as f64), 0);
         assert_eq!(box_cells(10.0, 0.0, 0.0, 25.0, 5.0).collect::<Vec<_>>(), [(0, 0), (1, 0), (2, 0)]);
         let mut seen = Vec::new();
         g.around(5.0, 5.0, 6.0, |i| seen.push(i));

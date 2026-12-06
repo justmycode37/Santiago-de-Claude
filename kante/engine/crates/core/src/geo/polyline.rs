@@ -1,6 +1,6 @@
 //! Lines of [`LatLon`] measured along their length (metres, by [`LatLon::dist_m`]).
 
-use super::{planar, LatLon, LocalFrame};
+use super::LatLon;
 
 /// The cumulative lengths: `cum[k]` from the first point to point k.
 pub fn cum_m(pts: &[LatLon]) -> Vec<f32> {
@@ -36,48 +36,24 @@ pub fn locate(cum: &[f32], d: f32) -> (usize, f32) {
     if k + 1 >= n || cum[k + 1] <= cum[k] {
         return (0, 0.0);
     }
-    (k, ((d - cum[k]) / (cum[k + 1] - cum[k])).clamp(0.0, 1.0))
+    let t = (d - cum[k]) / (cum[k + 1] - cum[k]);
+    (k, if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) })
 }
 
-/// The point `d` metres along a line measured as `cum` (clamped to the line).
+/// The point `d` metres along a line measured as `cum` (clamped to the line); [`LatLon::NONE`] for a line with no
+/// points.
 pub fn point_at(pts: &[LatLon], cum: &[f32], d: f32) -> LatLon {
     if pts.len() < 2 {
-        return pts[0];
+        return pts.first().copied().unwrap_or(LatLon::NONE);
     }
     let (k, t) = locate(cum, d);
     pts[k].lerp(&pts[k + 1], t)
 }
 
-/// Where p lies along a line: its nearest point (the first nearest), in metres of a frame at p.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OnLine {
-    /// The segment, from point `seg` to `seg + 1`.
-    pub seg: usize,
-    /// How far along it, 0..=1.
-    pub t: f32,
-    /// Metres from p.
-    pub dist: f32,
-}
-
-/// p's nearest point on the line (None for fewer than two points).
-pub fn project(pts: &[LatLon], p: LatLon) -> Option<OnLine> {
-    let f = LocalFrame::new(p);
-    let mut best: Option<OnLine> = None;
-    let mut prev = f.xy32(*pts.first()?);
-    for (k, q) in pts.iter().enumerate().skip(1) {
-        let b = f.xy32(*q);
-        let (t, _, d) = planar::project((0.0, 0.0), prev, b);
-        if best.is_none_or(|x| d < x.dist) {
-            best = Some(OnLine { seg: k - 1, t, dist: d });
-        }
-        prev = b;
-    }
-    best
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geo::LocalFrame;
 
     #[test]
     fn along() {
@@ -96,9 +72,7 @@ mod tests {
         assert_eq!(locate(&[0.0, 5.0, 5.0], 9.0), (0, 1.0));
         assert_eq!(locate(&[0.0, 0.0], 1.0), (0, 0.0));
         assert_eq!(locate(&[0.0], 1.0), (0, 0.0));
-        let on = project(&l, f.ll((110.0, 150.0))).unwrap();
-        assert_eq!(on.seg, 2);
-        assert!((on.dist - 10.0).abs() < 0.02 && (on.t - 0.75).abs() < 1e-3);
-        assert_eq!(project(&l[..1], l[0]), None);
+        assert_eq!(point_at(&[], &[], 3.0), LatLon::NONE);
+        assert_eq!(locate(&cum, f32::NAN).1, 0.0);
     }
 }

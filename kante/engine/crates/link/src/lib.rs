@@ -416,7 +416,7 @@ impl<'a> Lines<'a> {
                     let (bx, by) = w[1].xy();
                     let (x0, y0) = map.cell_of(ax.min(bx) as f64, ay.min(by) as f64);
                     let (x1, y1) = map.cell_of(ax.max(bx) as f64, ay.max(by) as f64);
-                    if (x1 - x0) as i64 * (y1 - y0) as i64 > 400 {
+                    if (x1 as i64 - x0 as i64) * (y1 as i64 - y0 as i64) > 400 {
                         continue; // absurdly long segment; not a street next to a stop
                     }
                     for cx in x0..=x1 {

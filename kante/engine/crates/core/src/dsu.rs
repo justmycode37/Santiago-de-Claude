@@ -10,6 +10,7 @@ pub struct Dsu {
 impl Dsu {
     /// `n` sets of one element each.
     pub fn new(n: usize) -> Self {
+        assert!(n <= u32::MAX as usize, "Dsu holds at most u32::MAX elements");
         Dsu { parent: (0..n as u32).collect() }
     }
     pub fn len(&self) -> usize {

@@ -552,7 +552,7 @@ impl<'a> Builder<'a> {
             self.geom.push(p);
         }
         let tail_len = (n - seg as usize) as u16;
-        let plen = |g: &[LatLon]| -> f32 { g.windows(2).map(|w| w[0].dist_m(&w[1])).sum() };
+        let plen = |g: &[LatLon]| -> f32 { kante_core::geo::polyline::length_m(g) };
         self.geom[off + seg as usize + 1] = at;
         let head_len = seg as u16 + 2;
         let head_m = plen(&self.geom[off..off + head_len as usize]);
