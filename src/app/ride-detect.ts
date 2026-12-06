@@ -12,9 +12,12 @@
 //   share the road), nothing yet, until they part.
 //
 // Nothing here touches the page: tools/test_ride_detect.mts tests it on made-up tracks.
+import { courseOf } from '../compass.ts';
+import type { Fix } from '../gps-filter.ts';
 
-/** A GPS fix: where, when (ms) and how accurate (m); the course (degrees) and speed (m/s) the phone gives with it, if any. */
-export interface RideFix { ll: LngLat; t: number; acc: number; hd?: number | null; v?: number | null }
+/** A GPS fix (src/gps-filter.ts Fix): where, when (ms) and how accurate (m); the course (degrees) and speed (m/s) the
+ *  phone gives with it, if any. */
+export type RideFix = Fix;
 /** A stop of a candidate trip: its seq, how far along the trip's way (km), and its live times (unix s). */
 export interface RideStop { seq: number; km: number; arr: number | null; dep: number | null }
 /** A trip the traveller may be on. */
@@ -382,15 +385,12 @@ function bearing(a: LngLat, b: LngLat) {
   return (Math.atan2((b[0] - a[0]) * KX((a[1] + b[1]) / 2), (b[1] - a[1]) * KY) * 180 / Math.PI + 360) % 360;
 }
 const turnDeg = (x: number, y: number) => { const d = Math.abs(((x - y) % 360 + 360) % 360); return Math.min(d, 360 - d); };
-/** Which way the fixes go now (degrees), when they moved far enough over the last 20 s to tell; else the course the
- *  phone gives with the newest fix, while it moves (1 m/s at least); else null. */
+/** Which way the fixes go now (degrees, src/compass.ts courseOf()): the course the phone gives with the newest fix while
+ *  it moves (1 m/s at least), else when they moved far enough over the last 20 s to tell; else null. (A coarse fix,
+ *  hundreds of metres out, says nothing of which way you go.) */
 function headingOf(win: RideFix[]): number | null {
-  const z = win[win.length - 1];
-  // (a coarse fix, hundreds of metres out, says nothing of which way you go)
-  if (!z || z.acc > ONBOARD.headingAcc) return null;
-  const a = win.find((f) => f.t >= z.t - ONBOARD.headingMs && f.acc <= ONBOARD.headingAcc && metres(f.ll, z.ll) >= Math.max(ONBOARD.headingM, f.acc + z.acc));
-  if (a) return bearing(a.ll, z.ll);
-  return z.hd != null && z.v != null && z.v >= ONBOARD.courseMinV ? ((z.hd % 360) + 360) % 360 : null;
+  const k = courseOf(win, { withinMs: ONBOARD.headingMs, maxAcc: ONBOARD.headingAcc, minM: ONBOARD.headingM, courseMinV: ONBOARD.courseMinV });
+  return k ? k.deg : null;
 }
 
 // On trip c at km along its way now: boarded where it was last, as far as one fix can tell

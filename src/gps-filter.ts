@@ -10,9 +10,24 @@
 // A coarse fix far further off than both accuracies allow is left out, unless more fixes agree with it: two taken at
 // least AGREE_MS apart and both as precise as AGREE_ACC, or three of any precision. After a gap without fixes you are
 // where the next one says. Pure: tools/test_gps_filter.mts tests it.
+//
+// Also here: the one GPS fix type of the page (Fix: location.ts hands every fix on as one), and how fast the fixes
+// say you go (speedOf()).
 
-/** A fix as the filter takes it: where, how accurate (m), when taken (ms), and the speed the phone gives (m/s), if any. */
-interface GpsFixIn { ll: LngLat; acc: number; t: number; speed?: number | null }
+/** One GPS fix, as location.ts hands it on (onFix()). */
+export interface Fix {
+  ll: LngLat;
+  /** How accurate it is (m). */
+  acc: number;
+  /** When it was taken (ms, the phone's clock). */
+  t: number;
+  /** The speed the phone gives with it (m/s), if any. */
+  speed?: number | null;
+  /** The course the phone gives with it (deg clockwise from true north), if any. */
+  course?: number | null;
+  /** A made-up position (a walk of the developer options), not the phone's. */
+  simulated?: boolean;
+}
 /** What the filter makes of it: where you are, how sure (m), as of when; taken: this fix counted (false: left out);
  *  raw: it is the fix as it came. */
 interface GpsEstimate { ll: LngLat; acc: number; t: number; taken: boolean; raw: boolean }
@@ -53,14 +68,14 @@ export class GpsFilter {
   private s = 0; // how sure the position is (m)
   private t = 0;
   private speed = 0; // m/s, as last known
-  private out: GpsFixIn[] = []; // coarse fixes left out, oldest first, that agree with each other
-  private recent: GpsFixIn[] = []; // the fixes of the last SPEED_MS taken, for how fast you go
+  private out: Fix[] = []; // coarse fixes left out, oldest first, that agree with each other
+  private recent: Fix[] = []; // the fixes of the last SPEED_MS taken, for how fast you go
   private anchor: { acc: number; t: number } | null = null; // the last precise fix taken
 
   /** Forget everything (another source of fixes: a walk of the developer options, or back from one). */
   reset() { this.p = null; this.out = []; this.speed = 0; this.recent = []; this.anchor = null; }
 
-  update(f: GpsFixIn): GpsEstimate {
+  update(f: Fix): GpsEstimate {
     const F = GPS_FILTER, acc = Math.max(1, f.acc || 0);
     const dt = (f.t - this.t) / 1000;
     // (afresh: nothing of before holds, how fast you went neither)
@@ -70,7 +85,7 @@ export class GpsFilter {
     const sp = Math.hypot(this.s, (F.WANDER + F.SPEED_K * this.speed) * dt);
     const off = dist(this.p, f.ll);
     if (off > F.GATE * Math.hypot(sp, acc) + F.OUT_M) {
-      const near = (a: GpsFixIn) => dist(a.ll, f.ll) <= a.acc + acc + F.OUT_M;
+      const near = (a: Fix) => dist(a.ll, f.ll) <= a.acc + acc + F.OUT_M;
       this.out = [...this.out.filter((o) => o.t < f.t && near(o)), f];
       const first = this.out[0];
       const agreed = this.out.length >= 3 || (this.out.length >= 2 && f.t - first.t >= F.AGREE_MS && first.acc <= F.AGREE_ACC && acc <= F.AGREE_ACC);
@@ -91,30 +106,40 @@ export class GpsFilter {
   }
 
   // Where you are is where the fix says
-  private take(f: GpsFixIn, acc: number): GpsEstimate {
+  private take(f: Fix, acc: number): GpsEstimate {
     this.p = f.ll; this.s = acc; this.t = f.t; this.out = [];
     this.anchor = acc <= GPS_FILTER.GOOD_M ? { acc, t: f.t } : null;
     this.noteSpeed(f);
     return { ll: f.ll, acc, t: f.t, taken: true, raw: true };
   }
-  // How fast you go: the phone's own speed where it gives one, else the straight line that fits the fixes taken over
-  // the last SPEED_MS best (its slope, less what their scatter alone could make of it: standing is no speed), with
-  // fewer fixes than that the way from the one before (less both accuracies); eased so that one fix does not swing it
-  private noteSpeed(f: GpsFixIn) {
+  // How fast you go (speedOf() over the fixes taken in the last SPEED_MS), eased so that one fix does not swing it
+  private noteSpeed(f: Fix) {
     this.recent = [...this.recent.filter((r) => r.t > f.t - SPEED_MS && r.t < f.t), f];
-    let v: number | null = f.speed != null && Number.isFinite(f.speed) && f.speed >= 0 ? f.speed : null;
-    const r = this.recent, n = r.length, T = n ? (f.t - r[0].t) / 1000 : 0;
-    if (v == null && n >= 4 && T >= 3) {
-      const t0 = r[0].t, ts = r.map((x) => (x.t - t0) / 1000), xy = r.map((x) => en(r[0].ll, x.ll));
-      const mt = ts.reduce((a, b) => a + b, 0) / n, stt = ts.reduce((a, t) => a + (t - mt) ** 2, 0);
-      const slope = (k: 0 | 1) => { const m = xy.reduce((a, p) => a + p[k], 0) / n; return ts.reduce((a, t, i) => a + (t - mt) * (xy[i][k] - m), 0) / stt; };
-      const acc = r.reduce((a, x) => a + x.acc, 0) / n;
-      v = Math.max(0, Math.hypot(slope(0), slope(1)) - 0.8 * acc / Math.sqrt(stt));
-    } else if (v == null && n >= 2 && T >= 1) {
-      const a = r[n - 2];
-      v = Math.max(0, dist(a.ll, f.ll) - a.acc - f.acc) / ((f.t - a.t) / 1000);
-    }
+    const v = speedOf(this.recent);
     if (v == null) return;
     this.speed += (Math.min(v, 70) - this.speed) * 0.5;
   }
+}
+
+/** How fast you go (m/s), from fixes (oldest first, the newest last, as far back as the caller wants them to count):
+ *  the phone's own speed with the newest where it gives one, else the straight line that fits the fixes best (its
+ *  slope, less what their scatter alone could make of it: standing is no speed), with fewer than 4 fixes over 3 s
+ *  the way from the one before the newest (less both accuracies); null: too few fixes to tell. */
+export function speedOf(r: readonly Fix[]): number | null {
+  const n = r.length, f = r[n - 1];
+  if (!f) return null;
+  if (f.speed != null && Number.isFinite(f.speed) && f.speed >= 0) return f.speed;
+  const T = (f.t - r[0].t) / 1000;
+  if (n >= 4 && T >= 3) {
+    const t0 = r[0].t, ts = r.map((x) => (x.t - t0) / 1000), xy = r.map((x) => en(r[0].ll, x.ll));
+    const mt = ts.reduce((a, b) => a + b, 0) / n, stt = ts.reduce((a, t) => a + (t - mt) ** 2, 0);
+    const slope = (k: 0 | 1) => { const m = xy.reduce((a, p) => a + p[k], 0) / n; return ts.reduce((a, t, i) => a + (t - mt) * (xy[i][k] - m), 0) / stt; };
+    const acc = r.reduce((a, x) => a + x.acc, 0) / n;
+    return Math.max(0, Math.hypot(slope(0), slope(1)) - 0.8 * acc / Math.sqrt(stt));
+  }
+  if (n >= 2 && T >= 1) {
+    const a = r[n - 2];
+    return Math.max(0, dist(a.ll, f.ll) - a.acc - f.acc) / ((f.t - a.t) / 1000);
+  }
+  return null;
 }

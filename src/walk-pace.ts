@@ -5,17 +5,8 @@
 // No positions are kept and nothing is sent anywhere. Turning the setting off deletes it.
 // Also here: the developer tools at the bottom of Settings, which log made-up walks to test all this.
 import { SETTINGS } from './settings.ts';
+import type { Fix } from './gps-filter.ts';
 
-/** A location fix as the pace measurement takes it. */
-interface WalkPaceFix {
-  ll: LngLat;
-  /** Accuracy in metres. */
-  acc: number;
-  /** The device's own speed in m/s, when it gives one. */
-  speed?: number | null;
-  /** When the fix was taken (ms). */
-  t: number;
-}
 /** A made-up position: the end of a path walked in the developer options. It has what the page reads of the
  *  browser's GeolocationPosition, and `simulated` to tell the two apart. */
 interface SimulatedPosition {
@@ -30,6 +21,8 @@ interface WalkPaceHooks {
   position(pos: SimulatedPosition): void;
   /** Puts you back at your real position, when there is one. */
   restore(): void;
+  /** Hands every location fix to fn as it comes (location.ts onFix()). */
+  onFix(fn: (f: Fix) => void): unknown;
 }
 
 const KEY = 'walk-pace';
@@ -74,7 +67,7 @@ function dist(a: LngLat, b: LngLat) {
   return Math.hypot((b[0] - a[0]) * k * Math.cos((a[1] + b[1]) / 2 * k), (b[1] - a[1]) * k) * 6371000;
 }
 
-// Turns location fixes ({ ll: [lng, lat], acc: metres, speed: m/s or nothing, t: ms }) into walked stretches
+// Turns location fixes (ll, acc: metres, speed: m/s or nothing, t: ms) into walked stretches
 // ({ s: seconds, m: metres }), each handed to commit.
 function makeTracker(commit: (w: Stretch) => void) {
   let from: Reading | null = null;    // where the current reading began: { t, ll, speeds }
@@ -86,7 +79,7 @@ function makeTracker(commit: (w: Stretch) => void) {
     if (w && w.s >= MIN_S && w.m >= MIN_M && dist(w.a, w.b) >= STRAIGHT * w.m) commit({ s: w.s, m: w.m });
   }
   return {
-    fix({ ll, acc, speed, t }: WalkPaceFix) {
+    fix({ ll, acc, speed, t }: Fix) {
       if (!(acc <= MAX_ACC)) { end(); from = null; return; }
       if (!from || t < from.t || t - from.t > GAP_S * 1000) {
         end();
@@ -396,11 +389,10 @@ simClear.addEventListener('click', () => { pts = []; lastResult = ''; drawPath()
 document.getElementById('simClose')!.addEventListener('click', closeDraw);
 
 export const WALK_PACE = {
-  // every real location fix: { ll: [lng, lat], acc: metres, speed: m/s or nothing, t: ms }
-  fix(f: WalkPaceFix): void { if (on()) live.fix(f); },
-  // the main script hands over the map, a way to set your position, and one to put the real one back
+  // the main script hands over the map, a way to set your position, one to put the real one back, and the fixes
   attach(h: WalkPaceHooks): void {
     hooks = h;
+    h.onFix((f) => { if (!f.simulated && on()) live.fix(f); }); // every real location fix
     const NS = 'http://www.w3.org/2000/svg';
     svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'sim-svg');

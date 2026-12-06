@@ -9,6 +9,7 @@ import type { SearchCategory } from '../app/categories.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { Theme } from '../theme.ts';
 import type { TicketFare } from '../pricing-history.ts';
+import type { Fix } from '../gps-filter.ts';
 
 /** A platform or stop as its popup on the map shows it (platforms.ts). */
 export interface PlatformViewArgs {
@@ -17,8 +18,6 @@ export interface PlatformViewArgs {
   /** The edge shown (or the stop's middle, ref ''). */
   edge: { ll: LngLat; ref: string; level: number | null };
 }
-/** A GPS fix, as location.ts hands it on. */
-export interface PositionFix { ll: LngLat; accuracy: number; heading?: number; at: number }
 /** A journey whose walks are being worked out (routing.ts refineJourney): `req` is journey.req at the time. */
 export interface JourneyPlanned { req: number; steps: JourneyStep[] }
 /** The trip as the fare row prices it (app/journey-actions.ts). */
@@ -65,8 +64,8 @@ export interface SlotMap {
   'journey.planned': (info: JourneyPlanned) => void;
   /** Buttons in a platform's popup on the map ("3D view"). */
   'platform.views': (args: PlatformViewArgs) => HTMLElement | null;
-  /** Called with every GPS fix. */
-  'position': (fix: PositionFix) => void;
+  /** Called with every GPS fix, as location.ts hands it on (onFix()). */
+  'position': (fix: Fix) => void;
   'map.overlays': MapOverlay;
   /** More chips for the empty search ("Language courses"). */
   'search.categories': SearchCategory;

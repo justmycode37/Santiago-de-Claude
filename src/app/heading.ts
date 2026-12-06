@@ -1,6 +1,6 @@
 // ---------- Which way you face: a beam from the blue dot, as wide as the compass is unsure ----------
 // From the phone's compass (src/compass.ts), turned from magnetic to true north; without one, from the direction the
-// GPS fixes say you go (CourseTracker). The follow camera (follow-cam.ts) turns the map by headingFor().
+// GPS fixes say you go (courseOf()). The follow camera (follow-cam.ts) turns the map by headingFor().
 //
 // iPhones send no compass readings until the page has asked (DeviceOrientationEvent.requestPermission()), and the
 // question can only be put from a tap. So the page asks on Start, on a tap on the blue dot, and on your first tap
@@ -8,7 +8,9 @@
 // again. Access already given is picked up without a tap as the page loads.
 import { map } from './map.ts';
 import { showToast } from '../toast.ts';
-import { CompassFilter, CourseTracker, angDiff, compassOff, compassReading, swissDeclination, type Course, type OrientationLike } from '../compass.ts';
+import { CompassFilter, angDiff, compassOff, compassReading, courseOf, swissDeclination, type Course, type CourseNeed, type OrientationLike } from '../compass.ts';
+import { onFix } from './location.ts';
+import type { Fix } from '../gps-filter.ts';
 
 // (absolute: also the magnetometer, which the compass needs: W3C Device Orientation; Safari and Chrome take no argument)
 type AskOrientation = typeof DeviceOrientationEvent & { requestPermission?: (absolute?: boolean) => Promise<'granted' | 'denied'> };
@@ -21,14 +23,20 @@ const DENIED = 'compassDenied'; // localStorage: said no on iOS, so a tap on the
 const beam = document.createElement('div');
 beam.className = 'user-beam';
 const compass = new CompassFilter();
-const courses = new CourseTracker();
+/** The direction you go (courseOf()): measured over up to 30 s between fixes as accurate as 30 m, at least 8 m apart;
+ *  the phone's course from 1 m/s. It stays until a newer one, or until a fix says you stand (under 0.5 m/s). */
+const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 };
+let course: Course | null = null;
+/** The fix the next direction is measured from: the one the last direction was found at, or where a fix said you stand
+ *  (as accurate as COURSE.maxAcc: a rough fix is no place to measure from), or a newer one once it is COURSE.withinMs old. */
+let anchor: Fix | null = null;
 let source = ''; // the event type the compass readings come from
 let lng = 7.44; // where you are, for the declination (Bern until the first fix)
 let where: (() => LngLat | null) | null = null; // where the dot is
 let frame = 0, staleTimer: ReturnType<typeof setTimeout> | undefined;
 
 const compassOn = () => compass.deg != null && compass.at > -Infinity;
-const freshCourse = (): Course | null => (courses.course && Date.now() - courses.course.at < COURSE_FRESH ? courses.course : null);
+const freshCourse = (): Course | null => (course && Date.now() - course.at < COURSE_FRESH ? course : null);
 
 /** Where the phone faces (deg, true north) and half the angle it may be off, while the compass is on. */
 function compassHeading() {
@@ -100,18 +108,24 @@ function onOrientation(ev: Event) {
 const WALK_COURSE = { spread: 45, ageMs: 10000 };
 /** Which way you are going (deg), as the GPS fixes say it, for a walk asked again from the fix taken at fixAt: only a
  *  direction measured from fixes, at most WALK_COURSE.ageMs before it and sure to WALK_COURSE.spread (none while you
- *  stand still: CourseTracker forgets it). */
+ *  stand still: it is forgotten). */
 export function walkCourse(fixAt: number): number | null {
-  const k = courses.course;
+  const k = course;
   return k && fixAt - k.at <= WALK_COURSE.ageMs && k.at <= fixAt + 1000 && k.spread <= WALK_COURSE.spread ? k.deg : null;
 }
 
-/** A GPS fix (location.ts passes each real one, `at` when taken): where you are, and which way you go. */
-export function noteFix(ll: LngLat, acc: number, heading: number | null | undefined, speed: number | null | undefined, at: number) {
-  lng = ll[0];
-  const before = courses.course;
-  courses.fix(ll, acc, heading, speed, at);
-  if (courses.course !== before) redraw();
+/** Every GPS fix (location.ts onFix()): where you are, and which way you go. */
+function noteFix(fix: Fix) {
+  lng = fix.ll[0];
+  if (course && fix.t < course.at) return;
+  const before = course, good = fix.acc <= COURSE.maxAcc ? fix : null;
+  if (fix.speed != null && Number.isFinite(fix.speed) && fix.speed < 0.5) { course = null; anchor = good; } // standing
+  else {
+    const k = courseOf(anchor ? [anchor, fix] : [fix], COURSE);
+    if (k) { course = k; anchor = good; }
+    else if (good && (!anchor || fix.t - anchor.t > COURSE.withinMs || fix.t <= anchor.t)) anchor = good;
+  }
+  if (course !== before) redraw();
 }
 
 function listen() {
@@ -153,6 +167,7 @@ export function askForCompass(explicit: boolean): Promise<boolean> {
 
 export function startHeading(dot: HTMLElement, at: () => LngLat | null) {
   where = at;
+  onFix(noteFix);
   dot.append(beam); // between the dot's pulse (::before) and the dot itself (::after)
   map.on('rotate', redraw);
   map.on('pitch', redraw);
