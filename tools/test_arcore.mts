@@ -3,10 +3,10 @@
 //   node tools/test_arcore.mts                 # unit checks + both display-bench sets, compared with the Swift numbers
 //   node tools/test_arcore.mts --details       # also each labelled pass's outcome
 //
-// The display bench (rightside/tools/display-bench) replays labelled Bern video passes: per-frame OCR (PP-OCRv5 on a
-// PC, the same text the Swift sees) through read() → decide(), frame by frame with a sliding 2 s window, exactly as
-// its main.swift does for "strategy C" (board matching + confidence ranking). The expected numbers below are the
-// Swift's on the same data (run-eval.sh). This measures that the logic is the same, not how well the web's own OCR
+// The display bench (tools/display-bench) replays labelled Bern video passes: per-frame OCR (PP-OCRv5 on a
+// PC, the same text the Swift saw) through read() → decide(), frame by frame with a sliding 2 s window, exactly as
+// its Swift runner (archived with the iOS app) did for "strategy C" (board matching + confidence ranking). The
+// expected numbers below are the Swift's on the same data (run-eval.sh), frozen with the app. This measures that the logic is the same, not how well the web's own OCR
 // (tesseract.js on a phone) reads a display: that only a real phone at a real stop can tell.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -66,7 +66,7 @@ const rBlank = frames([t('Linie', 0.1, 0.1, 0.1, 0.05)], 3);
 check(A.decide(rBlank, 1, exp9, 1).state === 'unknown', 'nothing readable → unknown, never wrong');
 
 // ---------------------------------------------------------------- the display bench
-// the bench's files (rightside/tools/display-bench/data*): only what is read here
+// the bench's files (tools/display-bench/data*): only what is read here
 /** bern-video-ocr.json: per frame, the vehicles found in it and the texts read on each. */
 interface BenchVehicle { box: ArBox; score: number; texts: ArText[] }
 interface BenchFrame { image: string; vehicles: BenchVehicle[] }
@@ -81,7 +81,7 @@ interface BenchLabel { event: number; line: string; destination: string }
 interface BenchLabels { labels: BenchLabel[] }
 /** How a pass ends: accepted (and on what basis), or flagged as wrong (and as which service), or unknown. */
 interface PassResult { o: 'accepted' | 'conflicting' | 'unknown'; basis?: string; named?: ArCandidate | null }
-const BENCH = path.join(ROOT, 'rightside', 'tools', 'display-bench');
+const BENCH = path.join(ROOT, 'tools', 'display-bench');
 const load = <T,>(dir: string, f: string): T => JSON.parse(fs.readFileSync(path.join(BENCH, dir, f), 'utf8'));
 const ocrDev = load<BenchOcr>('data', 'bern-video-ocr.json');
 const benchBoard = load<BenchBoard>('data', 'bern-board.json').candidates.map((c) => ({ line: c.line, destination: c.destination }));

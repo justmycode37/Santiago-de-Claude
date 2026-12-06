@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Replays the same trials through the ORIGINAL snapshot's VehicleEvidence.swift (the "Import RightSide native iOS app" commit).
-# Usage: [DATA=data-holdout] rightside/tools/display-bench/run-baseline.sh [path/to/swiftc]
+# Usage: [DATA=data-holdout] archive/rightside/tools/display-bench/run-baseline.sh [path/to/swiftc]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 swiftc="${1:-swiftc}"
-data="$here/${DATA:-data}"
+data="$here/../../../../tools/display-bench/${DATA:-data}"
 out="$(mktemp -d)"
 # BASELINE_FILE may point to that file when git cannot run here (e.g. a Windows worktree seen from WSL).
 { if [ -n "${BASELINE_FILE:-}" ]; then cat "$BASELINE_FILE"; else

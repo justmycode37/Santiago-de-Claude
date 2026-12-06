@@ -31,7 +31,7 @@ import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { journeyShown, planOpened, restored, stepLayer } from './journey-nav.ts';
-import { CLOCK, nowMs } from '../now.ts';
+import { nowMs, toNow } from '../now.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
 // Asked by checkRide() below (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
@@ -42,14 +42,6 @@ const { cumKm, metres, project } = RIDE_DETECT;
 export const tripKey = (x: { tripId: string; serviceDate: string }) => `${x.tripId}|${x.serviceDate}`;
 /** A line as two trips are told to be of the same one by: its mode, category and name as the engine has them. */
 export const lineKey = (l: KanteLine) => `${l.mode}|${l.category}|${l.name}`;
-
-/** The engine's clock less the phone's (ms), from the last answer of /api/vehicles: fixes are compared with its times.
- *  Until it has answered, the page's clock's (src/clock.ts: simulated, or set right by the engine's Date header). */
-let measured: number | null = null;
-export const clock = {
-  get offset() { return measured ?? CLOCK.offset(); },
-  set offset(ms: number) { measured = ms; },
-};
 
 /** The engine's answers of /api/trip, by trip (kept a minute, 30 at most). */
 export const tripCache = new Map<string, { trip: KanteTrip; at: number }>();
@@ -107,10 +99,8 @@ export async function nearTrips(ll: LngLat, heading: number | null, half: number
   if (!KANTE || !KANTE.base || !KANTE.ok()) return null;
   const kx = 111195 * Math.cos(ll[1] * Math.PI / 180), ky = 111195;
   const box: KanteBbox = [ll[0] - half / kx, ll[1] - half / ky, ll[0] + half / kx, ll[1] + half / ky];
-  const sent = Date.now();
   const res = await KANTE.vehicles({ bbox: KANTE_LIVE.bboxParam(box) }).catch(() => null);
   if (!res) return null;
-  if (Number.isFinite(res.t)) clock.offset = res.t * 1000 - (sent + Date.now()) / 2;
   const turn = (x: number) => { const d = Math.abs(((x - heading!) % 360 + 360) % 360); return Math.min(d, 360 - d); };
   // (extra journeys, not in the timetable, cannot be planned from on board)
   const all = (res.vehicles || []).filter((v) => !v.extra).map((v) => {
@@ -244,8 +234,8 @@ export function checkRide() {
   lastFixAt = at;
   fixes.push({ ll: f.ll, t: at, acc: f.acc });
   fixes = fixes.filter((f) => f.t > at - 150000);
-  // in the engine's time
-  const off = clock.offset, now = Date.now() + off, fx = fixes.map((f) => ({ ...f, t: f.t + off }));
+  // on the page's clock, as the trips' times are (src/clock.ts)
+  const now = nowMs(), fx = fixes.map((f) => ({ ...f, t: toNow(f.t) }));
   const win = recentFixes(fx, now);
   if (!motion(win, now)) { seen = null; return; }
   // on a planned ride, closer to its vehicle than any other trip could beat it by: nothing more to ask (a planned ride
@@ -261,7 +251,7 @@ export function checkRide() {
   const d: RideDecision = near.crowded && near.req === journey.req ? { kind: 'unsure' } : decide(fx, [...planned, ...others], now);
   // (a vehicle found that you said no to, or that has no journey worth taking, is no reason to keep looking often)
   if (d.kind === 'unsure' || (d.kind === 'ride' && !dismissed.has(d.cand.key) && !((failed.get(d.cand.key) || 0) > Date.now()))) near.hit = true;
-  const c = confirm(seen, d, at + off);
+  const c = confirm(seen, d, at); // (only the time between fixes: on the phone's clock, as they were taken)
   seen = c.seen;
   if (d.kind === 'ride') named = { key: d.cand.key, at: Date.now() };
   if (offer && d.kind === 'ride' && d.cand.key === offer.key) { offer.match = d.match; offer.heldAt = Date.now(); }
@@ -279,7 +269,7 @@ async function propose(trip: KanteTrip, tripAt: number, m: RideMatch) {
   const key = tripKey(trip), req = journey.req, dest = journey.dest!;
   planning = true;
   let opts: JourneyOptions | null = null;
-  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, (Date.now() + clock.offset) / 1000); } catch (e) { opts = null; }
+  try { opts = await KanteJourney.onboard(trip, tripAt, m.lastSeq, m.nextSeq, dest, nowMs() / 1000); } catch (e) { opts = null; }
   planning = false;
   if (req !== journey.req || dest !== journey.dest || !following()) return;
   if (!opts || !sensible(opts.best, m, key)) { failed.set(key, Date.now() + 120000); return; }
@@ -383,7 +373,7 @@ async function accept() {
     let at = o.tripAt;
     const fresh = await KANTE.trip(trip.tripId, trip.serviceDate).catch(() => null);
     if (fresh) { trip = fresh; at = Date.now(); tripCache.set(o.key, { trip, at }); }
-    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, (Date.now() + clock.offset) / 1000); }
+    try { opts = await KanteJourney.onboard(trip, at, o.match.lastSeq, o.match.nextSeq, o.dest, nowMs() / 1000); }
     catch (e) { down = true; }
   } finally { accepting = false; }
   if (o.req !== journey.req || o.dest !== journey.dest || !following()) return;

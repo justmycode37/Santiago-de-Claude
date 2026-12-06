@@ -1,11 +1,12 @@
 // Swiss time (src/swiss-time.ts) and the page's clock (src/clock.ts): times shown and taken in Swiss time whatever the
-// zone this runs in, the simulated clock (?clock=, developer mode) and the correction from the engine's Date header.
+// zone this runs in, the simulated clock (?clock=, developer mode) and the engine's time, from its answers' Date
+// headers and `t`.
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_clock.mts
 //   TZ=America/New_York node tools/test_clock.mts      (the same results in any zone)
 import { fromSwiss, nextDay, swissDate, swissDayLabel, swissHm, swissParts, swissWallDate } from '../src/swiss-time.ts';
-import { SKEW_MIN_MS, makeClock, parseClock, serverSkew } from '../src/clock.ts';
+import { SKEW_MIN_MS, makeClock, parseClock } from '../src/clock.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -69,7 +70,7 @@ console.log('the simulated clock');
 {
   let real = Date.UTC(2026, 11, 6, 15, 0); // the phone's clock
   const storage = new MemoryStorage();
-  const env = (param: string | null) => ({ now: () => real, storage, param, fromSwiss });
+  const env = (param: string | null) => ({ now: () => real, perf: () => real - 1e12, storage, param, fromSwiss });
   const at = fromSwiss('2026-11-23', '08:00');
   const c = makeClock(env('2026-11-23T08:00'));
   check(c.simulated() && c.nowMs() === at && c.simS() === Math.floor(at / 1000), 'starts at the moment asked for');
@@ -79,8 +80,12 @@ console.log('the simulated clock');
   check(again.simulated() && again.nowMs() === at + 90e3, 'a reload (no ?clock= any more) goes on with it');
   let changes = 0;
   again.onChange(() => changes++);
-  again.noteServerDate(new Date(real + 10 * MIN).toUTCString(), real - 100, real);
+  again.noteDate(new Date(real + 10 * MIN).toUTCString(), real - 1e12);
   check(again.nowMs() === at + 90e3 && changes === 0, 'the engine\'s Date header does not move a simulated clock');
+  check(Math.abs(again.engineNow() * 1000 - (at + 90e3)) < 1, 'nor its time: before any answer for the simulated time, that time');
+  again.noteT((at + 90e3) / 1000 - 0.3, real - 1e12);
+  real += 1000;
+  check(Math.abs(again.engineNow() - ((at + 90e3) / 1000 + 0.7)) < 1e-6 && again.nowMs() === at + 91e3, 'an answer for the simulated time sets the engine\'s, not now');
   again.stop();
   check(!again.simulated() && again.nowMs() === real && again.simS() === undefined && changes === 1, 'stop: back to the real time, once');
   check(!makeClock(env(null)).simulated(), 'and it stays ended for the tab');
@@ -90,35 +95,70 @@ console.log('the simulated clock');
   started.start(NaN);
   check(swissHm(started.nowMs()) === '18:30', 'not a time: it stays as it was');
   check(!makeClock(env('off')).simulated() && !makeClock(env(null)).simulated(), '?clock=off ends it');
-  const nothing = makeClock({ now: () => real, storage: null, param: 'garbage', fromSwiss });
+  const nothing = makeClock({ now: () => real, perf: () => 0, storage: null, param: 'garbage', fromSwiss });
   check(!nothing.simulated() && nothing.nowMs() === real, 'an unreadable ?clock= and no storage: the real clock');
   const throwing = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
-  const blocked = makeClock({ now: () => real, storage: throwing, param: '2026-11-23T08:00', fromSwiss });
+  const blocked = makeClock({ now: () => real, perf: () => 0, storage: throwing, param: '2026-11-23T08:00', fromSwiss });
   check(blocked.simulated() && blocked.nowMs() === at, 'storage that throws (a private window): for this page only');
+}
+
+console.log("the engine's time");
+{
+  let perf = 0;
+  const c = makeClock({ now: () => Date.UTC(2026, 11, 6, 15, 0) + perf, perf: () => perf, storage: null, param: null, fromSwiss });
+  check(c.engineNow() === c.nowMs() / 1000, 'no answer yet: the page\'s now');
+  c.noteT(1000, 500); // the answer for second 1000 came at 0.5 s
+  perf = 1000;
+  const a = c.engineNow();
+  c.noteT(1015, 15900); // a slower answer later: the clock does not step back
+  perf = 15950;
+  const b = c.engineNow();
+  check(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9, `set by the soonest answer, never back (${a.toFixed(2)} → ${b.toFixed(2)})`);
+  let prev = -Infinity, mono = true;
+  for (let k = 0; k < 200; k++) {
+    if (k % 15 === 0) c.noteT(1015 + k, 15500 + k * 1000 + (k % 30 ? 900 : 100));
+    perf = 15500 + k * 1000;
+    const t = c.engineNow(); mono &&= t >= prev; prev = t;
+  }
+  check(mono, 'answers with varying delays: it only goes on');
+  const era = c.era();
+  c.start(Date.UTC(2026, 0, 1));
+  c.noteT(1300, perf, era);
+  check(c.engineNow() * 1000 === c.nowMs(), 'an answer to a request sent before the simulated clock started: not about its time');
+  c.noteT(Date.UTC(2026, 0, 1) / 1000, perf);
+  perf += 2000;
+  check(Math.abs(c.engineNow() - (Date.UTC(2026, 0, 1) / 1000 + 2)) < 1e-6, 'the simulated clock starts the engine\'s time afresh, even back');
 }
 
 console.log('a phone clock that is off');
 {
-  const sent = Date.UTC(2026, 11, 6, 15, 0), got = sent + 400;
-  // the engine's Date header has whole seconds: its time was half a second past it on average
-  check(serverSkew(new Date(sent + 200 - 500).toUTCString().replace(/:\d\d GMT/, ':00 GMT'), sent, got) !== null, 'a Date header is read');
-  check(serverSkew('not a date', sent, got) === null && serverSkew(null, sent, got) === null && serverSkew(new Date(sent).toUTCString(), got, sent) === null,
-    'no header, a bad one, or the answer before the request: nothing');
-  const s = serverSkew(new Date(Math.floor((sent + 200 + 7 * MIN) / 1000) * 1000).toUTCString(), sent, got)!;
-  check(Math.abs(s - 7 * MIN) <= 1000, `seven minutes behind the engine: ${Math.round(s / 1000)} s`);
-  let real = sent;
-  const c = makeClock({ now: () => real, storage: null, param: null, fromSwiss });
+  // the phone's own clock, and the page's monotonic one (it goes on when the phone's clock is set)
+  const engine = Date.UTC(2026, 11, 6, 15, 0);
+  let perf = 1e6, phoneOff = 0;
+  const engineAt = () => engine + perf;
+  const c = makeClock({ now: () => engineAt() + phoneOff, perf: () => perf, storage: null, param: null, fromSwiss });
   let changes = 0;
   c.onChange(() => changes++);
-  c.noteServerDate(new Date(real + 5000).toUTCString(), real - 200, real);
-  check(c.nowMs() === real && changes === 0, `a few seconds (under ${SKEW_MIN_MS / 1000} s): the phone's clock is kept`);
-  c.noteServerDate(new Date(real - 7 * MIN).toUTCString(), real - 200, real);
-  check(Math.abs(c.nowMs() - (real - 7 * MIN)) <= 1000 && changes === 1, 'seven minutes fast: now is the engine\'s');
-  check(Math.abs(c.offset() + 7 * MIN) <= 1000, 'and a time measured on the phone is carried over by as much');
-  c.noteServerDate(new Date(real - 7 * MIN + 2000).toUTCString(), real - 200, real);
-  check(changes === 1, 'the next answer a second or two apart: no wobble');
-  c.noteServerDate(new Date(real).toUTCString(), real - 200, real);
-  check(Math.abs(c.nowMs() - real) <= 1000 && changes === 2, 'the phone set right again: its own clock once more');
+  // an answer worked out at the engine's time and come in 200 ms later, its Date header (whole seconds)
+  const answer = () => { const at = engineAt(); perf += 200; c.noteDate(new Date(at).toUTCString(), perf); };
+  check(c.engineNow() * 1000 === c.nowMs(), 'no answer yet: the phone\'s clock');
+  phoneOff = 5000;
+  answer();
+  check(c.nowMs() === engineAt() + 5000 && changes === 0, `a few seconds (under ${SKEW_MIN_MS / 1000} s): the phone's clock is kept`);
+  check(Math.abs(c.engineNow() * 1000 - engineAt()) <= 1200, 'while the engine\'s time is the engine\'s');
+  phoneOff = 7 * MIN;
+  answer();
+  check(Math.abs(c.nowMs() - engineAt()) <= 1200 && changes === 1, 'seven minutes fast: now is the engine\'s');
+  check(Math.abs(c.offset() + 7 * MIN) <= 1200, 'and a time measured on the phone is carried over by as much');
+  perf += 10000;
+  answer();
+  check(changes === 1, 'the next answer: no wobble');
+  phoneOff = 0;
+  answer();
+  check(Math.abs(c.nowMs() - engineAt()) <= 1200 && changes === 2, 'the phone set right again: its own clock once more');
+  const t = c.engineNow();
+  c.noteDate('not a date', perf); c.noteDate(null, perf); c.noteT(NaN, perf);
+  check(c.engineNow() >= t && changes === 2, 'no header, a bad one, or no time: nothing');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

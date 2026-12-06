@@ -1,5 +1,9 @@
 # Vehicle display benchmark (recorded video, runs on a PC)
 
+> **Archived with the iOS app (6 December 2026).** This is the Swift runner and its results. The recordings
+> (`data/`, `data-holdout/`) and the Python OCR front end moved to [`tools/display-bench/`](../../../../tools/display-bench/README.md),
+> which `run-eval.sh` and `run-baseline.sh` read; the web's port of the matcher is replayed there by `tools/test_arcore.mts`.
+
 Measures how well RightSide tells which bus or tram is in front of the camera, from its destination display,
 using real footage of Bern trams and buses. The decision code under test is the app's own Swift
 (`VehicleTextRules`, `VehicleServiceMatcher`, `DepartureDisplayMatcher`), compiled for Linux; only the camera

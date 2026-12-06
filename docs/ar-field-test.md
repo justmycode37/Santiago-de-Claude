@@ -39,8 +39,6 @@ each vehicle's display band. Note the time and what you saw.
 | Overlay steadiness | boxes while panning slowly, then quickly | do boxes keep their label on a slow pan? A fast jerk should clear labels |
 | Motion permission (iOS Safari) | first open of AR: a prompt; debug line `motion granted` | if `denied` or `unknown`, the gyro shift is off |
 | Gyro shift | debug line says `(gyro shift off)` until the shift has matched boxes better than unshifted ones | pan slowly for a minute: does it turn on? If not, note the phone model (its axes or signs may differ) |
-| Heat, 10 min (iOS app) | diagnostics line `reduced processing`, `thermalState` | when it throttles, and whether labels still appear |
-| Geo AR coverage (iOS app) | status line on opening the camera | "No geographic AR coverage here" or the scan prompt |
 
 ## 2. Hard cases (~20 min)
 
