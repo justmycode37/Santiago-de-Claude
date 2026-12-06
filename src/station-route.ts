@@ -118,7 +118,7 @@ import { fmtDist } from './util.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
 import { stationFrame, type Frame } from './geo.ts';
-import { cumLength, inRing, lineDist, pointAtLength } from './geom2d.ts';
+import { cumLength, inRing, lineDist } from './geom2d.ts';
 export type StationRouteXY = XY | XYL;
 /** The day closures are evaluated for: "YYYY-MM-DD" or a Date. Anything else means today (local). */
 export type StationRouteDate = string | Date;
@@ -2043,8 +2043,18 @@ function snap(model: StationModel, route: StationRoutePath | null | undefined, x
 }
 
 /** The point that many metres along the route (clamped to it). null for a route without points. */
+// (not geom2d's pointAtLength(): at a tie, a lift's two ends at one x, y, this takes the later point, the floor the
+// lift arrives at)
 function pointAt(route: StationRoutePath, m: number): XYL | null {
-  return route.points.length ? pointAtLength(route.points, dists(route), m) as XYL : null;
+  const pts = route.points, D = dists(route);
+  if (!pts.length) return null;
+  if (!(m > 0)) return pts[0].slice() as XYL;
+  if (m >= D[D.length - 1]) return pts[pts.length - 1].slice() as XYL;
+  let lo = 0, hi = D.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (D[mid] <= m) lo = mid; else hi = mid; }
+  const seg = D[hi] - D[lo], t = seg > 0 ? (m - D[lo]) / seg : 0;
+  const p = pts[lo], q = pts[hi];
+  return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), p[2] + t * (q[2] - p[2])];
 }
 
 export const StationRoute = { toLocal, toLngLat, z, route, snap, pointAt, sectorTimes, why, isClosed, notices, resolve, platformKey, levelName, TIME };

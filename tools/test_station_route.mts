@@ -347,6 +347,8 @@ test('lift: one wait per ride, also over several floors', () => {
   eq(r.steps[1].text, 'Take the lift up to the platforms');
   const T = SR.TIME, lift = r.steps[1].seconds;
   near(lift, T.liftWait + 2 * T.liftPerEdge + 9.6 / T.liftSpeed, 1, 'lift seconds');
+  // past the lift (its ends at one x, y): on the floor it arrives at
+  eq(SR.pointAt(r, 10)![2], 0);
 });
 
 test('time model: walking speed, stairs slower up than down', () => {
