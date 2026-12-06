@@ -302,7 +302,7 @@ impl App {
             for n in g.nodes.iter().step_by(64) {
                 walk_bbox.extend(n);
             }
-            let slopes = if slopes_ok { timed("slopes", || Ok(load_slopes(&m, &built, &g))).ok().flatten() } else { None };
+            let slopes = if slopes_ok && slopes_path.exists() { timed("slopes", || Ok(load_slopes(&m, &built, &g))).ok().flatten() } else { None };
             match slopes {
                 Some(s) => g.slopes = s,
                 None if !slopes_path.exists() => eprintln!("  no slopes.bin: walks timed as if flat (scripts/fetch-data.sh --elevation, then `kante build`)"),
