@@ -54,7 +54,8 @@ export async function livePoll() {
   refineWalks(id, true); // a walk routed again that had no answer is asked again
 }
 const liveSig = () => journey.conn!.parts.filter(isRide)
-  .map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay.id, s.to.quay.id].join()).join(';');
+  .map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay.id, s.to.quay.id,
+    s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';');
 // New live times are in: time the trip again; a changed platform also moves the boarding point and its walk
 export const platSig = () => journey.conn!.parts.filter(isRide).map((s) => [platformOf(s.from), platformOf(s.to)].join()).join(';');
 function liveUpdated(before: string) {

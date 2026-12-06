@@ -747,6 +747,7 @@
     .kj .tag { display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 6px; border-radius: 4px; background: var(--tonal); color: var(--ink-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
     .kj .tag.strong { background: var(--ink); color: var(--surface); font-weight: 700; }
     .kj .tag.ok { background: var(--ok-bg); color: var(--ok); }
+    .kj .tag.warn { background: var(--warn-bg); color: var(--warn); }
     .kj .tag.lvl { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); }
     .kj .skeleton { height: 64px; margin: 8px; border-radius: 12px; background: linear-gradient(90deg, var(--tonal) 30%, var(--tonal-2) 50%, var(--tonal) 70%) 0 0 / 300% 100%; animation: kshimmer 1.4s linear infinite; }
     @keyframes kshimmer { to { background-position: -150% 0; } }
@@ -800,6 +801,11 @@
     .kj .jrow .jrow-act { flex: none; flex-wrap: nowrap; }
     /* "1 change · 8 min": the minutes drop to a second line, out of sight, when the row is too narrow for both */
     .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: 20px; min-width: 0; margin-left: auto; overflow: hidden; }
+    .kj .jrow-chg.tight { color: var(--warn); font-weight: 700; } /* the tightest change: little or no time to spare */
+    .kj .jrow-chg.missed { color: var(--alarm); font-weight: 700; }
+    .kj .jrow-alert { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; font-size: 14px; color: var(--warn); }
+    .kj .jrow-alert.severe { color: var(--alarm); }
+    .kj .jrow-alert .icon { flex: none; }
     /* the rides to scale between the two times */
     .kj .tbar { position: relative; height: 20px; }
     .kj .tbar-base { position: absolute; left: 4px; right: 4px; top: 8px; height: 4px; background: radial-gradient(circle, var(--dot) 1.6px, transparent 1.8px) 0 0 / 7px 4px repeat-x; }
@@ -946,6 +952,7 @@
     .kj .tl-row.mid { min-height: 30px; font-size: 14px; }
     .kj .tl-row.mid > * { padding-top: 5px; padding-bottom: 5px; }
     .kj .tl-row.mid .tl-stopdot { top: 12px; }
+    .kj .tl-note { padding-left: 12px; font-size: 12px; color: var(--ink-2); white-space: nowrap; } /* a stop on request */
     /* walking: grey dots */
     .kj .tl-rail.walk::before { content: ""; position: absolute; left: 3.5px; top: 0; bottom: 0; width: 9px; background: radial-gradient(circle, var(--dot) 4px, transparent 4.5px) 0 4px / 9px 18px repeat-y; }
     .kj .tl-rail.walk .icon { position: absolute; left: -3px; top: 5px; width: 22px; height: 22px; padding: 2px; border-radius: 50%; background: var(--surface); color: var(--ink); }
@@ -962,6 +969,12 @@
     .kj .spare small { font-size: 12px; font-weight: 400; }
     .kj .quiet-line { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 14px; color: var(--ink-2); }
     .kj .quiet-line b { color: var(--ink); }
+    .kj .quiet-line.warn { color: var(--warn); }
+    .kj .quiet-line .icon { flex: none; }
+    /* the engine's alerts that belong to no step, at the top of the journey */
+    .kj .notice { display: flex; gap: 8px; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; font-size: 14px; background: var(--warn-bg); color: var(--warn); }
+    .kj .notice.severe { background: var(--alarm-bg); color: var(--alarm); font-weight: 700; }
+    .kj .notice .icon { flex: none; margin-top: 1px; }
     /* the ways to see a walk step: "3D view" (the station in 3D, station-view.js), and others that join the row */
     .kj .step-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
     .kj .step-views:empty { display: none; }
