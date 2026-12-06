@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the engine from origin/main and switch to it, if it has changed.
 #
-#   deploy/deploy.sh           what the timer runs: does nothing unless main moved and kante/engine changed
+#   deploy/deploy.sh           what the timer runs: does nothing unless main moved and kante/engine or kante/proto changed
 #   deploy/deploy.sh --force   build and switch even if nothing changed
 #
 # Each release has its own folder with the binary and the data caches that binary built, so a bad
@@ -61,14 +61,25 @@ meta() { "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --meta 2>/de
 meta_field() { sed -n "s/^$1=//p"; }
 
 healthy() { # the engine answers, has a timetable that is valid today, and a search index
-  local i m trips valid_to results
+  local i m trips valid_to results legacy=0
+  # a release from before the protobuf API (one gone back to) has no `kante probe`: asked by its JSON API instead
+  [[ $("$ROOT/current/kante" 2>&1) == *'kante probe'* ]] || legacy=1
   for i in $(seq 1 90); do
-    m=$(meta || true)
-    trips=$(meta_field trips <<<"$m")
-    valid_to=$(meta_field valid_to <<<"$m")
-    if (( ${trips:-0} > 0 )) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
-      results=$("$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search Bern 2>/dev/null | meta_field results || true)
-      (( ${results:-0} > 0 )) && return 0
+    if (( legacy )); then
+      if curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null \
+          | python3 -c 'import datetime,json,sys; m=json.load(sys.stdin); sys.exit(0 if m["counts"]["trips"] > 0 and m["validTo"] >= datetime.date.today().isoformat() else 1)' 2>/dev/null \
+        && curl -fsS -m 10 "http://127.0.0.1:$PORT/api/search?q=Bern" 2>/dev/null \
+          | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["results"] else 1)' 2>/dev/null; then
+        return 0
+      fi
+    else
+      m=$(meta || true)
+      trips=$(meta_field trips <<<"$m")
+      valid_to=$(meta_field valid_to <<<"$m")
+      if (( ${trips:-0} > 0 )) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
+        results=$("$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search Bern 2>/dev/null | meta_field results || true)
+        (( ${results:-0} > 0 )) && return 0
+      fi
     fi
     # it keeps dying at start: no point in waiting
     if (( $(systemctl --user show kante-engine.service -p NRestarts --value) > 2 )); then return 1; fi
@@ -171,10 +182,11 @@ main() {
 
   git checkout --quiet --force --detach "$new"
   sync_units
-  tree=$(git rev-parse "$new:kante/engine")
+  # the engine and the API schema it is built from (kante/proto)
+  tree=$(git rev-parse "$new:kante/engine")-$(git rev-parse -q --verify "$new:kante/proto" || true)
   cur=$(cat "$ROOT/state/tree" 2>/dev/null || true)
   if (( ! force )) && [[ $tree == "$cur" ]]; then
-    log "${new:0:7}: kante/engine is unchanged, nothing to build"
+    log "${new:0:7}: kante/engine and kante/proto are unchanged, nothing to build"
     echo "$new" > "$ROOT/state/seen"
     exit 0
   fi

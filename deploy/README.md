@@ -41,7 +41,7 @@ next night) and builds a release with it; until then walks are timed as if flat.
 
 ## What a deploy does
 
-`deploy.sh` fetches `main`. If `kante/engine` has not changed it does nothing. Otherwise it:
+`deploy.sh` fetches `main`. If neither `kante/engine` nor `kante/proto` has changed it does nothing. Otherwise it:
 
 1. builds the engine (told its commit, which `/api/meta` then names),
 2. builds the data caches with the new engine, in a new folder under `~/kante-host/releases/` (the building
