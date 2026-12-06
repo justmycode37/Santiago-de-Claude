@@ -446,6 +446,39 @@ impl App {
         })
     }
 
+    /// An engine with this timetable and nothing else (no walking network, search index, links, doors or shapes),
+    /// for tests of the HTTP API.
+    #[cfg(test)]
+    pub fn bare(tt: Timetable) -> App {
+        let tt = Arc::new(tt);
+        App {
+            router: Router::new(tt.clone()),
+            walk: None,
+            links: None,
+            fp_normal: Footpaths::default(),
+            fp_step_free: Footpaths::default(),
+            fp_few: Footpaths::default(),
+            search: None,
+            stop_grid: PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0),
+            station_ids: tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
+            stop_ids: tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect(),
+            sloid_stops: FxHashMap::default(),
+            station_norm: tt.stations.iter().map(|s| text::normalize(&s.name)).collect(),
+            live: RwLock::new(LiveState { view: None, meta: Default::default() }),
+            feeds: Default::default(),
+            live_tx: tokio::sync::watch::channel(0).0,
+            shutdown: tokio::sync::watch::channel(false).0,
+            heavy: Arc::new(tokio::sync::Semaphore::new(4)),
+            streams: Default::default(),
+            profiles: Default::default(),
+            walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
+            data_dir: PathBuf::new(),
+            doors: None,
+            shapes: None,
+            tt,
+        }
+    }
+
     /// The quays a `quay=` parameter names: an engine quay id, or an ATLAS SLOID (all the
     /// engine's quays on that boarding point). Empty when unknown.
     pub fn quays_of(&self, id: &str) -> Vec<StopIdx> {

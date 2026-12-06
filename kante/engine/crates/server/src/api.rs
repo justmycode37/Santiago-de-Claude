@@ -2,6 +2,7 @@
 
 use crate::json;
 use crate::liveapi;
+use crate::moment::Moment;
 use crate::state::App;
 use axum::extract::{Query as Q, State};
 use axum::http::{header, StatusCode};
@@ -31,19 +32,6 @@ fn bad(msg: impl Into<String>) -> ApiError {
 /// A latitude the grid and the metric approximations can work with.
 fn valid_lat(lat: f64) -> bool {
     lat.is_finite() && (-85.0..=85.0).contains(&lat)
-}
-
-/// A moment asked about must be within about a year of now: further out there is
-/// no timetable, and the date arithmetic must not overflow.
-fn check_t(t: i64) -> Result<i64, ApiError> {
-    if (t - now_unix()).abs() > 400 * 86_400 {
-        return Err(bad("time out of range"));
-    }
-    Ok(t)
-}
-
-fn now_unix() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
 pub fn routes(app: Arc<App>) -> Router {
@@ -189,7 +177,7 @@ fn parse_bbox(s: &str) -> Result<BBox, ApiError> {
 #[derive(Deserialize)]
 struct BboxParams {
     bbox: String,
-    t: Option<i64>,
+    t: Option<Moment>,
 }
 
 // ------------------------------------------------------------------ departures / trip
@@ -198,7 +186,7 @@ struct BboxParams {
 struct DepParams {
     station: Option<String>,
     quay: Option<String>,
-    time: Option<i64>,
+    time: Option<Moment>,
     limit: Option<usize>,
 }
 
@@ -214,7 +202,7 @@ async fn departures(State(app): S, Q(p): Q<DepParams>) -> Result<Json<json::Depa
     } else {
         return Err(bad("station or quay is required"));
     };
-    let (date, secs) = time::from_unix(p.time.unwrap_or_else(now_unix));
+    let (date, secs) = p.time.unwrap_or_else(Moment::now).service_time();
     let live_arc = app.live_view();
     let live = live_arc.as_deref();
     let limit = p.limit.unwrap_or(40).clamp(1, 200);
@@ -270,12 +258,12 @@ struct TripParams {
 
 #[derive(Deserialize)]
 struct TripTime {
-    t: Option<i64>,
+    t: Option<Moment>,
 }
 
 async fn trip(State(app): S, Q(p): Q<TripParams>, Q(at): Q<TripTime>) -> Result<Json<json::TripResponse>, ApiError> {
     let tt = &app.tt;
-    let now = check_t(at.t.unwrap_or_else(now_unix))?;
+    let now = at.t.unwrap_or_else(Moment::now).unix();
     let live_arc = app.live_view();
     let date = time::parse_date(&p.date).ok_or_else(|| bad("date must be YYYY-MM-DD"))?;
     if p.id.starts_with("extra:") {
@@ -368,7 +356,7 @@ async fn vehicles(State(app): S, Q(p): Q<BboxParams>) -> Result<Json<json::Vehic
     if bbox.min.dist_m(&bbox.max) > 120_000.0 {
         return Err(bad("bbox too large"));
     }
-    let t = check_t(p.t.unwrap_or_else(now_unix))?;
+    let t = p.t.unwrap_or_else(Moment::now).unix();
     let a = app.clone();
     let body = liveapi::run_heavy(&app.heavy, move || liveapi::vehicles(&a, &bbox, t)).await.ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))?;
     Ok(Json(body))
@@ -394,7 +382,7 @@ struct DueParams {
     lat: Option<f64>,
     lon: Option<f64>,
     radius: Option<f32>,
-    t: Option<i64>,
+    t: Option<Moment>,
     before: Option<i64>,
     after: Option<i64>,
     limit: Option<usize>,
@@ -431,7 +419,7 @@ async fn due(State(app): S, Q(p): Q<DueParams>) -> Result<Json<json::DueResponse
     };
     let q = liveapi::DueQuery {
         stops,
-        t: check_t(p.t.unwrap_or_else(now_unix))?,
+        t: p.t.unwrap_or_else(Moment::now).unix(),
         before: p.before.unwrap_or(120).clamp(0, 3600),
         after: p.after.unwrap_or(900).clamp(0, 7200),
         limit: p.limit.unwrap_or(30).clamp(1, 200),
@@ -447,7 +435,7 @@ async fn due(State(app): S, Q(p): Q<DueParams>) -> Result<Json<json::DueResponse
 struct IdentifyParams {
     lat: f64,
     lon: f64,
-    t: Option<i64>,
+    t: Option<Moment>,
     #[serde(default)]
     line: String,
     #[serde(default)]
@@ -476,7 +464,7 @@ async fn identify(State(app): S, Q(p): Q<IdentifyParams>) -> Result<Json<json::I
     };
     let q = crate::identify::IdentifyQuery {
         pos: LatLon::from_deg(p.lat, p.lon),
-        t: check_t(p.t.unwrap_or_else(now_unix))?,
+        t: p.t.unwrap_or_else(Moment::now).unix(),
         line: p.line,
         headsign: p.headsign,
         bearing: p.bearing.filter(|b| b.is_finite()).map(|b| b.rem_euclid(360.0)),
@@ -491,9 +479,9 @@ async fn identify(State(app): S, Q(p): Q<IdentifyParams>) -> Result<Json<json::I
 #[derive(Deserialize)]
 struct MatchParams {
     from: String,
-    dep: i64,
+    dep: Moment,
     to: Option<String>,
-    arr: Option<i64>,
+    arr: Option<Moment>,
     #[serde(default)]
     line: String,
     #[serde(default)]
@@ -506,8 +494,7 @@ async fn match_trip(State(app): S, Q(p): Q<MatchParams>) -> Result<Json<json::Ma
         Some(t) => Some(liveapi::station_of(&app, t).ok_or_else(|| bad("unknown station"))?),
         None => None,
     };
-    let dep = check_t(p.dep)?;
-    let arr = p.arr.map(check_t).transpose()?;
+    let (dep, arr) = (p.dep.unix(), p.arr.map(Moment::unix));
     Ok(Json(liveapi::match_trip(&app, &liveapi::MatchQuery { from, dep, to, arr, line: &p.line, number: &p.number })))
 }
 
@@ -547,4 +534,123 @@ async fn reach(State(app): S, Json(req): Json<ReachRequest>) -> Result<Json<serd
 async fn walk(State(app): S, Json(req): Json<json::WalkRequest>) -> Result<Json<json::WalkLeg>, ApiError> {
     let res = tokio::task::spawn_blocking(move || app.walk_direct(&req)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     res.map(Json).map_err(bad)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::moment::now_unix;
+    use kante_core::time::Date;
+
+    /// An engine whose timetable has one station (`st`, with the quay `q`) and nothing calling there.
+    fn app() -> Router {
+        let today: Date = time::from_unix(now_unix()).0;
+        let pos = LatLon::from_deg(46.949, 7.439);
+        let tt = Timetable {
+            start_date: today - 1,
+            n_days: 3,
+            service_words: 1,
+            strings: vec![String::new()],
+            stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
+            stops: vec![Stop {
+                gtfs_id: "q".into(),
+                sloid: String::new(),
+                station: 0,
+                pos,
+                label: String::new(),
+                sectors: String::new(),
+                precision: Precision::Edge,
+                compass: -1,
+                access: QuayAccess::Unknown,
+                modes: 0,
+            }],
+            stop_pattern_off: vec![0, 0],
+            ..Timetable::default()
+        };
+        routes(Arc::new(App::bare(tt)))
+    }
+
+    /// The status of the answer and its body.
+    async fn send(req: axum::http::Request<axum::body::Body>) -> (StatusCode, String) {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let res = app().oneshot(req).await.unwrap();
+        let status = res.status();
+        (status, String::from_utf8(res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap())
+    }
+
+    async fn get(uri: &str) -> (StatusCode, String) {
+        send(axum::http::Request::get(uri).body(axum::body::Body::empty()).unwrap()).await
+    }
+
+    async fn post(uri: &str, body: &serde_json::Value) -> (StatusCode, String) {
+        send(axum::http::Request::post(uri).header("content-type", "application/json").body(body.to_string().into()).unwrap()).await
+    }
+
+    /// Refused as a client's mistake, because of the time.
+    fn refused_for_time((status, body): (StatusCode, String)) -> bool {
+        status.is_client_error() && body.contains("time out of range")
+    }
+
+    /// A time no request may ask about: far past the timetable, far before it, and the ends of i64. (Departures
+    /// asked for the first of these panicked in `time::from_unix`.)
+    fn far_times() -> [i64; 5] {
+        [99_999_999_999_999, now_unix() + 500 * 86_400, -99_999_999_999_999, i64::MAX, i64::MIN]
+    }
+
+    #[tokio::test]
+    async fn departures_at_a_time_out_of_range_are_refused() {
+        assert_eq!(get("/api/departures?station=st").await.0, StatusCode::OK);
+        assert_eq!(get(&format!("/api/departures?station=st&time={}", now_unix())).await.0, StatusCode::OK);
+        for t in far_times() {
+            for uri in [format!("/api/departures?station=st&time={t}"), format!("/api/departures?quay=q&time={t}")] {
+                let got = get(&uri).await;
+                assert_eq!(got.0, StatusCode::BAD_REQUEST, "{uri}");
+                assert!(refused_for_time(got), "{uri}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn no_endpoint_takes_a_time_out_of_range() {
+        let now = now_unix();
+        let from = serde_json::json!({ "lat": 46.949, "lon": 7.439 });
+        let to = serde_json::json!({ "lat": 46.95, "lon": 7.44 });
+        for t in far_times() {
+            for uri in [
+                format!("/api/trip?id=x&date=2026-01-01&t={t}"),
+                format!("/api/vehicles?bbox=7.43,46.94,7.44,46.95&t={t}"),
+                format!("/api/due?station=st:st&t={t}"),
+                format!("/api/identify?lat=46.949&lon=7.439&t={t}"),
+                format!("/api/match?from=st:st&dep={t}"),
+                format!("/api/match?from=st:st&dep={now}&arr={t}"),
+            ] {
+                assert!(refused_for_time(get(&uri).await), "{uri}");
+            }
+            for (uri, body) in [
+                ("/api/plan", serde_json::json!({ "from": from, "to": to, "time": t })),
+                ("/api/plan", serde_json::json!({ "from": from, "to": to, "time": t, "arriveBy": true })),
+                ("/api/plan", serde_json::json!({ "from": from, "to": to, "page": format!("l:{t}") })),
+                ("/api/plan", serde_json::json!({ "from": from, "to": to, "page": format!("e:{t}") })),
+                ("/api/walk", serde_json::json!({ "from": from, "to": to, "time": t })),
+            ] {
+                assert!(refused_for_time(post(uri, &body).await), "{uri} {body}");
+            }
+        }
+        // the same requests at a time within range are answered (or refused for something else)
+        for uri in [
+            format!("/api/vehicles?bbox=7.43,46.94,7.44,46.95&t={now}"),
+            format!("/api/due?station=st:st&t={now}"),
+            format!("/api/identify?lat=46.949&lon=7.439&t={now}"),
+            format!("/api/match?from=st:st&dep={now}&arr={}", now + 3600),
+        ] {
+            assert_eq!(get(&uri).await.0, StatusCode::OK, "{uri}");
+        }
+        assert!(!refused_for_time(get(&format!("/api/trip?id=x&date=2026-01-01&t={now}")).await));
+        for page in [format!("l:{now}"), format!("e:{now}")] {
+            assert!(!refused_for_time(post("/api/plan", &serde_json::json!({ "from": from, "to": to, "page": page })).await));
+        }
+        assert!(!refused_for_time(post("/api/plan", &serde_json::json!({ "from": from, "to": to, "time": now })).await));
+        assert!(!refused_for_time(post("/api/walk", &serde_json::json!({ "from": from, "to": to, "time": now })).await));
+    }
 }

@@ -157,7 +157,7 @@ pub struct PlanRequest {
     pub from: Option<PlaceRef>,
     pub to: PlaceRef,
     #[serde(default)]
-    pub time: Option<i64>,
+    pub time: Option<crate::moment::Moment>,
     #[serde(default)]
     pub arrive_by: bool,
     #[serde(default)]
@@ -182,7 +182,7 @@ pub struct WalkRequest {
     /// When the walk sets out (Unix seconds): ways closed then (opening hours) are avoided. Without it every way is
     /// open, and the walk is timed from now.
     #[serde(default)]
-    pub time: Option<i64>,
+    pub time: Option<crate::moment::Moment>,
 }
 
 #[derive(Serialize)]
