@@ -168,7 +168,9 @@ export function restored(found: boolean) {
   wanted = null;
   if (!want) return;
   if (found) {
-    if (want.follow) startFollowing();
+    // (only what Back has not closed meanwhile)
+    if (want.follow && followLayer.isOpen()) startFollowing();
+    else if (!tripLayer.isOpen() && !followLayer.isOpen()) showOptions();
     return;
   }
   tripLayer.closed();

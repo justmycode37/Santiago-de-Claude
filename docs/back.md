@@ -65,7 +65,7 @@ The old deep links work as before: `#settings`, `#event/<id>`, `#s=`/`#r=`/`#jou
 - the event page (once the Events add-on is on)
 - the trip, planned again
 - the open or followed journey, found among the new journeys by its rides, the same way a shared link finds its journey
-- a place card in its list
+- a place card in its list, on Forward (a reload brings back neither: the list's results are not kept)
 
 When the journey isn't offered any more, the trip's list opens with a note. A trip planned from *Your location* waits up to 5 s for a fix.
 

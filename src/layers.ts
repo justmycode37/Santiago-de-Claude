@@ -265,8 +265,12 @@ function handle(kind: string): Layer {
 /** A popup on the map (maplibre's) as a layer: open while it is, closed by Back. */
 export function popupLayer(popup: { on(type: 'open' | 'close', fn: () => void): unknown; remove(): unknown }, kind: string): Layer {
   const L = LAYERS.kind(kind, { close: () => { popup.remove(); } });
-  popup.on('open', () => L.open());
-  popup.on('close', () => L.closed());
+  // gone by itself under another layer (a vehicle leaving the map under Settings): that one stays open, and this one's
+  // entry goes once it is on top again
+  let gone = false;
+  popup.on('open', () => { gone = false; L.open(); });
+  popup.on('close', () => { if (LAYERS.top() === kind || !L.isOpen()) L.closed(); else gone = true; });
+  LAYERS.onChange(() => { if (gone && LAYERS.top() === kind) { gone = false; L.closed(); } });
   return L;
 }
 

@@ -142,11 +142,13 @@ const placesLayer = LAYERS.kind('places', { close: () => { clearPlacePins(); if 
 const placeLayer = LAYERS.kind('place', {
   within: ['places'],
   close: () => renderList(true),
-  // (Forward: the card again, while its list is the one on show)
+  // (Forward: the card again, while its list is the one on show: the same place at the same row)
   reopen: (p) => {
-    const r = listState && typeof p.d === 'number' ? listState.list.places[p.d] : null;
-    if (r) showPlace(r, true);
-    return !!r;
+    const [i, title, lng, lat] = Array.isArray(p.d) ? p.d : [];
+    const r = listState && typeof i === 'number' ? listState.list.places[i] : null;
+    if (!r || r.title !== title || r.lngLat[0] !== lng || r.lngLat[1] !== lat) return false;
+    showPlace(r, true);
+    return true;
   },
 });
 closeBtn.addEventListener('click', () => placesLayer.close());
@@ -376,7 +378,7 @@ function reveal(ll: LngLat) {
 export async function showPlace(r: SearchResult, fromList = false) {
   openPanel(fromList ? undefined : r.title);
   if (!fromList) { listState = null; placeLayer.closed(); pinEls = drawPlacePins([r], r.title, 'to', () => {}); }
-  else if (listState) placeLayer.open({ d: listState.list.places.indexOf(r) });
+  else if (listState) placeLayer.open({ d: [listState.list.places.indexOf(r), r.title, r.lngLat[0], r.lngLat[1]] });
   current = r;
   rememberPlace(r); // in Recent and Frequent (search-history-ui.ts)
   const id = ++req;
