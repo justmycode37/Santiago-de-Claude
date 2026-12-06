@@ -27,8 +27,9 @@ const compass = new CompassFilter();
  *  the phone's course from 1 m/s. It stays until a newer one, or until a fix says you stand (under 0.5 m/s). */
 const COURSE: CourseNeed = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 };
 let course: Course | null = null;
-/** When a fix last said you stand: the direction is measured from there on, not from before the stop. */
-let stoodAt = -Infinity;
+/** The fix the next direction is measured from (when taken, ms): the one the last direction was found at, or where a fix
+ *  said you stand (not from before the stop, nor across the last turn). */
+let fromAt = -Infinity;
 let source = ''; // the event type the compass readings come from
 let lng = 7.44; // where you are, for the declination (Bern until the first fix)
 let where: (() => LngLat | null) | null = null; // where the dot is
@@ -118,8 +119,11 @@ function noteFix(fix: Fix, recent: readonly Fix[]) {
   lng = fix.ll[0];
   if (course && fix.t < course.at) return;
   const before = course;
-  if (fix.speed != null && Number.isFinite(fix.speed) && fix.speed < 0.5) { course = null; stoodAt = fix.t; } // standing
-  else course = courseOf(recent.filter((f) => f.t >= stoodAt), COURSE) || course;
+  if (fix.speed != null && Number.isFinite(fix.speed) && fix.speed < 0.5) { course = null; fromAt = fix.t; } // standing
+  else {
+    const k = courseOf(recent.filter((f) => f.t >= fromAt), COURSE);
+    if (k) { course = k; fromAt = fix.t; }
+  }
   if (course !== before) redraw();
 }
 

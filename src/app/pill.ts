@@ -226,7 +226,7 @@ export function checkRide() {
     forDest = journey.dest;
     dismissed.clear(); failed.clear(); seen = null; named = null;
     const log = recentFixList();
-    fixesFrom = log.length ? log[log.length - 1].t : 0; // (from the newest fix on)
+    fixesFrom = Math.max(log.length ? log[log.length - 1].t : 0, lastFixAt + 1); // (from the newest fix on, a new one)
     Object.assign(near, { cands: [], next: 0, idle: 0, hit: false, crowded: false, req: -1 });
   }
   // (the fixes as the phone gave them, every one since the last look: which vehicle you are on goes by them, not by
