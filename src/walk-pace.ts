@@ -124,10 +124,21 @@ const PACE_KEY = jsonKey<PaceData>('walk-pace', {
   empty: (data) => !data.walks.length && !data.notice,
 });
 const data = PACE_KEY.get();
-const save = () => { PACE_KEY.set(data); }; // (blocked: not saved, still applied for this visit)
+/** What is kept, as this tab last read or wrote it: kept differently now, another tab changed it. */
+let seen = JSON.stringify(data);
+const save = () => { if (PACE_KEY.set(data)) seen = JSON.stringify(data); }; // (blocked: not saved, still applied for this visit)
+/** Takes over what another tab changed since (without writing, so what it deleted is not written back from here). */
+function takeOver() {
+  const now = PACE_KEY.get(), kept = JSON.stringify(now);
+  if (kept === seen) return false;
+  Object.assign(data, now);
+  seen = kept;
+  return true;
+}
 const on = () => SETTINGS.prefs().autoSpeed;
 const today = () => Math.floor(Date.now() / 864e5);
 function keep(w: Stretch) {
+  takeOver(); // onto what is kept now (another tab may have deleted it, its storage event still to come)
   data.dev = false; // a real stretch: the usual rules apply again
   data.walks.push({ d: today(), s: Math.round(w.s), m: Math.round(w.m) });
   data.walks = data.walks.filter((x) => x.d > today() - KEEP_DAYS).slice(-KEEP);
@@ -172,10 +183,14 @@ function showNotice() {
   document.body.style.setProperty('--pace-note-h', note.offsetHeight + 'px'); // other messages show below it
   document.body.classList.add('pace-note-on');
 }
-function closeNotice() {
+function hideNotice() {
   note.hidden = true;
   document.body.classList.remove('pace-note-on');
+}
+function closeNotice() {
+  hideNotice();
   if (!data.notice) return;
+  takeOver(); // (another tab may have deleted the walks, its storage event still to come: not written back)
   data.notice = null;
   save();
 }
@@ -208,17 +223,27 @@ const live = makeTracker((w) => {
 function forget() {
   data.walks = [];
   data.dev = false;
+  data.notice = null;
   live.drop();
-  closeNotice();
+  hideNotice();
   save();
 }
 SETTINGS.onChange((patch, by, before) => {
   if (patch.devOptions === false && drawOpen) closeDraw();
-  if (!by && before) { // (by 'tab': the other tab did this already, to what both keep)
+  if (!by && before) {
     if (before.autoSpeed && !on()) forget(); // switched off: delete what was measured
     else if (SETTINGS.prefs().walkKmh !== before.walkKmh) forget(); // you set the speed yourself: measure afresh from here
+  } else if (by === 'tab' && before && ((before.autoSpeed && !on()) || SETTINGS.prefs().walkKmh !== before.walkKmh)) {
+    live.drop(); // the other tab did what follows from it (what it keeps now comes below); a stretch under way here goes
   }
   renderDev();
+});
+// Another tab deleted or changed what was measured (switched off, a speed set by hand there): this one takes it over,
+// without writing, so what was deleted there is not written back from here
+PACE_KEY.onChange((elsewhere) => {
+  if (!elsewhere || !takeOver()) return;
+  if (!data.walks.length) live.drop();
+  if (!data.notice) hideNotice();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) live.stop(); });
 window.addEventListener('pagehide', () => live.stop());

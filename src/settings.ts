@@ -158,6 +158,7 @@ const endDrag = () => {
 slider.addEventListener('pointerup', endDrag);
 slider.addEventListener('pointercancel', endDrag);
 slider.addEventListener('keydown', (e) => {
+  pull();
   const i = nearestPreset(state.walkKmh);
   const to = ({ ArrowRight: i + 1, ArrowUp: i + 1, PageUp: i + 1, ArrowLeft: i - 1, ArrowDown: i - 1, PageDown: i - 1, Home: 0, End: LAST } as Record<string, number | undefined>)[e.key];
   if (to === undefined) return;
@@ -292,6 +293,9 @@ function themeChanged() {
   themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
   darkSwitch.checked = document.documentElement.dataset.theme === 'dark';
 }
+// A change worked out from the settings (a list, a step) takes over first what another tab changed, if that tab's
+// storage event has not come yet: otherwise a list switched here would switch back what was switched there. (What
+// was clicked is read before: taking over draws the switches again.)
 page.addEventListener('change', (e) => {
   const t = e.target as HTMLInputElement;
   if (t === darkSwitch) { setTheme(t.checked ? 'dark' : 'light', true); themeChanged(); }
@@ -304,13 +308,18 @@ page.addEventListener('change', (e) => {
     update({ avoidHills: choice === 'avoid', ignoreHills: choice === 'ignore', flatterChanges: choice === 'changes' });
   } else if (t.dataset.setting) update({ [t.dataset.setting]: t.checked });
   else if (t.dataset.layer) {
+    const on = t.checked;
+    pull();
     const hidden = state.mapHidden.filter((k) => k !== t.dataset.layer);
-    if (!t.checked) hidden.push(t.dataset.layer as MapGroupKey);
+    if (!on) hidden.push(t.dataset.layer as MapGroupKey);
     update({ mapHidden: LAYER_KEYS.filter((k) => hidden.includes(k)) });
   }
   else if (t.dataset.mode) {
+    const on = t.checked;
+    pull();
     const cur = new Set(state.modes || MODES);
-    t.checked ? cur.add(t.dataset.mode as TransportMode) : cur.delete(t.dataset.mode as TransportMode);
+    on ? cur.add(t.dataset.mode as TransportMode) : cur.delete(t.dataset.mode as TransportMode);
+    if (!cur.size) return render(); // the other tab switched off the others: this one stays, the last
     update({ modes: cur.size === MODES.length || !cur.size ? null : MODES.filter((m) => cur.has(m)) });
   }
 });
@@ -318,13 +327,15 @@ page.addEventListener('click', (e) => {
   const step = (e.target as HTMLElement).closest<HTMLElement>('[data-stepper]');
   if (step) {
     const k = step.dataset.stepper as StepperKey, r = STEPPERS[k];
+    pull();
     return update({ [k]: Math.min(r.max, Math.max(r.min, state[k] + r.step * +step.dataset.dir!)) });
   }
   if ((e.target as HTMLElement).closest('#setMapAll')) {
     // all or none of the groups shown (those of the add-ons that are on); the others stay as they are
     const available = new Set(SLOTS.list('map.overlays').flatMap((o) => o.groups));
     available.delete('events');
-    const anyHidden = state.mapHidden.some((k) => available.has(k));
+    const anyHidden = state.mapHidden.some((k) => available.has(k)); // (what the button said: Show all)
+    pull();
     const others = state.mapHidden.filter((k) => !available.has(k));
     return update({ mapHidden: LAYER_KEYS.filter((k) => others.includes(k) || (!anyHidden && available.has(k))) });
   }
