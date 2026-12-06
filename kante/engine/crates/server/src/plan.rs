@@ -3,6 +3,7 @@
 
 use crate::alternatives::Leeway;
 use crate::json::{self, Leg as JLeg};
+use crate::moment::Moment;
 use crate::state::{level_f, lonlat, App, Endpoint, Reach};
 use kante_link::ends::{self, End};
 use kante_core::time::{self, Date, Secs};
@@ -749,9 +750,9 @@ impl App {
 
     /// Does anything call at one of these stops from the day before `around` to two days after it (the days a
     /// search for a journey around then can reach)?
-    fn served(&self, stops: &[(StopIdx, Secs)], around: i64) -> bool {
+    fn served(&self, stops: &[(StopIdx, Secs)], around: Moment) -> bool {
         let tt = &self.tt;
-        let day = time::from_unix(around).0;
+        let day = around.service_time().0;
         stops.iter().any(|&(s, _)| {
             tt.stop_patterns(s).iter().any(|&(p, _)| {
                 let pat = &tt.patterns[p as usize];
@@ -765,11 +766,15 @@ impl App {
         let t0 = Instant::now();
         let tt = &self.tt;
         let opt = &req.options;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-        // every walk of the plan, in the stop searches and as drawn, avoids ways closed at the time asked (of the page
-        // asked for): one time for all, so that a walk is drawn the way the stop search timed it
-        let asked = req.page.as_deref().and_then(|p| p.get(2..)).and_then(|t| t.parse::<i64>().ok()).or(req.time).unwrap_or(now);
-        let profile = WalkProfile { at: Some(WalkTime::from_unix(asked)), ..profile_from(opt) };
+        let now = Moment::now();
+        // the time asked for (of the page asked for)
+        let asked = match req.page {
+            Some(Page::Later(t) | Page::Earlier(t)) => t,
+            None => req.time.unwrap_or(now),
+        };
+        // every walk of the plan, in the stop searches and as drawn, avoids ways closed at the time asked: one time
+        // for all, so that a walk is drawn the way the stop search timed it
+        let profile = WalkProfile { at: Some(asked.walk_time()), ..profile_from(opt) };
         let margin = opt.transfer_margin_s.clamp(0, 1800);
         let max_walk = (opt.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs;
         let live_arc = self.live_view();
@@ -787,11 +792,7 @@ impl App {
         let egress_wide: Vec<(StopIdx, Secs)> = egress.stops.iter().copied().chain(far_egress.iter().map(|&(s, secs)| (s, secs + LONG_WALK_SAVES))).collect();
         // (stops nothing calls at these days are no stops to arrive at: no search then, which would look through
         // two days of the whole timetable for a way there)
-        let around = match req.page.as_deref() {
-            Some(p) => p.get(2..).and_then(|t| t.parse().ok()).unwrap_or(now),
-            None => req.time.unwrap_or(now),
-        };
-        let (to_near, to_far) = (self.served(&egress.stops, around), self.served(&far_egress, around));
+        let (to_near, to_far) = (self.served(&egress.stops, asked), self.served(&far_egress, asked));
         let to_end = WalkEnd { name: to_ep.place.name.clone(), pos: to_ep.pos, stop: None, end: egress.end.clone() };
 
         let mut query = Query {
@@ -816,7 +817,7 @@ impl App {
         if let Some(ob) = &req.onboard {
             let trip = self.router.find_trip(&ob.trip_id).ok_or("unknown trip")?;
             let tdate = time::parse_date(&ob.service_date).ok_or("bad serviceDate")?;
-            let t = req.time.unwrap_or(now);
+            let t = req.time.unwrap_or(now).unix();
             let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
             let tl = live.and_then(|l| l.trip(tdate, trip));
             let arr_live = |p: usize| time::to_unix(tdate, tt.arr(trip, p)) + tl.map(|l| l.arr_delay_at(p) as i64).unwrap_or(0);
@@ -878,7 +879,7 @@ impl App {
         // (a journey that starts at one of the far ones counts as leaving that much earlier: `Query::access_late`)
         let access_wide: Vec<(StopIdx, Secs)> = access.stops.iter().chain(&far_access).copied().collect();
         let access_late: Vec<Secs> = access.stops.iter().map(|_| 0).chain(far_access.iter().map(|_| LONG_WALK_SAVES)).collect();
-        let (from_near, from_far) = (self.served(&access.stops, around), self.served(&far_access, around));
+        let (from_near, from_far) = (self.served(&access.stops, asked), self.served(&far_access, asked));
         // The journeys within the longest walk and, beside them, those worth a longer one (`long_walk_search`). No
         // search from or to stops nothing calls at.
         let search_near = to_near && from_near;
@@ -896,12 +897,11 @@ impl App {
             Before(i64),
             ArriveBy(i64),
         }
-        let dir = match req.page.as_deref() {
-            Some(p) if p.starts_with("l:") => Dir::After(p[2..].parse().map_err(|_| "bad page")?),
-            Some(p) if p.starts_with("e:") => Dir::Before(p[2..].parse().map_err(|_| "bad page")?),
-            Some(_) => return Err("bad page".into()),
-            None if req.arrive_by => Dir::ArriveBy(req.time.unwrap_or(now)),
-            None => Dir::After(req.time.unwrap_or(now)),
+        let dir = match req.page {
+            Some(Page::Later(t)) => Dir::After(t.unix()),
+            Some(Page::Earlier(t)) => Dir::Before(t.unix()),
+            None if req.arrive_by => Dir::ArriveBy(asked.unix()),
+            None => Dir::After(asked.unix()),
         };
         const WANT: usize = 6;
         // (a journey that walks to or from a stop beyond the longest walk)
@@ -1034,8 +1034,8 @@ impl App {
 
     pub fn walk_direct(&self, req: &json::WalkRequest) -> Result<json::WalkLeg, String> {
         // a walk asked for a time avoids ways closed then (opening hours); without one, every way is open
-        let profile = WalkProfile { at: req.time.map(WalkTime::from_unix), ..profile_from(&req.options) };
-        let now = req.time.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0));
+        let profile = WalkProfile { at: req.time.map(Moment::walk_time), ..profile_from(&req.options) };
+        let now = req.time.unwrap_or_else(Moment::now).unix();
         let end = |r: &json::PlaceRef| -> Result<WalkEnd, String> {
             // a boarding point: on its own platform and floor, as in a journey's change
             if let Some(q) = r.quay.as_deref().filter(|q| !q.is_empty()) {
@@ -1313,6 +1313,30 @@ fn runs_forward(j: &json::Journey) -> bool {
         }
     }
     j.dep <= j.arr
+}
+
+/// A page of journeys asked for (`PlanRequest::page`, as `PlanResponse::earlier`/`later` give it).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(try_from = "String")]
+pub enum Page {
+    /// `l:<unix>`: the journeys leaving from then on.
+    Later(Moment),
+    /// `e:<unix>`: the journeys leaving up to then.
+    Earlier(Moment),
+}
+
+impl TryFrom<String> for Page {
+    type Error = String;
+    fn try_from(p: String) -> Result<Page, String> {
+        let at = |t: &str| -> Result<Moment, String> { Ok(Moment::try_from(t.parse::<i64>().map_err(|_| "bad page")?)?) };
+        if let Some(t) = p.strip_prefix("l:") {
+            Ok(Page::Later(at(t)?))
+        } else if let Some(t) = p.strip_prefix("e:") {
+            Ok(Page::Earlier(at(t)?))
+        } else {
+            Err("bad page".into())
+        }
+    }
 }
 
 /// A departure window is Pareto-optimal only within itself: a slow many-change option can survive because the faster

@@ -12,6 +12,7 @@ mod json;
 mod formation;
 mod live;
 mod manifest;
+mod moment;
 mod identify;
 mod liveapi;
 mod motion;
