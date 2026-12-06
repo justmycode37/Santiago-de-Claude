@@ -123,6 +123,7 @@ export function choose(r: SearchResult, field = searchState.field) {
 }
 // A trip from the search history: both ends at once, planned once, leaving now
 export function chooseTrip(from: JourneyDest, to: JourneyDest, shared?: SharedJourney) {
+  if (sameEnds(from, to)) { refuseSame('to'); return; }
   searchDone();
   clearPlacePins();
   searchState.tripStart = from;

@@ -15,7 +15,7 @@ import { KANTE, type KanteTimeQuery } from './engine.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
 import { makesRides, sameRides } from './shared-journey.ts';
-import { nowMs } from './now.ts';
+import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 
 // ---------------------------------------------------------------- a journey
@@ -503,7 +503,7 @@ async function onboard(trip: KanteTrip, tripAt: number, fromSeq: number, nextSeq
   const best = journeyOf(fromStop(first, trip, fromSeq));
   const ride = best.parts[0];
   if (ride && ride.type === 'ride') {
-    ride.live[0] = { trip, at: tripAt, fails: 0 };
+    ride.live[0] = { trip, at: toNow(tripAt), fails: 0 }; // (tripAt: on the phone's clock)
     applyTrip(ride, 0, trip);
   }
   return { list: [best], walk: null, best, earlier: false, later: false, request: { body } };

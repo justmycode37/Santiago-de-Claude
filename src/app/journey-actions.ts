@@ -148,8 +148,8 @@ async function share() {
   } : journey.shared!;
   const text = `${title}: ${shared.description || sharedWhen(shared)}`;
   const key = JSON.stringify(shareRecord(shared));
-  const url = lastShare?.key === key && nowMs() < lastShare.until ? lastShare.url : await shareUrl(shared);
-  lastShare = { key, url, until: url.includes('#r=') ? nowMs() + 60000 : Infinity };
+  const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
+  lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
   try {
     if (navigator.share) await navigator.share({ title, text, url });
     else { await navigator.clipboard.writeText(`${text}\n${url}`); showToast('Journey copied'); }

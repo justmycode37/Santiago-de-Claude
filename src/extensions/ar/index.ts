@@ -25,7 +25,7 @@ import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../a
 import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
 import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
 import type { ExtensionContext } from '../api.ts';
-import { nowMs } from '../../now.ts';
+import { nowMs, toNow } from '../../now.ts';
 
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
@@ -528,7 +528,7 @@ function arLayer(mine: number) {
   const onWords = (ev: Event) => {
     const d = (ev as CustomEvent<ScanWordsDetail>).detail;
     if (!d || !d.width || d.tap || !ses) return;
-    const at = (d.capturedAt || 0) / 1000;
+    const at = d.capturedAt ? toNow(d.capturedAt) / 1000 : 0;
     if (!at || at < phaseAt) return; // without the capture time a read cannot be put on the right vehicle
     const texts: ArText[] = d.words.filter((w) => w.text && w.text.trim()).map((w) => ({ text: w.text,
       box: [w.box.x0 / d.width, w.box.y0 / d.height, (w.box.x1 - w.box.x0) / d.width, (w.box.y1 - w.box.y0) / d.height] as ArBox,
@@ -632,7 +632,7 @@ function arLayer(mine: number) {
       if (w < 24 || hh < 12) return;
       ocrCanvas.width = w; ocrCanvas.height = hh;
       const ctx = ocrCanvas.getContext('2d', { willReadFrequently: true })!;
-      const capturedAt = pictureTime(video) / 1000; // the moment this picture was shown: a stalled video reads one picture
+      const capturedAt = toNow(pictureTime(video)) / 1000; // the moment this picture was shown: a stalled video reads one picture
       ctx.drawImage(video, x0, y0, w, hh, 0, 0, w, hh);
       const px = ctx.getImageData(0, 0, w, hh);
       const t0 = performance.now();
