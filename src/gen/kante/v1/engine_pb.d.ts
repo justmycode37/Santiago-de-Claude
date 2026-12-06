@@ -492,7 +492,7 @@ export declare type StopCall = Message<"kante.v1.StopCall"> & {
   dep?: number | undefined;
 
   /**
-   * As timetabled.
+   * As timetabled; absent for an extra journey's stop the feed gave no timetable time for.
    *
    * @generated from field: optional uint32 aimed_arr = 5;
    */
@@ -863,16 +863,18 @@ export declare type Departure = Message<"kante.v1.Departure"> & {
   seq: number;
 
   /**
-   * Expected, and as timetabled.
+   * Expected.
    *
    * @generated from field: uint32 dep = 7;
    */
   dep: number;
 
   /**
-   * @generated from field: uint32 aimed_dep = 8;
+   * As timetabled; absent for an extra journey the feed gave no timetable time for.
+   *
+   * @generated from field: optional uint32 aimed_dep = 8;
    */
-  aimedDep: number;
+  aimedDep?: number | undefined;
 
   /**
    * `dep` comes from a live feed.

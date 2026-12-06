@@ -1,7 +1,8 @@
 """Score upcoming calls from saved successive GetTrip snapshots against later measured arrivals.
 
 Each input is a JSON list of [retrieval_unix_seconds, trip], the trip as protobuf's JSON of the engine's Trip
-(kante_client.to_json(kante.get_trip(...))). Give the snapshots in time order.
+(kante_client.to_json(kante.get_trip(...))), or as the old JSON API's /api/trip gave it (snapshots saved before).
+Give the snapshots in time order.
 Take one forecast per (trip, service date, call), the first time it is seen within ten minutes.
 """
 import argparse
@@ -12,7 +13,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from google.protobuf import json_format  # noqa: E402
-from kante_client import pb, word  # noqa: E402
+from kante_client import message, pb, word  # noqa: E402
+
+
+def from_old_api(raw):
+    """A trip of the old JSON API (/api/trip: `arr`/`dep` as timetabled, `arrDelayS`/`depDelayS` where live; enums as
+    words) as the Trip message, with only what the scoring reads."""
+    def call(c):
+        out = {k: c[k] for k in ("seq", "live", "skipped") if k in c}
+        for t in ("arr", "dep"):
+            delay = c.get(t + "DelayS")
+            if c.get(t) is not None:
+                out[t] = c[t] + (delay or 0)
+                if delay is not None or not c.get("live"):
+                    out["aimed" + t.capitalize()] = c[t]
+        return out
+    info = {k: v for k, v in (raw.get("liveInfo") or {}).items()
+            if k in ("state", "observedSeq", "observedKind", "ageS", "inaccurate", "congestion") and v is not None}
+    return message(pb.Trip, {"tripId": raw["tripId"], "serviceDate": raw["serviceDate"], "cancelled": bool(raw.get("cancelled")),
+                             "line": {"mode": (raw.get("line") or {}).get("mode", "")}, "liveInfo": info,
+                             "calls": [call(c) for c in raw.get("calls", [])]})
 
 
 def live_arr(c):
@@ -33,7 +53,8 @@ def main():
         with open(path, encoding="utf-8") as f:
             trips = json.load(f)
         for t, raw in trips:
-            trip = json_format.ParseDict(raw, pb.Trip())  # (a snapshot of the old JSON API fails here, not silently)
+            old = (raw.get("liveInfo") or {}).get("state") in ("observed", "predicted", "timetable", "stale")
+            trip = from_old_api(raw) if old else json_format.ParseDict(raw, pb.Trip())
             info = trip.live_info
             if info.state != pb.LIVE_STATE_OBSERVED or not info.HasField("observed_seq") or trip.cancelled:
                 continue

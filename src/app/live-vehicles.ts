@@ -342,7 +342,6 @@ const STREAM_RETRY_MS = 2000, STREAM_RETRY_MAX_MS = 60000, VEH_STALL_MS = 40000;
 async function vehStream(bbox: BBox, id: number) {
   let fails = 0;
   while (id === vehReq) {
-    let refused = false;
     const ctl = new AbortController();
     vehStreamAbort = ctl;
     let stall = 0, stalled = false;
@@ -358,15 +357,13 @@ async function vehStream(bbox: BBox, id: number) {
       }
     } catch (e) {
       // (refused or failed: polled meanwhile, and asked again)
-      refused = KANTE!.failure(e) === 'refused';
     } finally {
       clearTimeout(stall);
     }
     if (id !== vehReq || (ctl.signal.aborted && !stalled)) return; // ended here: vehStop(), another box
     if (!KANTE!.has('stream')) { vehPoll(bbox, id); return; } // (the engine says it has none now)
     fails++;
-    // a stream that ends once (the engine restarting) is just opened again; one refused (too many open) is polled for at once
-    if (fails > 1 || stalled || refused) vehPoll(bbox, id);
+    vehPoll(bbox, id); // (stopped again by the stream's first answer)
     await new Promise((done) => setTimeout(done, Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_MS * 2 ** Math.min(fails - 1, 5))));
   }
 }
