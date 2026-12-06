@@ -161,7 +161,7 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
         for &e in chunk {
             let pts = g.edge_geom(e);
             let cum = polyline::cum_m(pts);
-            let len = *cum.last().unwrap();
+            let len = cum.last().copied().unwrap_or(0.0);
             // evenly spaced, so that smoothing keeps an even grade even
             let steps = ((len / SAMPLE_M).ceil() as usize).max(1);
             plan.push((len, steps, sample_pts.len()));

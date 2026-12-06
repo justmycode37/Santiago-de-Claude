@@ -169,12 +169,12 @@ impl LocalFrame {
     /// The point `x` metres east and `y` north of the origin (the inverse of [`LocalFrame::xy`]).
     #[inline]
     pub fn ll(&self, (x, y): (f64, f64)) -> LatLon {
-        LatLon { lat: self.origin.lat + (y / self.ky).round() as i32, lon: self.origin.lon + (x / self.kx).round() as i32 }
+        LatLon { lat: (self.origin.lat as i64 + (y / self.ky).round() as i64) as i32, lon: (self.origin.lon as i64 + (x / self.kx).round() as i64) as i32 }
     }
     /// [`LocalFrame::ll`] in `f32` throughout.
     #[inline]
     pub fn ll32(&self, (x, y): (f32, f32)) -> LatLon {
-        LatLon { lat: self.origin.lat + (y / self.ky as f32).round() as i32, lon: self.origin.lon + (x / self.kx as f32).round() as i32 }
+        LatLon { lat: (self.origin.lat as i64 + (y / self.ky as f32).round() as i64) as i32, lon: (self.origin.lon as i64 + (x / self.kx as f32).round() as i64) as i32 }
     }
 }
 
@@ -225,6 +225,8 @@ mod tests {
         let (x, y) = f.xy(p);
         assert!((x - 120.0).abs() < 0.01 && (y + 45.0).abs() < 0.01);
         assert!((f.origin.dist_m(&p) - (120f32.hypot(45.0))).abs() < 0.05, "on the scale of dist_m");
+        let w = LocalFrame::at_deg(0.0, -120.0);
+        assert_eq!(w.ll(w.xy(LatLon::from_deg(0.0, 120.0))), LatLon::from_deg(0.0, 120.0), "far from the origin, in range");
         let (x32, y32) = f.xy32(p);
         assert!((x32 as f64 - x).abs() < 1e-3 && (y32 as f64 - y).abs() < 1e-3);
         let (t, d) = project_on_segment(&f.ll((50.0, 10.0)), &f.ll((0.0, 0.0)), &f.ll((100.0, 0.0)));

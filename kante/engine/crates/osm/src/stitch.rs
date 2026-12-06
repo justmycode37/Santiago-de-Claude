@@ -7,7 +7,7 @@ use crate::build::Builder;
 use crate::read::{Ways, NO_IDX};
 use crate::tags::{R_CARR_RAIL, R_CARR_ROAD, R_CARR_TRAM};
 use kante_core::geo::grid::box_cells;
-use kante_core::geo::{planar, project_on_segment, CellGrid, LatLon, LocalFrame};
+use kante_core::geo::{planar, project_on_segment, CellGrid, LatLon};
 use kante_core::walk::*;
 use kante_core::Dsu;
 use rayon::prelude::*;
@@ -99,10 +99,12 @@ struct Cand {
     cost: f32,
 }
 
-/// Do p → q and u → v cross (at a point inside both)?
+/// Do p → q and u → v cross (at a point inside both)? Tested in units of 1e-7° around p, east–west scaled by
+/// cos(lat), as it always was: latitude stays exact, without the extra rounding of a conversion to metres.
 fn seg_cross(p: LatLon, q: LatLon, u: LatLon, v: LatLon) -> bool {
-    let f = LocalFrame::new(p);
-    planar::crosses((0.0, 0.0), f.xy(q), f.xy(u), f.xy(v))
+    let k = (p.lat as f64 * 1e-7).to_radians().cos();
+    let xy = |a: LatLon| ((a.lon - p.lon) as f64 * k, (a.lat - p.lat) as f64);
+    planar::crosses((0.0, 0.0), xy(q), xy(u), xy(v))
 }
 
 /// Join platform fragments to the network. One round; returns the number of
@@ -327,4 +329,18 @@ pub(crate) fn prune(b: &mut Builder) {
         }
     }
     b.stats.pruned_components = gone.len() as u64;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_segment_ending_on_another_does_not_cross_it() {
+        let o = LatLon::from_deg(46.95, 7.44);
+        let at = |lon: i32, lat: i32| LatLon { lat: o.lat + lat, lon: o.lon + lon };
+        // the rail's midpoint is the connector's end
+        assert!(!seg_cross(at(0, 0), at(1000, 1300), at(496, 1800), at(1504, 800)));
+        assert!(seg_cross(at(0, 0), at(2000, 2600), at(496, 1800), at(1504, 800)));
+    }
 }
