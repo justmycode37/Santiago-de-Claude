@@ -31,7 +31,7 @@ import { KANTE_LIVE } from '../live.ts';
 import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../vehicle-pick.ts';
 import { LAYERS } from '../layers.ts';
 import type { JourneyRide } from '../engine-journey.ts';
-import { nowMs } from '../now.ts';
+import { engineNow, nowMs } from '../now.ts';
 
 const ZOOM = 16; // close enough to see it as itself (from 15) with its line number (16)
 const EVERY = 300, EASE_MS = 520; // ms between eases, and how long each is (longer: they overlap, the map never stops)
@@ -328,8 +328,7 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
     }
     if (pos && pos.state === 'ended') { const last = ll(tr.calls[tr.calls.length - 1]); return { fit: last ? [last] : [], text: 'This trip has ended' }; }
     if (pos) {
-      const tNow = (pos.t != null ? pos.t : ans.at / 1000) + (now - ans.at) / 1000;
-      const p = KANTE_LIVE.advance(pos, tr.calls, tNow), here = tripPoint(tr, p);
+      const p = KANTE_LIVE.advance(pos, tr.calls, engineNow()), here = tripPoint(tr, p);
       if (here) {
         const detail = developerMode();
         const how = KANTE_LIVE.liveText(KANTE_LIVE.liveInfoOf(tr), { basis: p!.basis }, detail);

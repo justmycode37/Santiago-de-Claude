@@ -671,30 +671,6 @@ function standPoint(v: KanteVehicleHop, prev: KanteVehicleHop | null | undefined
   return v.point || v.from;
 }
 
-// ---- The engine's clock on the page: its time (unix s) at a moment of performance.now(). Each answer says the second
-//      it was worked out for (`t`, whole seconds) and comes a little later: the clock is set by the answer that came
-//      soonest after its second (the least delay seen), and never goes back. ----
-/** The engine's clock: answer(t, ms) for each answer as it comes; now(ms). */
-function engineClock() {
-  let off = Infinity, last = -Infinity;
-  const seen: number[] = [];
-  return {
-    /** An answer for second t came at ms (performance.now()). */
-    answer(t: number, ms: number) {
-      seen.push(ms / 1000 - t);
-      if (seen.length > 20) seen.shift();
-      off = Math.min(...seen);
-    },
-    /** The engine's time at ms; NaN before any answer. */
-    now(ms: number) {
-      if (!Number.isFinite(off)) return NaN;
-      last = Math.max(last, ms / 1000 - off);
-      return last;
-    },
-    reset() { off = Infinity; last = -Infinity; seen.length = 0; },
-  };
-}
-
 // Under way (not standing at a stop) after a measured departure from the stop before `nextSeq`. With stops
 // skipped in between this can't be told from the vehicle alone, and nothing is claimed.
 /** Under way after a measured departure from the stop before. */
@@ -721,5 +697,5 @@ export const KANTE_LIVE = {
   /** The largest box the engine answers /api/vehicles for (its diagonal, km). */
   MAX_BBOX_KM, liveInfoOf, isLive, liveArr, liveDep, depMeasured, nextCall, advance, rideKm, liveText,
   /** Seconds until it leaves, seconds of walking left. */
-  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, bodyDepths, isLaid, engineClock, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam, distKm,
+  runOrWait, journeyLike, vehicleAt, hopFrac, hopPointAt, pointAtShare, bodyAt, setTramMarks, stopInset, hopAt, wayShare, glide, showVehicle, setLineRefiner, relayLines, linesCame, layBudget, wayLenM, setTunneler, bodyTunnels, bodyDepths, isLaid, decodePolyline, vehicleLeftMeasured, padBbox, bboxContains, bboxOk, bboxParam, distKm,
 };

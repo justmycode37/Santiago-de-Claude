@@ -20,14 +20,14 @@ import { fmtDist } from '../util.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, openWays, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
-import { candidateOf, clock, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
+import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { tripClosed, tripOpened } from './journey-nav.ts';
-import { nowMs } from '../now.ts';
+import { nowMs, toNow } from '../now.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -96,7 +96,7 @@ export async function findOnboard() {
   const seq = ++r.seq;
   if (!gpsOn() || !userLngLat) { set(r, { kind: 'fail', why: 'gps' }); return; }
   set(r, { kind: 'busy', what: 'find' });
-  // which way and how fast you go, by the phone's clock (the engine's is known once it has answered)
+  // which way and how fast you go, on the phone's clock as the fixes are
   const phone = recentFixList(), win = recentFixes(phone, Date.now());
   const heading = headingOf(win), a = win[0], z = win[win.length - 1];
   const speed = a && z && z.t > a.t ? metres(a.ll, z.ll) / ((z.t - a.t) / 1000) : 0;
@@ -109,8 +109,7 @@ export async function findOnboard() {
   if (!res || (!res.trips.length && res.missing)) { set(r, { kind: 'fail', why: 'down' }); return; }
   const byKey = new Map(res.trips.map((t) => [tripKey(t.trip), t]));
   const cands = res.trips.map((t) => candidateOf(t.trip)).filter((c) => !!c);
-  const off = clock.offset, now = Date.now() + off;
-  const ranking = rank(recentFixList().map((f) => ({ ...f, t: f.t + off })), cands, now, dest);
+  const ranking = rank(recentFixList().map((f) => ({ ...f, t: toNow(f.t) })), cands, nowMs(), dest);
   const picks = ranking.ranked.map((x): OnboardPick | null => {
     const t = byKey.get(x.cand.key);
     return t ? { trip: t.trip, at: t.at, match: x.match, next: nextStop(t.trip, x.match),
@@ -147,13 +146,13 @@ async function plan(r: NonNullable<typeof run>, seq: number, p: OnboardPick) {
     if (!wanted(r, seq)) return;
     if (fresh) {
       trip = fresh; at = Date.now();
-      const c = candidateOf(trip), off = clock.offset;
-      const s = c && snapshot(recentFixList().map((f) => ({ ...f, t: f.t + off })), c, Date.now() + off);
+      const c = candidateOf(trip);
+      const s = c && snapshot(recentFixList().map((f) => ({ ...f, t: toNow(f.t) })), c, nowMs());
       if (s && s.match.lastSeq >= match.lastSeq) match = s.match;
     }
   }
   let opts: JourneyOptions | null = null, down = false;
-  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, (Date.now() + clock.offset) / 1000); }
+  try { opts = await KanteJourney.onboard(trip, at, match.lastSeq, match.nextSeq, r.dest, nowMs() / 1000); }
   catch (e) { down = true; }
   if (!wanted(r, seq)) return;
   if (!opts) { set(r, { kind: 'fail', why: down ? 'down' : 'noroute', line: trip.line }); return; }

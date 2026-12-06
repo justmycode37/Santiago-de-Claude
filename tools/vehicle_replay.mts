@@ -17,6 +17,8 @@ import { KANTE_LIVE, tramStopMark } from '../src/live.ts';
 import { tileLines, tileOf } from '../src/vector-lines.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../src/live-lines.ts';
 import { VehicleLayout, mergeAnswer } from '../src/live-layout.ts';
+import { makeClock } from '../src/clock.ts';
+import { fromSwiss } from '../src/swiss-time.ts';
 import type { LayoutVehicle } from '../src/live-layout.ts';
 
 const opt = (name: string, def: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
@@ -74,8 +76,11 @@ function pageLayout(): Layout {
   const packed = fs.readFileSync(new URL('../platforms.js', import.meta.url), 'utf8').split('\n').find(s => s.startsWith(prefix));
   const marks = packed && JSON.parse(packed.slice(prefix.length).trim().replace(/;$/, ''));
   KANTE_LIVE.setTramMarks((ll, line) => tramStopMark(marks, ll, line));
-  const roads = new DrawnLines(), rails = new DrawnLines(), L = new VehicleLayout<LayoutVehicle>(), clock = KANTE_LIVE.engineClock();
-  let list: LayoutVehicle[] = [];
+  const roads = new DrawnLines(), rails = new DrawnLines(), L = new VehicleLayout<LayoutVehicle>();
+  // the page's clock (src/clock.ts) on the replay's times: the engine's time as the answers tell it
+  let perf = 0;
+  const clock = makeClock({ now: () => perf, perf: () => perf, storage: null, param: null, fromSwiss });
+  let list: LayoutVehicle[] = [], known = false;
   KANTE_LIVE.setLineRefiner((pts) => layRoad(pts, roads));
   KANTE_LIVE.setTunneler((pts) => railTunnels(pts, rails));
   return {
@@ -92,13 +97,15 @@ function pageLayout(): Layout {
       if (added) { KANTE_LIVE.linesCame(); KANTE_LIVE.relayLines(); }
     },
     answer(vs, t, atMs) {
-      clock.answer(t, atMs);
+      clock.noteT(t, atMs);
+      known = true;
       list = mergeAnswer(list, vs.map((v) => ({ ...v, t })));
       L.forget(new Set(list.map((v) => VehicleLayout.key(v))));
     },
     frame(ms, view) {
-      const tNow = clock.now(ms), pad = 0.01;
-      if (!Number.isFinite(tNow)) return [];
+      if (!known) return [];
+      perf = ms;
+      const tNow = clock.engineNow(), pad = 0.01;
       L.step(list, tNow, ms);
       const w = view[2] - view[0], h = view[3] - view[1], within = (p: LngLat, m: number, n: number) => p[0] > view[0] - m && p[0] < view[2] + m && p[1] > view[1] - n && p[1] < view[3] + n;
       return L.place(list, ms, (p) => (within(p, pad, pad) ? true : within(p, w, h) ? 'near' : false))

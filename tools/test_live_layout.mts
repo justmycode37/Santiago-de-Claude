@@ -112,20 +112,6 @@ console.log('never back along its way');
   check(g === 0.8, 'gliding: a target far behind is waited for, not jumped to');
 }
 
-console.log("the engine's clock on the page");
-{
-  const c = KANTE_LIVE.engineClock();
-  check(Number.isNaN(c.now(0)), 'no answer yet: no time');
-  c.answer(1000, 500); // the answer for second 1000 came at 0.5 s
-  const a = c.now(1000);
-  c.answer(1015, 15900); // a slower answer later: the clock does not step back
-  const b = c.now(15950);
-  check(Math.abs(a - 1000.5) < 1e-9 && b >= a + 14.9, `set by the soonest answer, never back (${a.toFixed(2)} â†’ ${b.toFixed(2)})`);
-  let prev = -Infinity, mono = true;
-  for (let k = 0; k < 200; k++) { if (k % 15 === 0) c.answer(1015 + k, 15500 + k * 1000 + (k % 30 ? 900 : 100)); const t = c.now(15500 + k * 1000); mono &&= t >= prev; prev = t; }
-  check(mono, 'answers with varying delays: it only goes on');
-}
-
 console.log('kept behind the one in front');
 {
   // two trams heading east on one track, the second arriving at the stop where the first stands
