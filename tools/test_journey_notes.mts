@@ -19,7 +19,7 @@ type Part = Ride | KanteWalkLeg;
 interface J extends KanteJourney { parts: Part[] }
 interface Facts { stairsUp: number; stairsDown: number; escalators: number; lifts: number; stepFree: boolean; approximate: boolean }
 interface Notes {
-  rowNotes(j: J, extraMin?: number): { cancelled: boolean; flag: 'tight' | 'missed' | null; alert: KanteJourneyAlert | null };
+  rowNotes(j: J, extraMin?: number, shown?: { s: number; short: boolean }[] | null): { cancelled: boolean; flag: 'tight' | 'missed' | null; alert: KanteJourneyAlert | null };
   changeSpares(j: J, extraMin?: number): { s: number; level: string; short: boolean }[];
   topAlerts(j: KanteJourney): KanteJourneyAlert[];
   walkAlerts(j: KanteJourney, legs: KanteLeg[]): KanteJourneyAlert[];
@@ -72,14 +72,19 @@ console.log('a row of the list');
   check(N.rowNotes(j).flag === null, 'the bus five minutes late: the change is easy, no flag');
   coach.from.depDelayS = -60; train.to.arrDelayS = 60;
   check(N.rowNotes(j).flag === 'missed', 'the train a minute late and the bus a minute early: missed');
+  // the journey the sheet shows: its change as the sheet times it (a station model's walk, shorter than the engine's)
+  check(N.rowNotes(j, 0, [{ s: 240, short: false }]).flag === null, 'the shown journey: the sheet’s 4 min to spare, not the engine’s walk: no flag');
+  check(N.rowNotes(j, 0, [{ s: 90, short: false }, { s: 600, short: false }]).flag === 'tight', 'the shown journey: its tightest change, by the sheet');
 }
 {
   const j = journey([s44, change, bus], [
     { severity: 'info', kind: 'delay', leg: 0, text: 'S44 is about 3 min late' },
-    { severity: 'warning', kind: 'platform-change', leg: 0, text: 'Platform changed at Bern: now platform 7 (was 6)' },
+    { severity: 'warning', kind: 'platform-change', leg: 2, text: 'Bay changed at Thurnen, Bahnhof: now bay B (was A)' },
     { severity: 'severe', kind: 'cancelled', leg: 2, text: '323 to Schwarzenburg is cancelled' }]);
   const n = N.rowNotes({ ...j, parts: [] } as J);
-  check(n.alert?.kind === 'platform-change', `the most serious alert the row does not show otherwise: the platform change (${n.alert?.kind})`);
+  check(n.alert?.kind === 'platform-change', `the most serious alert the row does not show otherwise: the changed bay at the change (${n.alert?.kind})`);
+  const firstPl = journey([s44, change, bus], [{ severity: 'warning', kind: 'platform-change', leg: 0, text: 'Platform changed at Bern: now platform 7 (was 6)' }]);
+  check(!N.rowNotes({ ...firstPl, parts: [] } as J).alert, 'the first ride’s changed platform: the row’s platform shows it, no line');
   check(!N.rowNotes({ ...journey([s44]), parts: [] } as J).alert, 'no alert: no line');
   const door = journey([s44, walk('egress', T + 1500, 240)], [{ severity: 'warning', kind: 'other', leg: 1, text: 'No step-free way is known at Schwalmernstrasse 4' }]);
   check(!N.rowNotes({ ...door, parts: [] } as J).alert, 'one about a walk (the destination’s door, the same on every row): said at the walk, not on the row');

@@ -311,7 +311,8 @@ function optionRow(conn: Journey, now: number) {
   const forecast = first && hasForecast(first.from, 'dep');
   // what else the row says: a cancelled ride (in place of the countdown), a tight or missed change (beside the time
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
-  const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0);
+  const shownSpares = conn === journey.conn ? journey.steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf) : null;
+  const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
   const mins = `· ${gaps.length === 1 ? '' : '≥ '}${Math.min(...gaps)} min`;
   const changes = !rides.length ? ['On foot'] : !gaps.length ? ['Direct']
@@ -622,7 +623,8 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const legs = st.engineWalks || [], lastLeg = legs[legs.length - 1];
   const depMs = st.type === 'change' ? liveMs(st.next.from, 'dep') : null;
   const official = st.type === 'change' ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, lastLeg && lastLeg.officialMinS) : '';
-  if (official) main.append(h('div', 'quiet-line warn', kIcon('alert', 14), official));
+  // (under a tight or missed change's own warning, plain: one warning is enough)
+  if (official) main.append(spare && !spare.easy ? h('div', 'quiet-line', official) : h('div', 'quiet-line warn', kIcon('alert', 14), official));
   // the walk to the first stop: when to leave, when that leaves time in hand at the stop (the ride now later)
   if (st.type === 'walk' && !st.final && st.nextRide && !st.reroute && st.t0 != null) {
     const early = earlyText(st.t1, liveMs(st.nextRide.s.from, 'dep'));

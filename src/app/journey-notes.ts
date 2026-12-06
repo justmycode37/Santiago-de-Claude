@@ -70,13 +70,19 @@ export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): Change
 /** What a row of the list says about a journey besides its times: `cancelled` (a ride of it is), `flag` (its
  *  tightest change: tight or missed; null when every change is easy) and `alert` (the most serious of the engine's
  *  alerts the row does not show otherwise: not the cancelled ride, the tight change or the long walk, and not one
- *  about a walk, which the sheet says at the walk: one about the destination's door would be on every row). */
-export function rowNotes(conn: Journey, extraMin = 0) {
-  const spares = changeSpares(conn, extraMin);
-  const worst = spares.reduce<ChangeSpare | null>((a, b) => (!a || b.s < a.s ? b : a), null);
-  const flag = !worst ? null : worst.level === 'missed' ? 'missed' : worst.level === 'tight' || worst.short ? 'tight' : null;
-  const shown = new Set<KanteJourneyAlert['kind']>(['cancelled', 'tight-change', 'missed-connection', 'long-walk']);
-  const alert = (conn.alerts || []).filter((a) => a.severity !== 'info' && !shown.has(a.kind) && !(a.leg != null && conn.legs[a.leg] && conn.legs[a.leg].type === 'walk'))
+ *  about a walk, which the sheet says at the walk: one about the destination's door would be on every row; not the
+ *  first ride's changed platform, which the row's platform shows).
+ *  `shown`: the changes as the sheet times them, for the journey it shows (its walks redrawn, a station model's own
+ *  time), so that the row and the sheet say the same; else the engine's walks time them. */
+export function rowNotes(conn: Journey, extraMin = 0, shown?: readonly Pick<ChangeSpare, 's' | 'short'>[] | null) {
+  const spares = shown || changeSpares(conn, extraMin);
+  const worst = spares.reduce<Pick<ChangeSpare, 's' | 'short'> | null>((a, b) => (!a || b.s < a.s ? b : a), null);
+  const flag = !worst ? null : worst.s < 0 ? 'missed' : worst.s < 120 || worst.short ? 'tight' : null;
+  const said = new Set<KanteJourneyAlert['kind']>(['cancelled', 'tight-change', 'missed-connection', 'long-walk']);
+  // (a changed platform for the first ride: the row's platform, already marked as changed)
+  const first = conn.legs.findIndex((l) => l.type === 'ride');
+  const alert = (conn.alerts || []).filter((a) => a.severity !== 'info' && !said.has(a.kind) && !(a.leg != null && conn.legs[a.leg] && conn.legs[a.leg].type === 'walk')
+    && !(a.kind === 'platform-change' && a.leg === first))
     .reduce<KanteJourneyAlert | null>((a, b) => (!a || RANK[b.severity] > RANK[a.severity] ? b : a), null);
   return { cancelled: isCancelled(conn), flag: flag as 'tight' | 'missed' | null, alert };
 }

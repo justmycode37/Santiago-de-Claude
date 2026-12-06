@@ -116,6 +116,43 @@ stops. A ladder where the change works at more than two stops shows the planned 
 them all. The stops in between stay folded as before. They are information: the journey you follow stays the one
 planned.
 
+## What a journey says: `src/app/journey-notes.ts`
+
+Besides its times, the engine says things about a journey: its `alerts`, what is on each walk, how you board, how
+often a ride runs. `journey-notes.ts` turns them into plain English, with no page and no settings of its own
+(`tools/test_journey_notes.mts` checks it against made-up engine answers). Each fact is said once, where it
+matters, as one quiet line or one tag, and nothing is said when there is nothing to say.
+
+| The engine sends | Where it is said |
+| --- | --- |
+| a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded; the ride: "Cancelled" at its top |
+| the time between two rides, less the walk | the row: the change chip turns "· 2 min, tight" or "· missed" (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0) |
+| `alerts`, `severity` warning or severe | the row: the most serious one on a line of its own, truncated. Not one the row says otherwise (cancelled, tight, missed, a long walk), not one about a walk (the destination's door would be on every row), not the first ride's changed platform (the row's platform is marked) |
+| the same, not about a walk and not said in place | the sheet: a notice at the top |
+| an alert about a walk leg | that walk, as a quiet line (the step-free way not known at a place, a walking time that is a guess) |
+| a walk's `stairsUp`, `stairsDown`, `escalators`, `lifts`, `stepFree` | the walk's line: "130 m · 30 steps up, 42 steps down", "lift"; a **Step-free** tag where every part of it is the engine's, none a guess, and it has an escalator or lift or step-free ways were asked for |
+| a part of the walk not on the map, step-free ways asked for | "Step-free access not checked: part of this walk is not mapped" (when the engine has not said so itself) |
+| a change walk's `officialMinS` | "Shorter than the official 6 min change time here" where the time between the rides is less; plain under a tight change's own warning |
+| the first ride later than the plan (`slackS`) | "Leave by 14:02 to be there 3 min early", where it is a minute or more |
+| a quay's `access`, step-free ways asked for | the stand card: "Step-free boarding", "Boarding with staff help", "Boarding help must be booked ahead", "Not wheelchair accessible" |
+| a ride leg's `headwayS` | under the ride: "Runs about every 15 min; times are approximate" |
+| a leg that goes on as another line or headsign (`stayOnBoard`) | under the ride: "Stay on board, it goes on as [S5] → Neuchâtel" |
+| a stop call's `onRequest` | "On request" beside the stop in the ride's unfolded stops |
+
+**Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should
+see why it is not there to take. They are never the journey shown first, and they never make another journey look
+needless (`pick()` and `prune()` in `src/engine-journey.ts`); a journey with a missed change is dropped while a
+sound one is left. In practice the engine plans around a cancelled trip (it skips every stop of it), so plans have
+none; the handling waits for one that is cancelled after it was planned.
+
+**Which walk times a change.** The row of the journey the sheet shows times its changes as the sheet does: a walk
+redrawn by a station's 3D model takes the model's time, which may differ from the engine's. Every other row times
+them by the engine's walks. A station model's walk has no step counts, so a walk drawn by one shows none.
+
+**What is not said.** "On request" stops: the Swiss timetable the engine reads marks none, so it shows only once a
+feed does. "Leave by … early": the engine plans the walk to the first stop to arrive about 30 s before the ride, so
+it shows only when the ride leaves later than planned.
+
 ## Live data: `src/app/live-engine.ts`
 
 Every ride knows its trips, so while a journey is on (from 30 minutes before to 30 minutes after) each trip of each
