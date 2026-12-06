@@ -1,18 +1,20 @@
-# Search history and remembered options
+# Search history, saved places and remembered options
 
-The app remembers what you search for, and a few choices you made last time, on the device only (localStorage).
+The app remembers what you search for, the places you save (Home, Work, starred), and a few choices you made last
+time, on the device only (localStorage).
 Nothing is sent anywhere. Every read and write is guarded: with storage blocked or full, the search works as
 before and simply remembers nothing.
 
 ## What you see
 
-- **Empty search box**: "Recent" (the last 4) and "Frequent" (up to 3 more, those used more than once lately),
+- **Empty search box**: first one row of your [saved places](#saved-places) (Home, Work, starred), then "Recent" (the last 4) and "Frequent" (up to 3 more, those used more than once lately),
   above the categories. A tap opens the entry again: a place becomes that end of the trip, a category puts its
   places on the map, a trip plans both ends at once, leaving now. × forgets one entry; "Clear" (tapped twice)
   forgets all of them.
 - **Where the trip starts** ("From") lists places only. Categories are offered only while no trip is on show
   (their places are not on the map during one).
-- **While typing**: up to 2 of your entries the text matches (every typed word starts a word of the name, accents
+- **While typing**: up to 2 of your saved places the text matches (by name, the name you gave it, or "home" /
+  "work"), then up to 2 of your entries the text matches (every typed word starts a word of the name, accents
   ignored) show with a clock above the results, unless the list already has them (the place among the results,
   the category the text names). Not a trip once you have picked a start: it would replace it. Enter opens the
   history row on top, the one drawn there; Enter works because the form has a hidden submit button (with two
@@ -42,6 +44,35 @@ place picked again from a source without the engine's id keeps the id it had. "F
 two uses stay frequent for about 12 days, three for about a month. When there are more than 40 entries, the
 lowest score goes, but never one of the 8 newest, so a run of new searches cannot be pushed out by old favourites.
 
+## Saved places
+
+Home, Work and the places you star. Unlike the search history they do not depend on "Remember searches" (you saved
+them on purpose), and neither "Clear search history", "Clear" in the search list nor "Reset all settings" touches
+them; each of those says so.
+
+- **In the search**: nothing typed, one row of chips above "Recent" in both fields (where from, where to): Home,
+  Work, then the starred places in the order starred. A tap uses it as picking that place in the list would (a
+  starred restaurant as the destination opens its card). Home and Work are planned at once: as the destination from
+  your start (where you are), as the start to the destination on show. Home and Work show "Set home" / "Set work"
+  until they are set.
+- **Setting Home or Work** ("Set home", or "Set" / "Change" in Settings): the search box asks for it ("Search for
+  your home") and the list offers "Pick a spot on the map" and your recent places instead of categories. The next
+  place picked (any result: address, stop, place, a Google prediction, a recent place; Enter takes the first, and does
+  nothing with nothing typed) is saved, not planned; × clears only the text, the trip on show stays. "Pick a spot on the map" arms the next tap on the map (the pin hint says so, Cancel undoes);
+  the spot is named by its address when one is found. Leaving the search box ends it.
+- **Starring**: ☆ beside every result row (not while setting Home or Work), and "Save" on a place's card. Filled:
+  starred; a tap takes it away. Your Home or Work shows its own icon there instead.
+- **Settings › Saved places**: all of them. Home and Work: Change, Remove (then "Not set" and Set). Starred places:
+  Rename (in place; Enter or leaving the field keeps it, Escape does not, empty gives back its own name), Remove.
+- **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
+  typed match already among the results is not repeated (its row's star is filled).
+
+`saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t }] }`, where `p` is a place
+as the search history keeps it (above; a spot picked on the map also has origin `pin`), `name` the name you gave it,
+`t` when it was saved. One Home, one Work, at most 30 starred, and one entry per place (the same place as in the
+history: the same engine id, else the same name close by): making a starred place Home moves it (Home made Work
+too; its toast says so), and Home cannot also be starred. Stored data is checked as the history's is; what is not right is left out.
+
 ## Remembered options
 
 Settings already keep every journey preference (accessibility, walking speed, changes, transport types, map
@@ -62,6 +93,11 @@ be a surprise; it is under "Recent" instead).
 
 - `src/search-history.ts`: storage, validation, ranking. Does nothing as it loads; `settings.ts` hands it the
   switch (`rememberWhen`). Tests: `tools/test_search_history.mts` (in `npm test`).
+- `src/saved-places.ts`: saved places, their storage and rules. Tests: `tools/test_saved_places.mts` (in `npm test`).
+- `src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
+  Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` / `pickPrediction()` in
+  `search-pins.ts`, `choose()`, the form's Enter and the field's blur in `trip-ends.ts`, `renderTypedHistory()` in
+  `search-history-ui.ts`, `armMapPick()` in `pins.ts`, the card's actions in `place-sheet.ts`.
 - `src/app/search-history-ui.ts`: the rows, and the `remember…` calls. Its hooks elsewhere are one line each:
   `render()` in `search-pins.ts` (empty and typed), `choose()`, `swapEnds()` and the form's Enter in
   `trip-ends.ts`, `enterCategory()` in `categories.ts`.
