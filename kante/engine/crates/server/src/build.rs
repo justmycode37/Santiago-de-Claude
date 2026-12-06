@@ -6,13 +6,14 @@
 //! |-------------|-----------------------------------------|-------------------------------------|
 //! | `timetable` | `raw/gtfs/gtfs.zip`, `raw/atlas/`       | `timetable.bin`                     |
 //! | `osm`       | `raw/osm/switzerland-latest.osm.pbf`, `--walk-bbox` | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
-//! | `doors`     | the PBF, the three files above, `raw/register/adr.csv.zip`, `--walk-bbox` | `doors.bin` |
+//! | `doors`     | the PBF, the three files above, `raw/register/adr.csv.zip`, `--walk-bbox`, `--without-register` | `doors.bin` |
 //! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
 //! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
 //! | `shapes`    | `timetable.bin`, the PBF                | `shapes.bin`: each pattern's way on rails and roads |
 //! | `search`    | `timetable.bin`, the PBF                | `search.bin`                        |
 //!
-//! A step runs when it is named in `--only` (then only those named run), with `--force`, or when the manifest
+//! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
+//! refer to the graph's edges), with `--force`, or when the manifest
 //! (`built/manifest.json`, see `manifest.rs`) says its outputs are stale: missing, written by something else or in
 //! another format, or made from inputs that have changed or been built again since. Each step that runs records its
 //! outputs there, so the steps after it see them as new inputs: a new timetable makes the links, shapes and search
@@ -118,6 +119,7 @@ pub fn run(args: &Args) -> Result<()> {
         force: args.has("force"),
         outside: Box::new(|i: &Input| match i {
             Input::Opt(manifest::WALK_BBOX) => bbox_arg.clone(),
+            Input::Opt(manifest::WITHOUT_REGISTER) => without_register.to_string(),
             i => manifest::path_id(&data.join(i.name())),
         }),
     };

@@ -44,6 +44,7 @@ pub const PBF: &str = "raw/osm/switzerland-latest.osm.pbf";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
 pub const WALK_BBOX: &str = "--walk-bbox";
+pub const WITHOUT_REGISTER: &str = "--without-register";
 
 /// What a step reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +87,7 @@ pub const STEPS: &[Step] = &[
     },
     Step {
         name: "doors",
-        inputs: &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(REGISTER), Opt(WALK_BBOX)],
+        inputs: &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)],
         outputs: &[(DOORS, DOORS_SCHEMA)],
     },
     Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },

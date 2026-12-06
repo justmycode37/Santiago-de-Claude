@@ -412,7 +412,10 @@ server at start-up:
 
 The build runs the steps that are stale (or named in `--only`, or all with `--force`). The server reads only the
 caches the manifest says are usable, and says which it ignores and why ("run `kante build`"); it does not
-deserialise a cache to decide. The one soft dependency is `links.bin` on `slopes.bin`: links timed with other
+deserialise a cache to decide. The exception is the two roots, `timetable.bin` and the walk graph (or a dev tool's
+`walkgraph-bern.bin`): they are built from raw inputs only, so the server loads them even without a usable entry
+(and says so), but then uses nothing built from them. The check is made before the files are opened, so a server
+should not start on a `data/built` that a build is rewriting at the time (deploys build into a new release folder). The one soft dependency is `links.bin` on `slopes.bin`: links timed with other
 slopes are still used, with a warning, until the build makes them again. The fingerprint fields some cached types
 still carry (`Doors::graph`, `LinkData::timetable`, `Shapes::timetable`, …) are no longer what decides.
 
