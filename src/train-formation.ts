@@ -3,14 +3,15 @@
 //
 //   loadTrain(train, engine) → Promise<TrainShown>: never rejects; what could not be had is left out (coaches null,
 //     crowd null). engine: the Kante client (KANTE in engine.ts; passed in so this module loads anywhere, the tests too)
-//   parseFormation(json, uic, toUic?) → TrainCoach[] | null     (pure: the tests feed it made-up answers)
+//   parseFormation(formation, uic, toUic?) → TrainCoach[] | null     (pure: the tests feed it made-up answers)
+//   fromService(json) → Formation                         the service's own answer as the engine passes it on
 //   coachesFor(coaches, cls, wheelchair) → { picks, missing }  where to get on, or why nothing is recommended
 //   evuOf(operator) → 'SBBP' | 'BLSP' | … | null          the railway's code in the Train Formation Service
 //   sectorList("A-D") → ['A', 'B', 'C', 'D']
 //
 // Sources, all open data:
 //   - the coaches: the Train Formation Service of opentransportdata.swiss (formation/v2/formations_full). It needs a
-//     key, so the app asks the Kante engine (GET /api/formation, which holds the key: kante/engine/crates/server/src/
+//     key, so the app asks the Kante engine (GetFormation, which holds the key: kante/engine/crates/server/src/
 //     formation.rs), or the service itself when config.js has a `formationKey` (for a test on your own machine).
 //   - how full: the occupancy forecast (SBB, BLS, SOB, Thurbo, zb) per class, as transport.opendata.ch's station board
 //     passes it on (capacity1st / capacity2nd: 1 low, 2 medium, 3 high). It is one figure per class for the train
@@ -18,10 +19,14 @@
 //   - without a formation: the sectors the timetable gives the train at this platform ("7A-D"), so the view can at
 //     least show where it stops.
 
+import { create } from '@bufbuild/protobuf';
+import { Code } from '@connectrpc/connect';
 import type { StationRouteEndpoint } from './station-route.ts';
+import { FormationSchema, type Formation, type FormationVehicle } from './gen/kante/v1/engine_pb.js';
 
-/** What is needed of the engine's client (KANTE, engine.ts). */
-export interface TrainEngine { base: string; href(path: string, params?: Record<string, string>): string }
+/** What is needed of the engine's client (KANTE, engine.ts): its GetFormation, which throws a KanteError (`code`:
+ *  the gRPC status) when it has no answer. */
+export interface TrainEngine { base: string; formation(evu: string, date: string, train: string): Promise<Formation> }
 
 /** One end of a ride: the stop, its platform, the station model it is in, and the walk that comes before (at the
  *  boarding end: where it starts) or after (at the alighting end: where it goes). */
@@ -189,76 +194,98 @@ export interface FormationAnswer {
   formations?: { formationVehicles?: FVehicle[] }[];
 }
 
+/** The service's answer as the engine passes it on (GetFormation; kante/engine/crates/server/src/formation.rs
+ *  parse(), which this follows field for field): for a formation asked of the service itself. */
+export function fromService(json: FormationAnswer): Formation {
+  const num = (v: unknown) => { const n = typeof v === 'string' ? Number(v.trim()) : typeof v === 'number' ? v : NaN; return Number.isFinite(n) ? n : 0; };
+  const uint = (v: unknown) => Math.max(0, Math.floor(num(v)));
+  const text = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+  return create(FormationSchema, {
+    stops: (json.formationsAtScheduledStops || []).map((f) => ({
+      uic: text(f.scheduledStop?.stopPoint?.uic),
+      goals: (f.formationShort?.vehicleGoals || []).map((g) => ({
+        fromPosition: uint(g.fromVehicleAtPosition), toPosition: uint(g.toVehicleAtPosition), destination: text(g.destinationStopPoint?.name),
+      })),
+    })),
+    vehicles: (json.formations || []).flatMap((f) => f.formationVehicles || []).map((x) => {
+      const p = x.vehicleProperties || {}, pic = p.pictoProperties || {};
+      return {
+        position: uint(x.position), number: uint(x.number) || undefined,
+        typeCode: text(x.vehicleIdentifier?.typeCodeName), evn: text(x.vehicleIdentifier?.evn),
+        stops: (x.formationVehicleAtScheduledStops || []).map((a) => ({ uic: text(a.stopPoint?.uic), sectors: text(a.sectors) })),
+        fromUic: text(p.fromStop?.uic), toUic: text(p.toStop?.uic), lengthM: num(p.length),
+        seatsFirst: uint(p.number1class), seatsSecond: uint(p.number2class), restaurantPlaces: uint(p.numberRestaurantSpace), beds: uint(p.numberBeds),
+        bikePlatform: !!p.bikePlatform, bikeHooks: uint(p.numberBikeHooks), lowFloor: !!p.lowFloorTrolley, closed: !!p.closed,
+        status: text(p.trolleyStatus), wheelchairSpaces: uint(p.accessibilityProperties?.numberWheelchairSpaces),
+        wheelchair: !!pic.wheelchairPicto, bike: !!pic.bikePicto, stroller: !!pic.strollerPicto, family: !!pic.familyZonePicto, business: !!pic.businessZonePicto,
+      };
+    }),
+  });
+}
+
 const LOCO = /^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\s_\d]/i;
-function kindOf(v: FVehicle): TrainCoachKind {
-  const p = v.vehicleProperties || {}, name = (v.vehicleIdentifier && v.vehicleIdentifier.typeCodeName) || '';
-  const seats = (p.number1class || 0) + (p.number2class || 0);
-  if ((p.numberRestaurantSpace || 0) > 0 && (p.numberRestaurantSpace || 0) >= seats) return 'restaurant';   // a dining car (some seats in it or not)
-  if ((p.numberBeds || 0) > 0) return 'sleeper';
+function kindOf(v: FormationVehicle): TrainCoachKind {
+  const seats = v.seatsFirst + v.seatsSecond;
+  if (v.restaurantPlaces > 0 && v.restaurantPlaces >= seats) return 'restaurant';   // a dining car (some seats in it or not)
+  if (v.beds > 0) return 'sleeper';
   if (seats > 0) return 'coach';
-  if (LOCO.test(name + ' ')) return 'loco';
-  return /^D/.test(name) ? 'luggage' : 'other';
+  if (LOCO.test(v.typeCode + ' ')) return 'loco';
+  return /^D/.test(v.typeCode) ? 'luggage' : 'other';
 }
 
 /** The coaches standing at stop `uic`, in the formation's order; null when the formation does not have this stop. */
-export function parseFormation(json: FormationAnswer | null | undefined, uic: string | number, toUic?: string | number | null, arriving = false): TrainCoach[] | null {
-  if (!json || !Array.isArray(json.formations)) return null;
-  const here = (s: FStop | undefined) => !!s && String(s.uic) === String(uic);
-  const there = (s: FStop | undefined) => toUic != null && !!s && String(s.uic) === String(toUic);
+export function parseFormation(formation: Formation | null | undefined, uic: string | number, toUic?: string | number | null, arriving = false): TrainCoach[] | null {
+  if (!formation) return null;
+  const here = (s: string | undefined) => !!s && s === String(uic);
+  const there = (s: string | undefined) => toUic != null && !!s && s === String(toUic);
   // a train that splits: where each part goes, by position (only when there is more than one goal)
-  const stop = (json.formationsAtScheduledStops || []).find((f) => f.scheduledStop && here(f.scheduledStop.stopPoint));
-  const goals = (stop && stop.formationShort && stop.formationShort.vehicleGoals) || [];
+  const stop = formation.stops.find((f) => here(f.uic));
+  const goals = (stop && stop.goals) || [];
   const goalOf = (pos: number) => {
     if (goals.length < 2) return null;
-    const g = goals.find((x) => (x.fromVehicleAtPosition || 0) <= pos && pos <= (x.toVehicleAtPosition || 0));
-    return (g && g.destinationStopPoint && g.destinationStopPoint.name) || null;
+    const g = goals.find((x) => x.fromPosition <= pos && pos <= x.toPosition);
+    return (g && g.destination) || null;
   };
   // Every formation lists the vehicles of one part of the journey. Where the train is put together anew (it turns,
   // coaches are added or left), a vehicle can be in the formation arriving and in the one leaving: the one leaving
   // counts, and a vehicle whose run ends here (toStop) is not boarded here.
-  const cands: { v: FVehicle; at: FVehicleAt; ends: boolean; starts: boolean }[] = [];
-  for (const f of json.formations) {
-    for (const v of f.formationVehicles || []) {
-      const at = (v.formationVehicleAtScheduledStops || []).find((s) => here(s.stopPoint));
-      if (!at) continue;
-      const p = v.vehicleProperties || {};
-      cands.push({ v, at, ends: here(p.toStop), starts: here(p.fromStop) });
-    }
+  const cands: { v: FormationVehicle; sectors: string; ends: boolean; starts: boolean }[] = [];
+  for (const v of formation.vehicles) {
+    const at = v.stops.find((s) => here(s.uic));
+    if (!at) continue;
+    cands.push({ v, sectors: at.sectors, ends: here(v.toUic), starts: here(v.fromUic) });
   }
   // where you get off (arriving), the other way round: the coaches arriving count, not those that start here
   const leaving = arriving ? (cands.some((c) => !c.starts) ? cands.filter((c) => !c.starts) : cands)
     : cands.some((c) => !c.ends) ? cands.filter((c) => !c.ends) : cands;
   leaving.sort((a, b) => arriving ? Number(b.ends) - Number(a.ends) : Number(b.starts) - Number(a.starts));
   const seen = new Set<string>(), out: TrainCoach[] = [];
-  for (const { v, at } of leaving) {
-    {
-      const pos = v.position || 0;
-      const evn = v.vehicleIdentifier && v.vehicleIdentifier.evn;
-      const id = evn ? 'evn|' + evn : 'pos|' + pos;
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const p = v.vehicleProperties || {}, pic = p.pictoProperties || {}, acc = p.accessibilityProperties || {};
-      const kind = kindOf(v);
-      const c1 = (p.number1class || 0) > 0, c2 = (p.number2class || 0) > 0;
-      const status = p.trolleyStatus || 'Normal';
-      out.push({
-        pos, number: v.number ? v.number : null, id: evn ? evn : 'pos:' + pos,
-        sectors: sectorList(at.sectors),
-        cls: c1 && c2 ? 12 : c1 ? 1 : c2 ? 2 : null,
-        kind,
-        len: p.length && p.length > 8 && p.length < 40 ? p.length : kind === 'loco' ? 18.5 : 26.5,
-        closed: !!p.closed || /^Geschlossen/.test(status),
-        declassed: /Deklassiert/.test(status),
-        wheelchair: !!pic.wheelchairPicto || (acc.numberWheelchairSpaces || 0) > 0,
-        bike: !!pic.bikePicto || !!p.bikePlatform || (p.numberBikeHooks || 0) > 0,
-        stroller: !!pic.strollerPicto,
-        family: !!pic.familyZonePicto,
-        business: !!pic.businessZonePicto,
-        lowFloor: !!p.lowFloorTrolley,
-        goesTo: goalOf(pos),
-        reaches: toUic == null ? null : (v.formationVehicleAtScheduledStops || []).some((s) => there(s.stopPoint)),
-      });
-    }
+  for (const { v, sectors } of leaving) {
+    const pos = v.position;
+    const evn = v.evn;
+    const id = evn ? 'evn|' + evn : 'pos|' + pos;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const kind = kindOf(v);
+    const c1 = v.seatsFirst > 0, c2 = v.seatsSecond > 0;
+    const status = v.status || 'Normal';
+    out.push({
+      pos, number: v.number ? v.number : null, id: evn ? evn : 'pos:' + pos,
+      sectors: sectorList(sectors),
+      cls: c1 && c2 ? 12 : c1 ? 1 : c2 ? 2 : null,
+      kind,
+      len: v.lengthM > 8 && v.lengthM < 40 ? v.lengthM : kind === 'loco' ? 18.5 : 26.5,
+      closed: v.closed || /^Geschlossen/.test(status),
+      declassed: /Deklassiert/.test(status),
+      wheelchair: v.wheelchair || v.wheelchairSpaces > 0,
+      bike: v.bike || v.bikePlatform || v.bikeHooks > 0,
+      stroller: v.stroller,
+      family: v.family,
+      business: v.business,
+      lowFloor: v.lowFloor,
+      goesTo: goalOf(pos),
+      reaches: toUic == null ? null : v.stops.some((s) => there(s.uic)),
+    });
   }
   if (!out.length) return null;
   // a formation that lists its coaches only where it starts and ends (no detail per stop) says nothing about where
@@ -280,20 +307,28 @@ async function getJson(url: string, headers?: Record<string, string>): Promise<{
   } finally { clearTimeout(t); }
 }
 const FORMATION_URL = 'https://api.opentransportdata.swiss/formation/v2/formations_full';
-/** The answer of the formation service, by way of the engine (or config.js's own key). */
-async function formationOf(engine: TrainEngine, evu: string, date: string, number: string): Promise<{ json: FormationAnswer | null; missing?: TrainShown['missing'] }> {
-  const params = { evu, operationDate: date, trainNumber: number };
+/** The train's formation, by way of the engine (or the service itself, with config.js's own key). */
+async function formationOf(engine: TrainEngine, evu: string, date: string, number: string): Promise<FormationGot> {
   const cfg = (globalThis as { APP_CONFIG?: { formationKey?: string } }).APP_CONFIG;
   const key = cfg && cfg.formationKey;
-  let r: { status: number; json: unknown };
-  if (key) r = await getJson(FORMATION_URL + '?' + new URLSearchParams(params), { Authorization: 'Bearer ' + key, Accept: 'application/json' });
-  else if (engine.base) r = await getJson(engine.href('/api/formation', { evu, date, train: number }));
-  else return { json: null, missing: 'nokey' };
-  if (r.status === 200 && r.json && typeof r.json === 'object') return { json: r.json as FormationAnswer };
-  // 503: no key on the engine (or one it refused); 404 from an engine without the endpoint is the same to us
-  if (r.status === 503 || (r.status === 404 && !(r.json && typeof r.json === 'object' && 'error' in (r.json as object)))) return { json: null, missing: 'nokey' };
-  if (r.status === 404 || r.status === 204) return { json: null, missing: 'none' };
-  return { json: null, missing: 'failed' };
+  if (key) {
+    const params = { evu, operationDate: date, trainNumber: number };
+    const r = await getJson(FORMATION_URL + '?' + new URLSearchParams(params), { Authorization: 'Bearer ' + key, Accept: 'application/json' });
+    if (r.status === 200 && r.json && typeof r.json === 'object') return { formation: fromService(r.json as FormationAnswer) };
+    if (r.status === 401 || r.status === 403) return { formation: null, missing: 'nokey' };
+    if (r.status === 404 || r.status === 204) return { formation: null, missing: 'none' };
+    return { formation: null, missing: 'failed' };
+  }
+  if (!engine.base) return { formation: null, missing: 'nokey' };
+  try {
+    return { formation: await engine.formation(evu, date, number) };
+  } catch (e) {
+    const code = (e as { code?: Code }).code;
+    // no key on the engine (or one the service refused), or an engine without GetFormation: the same to us
+    if (code === Code.FailedPrecondition || code === Code.Unimplemented) return { formation: null, missing: 'nokey' };
+    if (code === Code.NotFound) return { formation: null, missing: 'none' };
+    return { formation: null, missing: 'failed' };
+  }
 }
 
 interface BoardEntry { name?: string; number?: string; category?: string; stop?: { departure?: string; platform?: string | null; prognosis?: { capacity1st?: number | string | null; capacity2nd?: number | string | null } }; capacity1st?: number | string | null; capacity2nd?: number | string | null }
@@ -328,15 +363,15 @@ async function crowdAt(t: Station3DTrain): Promise<TrainShown['crowd']> {
   return first || second ? { first, second } : null;
 }
 
-/** The formation service's answer for a train (once per train and day; a failure is asked again next time). */
-type FormationGot = { json: FormationAnswer | null; missing?: TrainShown['missing'] };
+/** The train's formation (once per train and day; a failure is asked again next time). */
+type FormationGot = { formation: Formation | null; missing?: TrainShown['missing'] };
 const formations = new Map<string, Promise<FormationGot>>();
 export function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'date'>, engine: TrainEngine): Promise<FormationGot> {
   const evu = evuOf(t.operator);
-  if (!evu || !t.number) return Promise.resolve({ json: null, missing: 'operator' });
+  if (!evu || !t.number) return Promise.resolve({ formation: null, missing: 'operator' });
   const id = [evu, t.date, Number(t.number) || t.number].join('|');
   if (!formations.has(id)) {
-    const p = formationOf(engine, evu, t.date, String(Number(t.number) || t.number)).catch(() => ({ json: null, missing: 'failed' as const }));
+    const p = formationOf(engine, evu, t.date, String(Number(t.number) || t.number)).catch(() => ({ formation: null, missing: 'failed' as const }));
     formations.set(id, p);
     p.then((f) => { if (f.missing === 'failed') formations.delete(id); else setTimeout(() => formations.delete(id), 180e3); });
   }
@@ -345,9 +380,9 @@ export function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'da
 /** The coaches standing at the end shown, as the view uses them: null when the formation does not place them there. */
 export function coachesAt(f: FormationGot, t: Station3DTrain): Pick<TrainShown, 'coaches' | 'unplacedCoaches' | 'missing'> {
   // at the boarding end, which coaches stop where you get off; at the alighting end, just the coaches there
-  let coaches = parseFormation(f.json, t.uic, t.role === 'board' ? t.toUic : null, t.role === 'alight');
+  let coaches = parseFormation(f.formation, t.uic, t.role === 'board' ? t.toUic : null, t.role === 'alight');
   if (coaches && !coaches.some((c) => c.sectors.length)) return { coaches: null, unplacedCoaches: coaches, missing: 'unplaced' };
-  return coaches ? { coaches } : { coaches: null, missing: f.json ? 'none' : f.missing || 'none' };
+  return coaches ? { coaches } : { coaches: null, missing: f.formation ? 'none' : f.missing || 'none' };
 }
 
 const cache = new Map<string, Promise<Omit<TrainShown, 'train'>>>();
@@ -355,7 +390,7 @@ const cache = new Map<string, Promise<Omit<TrainShown, 'train'>>>();
 export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<TrainShown> {
   const id = [t.id, t.role, t.operator, t.line, t.number, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
   if (!cache.has(id)) {
-    const formation = t.mode === 'train' ? formationFor(t, engine) : Promise.resolve<FormationGot>({ json: null, missing: 'operator' });
+    const formation = t.mode === 'train' ? formationFor(t, engine) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     const p = Promise.all([formation, crowdAt(t).catch(() => null)]).then(([f, crowd]) => {
       const placement = coachesAt(f, t);

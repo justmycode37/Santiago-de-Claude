@@ -7,6 +7,7 @@ import type { TileLine } from '../vector-lines.ts';
 import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import type { Theme } from '../theme.ts';
+import { Mode } from '../kante-api.ts';
 
 // ---------------------------------------------------------------- the route on the map
 
@@ -160,10 +161,10 @@ export function refreshRouteHighlight() {
 // The selected ride reads the transportation tiles already in the map, even with live vehicles off.
 const base = 'base_v1.0.0';
 // (by the engine's own mode: a category the page does not know, "RJ", still runs on rails)
-const RAIL_MODES = new Set<KanteMode>(['rail', 'rack', 'tram', 'metro', 'funicular']);
+const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 let listening = false, active = false, hasDepth = false, timer = 0;
 function railPaths() {
-  return journey.steps.flatMap(st => st.type === 'ride' && st.path !== st.stops && st.s.legs.some(l => RAIL_MODES.has(l.line.mode)) ? [st.path] : []);
+  return journey.steps.flatMap(st => st.type === 'ride' && st.path !== st.stops && st.s.legs.some(l => RAIL_MODES.has(l.line?.mode)) ? [st.path] : []);
 }
 type Parts = ReturnType<typeof rideTunnelParts>;
 type Box = number[];

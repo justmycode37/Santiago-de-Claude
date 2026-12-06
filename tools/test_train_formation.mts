@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { coachesFor, evuOf, parseFormation, sectorList } from '../src/train-formation.ts';
+import { coachesFor, evuOf, fromService, parseFormation, sectorList } from '../src/train-formation.ts';
 import type { FormationAnswer, TrainCoach } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
 
@@ -78,7 +78,7 @@ const ANSWER: FormationAnswer = {
   }],
 };
 test('parseFormation: the coaches at the stop, in order, once', () => {
-  const cs = parseFormation(ANSWER, '8507000')!;
+  const cs = parseFormation(fromService(ANSWER), '8507000')!;
   eq(cs.map((c) => c.pos), [1, 2, 3, 4, 5, 6]);
   eq(cs.map((c) => c.kind), ['loco', 'coach', 'restaurant', 'coach', 'coach', 'coach']);
   eq(cs.map((c) => c.cls), [null, 1, 2, 2, 2, 12]);
@@ -96,10 +96,10 @@ test('parseFormation: where the train turns or leaves coaches, the coaches leavi
     { formationVehicles: [{ position: 1, vehicleIdentifier: { evn: 'a' }, ...at('A', 8500218, 8507000) }, { position: 2, vehicleIdentifier: { evn: 'b' }, ...at('B', 8500218, 8507000) }, { position: 3, vehicleIdentifier: { evn: 'c' }, ...at('C', 8500218, 8507000) }] },
     { formationVehicles: [{ position: 1, vehicleIdentifier: { evn: 'b' }, ...at('B', 8507000, 8500010) }, { position: 2, vehicleIdentifier: { evn: 'a' }, ...at('A', 8507000, 8500010) }] },
   ] };
-  const cs = parseFormation(turn, 8507000)!;
+  const cs = parseFormation(fromService(turn), 8507000)!;
   eq(cs.map((c) => c.pos + c.sectors.join('')), ['1B', '2A']);
   // where you get off: the coaches arriving, the one left here (c) among them
-  const arr = parseFormation(turn, 8507000, null, true)!;
+  const arr = parseFormation(fromService(turn), 8507000, null, true)!;
   eq(arr.map((c) => c.pos + c.sectors.join('')), ['1A', '2B', '3C']);
 });
 test('evuOf: ÖBB is not SBB; sectorList: reversed and unsorted', () => {
@@ -109,9 +109,9 @@ test('evuOf: ÖBB is not SBB; sectorList: reversed and unsorted', () => {
   eq(sectorList('BA'), ['A', 'B']);
 });
 test('parseFormation: nothing for a stop it has not, or no answer', () => {
-  eq(parseFormation(ANSWER, '8503000'), null);
+  eq(parseFormation(fromService(ANSWER), '8503000'), null);
   eq(parseFormation(null, '8507000'), null);
-  eq(parseFormation({} as FormationAnswer, '8507000'), null);
+  eq(parseFormation(fromService({} as FormationAnswer), '8507000'), null);
 });
 // one train, split: positions 1–3 go to Olten, 4–6 to Basel; where each part stops is in the per-stop list
 const SPLIT: FormationAnswer = JSON.parse(JSON.stringify(ANSWER));
@@ -120,27 +120,27 @@ for (const v of SPLIT.formations![0].formationVehicles!) {
 }
 const pos = (cs: TrainCoach[], r: { picks: number[] }) => r.picks.map((i) => cs[i].pos);
 test('coachesFor: your class, open, a wheelchair space when needed', () => {
-  const cs = parseFormation(ANSWER, 8507000)!.map((c) => ({ ...c, goesTo: null }));
+  const cs = parseFormation(fromService(ANSWER), 8507000)!.map((c) => ({ ...c, goesTo: null }));
   eq(pos(cs, coachesFor(cs, 1, false)), [2, 6]);
   eq(pos(cs, coachesFor(cs, 2, false)), [4, 6]);       // 5 is closed, the restaurant is not a seat
   eq(pos(cs, coachesFor(cs, 2, true)), [4]);
 });
 test('coachesFor: nothing when your class or a wheelchair space cannot be had', () => {
-  const cs = parseFormation(ANSWER, 8507000)!.map((c) => ({ ...c, goesTo: null }));
+  const cs = parseFormation(fromService(ANSWER), 8507000)!.map((c) => ({ ...c, goesTo: null }));
   const only2 = cs.filter((c) => c.cls === 2 && c.kind === 'coach');
   eq(coachesFor(only2, 1, false), { picks: [], missing: 'class' });
   eq(coachesFor(cs, 1, true), { picks: [], missing: 'wheelchair' });   // no 1st class coach has wheelchair spaces
 });
 test('coachesFor: a train that splits — the part that stops where you get off', () => {
-  const toBasel = parseFormation(SPLIT, 8507000, 8500010)!;
+  const toBasel = parseFormation(fromService(SPLIT), 8507000, 8500010)!;
   eq(toBasel.map((c) => c.reaches), [false, false, false, true, true, true]);
   eq(pos(toBasel, coachesFor(toBasel, 2, false)), [4, 6]);
   eq(pos(toBasel, coachesFor(toBasel, 1, false)), [6]);
   // Olten is in every coach's list (all of them stop there): the whole train is a candidate
-  const toOlten = parseFormation(SPLIT, 8507000, 8500218)!;
+  const toOlten = parseFormation(fromService(SPLIT), 8507000, 8500218)!;
   eq(pos(toOlten, coachesFor(toOlten, 1, false)), [2, 6]);
   // a stop the formation does not list for any coach: not known, and the train splits: nothing recommended
-  const unknown = parseFormation(SPLIT, 8507000, 8503000)!;
+  const unknown = parseFormation(fromService(SPLIT), 8507000, 8503000)!;
   assert(unknown.every((c) => c.reaches === null), 'not known');
   eq(coachesFor(unknown, 2, false), { picks: [], missing: 'portion' });
 });

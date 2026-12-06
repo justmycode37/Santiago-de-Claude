@@ -21,6 +21,7 @@ import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
+import type { StopCall } from '../kante-api.ts';
 
 // The whole journey again
 
@@ -100,7 +101,7 @@ function sbbTicketUrl() {
   if (!rides.length) return null;
   const a = rides[0].s.from, b = rides[rides.length - 1].s.to;
   if (!sbbStopId(stopUic(a)) || !sbbStopId(stopUic(b)) || a.dep == null) return null;
-  const stop = (c: KanteStopCall) => `${stopName(c).replace(/[_~]/g, ' ')}_I${sbbStopId(stopUic(c))}`;
+  const stop = (c: StopCall) => `${stopName(c).replace(/[_~]/g, ' ')}_I${sbbStopId(stopUic(c))}`;
   const parts = swissTicketTime(a.dep * 1000);
   const q = new URLSearchParams({
     stops: `${stop(a)}~${stop(b)}`,
@@ -241,14 +242,14 @@ function quoteTicket(conn: Journey) {
   if (!ticketQuotes.has(conn)) {
     // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
     // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
-    const end = (call: KanteStopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
+    const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
       const time = call[clock];
       return { station: { id: stopUic(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
     };
     const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
-      departure: end(leg.from, 'departure', 'dep'),
-      arrival: end(leg.to, 'arrival', 'arr'),
-      journey: { category: leg.line.category },
+      departure: end(leg.from!, 'departure', 'dep'),
+      arrival: end(leg.to!, 'arrival', 'arr'),
+      journey: { category: leg.line?.category || '' },
     })));
     const request = (async () => {
       if (!sections.length || !sections.every(({ departure, arrival }) => departure.station.id && arrival.station.id
@@ -279,7 +280,7 @@ export function fareRow(hasTicket: boolean): FareRow | null {
   const conn = journey.conn;
   const rides = journey.steps.filter((step) => step.type === 'ride').map((step) => step.s);
   if (!conn || !rides.length) return null;
-  const iso = (c: KanteStopCall) => (c.dep != null ? new Date(c.dep * 1000).toISOString() : null);
+  const iso = (c: StopCall) => (c.dep != null ? new Date(c.dep * 1000).toISOString() : null);
   const trip: FareTrip = {
     from: stopName(rides[0].from),
     to: stopName(rides[rides.length - 1].to),

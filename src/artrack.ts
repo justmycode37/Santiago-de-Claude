@@ -23,6 +23,7 @@ export type { ArBox, ArText };
 export interface ArDet { box: ArBox; score: number; cls?: string }
 /** How far the picture moved since the last detection because the phone turned (gyro), as a fraction of its width and height. */
 export interface ArShift { dx: number; dy: number }
+import { DueState, wordOf, type DueResponse } from './kante-api.ts';
 /** One departure on the Kante board (/api/due). */
 export interface ArBoardEntry {
   tripId?: string; serviceDate?: string;
@@ -690,14 +691,15 @@ export type ArSession = ReturnType<typeof createArSession>;
 
 const clock = (unix: number) => swissHm(unix * 1000); // as a display in Switzerland shows it
 
-/** /api/due's answer as a board (entries without a line or headsign are left out: nothing to compare a display with). */
-export function boardOf(d: KanteDueResponse, at: number): ArBoard {
+/** Due's answer as a board (entries without a line or headsign are left out: nothing to compare a display with). */
+export function boardOf(d: DueResponse, at: number): ArBoard {
   return {
     at,
     complete: d.complete === true,
     entries: (d.due || []).filter((x) => x.line && x.headsign).map((x) => ({
-      tripId: x.tripId, serviceDate: x.serviceDate, line: x.line!.name, headsign: x.headsign!, vias: x.vias || undefined,
-      quayId: x.quayId, quayLabel: x.quayLabel, state: x.state, etaS: x.etaS, dep: x.dep, cancelled: x.cancelled, servesTo: x.servesTo,
+      tripId: x.tripId, serviceDate: x.serviceDate, line: x.line!.name, headsign: x.headsign, vias: x.vias.length ? x.vias : undefined,
+      quayId: x.quayId, quayLabel: x.quayLabel, state: (wordOf(DueState, x.state) || undefined) as ArBoardEntry['state'], etaS: x.etaS,
+      dep: x.dep ?? null, cancelled: x.cancelled, servesTo: x.servesTo,
       pickup: x.pickup, live: x.delayS != null,
     })),
   };

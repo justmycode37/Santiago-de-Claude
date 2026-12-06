@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { StationRoute as SR } from '../src/station-route.ts';
 import { doorsOf, pickCoach, planCoach, planNearestDoor } from '../src/coach-plan.ts';
 import { FILLER, layoutAtStop, layoutTrain } from '../src/train-layout.ts';
-import type { FormationAnswer, Station3DTrain, TrainEngine } from '../src/train-formation.ts';
+import { Code } from '@connectrpc/connect';
+import { fromService, type FormationAnswer, type Station3DTrain, type TrainEngine } from '../src/train-formation.ts';
 
 declare global {
   var window: typeof globalThis;
@@ -75,7 +76,7 @@ const veh = (i: number) => ({
   vehicleProperties: i === 0 ? { length: 18.5 } : { length: 26.8, number1class: i < 3 ? 60 : 0, number2class: i >= 3 ? 110 : 0 },
 });
 const ANSWER: FormationAnswer = { formations: [{ formationVehicles: Array.from({ length: 10 }, (_, i) => veh(i)) }] };
-const engine: TrainEngine = { base: 'data:', href: () => 'data:application/json,' + encodeURIComponent(JSON.stringify(ANSWER)) };
+const engine: TrainEngine = { base: 'data:', formation: async () => fromService(ANSWER) };
 const ride = (role: 'board' | 'alight', fromEntrance: string, toEntrance: string, id = 'ride1'): Station3DTrain => ({
   id, mode: 'train', role, through: true, number: '1083', operator: 'SBB', category: 'IC', line: 'IC1', headsign: 'Zürich HB', date: '2026-11-24',
   dep: null, uic: String(role === 'board' ? BERN : ZH), ref: '7', sectors: '', toUic: String(ZH), toName: 'Zürich HB',
@@ -105,7 +106,7 @@ await test('planCoach: it is the best of the coaches by the walks weighed', asyn
   for (let round = 0; round < 4; round++) {
     const answer: FormationAnswer = JSON.parse(JSON.stringify(ANSWER));
     for (const v of answer.formations![0].formationVehicles!) if (closed.has(v.vehicleIdentifier!.evn!)) v.vehicleProperties!.closed = true;
-    const eng: TrainEngine = { base: 'data:', href: () => 'data:application/json,' + encodeURIComponent(JSON.stringify(answer)) };
+    const eng: TrainEngine = { base: 'data:', formation: async () => fromService(answer) };
     const r = { ...ride('board', 'Bahnhofplatz (main hall)', 'Bahnhofplatz', 'closed-' + round), number: String(2000 + round) };
     const other = (await planCoach(r, { ...ctx, engine: eng }))!;
     assert(other.coachId && !closed.has(other.coachId), 'another coach');
@@ -147,7 +148,7 @@ const coachAt = (i: number, stops: [number, string][], n: number) => ({
 });
 const A1: FormationAnswer = { formations: [{ formationVehicles: Array.from({ length: 8 }, (_, i) => coachAt(i, [[ZH, sZ.join('')], [BERN, sB.join('')]], 8)) }] };
 const A2: FormationAnswer = { formations: [{ formationVehicles: Array.from({ length: 8 }, (_, i) => coachAt(i, [[BERN, sB8.join('')], [8500010, sBs1.join('')]], 8)) }] };
-const engine2: TrainEngine = { base: 'data:', href: (_p, q) => 'data:application/json,' + encodeURIComponent(JSON.stringify(q && q.train === '4001' ? A2 : A1)) };
+const engine2: TrainEngine = { base: 'data:', formation: async (_evu, _date, train) => fromService(train === '4001' ? A2 : A1) };
 const r1 = (): Station3DTrain => ({
   id: 'zb', mode: 'train', role: 'board', through: true, number: '3001', operator: 'SBB', category: 'IC', line: 'IC1', headsign: 'Bern', date: '2026-11-24', dep: null,
   uic: String(ZH), ref: '7', sectors: '', toUic: String(BERN), toName: 'Bern',
@@ -202,7 +203,7 @@ await test('layoutAtStop: a bus beside its stop; without a direction, nothing', 
 });
 
 // Without the formation (the engine has no key for it): the nearest door of a train laid over the timetable's sectors
-const NOKEY: TrainEngine = { base: 'data:', href: () => 'data:application/json,' + encodeURIComponent('{"error":"no key"}') };
+const NOKEY: TrainEngine = { base: 'data:', formation: async () => { throw Object.assign(new Error('no key'), { reason: 'refused', code: Code.FailedPrecondition }); } };
 await test('doorsOf: a coach of a train laid out without its formation has doors', () => {
   const L = layoutTrain(bern, '7', { coaches: null, sectors: sB.slice(0, 2) })!;
   assert(L.cars.length >= 2 && L.cars[0].idx === FILLER, 'fillers from FILLER');

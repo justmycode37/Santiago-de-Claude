@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { Mode, SharedJourneySchema } from '../src/kante-api.ts';
 
 const { makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
   await import(new URL('../src/shared-journey.ts', import.meta.url).href);
@@ -12,6 +14,9 @@ const full = {
   mode: 'dep', at: Math.floor(day.getTime() / 1000), rides, description,
 };
 const plain = (o: unknown) => JSON.parse(JSON.stringify(o));
+// What the engine keeps and gives back (SaveShare, GetShare): the message, through the wire
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const kept = (r: any) => fromBinary(SharedJourneySchema, toBinary(SharedJourneySchema, create(SharedJourneySchema, r)));
 
 // ---- The short link: the engine keeps the journey whole ----
 assert.equal(shortShareUrl('https://justmycode37.github.io/Santiago-de-Claude/?x=1#settings', 'https://justmycode37.github.io/Santiago-de-Claude/',
@@ -22,22 +27,22 @@ assert.equal(shareId('#s=Ab3dE6fG9h'), 'Ab3dE6fG9h');
 for (const h of ['#s=', '#s=Ab3dE6fG9', '#s=Ab3dE6fG9h1', '#s=Ab3dE6fG9/', '#r=Ab3dE6fG9h']) assert.equal(shareId(h), null, h);
 // What is sent is what comes back: nothing is lost, nothing else goes
 const record = shareRecord({ ...full, from: { ...full.from, photo: 'x.jpg', origin: 'kante' } });
-assert.deepEqual(Object.keys(record.from).filter((k) => record.from[k] !== undefined).sort(), ['kanteId', 'lngLat', 'title']);
-assert.deepEqual(plain(sharedFromRecord(plain(record))), full);
+assert.deepEqual(Object.keys(record.from).filter((k) => record.from[k] !== undefined).sort(), ['kanteId', 'pos', 'title']);
+assert.deepEqual(plain(sharedFromRecord(kept(record))), full);
 assert.equal(shareRecord({ ...full, description: undefined }).description, '');
 // The sender's settings go along, for the receiver to find the rides with them when their own do not offer them
-const options = { walkSpeed: 1.6, transferMarginS: 0, modes: ['rail'] };
-assert.deepEqual(sharedFromRecord(plain(shareRecord({ ...full, options }))).options, options);
-assert.equal(sharedFromRecord({ ...plain(record), options: [1] }), null);
-assert.equal(sharedFromRecord({ ...plain(record), options: 'fast' }), null);
-assert.equal(sharedFromRecord(plain(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
-assert.equal(sharedFromRecord({ ...plain(record), core: 5 }), null);
+const options = { walkSpeed: 1.5, transferMarginS: 0, modes: [Mode.RAIL] };
+const back = sharedFromRecord(kept(shareRecord({ ...full, options }))).options;
+assert.deepEqual({ walkSpeed: back.walkSpeed, transferMarginS: back.transferMarginS, modes: back.modes, maxTransfers: back.maxTransfers }, { ...options, maxTransfers: undefined });
+assert.equal(sharedFromRecord(kept(record)).options, undefined, 'no options: none');
+assert.equal(sharedFromRecord(kept(shareRecord({ ...full, core: rides.split(' ')[1] }))).core, rides.split(' ')[1]);
 // A slower walk to the first stop leaves earlier (arriving by: a slower last walk gets there later): looked for from then
 assert.deepEqual(sharedQuery(full, 10), { mode: 'dep', date: '2026-12-02', time: '23:49' });
 assert.deepEqual(sharedQuery({ ...full, mode: 'arr' }, 30), { mode: 'arr', date: '2026-12-03', time: '00:30' });
 assert.equal(sharedFromRecord(null), null);
-assert.equal(sharedFromRecord({ ...plain(record), description: 5 }), null);
-assert.equal(sharedFromRecord({ ...plain(record), to: { title: 'x', lngLat: [200, 95] } }), null);
+assert.equal(sharedFromRecord(kept({ ...record, mode: 0 })), null, 'no time mode');
+assert.equal(sharedFromRecord(kept({ ...record, to: { title: 'x', pos: { lat: 95, lon: 200 } } })), null);
+assert.equal(sharedFromRecord(kept({ ...record, to: undefined })), null);
 
 // ---- The connection is found by its rides in full, or by their key from a '#r=' link ----
 assert.ok(sameRides(rides, rides));

@@ -1,6 +1,7 @@
 // ---------- Search (swisstopo SearchServer) ----------
 import * as maplibregl from 'maplibre-gl';
 import type { PlaceKind } from '../places.ts';
+import type { PlaceInfo } from '../kante-api.ts';
 
 /** One of the trip's two fields: where it starts ('from') and where it goes ('to'). */
 export type TripField = 'from' | 'to';
@@ -39,7 +40,7 @@ export interface SearchResult {
   photoIsLogo?: boolean;
   /** The engine's places: what OpenStreetMap knows about them (cuisine, hours, website, Wikidata). Our own places
    *  carry their hours, phone and website here too. */
-  info?: KantePoiInfo;
+  info?: PlaceInfo;
   /** Places found online (places.ts): 'osm:N123', 'google:ChIJ…'. */
   id?: string;
   /** Google's id of the place, when known: a Google result, or a row a Google prediction turned out to be. */

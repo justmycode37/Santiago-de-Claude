@@ -4,7 +4,7 @@
 //   npm run ar-test -- [--data DIR] [--port 8097] [--engine-port 8096] [--https-port 10002] [--no-tailscale]
 //
 // It builds the engine (kante/engine, cargo) and the site (dist/), starts the engine on 127.0.0.1, serves dist/ with
-// the engine's /api/* behind the same address, and prints the link to open on the phone. The page it serves uses
+// the engine's API (gRPC-Web, /kante.v1.Engine/*) behind the same address, and prints the link to open on the phone. The page it serves uses
 // that engine (not the hosted one, which runs main) and has the AR debug line on. "Save last 10 s" on the phone then
 // sends the capture here, into tools/ar-replays/ (docs/ar-field-test.md: "After the session"). Ctrl+C stops the
 // engine and the Tailscale address.
@@ -15,6 +15,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { kanteClient } from './kante-client.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const args = process.argv.slice(2);
@@ -65,8 +66,7 @@ process.on('SIGTERM', () => stop());
 const meta = async () => {
   for (let i = 0; i < 300; i++) {
     try {
-      const r = await fetch(`http://127.0.0.1:${ENGINE_PORT}/api/meta`);
-      if (r.ok) return await r.json() as { realtime?: { feeds?: unknown } };
+      return await kanteClient(`http://127.0.0.1:${ENGINE_PORT}`).getMeta({});
     } catch { /* not up yet */ }
     await new Promise((res) => setTimeout(res, 1000));
   }
@@ -90,7 +90,7 @@ const TYPES: Record<string, string> = {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', 'http://x');
-  if (url.pathname.startsWith('/api/')) { // the engine, behind the same address
+  if (url.pathname.startsWith('/kante.v1.Engine/') || url.pathname.startsWith('/s/')) { // the engine, behind the same address
     const up = http.request({ host: '127.0.0.1', port: ENGINE_PORT, path: req.url, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${ENGINE_PORT}` } },
       (r) => { res.writeHead(r.statusCode || 502, r.headers); r.pipe(res); });
     up.on('error', () => { res.writeHead(502); res.end('engine down'); });

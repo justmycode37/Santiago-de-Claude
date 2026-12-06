@@ -1,4 +1,4 @@
-// How the map's live vehicles move as drawn: a replay of an engine's /api/vehicles answers as the page gets them (one
+// How the map's live vehicles move as drawn: a replay of an engine's Vehicles answers as the page gets them (one
 // every 15 s, a little late, for the box around a view that is panned now and then), through the layout of the page
 // (src/live-layout.ts: gliding, the way laid onto the base map's lines, the body and its carriages), 60 frames a second.
 // Counts what should never happen to a drawn vehicle: going backwards, moving sideways off its way, leaps, speeding up
@@ -21,9 +21,12 @@ import { VehicleLayout, mergeAnswer } from '../src/live-layout.ts';
 import { makeClock } from '../src/clock.ts';
 import { fromSwiss } from '../src/swiss-time.ts';
 import type { LayoutVehicle } from '../src/live-layout.ts';
+import type { Vehicle } from '../src/kante-api.ts';
+import { kanteClient } from './kante-client.mts';
 
 const opt = (name: string, def: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const ENGINE = opt('--engine', 'http://127.0.0.1:8161');
+const kante = kanteClient(ENGINE);
 const [CX, CY] = opt('--at', '7.4440,46.9480').split(',').map(Number);
 const MINUTES = Number(opt('--minutes', '10'));
 const LAYOUT = opt('--layout', '');
@@ -57,7 +60,7 @@ const tilesOf = (b: KanteBbox) => {
   return out;
 };
 
-type V = KanteVehicle;
+type V = Vehicle;
 export interface Drawn {
   k: string; mode: string; cars: [[number, number], [number, number]][];
   /** Per carriage in a tunnel: as drawn, and by the nearest drawn rail line running its way (how it was told before) */
@@ -100,7 +103,7 @@ function pageLayout(): Layout {
     answer(vs, t, atMs) {
       clock.noteT(t, atMs);
       known = true;
-      list = mergeAnswer(list, vs.map((v) => ({ ...v, t })));
+      list = mergeAnswer(list, vs.map((v) => ({ ...v, line: v.line || {}, t })));
       L.forget(new Set(list.map((v) => VehicleLayout.key(v))));
     },
     frame(ms, view) {
@@ -137,7 +140,7 @@ for (let s = 0; s < END; s += 1) {
   if ((s - boxFrom) % EVERY === 0) {
     // asked at a moment within the second; the engine answers for its whole second; it arrives 0.1–0.4 s later
     const real = T0 + s + rnd(), t = Math.floor(real);
-    const res = await (await fetch(`${ENGINE}/api/vehicles?bbox=${KANTE_LIVE.bboxParam(box)}&t=${t}`)).json() as KanteVehiclesResponse;
+    const res = await kante.vehicles({ bbox: KANTE_LIVE.bboxOf(box), t });
     answers.push({ at: (real - T0 + 0.1 + 0.3 * rnd()) * 1000, t: res.t, list: res.vehicles });
   }
 }

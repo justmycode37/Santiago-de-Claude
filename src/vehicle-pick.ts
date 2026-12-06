@@ -1,8 +1,9 @@
-// ---- A line typed into the search ("Tram 9", "9", "Bus 12", "S1", "IC 8"), and the live vehicles of /api/vehicles
+// ---- A line typed into the search ("Tram 9", "9", "Bus 12", "S1", "IC 8"), and the live vehicles (Vehicles)
 //      that are of it: what src/app/search-pins.ts lists, and which of them is nearest. Nothing of the page: the tests
 //      import it as it is (tools/test_vehicle_pick.mts). ----
 import { KANTE_LIVE } from './live.ts';
 import { distKm, cumKm, pointAtKm } from './geo.ts';
+import { Mode, PositionState, ll, lls, type Coord, type Line, type Trip, type Vehicle } from './kante-api.ts';
 
 /** A line asked for: what kind of vehicle the words said (if they did), its category letters and its number. */
 interface LineQuery {
@@ -14,9 +15,9 @@ interface LineQuery {
   num: string;
 }
 /** The vehicles of one line near where the search measures from. */
-export interface LineGroup<V extends KanteVehicle = KanteVehicle> {
+export interface LineGroup<V extends Vehicle = Vehicle> {
   key: string;
-  line: KanteLine;
+  line: Line;
   vehicles: V[];
   /** Where they go, the commonest first (at most two). */
   headsigns: string[];
@@ -65,15 +66,16 @@ function gluedWord(text: string): LineQuery | null {
 export const lineQuery = (text: string) => parseLineQuery(text) || gluedWord(text);
 
 // The engine's modes as the query's
-const QUERY_MODE: Partial<Record<KanteMode, LineQuery['mode']>> = { tram: 'tram', metro: 'tram', bus: 'bus', ondemand: 'bus', rail: 'rail', boat: 'boat' };
+const QUERY_MODE: Partial<Record<Mode, LineQuery['mode']>> = { [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram', [Mode.BUS]: 'bus', [Mode.ON_DEMAND]: 'bus',
+  [Mode.RAIL]: 'rail', [Mode.BOAT]: 'boat' };
 
 /** The line's category and number as the badges have them ("IC61" → IC, 61; "10" → '', 10). */
-function lineParts(line: Partial<KanteLine>) {
+function lineParts(line: Partial<Line>) {
   const j = KANTE_LIVE.journeyLike(line);
   return { cat: plain(j.category), num: noZeros(plain(j.number)), name: plain(j.name) };
 }
 /** The line is the one asked for. */
-export function lineMatches(q: LineQuery, line: KanteLine): boolean {
+export function lineMatches(q: LineQuery, line: Line): boolean {
   if (q.mode && QUERY_MODE[line.mode] !== q.mode) return false;
   const p = lineParts(line);
   const plainCat = p.cat === '' || p.cat === 'b' || p.cat === 't' || p.cat === 'bus' || p.cat === 'tram' || p.cat === 'nfb' || p.cat === 'nft';
@@ -82,12 +84,12 @@ export function lineMatches(q: LineQuery, line: KanteLine): boolean {
   return (p.cat === q.cat && p.num === q.num) || p.name === q.cat + q.num;
 }
 /** One line, whoever runs it: the same name of the same kind by the same operator. */
-export const lineKey = (line: Partial<KanteLine>) => [line.mode || '', plain(line.category), plain(line.name), line.operator || ''].join('|');
+export const lineKey = (line: Partial<Line>) => [line.mode || '', plain(line.category), plain(line.name), line.operator || ''].join('|');
 
-const at = (v: KanteVehicle): LngLat => v.point || v.from;
+const at = (v: Vehicle): LngLat => ll(v.point || v.from);
 
 /** The lines among `vehicles` that the query asks for, nearest first, each with its vehicles nearest first. */
-export function groupLines<V extends KanteVehicle>(q: LineQuery, vehicles: V[], from: LngLat): LineGroup<V>[] {
+export function groupLines<V extends Vehicle>(q: LineQuery, vehicles: V[], from: LngLat): LineGroup<V>[] {
   const groups = new Map<string, LineGroup<V>>();
   for (const v of vehicles) {
     if (!v || !v.line || !lineMatches(q, v.line)) continue;
@@ -110,16 +112,16 @@ export function groupLines<V extends KanteVehicle>(q: LineQuery, vehicles: V[], 
 
 /** The vehicle to follow first: with your position, the nearest one coming towards you (its next stop nearer to you
  *  than the one it left, and that stop within 2 km of you), else the nearest; `coming` says which it is. */
-export function nearestVehicle<V extends KanteVehicle>(vehicles: V[], you: LngLat, youKnown: boolean): { v: V; coming: boolean } | null {
+export function nearestVehicle<V extends Vehicle>(vehicles: V[], you: LngLat, youKnown: boolean): { v: V; coming: boolean } | null {
   if (!vehicles.length) return null;
   const d = (v: V) => distKm(you, at(v));
   const byDist = [...vehicles].sort((a, b) => d(a) - d(b));
   if (youKnown) {
     const coming = byDist.find((v) => {
       // standing at a stop (from = to): the stop it leaves for next
-      const standing = v.from[0] === v.to[0] && v.from[1] === v.to[1];
+      const standing = v.from?.lat === v.to?.lat && v.from?.lon === v.to?.lon;
       const next = standing && v.onward ? v.onward.to : v.to;
-      const dTo = distKm(you, next), dFrom = distKm(you, v.from);
+      const dTo = distKm(you, ll(next)), dFrom = distKm(you, ll(v.from));
       return dTo < dFrom - 0.02 && dTo < 2;
     });
     if (coming) return { v: coming, coming: true };
@@ -127,24 +129,26 @@ export function nearestVehicle<V extends KanteVehicle>(vehicles: V[], you: LngLa
   return { v: byDist[0], coming: false };
 }
 
-// ---- Where a trip's vehicle is by the engine's /api/trip answer (src/app/vehicle-follow.ts, when the live layer does
+// ---- Where a trip's vehicle is by the engine's GetTrip answer (src/app/vehicle-follow.ts, when the live layer does
 //      not draw it): its position moved on to now, placed on the trip's whole way (also before your stop). ----
 
 /** The point of a trip's way its position (KANTE_LIVE.advance()) is at: standing at a call, or `frac` of the way from
  *  one call to the next along `path` (the straight line between their boarding points without it). null: not under way. */
-export function tripPoint(trip: Pick<KanteTrip, 'calls' | 'path' | 'pathAt'>, p: { state: string; seq: number; nextSeq?: number; frac: number; from?: LngLat; to?: LngLat } | null): LngLat | null {
-  if (!p || (p.state !== 'at' && p.state !== 'between')) return null;
+export function tripPoint(trip: Partial<Pick<Trip, 'path' | 'pathAt'>> & Pick<Trip, 'calls'>,
+  p: { state: PositionState; seq: number; nextSeq?: number; frac: number; from?: Coord; to?: Coord } | null): LngLat | null {
+  if (!p || (p.state !== PositionState.AT && p.state !== PositionState.BETWEEN)) return null;
   const idx = (seq: number | undefined) => (seq == null ? -1 : trip.calls.findIndex((c) => c.seq === seq));
-  const i = idx(p.seq), c = trip.calls[i];
-  const quay = (k: number): LngLat | null => (trip.calls[k] ? [trip.calls[k].quay.lon, trip.calls[k].quay.lat] : null);
-  if (p.state === 'at') return (trip.path && trip.pathAt && trip.pathAt[i] != null ? trip.path[trip.pathAt[i]] : null) || (c ? quay(i) : p.from || null);
+  const i = idx(p.seq), c = trip.calls[i], path = trip.path || [], pathAt = trip.pathAt || [];
+  const quay = (k: number): LngLat | null => (trip.calls[k]?.quay?.pos ? ll(trip.calls[k].quay!.pos) : null);
+  const pFrom = p.from ? ll(p.from) : null, pTo = p.to ? ll(p.to) : null;
+  if (p.state === PositionState.AT) return (path.length && pathAt[i] != null && path[pathAt[i]] ? ll(path[pathAt[i]]) : null) || (c ? quay(i) : pFrom);
   const j = idx(p.nextSeq), f = Math.min(1, Math.max(0, Number(p.frac) || 0));
-  if (trip.path && trip.pathAt && i >= 0 && j > i && trip.pathAt[i] != null && trip.pathAt[j] != null && trip.pathAt[j] > trip.pathAt[i]) {
-    const pts = trip.path.slice(trip.pathAt[i], trip.pathAt[j] + 1);
+  if (path.length && i >= 0 && j > i && pathAt[i] != null && pathAt[j] != null && pathAt[j] > pathAt[i]) {
+    const pts = lls(path.slice(pathAt[i], pathAt[j] + 1));
     const cum = cumKm(pts);
     return pointAtKm(pts, cum, cum[cum.length - 1] * f);
   }
-  const a = p.from || quay(i), b = p.to || quay(j);
+  const a = pFrom || quay(i), b = pTo || quay(j);
   return a && b ? [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] : a;
 }
 

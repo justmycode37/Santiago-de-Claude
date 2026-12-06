@@ -13,6 +13,7 @@ import { showLine } from './vehicle-follow.ts';
 import { journey, searchState, placeView } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
+import type { Line, VehiclesResponse } from '../kante-api.ts';
 import { groupLines, lineQuery, type LineGroup } from '../vehicle-pick.ts';
 import * as maplibregl from 'maplibre-gl';
 import { showToast } from '../toast.ts';
@@ -41,7 +42,7 @@ const MAX_ROWS = 4;
 let found: { text: string; groups: LineGroup[]; box: KanteBbox | null; busy: boolean; at: number } | null = null;
 let req = 0, timer: ReturnType<typeof setTimeout> | undefined;
 // The vehicles of a box, kept for a moment (typing "9", "91", "9" again asks once)
-const cache = new Map<string, { at: number; data: KanteVehiclesResponse }>();
+const cache = new Map<string, { at: number; data: VehiclesResponse }>();
 
 const asked = () => searchState.field === 'to' && !journey.dest;
 // You, while the map shows where you are; else the middle of the map (as the place search measures)
@@ -60,10 +61,10 @@ async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, 
   const from = origin();
   for (const [dx, dy] of BOXES) {
     const box: KanteBbox = [from[0] - dx, from[1] - dy, from[0] + dx, from[1] + dy];
-    const key = KANTE_LIVE.bboxParam(box.map((x) => Math.round(x * 100) / 100) as KanteBbox);
+    const round = box.map((x) => Math.round(x * 100) / 100) as KanteBbox, key = round.join(',');
     let hit = cache.get(key);
     if (!hit || Date.now() - hit.at > 20000) {
-      const data = await KANTE.vehicles({ bbox: key }).catch(() => null);
+      const data = await KANTE.vehicles(KANTE_LIVE.bboxOf(round)).catch(() => null);
       if (id !== req) return;
       if (!data) break;
       if (cache.size > 8) cache.clear();
@@ -79,7 +80,7 @@ async function look(text: string, q: NonNullable<ReturnType<typeof lineQuery>>, 
 function rerender() {
   if (found && inputs.to.value.trim() === found.text && asked() && document.activeElement === inputs.to) render();
 }
-const lineName = (line: KanteLine) => {
+const lineName = (line: Line | undefined) => {
   const j = KANTE_LIVE.journeyLike(line), mode = modeOf(j.category), label = lineLabel(j);
   return mode === 'train' ? label : `${MODE_NAME[mode] || 'Bus'} ${label}`;
 };

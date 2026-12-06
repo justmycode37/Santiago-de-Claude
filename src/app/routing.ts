@@ -26,6 +26,7 @@ import { stationRouter, Station3D, type Station3DEndpoint } from '../station3d.t
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney } from '../engine-journey.ts';
+import { coord } from '../kante-api.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
@@ -109,7 +110,7 @@ interface BrouterAnswer { features?: { geometry: { coordinates: number[][] } }[]
 // time: when it sets out (Unix seconds; ways closed then are avoided), else every way is open.
 export async function routeWalk(a: LngLat, b: LngLat, ends?: [WalkEnd, WalkEnd], limitS?: number | null, time?: number): Promise<RoutedWalk> {
   const [from, to] = ends || [{}, {}];
-  const place = (p: LngLat, e: WalkEnd): KantePlaceRef => ({ lat: p[1], lon: p[0], ...(e.quay ? { quay: e.quay } : {}), ...(e.exact ? { exact: true } : {}) });
+  const place = (p: LngLat, e: WalkEnd) => ({ pos: coord(p), ...(e.quay ? { quay: e.quay } : {}), ...(e.exact ? { exact: true } : {}) });
   try {
     const r = KanteJourney.routed(await KANTE.walk({ from: place(a, from), to: place(b, to), options: KanteJourney.options(), ...(limitS != null ? { limitS } : {}), ...(time != null ? { time } : {}) }));
     if (r) return (r.noPath && (await footWalk(a, b, r))) || r;

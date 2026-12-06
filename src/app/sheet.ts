@@ -124,8 +124,8 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
   const now = platformOf(stop), plan = stop.plannedLabel; // plannedLabel: set when the platform has changed today
   const parsed = splitPlatform(now === '–' ? '' : now);
   // Lettered tram bays and a sector list without a platform number cannot be split from the joined label.
-  const sectors = parsed.sectors || stop.quay.sectors || '';
-  const num = stop.quay.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
+  const sectors = parsed.sectors || stop.quay?.sectors || '';
+  const num = stop.quay?.sectors && !parsed.sectors ? stop.quay.label : parsed.num;
   const edge = at.edge || null;
   const label = num || (edge && edge.ref) || '';
   const word = platformWord(s.line); // Platform · Bay · Pier

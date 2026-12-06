@@ -12,6 +12,7 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { nowMs } from '../now.ts';
+import type { Trip } from '../kante-api.ts';
 let kanteRetryTimer: number | null = null;
 // /api/meta: an engine that can't be reached when the page loads is asked again every 30 s (and when the tab
 // comes back), so it is not off for the rest of the visit
@@ -42,7 +43,7 @@ export async function livePoll() {
   await Promise.all(todo.map(async ({ s, leg, n }) => {
     const k = s.live[n];
     k.busy = true; // one request per trip at a time
-    let trip: KanteTrip | null = null;
+    let trip: Trip | null = null;
     try { trip = await KANTE!.trip(leg.tripId, leg.serviceDate); } catch (e) { trip = null; }
     k.busy = false;
     if (id !== journey.req) return;
@@ -55,7 +56,7 @@ export async function livePoll() {
   refineWalks(id, true); // a walk routed again that had no answer is asked again
 }
 const liveSig = () => journey.conn!.parts.filter(isRide)
-  .map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay.id, s.to.quay.id,
+  .map((s) => [liveMs(s.from, 'dep'), liveMs(s.to, 'arr'), platformOf(s.from), platformOf(s.to), s.from.quay?.id, s.to.quay?.id,
     s.legs.map((_, n) => (rideTrip(s, n, true)?.cancelled ? 1 : 0)).join('')].join()).join(';');
 // New live times are in: time the trip again; a changed platform also moves the boarding point and its walk
 export const platSig = () => journey.conn!.parts.filter(isRide).map((s) => [platformOf(s.from), platformOf(s.to)].join()).join(';');

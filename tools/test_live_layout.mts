@@ -9,6 +9,8 @@ import { DrawnLines, layRoad } from '../src/live-lines.ts';
 import { VehicleLayout, makeOf, lengthOf, mergeAnswer } from '../src/live-layout.ts';
 import type { LayoutVehicle } from '../src/live-layout.ts';
 import { tileLines } from '../src/vector-lines.ts';
+import { Mode } from '../src/kante-api.ts';
+import { C as coordOf, onward, way } from './kante-fixtures.mts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -30,15 +32,16 @@ for (const [operator, name, count, length] of [
   ['Verkehrsbetriebe Zürich', '10', 5, 36], ['Verkehrsbetriebe Zürich', '11', 7, 42.86], ['Transports Publics Genevois', '14', 6, 44],
   ['Baselland Transport', '10', 6, 44.89], ['Baselland Transport', '19', 7, 44.18], ['Other', '15', 5, 41],
 ] as const) {
-  const make = makeOf({ mode: 'tram', operator, name });
+  const make = makeOf({ mode: Mode.TRAM, operator, name });
   check(make.parts.length === count && Math.abs(lengthOf(make) - length) < 0.001, operator + ' ' + name + ': ' + count + ' sections, ' + length + ' m including joints');
 }
 for (const dir of [-1, 1]) {
   const A = at(-80 * dir, 0), B = at(0, 0), C = at(0, 80 * dir);
-  const inbound = { from: A, to: B, dep: 0, arr: 60, hopPath: enc([A, B]), line: { mode: 'tram' as const } };
-  const outward = { from: B, to: C, dep: 75, arr: 135, hopPath: enc([B, C]), nextSeq: 3 };
-  const dwell = { ...inbound, from: B, to: B, hopPath: undefined, onward: outward };
-  const bodies = [KANTE_LIVE.bodyAt({ ...inbound, onward: outward }, 1, 42), KANTE_LIVE.bodyAt(dwell, 0, 42, inbound),
+  const inbound = { from: coordOf(A), to: coordOf(B), dep: 0, arr: 60, way: way(enc([A, B])), line: { mode: Mode.TRAM } };
+  const outward = { from: coordOf(B), to: coordOf(C), dep: 75, arr: 135, way: way(enc([B, C])), nextSeq: 3 };
+  const onOut = onward({ nextSeq: outward.nextSeq, to: outward.to, dep: outward.dep, arr: outward.arr, way: outward.way });
+  const dwell = { ...inbound, from: coordOf(B), to: coordOf(B), way: undefined, onward: onOut };
+  const bodies = [KANTE_LIVE.bodyAt({ ...inbound, onward: onOut }, 1, 42), KANTE_LIVE.bodyAt(dwell, 0, 42, inbound),
     KANTE_LIVE.bodyAt({ ...outward, line: inbound.line }, 0, 42, inbound)];
   check(bodies.every(b => b && m(b[0], bodies[0]![0]) < 0.1 && m(b[b.length - 1], bodies[0]!.at(-1)!) < 0.1),
     'both ends keep their places through arrival, dwell and departure on a bend, direction ' + dir);
@@ -46,7 +49,7 @@ for (const dir of [-1, 1]) {
   check(!!end && Math.abs(m(end[0], B) - 21) < 1 && Math.abs(m(end.at(-1)!, B) - 21) < 1,
     'unknown front stop at terminus: keep the centre estimate, direction ' + dir);
   KANTE_LIVE.setTramMarks(p => m(p, B) < 1 ? B : null);
-  const approach = KANTE_LIVE.bodyAt({ ...inbound, onward: outward }, 1, 42)!;
+  const approach = KANTE_LIVE.bodyAt({ ...inbound, onward: onOut }, 1, 42)!;
   const halt = KANTE_LIVE.bodyAt(dwell, 0, 42, inbound)!;
   const departure = KANTE_LIVE.bodyAt({ ...outward, line: inbound.line }, 0, 42, inbound)!;
   const terminus = KANTE_LIVE.bodyAt({ ...dwell, onward: undefined }, 0, 42, inbound)!;
@@ -61,10 +64,10 @@ for (const dir of [-1, 1]) {
 // One quay on two separately surveyed hops. Either endpoint can miss the bar by 3.79 m.
 for (const missed of ['inbound', 'outbound']) {
   const A = at(-200, 0), B = at(0, 0), C = at(200, 0), off = at(3.79, 0);
-  const line = { mode: 'tram' as const, operator: 'BVB', name: '3' };
-  const rec = { tripId: 'bar', t: 0, serviceDate: 'd', line, from: A, to: B, dep: 0, arr: 60, nextSeq: 1,
-    hopPath: enc([A, missed === 'inbound' ? off : B]),
-    onward: { to: C, nextSeq: 2, dep: 70, arr: 130, hopPath: enc([missed === 'outbound' ? off : B, C]) } };
+  const line = { mode: Mode.TRAM, operator: 'BVB', name: '3' };
+  const rec = { tripId: 'bar', t: 0, serviceDate: 'd', line, from: coordOf(A), to: coordOf(B), dep: 0, arr: 60, nextSeq: 1,
+    way: way(enc([A, missed === 'inbound' ? off : B])),
+    onward: onward({ to: coordOf(C), nextSeq: 2, dep: 70, arr: 130, way: way(enc([missed === 'outbound' ? off : B, C])) }) };
   KANTE_LIVE.setTramMarks(p => p === B ? B : null);
   const layout = new VehicleLayout<LayoutVehicle>();
   let prev = -Infinity, forward = true, maxStep = 0;
@@ -84,7 +87,7 @@ console.log('never back along its way');
 {
   // shown standing at B (its arrival time has passed); the next answer was worked out a moment before it arrived
   const A = at(0, 0), B = at(500, 0), C = at(1000, 0);
-  const ab = { from: A, to: B, dep: 0, arr: 60, nextSeq: 2, frac: 0.9, t: 54, hopPath: enc([A, B]), onward: { nextSeq: 3, to: C, dep: 90, arr: 150, hopPath: enc([B, C]) } };
+  const ab = { from: coordOf(A), to: coordOf(B), dep: 0, arr: 60, nextSeq: 2, frac: 0.9, t: 54, way: way(enc([A, B])), onward: onward({ nextSeq: 3, to: coordOf(C), dep: 90, arr: 150, way: way(enc([B, C])) }) };
   let s = showVehicle(null, ab, 61, 0);
   check(m(s.ll, B) < 1.5, `past its arrival it stands at the stop (${m(s.ll, B).toFixed(1)} m off)`);
   const early = { ...ab, frac: 0.99, t: 59.4 };
@@ -96,7 +99,7 @@ console.log('never back along its way');
   }
   check(back < 0.01, `an answer from a moment before it arrived: it stays at the stop (${back.toFixed(2)} m back)`);
   // shown on Bâ†’C; a newer answer has it still on Aâ†’B (a delay): it waits, never back to Aâ†’B
-  const bc = { from: B, to: C, dep: 90, arr: 150, nextSeq: 3, frac: 0.2, t: 102, hopPath: enc([B, C]) };
+  const bc = { from: coordOf(B), to: coordOf(C), dep: 90, arr: 150, nextSeq: 3, frac: 0.2, t: 102, way: way(enc([B, C])) };
   let w = showVehicle(null, bc, 102, 0);
   const shownAt = w.ll;
   const late = { ...ab, frac: 0.5, t: 103, dep: 70, arr: 130 };
@@ -118,11 +121,11 @@ console.log('kept behind the one in front');
   // two trams heading east on one track, the second arriving at the stop where the first stands
   const S = at(0, 0), N = at(400, 0), P = at(-400, 0);
   KANTE_LIVE.setTramMarks(p => m(p, S) < 1 ? S : null);
-  const line = { mode: 'tram' as KanteMode, name: '9', category: 'T' };
-  const first: LayoutVehicle = { tripId: 'a', serviceDate: 'd', line, t: 0, from: S, to: S, dep: 200, arr: 0, nextSeq: 5, point: S, hopPath: undefined,
-    onward: { nextSeq: 6, to: N, dep: 200, arr: 260, hopPath: enc([S, N]) } };
-  const second = (tt: number): LayoutVehicle => ({ tripId: 'b', serviceDate: 'd', line, t: tt, from: P, to: S, dep: 0, arr: 60, nextSeq: 5, frac: tt / 60, hopPath: enc([P, S]),
-    onward: { nextSeq: 6, to: N, dep: 300, arr: 360, hopPath: enc([S, N]) } });
+  const line = { mode: Mode.TRAM, name: '9', category: 'T' };
+  const first: LayoutVehicle = { tripId: 'a', serviceDate: 'd', line, t: 0, from: coordOf(S), to: coordOf(S), dep: 200, arr: 0, nextSeq: 5, point: coordOf(S), way: undefined,
+    onward: onward({ nextSeq: 6, to: coordOf(N), dep: 200, arr: 260, way: way(enc([S, N])) }) };
+  const second = (tt: number): LayoutVehicle => ({ tripId: 'b', serviceDate: 'd', line, t: tt, from: coordOf(P), to: coordOf(S), dep: 0, arr: 60, nextSeq: 5, frac: tt / 60, way: way(enc([P, S])),
+    onward: onward({ nextSeq: 6, to: coordOf(N), dep: 300, arr: 360, way: way(enc([S, N])) }) });
   const L = new VehicleLayout<LayoutVehicle>();
   let lastFront: LngLat | null = null, back = 0, gap = Infinity;
   for (let ms = 0; ms < 70000; ms += 50) {
@@ -139,8 +142,8 @@ console.log('kept behind the one in front');
   // three standing at one stop, first shown together: one behind the other, none over another
   {
     const L3 = new VehicleLayout<LayoutVehicle>();
-    const at3 = (k: string, dep: number): LayoutVehicle => ({ tripId: k, serviceDate: 'd', line, t: 0, from: S, to: S, dep, arr: 0, nextSeq: 5, point: S,
-      onward: { nextSeq: 6, to: N, dep, arr: dep + 60, hopPath: enc([S, N]) }, behind: { hopPath: enc([P, S]) } });
+    const at3 = (k: string, dep: number): LayoutVehicle => ({ tripId: k, serviceDate: 'd', line, t: 0, from: coordOf(S), to: coordOf(S), dep, arr: 0, nextSeq: 5, point: coordOf(S),
+      onward: onward({ nextSeq: 6, to: coordOf(N), dep, arr: dep + 60, way: way(enc([S, N])) }), behind: way(enc([P, S])) });
     const list3 = [at3('x', 30), at3('y', 60), at3('z', 90)];
     L3.step(list3, 0, 0);
     const pl = L3.place(list3, 0, () => true), mid = (k: string) => { const c = pl.find((x) => x.k === k + '|d')!.cars!; return (c[0][0][0] + c[c.length - 1][1][0]) / 2; };
@@ -179,9 +182,9 @@ console.log('a bus on the road the map draws');
   check(step < 2, `no step sideways anywhere along it (at most ${step.toFixed(2)} m more than it goes on)`);
   check(laid.complete === false, 'a way crossing tiles not yet in is laid again later');
   // at the end of its run (nothing ahead): all of it on its way, arriving and standing alike
-  const E = at(198, 150), bus = { mode: 'bus' as KanteMode, name: '12', category: 'B' };
-  const arriving = { from: at(0, 0), to: E, dep: 0, arr: 60, nextSeq: 9, frac: 1, t: 60, hopPath: enc(raw), line: bus };
-  const standing = { from: E, to: E, dep: 60, arr: 60, nextSeq: 9, point: E, line: bus };
+  const E = at(198, 150), bus = { mode: Mode.BUS, name: '12', category: 'B' };
+  const arriving = { from: coordOf(at(0, 0)), to: coordOf(E), dep: 0, arr: 60, nextSeq: 9, frac: 1, t: 60, way: way(enc(raw)), line: bus };
+  const standing = { from: coordOf(E), to: coordOf(E), dep: 60, arr: 60, nextSeq: 9, point: coordOf(E), line: bus };
   const b1 = KANTE_LIVE.bodyAt(arriving, 1, 18)!, b2 = KANTE_LIVE.bodyAt(standing, 0, 18, arriving)!;
   const front1 = b1[b1.length - 1], front2 = b2[b2.length - 1];
   check(m(front1, E) < 0.6 && m(front2, front1) < 0.6, `its front at the end of its way, as it came in and standing (${m(front1, E).toFixed(1)} m, ${m(front2, front1).toFixed(1)} m apart)`);

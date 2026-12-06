@@ -4,6 +4,7 @@ import { loadTrain, type TrainCoach, type TrainCrowd, type TrainShown } from '..
 import type { JourneyRideStep } from './journey-steps.ts';
 import { h } from './sheet.ts';
 import { trainAtRide } from './station-walk.ts';
+import { Mode } from '../kante-api.ts';
 
 function coachCell(c: TrainCoach) {
   const kind = { coach: 'Coach', loco: 'Loco', restaurant: 'Dining', sleeper: 'Sleeper', luggage: 'Luggage', other: 'Unit' }[c.kind];
@@ -46,15 +47,16 @@ function showTrain(el: HTMLElement, data: TrainShown) {
 const strips = new WeakMap<JourneyRideStep, { key: string; el: HTMLElement; expires: number }>();
 export function boardingStrip(st: JourneyRideStep) {
   const leg = st.s.legs[0];
-  if (!leg || (leg.line.mode !== 'rail' && leg.line.mode !== 'tram')) return null;
+  if (!leg || !leg.line || (leg.line.mode !== Mode.RAIL && leg.line.mode !== Mode.TRAM)) return null;
+  const line = leg.line;
   const stop = st.s.from;
-  const key = [leg.tripId, leg.serviceDate, stop.dep, stop.quay.label, stop.quay.sectors].join('|');
+  const key = [leg.tripId, leg.serviceDate, stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
   const cached = strips.get(st);
   if (cached?.key === key && cached.expires > Date.now()) return cached.el;
   const el = h('div', 'boarding-strip');
   strips.set(st, { key, el, expires: Date.now() + 180000 });
-  if (leg.line.mode === 'tram') {
-    const parts = makeOf(leg.line).parts;
+  if (line.mode === Mode.TRAM) {
+    const parts = makeOf(line).parts;
     const profile = h('span', 'tram-profile', parts.map(length => {
       const section = h('i');
       section.style.flexGrow = String(length);
