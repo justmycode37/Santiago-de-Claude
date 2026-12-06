@@ -15,6 +15,7 @@ import { isRailLayout, loadRailLayout } from '../station-layout.ts';
 import type { GhostMesh, MapBuilding } from '../ghost-geometry.ts';
 import { buildExtras, buildStation, keep, kept, type BuiltGhost } from './ghost-build.ts';
 import { SETTINGS } from '../settings.ts';
+import { distM, stationFrame } from '../geo.ts';
 
 /** Stations drawn at once: those nearest the middle of the map. */
 const SHOWN = 4;
@@ -125,10 +126,10 @@ function update() {
   const all = allStations();
   if (!all || map.getZoom() < GHOST_ZOOM - 0.5) return;
   const c = map.getCenter(), b = map.getBounds();
-  const kx = 111320 * Math.cos(c.lat * Math.PI / 180), ky = 110540;
-  const reach = Math.min(REACH, Math.hypot((b.getEast() - b.getWest()) * kx, (b.getNorth() - b.getSouth()) * ky) / 2);
+  const at: LngLat = [c.lng, c.lat];
+  const reach = Math.min(REACH, distM([b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]) / 2);
   const near = all
-    .map((s) => ({ s, d: Math.hypot((s.ll[0] - c.lng) * kx, (s.ll[1] - c.lat) * ky) }))
+    .map((s) => ({ s, d: distM(s.ll, at) }))
     .filter((x) => x.d < reach + STATION_SIZE)
     .sort((x, y) => x.d - y.d)
     .slice(0, SHOWN)
@@ -184,8 +185,7 @@ function addExtras() {
     looked.add(key);
     features ??= map.querySourceFeatures(source, { sourceLayer: 'building' });
     // in the station's own metres (as its data: x east, y north from its origin)
-    const [lng0, lat0] = g.origin, kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110540;
-    const xy = (c: number[]): XY => [(c[0] - lng0) * kx, (c[1] - lat0) * ky];
+    const xy = stationFrame(g.origin).toXY;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const r of g.floors) for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     const buildings: MapBuilding[] = [];

@@ -7,6 +7,7 @@
 import { SETTINGS } from './settings.ts';
 import type { Fix } from './gps-filter.ts';
 import { defineKey, jsonKey } from './store.ts';
+import { distM } from './geo.ts';
 
 /** A made-up position: the end of a path walked in the developer options. It has what the page reads of the
  *  browser's GeolocationPosition, and `simulated` to tell the two apart. */
@@ -61,12 +62,6 @@ type CheckResult =
   | { changed?: undefined; why: 'few'; kmh?: undefined }
   | { changed?: undefined; why: 'same'; kmh: number };
 
-// metres between two [lng, lat]
-function dist(a: LngLat, b: LngLat) {
-  const k = Math.PI / 180;
-  return Math.hypot((b[0] - a[0]) * k * Math.cos((a[1] + b[1]) / 2 * k), (b[1] - a[1]) * k) * 6371000;
-}
-
 // Turns location fixes (ll, acc: metres, speed: m/s or nothing, t: ms) into walked stretches
 // ({ s: seconds, m: metres }), each handed to commit.
 function makeTracker(commit: (w: Stretch) => void) {
@@ -76,7 +71,7 @@ function makeTracker(commit: (w: Stretch) => void) {
   function end() {
     const w = bout;
     bout = null;
-    if (w && w.s >= MIN_S && w.m >= MIN_M && dist(w.a, w.b) >= STRAIGHT * w.m) commit({ s: w.s, m: w.m });
+    if (w && w.s >= MIN_S && w.m >= MIN_M && distM(w.a, w.b) >= STRAIGHT * w.m) commit({ s: w.s, m: w.m });
   }
   return {
     fix({ ll, acc, speed, t }: Fix) {
@@ -91,7 +86,7 @@ function makeTracker(commit: (w: Stretch) => void) {
       const dt = (t - from.t) / 1000;
       if (dt < READ_S) return;
       // The phone's own speed (measured from the satellite signal) when it gives one, else distance over time
-      const v = from.speeds.length >= 3 ? from.speeds.reduce((a, b) => a + b) / from.speeds.length : dist(from.ll, ll) / dt;
+      const v = from.speeds.length >= 3 ? from.speeds.reduce((a, b) => a + b) / from.speeds.length : distM(from.ll, ll) / dt;
       const a = from.ll;
       from = { t, ll, speeds: [] };
       if (v > WALK_MAX) { bout = null; riding = true; return; } // also drops the stretch so far: a tram that crawled, then sped up
@@ -377,7 +372,7 @@ let drawOpen = false;
 let pts: LngLat[] = [];       // the path: [lng, lat] points
 let lastResult = '';
 
-const pathMetres = () => pts.reduce((n, p, i) => (i ? n + dist(pts[i - 1], p) : 0), 0);
+const pathMetres = () => pts.reduce((n, p, i) => (i ? n + distM(pts[i - 1], p) : 0), 0);
 function drawPath() {
   if (!svg) return;
   const px = pts.map((p) => hooks!.map.project(p));

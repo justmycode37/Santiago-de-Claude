@@ -117,6 +117,8 @@
 import { fmtDist } from './util.ts';
 import { nowMs } from './now.ts';
 import { swissDate } from './swiss-time.ts';
+import { stationFrame, type Frame } from './geo.ts';
+import { cumLength, inRing, lineDist } from './geom2d.ts';
 export type StationRouteXY = XY | XYL;
 /** The day closures are evaluated for: "YYYY-MM-DD" or a Date. Anything else means today (local). */
 export type StationRouteDate = string | Date;
@@ -341,7 +343,7 @@ export interface StationRouteTime {
   snapNear: number;
 }
 
-const KX = 111320, KY = 110540, DEG = 180 / Math.PI;
+const DEG = 180 / Math.PI;
 const TIME = {
   walkKmh: 4.7,
   stairsUpVert: 0.34, stairsDownVert: 0.45, stairsRun: 1.7, // horizontal metres of flight per metre of rise
@@ -428,14 +430,15 @@ interface Prepared {
 }
 
 // ---------- Coordinates ----------
-function toLocal(model: StationModel, ll: LngLat): XY {
-  const [lng0, lat0] = model.origin;
-  return [(ll[0] - lng0) * KX * Math.cos(lat0 * Math.PI / 180), (ll[1] - lat0) * KY];
+// (stations3d/SCHEMA.md: the model's own frame, geo.ts stationFrame())
+const frames = new WeakMap<StationModel, Frame>();
+function frameOf(model: StationModel): Frame {
+  let f = frames.get(model);
+  if (!f || f.origin[0] !== model.origin[0] || f.origin[1] !== model.origin[1]) frames.set(model, f = stationFrame(model.origin));
+  return f;
 }
-function toLngLat(model: StationModel, xy: StationRouteXY): LngLat {
-  const [lng0, lat0] = model.origin;
-  return [lng0 + xy[0] / (KX * Math.cos(lat0 * Math.PI / 180)), lat0 + xy[1] / KY];
-}
+const toLocal = (model: StationModel, ll: LngLat): XY => frameOf(model).toXY(ll);
+const toLngLat = (model: StationModel, xy: StationRouteXY): LngLat => frameOf(model).toLL(xy[0], xy[1]);
 
 const zCache = new WeakMap<StationModel, (level: number) => number>();
 function zFn(model: StationModel) {
@@ -641,7 +644,7 @@ function closureSources(P: Prepared, model: StationModel) {
       const k = KIND_CODES[c.kind] != null ? KIND_CODES[c.kind] : -1;
       const lvs = c.line.map((p) => (p.length > 2 ? +p[2] : 0));
       const lo = Math.min(...lvs) - 0.15, hi = Math.max(...lvs) + 0.15;
-      const near = (n: number) => nodes[n][2] >= lo && nodes[n][2] <= hi && distToLine(c.line!, nodes[n][0], nodes[n][1]) < 1.5;
+      const near = (n: number) => nodes[n][2] >= lo && nodes[n][2] <= hi && lineDist(nodes[n][0], nodes[n][1], c.line!) < 1.5;
       es = edgesOf((e) => kind[e] === k && near(EA[e]) && near(EB[e]));
     } else es = [];
     src.push({ what: 'connector', obj: c, kind: c.kind, name: c.name || '', edges: es });
@@ -650,7 +653,7 @@ function closureSources(P: Prepared, model: StationModel) {
     if (!a || !a.closed || !a.ring || a.ring.length < 3) return;
     // every edge with an end on that area (walks on it, and the stairs, lifts … that arrive on it)
     const lv = +a.level || 0;
-    const inside = (p: XYL) => Math.abs(p[2] - lv) <= 0.3 && inRing(a.ring, p[0], p[1]) && !(a.holes || []).some((h) => h && h.length >= 3 && inRing(h, p[0], p[1]));
+    const inside = (p: XYL) => Math.abs(p[2] - lv) <= 0.3 && inRing(p[0], p[1], a.ring) && !(a.holes || []).some((h) => h && h.length >= 3 && inRing(p[0], p[1], h));
     const es = edgesOf((e) => inside(nodes[EA[e]]) || inside(nodes[EB[e]]));
     src.push({ what: 'area', obj: a, kind: a.kind, name: a.name || '', ref: (a.refs || []).join('/'), edges: es });
   });
@@ -709,24 +712,6 @@ function closureSentence(o: StationRouteClosure) {
 }
 
 // ---------- Geometry helpers ----------
-function inRing(ring: XY[], x: number, y: number) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-function distToLine(line: StationRouteXY[], x: number, y: number) {
-  let best = Infinity;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const p = line[i], q = line[i + 1], dx = q[0] - p[0], dy = q[1] - p[1], l2 = dx * dx + dy * dy;
-    let t = l2 > 1e-9 ? ((x - p[0]) * dx + (y - p[1]) * dy) / l2 : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    best = Math.min(best, Math.hypot(x - p[0] - t * dx, y - p[1] - t * dy));
-  }
-  return line.length === 1 ? Math.hypot(x - line[0][0], y - line[0][1]) : best;
-}
 // Areas containing (x, y) on that floor (whole level ± 0.3), best first: platform, floor, plaza, other
 function areasAt(P: Prepared, x: number, y: number, level: number) {
   const lr = Math.round(level);
@@ -736,8 +721,8 @@ function areasAt(P: Prepared, x: number, y: number, level: number) {
     if (A.level !== lr) continue;
     const b = A.box;
     if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
-    if (!inRing(A.a.ring, x, y)) continue;
-    if (A.a.holes && A.a.holes.some((h) => h && h.length >= 3 && inRing(h, x, y))) continue;
+    if (!inRing(x, y, A.a.ring)) continue;
+    if (A.a.holes && A.a.holes.some((h) => h && h.length >= 3 && inRing(x, y, h))) continue;
     out.push(A);
   }
   return out.sort((p, q) => p.prio - q.prio).map((A) => A.a);
@@ -851,8 +836,8 @@ function stopNodes(P: Prepared, s: StationStop) {
           if (Math.abs(p[2] - lvl) > 0.3 || P.comp[n] !== P.comp[ok(s.node) ? s.node : n]) continue;
           for (const A of plats) {
             const b = A.box;
-            if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3] || !inRing(A.a.ring, p[0], p[1])) continue;
-            if ((A.a.holes || []).some((h) => h && h.length >= 3 && inRing(h, p[0], p[1]))) continue;
+            if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3] || !inRing(p[0], p[1], A.a.ring)) continue;
+            if ((A.a.holes || []).some((h) => h && h.length >= 3 && inRing(p[0], p[1], h))) continue;
             ns.push(n);
             break;
           }
@@ -1686,7 +1671,7 @@ function endLabel(model: StationModel, cand: End | null | undefined) {
 // metres from a point to a sector's stretch of platform (its span, else its sign)
 function sectorDist(P: Prepared, model: StationModel, key: string, name: string, pt: XYL) {
   let d = Infinity;
-  for (const sp of model.sectorSpans || []) if (sp && sp.a && sp.b && platformKey(sp.ref) === key && String(sp.name) === name) d = Math.min(d, distToLine([sp.a, sp.b], pt[0], pt[1]));
+  for (const sp of model.sectorSpans || []) if (sp && sp.a && sp.b && platformKey(sp.ref) === key && String(sp.name) === name) d = Math.min(d, lineDist(pt[0], pt[1], [sp.a, sp.b]));
   for (const s of sectorsOf(model, key)) if (String(s.name) === name) { const xy = s.xy || P.nodes[s.node!]; d = Math.min(d, Math.hypot(xy[0] - pt[0], xy[1] - pt[1])); }
   return d;
 }
@@ -1698,7 +1683,7 @@ function assumed(P: Prepared, model: StationModel, stop: StationStop, pt: XYL, s
   // the sector whose stretch of platform (model.sectorSpans) the point is on, else the nearest sector sign
   let best = null, bd = Infinity;
   for (const sp of (model.sectorSpans || []).filter((x) => x && x.a && x.b && platformKey(x.ref) === key)) {
-    const d = distToLine([sp.a, sp.b], pt[0], pt[1]);
+    const d = lineDist(pt[0], pt[1], [sp.a, sp.b]);
     if (d < bd) { bd = d; best = sp; }
   }
   if (!best || bd > 30) {
@@ -1959,13 +1944,7 @@ function sectorTimes(model: StationModel, from: Endpoint, to: Endpoint, prefs?: 
 
 // ---------- Position on a route ----------
 function dists(route: StationRoutePath) {
-  if (route.dists && route.dists.length === route.points.length) return route.dists;
-  const d = [0];
-  for (let i = 1; i < route.points.length; i++) {
-    const p = route.points[i - 1], q = route.points[i];
-    d.push(d[i - 1] + Math.hypot(q[0] - p[0], q[1] - p[1]));
-  }
-  return d;
+  return route.dists && route.dists.length === route.points.length ? route.dists : cumLength(route.points);
 }
 const climbCache = new WeakMap<StationRoutePath, number[]>();
 function climbs(route: StationRoutePath) {
@@ -2064,6 +2043,8 @@ function snap(model: StationModel, route: StationRoutePath | null | undefined, x
 }
 
 /** The point that many metres along the route (clamped to it). null for a route without points. */
+// (not geom2d's pointAtLength(): at a tie, a lift's two ends at one x, y, this takes the later point, the floor the
+// lift arrives at)
 function pointAt(route: StationRoutePath, m: number): XYL | null {
   const pts = route.points, D = dists(route);
   if (!pts.length) return null;

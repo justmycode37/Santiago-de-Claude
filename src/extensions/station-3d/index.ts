@@ -13,7 +13,7 @@ import { kBtn, kIcon } from '../../app/sheet.ts';
 import { goToStep } from '../../app/pill.ts';
 import { userLngLat } from '../../app/location.ts';
 import { mk } from '../../dom.ts';
-import { distKm } from '../../util.ts';
+import { distKm } from '../../geo.ts';
 import { routeWalk } from '../../app/routing.ts';
 import { journey, sheet } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';

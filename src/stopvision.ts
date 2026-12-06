@@ -1,6 +1,7 @@
 import { pictureTime } from './pictime.ts';
 import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
-import { distM, ORT_DIST } from './util.ts';
+import { ORT_DIST } from './util.ts';
+import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
 // Loaded by index.html only when Scan is opened. Three kinds of evidence, used in this order:
@@ -308,10 +309,6 @@ const toRad = Math.PI / 180;
 const angleDiff = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
 // Is a reading still current? With the live camera it fades after a while (you have moved on); a photo does not change.
 const fresh = (at: number | undefined, ms: number) => !!at && (!!stillImage || Date.now() - at < ms);
-function bearing(a: LngLat, b: LngLat) {
-  const k = Math.cos((a[1] + b[1]) / 2 * toRad);
-  return (Math.atan2((b[0] - a[0]) * k, b[1] - a[1]) / toRad + 360) % 360;
-}
 const norm = (s: string | null | undefined) => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 function lev(a: string, b: string) {
   if (a === b) return 0;
@@ -573,7 +570,7 @@ function findCandidates() {
   const radius = Math.min(600, Math.max(150, 3 * pos.acc + 60));
   const out: StopVisionCandidate[] = [];
   // (an edge further north or south than the radius is further away than it: not measured, of ~52,000 edges, every 3 s)
-  const dLat = (radius + 1) / 111320, lat0 = pos.ll[1] - dLat, lat1 = pos.ll[1] + dLat;
+  const dLat = (radius + 1) / M_PER_DEG, lat0 = pos.ll[1] - dLat, lat1 = pos.ll[1] + dLat;
   for (const [uic, st] of app!.PLATFORMS) {
     let best = Infinity, bestI = 0;
     st.edges.forEach((e, i) => {
@@ -604,7 +601,7 @@ function score() {
       const slack = fov / 2 + Math.min(40, headingAcc);
       let bestOff = 180;
       c.st.edges.forEach((e, i) => {
-        const off = angleDiff(bearing(pos.ll, e.ll), heading!);
+        const off = angleDiff(bearingDeg(pos.ll, e.ll), heading!);
         if (off < bestOff) { bestOff = off; c.aheadEdge = i; }
       });
       c.ahead = bestOff <= slack;
@@ -1087,10 +1084,10 @@ async function loadTilesAround(ll: LngLat) {
   // every tile that can hold a stop with an edge within the candidate radius (+ a margin for spread-out stops)
   const pos = position();
   const r = Math.min(600, Math.max(150, 3 * (pos ? pos.acc : 50) + 60)) + 300;
-  const dLat = r / 111320, dLon = r / (111320 * Math.cos(ll[1] * toRad));
+  const [west, south, east, north] = boxAround(ll, r);
   const want = new Set<string>();
-  for (let la = Math.floor((ll[1] - dLat) / size); la <= Math.floor((ll[1] + dLat) / size); la++) {
-    for (let lo = Math.floor((ll[0] - dLon) / size); lo <= Math.floor((ll[0] + dLon) / size); lo++) {
+  for (let la = Math.floor(south / size); la <= Math.floor(north / size); la++) {
+    for (let lo = Math.floor(west / size); lo <= Math.floor(east / size); lo++) {
       const key = `${la}_${lo}`;
       if (!Object.prototype.hasOwnProperty.call(index!.tiles, key)) continue; // 0 photos can still mean lines
       want.add(key);
@@ -1376,7 +1373,7 @@ function edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null {
   const pos = position();
   if (headingOk() && pos && headingAcc <= 30) {
     const fov = screenFov();
-    const offs = c.st.edges.map((e) => angleDiff(bearing(pos.ll, e.ll), heading!));
+    const offs = c.st.edges.map((e) => angleDiff(bearingDeg(pos.ll, e.ll), heading!));
     const inView = offs.map((o, i) => [o, i]).filter(([o]) => o <= fov / 2);
     if (inView.length === 1 && offs.every((o, i) => i === inView[0][1] || o > fov / 2 + 25)) return { i: inView[0][1], why: 'Only side in view', maybe: true };
   }
@@ -1434,8 +1431,7 @@ async function checkRoute(route: StopVisionRoute) {
 function sideOf(c: StopVisionCandidate): ScanSide | null {
   const pos = position();
   if (!pos || (c.st.mode !== 'bus' && c.st.mode !== 'tram')) return null; // platforms of a station are not "across the road"
-  const k = Math.cos(pos.ll[1] * toRad) * 111320;
-  const xy = (ll: LngLat): [number, number] => [(ll[0] - pos.ll[0]) * k, (ll[1] - pos.ll[1]) * 111320]; // metres east/north of you
+  const xy = localFrame(pos.ll).toXY; // metres east/north of you
   const edges = c.st.edges;
   const pairs: ScanSide[] = [];
   for (let i = 0; i < edges.length; i++) for (let j = 0; j < edges.length; j++) {
@@ -1548,7 +1544,7 @@ function placeTags() {
       const mineEdge = want && want.edge != null && c.st.edges[want.edge] ? want.edge : null;
       const e = c.st.edges[mineEdge != null ? mineEdge : c.aheadEdge != null ? c.aheadEdge : c.nearEdge];
       const ref = want === undefined || (mineEdge != null && want!.exact) ? e.ref : '';
-      const off = ((bearing(pos.ll, e.ll) - heading! + 540) % 360) - 180;
+      const off = ((bearingDeg(pos.ll, e.ll) - heading! + 540) % 360) - 180;
       if (Math.abs(off) > fov / 2 + 4) return;
       const x = W / 2 + Math.tan(off * toRad) / Math.tan(fov / 2 * toRad) * W / 2;
       const y = H * (0.42 - Math.min(0.2, distM(pos.ll, e.ll) / 1000)) - (n % 3) * 30; // nearer = lower

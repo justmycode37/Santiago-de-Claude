@@ -13,6 +13,7 @@
 import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
+import { tileKey, tileOf } from '../geo.ts';
 
 const DEM = 'terrain-dem';
 const SHADE = 'terrain-shade';
@@ -270,9 +271,7 @@ function areaTiles(): { key: string; urls: string[] } | null {
     for (const down of src.type === 'raster-dem' ? TERRAIN_LEVELS : LEVELS) {
       const z = Math.min(src.maxzoom ?? 22, top - down);
       if (z < (src.minzoom ?? 0)) continue;
-      const n = 2 ** z;
-      const cx = Math.floor((lng + 180) / 360 * n);
-      const cy = Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n);
+      const n = 2 ** z, [cx, cy] = tileOf([lng, lat], z);
       if (down === 0) key += `${id}/${z}/${cx}/${cy};`;
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
         const x = (cx + dx + n) % n, y = cy + dy;
@@ -291,8 +290,8 @@ let lastPlace = '', styles = 0;
 
 function warmArea() {
   if (map.isMoving()) return;
-  const zoom = Math.floor(map.getZoom()), { lng, lat } = map.getCenter(), n = 2 ** zoom;
-  const place = `${styles}/${zoom}/${Math.floor((lng + 180) / 360 * n)}/${Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n)}`;
+  const zoom = Math.floor(map.getZoom()), { lng, lat } = map.getCenter();
+  const place = `${styles}/${zoom}/${tileKey([lng, lat], zoom)}`;
   if (place === lastPlace) return;
   lastPlace = place;
   const area = areaTiles();

@@ -14,7 +14,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { KANTE_LIVE, tramStopMark } from '../src/live.ts';
-import { tileLines, tileOf } from '../src/vector-lines.ts';
+import { tileLines } from '../src/vector-lines.ts';
+import { tileOf } from '../src/geo.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../src/live-lines.ts';
 import { VehicleLayout, mergeAnswer } from '../src/live-layout.ts';
 import { makeClock } from '../src/clock.ts';

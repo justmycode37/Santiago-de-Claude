@@ -3,6 +3,8 @@
 // only once something asks for it. The map's beam (src/app/heading.ts), Scan, AR and the indoor position use it.
 import type { Fix } from './gps-filter.ts';
 
+import { bearingDeg, distM } from './geo.ts';
+
 /** The parts of a DeviceOrientationEvent read here (iOS adds the webkit ones). */
 export interface OrientationLike {
   alpha: number | null;
@@ -93,14 +95,6 @@ export function swissDeclination(lng: number, t: number) {
   return 3.28 + 0.234 * (lng - 7.44) + 0.126 * (Math.min(2030, Math.max(2026, year)) - 2026);
 }
 
-/** Which way b lies from a (deg clockwise from north; flat, fine over the few hundred metres it is used for). */
-export function bearingDeg(a: readonly [number, number], b: readonly [number, number]) {
-  const kx = Math.cos(((a[1] + b[1]) / 2) * R);
-  return norm(Math.atan2((b[0] - a[0]) * kx, b[1] - a[1]) / R);
-}
-const metres = (a: readonly [number, number], b: readonly [number, number]) =>
-  Math.hypot((b[0] - a[0]) * 111320 * Math.cos(((a[1] + b[1]) / 2) * R), (b[1] - a[1]) * 110540);
-
 /** The direction you go, as the GPS fixes say it: deg, half the angle it may be off (deg), when (ms: the fix it is of). */
 export interface Course { deg: number; spread: number; at: number }
 /** What a caller asks of a direction from the fixes: measured between fixes at most `withinMs` apart, both as accurate
@@ -125,7 +119,7 @@ export function courseOf(fixes: readonly Fix[], need: CourseNeed): Course | null
     const a = fixes[k];
     if (z.t - a.t > need.withinMs) break;
     if (!(a.acc <= need.maxAcc) || a.t >= z.t) continue; // (a rough fix is no place to measure from)
-    const d = metres(a.ll, z.ll), noise = a.acc + z.acc;
+    const d = distM(a.ll, z.ll), noise = a.acc + z.acc;
     if (d < Math.max(need.minM, noise)) continue; // not yet clearly further than the fixes may be off
     return { deg: bearingDeg(a.ll, z.ll), spread: Math.min(45, Math.max(12, Math.atan2(noise, d) / R)), at: z.t };
   }

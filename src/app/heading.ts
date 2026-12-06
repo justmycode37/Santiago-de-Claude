@@ -12,6 +12,7 @@ import { angDiff, askSensor, compassNow, courseOf, onCompass, sensorNeedsAsking,
 import { onFix } from './location.ts';
 import type { Fix } from '../gps-filter.ts';
 import { flagKey } from '../store.ts';
+import { offset } from '../geo.ts';
 
 // The compass's beam stays until iOS says the compass is off or the page is hidden: browsers send no event while the
 // phone does not move (Chrome: until an angle changes by 0.1°), so a quiet compass is not a gone one.
@@ -75,8 +76,7 @@ function screenAngle(deg: number) {
   const flat = deg - map.getBearing();
   const at = where && where();
   if (!at || map.getPitch() < 1) return flat;
-  const k = 20 / 111320, r = deg * Math.PI / 180;
-  const to: LngLat = [at[0] + k * Math.sin(r) / Math.cos(at[1] * Math.PI / 180), at[1] + k * Math.cos(r)];
+  const r = deg * Math.PI / 180, to = offset(at, 20 * Math.sin(r), 20 * Math.cos(r));
   const a = map.project(at), b = map.project(to);
   return Math.hypot(b.x - a.x, b.y - a.y) < 1 ? flat : Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI;
 }

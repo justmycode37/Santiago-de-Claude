@@ -4,7 +4,9 @@
 // in src/app/tracking.ts, refineWalks() in src/app/routing.ts, which asks the engine's /api/walk again). Without them
 // everything must come out as the page made it before it said and tracked guesses (test_walkguess_plain.json: this
 // test run with GOLDEN=1 at ade69857, the engine as the one walking router before #73 was merged in, with only
-// snapToTrip() exported); with them the guessed stretches are drawn dashed and said as a guess, GPS on one counts
+// snapToTrip() exported; the snaps' `d` and `kmIn` re-recorded, up to 0.6 % apart, when src/geo.ts gave the page one
+// Earth: tracking.ts had measured north–south at 110 540 m a degree, the fixes here are placed on the 6371 km sphere);
+// with them the guessed stretches are drawn dashed and said as a guess, GPS on one counts
 // where it is but the walk is drawn as walked only up to where the guess begins, and the blue dot is not put on one.
 // (What the page shows while following a journey along such a walk: test_walktrack.mts.) The modules are imported as they are, with the
 // parts of the page they import stubbed. Offline; exit code 1 on any failure.

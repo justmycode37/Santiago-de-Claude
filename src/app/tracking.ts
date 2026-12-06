@@ -6,18 +6,16 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { fixAge, fixTime, gpsOn, takenFix, userAccuracy, userLngLat, userMarker } from './location.ts';
 import { destMarker } from './search.ts';
-import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, splitLine, stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
+import { hasForecast, icon, journeyEnd, lineLabel, lineVars, liveMs, modeOf, routedSpan, stopName, type JourneyRideStep, type JourneyStep } from './journey-steps.ts';
 import { rideTrip } from './live-engine.ts';
 import { vehShowsTrip } from './live-vehicles.ts';
 import { MODE_NAME } from './sheet.ts';
 import { goToStep } from './pill.ts';
 import { developerMode } from '../dom.ts';
-import { distKm } from '../util.ts';
-import { lengthKm } from './routing.ts';
+import { bearingDeg, cumKm, distKm, lengthKm, pointAtKm, projectOnSeg, projectOnto } from '../geo.ts';
 import { journey, searchState, tracking } from './state.ts';
 import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
-import { bearingDeg } from '../compass.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs } from '../now.ts';
 
@@ -69,8 +67,6 @@ interface TripLayout {
   km0: number[];
   total: number;
 }
-/** The closest point of a segment to a position (projectSeg()): metres away, and 0…1 along the segment. */
-interface SegProjection { d: number; t: number }
 // ---------------------------------------------------------------- the vehicle of a ride
 
 /** Where a ride's vehicle is along the ride's line: at a stop (its name), or between two. */
@@ -110,37 +106,15 @@ export function tripLayout(): TripLayout {
 const walkedPoints = (st: JourneyStep) => (st.walked || []).reduce((n, pc) => n + pc.coords.length, 0);
 /** The nearest point of a line to p: metres away, and km along the line. */
 export function nearestOnLine(cs: LngLat[], p: LngLat): { d: number; km: number } {
-  if (cs.length < 2) return { d: cs.length ? distKm(p, cs[0]) * 1000 : Infinity, km: 0 };
-  let best = { d: Infinity, km: 0 }, at = 0;
-  for (let j = 0; j < cs.length - 1; j++) {
-    const len = distKm(cs[j], cs[j + 1]), q = projectSeg(p, cs[j], cs[j + 1]);
-    if (q.d < best.d) best = { d: q.d, km: at + q.t * len };
-    at += len;
-  }
-  return best;
-}
-function cumKm(cs: LngLat[]) {
-  const out = [0];
-  for (let k = 1; k < cs.length; k++) out.push(out[k - 1] + distKm(cs[k - 1], cs[k]));
-  return out;
+  const q = projectOnto(cs, cumKm(cs), p);
+  return q ? { d: q.d, km: q.km } : { d: Infinity, km: 0 };
 }
 // A line's cumulative lengths, kept per line array (a line is a new array whenever it changes): every GPS fix snaps
 // onto every step's line
 const cumOf = new WeakMap<LngLat[], number[]>();
 const lineCum = (cs: LngLat[]) => { let cum = cumOf.get(cs); if (!cum) cumOf.set(cs, cum = cumKm(cs)); return cum; };
-// Closest point to p on the segment a→b (flat approximation, fine over a few km) → { d: metres, t: 0…1 }
-function projectSeg(p: LngLat, a: LngLat, b: LngLat): SegProjection {
-  const kx = 111320 * Math.cos(p[1] * Math.PI / 180), ky = 110540;
-  const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * ky, dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky;
-  const L2 = dx * dx + dy * dy;
-  const t = L2 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / L2)) : 0;
-  return { d: Math.hypot(ax + dx * t, ay + dy * t), t };
-}
-function pointAtKm(cs: LngLat[], km: number): LngLat | null {
-  if (!cs.length) return null;
-  const len = lengthKm(cs);
-  return cs.length < 2 || !len ? cs[0] : splitLine(cs, Math.min(1, Math.max(0, km / len)))[2];
-}
+// The point km along a line (clamped to it)
+const pointAlong = (cs: LngLat[], km: number): LngLat | null => (cs.length ? pointAtKm(cs, lineCum(cs), km) : null);
 // How far along a ride's line (km) each of its stops is. Where the engine laid the ride onto the rails and roads, each
 // stop is a vertex of the line (pathIdx): exact, also where the line passes the same place twice (a loop, a terminus
 // it goes round). Else each stop is projected onto the line drawn through them.
@@ -156,7 +130,7 @@ export function stopKms(st: JourneyRideStep): number[] {
   st._kms = st.stops.map((p) => {
     let best: { d: number; j: number; km: number } | null = null;
     for (let j = j0; j < cs.length - 1; j++) {
-      const q = projectSeg(p, cs[j], cs[j + 1]);
+      const q = projectOnSeg(p, cs[j], cs[j + 1]);
       if (!best || q.d < best.d) best = { d: q.d, j, km: cum[j] + q.t * (cum[j + 1] - cum[j]) };
       if (q.d < 40) break; // the line runs through every stop: take the first pass, not a later one nearby
     }
@@ -301,7 +275,7 @@ function snapBoth(p: LngLat, ref: number, now: number, reach?: Reach | null, dw 
     const nearEnd = distKm(p, cs[cs.length - 1]) < 0.025; // within 25 m of the walk's end: drawn as walked up to you
     // (a rerouted walk: only onto the way from where it was rerouted, not back onto the part already walked)
     for (let j = walkedPoints(st); j < cs.length - 1; j++) {
-      const q = projectSeg(p, cs[j], cs[j + 1]), k = cum[j] + q.t * (cum[j + 1] - cum[j]);
+      const q = projectOnSeg(p, cs[j], cs[j + 1]), k = cum[j] + q.t * (cum[j + 1] - cum[j]);
       // on a guess: past where it begins (where a routed part ends is on that part), or anywhere on a guess the walk starts with
       const g = guesses.find(([a, b]) => k >= a && k <= b && (k > a || a === k0));
       consider(q.d, k, g ? (nearEnd ? k : g[0]) : undefined);
@@ -368,11 +342,11 @@ export function placeUserDot() {
   let at: LngLat = userLngLat;
   const t = tracking.track, st = t && !t.off && !t.arrived ? journey.steps[t.i] : null;
   const routed = !!st && st.type !== 'ride' && (st.walks || []).some((w) => w && w.net && !w.approx); // only onto real paths, never a straight guess
-  if (routed && t && !t.guess && t.d <= Math.max(12, Math.min(userAccuracy, 50))) at = pointAtKm(stepLine(st!), t.kmIn) || at;
+  if (routed && t && !t.guess && t.d <= Math.max(12, Math.min(userAccuracy, 50))) at = pointAlong(stepLine(st!), t.kmIn) || at;
   // on board (well along the ride: boarded()), on its line: GPS inside a vehicle wanders off its rails and roads
   else if (t && boarded(t, nowMs()) && t.d <= Math.max(30, Math.min(1.5 * userAccuracy, 120))) {
     const p = ridingPlace(t, nowMs());
-    at = pointAtKm(stepLine(journey.steps[p.i]), p.kmIn) || at;
+    at = pointAlong(stepLine(journey.steps[p.i]), p.kmIn) || at;
   }
   userMarker.setLngLat(at);
 }
@@ -413,7 +387,7 @@ export function tripHere(): { onRide: boolean; bearing: number | null } | null {
   const onRide = st.type === 'ride' && !t.missed && t.kmIn > 0;
   let bearing: number | null = null;
   if (!t.guess) {
-    const cs = stepLine(st), a = pointAtKm(cs, t.kmIn), b = pointAtKm(cs, t.kmIn + 0.025);
+    const cs = stepLine(st), a = pointAlong(cs, t.kmIn), b = pointAlong(cs, t.kmIn + 0.025);
     if (a && b && distKm(a, b) > 0.008) bearing = bearingDeg(a, b);
   }
   hereFor = { t, v: tracking.geoVersion, here: { onRide, bearing } };
@@ -596,21 +570,11 @@ function shownKm(st: JourneyRideStep, km: number, now: number) {
   vehShown = { st, path: st.path, km: k, at: now };
   return k;
 }
-function pointOnLine(cs: LngLat[], km: number): LngLat | null {
-  if (!cs.length) return null;
-  const cum = lineCum(cs);
-  if (cs.length < 2 || km <= 0) return cs[0];
-  if (km >= cum[cum.length - 1]) return cs[cs.length - 1];
-  let lo = 0, hi = cum.length - 1;
-  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (cum[mid] <= km) lo = mid; else hi = mid; }
-  const l = cum[hi] - cum[lo], t = l > 0 ? (km - cum[lo]) / l : 0, a = cs[lo], b = cs[hi];
-  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-}
 let vehDrawnKm = NaN;
 function placeVehMarker(st: JourneyRideStep, km: number) {
   if (Math.abs(km - vehDrawnKm) < 0.0005 && vehMarker._map) return; // under half a metre: as it is
   vehDrawnKm = km;
-  vehMarker.setLngLat(pointOnLine(st.path, km)!);
+  vehMarker.setLngLat(pointAlong(st.path, km)!);
 }
 function animateVehMarker(t: number) {
   vehAnim = 0;
@@ -646,7 +610,7 @@ export function updateNowMarker() {
     if (!vehAnim) vehAnim = requestAnimationFrame(animateVehMarker);
   } else { vehMarker.remove(); vehShown = null; }
   const tp = !gpsOn() && !ride ? timeProgress(now) : null;
-  const pos = tp && !tp.ended ? pointAtKm(stepLine(journey.steps[tp.i]), tp.kmIn) : null;
+  const pos = tp && !tp.ended ? pointAlong(stepLine(journey.steps[tp.i]), tp.kmIn) : null;
   nowEl.title = developerMode() ? 'Estimated from the live timetable (no GPS)' : 'Estimated position';
   if (pos) { nowMarker.setLngLat(pos); if (!nowMarker._map) nowMarker.addTo(map); }
   else nowMarker.remove();

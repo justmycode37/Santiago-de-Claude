@@ -5,7 +5,8 @@
 // a platform name and the direction of travel. KANTE_BOARD.load() answers with the engine's departures, each with
 // `edges`: the edges of the stop (platforms.js, by index) it leaves from, [] when the engine does not place its
 // boarding point on one. It throws when the engine is off or cannot be reached, so the card can say so.
-import { distM, platformKey } from './util.ts';
+import { platformKey } from './util.ts';
+import { distM } from './geo.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
 import { nowS } from './now.ts';

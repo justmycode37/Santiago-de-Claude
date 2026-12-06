@@ -10,6 +10,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { tunnelProfile, type TunnelSpot } from '../tunnel-depth.ts';
+import { EQUATOR_M, mercX, mercY } from '../geo.ts';
 
 /** From this tilt (degrees) vehicles are drawn in 3D (as the walk is, xray.ts). */
 export const TILTED = 3;
@@ -75,8 +76,6 @@ export function wayHeight(view: View3D, p: LngLat, spot: TunnelSpot | null | und
 
 /** A point on the screen and its depth (the camera's w: larger is further). */
 export interface Pt3 { x: number; y: number; w: number }
-const mercX = (lng: number) => (lng + 180) / 360;
-const mercY = (lat: number) => { const s = Math.sin((lat * Math.PI) / 180); return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI); };
 function toScreen(view: View3D, x: number, y: number, z: number, out: Pt3): boolean {
   const m = view.m;
   const w = m[3] * x + m[7] * y + m[11] * z + m[15];
@@ -196,7 +195,7 @@ const LIGHT = (() => { const v = [-0.42, -0.5, 0.76], l = Math.hypot(v[0], v[1],
 export function carBody(view: View3D, p: LngLat, q: LngLat, z0: number, z1: number, widthM: number, heightM: number, look: CarLook, under: boolean): Body | null {
   const px = mercX(p[0]) * view.ws, py = mercY(p[1]) * view.ws, qx = mercX(q[0]) * view.ws, qy = mercY(q[1]) * view.ws;
   // metres to world pixels here
-  const k = view.ws / (40075016.686 * Math.cos((((p[1] + q[1]) / 2) * Math.PI) / 180));
+  const k = view.ws / (EQUATOR_M * Math.cos((((p[1] + q[1]) / 2) * Math.PI) / 180));
   const L = Math.hypot(qx - px, qy - py);
   if (!(L > 0)) return null;
   const ux = (qx - px) / L, uy = (qy - py) / L, lx = -uy, ly = ux; // along it, and to its left

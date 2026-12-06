@@ -4,8 +4,8 @@ import { kDur, kDurExact } from './journey-notes.ts';
 import { platformKey } from './platforms.ts';
 import { journeyProgress, stopKms } from './tracking.ts';
 import { levelShort, platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
-import { distKm } from '../util.ts';
-import { lengthKm, type RoutedWalk, type WalkEnd } from './routing.ts';
+import { cumKm, distKm, lengthKm, pointAtKm, splitAtKm } from '../geo.ts';
+import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
@@ -455,26 +455,16 @@ export function stepCoords(st: JourneyStep) {
 
 // Split a line at a fraction of its length → [travelled, ahead]
 export function splitLine(cs: LngLat[], frac: number): [done: LngLat[], ahead: LngLat[], at: LngLat] {
-  const total = lengthKm(cs);
-  let target = total * frac, acc = 0;
-  for (let i = 1; i < cs.length; i++) {
-    const d = distKm(cs[i - 1], cs[i]);
-    if (acc + d >= target) {
-      const r = d ? (target - acc) / d : 0;
-      const p: LngLat = [cs[i - 1][0] + (cs[i][0] - cs[i - 1][0]) * r, cs[i - 1][1] + (cs[i][1] - cs[i - 1][1]) * r];
-      return [[...cs.slice(0, i), p], [p, ...cs.slice(i)], p];
-    }
-    acc += d;
-  }
-  return [cs, [cs[cs.length - 1]], cs[cs.length - 1]];
+  const cum = cumKm(cs), total = cum[cum.length - 1], km = frac * total;
+  if (cs.length < 2 || !(km <= total)) return [cs, [cs[cs.length - 1]], cs[cs.length - 1]];
+  return splitAtKm(cs, cum, km);
 }
 
 // A point a set distance along a line (km), from its start or (negative) from its end
 function pointAlong(cs: LngLat[], km: number): LngLat | undefined {
   if (!cs || cs.length < 2) return cs && cs[0];
-  const total = lengthKm(cs);
-  const at = km >= 0 ? Math.min(km, total / 2) : Math.max(total / 2, total + km);
-  return splitLine(cs, total ? at / total : 0)[2];
+  const cum = cumKm(cs), total = cum[cum.length - 1];
+  return pointAtKm(cs, cum, km >= 0 ? Math.min(km, total / 2) : Math.max(total / 2, total + km));
 }
 
 // Floor change on a walk ("Go down to level −4"); platforms without a level are at street level

@@ -16,6 +16,7 @@ import { StationRoute, type StationRouteEndpoint, type StationRoutePrefs, type S
 import { layoutAtStop, layoutTrain, type StopPose, type TrainCar, type TrainLayout } from './train-layout.ts';
 import type { TrainCoach, TrainCrowd } from './train-formation.ts';
 import { DOOR_IN_M, NOSE_DOOR_M } from './coach-plan.ts';
+import { inRing, lineDist, segDist, SegmentGrid, segT } from './geom2d.ts';
 
 const MAX_CUT = 40;               // route pieces the cutaway can follow
 const CUT_R = 14;                 // m: half-width of the corridor cut open above the route
@@ -546,7 +547,7 @@ export async function open(opts: SolidOptions) {
     const P = route.points, ring = r.ring;
     for (let i = 0; i < P.length; i++) {
       if (Math.round(P[i][2]) !== r.level) continue;
-      if (inRing(ring, P[i][0], P[i][1])) return true;
+      if (inRing(P[i][0], P[i][1], ring)) return true;
       const q = P[i + 1];
       if (q && Math.round(q[2]) === r.level)
         for (let k = 0; k < ring.length; k++) { const a = ring[k], b2 = ring[(k + 1) % ring.length]; if (crosses(P[i][0], P[i][1], q[0], q[1], a[0], a[1], b2[0], b2[1])) return true; }
@@ -555,7 +556,7 @@ export async function open(opts: SolidOptions) {
   }
   /** The block (index into solid.rooms) that (x, y) on that level stands in; -1: none. */
   function roomAt(x: number, y: number, level: number) {
-    for (const i of blocks) { const r = solid!.rooms[i]; if (r.level === level && inRing(r.ring, x, y)) return i; }
+    for (const i of blocks) { const r = solid!.rooms[i]; if (r.level === level && inRing(x, y, r.ring)) return i; }
     return -1;
   }
 
@@ -588,12 +589,12 @@ export async function open(opts: SolidOptions) {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
       const step = Math.max(4, Math.sqrt((x1 - x0) * (y1 - y0) / 60));
-      for (let x = x0 + step / 2; x < x1; x += step) for (let y = y0 + step / 2; y < y1; y += step) if (inRing(r, x, y)) pts.push([x, y]);
+      for (let x = x0 + step / 2; x < x1; x += step) for (let y = y0 + step / 2; y < y1; y += step) if (inRing(x, y, r)) pts.push([x, y]);
     }
     let found: StationLevel | null = null;
     for (let k = i + 1; k < levels.length && pts.length && !found; k++) {
       const up = solid!.slabs.filter((s) => s.level === levels[k].id);
-      const n = pts.filter(([x, y]) => up.some((s) => inRing(s.rings[0], x, y))).length;
+      const n = pts.filter(([x, y]) => up.some((s) => inRing(x, y, s.rings[0]))).length;
       if (n >= Math.max(1, pts.length / 6)) found = levels[k];
     }
     overCache.set(level, found);
@@ -642,44 +643,33 @@ export async function open(opts: SolidOptions) {
   }
   /** The wall lines with openings cut where something crosses them. */
   function withDoors(lines: XY[][], cross: Crossing[]): XY[][] {
-    const CELL = 8, grid = new Map<string, number[]>();
-    cross.forEach((c, i) => {
-      for (let gx = Math.floor(Math.min(c[0], c[2]) / CELL); gx <= Math.floor(Math.max(c[0], c[2]) / CELL); gx++)
-        for (let gy = Math.floor(Math.min(c[1], c[3]) / CELL); gy <= Math.floor(Math.max(c[1], c[3]) / CELL); gy++) {
-          const k = gx + ',' + gy;
-          if (!grid.has(k)) grid.set(k, []);
-          grid.get(k)!.push(i);
-        }
-    });
+    const grid = new SegmentGrid(8);
+    for (const c of cross) grid.add(c[0], c[1], c[2], c[3]);
     const out: XY[][] = [];
     for (const line of lines) {
       for (let s = 0; s + 1 < line.length; s++) {
         const [ax, ay] = line[s], [bx, by] = line[s + 1], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
         if (L < 0.05) continue;
-        const cut: [number, number][] = [], seen = new Set<number>();
-        for (let gx = Math.floor(Math.min(ax, bx) / CELL); gx <= Math.floor(Math.max(ax, bx) / CELL); gx++)
-          for (let gy = Math.floor(Math.min(ay, by) / CELL); gy <= Math.floor(Math.max(ay, by) / CELL); gy++)
-            for (const i of grid.get(gx + ',' + gy) || []) {
-              if (seen.has(i)) continue;
-              seen.add(i);
-              const [cx0, cy0, cx1, cy1, gap] = cross[i], ex = cx1 - cx0, ey = cy1 - cy0;
-              const den = dx * ey - dy * ex, el = Math.hypot(ex, ey);
-              if (el < 1e-6) continue;
-              if (Math.abs(den) / (L * el) < 0.17) {
-                // (nearly) along the wall: where it runs within 0.4 m of it, the wall is open (the floor's edge is wrong there)
-                const off0 = Math.abs((cx0 - ax) * dy - (cy0 - ay) * dx) / L, off1 = Math.abs((cx1 - ax) * dy - (cy1 - ay) * dx) / L;
-                if (Math.min(off0, off1) > 0.4) continue;
-                const s0 = ((cx0 - ax) * dx + (cy0 - ay) * dy) / (L * L), s1 = ((cx1 - ax) * dx + (cy1 - ay) * dy) / (L * L);
-                if (Math.max(s0, s1) < -0.02 || Math.min(s0, s1) > 1.02) continue;
-                cut.push([Math.min(s0, s1) - 0.5 / L, Math.max(s0, s1) + 0.5 / L]);
-                continue;
-              }
-              const t = ((cx0 - ax) * ey - (cy0 - ay) * ex) / den, u = ((cx0 - ax) * dy - (cy0 - ay) * dx) / den;
-              if (t < -0.5 / L || t > 1 + 0.5 / L || u < -0.05 || u > 1.05) continue;
-              // the opening is as wide as the gap across the path, wider where the path crosses at a slant
-              const sin = Math.abs(den) / (L * el), half = Math.min(gap / 2 / Math.max(sin, 0.35), 4) / L;
-              cut.push([t - half, t + half]);
-            }
+        const cut: [number, number][] = [];
+        grid.inBox(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), (i) => {
+          const [cx0, cy0, cx1, cy1, gap] = cross[i], ex = cx1 - cx0, ey = cy1 - cy0;
+          const den = dx * ey - dy * ex, el = Math.hypot(ex, ey);
+          if (el < 1e-6) return;
+          if (Math.abs(den) / (L * el) < 0.17) {
+            // (nearly) along the wall: where it runs within 0.4 m of it, the wall is open (the floor's edge is wrong there)
+            const off0 = Math.abs((cx0 - ax) * dy - (cy0 - ay) * dx) / L, off1 = Math.abs((cx1 - ax) * dy - (cy1 - ay) * dx) / L;
+            if (Math.min(off0, off1) > 0.4) return;
+            const s0 = ((cx0 - ax) * dx + (cy0 - ay) * dy) / (L * L), s1 = ((cx1 - ax) * dx + (cy1 - ay) * dy) / (L * L);
+            if (Math.max(s0, s1) < -0.02 || Math.min(s0, s1) > 1.02) return;
+            cut.push([Math.min(s0, s1) - 0.5 / L, Math.max(s0, s1) + 0.5 / L]);
+            return;
+          }
+          const t = ((cx0 - ax) * ey - (cy0 - ay) * ex) / den, u = ((cx0 - ax) * dy - (cy0 - ay) * dx) / den;
+          if (t < -0.5 / L || t > 1 + 0.5 / L || u < -0.05 || u > 1.05) return;
+          // the opening is as wide as the gap across the path, wider where the path crosses at a slant
+          const sin = Math.abs(den) / (L * el), half = Math.min(gap / 2 / Math.max(sin, 0.35), 4) / L;
+          cut.push([t - half, t + half]);
+        });
         cut.sort((p, q) => p[0] - q[0]);
         // openings less than 1.2 m apart are one; what stands between two openings (or an opening and the end of the wall)
         // and is under 1 m long is not a wall but a blade, and goes
@@ -708,21 +698,15 @@ export async function open(opts: SolidOptions) {
   const WCELL = 6, KEEP_OFF = -2;
   /** owner: the room (index into solid.rooms) a piece is the outline of; -1: a wall or a pillar; KEEP_OFF: a railing or
    *  a glass lift shaft (kept off, but seen through: no shop front on it, no label hidden by it). */
-  type WallIdx = { segs: [number, number, number, number][]; owner: number[]; grid: Map<string, number[]> };
+  /** A level's pieces in a grid; each tagged with its owner. */
+  type WallIdx = SegmentGrid;
+  /** A wall index's segments as [ax, ay, bx, by] (the shape the test hooks always returned). */
+  const segList = (g: WallIdx | undefined) => (g ? Array.from({ length: g.size }, (_, i) => g.seg(i)) : []);
   let wallIndex = new Map<number, WallIdx>();
   function indexWalls(lines: XY[][], owners?: number[]): WallIdx {
-    const segs: WallIdx['segs'] = [], owner: number[] = [], grid = new Map<string, number[]>();
-    for (const [n, l] of lines.entries()) for (let k = 0; k + 1 < l.length; k++) {
-      const i = segs.push([l[k][0], l[k][1], l[k + 1][0], l[k + 1][1]]) - 1;
-      owner.push(owners ? owners[n] : -1);
-      for (let gx = Math.floor(Math.min(l[k][0], l[k + 1][0]) / WCELL); gx <= Math.floor(Math.max(l[k][0], l[k + 1][0]) / WCELL); gx++)
-        for (let gy = Math.floor(Math.min(l[k][1], l[k + 1][1]) / WCELL); gy <= Math.floor(Math.max(l[k][1], l[k + 1][1]) / WCELL); gy++) {
-          const key = gx + ',' + gy;
-          if (!grid.has(key)) grid.set(key, []);
-          grid.get(key)!.push(i);
-        }
-    }
-    return { segs, owner, grid };
+    const grid = new SegmentGrid(WCELL);
+    lines.forEach((l, n) => grid.addLine(l, owners ? owners[n] : -1));
+    return grid;
   }
   /** (x, y) moved out to at least d metres from the walls of that level (two passes, for corners). */
   function clearOfWalls(x: number, y: number, level: number, d: number): XY {
@@ -734,8 +718,7 @@ export async function open(opts: SolidOptions) {
       const r = solid!.rooms[inside].ring;
       let best = Infinity, bx = x, by = y;
       for (let k = 0; k < r.length; k++) {
-        const a = r[k], c = r[(k + 1) % r.length], ex = c[0] - a[0], ey = c[1] - a[1];
-        const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / Math.max(ex * ex + ey * ey, 1e-9)));
+        const a = r[k], c = r[(k + 1) % r.length], ex = c[0] - a[0], ey = c[1] - a[1], t = segT(x, y, a[0], a[1], c[0], c[1]);
         const qx = a[0] + ex * t, qy = a[1] + ey * t, q = Math.hypot(qx - x, qy - y);
         if (q < best) { best = q; bx = qx; by = qy; }
       }
@@ -743,20 +726,16 @@ export async function open(opts: SolidOptions) {
       x = bx + (bx - x) / L * d; y = by + (by - y) / L * d;
     }
     for (let pass = 0; pass < 2; pass++) {
-      const gx = Math.floor(x / WCELL), gy = Math.floor(y / WCELL), seen = new Set<number>();
       let px = 0, py = 0, best = 0;
-      for (let ix = gx - 1; ix <= gx + 1; ix++) for (let iy = gy - 1; iy <= gy + 1; iy++)
-        for (const i of W.grid.get(ix + ',' + iy) || []) {
-          if (seen.has(i)) continue;
-          seen.add(i);
-          const [ax, ay, bx, by] = W.segs[i], dx = bx - ax, dy = by - ay, dl = Math.hypot(dx, dy);
-          if (dl < 1e-6) continue;
-          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dl * dl)));
-          let qx = x - ax - dx * t, qy = y - ay - dy * t, q = Math.hypot(qx, qy);
-          if (q < 1e-4) { qx = -dy / dl; qy = dx / dl; q = 0; } else { qx /= q; qy /= q; }   // on it: out along its normal
-          // the strongest push wins (summing them overshoots at corners and on walls drawn in many short pieces)
-          if (q < d && d - q > best) { best = d - q; px = qx * best; py = qy * best; }
-        }
+      W.near(x, y, d, (i) => {
+        const [ax, ay, bx, by] = W.seg(i), dx = bx - ax, dy = by - ay, dl = Math.hypot(dx, dy);
+        if (dl < 1e-6) return;
+        const t = segT(x, y, ax, ay, bx, by);
+        let qx = x - ax - dx * t, qy = y - ay - dy * t, q = Math.hypot(qx, qy);
+        if (q < 1e-4) { qx = -dy / dl; qy = dx / dl; q = 0; } else { qx /= q; qy /= q; }   // on it: out along its normal
+        // the strongest push wins (summing them overshoots at corners and on walls drawn in many short pieces)
+        if (q < d && d - q > best) { best = d - q; px = qx * best; py = qy * best; }
+      });
       if (!px && !py) break;
       x += px; y += py;
     }
@@ -774,12 +753,7 @@ export async function open(opts: SolidOptions) {
         const measured = (av ? av.walls : []).filter((w) => w.level === lv.id && lineIn(w.line)).map((w) => w.line);
         lines.push(...measured);
         const mIdx = indexWalls(measured);
-        const nearMeasured = (x: number, y: number) => {
-          const gx = Math.floor(x / WCELL), gy = Math.floor(y / WCELL);
-          for (let ix = gx - 1; ix <= gx + 1; ix++) for (let iy = gy - 1; iy <= gy + 1; iy++)
-            for (const i of mIdx.grid.get(ix + ',' + iy) || []) { const [ax, ay, bx, by] = mIdx.segs[i]; if (segDist(x, y, [ax, ay], [bx, by]) < AV_BAND) return true; }
-          return false;
-        };
+        const nearMeasured = (x: number, y: number) => mIdx.near(x, y, AV_BAND, (i) => mIdx.dist(i, x, y) < AV_BAND);
         const nearTrack = (x: number, y: number) => nearMeasured(x, y) || nearIdx(tracksOn(lv.id), x, y, 4.5);
         for (const s of solid!.slabs) {
           if (s.level !== lv.id || !lineIn(s.rings[0])) continue;
@@ -843,15 +817,13 @@ export async function open(opts: SolidOptions) {
       const W = wallIndex.get(p.level), lv = levels.find((l) => l.id === p.level);
       if (!W || !lv) continue;
       let best = 5, bi = -1;
-      const gx = Math.floor(p.x / WCELL), gy = Math.floor(p.y / WCELL);
-      for (let ix = gx - 1; ix <= gx + 1; ix++) for (let iy = gy - 1; iy <= gy + 1; iy++)
-        for (const i of W.grid.get(ix + ',' + iy) || []) {
-          if (W.owner[i] !== -1) continue;
-          const [ax, ay, bx, by] = W.segs[i], d = segDist(p.x, p.y, [ax, ay], [bx, by]);
-          if (d < best) { best = d; bi = i; }
-        }
+      W.near(p.x, p.y, best, (i) => {
+        if (W.tags[i] !== -1) return;
+        const d = W.dist(i, p.x, p.y);
+        if (d < best) { best = d; bi = i; }
+      });
       if (bi < 0) continue;
-      const [ax, ay, bx, by] = W.segs[bi], dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+      const [ax, ay, bx, by] = W.seg(bi), dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
       if (L < 1.5) continue;
       const t = Math.max(0, Math.min(L, ((p.x - ax) * dx + (p.y - ay) * dy) / L));
       const t0 = Math.max(0, t - 2), t1 = Math.min(L, t + 2), k = `${ax},${ay},${bx},${by}`;
@@ -988,19 +960,11 @@ export async function open(opts: SolidOptions) {
       for (const [px, py] of s.rings[0]) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
       return { ring: s.rings[0], box: [x0, y0, x1, y1] as [number, number, number, number] };
     }));
-    return boxCache.get(level)!.some((s) => x >= s.box[0] && x <= s.box[2] && y >= s.box[1] && y <= s.box[3] && inRing(s.ring, x, y));
+    return boxCache.get(level)!.some((s) => x >= s.box[0] && x <= s.box[2] && y >= s.box[1] && y <= s.box[3] && inRing(x, y, s.ring));
   }
   /** Is a piece of the index within r of (x, y)? */
   function nearIdx(W: WallIdx, x: number, y: number, r: number) {
-    for (let gx = Math.floor((x - r) / WCELL); gx <= Math.floor((x + r) / WCELL); gx++)
-      for (let gy = Math.floor((y - r) / WCELL); gy <= Math.floor((y + r) / WCELL); gy++)
-        for (const i of W.grid.get(gx + ',' + gy) || []) {
-          const [ax, ay, bx, by] = W.segs[i], dx = bx - ax, dy = by - ay;
-          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
-          const ex = x - ax - dx * t, ey = y - ay - dy * t;
-          if (ex * ex + ey * ey < r * r) return true;
-        }
-    return false;
+    return W.near(x, y, r, (i) => W.dist(i, x, y) < r);
   }
   /** The pieces (at most 2 m) of a level's floor outlines where `near` holds at their middle, joined into runs. */
   function edgeRuns(level: number, near: (x: number, y: number) => boolean): XY[][] {
@@ -1062,15 +1026,6 @@ export async function open(opts: SolidOptions) {
     }
     if (can.length) world!.add(new THREE.Mesh(merged(can), new THREE.MeshLambertMaterial({ color: P.povCeil })));
   }
-  const inRing = (r: XY[], x: number, y: number) => {
-    let c = false;
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; }
-    return c;
-  };
-  const segDist = (x: number, y: number, a: XY, b: XY) => {
-    const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
-    return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t);
-  };
   // Openings for what passes through a floor or a ceiling: every stair, escalator and ramp (and lift, for a ceiling) that
   // crosses the band of heights round it, as capsules the shader cuts out (no fragment loop where the box has none).
   const HOLES = 64;
@@ -1153,7 +1108,7 @@ export async function open(opts: SolidOptions) {
     const flat = (ring: XY[]) => {
       const sh = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)));
       // a well of the floor above that lies wholly inside: open here too
-      for (const w of wells) if (w.every(([x, y]) => inRing(ring, x, y))) sh.holes.push(new THREE.Path(w.map(([x, y]) => new THREE.Vector2(x - cx, y - cy))));
+      for (const w of wells) if (w.every(([x, y]) => inRing(x, y, ring))) sh.holes.push(new THREE.Path(w.map(([x, y]) => new THREE.Vector2(x - cx, y - cy))));
       const g = new THREE.ShapeGeometry(sh);
       g.rotateX(-Math.PI / 2);
       g.translate(0, lv.z * S + h, 0);
@@ -1178,9 +1133,8 @@ export async function open(opts: SolidOptions) {
   function onSlab(x: number, y: number, z: number) {
     const lv = levels.find((l) => Math.abs(l.z - z) < 0.3);
     if (!lv) return true;   // between floors: not an end that should land on one
-    const inRing = (r: XY[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
-    const nearRing = (r: XY[]) => r.some((p, i) => { const q = r[(i + 1) % r.length], dx = q[0] - p[0], dy = q[1] - p[1]; const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / Math.max(dx * dx + dy * dy, 1e-6))); return Math.hypot(x - p[0] - dx * t, y - p[1] - dy * t) < 1.0; });
-    return solid!.slabs.some((sl) => sl.level === lv.id && (nearRing(sl.rings[0]) || (inRing(sl.rings[0]) && !sl.rings.slice(1).some((h) => inRing(h) && !nearRing(h)))))
+    const nearRing = (r: XY[]) => r.some((p, i) => { const q = r[(i + 1) % r.length]; return segDist(x, y, p[0], p[1], q[0], q[1]) < 1.0; });
+    return solid!.slabs.some((sl) => sl.level === lv.id && (nearRing(sl.rings[0]) || (inRing(x, y, sl.rings[0]) && !sl.rings.slice(1).some((h) => inRing(x, y, h) && !nearRing(h)))))
       // the end of a well cut into a floor counts as on it
       || solid!.slabs.some((sl) => sl.level === lv.id && sl.rings.slice(1).some(nearRing));
   }
@@ -1499,11 +1453,11 @@ export async function open(opts: SolidOptions) {
     }
     // two floors that meet: where an edge has floor on both sides, it bounds nothing
     const own = solid!.slabs.filter((sl) => sl.level === level);
-    const on = (px: number, py: number) => own.some((sl) => inRing(sl.rings[0], px, py) && !sl.rings.slice(1).some((h) => inRing(h, px, py)));
+    const on = (px: number, py: number) => own.some((sl) => inRing(px, py, sl.rings[0]) && !sl.rings.slice(1).some((h) => inRing(px, py, h)));
     const all = indexWalls(lines);
     const kept: XY[][] = [];
-    for (const [ax, ay, bx, by] of all.segs) {
-      const mx = (ax + bx) / 2, my = (ay + by) / 2, L = Math.hypot(bx - ax, by - ay) || 1, ox = -(by - ay) / L * 0.3, oy = (bx - ax) / L * 0.3;
+    for (let i = 0; i < all.size; i++) {
+      const [ax, ay, bx, by] = all.seg(i), mx = (ax + bx) / 2, my = (ay + by) / 2, L = Math.hypot(bx - ax, by - ay) || 1, ox = -(by - ay) / L * 0.3, oy = (bx - ax) / L * 0.3;
       if (!(on(mx + ox, my + oy) && on(mx - ox, my - oy))) kept.push([[ax, ay], [bx, by]]);
     }
     const out = indexWalls(kept);
@@ -1512,27 +1466,12 @@ export async function open(opts: SolidOptions) {
   }
   /** Does the piece a → b cross a piece of the index? */
   function crossesIdx(W: WallIdx, ax: number, ay: number, bx: number, by: number) {
-    const seen = new Set<number>();
-    for (let gx = Math.floor(Math.min(ax, bx) / WCELL); gx <= Math.floor(Math.max(ax, bx) / WCELL); gx++)
-      for (let gy = Math.floor(Math.min(ay, by) / WCELL); gy <= Math.floor(Math.max(ay, by) / WCELL); gy++)
-        for (const i of W.grid.get(gx + ',' + gy) || []) {
-          if (seen.has(i)) continue;
-          seen.add(i);
-          const [sx, sy, tx, ty] = W.segs[i];
-          if (crosses(ax, ay, bx, by, sx, sy, tx, ty)) return true;
-        }
-    return false;
+    return W.inBox(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), (i) => crosses(ax, ay, bx, by, ...W.seg(i)));
   }
   /** The distance from (x, y) to the nearest piece of the index, r at most. */
   function nearIdxDist(W: WallIdx, x: number, y: number, r: number) {
     let best = r;
-    for (let gx = Math.floor((x - r) / WCELL); gx <= Math.floor((x + r) / WCELL); gx++)
-      for (let gy = Math.floor((y - r) / WCELL); gy <= Math.floor((y + r) / WCELL); gy++)
-        for (const i of W.grid.get(gx + ',' + gy) || []) {
-          const [ax, ay, bx, by] = W.segs[i], dx = bx - ax, dy = by - ay;
-          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / Math.max(dx * dx + dy * dy, 1e-9)));
-          best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t));
-        }
+    W.near(x, y, r, (i) => { best = Math.min(best, W.dist(i, x, y)); });
     return best;
   }
   /** Can one stand at (x, y) on that level: on a floor, not in a well, a pillar or a shop? */
@@ -1553,8 +1492,8 @@ export async function open(opts: SolidOptions) {
       };
       walkCache.set(level, c);
     }
-    const inB = (q: Boxed) => x >= q.b[0] && x <= q.b[2] && y >= q.b[1] && y <= q.b[3] && inRing(q.ring, x, y);
-    if (!c.floors.some((q) => inB(q) && !q.holes.some((h) => inRing(h, x, y)))) return false;
+    const inB = (q: Boxed) => x >= q.b[0] && x <= q.b[2] && y >= q.b[1] && y <= q.b[3] && inRing(x, y, q.ring);
+    if (!c.floors.some((q) => inB(q) && !q.holes.some((h) => inRing(x, y, h)))) return false;
     return !c.shops.some(inB);
   }
   /** The way moved into the open (x, y: its smoothed points, changed in place): at each point the place square to the
@@ -1573,13 +1512,11 @@ export async function open(opts: SolidOptions) {
       if (!same(i, i + 1)) continue;
       const W = openIdx(Math.round(sw.l[i])), ax = sw.x[i], ay = sw.y[i], bx = sw.x[i + 1], by = sw.y[i + 1], L = Math.hypot(bx - ax, by - ay);
       if (L < 1e-6) continue;
-      for (let gx = Math.floor(Math.min(ax, bx) / WCELL); gx <= Math.floor(Math.max(ax, bx) / WCELL); gx++)
-        for (let gy = Math.floor(Math.min(ay, by) / WCELL); gy <= Math.floor(Math.max(ay, by) / WCELL); gy++)
-          for (const k of W.grid.get(gx + ',' + gy) || []) {
-            const [sx, sy, tx, ty] = W.segs[k], sl = Math.hypot(tx - sx, ty - sy) || 1;
-            const sin = Math.abs((bx - ax) * (ty - sy) - (by - ay) * (tx - sx)) / (L * sl);
-            if (sin > 0.5 && crosses(ax, ay, bx, by, sx, sy, tx, ty)) doors.push(sw.along[i]);
-          }
+      W.inBox(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), (k) => {
+        const [sx, sy, tx, ty] = W.seg(k), sl = Math.hypot(tx - sx, ty - sy) || 1;
+        const sin = Math.abs((bx - ax) * (ty - sy) - (by - ay) * (tx - sx)) / (L * sl);
+        if (sin > 0.5 && crosses(ax, ay, bx, by, sx, sy, tx, ty)) doors.push(sw.along[i]);
+      });
     }
     const taper = (i: number) => {
       let near = Math.min(sw.along[i] - runA[i], runB[i] - sw.along[i]);
@@ -2343,15 +2280,7 @@ export async function open(opts: SolidOptions) {
   }
   /** Horizontal metres from (x, y) to the way. */
   function nearRoute(x: number, y: number) {
-    if (!route) return Infinity;
-    let d = Infinity;
-    const p = route.points;
-    for (let i = 0; i + 1 < p.length; i++) {
-      const ax = p[i][0], ay = p[i][1], dx = p[i + 1][0] - ax, dy = p[i + 1][1] - ay;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / Math.max(dx * dx + dy * dy, 1e-6)));
-      d = Math.min(d, Math.hypot(x - ax - dx * t, y - ay - dy * t));
-    }
-    return d;
+    return route && route.points.length > 1 ? lineDist(x, y, route.points) : Infinity;
   }
   const levelName = (l: number) => { const lv = levels.find((x) => x.id === Math.round(l)); return lv ? `${lv.id > 0 ? '+' : ''}${lv.id}${lv.name ? ' ' + lv.name : ''}` : String(l); };
   const endName = () => {
@@ -2419,16 +2348,8 @@ export async function open(opts: SolidOptions) {
     if (L < (whole ? 0.01 : 1)) return false;
     // whole: all of the piece (a step of the way); else the last 0.8 m before b do not count (a label on a wall)
     const k = whole ? 1 : Math.max(0, (L - 0.8) / L), qx = ax + dx * k, qy = ay + dy * k;
-    const seen = new Set<number>();
-    for (let gx = Math.floor(Math.min(ax, qx) / WCELL); gx <= Math.floor(Math.max(ax, qx) / WCELL); gx++)
-      for (let gy = Math.floor(Math.min(ay, qy) / WCELL); gy <= Math.floor(Math.max(ay, qy) / WCELL); gy++)
-        for (const i of W.grid.get(gx + ',' + gy) || []) {
-          if (seen.has(i) || (room >= 0 && W.owner[i] === room) || (!whole && W.owner[i] === KEEP_OFF)) continue;
-          seen.add(i);
-          const [sx, sy, tx, ty] = W.segs[i];
-          if (crosses(ax, ay, qx, qy, sx, sy, tx, ty)) return true;
-        }
-    return false;
+    return W.inBox(Math.min(ax, qx), Math.min(ay, qy), Math.max(ax, qx), Math.max(ay, qy), (i) =>
+      !((room >= 0 && W.tags[i] === room) || (!whole && W.tags[i] === KEEP_OFF)) && crosses(ax, ay, qx, qy, ...W.seg(i)));
   }
   const crosses = (ax: number, ay: number, bx: number, by: number, cx2: number, cy2: number, dx2: number, dy2: number) => {
     const o = (px: number, py: number, qx: number, qy: number, rx: number, ry: number) => (qx - px) * (ry - py) - (qy - py) * (rx - px);
@@ -2439,9 +2360,7 @@ export async function open(opts: SolidOptions) {
     for (let i = 0; i < CUT.uN.value; i++) {
       if (p.y - 2 <= CUT.uSegY.value[i]) continue;
       const s = CUT.uSeg.value[i];
-      const ax = s.x, az = s.y, bx = s.z, bz = s.w, dx = bx - ax, dz = bz - az;
-      const t = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.z - az) * dz) / Math.max(dx * dx + dz * dz, 1e-4)));
-      if (Math.hypot(p.x - ax - dx * t, p.z - az - dz * t) < CUT.uSegR.value[i]) return true;
+      if (segDist(p.x, p.z, s.x, s.y, s.z, s.w) < CUT.uSegR.value[i]) return true;
     }
     return false;
   }
@@ -2917,9 +2836,7 @@ export async function open(opts: SolidOptions) {
     for (const t of solid!.tracks) {
       if (Math.abs(t.z - z) > 2) continue;
       for (let k = 0; k + 1 < t.line.length; k++) {
-        const [ax, ay] = t.line[k], [bx, by] = t.line[k + 1], ex = bx - ax, ey = by - ay;
-        const u = Math.max(0, Math.min(1, ((x - ax) * ex + (y - ay) * ey) / Math.max(ex * ex + ey * ey, 1e-6)));
-        const d = Math.hypot(x - ax - ex * u, y - ay - ey * u);
+        const [ax, ay] = t.line[k], [bx, by] = t.line[k + 1], ex = bx - ax, ey = by - ay, d = segDist(x, y, ax, ay, bx, by);
         if (d < best) { best = d; dx = ex; dy = ey; }
       }
     }
@@ -3100,8 +3017,7 @@ export async function open(opts: SolidOptions) {
       const R = route;
       let best = { d: Infinity, k: 0, along: 0 };
       for (let k = 0; k + 1 < R.points.length; k++) {
-        const a = R.points[k], b = R.points[k + 1], ex = b[0] - a[0], ey = b[1] - a[1];
-        const t = Math.max(0, Math.min(1, ((at[0] - a[0]) * ex + (at[1] - a[1]) * ey) / Math.max(ex * ex + ey * ey, 1e-9)));
+        const a = R.points[k], b = R.points[k + 1], ex = b[0] - a[0], ey = b[1] - a[1], t = segT(at[0], at[1], a[0], a[1], b[0], b[1]);
         const lv = a[2] + (b[2] - a[2]) * t;
         const d = Math.hypot(a[0] + ex * t - at[0], a[1] + ey * t - at[1]) + 30 * Math.abs(lv - at[2]);
         if (d < best.d) best = { d, k, along: R.dists[k] + (R.dists[k + 1] - R.dists[k]) * t };
@@ -3238,7 +3154,7 @@ export async function open(opts: SolidOptions) {
     },
     /** Tests: a level's plan as first person builds it (walls with their openings, rooms, floors, the way). */
     _plan: (level: number) => ({
-      walls: (wallIndex.get(level) || { segs: [] }).segs,
+      walls: segList(wallIndex.get(level)),
       rooms: solid!.rooms.filter((r) => r.level === level).map((r) => r.ring),
       slabs: solid!.slabs.filter((s) => s.level === level).map((s) => s.rings),
       av: av ? av.walls.filter((w) => w.level === level).map((w) => w.line) : [],
@@ -3249,7 +3165,7 @@ export async function open(opts: SolidOptions) {
     }),
     /** Tests: the smoothed way the walker, the eye and the line follow, and what bounds the floor round it on a level. */
     _smooth: () => (smooth ? { along: smooth.along.slice(), x: smooth.x.slice(), y: smooth.y.slice(), l: smooth.l.slice(), walk: smooth.walk.slice() } : null),
-    _open: (level: number) => openIdx(level).segs,
+    _open: (level: number) => segList(openIdx(level)),
     /** Tests and profiling: the three.js objects. */
     _three: () => ({ renderer, scene, camera, THREE }),
     _debug: () => ({ cut: CUT.uN.value, labels: labels.filter((l) => l.el.style.display !== 'none').map((l) => l.el.textContent), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, mem: Object.assign({}, renderer.info.memory) }),

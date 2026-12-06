@@ -16,6 +16,7 @@ import { journeyRailParts, lineColor } from './journey-steps.ts';
 import { tunnelLine } from '../tunnel-depth.ts';
 import { TILTED } from './vehicle-3d.ts';
 import * as stationGhost from './station-ghost.ts';
+import { metresPerPixel } from '../geo.ts';
 
 // ---------- Where road tunnels begin and end: a tunnel icon (docs/map-terrain.md) ----------
 // From zoom 14, each portal of a road tunnel of the base map (swisstopo's `transportation` with `brunnel: tunnel`:
@@ -242,7 +243,7 @@ function buildWalk() {
   stretches.forEach(({ origin, pts, under }, i) => {
     // drawn over everything, also under ground (it is the way to go), there in a deeper colour: one line for each run
     // of pieces above or under ground
-    const b = new MeshBuilder(), mpp = metresPerPixel(origin, zoom);
+    const b = new MeshBuilder(), mpp = metresPerPixel(origin[1], zoom);
     // its dark edge, all along it, then the band over it
     b.path(pts, false, KIND.walkCasing, () => false);
     for (let a = 0; a < under.length;) {
@@ -259,10 +260,6 @@ function buildWalk() {
     arrows(b, pts, mpp, zoom);
     setDrawable('walk-depth:' + i, { origin, base: () => map.queryTerrainElevation(origin) ?? 0, zoomFade: () => 1, mesh: b.build() });
   });
-}
-
-function metresPerPixel(at: LngLat, zoom: number) {
-  return 40075016.686 * Math.cos(at[1] * Math.PI / 180) / (512 * 2 ** zoom);
 }
 
 /** Chevrons along the walk's level stretches (its treads and floors; not up a riser), pointing the way it goes. */

@@ -24,7 +24,7 @@
 // PlaceSearch.suggest(text, { center, origin }) → Google's predictions while you type ([] without Google).
 // PlaceSearch.details(place) → what the place card shows. PlaceSearch.resolve(placeId) → a prediction's point.
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
-import { distKm } from './util.ts';
+import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
 import { nowMs } from './now.ts';
 import { jsonKey } from './store.ts';

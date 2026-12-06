@@ -9,6 +9,8 @@
 //
 // Pure geometry, no map and no WebGL: tested by tools/test_ghost_geometry.mts.
 
+import { inRing, SegmentGrid } from './geom2d.ts';
+
 /** What a line or a face is: the layer gives each its own width, colour and strength. */
 export const KIND = {
   /** Lines: a station building's outline. */
@@ -280,7 +282,7 @@ function meshOverlap(m: StationShellMesh, rings: XY[][]): number {
   if (!rings.length) return 0;
   const p = m.positions, n = p.length / 3, step = Math.max(1, Math.floor(n / 100));
   let k = 0, inside = 0;
-  for (let i = 0; i < n; i += step, k++) if (rings.some((r) => inRing([p[i * 3], p[i * 3 + 1]], r))) inside++;
+  for (let i = 0; i < n; i += step, k++) if (rings.some((r) => inRing(p[i * 3], p[i * 3 + 1], r))) inside++;
   return k ? inside / k : 0;
 }
 
@@ -503,7 +505,7 @@ export function floorShapes(rings: XY[][]): { ring: XY[]; hole: boolean }[] {
   const shapes = contours(grid, nx, ny, 0.5)
     .map((r) => outline(r.map(([i, j]): XY => [x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell]), Math.max(TRACED, cell * 1.3)))
     .filter((r) => r.length >= 3 && Math.abs(area(r)) >= MIN_FLOOR);
-  return shapes.map((ring) => ({ ring, hole: shapes.some((o) => o !== ring && Math.abs(area(o)) > Math.abs(area(ring)) && inRing(ring[0], o)) }));
+  return shapes.map((ring) => ({ ring, hole: shapes.some((o) => o !== ring && Math.abs(area(o)) > Math.abs(area(ring)) && inRing(ring[0][0], ring[0][1], o)) }));
 }
 
 /** The rings (in grid coordinates) where `g` crosses `level`; the grid's border must be below it. */
@@ -651,15 +653,15 @@ const MIN_TUNNEL = 40;
  *  at least `minLength` long. `portalAt`: whether an end is one to show (not where the map's data stops). */
 export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () => true, minLength = MIN_TUNNEL): XY[] {
   const lines = pieces.filter((l) => l.length >= 2);
-  const near = new SegmentIndex(lines);
+  const near = segmentsOf(lines);
   const parent = lines.map((_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
   const free: { piece: number; end: XY }[] = [];
   lines.forEach((l, i) => {
     for (const end of [l[0], l[l.length - 1]]) {
-      const other = near.closest(end, JOIN, i);
+      const other = near.closest(end[0], end[1], JOIN, i);
       if (other < 0) free.push({ piece: i, end });
-      else parent[root(i)] = root(other);
+      else parent[root(i)] = root(near.tags[other]);
     }
   });
   const length = new Map<number, number>();
@@ -673,50 +675,15 @@ export function tunnelPortals(pieces: XY[][], portalAt: (p: XY) => boolean = () 
 
 /** Whether a point lies within `within` metres of any of `lines`. */
 export function nearLines(lines: XY[][], within: number): (p: XY) => boolean {
-  const index = new SegmentIndex(lines.filter((l) => l.length >= 2));
-  return (p) => index.closest(p, within, -1) >= 0;
+  const index = segmentsOf(lines);
+  return (p) => index.closest(p[0], p[1], within) >= 0;
 }
 
-/** Finds the line nearest a point among many (a grid of their segments' boxes). */
-class SegmentIndex {
-  private cells = new Map<string, [number, number][]>();
-  private lines: XY[][];
-  private size: number;
-  constructor(lines: XY[][], size = 50) {
-    this.lines = lines;
-    this.size = size;
-    lines.forEach((l, li) => {
-      for (let s = 1; s < l.length; s++) {
-        const [x0, x1] = [Math.min(l[s - 1][0], l[s][0]), Math.max(l[s - 1][0], l[s][0])];
-        const [y0, y1] = [Math.min(l[s - 1][1], l[s][1]), Math.max(l[s - 1][1], l[s][1])];
-        for (let i = Math.floor(x0 / size); i <= Math.floor(x1 / size); i++) for (let j = Math.floor(y0 / size); j <= Math.floor(y1 / size); j++) {
-          const k = i + ',' + j;
-          const c = this.cells.get(k);
-          if (c) c.push([li, s]); else this.cells.set(k, [[li, s]]);
-        }
-      }
-    });
-  }
-  /** The line (not `skip`) that passes within `within` metres of p, or −1. */
-  closest(p: XY, within: number, skip: number): number {
-    let best = -1, bestD = within;
-    for (let i = Math.floor((p[0] - within) / this.size); i <= Math.floor((p[0] + within) / this.size); i++) {
-      for (let j = Math.floor((p[1] - within) / this.size); j <= Math.floor((p[1] + within) / this.size); j++) {
-        for (const [li, s] of this.cells.get(i + ',' + j) ?? []) {
-          if (li === skip) continue;
-          const d = distToSegment(p, this.lines[li][s - 1], this.lines[li][s]);
-          if (d <= bestD) { bestD = d; best = li; }
-        }
-      }
-    }
-    return best;
-  }
-}
-
-function distToSegment([px, py]: XY, [ax, ay]: XY, [bx, by]: XY): number {
-  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-  const t = l2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / l2)) : 0;
-  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+/** The lines' segments in a grid of 50 m cells, each tagged with its line's index. */
+function segmentsOf(lines: XY[][]): SegmentGrid {
+  const grid = new SegmentGrid(50);
+  lines.forEach((l, i) => grid.addLine(l, i));
+  return grid;
 }
 
 // ---------------------------------------------------------------- helpers
@@ -729,9 +696,9 @@ export function overlap(r: XY[], floors: XY[][]): number {
   const N = 8;
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     const q: XY = [minX + (maxX - minX) * (i + 0.5) / N, minY + (maxY - minY) * (j + 0.5) / N];
-    if (!inRing(q, r)) continue;
+    if (!inRing(q[0], q[1], r)) continue;
     inside++;
-    if (near.some((f) => inRing(q, f))) over++;
+    if (near.some((f) => inRing(q[0], q[1], f))) over++;
   }
   return inside ? over / inside : 0;
 }
@@ -764,15 +731,6 @@ function bounds(points: XY[], pad: number): [number, number, number, number] {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [x, y] of points) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
   return [minX - pad, minY - pad, maxX + pad, maxY + pad];
-}
-
-function inRing([x, y]: XY, r: XY[]): boolean {
-  let c = false;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const [xi, yi] = r[i], [xj, yj] = r[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-  }
-  return c;
 }
 
 /** Signed area: positive counter-clockwise. */

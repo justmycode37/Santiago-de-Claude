@@ -6,7 +6,8 @@ import { gpsOn, userLngLat } from './location.ts';
 import { KIND, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
 import { render } from './search-pins.ts';
 import { GROUP_BY_KEY, PLACES, ensurePlacesNear } from './map-places.ts';
-import { distKm, fmtDist } from '../util.ts';
+import { fmtDist } from '../util.ts';
+import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
 import { PlaceSearch, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
@@ -315,7 +316,7 @@ function attachPredictions(results: SearchResult[], predictions: PlacePrediction
   return rest.slice(0, 5);
 }
 
-const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => Math.hypot((a[0] - b[0]) * 76000, (a[1] - b[1]) * 111000) < m;
+const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => distM(a, b) < m;
 
 // The same thing from two sources: the same name at the same spot, or the same address
 const sameAs = (a: SearchResult, b: SearchResult) => (fold(a.title) === fold(b.title) && nearM(a.lngLat, b.lngLat, 200))

@@ -23,7 +23,7 @@ import { LAYERS } from '../layers.ts';
 import { followLayer } from './journey-nav.ts';
 import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
-import { distKm } from '../util.ts';
+import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
 export function setField(f: TripField, text: string) {

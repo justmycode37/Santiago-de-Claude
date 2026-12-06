@@ -27,6 +27,7 @@
 // and the landmarks a sign can name. Routing stays with station-route.ts (StationRoute).
 import { SIGNLOC } from './signloc.ts';
 import { askSensor, compassNow, onCompass, type CompassNow, type OrientationLike } from './compass.ts';
+import { stationFrame, type Frame } from './geo.ts';
 
 // ---------------------------------------------------------------------------------------------- INDOORLOC.Model
 
@@ -66,9 +67,8 @@ export interface IndoorModel {
   name: string;
   uics: string[];
   origin: LngLat;
-  /** Metres per degree of longitude / latitude at the origin. */
-  mx: number;
-  my: number;
+  /** The model's frame (stations3d/SCHEMA.md): metres east and north of its origin. */
+  frame: Frame;
   /** Bottom to top. */
   levels: IndoorLevel[];
   /** Level id → index into `levels`. */
@@ -324,8 +324,7 @@ function Model(this: IndoorModel, m: StationModel, opts: IndoorModelOptions = {}
   this.raw = m;
   this.key = m.key; this.name = m.name; this.uics = m.uics || [];
   this.origin = m.origin;
-  // same frame as SCHEMA.md / station-route.ts: x = (lng - lng0) * 111320 * cos(lat0), y = (lat - lat0) * 110540
-  this.mx = 111320 * Math.cos(m.origin[1] * Math.PI / 180); this.my = 110540;
+  this.frame = stationFrame(m.origin);
   // h: height relative to level 0 (m); sh: how sure (± m). The models' heights are measured (swisstopo, survey
   // points) or estimated where nothing could be measured; SCHEMA.md does not say which, so ±0.5 m by default.
   this.levels = m.levels.slice().sort((a, b) => a.id - b.id).map((l) => ({ id: l.id, h: l.z, sh: l.sh != null ? l.sh : 0.5, name: l.name || '' }));
@@ -397,8 +396,8 @@ function Model(this: IndoorModel, m: StationModel, opts: IndoorModelOptions = {}
   return best;
 };
 (Model.prototype as IndoorModel).levelId = function (li: number) { return this.levels[li] ? this.levels[li].id : null; };
-(Model.prototype as IndoorModel).toLngLat = function (x: number, y: number): LngLat { return [this.origin[0] + x / this.mx, this.origin[1] + y / this.my]; };
-(Model.prototype as IndoorModel).fromLngLat = function (lon: number, lat: number): XY { return [(lon - this.origin[0]) * this.mx, (lat - this.origin[1]) * this.my]; };
+(Model.prototype as IndoorModel).toLngLat = function (x: number, y: number): LngLat { return this.frame.toLL(x, y); };
+(Model.prototype as IndoorModel).fromLngLat = function (lon: number, lat: number): XY { return this.frame.toXY([lon, lat]); };
 (Model.prototype as IndoorModel).kind = function (e: number) { return KIND[this.ek[e]]; };
 // point on edge e at distance s from its a end
 (Model.prototype as IndoorModel).at = function (e: number, s: number): IndoorEdgePoint {

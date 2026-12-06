@@ -85,7 +85,8 @@ const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(st
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
 const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
-const R: { lengthKm(cs: LngLat[]): number; refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
+const R: { refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
+const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
 const S: { journey: { steps: Foot[]; conn: object | null; list: boolean; req: number }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number };
   searchState: { tripStart: null } } = await load('state.ts');
 follow = () => TR.trackJourney();
@@ -100,7 +101,7 @@ const quay = (id: string, ll: LngLat, name: string): KanteQuay => ({ id, sloid: 
   lat: ll[1], lon: ll[0], precision: 'station', level: 0, modes: ['bus'] });
 const point = (ll: LngLat, q?: KanteQuay): KanteWalkPoint => ({ name: q ? q.stationName : 'Kunsthaus', lat: ll[1], lon: ll[0], ...(q ? { quay: q } : {}) });
 const walkLeg = (kind: KanteWalk['kind'], g: LngLat[], from: KanteWalkPoint, to: KanteWalkPoint, dep: number, durationS: number, more?: Partial<KanteWalk>): KanteWalkLeg => ({
-  type: 'walk', kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(R.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
+  type: 'walk', kind, from, to, dep, arr: dep + durationS, durationS, distanceM: Math.round(G.lengthKm(g) * 1000), stairsUp: 0, stairsDown: 0, lifts: 0,
   escalators: 0, stepFree: true, approximate: false, geometry: g, levels: g.map(() => 0), steps: [{ kind: 'depart', text: 'Head east', distM: 50, durS: 40, from: 0, to: g.length - 1 }], ...more });
 const ride = (id: string, a: KanteQuay, dep: number, b: KanteQuay, arr: number) => ({ type: 'ride', tripId: id, serviceDate: '2026-11-24',
   line: { name: id, category: 'B', mode: 'bus', operator: 'BERNMOBIL' }, headsign: 'x', from: { seq: 1, quay: a, dep, depDelayS: 0 }, intermediate: [],
@@ -137,7 +138,7 @@ function engineWalk(req: KanteWalkRequest, more?: Partial<KanteWalk>): KanteWalk
   const [fe] = en(from), [te, tn] = en(to);
   const g: LngLat[] = [from, at(Math.max(fe, 60), 60), at(te, 60), to];
   if (tn === 60) g.pop();
-  const m = R.lengthKm(g) * 1000;
+  const m = G.lengthKm(g) * 1000;
   return walkLeg('direct', g, point(from), point(to), Math.floor(Date.now() / 1000), Math.round(m / 1.3), more);
 }
 /** A fix at e, n (m), taken at `when` (unix seconds), 10 m accurate: what the page shows then. */
@@ -147,7 +148,7 @@ async function fix(e: number, n: number, when: number, accuracy = 10) {
   await settle();
   const t = S.tracking.track!, line = LL.liveParts(Date.now());
   const done = JS.stepFeatures(S.journey.steps).filter((f) => f.properties.kind === 'walk' && f.properties.step === 0 && f.properties.done)
-    .reduce((m, f) => m + R.lengthKm(f.geometry.coordinates) * 1000, 0);
+    .reduce((m, f) => m + G.lengthKm(f.geometry.coordinates) * 1000, 0);
   return { i: t.i, off: t.off, live: line ? line.parts.join('') : '', done: Math.round(done) };
 }
 type Shown = Awaited<ReturnType<typeof fix>>;
@@ -317,7 +318,7 @@ console.log('7. a change rerouted: the time to spare from the new way; a delay i
     `asked again from where the new way begins to the new stop (${asked.length} requests, to ${again.req.to.quay})`);
   check(again.req.time === Math.floor(clock / 1000) && Math.abs(again.req.limitS! - (depNow - clock) / 1000) <= 1, `at the time asked, within the ${again.req.limitS} s until the bus`);
   const end = ch.lines[ch.lines.length - 1];
-  check(JSON.stringify(ch.walked) === walkedBefore && !!ch.reroute && R.lengthKm([end[end.length - 1], J2]) < 0.001, 'the part walked as it was, the way on to the new stop');
+  check(JSON.stringify(ch.walked) === walkedBefore && !!ch.reroute && G.lengthKm([end[end.length - 1], J2]) < 0.001, 'the part walked as it was, the way on to the new stop');
   // on the bus from there: a delay of it later does not move when you got to the change's end
   for (const [e, n] of [[150, 60], [300, 60], [300, 40]]) await fix(e, n, t += 60);
   const eta = ch.reroute!.eta;
@@ -389,7 +390,7 @@ console.log('11. walking all the way: the arrival follows the new way');
   const { t } = await walkOff(NOW, 50);
   const arrive = S.journey.steps[S.journey.steps.length - 1], st = step0();
   check(asked.length === 1 && !!st.walked && arrive.type === 'arrive', `rerouted (${asked.length} request)`);
-  const left = R.lengthKm(st.lines[0]) * 1000 - (50 - en(st.lines[0][0])[1]); // (from the last fix, 50 m up the cross street)
+  const left = G.lengthKm(st.lines[0]) * 1000 - (50 - en(st.lines[0][0])[1]); // (from the last fix, 50 m up the cross street)
   check(arrive.time === st.reroute!.eta && Math.abs(st.reroute!.eta - (clock + left / 1.3 * 1000)) < 2000,
     `arriving when the last fix and the ${Math.round(left)} m left say (${((arrive.time! - clock) / 1000).toFixed(0)} s on)`);
   const on = await fix(150, 60, t + 100);

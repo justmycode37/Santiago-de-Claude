@@ -1,7 +1,8 @@
 // Tests for how deep tunnels are drawn on the tilted map (src/tunnel-depth.ts). Offline; exit code 1 on any failure.
 //
 //   node tools/test_tunnel_depth.mts
-import { COVER, DEPTH, GRADE, RAMP, metres, tunnelLine, tunnelProfile, tunnelSpot } from '../src/tunnel-depth.ts';
+import { COVER, DEPTH, GRADE, RAMP, tunnelLine, tunnelProfile, tunnelSpot } from '../src/tunnel-depth.ts';
+import { distM as metres } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };

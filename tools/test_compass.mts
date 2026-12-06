@@ -1,7 +1,8 @@
 // Tests for src/compass.ts: where the phone faces, and how wide the blue dot's beam is (src/app/heading.ts).
 //
 //   node tools/test_compass.mts
-import { CompassFilter, cameraNow, cameraReading, courseOf, onCompass, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
+import { CompassFilter, cameraNow, cameraReading, courseOf, onCompass, SPREAD_MIN, angDiff, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
+import { bearingDeg } from '../src/geo.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };

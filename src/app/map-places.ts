@@ -9,6 +9,7 @@ import { platformPopup } from './platforms.ts';
 import { mk } from '../dom.ts';
 import { popup } from './state.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
+import { boxAround } from '../geo.ts';
 
 /** The properties of a place on the map (the places add-on's source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
  *  glyph, c: the group's colour, o: who gets the room where icons would overlap (lower first), n: its name. */
@@ -30,10 +31,7 @@ const GROUP_ORDER = Object.fromEntries(MAP_LAYERS.GROUPS.map((g, i) => [g.key, i
 
 /** [west, south, east, north] */
 export type Box = [number, number, number, number];
-const boxAround = (ll: LngLat, km: number): Box => {
-  const dLat = km / 111, dLng = km / (111 * Math.cos(ll[1] * Math.PI / 180));
-  return [ll[0] - dLng, ll[1] - dLat, ll[0] + dLng, ll[1] + dLat];
-};
+const boxAroundKm = (ll: LngLat, km: number): Box => boxAround(ll, km * 1000);
 
 function loadIndex(): Promise<boolean> {
   // no-cache: asked again (an unchanged file is not downloaded again), so the index and the tiles are of one build
@@ -85,17 +83,17 @@ export async function loadBox(box: Box): Promise<string[]> {
 
 /** Loads the places within about km of a point (for the search); true once they are there. */
 export async function ensurePlacesNear(ll: LngLat, km: number): Promise<boolean> {
-  await loadBox(boxAround(ll, km));
+  await loadBox(boxAroundKm(ll, km));
   return !!PLACES;
 }
 /** Loads the places in the part of the map in view (at most 15 km from its middle) and within 10 km of its middle:
  *  for the categories, and ahead of the first search. `area` ([west, south, east, north]): "Search this area" asks for
  *  all of what is in view, up to 30 km from its middle (a whole canton would be tens of megabytes). */
 export async function loadPlaces(area?: Box): Promise<boolean> {
-  const c = map.getCenter().toArray() as LngLat, near = boxAround(c, area ? 30 : 15), b = map.getBounds();
+  const c = map.getCenter().toArray() as LngLat, near = boxAroundKm(c, area ? 30 : 15), b = map.getBounds();
   const a: Box = area || [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   const view: Box = [Math.max(a[0], near[0]), Math.max(a[1], near[1]), Math.min(a[2], near[2]), Math.min(a[3], near[3])];
-  await Promise.all([loadBox(view), loadBox(boxAround(c, 10))]);
+  await Promise.all([loadBox(view), loadBox(boxAroundKm(c, 10))]);
   return !!PLACES;
 }
 
@@ -195,12 +193,4 @@ export function openPlace(i: number) {
   });
   body.append(go, mk('p', 'pl-src', 'Source: ' + PLACES!.sources[x.s || 0]));
   platformPopup.setLngLat([lon, lat]).setDOMContent(body).addTo(map);
-}
-
-export function bearingDeg(a: LngLat, b: LngLat) {
-  const toRad = Math.PI / 180;
-  const dLng = (b[0] - a[0]) * toRad;
-  const y = Math.sin(dLng) * Math.cos(b[1] * toRad);
-  const x = Math.cos(a[1] * toRad) * Math.sin(b[1] * toRad) - Math.sin(a[1] * toRad) * Math.cos(b[1] * toRad) * Math.cos(dLng);
-  return (Math.atan2(y, x) / toRad + 360) % 360;
 }

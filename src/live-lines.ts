@@ -9,7 +9,7 @@
 // where it does change, it moves across gradually (a lane change over some 20 m), never in a step. The laid way keeps
 // the engine's way's length as its measure, so a vehicle a share of the way along is as far along on it as on the
 // engine's way, whichever part of the way was sent (`hopSpan`).
-import { distKm } from './util.ts';
+import { cumKm, distKm, kxAt, M_PER_DEG, tileKey } from './geo.ts';
 import type { TileLine } from './vector-lines.ts';
 
 /** A way as drawn: its points and, per point, km along the engine's way; per point, whether it is in a tunnel. */
@@ -61,7 +61,7 @@ export class DrawnLines {
     }
   }
   /** Whether the tile with point p (zoom 14) has been taken in. */
-  covers(p: LngLat): boolean { return this.tiles.has(tileKey(p)); }
+  covers(p: LngLat): boolean { return this.tiles.has(tileKey(p, 14)); }
   /** Calls f with each segment in the cells around p (a segment can come more than once). */
   near(p: LngLat, f: (ax: number, ay: number, bx: number, by: number, half: number, flags: number) => void) {
     const cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL), xy = this.xy;
@@ -73,7 +73,7 @@ export class DrawnLines {
   /** Whether the drawn line nearest p (within `within` metres) running the way from `a` to `b` (within 45°: not one it
    *  crosses, over or under it) runs in a tunnel. */
   tunnelAt(p: LngLat, a: LngLat, b: LngLat, within = 8): boolean {
-    const kx = 111320 * Math.cos((p[1] * Math.PI) / 180), ky = 110540;
+    const kx = kxAt(p[1]), ky = M_PER_DEG;
     const dx = (b[0] - a[0]) * kx, dy = (b[1] - a[1]) * ky, dl = Math.hypot(dx, dy);
     let best = within, tunnel = false;
     this.near(p, (ax, ay, bx, by, _h, fl) => {
@@ -86,12 +86,6 @@ export class DrawnLines {
     return tunnel;
   }
 }
-/** The zoom 14 tile with point p, as "x/y". */
-export function tileKey(p: LngLat): string {
-  const n = 16384, s = Math.sin((p[1] * Math.PI) / 180);
-  return Math.floor(((p[0] + 180) / 360) * n) + '/' + Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n);
-}
-
 const STEP_M = 5; // a sample every 5 m along the way
 const SNAP_M = 6; // drawn roads further off than this are not the one it is on
 const RAIL_SNAP_M = 4; // …drawn rails (the engine's run within 1.3 m of them, nearly always)
@@ -120,7 +114,7 @@ export function layRoad(raw: LngLat[], lines: DrawnLines): LaidLine {
     const c = cand[k][pick[k]];
     if (c) { want[k] = c.o + c.lane; tunnel[k] = c.tunnel ? 1 : 0; any = true; }
   }
-  if (!any) return { pts: raw, cum: rawCum(raw), tunnel: null, complete };
+  if (!any) return { pts: raw, cum: cumKm(raw), tunnel: null, complete };
   const fw = new Float64Array(n), bw = new Float64Array(n);
   for (let k = 0; k < n; k++) {
     const step = k ? (cum[k] - cum[k - 1]) * 1000 * SLOPE : 0;
@@ -225,7 +219,7 @@ export function rideTunnelParts(path: LngLat[], lines: Pick<DrawnLines, 'covers'
 // at each (offsets to the right of the way) and the one chosen for each (Viterbi; past the last candidate: none)
 function match(raw: LngLat[], lines: Pick<DrawnLines, 'covers' | 'near'>, rail: boolean, railSnapM = RAIL_SNAP_M) {
   // the samples: the way's points, and every STEP_M between; km along it
-  const kx = 111320 * Math.cos((raw[0][1] * Math.PI) / 180), ky = 110540;
+  const kx = kxAt(raw[0][1]), ky = M_PER_DEG;
   const pts: LngLat[] = [raw[0]], cum = [0];
   for (let k = 1; k < raw.length; k++) {
     const a = raw[k - 1], b = raw[k], len = distKm(a, b), n = Math.max(1, Math.ceil((len * 1000) / STEP_M));
@@ -319,9 +313,4 @@ function roundCorners(pts: LngLat[]) {
     }
   }
   for (let k = 1; k < n - 1; k++) pts[k] = [x[k], y[k]];
-}
-function rawCum(pts: LngLat[]): number[] {
-  const cum = [0];
-  for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + distKm(pts[k - 1], pts[k]));
-  return cum;
 }

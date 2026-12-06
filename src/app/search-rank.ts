@@ -9,7 +9,7 @@
 //      No imports: the caller gives where you are (tools/test_search_rank.mts runs it in Node). ----
 
 /** What it needs of a result (search.ts SearchResult). */
-import { distKm } from '../util.ts';
+import { distKm } from '../geo.ts';
 interface Ranked { title: string; lngLat?: LngLat | [number, number] | null }
 
 /** At most this many places down for being far away: over one, so a much nearer neighbour can pass a far result;

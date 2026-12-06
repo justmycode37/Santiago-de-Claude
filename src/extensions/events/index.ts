@@ -14,7 +14,7 @@ import { journey, searchState } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
 import { exitCategory, type SearchCategory } from '../../app/categories.ts';
 import { searchOrigin } from '../../app/search-places.ts';
-import { distKm } from '../../util.ts';
+import { distKm } from '../../geo.ts';
 import { showToast } from '../../toast.ts';
 import { section, switchRow } from '../settings-ui.ts';
 
