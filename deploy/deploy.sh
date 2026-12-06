@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Build the engine from origin/main and switch to it, if it has changed.
 #
-#   deploy/deploy.sh           what the timer runs: does nothing unless main moved and kante/engine or kante/proto changed
+#   deploy/deploy.sh           what the timer runs: does nothing unless main moved and kante/engine or the API schema changed
 #   deploy/deploy.sh --force   build and switch even if nothing changed
+#
+# Exit status: 0 done (or nothing to do), 1 a build or the release failed (the engine that ran before still runs),
+# 3 done, but an enabled service needs a Python module the host has not got (missing_python; the log says which).
 #
 # Each release has its own folder with the binary and the data caches that binary built, so a bad
 # release cannot damage the running one, and going back is one symlink.
@@ -109,6 +112,55 @@ sync_units() { # new or changed systemd units from the repository (e.g. a new ti
   return 0
 }
 
+# A long-running service of the checkout (its unit names the paths of the repository it runs, X-Kante-Runs=) is
+# restarted when they or its unit are not what it was last started with, else it goes on running the code from before
+# (the due archive: its script and the API's client it imports). What it was started with is kept in
+# $ROOT/state/runs/<unit>, not taken from the checkout before, so a checkout made by an older deploy.sh (one without
+# this) is caught up with on the next run, the fast path's too.
+restart_changed() {
+  local f unit paths p want have
+  mkdir -p "$ROOT/state/runs"
+  for f in deploy/units/*.service; do
+    [[ -e $f ]] || continue
+    paths=$(sed -n 's/^X-Kante-Runs=//p' "$f")
+    unit=$(basename "$f")
+    [[ -n $paths ]] && systemctl --user is-enabled --quiet "$unit" 2>/dev/null || continue
+    want=$(git hash-object "$f")
+    for p in $paths; do want+=" $(git rev-parse -q --verify "HEAD:$p" || echo -)"; done
+    have=$(cat "$ROOT/state/runs/$unit" 2>/dev/null || true)
+    [[ $want == "$have" ]] && continue
+    if systemctl --user restart "$unit"; then
+      echo "$want" > "$ROOT/state/runs/$unit"
+      log "restarted $unit: its code changed"
+    fi
+  done
+  return 0
+}
+
+# The Python modules an enabled service needs (X-Kante-Python=) that the host's python3 has not got, as one line;
+# nothing when all are there.
+missing_python() {
+  local f unit m
+  for f in deploy/units/*.service; do
+    [[ -e $f ]] || continue
+    unit=$(basename "$f")
+    systemctl --user is-enabled --quiet "$unit" 2>/dev/null || continue
+    for m in $(sed -n 's/^X-Kante-Python=//p' "$f"); do
+      python3 -I -c "import $m" 2>/dev/null || echo -n "$unit needs the Python module $m; "
+    done
+  done
+}
+
+# A service that cannot run fails every deploy, loudly, until the module is installed: an error in the log, and exit
+# status 3 where the deploy would have ended with 0 (the engine is still built and switched to; a failure stays 1).
+python_note() {
+  local missing
+  missing=$(missing_python)
+  [[ -n $missing ]] || return 0
+  log "error: ${missing}install it (Debian: sudo apt install python3-protobuf)"
+  trap 'rc=$?; exit $(( rc ? rc : 3 ))' EXIT
+}
+
 slopes_note() { # walk edges with a slope from the terrain model (meta): over 3 million with it (refresh-data.sh
   # fetches the model, 10 GB, outside the deploy's time limit)
   local n
@@ -162,21 +214,27 @@ main() {
   cd "$ROOT/repo"
   # Also on the fast path: a host whose release came from an older deploy.sh catches up here.
   sync_units
+  restart_changed
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/profiles ]] && mkdir -p "$ROOT/profiles" && ln -s "$ROOT/profiles" "$ROOT/current/data/profiles"
   link_shares
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
-  local new seen tree cur
+  local new seen tree cur built
   new=$(git rev-parse "origin/$BRANCH")
   seen=$(cat "$ROOT/state/seen" 2>/dev/null || true)
-  if (( ! force )) && [[ $new == "$seen" ]]; then exit 0; fi
+  if (( ! force )) && [[ $new == "$seen" ]]; then python_note; exit 0; fi
 
   git checkout --quiet --force --detach "$new"
   sync_units
-  # the engine and the API schema it is built from (kante/proto)
-  tree=$(git rev-parse "$new:kante/engine")-$(git rev-parse -q --verify "$new:kante/proto" || true)
+  restart_changed
+  python_note
+  # Nothing to build when the engine and the API schema it is built from (kante/proto/kante; not the README or the
+  # code generation settings beside it) are those of the release that runs (its COMMIT), or of the last one built
+  tree=$(git rev-parse "$new:kante/engine")-$(git rev-parse -q --verify "$new:kante/proto/kante" || true)
   cur=$(cat "$ROOT/state/tree" 2>/dev/null || true)
-  if (( ! force )) && [[ $tree == "$cur" ]]; then
-    log "${new:0:7}: kante/engine and kante/proto are unchanged, nothing to build"
+  built=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
+  if (( ! force )) && { [[ $tree == "$cur" ]] || { [[ -n $built ]] && git cat-file -e "$built^{commit}" 2>/dev/null \
+      && git diff --quiet "$built" "$new" -- kante/engine kante/proto/kante; }; }; then
+    log "${new:0:7}: kante/engine and kante/proto/kante are unchanged, nothing to build"
     echo "$new" > "$ROOT/state/seen"
     exit 0
   fi

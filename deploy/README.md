@@ -41,7 +41,8 @@ next night) and builds a release with it; until then walks are timed as if flat.
 
 ## What a deploy does
 
-`deploy.sh` fetches `main`. If neither `kante/engine` nor `kante/proto` has changed it does nothing. Otherwise it:
+`deploy.sh` fetches `main`. If neither `kante/engine` nor the API schema (`kante/proto/kante`) differs from the running
+release's it does nothing. Otherwise it:
 
 1. builds the engine (told its commit, which `/api/meta` then names),
 2. builds the data caches with the new engine, in a new folder under `~/kante-host/releases/` (the building
@@ -134,6 +135,11 @@ The downloaded data is not refreshed by itself. To refresh it, run
   `~/kante-host/ist-daten`, so a weekly run downloads about seven days of 0.7 GB.
 - `deploy.sh` copies new or changed units from `deploy/units` and enables `kante-data.timer`, so a host set up
   before this script existed gets it with the next deploy.
+- A service that runs code of the checkout names those paths in its unit (`X-Kante-Runs=`). `deploy.sh` restarts it
+  when they are not what it was last started with (`~/kante-host/state/runs/`), on every run, so a checkout made by
+  an older `deploy.sh` is caught up with two minutes later. A Python module it needs (`X-Kante-Python=`) that the
+  host has not got is an error in every deploy's log, and exit status 3 (`refresh-data.sh` takes it as a release
+  that is live).
 
 ## Live data keys
 
