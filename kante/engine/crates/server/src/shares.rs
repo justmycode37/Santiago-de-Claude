@@ -275,8 +275,12 @@ async fn create(State(shares): S, headers: HeaderMap, body: Result<Json<Shared>,
 
 /// Keeps a shared journey sent by `client` (its address): its id, and whether it is new (false: the same journey was
 /// kept before). Err: not a journey (BAD_REQUEST), too many (TOO_MANY_REQUESTS, INSUFFICIENT_STORAGE) or a failure.
-pub async fn keep(shares: &Arc<Shares>, s: Shared, client: &str) -> Result<(String, bool), (StatusCode, &'static str)> {
+pub async fn keep(shares: &Arc<Shares>, mut s: Shared, client: &str) -> Result<(String, bool), (StatusCode, &'static str)> {
     let now = now_unix();
+    // to 10⁷ of a degree, as the protobuf API carries a position: the same journey is kept once, whichever way it came
+    for e in [&mut s.from, &mut s.to] {
+        e.lng_lat = e.lng_lat.map(|v| (v * 1e7).round() / 1e7);
+    }
     if !valid(&s, now) {
         return Err((StatusCode::BAD_REQUEST, "not a journey"));
     }

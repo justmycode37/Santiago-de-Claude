@@ -49,7 +49,8 @@ fn meta_lines(m: &pb::Meta) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// One unary call over gRPC-Web: the request as one frame, the answer's first data frame decoded.
+/// One unary call over gRPC-Web: the request as one frame; the answer is its one data frame, taken only when the
+/// trailers that end it say grpc-status 0.
 fn call<Q: Message, R: Message + Default>(url: &str, method: &str, req: &Q, timeout_s: u64) -> Result<R> {
     let msg = req.encode_to_vec();
     let mut body = Vec::with_capacity(5 + msg.len());
@@ -66,30 +67,63 @@ fn call<Q: Message, R: Message + Default>(url: &str, method: &str, req: &Q, time
     if !res.status().is_success() {
         bail!("{url}: HTTP {}", res.status());
     }
-    // an error without a message comes as headers only
-    if let Some(s) = res.headers().get("grpc-status").and_then(|v| v.to_str().ok()).filter(|s| *s != "0") {
-        bail!("{method}: grpc-status {s}");
-    }
+    // an answer without a message (an error, as a rule) comes as headers only
+    let header = |k: &str| res.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let (mut status, mut message) = (header("grpc-status"), header("grpc-message"));
     let bytes = res.body_mut().read_to_vec()?;
-    let mut rest = &bytes[..];
-    while rest.len() >= 5 {
-        let len = u32::from_be_bytes([rest[1], rest[2], rest[3], rest[4]]) as usize;
-        let (flag, frame) = (rest[0], rest.get(5..5 + len).context("a frame cut short")?);
-        if flag & 0x80 == 0 {
-            return Ok(R::decode(frame)?);
+    let (answer, trailers) = frames(&bytes)?;
+    if let Some(t) = trailers {
+        let field = |k: &str| t.lines().find_map(|l| l.trim().strip_prefix(k)).map(|v| v.trim().to_string());
+        (status, message) = (field("grpc-status:"), field("grpc-message:"));
+    }
+    match status.as_deref() {
+        Some("0") => R::decode(answer.context("an answer without a message")?).context("an answer that is not the message asked for"),
+        Some(s) => bail!("{method}: grpc-status {s}: {}", message.unwrap_or_default()),
+        None => bail!("{method}: no grpc-status (the answer was cut short)"),
+    }
+}
+
+/// A gRPC-Web body's data frame (at most one) and its trailers (as text), if they came.
+fn frames(mut rest: &[u8]) -> Result<(Option<&[u8]>, Option<String>)> {
+    let (mut data, mut trailers) = (None, None);
+    while !rest.is_empty() {
+        let head = rest.get(..5).context("a frame cut short")?;
+        let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+        let frame = rest.get(5..5 + len).context("a frame cut short")?;
+        if head[0] & 1 != 0 {
+            bail!("a compressed frame (none was asked for)");
         }
-        let trailers = String::from_utf8_lossy(frame);
-        if let Some(s) = trailers.lines().find_map(|l| l.trim().strip_prefix("grpc-status:")).map(str::trim).filter(|s| *s != "0") {
-            bail!("{method}: grpc-status {s}: {}", trailers.lines().find_map(|l| l.trim().strip_prefix("grpc-message:")).unwrap_or("").trim());
+        if head[0] & 0x80 != 0 {
+            trailers = Some(String::from_utf8_lossy(frame).into_owned());
+        } else if data.replace(frame).is_some() {
+            bail!("more than one answer to a unary call");
         }
         rest = &rest[5 + len..];
     }
-    bail!("{method}: no answer in the response")
+    Ok((data, trailers))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame(flag: u8, b: &[u8]) -> Vec<u8> {
+        let mut f = vec![flag];
+        f.extend_from_slice(&(b.len() as u32).to_be_bytes());
+        f.extend_from_slice(b);
+        f
+    }
+
+    #[test]
+    fn an_answer_counts_only_with_its_trailers() {
+        let ok = [frame(0, b"abc"), frame(0x80, b"grpc-status: 0\r\n")].concat();
+        assert_eq!(frames(&ok).unwrap(), (Some(&b"abc"[..]), Some("grpc-status: 0\r\n".to_string())));
+        // cut short after the message: no trailers, so no status (`call` refuses it)
+        assert_eq!(frames(&frame(0, b"abc")).unwrap(), (Some(&b"abc"[..]), None));
+        assert!(frames(&ok[..ok.len() - 2]).is_err());
+        assert!(frames(&[frame(1, b"abc"), frame(0x80, b"grpc-status: 0")].concat()).is_err());
+        assert!(frames(&[frame(0, b"a"), frame(0, b"b")].concat()).is_err());
+    }
 
     #[test]
     fn meta_is_one_line_per_key() {

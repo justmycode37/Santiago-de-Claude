@@ -43,6 +43,8 @@ pub struct Kept {
     /// OK: `body` is the service's answer; NOT_FOUND: there is none for this train.
     pub status: StatusCode,
     pub body: Arc<Vec<u8>>,
+    /// OK: the answer as the API's message (`parse`), parsed once as it is kept; None where it is not JSON.
+    pub formation: Option<Arc<crate::pb::Formation>>,
 }
 
 /// What one call to the service came to: an answer to keep (a formation, or that there is none), or a failure.
@@ -301,9 +303,9 @@ async fn ask(app: Arc<App>, evu: String, date: String, train: String) -> Outcome
         Err(_) => return Outcome::Failed(StatusCode::INTERNAL_SERVER_ERROR, "the formation request failed"),
     };
     match status {
-        200 if !body.is_empty() => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::OK, body: Arc::new(body) }),
+        200 if !body.is_empty() => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::OK, formation: parse(&body).map(Arc::new), body: Arc::new(body) }),
         // no formation for this train (not one of the railway's, not in the days the service has, or not planned yet)
-        200 | 204 | 400 | 404 => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, body: Arc::new(br#"{"error":"no formation for this train"}"#.to_vec()) }),
+        200 | 204 | 400 | 404 => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, body: Arc::new(br#"{"error":"no formation for this train"}"#.to_vec()), formation: None }),
         401 | 403 => {
             eprintln!("formation: HTTP {status}: the key was refused (is it subscribed to the Train Formation Service?)");
             Outcome::Failed(StatusCode::SERVICE_UNAVAILABLE, "the server's key for the Train Formation Service was refused")

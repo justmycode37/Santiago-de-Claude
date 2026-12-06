@@ -15,16 +15,54 @@ fn secs(s: i64) -> i32 {
     s.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
+/// Degrees as the API's 10⁷ of a degree (a value off the earth, or no number, is cut to the range of an int32).
+fn e7(deg: f64) -> i32 {
+    (deg * 1e7).round() as i32
+}
+
+/// [lon, lat] as the API's position.
 pub fn coord(p: [f64; 2]) -> pb::Coord {
-    pb::Coord { lat: p[1], lon: p[0] }
+    ll(p[1], p[0])
 }
 
 fn ll(lat: f64, lon: f64) -> pb::Coord {
-    pb::Coord { lat, lon }
+    pb::Coord { lat_e7: e7(lat), lon_e7: e7(lon) }
 }
 
-fn coords(v: Vec<[f64; 2]>) -> Vec<pb::Coord> {
-    v.into_iter().map(coord).collect()
+impl pb::Coord {
+    pub fn lat(self) -> f64 {
+        f64::from(self.lat_e7) / 1e7
+    }
+    pub fn lon(self) -> f64 {
+        f64::from(self.lon_e7) / 1e7
+    }
+}
+
+/// A path as the API sends one: a Google encoded polyline of (lat, lon) in 10⁷ of a degree (precision 7), each point
+/// as the difference from the one before. (A vehicle's hop, `HopWay.path`, is one at precision 5: kante_shapes::encode.)
+pub fn polyline(pts: impl IntoIterator<Item = (i32, i32)>) -> String {
+    fn put(out: &mut String, v: i64) {
+        let mut v = if v < 0 { !(v << 1) } else { v << 1 };
+        while v >= 0x20 {
+            out.push((((v & 0x1f) | 0x20) as u8 + 63) as char);
+            v >>= 5;
+        }
+        out.push((v as u8 + 63) as char);
+    }
+    let mut out = String::new();
+    let (mut plat, mut plon) = (0i64, 0i64);
+    for (lat, lon) in pts {
+        let (lat, lon) = (i64::from(lat), i64::from(lon));
+        put(&mut out, lat - plat);
+        put(&mut out, lon - plon);
+        (plat, plon) = (lat, lon);
+    }
+    out
+}
+
+/// [lon, lat] points as a path.
+fn path(v: Vec<[f64; 2]>) -> String {
+    polyline(v.into_iter().map(|[lon, lat]| (e7(lat), e7(lon))))
 }
 
 fn small(v: Vec<u16>) -> Vec<u32> {
@@ -335,8 +373,8 @@ impl From<json::TripResponse> for pb::Trip {
             headsign: t.headsign,
             number: t.number,
             calls: t.calls.into_iter().map(Into::into).collect(),
-            geometry: coords(t.geometry),
-            path: coords(t.path),
+            geometry: path(t.geometry),
+            path: path(t.path),
             path_at: t.path_at,
             straight_hops: small(t.straight_hops),
             live: live_state(t.live),
@@ -597,7 +635,7 @@ impl From<json::WalkLeg> for pb::Walk {
             slack_s: w.slack_s.map(secs),
             official_min_s: w.official_min_s.map(u32::from),
             approximate: w.approximate,
-            geometry: coords(w.geometry),
+            geometry: path(w.geometry),
             levels: w.levels.into_iter().map(|level| pb::Floor { level }).collect(),
             steps: w
                 .steps
@@ -665,8 +703,8 @@ impl From<json::RideLeg> for pb::RideLeg {
             from: Some(r.from.into()),
             to: Some(r.to.into()),
             intermediate: r.intermediate.into_iter().map(Into::into).collect(),
-            geometry: coords(r.geometry),
-            path: coords(r.path),
+            geometry: path(r.geometry),
+            path: path(r.path),
             path_at: r.path_at,
             straight_hops: small(r.straight_hops),
             stay_on_board: r.stay_on_board,
@@ -811,7 +849,7 @@ impl From<json::MetaResponse> for pb::Meta {
 /// [west, south, east, north] of a box.
 pub fn bbox(b: Option<pb::BBox>) -> Vec<f64> {
     match b {
-        Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) => vec![sw.lon, sw.lat, ne.lon, ne.lat],
+        Some(pb::BBox { south_west: Some(sw), north_east: Some(ne) }) => vec![sw.lon(), sw.lat(), ne.lon(), ne.lat()],
         _ => Vec::new(),
     }
 }
@@ -851,7 +889,7 @@ fn options(o: Option<pb::PlanOptions>) -> json::PlanOptions {
 
 impl From<pb::PlaceRef> for json::PlaceRef {
     fn from(r: pb::PlaceRef) -> Self {
-        json::PlaceRef { id: r.id, lat: r.pos.map(|p| p.lat), lon: r.pos.map(|p| p.lon), name: r.name, quay: r.quay, exact: r.exact, heading: r.heading }
+        json::PlaceRef { id: r.id, lat: r.pos.map(pb::Coord::lat), lon: r.pos.map(pb::Coord::lon), name: r.name, quay: r.quay, exact: r.exact, heading: r.heading }
     }
 }
 
@@ -899,7 +937,16 @@ pub fn reach_via(s: &str) -> i32 {
 
 // ------------------------------------------------------------------ shared journeys
 
-/// The routing options as a shared journey keeps them (the app's names: `walkSpeed`, `stairs: "avoid"` …).
+/// A float as JSON writes the number the app sent: 1.3, not the float's 1.2999999523162842; 20, not 20.0.
+fn number(v: f32) -> serde_json::Value {
+    if v.fract() == 0.0 && v.abs() < 1e9 {
+        return (v as i64).into();
+    }
+    v.to_string().parse::<f64>().map_or(serde_json::Value::Null, Into::into)
+}
+
+/// The routing options as a shared journey keeps them (the app's names: `walkSpeed`, `stairs: "avoid"` …), written
+/// as the JSON the app sent would be.
 fn options_json(o: &pb::PlanOptions) -> serde_json::Map<String, serde_json::Value> {
     let j = json::PlanOptions::from(o.clone());
     let mut m = serde_json::Map::new();
@@ -907,7 +954,7 @@ fn options_json(o: &pb::PlanOptions) -> serde_json::Map<String, serde_json::Valu
         m.insert(k.to_string(), v);
     };
     if o.walk_speed.is_some() {
-        put("walkSpeed", j.walk_speed.into());
+        put("walkSpeed", number(j.walk_speed));
     }
     if o.stairs() != pb::Stairs::Unspecified {
         put("stairs", j.stairs.into());
@@ -928,7 +975,7 @@ fn options_json(o: &pb::PlanOptions) -> serde_json::Map<String, serde_json::Valu
         put("transferMarginS", j.transfer_margin_s.into());
     }
     if o.max_walk_min.is_some() {
-        put("maxWalkMin", j.max_walk_min.into());
+        put("maxWalkMin", number(j.max_walk_min));
     }
     if let Some(modes) = j.modes {
         put("modes", modes.into());
@@ -972,9 +1019,10 @@ fn end_of(e: crate::shares::End) -> pb::ShareEnd {
     pb::ShareEnd { title: e.title, subtitle: e.subtitle, pos: Some(coord(e.lng_lat)), kante_id: e.kante_id }
 }
 
-fn end(e: pb::ShareEnd) -> crate::shares::End {
-    let p = e.pos.unwrap_or_default();
-    crate::shares::End { title: e.title, subtitle: e.subtitle, lng_lat: [p.lon, p.lat], kante_id: e.kante_id }
+fn end(e: Option<pb::ShareEnd>, name: &str) -> Result<crate::shares::End, String> {
+    let e = e.ok_or_else(|| format!("{name} is required"))?;
+    let p = e.pos.ok_or_else(|| format!("{name}.pos is required"))?;
+    Ok(crate::shares::End { title: e.title, subtitle: e.subtitle, lng_lat: [p.lon(), p.lat()], kante_id: e.kante_id })
 }
 
 impl From<crate::shares::Shared> for pb::SharedJourney {
@@ -996,23 +1044,25 @@ impl From<crate::shares::Shared> for pb::SharedJourney {
     }
 }
 
-impl From<pb::SharedJourney> for crate::shares::Shared {
-    fn from(s: pb::SharedJourney) -> Self {
+/// A journey to keep, as a JSON one is kept (so the same journey is kept once, sent either way); Err: an end missing.
+impl TryFrom<pb::SharedJourney> for crate::shares::Shared {
+    type Error = String;
+    fn try_from(s: pb::SharedJourney) -> Result<Self, String> {
         let mode = match s.mode() {
             pb::TimeMode::Depart => "dep",
             pb::TimeMode::Arrive => "arr",
             pb::TimeMode::Unspecified => "",
         };
-        crate::shares::Shared {
-            from: end(s.from.unwrap_or_default()),
-            to: end(s.to.unwrap_or_default()),
+        Ok(crate::shares::Shared {
+            from: end(s.from, "from")?,
+            to: end(s.to, "to")?,
             mode: mode.into(),
             at: i64::from(s.at),
             rides: s.rides,
             description: s.description,
             options: s.options.as_ref().map(options_json),
             core: s.core,
-        }
+        })
     }
 }
 
@@ -1043,6 +1093,16 @@ mod tests {
         // (a live time without a delay: an extra journey's, the feed gave no timetable time for it)
         assert_eq!((p.arr, p.aimed_arr, p.dep, p.aimed_dep), (Some(1120), Some(1000), Some(1060), None));
         let q = p.quay.unwrap();
-        assert_eq!((q.pos.unwrap().lat, q.noun(), q.modes().collect::<Vec<_>>()), (46.9, pb::QuayNoun::Edge, vec![pb::Mode::Tram]));
+        assert_eq!((q.pos.unwrap().lat(), q.noun(), q.modes().collect::<Vec<_>>()), (46.9, pb::QuayNoun::Edge, vec![pb::Mode::Tram]));
+    }
+
+    #[test]
+    fn a_path_is_an_encoded_polyline_of_1e7_degrees() {
+        // Google's example (precision 5), its points given in 10⁵ of a degree
+        assert_eq!(polyline([(3_850_000, -12_020_000), (4_070_000, -12_095_000), (4_325_200, -12_645_300)]), "_p~iF~ps|U_ulLnnqC_mqNvxq`@");
+        // as the API sends one: no precision lost from the engine's 10⁷ of a degree
+        assert_eq!(path(vec![[7.4402065, 46.9481075], [7.4402066, 46.9481075]]), polyline([(469_481_075, 74_402_065), (469_481_075, 74_402_066)]));
+        let c = coord([7.4402064999999995, 46.9481075]);
+        assert_eq!((c.lat_e7, c.lon_e7, c.lon()), (469_481_075, 74_402_065, 7.4402065));
     }
 }

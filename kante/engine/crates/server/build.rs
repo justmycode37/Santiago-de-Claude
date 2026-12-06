@@ -6,6 +6,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let file = root.join("kante/v1/engine.proto");
     println!("cargo:rerun-if-changed={}", file.display());
     let fds = protox::compile([&file], [&root])?;
-    tonic_prost_build::configure().build_client(false).compile_fds(fds)?;
+    // requests are decoded by grpc.rs's codec, which leaves out the numbers that are no numbers
+    tonic_prost_build::configure().build_client(false).codec_path("crate::grpc::Codec").compile_fds(fds)?;
     Ok(())
 }

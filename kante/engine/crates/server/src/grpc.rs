@@ -58,6 +58,138 @@ fn count(n: Option<u32>) -> Option<usize> {
     n.map(|n| n as usize)
 }
 
+// ------------------------------------------------------------------ decoding requests
+
+/// The requests' numbers that are no numbers (NaN, ±∞: a float field may carry them, JSON could not) as if not sent,
+/// for every request in one place: grpc.rs's codec (build.rs) calls this on each as it is decoded, and a new request
+/// type does not build until it says which of its fields are floats.
+pub trait Finite {
+    fn finite(&mut self) {}
+}
+
+fn finite(v: &mut Option<f32>) {
+    if v.is_some_and(|v| !v.is_finite()) {
+        *v = None;
+    }
+}
+
+macro_rules! no_floats {
+    ($($t:ident),*) => { $(impl Finite for pb::$t {})* };
+}
+no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest);
+
+impl Finite for pb::PlanOptions {
+    fn finite(&mut self) {
+        finite(&mut self.walk_speed);
+        finite(&mut self.max_walk_min);
+    }
+}
+
+impl Finite for pb::PlaceRef {
+    fn finite(&mut self) {
+        finite(&mut self.heading);
+    }
+}
+
+impl<T: Finite> Finite for Option<T> {
+    fn finite(&mut self) {
+        if let Some(t) = self {
+            t.finite();
+        }
+    }
+}
+
+impl Finite for pb::PlanRequest {
+    fn finite(&mut self) {
+        if let Some(pb::plan_request::Start::From(f)) = &mut self.start {
+            f.finite();
+        }
+        self.to.finite();
+        self.options.finite();
+    }
+}
+
+impl Finite for pb::WalkRequest {
+    fn finite(&mut self) {
+        self.from.finite();
+        self.to.finite();
+        self.options.finite();
+        finite(&mut self.limit_s);
+    }
+}
+
+impl Finite for pb::ReachRequest {
+    fn finite(&mut self) {
+        self.from.finite();
+        self.options.finite();
+    }
+}
+
+impl Finite for pb::DueRequest {
+    fn finite(&mut self) {
+        finite(&mut self.radius);
+    }
+}
+
+impl Finite for pb::IdentifyRequest {
+    fn finite(&mut self) {
+        finite(&mut self.bearing);
+        finite(&mut self.radius);
+    }
+}
+
+impl Finite for pb::SharedJourney {
+    fn finite(&mut self) {
+        self.options.finite();
+    }
+}
+
+/// prost's codec, but each request is made `Finite` as it is decoded.
+pub struct Codec<T, U>(tonic_prost::ProstCodec<T, U>);
+
+impl<T, U> Default for Codec<T, U> {
+    fn default() -> Self {
+        Codec(tonic_prost::ProstCodec::default())
+    }
+}
+
+impl<T, U> tonic::codec::Codec for Codec<T, U>
+where
+    T: prost::Message + Send + 'static,
+    U: prost::Message + Default + Finite + Send + 'static,
+{
+    type Encode = T;
+    type Decode = U;
+    type Encoder = tonic_prost::ProstEncoder<T>;
+    type Decoder = Decoder<U>;
+
+    fn encoder(&mut self) -> Self::Encoder {
+        self.0.encoder()
+    }
+
+    fn decoder(&mut self) -> Self::Decoder {
+        Decoder(self.0.decoder())
+    }
+}
+
+pub struct Decoder<U>(tonic_prost::ProstDecoder<U>);
+
+impl<U: prost::Message + Default + Finite> tonic::codec::Decoder for Decoder<U> {
+    type Item = U;
+    type Error = Status;
+
+    fn decode(&mut self, buf: &mut tonic::codec::DecodeBuf<'_>) -> Result<Option<U>, Status> {
+        Ok(self.0.decode(buf)?.map(|mut m| {
+            m.finite();
+            m
+        }))
+    }
+
+    fn buffer_settings(&self) -> tonic::codec::BufferSettings {
+        self.0.buffer_settings()
+    }
+}
+
 type VehicleStream = Pin<Box<dyn futures_util::Stream<Item = Result<pb::VehiclesResponse, Status>> + Send>>;
 
 #[tonic::async_trait]
@@ -68,14 +200,14 @@ impl Engine for Service {
 
     async fn search(&self, r: Request<pb::SearchRequest>) -> Result<Response<pb::SearchResponse>, Status> {
         let r = r.into_inner();
-        let p = api::SearchParams { q: r.q, lat: r.near.map(|n| n.lat), lon: r.near.map(|n| n.lon), limit: count(r.limit) };
+        let p = api::SearchParams { q: r.q, lat: r.near.map(pb::Coord::lat), lon: r.near.map(pb::Coord::lon), limit: count(r.limit) };
         let res = api::search_of(&self.app, p);
         ok(pb::SearchResponse { results: res.results.into_iter().map(Into::into).collect() })
     }
 
     async fn reverse(&self, r: Request<pb::ReverseRequest>) -> Result<Response<pb::Place>, Status> {
         let pos = r.into_inner().pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
-        api::reverse_of(&self.app, pos.lat, pos.lon).map(|p| Response::new(p.into())).map_err(refused)
+        api::reverse_of(&self.app, pos.lat(), pos.lon()).map(|p| Response::new(p.into())).map_err(refused)
     }
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
@@ -112,7 +244,7 @@ impl Engine for Service {
     async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
         let r = r.into_inner();
         match formation::fetch(self.app.clone(), &r.evu, &r.date, &r.train).await {
-            Ok(k) if k.status == StatusCode::OK => formation::parse(&k.body).map(Response::new).ok_or_else(|| Status::unavailable("the Train Formation Service's answer is not JSON")),
+            Ok(k) if k.status == StatusCode::OK => k.formation.as_deref().cloned().map(Response::new).ok_or_else(|| Status::unavailable("the Train Formation Service's answer is not JSON")),
             Ok(_) => Err(Status::not_found("no formation for this train")),
             // no key on this server, or one the service refused: a part this engine has not got
             Err((StatusCode::SERVICE_UNAVAILABLE, msg)) => Err(Status::failed_precondition(msg)),
@@ -146,7 +278,7 @@ impl Engine for Service {
         match r.at {
             Some(At::Quay(q)) => p.quay = Some(q),
             Some(At::Station(s)) => p.station = Some(s),
-            Some(At::Near(c)) => (p.lat, p.lon) = (Some(c.lat), Some(c.lon)),
+            Some(At::Near(c)) => (p.lat, p.lon) = (Some(c.lat()), Some(c.lon())),
             None => {}
         }
         api::due_of(&self.app, p).map(|d| Response::new(d.into())).map_err(refused)
@@ -155,7 +287,7 @@ impl Engine for Service {
     async fn identify(&self, r: Request<pb::IdentifyRequest>) -> Result<Response<pb::IdentifyResponse>, Status> {
         let r = r.into_inner();
         let pos = r.pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
-        let p = api::IdentifyParams { lat: pos.lat, lon: pos.lon, t: at_opt(r.t)?, line: r.line, headsign: r.headsign, bearing: r.bearing, radius: r.radius, quay: r.quay };
+        let p = api::IdentifyParams { lat: pos.lat(), lon: pos.lon(), t: at_opt(r.t)?, line: r.line, headsign: r.headsign, bearing: r.bearing, radius: r.radius, quay: r.quay };
         api::identify_of(self.app.clone(), p).await.map(|i| Response::new(i.into())).map_err(refused)
     }
 
@@ -167,7 +299,7 @@ impl Engine for Service {
 
     async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
         let client = shares::client(&r.metadata().clone().into_headers());
-        let s = r.into_inner().into();
+        let s = r.into_inner().try_into().map_err(Status::invalid_argument)?;
         let (id, _) = shares::keep(&self.shares, s, &client).await.map_err(|(status, msg)| status_of(status, msg))?;
         ok(pb::SaveShareResponse { id, app: shares::app_of(&self.shares).to_string() })
     }
@@ -193,5 +325,67 @@ mod tests {
         assert!(plan(Some(now), Some(&format!("l:{now}"))).is_ok());
         assert!(plan(Some(now + 500 * 86_400), None).is_err());
         assert!(plan(None, Some("l:99999999999999")).is_err());
+    }
+
+    #[test]
+    fn numbers_that_are_no_numbers_are_as_if_not_sent() {
+        let options = pb::PlanOptions { walk_speed: Some(f32::INFINITY), max_walk_min: Some(f32::NAN), transfer_margin_s: Some(60), ..Default::default() };
+        let place = pb::PlaceRef { id: Some("st:1".into()), heading: Some(f32::NAN), ..Default::default() };
+        let mut r = pb::PlanRequest { start: Some(pb::plan_request::Start::From(place.clone())), to: Some(place), options: Some(options), ..Default::default() };
+        r.finite(); // as the codec does to each request it decodes
+        let p = crate::json::PlanRequest::try_from(r).unwrap();
+        let d = crate::json::PlanOptions::default();
+        assert_eq!((p.options.walk_speed, p.options.max_walk_min, p.options.transfer_margin_s), (d.walk_speed, d.max_walk_min, 60));
+        assert_eq!((p.from.unwrap().heading, p.to.heading), (None, None));
+        let mut due = pb::DueRequest { radius: Some(f32::NEG_INFINITY), ..Default::default() };
+        due.finite();
+        assert_eq!(due.radius, None);
+    }
+
+    fn shared(now: u32) -> pb::SharedJourney {
+        let end = |title: &str, lat_e7, lon_e7| pb::ShareEnd { title: title.into(), subtitle: None, pos: Some(pb::Coord { lat_e7, lon_e7 }), kante_id: None };
+        pb::SharedJourney {
+            from: Some(end("Bern, Bahnhof", 469_481_075, 74_402_065)),
+            to: Some(end("Zürich HB", 473_780_600, 85_402_100)),
+            mode: pb::TimeMode::Depart as i32,
+            at: now + 3_600,
+            rides: "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5".into(),
+            description: "IC 8".into(),
+            options: Some(pb::PlanOptions { walk_speed: Some(1.3), max_walk_min: Some(20.0), transfer_margin_s: Some(120), stairs: pb::Stairs::Avoid as i32, modes: vec![pb::Mode::Rail as i32], ..Default::default() }),
+            core: None,
+        }
+    }
+
+    #[test]
+    fn a_shared_journey_needs_both_ends_and_their_positions() {
+        let now = crate::moment::now_unix() as u32;
+        assert!(shares::Shared::try_from(shared(now)).is_ok());
+        for broken in [
+            pb::SharedJourney { from: None, ..shared(now) },
+            pb::SharedJourney { to: None, ..shared(now) },
+            pb::SharedJourney { to: Some(pb::ShareEnd { pos: None, ..shared(now).to.unwrap() }), ..shared(now) },
+        ] {
+            assert!(shares::Shared::try_from(broken).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_journey_shared_over_json_and_over_grpc_is_kept_once() {
+        let dir = std::env::temp_dir().join(format!("kante-grpc-shares-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Shares::open(dir.clone(), String::new());
+        let now = crate::moment::now_unix() as u32;
+        // as the app sent it to /api/share: its positions as a search gave them, its options as it keeps them
+        let json = serde_json::json!({
+            "from": { "title": "Bern, Bahnhof", "lngLat": [7.4402064999999995, 46.9481075] },
+            "to": { "title": "Zürich HB", "lngLat": [8.54021, 47.37806] },
+            "mode": "dep", "at": now + 3_600, "rides": "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5", "description": "IC 8",
+            "options": { "walkSpeed": 1.3, "maxWalkMin": 20, "transferMarginS": 120, "stairs": "avoid", "modes": ["rail"] }
+        });
+        let (a, new) = shares::keep(&store, serde_json::from_value(json).unwrap(), "a").await.unwrap();
+        assert!(new);
+        let (b, new) = shares::keep(&store, shared(now).try_into().unwrap(), "b").await.unwrap();
+        assert_eq!((b, new), (a, false));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

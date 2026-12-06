@@ -117,6 +117,8 @@ fn serve(args: &Args) -> Result<()> {
             router = router.fallback_service(files);
         } else {
             eprintln!("note: {} has no index.html; serving the API only (build the app with `npm run build` in app/)", app_dir.display());
+            // an unknown path is not there (the gRPC routes' own fallback would answer it 400, as a bad gRPC request)
+            router = router.fallback(|| async { axum::http::StatusCode::NOT_FOUND });
         }
         // Any page may ask (the app on GitHub Pages, a copy on this machine); a browser asks once a day whether it may
         // (a gRPC-Web request is never a "simple" one, so without max_age it would ask before every request).
