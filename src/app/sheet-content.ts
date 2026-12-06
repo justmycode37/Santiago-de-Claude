@@ -319,8 +319,9 @@ function optionRow(conn: Journey, now: number) {
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
   const mins = `· ${gaps.length === 1 ? '' : '≥ '}${Math.min(...gaps)} min`;
   const changes = !rides.length ? ['On foot'] : !gaps.length ? ['Direct']
-    : [`${gaps.length} ${gaps.length === 1 ? 'change' : 'changes'}${notes.flag ? ', ' + notes.flag : ''}`, notes.flag === 'missed' ? '' : mins];
-  // (the flag in the first part: a narrow row keeps only that)
+    : [notes.flag === 'tight' ? 'Tight' : notes.flag === 'missed' ? 'Missed' : '',
+      `${notes.flag ? '· ' : ''}${gaps.length} ${gaps.length === 1 ? 'change' : 'changes'}`, notes.flag === 'missed' ? '' : mins];
+  // (the flag first, a short word of its own: the parts that do not fit drop out from the end, so a narrow row keeps it whole)
   const act = notes.cancelled && !aboard ? h('span', 'jrow-act late', 'Cancelled')
     : text ? h('span', 'jrow-act ' + (gone ? 'gone' : !forecast ? 'plain' : late > 0 ? 'late' : 'ok'), text, gone ? null : kDelay(late)) : null;
   const row = kBtn('jrow' + (gone || (notes.cancelled && !aboard) ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openOption(conn),

@@ -126,7 +126,7 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | The engine sends | Where it is said |
 | --- | --- |
 | a ride leg's `cancelled` | the row: "Cancelled" in place of the countdown, the row faded; the ride: "Cancelled" at its top |
-| the time between two rides, less the walk | the row: the change chip turns "1 change, tight · 2 min" or "1 change, missed" (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0) |
+| the time between two rides, less the walk | the row: the change chip turns "Tight · 1 change · 2 min" or "Missed · 1 change" (the flag first: a narrow row keeps it and drops the rest) (the same thresholds as the sheet's spare line: under 2 min, or under the *Extra change time*; under 0) |
 | `alerts`, `severity` warning or severe | the row: the most serious one on a line of its own, truncated. Not one the row says otherwise (cancelled, tight, missed, a long walk), not one about the walk from the start or to the destination (the destination's door would be on every row), not the first ride's changed platform (the row's platform is marked) |
 | the same, not about a walk and not said in place | the sheet: a notice at the top |
 | an alert about a walk leg | that walk (or a ladder's planned change), as a quiet line (the step-free way not known at a place, a walking time that is a guess) |
