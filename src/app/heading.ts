@@ -11,6 +11,7 @@ import { showToast } from '../toast.ts';
 import { CompassFilter, angDiff, compassOff, compassReading, courseOf, swissDeclination, type Course, type CourseNeed, type OrientationLike } from '../compass.ts';
 import { onFix } from './location.ts';
 import type { Fix } from '../gps-filter.ts';
+import { flagKey } from '../store.ts';
 
 // (absolute: also the magnetometer, which the compass needs: W3C Device Orientation; Safari and Chrome take no argument)
 type AskOrientation = typeof DeviceOrientationEvent & { requestPermission?: (absolute?: boolean) => Promise<'granted' | 'denied'> };
@@ -18,7 +19,7 @@ type AskOrientation = typeof DeviceOrientationEvent & { requestPermission?: (abs
 // The compass's beam stays until iOS says the compass is off or the page is hidden: browsers send no event while the
 // phone does not move (Chrome: until an angle changes by 0.1°), so a quiet compass is not a gone one.
 const COURSE_FRESH = 20000; // ms: the GPS direction, from a fix taken this recently
-const DENIED = 'compassDenied'; // localStorage: said no on iOS, so a tap on the map does not ask again
+const DENIED = flagKey('compassDenied'); // said no on iOS, so a tap on the map does not ask again
 
 const beam = document.createElement('div');
 beam.className = 'user-beam';
@@ -153,11 +154,10 @@ export function askForCompass(explicit: boolean): Promise<boolean> {
     return false;
   };
   if (asking) return explicit ? asking.then((ok) => ok || off()) : asking; // (a tap that asks twice: Start)
-  let denied = false;
-  try { denied = localStorage.getItem(DENIED) === '1'; } catch (e) {}
+  const denied = DENIED.get();
   if (denied && !explicit) return Promise.resolve(false);
   asking = Ask.requestPermission!(true).then((s) => {
-    try { if (s === 'granted') localStorage.removeItem(DENIED); else localStorage.setItem(DENIED, '1'); } catch (e) {}
+    DENIED.set(s !== 'granted');
     if (s !== 'granted') return off();
     listen(); // WebKit starts the sensor for a listener added once access is granted
     return true;

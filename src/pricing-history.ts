@@ -1,7 +1,9 @@
 // The trips kept for fare suggestions and the travel profile (the Half Fare Travelcard: the price a journey shows), in
 // localStorage. Trips are kept only while the fare optimizer add-on is on and its Trip history switch too: the add-on
 // hands that over (keepTripsWhen) when it starts, and takes it back when it is switched off. What is kept stays when it
-// is off, and Settings can clear it then.
+// is off, and Settings can clear it then. PRICING_HISTORY.onChange tells of every change: the trips or the profile
+// (here or in another tab), or whether trips are kept.
+import { defineKey, jsonKey } from './store.ts';
 
 export interface TicketFare {
   fare?: number | null;
@@ -39,11 +41,16 @@ type PricingProfilePatch = { [K in keyof PricingProfile]?: PricingProfile[K] | n
 
 const never = () => undefined;
 let tracking: () => boolean | undefined = never;
+const keepingListeners = new Set<() => void>();
+/** Whether trips are kept may have changed (keepTripsWhen; settings.ts: the Trip history switch was reset, or
+ *  changed in another tab): the listeners are told. */
+function keepingChanged() { for (const fn of [...keepingListeners]) { try { fn(); } catch (e) { console.error(e); } } }
 /** The fare optimizer (src/extensions/fares/): on() says whether trips are kept now (its Trip history switch);
  *  null: none are (it was switched off). */
-export function keepTripsWhen(on: (() => boolean | undefined) | null) { tracking = on || never; }
-const KEY = 'pricing-trip-history-v1';
-const PROFILE_KEY = 'pricing-profile-v1';
+export function keepTripsWhen(on: (() => boolean | undefined) | null) {
+  tracking = on || never;
+  keepingChanged();
+}
 const swissDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit',
 });
@@ -68,13 +75,12 @@ function cleanProfile(value: PricingProfilePatch = {}) {
   return result;
 }
 
-function profile(): PricingProfile {
-  try {
-    return cleanProfile(JSON.parse(localStorage.getItem(PROFILE_KEY)!) ?? {});
-  } catch {
-    return {};
-  }
-}
+const PROFILE_KEY = jsonKey<PricingProfile>('pricing-profile-v1', {
+  clean: (v) => cleanProfile((v ?? {}) as PricingProfilePatch),
+  default: () => ({}),
+  empty: (p) => !Object.keys(p).length,
+});
+const profile = (): PricingProfile => PROFILE_KEY.get();
 
 function setProfile(patch: PricingProfilePatch) {
   if (tracking() !== true || !patch || typeof patch !== 'object') return false;
@@ -86,47 +92,32 @@ function setHalfFare(confirmed: boolean) {
 }
 
 function saveProfile(patch: PricingProfilePatch) {
-  try {
-    const existing = profile();
-    const next = cleanProfile({ ...existing, ...patch });
-    if (Object.keys(next).length) localStorage.setItem(PROFILE_KEY, JSON.stringify(next));
-    else localStorage.removeItem(PROFILE_KEY);
-    return true;
-  } catch {
-    return false;
-  }
+  return PROFILE_KEY.set(cleanProfile({ ...profile(), ...patch }));
 }
 
-function list(): SavedPricingTrip[] {
-  try {
-    const trips = JSON.parse(localStorage.getItem(KEY)!);
-    if (Array.isArray(trips)) {
-      return trips.filter((trip): trip is SavedPricingTrip => trip && trip.confirmed !== false && typeof trip.id === 'string'
-        && typeof trip.from === 'string' && typeof trip.to === 'string'
-        && typeof trip.date === 'string').map((saved) => {
-        const trip = { ...saved, id: canonicalId(saved.id) }; // the same trip has one id, however it was saved
-        if (trip.departure) return trip;
-        // The original trip key included the departure before it was saved separately.
-        try {
-          const departure = JSON.parse(trip.id)[2];
-          if (Number.isFinite(Date.parse(departure))) return { ...trip, departure };
-        } catch { /* A date-only record can still be used. */ }
-        return trip;
-      });
-    }
-  } catch { /* The browser may block access to local storage. */ }
-  return [];
-}
-
-function save(trips: SavedPricingTrip[]) {
-  try {
-    if (trips.length) localStorage.setItem(KEY, JSON.stringify(trips));
-    else localStorage.removeItem(KEY);
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** The trips kept, newest first (an empty list is not kept). */
+const TRIPS_KEY = defineKey<SavedPricingTrip[]>('pricing-trip-history-v1', {
+  parse(raw) {
+    const trips = JSON.parse(raw);
+    if (!Array.isArray(trips)) return undefined;
+    return trips.filter((trip): trip is SavedPricingTrip => trip && trip.confirmed !== false && typeof trip.id === 'string'
+      && typeof trip.from === 'string' && typeof trip.to === 'string'
+      && typeof trip.date === 'string').map((saved) => {
+      const trip = { ...saved, id: canonicalId(saved.id) }; // the same trip has one id, however it was saved
+      if (trip.departure) return trip;
+      // The original trip key included the departure before it was saved separately.
+      try {
+        const departure = JSON.parse(trip.id)[2];
+        if (Number.isFinite(Date.parse(departure))) return { ...trip, departure };
+      } catch { /* A date-only record can still be used. */ }
+      return trip;
+    });
+  },
+  serialize: (trips) => (trips.length ? JSON.stringify(trips) : null),
+  default: () => [], // (also when the browser blocks access to local storage)
+});
+const list = (): SavedPricingTrip[] => TRIPS_KEY.get();
+const save = (trips: SavedPricingTrip[]) => TRIPS_KEY.set(trips);
 
 // A ride's times as instants: the same departure was written "2026-11-23T12:31:00+0100" by the planner the app
 // used before and "2026-11-23T11:31:00.000Z" now, and both must give the same trip
@@ -246,4 +237,12 @@ export const PRICING_HISTORY = {
   },
   remove: (id: string): boolean => save(list().filter((trip) => trip.id !== id)),
   clear: (): boolean => save([]),
+  /** `fn` is called after the trips or the profile changed (here or in another tab), and when whether trips are
+   *  kept may have changed. Returns what stops it. */
+  onChange(fn: () => void): () => void {
+    keepingListeners.add(fn);
+    const stop = [TRIPS_KEY.onChange(fn), PROFILE_KEY.onChange(fn)];
+    return () => { keepingListeners.delete(fn); stop.forEach((s) => s()); };
+  },
+  keepingChanged,
 };

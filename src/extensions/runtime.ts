@@ -1,7 +1,7 @@
-// The page's add-on host (host.ts): the catalog, localStorage, the Kante engine's client, what the device can do, and
+// The page's add-on host (host.ts): the catalog, the Kante engine's client, what the device can do, and
 // how an add-on's files besides its code are downloaded and attached. main.ts starts it once the page's own parts
 // have started, so the add-ons find every extension point ready.
-import { createHost, STORE_KEY } from './host.ts';
+import { createHost, EXTENSIONS_KEY } from './host.ts';
 import { manifest as station3d } from './station-3d/manifest.ts';
 import { manifest as ar } from './ar/manifest.ts';
 import { manifest as events } from './events/manifest.ts';
@@ -11,6 +11,7 @@ import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
 import type { ExtensionManifest } from './api.ts';
+import { ONBOARDING_KEY } from '../onboarding.ts';
 
 // The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
 // src/extensions/ with its manifest.ts and index.ts (docs/extensions.md), and one line here.
@@ -57,13 +58,11 @@ async function attachAssets(m: ExtensionManifest): Promise<() => void> {
 }
 
 let webgl: boolean | null = null;
-const storage = (() => { try { return window.localStorage; } catch { return null; } })();
 
 export const EXTENSIONS = createHost({
   catalog: [...CATALOG],
-  storage: storage || { getItem: () => null, setItem: () => {}, removeItem: () => {} },
   // a device the introduction was done on (or skipped because it had used the app before: src/inline/first-visit.ts)
-  existingDevice: () => { try { return storage?.getItem('onboarding') === 'done'; } catch { return false; } },
+  existingDevice: () => ONBOARDING_KEY.get() === 'done',
   kante: KANTE,
   onKanteMeta: (fn) => KANTE.onMeta(fn),
   device: {
@@ -110,5 +109,5 @@ export function startExtensions(): void {
   setTimeout(settle, 20000);
   EXTENSIONS.onChange(resumeLink);
   // an add-on got, switched or removed in another tab: this one follows
-  window.addEventListener('storage', (e) => { if (e.key === STORE_KEY || e.key === null) EXTENSIONS.sync(); });
+  EXTENSIONS_KEY.onChange((elsewhere) => { if (elsewhere) EXTENSIONS.sync(); });
 }

@@ -3,6 +3,7 @@
 // "Frequent" (src/app/search-history-ui.ts). Whether anything is kept is the settings' switch; settings.ts hands it
 // over (rememberWhen) as it starts. This module does nothing as it loads and touches no part of the page.
 // docs/search-history.md has the rules.
+import { storedList } from './store.ts';
 
 /** The little a place needs to be shown and opened again. */
 export interface HistoryPlace {
@@ -27,10 +28,6 @@ export type HistoryItem =
 /** A kept entry: what it is, when it was last used (ms) and how much it is used (uses, fading with time). */
 export type HistoryEntry = HistoryItem & { id: string; t: number; s: number };
 
-/** The part of localStorage used here (the tests hand in their own). */
-interface StorageLike { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
-
-const KEY = 'search-history-v1';
 /** At most this many entries are kept. */
 export const MAX_ENTRIES = 40;
 /** The newest this many are never pushed out by older, much-used ones. */
@@ -48,14 +45,6 @@ let enabled: () => boolean | undefined = () => true;
 /** settings.ts: on() says whether searches are remembered now (its "Remember searches" switch). */
 export function rememberWhen(on: () => boolean | undefined) { enabled = on; }
 export const isOn = () => enabled() !== false;
-
-let storageOverride: StorageLike | null | undefined;
-/** Tests: use this storage instead of the browser's (null: none at all, as when it is blocked). */
-export function useStorage(s: StorageLike | null | undefined) { storageOverride = s; }
-function storage(): StorageLike | null {
-  if (storageOverride !== undefined) return storageOverride;
-  try { return (globalThis as { localStorage?: StorageLike }).localStorage ?? null; } catch { return null; } // a sandbox can throw on the getter
-}
 
 // ---- Places: the same place from two sources is one entry ----
 export const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss').replace(/\s+/g, ' ').trim();
@@ -117,30 +106,15 @@ function cleanEntry(v: unknown): HistoryEntry | null {
   return { ...item, id, t, s: Math.min(s, 1000) };
 }
 
+/** What is kept: { v: 1, items: HistoryEntry[] }. */
+const KEY = storedList('search-history-v1', cleanEntry);
 /** Every kept entry, newest first; [] when storage is blocked or holds something else. */
 export function list(): HistoryEntry[] {
-  try {
-    const raw = storage()?.getItem(KEY);
-    const saved = raw ? JSON.parse(raw) : null;
-    if (!saved || !Array.isArray(saved.items)) return [];
-    const ids = new Set<string>();
-    const out: HistoryEntry[] = [];
-    for (const v of saved.items) {
-      const e = cleanEntry(v);
-      if (e && !ids.has(e.id)) { ids.add(e.id); out.push(e); }
-    }
-    return out.sort((a, b) => b.t - a.t);
-  } catch { return []; }
+  const ids = new Set<string>();
+  return KEY.get().filter((e) => !ids.has(e.id) && !!ids.add(e.id)).sort((a, b) => b.t - a.t);
 }
-function save(items: HistoryEntry[]) {
-  try {
-    const s = storage();
-    if (!s) return false;
-    if (items.length) s.setItem(KEY, JSON.stringify({ v: 1, items }));
-    else s.removeItem(KEY);
-    return true;
-  } catch { return false; } // full or blocked: the history stays as it was
-}
+/** (full or blocked: the history stays as it was, and false) */
+const save = (items: HistoryEntry[]) => KEY.set(items);
 
 // ---- Ranking ----
 /** How much an entry is used now: its uses, each counting half as much every HALF_LIFE_MS. */
@@ -214,14 +188,7 @@ export function remove(id: string): boolean {
   return left.length === items.length || save(left);
 }
 /** Forgets everything. Returns whether that could be saved. */
-export function clear(): boolean {
-  try {
-    const s = storage();
-    if (!s) return false;
-    s.removeItem(KEY);
-    return true;
-  } catch { return false; }
-}
+export const clear = (): boolean => KEY.remove();
 /** How many entries are kept (also while the switch is off: Settings offers to clear them). */
 export const count = () => list().length;
 

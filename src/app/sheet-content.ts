@@ -24,6 +24,7 @@ import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney,
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
+import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { tripClosed, tripOpened } from './journey-nav.ts';
@@ -892,7 +893,8 @@ export function queueSheet(times?: boolean) {
 }
 
 export function start() {
-  window.addEventListener('pricing-history-change', () => {
+  // the trips or the travel profile changed, or whether trips are kept: the fare row follows
+  PRICING_HISTORY.onChange(() => {
     if (!ticketFoot?.bar.isConnected) return;
     renderFoot();
     ticketFoot?.refresh?.();

@@ -4,8 +4,15 @@
 // so each piece of text is fetched only once. Numbers stay out of the text it sends ("{1} min"), so a countdown
 // is one translation, not one per second. Names of stops, lines, platforms and places stay as they are written
 // on the signs. The choice is saved on this device only; "Reset all settings" leaves it alone.
-const KEY = 'app-language';
-const CACHE_KEY = 'app-translations';
+import { jsonKey, textKey } from './store.ts';
+import { LANGUAGE } from './storage-names.ts';
+
+const KEY = textKey(LANGUAGE);
+/** The translations kept, of one language: [English, translation], oldest first. */
+const CACHE_KEY = jsonKey<{ lang: string; items: [string, string][] } | null>('app-translations', {
+  clean: (v) => (v && typeof v === 'object' && Array.isArray((v as { items?: unknown }).items) ? v as { lang: string; items: [string, string][] } : null),
+  default: () => null,
+});
 const CACHE_MAX = 4000; // translations kept on the device, newest first
 const ENDPOINT = 'https://translate.googleapis.com/translate_a/t?client=gtx&sl=en&tl=';
 // Google Translate's target languages (translate.googleapis.com/translate_a/l), code → English name
@@ -66,8 +73,7 @@ function fromTag(t: string | null) {
   return alias || (LANGS[base] ? base : null);
 }
 
-let lang = 'en';
-try { lang = fromTag(localStorage.getItem(KEY)) || 'en'; } catch { /* English for this visit */ }
+let lang = fromTag(KEY.get()) || 'en'; // (blocked: English for this visit)
 
 // ---- Translating the page ----
 // Never translated: code, drawings, what you type, and anything marked translate="no"
@@ -264,17 +270,16 @@ async function send(batch: string[]) {
 function loadCache() {
   cache = new Map();
   try {
-    const saved = JSON.parse(localStorage.getItem(CACHE_KEY)!);
-    if (saved && saved.lang === lang && Array.isArray(saved.items)) cache = new Map(saved.items);
-  } catch { /* fetched again */ }
+    const saved = CACHE_KEY.get();
+    if (saved && saved.lang === lang) cache = new Map(saved.items);
+  } catch { /* not pairs: fetched again */ }
 }
 function saveCache() {
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = 0;
     if (lang === 'en') return;
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ lang, items: [...cache].slice(-CACHE_MAX) })); }
-    catch { /* storage full: kept for this visit */ }
+    CACHE_KEY.set({ lang, items: [...cache].slice(-CACHE_MAX) }); // (storage full: kept for this visit)
   }, 1500);
 }
 
@@ -467,7 +472,7 @@ function closePicker() {
 function choose(code: string) {
   if (code === lang || !LANGS[code]) return;
   lang = code;
-  try { localStorage.setItem(KEY, code); } catch { /* this visit only */ }
+  KEY.set(code); // (blocked: this visit only)
   apply();
   showValue();
   for (const i of picker.querySelectorAll<HTMLInputElement>('.lang-check')) i.checked = i.value === lang;

@@ -1,6 +1,7 @@
 // The add-on host: which add-ons are installed and on (saved on the device), downloading them, starting them and
 // switching them off again. It touches neither the page nor the network itself: what it needs of them comes in
 // HostDeps (index.ts gives the page's; the tests their own), so Node runs it as it is (tools/test_extensions.mts).
+// What it keeps goes through store.ts (the tests keep it in a stand-in there).
 //
 // An add-on's life:
 //   available ──Get──▶ downloading ──▶ starting ──▶ on ◀──switch──▶ off
@@ -11,6 +12,7 @@
 // or blocked (the engine is off, or lacks a feature the add-on needs). Installed and on stays saved through all of
 // these: an add-on that waits or failed starts again at the next start-up, or as soon as what it waited for is there.
 import { SLOTS } from './slots.ts';
+import { defineKey, textKey } from '../store.ts';
 import type { ExtensionContext, ExtensionManifest, ExtensionModule } from './api.ts';
 import type { KANTE } from '../engine.ts';
 import type { LAYERS } from '../layers.ts';
@@ -31,8 +33,6 @@ export type KanteUseState = 'on' | 'missing' | 'unknown' | 'off';
 /** What the host needs of the page (index.ts) or of a test. */
 export interface HostDeps {
   catalog: ExtensionManifest[];
-  /** localStorage, or a stand-in; may throw (private mode), then choices last for this visit. */
-  storage: { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
   /** A device that has used the app before (it keeps the features it had when they became add-ons). */
   existingDevice: () => boolean;
   kante: typeof KANTE;
@@ -47,9 +47,20 @@ export interface HostDeps {
   layers: Pick<typeof LAYERS, 'kind' | 'drop' | 'readAddress'>;
 }
 
-/** Saved under this key: { v: 1, on: { [id]: true | false } } (installed add-ons; true = switched on). */
-export const STORE_KEY = 'app-extensions';
 interface Saved { v: 1; on: Record<string, boolean> }
+/** The installed add-ons: { v: 1, on: { [id]: true | false } } (true = switched on); null: none saved yet (or not
+ *  readable). Blocked storage (private mode): choices last for this visit. */
+export const EXTENSIONS_KEY = defineKey<Saved | null>('app-extensions', {
+  parse(raw) {
+    const v = JSON.parse(raw || 'null');
+    if (!v || v.v !== 1 || !v.on || typeof v.on !== 'object') return undefined;
+    const on: Record<string, boolean> = {};
+    for (const [k, x] of Object.entries(v.on)) if (typeof x === 'boolean') on[k] = x;
+    return { v: 1, on };
+  },
+  serialize: (saved) => JSON.stringify(saved),
+  default: () => null,
+});
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e)) || 'It could not be started.';
 
@@ -71,24 +82,14 @@ export function createHost(deps: HostDeps) {
     if (note) notes.set(id, note); else notes.delete(id);
     changed();
   };
-  function read(): Saved | null {
-    try {
-      const v = JSON.parse(deps.storage.getItem(STORE_KEY) || 'null');
-      if (v && v.v === 1 && v.on && typeof v.on === 'object') {
-        const on: Record<string, boolean> = {};
-        for (const [k, x] of Object.entries(v.on)) if (typeof x === 'boolean') on[k] = x;
-        return { v: 1, on };
-      }
-    } catch { /* as if nothing was saved */ }
-    return null;
-  }
+  const read = () => EXTENSIONS_KEY.get();
   /** Saves one add-on's choice (undefined: removed) into what is stored now, so a choice made in another tab since
    *  this one started is kept, not written over with this tab's copy. */
   function write(id?: string, value?: boolean) {
     const now = read();
     if (now) saved = { v: 1, on: { ...now.on } };
     if (id !== undefined) { if (value === undefined) delete saved.on[id]; else saved.on[id] = value; }
-    try { deps.storage.setItem(STORE_KEY, JSON.stringify(saved)); } catch { /* this visit only */ }
+    EXTENSIONS_KEY.set(saved); // (blocked: this visit only)
   }
   const installed = (id: string) => id in saved.on;
   const enabled = (id: string) => saved.on[id] === true;
@@ -133,9 +134,9 @@ export function createHost(deps: HostDeps) {
         keep(() => target.removeEventListener(type, fn, options));
       },
       storage: {
-        get: (k) => { try { return deps.storage.getItem(key(k)); } catch { return null; } },
-        set: (k, v) => { try { deps.storage.setItem(key(k), v); return true; } catch { return false; } },
-        remove: (k) => { try { deps.storage.removeItem(key(k)); } catch { /* stays */ } },
+        get: (k) => textKey(key(k)).get(),
+        set: (k, v) => textKey(key(k)).set(v),
+        remove: (k) => { textKey(key(k)).remove(); },
       },
     };
   }
@@ -213,7 +214,7 @@ export function createHost(deps: HostDeps) {
       if (was) saved = was;
       else {
         saved = { v: 1, on: deps.existingDevice() ? Object.fromEntries(deps.catalog.map((m) => [m.id, true])) : {} };
-        try { deps.storage.setItem(STORE_KEY, JSON.stringify(saved)); } catch { /* this visit only */ } // also when empty: an add-on removed later stays removed
+        EXTENSIONS_KEY.set(saved); // also when empty: an add-on removed later stays removed (blocked: this visit only)
       }
       for (const m of deps.catalog) if (installed(m.id)) set(m.id, enabled(m.id) ? 'starting' : 'off');
       return Promise.all(deps.catalog.filter((m) => enabled(m.id)).map((m) => serial(m.id, () => begin(m)))).then(() => {});

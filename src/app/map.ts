@@ -1,17 +1,19 @@
 import * as maplibregl from 'maplibre-gl';
 import { root } from '../theme.ts';
+import { jsonKey } from '../store.ts';
+import { LAST_LOCATION } from '../storage-names.ts';
 // ---------- Map ----------
 export const CH_BOUNDS: [LngLat, LngLat] = [[5.7, 45.6], [10.7, 48.0]];
 const FALLBACK: LngLat = [7.4474, 46.9480]; // Bern
 // Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
 // and then jumping once GPS answers. Only kept on this device.
-const SAVED_LOC = ((): LngLat | null => {
-  try {
-    const v = JSON.parse(localStorage.getItem('lastLocation')!);
-    return Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)
-      && v[0] >= CH_BOUNDS[0][0] && v[0] <= CH_BOUNDS[1][0] && v[1] >= CH_BOUNDS[0][1] && v[1] <= CH_BOUNDS[1][1] ? v as LngLat : null;
-  } catch (e) { return null; }
-})();
+// (app/location.ts keeps it, to about 10 m)
+export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, {
+  clean: (v) => (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)
+    && v[0] >= CH_BOUNDS[0][0] && v[0] <= CH_BOUNDS[1][0] && v[1] >= CH_BOUNDS[0][1] && v[1] <= CH_BOUNDS[1][1] ? v as LngLat : null),
+  default: () => null,
+});
+const SAVED_LOC = LAST_LOCATION_KEY.get();
 
 // Performance on phones. Safari reports few cores, so MapLibre would decode every vector tile on a single
 // worker thread; swisstopo tiles are large (up to ~220 KB each in cities), so panning waits on that one

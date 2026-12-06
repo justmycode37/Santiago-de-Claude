@@ -6,6 +6,7 @@
 // Also here: the developer tools at the bottom of Settings, which log made-up walks to test all this.
 import { SETTINGS } from './settings.ts';
 import type { Fix } from './gps-filter.ts';
+import { defineKey, jsonKey } from './store.ts';
 
 /** A made-up position: the end of a path walked in the developer options. It has what the page reads of the
  *  browser's GeolocationPosition, and `simulated` to tell the two apart. */
@@ -25,7 +26,6 @@ interface WalkPaceHooks {
   onFix(fn: (f: Fix) => void): unknown;
 }
 
-const KEY = 'walk-pace';
 const STOPS = SETTINGS.speedPresets; // [{ label, kmh }], slow to fast
 
 // ---- Measuring ----
@@ -110,20 +110,21 @@ function makeTracker(commit: (w: Stretch) => void) {
 
 // ---- What is kept: { walks: [{ d: day number, s, m }], notice: { from: km/h, to: km/h } or null, dev } ----
 // dev: the walks were logged in the developer options, so they count however few or short they are.
-const data: PaceData = { walks: [], notice: null, dev: false };
 const isStop = (kmh: number) => STOPS.some((p) => p.kmh === kmh);
-try {
-  const saved: Partial<PaceData> | null = JSON.parse(localStorage.getItem(KEY)!);
-  if (saved && Array.isArray(saved.walks)) data.walks = saved.walks.filter((w) => w && w.s > 0 && w.m > 0 && Number.isFinite(w.d));
-  if (saved && saved.notice && isStop(saved.notice.from) && isStop(saved.notice.to)) data.notice = saved.notice;
-  if (saved && saved.dev === true && data.walks.length) data.dev = true;
-} catch { /* starts empty */ }
-function save() {
-  try {
-    if (data.walks.length || data.notice) localStorage.setItem(KEY, JSON.stringify(data));
-    else localStorage.removeItem(KEY);
-  } catch { /* not saved, still applied for this visit */ }
-}
+const PACE_KEY = jsonKey<PaceData>('walk-pace', {
+  clean(v) {
+    const data: PaceData = { walks: [], notice: null, dev: false };
+    const saved = v as Partial<PaceData> | null;
+    if (saved && Array.isArray(saved.walks)) data.walks = saved.walks.filter((w) => w && w.s > 0 && w.m > 0 && Number.isFinite(w.d));
+    if (saved && saved.notice && isStop(saved.notice.from) && isStop(saved.notice.to)) data.notice = saved.notice;
+    if (saved && saved.dev === true && data.walks.length) data.dev = true;
+    return data;
+  },
+  default: () => ({ walks: [], notice: null, dev: false }), // (unreadable: starts empty)
+  empty: (data) => !data.walks.length && !data.notice,
+});
+const data = PACE_KEY.get();
+const save = () => { PACE_KEY.set(data); }; // (blocked: not saved, still applied for this visit)
 const on = () => SETTINGS.prefs().autoSpeed;
 const today = () => Math.floor(Date.now() / 864e5);
 function keep(w: Stretch) {
@@ -213,7 +214,7 @@ function forget() {
 }
 SETTINGS.onChange((patch, by, before) => {
   if (patch.devOptions === false && drawOpen) closeDraw();
-  if (by !== 'auto' && before) {
+  if (!by && before) { // (by 'tab': the other tab did this already, to what both keep)
     if (before.autoSpeed && !on()) forget(); // switched off: delete what was measured
     else if (SETTINGS.prefs().walkKmh !== before.walkKmh) forget(); // you set the speed yourself: measure afresh from here
   }
@@ -253,19 +254,22 @@ function renderDev() {
 }
 
 // The speed developer walks are logged at: one value, set here or in the path panel
-const DEV_KEY = 'walk-pace-dev';
+const DEV_KEY = defineKey<number>('walk-pace-dev', {
+  parse(raw) {
+    const v: { kmh: number } | null = JSON.parse(raw);
+    return v && v.kmh >= 2 && v.kmh <= 8 ? v.kmh : undefined;
+  },
+  serialize: (kmh) => JSON.stringify({ kmh }),
+  default: () => 5,
+});
 const speedInputs = [document.getElementById('devSpeed') as HTMLInputElement, document.getElementById('simSpeed') as HTMLInputElement];
 const speedLabels = [document.getElementById('devSpeedVal')!, document.getElementById('simSpeedVal')!];
-let simKmh = 5;
-try {
-  const v: { kmh: number } | null = JSON.parse(localStorage.getItem(DEV_KEY)!);
-  if (v && v.kmh >= 2 && v.kmh <= 8) simKmh = v.kmh;
-} catch { /* 5 km/h */ }
+let simKmh = DEV_KEY.get();
 function setSimKmh(v: number, store: boolean) {
   simKmh = Math.round(v * 10) / 10;
   speedInputs.forEach((el) => { el.value = String(simKmh); });
   speedLabels.forEach((el) => { el.textContent = `${simKmh.toFixed(1)} km/h`; });
-  if (store) try { localStorage.setItem(DEV_KEY, JSON.stringify({ kmh: simKmh })); } catch { /* kept for this visit */ }
+  if (store) DEV_KEY.set(simKmh); // (blocked: kept for this visit)
   drawPath();
 }
 speedInputs.forEach((el) => el.addEventListener('input', () => {

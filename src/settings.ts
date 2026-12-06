@@ -8,182 +8,32 @@
 // "Adjust to how I walk" lets the app move the walking speed by itself (walk-pace.ts); "Developer options" at the very
 // bottom shows diagnostics and tools to test that.
 // "Search history" switches off (or clears) what the search remembers of your searches (search-history.ts).
-// Everything is saved on this device only.
+// Everything is saved on this device only (settings-store.ts: what is kept, and how two tabs share it).
 import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
 import { setTheme } from './theme.ts';
 import { LAYERS } from './layers.ts';
+import { resetKeys } from './store.ts';
+import {
+  DEFAULTS, EVENT_TAGS, LAYER_KEYS, MODES, SETTINGS_KEY, SPEED_PRESETS, STEPPERS, nearestPreset, settingsCopy,
+  type EventKey, type FlagKey, type Settings, type StepperKey, type TransportMode,
+} from './settings-store.ts';
+export type { Settings, SpeedPreset, TransportMode } from './settings-store.ts';
 
-/** A transport type the traveller can switch off in Settings. */
-export type TransportMode = 'train' | 'tram' | 'bus' | 'ship' | 'cableway';
-/** The settings, as they are saved on the device. */
-export interface Settings {
-  // Accessibility. The stricter ones include the others: prefs() and journey() give them with that worked out.
-  stepFree: boolean;
-  fewerStairs: boolean;
-  noEscalators: boolean;
-  wheelchair: boolean;
-  // Walking and changing
-  /** Walking speed, one of five: 3, 4, 4.7 (what the timetable assumes), 5.5, 6.5. */
-  walkKmh: number;
-  /** "Adjust to how I walk": measure the walking pace and move the walking speed to match (walk-pace.ts). */
-  autoSpeed: boolean;
-  /** Hills: take a flatter way even when it is a few minutes longer… */
-  avoidHills: boolean;
-  /** …or the quickest way, hills or not (one of the two at most; neither: a flatter way when it is little longer). */
-  ignoreHills: boolean;
-  /** At a change with time to spare, walk round a hill when there is still a minute in hand. */
-  flatterChanges: boolean;
-  /** Minutes added to every change, on top of the walk between the two platforms. */
-  extraChangeMin: number;
-  /** The longest single walk, in minutes. */
-  maxWalkMin: number;
-  /** The transport types to travel with; null = all of them. */
-  modes: TransportMode[] | null;
-  /** Events and places: the groups switched off. */
-  mapHidden: MapGroupKey[];
-  // Live data
-  /** Show the vehicles on the map. */
-  liveVehicles: boolean;
-  /** The tilted map shows train stations in 3D (glass, outside and in) and the walk at its floors' heights; off: the
-   *  tilted map draws the route as the flat one does (floor changes as icons), and no stations. */
-  stations3dMap: boolean;
-  /** The 3D station view offers the first-person walk-through (👁); off: the model, its steps and the play-through only. */
-  firstPerson: boolean;
-  // Events: show the ones for…
-  newcomer: boolean;
-  lowVision: boolean;
-  freeFood: boolean;
-  women: boolean;
-  adaptiveSport: boolean;
-  /** Show the developer options at the bottom of the Settings page. */
-  devOptions: boolean;
-  // the fare suggestions: are trips kept (pricing-history.ts)?
-  fareTracking: boolean;
-  /** Remember what you search for, for "Recent" and "Frequent" in the search (search-history.ts). */
-  searchHistory: boolean;
-}
-/** One stop of the walking speed slider (Slow … Fast). */
-export interface SpeedPreset {
-  label: string;
-  kmh: number;
-}
-/** Who changed a setting: 'auto' = the app itself (walk-pace.ts); nothing = you. */
-export type SettingsChangedBy = 'auto';
+/** Who changed a setting: 'auto' = the app itself (walk-pace.ts); 'tab' = another tab of the app (you or the app
+ *  there: what follows from it was done there already, to what both keep); nothing = you. */
+export type SettingsChangedBy = 'auto' | 'tab';
 /** Called after every change: what was changed, by whom, and the saved settings as they were before. */
 export type SettingsChangeListener = (patch: Partial<Settings>, by: SettingsChangedBy | undefined, before: Settings) => void;
 /** The journey options the 3D station view's router takes (station-route.ts). */
 export type JourneySettings = Pick<Settings, 'stepFree' | 'fewerStairs' | 'noEscalators' | 'wheelchair' | 'walkKmh'>;
 
-const KEY = 'app-settings';
-const MODES: TransportMode[] = ['train', 'tram', 'bus', 'ship', 'cableway'];
-const LAYER_KEYS = MAP_LAYERS.GROUPS.map((g) => g.key);
-// What the events button shows on a device that has not chosen yet: the rest waits to be switched on
-const FIRST_LAYERS: MapGroupKey[] = ['events', 'toilets', 'water'];
-const DEFAULTS: Settings = {
-  // Accessibility (stricter ones switch on the ones they include)
-  stepFree: false,
-  fewerStairs: false,
-  noEscalators: false,
-  wheelchair: false,
-  // Walking and changing
-  walkKmh: 4.7,
-  autoSpeed: false, // measure how fast you walk and move the walking speed to match (walk-pace.ts); off unless you turn it on
-  avoidHills: false,
-  ignoreHills: false,
-  flatterChanges: true,
-  extraChangeMin: 0, // a change takes the walk between the two platforms; minutes here are added to it
-  maxWalkMin: 20,
-  modes: null, // null = every transport type
-  // Events and places: groups switched off (map-layers.ts GROUPS keys); only FIRST_LAYERS are on at first
-  mapHidden: LAYER_KEYS.filter((k) => !FIRST_LAYERS.includes(k)),
-  // Live data (live.ts): vehicles on the map; off unless you turn it on (a journey shows its own vehicle either way)
-  liveVehicles: false,
-  // the tilted map: stations in 3D and the walk at its floors' heights
-  stations3dMap: true,
-  // 3D station view: the first-person walk-through is offered only when switched on
-  firstPerson: false,
-  // Events
-  newcomer: false,
-  lowVision: false,
-  freeFood: false,
-  women: false,
-  adaptiveSport: false,
-  fareTracking: false,
-  searchHistory: true,
-  // Developer options (bottom of the page)
-  devOptions: false,
-};
-const SPEED_PRESETS = [
-  { label: 'Slow', kmh: 3 },
-  { label: 'Relaxed', kmh: 4 },
-  { label: 'Normal', kmh: 4.7 },
-  { label: 'Brisk', kmh: 5.5 },
-  { label: 'Fast', kmh: 6.5 },
-];
-const STEPPERS = {
-  extraChangeMin: { min: 0, max: 15, step: 1 },
-  maxWalkMin: { min: 5, max: 60, step: 5 },
-};
 const JOURNEY_KEYS: (keyof Settings)[] = ['stepFree', 'fewerStairs', 'noEscalators', 'wheelchair', 'walkKmh', 'avoidHills', 'ignoreHills', 'flatterChanges', 'extraChangeMin', 'maxWalkMin', 'modes'];
-// Event tags (src/extensions/events/index.ts, swiss-workshops.js) each setting shows
-const EVENT_TAGS = {
-  newcomer: ['newcomers', 'language'],
-  lowVision: ['blind-low-vision'],
-  freeFood: ['free-food'],
-  women: ['women'],
-  adaptiveSport: ['adaptive-sport'],
-};
-
-/** The settings that are a switch, the two with a − and a + button, and the ones that pick events. */
-type FlagKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
-type StepperKey = keyof typeof STEPPERS;
-type EventKey = keyof typeof EVENT_TAGS;
-
-function nearestPreset(kmh: number) {
-  let best = 0;
-  SPEED_PRESETS.forEach((p, i) => { if (Math.abs(p.kmh - kmh) < Math.abs(SPEED_PRESETS[best].kmh - kmh)) best = i; });
-  return best;
-}
-
-function clean(saved: Record<string, unknown>) {
-  const s = { ...DEFAULTS };
-  for (const k in DEFAULTS) if (typeof DEFAULTS[k as keyof Settings] === 'boolean' && typeof saved[k] === 'boolean') s[k as FlagKey] = saved[k];
-  if (typeof saved.walkKmh === 'number' && saved.walkKmh > 0) s.walkKmh = SPEED_PRESETS[nearestPreset(saved.walkKmh)].kmh;
-  if (s.avoidHills && s.ignoreHills) s.ignoreHills = false;
-  for (const k in STEPPERS) {
-    const v = saved[k] as number, r = STEPPERS[k as StepperKey];
-    if (Number.isInteger(v) && v >= r.min && v <= r.max) s[k as StepperKey] = v;
-  }
-  if (Array.isArray(saved.mapHidden)) s.mapHidden = LAYER_KEYS.filter((k) => (saved.mapHidden as unknown[]).includes(k));
-  if (Array.isArray(saved.modes)) {
-    const m = MODES.filter((x) => (saved.modes as unknown[]).includes(x));
-    s.modes = m.length && m.length < MODES.length ? m : null;
-  }
-  return s;
-}
-
-let state = { ...DEFAULTS };
-try {
-  const saved = JSON.parse(localStorage.getItem(KEY)!);
-  if (saved && typeof saved === 'object') {
-    state = clean(saved);
-    // Settings saved when two minutes were added to every change unless the traveller said otherwise (they have no
-    // `walkChanges`): those two minutes were the default, not a wish. A change takes the walk now; whoever wants
-    // minutes on top sets them again.
-    if (!saved.walkChanges && state.extraChangeMin === 2) state.extraChangeMin = 0;
-  } else {
-    // Carry over the old event-preference checkboxes
-    const old = JSON.parse(localStorage.getItem('event-preferences')!);
-    if (Array.isArray(old)) for (const k in EVENT_TAGS) state[k as EventKey] = EVENT_TAGS[k as EventKey].some((t) => old.includes(t));
-  }
-} catch { /* Settings still work for this visit. */ }
-
-function save() {
-  try { localStorage.setItem(KEY, JSON.stringify({ ...state, walkChanges: true })); } catch { /* not saved, still applied */ }
-}
+// this tab's copy of the settings; `state` is it as it is now
+const copy = settingsCopy();
+let state = copy.get();
 
 function effective() {
   const stepFree = state.stepFree || state.wheelchair;
@@ -326,8 +176,7 @@ pricingHalfFare.addEventListener('change', () => {
   const saved = PRICING_HISTORY.setHalfFare(pricingHalfFare.checked);
   pricingStorageStatus.hidden = saved;
   if (!saved) pricingStorageStatus.textContent = 'Could not save your ticket preference.';
-  renderPricing();
-  window.dispatchEvent(new Event('pricing-history-change'));
+  renderPricing(); // (the others hear of it: PRICING_HISTORY.onChange)
 });
 // "Clear search history": there whenever something is kept, also with the switch off
 function renderSearchHistory() {
@@ -413,14 +262,29 @@ function render() {
 
 // by: 'auto' when the app changed the setting itself (walk-pace.ts), otherwise it was you
 function update(patch: Partial<Settings>, by?: SettingsChangedBy) {
+  pull(); // first what another tab changed, so this tab's save does not write its old copy of it back
   if ('fareTracking' in patch) pricingStorageStatus.hidden = true;
   if ('searchHistory' in patch) searchHistoryStatus.hidden = true;
-  const before = state;
-  state = { ...state, ...patch };
-  save();
+  const before = copy.set(patch);
+  state = copy.get();
   render();
   changeListeners.forEach((fn) => fn(patch, by, before));
 }
+
+// Settings changed in another tab: this one takes them over, setting by setting (settings-store.ts), and tells the
+// listeners as for any change (by 'tab')
+function pull() {
+  const changed = copy.pull();
+  if (!changed) return;
+  const { patch, before } = changed;
+  state = copy.get();
+  // Trip history paused there: the fare suggestions close here too
+  if (patch.fareTracking === false) document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close();
+  render();
+  changeListeners.forEach((fn) => fn(patch, 'tab', before));
+  if ('fareTracking' in patch) PRICING_HISTORY.keepingChanged();
+}
+SETTINGS_KEY.onChange((elsewhere) => { if (elsewhere) pull(); });
 
 // The browser bar takes the settings page's colour while it is open, and the map's again when it closes
 function themeChanged() {
@@ -468,13 +332,12 @@ page.addEventListener('click', (e) => {
     if (PRICING_HISTORY.profile().hasHalfFare) PRICING_HISTORY.setHalfFare(false); // (as stored: the fare suggestions can set it too)
     // the developer options go off, so their dummy trips go with them (your own trips stay)
     if (PRICING_HISTORY.hasDummy()) PRICING_HISTORY.setDummy(false);
-    // the theme follows the system again
-    try { localStorage.removeItem('theme'); } catch { /* it stays as it is */ }
-    try { localStorage.removeItem('timeMode'); } catch { /* the time sheet's last mode (time-picker.ts) stays */ }
+    // the theme follows the system again, and the time sheet opens on Departure (time-picker.ts)
+    resetKeys();
     setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false);
     themeChanged();
     update({ ...DEFAULTS });
-    window.dispatchEvent(new Event('pricing-history-change'));
+    PRICING_HISTORY.keepingChanged(); // (Trip history off)
   }
 });
 
@@ -545,33 +408,11 @@ function open(anchor?: string, sub?: string) {
 function close() {
   settingsLayer.close();
 }
-// Keep consent in sync when another tab pauses tracking or clears settings.
-window.addEventListener('storage', (event) => {
-  if (event.storageArea !== localStorage) return;
-  if (event.key === KEY || event.key === null) {
-    let saved;
-    try { saved = JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { /* Treat unreadable consent as off. */ }
-    const enabled = saved?.fareTracking === true;
-    if (state.fareTracking !== enabled) {
-      state = { ...state, fareTracking: enabled };
-      if (!enabled) document.querySelector<HTMLDialogElement>('dialog[data-fare-suggestions][open]')?.close();
-      render();
-      window.dispatchEvent(new Event('pricing-history-change'));
-    }
-    // the search history switched off there is off here too (and this tab's next save does not switch it back on)
-    // (unreadable: as it was here; missing: on, the default)
-    const remember = saved === undefined ? state.searchHistory : saved?.searchHistory !== false;
-    if (state.searchHistory !== remember) {
-      state = { ...state, searchHistory: remember };
-      render();
-    }
-  } else if (isOpen && event.key === 'pricing-trip-history-v1') renderPricing();
-  if (event.key === SEARCH_HISTORY.KEY || event.key === null) renderSearchHistory();
-  if (event.key === 'pricing-profile-v1' || event.key === null) {
-    renderPricing();
-    window.dispatchEvent(new Event('pricing-history-change'));
-  }
-});
+// the trips or the travel profile changed (here or in another tab), or whether trips are kept: the Half Fare switch
+// and Clear follow (the fare suggestions set Half Fare too)
+PRICING_HISTORY.onChange(renderPricing);
+// the search history changed in another tab: Clear follows (here, the page's own Clear draws it)
+SEARCH_HISTORY.KEY.onChange((elsewhere) => { if (elsewhere) renderSearchHistory(); });
 closeBtn.addEventListener('click', close);
 page.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
 
@@ -606,6 +447,4 @@ export const SETTINGS = {
 };
 
 SLOTS.onChange(['settings.parts', 'map.overlays'], mountParts);
-// the trips or the profile changed (the fare suggestions set Half Fare too): the Half Fare switch and Clear follow
-window.addEventListener('pricing-history-change', renderPricing);
 render();

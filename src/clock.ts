@@ -18,11 +18,20 @@
 // Intervals measured on the phone (how old a GPS fix is, how long since the last request) stay on Date.now(): it
 // is only the moment against the timetable that moves.
 
+import { defineKey } from './store.ts';
+
 /** A difference to the engine's clock below this is the Date header's own uncertainty and the way there and back. */
 export const SKEW_MIN_MS = 20000;
 /** A skew is only replaced by one that differs by more than this (so it does not wobble from answer to answer). */
 const SKEW_STEP_MS = 5000;
-const KEY = 'clock';
+/** The simulated clock, kept for the tab (a reload goes on with it): how far ahead of the phone's clock it is (ms);
+ *  null: none. */
+const SIM_KEY = defineKey<number | null>('clock', {
+  area: 'session',
+  parse: (raw) => (Number.isFinite(Number(raw)) ? Number(raw) : undefined),
+  serialize: (ms) => (ms == null ? null : String(ms)),
+  default: () => null,
+});
 
 /** "2026-11-23T08:00" (Swiss time) → that moment in ms; "off" → 'off'; anything that is not a time → null. */
 export function parseClock(q: string | null | undefined, fromSwiss: (date: string, time: string) => number): number | 'off' | null {
@@ -40,30 +49,24 @@ export function parseClock(q: string | null | undefined, fromSwiss: (date: strin
 /** How many answers the engine's time is worked out from: the least delay among them. */
 const ENGINE_SAMPLES = 20;
 
-interface StorageLike { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void }
 export interface ClockEnv {
   /** The phone's clock (ms). */
   now: () => number;
   /** The page's monotonic clock (ms; performance.now()): what the engine's time is measured on. */
   perf: () => number;
-  /** Where a simulated clock is kept for the tab (sessionStorage); null: this page only. */
-  storage: StorageLike | null;
   /** The ?clock= of the page's address (null: none). */
   param: string | null;
   fromSwiss: (date: string, time: string) => number;
 }
 
 export function makeClock(env: ClockEnv) {
-  const get = () => { try { return env.storage ? env.storage.getItem(KEY) : null; } catch (e) { return null; } };
-  const put = (v: string | null) => {
-    try { if (!env.storage) return; if (v == null) env.storage.removeItem(KEY); else env.storage.setItem(KEY, v); } catch (e) { /* this page only */ }
-  };
+  const put = (ms: number | null) => { SIM_KEY.set(ms); }; // (blocked: this page only)
   // the simulated clock: how far ahead of the phone's clock it is (ms), or null
   let sim: number | null = null;
   const asked = parseClock(env.param, env.fromSwiss);
   if (asked === 'off') put(null);
-  else if (asked != null) { sim = asked - env.now(); put(String(sim)); }
-  if (sim == null && asked !== 'off') { const v = Number(get()); sim = get() != null && Number.isFinite(v) ? v : null; }
+  else if (asked != null) { sim = asked - env.now(); put(sim); }
+  if (sim == null && asked !== 'off') sim = SIM_KEY.get();
   let skew = 0;
   // The engine's time: each answer's delay past its second (s on env.perf() less the engine's s), the least of the
   // last ENGINE_SAMPLES, and the latest time given (never back). `era` counts the simulated clock's starts and stops:
@@ -118,7 +121,7 @@ export function makeClock(env: ClockEnv) {
     start(atMs: number) {
       if (!Number.isFinite(atMs)) return;
       sim = atMs - env.now();
-      put(String(sim));
+      put(sim);
       forget();
       changed();
     },

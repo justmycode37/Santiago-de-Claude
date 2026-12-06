@@ -16,13 +16,14 @@ import { headingFor } from './heading.ts';
 import { mapPadding } from './pill.ts';
 import { tripHere, tripLive } from './tracking.ts';
 import { angDiff } from '../compass.ts';
+import { flagKey } from '../store.ts';
 
 const ZOOM_WALK = 17.6, ZOOM_RIDE = 15.6;
 const PITCH = 45; // tilted, as in the introduction's demo journey: the way ahead fills the screen
 // Degrees two fingers must move the tilt to change it (32 px of drag): less springs back. Just past the 30 px within
 // which MapLibre takes two fingers for a tap (one zoom level out), so a drag that tilts never zooms too.
 const TILT_SLOP = 16;
-const FLAT_KEY = 'followFlat';
+const FLAT_KEY = flagKey('followFlat');
 const EVERY = 250; // ms between looks at where you are
 const DOT_AT = 0.7; // how far down the free map (between the top pill and the sheet) your dot sits
 
@@ -32,8 +33,7 @@ let lastMove = 0;
 let bearing: number | null = null; // the last bearing it turned to from something that said it
 let zoomBias = 0; // how much closer or further than its own zoom you have pinched it
 let pinching = false;
-let flat = false; // you laid the map flat: it follows you seen from straight above
-try { flat = localStorage.getItem(FLAT_KEY) === '1'; } catch (e) { /* tilted */ }
+let flat = FLAT_KEY.get(); // you laid the map flat: it follows you seen from straight above
 let tiltFrom = 0; // the tilt as two fingers came down
 let tilting = false; // they are changing it (or the map still glides from that)
 let tiltTo: number | null = null; // the tilt it settles at, from when they let go
@@ -125,7 +125,7 @@ export function stopFollowCam() {
 
 function setFollowFlat(value: boolean) {
   flat = value;
-  try { if (flat) localStorage.setItem(FLAT_KEY, '1'); else localStorage.removeItem(FLAT_KEY); } catch { /* this visit only */ }
+  FLAT_KEY.set(flat); // (blocked: this visit only)
 }
 
 function toggleMapTilt() {

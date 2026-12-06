@@ -81,6 +81,7 @@ import { isRailLayout, loadRailLayout } from './station-layout.ts';
 import { stationJourneyRoute } from './station-journey-route.ts';
 import { KANTE } from './engine.ts';
 import { LAYERS } from './layers.ts';
+import { defineKey } from './store.ts';
 import { swissHm } from './swiss-time.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
@@ -232,14 +233,18 @@ function shell(): Ui {
 // is not a button, while it does not scroll), tapped on the grip it goes one size up (from full, back to peek). While the way plays or in first
 // person it drops to peek by itself (and back after, unless you moved it meanwhile).
 type Snap = 'peek' | 'half' | 'full';
-const SNAP_KEY = 'stv-sheet';
 const SNAPS: Snap[] = ['peek', 'half', 'full'];
+const SNAP_KEY = defineKey<Snap>('stv-sheet', {
+  parse: (raw) => (SNAPS.includes(raw as Snap) ? raw as Snap : undefined),
+  serialize: (s) => s,
+  default: () => 'peek',
+});
 let snap: Snap = 'half', snapAuto: Snap | null = null, dragMoved = false, wasBusy = false;
-function savedSnap(): Snap { try { const v = localStorage.getItem(SNAP_KEY) as Snap; return SNAPS.includes(v) ? v : 'peek'; } catch (e) { return 'peek'; } }
+const savedSnap = (): Snap => SNAP_KEY.get();
 const nextSnap = (): Snap => (snap === 'peek' ? 'half' : snap === 'half' ? 'full' : 'peek');
 function setSnap(s: Snap, auto = false) {
   if (!ui) return;
-  if (!auto) { snapAuto = null; try { localStorage.setItem(SNAP_KEY, s); } catch (e) { /* this opening only */ } }
+  if (!auto) { snapAuto = null; SNAP_KEY.set(s); } // (blocked: this opening only)
   snap = s;
   ui.sheet.dataset.snap = s;
   ui.grip.setAttribute('aria-label', s === 'full' ? 'Show less of the card' : 'Show more of the card');
@@ -687,9 +692,9 @@ interface TrainState {
 let trainStates: TrainState[] = [];
 /** The ends the way was last aimed at (a coach door), so that it is planned again only when they change. */
 let aimedKey = '';
-const CLASS_KEY = 'stv-class';
-function myClass(): 1 | 2 { try { return localStorage.getItem(CLASS_KEY) === '1' ? 1 : 2; } catch (e) { return 2; } }
-function setClass(c: 1 | 2) { try { localStorage.setItem(CLASS_KEY, String(c)); } catch (e) { /* kept for this opening only */ } }
+const CLASS_KEY = defineKey<1 | 2>('stv-class', { parse: (raw) => (raw === '1' ? 1 : 2), serialize: String, default: () => 2 });
+const myClass = (): 1 | 2 => CLASS_KEY.get();
+const setClass = (c: 1 | 2) => { CLASS_KEY.set(c); }; // (blocked: kept for this opening only)
 let classNow: 1 | 2 = 2;
 /** Counts the choices of coach asked for (opening, each change of class): an answer to an older one is dropped. */
 let classSeq = 0;

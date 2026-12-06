@@ -7,6 +7,7 @@
 //   TZ=America/New_York node tools/test_clock.mts      (the same results in any zone)
 import { fromSwiss, nextDay, swissDate, swissDayLabel, swissHm, swissParts, swissWallDate } from '../src/swiss-time.ts';
 import { SKEW_MIN_MS, makeClock, parseClock } from '../src/clock.ts';
+import { useBackend } from '../src/store.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -69,8 +70,8 @@ class MemoryStorage {
 console.log('the simulated clock');
 {
   let real = Date.UTC(2026, 11, 6, 15, 0); // the phone's clock
-  const storage = new MemoryStorage();
-  const env = (param: string | null) => ({ now: () => real, perf: () => real - 1e12, storage, param, fromSwiss });
+  useBackend(new MemoryStorage(), 'session'); // the tab's sessionStorage
+  const env = (param: string | null) => ({ now: () => real, perf: () => real - 1e12, param, fromSwiss });
   const at = fromSwiss('2026-11-23', '08:00');
   const c = makeClock(env('2026-11-23T08:00'));
   check(c.simulated() && c.nowMs() === at && c.simS() === Math.floor(at / 1000), 'starts at the moment asked for');
@@ -95,17 +96,20 @@ console.log('the simulated clock');
   started.start(NaN);
   check(swissHm(started.nowMs()) === '18:30', 'not a time: it stays as it was');
   check(!makeClock(env('off')).simulated() && !makeClock(env(null)).simulated(), '?clock=off ends it');
-  const nothing = makeClock({ now: () => real, perf: () => 0, storage: null, param: 'garbage', fromSwiss });
+  useBackend(null, 'session');
+  const nothing = makeClock({ now: () => real, perf: () => 0, param: 'garbage', fromSwiss });
   check(!nothing.simulated() && nothing.nowMs() === real, 'an unreadable ?clock= and no storage: the real clock');
   const throwing = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); }, removeItem() { throw new Error('blocked'); } };
-  const blocked = makeClock({ now: () => real, perf: () => 0, storage: throwing, param: '2026-11-23T08:00', fromSwiss });
+  useBackend(throwing, 'session');
+  const blocked = makeClock({ now: () => real, perf: () => 0, param: '2026-11-23T08:00', fromSwiss });
   check(blocked.simulated() && blocked.nowMs() === at, 'storage that throws (a private window): for this page only');
+  useBackend(null, 'session');
 }
 
 console.log("the engine's time");
 {
   let perf = 0;
-  const c = makeClock({ now: () => Date.UTC(2026, 11, 6, 15, 0) + perf, perf: () => perf, storage: null, param: null, fromSwiss });
+  const c = makeClock({ now: () => Date.UTC(2026, 11, 6, 15, 0) + perf, perf: () => perf, param: null, fromSwiss });
   check(c.engineNow() === c.nowMs() / 1000, 'no answer yet: the page\'s now');
   c.noteT(1000, 500); // the answer for second 1000 came at 0.5 s
   perf = 1000;
@@ -136,7 +140,7 @@ console.log('a phone clock that is off');
   const engine = Date.UTC(2026, 11, 6, 15, 0);
   let perf = 1e6, phoneOff = 0;
   const engineAt = () => engine + perf;
-  const c = makeClock({ now: () => engineAt() + phoneOff, perf: () => perf, storage: null, param: null, fromSwiss });
+  const c = makeClock({ now: () => engineAt() + phoneOff, perf: () => perf, param: null, fromSwiss });
   let changes = 0;
   c.onChange(() => changes++);
   // an answer worked out at the engine's time and come in 200 ms later, its Date header (whole seconds)

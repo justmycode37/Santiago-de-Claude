@@ -4,6 +4,7 @@
 //   node tools/test_search_history.mts
 import * as H from '../src/search-history.ts';
 import type { HistoryItem, HistoryPlace } from '../src/search-history.ts';
+import { useBackend } from '../src/store.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -14,7 +15,7 @@ class MemoryStorage {
   setItem(k: string, v: string) { this.data.set(k, String(v)); }
   removeItem(k: string) { this.data.delete(k); }
 }
-const fresh = () => { const s = new MemoryStorage(); H.useStorage(s); H.rememberWhen(() => true); return s; };
+const fresh = () => { const s = new MemoryStorage(); useBackend(s); H.rememberWhen(() => true); return s; };
 const DAY = 24 * 3600e3, MIN = 60e3;
 const T0 = Date.UTC(2026, 10, 27, 12);
 const place = (title: string, ll: [number, number], extra: Partial<HistoryPlace> = {}): HistoryPlace =>
@@ -107,7 +108,7 @@ check(titles(H.matching('zur', 5, (e) => e.k === 'p')) === 'Zürich HB', 'the fi
 console.log('what is stored');
 const s = fresh();
 H.record(P('Café Kramgasse', [7.451234567, 46.947654321], { origin: 'place', kind: 'cafe', sub: 'Café · 120 m · ★ 4.5 · Open · Kramgasse 12' }), T0);
-const stored = JSON.parse(s.getItem(H.SEARCH_HISTORY.KEY)!);
+const stored = JSON.parse(s.getItem(H.SEARCH_HISTORY.KEY.name)!);
 const sp = stored.items[0].p;
 check(sp.sub === 'Café · Kramgasse 12', `no distance, rating or open now: "${sp.sub}"`);
 check(sp.ll[0] === 7.45123 && sp.ll[1] === 46.94765, 'coordinates to about a metre');
@@ -118,7 +119,7 @@ check(H.stableSubtitle('Restaurant, italian · 1.2 km · Closed') === 'Restauran
 
 console.log('stored data that is not right');
 const bad = fresh();
-bad.setItem(H.SEARCH_HISTORY.KEY, JSON.stringify({ v: 1, items: [
+bad.setItem(H.SEARCH_HISTORY.KEY.name, JSON.stringify({ v: 1, items: [
   { id: 'a', t: T0, s: 1, k: 'p', p: { title: 'Good', sub: '', kind: 'cafe', origin: 'place', ll: [7, 46] } },
   { id: 'b', t: T0, s: 1, k: 'p', p: { title: 'Bad kind', sub: '', kind: '<img src=x onerror=alert(1)>', origin: 'place', ll: [7, 46] } },
   { id: 'c', t: T0, s: 1, k: 'p', p: { title: 'No coords', sub: '', kind: 'cafe', origin: 'place', ll: [7] } },
@@ -129,7 +130,7 @@ bad.setItem(H.SEARCH_HISTORY.KEY, JSON.stringify({ v: 1, items: [
   null, 7,
 ] }));
 check(titles(H.list()) === 'Good', `only the good entry is read: ${titles(H.list())}`);
-bad.setItem(H.SEARCH_HISTORY.KEY, '{not json');
+bad.setItem(H.SEARCH_HISTORY.KEY.name, '{not json');
 check(H.list().length === 0 && H.record(P('After', [7, 46]), T0) && H.count() === 1, 'unreadable data: empty, and written anew');
 
 console.log('the switch');
@@ -151,12 +152,12 @@ H.record(P('Two', [7.1, 46]), T0 + MIN);
 check(H.remove(H.recent(5)[1].id) && titles(H.recent(5)) === 'Two', 'one entry forgotten');
 
 console.log('storage blocked');
-H.useStorage(null);
+useBackend(null);
 check(!H.record(P('X', [7, 46]), T0) && H.recent(5).length === 0 && H.count() === 0, 'no storage: nothing kept, nothing thrown');
 const throwing = { getItem(): string { throw new Error('SecurityError'); }, setItem(): void { throw new Error('QuotaExceeded'); }, removeItem(): void { throw new Error('SecurityError'); } };
-H.useStorage(throwing);
+useBackend(throwing);
 check(!H.record(P('X', [7, 46]), T0) && H.list().length === 0 && !H.clear() && H.frequent(3).length === 0, 'storage that throws: false and empty, nothing thrown');
-H.useStorage(undefined);
+useBackend(undefined);
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('SecurityError'); } });
 check(H.list().length === 0 && !H.record(P('X', [7, 46]), T0), 'a localStorage getter that throws (sandboxed frame)');
 delete (globalThis as { localStorage?: unknown }).localStorage;

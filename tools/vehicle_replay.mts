@@ -79,7 +79,7 @@ function pageLayout(): Layout {
   const roads = new DrawnLines(), rails = new DrawnLines(), L = new VehicleLayout<LayoutVehicle>();
   // the page's clock (src/clock.ts) on the replay's times: the engine's time as the answers tell it
   let perf = 0;
-  const clock = makeClock({ now: () => perf, perf: () => perf, storage: null, param: null, fromSwiss });
+  const clock = makeClock({ now: () => perf, perf: () => perf, param: null, fromSwiss });
   let list: LayoutVehicle[] = [], known = false;
   KANTE_LIVE.setLineRefiner((pts) => layRoad(pts, roads));
   KANTE_LIVE.setTunneler((pts) => railTunnels(pts, rails));
