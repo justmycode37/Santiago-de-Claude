@@ -251,7 +251,7 @@ export function checkRide() {
   const d: RideDecision = near.crowded && near.req === journey.req ? { kind: 'unsure' } : decide(fx, [...planned, ...others], now);
   // (a vehicle found that you said no to, or that has no journey worth taking, is no reason to keep looking often)
   if (d.kind === 'unsure' || (d.kind === 'ride' && !dismissed.has(d.cand.key) && !((failed.get(d.cand.key) || 0) > Date.now()))) near.hit = true;
-  const c = confirm(seen, d, toNow(at));
+  const c = confirm(seen, d, at); // (only the time between fixes: on the phone's clock, as they were taken)
   seen = c.seen;
   if (d.kind === 'ride') named = { key: d.cand.key, at: Date.now() };
   if (offer && d.kind === 'ride' && d.cand.key === offer.key) { offer.match = d.match; offer.heldAt = Date.now(); }
