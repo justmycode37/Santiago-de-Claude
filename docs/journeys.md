@@ -33,7 +33,7 @@ the app adds:
 
 | Field | What it is |
 | --- | --- |
-| everything of `KanteJourney` | `id`, `dep`, `arr`, `transfers`, `walkM`, `legs`, `alerts` as the engine sent them |
+| everything of the API's `Journey` (`kante/proto`) | `id`, `dep`, `arr`, `transfers`, `walkM`, `legs`, `alerts` as the engine sent them |
 | `parts` | the legs as the trip is shown: `JourneyRide`s and the engine's own walk legs (`Walk`); a change at the very same boarding point has no walk |
 | `t0`, `t1` | when it starts and arrives as timetabled, ms |
 

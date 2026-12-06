@@ -8,7 +8,8 @@ on the same address as the app's files. `../proto/README.md` says how to generat
 by hand (`buf curl`). This page explains what the live parts of the answers mean; field names are the proto's
 (`live_info`, `next_seq`), which the generated code turns into `liveInfo`, `nextSeq` in TypeScript. Enum values are
 written here without their prefix (`OBSERVED` for `LIVE_STATE_OBSERVED`). Errors are gRPC statuses, as the proto's
-header lists them.
+header lists them. A position (`Coord`) is `lat_e7`/`lon_e7`, degrees × 10⁷; a path is a Google encoded polyline, at
+precision 7 but for `way.path` (precision 5).
 
 Switzerland publishes no live GPS positions of vehicles. Every position here is placed from stop times:
 measured ones where a vehicle has already been, the operators' forecasts for the rest, the timetable
@@ -110,7 +111,7 @@ A trip's calls and its way, plus:
 - `position`: where the vehicle is at `t` (default now):
 
 ```text
-position { state: POSITION_STATE_BETWEEN  seq: 4  next_seq: 5  from { lon: 7.43 lat: 46.95 }  to { lon: 7.44 lat: 46.95 }
+position { state: POSITION_STATE_BETWEEN  seq: 4  next_seq: 5  from { lon_e7: 74300000 lat_e7: 469500000 }  to { lon_e7: 74400000 lat_e7: 469500000 }
            frac: 0.37  basis: BASIS_OBSERVED_STOP  t: 1795262074  dep: 1795262040  arr: 1795262130 }
 ```
 
@@ -130,7 +131,7 @@ Where the vehicle drives between them (see [The way vehicles take](#the-way-vehi
 
 ```text
 position { …  way { path: "s~p}GsxgaA…"  motion { accel: 1.2 brake: 1.2 cruise: 11.5 len_m: 412 } }
-           point { lon: 7.4321 lat: 46.9502 }  heading: 84 }
+           point { lon_e7: 74321000 lat_e7: 469502000 }  heading: 84 }
 ```
 
 | Field | |
@@ -280,7 +281,7 @@ tracks, roads buses may use, ferry lines and aerialways of OpenStreetMap (`crate
 
 | Field | |
 |---|---|
-| `path` | the way, `Coord` points, from where the vehicle stands at the first call to where it stands at the last (`geometry` stays the straight line through the boarding points) |
+| `path` | the way, an encoded polyline (precision 7), from where the vehicle stands at the first call to where it stands at the last (`geometry` stays the straight line through the boarding points) |
 | `path_at` | per call: its vertex in `path` (a stop the line passes twice is still the right pass) |
 | `straight_hops` | the hops, by the index of the call they start at, where `path` is a straight line |
 
@@ -374,7 +375,7 @@ due {
   state: DUE_STATE_APPROACHING  eta_s: 26
   live_info { … }
   profiled: true  pickup: true  serves_to: true
-  prev_stop { lon: 7.4391 lat: 46.9484 }  next_stop { lon: 7.4474 lat: 46.9479 }
+  prev_stop { lon_e7: 74391000 lat_e7: 469484000 }  next_stop { lon_e7: 74474000 lat_e7: 469479000 }
 }
 ```
 
@@ -420,7 +421,7 @@ apart, not find the trip in the whole country.
 | `quay` | only vehicles due at this boarding point (engine quay id or ATLAS SLOID); then no vehicle between stops is considered; optional |
 
 ```text
-Identify { pos { lat: 46.94886 lon: 7.43979 }  line: "10"  headsign: "Ostermundigen Rüti"  bearing: 95 }
+Identify { pos { lat_e7: 469488600 lon_e7: 74397900 }  line: "10"  headsign: "Ostermundigen Rüti"  bearing: 95 }
 → t: 1795262074  result: IDENTIFY_RESULT_MATCH  confidence: 0.93
   candidates { trip_id: "…"  service_date: "2026-11-21"  score: 0.93
     line { name: "10" category: "T" mode: MODE_TRAM operator: "BERNMOBIL" }

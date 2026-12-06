@@ -27,7 +27,7 @@ A `Place` in `SearchResponse.results` (kante/proto/kante/v1/engine.proto), in pr
 results {
   id: "poi:3299207088"  kind: PLACE_KIND_POI  name: "Cavallo Star"
   detail: "Restaurant · Bubenbergplatz 8, Bern"
-  pos { lat: 46.9475754 lon: 7.4382717 }  dist_m: 149   # dist_m: with `near`
+  pos { lat_e7: 469475754 lon_e7: 74382717 }  dist_m: 149   # dist_m: with `near`
   icon: "restaurant"                                    # what to draw (below)
   category: "Restaurant"                                # places: the first part of `detail`
   info {                                                # places: only what is mapped; absent when nothing is
