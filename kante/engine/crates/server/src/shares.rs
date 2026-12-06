@@ -256,7 +256,8 @@ fn refuse(status: StatusCode, msg: &str) -> Response {
 
 /// The address a write is counted against: the client's, as Cloudflare's tunnel passes it on (everything reaches the
 /// engine from the tunnel on this machine), else one for all.
-fn client(headers: &HeaderMap) -> String {
+/// The address a request came from, as the tunnel in front of the engine tells it ("-" when it does not).
+pub fn client(headers: &HeaderMap) -> String {
     // never "", which counts the writes of all
     headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).filter(|v| !v.trim().is_empty()).unwrap_or("-").chars().take(64).collect()
 }
@@ -264,35 +265,56 @@ fn client(headers: &HeaderMap) -> String {
 async fn create(State(shares): S, headers: HeaderMap, body: Result<Json<Shared>, axum::extract::rejection::JsonRejection>) -> Response {
     let s = match body {
         Ok(Json(s)) => s,
-        // too big (413), not JSON or not of a journey's form (400, 415, 422)
         Err(e) => return refuse(e.status(), "not a journey"),
     };
+    match keep(&shares, s, &client(&headers)).await {
+        Ok((id, new)) => (if new { StatusCode::CREATED } else { StatusCode::OK }, Json(serde_json::json!({ "id": id, "app": shares.app }))).into_response(),
+        Err((status, msg)) => refuse(status, msg),
+    }
+}
+
+/// Keeps a shared journey sent by `client` (its address): its id, and whether it is new (false: the same journey was
+/// kept before). Err: not a journey (BAD_REQUEST), too many (TOO_MANY_REQUESTS, INSUFFICIENT_STORAGE) or a failure.
+pub async fn keep(shares: &Arc<Shares>, mut s: Shared, client: &str) -> Result<(String, bool), (StatusCode, &'static str)> {
     let now = now_unix();
+    // to 10⁷ of a degree, as the protobuf API carries a position: the same journey is kept once, whichever way it came
+    for e in [&mut s.from, &mut s.to] {
+        e.lng_lat = e.lng_lat.map(|v| (v * 1e7).round() / 1e7);
+    }
     if !valid(&s, now) {
-        return refuse(StatusCode::BAD_REQUEST, "not a journey");
+        return Err((StatusCode::BAD_REQUEST, "not a journey"));
     }
     let sh = shares.clone();
     let again = s.clone();
     if let Ok(Some(id)) = tokio::task::spawn_blocking(move || sh.known(&again)).await {
-        return (StatusCode::OK, Json(serde_json::json!({ "id": id, "app": shares.app }))).into_response();
+        return Ok((id, false));
     }
     if shares.kept.load(Ordering::Relaxed) >= MAX_KEPT {
-        return refuse(StatusCode::INSUFFICIENT_STORAGE, "no room for more shared journeys");
+        return Err((StatusCode::INSUFFICIENT_STORAGE, "no room for more shared journeys"));
     }
-    if !shares.allow(&client(&headers), now) {
-        return refuse(StatusCode::TOO_MANY_REQUESTS, "too many shared journeys; try again later");
+    if !shares.allow(client, now) {
+        return Err((StatusCode::TOO_MANY_REQUESTS, "too many shared journeys; try again later"));
     }
     let sh = shares.clone();
     match tokio::task::spawn_blocking(move || sh.save(&s)).await {
-        Ok(Ok(id)) => (StatusCode::CREATED, Json(serde_json::json!({ "id": id, "app": shares.app }))).into_response(),
-        _ => refuse(StatusCode::INTERNAL_SERVER_ERROR, "could not keep the journey"),
+        Ok(Ok(id)) => Ok((id, true)),
+        _ => Err((StatusCode::INTERNAL_SERVER_ERROR, "could not keep the journey")),
     }
 }
 
-async fn read(State(shares): S, Path(id): Path<String>) -> Response {
+/// The journey kept under `id`, if there is one.
+pub async fn fetch(shares: &Arc<Shares>, id: String) -> Option<Shared> {
     let sh = shares.clone();
-    match tokio::task::spawn_blocking(move || sh.load(&id)).await.ok().flatten() {
-        // a journey never changes once kept
+    tokio::task::spawn_blocking(move || sh.load(&id)).await.ok().flatten()
+}
+
+/// Where the links to shared journeys lead.
+pub fn app_of(shares: &Shares) -> &str {
+    &shares.app
+}
+
+async fn read(State(shares): S, Path(id): Path<String>) -> Response {
+    match fetch(&shares, id).await {
         Some(s) => ([(header::CACHE_CONTROL, "public, max-age=86400, immutable")], Json(s)).into_response(),
         None => refuse(StatusCode::NOT_FOUND, "no such shared journey"),
     }

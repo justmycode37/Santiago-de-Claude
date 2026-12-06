@@ -30,6 +30,18 @@ repo=$ROOT/repo
 PORT=${KANTE_PORT:-8080}
 failed=0  # a release failed this run
 
+# A release with the data there is now (deploy.sh --force). Its exit status 3 is a release that is live, with an error
+# in its log about a service that cannot run (a missing Python module): not a failed release.
+release() {
+  local rc=0
+  KANTE_DEPLOY_WAIT=1 "$repo/deploy/deploy.sh" --force || rc=$?
+  if (( rc == 3 )); then
+    log "warning: the release is live, but a service cannot run (the deploy's error says why)"
+    rc=0
+  fi
+  return "$rc"
+}
+
 # --- timetable, stop registry, map
 # Compared with the timetable of the release that is running, not with the last download, so a
 # failed download or build is tried again the next day (and the year change is not missed).
@@ -39,7 +51,7 @@ if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]]; then
   log "fetching the timetable ($want, running: ${running:-unknown}) and the map"
   if KANTE_RAW=$ROOT/raw "$repo/kante/scripts/fetch-data.sh" --refresh; then
     log "building a release with the new data"
-    KANTE_DEPLOY_WAIT=1 "$repo/deploy/deploy.sh" --force || { failed=1; log "the release with the new data failed; the running engine is untouched"; }
+    release || { failed=1; log "the release with the new data failed; the running engine is untouched"; }
   else
     log "download failed; keeping the data there is"
   fi
@@ -48,7 +60,10 @@ fi
 # --- terrain model (an optional input, so never a reason to stop, and after the timetable, which is not: without it
 # walks are timed as if flat)
 dem=$ROOT/raw/dem/swissaltiregio.tif
-sloped() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["counts"].get("slopedEdges", 0))' 2>/dev/null || echo unknown; }
+# (the running engine's GetMeta: engine.sh, by the release's own `kante probe` or the JSON API of one from before it)
+# shellcheck source=deploy/engine.sh
+. "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
+sloped() { engine_meta | meta_field sloped_edges | grep . || echo unknown; }
 if grep -q -- '--elevation' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
   # one the build could not read was removed: fetched again after a week (the marker's time), not every night
   if [[ ! -s $dem ]] && ! [[ -n $(find "$dem.rejected" -mtime -7 2>/dev/null) ]]; then
@@ -61,7 +76,7 @@ if grep -q -- '--elevation' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; the
   # release that failed is not tried again right after)
   if [[ -s $dem && $(sloped) == 0 ]] && (( ! failed )); then
     log "the running engine has no slopes: building a release with the terrain model"
-    if KANTE_DEPLOY_WAIT=1 "$repo/deploy/deploy.sh" --force; then
+    if release; then
       # running, and still no slopes: the build could not read it (`kante build` says why in the deploy log).
       # Removed (10 GB), so that it is not built with again every night, and a marker left so that it is fetched
       # again in a week, not tomorrow

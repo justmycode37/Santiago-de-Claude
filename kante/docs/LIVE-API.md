@@ -2,7 +2,8 @@
 
 How the engine tells where vehicles are, how sure it is, and what the app and the camera can ask it.
 The other endpoints are listed in `../README.md`; the parameters of all of them are in
-`engine/crates/server/src/api.rs`.
+`engine/crates/server/src/api.rs`. The same calls are served over gRPC and gRPC-Web as `kante/proto/kante/v1/engine.proto`
+describes them (the JSON endpoints go once nothing uses them).
 
 Switzerland publishes no live GPS positions of vehicles. Every position here is placed from stop times:
 measured ones where a vehicle has already been, the operators' forecasts for the rest, the timetable

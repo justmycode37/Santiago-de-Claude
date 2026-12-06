@@ -1,0 +1,1321 @@
+// The Kante engine's API: every request the engine answers and every answer it gives. This file is the contract; the
+// engine (kante/engine/crates/server), the web app (src/gen/) and the Python tools (kante/tools/pb/) use code
+// generated from it (kante/proto/README.md says how).
+//
+// The engine serves it over gRPC and gRPC-Web on the same address as the app's files, e.g.
+// https://kante.omniroute.app/kante.v1.Engine/Plan.
+//
+// Conventions:
+//   - Times are Unix seconds (uint32: a plain number in JavaScript, good until 2106); durations that may be negative
+//     are int32. `arr` / `dep` are the expected times: live where there is live data for them, else
+//     as timetabled. `aimed_arr` / `aimed_dep` are always the timetable's.
+//   - Durations are seconds (`_s`), distances metres (`_m`), bearings degrees clockwise from north.
+//   - A position is a `Coord`: degrees × 10⁷ as integers (about a centimetre). A line or way of positions (a path) is
+//     a Google encoded polyline (https://developers.google.com/maps/documentation/utilities/polylinealgorithm):
+//     latitude first, each point as the difference from the one before, at precision 7 (the same 10⁷ of a degree),
+//     except a vehicle's way between two stops (`HopWay.path`), at precision 5 (about a metre), which keeps the
+//     vehicles' answers and the live stream small.
+//   - Every enum's zero value is UNSPECIFIED: not known, or (in a request) the engine's default.
+//   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
+//     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it.
+//   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
+//     time out of range, no route), NOT_FOUND for something that is not there (a trip, a shared journey),
+//     FAILED_PRECONDITION for a part this engine has not got (no key for the formation service), RESOURCE_EXHAUSTED
+//     when the engine is busy or a limit is reached; anything else is a failure of the engine.
+syntax = "proto3";
+
+package kante.v1;
+
+service Engine {
+  // What this engine has: the timetable's dates, its optional parts (`features`), live data, counts.
+  rpc GetMeta(MetaRequest) returns (Meta);
+
+  // Type-ahead search: stations, addresses and places, the ones near `near` first among equals.
+  rpc Search(SearchRequest) returns (SearchResponse);
+  // The place a dropped pin should be called.
+  rpc Reverse(ReverseRequest) returns (Place);
+
+  // Journeys from one place (or from on board a vehicle) to another.
+  rpc Plan(PlanRequest) returns (PlanResponse);
+  // A walk from one place to another, as a journey's walks are made.
+  rpc PlanWalk(WalkRequest) returns (Walk);
+  // The boarding points a journey planned from (or to) a place may walk to (for comparing builds: kante/tools/compare).
+  rpc Reach(ReachRequest) returns (ReachResponse);
+
+  // The departure board of a station or one of its boarding points.
+  rpc Departures(DeparturesRequest) returns (DeparturesResponse);
+  // One trip on one day: its calls, its way and where its vehicle is.
+  rpc GetTrip(TripRequest) returns (Trip);
+  // A train's formation: its coaches in order and where each stands (the Train Formation Service).
+  rpc GetFormation(FormationRequest) returns (Formation);
+
+  // The vehicles in a box at a moment.
+  rpc Vehicles(VehiclesRequest) returns (VehiclesResponse);
+  // The vehicles in a box now: at once, on every live update and at least every 15 s, until the client goes. The
+  // engine keeps a limited number open (RESOURCE_EXHAUSTED when full: ask Vehicles instead).
+  rpc StreamVehicles(StreamVehiclesRequest) returns (stream VehiclesResponse);
+  // Every trip due at a boarding point, a station or a spot (kante/docs/LIVE-API.md).
+  rpc Due(DueRequest) returns (DueResponse);
+  // Which trip a vehicle seen at a spot is (kante/docs/LIVE-API.md).
+  rpc Identify(IdentifyRequest) returns (IdentifyResponse);
+  // Which trip a ride planned elsewhere is.
+  rpc Match(MatchRequest) returns (MatchResponse);
+
+  // Keeps a shared journey under a short id (the app's Share button).
+  rpc SaveShare(SharedJourney) returns (SaveShareResponse);
+  // A kept shared journey, as it was sent (NOT_FOUND: none, or no more).
+  rpc GetShare(GetShareRequest) returns (SharedJourney);
+}
+
+// ------------------------------------------------------------------ common
+
+// A position on the earth (WGS 84) in degrees × 10⁷: 46.9488311° is 469488311.
+message Coord {
+  sfixed32 lat_e7 = 1;
+  sfixed32 lon_e7 = 2;
+}
+
+// A box: its south-west and north-east corners.
+message BBox {
+  Coord south_west = 1;
+  Coord north_east = 2;
+}
+
+// A range of a list (of a way's vertices): `from` to `to`, both included.
+message Range {
+  uint32 from = 1;
+  uint32 to = 2;
+}
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_RAIL = 1;
+  MODE_TRAM = 2;
+  MODE_BUS = 3;
+  MODE_METRO = 4;
+  MODE_BOAT = 5;
+  MODE_FUNICULAR = 6;
+  MODE_CABLEWAY = 7;
+  MODE_RACK = 8;
+  MODE_LIFT = 9;
+  MODE_ON_DEMAND = 10;
+  MODE_OTHER = 11;
+}
+
+// A line: name "IC61" or "10" (empty for a cable car known only by an internal number), category "IC" or "T", and
+// the operator's name.
+message Line {
+  string name = 1;
+  string category = 2;
+  Mode mode = 3;
+  string operator = 4;
+}
+
+// ------------------------------------------------------------------ places
+
+enum PlaceKind {
+  PLACE_KIND_UNSPECIFIED = 0;
+  PLACE_KIND_STATION = 1;
+  PLACE_KIND_ADDRESS = 2;
+  PLACE_KIND_POI = 3;
+  PLACE_KIND_COORD = 4;
+}
+
+// A station, an address, a point of interest or a bare coordinate.
+message Place {
+  string id = 1;
+  PlaceKind kind = 2;
+  string name = 3;
+  optional string detail = 4;
+  Coord pos = 5;
+  // A station's modes; empty for other places.
+  repeated Mode modes = 6;
+  // Search: metres from `near`.
+  optional uint32 dist_m = 7;
+  // Search: what to draw ("station", "address", or a place's: "restaurant", "museum" …; kante/docs/SEARCH.md).
+  optional string icon = 8;
+  // Search, places: their category ("Restaurant"), also the first part of `detail`.
+  optional string category = 9;
+  // Search, places: what OpenStreetMap knows about them, when anything.
+  PoiInfo info = 10;
+}
+
+// What a map shows about a place besides its name. Empty: not known.
+message PoiInfo {
+  // "Italian, Pizza"
+  string cuisine = 1;
+  // "Vegan options"
+  string diet = 2;
+  // OpenStreetMap's opening_hours, as mapped.
+  string opening_hours = 3;
+  string website = 4;
+  string phone = 5;
+  // A photo: an https URL of an image.
+  string image = 6;
+  // Its Wikidata item ("Q72"): the photo there (P18) when there is no `image`.
+  string wikidata = 7;
+  // Its brand's Wikidata item: the brand's logo (P154).
+  string brand_wikidata = 8;
+  // Hotels: "4", "3S".
+  string stars = 9;
+}
+
+message SearchRequest {
+  string q = 1;
+  // Places near here rank higher among equals, and carry `dist_m`.
+  Coord near = 2;
+  // 1…30; default 10.
+  optional uint32 limit = 3;
+}
+
+message SearchResponse {
+  repeated Place results = 1;
+}
+
+message ReverseRequest {
+  Coord pos = 1;
+}
+
+// ------------------------------------------------------------------ boarding points and calls
+
+enum Compass {
+  COMPASS_UNSPECIFIED = 0;
+  COMPASS_N = 1;
+  COMPASS_NE = 2;
+  COMPASS_E = 3;
+  COMPASS_SE = 4;
+  COMPASS_S = 5;
+  COMPASS_SW = 6;
+  COMPASS_W = 7;
+  COMPASS_NW = 8;
+}
+
+enum SideOf {
+  SIDE_OF_UNSPECIFIED = 0;
+  SIDE_OF_ROAD = 1;
+  SIDE_OF_TRAM_TRACK = 2;
+  SIDE_OF_RAIL_TRACK = 3;
+}
+
+// Which side of the street (or of the tracks) a boarding point is on.
+message QuaySide {
+  string street = 1;
+  Compass side = 2;
+  SideOf of = 3;
+  // In words: "north side of Bundesgasse".
+  string text = 4;
+}
+
+enum QuayNoun {
+  QUAY_NOUN_UNSPECIFIED = 0;
+  QUAY_NOUN_STOP = 1;
+  QUAY_NOUN_EDGE = 2;
+  QUAY_NOUN_TRACK = 3;
+  QUAY_NOUN_PIER = 4;
+  QUAY_NOUN_BAY = 5;
+}
+
+enum QuayPrecision {
+  QUAY_PRECISION_UNSPECIFIED = 0;
+  // Its own position.
+  QUAY_PRECISION_EDGE = 1;
+  // Named, but placed at the station.
+  QUAY_PRECISION_EDGE_AT_STATION = 2;
+  // Only the stop is known.
+  QUAY_PRECISION_STATION = 3;
+}
+
+// Step-free access to the vehicles (UNSPECIFIED: not known).
+enum QuayAccess {
+  QUAY_ACCESS_UNSPECIFIED = 0;
+  QUAY_ACCESS_AUTONOMOUS = 1;
+  QUAY_ACCESS_ASSISTED = 2;
+  QUAY_ACCESS_ASSISTED_ON_NOTICE = 3;
+  QUAY_ACCESS_NOT_ACCESSIBLE = 4;
+}
+
+// A boarding point: a platform, a bay, a pier, or the stop as a whole.
+message Quay {
+  string id = 1;
+  string sloid = 2;
+  string station_id = 3;
+  string station_name = 4;
+  // "7", "H"; empty when it has no name.
+  string label = 5;
+  // "AB": the sectors of the platform the train stops in.
+  optional string sectors = 6;
+  QuayNoun noun = 7;
+  Coord pos = 8;
+  QuayPrecision precision = 9;
+  // The floor (0 = street level).
+  optional float level = 10;
+  QuaySide side = 11;
+  QuayAccess access = 12;
+  repeated Mode modes = 13;
+}
+
+// One stop of a trip.
+message StopCall {
+  uint32 seq = 1;
+  // The boarding point in use (another than planned when `planned_label` is set).
+  Quay quay = 2;
+  // Expected; none at the first call (arr) and the last (dep).
+  optional uint32 arr = 3;
+  optional uint32 dep = 4;
+  // As timetabled; absent for an extra journey's stop the feed gave no timetable time for.
+  optional uint32 aimed_arr = 5;
+  optional uint32 aimed_dep = 6;
+  // Set when the platform has changed: the timetable's one.
+  optional string planned_label = 7;
+  bool skipped = 8;
+  bool on_request = 9;
+  // The times come from a live feed (reported, or carried on from an earlier report), not from the timetable.
+  bool live = 10;
+}
+
+// ------------------------------------------------------------------ live data
+
+enum LiveState {
+  LIVE_STATE_UNSPECIFIED = 0;
+  // A stop on the way was measured.
+  LIVE_STATE_OBSERVED = 1;
+  // Forecast, nothing measured yet.
+  LIVE_STATE_PREDICTED = 2;
+  // No live data.
+  LIVE_STATE_TIMETABLE = 3;
+  // Live data that stopped coming (only in LiveInfo).
+  LIVE_STATE_STALE = 4;
+}
+
+enum LiveSource {
+  LIVE_SOURCE_UNSPECIFIED = 0;
+  LIVE_SOURCE_SIRI_ET = 1;
+  LIVE_SOURCE_GTFS_RT = 2;
+  LIVE_SOURCE_SIRI_ET_AND_GTFS_RT = 3;
+}
+
+enum ObservedKind {
+  OBSERVED_KIND_UNSPECIFIED = 0;
+  OBSERVED_KIND_ARR = 1;
+  OBSERVED_KIND_DEP = 2;
+  OBSERVED_KIND_ARR_AND_DEP = 3;
+}
+
+// How sure a trip's times are (kante/docs/LIVE-API.md).
+message LiveInfo {
+  LiveState state = 1;
+  LiveSource source = 2;
+  // The last stop with a measured time, and what was measured there.
+  optional uint32 observed_seq = 3;
+  ObservedKind observed_kind = 4;
+  optional uint32 updated_at = 5;
+  optional int32 age_s = 6;
+  bool inaccurate = 7;
+  bool congestion = 8;
+}
+
+enum PositionState {
+  POSITION_STATE_UNSPECIFIED = 0;
+  POSITION_STATE_BEFORE_START = 1;
+  POSITION_STATE_AT = 2;
+  POSITION_STATE_BETWEEN = 3;
+  POSITION_STATE_ENDED = 4;
+}
+
+// How a position was worked out.
+enum Basis {
+  BASIS_UNSPECIFIED = 0;
+  BASIS_OBSERVED_STOP = 1;
+  BASIS_FORECAST = 2;
+  BASIS_TIMETABLE = 3;
+}
+
+// The share of a whole way a part of it starts and ends at (0…1).
+message Span {
+  float start = 1;
+  float end = 2;
+}
+
+// How a vehicle moves on a hop: from `dep`, speeding up at `accel` (m/s²) to `cruise` (m/s), running at it, braking at
+// `brake` (m/s²) into the stop at `arr`; `len_m`: the hop's length on its way.
+message Motion {
+  float accel = 1;
+  float brake = 2;
+  float cruise = 3;
+  float len_m = 4;
+}
+
+// A vehicle's way between two stops: from where it stands at one to where it stands at the next.
+message HopWay {
+  // On the rails and roads (a path: an encoded polyline, precision 5). Absent where only the straight line is known.
+  optional string path = 1;
+  // Some of `path` is a straight line (a stop off the map).
+  bool straight = 2;
+  // When `path` is only part of the way (Vehicles: near the box asked about): the shares of the whole way's length it
+  // starts and ends at. A vehicle at `frac` of the whole is at (frac − start) / (end − start) of the part.
+  Span span = 3;
+  // How it moves on it; absent: at an even pace.
+  Motion motion = 4;
+}
+
+// Where a vehicle is at `t`: standing at stop `seq`, or `frac` of the time from leaving `seq` to reaching `next_seq`.
+message Position {
+  PositionState state = 1;
+  uint32 seq = 2;
+  // The boarding points of the two stops (the same one while it stands).
+  Coord from = 3;
+  Coord to = 4;
+  float frac = 5;
+  Basis basis = 6;
+  uint32 t = 7;
+  // BETWEEN: the stop it is heading for (`seq` + 1, or later when stops are skipped).
+  optional uint32 next_seq = 8;
+  // The times the position is timed by: BETWEEN, leaving `seq` and reaching `next_seq`; AT, arriving at and leaving
+  // `seq`.
+  optional uint32 dep = 9;
+  optional uint32 arr = 10;
+  // BETWEEN: its way.
+  HopWay way = 11;
+  // Where it is on its track or road: BETWEEN, as far along `way` as its motion takes it in `frac` of the time;
+  // otherwise where it stands at `seq`. Absent where not known.
+  Coord point = 12;
+  // BETWEEN: the direction it drives in at `point`.
+  optional float heading = 13;
+}
+
+// ------------------------------------------------------------------ departures, trips, formations
+
+message DeparturesRequest {
+  oneof at {
+    // The engine's station id, or a UIC number ("8507000").
+    string station = 1;
+    // A boarding point: quay id or SLOID.
+    string quay = 2;
+  }
+  // From when; default now.
+  optional uint32 time = 3;
+  // 1…200; default 40.
+  optional uint32 limit = 4;
+}
+
+message Departure {
+  Line line = 1;
+  string headsign = 2;
+  // The train number.
+  optional string number = 3;
+  string trip_id = 4;
+  string service_date = 5;
+  uint32 seq = 6;
+  // Expected.
+  uint32 dep = 7;
+  // As timetabled; absent for an extra journey the feed gave no timetable time for.
+  optional uint32 aimed_dep = 8;
+  // `dep` comes from a live feed.
+  bool live = 9;
+  bool cancelled = 10;
+  // The boarding point in use.
+  string quay_id = 11;
+  // Set when it leaves from another boarding point than planned: the planned one's name.
+  optional string planned_label = 12;
+  // The next stop's station.
+  optional string towards = 13;
+  // The direction it leaves in.
+  optional float bearing = 14;
+  // A trip that runs every so many seconds (a frequency-based line): its headway.
+  optional uint32 headway_s = 15;
+}
+
+message DeparturesResponse {
+  Place station = 1;
+  repeated Quay quays = 2;
+  repeated Departure departures = 3;
+  // The engine has live data.
+  bool realtime = 4;
+}
+
+message TripRequest {
+  string id = 1;
+  // The operating day, "2026-11-21".
+  string date = 2;
+  // The moment `position` and `live_info` are for; default now.
+  optional uint32 t = 3;
+}
+
+message Trip {
+  string trip_id = 1;
+  string service_date = 2;
+  Line line = 3;
+  string headsign = 4;
+  optional string number = 5;
+  repeated StopCall calls = 6;
+  // The straight line through the stops (a path: an encoded polyline, precision 7).
+  string geometry = 7;
+  // The way the vehicle takes on the rails and roads, from where it stands at the first call to where it stands at
+  // the last (a path); empty where not known.
+  string path = 8;
+  // Per call: its vertex in `path`.
+  repeated uint32 path_at = 9;
+  // The hops (by the index of the call they start at) where `path` is a straight line: a stop off the map.
+  repeated uint32 straight_hops = 10;
+  LiveState live = 11;
+  bool cancelled = 12;
+  optional uint32 headway_s = 13;
+  LiveInfo live_info = 14;
+  Position position = 15;
+  // A journey that is not in the timetable (a replacement bus, an extra train).
+  bool extra = 16;
+}
+
+message FormationRequest {
+  // The railway's code in the Train Formation Service: "SBBP", "BLSP" …
+  string evu = 1;
+  // The operating day, "2026-11-24".
+  string date = 2;
+  // The train number, "1083".
+  string train = 3;
+}
+
+// A train's formation, as much of the Train Formation Service's answer (formation/v2/formations_full) as the app
+// reads: the vehicles of every part of the journey in order, and the stops where it splits. Station numbers are UIC.
+message Formation {
+  repeated FormationStop stops = 1;
+  repeated FormationVehicle vehicles = 2;
+}
+
+message FormationStop {
+  string uic = 1;
+  // Where the parts of the train go from here, when it is split on the way.
+  repeated FormationGoal goals = 2;
+}
+
+message FormationGoal {
+  uint32 from_position = 1;
+  uint32 to_position = 2;
+  // The name of the stop that part goes to.
+  string destination = 3;
+}
+
+message FormationVehicle {
+  // Its place in its part of the journey (locomotives count).
+  uint32 position = 1;
+  // The number on the coach (seat reservations).
+  optional uint32 number = 2;
+  // Its type ("Re 460", "B"), and its European vehicle number.
+  string type_code = 3;
+  string evn = 4;
+  // The stops it is in the train at, and the platform's sectors it stands in there.
+  repeated FormationVehicleAt stops = 5;
+  // Where it is in the train from and to.
+  string from_uic = 6;
+  string to_uic = 7;
+  float length_m = 8;
+  uint32 seats_first = 9;
+  uint32 seats_second = 10;
+  uint32 restaurant_places = 11;
+  uint32 beds = 12;
+  bool bike_platform = 13;
+  uint32 bike_hooks = 14;
+  bool low_floor = 15;
+  bool closed = 16;
+  // "Normal", "Geschlossen …", "Deklassiert …" (empty: normal).
+  string status = 17;
+  uint32 wheelchair_spaces = 18;
+  // The pictograms on it.
+  bool wheelchair = 19;
+  bool bike = 20;
+  bool stroller = 21;
+  bool family = 22;
+  bool business = 23;
+}
+
+message FormationVehicleAt {
+  string uic = 1;
+  // "A", "CD".
+  string sectors = 2;
+}
+
+// ------------------------------------------------------------------ vehicles
+
+message VehiclesRequest {
+  // At most 120 km corner to corner.
+  BBox bbox = 1;
+  // The moment; default now.
+  optional uint32 t = 2;
+}
+
+message StreamVehiclesRequest {
+  BBox bbox = 1;
+}
+
+message VehiclesResponse {
+  uint32 t = 1;
+  repeated Vehicle vehicles = 2;
+}
+
+// A vehicle on its hop: between the boarding points of two stops, or standing at one.
+message Vehicle {
+  string trip_id = 1;
+  string service_date = 2;
+  Line line = 3;
+  string headsign = 4;
+  // The hop it is on: the two stops' boarding points and the times it leaves one and reaches the other.
+  Coord from = 5;
+  Coord to = 6;
+  uint32 dep = 7;
+  uint32 arr = 8;
+  string next_stop = 9;
+  uint32 next_seq = 10;
+  LiveState live = 11;
+  // How far along the hop it is at the response's `t`.
+  float frac = 12;
+  Basis basis = 13;
+  LiveInfo live_info = 14;
+  bool extra = 15;
+  // The hop's way (only the part near the box asked about).
+  HopWay way = 16;
+  // As on Position.
+  Coord point = 17;
+  optional float heading = 18;
+  // The hop after this one, so a page can drive the vehicle on through the stop until the next answer.
+  Onward onward = 19;
+  // The way of the hop before, into the stop it stands at (or has left), for its tail.
+  HopWay behind = 20;
+}
+
+// The hop a vehicle drives after the one it is on: from the stop it stands at (or is heading for) to the next.
+message Onward {
+  uint32 next_seq = 1;
+  Coord to = 2;
+  // When it leaves that stop, and reaches `next_seq`.
+  uint32 dep = 3;
+  uint32 arr = 4;
+  HopWay way = 5;
+}
+
+// ------------------------------------------------------------------ due, identify, match
+
+message DueRequest {
+  oneof at {
+    // A boarding point: quay id or SLOID.
+    string quay = 1;
+    // The engine's station id, or a UIC number.
+    string station = 2;
+    // The boarding points within `radius` of a spot.
+    Coord near = 3;
+  }
+  // With `near`: metres, 10…400; default 150.
+  optional float radius = 4;
+  // The moment; default now.
+  optional uint32 t = 5;
+  // Seconds before and after `t` to look: default 120 and 900.
+  optional int32 before = 6;
+  optional int32 after = 7;
+  // 1…200; default 30.
+  optional uint32 limit = 8;
+  // The rider's station (as `station`): each entry says whether it calls there (`serves_to`).
+  optional string to = 9;
+}
+
+enum DueState {
+  DUE_STATE_UNSPECIFIED = 0;
+  DUE_STATE_APPROACHING = 1;
+  DUE_STATE_AT_STOP = 2;
+  DUE_STATE_DEPARTED = 3;
+}
+
+message DueResponse {
+  uint32 t = 1;
+  // Nothing is missing: not cut at `limit`, and every live feed answered within the last 5 minutes.
+  bool complete = 2;
+  // More trips were due than `limit`.
+  bool truncated = 3;
+  repeated Due due = 4;
+}
+
+message Due {
+  string trip_id = 1;
+  string service_date = 2;
+  uint32 seq = 3;
+  Line line = 4;
+  string headsign = 5;
+  optional string number = 6;
+  // Stops on the way a display may show.
+  repeated string vias = 7;
+  string quay_id = 8;
+  string quay_label = 9;
+  optional string planned_label = 10;
+  // Expected; `dep` absent where it only sets down.
+  optional uint32 arr = 11;
+  optional uint32 dep = 12;
+  // The live delay of its departure, where it was found leaving here and its times are live.
+  optional int32 delay_s = 13;
+  bool cancelled = 14;
+  optional float approach_bearing = 15;
+  optional float depart_bearing = 16;
+  DueState state = 17;
+  int32 eta_s = 18;
+  LiveInfo live_info = 19;
+  bool extra = 20;
+  // `arr` / `dep` come from the learned hop and dwell profiles after a measured stop, not the forecast.
+  bool profiled = 21;
+  // Where `profiled`: the forecast's own times.
+  optional uint32 forecast_arr = 22;
+  optional uint32 forecast_dep = 23;
+  optional uint32 aimed_arr = 24;
+  optional uint32 aimed_dep = 25;
+  // Riders may board here (false: it only sets down, or is skipped today).
+  bool pickup = 26;
+  // With `to`: whether it calls at that station after this stop and lets riders off there.
+  optional bool serves_to = 27;
+  // The boarding points of the stop before and after this one; absent at an end.
+  Coord prev_stop = 28;
+  Coord next_stop = 29;
+}
+
+message IdentifyRequest {
+  Coord pos = 1;
+  optional uint32 t = 2;
+  // What was read off the vehicle: its line and its destination.
+  string line = 3;
+  string headsign = 4;
+  // Which way it is going.
+  optional float bearing = 5;
+  // Metres, 20…400; default 120.
+  optional float radius = 6;
+  // The boarding point it stands at, when known (quay id or SLOID).
+  optional string quay = 7;
+}
+
+enum IdentifyResult {
+  IDENTIFY_RESULT_UNSPECIFIED = 0;
+  IDENTIFY_RESULT_MATCH = 1;
+  IDENTIFY_RESULT_AMBIGUOUS = 2;
+  IDENTIFY_RESULT_NONE = 3;
+}
+
+message IdentifyResponse {
+  uint32 t = 1;
+  IdentifyResult result = 2;
+  // MATCH: the winner's score (a ranking, not a probability).
+  optional float confidence = 3;
+  // Best first, at most five; for MATCH the first is the match.
+  repeated IdentifyCandidate candidates = 4;
+}
+
+message IdentifyCandidate {
+  string trip_id = 1;
+  string service_date = 2;
+  float score = 3;
+  Line line = 4;
+  string headsign = 5;
+  // The call the vehicle is at or heading for.
+  uint32 seq = 6;
+  // The boarding point, when the vehicle was found at a stop.
+  optional string quay_id = 7;
+  // That call and the ones after it (skipped stops left out).
+  repeated DownstreamStop downstream = 8;
+  IdentifyEvidence evidence = 9;
+  LiveInfo live_info = 10;
+  bool extra = 11;
+}
+
+message DownstreamStop {
+  uint32 seq = 1;
+  string station = 2;
+  string quay_id = 3;
+  // Expected.
+  optional uint32 arr = 4;
+}
+
+enum LineEvidence {
+  LINE_EVIDENCE_UNSPECIFIED = 0;
+  LINE_EVIDENCE_EXACT = 1;
+  LINE_EVIDENCE_CONFUSABLE = 2;
+  LINE_EVIDENCE_UNSEEN = 3;
+}
+
+message IdentifyEvidence {
+  LineEvidence line = 1;
+  // How well the destination read fits the headsign or a via, 0…1; absent when none was read.
+  optional float text = 2;
+  uint32 distance_m = 3;
+  int32 time_off_s = 4;
+  optional float bearing_diff = 5;
+}
+
+message MatchRequest {
+  // The station the ride starts at (station id or UIC number) and when.
+  string from = 1;
+  uint32 dep = 2;
+  optional string to = 3;
+  optional uint32 arr = 4;
+  string line = 5;
+  string number = 6;
+}
+
+enum MatchReason {
+  MATCH_REASON_UNSPECIFIED = 0;
+  MATCH_REASON_UNIQUE = 1;
+  MATCH_REASON_AMBIGUOUS = 2;
+  MATCH_REASON_NONE = 3;
+}
+
+message MatchResponse {
+  MatchRef match = 1;
+  uint32 candidates = 2;
+  MatchReason reason = 3;
+}
+
+message MatchRef {
+  string trip_id = 1;
+  string service_date = 2;
+  uint32 from_seq = 3;
+  // Where the ride ends on this trip; absent when it ends on a trip this one continues as (`then`).
+  optional uint32 to_seq = 4;
+  // Trips this one continues as, in order, when the ride stays seated into them. The last one has `to_seq`.
+  repeated MatchNext then = 5;
+}
+
+message MatchNext {
+  string trip_id = 1;
+  string service_date = 2;
+  optional uint32 to_seq = 3;
+}
+
+// ------------------------------------------------------------------ planning
+
+enum Stairs {
+  // Default: OK.
+  STAIRS_UNSPECIFIED = 0;
+  STAIRS_OK = 1;
+  STAIRS_AVOID = 2;
+  STAIRS_NEVER = 3;
+}
+
+// How much hills matter for the way taken (walking times count them whatever this says).
+enum Hills {
+  // Default: NORMAL.
+  HILLS_UNSPECIFIED = 0;
+  // The quickest way, hills or not.
+  HILLS_IGNORE = 1;
+  // A flatter way when it is little longer.
+  HILLS_NORMAL = 2;
+  // A flatter way even when it is a few minutes longer.
+  HILLS_AVOID = 3;
+}
+
+// Routing options; each left out takes the engine's default.
+message PlanOptions {
+  // m/s, 0.4…3; default 1.3.
+  optional float walk_speed = 1;
+  Stairs stairs = 2;
+  // Default true.
+  optional bool escalators = 3;
+  // Default false.
+  optional bool wheelchair = 4;
+  Hills hills = 5;
+  // At a change with time to spare, walk a flatter way when it still leaves a minute in hand (not with IGNORE or
+  // AVOID). Default true.
+  optional bool flatter_changes = 6;
+  // Seconds added to every change, on top of the walk; default 0.
+  optional int32 transfer_margin_s = 7;
+  // The longest walk to the first stop and from the last; default 20. A journey with a longer one (up to twice as
+  // long) is offered beside the others where it has half an hour on them, and where nothing can be reached within it;
+  // it carries a LONG_WALK alert.
+  optional float max_walk_min = 8;
+  // The modes to travel with; empty: all.
+  repeated Mode modes = 9;
+  // The most changes; left out: as many as the engine can follow.
+  optional uint32 max_transfers = 10;
+}
+
+// A place a journey or a walk starts or ends at: by the engine's id, or by position.
+message PlaceRef {
+  optional string id = 1;
+  // An address or place by id may come with its position (ids last only as long as one search index); a coordinate is
+  // only a position.
+  Coord pos = 2;
+  optional string name = 3;
+  // Walk only: a boarding point (quay id or SLOID). The walk then starts or ends on that platform or bay, on its
+  // floor, as a change in a journey does; `pos` is ignored.
+  optional string quay = 4;
+  // Walk only: the point as it is (where a station model's own paths begin), not the door of the building it lies in.
+  bool exact = 5;
+  // Walk, `from` only: which way the walker is going there. A way that turns back on it counts more in route choice;
+  // its time is never changed.
+  optional float heading = 6;
+}
+
+// On board a trip: plan from its next stop.
+message OnboardRef {
+  string trip_id = 1;
+  string service_date = 2;
+  // The next stop; default the first not yet reached at `time`.
+  optional uint32 next_seq = 3;
+}
+
+message PlanRequest {
+  oneof start {
+    PlaceRef from = 1;
+    OnboardRef onboard = 2;
+  }
+  PlaceRef to = 3;
+  // Leave at (or with `arrive_by`: be there by); default now.
+  optional uint32 time = 4;
+  bool arrive_by = 5;
+  PlanOptions options = 6;
+  // A page of earlier or later journeys: an answer's `earlier` or `later`.
+  optional string page = 7;
+}
+
+message PlanResponse {
+  Place from = 1;
+  Place to = 2;
+  repeated Journey journeys = 3;
+  // Walking all the way, when that is possible.
+  Journey walk_only = 4;
+  // Where to ask on for journeys before and after these: sent back as the request's `page`.
+  optional string earlier = 5;
+  optional string later = 6;
+  double took_ms = 7;
+  bool realtime = 8;
+}
+
+message Journey {
+  string id = 1;
+  uint32 dep = 2;
+  uint32 arr = 3;
+  int32 duration_s = 4;
+  uint32 transfers = 5;
+  int32 walk_s = 6;
+  uint32 walk_m = 7;
+  repeated Leg legs = 8;
+  repeated JourneyAlert alerts = 9;
+}
+
+message Leg {
+  oneof kind {
+    RideLeg ride = 1;
+    Walk walk = 2;
+  }
+}
+
+enum AlertSeverity {
+  ALERT_SEVERITY_UNSPECIFIED = 0;
+  ALERT_SEVERITY_INFO = 1;
+  ALERT_SEVERITY_WARNING = 2;
+  ALERT_SEVERITY_SEVERE = 3;
+}
+
+enum AlertKind {
+  ALERT_KIND_UNSPECIFIED = 0;
+  ALERT_KIND_MISSED_CONNECTION = 1;
+  ALERT_KIND_TIGHT_CHANGE = 2;
+  ALERT_KIND_CANCELLED = 3;
+  ALERT_KIND_DELAY = 4;
+  ALERT_KIND_PLATFORM_CHANGE = 5;
+  // The walk to the first stop or from the last (`leg`) is longer than `max_walk_min`.
+  ALERT_KIND_LONG_WALK = 6;
+  ALERT_KIND_OTHER = 7;
+}
+
+message JourneyAlert {
+  AlertSeverity severity = 1;
+  AlertKind kind = 2;
+  // The leg it is about (index into `legs`).
+  optional uint32 leg = 3;
+  string text = 4;
+}
+
+// A ride on one trip.
+message RideLeg {
+  Line line = 1;
+  string headsign = 2;
+  optional string number = 3;
+  string trip_id = 4;
+  string service_date = 5;
+  StopCall from = 6;
+  StopCall to = 7;
+  repeated StopCall intermediate = 8;
+  // The straight line through the stops (a path: an encoded polyline, precision 7).
+  string geometry = 9;
+  // As on Trip, from the first call to the last.
+  string path = 10;
+  repeated uint32 path_at = 11;
+  repeated uint32 straight_hops = 12;
+  // The vehicle goes on as this trip: you stay seated from the leg before.
+  bool stay_on_board = 13;
+  // The ride you are on (a plan from on board).
+  bool onboard = 14;
+  optional uint32 headway_s = 15;
+  bool cancelled = 16;
+  LiveState live = 17;
+  // The next stop's station, and the direction it leaves in.
+  optional string towards = 18;
+  optional float bearing = 19;
+  // Other ways to do this ride that keep the rest of the journey as it is, soonest there first.
+  repeated OtherWay other_ways = 20;
+  // Where else the change from this ride to the next one works, in the order this ride gets there; the planned one
+  // among them. Empty unless it works at two.
+  repeated ChangeStop change_stops = 21;
+}
+
+// Another way to do a ride: from where the traveller is before it to where the journey goes on after it (the next
+// ride's boarding point in time for it, or the destination at about the same time).
+message OtherWay {
+  oneof way {
+    // Another vehicle (another line, or a later one of the same).
+    OtherRide ride = 1;
+    // Stay on the ride before to `alight`, and walk on from there.
+    OtherStay stay = 2;
+    // Walk.
+    OtherWalk walk = 3;
+  }
+  // Seconds on foot in all: to the boarding point and on from where you get off, or the whole walk.
+  int32 walk_s = 4;
+  // When you set off (expected): the ride leaves, you get off the ride before, or you start walking.
+  uint32 dep = 5;
+  // When you are where the journey goes on (expected).
+  uint32 arr = 6;
+}
+
+message OtherRide {
+  Line line = 1;
+  string headsign = 2;
+  string trip_id = 3;
+  string service_date = 4;
+  StopCall board = 5;
+  StopCall alight = 6;
+}
+
+message OtherStay {
+  // The stop of the ride before where you get off.
+  StopCall alight = 1;
+  // The ride before: its line, where it goes, its trip.
+  Line line = 2;
+  string headsign = 3;
+  string trip_id = 4;
+  string service_date = 5;
+}
+
+message OtherWalk {}
+
+// A stop two rides of a change share, and whether the change works there (`spare_s` ≥ 0).
+message ChangeStop {
+  // Getting off the first ride, and boarding the second.
+  StopCall alight = 1;
+  StopCall board = 2;
+  // The walk between the two (0: the same boarding point).
+  int32 walk_s = 3;
+  // Time to spare there, after the walk and the traveller's extra change time; negative where the second ride leaves
+  // too soon.
+  int32 spare_s = 4;
+  // The change the journey makes.
+  bool planned = 5;
+}
+
+message WalkRequest {
+  PlaceRef from = 1;
+  PlaceRef to = 2;
+  PlanOptions options = 3;
+  // The walk this walker prefers when it takes at most this many seconds, else the quickest (a change asked again:
+  // what there is time for).
+  optional float limit_s = 4;
+  // When the walk sets out: ways closed then (opening hours) are avoided. Without it every way is open, and the walk
+  // is timed from now.
+  optional uint32 time = 5;
+}
+
+enum WalkKind {
+  WALK_KIND_UNSPECIFIED = 0;
+  // To the first stop.
+  WALK_KIND_ACCESS = 1;
+  // A change.
+  WALK_KIND_TRANSFER = 2;
+  // From the last stop.
+  WALK_KIND_EGRESS = 3;
+  // All the way on foot.
+  WALK_KIND_DIRECT = 4;
+}
+
+// A walk: a leg of a journey, or the answer of Walk.
+message Walk {
+  WalkKind kind = 1;
+  WalkPoint from = 2;
+  WalkPoint to = 3;
+  uint32 dep = 4;
+  uint32 arr = 5;
+  int32 duration_s = 6;
+  uint32 distance_m = 7;
+  // Metres climbed and descended (from the terrain model; 0 without one).
+  uint32 climb_m = 8;
+  uint32 descent_m = 9;
+  // A change walked a flatter way than the quickest, because there is time for it.
+  FlatterWay flatter = 10;
+  uint32 stairs_up = 11;
+  uint32 stairs_down = 12;
+  uint32 lifts = 13;
+  uint32 escalators = 14;
+  bool step_free = 15;
+  uint32 unmapped_level_changes = 16;
+  // Metres on ways closed at the walk's time (opening hours), taken because no open way would do.
+  uint32 closed_m = 17;
+  // A change: the time to spare after it.
+  optional int32 slack_s = 18;
+  // A change: the shortest the timetable allows for it.
+  optional uint32 official_min_s = 19;
+  // No path was found in the walking network: a straight line, timed by its length.
+  bool approximate = 20;
+  // Its way (a path: an encoded polyline, precision 7).
+  string geometry = 21;
+  // The floor at each point of `geometry`.
+  repeated Floor levels = 22;
+  repeated WalkStep steps = 23;
+  // The door of the destination building the walk ends at (its last point), and the one it starts from.
+  WalkDoor door = 24;
+  WalkDoor start_door = 25;
+  // Stretches under a roof, as ranges of `geometry`.
+  repeated Covered covered = 26;
+  // Points 0…approx_start and approx_end… of `geometry` are a guess (a straight line across open ground, or into or
+  // out of a building through no known door).
+  optional uint32 approx_start = 27;
+  optional uint32 approx_end = 28;
+  // The points on the walking network; the others are the straight lines to and from it.
+  Range network = 29;
+  // Step-free: the destination building has doors, but none is step-free.
+  bool no_step_free_door = 30;
+}
+
+// A floor (0 = street level), or none where not known.
+message Floor {
+  optional float level = 1;
+}
+
+message WalkPoint {
+  string name = 1;
+  Coord pos = 2;
+  // At a boarding point: it.
+  Quay quay = 3;
+}
+
+message FlatterWay {
+  // Seconds longer than the quickest way.
+  int32 extra_s = 1;
+  // Metres less climbed than on the quickest way.
+  uint32 less_climb_m = 2;
+}
+
+enum WalkStepKind {
+  WALK_STEP_KIND_UNSPECIFIED = 0;
+  WALK_STEP_KIND_DEPART = 1;
+  WALK_STEP_KIND_WALK = 2;
+  WALK_STEP_KIND_CROSS = 3;
+  WALK_STEP_KIND_STAIRS_UP = 4;
+  WALK_STEP_KIND_STAIRS_DOWN = 5;
+  WALK_STEP_KIND_ESCALATOR_UP = 6;
+  WALK_STEP_KIND_ESCALATOR_DOWN = 7;
+  WALK_STEP_KIND_LIFT = 8;
+  WALK_STEP_KIND_RAMP_UP = 9;
+  WALK_STEP_KIND_RAMP_DOWN = 10;
+  WALK_STEP_KIND_ENTER = 11;
+  WALK_STEP_KIND_EXIT = 12;
+  WALK_STEP_KIND_PLATFORM = 13;
+  WALK_STEP_KIND_ARRIVE = 14;
+}
+
+// One written direction of a walk; `from`…`to` are its part of the walk's `geometry` (indices).
+message WalkStep {
+  WalkStepKind kind = 1;
+  string text = 2;
+  uint32 dist_m = 3;
+  uint32 dur_s = 4;
+  optional string name = 5;
+  // The floor it starts on, and for a floor change the one it ends on.
+  optional float level = 6;
+  optional float to_level = 7;
+  uint32 from = 8;
+  uint32 to = 9;
+}
+
+// OpenStreetMap's `entrance=*`, or ADDRESS for a point of the official building address register.
+enum DoorKind {
+  DOOR_KIND_UNSPECIFIED = 0;
+  DOOR_KIND_MAIN = 1;
+  DOOR_KIND_YES = 2;
+  DOOR_KIND_SHOP = 3;
+  DOOR_KIND_HOME = 4;
+  DOOR_KIND_STAIRCASE = 5;
+  DOOR_KIND_SERVICE = 6;
+  DOOR_KIND_EXIT = 7;
+  DOOR_KIND_EMERGENCY = 8;
+  DOOR_KIND_GARAGE = 9;
+  DOOR_KIND_PRIVATE = 10;
+  DOOR_KIND_ADDRESS = 11;
+}
+
+enum Wheelchair {
+  WHEELCHAIR_UNSPECIFIED = 0;
+  WHEELCHAIR_YES = 1;
+  WHEELCHAIR_NO = 2;
+  WHEELCHAIR_LIMITED = 3;
+}
+
+// A door of a building a walk starts or ends at.
+message WalkDoor {
+  Coord pos = 1;
+  DoorKind kind = 2;
+  // Its address, where known.
+  optional string addr = 3;
+  Wheelchair wheelchair = 4;
+}
+
+enum CoverKind {
+  COVER_KIND_UNSPECIFIED = 0;
+  COVER_KIND_ARCADE = 1;
+  COVER_KIND_PASSAGE = 2;
+  COVER_KIND_UNDERPASS = 3;
+  COVER_KIND_INDOORS = 4;
+}
+
+message Covered {
+  CoverKind kind = 1;
+  uint32 from = 2;
+  uint32 to = 3;
+}
+
+message ReachRequest {
+  PlaceRef from = 1;
+  // `max_walk_min` is how far.
+  PlanOptions options = 2;
+}
+
+enum ReachVia {
+  REACH_VIA_UNSPECIFIED = 0;
+  // A boarding point of the station asked for.
+  REACH_VIA_STATION = 1;
+  // From the point.
+  REACH_VIA_POINT = 2;
+  // Through a door of its building.
+  REACH_VIA_DOOR = 3;
+  // No network: the straight line.
+  REACH_VIA_LINE = 4;
+}
+
+message ReachResponse {
+  repeated ReachStop stops = 1;
+}
+
+// A boarding point within reach, and the seconds counted for it (the 30 s access buffer included).
+message ReachStop {
+  string quay_id = 1;
+  int32 secs = 2;
+  ReachVia via = 3;
+}
+
+// ------------------------------------------------------------------ the engine
+
+message MetaRequest {}
+
+message Meta {
+  string feed_version = 1;
+  // The timetable's first and last day, "2026-12-13".
+  string valid_from = 2;
+  string valid_to = 3;
+  // Where the engine has a walking network.
+  BBox walk_bbox = 4;
+  RealtimeMeta realtime = 5;
+  // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
+  // "hills", "formation"): names, as add-ons ask for them (src/extensions/api.ts).
+  repeated string features = 6;
+  Counts counts = 7;
+  repeated string attribution = 8;
+  // The commit this engine was built from (KANTE_COMMIT at build time); absent for a build without it.
+  optional string commit = 9;
+  // The release this process runs from: the name of the folder its executable is in.
+  optional string release = 10;
+}
+
+enum Feed {
+  FEED_UNSPECIFIED = 0;
+  FEED_SIRI_ET = 1;
+  FEED_GTFS_RT = 2;
+}
+
+message RealtimeMeta {
+  bool enabled = 1;
+  // The feeds the live data comes from now.
+  LiveSource source = 2;
+  optional uint32 updated_at = 3;
+  optional uint32 trips = 4;
+  // Journeys that are not in the timetable (replacement buses, extra trains).
+  optional uint32 extras = 5;
+  optional string error = 6;
+  repeated FeedStatus feeds = 7;
+}
+
+message FeedStatus {
+  Feed name = 1;
+  // The feed's own timestamp of its last document.
+  optional uint32 updated_at = 2;
+  // When that document was fetched and parsed.
+  optional uint32 polled_at = 3;
+  optional uint32 journeys = 4;
+  optional uint32 matched = 5;
+  optional string error = 6;
+}
+
+message Counts {
+  uint32 stations = 1;
+  uint32 quays = 2;
+  uint32 trips = 3;
+  uint32 walk_edges = 4;
+  // Doors of buildings the walks may start or end at (0 without doors.bin) …
+  uint32 doors = 5;
+  // … of which placed from the official building address register.
+  uint32 register_doors = 6;
+  // Walk edges with a slope from the terrain model (0: walks timed as if flat).
+  uint32 sloped_edges = 7;
+}
+
+// ------------------------------------------------------------------ shared journeys
+
+enum TimeMode {
+  TIME_MODE_UNSPECIFIED = 0;
+  // Leave at `at`.
+  TIME_MODE_DEPART = 1;
+  // Arrive by `at`.
+  TIME_MODE_ARRIVE = 2;
+}
+
+// A shared journey (src/shared-journey.ts): both ends as they were, the time, the exact rides and the description.
+message SharedJourney {
+  ShareEnd from = 1;
+  ShareEnd to = 2;
+  TimeMode mode = 3;
+  uint32 at = 4;
+  // The rides, trip|service day|boarding seq|alighting seq, space-separated; empty for a walk.
+  string rides = 5;
+  string description = 6;
+  // The sender's routing options: the app looks for the rides with them when the receiver's own do not offer them.
+  PlanOptions options = 7;
+  // The rides that make the connection what it is, in the form of `rides`, when that is not all of them.
+  optional string core = 8;
+}
+
+message ShareEnd {
+  string title = 1;
+  optional string subtitle = 2;
+  Coord pos = 3;
+  // The engine's id of the place.
+  optional string kante_id = 4;
+}
+
+message SaveShareResponse {
+  string id = 1;
+  // Where the link https://<engine>/s/<id> leads: the app.
+  string app = 2;
+}
+
+message GetShareRequest {
+  string id = 1;
+}

@@ -426,6 +426,10 @@ still carry (`Doors::graph`, `LinkData::timetable`, `Shapes::timetable`, …) ar
 
 ## HTTP API
 
+The API is moving to protobuf: [`kante/proto/kante/v1/engine.proto`](../proto/kante/v1/engine.proto), served over gRPC
+and gRPC-Web (`crates/server/src/grpc.rs`) beside the JSON endpoints below, which go once the app and the scripts
+use it.
+
 See `app/src/api/types.ts` (authoritative). Summary: `GET /api/search`,
 `/api/reverse`, `/api/departures`, `/api/trip`, `/api/vehicles`, `/api/due`,
 `/api/match`, `/api/stream`, `/api/meta`; `POST /api/plan`, `/api/walk`, `/api/reach` (the stops walked to from

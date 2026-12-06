@@ -1,0 +1,496 @@
+//! The API (kante/proto/kante/v1/engine.proto) over gRPC and gRPC-Web: each call is answered by the same code as the
+//! JSON endpoints of `api.rs`, its answer turned into the API's message (`wire.rs`).
+
+use crate::api::{self, ApiError};
+use crate::moment::Moment;
+use crate::pb::{self, engine_server::Engine};
+use crate::shares::{self, Shares};
+use crate::state::App;
+use crate::{formation, liveapi, wire};
+use axum::http::StatusCode;
+use std::pin::Pin;
+use std::sync::Arc;
+use tonic::{Request, Response, Status};
+
+/// Request messages larger than this are refused (the largest, a shared journey, is a few kB).
+const MAX_REQUEST: usize = 64 * 1024;
+
+pub struct Service {
+    app: Arc<App>,
+    shares: Arc<Shares>,
+}
+
+/// The gRPC service, for `tonic::service::Routes`.
+pub fn service(app: Arc<App>, shares: Arc<Shares>) -> pb::engine_server::EngineServer<Service> {
+    pb::engine_server::EngineServer::new(Service { app, shares }).max_decoding_message_size(MAX_REQUEST)
+}
+
+/// An HTTP status as the gRPC status that means the same to a client: the request is refused (it is up), or it failed.
+pub fn status_of(status: StatusCode, msg: impl Into<String>) -> Status {
+    let msg = msg.into();
+    match status.as_u16() {
+        400 | 413 | 422 => Status::invalid_argument(msg),
+        404 | 410 => Status::not_found(msg),
+        429 | 507 => Status::resource_exhausted(msg),
+        502..=504 => Status::unavailable(msg),
+        _ => Status::internal(msg),
+    }
+}
+
+fn refused(e: ApiError) -> Status {
+    status_of(e.0, e.1)
+}
+
+/// A time a request carries, checked as every request's is (moment.rs).
+fn at(t: u32) -> Result<Moment, Status> {
+    Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string()))
+}
+
+fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
+    t.map(at).transpose()
+}
+
+fn ok<T>(v: impl Into<T>) -> Result<Response<T>, Status> {
+    Ok(Response::new(v.into()))
+}
+
+fn count(n: Option<u32>) -> Option<usize> {
+    n.map(|n| n as usize)
+}
+
+// ------------------------------------------------------------------ decoding requests
+
+/// The requests' numbers that are no numbers (NaN, ±∞: a float field may carry them, JSON could not) as if not sent,
+/// for every request in one place: grpc.rs's codec (build.rs) calls this on each as it is decoded, and a new request
+/// type does not build until it says which of its fields are floats.
+pub trait Finite {
+    fn finite(&mut self) {}
+}
+
+fn finite(v: &mut Option<f32>) {
+    if v.is_some_and(|v| !v.is_finite()) {
+        *v = None;
+    }
+}
+
+macro_rules! no_floats {
+    ($($t:ident),*) => { $(impl Finite for pb::$t {})* };
+}
+no_floats!(MetaRequest, SearchRequest, ReverseRequest, DeparturesRequest, TripRequest, FormationRequest, VehiclesRequest, StreamVehiclesRequest, MatchRequest, GetShareRequest);
+
+impl Finite for pb::PlanOptions {
+    fn finite(&mut self) {
+        finite(&mut self.walk_speed);
+        finite(&mut self.max_walk_min);
+    }
+}
+
+impl Finite for pb::PlaceRef {
+    fn finite(&mut self) {
+        finite(&mut self.heading);
+    }
+}
+
+impl<T: Finite> Finite for Option<T> {
+    fn finite(&mut self) {
+        if let Some(t) = self {
+            t.finite();
+        }
+    }
+}
+
+impl Finite for pb::PlanRequest {
+    fn finite(&mut self) {
+        if let Some(pb::plan_request::Start::From(f)) = &mut self.start {
+            f.finite();
+        }
+        self.to.finite();
+        self.options.finite();
+    }
+}
+
+impl Finite for pb::WalkRequest {
+    fn finite(&mut self) {
+        self.from.finite();
+        self.to.finite();
+        self.options.finite();
+        finite(&mut self.limit_s);
+    }
+}
+
+impl Finite for pb::ReachRequest {
+    fn finite(&mut self) {
+        self.from.finite();
+        self.options.finite();
+    }
+}
+
+impl Finite for pb::DueRequest {
+    fn finite(&mut self) {
+        finite(&mut self.radius);
+    }
+}
+
+impl Finite for pb::IdentifyRequest {
+    fn finite(&mut self) {
+        finite(&mut self.bearing);
+        finite(&mut self.radius);
+    }
+}
+
+impl Finite for pb::SharedJourney {
+    fn finite(&mut self) {
+        self.options.finite();
+    }
+}
+
+/// prost's codec, but each request is made `Finite` as it is decoded.
+pub struct Codec<T, U>(tonic_prost::ProstCodec<T, U>);
+
+impl<T, U> Default for Codec<T, U> {
+    fn default() -> Self {
+        Codec(tonic_prost::ProstCodec::default())
+    }
+}
+
+impl<T, U> tonic::codec::Codec for Codec<T, U>
+where
+    T: prost::Message + Send + 'static,
+    U: prost::Message + Default + Finite + Send + 'static,
+{
+    type Encode = T;
+    type Decode = U;
+    type Encoder = tonic_prost::ProstEncoder<T>;
+    type Decoder = Decoder<U>;
+
+    fn encoder(&mut self) -> Self::Encoder {
+        self.0.encoder()
+    }
+
+    fn decoder(&mut self) -> Self::Decoder {
+        Decoder(self.0.decoder())
+    }
+}
+
+pub struct Decoder<U>(tonic_prost::ProstDecoder<U>);
+
+impl<U: prost::Message + Default + Finite> tonic::codec::Decoder for Decoder<U> {
+    type Item = U;
+    type Error = Status;
+
+    fn decode(&mut self, buf: &mut tonic::codec::DecodeBuf<'_>) -> Result<Option<U>, Status> {
+        Ok(self.0.decode(buf)?.map(|mut m| {
+            m.finite();
+            m
+        }))
+    }
+
+    fn buffer_settings(&self) -> tonic::codec::BufferSettings {
+        self.0.buffer_settings()
+    }
+}
+
+type VehicleStream = Pin<Box<dyn futures_util::Stream<Item = Result<pb::VehiclesResponse, Status>> + Send>>;
+
+#[tonic::async_trait]
+impl Engine for Service {
+    async fn get_meta(&self, _: Request<pb::MetaRequest>) -> Result<Response<pb::Meta>, Status> {
+        ok(api::meta_of(&self.app))
+    }
+
+    async fn search(&self, r: Request<pb::SearchRequest>) -> Result<Response<pb::SearchResponse>, Status> {
+        let r = r.into_inner();
+        let p = api::SearchParams { q: r.q, lat: r.near.map(pb::Coord::lat), lon: r.near.map(pb::Coord::lon), limit: count(r.limit) };
+        let res = api::search_of(&self.app, p);
+        ok(pb::SearchResponse { results: res.results.into_iter().map(Into::into).collect() })
+    }
+
+    async fn reverse(&self, r: Request<pb::ReverseRequest>) -> Result<Response<pb::Place>, Status> {
+        let pos = r.into_inner().pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
+        api::reverse_of(&self.app, pos.lat(), pos.lon()).map(|p| Response::new(p.into())).map_err(refused)
+    }
+
+    async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
+        api::plan_of(self.app.clone(), r.into_inner().try_into().map_err(Status::invalid_argument)?).await.map(|p| Response::new(p.into())).map_err(refused)
+    }
+
+    async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {
+        api::walk_of(self.app.clone(), r.into_inner().try_into().map_err(Status::invalid_argument)?).await.map(|w| Response::new(w.into())).map_err(refused)
+    }
+
+    async fn reach(&self, r: Request<pb::ReachRequest>) -> Result<Response<pb::ReachResponse>, Status> {
+        let stops = api::reach_of(self.app.clone(), r.into_inner().into()).await.map_err(refused)?;
+        let stops = stops.into_iter().map(|(quay_id, secs, via)| pb::ReachStop { quay_id, secs, via: wire::reach_via(via) }).collect();
+        ok(pb::ReachResponse { stops })
+    }
+
+    async fn departures(&self, r: Request<pb::DeparturesRequest>) -> Result<Response<pb::DeparturesResponse>, Status> {
+        use pb::departures_request::At;
+        let r = r.into_inner();
+        let (station, quay) = match r.at {
+            Some(At::Station(s)) => (Some(s), None),
+            Some(At::Quay(q)) => (None, Some(q)),
+            None => (None, None),
+        };
+        let p = api::DepParams { station, quay, time: at_opt(r.time)?, limit: count(r.limit) };
+        api::departures_of(&self.app, p).map(|d| Response::new(d.into())).map_err(refused)
+    }
+
+    async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
+        let r = r.into_inner();
+        api::trip_of(&self.app, r.id, &r.date, at_opt(r.t)?).map(|t| Response::new(t.into())).map_err(refused)
+    }
+
+    async fn get_formation(&self, r: Request<pb::FormationRequest>) -> Result<Response<pb::Formation>, Status> {
+        let r = r.into_inner();
+        match formation::fetch(self.app.clone(), &r.evu, &r.date, &r.train).await {
+            Ok(k) if k.status == StatusCode::OK => k.formation.as_deref().cloned().map(Response::new).ok_or_else(|| Status::unavailable("the Train Formation Service's answer is not JSON")),
+            Ok(_) => Err(Status::not_found("no formation for this train")),
+            // no key on this server, or one the service refused: a part this engine has not got
+            Err((StatusCode::SERVICE_UNAVAILABLE, msg)) => Err(Status::failed_precondition(msg)),
+            Err((status, msg)) => Err(status_of(status, msg)),
+        }
+    }
+
+    async fn vehicles(&self, r: Request<pb::VehiclesRequest>) -> Result<Response<pb::VehiclesResponse>, Status> {
+        let r = r.into_inner();
+        let bbox = api::bbox_of(&wire::bbox(r.bbox)).map_err(refused)?;
+        api::vehicles_of(self.app.clone(), bbox, at_opt(r.t)?).await.map(|v| Response::new(v.into())).map_err(refused)
+    }
+
+    type StreamVehiclesStream = VehicleStream;
+
+    async fn stream_vehicles(&self, r: Request<pb::StreamVehiclesRequest>) -> Result<Response<VehicleStream>, Status> {
+        use futures_util::StreamExt;
+        let bbox = api::bbox_of(&wire::bbox(r.into_inner().bbox)).and_then(api::vehicle_box).map_err(refused)?;
+        let slot = liveapi::StreamSlot::take(&self.app).ok_or_else(|| Status::resource_exhausted("too many open streams; ask Vehicles"))?;
+        let stream: VehicleStream = Box::pin(liveapi::stream(self.app.clone(), bbox, slot).map(|v| Ok(v.into())));
+        let mut res = Response::new(stream);
+        // sent as it comes: not held back by a proxy, nor compressed (main.rs)
+        res.metadata_mut().insert("x-accel-buffering", tonic::metadata::MetadataValue::from_static("no"));
+        Ok(res)
+    }
+
+    async fn due(&self, r: Request<pb::DueRequest>) -> Result<Response<pb::DueResponse>, Status> {
+        use pb::due_request::At;
+        let r = r.into_inner();
+        let mut p = api::DueParams { radius: r.radius, t: at_opt(r.t)?, before: r.before.map(i64::from), after: r.after.map(i64::from), limit: count(r.limit), to: r.to, ..Default::default() };
+        match r.at {
+            Some(At::Quay(q)) => p.quay = Some(q),
+            Some(At::Station(s)) => p.station = Some(s),
+            Some(At::Near(c)) => (p.lat, p.lon) = (Some(c.lat()), Some(c.lon())),
+            None => {}
+        }
+        api::due_of(&self.app, p).map(|d| Response::new(d.into())).map_err(refused)
+    }
+
+    async fn identify(&self, r: Request<pb::IdentifyRequest>) -> Result<Response<pb::IdentifyResponse>, Status> {
+        let r = r.into_inner();
+        let pos = r.pos.ok_or_else(|| Status::invalid_argument("pos is required"))?;
+        let p = api::IdentifyParams { lat: pos.lat(), lon: pos.lon(), t: at_opt(r.t)?, line: r.line, headsign: r.headsign, bearing: r.bearing, radius: r.radius, quay: r.quay };
+        api::identify_of(self.app.clone(), p).await.map(|i| Response::new(i.into())).map_err(refused)
+    }
+
+    async fn r#match(&self, r: Request<pb::MatchRequest>) -> Result<Response<pb::MatchResponse>, Status> {
+        let r = r.into_inner();
+        let p = api::MatchParams { from: r.from, dep: at(r.dep)?, to: r.to, arr: at_opt(r.arr)?, line: r.line, number: r.number };
+        api::match_of(&self.app, p).map(|m| Response::new(m.into())).map_err(refused)
+    }
+
+    async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
+        let client = shares::client(&r.metadata().clone().into_headers());
+        let s = r.into_inner().try_into().map_err(Status::invalid_argument)?;
+        let (id, _) = shares::keep(&self.shares, s, &client).await.map_err(|(status, msg)| status_of(status, msg))?;
+        ok(pb::SaveShareResponse { id, app: shares::app_of(&self.shares).to_string() })
+    }
+
+    async fn get_share(&self, r: Request<pb::GetShareRequest>) -> Result<Response<pb::SharedJourney>, Status> {
+        match shares::fetch(&self.shares, r.into_inner().id).await {
+            Some(s) => ok(s),
+            None => Err(Status::not_found("no such shared journey")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_out_of_range_is_refused_as_over_json() {
+        let now = crate::moment::now_unix() as u32;
+        assert_eq!(at(now).map(Moment::unix).ok(), Some(i64::from(now)));
+        assert_eq!(at(u32::MAX).unwrap_err().code(), tonic::Code::InvalidArgument);
+        let plan = |time, page: Option<&str>| crate::json::PlanRequest::try_from(pb::PlanRequest { time, page: page.map(str::to_string), ..Default::default() }).map(|_| ());
+        assert!(plan(Some(now), Some(&format!("l:{now}"))).is_ok());
+        assert!(plan(Some(now + 500 * 86_400), None).is_err());
+        assert!(plan(None, Some("l:99999999999999")).is_err());
+    }
+
+    #[test]
+    fn numbers_that_are_no_numbers_are_as_if_not_sent() {
+        let options = pb::PlanOptions { walk_speed: Some(f32::INFINITY), max_walk_min: Some(f32::NAN), transfer_margin_s: Some(60), ..Default::default() };
+        let place = pb::PlaceRef { id: Some("st:1".into()), heading: Some(f32::NAN), ..Default::default() };
+        let mut r = pb::PlanRequest { start: Some(pb::plan_request::Start::From(place.clone())), to: Some(place), options: Some(options), ..Default::default() };
+        r.finite(); // as the codec does to each request it decodes
+        let p = crate::json::PlanRequest::try_from(r).unwrap();
+        let d = crate::json::PlanOptions::default();
+        assert_eq!((p.options.walk_speed, p.options.max_walk_min, p.options.transfer_margin_s), (d.walk_speed, d.max_walk_min, 60));
+        assert_eq!((p.from.unwrap().heading, p.to.heading), (None, None));
+        let mut due = pb::DueRequest { radius: Some(f32::NEG_INFINITY), ..Default::default() };
+        due.finite();
+        assert_eq!(due.radius, None);
+    }
+
+    /// Every float a request can carry (however deep: in a nested message, a oneof or a list) is made finite by the
+    /// request's `Finite`, found from the schema itself: a float field added later to a request, or to a message in
+    /// one, fails here until `Finite` covers it (the compiler only checks that each request type has a `Finite`).
+    #[test]
+    fn every_float_a_request_can_carry_is_made_finite() {
+        use prost::Message;
+        use prost_types::field_descriptor_proto::Type;
+        use prost_types::DescriptorProto;
+        use std::collections::HashMap;
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../proto");
+        let fds = protox::compile([root.join("kante/v1/engine.proto")], [&root]).unwrap();
+        let file = fds.file.iter().find(|f| f.name() == "kante/v1/engine.proto").unwrap();
+        fn index<'a>(prefix: &str, ms: &'a [DescriptorProto], out: &mut HashMap<String, &'a DescriptorProto>) {
+            for m in ms {
+                let name = format!("{prefix}.{}", m.name());
+                index(&name, &m.nested_type, out);
+                out.insert(name, m);
+            }
+        }
+        let mut messages = HashMap::new();
+        index(&format!(".{}", file.package()), &file.message_type, &mut messages);
+
+        // the fields that lead from a message to each float in it (a message already on the way is not entered again)
+        type Path = Vec<(u32, Type, String)>;
+        fn floats(messages: &HashMap<String, &DescriptorProto>, name: &str, way: &mut Path, seen: &mut Vec<String>, out: &mut Vec<Path>) {
+            seen.push(name.to_string());
+            for f in &messages[name].field {
+                way.push((f.number() as u32, f.r#type(), f.name().to_string()));
+                match f.r#type() {
+                    Type::Float | Type::Double => out.push(way.clone()),
+                    Type::Message if !seen.iter().any(|s| s == f.type_name()) => floats(messages, f.type_name(), way, seen, out),
+                    _ => {}
+                }
+                way.pop();
+            }
+            seen.pop();
+        }
+        // a request with only that float, NaN, as protobuf bytes; and what a NaN looks like in them
+        fn varint(mut v: u64, out: &mut Vec<u8>) {
+            while v >= 0x80 {
+                out.push(v as u8 | 0x80);
+                v >>= 7;
+            }
+            out.push(v as u8);
+        }
+        fn nan_request(path: &Path) -> (Vec<u8>, Vec<u8>) {
+            let (n, ty, _) = path.last().unwrap();
+            let nan = if *ty == Type::Float { f32::NAN.to_le_bytes().to_vec() } else { f64::NAN.to_le_bytes().to_vec() };
+            let mut bytes = Vec::new();
+            varint(u64::from(n << 3 | if *ty == Type::Float { 5 } else { 1 }), &mut bytes);
+            bytes.extend(&nan);
+            for (n, _, _) in path.iter().rev().skip(1) {
+                let mut outer = Vec::new();
+                varint(u64::from(n << 3 | 2), &mut outer);
+                varint(bytes.len() as u64, &mut outer);
+                outer.extend(bytes);
+                bytes = outer;
+            }
+            (bytes, nan)
+        }
+        // a request as the codec decodes it (made finite), encoded again
+        fn decoded<M: Message + Default + Finite>(bytes: &[u8]) -> Vec<u8> {
+            let mut m = M::decode(bytes).unwrap();
+            m.finite();
+            m.encode_to_vec()
+        }
+        type Decode = fn(&[u8]) -> Vec<u8>;
+        let by_type: HashMap<&str, Decode> = HashMap::from([
+            ("MetaRequest", decoded::<pb::MetaRequest> as Decode),
+            ("SearchRequest", decoded::<pb::SearchRequest>),
+            ("ReverseRequest", decoded::<pb::ReverseRequest>),
+            ("PlanRequest", decoded::<pb::PlanRequest>),
+            ("WalkRequest", decoded::<pb::WalkRequest>),
+            ("ReachRequest", decoded::<pb::ReachRequest>),
+            ("DeparturesRequest", decoded::<pb::DeparturesRequest>),
+            ("TripRequest", decoded::<pb::TripRequest>),
+            ("FormationRequest", decoded::<pb::FormationRequest>),
+            ("VehiclesRequest", decoded::<pb::VehiclesRequest>),
+            ("StreamVehiclesRequest", decoded::<pb::StreamVehiclesRequest>),
+            ("DueRequest", decoded::<pb::DueRequest>),
+            ("IdentifyRequest", decoded::<pb::IdentifyRequest>),
+            ("MatchRequest", decoded::<pb::MatchRequest>),
+            ("SharedJourney", decoded::<pb::SharedJourney>),
+            ("GetShareRequest", decoded::<pb::GetShareRequest>),
+        ]);
+        let mut checked = 0;
+        for method in &file.service[0].method {
+            let input = method.input_type();
+            let short = input.rsplit('.').next().unwrap();
+            let decode = by_type.get(short).unwrap_or_else(|| panic!("{}'s request {short}: add it to this test", method.name()));
+            let mut paths = Vec::new();
+            floats(&messages, input, &mut Vec::new(), &mut Vec::new(), &mut paths);
+            for path in paths {
+                let (bytes, nan) = nan_request(&path);
+                let names: Vec<_> = path.iter().map(|p| p.2.as_str()).collect();
+                let again = decode(&bytes);
+                assert!(!again.windows(nan.len()).any(|w| w == nan), "{short}.{}: a NaN is kept; make it finite in its Finite", names.join("."));
+                checked += 1;
+            }
+        }
+        // PlanOptions (2) in four requests, PlaceRef.heading in five places, a walk's limit, Due's and Identify's
+        assert!(checked >= 17, "only {checked} floats found in the requests");
+    }
+
+    fn shared(now: u32) -> pb::SharedJourney {
+        let end = |title: &str, lat_e7, lon_e7| pb::ShareEnd { title: title.into(), subtitle: None, pos: Some(pb::Coord { lat_e7, lon_e7 }), kante_id: None };
+        pb::SharedJourney {
+            from: Some(end("Bern, Bahnhof", 469_481_075, 74_402_065)),
+            to: Some(end("Zürich HB", 473_780_600, 85_402_100)),
+            mode: pb::TimeMode::Depart as i32,
+            at: now + 3_600,
+            rides: "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5".into(),
+            description: "IC 8".into(),
+            options: Some(pb::PlanOptions { walk_speed: Some(1.3), max_walk_min: Some(20.0), transfer_margin_s: Some(120), stairs: pb::Stairs::Avoid as i32, modes: vec![pb::Mode::Rail as i32], ..Default::default() }),
+            core: None,
+        }
+    }
+
+    #[test]
+    fn a_shared_journey_needs_both_ends_and_their_positions() {
+        let now = crate::moment::now_unix() as u32;
+        assert!(shares::Shared::try_from(shared(now)).is_ok());
+        for broken in [
+            pb::SharedJourney { from: None, ..shared(now) },
+            pb::SharedJourney { to: None, ..shared(now) },
+            pb::SharedJourney { to: Some(pb::ShareEnd { pos: None, ..shared(now).to.unwrap() }), ..shared(now) },
+        ] {
+            assert!(shares::Shared::try_from(broken).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_journey_shared_over_json_and_over_grpc_is_kept_once() {
+        let dir = std::env::temp_dir().join(format!("kante-grpc-shares-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Shares::open(dir.clone(), String::new());
+        let now = crate::moment::now_unix() as u32;
+        // as the app sent it to /api/share: its positions as a search gave them, its options as it keeps them
+        let json = serde_json::json!({
+            "from": { "title": "Bern, Bahnhof", "lngLat": [7.4402064999999995, 46.9481075] },
+            "to": { "title": "Zürich HB", "lngLat": [8.54021, 47.37806] },
+            "mode": "dep", "at": now + 3_600, "rides": "1.TA.91-8-B-j26-1.1.H|2026-12-07|3|5", "description": "IC 8",
+            "options": { "walkSpeed": 1.3, "maxWalkMin": 20, "transferMarginS": 120, "stairs": "avoid", "modes": ["rail"] }
+        });
+        let (a, new) = shares::keep(&store, serde_json::from_value(json).unwrap(), "a").await.unwrap();
+        assert!(new);
+        let (b, new) = shares::keep(&store, shared(now).try_into().unwrap(), "b").await.unwrap();
+        assert_eq!((b, new), (a, false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

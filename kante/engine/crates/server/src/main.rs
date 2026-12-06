@@ -3,6 +3,7 @@
 //! ```text
 //! kante build [--data DIR] [--walk-bbox S,W,N,E] [--only a,b] [--force] [--without-register]
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
+//! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
 //! ```
 
 mod alternatives;
@@ -10,16 +11,20 @@ mod api;
 mod build;
 mod json;
 mod formation;
+mod grpc;
 mod live;
 mod manifest;
 mod moment;
 mod identify;
 mod liveapi;
 mod motion;
+mod pb;
 mod profiles;
 mod plan;
+mod probe;
 mod shares;
 mod state;
+mod wire;
 
 use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
@@ -69,8 +74,9 @@ fn main() -> Result<()> {
     match cmd {
         "build" => build::run(&args),
         "serve" => serve(&args),
+        "probe" => probe::run(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY");
             Ok(())
         }
     }
@@ -95,7 +101,9 @@ fn serve(args: &Args) -> Result<()> {
         use tower_http::compression::CompressionLayer;
         use tower_http::services::ServeDir;
         let stopping = app.shutdown.clone();
-        let mut router = api::routes(app).merge(shares::routes(shares));
+        // The API (kante/proto) over gRPC and gRPC-Web (browsers), on the same address as the app's files
+        let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
+        let mut router = api::routes(app).merge(shares::routes(shares)).merge(grpc);
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
             // chunk or data of another build of the app) is a 404, so the app can tell it was updated and reload
@@ -109,8 +117,13 @@ fn serve(args: &Args) -> Result<()> {
             router = router.fallback_service(files);
         } else {
             eprintln!("note: {} has no index.html; serving the API only (build the app with `npm run build` in app/)", app_dir.display());
+            // an unknown path is not there (the gRPC routes' own fallback would answer it 400, as a bad gRPC request)
+            router = router.fallback(|| async { axum::http::StatusCode::NOT_FOUND });
         }
-        let router = router.layer(CompressionLayer::new()).layer(tower_http::cors::CorsLayer::permissive());
+        // Any page may ask (the app on GitHub Pages, a copy on this machine); a browser asks once a day whether it may
+        // (a gRPC-Web request is never a "simple" one, so without max_age it would ask before every request).
+        let cors = tower_http::cors::CorsLayer::permissive().max_age(std::time::Duration::from_secs(86_400));
+        let router = router.layer(CompressionLayer::new().compress_when(Compressible)).layer(cors);
         let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await.with_context(|| format!("bind {bind}:{port}"))?;
         eprintln!("listening on http://{bind}:{port}");
         axum::serve(listener, router)
@@ -122,6 +135,21 @@ fn serve(args: &Args) -> Result<()> {
             .await?;
         Ok(())
     })
+}
+
+/// What is compressed (when the client takes it): what tower-http compresses by default, and gRPC-Web answers, but not
+/// the live stream (`x-accel-buffering: no`: compressed, its messages would be held back until enough had come).
+#[derive(Clone, Copy)]
+struct Compressible;
+
+impl tower_http::compression::Predicate for Compressible {
+    fn should_compress<B: axum::body::HttpBody>(&self, res: &axum::http::Response<B>) -> bool {
+        let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("");
+        if header("content-type").starts_with("application/grpc-web") {
+            return header("x-accel-buffering") != "no";
+        }
+        tower_http::compression::predicate::DefaultPredicate::new().should_compress(res)
+    }
 }
 
 /// What the app's server answers for a path that is not a file of the app: index.html for a page address (no file

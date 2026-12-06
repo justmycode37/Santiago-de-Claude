@@ -32,7 +32,7 @@ flate2 = "1"
 parking_lot = "0.13"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
-axum = "0.8"
+axum = { version = "0.8", features = ["http2"] }
 tower-http = { version = "0.7", features = ["fs", "compression-gzip", "compression-br", "cors"] }
 ureq = "3"
 
