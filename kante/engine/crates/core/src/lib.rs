@@ -5,6 +5,7 @@
 //! `kante-link` joins them, and the query-time crates (`kante-raptor`,
 //! `kante-walk`, `kante-search`, the server) *consume* them.
 
+pub mod dsu;
 pub mod geo;
 pub mod hours;
 pub mod io;
@@ -15,7 +16,8 @@ pub mod time;
 pub mod timetable;
 pub mod walk;
 
-pub use geo::{BBox, LatLon};
+pub use dsu::Dsu;
+pub use geo::{BBox, LatLon, LocalFrame};
 pub use hours::{parse_closing_condition, parse_opening_hours, Hours, WalkTime};
 pub use live::{DelayBounds, DelayIndex, DerivedSlot, ExtraCall, ExtraTrip, LiveView, TripLive, NO_LIVE, OBSERVED_ARR, OBSERVED_DEP, SOURCE_GTFS_RT, SOURCE_SIRI_ET};
 pub use timetable::*;

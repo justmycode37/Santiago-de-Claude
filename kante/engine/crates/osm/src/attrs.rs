@@ -25,7 +25,7 @@
 use crate::area::assemble_rings;
 use crate::read::for_each_block;
 use anyhow::Result;
-use kante_core::geo::{BBox, LatLon};
+use kante_core::geo::{in_rings_deg, polyline, BBox, CellGrid, LatLon};
 use kante_core::walk::*;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -193,25 +193,6 @@ struct Area {
     hours: u32,
     rings: Vec<Vec<LatLon>>,
     bbox: (i32, i32, i32, i32),
-}
-
-fn inside(p: LatLon, rings: &[Vec<LatLon>]) -> bool {
-    let mut c = false;
-    for ring in rings {
-        let n = ring.len();
-        if n < 3 {
-            continue;
-        }
-        let mut j = n - 1;
-        for i in 0..n {
-            let (a, b) = (ring[i], ring[j]);
-            if (a.lat > p.lat) != (b.lat > p.lat) && (p.lon as f64) < (b.lon as f64 - a.lon as f64) * (p.lat as f64 - a.lat as f64) / (b.lat as f64 - a.lat as f64) + a.lon as f64 {
-                c = !c;
-            }
-            j = i;
-        }
-    }
-    c
 }
 
 /// The attributes of graph `g`'s edges and nodes from the PBF file it was built from.
@@ -398,14 +379,9 @@ pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(W
     }
     st.areas = areas.len();
     // a grid of 0.01° cells: the areas whose box meets each
-    const CELL: i32 = 100_000;
-    let mut grid: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
+    let mut grid = CellGrid::new(100_000.0); // in 1e-7°: x longitude, y latitude
     for (i, a) in areas.iter().enumerate() {
-        for cy in a.bbox.0.div_euclid(CELL)..=a.bbox.2.div_euclid(CELL) {
-            for cx in a.bbox.1.div_euclid(CELL)..=a.bbox.3.div_euclid(CELL) {
-                grid.entry((cy, cx)).or_default().push(i as u32);
-            }
-        }
+        grid.insert_box(a.bbox.1 as f64, a.bbox.0 as f64, a.bbox.3 as f64, a.bbox.2 as f64, i as u32);
     }
 
     // ---- per edge
@@ -413,27 +389,16 @@ pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(W
     // area's outline) that matter to it
     let areas_of = |e: &WalkEdge| -> Vec<u32> {
         let geom = &g.geom[e.geom_off as usize..e.geom_off as usize + e.geom_len as usize];
-        let total: f32 = geom.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
-        let along = |f: f32| -> LatLon {
-            let mut left = f * total;
-            for w in geom.windows(2) {
-                let d = w[0].dist_m(&w[1]);
-                if d > 0.0 && left <= d {
-                    return w[0].lerp(&w[1], left / d);
-                }
-                left -= d;
-            }
-            geom[geom.len() - 1]
-        };
+        let cum = polyline::cum_m(geom);
+        let along = |f: f32| polyline::point_at(geom, &cum, f * cum[cum.len() - 1]);
         let pts = [along(0.25), along(0.5), along(0.75)];
         let mid = pts[1];
-        let Some(cands) = grid.get(&(mid.lat.div_euclid(CELL), mid.lon.div_euclid(CELL))) else { return Vec::new() };
-        cands
+        grid.cell(grid.cell_of(mid.lon as f64, mid.lat as f64))
             .iter()
             .copied()
             .filter(|&i| {
                 let a = &areas[i as usize];
-                closes(a.kind, e) && pts.iter().all(|p| p.lat >= a.bbox.0 && p.lat <= a.bbox.2 && p.lon >= a.bbox.1 && p.lon <= a.bbox.3 && inside(*p, &a.rings))
+                closes(a.kind, e) && pts.iter().all(|p| p.lat >= a.bbox.0 && p.lat <= a.bbox.2 && p.lon >= a.bbox.1 && p.lon <= a.bbox.3 && in_rings_deg(*p, &a.rings))
             })
             .collect()
     };

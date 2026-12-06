@@ -4,7 +4,8 @@
 use crate::json;
 use crate::manifest::{self, Check, Manifest};
 use anyhow::{Context, Result};
-use kante_core::geo::{BBox, LatLon};
+use kante_core::geo::grid::FrozenGrid;
+use kante_core::geo::{BBox, CellGrid, LatLon};
 use kante_core::time::Secs;
 use kante_core::*;
 use kante_raptor::Router;
@@ -17,45 +18,25 @@ use std::sync::Arc;
 use std::time::Instant;
 
 /// Uniform grid over points for radius and bbox lookups.
-pub struct PointGrid {
-    cell_m: f32,
-    /// (cell key, point index), sorted by key.
-    cells: Vec<(u64, u32)>,
-}
+pub struct PointGrid(FrozenGrid<u32>);
 
 impl PointGrid {
     pub fn new(points: impl Iterator<Item = (u32, LatLon)>, cell_m: f32) -> Self {
-        let mut cells: Vec<(u64, u32)> = points.filter(|(_, p)| !p.is_none()).map(|(i, p)| (Self::key_of(&p, cell_m), i)).collect();
-        cells.sort_unstable();
-        PointGrid { cell_m, cells }
-    }
-    fn cell(p: &LatLon, cell_m: f32) -> (i32, i32) {
-        let (x, y) = p.xy();
-        ((x / cell_m).floor() as i32, (y / cell_m).floor() as i32)
-    }
-    fn key(cx: i32, cy: i32) -> u64 {
-        (((cx as i64 + (1 << 30)) as u64) << 32) | ((cy as i64 + (1 << 30)) as u64)
-    }
-    fn key_of(p: &LatLon, cell_m: f32) -> u64 {
-        let (cx, cy) = Self::cell(p, cell_m);
-        Self::key(cx, cy)
+        let mut g = CellGrid::new(cell_m as f64);
+        for (i, p) in points.filter(|(_, p)| !p.is_none()) {
+            let (x, y) = p.xy();
+            g.insert(x as f64, y as f64, i);
+        }
+        PointGrid(g.freeze())
     }
     /// Calls `f` for every point index in cells touching `bbox` (a superset of the points inside).
-    pub fn for_bbox(&self, bbox: &BBox, mut f: impl FnMut(u32)) {
-        let (x0, y0) = Self::cell(&bbox.min, self.cell_m);
-        let (x1, y1) = Self::cell(&bbox.max, self.cell_m);
-        if (x1 - x0) as i64 * (y1 - y0) as i64 > 250_000 {
+    pub fn for_bbox(&self, bbox: &BBox, f: impl FnMut(u32)) {
+        let ((x0, y0), (x1, y1)) = (bbox.min.xy(), bbox.max.xy());
+        let (a, b) = (self.0.cell_of(x0 as f64, y0 as f64), self.0.cell_of(x1 as f64, y1 as f64));
+        if (b.0 - a.0) as i64 * (b.1 - a.1) as i64 > 250_000 {
             return; // absurdly large request
         }
-        for cx in x0..=x1 {
-            let lo = self.cells.partition_point(|c| c.0 < Self::key(cx, y0));
-            for c in &self.cells[lo..] {
-                if c.0 > Self::key(cx, y1) {
-                    break;
-                }
-                f(c.1);
-            }
-        }
+        self.0.for_box(x0 as f64, y0 as f64, x1 as f64, y1 as f64, f)
     }
     pub fn around(&self, p: LatLon, radius_m: f32, f: impl FnMut(u32)) {
         self.for_bbox(&BBox::around(p, radius_m), f)

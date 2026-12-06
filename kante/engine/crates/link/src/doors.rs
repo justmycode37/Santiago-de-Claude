@@ -24,14 +24,15 @@
 //!   one on a `wheelchair=no` path) has others.
 
 use crate::register::Address;
-use kante_core::geo::LatLon;
+use kante_core::geo::grid::FrozenGrid;
+use kante_core::geo::{planar, CellGrid, LatLon};
 use kante_core::walk::*;
 use kante_osm::buildings::BuildingsRaw;
 use kante_walk::{SnapOptions, WalkRouter};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-const CELL: f32 = 50.0;
+const CELL: f64 = 50.0;
 const ATTACH_MAX_M: f32 = 80.0;
 const MAX_ATTACH: usize = 3;
 /// How much more a metre through a building, or onto a main road's carriageway, counts in route choice.
@@ -87,7 +88,7 @@ pub fn crosses_carriageway(router: &WalkRouter, p: LatLon, q: LatLon, target: u3
             continue;
         }
         let pts = g.edge_geom(e);
-        let crossed = pts.windows(2).any(|w| hit(pp, qq, w[0].xy(), w[1].xy()).is_some_and(|t| t * len > 0.5 && t * len < len - 0.5));
+        let crossed = pts.windows(2).any(|w| planar::hit(pp, qq, w[0].xy(), w[1].xy()).is_some_and(|t| t * len > 0.5 && t * len < len - 0.5));
         if crossed {
             let busy = ed.kind == EdgeKind::RoadBusy || attrs.is_some_and(|a| a.road(e) >= RC_TERTIARY || a.edge(e) & EA_SIDEWALK_SEPARATE != 0);
             found = Some(found.unwrap_or(false) || busy);
@@ -145,102 +146,32 @@ fn faces(router: &WalkRouter, plan: &Plan, pos: LatLon, addr: &str, scratch: &mu
     DOOR_FACES_UNKNOWN
 }
 
-#[inline]
-fn key(cx: i64, cy: i64) -> u64 {
-    (((cx + (1 << 30)) as u64) << 32) | (cy + (1 << 30)) as u64
-}
-
 /// Items with a planar box, by 50 m cell of the national frame.
-#[derive(Default)]
-struct BoxGrid {
-    map: FxHashMap<u64, Vec<u32>>,
+struct BoxGrid(CellGrid<u32>);
+
+impl Default for BoxGrid {
+    fn default() -> Self {
+        BoxGrid(CellGrid::new(CELL))
+    }
 }
 
 impl BoxGrid {
     fn insert(&mut self, i: u32, x0: f32, y0: f32, x1: f32, y1: f32) {
-        let (a, b) = ((x0 / CELL).floor() as i64, (x1 / CELL).floor() as i64);
-        let (c, d) = ((y0 / CELL).floor() as i64, (y1 / CELL).floor() as i64);
-        if (b - a + 1) * (d - c + 1) > 2500 {
+        let (x0, y0, x1, y1) = (x0 as f64, y0 as f64, x1 as f64, y1 as f64);
+        if self.0.box_cell_count(x0, y0, x1, y1) > 2500 {
             return; // a polygon kilometres across: not a building
         }
-        for cx in a..=b {
-            for cy in c..=d {
-                self.map.entry(key(cx, cy)).or_default().push(i);
-            }
-        }
+        self.0.insert_box(x0, y0, x1, y1, i);
     }
     fn around(&self, x: f32, y: f32, r: f32, out: &mut Vec<u32>) {
         out.clear();
-        let (a, b) = (((x - r) / CELL).floor() as i64, ((x + r) / CELL).floor() as i64);
-        let (c, d) = (((y - r) / CELL).floor() as i64, ((y + r) / CELL).floor() as i64);
-        for cx in a..=b {
-            for cy in c..=d {
-                if let Some(v) = self.map.get(&key(cx, cy)) {
-                    out.extend_from_slice(v);
-                }
-            }
-        }
+        self.0.around(x as f64, y as f64, r as f64, |i| out.push(i));
         out.sort_unstable();
         out.dedup();
     }
 }
 
 pub(crate) type P = (f32, f32);
-
-/// Even-odd over all rings: outline and courtyards.
-pub(crate) fn inside(p: P, rings: &[Vec<P>]) -> bool {
-    let mut c = false;
-    for ring in rings {
-        let n = ring.len();
-        let mut j = n - 1;
-        for i in 0..n {
-            let ((x1, y1), (x2, y2)) = (ring[i], ring[j]);
-            if (y1 > p.1) != (y2 > p.1) && p.0 < (x2 - x1) * (p.1 - y1) / (y2 - y1) + x1 {
-                c = !c;
-            }
-            j = i;
-        }
-    }
-    c
-}
-
-/// Where p–q meets u–v, as the fraction along p–q; both ends of both segments count (a crossing at a vertex is a
-/// crossing). None when they are parallel or apart.
-pub(crate) fn hit(p: P, q: P, u: P, v: P) -> Option<f32> {
-    let (rx, ry) = (q.0 - p.0, q.1 - p.1);
-    let (dx, dy) = (v.0 - u.0, v.1 - u.1);
-    let den = rx * dy - ry * dx;
-    if den.abs() < 1e-9 {
-        return None;
-    }
-    let (wx, wy) = (u.0 - p.0, u.1 - p.1);
-    let t = (wx * dy - wy * dx) / den;
-    let s = (wx * ry - wy * rx) / den;
-    const E: f32 = 1e-5;
-    ((-E..=1.0 + E).contains(&t) && (-E..=1.0 + E).contains(&s)).then_some(t)
-}
-
-/// Nearest point of segment a–b to p: (distance, point, t).
-fn project(p: P, a: P, b: P) -> (f32, P, f32) {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let l2 = dx * dx + dy * dy;
-    let t = if l2 > 1e-9 { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    let q = (a.0 + dx * t, a.1 + dy * t);
-    (((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt(), q, t)
-}
-
-/// (for the comparison tool)
-pub fn inside_pub(p: P, rings: &[Vec<P>]) -> bool {
-    inside(p, rings)
-}
-/// (for the comparison tool)
-pub fn outline_dist_pub(p: P, rings: &[Vec<P>]) -> f32 {
-    outline_dist(p, rings)
-}
-
-pub(crate) fn outline_dist(p: P, rings: &[Vec<P>]) -> f32 {
-    rings.iter().flat_map(|r| (0..r.len()).map(move |i| project(p, r[i], r[(i + 1) % r.len()]).0)).fold(f32::INFINITY, f32::min)
-}
 
 /// Does the straight line p → q run through the inside of one of these buildings (rings: outline, courtyards)?
 /// The line is cut where it meets each outline; a piece inside the building that somewhere (at points every 25 cm)
@@ -254,19 +185,19 @@ pub fn through_building<'a>(p: P, q: P, arcade_m: f32, buildings: impl Iterator<
     if len < 0.4 {
         return false;
     }
-    let on = |x: P, rings: &[Vec<P>]| outline_dist(x, rings) < 0.3;
+    let on = |x: P, rings: &[Vec<P>]| planar::rings_dist(x, rings) < 0.3;
     let limit = (1.0 - arcade_m / len).max(0.0);
     for rings in buildings {
         let mut ts: Vec<f32> = vec![0.0, 1.0];
         for r in rings {
             for i in 0..r.len() {
-                if let Some(t) = hit(p, q, r[i], r[(i + 1) % r.len()]) {
+                if let Some(t) = planar::hit(p, q, r[i], r[(i + 1) % r.len()]) {
                     ts.push(t.clamp(0.0, 1.0));
                 }
             }
         }
         ts.sort_by(f32::total_cmp);
-        let (pin, qin, pon, qon) = (inside(p, rings), inside(q, rings), on(p, rings), on(q, rings));
+        let (pin, qin, pon, qon) = (planar::in_rings(p, rings), planar::in_rings(q, rings), on(p, rings), on(q, rings));
         // the pieces between the outline's crossings: (inside the building, clearly outside it), judged at points
         // every 25 cm along each (its deepest point counts: a line that skims along a wall a little inside it, or
         // leaves the building from a point inside, is inside), leaving out the half metre next to an end on the
@@ -279,10 +210,10 @@ pub fn through_building<'a>(p: P, q: P, arcade_m: f32, buildings: impl Iterator<
             }
             let m = (a + b) / 2.0;
             let mid = (p.0 + (q.0 - p.0) * m, p.1 + (q.1 - p.1) * m);
-            let inn = inside(mid, rings);
+            let inn = planar::in_rings(mid, rings);
             // the middle more than 20 cm from the outline (and not next to a door): that decides it
             let near_door = (pon && m * len < 0.5) || (qon && (1.0 - m) * len < 0.5);
-            if !near_door && outline_dist(mid, rings) > 0.2 {
+            if !near_door && planar::rings_dist(mid, rings) > 0.2 {
                 pieces.push((inn, !inn));
                 continue;
             }
@@ -301,10 +232,10 @@ pub fn through_building<'a>(p: P, q: P, arcade_m: f32, buildings: impl Iterator<
             let mut deep = 0f32;
             for t in ts {
                 let x = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
-                if inside(x, rings) != inn {
+                if planar::in_rings(x, rings) != inn {
                     continue;
                 }
-                let d = outline_dist(x, rings);
+                let d = planar::rings_dist(x, rings);
                 // next to an end on the outline (a door a few centimetres off it), only as deep as that end may be
                 if d <= 0.25 && ((pon && t * len < 0.5) || (qon && (1.0 - t) * len < 0.5)) {
                     continue;
@@ -359,7 +290,7 @@ impl Plan {
     }
     fn in_any_but(&self, p: P, own: u32, scratch: &mut Vec<u32>) -> bool {
         self.grid.around(p.0, p.1, 0.0, scratch);
-        scratch.iter().any(|&b| b != own && inside(p, &self.rings[b as usize]))
+        scratch.iter().any(|&b| b != own && planar::in_rings(p, &self.rings[b as usize]))
     }
     fn through(&self, p: P, q: P, arcade_m: f32, scratch: &mut Vec<u32>) -> bool {
         let (mx, my) = ((p.0 + q.0) / 2.0, (p.1 + q.1) / 2.0);
@@ -397,7 +328,7 @@ impl Rails {
         self.grid.around(mx, my, half + 1.0, scratch);
         scratch.iter().any(|&s| {
             let (u, v) = self.segs[s as usize];
-            hit(p, q, u, v).is_some()
+            planar::hit(p, q, u, v).is_some()
         })
     }
 }
@@ -415,7 +346,7 @@ fn facade_points(plan: &Plan, b: u32, q: P, scratch: &mut Vec<u32>) -> Vec<P> {
         if l < 0.5 {
             continue;
         }
-        let (d, _, t) = project(q, a, c);
+        let (t, _, d) = planar::project(q, a, c);
         // put, and judged, a little in from a corner (where both sides of the wall may be outside the building, and
         // a line out of the door may cut the corner back through it)
         let m = (0.5f32).min(l / 2.0) / l;
@@ -429,7 +360,7 @@ fn facade_points(plan: &Plan, b: u32, q: P, scratch: &mut Vec<u32>) -> Vec<P> {
         if d > 12.0 || out.len() == 4 {
             break;
         }
-        let sides: Vec<P> = [(probe.0 + nx, probe.1 + ny), (probe.0 - nx, probe.1 - ny)].into_iter().filter(|o| !inside(*o, rings)).collect();
+        let sides: Vec<P> = [(probe.0 + nx, probe.1 + ny), (probe.0 - nx, probe.1 - ny)].into_iter().filter(|o| !planar::in_rings(*o, rings)).collect();
         if sides.len() == 1 && !plan.in_any_but(sides[0], b, scratch) && out.iter().all(|o| ((o.0 - at.0).powi(2) + (o.1 - at.1).powi(2)).sqrt() >= 3.0) {
             out.push(at);
         }
@@ -534,7 +465,7 @@ pub fn build(raw: &BuildingsRaw, register: &[Address], router: &WalkRouter, extr
             let mut owner: Option<(u8, f32, u32)> = None;
             for &b in scratch.iter() {
                 let r = &plan.rings[b as usize];
-                let c = if inside(q, r) { (0u8, 0.0, b) } else { (1u8, outline_dist(q, r), b) };
+                let c = if planar::in_rings(q, r) { (0u8, 0.0, b) } else { (1u8, planar::rings_dist(q, r), b) };
                 if owner.is_none_or(|o| (c.0, c.1) < (o.0, o.1)) {
                     owner = Some(c);
                 }
@@ -615,56 +546,22 @@ pub fn build(raw: &BuildingsRaw, register: &[Address], router: &WalkRouter, extr
 
 // ---------------------------------------------------------------- the index
 
-/// [`BoxGrid`] frozen into sorted arrays: cell keys, and the items of cell `i` at `items[off[i] .. off[i + 1]]`.
-struct FrozenGrid {
-    keys: Vec<u64>,
-    off: Vec<u32>,
-    items: Vec<u32>,
-}
-
-impl FrozenGrid {
-    fn new(g: BoxGrid) -> Self {
-        let mut cells: Vec<(u64, Vec<u32>)> = g.map.into_iter().collect();
-        cells.sort_unstable_by_key(|c| c.0);
-        let mut out = FrozenGrid { keys: Vec::with_capacity(cells.len()), off: Vec::with_capacity(cells.len() + 1), items: Vec::new() };
-        out.off.push(0);
-        for (k, v) in cells {
-            out.keys.push(k);
-            out.items.extend_from_slice(&v);
-            out.off.push(out.items.len() as u32);
-        }
-        out
-    }
-    fn cell(&self, cx: i64, cy: i64) -> &[u32] {
-        match self.keys.binary_search(&key(cx, cy)) {
-            Ok(i) => &self.items[self.off[i] as usize..self.off[i + 1] as usize],
-            Err(_) => &[],
-        }
-    }
-    /// The items of every cell the box (x0, y0)–(x1, y1) touches.
-    fn in_box(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<u32> {
-        let mut out = Vec::new();
-        for cx in (x0 / CELL).floor() as i64..=(x1 / CELL).floor() as i64 {
-            for cy in (y0 / CELL).floor() as i64..=(y1 / CELL).floor() as i64 {
-                out.extend_from_slice(self.cell(cx, cy));
-            }
-        }
-        out.sort_unstable();
-        out.dedup();
-        out
-    }
-    fn heap_bytes(&self) -> usize {
-        self.keys.len() * 8 + self.off.len() * 4 + self.items.len() * 4
-    }
+/// The items of every cell of `g` the box (x0, y0)–(x1, y1) touches, each once, in order.
+fn in_box(g: &FrozenGrid<u32>, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<u32> {
+    let mut out = Vec::new();
+    g.for_box(x0 as f64, y0 as f64, x1 as f64, y1 as f64, |i| out.push(i));
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// All buildings and their doors by place, for queries.
 pub struct DoorIndex {
     pub doors: Doors,
-    grid: FrozenGrid,
+    grid: FrozenGrid<u32>,
     /// The tracks on the ground, as planar segments, and a grid of them.
     rails: Vec<(P, P)>,
-    rail_grid: FrozenGrid,
+    rail_grid: FrozenGrid<u32>,
     /// Doors placed from the address register.
     pub register_doors: usize,
 }
@@ -689,17 +586,16 @@ impl DoorIndex {
         for (i, (a, b)) in rails.iter().enumerate() {
             rg.insert(i as u32, a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1));
         }
-        DoorIndex { doors, grid: FrozenGrid::new(grid), rails, rail_grid: FrozenGrid::new(rg), register_doors }
+        DoorIndex { doors, grid: grid.0.freeze(), rails, rail_grid: rg.0.freeze(), register_doors }
     }
     /// Does the straight line a → b touch or cross a railway track on the ground, however short it is?
     pub fn crosses_track(&self, a: LatLon, b: LatLon) -> bool {
         let (p, q) = (a.xy(), b.xy());
-        self.rail_grid
-            .in_box(p.0.min(q.0) - 1.0, p.1.min(q.1) - 1.0, p.0.max(q.0) + 1.0, p.1.max(q.1) + 1.0)
+        in_box(&self.rail_grid, p.0.min(q.0) - 1.0, p.1.min(q.1) - 1.0, p.0.max(q.0) + 1.0, p.1.max(q.1) + 1.0)
             .into_iter()
             .any(|s| {
                 let (u, v) = self.rails[s as usize];
-                hit(p, q, u, v).is_some()
+                planar::hit(p, q, u, v).is_some()
             })
     }
     /// Was this index made for this graph?
@@ -715,14 +611,14 @@ impl DoorIndex {
     /// The buildings `p` is inside (not in a courtyard of).
     pub fn buildings_at(&self, p: LatLon) -> Vec<u32> {
         let q = p.xy();
-        let mut cand = self.grid.in_box(q.0, q.1, q.0, q.1);
-        cand.retain(|&b| inside(q, &self.rings_xy(b)));
+        let mut cand = in_box(&self.grid, q.0, q.1, q.0, q.1);
+        cand.retain(|&b| planar::in_rings(q, &self.rings_xy(b)));
         cand
     }
     /// The buildings whose box is near the straight line a → b.
     pub fn buildings_near(&self, a: LatLon, b: LatLon) -> Vec<u32> {
         let (p, q) = (a.xy(), b.xy());
-        self.grid.in_box(p.0.min(q.0) - 1.0, p.1.min(q.1) - 1.0, p.0.max(q.0) + 1.0, p.1.max(q.1) + 1.0)
+        in_box(&self.grid, p.0.min(q.0) - 1.0, p.1.min(q.1) - 1.0, p.0.max(q.0) + 1.0, p.1.max(q.1) + 1.0)
     }
     /// Does the straight line a → b run through a building ([`through_building`])?
     pub fn through(&self, a: LatLon, b: LatLon, arcade_m: f32) -> bool {
@@ -738,13 +634,13 @@ impl DoorIndex {
         let steps = (len / 0.05).ceil() as usize;
         (0..=steps).map(|k| (k as f32 * 0.05).min(len) / len).any(|t| {
             let x = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
-            !inside(x, &rings) && outline_dist(x, &rings) > 0.3
+            !planar::in_rings(x, &rings) && planar::rings_dist(x, &rings) > 0.3
         })
     }
     /// [`DoorIndex::through`], leaving building `skip` out.
     pub fn through_except(&self, a: LatLon, b: LatLon, arcade_m: f32, skip: u32) -> bool {
         let (p, q) = (a.xy(), b.xy());
-        let mut near = self.grid.in_box(p.0.min(q.0) - 1.0, p.1.min(q.1) - 1.0, p.0.max(q.0) + 1.0, p.1.max(q.1) + 1.0);
+        let mut near = in_box(&self.grid, p.0.min(q.0) - 1.0, p.1.min(q.1) - 1.0, p.0.max(q.0) + 1.0, p.1.max(q.1) + 1.0);
         near.retain(|&x| x != skip);
         let rings: Vec<Vec<Vec<P>>> = near.iter().map(|&b| self.rings_xy(b)).collect();
         through_building(p, q, arcade_m, rings.iter().map(|r| r.as_slice()))
@@ -814,8 +710,8 @@ mod tests {
         let court = vec![house[0].clone(), vec![(5.0, 4.0), (15.0, 4.0), (15.0, 12.0), (5.0, 12.0)]];
         assert!(!through_building((10.0, 8.0), (14.0, 8.0), 0.0, std::iter::once(court.as_slice())));
         // a line through a rail's vertex crosses it, whether the rail has a node there or not
-        assert!(hit((0.0, -5.0), (0.0, 5.0), (-10.0, 0.0), (0.0, 0.0)).is_some());
-        assert!(hit((0.0, -5.0), (0.0, 5.0), (0.0, 0.0), (10.0, 0.0)).is_some());
+        assert!(planar::hit((0.0, -5.0), (0.0, 5.0), (-10.0, 0.0), (0.0, 0.0)).is_some());
+        assert!(planar::hit((0.0, -5.0), (0.0, 5.0), (0.0, 0.0), (10.0, 0.0)).is_some());
     }
 
     use crate::register::Address;

@@ -14,7 +14,7 @@
 use crate::area::assemble_rings;
 use crate::read::for_each_block;
 use anyhow::Result;
-use kante_core::geo::{BBox, LatLon};
+use kante_core::geo::{in_ring_deg, BBox, LatLon};
 use kante_core::walk::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::Path;
@@ -98,20 +98,6 @@ pub struct Piece {
 /// An entrance node: (node id, position, kind, wheelchair, address).
 pub type EntranceNode = (i64, LatLon, DoorKind, u8, String);
 
-fn inside(p: LatLon, ring: &[LatLon]) -> bool {
-    let mut c = false;
-    let n = ring.len();
-    let mut j = n - 1;
-    for i in 0..n {
-        let (a, b) = (ring[i], ring[j]);
-        if (a.lat > p.lat) != (b.lat > p.lat) && (p.lon as f64) < (b.lon as f64 - a.lon as f64) * (p.lat as f64 - a.lat as f64) / (b.lat as f64 - a.lat as f64) + a.lon as f64 {
-            c = !c;
-        }
-        j = i;
-    }
-    c
-}
-
 /// Buildings from their ways (node ids resolved by `pos`, `LatLon::NONE` if missing) and the entrance nodes.
 pub fn assemble(mut pieces: Vec<Piece>, pos: impl Fn(i64) -> LatLon, entrances: Vec<EntranceNode>, bbox: Option<&BBox>) -> BuildingsRaw {
     pieces.sort_by_key(|p| (p.rel, p.way, p.inner));
@@ -162,7 +148,7 @@ pub fn assemble(mut pieces: Vec<Piece>, pos: impl Fn(i64) -> LatLon, entrances: 
             let mut inners = rings(true);
             for o in outers {
                 let ring: Vec<LatLon> = o.iter().map(|&i| pos(i)).collect();
-                let (mine, rest): (Vec<Vec<i64>>, Vec<Vec<i64>>) = inners.into_iter().partition(|h| inside(pos(h[0]), &ring));
+                let (mine, rest): (Vec<Vec<i64>>, Vec<Vec<i64>>) = inners.into_iter().partition(|h| in_ring_deg(pos(h[0]), &ring));
                 inners = rest;
                 add(&mut out, o, mine);
             }

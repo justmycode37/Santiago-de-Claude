@@ -1,12 +1,12 @@
 use crate::dem::{wgs84_to_lv95, Terrain};
 use crate::*;
-use kante_core::geo::M_PER_DEG_LAT;
+use kante_core::geo::LocalFrame;
 
 const LAT0: f64 = 46.948;
 const LON0: f64 = 7.44;
 
 fn pt(x: f32, y: f32) -> LatLon {
-    LatLon::from_deg(LAT0 + y as f64 / M_PER_DEG_LAT, LON0 + x as f64 / (M_PER_DEG_LAT * LAT0.to_radians().cos()))
+    LocalFrame::at_deg(LAT0, LON0).ll((x as f64, y as f64))
 }
 
 /// Heights from a function of metres east / north of the test origin.

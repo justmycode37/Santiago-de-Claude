@@ -5,7 +5,6 @@
 
 use crate::net::{Arc, CostTable, Net, NO_NODE};
 use crate::WalkCost;
-use kante_core::geo::M_PER_DEG_LAT;
 use kante_core::*;
 use std::cell::RefCell;
 
@@ -551,9 +550,7 @@ pub const TURN_BACK_FULL_DEG: f32 = 145.0;
 /// The walker's frame: a point's metres ahead along the heading and squared metres from the walker.
 #[derive(Clone, Copy)]
 struct TurnFrame {
-    at: (i32, i32),
-    kx: f32,
-    ky: f32,
+    frame: LocalFrame,
     ux: f32,
     uy: f32,
 }
@@ -564,14 +561,12 @@ impl TurnFrame {
             return None;
         }
         let r = h.deg.to_radians();
-        let kx = (1e-7 * M_PER_DEG_LAT * (h.at.lat as f64 * 1e-7).to_radians().cos()) as f32;
-        let ky = (1e-7 * M_PER_DEG_LAT) as f32;
-        Some(TurnFrame { at: (h.at.lat, h.at.lon), kx, ky, ux: r.sin(), uy: r.cos() })
+        Some(TurnFrame { frame: LocalFrame::new(h.at), ux: r.sin(), uy: r.cos() })
     }
     /// (metres ahead, squared metres away) of a point.
     #[inline]
     fn place(&self, lat: i32, lon: i32) -> (f32, f32) {
-        let (dx, dy) = ((lon - self.at.1) as f32 * self.kx, (lat - self.at.0) as f32 * self.ky);
+        let (dx, dy) = self.frame.xy32(LatLon { lat, lon });
         (dx * self.ux + dy * self.uy, dx * dx + dy * dy)
     }
     /// Within the walker's surroundings.
@@ -651,8 +646,8 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
         // The nearest target, offsets left out.
         let plain = (1.0 / speed).min(1.0 / ESCALATOR_MPS) * 0.995;
         let rate = if walked || !crate::net::rules::is_on(crate::net::rules::FAVOURED) { plain } else { plain * crate::net::rules::favoured_mult() };
-        let kx = (1e-7 * M_PER_DEG_LAT * (g.nodes[g.edges[tos[0].1 .0.edge as usize].a as usize].lat as f64 * 1e-7).to_radians().cos()) as f32;
-        let ky = (1e-7 * M_PER_DEG_LAT) as f32;
+        let m = LocalFrame::new(g.nodes[g.edges[tos[0].1 .0.edge as usize].a as usize]);
+        let (kx, ky) = (m.kx as f32, m.ky as f32);
         // The bound must aim at the real end points, whatever `pos` says.
         let tpos: Vec<(i32, i32)> = tos
             .iter()

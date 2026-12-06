@@ -137,10 +137,8 @@ pub fn apply(geometry: &mut [LatLon], pieces: &[KerbPiece], shift: u32, path_end
     if n < 3 || pieces.is_empty() || rules::on() & rules::KERB == 0 {
         return false;
     }
-    let o = geometry[0];
-    let kx = 1e-7 * kante_core::geo::M_PER_DEG_LAT * (o.lat as f64 * 1e-7).to_radians().cos();
-    let ky = 1e-7 * kante_core::geo::M_PER_DEG_LAT;
-    let xy: Vec<Xy> = geometry.iter().map(|p| ((p.lon - o.lon) as f64 * kx, (p.lat - o.lat) as f64 * ky)).collect();
+    let frame = LocalFrame::new(geometry[0]);
+    let xy: Vec<Xy> = geometry.iter().map(|&p| frame.xy(p)).collect();
     // the ends of a stretch that stays on the road's line stay with it
     let fixed_ends: Vec<usize> = pieces.iter().filter(|p| p.fixed).flat_map(|p| [(p.v0 + shift) as usize, (p.v1 + shift) as usize]).collect();
     let fixed_at = |v: usize| v == 0 || v + 1 == n || pinned.contains(&(v as u32)) || fixed_ends.contains(&v);
@@ -350,7 +348,7 @@ pub fn apply(geometry: &mut [LatLon], pieces: &[KerbPiece], shift: u32, path_end
         moved.extend((first..=last).filter(|&k| at[k - first] != xy[k]).map(|k| (k, at[k - first])));
     }
     for &(k, p) in &moved {
-        geometry[k] = LatLon { lat: o.lat + (p.1 / ky).round() as i32, lon: o.lon + (p.0 / kx).round() as i32 };
+        geometry[k] = frame.ll(p);
     }
     !moved.is_empty()
 }
@@ -362,10 +360,10 @@ mod tests {
     const LAT0: f64 = 47.2;
     const LON0: f64 = 8.72;
     fn pt(x: f64, y: f64) -> LatLon {
-        LatLon::from_deg(LAT0 + y / geo::M_PER_DEG_LAT, LON0 + x / (geo::M_PER_DEG_LAT * LAT0.to_radians().cos()))
+        LocalFrame::at_deg(LAT0, LON0).ll((x, y))
     }
     fn xy(p: LatLon) -> (f64, f64) {
-        ((p.lon_deg() - LON0) * geo::M_PER_DEG_LAT * LAT0.to_radians().cos(), (p.lat_deg() - LAT0) * geo::M_PER_DEG_LAT)
+        LocalFrame::at_deg(LAT0, LON0).xy(p)
     }
     fn road(v0: u32, v1: u32, len_m: f32) -> KerbPiece {
         KerbPiece { v0, v1, left_m: 2.5, right_m: 2.5, pref: 0, fixed: false, cross_end: false, len_m }

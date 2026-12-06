@@ -14,7 +14,7 @@
 //! to 5 m off a walkable way), and stations' coordinates. Walks: from a point to an address 100 m – 2.5 km away.
 //! Trips: between addresses 3 – 60 km apart.
 use anyhow::{bail, Context, Result};
-use kante_core::geo::LatLon;
+use kante_core::geo::{planar, LatLon};
 use kante_core::*;
 use kante_link::doors::DoorIndex;
 use rustc_hash::FxHashMap;
@@ -191,9 +191,9 @@ fn through_sampled(ix: &DoorIndex, p: LatLon, q: LatLon, trim_m: f32) -> bool {
         let r = ix.rings_of(bld);
         let (mut inn, mut out) = (false, false);
         for &x in &pts {
-            let d = kante_link::doors::outline_dist_pub(x, &r);
+            let d = planar::rings_dist(x, &r);
             if d > 0.3 {
-                if kante_link::doors::inside_pub(x, &r) {
+                if planar::in_rings(x, &r) {
                     inn = true;
                 } else {
                     out = true;
@@ -274,19 +274,19 @@ fn segment(data: &Path, c: [f64; 4]) -> Result<()> {
             "  building {b}: {} rings, {} points; p inside {} ({:.2} m from outline), q inside {} ({:.2} m), alone sampled {} engine {}",
             r.len(),
             r[0].len(),
-            kante_link::doors::inside_pub(x, &r),
-            kante_link::doors::outline_dist_pub(x, &r),
-            kante_link::doors::inside_pub(y, &r),
-            kante_link::doors::outline_dist_pub(y, &r),
+            planar::in_rings(x, &r),
+            planar::rings_dist(x, &r),
+            planar::in_rings(y, &r),
+            planar::rings_dist(y, &r),
             {
                 let n = 40;
                 let (mut i, mut o) = (false, false);
                 for k in 0..=n {
                     let t = k as f32 / n as f32;
                     let z = (x.0 + (y.0 - x.0) * t, x.1 + (y.1 - x.1) * t);
-                    let d = kante_link::doors::outline_dist_pub(z, &r);
+                    let d = planar::rings_dist(z, &r);
                     if d > 0.2 {
-                        if kante_link::doors::inside_pub(z, &r) { i = true } else { o = true }
+                        if planar::in_rings(z, &r) { i = true } else { o = true }
                     }
                 }
                 i && o
@@ -297,7 +297,7 @@ fn segment(data: &Path, c: [f64; 4]) -> Result<()> {
         for k in 0..=20 {
             let t = k as f32 / 20.0;
             let z = (x.0 + (y.0 - x.0) * t, x.1 + (y.1 - x.1) * t);
-            print!(" {:.1}:{}{:.2}", t * len, if kante_link::doors::inside_pub(z, &r) { "in" } else { "out" }, kante_link::doors::outline_dist_pub(z, &r));
+            print!(" {:.1}:{}{:.2}", t * len, if planar::in_rings(z, &r) { "in" } else { "out" }, planar::rings_dist(z, &r));
         }
         println!();
         println!("    ring {:?}", r[0]);
@@ -1030,14 +1030,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
         near.sort_unstable();
         near.dedup();
         let idx: FxHashMap<u32, usize> = near.iter().enumerate().map(|(i, &n)| (n, i)).collect();
-        let mut comp: Vec<usize> = (0..near.len()).collect();
-        fn root(c: &mut [usize], mut x: usize) -> usize {
-            while c[x] != x {
-                c[x] = c[c[x]];
-                x = c[x];
-            }
-            x
-        }
+        let mut comp = kante_core::Dsu::new(near.len());
         for (i, &n) in near.iter().enumerate() {
             for &f in &gb.adj[gb.adj_off[n as usize] as usize..gb.adj_off[n as usize + 1] as usize] {
                 let fe = &gb.edges[f as usize];
@@ -1046,8 +1039,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
                 }
                 let other = if fe.a == n { fe.b } else { fe.a };
                 if let Some(&j) = idx.get(&other) {
-                    let (x, y) = (root(&mut comp, i), root(&mut comp, j));
-                    comp[x] = y;
+                    comp.union(i as u32, j as u32);
                 }
             }
         }
@@ -1059,7 +1051,7 @@ fn lift_pairs(a: &Path, b: &Path) -> Result<()> {
                 pairs += 1;
                 let cx: Vec<usize> = near.iter().enumerate().filter(|(_, &n)| ways_at(&gb, n).contains(&x)).map(|(i, _)| i).collect();
                 let cy: Vec<usize> = near.iter().enumerate().filter(|(_, &n)| ways_at(&gb, n).contains(&y)).map(|(i, _)| i).collect();
-                let ok = cx.iter().any(|&i| cy.iter().any(|&j| root(&mut comp, i) == root(&mut comp, j)));
+                let ok = cx.iter().any(|&i| cy.iter().any(|&j| comp.find(i as u32) == comp.find(j as u32)));
                 if !ok {
                     missing += 1;
                     writeln!(out, "not joined: lift edge {e} (way {}, levels {}/{}) at {:.6},{:.6}: way {x} ↔ way {y}{}{}", ga.edge_way[e], ed.level_a, ed.level_b, at.lat_deg(), at.lon_deg(), if cx.is_empty() { " (the first not within 5 m in B)" } else { "" }, if cy.is_empty() { " (the second not within 5 m in B)" } else { "" })?;

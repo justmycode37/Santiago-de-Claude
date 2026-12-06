@@ -3,6 +3,18 @@
 //! Coordinates are stored as fixed-point WGS84 (degrees × 1e7, like OSM), which
 //! keeps centimetre precision — the product is about telling bay A from bay B
 //! six metres away, so `f32` degrees are not good enough.
+//!
+//! The shared geometry of every crate lives here: [`LatLon`] and [`BBox`], the
+//! national frame ([`LatLon::xy`]), a [`LocalFrame`] around a point, flat
+//! geometry in metres ([`planar`]), lines of [`LatLon`] measured along their
+//! length ([`polyline`]) and items in square cells ([`grid`]). One Earth
+//! throughout: [`M_PER_DEG_LAT`] metres a degree of latitude.
+
+pub mod grid;
+pub mod planar;
+pub mod polyline;
+
+pub use grid::CellGrid;
 
 use serde::{Deserialize, Serialize};
 
@@ -122,19 +134,66 @@ impl BBox {
     }
 }
 
+/// Planar metres around an origin: x east, y north, a degree of longitude as
+/// long as at the origin's latitude. Exact enough over a few kilometres, and
+/// on the scale of [`LatLon::dist_m`] (unlike the national [`LatLon::xy`],
+/// which is up to 2 % off east–west away from its reference latitude).
+#[derive(Clone, Copy, Debug)]
+pub struct LocalFrame {
+    pub origin: LatLon,
+    /// Metres per unit (1e-7°) of longitude.
+    pub kx: f64,
+    /// Metres per unit (1e-7°) of latitude.
+    pub ky: f64,
+}
+
+impl LocalFrame {
+    #[inline]
+    pub fn new(origin: LatLon) -> Self {
+        LocalFrame { origin, kx: origin.lat_deg().to_radians().cos() * M_PER_DEG_LAT * 1e-7, ky: M_PER_DEG_LAT * 1e-7 }
+    }
+    /// The frame around a point given in degrees.
+    pub fn at_deg(lat: f64, lon: f64) -> Self {
+        Self::new(LatLon::from_deg(lat, lon))
+    }
+    /// `p` in metres east and north of the origin.
+    #[inline]
+    pub fn xy(&self, p: LatLon) -> (f64, f64) {
+        ((p.lon as i64 - self.origin.lon as i64) as f64 * self.kx, (p.lat as i64 - self.origin.lat as i64) as f64 * self.ky)
+    }
+    /// [`LocalFrame::xy`] in `f32` throughout (for the hot loops that work in `f32`).
+    #[inline]
+    pub fn xy32(&self, p: LatLon) -> (f32, f32) {
+        ((p.lon as i64 - self.origin.lon as i64) as f32 * self.kx as f32, (p.lat as i64 - self.origin.lat as i64) as f32 * self.ky as f32)
+    }
+    /// The point `x` metres east and `y` north of the origin (the inverse of [`LocalFrame::xy`]).
+    #[inline]
+    pub fn ll(&self, (x, y): (f64, f64)) -> LatLon {
+        LatLon { lat: self.origin.lat + (y / self.ky).round() as i32, lon: self.origin.lon + (x / self.kx).round() as i32 }
+    }
+    /// [`LocalFrame::ll`] in `f32` throughout.
+    #[inline]
+    pub fn ll32(&self, (x, y): (f32, f32)) -> LatLon {
+        LatLon { lat: self.origin.lat + (y / self.ky as f32).round() as i32, lon: self.origin.lon + (x / self.kx as f32).round() as i32 }
+    }
+}
+
+/// Is p inside the ring (even–odd), tested in degrees: for a test that needs no metres.
+pub fn in_ring_deg(p: LatLon, ring: &[LatLon]) -> bool {
+    planar::in_ring_by((p.lon as f64, p.lat as f64), ring.len(), |i| (ring[i].lon as f64, ring[i].lat as f64))
+}
+
+/// Is p inside the rings taken together (even–odd: an outline and its holes), tested in degrees.
+pub fn in_rings_deg<R: AsRef<[LatLon]>>(p: LatLon, rings: &[R]) -> bool {
+    rings.iter().fold(false, |inside, r| inside != in_ring_deg(p, r.as_ref()))
+}
+
 /// Project `p` onto segment `a`–`b` in planar metres. Returns (fraction 0..=1
 /// along a→b, distance in metres from `p` to the projected point).
 pub fn project_on_segment(p: &LatLon, a: &LatLon, b: &LatLon) -> (f32, f32) {
-    let c = (p.lat as f64 * 1e-7).to_radians().cos();
-    let ax = (a.lon as f64 - p.lon as f64) * 1e-7 * M_PER_DEG_LAT * c;
-    let ay = (a.lat as f64 - p.lat as f64) * 1e-7 * M_PER_DEG_LAT;
-    let bx = (b.lon as f64 - p.lon as f64) * 1e-7 * M_PER_DEG_LAT * c;
-    let by = (b.lat as f64 - p.lat as f64) * 1e-7 * M_PER_DEG_LAT;
-    let (dx, dy) = (bx - ax, by - ay);
-    let l2 = dx * dx + dy * dy;
-    let t = if l2 <= 1e-9 { 0.0 } else { (-(ax * dx + ay * dy) / l2).clamp(0.0, 1.0) };
-    let (qx, qy) = (ax + t * dx, ay + t * dy);
-    (t as f32, (qx * qx + qy * qy).sqrt() as f32)
+    let f = LocalFrame::new(*p);
+    let (t, _, d) = planar::project((0.0, 0.0), f.xy(*a), f.xy(*b));
+    (t as f32, d as f32)
 }
 
 /// Eight-way compass word for a bearing in degrees.
@@ -157,5 +216,22 @@ mod tests {
         let back = LatLon::from_xy(x, y);
         assert!(a.dist_m(&back) < 0.05);
         assert_eq!(compass8(a.bearing_deg(&k2)), "S");
+    }
+
+    #[test]
+    fn local_frame() {
+        let f = LocalFrame::at_deg(46.948, 7.4474);
+        let p = f.ll((120.0, -45.0));
+        let (x, y) = f.xy(p);
+        assert!((x - 120.0).abs() < 0.01 && (y + 45.0).abs() < 0.01);
+        assert!((f.origin.dist_m(&p) - (120f32.hypot(45.0))).abs() < 0.05, "on the scale of dist_m");
+        let (x32, y32) = f.xy32(p);
+        assert!((x32 as f64 - x).abs() < 1e-3 && (y32 as f64 - y).abs() < 1e-3);
+        let (t, d) = project_on_segment(&f.ll((50.0, 10.0)), &f.ll((0.0, 0.0)), &f.ll((100.0, 0.0)));
+        assert!((t - 0.5).abs() < 1e-3 && (d - 10.0).abs() < 0.02);
+        let sq = [f.ll((0.0, 0.0)), f.ll((10.0, 0.0)), f.ll((10.0, 10.0)), f.ll((0.0, 10.0))];
+        let hole = [f.ll((4.0, 4.0)), f.ll((6.0, 4.0)), f.ll((6.0, 6.0)), f.ll((4.0, 6.0))];
+        assert!(in_ring_deg(f.ll((2.0, 5.0)), &sq) && !in_ring_deg(f.ll((12.0, 5.0)), &sq));
+        assert!(!in_rings_deg(f.ll((5.0, 5.0)), &[&sq[..], &hole[..]]) && in_rings_deg(f.ll((2.0, 5.0)), &[&sq[..], &hole[..]]));
     }
 }

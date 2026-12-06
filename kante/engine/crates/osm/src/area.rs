@@ -2,97 +2,14 @@
 //! multipolygons, point/segment-in-polygon tests and the choice of straight
 //! "visibility" edges across an area.
 //!
-//! All geometry is done in local planar metres (`P`), rings are stored open
+//! All geometry is done in local planar metres (`P`, of a `LocalFrame`; the
+//! primitives are `kante_core::geo::planar`), rings are stored open
 //! (the closing vertex is not repeated).
 
-use kante_core::geo::{LatLon, M_PER_DEG_LAT};
+use kante_core::geo::planar::{dist, in_ring, in_rings, orient, seg_dist, signed_area};
 use rustc_hash::FxHashMap;
 
 pub type P = (f64, f64);
-
-/// Local planar frame around `origin`.
-#[derive(Clone, Copy)]
-pub struct Frame {
-    lat0: i32,
-    lon0: i32,
-    kx: f64,
-}
-
-impl Frame {
-    pub fn new(origin: LatLon) -> Self {
-        Frame { lat0: origin.lat, lon0: origin.lon, kx: origin.lat_deg().to_radians().cos() * M_PER_DEG_LAT * 1e-7 }
-    }
-    #[inline]
-    pub fn to_xy(&self, p: LatLon) -> P {
-        ((p.lon - self.lon0) as f64 * self.kx, (p.lat - self.lat0) as f64 * M_PER_DEG_LAT * 1e-7)
-    }
-    #[inline]
-    pub fn to_ll(&self, p: P) -> LatLon {
-        LatLon { lat: self.lat0 + (p.1 / (M_PER_DEG_LAT * 1e-7)).round() as i32, lon: self.lon0 + (p.0 / self.kx).round() as i32 }
-    }
-}
-
-#[inline]
-fn orient(a: P, b: P, c: P) -> f64 {
-    (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)
-}
-#[inline]
-fn dist(a: P, b: P) -> f64 {
-    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
-}
-
-/// Signed area (positive = counter-clockwise).
-pub fn signed_area(ring: &[P]) -> f64 {
-    let n = ring.len();
-    let mut s = 0.0;
-    for i in 0..n {
-        let (a, b) = (ring[i], ring[(i + 1) % n]);
-        s += a.0 * b.1 - b.0 * a.1;
-    }
-    s * 0.5
-}
-
-/// Area centroid of a ring; vertex mean for degenerate rings.
-pub fn centroid(ring: &[P]) -> P {
-    let n = ring.len();
-    let a = signed_area(ring);
-    if n < 3 || a.abs() < 1e-6 {
-        let k = n.max(1) as f64;
-        return (ring.iter().map(|p| p.0).sum::<f64>() / k, ring.iter().map(|p| p.1).sum::<f64>() / k);
-    }
-    let (mut cx, mut cy) = (0.0, 0.0);
-    for i in 0..n {
-        let (p, q) = (ring[i], ring[(i + 1) % n]);
-        let w = p.0 * q.1 - q.0 * p.1;
-        cx += (p.0 + q.0) * w;
-        cy += (p.1 + q.1) * w;
-    }
-    (cx / (6.0 * a), cy / (6.0 * a))
-}
-
-/// Even-odd test over all rings (outer and holes alike).
-pub fn point_in_rings(p: P, rings: &[Vec<P>]) -> bool {
-    let mut inside = false;
-    for ring in rings {
-        let n = ring.len();
-        let mut j = n - 1;
-        for i in 0..n {
-            let (a, b) = (ring[i], ring[j]);
-            if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 {
-                inside = !inside;
-            }
-            j = i;
-        }
-    }
-    inside
-}
-
-fn dist_point_seg(p: P, a: P, b: P) -> f64 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let l2 = dx * dx + dy * dy;
-    let t = if l2 < 1e-12 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / l2).clamp(0.0, 1.0) };
-    dist(p, (a.0 + t * dx, a.1 + t * dy))
-}
 
 /// Is `p` within `tol` metres of any of the rings' outlines?
 pub fn near_any(p: P, rings: &[Vec<P>], tol: f64) -> bool {
@@ -101,8 +18,7 @@ pub fn near_any(p: P, rings: &[Vec<P>], tol: f64) -> bool {
 
 /// Distance between two polygons (rings, open): 0 when they overlap or touch.
 pub fn ring_distance(a: &[P], b: &[P]) -> f64 {
-    let (one_a, one_b) = (std::slice::from_ref(&a.to_vec()).to_vec(), std::slice::from_ref(&b.to_vec()).to_vec());
-    if a.iter().any(|p| point_in_rings(*p, &one_b)) || b.iter().any(|p| point_in_rings(*p, &one_a)) {
+    if a.iter().any(|p| in_ring(*p, b)) || b.iter().any(|p| in_ring(*p, a)) {
         return 0.0;
     }
     let (na, nb) = (a.len(), b.len());
@@ -114,7 +30,7 @@ pub fn ring_distance(a: &[P], b: &[P]) -> f64 {
             if proper_cross(u, v, x, y) {
                 return 0.0;
             }
-            d = d.min(dist_point_seg(u, x, y)).min(dist_point_seg(x, u, v));
+            d = d.min(seg_dist(u, x, y)).min(seg_dist(x, u, v));
         }
     }
     d
@@ -129,7 +45,7 @@ fn near_boundary(p: P, rings: &[Vec<P>], tol: f64) -> bool {
     for ring in rings {
         let n = ring.len();
         for i in 0..n {
-            if dist_point_seg(p, ring[i], ring[(i + 1) % n]) < tol {
+            if seg_dist(p, ring[i], ring[(i + 1) % n]) < tol {
                 return true;
             }
         }
@@ -175,7 +91,7 @@ pub fn segment_inside(p: P, q: P, rings: &[Vec<P>]) -> bool {
     for i in 0..k {
         let t = (i as f64 + 0.5) / k as f64;
         let s = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
-        if !point_in_rings(s, rings) && !near_boundary(s, rings, 0.05) {
+        if !in_rings(s, rings) && !near_boundary(s, rings, 0.05) {
             return false;
         }
     }
@@ -245,7 +161,7 @@ pub fn corner_vertices(rings: &[Vec<P>], min_deg: f64) -> Vec<(u32, u32, f64)> {
             continue;
         }
         let others: Vec<Vec<P>> = rings.iter().enumerate().filter(|(j, _)| *j != ri).map(|(_, r)| r.clone()).collect();
-        let hole = !others.is_empty() && point_in_rings(ring[0], &others);
+        let hole = !others.is_empty() && in_rings(ring[0], &others);
         let s = signed_area(ring).signum() * if hole { -1.0 } else { 1.0 };
         for i in 0..n {
             let (a, b, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
@@ -288,7 +204,7 @@ pub fn hits_obstacle(p: P, q: P, obstacles: &[Vec<P>]) -> bool {
         (0..k).any(|i| {
             let t = (i as f64 + 0.5) / k as f64;
             let s = (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t);
-            point_in_rings(s, one) && !near_boundary(s, one, 0.3)
+            in_rings(s, one) && !near_boundary(s, one, 0.3)
         })
     })
 }
@@ -391,19 +307,11 @@ mod tests {
     }
 
     #[test]
-    fn area_and_centroid() {
-        let sq = square(0.0, 0.0, 10.0);
-        assert!((signed_area(&sq) - 100.0).abs() < 1e-9);
-        let c = centroid(&sq);
-        assert!((c.0 - 5.0).abs() < 1e-9 && (c.1 - 5.0).abs() < 1e-9);
-    }
-
-    #[test]
     fn inside_square_with_hole() {
         let rings = vec![square(0.0, 0.0, 20.0), square(8.0, 8.0, 4.0)];
-        assert!(point_in_rings((2.0, 2.0), &rings));
-        assert!(!point_in_rings((10.0, 10.0), &rings));
-        assert!(!point_in_rings((30.0, 2.0), &rings));
+        assert!(in_rings((2.0, 2.0), &rings));
+        assert!(!in_rings((10.0, 10.0), &rings));
+        assert!(!in_rings((30.0, 2.0), &rings));
         // diagonal passes through the hole
         assert!(!segment_inside((0.0, 0.0), (20.0, 20.0), &rings));
         // the other corner pair too
@@ -498,15 +406,5 @@ mod tests {
         assert_eq!(rings.len(), 2);
         assert!(rings.contains(&vec![10, 11, 12]));
         assert!(rings.contains(&vec![1, 2, 3, 4, 5, 6]));
-    }
-
-    #[test]
-    fn frame_round_trip() {
-        let o = LatLon::from_deg(46.948, 7.439);
-        let f = Frame::new(o);
-        let p = LatLon::from_deg(46.9491, 7.4402);
-        let xy = f.to_xy(p);
-        assert!((((xy.0 * xy.0 + xy.1 * xy.1).sqrt()) as f32 - o.dist_m(&p)).abs() < 0.2);
-        assert!(f.to_ll(xy).dist_m(&p) < 0.02);
     }
 }
