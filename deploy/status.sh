@@ -7,16 +7,24 @@ PORT=${KANTE_PORT:-8080}
 
 echo "release:  $(basename "$(readlink "$ROOT/current" 2>/dev/null)" 2>/dev/null || echo none)"
 echo "watching: ${KANTE_BRANCH:-main}, last commit looked at $(cut -c1-7 "$ROOT/state/seen" 2>/dev/null || echo none)"
-meta=$(curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null)
-[[ -n $meta ]] && echo "$meta" | python3 -c '
-import json, sys, time
-m = json.load(sys.stdin); r = m["realtime"]
-live = "off"
-if r.get("enabled"):
-    live = "on, %s trips, updated %d s ago" % (r.get("trips"), time.time() - r["updatedAt"]) if r.get("updatedAt") else "on, waiting for the first update"
-    if r.get("error"): live += " (error: %s)" % r["error"]
-print("engine:   up, timetable %s to %s, %d trips" % (m["validFrom"], m["validTo"], m["counts"]["trips"]))
-print("live:     " + live)' || echo "engine:   not answering on port $PORT"
+# the running engine's meta (GetMeta, kante/proto), as key=value lines from its own `kante probe`
+meta=$("$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null)
+field() { sed -n "s/^$1=//p" <<<"$meta"; }
+if [[ -n $meta ]]; then
+  live=off
+  if [[ $(field realtime_enabled) == 1 ]]; then
+    if [[ -n $(field realtime_updated_at) ]]; then
+      live="on, $(field realtime_trips) trips, updated $(( $(date +%s) - $(field realtime_updated_at) )) s ago"
+    else
+      live="on, waiting for the first update"
+    fi
+    [[ -n $(field realtime_error) ]] && live+=" (error: $(field realtime_error))"
+  fi
+  echo "engine:   up, timetable $(field valid_from) to $(field valid_to), $(field trips) trips"
+  echo "live:     $live"
+else
+  echo "engine:   not answering on port $PORT"
+fi
 
 if [[ -f $ROOT/cloudflared.yml ]]; then
   echo "address:  https://$(awk '/hostname:/ {print $NF; exit}' "$ROOT/cloudflared.yml")"

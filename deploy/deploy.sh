@@ -13,7 +13,7 @@ log() { echo "deploy: $*"; }
 
 build_release() { # build_release <commit> <release dir>
   local commit=$1 rel=$2
-  # the engine names the commit in /api/meta. It runs on the machine that builds it, so it may use all of this
+  # the engine names the commit in its meta. It runs on the machine that builds it, so it may use all of this
   # CPU's instructions (target-cpu=native: wider SIMD in the hot loops), unless RUSTFLAGS says otherwise.
   (cd kante/engine && KANTE_COMMIT=$commit CARGO_TARGET_DIR="$ROOT/target" RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release --locked -p kante-server)
   mkdir -p "$rel/data"
@@ -55,14 +55,20 @@ register() {
   return 0
 }
 
+# What the running engine says about itself (GetMeta, kante/proto), as key=value lines: asked with the release's own
+# `kante probe`. `meta_field KEY` picks one from them on stdin.
+meta() { "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null; }
+meta_field() { sed -n "s/^$1=//p"; }
+
 healthy() { # the engine answers, has a timetable that is valid today, and a search index
-  local i
+  local i m trips valid_to results
   for i in $(seq 1 90); do
-    if curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null \
-        | python3 -c 'import datetime,json,sys; m=json.load(sys.stdin); sys.exit(0 if m["counts"]["trips"] > 0 and m["validTo"] >= datetime.date.today().isoformat() else 1)' 2>/dev/null \
-      && curl -fsS -m 10 "http://127.0.0.1:$PORT/api/search?q=Bern" 2>/dev/null \
-        | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["results"] else 1)' 2>/dev/null; then
-      return 0
+    m=$(meta || true)
+    trips=$(meta_field trips <<<"$m")
+    valid_to=$(meta_field valid_to <<<"$m")
+    if (( ${trips:-0} > 0 )) && [[ -n $valid_to && ! $valid_to < $(date +%F) ]]; then
+      results=$("$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --search Bern 2>/dev/null | meta_field results || true)
+      (( ${results:-0} > 0 )) && return 0
     fi
     # it keeps dying at start: no point in waiting
     if (( $(systemctl --user show kante-engine.service -p NRestarts --value) > 2 )); then return 1; fi
@@ -102,17 +108,18 @@ sync_units() { # new or changed systemd units from the repository (e.g. a new ti
   return 0
 }
 
-slopes_note() { # walk edges with a slope from the terrain model (/api/meta): over 3 million with it (refresh-data.sh
+slopes_note() { # walk edges with a slope from the terrain model (meta): over 3 million with it (refresh-data.sh
   # fetches the model, 10 GB, outside the deploy's time limit)
   local n
-  n=$(curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["counts"].get("slopedEdges", 0))' 2>/dev/null || echo 0)
+  n=$(meta | meta_field sloped_edges || true)
   if (( ${n:-0} < 1000000 )); then log "warning: ${n:-0} walk edges with a slope: walks timed as if flat"; else log "${n} walk edges with a slope"; fi
 }
 
-doors_note() { # buildings' doors: about 2.9 million, 2.7 million of them from the address register (/api/meta)
-  local d r
-  read -r d r < <(curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null \
-    | python3 -c 'import json,sys; c=json.load(sys.stdin)["counts"]; print(c.get("doors", 0), c.get("registerDoors", 0))' 2>/dev/null || echo 0 0)
+doors_note() { # buildings' doors: about 2.9 million, 2.7 million of them from the address register (meta)
+  local m d r
+  m=$(meta || true)
+  d=$(meta_field doors <<<"$m")
+  r=$(meta_field register_doors <<<"$m")
   if (( ${r:-0} < 1000000 )); then
     log "warning: ${d:-0} doors, only ${r:-0} from the building address register"
   else
@@ -124,13 +131,15 @@ live_note() { # not a reason to go back (the key may be missing or the feed down
   local i
   [[ -s $ROOT/secrets/otd.json ]] || return 0
   for i in $(seq 1 18); do
-    if curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null         | python3 -c 'import json,sys; sys.exit(0 if (json.load(sys.stdin)["realtime"].get("trips") or 0) > 0 else 1)' 2>/dev/null; then
+    local trips
+    trips=$(meta | meta_field realtime_trips || true)
+    if (( ${trips:-0} > 0 )); then
       log "live data is coming in"
       return 0
     fi
     sleep 10
   done
-  log "warning: no live data three minutes after the start (see /api/meta realtime.feeds)"
+  log "warning: no live data three minutes after the start (see the meta's realtime feeds: deploy/status.sh)"
 }
 
 main() {

@@ -48,7 +48,8 @@ fi
 # --- terrain model (an optional input, so never a reason to stop, and after the timetable, which is not: without it
 # walks are timed as if flat)
 dem=$ROOT/raw/dem/swissaltiregio.tif
-sloped() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/meta" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["counts"].get("slopedEdges", 0))' 2>/dev/null || echo unknown; }
+# (the running engine's GetMeta, by its own `kante probe`)
+sloped() { "$ROOT/current/kante" probe --url "http://127.0.0.1:$PORT" --meta 2>/dev/null | sed -n 's/^sloped_edges=//p' | grep . || echo unknown; }
 if grep -q -- '--elevation' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
   # one the build could not read was removed: fetched again after a week (the marker's time), not every night
   if [[ ! -s $dem ]] && ! [[ -n $(find "$dem.rejected" -mtime -7 2>/dev/null) ]]; then

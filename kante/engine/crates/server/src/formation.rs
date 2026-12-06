@@ -38,10 +38,11 @@ pub struct FormationParams {
 }
 
 #[derive(Clone)]
-struct Kept {
+pub struct Kept {
     at: Instant,
-    status: StatusCode,
-    body: Arc<Vec<u8>>,
+    /// OK: `body` is the service's answer; NOT_FOUND: there is none for this train.
+    pub status: StatusCode,
+    pub body: Arc<Vec<u8>>,
 }
 
 /// What one call to the service came to: an answer to keep (a formation, or that there is none), or a failure.
@@ -125,21 +126,33 @@ fn in_window(day: i64) -> bool {
 }
 
 pub async fn formation(State(app): State<Arc<App>>, Query(p): Query<FormationParams>) -> Response {
-    let Some(evu) = EVUS.iter().find(|e| e.eq_ignore_ascii_case(p.evu.trim())) else {
-        return error(StatusCode::BAD_REQUEST, "unknown evu");
-    };
-    let train = p.train.trim().trim_start_matches('0');
-    if train.is_empty() || train.len() > 6 || !train.bytes().all(|c| c.is_ascii_digit()) {
-        return error(StatusCode::BAD_REQUEST, "train: a train number");
+    match fetch(app, &p.evu, &p.date, &p.train).await {
+        Ok(k) => answer(&k),
+        Err((status, msg)) if status == StatusCode::NOT_FOUND => {
+            (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "public, max-age=600")], axum::Json(serde_json::json!({ "error": msg }))).into_response()
+        }
+        Err((status, msg)) => error(status, msg),
     }
-    let Some(day) = day_number(p.date.trim()) else {
-        return error(StatusCode::BAD_REQUEST, "date: YYYY-MM-DD");
+}
+
+/// The service's answer for a train: kept, or asked for (one call for all who ask at once). `Ok` holds a formation, or
+/// (status NOT_FOUND) that there is none; `Err` a request that cannot be asked, or a failure.
+pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<Kept, (StatusCode, &'static str)> {
+    let Some(evu) = EVUS.iter().find(|e| e.eq_ignore_ascii_case(evu.trim())) else {
+        return Err((StatusCode::BAD_REQUEST, "unknown evu"));
+    };
+    let train = train.trim().trim_start_matches('0');
+    if train.is_empty() || train.len() > 6 || !train.bytes().all(|c| c.is_ascii_digit()) {
+        return Err((StatusCode::BAD_REQUEST, "train: a train number"));
+    }
+    let Some(day) = day_number(date.trim()) else {
+        return Err((StatusCode::BAD_REQUEST, "date: YYYY-MM-DD"));
     };
     if !in_window(day) {
         // not asked for: the service has only these days, and the call would count against its quota
-        return (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "public, max-age=600")], axum::Json(serde_json::json!({ "error": "no formation for this day" }))).into_response();
+        return Err((StatusCode::NOT_FOUND, "no formation for this day"));
     }
-    let date = p.date.trim().to_string();
+    let date = date.trim().to_string();
     let id = format!("{evu}/{date}/{train}");
     // kept, or already being asked for (one call to the service for all who ask at once)
     let cell = {
@@ -147,7 +160,7 @@ pub async fn formation(State(app): State<Arc<App>>, Query(p): Query<FormationPar
         if let Some(k) = c.kept.get(&id) {
             let keep = if k.status == StatusCode::OK { KEEP } else { KEEP_NONE };
             if k.at.elapsed() < keep {
-                return answer(k);
+                return Ok(k.clone());
             }
         }
         c.asking.entry(id.clone()).or_insert_with(|| Arc::new(tokio::sync::OnceCell::new())).clone()
@@ -165,9 +178,78 @@ pub async fn formation(State(app): State<Arc<App>>, Query(p): Query<FormationPar
         }
     }
     match got {
-        Outcome::Kept(k) => answer(&k),
-        Outcome::Failed(status, msg) => error(status, msg),
+        Outcome::Kept(k) => Ok(k),
+        Outcome::Failed(status, msg) => Err((status, msg)),
     }
+}
+
+/// The parts of the service's answer (formations_full, v2) the app reads, as the API's message: every part of the
+/// journey's vehicles in order, and the stops where the train splits. None for an answer that is not JSON.
+pub fn parse(body: &[u8]) -> Option<crate::pb::Formation> {
+    use crate::pb;
+    use serde_json::Value;
+    let v: Value = serde_json::from_slice(body).ok()?;
+    let list = |v: &Value, k: &str| v.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let at = |v: &Value, path: &[&str]| path.iter().try_fold(v, |v, k| v.get(*k)).cloned().unwrap_or(Value::Null);
+    let num = |v: &Value| v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())).unwrap_or(0.0);
+    let uint = |v: &Value| num(v).max(0.0) as u32;
+    let flag = |v: &Value| v.as_bool().unwrap_or(false);
+    let text = |v: &Value| match v {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    };
+    let stops = list(&v, "formationsAtScheduledStops")
+        .iter()
+        .map(|f| pb::FormationStop {
+            uic: text(&at(f, &["scheduledStop", "stopPoint", "uic"])),
+            goals: list(&at(f, &["formationShort"]), "vehicleGoals")
+                .iter()
+                .map(|g| pb::FormationGoal {
+                    from_position: uint(&at(g, &["fromVehicleAtPosition"])),
+                    to_position: uint(&at(g, &["toVehicleAtPosition"])),
+                    destination: text(&at(g, &["destinationStopPoint", "name"])),
+                })
+                .collect(),
+        })
+        .collect();
+    let vehicles = list(&v, "formations")
+        .iter()
+        .flat_map(|f| list(f, "formationVehicles"))
+        .map(|x| {
+            let p = at(&x, &["vehicleProperties"]);
+            let picto = |k: &str| flag(&at(&p, &["pictoProperties", k]));
+            pb::FormationVehicle {
+                position: uint(&at(&x, &["position"])),
+                number: Some(uint(&at(&x, &["number"]))).filter(|&n| n > 0),
+                type_code: text(&at(&x, &["vehicleIdentifier", "typeCodeName"])),
+                evn: text(&at(&x, &["vehicleIdentifier", "evn"])),
+                stops: list(&x, "formationVehicleAtScheduledStops")
+                    .iter()
+                    .map(|a| pb::FormationVehicleAt { uic: text(&at(a, &["stopPoint", "uic"])), sectors: text(&at(a, &["sectors"])) })
+                    .collect(),
+                from_uic: text(&at(&p, &["fromStop", "uic"])),
+                to_uic: text(&at(&p, &["toStop", "uic"])),
+                length_m: num(&at(&p, &["length"])) as f32,
+                seats_first: uint(&at(&p, &["number1class"])),
+                seats_second: uint(&at(&p, &["number2class"])),
+                restaurant_places: uint(&at(&p, &["numberRestaurantSpace"])),
+                beds: uint(&at(&p, &["numberBeds"])),
+                bike_platform: flag(&at(&p, &["bikePlatform"])),
+                bike_hooks: uint(&at(&p, &["numberBikeHooks"])),
+                low_floor: flag(&at(&p, &["lowFloorTrolley"])),
+                closed: flag(&at(&p, &["closed"])),
+                status: text(&at(&p, &["trolleyStatus"])),
+                wheelchair_spaces: uint(&at(&p, &["accessibilityProperties", "numberWheelchairSpaces"])),
+                wheelchair: picto("wheelchairPicto"),
+                bike: picto("bikePicto"),
+                stroller: picto("strollerPicto"),
+                family: picto("familyZonePicto"),
+                business: picto("businessZonePicto"),
+            }
+        })
+        .collect();
+    Some(pb::Formation { stops, vehicles })
 }
 
 /// One call to the service, within the minute's and the day's budget.
@@ -248,6 +330,25 @@ mod tests {
         assert!(!is_date("2026-99-99"));
         assert!(!is_date("2026-02-29"));
         assert!(is_date("2028-02-29"));
+    }
+
+    #[test]
+    fn the_answer_is_read_as_the_app_reads_it() {
+        let body = br#"{"formationsAtScheduledStops":[{"scheduledStop":{"stopPoint":{"uic":8507000}},"formationShort":{"vehicleGoals":[{"fromVehicleAtPosition":1,"toVehicleAtPosition":4,"destinationStopPoint":{"name":"Brig"}}]}}],
+            "formations":[{"formationVehicles":[{"position":2,"number":11,"vehicleIdentifier":{"typeCodeName":"B","evn":"508520"},
+            "formationVehicleAtScheduledStops":[{"stopPoint":{"uic":8507000},"sectors":"CD"}],
+            "vehicleProperties":{"fromStop":{"uic":8507000},"toStop":{"uic":"8501609"},"length":26.8,"number2class":60,"trolleyStatus":"Deklassiert","pictoProperties":{"bikePicto":true},"accessibilityProperties":{"numberWheelchairSpaces":2}}},
+            {"position":1,"number":0}]}]}"#;
+        let f = parse(body).unwrap();
+        assert_eq!(f.stops[0].uic, "8507000");
+        assert_eq!(f.stops[0].goals[0].destination, "Brig");
+        let v = &f.vehicles[0];
+        assert_eq!((v.position, v.number, v.evn.as_str(), v.to_uic.as_str()), (2, Some(11), "508520", "8501609"));
+        assert_eq!((v.stops[0].uic.as_str(), v.stops[0].sectors.as_str()), ("8507000", "CD"));
+        assert!(v.bike && !v.wheelchair && v.wheelchair_spaces == 2 && v.seats_second == 60 && v.status == "Deklassiert");
+        assert!((v.length_m - 26.8).abs() < 1e-4);
+        assert_eq!(f.vehicles[1].number, None);
+        assert!(parse(b"not json").is_none());
     }
 
     #[test]

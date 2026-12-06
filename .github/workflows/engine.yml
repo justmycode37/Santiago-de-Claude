@@ -1,0 +1,42 @@
+# The engine (kante/engine) and its API's schema (kante/proto): on pull requests and pushes to main that touch them,
+# the schema lints, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own server,
+# deploy/deploy.sh, not from here.)
+name: Engine
+
+on:
+  pull_request:
+    paths: ['kante/engine/**', 'kante/proto/**', '.github/workflows/engine.yml']
+  push:
+    branches: [main]
+    paths: ['kante/engine/**', 'kante/proto/**', '.github/workflows/engine.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Lint the API schema
+        run: npx -y @bufbuild/buf@1.76.0 lint kante/proto
+
+  engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: kante/engine
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kante/engine
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Clippy
+        run: cargo clippy --workspace --locked

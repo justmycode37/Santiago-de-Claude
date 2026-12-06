@@ -1222,11 +1222,9 @@ impl Drop for StreamSlot {
     }
 }
 
-/// Vehicles in `bbox` as server-sent events: at once, on every live update,
-/// and at least every 15 s. The lists are computed off the request threads,
-/// a few at a time.
-pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util::Stream<Item = Result<axum::response::sse::Event, std::convert::Infallible>> {
-    use axum::response::sse::Event;
+/// Vehicles in `bbox`: at once, on every live update, and at least every 15 s, until the server stops. The lists are
+/// computed off the request threads, a few at a time.
+pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util::Stream<Item = json::VehiclesResponse> {
     let rx = app.live_tx.subscribe();
     let stop = app.shutdown.subscribe();
     futures_util::stream::unfold((app, rx, stop, true, slot), move |(app, mut rx, mut stop, first, slot)| async move {
@@ -1244,8 +1242,7 @@ pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util:
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
         let a = app.clone();
         let body = run_heavy(&app.heavy, move || vehicles(&a, &bbox, now)).await?;
-        let ev = Event::default().event("vehicles").json_data(&body).unwrap_or_else(|_| Event::default().comment("error"));
-        Some((Ok(ev), (app, rx, stop, false, slot)))
+        Some((body, (app, rx, stop, false, slot)))
     })
 }
 

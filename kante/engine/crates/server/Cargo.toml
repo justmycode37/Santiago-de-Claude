@@ -32,6 +32,14 @@ tower-http.workspace = true
 futures-util = { version = "0.3", default-features = false }
 flate2.workspace = true
 getrandom = "0.2"
+prost = "0.14"
+tonic = { version = "0.14", default-features = false, features = ["codegen", "router"] }
+tonic-prost = "0.14"
+tonic-web = "0.14"
+
+[build-dependencies]
+tonic-prost-build = { version = "0.14", default-features = false }
+protox = "0.10"
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
