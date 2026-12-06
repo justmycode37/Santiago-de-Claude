@@ -362,7 +362,12 @@ async fn vehicles(State(app): S, Q(p): Q<BboxParams>) -> Result<Json<json::Vehic
     Ok(Json(body))
 }
 
-async fn stream(State(app): S, Q(p): Q<BboxParams>) -> Result<Response, ApiError> {
+#[derive(Deserialize)]
+struct StreamParams {
+    bbox: String,
+}
+
+async fn stream(State(app): S, Q(p): Q<StreamParams>) -> Result<Response, ApiError> {
     use axum::response::sse::{KeepAlive, Sse};
     let bbox = parse_bbox(&p.bbox)?;
     if bbox.min.dist_m(&bbox.max) > 120_000.0 {

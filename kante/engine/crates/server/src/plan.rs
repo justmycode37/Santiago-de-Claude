@@ -767,9 +767,8 @@ impl App {
         let tt = &self.tt;
         let opt = &req.options;
         let now = Moment::now();
-        let asked_page = req.page.as_deref().map(Page::parse).transpose()?;
         // the time asked for (of the page asked for)
-        let asked = match asked_page {
+        let asked = match req.page {
             Some(Page::Later(t) | Page::Earlier(t)) => t,
             None => req.time.unwrap_or(now),
         };
@@ -898,7 +897,7 @@ impl App {
             Before(i64),
             ArriveBy(i64),
         }
-        let dir = match asked_page {
+        let dir = match req.page {
             Some(Page::Later(t)) => Dir::After(t.unix()),
             Some(Page::Earlier(t)) => Dir::Before(t.unix()),
             None if req.arrive_by => Dir::ArriveBy(asked.unix()),
@@ -1317,16 +1316,18 @@ fn runs_forward(j: &json::Journey) -> bool {
 }
 
 /// A page of journeys asked for (`PlanRequest::page`, as `PlanResponse::earlier`/`later` give it).
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Page {
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(try_from = "String")]
+pub enum Page {
     /// `l:<unix>`: the journeys leaving from then on.
     Later(Moment),
     /// `e:<unix>`: the journeys leaving up to then.
     Earlier(Moment),
 }
 
-impl Page {
-    fn parse(p: &str) -> Result<Page, String> {
+impl TryFrom<String> for Page {
+    type Error = String;
+    fn try_from(p: String) -> Result<Page, String> {
         let at = |t: &str| -> Result<Moment, String> { Ok(Moment::try_from(t.parse::<i64>().map_err(|_| "bad page")?)?) };
         if let Some(t) = p.strip_prefix("l:") {
             Ok(Page::Later(at(t)?))

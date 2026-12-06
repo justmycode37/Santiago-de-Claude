@@ -165,7 +165,7 @@ pub struct PlanRequest {
     #[serde(default)]
     pub options: PlanOptions,
     #[serde(default)]
-    pub page: Option<String>,
+    pub page: Option<crate::plan::Page>,
 }
 
 #[derive(Deserialize, Clone, Debug)]
