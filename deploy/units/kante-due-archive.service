@@ -1,5 +1,5 @@
 [Unit]
-Description=Archive the engine's /api/due answers for later comparison with measured times (livemap/measure/due_archive.py)
+Description=Archive the engine's Due answers for later comparison with measured times (livemap/measure/due_archive.py)
 After=kante-engine.service
 # (for deploy.sh: restarted when these paths of the repository change, and the Python modules it needs)
 X-Kante-Runs=livemap/measure kante/tools

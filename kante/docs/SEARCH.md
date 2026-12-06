@@ -1,8 +1,8 @@
-# Search (`/api/search`)
+# Search (`Search`)
 
-`GET /api/search?q=&lat=&lon=&limit=` searches one index (`kante-search`, built into `data/built/search.bin`)
+The engine's `Search` call (`q`, `near`, `limit`) searches one index (`kante-search`, built into `data/built/search.bin`)
 for stations and stops, streets and house numbers, and places from OpenStreetMap. A place can be a town, a
-restaurant, a shop, a museum, a mountain or something similar. `lat`/`lon` rank nearer results first among equal matches; `limit` is 1–30
+restaurant, a shop, a museum, a mountain or something similar. `near` ranks nearer results first among equal matches; `limit` is 1–30
 (default 10). How matching and ranking work is described at the top of `engine/crates/search/src/lib.rs`.
 
 ## Finding places

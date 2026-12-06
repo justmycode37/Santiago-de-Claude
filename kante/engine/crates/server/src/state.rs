@@ -1,7 +1,7 @@
 //! Everything the server keeps in memory, and the small helpers that turn
 //! engine indices into API objects.
 
-use crate::json;
+use crate::model;
 use crate::manifest::{self, Check, Manifest};
 use anyhow::{Context, Result};
 use kante_core::geo::grid::FrozenGrid;
@@ -45,7 +45,7 @@ impl PointGrid {
 
 pub struct LiveState {
     pub view: Option<Arc<dyn LiveView>>,
-    pub meta: json::RealtimeMeta,
+    pub meta: model::RealtimeMeta,
 }
 
 pub struct App {
@@ -68,13 +68,13 @@ pub struct App {
     pub live: RwLock<LiveState>,
     /// Each live feed's last matched trips (see `live.rs`).
     pub feeds: parking_lot::Mutex<crate::live::Feeds>,
-    /// Bumped whenever a new live snapshot is swapped in (for `/api/stream`).
+    /// Bumped whenever a new live snapshot is swapped in (for `StreamVehicles`).
     pub live_tx: tokio::sync::watch::Sender<u64>,
     /// Set when the server shuts down, so open streams end and do not hold it up.
     pub shutdown: tokio::sync::watch::Sender<bool>,
     /// Vehicle lists being computed at once (requests and streams wait their turn).
     pub heavy: Arc<tokio::sync::Semaphore>,
-    /// Open `/api/stream` connections.
+    /// Open `StreamVehicles` connections.
     pub streams: std::sync::atomic::AtomicUsize,
     /// Learned travel and dwell times per pair of stops.
     pub profiles: crate::profiles::Shared,
@@ -87,7 +87,7 @@ pub struct App {
 }
 
 pub struct Endpoint {
-    pub place: json::Place,
+    pub place: model::Place,
     pub pos: LatLon,
     pub station: Option<StationIdx>,
 }
@@ -492,7 +492,7 @@ impl App {
         self.live.read().view.clone()
     }
 
-    /// Tell `/api/stream` listeners that the live data changed.
+    /// Tell `StreamVehicles` listeners that the live data changed.
     pub fn bump_live(&self) {
         self.live_tx.send_modify(|v| *v += 1);
     }
@@ -510,9 +510,9 @@ impl App {
         self.links.as_ref().map(|l| &l[s as usize]).filter(|l| l.matched != LinkMatch::None)
     }
 
-    pub fn station_place(&self, st: StationIdx) -> json::Place {
+    pub fn station_place(&self, st: StationIdx) -> model::Place {
         let s = &self.tt.stations[st as usize];
-        json::Place {
+        model::Place {
             id: format!("st:{}", s.gtfs_id),
             kind: "station",
             name: s.name.clone(),
@@ -526,12 +526,12 @@ impl App {
         }
     }
 
-    pub fn line_badge(&self, trip: TripIdx) -> json::LineBadge {
+    pub fn line_badge(&self, trip: TripIdx) -> model::LineBadge {
         let line = self.tt.trip_line(trip);
         // Cableways, funiculars and lifts carry an internal course number as
         // their "line name" ("2350"); nobody knows them by it.
         let internal = matches!(line.mode, Mode::Funicular | Mode::Cableway | Mode::Lift) && line.name.len() >= 3 && line.name.chars().all(|c| c.is_ascii_digit());
-        json::LineBadge {
+        model::LineBadge {
             name: if internal { String::new() } else { line.name.clone() },
             category: line.category.clone(),
             mode: line.mode.as_str(),
@@ -539,7 +539,7 @@ impl App {
         }
     }
 
-    pub fn quay(&self, s: StopIdx) -> json::Quay {
+    pub fn quay(&self, s: StopIdx) -> model::Quay {
         let stop = &self.tt.stops[s as usize];
         let station = &self.tt.stations[stop.station as usize];
         let railish = Mode::Rail.bit() | Mode::Metro.bit() | Mode::RackRail.bit() | Mode::Funicular.bit();
@@ -579,9 +579,9 @@ impl App {
             } else {
                 format!("{word} side of {generic}")
             };
-            Some(json::QuaySide { street: if sd.street.is_empty() { sd.place.clone() } else { sd.street.clone() }, side: SIDE_CODES[sd.side as usize], of, text })
+            Some(model::QuaySide { street: if sd.street.is_empty() { sd.place.clone() } else { sd.street.clone() }, side: SIDE_CODES[sd.side as usize], of, text })
         });
-        json::Quay {
+        model::Quay {
             id: stop.gtfs_id.clone(),
             sloid: stop.sloid.clone(),
             station_id: format!("st:{}", station.gtfs_id),
@@ -610,7 +610,7 @@ impl App {
     }
 
     /// Turn an API place reference into a routable endpoint.
-    pub fn resolve(&self, r: &json::PlaceRef) -> Result<Endpoint, String> {
+    pub fn resolve(&self, r: &model::PlaceRef) -> Result<Endpoint, String> {
         if let Some(id) = r.id.as_deref() {
             if let Some(st) = id.strip_prefix("st:") {
                 let idx = *self.station_ids.get(st).ok_or_else(|| format!("unknown station {id}"))?;
@@ -639,7 +639,7 @@ impl App {
         let rev = self.search.as_ref().and_then(|s| s.reverse(pos));
         let name = r.name.clone().filter(|n| !n.is_empty()).or_else(|| rev.as_ref().map(|h| h.name.clone())).unwrap_or_else(|| "Pinned location".into());
         Ok(Endpoint {
-            place: json::Place {
+            place: model::Place {
                 id: format!("coord:{lat:.6},{lon:.6}"),
                 kind: "coord",
                 name,
@@ -655,14 +655,14 @@ impl App {
         })
     }
 
-    pub fn hit_place(&self, hit: &kante_search::Hit, near: Option<LatLon>) -> json::Place {
+    pub fn hit_place(&self, hit: &kante_search::Hit, near: Option<LatLon>) -> model::Place {
         let dist = near.map(|n| n.dist_m(&hit.pos) as u32);
         if let Some(st) = hit.station {
             let mut p = self.station_place(st);
             p.dist_m = dist;
             return p;
         }
-        json::Place {
+        model::Place {
             id: hit.id.clone(),
             kind: match hit.kind {
                 kante_search::HitKind::Station => "station",

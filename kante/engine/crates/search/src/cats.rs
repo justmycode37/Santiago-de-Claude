@@ -926,7 +926,7 @@ pub fn cuisine_keywords(cuisine: &str, vegan: &str, vegetarian: &str, out: &mut 
     }
 }
 
-/// The icon a client shows for a place: one of a fixed set of keys (listed with `/api/search` in
+/// The icon a client shows for a place: one of a fixed set of keys (listed with `Search` in
 /// `kante/docs/SEARCH.md`), from its category label. Labels without one of their own get their class's.
 pub fn icon(label: &str, class: u8) -> &'static str {
     match class {

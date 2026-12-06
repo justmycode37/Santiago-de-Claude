@@ -1,7 +1,7 @@
-//! The engine's answers (`json.rs`) as the API's messages (`pb`, kante/proto), and the API's requests as the engine
+//! The engine's answers (`model.rs`) as the API's messages (`pb`, kante/proto), and the API's requests as the engine
 //! takes them. Times follow the proto's convention: `arr`/`dep` expected, `aimed_*` as timetabled.
 
-use crate::json;
+use crate::model;
 use crate::moment::Moment;
 use crate::pb;
 
@@ -141,8 +141,8 @@ fn basis(s: &str) -> i32 {
     }) as i32
 }
 
-impl From<json::LineBadge> for pb::Line {
-    fn from(l: json::LineBadge) -> Self {
+impl From<model::LineBadge> for pb::Line {
+    fn from(l: model::LineBadge) -> Self {
         pb::Line { name: l.name, category: l.category, mode: mode(l.mode) as i32, operator: l.operator }
     }
 }
@@ -163,8 +163,8 @@ impl From<kante_search::PoiInfo> for pb::PoiInfo {
     }
 }
 
-impl From<json::Place> for pb::Place {
-    fn from(p: json::Place) -> Self {
+impl From<model::Place> for pb::Place {
+    fn from(p: model::Place) -> Self {
         use pb::PlaceKind as K;
         pb::Place {
             id: p.id,
@@ -187,8 +187,8 @@ impl From<json::Place> for pb::Place {
     }
 }
 
-impl From<json::QuaySide> for pb::QuaySide {
-    fn from(s: json::QuaySide) -> Self {
+impl From<model::QuaySide> for pb::QuaySide {
+    fn from(s: model::QuaySide) -> Self {
         use pb::{Compass as C, SideOf as O};
         pb::QuaySide {
             street: s.street,
@@ -214,8 +214,8 @@ impl From<json::QuaySide> for pb::QuaySide {
     }
 }
 
-impl From<json::Quay> for pb::Quay {
-    fn from(q: json::Quay) -> Self {
+impl From<model::Quay> for pb::Quay {
+    fn from(q: model::Quay) -> Self {
         use pb::{QuayAccess as A, QuayNoun as N, QuayPrecision as P};
         pb::Quay {
             id: q.id,
@@ -253,8 +253,8 @@ impl From<json::Quay> for pb::Quay {
     }
 }
 
-impl From<json::StopCall> for pb::StopCall {
-    fn from(c: json::StopCall) -> Self {
+impl From<model::StopCall> for pb::StopCall {
+    fn from(c: model::StopCall) -> Self {
         pb::StopCall {
             seq: c.seq.into(),
             quay: Some(c.quay.into()),
@@ -271,8 +271,8 @@ impl From<json::StopCall> for pb::StopCall {
     }
 }
 
-impl From<json::LiveInfo> for pb::LiveInfo {
-    fn from(i: json::LiveInfo) -> Self {
+impl From<model::LiveInfo> for pb::LiveInfo {
+    fn from(i: model::LiveInfo) -> Self {
         use pb::ObservedKind as K;
         pb::LiveInfo {
             state: live_state(i.state),
@@ -304,8 +304,8 @@ fn hop_way(path: Option<String>, straight: bool, s: Option<[f32; 2]>, m: Option<
     (path.is_some() || straight || s.is_some() || m.is_some()).then(|| pb::HopWay { path, straight, span: span(s), motion: motion(m, len) })
 }
 
-impl From<json::Position> for pb::Position {
-    fn from(p: json::Position) -> Self {
+impl From<model::Position> for pb::Position {
+    fn from(p: model::Position) -> Self {
         use pb::PositionState as S;
         pb::Position {
             state: (match p.state {
@@ -331,8 +331,8 @@ impl From<json::Position> for pb::Position {
     }
 }
 
-impl From<json::Departure> for pb::Departure {
-    fn from(d: json::Departure) -> Self {
+impl From<model::Departure> for pb::Departure {
+    fn from(d: model::Departure) -> Self {
         pb::Departure {
             line: Some(d.line.into()),
             headsign: d.headsign,
@@ -353,8 +353,8 @@ impl From<json::Departure> for pb::Departure {
     }
 }
 
-impl From<json::DeparturesResponse> for pb::DeparturesResponse {
-    fn from(r: json::DeparturesResponse) -> Self {
+impl From<model::DeparturesResponse> for pb::DeparturesResponse {
+    fn from(r: model::DeparturesResponse) -> Self {
         pb::DeparturesResponse {
             station: Some(r.station.into()),
             quays: r.quays.into_iter().map(Into::into).collect(),
@@ -364,8 +364,8 @@ impl From<json::DeparturesResponse> for pb::DeparturesResponse {
     }
 }
 
-impl From<json::TripResponse> for pb::Trip {
-    fn from(t: json::TripResponse) -> Self {
+impl From<model::TripResponse> for pb::Trip {
+    fn from(t: model::TripResponse) -> Self {
         pb::Trip {
             trip_id: t.trip_id,
             service_date: t.service_date,
@@ -387,8 +387,8 @@ impl From<json::TripResponse> for pb::Trip {
     }
 }
 
-impl From<json::Vehicle> for pb::Vehicle {
-    fn from(v: json::Vehicle) -> Self {
+impl From<model::Vehicle> for pb::Vehicle {
+    fn from(v: model::Vehicle) -> Self {
         pb::Vehicle {
             trip_id: v.trip_id,
             service_date: v.service_date,
@@ -420,14 +420,14 @@ impl From<json::Vehicle> for pb::Vehicle {
     }
 }
 
-impl From<json::VehiclesResponse> for pb::VehiclesResponse {
-    fn from(r: json::VehiclesResponse) -> Self {
+impl From<model::VehiclesResponse> for pb::VehiclesResponse {
+    fn from(r: model::VehiclesResponse) -> Self {
         pb::VehiclesResponse { t: ts(r.t), vehicles: r.vehicles.into_iter().map(Into::into).collect() }
     }
 }
 
-impl From<json::Due> for pb::Due {
-    fn from(d: json::Due) -> Self {
+impl From<model::Due> for pb::Due {
+    fn from(d: model::Due) -> Self {
         use pb::DueState as S;
         pb::Due {
             trip_id: d.trip_id,
@@ -468,14 +468,14 @@ impl From<json::Due> for pb::Due {
     }
 }
 
-impl From<json::DueResponse> for pb::DueResponse {
-    fn from(r: json::DueResponse) -> Self {
+impl From<model::DueResponse> for pb::DueResponse {
+    fn from(r: model::DueResponse) -> Self {
         pb::DueResponse { t: ts(r.t), complete: r.complete, truncated: r.truncated, due: r.due.into_iter().map(Into::into).collect() }
     }
 }
 
-impl From<json::IdentifyResponse> for pb::IdentifyResponse {
-    fn from(r: json::IdentifyResponse) -> Self {
+impl From<model::IdentifyResponse> for pb::IdentifyResponse {
+    fn from(r: model::IdentifyResponse) -> Self {
         use pb::{IdentifyResult as R, LineEvidence as E};
         pb::IdentifyResponse {
             t: ts(r.t),
@@ -518,14 +518,14 @@ impl From<json::IdentifyResponse> for pb::IdentifyResponse {
     }
 }
 
-impl From<json::MatchNext> for pb::MatchNext {
-    fn from(n: json::MatchNext) -> Self {
+impl From<model::MatchNext> for pb::MatchNext {
+    fn from(n: model::MatchNext) -> Self {
         pb::MatchNext { trip_id: n.trip_id, service_date: n.service_date, to_seq: n.to_seq.map(u32::from) }
     }
 }
 
-impl From<json::MatchResponse> for pb::MatchResponse {
-    fn from(r: json::MatchResponse) -> Self {
+impl From<model::MatchResponse> for pb::MatchResponse {
+    fn from(r: model::MatchResponse) -> Self {
         use pb::MatchReason as R;
         pb::MatchResponse {
             r#match: r.matched.map(|m| pb::MatchRef {
@@ -548,14 +548,14 @@ impl From<json::MatchResponse> for pb::MatchResponse {
 
 // ------------------------------------------------------------------ journeys and walks
 
-impl From<json::WalkPoint> for pb::WalkPoint {
-    fn from(p: json::WalkPoint) -> Self {
+impl From<model::WalkPoint> for pb::WalkPoint {
+    fn from(p: model::WalkPoint) -> Self {
         pb::WalkPoint { name: p.name, pos: Some(ll(p.lat, p.lon)), quay: p.quay.map(Into::into) }
     }
 }
 
-impl From<json::WalkDoor> for pb::WalkDoor {
-    fn from(d: json::WalkDoor) -> Self {
+impl From<model::WalkDoor> for pb::WalkDoor {
+    fn from(d: model::WalkDoor) -> Self {
         use pb::{DoorKind as K, Wheelchair as W};
         pb::WalkDoor {
             pos: Some(ll(d.lat, d.lon)),
@@ -605,8 +605,8 @@ fn step_kind(s: &str) -> i32 {
     }) as i32
 }
 
-impl From<json::WalkLeg> for pb::Walk {
-    fn from(w: json::WalkLeg) -> Self {
+impl From<model::WalkLeg> for pb::Walk {
+    fn from(w: model::WalkLeg) -> Self {
         use pb::{CoverKind as C, WalkKind as K};
         pb::Walk {
             kind: (match w.kind {
@@ -667,8 +667,8 @@ impl From<json::WalkLeg> for pb::Walk {
     }
 }
 
-impl From<json::OtherWay> for pb::OtherWay {
-    fn from(o: json::OtherWay) -> Self {
+impl From<model::OtherWay> for pb::OtherWay {
+    fn from(o: model::OtherWay) -> Self {
         use pb::other_way::Way;
         let way = match o.kind {
             "ride" => Way::Ride(pb::OtherRide {
@@ -692,8 +692,8 @@ impl From<json::OtherWay> for pb::OtherWay {
     }
 }
 
-impl From<json::RideLeg> for pb::RideLeg {
-    fn from(r: json::RideLeg) -> Self {
+impl From<model::RideLeg> for pb::RideLeg {
+    fn from(r: model::RideLeg) -> Self {
         pb::RideLeg {
             line: Some(r.line.into()),
             headsign: r.headsign,
@@ -724,8 +724,8 @@ impl From<json::RideLeg> for pb::RideLeg {
     }
 }
 
-impl From<json::Journey> for pb::Journey {
-    fn from(j: json::Journey) -> Self {
+impl From<model::Journey> for pb::Journey {
+    fn from(j: model::Journey) -> Self {
         use pb::{leg::Kind, AlertKind as K, AlertSeverity as S};
         pb::Journey {
             id: j.id,
@@ -740,8 +740,8 @@ impl From<json::Journey> for pb::Journey {
                 .into_iter()
                 .map(|l| pb::Leg {
                     kind: Some(match l {
-                        json::Leg::Ride(r) => Kind::Ride(r.into()),
-                        json::Leg::Walk(w) => Kind::Walk(w.into()),
+                        model::Leg::Ride(r) => Kind::Ride(r.into()),
+                        model::Leg::Walk(w) => Kind::Walk(w.into()),
                     }),
                 })
                 .collect(),
@@ -773,8 +773,8 @@ impl From<json::Journey> for pb::Journey {
     }
 }
 
-impl From<json::PlanResponse> for pb::PlanResponse {
-    fn from(r: json::PlanResponse) -> Self {
+impl From<model::PlanResponse> for pb::PlanResponse {
+    fn from(r: model::PlanResponse) -> Self {
         pb::PlanResponse {
             from: Some(r.from.into()),
             to: Some(r.to.into()),
@@ -790,8 +790,8 @@ impl From<json::PlanResponse> for pb::PlanResponse {
 
 // ------------------------------------------------------------------ the engine
 
-impl From<json::FeedStatus> for pb::FeedStatus {
-    fn from(f: json::FeedStatus) -> Self {
+impl From<model::FeedStatus> for pb::FeedStatus {
+    fn from(f: model::FeedStatus) -> Self {
         use pb::Feed as F;
         pb::FeedStatus {
             name: (match f.name {
@@ -808,8 +808,8 @@ impl From<json::FeedStatus> for pb::FeedStatus {
     }
 }
 
-impl From<json::MetaResponse> for pb::Meta {
-    fn from(m: json::MetaResponse) -> Self {
+impl From<model::MetaResponse> for pb::Meta {
+    fn from(m: model::MetaResponse) -> Self {
         let [w, s, e, n] = m.walk_bbox;
         let r = m.realtime;
         let c = m.counts;
@@ -854,9 +854,9 @@ pub fn bbox(b: Option<pb::BBox>) -> Vec<f64> {
     }
 }
 
-impl From<pb::PlanOptions> for json::PlanOptions {
+impl From<pb::PlanOptions> for model::PlanOptions {
     fn from(o: pb::PlanOptions) -> Self {
-        let d = json::PlanOptions::default();
+        let d = model::PlanOptions::default();
         let stairs = match o.stairs() {
             pb::Stairs::Avoid => "avoid",
             pb::Stairs::Never => "never",
@@ -868,7 +868,7 @@ impl From<pb::PlanOptions> for json::PlanOptions {
             pb::Hills::Normal | pb::Hills::Unspecified => "normal",
         };
         let modes: Vec<String> = o.modes().filter_map(mode_word).map(str::to_string).collect();
-        json::PlanOptions {
+        model::PlanOptions {
             walk_speed: o.walk_speed.unwrap_or(d.walk_speed),
             stairs: stairs.into(),
             escalators: o.escalators.unwrap_or(d.escalators),
@@ -883,38 +883,38 @@ impl From<pb::PlanOptions> for json::PlanOptions {
     }
 }
 
-fn options(o: Option<pb::PlanOptions>) -> json::PlanOptions {
+fn options(o: Option<pb::PlanOptions>) -> model::PlanOptions {
     o.map(Into::into).unwrap_or_default()
 }
 
-impl From<pb::PlaceRef> for json::PlaceRef {
+impl From<pb::PlaceRef> for model::PlaceRef {
     fn from(r: pb::PlaceRef) -> Self {
-        json::PlaceRef { id: r.id, lat: r.pos.map(pb::Coord::lat), lon: r.pos.map(pb::Coord::lon), name: r.name, quay: r.quay, exact: r.exact, heading: r.heading }
+        model::PlaceRef { id: r.id, lat: r.pos.map(pb::Coord::lat), lon: r.pos.map(pb::Coord::lon), name: r.name, quay: r.quay, exact: r.exact, heading: r.heading }
     }
 }
 
 /// A plan request as the planner takes it; its time and page are checked (moment.rs): Err is why not.
-impl TryFrom<pb::PlanRequest> for json::PlanRequest {
+impl TryFrom<pb::PlanRequest> for model::PlanRequest {
     type Error = String;
     fn try_from(r: pb::PlanRequest) -> Result<Self, String> {
         use pb::plan_request::Start;
         let (from, onboard) = match r.start {
             Some(Start::From(f)) => (Some(f.into()), None),
-            Some(Start::Onboard(o)) => (None, Some(json::OnboardRef { trip_id: o.trip_id, service_date: o.service_date, next_seq: o.next_seq.map(|s| s.min(u16::MAX as u32) as u16) })),
+            Some(Start::Onboard(o)) => (None, Some(model::OnboardRef { trip_id: o.trip_id, service_date: o.service_date, next_seq: o.next_seq.map(|s| s.min(u16::MAX as u32) as u16) })),
             None => (None, None),
         };
         let time = r.time.map(|t| Moment::try_from(i64::from(t))).transpose()?;
         let page = r.page.map(crate::plan::Page::try_from).transpose()?;
-        Ok(json::PlanRequest { from, to: r.to.map(Into::into).unwrap_or_default(), time, arrive_by: r.arrive_by, onboard, options: options(r.options), page })
+        Ok(model::PlanRequest { from, to: r.to.map(Into::into).unwrap_or_default(), time, arrive_by: r.arrive_by, onboard, options: options(r.options), page })
     }
 }
 
 /// A walk request as the planner takes it; its time is checked (moment.rs).
-impl TryFrom<pb::WalkRequest> for json::WalkRequest {
+impl TryFrom<pb::WalkRequest> for model::WalkRequest {
     type Error = String;
     fn try_from(r: pb::WalkRequest) -> Result<Self, String> {
         let time = r.time.map(|t| Moment::try_from(i64::from(t))).transpose()?;
-        Ok(json::WalkRequest { from: r.from.map(Into::into).unwrap_or_default(), to: r.to.map(Into::into).unwrap_or_default(), options: options(r.options), limit_s: r.limit_s, time })
+        Ok(model::WalkRequest { from: r.from.map(Into::into).unwrap_or_default(), to: r.to.map(Into::into).unwrap_or_default(), options: options(r.options), limit_s: r.limit_s, time })
     }
 }
 
@@ -948,7 +948,7 @@ fn number(v: f32) -> serde_json::Value {
 /// The routing options as a shared journey keeps them (the app's names: `walkSpeed`, `stairs: "avoid"` …), written
 /// as the JSON the app sent would be.
 fn options_json(o: &pb::PlanOptions) -> serde_json::Map<String, serde_json::Value> {
-    let j = json::PlanOptions::from(o.clone());
+    let j = model::PlanOptions::from(o.clone());
     let mut m = serde_json::Map::new();
     let mut put = |k: &str, v: serde_json::Value| {
         m.insert(k.to_string(), v);
@@ -1072,7 +1072,7 @@ mod tests {
 
     #[test]
     fn times_are_expected_and_aimed() {
-        let quay = json::Quay {
+        let quay = model::Quay {
             id: "q".into(),
             sloid: String::new(),
             station_id: String::new(),
@@ -1088,7 +1088,7 @@ mod tests {
             access: None,
             modes: vec!["tram"],
         };
-        let c = json::StopCall { seq: 3, quay, arr: Some(1000), dep: Some(1060), arr_delay_s: Some(120), dep_delay_s: None, planned_label: None, skipped: false, on_request: false, live: true };
+        let c = model::StopCall { seq: 3, quay, arr: Some(1000), dep: Some(1060), arr_delay_s: Some(120), dep_delay_s: None, planned_label: None, skipped: false, on_request: false, live: true };
         let p = pb::StopCall::from(c);
         // (a live time without a delay: an extra journey's, the feed gave no timetable time for it)
         assert_eq!((p.arr, p.aimed_arr, p.dep, p.aimed_dep), (Some(1120), Some(1000), Some(1060), None));

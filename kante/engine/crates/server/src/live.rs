@@ -16,7 +16,7 @@
 //! `KANTE_RT_FILE=<siri-et file>` (and `KANTE_RT_GTFS_FILE=<gtfs-rt file>`)
 //! load saved documents instead of polling, for offline testing.
 
-use crate::json::{FeedStatus, RealtimeMeta};
+use crate::model::{FeedStatus, RealtimeMeta};
 use crate::state::App;
 use kante_core::{ExtraTrip, LiveView, SOURCE_SIRI_ET};
 use kante_rt::{FeedKind, FeedMeta, Fetcher, LiveSnapshotBuilder, MatchedTrip, Matcher, Poller};

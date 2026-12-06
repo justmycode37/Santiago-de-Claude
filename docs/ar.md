@@ -19,7 +19,7 @@ Once a second AR works out where on the trip you are (`arPhase()`): from GPS whe
 | There | "You're there". |
 
 A new target (the next ride, or a changed boarding point) starts afresh: a new vehicle session (`artrack.ts`), a new
-`/api/due` board for its stop, no labels of the last one. Answers still on their way for the old one (a board, a read,
+`Due` board for its stop, no labels of the last one. Answers still on their way for the old one (a board, a read,
 a detection) are dropped by a generation counter. The camera and its permissions stay from the first tap. Scan's
 `route()` follows the same ride, so its one stop tag and "your ride leaves from this side" agree with AR.
 
@@ -38,7 +38,7 @@ arrow while GPS and compass are good; and a two-line card at the bottom (what to
 | Stop and boarding edge | Scan's sign OCR + GPS + compass. It outlines the sign and says where the next ride leaves from ([scan.md](scan.md)). | Live |
 | Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `src/yolox.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone, YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](../archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |
 | Display reading | PP-OCRv5 (mobile detector + latin recogniser, `src/ppocr.ts`, onnxruntime-web) reads one vehicle's display band at a time at full camera resolution, and a band across the road every fourth turn. Vehicles whose display is not known yet go first; a known one is read again every 1.5 s (`readTarget`). Scan's Tesseract sweeps the whole picture. The models come from Hugging Face at fixed revisions, SHA-256 checked. | Live; reads rendered LED displays near and far (`tools/check_ppocr.mts`); real displays and phone speed not measured |
-| Which vehicle | Every detected vehicle is a track (`src/artrack.ts`). Every read, stamped with the moment its picture was taken, goes to the track whose box held it then, through `ARCORE.read` → `ARCORE.decide` (`src/arcore.ts`, RightSide's display matcher) against the ride and the Kante `/api/due` board. Green, red or the display text only, by the rules below. | Live |
+| Which vehicle | Every detected vehicle is a track (`src/artrack.ts`). Every read, stamped with the moment its picture was taken, goes to the track whose box held it then, through `ARCORE.read` → `ARCORE.decide` (`src/arcore.ts`, RightSide's display matcher) against the ride and the Kante `Due` board. Green, red or the display text only, by the rules below. | Live |
 | Banner | Your run, found on the board by its `tripId` and `serviceDate`: when it comes, and the boarding point when it changed. Times go stale 40 s after the last good poll. | Live |
 | The way | A direction arrow toward the boarding edge plus the distance. Drawn only with a fresh compass heading and GPS accuracy of 30 m or better. | Live; a direction only, not anchored to the floor |
 
@@ -47,7 +47,7 @@ arrow while GPS and compass are good; and a two-line card at the bottom (what to
 The rules come from [ar-recognition-plan.md](../archive/docs/ar-recognition-plan.md) and hold by construction:
 
 - **Green** ("Your bus 10 → Rüti"): the display matcher accepts this vehicle's own reads; the board is fresh and
-  complete (`/api/due`'s `complete`); every run on the board with that display (also one timed as departed) can be
+  complete (`Due`'s `complete`); every run on the board with that display (also one timed as departed) can be
   boarded here (`pickup`) and lets you off at your stop (`servesTo`; your own trip counts when the engine does not
   say). Two vehicles that would both be green are both shown neutral.
 - **Red** ("Not yours: 9 → Wabern", "Not in service"): text only, in two distinct frames, on a fresh board, and
@@ -96,7 +96,7 @@ PP-OCR text on recorded video, not from the web's Tesseract on a phone.
   ([`archive/README.md`](../archive/README.md)).
 - Fusing what the camera sees into the position (sign as a position anchor, compass bias). The planning reviews found
   that a close sign cannot correct the compass, and that a vehicle read says little about where you are.
-- `/api/identify` as a consistency check. Its `bearing` is the vehicle's travel direction, not the camera heading.
+- `Identify` as a consistency check. Its `bearing` is the vehicle's travel direction, not the camera heading.
 - From [the plan](../archive/docs/ar-recognition-plan.md): the `due` archive runs once enabled on the server
   (`deploy/units/kante-due-archive.service`); its comparison with Ist-Daten (`livemap/measure/due_compare.py`) needs
   a few days of it. The per-track posterior (step 4) is deferred ([ar-ambiguity-audit.md](../archive/docs/ar-ambiguity-audit.md)).

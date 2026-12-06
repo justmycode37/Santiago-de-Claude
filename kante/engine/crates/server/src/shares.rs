@@ -2,9 +2,9 @@
 //! the link people pass on is short (`https://kante.omniroute.app/s/Ab3dE6fG9h`) and still carries everything: both
 //! ends as they were, the time, the exact rides and the description.
 //!
-//! - `POST /api/shares` with the journey → `{ id, app }` (201). `app` is where `/s/{id}` leads: the app can tell
-//!   from it whether a link to `/s/` reaches it, or should point at itself (`…#s={id}`, a development copy).
-//! - `GET /api/shares/{id}` → the journey as it was sent (404 when there is none).
+//! - `SaveShare` (kante/proto, `grpc.rs`) with the journey → its id and `app`, where `/s/{id}` leads: the app can
+//!   tell from it whether a link to `/s/` reaches it, or should point at itself (`…#s={id}`, a development copy).
+//! - `GetShare` → the journey as it was sent (NOT_FOUND when there is none).
 //! - `GET /s/{id}` → a small page for people and link previews (the journey's two ends and times in its title and
 //!   description) that goes on to the app at `{app}#s={id}`. `app` is fixed by the engine (`--share-app`), never
 //!   taken from a request, so a link can only lead to the app.
@@ -15,11 +15,11 @@
 //! journey, writes per address and in all per hour, and the number of journeys kept; the same journey shared again
 //! gets the id it had (and costs nothing), and a journey is removed 400 days after it was shared (looked for daily).
 
-use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::routing::get;
+use axum::Router;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,6 @@ use std::sync::Arc;
 pub const DEFAULT_APP: &str = "https://justmycode37.github.io/Santiago-de-Claude/";
 const ID_LEN: usize = 10;
 const ALPHABET: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const MAX_BODY: usize = 16 * 1024;
 const MAX_KEPT: usize = 200_000;
 const KEEP_DAYS: u64 = 400;
 const PER_CLIENT_HOUR: usize = 60;
@@ -59,7 +58,7 @@ pub struct Shared {
     pub rides: String,
     #[serde(default)]
     pub description: String,
-    /// The sender's routing settings (walking speed, changes, …, as `/api/plan` takes them): the app looks for the rides
+    /// The sender's routing settings (walking speed, changes, …, as Plan takes them, in the words of the old JSON API): the app looks for the rides
     /// with them when the receiver's own settings do not offer them. Kept as sent; at most 2 KB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<serde_json::Map<String, serde_json::Value>>,
@@ -244,14 +243,8 @@ type S = State<Arc<Shares>>;
 
 pub fn routes(shares: Arc<Shares>) -> Router {
     Router::new()
-        .route("/api/shares", post(create).layer(DefaultBodyLimit::max(MAX_BODY)))
-        .route("/api/shares/{id}", get(read))
         .route("/s/{id}", get(page))
         .with_state(shares)
-}
-
-fn refuse(status: StatusCode, msg: &str) -> Response {
-    (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
 
 /// The address a write is counted against: the client's, as Cloudflare's tunnel passes it on (everything reaches the
@@ -260,17 +253,6 @@ fn refuse(status: StatusCode, msg: &str) -> Response {
 pub fn client(headers: &HeaderMap) -> String {
     // never "", which counts the writes of all
     headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).filter(|v| !v.trim().is_empty()).unwrap_or("-").chars().take(64).collect()
-}
-
-async fn create(State(shares): S, headers: HeaderMap, body: Result<Json<Shared>, axum::extract::rejection::JsonRejection>) -> Response {
-    let s = match body {
-        Ok(Json(s)) => s,
-        Err(e) => return refuse(e.status(), "not a journey"),
-    };
-    match keep(&shares, s, &client(&headers)).await {
-        Ok((id, new)) => (if new { StatusCode::CREATED } else { StatusCode::OK }, Json(serde_json::json!({ "id": id, "app": shares.app }))).into_response(),
-        Err((status, msg)) => refuse(status, msg),
-    }
 }
 
 /// Keeps a shared journey sent by `client` (its address): its id, and whether it is new (false: the same journey was
@@ -311,13 +293,6 @@ pub async fn fetch(shares: &Arc<Shares>, id: String) -> Option<Shared> {
 /// Where the links to shared journeys lead.
 pub fn app_of(shares: &Shares) -> &str {
     &shares.app
-}
-
-async fn read(State(shares): S, Path(id): Path<String>) -> Response {
-    match fetch(&shares, id).await {
-        Some(s) => ([(header::CACHE_CONTROL, "public, max-age=86400, immutable")], Json(s)).into_response(),
-        None => refuse(StatusCode::NOT_FOUND, "no such shared journey"),
-    }
 }
 
 pub fn escape(s: &str) -> String {
@@ -495,60 +470,45 @@ mod tests {
         (parts.status, parts.headers, String::from_utf8(body.collect().await.unwrap().to_bytes().to_vec()).unwrap())
     }
 
-    fn post(body: String, ip: &str) -> axum::http::Request<axum::body::Body> {
-        axum::http::Request::post("/api/shares").header("content-type", "application/json").header("cf-connecting-ip", ip).body(body.into()).unwrap()
-    }
-
     fn get(path: &str) -> axum::http::Request<axum::body::Body> {
         axum::http::Request::get(path).body(axum::body::Body::empty()).unwrap()
     }
 
+    /// What SaveShare and GetShare do (grpc.rs), and the link's page.
     #[tokio::test]
-    async fn over_http_a_link_leads_to_the_journey() {
-        let dir = temp_dir("http");
-        let router = routes(Shares::open(dir.clone(), "https://app.test/".into()));
+    async fn a_kept_journey_is_read_back_and_its_link_leads_to_it() {
+        let dir = temp_dir("keep");
+        let shares = Shares::open(dir.clone(), "https://app.test/".into());
         let s = trip(now_unix());
-        let (status, _, body) = call(router.clone(), post(serde_json::to_string(&s).unwrap(), "1.2.3.4")).await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
-        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-        let id = v["id"].as_str().unwrap().to_string();
-        assert_eq!(v["app"], "https://app.test/");
+        let (id, new) = keep(&shares, s.clone(), "1.2.3.4").await.unwrap();
+        assert!(new && valid_id(&id), "{id}");
+        assert_eq!(fetch(&shares, id.clone()).await, Some(s.clone()));
+        assert_eq!(fetch(&shares, "0000000000".into()).await, None);
+        assert_eq!(fetch(&shares, "../../x".into()).await, None);
 
-        let (status, headers, body) = call(router.clone(), get(&format!("/api/shares/{id}"))).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(headers[header::CACHE_CONTROL].to_str().unwrap().contains("immutable"));
-        assert_eq!(serde_json::from_str::<Shared>(&body).unwrap(), s);
-
+        let router = routes(shares.clone());
         let (status, headers, body) = call(router.clone(), get(&format!("/s/{id}"))).await;
         assert_eq!(status, StatusCode::OK);
         assert!(headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/html"));
         assert!(body.contains(&format!("https://app.test/#s={id}")));
-
-        assert_eq!(call(router.clone(), get("/api/shares/0000000000")).await.0, StatusCode::NOT_FOUND);
-        assert_eq!(call(router.clone(), get("/api/shares/..%2F..%2Fx")).await.0, StatusCode::NOT_FOUND);
         let (status, _, body) = call(router.clone(), get("/s/nope")).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(!body.contains("#s="));
 
-        // not a journey, too big, too many
-        assert!(call(router.clone(), post("{}".into(), "1.2.3.4")).await.0.is_client_error());
+        // not a journey, too many
         let mut bad = s.clone();
         bad.mode = "x".into();
-        assert_eq!(call(router.clone(), post(serde_json::to_string(&bad).unwrap(), "1.2.3.4")).await.0, StatusCode::BAD_REQUEST);
-        assert_eq!(call(router.clone(), post("x".repeat(MAX_BODY + 1), "1.2.3.4")).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(keep(&shares, bad, "1.2.3.4").await.unwrap_err().0, StatusCode::BAD_REQUEST);
         // the same journey again: its id, and no write counted
-        let json = serde_json::to_string(&s).unwrap();
         for _ in 0..PER_CLIENT_HOUR + 5 {
-            let (status, _, body) = call(router.clone(), post(json.clone(), "9.9.9.9")).await;
-            assert_eq!(status, StatusCode::OK);
-            assert!(body.contains(&id));
+            assert_eq!(keep(&shares, s.clone(), "9.9.9.9").await.unwrap(), (id.clone(), false));
         }
         for i in 0..PER_CLIENT_HOUR {
             let other = Shared { description: format!("{i}"), ..s.clone() };
-            assert_eq!(call(router.clone(), post(serde_json::to_string(&other).unwrap(), "9.9.9.9")).await.0, StatusCode::CREATED);
+            assert!(keep(&shares, other, "9.9.9.9").await.unwrap().1);
         }
         let more = Shared { description: "more".into(), ..s.clone() };
-        assert_eq!(call(router.clone(), post(serde_json::to_string(&more).unwrap(), "9.9.9.9")).await.0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(keep(&shares, more, "9.9.9.9").await.unwrap_err().0, StatusCode::TOO_MANY_REQUESTS);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

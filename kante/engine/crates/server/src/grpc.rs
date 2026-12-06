@@ -1,5 +1,5 @@
-//! The API (kante/proto/kante/v1/engine.proto) over gRPC and gRPC-Web: each call is answered by the same code as the
-//! JSON endpoints of `api.rs`, its answer turned into the API's message (`wire.rs`).
+//! The API (kante/proto/kante/v1/engine.proto) over gRPC and gRPC-Web: each call is answered by `api.rs`, its answer
+//! turned into the API's message (`wire.rs`).
 
 use crate::api::{self, ApiError};
 use crate::moment::Moment;
@@ -315,16 +315,114 @@ impl Engine for Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::moment::now_unix;
+    use kante_core::geo::LatLon;
+    use kante_core::time::{self, Date};
+    use kante_core::*;
 
-    #[test]
-    fn a_time_out_of_range_is_refused_as_over_json() {
-        let now = crate::moment::now_unix() as u32;
-        assert_eq!(at(now).map(Moment::unix).ok(), Some(i64::from(now)));
-        assert_eq!(at(u32::MAX).unwrap_err().code(), tonic::Code::InvalidArgument);
-        let plan = |time, page: Option<&str>| crate::json::PlanRequest::try_from(pb::PlanRequest { time, page: page.map(str::to_string), ..Default::default() }).map(|_| ());
-        assert!(plan(Some(now), Some(&format!("l:{now}"))).is_ok());
-        assert!(plan(Some(now + 500 * 86_400), None).is_err());
-        assert!(plan(None, Some("l:99999999999999")).is_err());
+    /// An engine whose timetable has one station (`st`, with the quay `q`) and nothing calling there.
+    fn svc() -> Service {
+        let today: Date = time::from_unix(now_unix()).0;
+        let pos = LatLon::from_deg(46.949, 7.439);
+        let tt = Timetable {
+            start_date: today - 1,
+            n_days: 3,
+            service_words: 1,
+            strings: vec![String::new()],
+            stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
+            stops: vec![Stop {
+                gtfs_id: "q".into(),
+                sloid: String::new(),
+                station: 0,
+                pos,
+                label: String::new(),
+                sectors: String::new(),
+                precision: Precision::Edge,
+                compass: -1,
+                access: QuayAccess::Unknown,
+                modes: 0,
+            }],
+            stop_pattern_off: vec![0, 0],
+            ..Timetable::default()
+        };
+        let dir = std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id()));
+        Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()) }
+    }
+
+    /// Refused as a client's mistake, because of the time.
+    fn refused_for_time<T>(r: Result<Response<T>, Status>) -> bool {
+        r.err().is_some_and(|s| s.code() == tonic::Code::InvalidArgument && s.message().contains("time out of range"))
+    }
+
+    /// A time no request may ask about: far past the timetable, far before it, and the ends of the API's times.
+    fn far_times() -> [u32; 3] {
+        [now_unix() as u32 + 500 * 86_400, 0, u32::MAX]
+    }
+
+    fn coord(lat: f64, lon: f64) -> Option<pb::Coord> {
+        Some(crate::wire::coord([lon, lat]))
+    }
+
+    fn place(lat: f64, lon: f64) -> Option<pb::PlaceRef> {
+        Some(pb::PlaceRef { pos: coord(lat, lon), ..Default::default() })
+    }
+
+    fn plan_req(time: Option<u32>, arrive_by: bool, page: Option<String>) -> Request<pb::PlanRequest> {
+        let start = Some(pb::plan_request::Start::From(place(46.949, 7.439).unwrap()));
+        Request::new(pb::PlanRequest { start, to: place(46.95, 7.44), time, arrive_by, page, ..Default::default() })
+    }
+
+    fn walk_req(time: Option<u32>) -> Request<pb::WalkRequest> {
+        Request::new(pb::WalkRequest { from: place(46.949, 7.439), to: place(46.95, 7.44), time, ..Default::default() })
+    }
+
+    #[tokio::test]
+    async fn departures_at_a_time_out_of_range_are_refused() {
+        use pb::departures_request::At;
+        let s = svc();
+        let dep = |at: At, time: Option<u32>| Request::new(pb::DeparturesRequest { at: Some(at), time, ..Default::default() });
+        assert!(s.departures(dep(At::Station("st".into()), None)).await.is_ok());
+        assert!(s.departures(dep(At::Station("st".into()), Some(now_unix() as u32))).await.is_ok());
+        for t in far_times() {
+            assert!(refused_for_time(s.departures(dep(At::Station("st".into()), Some(t))).await), "{t}");
+            assert!(refused_for_time(s.departures(dep(At::Quay("q".into()), Some(t))).await), "{t}");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_call_takes_a_time_out_of_range() {
+        let s = svc();
+        let now = now_unix() as u32;
+        let bbox = Some(pb::BBox { south_west: coord(46.94, 7.43), north_east: coord(46.95, 7.44) });
+        let trip = |t| Request::new(pb::TripRequest { id: "x".into(), date: "2026-01-01".into(), t: Some(t) });
+        let vehicles = |t| Request::new(pb::VehiclesRequest { bbox, t: Some(t) });
+        let due = |t| Request::new(pb::DueRequest { at: Some(pb::due_request::At::Station("st:st".into())), t: Some(t), ..Default::default() });
+        let identify = |t| Request::new(pb::IdentifyRequest { pos: coord(46.949, 7.439), t: Some(t), ..Default::default() });
+        let matched = |dep, arr| Request::new(pb::MatchRequest { from: "st:st".into(), dep, arr, ..Default::default() });
+        for t in far_times() {
+            assert!(refused_for_time(s.get_trip(trip(t)).await), "{t}");
+            assert!(refused_for_time(s.vehicles(vehicles(t)).await), "{t}");
+            assert!(refused_for_time(s.due(due(t)).await), "{t}");
+            assert!(refused_for_time(s.identify(identify(t)).await), "{t}");
+            assert!(refused_for_time(s.r#match(matched(t, None)).await), "{t}");
+            assert!(refused_for_time(s.r#match(matched(now, Some(t))).await), "{t}");
+            assert!(refused_for_time(s.plan(plan_req(Some(t), false, None)).await), "{t}");
+            assert!(refused_for_time(s.plan(plan_req(Some(t), true, None)).await), "{t}");
+            assert!(refused_for_time(s.plan(plan_req(None, false, Some(format!("l:{t}")))).await), "{t}");
+            assert!(refused_for_time(s.plan(plan_req(None, false, Some(format!("e:{t}")))).await), "{t}");
+            assert!(refused_for_time(s.plan_walk(walk_req(Some(t))).await), "{t}");
+        }
+        // the same requests at a time within range are answered (or refused for something else)
+        assert!(s.vehicles(vehicles(now)).await.is_ok());
+        assert!(s.due(due(now)).await.is_ok());
+        assert!(s.identify(identify(now)).await.is_ok());
+        assert!(s.r#match(matched(now, Some(now + 3600))).await.is_ok());
+        assert!(!refused_for_time(s.get_trip(trip(now)).await));
+        for page in [format!("l:{now}"), format!("e:{now}")] {
+            assert!(!refused_for_time(s.plan(plan_req(None, false, Some(page))).await));
+        }
+        assert!(!refused_for_time(s.plan(plan_req(Some(now), false, None)).await));
+        assert!(!refused_for_time(s.plan_walk(walk_req(Some(now))).await));
     }
 
     #[test]
@@ -333,8 +431,8 @@ mod tests {
         let place = pb::PlaceRef { id: Some("st:1".into()), heading: Some(f32::NAN), ..Default::default() };
         let mut r = pb::PlanRequest { start: Some(pb::plan_request::Start::From(place.clone())), to: Some(place), options: Some(options), ..Default::default() };
         r.finite(); // as the codec does to each request it decodes
-        let p = crate::json::PlanRequest::try_from(r).unwrap();
-        let d = crate::json::PlanOptions::default();
+        let p = crate::model::PlanRequest::try_from(r).unwrap();
+        let d = crate::model::PlanOptions::default();
         assert_eq!((p.options.walk_speed, p.options.max_walk_min, p.options.transfer_margin_s), (d.walk_speed, d.max_walk_min, 60));
         assert_eq!((p.from.unwrap().heading, p.to.heading), (None, None));
         let mut due = pb::DueRequest { radius: Some(f32::NEG_INFINITY), ..Default::default() };

@@ -1,17 +1,22 @@
 # Live data API
 
 How the engine tells where vehicles are, how sure it is, and what the app and the camera can ask it.
-The other endpoints are listed in `../README.md`; the parameters of all of them are in
-`engine/crates/server/src/api.rs`. The same calls are served over gRPC and gRPC-Web as `kante/proto/kante/v1/engine.proto`
-describes them (the JSON endpoints go once nothing uses them).
+
+The engine's API is protobuf: `../proto/kante/v1/engine.proto` is the contract (every call, request and answer, and
+the conventions for times, ids and errors), served over gRPC and gRPC-Web (`https://<engine>/kante.v1.Engine/<Call>`)
+on the same address as the app's files. `../proto/README.md` says how to generate code from it and how to try a call
+by hand (`buf curl`). This page explains what the live parts of the answers mean; field names are the proto's
+(`live_info`, `next_seq`), which the generated code turns into `liveInfo`, `nextSeq` in TypeScript. Enum values are
+written here without their prefix (`OBSERVED` for `LIVE_STATE_OBSERVED`). Errors are gRPC statuses, as the proto's
+header lists them.
 
 Switzerland publishes no live GPS positions of vehicles. Every position here is placed from stop times:
 measured ones where a vehicle has already been, the operators' forecasts for the rest, the timetable
-where there is no live data. `liveInfo` says which, so a page never shows an estimate as a fact.
+where there is no live data. `live_info` says which, so a page never shows an estimate as a fact.
 
-`GET /api/meta` lists in `features` which of the parts below this engine has (`match`, `due`, `stream`,
+`GetMeta` lists in `features` which of the parts below this engine has (`match`, `due`, `stream`,
 `extras`, `gtfs-rt`). A page checks it and falls back to what it did before when one is missing. `commit` names
-the commit the engine was built from (null for a build that was not given `KANTE_COMMIT`), `release` the folder its
+the commit the engine was built from (absent for a build that was not given `KANTE_COMMIT`), `release` the folder its
 executable is in (for a deployed engine, the release; the same commit can be built into several).
 
 ## Where the data comes from
@@ -54,7 +59,7 @@ is far earlier. A trip the vehicle goes on as (the traveller stays seated) takes
 data of its own it gets the delay the vehicle arrives with, less the time it was to stand there; with its own,
 it does not leave before the vehicle arrives (by the timetable where the trip before has no live data; measured
 times stay; not for a trip that skips its first stop, which the router does not ride on either). Last,
-`/api/plan` leaves out any journey that would still go back in time — a ride reaching a stop before the one
+`Plan` leaves out any journey that would still go back in time — a ride reaching a stop before the one
 before it, or a ride or walk starting before the ride before it has arrived (`keep_forward()`,
 `server/src/plan.rs`; it logs when it does) — and the app does too. A change walk that ends after the next ride
 has left is not time travel: the engine times it so on purpose, with a `missed-connection` alert.
@@ -70,77 +75,75 @@ When a feed fails: after a passing error (network, server, a broken document) it
 two minutes, so the data is fresh again soon after the feed is back; a rejected key or a quota limit waits
 longer (up to 15 minutes, or what the feed asks for). Its last data stays in use, marked `stale` after
 5 minutes; after 30 minutes without an answer it is dropped and the engine runs on the timetable (and the
-other feed) until the feed answers again. `/api/meta` then says so: `realtime.source` names only feeds whose
-data is in use (null when none), `realtime.error` and the feed's `error` say it was dropped, and with no feed
-in use `updatedAt` is null and `/api/departures` answers `realtime: false`.
+other feed) until the feed answers again. `GetMeta` then says so: `realtime.source` names only feeds whose
+data is in use (UNSPECIFIED when none), `realtime.error` and the feed's `error` say it was dropped, and with no feed
+in use `realtime.updated_at` is absent and `Departures` answers `realtime: false`.
 
-## `liveInfo`: how sure a trip's times are
+## `LiveInfo`: how sure a trip's times are
 
-On `/api/trip`, `/api/vehicles`, `/api/due` and the stream.
+On `GetTrip`, `Vehicles`, `Due`, `Identify` and `StreamVehicles`.
 
-```json
-"liveInfo": {
-  "state": "observed",
-  "source": "siri-et",
-  "observedSeq": 4,
-  "observedKind": "dep",
-  "updatedAt": 1795262000,
-  "ageS": 74,
-  "inaccurate": false,
-  "congestion": false
+```text
+live_info {
+  state: LIVE_STATE_OBSERVED
+  source: LIVE_SOURCE_SIRI_ET
+  observed_seq: 4
+  observed_kind: OBSERVED_KIND_DEP
+  updated_at: 1795262000
+  age_s: 74
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `state` | `observed`: a time was measured at a stop of this trip. `predicted`: forecasts only. `timetable`: no live data. `stale`: no feed that contributed to this trip has been fetched in the last 5 minutes (judged by the clock, also when `t` asks about another moment) |
-| `source` | `siri-et`, `gtfs-rt` or `siri-et+gtfs-rt` (forecasts from GTFS-RT on top of SIRI-ET); absent for `timetable` |
-| `observedSeq` / `observedKind` | the last stop with a measured time, and whether it was the arrival (`arr`) or the departure (`dep`) there. An arrival does not mean the vehicle has left |
-| `updatedAt` / `ageS` | when the source last updated this trip, and how long ago |
+| `state` | `OBSERVED`: a time was measured at a stop of this trip. `PREDICTED`: forecasts only. `TIMETABLE`: no live data. `STALE`: no feed that contributed to this trip has been fetched in the last 5 minutes (judged by the clock, also when `t` asks about another moment) |
+| `source` | `SIRI_ET`, `GTFS_RT` or `SIRI_ET_AND_GTFS_RT` (forecasts from GTFS-RT on top of SIRI-ET); UNSPECIFIED for `TIMETABLE` |
+| `observed_seq` / `observed_kind` | the last stop with a measured time, and whether it was the arrival (`ARR`), the departure (`DEP`) or both there. An arrival does not mean the vehicle has left |
+| `updated_at` / `age_s` | when the source last updated this trip, and how long ago |
 | `inaccurate` / `congestion` | the operator flags the forecast as unreliable / the vehicle is in a traffic jam |
 
-## `GET /api/trip?id=&date=`
+## `GetTrip` (`id`, `date`, `t`)
 
-As before, plus:
+A trip's calls and its way, plus:
 
-- `liveInfo` (above), `extra` (`true` for a journey that is not in the timetable, e.g. a replacement bus).
+- `live_info` (above), `extra` (true for a journey that is not in the timetable, e.g. a replacement bus).
 - `position`: where the vehicle is at `t` (default now):
 
-```json
-"position": { "state": "between", "seq": 4, "nextSeq": 5, "from": [7.43, 46.95], "to": [7.44, 46.95], "frac": 0.37,
-              "basis": "observed-stop", "t": 1795262074, "dep": 1795262040, "arr": 1795262130 }
+```text
+position { state: POSITION_STATE_BETWEEN  seq: 4  next_seq: 5  from { lon: 7.43 lat: 46.95 }  to { lon: 7.44 lat: 46.95 }
+           frac: 0.37  basis: BASIS_OBSERVED_STOP  t: 1795262074  dep: 1795262040  arr: 1795262130 }
 ```
 
-`state` is `before-start`, `at` (standing at stop `seq`), `between` (left `seq`, heading for `nextSeq`,
-which is later than `seq + 1` when stops are skipped) or `ended`. `dep`/`arr` are the times the position is
-timed by (leaving `seq`, reaching `nextSeq`; for `at`, arriving at and leaving `seq`): to move the vehicle on
+`state` is `BEFORE_START`, `AT` (standing at stop `seq`), `BETWEEN` (left `seq`, heading for `next_seq`,
+which is later than `seq + 1` when stops are skipped) or `ENDED`. `dep`/`arr` are the times the position is
+timed by (leaving `seq`, reaching `next_seq`; for `AT`, arriving at and leaving `seq`): to move the vehicle on
 between two requests, start from `frac` at `t` and go on at the pace of `dep`→`arr`.
 After a measured departure, the time to the next stop comes from measured runs between the same stations.
 On a weekday service it uses runs at the same scheduled local hour on other weekdays. On weekends and where the
 hour has fewer than five samples it uses the all-day median. Where that too is missing it keeps the feed or timetable time.
 After a measured bus or tram arrival the same rule uses the scheduled arrival hour for dwell, keeping a later forecast departure
-where the vehicle is to wait. Old all-day profile files still work. `basis` is `observed-stop` (timed from the last
-measured stop), `forecast` or `timetable`. `from` and `to` are the stops' boarding points (the changed one when
+where the vehicle is to wait. Old all-day profile files still work. `basis` is `OBSERVED_STOP` (timed from the last
+measured stop), `FORECAST` or `TIMETABLE`. `from` and `to` are the stops' boarding points (the changed one when
 the platform changed).
 
 Where the vehicle drives between them (see [The way vehicles take](#the-way-vehicles-take) below):
 
-```json
-"position": { …, "hopPath": "s~p}GsxgaA…", "point": [7.4321, 46.9502], "heading": 84 }
+```text
+position { …  way { path: "s~p}GsxgaA…"  motion { accel: 1.2 brake: 1.2 cruise: 11.5 len_m: 412 } }
+           point { lon: 7.4321 lat: 46.9502 }  heading: 84 }
 ```
 
 | Field | |
 |---|---|
-| `hopPath` | `between`: the way from `seq` to `nextSeq` on the rails and roads, as a [Google encoded polyline](https://developers.google.com/maps/documentation/utilities/polylinealgorithm) (precision 5), from where the vehicle stands at `seq` to where it stands at `nextSeq` (beside the boarding points, on the track or road). Absent where only the straight line is known |
-| `hopStraight` | some of `hopPath` is a straight line: a stop is off the map |
-| `point` | where the vehicle is at `t` on its track or road: `between`, as far along `hopPath` as `motion` takes it in `frac` of the hop's time; `at`, where it stands at `seq`. Absent where not known |
-| `heading` | `between`: the direction it drives in at `point`, degrees from north |
-| `motion` | `between`: `[accel, brake, cruise]` (m/s², m/s², m/s): it leaves `seq` at `dep` speeding up at `accel` to `cruise`, runs at it and brakes at `brake` into `nextSeq` at `arr`. Always given for a hop of some length and time (absent, an even pace, only for a kind of vehicle with no motion: lifts) |
-| `hopLen` | with `motion`: the hop's length on its way, metres |
+| `way.path` | `BETWEEN`: the way from `seq` to `next_seq` on the rails and roads, as a [Google encoded polyline](https://developers.google.com/maps/documentation/utilities/polylinealgorithm) (precision 5), from where the vehicle stands at `seq` to where it stands at `next_seq` (beside the boarding points, on the track or road). Absent where only the straight line is known |
+| `way.straight` | some of `way.path` is a straight line: a stop is off the map |
+| `point` | where the vehicle is at `t` on its track or road: `BETWEEN`, as far along `way.path` as `way.motion` takes it in `frac` of the hop's time; `AT`, where it stands at `seq`. Absent where not known |
+| `heading` | `BETWEEN`: the direction it drives in at `point`, degrees from north |
+| `way.motion` | `BETWEEN`: `accel`, `brake`, `cruise` (m/s², m/s², m/s): it leaves `seq` at `dep` speeding up at `accel` to `cruise`, runs at it and brakes at `brake` into `next_seq` at `arr`; `len_m` is the hop's length on its way. Always given for a hop of some length and time (absent, an even pace, only for a kind of vehicle with no motion: lifts) |
 
 To move it on between two requests, go on at the pace of `dep`→`arr` as before (`frac` of the time), and place it as
 `motion` has it: τ = `frac`·(`arr` − `dep`) seconds in, it has gone ½·accel·τ² while speeding up (τ < cruise/accel),
-then on at `cruise`, and `hopLen` − ½·brake·(`arr` − `dep` − τ)² while braking.
+then on at `cruise`, and `len_m` − ½·brake·(`arr` − `dep` − τ)² while braking.
 
 ### How close that puts it
 
@@ -168,7 +171,7 @@ weight of five extra hourly samples also left weekend tram and rail arrivals wor
 [Archive and method](../../livemap/measure/IST-DATEN.md).
 
 What that means along the track or road: take 66 directed station pairs with a shaped hop in the Bern area
-(`/api/vehicles?bbox=7.39,46.92,7.48,46.98`, 29 Nov), and replay the held-out runs of the same mode between them.
+(`Vehicles` for the box 7.39,46.92 – 7.48,46.98, 29 Nov), and replay the held-out runs of the same mode between them.
 Drive the hop once in its predicted time and once in its measured time, with the same length, acceleration and braking. Compare the two
 distances from the start at the same instant, only while the measured run is still between stops.
 
@@ -208,7 +211,7 @@ python -I livemap/measure/ist_daten_hops.py --cached-only --calendar-holdout --d
 
 Published times are whole minutes, so a short hop is often given no time at all (leaving one stop and reaching the
 next in the same minute), and a stop no time to stand. The times positions are worked out from (`dep`, `arr`, and the
-`at`/`between` they decide; `crates/server/src/motion.rs`) are made something a vehicle does:
+`AT`/`BETWEEN` they decide; `crates/server/src/motion.rs`) are made something a vehicle does:
 
 - every hop has at least the time to be driven no faster than its kind of vehicle runs (trams 70 km/h, buses 80,
   regional trains 160, long-distance 200, metros 80, rack railways 72, funiculars and cableways 43, boats 54), taken
@@ -232,29 +235,29 @@ FLIRT 1.2–1.3, KISS 0.95–1.1 m/s² starting; long-distance trains 0.5 / 0.6 
 funiculars and cableways 0.5 m/s²; boats 0.2 / 0.3 m/s²), else speeding up for the first quarter of its time and
 braking for the last, as hard as that takes. Never at an even pace: a vehicle always leaves a stop from standing and
 comes to a stand at the next.
-`/api/due` keeps the times as the feeds and profiles give them.
+`Due` keeps the times as the feeds and profiles give them.
 
-Each call in `calls` has `live: true` where its times come from a feed (reported, or carried on from an
+Each call in `calls` has `live` set where its times come from a feed (reported, or carried on from an
 earlier report); elsewhere they are the timetable's, and a page should keep any forecast it has from
-elsewhere. A trip that does not run on `date` is a 404.
+elsewhere. A trip that does not run on `date` is NOT_FOUND.
 
 Extra journeys have ids `extra:<journey ref>` and are only valid while the feed carries them (and only
 with their own operating day as `date`).
 
-## `GET /api/vehicles?bbox=w,s,e,n`
+## `Vehicles` (`bbox`, `t`)
 
-As before; every vehicle also has `liveInfo`, `extra`, `frac` and `basis`. `from`, `to`, `dep`, `arr`,
-`nextSeq` and `frac` all come from the vehicle's `position`, so they always describe the same hop; so do
-`hopPath`, `hopStraight`, `point` and `heading`. Of a long hop (an express train's 60 km) `hopPath` is only the part
-within 1.5 km of the box, and `hopSpan: [start, end]` says which: the shares of the whole way's length it starts and
-ends at. The vehicle is at `frac` of the whole way, so on the part at (`frac` − start) / (end − start) (with
+Every vehicle has `live_info`, `extra`, `frac` and `basis`. `from`, `to`, `dep`, `arr`,
+`next_seq` and `frac` all come from the vehicle's `position`, so they always describe the same hop; so do
+`way`, `point` and `heading`. Of a long hop (an express train's 60 km) `way.path` is only the part
+within 1.5 km of the box, and `way.span` (`start`, `end`) says which: the shares of the whole way's length it starts
+and ends at. The vehicle is at `frac` of the whole way, so on the part at (`frac` − start) / (end − start) (with
 `motion`, the share of the way it has gone, as above).
 
-`behind` is the hop before: `{ hopPath, hopSpan }`, the way it came along into the stop it stands at (or has left,
-`seq`), so a page draws all of a vehicle's length on its way, its tail too. `onward` is the hop after this one, so a page can drive the vehicle on through the stop it stands at (or is heading
-for) until the next answer comes: `{ nextSeq, to, dep, arr, hopPath, hopSpan, hopStraight, motion, hopLen }`, the stop
-after and its boarding point, when it leaves the stop and reaches that one, and its way. The app's map does: past
-`arr` the vehicle stands at `nextSeq`, from `onward.dep` it drives the onward hop. A newer answer is glided to, not
+`behind` is the way of the hop before, into the stop it stands at (or has left, `seq`), so a page draws all of a
+vehicle's length on its way, its tail too. `onward` is the hop after this one, so a page can drive the vehicle on
+through the stop it stands at (or is heading for) until the next answer comes: `next_seq`, `to`, `dep`, `arr` and
+`way`, the stop after and its boarding point, when it leaves the stop and reaches that one, and its way. The app's map
+does: past `arr` the vehicle stands at `next_seq`, from `onward.dep` it drives the onward hop. A newer answer is glided to, not
 jumped to (`src/live.ts`, `showVehicle`): at up to twice the vehicle's pace to catch up, slowing down to let it come;
 only a gap of more than a minute of travel ahead is jumped. A vehicle shown never goes back along its way: an answer
 that has it further back (a delay, or an answer worked out a moment before the last) is waited for where it is.
@@ -267,19 +270,19 @@ stops (a train on a bend).
 Cancelled trips are left out; extra journeys are included. The lists are computed a few at a time; a
 request may wait briefly when many arrive at once.
 
-Times outside about a year from now (`t`, `dep`, `arr`) are refused with 400.
+Times outside about a year from now (`t`, `dep`, `arr`) are refused with INVALID_ARGUMENT.
 
 ## The way vehicles take
 
 The Swiss timetable has no `shapes.txt`. `kante build` lays every pattern of the timetable onto the rails, tram
 tracks, roads buses may use, ferry lines and aerialways of OpenStreetMap (`crates/shapes`, `data/built/shapes.bin`).
-`/api/trip` and the ride legs of `/api/plan` give the result for the whole trip or leg:
+`GetTrip` and the ride legs of `Plan` give the result for the whole trip or leg:
 
 | Field | |
 |---|---|
-| `path` | the way, `[lon, lat]` points, from where the vehicle stands at the first call to where it stands at the last (`geometry` stays the straight line through the boarding points) |
-| `pathAt` | per call: its vertex in `path` (a stop the line passes twice is still the right pass) |
-| `straightHops` | the hops, by the index of the call they start at, where `path` is a straight line |
+| `path` | the way, `Coord` points, from where the vehicle stands at the first call to where it stands at the last (`geometry` stays the straight line through the boarding points) |
+| `path_at` | per call: its vertex in `path` (a stop the line passes twice is still the right pass) |
+| `straight_hops` | the hops, by the index of the call they start at, where `path` is a straight line |
 
 How it is found: all the stops of a pattern are laid onto the network at once (a hidden Markov model over a few
 candidate places per stop: each way of the mode within a radius, in each direction it can be driven, plus the stop
@@ -304,11 +307,11 @@ A run that keeps to its boarding points takes its pattern's way; where a platfor
 each hop is taken from a pattern that makes the same one (between the same two boarding points); failing that, the
 pattern's own (for a changed platform: the right line, a track off) or the straight line.
 
-## `GET /api/match` — find the engine's trip for a ride planned elsewhere
+## `Match` — find the engine's trip for a ride planned elsewhere
 
 For pages that plan with transport.opendata.ch and want this engine's live data for the ride.
 
-| Parameter | |
+| Field | |
 |---|---|
 | `from` | boarding station: UIC number (`8507000`) or engine station id (`st:…`) |
 | `dep` | scheduled departure there, unix seconds |
@@ -316,14 +319,14 @@ For pages that plan with transport.opendata.ch and want this engine's live data 
 | `line` | line as shown (`S1`, `10`, `IC 8`, `S 1`); optional |
 | `number` | train or course number (`21234`); optional |
 
-```json
-{ "match": { "tripId": "…", "serviceDate": "2026-11-21", "fromSeq": 3, "toSeq": 9 }, "candidates": 1, "reason": "unique" }
+```text
+match { trip_id: "…"  service_date: "2026-11-21"  from_seq: 3  to_seq: 9 }  candidates: 1  reason: MATCH_REASON_UNIQUE
 ```
 
-`reason` is `unique`, `ambiguous` (several trips fit: `match` is null, never a guess) or `none`.
+`reason` is `UNIQUE`, `AMBIGUOUS` (several trips fit: `match` is absent, never a guess) or `NONE`.
 
-When the ride stays seated into another trip, `toSeq` is absent and `then` lists the trips it rides on in
-order, the last one with `toSeq`: `"then": [{ "tripId": "…", "serviceDate": "…", "toSeq": 7 }]`. Such a
+When the ride stays seated into another trip, `to_seq` is absent and `then` lists the trips it rides on in
+order, the last one with `to_seq`: `then { trip_id: "…"  service_date: "…"  to_seq: 7 }`. Such a
 trip is one the timetable links to this one, or — for a train that divides, which the timetable does not
 link (RhB RE13/RE24 at Klosters) — the one trip that leaves the same platform within ten minutes of this
 one's arrival towards one of the parts the arriving train names in its destination ("St. Moritz | Davos
@@ -334,79 +337,80 @@ Tested on 106 rides between 21 pairs of places planned with transport.opendata.c
 the RhB trains that divide: 106 unique, none ambiguous, none missing. Example: RE24 1053 Landquart → Scuol-Tarasp
 is `then` RE4 1253 from Klosters Platz platform 3; RE13 1055 → Zernez is `then` RE3 1355.
 
-## `GET /api/departures`
+## `Departures`
 
-As before; `station` may also be a UIC number. Extra journeys leaving in the same window are included.
+`station` may also be a UIC number. Extra journeys leaving in the same window are included.
 
-## `GET /api/due` — what is about to stop here (for the camera)
+## `Due` — what is about to stop here (for the camera)
 
 Every trip due at a boarding point in a time window, with what a vehicle's display would show and where
 the vehicle comes from. Meant for matching a bus seen by a camera against the services that can actually
 be there.
 
-| Parameter | |
+| Field | |
 |---|---|
-| `quay`, or `station`, or `lat`+`lon` (+`radius`, metres, ≤ 400, default 150) | where |
+| `quay`, or `station`, or `near` (+`radius`, metres, ≤ 400, default 150) | where (one of them: `oneof at`) |
 | `t` | default now |
 | `before`, `after` | seconds before/after `t` to include (defaults 120 and 900) |
 | `limit` | default 30 |
-| `to` | the rider's stop, as `station`: each entry then has `servesTo` |
+| `to` | the rider's stop, as `station`: each entry then has `serves_to` |
 
-`quay` is the engine's quay id or the **ATLAS SLOID** of the boarding edge (what a journey from `/api/plan`
+`quay` is the engine's quay id or the **ATLAS SLOID** of the boarding edge (what a journey from `Plan`
 gives as `quay.sloid`, and what the app's stop data knows). The two are the same string for nearly every
 boarding point; a platform whose sectors the timetable splits has extra quays for its parts
 (`ch:1:sloid:7000_gen:ch:1:sloid:7000:3:5_pf:5A-C` for Bern platform 5), and its SLOID covers all of them.
-`/api/departures?quay=` takes the same. Example: `GET /api/due?quay=ch:1:sloid:7000:3:5` — Bern, platform 5;
-`GET /api/due?quay=ch:1:sloid:76646:0:13` — Bern, Bahnhof, bay E.
+`Departures` with a `quay` takes the same. Example: `Due` with `quay: "ch:1:sloid:7000:3:5"` — Bern, platform 5;
+`quay: "ch:1:sloid:76646:0:13"` — Bern, Bahnhof, bay E.
 
-```json
-{ "t": 1795262074, "complete": true, "truncated": false, "due": [ {
-  "tripId": "…", "serviceDate": "2026-11-21", "seq": 5,
-  "line": { "name": "10", "category": "T", "mode": "tram", "operator": "BERNMOBIL" },
-  "headsign": "Ostermundigen, Rüti", "number": null,
-  "vias": ["Zytglogge", "Kursaal", "Brunnadernstrasse"],
-  "quayId": "…", "quayLabel": "C", "plannedLabel": null,
-  "arr": 1795262100, "dep": 1795262130, "delayS": 60, "cancelled": false,
-  "approachBearing": 92, "departBearing": 110,
-  "state": "approaching", "etaS": 26,
-  "liveInfo": { … }, "extra": false,
-  "profiled": true, "pickup": true, "servesTo": true, "prevStop": [7.4391, 46.9484], "nextStop": [7.4474, 46.9479]
-} ] }
+```text
+t: 1795262074  complete: true
+due {
+  trip_id: "…"  service_date: "2026-11-21"  seq: 5
+  line { name: "10" category: "T" mode: MODE_TRAM operator: "BERNMOBIL" }
+  headsign: "Ostermundigen, Rüti"  vias: ["Zytglogge", "Kursaal", "Brunnadernstrasse"]
+  quay_id: "…"  quay_label: "C"
+  arr: 1795262100  dep: 1795262130  delay_s: 60
+  approach_bearing: 92  depart_bearing: 110
+  state: DUE_STATE_APPROACHING  eta_s: 26
+  live_info { … }
+  profiled: true  pickup: true  serves_to: true
+  prev_stop { lon: 7.4391 lat: 46.9484 }  next_stop { lon: 7.4474 lat: 46.9479 }
+}
 ```
 
 `complete`: nothing is missing from the list. It is false when more trips were due than `limit` (`truncated`)
 or when a live feed the engine reads has not answered for 5 minutes (a replacement bus or a changed platform could
 be missing). The AR camera never calls a vehicle "yours" on an incomplete board.
 
-`profiled`: after a measured stop, `arr`/`dep` (and `etaS`, `state`) come from the learned hop and dwell
-profiles, as `position` does on `/api/trip`, not from the forecast; the window applies to those final times.
-`aimedArr`/`aimedDep`: as timetabled; `forecastArr`/`forecastDep` (only where `profiled`): the forecast's own
+`profiled`: after a measured stop, `arr`/`dep` (and `eta_s`, `state`) come from the learned hop and dwell
+profiles, as `position` does on `GetTrip`, not from the forecast; the window applies to those final times.
+`aimed_arr`/`aimed_dep`: as timetabled; `forecast_arr`/`forecast_dep` (only where `profiled`): the forecast's own
 times before the profiles, so the two can be compared later (`livemap/measure/due_archive.py`, `due_compare.py`).
 `pickup`: riders may board here (false where the timetable allows only setting down, or the stop is skipped
-today). `servesTo` (with `to=`): whether the run calls at that station after this stop, not skipped today, and
+today). `serves_to` (with `to`): whether the run calls at that station after this stop, not skipped today, and
 lets riders off there; an express and a local with the same display differ here. `complete` is about runs that
 can be boarded here and those that only set down here and are under way within 4 km at some moment of the window
-(looked at every two minutes). `prevStop`/`nextStop`: the boarding points of the stops before and after, where it comes from and goes to.
+(looked at every two minutes). `prev_stop`/`next_stop`: the boarding points of the stops before and after, where it comes from and goes to.
 
-`state`: `approaching` (not yet there), `at-stop` (between live arrival and departure), `departed`.
+`state`: `APPROACHING` (not yet there), `AT_STOP` (between live arrival and departure), `DEPARTED`.
 
 Included: departures from the asked boarding points, counting the platform in use (a train moved from 4 to
 5 shows at 5, not at 4); vehicles already under way that only set down here (e.g. at the end of their run;
-`dep` is null); extra journeys. Vehicles that only set down here are found among those under way within 4 km at some moment of the window (looked at every two minutes); one that never is, is missing.
-`delayS` is only given where the time is live.
-`approachBearing` is the direction the vehicle drives in when it arrives (from the stop before);
-`departBearing` when it leaves (to the next stop). Either is null where there is no such stop.
+`dep` is absent); extra journeys. Vehicles that only set down here are found among those under way within 4 km at some moment of the window (looked at every two minutes); one that never is, is missing.
+`delay_s` is only given where the time is live.
+`approach_bearing` is the direction the vehicle drives in when it arrives (from the stop before);
+`depart_bearing` when it leaves (to the next stop). Either is absent where there is no such stop.
 
-## `GET /api/identify` — which trip is the vehicle a camera sees?
+## `Identify` — which trip is the vehicle a camera sees?
 
 For a camera (or a person) that sees a bus, tram or train and could read some of its display. The answer is
 chosen among the vehicles that can actually be there at that moment — those due at the boarding points
-around (as `/api/due`) and those under way nearby (as `/api/vehicles`) — so a reading only has to tell them
+around (as `Due`) and those under way nearby (as `Vehicles`) — so a reading only has to tell them
 apart, not find the trip in the whole country.
 
-| Parameter | |
+| Field | |
 |---|---|
-| `lat`, `lon` | where the camera is |
+| `pos` | where the camera is |
 | `t` | when it saw the vehicle, default now |
 | `line` | the line number as read (`10`, `S1`, `S 1`, `IC 8`, `EV`); optional |
 | `headsign` | the destination text as read (any part of it, may contain misread letters); optional |
@@ -414,24 +418,24 @@ apart, not find the trip in the whole country.
 | `radius` | how far away the vehicle can be, metres (20–400, default 120): boarding points within it, and vehicles between stops whose estimated position is within it |
 | `quay` | only vehicles due at this boarding point (engine quay id or ATLAS SLOID); then no vehicle between stops is considered; optional |
 
-```json
-GET /api/identify?lat=46.94886&lon=7.43979&line=10&headsign=Ostermundigen%20R%C3%BCti&bearing=95
-{ "t": 1795262074, "result": "match", "confidence": 0.93,
-  "candidates": [ { "tripId": "…", "serviceDate": "2026-11-21", "score": 0.93,
-    "line": { "name": "10", "category": "T", "mode": "tram", "operator": "BERNMOBIL" },
-    "headsign": "Ostermundigen, Rüti", "seq": 5, "quayId": "ch:1:sloid:76646:0:13",
-    "downstream": [ { "seq": 5, "station": "Bern, Bahnhof", "quayId": "…", "arr": 1795262040 },
-                    { "seq": 6, "station": "Bern, Zytglogge", "quayId": "…", "arr": 1795262160 } ],
-    "evidence": { "line": "exact", "text": 1.0, "distanceM": 18, "timeOffS": 0, "bearingDiff": 7 },
-    "liveInfo": { … } } ] }
+```text
+Identify { pos { lat: 46.94886 lon: 7.43979 }  line: "10"  headsign: "Ostermundigen Rüti"  bearing: 95 }
+→ t: 1795262074  result: IDENTIFY_RESULT_MATCH  confidence: 0.93
+  candidates { trip_id: "…"  service_date: "2026-11-21"  score: 0.93
+    line { name: "10" category: "T" mode: MODE_TRAM operator: "BERNMOBIL" }
+    headsign: "Ostermundigen, Rüti"  seq: 5  quay_id: "ch:1:sloid:76646:0:13"
+    downstream { seq: 5 station: "Bern, Bahnhof" quay_id: "…" arr: 1795262040 }
+    downstream { seq: 6 station: "Bern, Zytglogge" quay_id: "…" arr: 1795262160 }
+    evidence { line: LINE_EVIDENCE_EXACT text: 1.0 distance_m: 18 bearing_diff: 7 }
+    live_info { … } }
 ```
 
-`result` is `match` (the first candidate, clearly ahead of every other), `ambiguous` (several fit about as
-well — the candidates are listed, best first; read more of the display, or add the direction) or `none`.
+`result` is `MATCH` (the first candidate, clearly ahead of every other), `AMBIGUOUS` (several fit about as
+well — the candidates are listed, best first; read more of the display, or add the direction) or `NONE`.
 `confidence` is the winner's score: a ranking (0–1), not a probability.
 
-How a candidate is scored: the line read (`exact`, `confusable` — O/0, I/1, S/5, B/8, Z/2, G/6 —, or
-`unseen`), how well the destination text fits its destination or one of its next stops (accents and
+How a candidate is scored: the line read (`EXACT`, `CONFUSABLE` — O/0, I/1, S/5, B/8, Z/2, G/6 —, or
+`UNSEEN`), how well the destination text fits its destination or one of its next stops (accents and
 digit-for-letter readings folded), how close it is in place and time, and how well its direction of travel
 fits `bearing`. Ruled out: another line read, or driving the other way (more than 120° off). A destination
 that was read and does not fit is never a match. Each candidate carries `downstream` (its next stops with
@@ -451,10 +455,12 @@ its arrival time a few metres away, timetable data, 21 Nov 2026):
 
 The script: `archive/livemap/measure/identify_sim.py` (`python3 -I identify_sim.py [engine]`).
 
-## `GET /api/stream?bbox=w,s,e,n` — vehicles as server-sent events
+## `StreamVehicles` (`bbox`) — vehicles as a server stream
 
-`event: vehicles` with the same body as `/api/vehicles`, sent at once, whenever the live data changes, and
-at least every 15 s. At most 200 streams are open at once; beyond that the answer is 503 and a page should
-poll `/api/vehicles` instead. Streams end when the engine shuts down. A `: ping` comment every 15 s keeps proxies from closing the connection. Reconnect
-when it closes (the browser's `EventSource` does this by itself); each event is complete, so nothing
-needs to be pieced together.
+A server-streaming call: a `VehiclesResponse`, the same answer as `Vehicles` for now, sent at once, whenever the live
+data changes, and at least every 15 s (which also keeps proxies from closing the connection). At most 200 streams are
+open at once; beyond that the call ends with RESOURCE_EXHAUSTED and a page should ask `Vehicles` instead. Streams end
+when the engine shuts down. Each message is complete, so nothing needs to be pieced together; a client opens the
+stream again when it ends. The app (`src/app/live-vehicles.ts`) does so after 2 s, doubling the wait up to a minute
+while it keeps failing, asks `Vehicles` every 15 s meanwhile (from the second failure in a row), and treats 40 s
+without a message as a stream that has died.

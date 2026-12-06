@@ -122,14 +122,14 @@ from it.
 ### The key
 
 The formation service needs a key, and a key cannot go into a public page. So the app asks the Kante engine,
-`GET /api/formation?evu=SBBP&date=2026-11-24&train=1083`, which holds it and passes the service's answer on
-(`kante/engine/crates/server/src/formation.rs`): answers are kept three minutes (ten when there is none),
+`GetFormation` with `evu: "SBBP"`, `date: "2026-11-24"`, `train: "1083"`, which holds it and passes the service's
+answer on as the API's `Formation` (`kante/engine/crates/server/src/formation.rs`): answers are kept three minutes (ten when there is none),
 requests for the same train at once share one call, and no more than 30 calls a minute and 18,000 a day go out
 (the plan allows 50 a minute, 20,000 a day).
 
 On the server: subscribe the key to **Train Formation Service** in the
 [API manager](https://api-manager.opentransportdata.swiss/) and add it to `secrets/otd.json` as `"formation"`
-(`{"siri-et": "â€¦", "formation": "â€¦"}`), or set `KANTE_OTD_FORMATION_KEY`. Without it `/api/formation` answers 503,
+(`{"siri-et": "â€¦", "formation": "â€¦"}`), or set `KANTE_OTD_FORMATION_KEY`. Without it `GetFormation` answers FAILED_PRECONDITION,
 and the view lays the train over the timetable's sectors (coaches without classes) and leads the way to its
 **nearest door** instead of a coach of your class (below).
 

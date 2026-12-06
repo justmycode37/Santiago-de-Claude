@@ -2,7 +2,7 @@
 
 A walk from a place (an address, a pin, the user) or to one leaves the walking network somewhere near it. The engine
 decides where in one function, `kante_link::ends::End::sources`, which both the stop search of a journey
-(`reach_costs`, `/api/plan`, `/api/reach`) and the walk drawn (`walk` and `draw`, `/api/walk` and a journey's
+(`reach_costs`, `Plan`, `Reach`) and the walk drawn (`walk` and `draw`, `PlanWalk` and a journey's
 walking legs) take their starting points from, so the two cannot choose differently.
 
 ## The rules
@@ -27,7 +27,7 @@ prefers (by 5 m) one known to be step-free. Back doors, garages and register poi
 by an address that a door of its building has (its name, `End::place_at`), every other door of it, 20 m.
 
 **Reached when some walk gets there within the limit** (`reach_costs`). The limit is the journey's longest walk less
-the 30 s buffer, as before, and a walk is within it when, rounded up to the whole second as `/api/reach` reports it,
+the 30 s buffer, as before, and a walk is within it when, rounded up to the whole second as `Reach` reports it,
 it is. Preferences (route choice penalties on the way, and those of the candidates) only choose among the walks
 within it: the walk the router finds best from all candidates, if it is within the limit; else, for a stop some walk
 reaches in time (one search by walked time alone, `WalkRouter::quickest_many`: what the walker cannot use stays
@@ -55,9 +55,9 @@ last, change, or the walk-only answer) carries an alert saying so.
 
 **A journey's first and last walks are timed by the walk drawn**, in travel order (the stop search runs from the
 place outwards; a longer drawn walk first takes the 30 s wait at the stop); an arrive-by journey that then arrives
-after the time asked is dropped. Such a walk may differ from `/api/walk` for the same ends: when the less doubtful
+after the time asked is dropped. Such a walk may differ from `PlanWalk` for the same ends: when the less doubtful
 line does not get there within the walking limit, the journey takes the more doubtful one (and marks it), while
-`/api/walk`, which has no limit, takes the less doubtful one however long (nationally, 2 of 22 803 wheelchair walks
+`PlanWalk`, which has no limit, takes the less doubtful one however long (nationally, 2 of 22 803 wheelchair walks
 take a way out a door gained since, 1.6 and 4 times as long, rather than a guess). When the preferences make a long
 walk feel longer than the search gives itself (four times the beeline and half an hour), the quickest one is drawn.
 
@@ -76,7 +76,7 @@ a carriageway on the ground to reach another way, more than half a metre from it
 street; `doors::crosses_carriageway`), counts twice over a busy one (tertiary and up, or one whose sidewalks are drawn
 apart) and 1.5 times over another: the near side is taken unless it is twice as far.
 
-## Setting out one way (`/api/walk`, `from.heading`)
+## Setting out one way (`PlanWalk`, `from.heading`)
 
 A walk asked again from where someone is on the move (the app's reroute) can say which way they are going:
 `from.heading`, degrees from north. Route choice then counts a way that leaves the 25 m around them back the way they

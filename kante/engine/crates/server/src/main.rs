@@ -9,7 +9,7 @@
 mod alternatives;
 mod api;
 mod build;
-mod json;
+mod model;
 mod formation;
 mod grpc;
 mod live;
@@ -103,7 +103,7 @@ fn serve(args: &Args) -> Result<()> {
         let stopping = app.shutdown.clone();
         // The API (kante/proto) over gRPC and gRPC-Web (browsers), on the same address as the app's files
         let grpc = tonic::service::Routes::new(grpc::service(app.clone(), shares.clone())).into_axum_router().layer(tonic_web::GrpcWebLayer::new());
-        let mut router = api::routes(app).merge(shares::routes(shares)).merge(grpc);
+        let mut router = shares::routes(shares).merge(grpc);
         if app_dir.join("index.html").exists() {
             // Single-page app: an unknown page address falls back to index.html, but a missing file (a script, a
             // chunk or data of another build of the app) is a 404, so the app can tell it was updated and reload

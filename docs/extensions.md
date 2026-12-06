@@ -55,10 +55,10 @@ src/extensions/
 
 Add-ons use the page's one client of the engine (`ctx.kante`, `src/engine.ts`): the same engine (`config.js`,
 `?kante=`), the same up and down state and retries as the journeys. A manifest names what it does with the engine's
-optional features (its `/api/meta` `features`):
+optional features (its `GetMeta` `features`):
 
 - `kante.uses`: better with it. The Add-ons page shows each one and whether this page's engine has it.
-- `kante.needs`: cannot work without it. The add-on waits for `/api/meta` (`KANTE.onMeta`) and starts by itself once
+- `kante.needs`: cannot work without it. The add-on waits for `GetMeta` (`KANTE.onMeta`) and starts by itself once
   it has answered with the feature; with the engine off, or without the feature, it stays blocked and says why. An
   engine that stops answering later does not switch it off.
 

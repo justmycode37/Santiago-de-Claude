@@ -27,9 +27,9 @@ in the design is Bern-specific: the walking area is a bounding box option.
  journeys      live updates      │    snap/route/steps     │
      └────────────┴──────────────┴─────────┴───────────────┘
                               │
-                        kante-server  (axum; JSON API in app/src/api/types.ts)
+                        kante-server  (tonic gRPC + gRPC-Web; API in kante/proto)
                               │
-                        app/  (Preact + MapLibre PWA)
+                        the web app (src/, generated client in src/gen/)
 ```
 
 ## Repository layout
@@ -47,7 +47,7 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `engine/crates/search` | Geocoder: stations, addresses, POIs |
 | `engine/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
 | `engine/crates/server` | `kante` binary: `kante build`, `kante serve` |
-| `app/` | Web app; `app/src/api/types.ts` is the HTTP contract |
+| `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
 | `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `register/adr.csv.zip` (optional: building addresses, for doors), `dem/swissaltiregio.tif` (optional: the terrain model, for hills) |
 | `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
 
@@ -424,19 +424,24 @@ should not start on a `data/built` that a build is rewriting at the time (deploy
 slopes are still used, with a warning, until the build makes them again. The fingerprint fields some cached types
 still carry (`Doors::graph`, `LinkData::timetable`, `Shapes::timetable`, …) are no longer what decides.
 
-## HTTP API
+## API
 
-The API is moving to protobuf: [`kante/proto/kante/v1/engine.proto`](../proto/kante/v1/engine.proto), served over gRPC
-and gRPC-Web (`crates/server/src/grpc.rs`) beside the JSON endpoints below, which go once the app and the scripts
-use it.
+The API is protobuf: [`kante/proto/kante/v1/engine.proto`](../proto/kante/v1/engine.proto) is the contract (every
+call, request and answer, and the conventions for times, ids and errors). The server serves it over gRPC and gRPC-Web
+(`crates/server/src/grpc.rs`), with open CORS, on the same address as the app's files; the live vehicles are a
+server-streaming call (`StreamVehicles`). The web app calls it through `src/engine.ts` with code generated into
+`src/gen/`, the Python tools through `kante/tools/kante_client.py` with code generated into `kante/tools/pb/`
+(`../proto/README.md` says how to regenerate both; CI fails when they are stale). `docs/LIVE-API.md` explains the live
+parts of the answers.
 
-See `app/src/api/types.ts` (authoritative). Summary: `GET /api/search`,
-`/api/reverse`, `/api/departures`, `/api/trip`, `/api/vehicles`, `/api/due`,
-`/api/match`, `/api/stream`, `/api/meta`; `POST /api/plan`, `/api/walk`, `/api/reach` (the stops walked to from
-a place, for comparing engine builds: `kante/tools/compare`).
-Shared journeys (`crates/server/src/shares.rs`): `POST /api/shares`, `GET /api/shares/{id}`, and `GET /s/{id}`, the
-short link's page, which leads to the app (`--share-app`) at `#s={id}`; kept in `<data>/shares`.
-The server also serves the built app from `app/dist`.
+Inside the server, `api.rs`, `plan.rs`, `liveapi.rs` and `identify.rs` build the answers as the structs of `model.rs`,
+and `wire.rs` turns them into the API's messages (and its requests into what the planner takes).
+
+Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
+engine builds: `kante/tools/compare`), `Departures`, `GetTrip`, `GetFormation`, `Vehicles`, `StreamVehicles`, `Due`,
+`Identify`, `Match`, `SaveShare` and `GetShare`. Shared journeys (`crates/server/src/shares.rs`) are kept in
+`<data>/shares`; `GET /s/{id}` is the short link's page, which leads to the app (`--share-app`) at `#s={id}`.
+The server also serves the built app (`--app`, default `app/dist`).
 
 ## Product rules that cut across crates
 
@@ -448,6 +453,6 @@ The server also serves the built app from `app/dist`.
 3. **Accessibility is a routing profile, not a filter on results**: step-free
    walks use the step-free footpaths and step-free access/egress searches.
 4. **Vehicle positions are estimates** interpolated from (live) stop times.
-   The API labels them `observed` / `predicted` / `timetable`.
+   The API labels them `OBSERVED` / `PREDICTED` / `TIMETABLE` (`LiveState`).
 5. **Live data overrides the plan** for times, cancellations and boarding
    points, and the answer says so.

@@ -1,20 +1,20 @@
 //! Live endpoints: where vehicles are and how sure that is (`liveInfo`,
-//! `position`), what is due at a stop (`/api/due`), which trip a ride planned
-//! elsewhere is (`/api/match`) and vehicles as server-sent events (`/api/stream`). The contract is in
-//! `docs/LIVE-API.md`.
+//! `position`), what is due at a stop (Due), which trip a ride planned
+//! elsewhere is (MatchTrip) and vehicles as a stream (StreamVehicles). The contract is
+//! kante/proto; `docs/LIVE-API.md` explains it.
 //!
 //! A timetable trip with its live overlay and an extra journey of the feed are
 //! both turned into a [`Run`]: a list of calls with live times and the boarding
 //! point in use, so every endpoint treats them the same way.
 
-use crate::json;
+use crate::model;
 use crate::state::{lonlat, App};
 use kante_core::geo::{polyline, BBox, LatLon};
 use kante_core::time::{self, Date};
 use kante_core::*;
 use std::sync::Arc;
 
-/// How far beyond the asked window `/api/vehicles` keeps a vehicle's way (metres): what it drives through between
+/// How far beyond the asked window Vehicles keeps a vehicle's way (metres): what it drives through between
 /// two answers, and more.
 pub const VEHICLE_WAY_PAD_M: f32 = 1500.0;
 
@@ -190,7 +190,7 @@ pub fn feed_age(app: &App) -> FeedAges {
 
 /// `now` is the moment asked about; staleness is judged by the wall clock: a
 /// trip is current only while a feed that contributed to it is being fetched.
-pub fn live_info(f: &LiveFacts, ages: FeedAges, now: i64) -> json::LiveInfo {
+pub fn live_info(f: &LiveFacts, ages: FeedAges, now: i64) -> model::LiveInfo {
     let fresh = |a: Option<i64>| a.is_some_and(|a| a <= STALE_S);
     let stale = f.live && !((f.sources & SOURCE_SIRI_ET != 0 && fresh(ages.siri)) || (f.sources & SOURCE_GTFS_RT != 0 && fresh(ages.gtfs)));
     let state = if !f.live {
@@ -202,7 +202,7 @@ pub fn live_info(f: &LiveFacts, ages: FeedAges, now: i64) -> json::LiveInfo {
     } else {
         "predicted"
     };
-    json::LiveInfo {
+    model::LiveInfo {
         state,
         source: f.live.then_some(match f.sources {
             s if s & SOURCE_SIRI_ET != 0 && s & SOURCE_GTFS_RT != 0 => "siri-et+gtfs-rt",
@@ -365,7 +365,7 @@ pub fn along(pts: &[LatLon], f: f32) -> (LatLon, Option<f32>) {
 }
 
 /// Where the vehicle of `run` is at `now`.
-pub fn position(app: &App, run: &Run, now: i64) -> Option<json::Position> {
+pub fn position(app: &App, run: &Run, now: i64) -> Option<model::Position> {
     position_way(app, run, now).map(|(mut p, way)| {
         p.hop_path = way.map(kante_shapes::encode);
         p
@@ -467,12 +467,12 @@ fn hop_motion(run: &Run, len: f32, t: f32, tau: f32) -> (Option<[f32; 3]>, f32) 
     }
 }
 
-fn position_way(app: &App, run: &Run, now: i64) -> Option<(json::Position, Option<Vec<LatLon>>)> {
+fn position_way(app: &App, run: &Run, now: i64) -> Option<(model::Position, Option<Vec<LatLon>>)> {
     position_on(app, run, now, &served_at(app, run, now))
 }
 
 /// [`position_way`] on the stops and times `served` ([`served_at`]).
-fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> Option<(json::Position, Option<Vec<LatLon>>)> {
+fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> Option<(model::Position, Option<Vec<LatLon>>)> {
     let tt = &app.tt;
     let pos = |i: usize| lonlat(&tt.stops[run.calls[i].stop as usize].pos);
     let first = *served.first()?;
@@ -482,7 +482,7 @@ fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> 
     let at = |k: usize, basis: &'static str| {
         let (i, a, d) = served[k];
         let point = anchor(app, run, i).map(|p| lonlat(&p));
-        json::Position {
+        model::Position {
             motion: None,
             hop_len: None,
             state: "at",
@@ -506,10 +506,10 @@ fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> 
     let n = served.len();
     if now < first.2 {
         let state = if now < first.1 { "before-start" } else { "at" };
-        return Some((json::Position { state, ..at(0, basis_at(first.0)) }, None));
+        return Some((model::Position { state, ..at(0, basis_at(first.0)) }, None));
     }
     if now >= last.1 {
-        return Some((json::Position { state: "ended", ..at(n - 1, basis_at(last.0)) }, None));
+        return Some((model::Position { state: "ended", ..at(n - 1, basis_at(last.0)) }, None));
     }
     for (k, w) in served.windows(2).enumerate() {
         let ((i, a_i, d_i), (j, a_j, _)) = (w[0], w[1]);
@@ -535,7 +535,7 @@ fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> 
                 None => (None, None),
             };
             return Some((
-                json::Position {
+                model::Position {
                     state: "between",
                     seq: i as u16,
                     from: pos(i),
@@ -562,9 +562,9 @@ fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> 
 }
 
 /// Line badge of an extra journey ("EV", "S 1", "IC 8").
-pub fn extra_badge(e: &ExtraTrip) -> json::LineBadge {
+pub fn extra_badge(e: &ExtraTrip) -> model::LineBadge {
     let category: String = e.line.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
-    json::LineBadge { name: e.line.clone(), category, mode: e.mode.map(|m| m.as_str()).unwrap_or("other"), operator: String::new() }
+    model::LineBadge { name: e.line.clone(), category, mode: e.mode.map(|m| m.as_str()).unwrap_or("other"), operator: String::new() }
 }
 
 /// Station names after call `i` (each station once), for what a display shows.
@@ -584,7 +584,7 @@ fn vias(app: &App, stops: impl Iterator<Item = StopIdx>, own: StationIdx, n: usi
     out
 }
 
-// ------------------------------------------------------------------ /api/due
+// ------------------------------------------------------------------ Due
 
 pub struct DueQuery {
     pub stops: Vec<StopIdx>,
@@ -643,17 +643,17 @@ fn profiled_times(profiled: &[(usize, i64, i64)], plain: &[(usize, i64, i64)], i
     ((a, d) != (pa, pd)).then_some((Some(a), dep.map(|_| d)))
 }
 
-pub fn due(app: &App, q: &DueQuery) -> json::DueResponse {
+pub fn due(app: &App, q: &DueQuery) -> model::DueResponse {
     let live_arc = app.live_view();
     due_in(app, live_arc.as_deref(), q)
 }
 
 /// [`due`] on a given live snapshot (so a caller can use one snapshot throughout).
-pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> json::DueResponse {
+pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::DueResponse {
     let tt = &app.tt;
     let ages = feed_age(app);
     let (date, secs) = time::from_unix(q.t - q.before);
-    let mut out: Vec<json::Due> = Vec::new();
+    let mut out: Vec<model::Due> = Vec::new();
     let mut seen: std::collections::HashSet<(String, Date, usize)> = Default::default();
     let in_set = |s: StopIdx| q.stops.contains(&s);
     let trip_item = |run: &Run, trip: TripIdx, pos: usize, delay: Option<i32>| {
@@ -740,11 +740,11 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> json::Due
     let truncated = out.len() > q.limit || capped;
     out.truncate(q.limit);
     // complete only when this board was built on live data (the snapshot it used), and the feeds are fresh
-    json::DueResponse { t: q.t, complete: !truncated && live.is_some() && feeds_fresh(app), truncated, due: out }
+    model::DueResponse { t: q.t, complete: !truncated && live.is_some() && feeds_fresh(app), truncated, due: out }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn due_item(app: &App, run: &Run, i: usize, line: json::LineBadge, headsign: String, number: Option<String>, ages: FeedAges, now: i64, delay: Option<i32>, to: Option<StationIdx>) -> json::Due {
+fn due_item(app: &App, run: &Run, i: usize, line: model::LineBadge, headsign: String, number: Option<String>, ages: FeedAges, now: i64, delay: Option<i32>, to: Option<StationIdx>) -> model::Due {
     let tt = &app.tt;
     let c = &run.calls[i];
     let here = &tt.stops[c.stop as usize];
@@ -772,7 +772,7 @@ fn due_item(app: &App, run: &Run, i: usize, line: json::LineBadge, headsign: Str
         let (pa, pb) = (&tt.stops[run.calls[a].stop as usize].pos, &tt.stops[run.calls[b].stop as usize].pos);
         (pa.dist_m(pb) > 5.0).then(|| pa.bearing_deg(pb).round())
     };
-    json::Due {
+    model::Due {
         trip_id: run.id.clone(),
         service_date: time::fmt_date(run.date),
         seq: i as u16,
@@ -805,7 +805,7 @@ fn due_item(app: &App, run: &Run, i: usize, line: json::LineBadge, headsign: Str
     }
 }
 
-// ------------------------------------------------------------------ /api/match
+// ------------------------------------------------------------------ MatchTrip
 
 pub struct MatchQuery<'a> {
     pub from: StationIdx,
@@ -822,7 +822,7 @@ fn norm(s: &str) -> String {
 
 /// The timetable trip that leaves `from` at `dep` (scheduled) and, if given,
 /// reaches `to` at `arr`; only a unique answer is a match.
-pub fn match_trip(app: &App, q: &MatchQuery) -> json::MatchResponse {
+pub fn match_trip(app: &App, q: &MatchQuery) -> model::MatchResponse {
     const TOL: i64 = 60;
     let tt = &app.tt;
     let stops = &tt.stations[q.from as usize].stops;
@@ -868,8 +868,8 @@ pub fn match_trip(app: &App, q: &MatchQuery) -> json::MatchResponse {
         pool.clear(); // a line was given and none of the trips is it
     }
     match pool.as_slice() {
-        [f] => json::MatchResponse {
-            matched: Some(json::MatchRef {
+        [f] => model::MatchResponse {
+            matched: Some(model::MatchRef {
                 trip_id: tt.trip_gtfs_id(f.trip).to_string(),
                 service_date: time::fmt_date(f.date),
                 from_seq: f.from,
@@ -879,8 +879,8 @@ pub fn match_trip(app: &App, q: &MatchQuery) -> json::MatchResponse {
             candidates: 1,
             reason: "unique",
         },
-        [] => json::MatchResponse { matched: None, candidates: 0, reason: "none" },
-        many => json::MatchResponse { matched: None, candidates: many.len(), reason: "ambiguous" },
+        [] => model::MatchResponse { matched: None, candidates: 0, reason: "none" },
+        many => model::MatchResponse { matched: None, candidates: many.len(), reason: "ambiguous" },
     }
 }
 
@@ -891,14 +891,14 @@ struct Found {
     to: Option<u16>,
     line_fits: bool,
     number_fits: bool,
-    then: Vec<json::MatchNext>,
+    then: Vec<model::MatchNext>,
 }
 
 /// The position of station `to` on `trip` from `start` on, arriving at `arr`
 /// (± `tol`) if given; else on the trips it continues as (at most three). →
 /// (position on `trip`, or None when the ride ends on a continuation; the
 /// continuations ridden, the last one with the position).
-fn reach(app: &App, trip: TripIdx, date: Date, start: usize, to: StationIdx, arr: Option<i64>, tol: i64) -> Option<(Option<u16>, Vec<json::MatchNext>)> {
+fn reach(app: &App, trip: TripIdx, date: Date, start: usize, to: StationIdx, arr: Option<i64>, tol: i64) -> Option<(Option<u16>, Vec<model::MatchNext>)> {
     let tt = &app.tt;
     let find = |t: TripIdx, d: Date, from: usize| {
         let pat = tt.pattern_stops(tt.trips[t as usize].pattern);
@@ -969,13 +969,13 @@ fn reach(app: &App, trip: TripIdx, date: Date, start: usize, to: StationIdx, arr
         });
         match step {
             Some((t, dd, hit)) => {
-                chain.push(json::MatchNext { trip_id: tt.trip_gtfs_id(t).to_string(), service_date: time::fmt_date(dd), to_seq: hit.map(|p| p as u16) });
+                chain.push(model::MatchNext { trip_id: tt.trip_gtfs_id(t).to_string(), service_date: time::fmt_date(dd), to_seq: hit.map(|p| p as u16) });
                 return Some((None, chain));
             }
             None => {
                 // no single onward trip reaches `to`: follow a lone linked continuation further
                 let [(t, dd)] = linked.as_slice() else { return None };
-                chain.push(json::MatchNext { trip_id: tt.trip_gtfs_id(*t).to_string(), service_date: time::fmt_date(*dd), to_seq: None });
+                chain.push(model::MatchNext { trip_id: tt.trip_gtfs_id(*t).to_string(), service_date: time::fmt_date(*dd), to_seq: None });
                 (cur, d) = (*t, *dd);
             }
         }
@@ -1021,12 +1021,12 @@ pub fn station_of(app: &App, id: &str) -> Option<StationIdx> {
     keys.iter().find_map(|k| app.station_ids.get(k.as_str()).copied())
 }
 
-// ------------------------------------------------------------------ /api/vehicles, /api/stream
+// ------------------------------------------------------------------ Vehicles, StreamVehicles
 
-/// A vehicle as `/api/vehicles` lists it, everything taken from its position
+/// A vehicle as Vehicles lists it, everything taken from its position
 /// (the same served hop), so geometry, fraction and times always agree.
 #[allow(clippy::too_many_arguments)]
-fn vehicle_of(app: &App, run: &Run, line: json::LineBadge, headsign: String, live: &'static str, ages: FeedAges, t: i64, bbox: &BBox, near: bool) -> Option<json::Vehicle> {
+fn vehicle_of(app: &App, run: &Run, line: model::LineBadge, headsign: String, live: &'static str, ages: FeedAges, t: i64, bbox: &BBox, near: bool) -> Option<model::Vehicle> {
     let tt = &app.tt;
     let served = served_at(app, run, t);
     let (p, way) = position_on(app, run, t, &served)?;
@@ -1048,7 +1048,7 @@ fn vehicle_of(app: &App, run: &Run, line: json::LineBadge, headsign: String, liv
     let behind = served.iter().position(|s| s.0 == p.seq as usize).filter(|&k| k > 0).and_then(|k| {
         let (w, _) = hop_way(app, run, served[k - 1].0, served[k].0)?;
         let (part, span) = clip_way(&w, bbox, VEHICLE_WAY_PAD_M);
-        Some(json::Behind { hop_path: kante_shapes::encode(part), hop_span: span })
+        Some(model::Behind { hop_path: kante_shapes::encode(part), hop_span: span })
     });
     // the hop after: from the stop it stands at (or is heading for) to the next one it serves, so a page can drive it
     // on through that stop until the next answer comes
@@ -1067,7 +1067,7 @@ fn vehicle_of(app: &App, run: &Run, line: json::LineBadge, headsign: String, liv
             _ => hop_len(app, run, next, nj),
         };
         let (motion, _) = hop_motion(run, len, (arr - dep) as f32, 0.0);
-        Some(json::Onward {
+        Some(model::Onward {
             motion,
             hop_len: motion.map(|_| len.round()),
             next_seq: nj as u16,
@@ -1079,7 +1079,7 @@ fn vehicle_of(app: &App, run: &Run, line: json::LineBadge, headsign: String, liv
             hop_span,
         })
     });
-    Some(json::Vehicle {
+    Some(model::Vehicle {
         trip_id: run.id.clone(),
         service_date: time::fmt_date(run.date),
         line,
@@ -1118,13 +1118,13 @@ fn point_near(point: Option<[f64; 2]>, bbox: &BBox) -> bool {
 }
 
 /// Every vehicle under way in `bbox` at `t`, timetable trips and extra journeys.
-pub fn vehicles(app: &App, bbox: &BBox, t: i64) -> json::VehiclesResponse {
+pub fn vehicles(app: &App, bbox: &BBox, t: i64) -> model::VehiclesResponse {
     let live_arc = app.live_view();
     vehicles_in(app, live_arc.as_deref(), bbox, t)
 }
 
 /// [`vehicles`] on a given live snapshot.
-pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) -> json::VehiclesResponse {
+pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) -> model::VehiclesResponse {
     const MAX: usize = 1500;
     let (date, secs) = time::from_unix(t);
     let tt = &app.tt;
@@ -1160,11 +1160,11 @@ pub fn vehicles_in(app: &App, live: Option<&dyn LiveView>, bbox: &BBox, t: i64) 
             }
         }
     }
-    json::VehiclesResponse { t, vehicles: out }
+    model::VehiclesResponse { t, vehicles: out }
 }
 
 /// Departures of extra journeys from `stops` between `from` and `until` (unix).
-pub fn extra_departures(app: &App, live: &dyn LiveView, stops: &[StopIdx], from: i64, until: i64) -> Vec<json::Departure> {
+pub fn extra_departures(app: &App, live: &dyn LiveView, stops: &[StopIdx], from: i64, until: i64) -> Vec<model::Departure> {
     let tt = &app.tt;
     let mut out = Vec::new();
     for x in live.extras() {
@@ -1176,7 +1176,7 @@ pub fn extra_departures(app: &App, live: &dyn LiveView, stops: &[StopIdx], from:
             }
             let next = x.calls.get(i + 1);
             let here = &tt.stops[c.stop as usize];
-            out.push(json::Departure {
+            out.push(model::Departure {
                 line: extra_badge(x),
                 headsign: x.headsign.clone(),
                 number: None,
@@ -1198,7 +1198,7 @@ pub fn extra_departures(app: &App, live: &dyn LiveView, stops: &[StopIdx], from:
     out
 }
 
-/// At most this many `/api/stream` connections are open at once.
+/// At most this many StreamVehicles streams are open at once.
 pub const MAX_STREAMS: usize = 200;
 
 /// One open stream; frees its place when dropped.
@@ -1224,7 +1224,7 @@ impl Drop for StreamSlot {
 
 /// Vehicles in `bbox`: at once, on every live update, and at least every 15 s, until the server stops. The lists are
 /// computed off the request threads, a few at a time.
-pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util::Stream<Item = json::VehiclesResponse> {
+pub fn stream(app: Arc<App>, bbox: BBox, slot: StreamSlot) -> impl futures_util::Stream<Item = model::VehiclesResponse> {
     let rx = app.live_tx.subscribe();
     let stop = app.shutdown.subscribe();
     futures_util::stream::unfold((app, rx, stop, true, slot), move |(app, mut rx, mut stop, first, slot)| async move {

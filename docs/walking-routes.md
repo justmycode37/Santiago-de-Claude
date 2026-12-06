@@ -2,7 +2,7 @@
 
 Every walk in a journey (to the stop, between platforms, to the destination's door, and walking all the way) is the
 Kante engine's: its path, metres, time, written directions and floor changes come with each walking leg of
-`POST /api/plan`, and from `POST /api/walk` when a walk has to be asked for again (a live platform change, the
+`Plan`, and from `PlanWalk` when a walk has to be asked for again (a live platform change, the
 stretches before and after a station model). The engine routes on one pedestrian network for the whole of
 Switzerland, built from OpenStreetMap (`kante/engine/crates/osm`, `walk`, `link`; the doors in
 `kante/engine/crates/link/src/doors.rs`). Inside the ten stations with a 3D
@@ -92,7 +92,7 @@ Following a journey, a walk is rerouted from where you are when you take another
   `max(15, accuracy)` of the way ends it. Not on a guessed stretch, not within 30 m of the walk's end, not on a walk a
   station model draws or whose route is still on its way. While this is being made sure of (15 s at most, by the
   clock) and asked for, "Off the route" waits; once it is said, a retry does not take it back.
-- **What**: the engine's `/api/walk` from your position to the walk's end (its boarding point, or the destination's
+- **What**: the engine's `PlanWalk` from your position to the walk's end (its boarding point, or the destination's
   place), at the time it is asked and within the time until the next ride leaves; never OSRM. It sets out **the way
   you are going** (`heading`, when the GPS fixes say it: `walkCourse()` in `src/app/heading.ts`, from the
   GPS course (`courseOf()` in `src/compass.ts`), at most 10 s old and sure to 45°): the engine counts a way that leaves the 25 m around you back
@@ -141,7 +141,7 @@ the road's line again, as `compare metrics` needs to match them to the graph).
   at least 30 % more.
 - **Closed at night**: a way with `opening_hours`, or `access:conditional` / `foot:conditional` `no @ (…)`, and the
   paths of a park or the corridors of a mall with opening hours (5 983 edges, 319 of 404 hours readable) count 20
-  times while closed at the walk's time: a journey's walks at the journey's time asked (or the page's), `/api/walk` at its `time`
+  times while closed at the walk's time: a journey's walks at the journey's time asked (or the page's), `PlanWalk` at its `time`
   (without one every way is open). Only what can be read for certain counts: an hour of a public holiday, sunrise,
   week numbers or a comment make the hours unreadable, and unreadable is open. A walk that still has to go through
   one says so (`closedM`). Of 900 walks in ten city centres, 12 are walked otherwise at 23:30 than at noon.
@@ -195,7 +195,7 @@ much each way climbs, in each direction (`kante/engine/crates/elevation`; the mo
   grade from the terrain model is within 0.35 % of the city's on the median segment (90 %: within 1.3 %), on 98 % it
   climbs the same way, and on 91 % it falls in the same class (flat, moderate, steep, very steep).
 - Without the terrain model (`kante/scripts/fetch-data.sh --elevation`, 10 GB) walks are timed as if flat and the hills
-  settings change nothing; `/api/meta` counts `slopedEdges`.
+  settings change nothing; `GetMeta` counts `slopedEdges`.
 
 ## The engine's walk
 
@@ -203,7 +203,7 @@ The fields of a walking leg are in `KanteWalk` (`src/types/kante.d.ts`, `kante/e
 `geometry`, `levels`, `steps`, `distanceM`, `durationS`, `climbM` / `descentM` and `flatter` (a change walked round a hill), and from engines that know doors `door`, `startDoor`,
 `covered` (vertex ranges), `approxStart` / `approxEnd`, `noStepFreeDoor` and `closedM` (metres on ways closed at the
 walk's time). An engine without them still gives the
-path; the page then draws it without a door. `/api/walk` takes, for each end, a boarding point (`quay`: its id or
+path; the page then draws it without a door. `PlanWalk` takes, for each end, a boarding point (`quay`: its id or
 SLOID), a point taken as it is (`exact`: where a station model's paths begin) or a coordinate, and `time` (when the
 walk sets out, Unix seconds: ways closed then are avoided; without it every way is open).
 `KanteJourney.routed()` turns a walk into the shape the page draws (`src/engine-journey.ts`; an `approximate` one is
@@ -222,7 +222,7 @@ destination of a few seconds stays in the trip when it ends at a door ("< 1 min"
 Nationally: 2.78 million buildings, 156 000 mapped entrances, 2.75 million register doors; 2.91 million doors on 2.44
 million buildings, 69 000 of them with no way onto the network (`doors.bin`, 308 MB in the server: outlines 107,
 doors 67, ways out 53, addresses 46, grid 35). The `buildings` and `doors` steps take about 13 s on 32 cores, and the
-walking graph has 8 % more edges than without the joins across platforms and squares. `/api/meta` counts the doors;
+walking graph has 8 % more edges than without the joins across platforms and squares. `GetMeta` counts the doors;
 `deploy.sh` logs a warning when there are fewer than a million (the register missing).
 
 ## Measured against the browser's own router (2026-11-23)
