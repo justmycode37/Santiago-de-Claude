@@ -78,6 +78,9 @@ console.log('Where the camera looks (Scan, AR)');
   check(near(cam(0, 90, 0)?.deg, 0) && near(cam(270, 90, 0)?.deg, 90), 'upright, camera to the north → 0°; turned to the east → 90°');
   check(cam(0, 0, 0) == null, 'lying flat (the camera looks at the ground): none');
   check(cameraReading({ alpha: 10, beta: 90, gamma: 0, absolute: false }) == null, 'not relative to north: none');
+  const steep = cam(0, 25, 0);
+  check(near(steep?.deg, 0) && steep!.up! < -0.85 && near(cam(0, 90, 0)?.up, 0),
+    `looking steeply down: still a direction (AR), and how far down (Scan leaves it out): up ${steep?.up?.toFixed(2)}`);
   const r = compassReading({ alpha: 0, beta: 35, gamma: 20, absolute: true }), c = cam(0, 35, 20);
   check(!!r && !!c && Math.abs(angDiff(r.deg, c.deg)) > 10, `tilted and rolled: the camera's own direction, not the map's blend (${c?.deg.toFixed(0)}° vs ${r?.deg.toFixed(0)}°)`);
   const ios = (beta: number, acc: number) => cameraReading({ alpha: 0, beta, gamma: 0, webkitCompassHeading: 100, webkitCompassAccuracy: acc }, 90);
