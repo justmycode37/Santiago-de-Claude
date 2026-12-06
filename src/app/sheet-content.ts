@@ -28,6 +28,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { tripClosed, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
+import { speedOf } from '../gps-filter.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -37,7 +38,7 @@ import { nowMs, toNow } from '../now.ts';
 // them; then, for the one picked, the way on from it (KanteJourney.onboard(): where to get off, and what comes after).
 // Nothing is asked until the card is tapped (docs/journeys.md, "Already on board").
 
-const { rank, recentFixes, headingOf, metres, snapshot } = RIDE_DETECT;
+const { rank, recentFixes, headingOf, snapshot } = RIDE_DETECT;
 
 /** A vehicle you may be on, to pick: its trip (and when it was asked for), where you are along it, its next stop; how
  *  far its vehicle is from you (m), whether it moves with you (track), and which way it goes against yours (turn,
@@ -98,8 +99,7 @@ export async function findOnboard() {
   set(r, { kind: 'busy', what: 'find' });
   // which way and how fast you go, on the phone's clock as the fixes are
   const phone = recentFixList(), win = recentFixes(phone, Date.now());
-  const heading = headingOf(win), a = win[0], z = win[win.length - 1];
-  const speed = a && z && z.t > a.t ? metres(a.ll, z.ll) / ((z.t - a.t) / 1000) : 0;
+  const heading = headingOf(win), speed = speedOf(win) ?? 0;
   // (wide: a train can be a few minutes' ride from where its live times put it, GPS inside it far off its rails)
   const half = Math.min(4000, Math.max(1500, speed * 180));
   const dest = r.dest.lngLat;

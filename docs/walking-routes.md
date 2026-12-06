@@ -95,7 +95,7 @@ Following a journey, a walk is rerouted from where you are when you take another
 - **What**: the engine's `/api/walk` from your position to the walk's end (its boarding point, or the destination's
   place), at the time it is asked and within the time until the next ride leaves; never OSRM. It sets out **the way
   you are going** (`heading`, when the GPS fixes say it: `walkCourse()` in `src/app/heading.ts`, from the
-  `CourseTracker`, at most 10 s old and sure to 45°): the engine counts a way that leaves the 25 m around you back
+  GPS course (`courseOf()` in `src/compass.ts`), at most 10 s old and sure to 45°): the engine counts a way that leaves the 25 m around you back
   the way you came up to 60 s longer (nothing up to 100° off your heading, all of it from 145°; route choice only,
   never its time), so of two ways about as long it takes the one on, as you would, and turns you round only where
   that is clearly shorter (`Heading` in `kante/engine/crates/walk/src/search.rs`). Where the walk goes after those

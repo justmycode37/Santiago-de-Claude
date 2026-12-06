@@ -75,35 +75,37 @@ export function bearingDeg(a: readonly [number, number], b: readonly [number, nu
 const metres = (a: readonly [number, number], b: readonly [number, number]) =>
   Math.hypot((b[0] - a[0]) * 111320 * Math.cos(((a[1] + b[1]) / 2) * R), (b[1] - a[1]) * 110540);
 
-/** The direction you go, as the GPS fixes say it: deg, half the angle it may be off (deg), when (ms). */
+/** The direction you go, as the GPS fixes say it: deg, half the angle it may be off (deg), when (ms: the fix it is of). */
 export interface Course { deg: number; spread: number; at: number }
+/** A fix as courseOf() reads it (src/gps-filter.ts Fix). */
+interface CourseFix { ll: [number, number]; acc: number; t: number; speed?: number | null; course?: number | null }
+/** What a caller asks of a direction from the fixes: measured between fixes at most `withinMs` apart, both as accurate
+ *  as `maxAcc` (m), and at least `minM` apart (and further than both may be off); the phone's own course counts from
+ *  `courseMinV` (m/s). */
+export interface CourseNeed { withinMs: number; maxAcc: number; minM: number; courseMinV: number }
 
-/** The direction you go, from the GPS fixes: the one the phone reports with a fix (iOS does while you move, Android
- *  often does not), else the line from an earlier fix to this one, once you have gone clearly further than both
- *  fixes may be off. Standing still (a fix saying under 0.5 m/s) forgets it. */
-export class CourseTracker {
-  course: Course | null = null;
-  private anchor: { ll: [number, number]; acc: number; t: number } | null = null;
-
-  fix(ll: [number, number], acc: number, heading: number | null | undefined, speed: number | null | undefined, t: number) {
-    if (this.course && t < this.course.at) return this.course;
-    const here = { ll, acc, t };
-    const good = acc <= 30 ? here : null; // (a rough fix is no place to measure the next one from)
-    if (Number.isFinite(speed) && speed! < 0.5) { this.course = null; this.anchor = good; return null; }
-    if (heading != null && Number.isFinite(heading) && heading >= 0 && Number.isFinite(speed) && speed! >= 1) {
-      this.course = { deg: norm(heading), spread: 25, at: t };
-      this.anchor = good;
-      return this.course;
-    }
-    if (!(acc <= 30)) return this.course; // too rough to say which way
-    const a = this.anchor;
-    if (!a || t - a.t > 30000 || t <= a.t) { this.anchor = here; return this.course; }
-    const d = metres(a.ll, ll), noise = a.acc + acc;
-    if (d < Math.max(8, noise)) return this.course; // not yet clearly further than the fixes may be off
-    this.course = { deg: bearingDeg(a.ll, ll), spread: Math.min(45, Math.max(12, Math.atan2(noise, d) / R)), at: t };
-    this.anchor = here;
-    return this.course;
+/** The direction you go at the newest of `fixes` (oldest first), as the fixes say it: the course the phone reports with
+ *  it (iOS does while you move, Android often does not) at `need.courseMinV` or faster, else the line to it from the
+ *  newest fix before it that is clearly further away than both may be off. Null: not moved far enough within
+ *  `need.withinMs`, or the fixes too rough. The one way the page tells which way you go from GPS: the beam and the
+ *  follow camera (src/app/heading.ts), the walks asked again from where you are, and which vehicle you are on
+ *  (src/app/ride-detect.ts), each with its own need. */
+export function courseOf(fixes: readonly CourseFix[], need: CourseNeed): Course | null {
+  const z = fixes[fixes.length - 1];
+  if (!z) return null;
+  if (z.course != null && Number.isFinite(z.course) && z.course >= 0 && z.speed != null && Number.isFinite(z.speed) && z.speed >= need.courseMinV) {
+    return { deg: norm(z.course), spread: 25, at: z.t };
   }
+  if (!(z.acc <= need.maxAcc)) return null;
+  for (let k = fixes.length - 2; k >= 0; k--) {
+    const a = fixes[k];
+    if (z.t - a.t > need.withinMs) break;
+    if (!(a.acc <= need.maxAcc) || a.t >= z.t) continue; // (a rough fix is no place to measure from)
+    const d = metres(a.ll, z.ll), noise = a.acc + z.acc;
+    if (d < Math.max(need.minM, noise)) continue; // not yet clearly further than the fixes may be off
+    return { deg: bearingDeg(a.ll, z.ll), spread: Math.min(45, Math.max(12, Math.atan2(noise, d) / R)), at: z.t };
+  }
+  return null;
 }
 
 /** Narrowest and widest the beam gets (half its angle, deg). */

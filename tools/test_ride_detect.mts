@@ -279,7 +279,7 @@ console.log('asked: "I\'m on board" (rank)');
     `no heading, destination east: the eastbound tram first (${toEast.ranked.map((x) => `${x.cand.key} ${x.toward}`).join(', ')})`);
   check(toWest.ranked[0]?.cand.key === 'back', `no heading, destination west: the westbound tram first (${toWest.ranked.map((x) => x.cand.key).join(',')})`);
   // one fix, but the phone gives its course (west at 8 m/s): the westbound tram first, the destination in the east or not
-  const course: RideFix[] = [{ ll: jitter(east(1.0), 5), t: at3 * 1000, acc: 15, hd: 270, v: 8 }];
+  const course: RideFix[] = [{ ll: jitter(east(1.0), 5), t: at3 * 1000, acc: 15, course: 270, speed: 8 }];
   check(rank(course, [tram, back], at3 * 1000, east(5)).ranked[0]?.cand.key === 'back', "the phone's own course (west): the westbound tram first");
   // the destination 200 m ahead, the line running on past it: still heading for it
   check(rank(one, [back, tram], at3 * 1000, east(1.2)).ranked[0]?.toward === true, 'destination 200 m ahead, the line running on past it: towards it');

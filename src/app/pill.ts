@@ -10,7 +10,8 @@ import { developerMode } from '../dom.ts';
 import { KanteJourney, ridesOf, type Journey, type JourneyOptions, type JourneyRide } from '../engine-journey.ts';
 import { makesRides, sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
-import { gpsOn, rawFix, fixAge, onPosition, userLngLat } from './location.ts';
+import { gpsOn, fixAge, onPosition, recentFixList, userLngLat } from './location.ts';
+import { speedOf } from '../gps-filter.ts';
 import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney } from './routing.ts';
@@ -137,14 +138,13 @@ export async function nearTrips(ll: LngLat, heading: number | null, half: number
 // "Update route"; closing the notice leaves that vehicle alone for the rest of the trip (docs/journeys.md, "Another
 // vehicle than planned"). checkRide() runs with every update of the trip's progress.
 
-const { decide, confirm, motion, recentFixes } = RIDE_DETECT;
+const { decide, confirm, headingOf, motion, recentFixes } = RIDE_DETECT;
 const secs = (ms: number | null | undefined) => (ms == null ? null : ms / 1000);
 
 // ---------------------------------------------------------------- what is kept
 
-/** The fixes of the last two and a half minutes (the phone's clock, ms). */
-let fixes: RideFix[] = [];
-let lastFixAt = 0;
+/** The newest fix looked at (ms, when taken), and the oldest that counts (another destination starts afresh). */
+let lastFixAt = 0, fixesFrom = 0;
 /** The trip named last, and how often in a row (ride-detect.ts confirm()). */
 let seen: RideSeen | null = null;
 /** The destination all this is for: another one starts afresh. */
@@ -193,13 +193,12 @@ function plannedCands(): RideCandidate[] {
  *  picks them: by their way, going your way over the last 20 s). */
 async function lookAround(win: RideFix[]) {
   if (near.busy || Date.now() < near.next || document.hidden || !KANTE || !KANTE.base || !KANTE.ok()) return;
-  const req = journey.req, a = win[0], z = win[win.length - 1];
+  const req = journey.req, z = win[win.length - 1];
   // less often while none of the vehicles found last time fitted (moving with the trip open in a car): 20, 40, 60 s
   if (near.req === req) near.idle = near.hit ? 0 : near.idle + 1;
   near.hit = false;
   near.busy = true;
-  const speed = metres(a.ll, z.ll) / Math.max(1, (z.t - a.t) / 1000);
-  const h0 = win.find((f) => f.t >= z.t - 20000 && metres(f.ll, z.ll) >= 30) || a, heading = bearingDeg(h0.ll, z.ll);
+  const speed = speedOf(win) ?? 0, heading = headingOf(win);
   const half = Math.min(3000, Math.max(900, speed * 120)); // m
   const res = await nearTrips(z.ll, heading, half, 6);
   near.busy = false;
@@ -225,15 +224,14 @@ export function checkRide() {
   if (!journey.conn || !journey.dest) return;
   if (journey.dest !== forDest) {
     forDest = journey.dest;
-    dismissed.clear(); failed.clear(); seen = null; named = null; fixes = [];
+    dismissed.clear(); failed.clear(); seen = null; named = null; fixesFrom = lastFixAt + 1;
     Object.assign(near, { cands: [], next: 0, idle: 0, hit: false, crowded: false, req: -1 });
   }
-  // (the fixes as the phone gave them: which vehicle you are on goes by them, not by where they make you out to be)
-  const f = rawFix(), at = f ? f.t : 0;
-  if (!f || at <= lastFixAt) return; // (the same fix again: a timer tick)
+  // (the fixes as the phone gave them, every one since the last look: which vehicle you are on goes by them, not by
+  // where they make you out to be)
+  const fixes = recentFixList().filter((f) => f.t >= fixesFrom), at = fixes.length ? fixes[fixes.length - 1].t : 0;
+  if (!at || at <= lastFixAt) return; // (no new fix: a timer tick)
   lastFixAt = at;
-  fixes.push({ ll: f.ll, t: at, acc: f.acc });
-  fixes = fixes.filter((f) => f.t > at - 150000);
   // on the page's clock, as the trips' times are (src/clock.ts)
   const now = nowMs(), fx = fixes.map((f) => ({ ...f, t: toNow(f.t) }));
   const win = recentFixes(fx, now);

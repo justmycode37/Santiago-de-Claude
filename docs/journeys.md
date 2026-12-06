@@ -215,8 +215,10 @@ never surer than 60 % of the fix's accuracy unless a precise fix came shortly be
 three times both accuracies (plus 30 m) is left out unless others agree with it: one 2 s later, both 150 m accurate
 or better, or two more of any accuracy. After 30 s without a fix the next one is where you are, and how fast you went
 no longer counts. The halo stays around the fix itself, as accurate as it says. Telling which vehicle you are on, the
-walking pace, the compass's GPS course and the 3D station view get every fix as it comes, left out or not (`rawFix()`,
-`recentFixList()`). GPS counts as on (`gpsOn()`) by the accuracy the phone gives (under 400 m), not the steadied one.
+walking pace, the compass's GPS course and the 3D station view get every fix as it comes, left out or not: one `Fix`
+(`src/gps-filter.ts`) handed to each subscriber of `onFix()`, and the last two and a half minutes of them in
+`recentFixList()`. Which way and how fast the fixes say you go is worked out in one place each (`courseOf()` in
+`src/compass.ts`, `speedOf()` in `src/gps-filter.ts`), every caller with its own need of how fresh and how sure. GPS counts as on (`gpsOn()`) by the accuracy the phone gives (under 400 m), not the steadied one.
 
 What must not go by a position steadied between fixes goes by the fix behind it (`takenFix()`): how coarse GPS is,
 "Off the route" and arriving for good (the fix itself within 20 to 40 m of the destination, by its own accuracy).

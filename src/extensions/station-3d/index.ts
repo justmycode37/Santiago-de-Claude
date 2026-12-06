@@ -129,7 +129,7 @@ export function activate(ctx: ExtensionContext): void {
   });
 
   // every GPS fix, through the indoor filter (indoornav.ts) once it is there: it adds the floor and the phone's steps
-  ctx.contribute('position', (fix) => (indoor.nav || Station3D).setUser(fix));
+  ctx.contribute('position', (fix) => (indoor.nav || Station3D).setUser({ ll: fix.ll, accuracy: fix.acc, heading: fix.course ?? undefined, at: fix.t }));
 
   // a journey through modelled stations: the view gets them ready in the background, so "3D view" opens at once
   const timers = new Set<ReturnType<typeof setTimeout>>();

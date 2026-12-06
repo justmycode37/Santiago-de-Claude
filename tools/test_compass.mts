@@ -1,7 +1,7 @@
 // Tests for src/compass.ts: where the phone faces, and how wide the blue dot's beam is (src/app/heading.ts).
 //
 //   node tools/test_compass.mts
-import { CompassFilter, CourseTracker, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
+import { CompassFilter, courseOf, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -77,25 +77,23 @@ const east = (m: number): [number, number] => [7.44 + m / (111320 * Math.cos(46.
 const north = (m: number): [number, number] => [7.44, 46.95 + m / 110540];
 check(near(bearingDeg(east(0), east(100)), 90) && near(bearingDeg(north(0), north(100)), 0) && near(bearingDeg(north(100), north(0)), 180), 'bearing: east 90°, north 0°, south 180°');
 {
-  const c = new CourseTracker();
-  c.fix(north(0), 5, null, null, 0);
-  check(c.fix(north(6), 5, null, null, 4000) == null, 'moved 6 m with fixes ±5 m: not yet clearly anywhere → none');
-  const k = c.fix(north(14), 5, null, null, 9000);
-  check(near(k?.deg, 0) && k!.spread >= 12 && k!.spread <= 45, `moved 14 m north, no heading from the phone → 0° (±${k?.spread.toFixed(0)}°)`);
-  check(c.fix(north(14), 5, null, 0.2, 10000) == null, 'standing (0.2 m/s) → forgotten');
-  const p = c.fix(north(14), 5, 270, 1.3, 11000);
+  // the beam's need (src/app/heading.ts): over up to 30 s, fixes within 30 m, 8 m apart; the phone's course from 1 m/s
+  const need = { withinMs: 30000, maxAcc: 30, minM: 8, courseMinV: 1 };
+  type F = { ll: [number, number]; acc: number; t: number; speed?: number | null; course?: number | null };
+  const fix = (ll: [number, number], acc: number, t: number, course: number | null = null, speed: number | null = null): F => ({ ll, acc, t, course, speed });
+  const walk = [fix(north(0), 5, 0), fix(north(6), 5, 4000)];
+  check(courseOf(walk, need) == null, 'moved 6 m with fixes ±5 m: not yet clearly anywhere → none');
+  const k = courseOf([...walk, fix(north(14), 5, 9000)], need);
+  check(near(k?.deg, 0) && k!.spread >= 12 && k!.spread <= 45 && k!.at === 9000, `moved 14 m north, no course from the phone → 0° (±${k?.spread.toFixed(0)}°)`);
+  const p = courseOf([...walk, fix(north(14), 5, 11000, 270, 1.3)], need);
   check(near(p?.deg, 270) && p!.spread === 25, 'the phone says 270° at 1.3 m/s → 270°');
-  const d = new CourseTracker();
-  d.fix(east(0), 40, null, null, 0);
-  check(d.fix(east(50), 40, null, null, 5000) == null, 'fixes ±40 m: too rough → none');
-  const s = new CourseTracker();
-  s.fix(east(0), 5, null, null, 0);
-  check(s.fix(east(20), 5, null, null, 60000) == null, 'the earlier fix a minute old → starts again from this one');
-  const h = new CourseTracker();
-  h.fix(east(0), 80, null, 0, 0); // standing in a station hall: a rough fix
-  h.fix(east(0), 5, null, null, 2000); // outside
-  const o = h.fix(east(15), 5, null, null, 12000);
+  check(near(courseOf([fix(north(0), 80, 0, 90, 20)], need)?.deg, 90), 'the phone\'s course counts from a rough fix too (inside a train)');
+  check(courseOf([fix(east(0), 40, 0), fix(east(50), 40, 5000)], need) == null, 'fixes ±40 m: too rough → none');
+  check(courseOf([fix(east(0), 5, 0), fix(east(20), 5, 60000)], need) == null, 'the earlier fix a minute old → none');
+  const o = courseOf([fix(east(0), 80, 0, null, 0), fix(east(0), 5, 2000), fix(east(15), 5, 12000)], need);
   check(near(o?.deg, 90), 'a rough fix indoors is not measured from: 15 m east once outside → 90°');
+  const turn = courseOf([fix(east(0), 5, 0), fix(east(40), 5, 20000), fix([east(40)[0], north(15)[1]], 5, 30000)], need);
+  check(near(turn?.deg, 0), 'round a corner: from the newest fix clearly behind, not the oldest');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
