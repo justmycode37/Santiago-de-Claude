@@ -331,7 +331,8 @@ function vehPoll(bbox: BBox, id: number) {
   vehFetch(bbox, id);
   vehPollTimer = setInterval(() => vehFetch(bbox, id), VEH_POLL_MS);
 }
-function vehPollStop() { clearInterval(vehPollTimer); vehPollTimer = null; }
+function vehPollStop() { clearInterval(vehPollTimer); vehPollTimer = null; vehPollGen++; }
+let vehPollGen = 0; // a poll's answer that comes after the polls were stopped (the stream is back) is dropped
 // The live stream (StreamVehicles): an answer every few seconds while it is open. It is opened again whenever it
 // ends or breaks (the engine restarting, the network gone, too many streams open on the engine), after a pause that
 // grows with each failure in a row (STREAM_RETRY_MS, up to STREAM_RETRY_MAX_MS); meanwhile the vehicles are polled,
@@ -341,6 +342,7 @@ const STREAM_RETRY_MS = 2000, STREAM_RETRY_MAX_MS = 60000, VEH_STALL_MS = 40000;
 async function vehStream(bbox: BBox, id: number) {
   let fails = 0;
   while (id === vehReq) {
+    let refused = false;
     const ctl = new AbortController();
     vehStreamAbort = ctl;
     let stall = 0, stalled = false;
@@ -356,22 +358,25 @@ async function vehStream(bbox: BBox, id: number) {
       }
     } catch (e) {
       // (refused or failed: polled meanwhile, and asked again)
+      refused = KANTE!.failure(e) === 'refused';
     } finally {
       clearTimeout(stall);
     }
     if (id !== vehReq || (ctl.signal.aborted && !stalled)) return; // ended here: vehStop(), another box
     if (!KANTE!.has('stream')) { vehPoll(bbox, id); return; } // (the engine says it has none now)
     fails++;
-    if (fails > 1 || stalled) vehPoll(bbox, id); // a stream that ends once (the engine restarting) is just opened again
+    // a stream that ends once (the engine restarting) is just opened again; one refused (too many open) is polled for at once
+    if (fails > 1 || stalled || refused) vehPoll(bbox, id);
     await new Promise((done) => setTimeout(done, Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_MS * 2 ** Math.min(fails - 1, 5))));
   }
 }
 async function vehFetch(bbox: BBox, id: number) {
   if (vehBusy || document.hidden) return;
   vehBusy = true;
+  const gen = vehPollGen;
   const data = await KANTE!.vehicles(bbox).catch(() => null);
   vehBusy = false;
-  if (data && id === vehReq) vehSet(data);
+  if (data && id === vehReq && gen === vehPollGen) vehSet(data);
 }
 /** An empty line, for a vehicle the engine sent without one. */
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };

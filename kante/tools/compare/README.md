@@ -7,9 +7,8 @@ The scripts ask the engines over their protobuf API (kante/proto) through `kante
 need `google.protobuf`: python3-protobuf, or `uv run --with protobuf python3 …`. Both engines must serve it.
 
 ```bash
-# A: main, with the one endpoint this needs (B has it already)
+# A: main (any build that serves the protobuf API, which has Reach)
 git worktree add /tmp/kante-main origin/main
-git -C /tmp/kante-main apply "$PWD/kante/tools/compare/main-reach.patch"
 (cd /tmp/kante-main/kante/engine && cargo build --release -p kante-server)
 # both builds from the same raw data (data dirs whose raw/ link to one place)
 /tmp/kante-main/kante/engine/target/release/kante build --data /tmp/data-a --force

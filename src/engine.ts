@@ -190,7 +190,8 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
   } catch (e) {
     if (signal.aborted) return;
     const err = ConnectError.from(e);
-    if (NO.has(err.code)) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
+    // (too many streams open: the engine is up and says no to this one stream, as the old event stream's 503 did)
+    if (NO.has(err.code) || err.code === Code.ResourceExhausted) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
     down = true;
     throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code);
   }

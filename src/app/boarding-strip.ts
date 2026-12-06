@@ -50,7 +50,7 @@ export function boardingStrip(st: JourneyRideStep) {
   if (!leg || !leg.line || (leg.line.mode !== Mode.RAIL && leg.line.mode !== Mode.TRAM)) return null;
   const line = leg.line;
   const stop = st.s.from;
-  const key = [leg.tripId, leg.serviceDate, stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
+  const key = [leg.tripId, leg.serviceDate, stop.aimedDep ?? stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
   const cached = strips.get(st);
   if (cached?.key === key && cached.expires > Date.now()) return cached.el;
   const el = h('div', 'boarding-strip');

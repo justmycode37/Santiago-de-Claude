@@ -33,7 +33,7 @@ def main():
         with open(path, encoding="utf-8") as f:
             trips = json.load(f)
         for t, raw in trips:
-            trip = json_format.ParseDict(raw, pb.Trip(), ignore_unknown_fields=True)
+            trip = json_format.ParseDict(raw, pb.Trip())  # (a snapshot of the old JSON API fails here, not silently)
             info = trip.live_info
             if info.state != pb.LIVE_STATE_OBSERVED or not info.HasField("observed_seq") or trip.cancelled:
                 continue

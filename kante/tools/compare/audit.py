@@ -274,7 +274,9 @@ def examples(vs, n=5):
 
 def curl(engine, v):
     """The request again, as a line to paste (buf curl, from the repository's root)."""
-    m = pb.DESCRIPTOR.services_by_name['Engine'].methods_by_name[v['endpoint']]
+    m = pb.DESCRIPTOR.services_by_name['Engine'].methods_by_name.get(v['endpoint'])
+    if m is None:  # a finding of the audit itself (a checker that failed): no request to replay
+        return '(no request to replay)'
     body = to_json(message(getattr(pb, m.input_type.name), v['body']), indent=None)
     return f"npx -y @bufbuild/buf@1.76.0 curl --schema kante/proto --protocol grpcweb -d '{body}' {engine}/kante.v1.Engine/{v['endpoint']}"
 

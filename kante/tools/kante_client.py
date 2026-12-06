@@ -97,7 +97,8 @@ def as_dict(msg):
         return {"type": case, **as_dict(getattr(msg, case))} if case else {}
     out = {}
     for f in d.fields:
-        if f.label == f.LABEL_REPEATED:
+        # (protobuf 7 has only is_repeated; 3.x/4.x only label)
+        if (f.is_repeated if hasattr(f, "is_repeated") else f.label == f.LABEL_REPEATED):
             out[f.json_name] = [_value(f, x) for x in getattr(msg, f.name)]
         elif _present(msg, f) and (f.message_type is None or msg.HasField(f.name)):
             out[f.json_name] = _value(f, getattr(msg, f.name))

@@ -100,9 +100,11 @@ function sbbTicketUrl() {
   const rides = journey.steps.filter((st) => st.type === 'ride');
   if (!rides.length) return null;
   const a = rides[0].s.from, b = rides[rides.length - 1].s.to;
-  if (!sbbStopId(stopUic(a)) || !sbbStopId(stopUic(b)) || a.dep == null) return null;
+  // (the timetable's time: the ticket is for the service as timetabled, however late it runs)
+  const dep = a.aimedDep ?? a.dep;
+  if (!sbbStopId(stopUic(a)) || !sbbStopId(stopUic(b)) || dep == null) return null;
   const stop = (c: StopCall) => `${stopName(c).replace(/[_~]/g, ' ')}_I${sbbStopId(stopUic(c))}`;
-  const parts = swissTicketTime(a.dep * 1000);
+  const parts = swissTicketTime(dep * 1000);
   const q = new URLSearchParams({
     stops: `${stop(a)}~${stop(b)}`,
     day: `${parts.year}-${parts.month}-${parts.day}`,
@@ -243,7 +245,7 @@ function quoteTicket(conn: Journey) {
     // Send only the data needed to price the exact rides: every trip ridden (a ride you stay seated on over
     // several trips is one section each), its two ends and its category; no walks, nothing else of the journey.
     const end = (call: StopCall, field: 'departure' | 'arrival', clock: 'dep' | 'arr'): FareCheckpoint => {
-      const time = call[clock];
+      const time = clock === 'dep' ? call.aimedDep ?? call.dep : call.aimedArr ?? call.arr; // (as timetabled)
       return { station: { id: stopUic(call) }, [field]: Number.isFinite(time) ? new Date(time! * 1000).toISOString() : null };
     };
     const sections: FareSection[] = conn.parts.filter(isRide).flatMap((ride) => ride.legs.map((leg) => ({
@@ -280,7 +282,7 @@ export function fareRow(hasTicket: boolean): FareRow | null {
   const conn = journey.conn;
   const rides = journey.steps.filter((step) => step.type === 'ride').map((step) => step.s);
   if (!conn || !rides.length) return null;
-  const iso = (c: StopCall) => (c.dep != null ? new Date(c.dep * 1000).toISOString() : null);
+  const iso = (c: StopCall, t = c.aimedDep ?? c.dep) => (t != null ? new Date(t * 1000).toISOString() : null); // (as timetabled)
   const trip: FareTrip = {
     from: stopName(rides[0].from),
     to: stopName(rides[rides.length - 1].to),
