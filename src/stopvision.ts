@@ -540,15 +540,15 @@ function setStatus(title: string, detail: string) {
 
 // ---------------------------------------------------------------- compass
 // Where the back camera points: the page's compass (src/compass.ts cameraNow(): true north, smoothed, from the readings
-// not looking steeply down), while Scan is open, as sure as the newest reading says
+// not looking steeply down), read since Scan opened, as sure as the newest reading says
 function onCompassReading() {
   const c = cameraNow(true);
-  if (!c) return; // gone: what was read last goes stale (headingOk())
+  if (!c || c.at < compassFrom) return; // gone, or none yet: what was read last goes stale (headingOk())
   heading = c.deg;
   headingAcc = c.acc;
   headingAt = c.at;
 }
-let stopCompass: (() => void) | null = null;
+let stopCompass: (() => void) | null = null, compassFrom = 0;
 const headingOk = () => heading != null && Date.now() - headingAt < 3000;
 
 // Horizontal field of view of what is on screen (≈ 75° diagonal phone camera, cropped by object-fit: cover)
@@ -1883,8 +1883,8 @@ async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStre
   findCandidates();
   renderStatus();
   if (stopCompass) stopCompass();
+  compassFrom = Date.now();
   stopCompass = onCompass((e, read, camera) => { if (camera) onCompassReading(); });
-  onCompassReading();
   if (orientationPromise) orientationPromise.catch(() => {});
   camState = 'starting';
   loop(mine);
