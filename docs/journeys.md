@@ -1,8 +1,8 @@
 # Journeys, departures and live data
 
 Everything the app knows about public transport comes from the team's Kante engine (`kante/`, hosted at
-`https://kante.omniroute.app`; its API is in `kante/engine/crates/server/src/json.rs` and
-[`kante/docs/LIVE-API.md`](../kante/docs/LIVE-API.md)). There is no second timetable behind it: when the engine is
+`https://kante.omniroute.app`; its API is protobuf, [`kante/proto/kante/v1/engine.proto`](../kante/proto/kante/v1/engine.proto),
+explained in [`kante/docs/LIVE-API.md`](../kante/docs/LIVE-API.md); the app's types are generated from it into `src/gen/`). There is no second timetable behind it: when the engine is
 switched off or cannot be reached, the app says so where a journey or a departure board would be, and the map,
 search, events and places go on working.
 
@@ -14,13 +14,16 @@ The one place that knows where the engine is and whether it is up.
   `?engine=off` or `?kante=off` in the page address switches it off; `?kante=<url>` points the page at an engine on
   this machine (`localhost`, `127.x`, `[::1]`). Any other `?kante=<url>` is ignored (and logged): the engine learns
   where the traveller is and where they are going, so a link may not choose who receives that.
-- **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, a 5xx, a 429)
-  marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
+- **Calls.** gRPC-Web (Connect, binary), each through `call()` with the generated request and answer messages.
+- **Availability.** A failed request (no answer, too slow — the timeout covers the body too —, UNAVAILABLE,
+  RESOURCE_EXHAUSTED, INTERNAL, UNKNOWN …) marks the engine down; any answer, a refusal included, marks it up. Nothing is held back while it is down: each
   caller asks at its own pace (live trips every 30 s, vehicles every 15 s, Scan every 15 s, the meta every 30 s while
   it is not known), so every attempt is a real request.
 - **Features.** `GetMeta` is asked once the engine answers; `KANTE.has('stream' | 'due' | …)` reads its list.
-- **Errors.** Every call returns the engine's JSON or throws a `KanteError` whose `reason` is `off`, `down` or
-  `refused`. Only 400, 404, 410 and 422 are `refused` (no route, unknown station, no further page); only a refusal
+- **Errors.** Every call returns the engine's answer (a message of `src/gen/`) or throws a `KanteError` whose
+  `reason` is `off`, `down` or `refused`, with the gRPC `code`. Only the statuses that say no to the request
+  (INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION and the like: no route, unknown station, no further page) are
+  `refused`; only a refusal
   is taken as "none" (no journey, no departures, no earlier or later page). `KANTE.failure(e)` reads it.
 
 ## The journey model: `src/engine-journey.ts` (`KanteJourney`)
@@ -31,7 +34,7 @@ the app adds:
 | Field | What it is |
 | --- | --- |
 | everything of `KanteJourney` | `id`, `dep`, `arr`, `transfers`, `walkM`, `legs`, `alerts` as the engine sent them |
-| `parts` | the legs as the trip is shown: `JourneyRide`s and the engine's own walk legs (`KanteWalkLeg`); a change at the very same boarding point has no walk |
+| `parts` | the legs as the trip is shown: `JourneyRide`s and the engine's own walk legs (`Walk`); a change at the very same boarding point has no walk |
 | `t0`, `t1` | when it starts and arrives as timetabled, ms |
 
 A `JourneyRide` is one of the engine's ride legs, or several when you stay seated while the vehicle goes on as
@@ -40,14 +43,14 @@ another trip:
 | Field | What it is |
 | --- | --- |
 | `legs` | the engine's ride legs (`tripId`, `serviceDate`, `line`, `bearing`, …) |
-| `stops`, `from`, `to` | the engine's stop calls (`KanteStopCall`: boarding point `quay`, `arr`/`dep`, delays, `plannedLabel`) at every stop it stops at; one call at the stop where the trip changes |
+| `stops`, `from`, `to` | the engine's stop calls (`StopCall`: boarding point `quay`, `arr`/`dep` expected and `aimedArr`/`aimedDep` timetabled, `plannedLabel`) at every stop it stops at; one call at the stop where the trip changes |
 | `seqIdx` | for each leg, its call's `seq` → the stop's place in `stops` |
 | `line`, `headsign` | the first leg's line as the badges read it (`ShownLine`: category and number), and where it goes |
 | `live` | for each leg, the last `GetTrip` answer and when it came in |
 
 The journey sheet, the map, the pill, tracking, the AR camera, the SBB link and the fare all read these directly:
 `stopName()`, `stopUic()`, `liveMs()`, `lateMin()`, `hasForecast()` and `platformOf()` (`src/app/journey-steps.ts`,
-`live-vehicles.ts`) are thin readers of a `KanteStopCall`. Boarding points are always the engine's
+`live-vehicles.ts`) are thin readers of a `StopCall`. Boarding points are always the engine's
 (`KanteJourney.at()`); the app no longer guesses an edge from a platform name and the direction of travel.
 
 `KanteJourney.plans()` asks the engine and answers `JourneyOptions`: the journeys by departure, walking all the way

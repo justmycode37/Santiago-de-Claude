@@ -199,7 +199,8 @@ much each way climbs, in each direction (`kante/engine/crates/elevation`; the mo
 
 ## The engine's walk
 
-The fields of a walking leg are in `KanteWalk` (`src/types/kante.d.ts`, `kante/engine/crates/server/src/json.rs`):
+The fields of a walking leg are those of `Walk` (and its request, `WalkRequest`) in `kante/proto/kante/v1/engine.proto`,
+as the generated TypeScript names them:
 `geometry`, `levels`, `steps`, `distanceM`, `durationS`, `climbM` / `descentM` and `flatter` (a change walked round a hill), and from engines that know doors `door`, `startDoor`,
 `covered` (vertex ranges), `approxStart` / `approxEnd`, `noStepFreeDoor` and `closedM` (metres on ways closed at the
 walk's time). An engine without them still gives the

@@ -1,6 +1,6 @@
 //! Live endpoints: where vehicles are and how sure that is (`liveInfo`,
 //! `position`), what is due at a stop (Due), which trip a ride planned
-//! elsewhere is (MatchTrip) and vehicles as a stream (StreamVehicles). The contract is
+//! elsewhere is (Match) and vehicles as a stream (StreamVehicles). The contract is
 //! kante/proto; `docs/LIVE-API.md` explains it.
 //!
 //! A timetable trip with its live overlay and an extra journey of the feed are
@@ -805,7 +805,7 @@ fn due_item(app: &App, run: &Run, i: usize, line: model::LineBadge, headsign: St
     }
 }
 
-// ------------------------------------------------------------------ MatchTrip
+// ------------------------------------------------------------------ Match
 
 pub struct MatchQuery<'a> {
     pub from: StationIdx,

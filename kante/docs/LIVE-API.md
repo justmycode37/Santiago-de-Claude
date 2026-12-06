@@ -378,8 +378,9 @@ due {
 }
 ```
 
-`complete`: nothing is missing from the list. It is false when more trips were due than `limit` (`truncated`)
-or when a live feed the engine reads has not answered for 5 minutes (a replacement bus or a changed platform could
+`complete`: nothing is missing from the list. It is false when more trips were due than `limit` (`truncated`; also
+when the engine's own scan of the departures stopped at its cap), when the engine has no live data yet, or when a live
+feed the engine reads has not answered for 5 minutes (a replacement bus or a changed platform could
 be missing). The AR camera never calls a vehicle "yours" on an incomplete board.
 
 `profiled`: after a measured stop, `arr`/`dep` (and `eta_s`, `state`) come from the learned hop and dwell
@@ -453,14 +454,16 @@ its arrival time a few metres away, timetable data, 21 Nov 2026):
 | destination only | 85 % | 15 % | 0 |
 | line only | 60 % | 40 % (same line both ways) | 0 |
 
-The script: `archive/livemap/measure/identify_sim.py` (`python3 -I identify_sim.py [engine]`).
+The script, `archive/livemap/measure/identify_sim.py`, is kept as a record: it asked the old JSON API, which the
+engine no longer serves.
 
 ## `StreamVehicles` (`bbox`) — vehicles as a server stream
 
 A server-streaming call: a `VehiclesResponse`, the same answer as `Vehicles` for now, sent at once, whenever the live
-data changes, and at least every 15 s (which also keeps proxies from closing the connection). At most 200 streams are
+data changes, and when 15 s have passed without one (which also keeps proxies from closing the connection; the
+answer is worked out then, so two can be a little more than 15 s apart). At most 200 streams are
 open at once; beyond that the call ends with RESOURCE_EXHAUSTED and a page should ask `Vehicles` instead. Streams end
 when the engine shuts down. Each message is complete, so nothing needs to be pieced together; a client opens the
 stream again when it ends. The app (`src/app/live-vehicles.ts`) does so after 2 s, doubling the wait up to a minute
-while it keeps failing, asks `Vehicles` every 15 s meanwhile (from the second failure in a row), and treats 40 s
-without a message as a stream that has died.
+while it keeps failing, asks `Vehicles` every 15 s from the moment it fails until the stream answers again, and
+treats 40 s without a message as a stream that has died.

@@ -189,8 +189,8 @@ with `stationFrame()`, never with `localFrame()`.
   `SOLID_READY` on `station3d-solid.html`;
 - `map` and `showDestinationJourney`, which the screen recordings in `demo/pitch-video/capture/` call.
 
-`src/types/` holds the types of those globals and the ones no module owns: the engine's JSON (`kante.d.ts`), the
-generated data's format, the libraries the pages load from a CDN (maplibre, three.js, tesseract.js, onnxruntime) and
+`src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
+into `src/gen/`): the generated data's format, the libraries the pages load from a CDN (maplibre, three.js, tesseract.js, onnxruntime) and
 what the browser's own types lack (`browser.d.ts`).
 
 A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
