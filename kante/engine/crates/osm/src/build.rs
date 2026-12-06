@@ -1,11 +1,12 @@
 //! Turns the classified ways and nodes into a compact `WalkGraph` and the
 //! `OsmExtract` (platforms, carriageways).
 
-use crate::area::{self, Frame, P};
+use crate::area::{self, P};
 use crate::read::*;
 use crate::tags::*;
-use kante_core::geo::{BBox, LatLon};
+use kante_core::geo::{planar, BBox, CellGrid, LatLon, LocalFrame};
 use kante_core::walk::*;
+use kante_core::Dsu;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::ops::Range;
@@ -95,46 +96,42 @@ impl Csr {
 /// Building outlines that straight lines across an area may not cross (a kiosk standing in a square).
 pub struct Obstacles {
     rings: Vec<Vec<LatLon>>,
-    grid: FxHashMap<(i32, i32), Vec<u32>>,
+    /// By cell of 5000 × 1e-7° (about 38 × 55 m): x longitude, y latitude.
+    grid: CellGrid<u32>,
+}
+
+/// A box of 1e-7° as (x0, y0, x1, y1): longitude, latitude.
+fn deg_box(bb: &BBox) -> (f64, f64, f64, f64) {
+    (bb.min.lon as f64, bb.min.lat as f64, bb.max.lon as f64, bb.max.lat as f64)
 }
 
 impl Obstacles {
-    const CELL: i32 = 5000; // 1e-7 degrees: about 55 × 38 m
     pub fn new(b: &crate::buildings::BuildingsRaw) -> Self {
         let rings: Vec<Vec<LatLon>> = (0..b.len() as u32).map(|i| b.ring_of(i).to_vec()).collect();
-        let mut grid: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
+        let mut grid = CellGrid::new(5000.0);
         for (i, r) in rings.iter().enumerate() {
             let mut bb = BBox::empty();
             r.iter().for_each(|p| bb.extend(p));
-            let (y0, y1, x0, x1) = (bb.min.lat.div_euclid(Self::CELL), bb.max.lat.div_euclid(Self::CELL), bb.min.lon.div_euclid(Self::CELL), bb.max.lon.div_euclid(Self::CELL));
-            if (y1 - y0 + 1) * (x1 - x0 + 1) > 400 {
+            let (x0, y0, x1, y1) = deg_box(&bb);
+            if grid.box_cell_count(x0, y0, x1, y1) > 400 {
                 continue;
             }
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    grid.entry((y, x)).or_default().push(i as u32);
-                }
-            }
+            grid.insert_box(x0, y0, x1, y1, i as u32);
         }
         Obstacles { rings, grid }
     }
     /// The buildings that stand in an area (given as rings in `frame`): not one the whole area lies in (a station hall).
-    fn within(&self, bb: &BBox, frame: &Frame, area: &[Vec<P>]) -> Vec<Vec<P>> {
+    fn within(&self, bb: &BBox, frame: &LocalFrame, area: &[Vec<P>]) -> Vec<Vec<P>> {
         let mut ids: Vec<u32> = Vec::new();
-        for y in bb.min.lat.div_euclid(Self::CELL)..=bb.max.lat.div_euclid(Self::CELL) {
-            for x in bb.min.lon.div_euclid(Self::CELL)..=bb.max.lon.div_euclid(Self::CELL) {
-                if let Some(v) = self.grid.get(&(y, x)) {
-                    ids.extend_from_slice(v);
-                }
-            }
-        }
+        let (x0, y0, x1, y1) = deg_box(bb);
+        self.grid.for_box(x0, y0, x1, y1, |i| ids.push(i));
         ids.sort_unstable();
         ids.dedup();
         let outer = &area[0];
         ids.into_iter()
             .filter_map(|i| {
-                let r: Vec<P> = self.rings[i as usize].iter().map(|p| frame.to_xy(*p)).collect();
-                let hall = outer.iter().filter(|p| area::point_in_rings(**p, std::slice::from_ref(&r)) || area::near(**p, &r, 1.0)).count() * 10 >= outer.len() * 8;
+                let r: Vec<P> = self.rings[i as usize].iter().map(|p| frame.xy(*p)).collect();
+                let hall = outer.iter().filter(|p| planar::in_rings(**p, std::slice::from_ref(&r)) || area::near(**p, &r, 1.0)).count() * 10 >= outer.len() * 8;
                 (!hall).then_some(r)
             })
             .collect()
@@ -169,9 +166,9 @@ fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8], obstacles: Option<&Obs
     if rings_idx.is_empty() || total > 6000 {
         return Vec::new();
     }
-    let frame = Frame::new(coords[rings_idx[0][0] as usize]);
-    let rings: Vec<Vec<P>> = rings_idx.iter().map(|r| r.iter().map(|&i| frame.to_xy(coords[i as usize])).collect()).collect();
-    if rings.iter().map(|r| area::signed_area(r).abs()).fold(0.0, f64::max) < 1.0 {
+    let frame = LocalFrame::new(coords[rings_idx[0][0] as usize]);
+    let rings: Vec<Vec<P>> = rings_idx.iter().map(|r| r.iter().map(|&i| frame.xy(coords[i as usize])).collect()).collect();
+    if rings.iter().map(|r| planar::signed_area(r).abs()).fold(0.0, f64::max) < 1.0 {
         return Vec::new();
     }
     let walk = a.class.roles & R_WALK != 0;
@@ -222,7 +219,7 @@ fn area_pairs(a: &AreaDef, coords: &[LatLon], cnt: &[u8], obstacles: Option<&Obs
                 }
                 best.0
             };
-            let e1 = far(area::centroid(ring));
+            let e1 = far(planar::centroid(ring));
             let e2 = far(ring[e1]);
             for v in [e1, e2] {
                 if seen.insert(rings_idx[0][v]) {
@@ -307,8 +304,8 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
             if bb.max.dist_m(&bb.min) > 1000.0 {
                 return None;
             }
-            let frame = Frame::new(pts[0][0]);
-            let rings: Vec<Vec<P>> = pts.iter().map(|r| r.iter().map(|p| frame.to_xy(*p)).collect()).collect();
+            let frame = LocalFrame::new(pts[0][0]);
+            let rings: Vec<Vec<P>> = pts.iter().map(|r| r.iter().map(|p| frame.xy(*p)).collect()).collect();
             let blocked = match obstacles {
                 Some(o) if open_square(&a.class) => o.within(&bb, &frame, &rings),
                 _ => Vec::new(),
@@ -319,19 +316,14 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
                 .iter()
                 .map(|&e| {
                     let ed = &edges[e as usize];
-                    (e, geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize].iter().map(|p| frame.to_xy(*p)).collect())
+                    (e, geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize].iter().map(|p| frame.xy(*p)).collect())
                 })
                 .collect();
             // the nearest point of an outline edge to p: (distance, segment, t, point)
             let foot = |p: P, line: &[P]| -> (f64, u32, f64, P) {
                 let mut best = (f64::INFINITY, 0u32, 0.0, p);
                 for (si, w) in line.windows(2).enumerate() {
-                    let (u, v) = (w[0], w[1]);
-                    let (dx, dy) = (v.0 - u.0, v.1 - u.1);
-                    let l2 = dx * dx + dy * dy;
-                    let t = if l2 < 1e-9 { 0.0 } else { (((p.0 - u.0) * dx + (p.1 - u.1) * dy) / l2).clamp(0.0, 1.0) };
-                    let q = (u.0 + dx * t, u.1 + dy * t);
-                    let d = ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt();
+                    let (t, q, d) = planar::project(p, w[0], w[1]);
                     if d < best.0 {
                         best = (d, si as u32, t, q);
                     }
@@ -356,9 +348,9 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
                         if own.contains(&n) || !at[&n].iter().any(|&(l, f)| l == level && f == off) {
                             continue;
                         }
-                        let p = frame.to_xy(gpos[n as usize]);
+                        let p = frame.xy(gpos[n as usize]);
                         // inside, or right on the outline (a path that ends on it without sharing its node)
-                        if !area::point_in_rings(p, &rings) && !area::near_any(p, &rings, 0.05) {
+                        if !planar::in_rings(p, &rings) && !area::near_any(p, &rings, 0.05) {
                             continue;
                         }
                         let mut feet: Vec<(f64, u32, u32, f64, P)> =
@@ -370,7 +362,7 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
                                 break;
                             }
                             if clear(p, q) {
-                                cuts.push((e, si, t, frame.to_ll(q)));
+                                cuts.push((e, si, t, frame.ll(q)));
                                 lines_out.push((End::Node(n), End::Cut(cuts.len() - 1)));
                                 kept += 1;
                             }
@@ -400,10 +392,10 @@ fn join_inside(b: &mut Builder, areas: &[AreaDef], outline: &[Vec<u32>], area_ed
                                     continue;
                                 }
                                 let k = *here.get_or_insert_with(|| {
-                                    cuts.push((*e, si as u32, t, frame.to_ll(p)));
+                                    cuts.push((*e, si as u32, t, frame.ll(p)));
                                     cuts.len() - 1
                                 });
-                                cuts.push((*f, sj, tj, frame.to_ll(q)));
+                                cuts.push((*f, sj, tj, frame.ll(q)));
                                 lines_out.push((End::Cut(k), End::Cut(cuts.len() - 1)));
                             }
                         }
@@ -560,7 +552,7 @@ impl<'a> Builder<'a> {
             self.geom.push(p);
         }
         let tail_len = (n - seg as usize) as u16;
-        let plen = |g: &[LatLon]| -> f32 { g.windows(2).map(|w| w[0].dist_m(&w[1])).sum() };
+        let plen = |g: &[LatLon]| -> f32 { kante_core::geo::polyline::length_m(g) };
         self.geom[off + seg as usize + 1] = at;
         let head_len = seg as u16 + 2;
         let head_m = plen(&self.geom[off..off + head_len as usize]);
@@ -1183,18 +1175,16 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
     // one floor: two shafts side by side that serve a common floor stay two lifts, also through a third outline.
     {
         let one_floor: Vec<usize> = (0..lifts.len()).filter(|&i| !lifts[i].node_lift && lifts[i].levels.len() == 1 && lifts[i].ring.len() >= 3).collect();
-        let mut cell: FxHashMap<(i64, i64), Vec<usize>> = FxHashMap::default();
+        let mut cell = CellGrid::new(10.0);
         for &i in &one_floor {
-            let c = lifts[i].centre;
-            cell.entry(((c.0 / 10.0).floor() as i64, (c.1 / 10.0).floor() as i64)).or_default().push(i);
+            cell.insert(lifts[i].centre.0, lifts[i].centre.1, i);
         }
         let mut pairs: Vec<(f64, f64, usize, usize)> = Vec::new();
         for &i in &one_floor {
-            let c = lifts[i].centre;
-            let (cx, cy) = ((c.0 / 10.0).floor() as i64, (c.1 / 10.0).floor() as i64);
+            let (cx, cy) = cell.cell_of(lifts[i].centre.0, lifts[i].centre.1);
             for dx in -1..=1 {
                 for dy in -1..=1 {
-                    for &j in cell.get(&(cx + dx, cy + dy)).map(|v| v.as_slice()).unwrap_or(&[]) {
+                    for &j in cell.cell((cx + dx, cy + dy)) {
                         let (a, z) = (&lifts[i], &lifts[j]);
                         if j <= i || a.levels == z.levels || a.private != z.private {
                             continue;
@@ -1209,28 +1199,21 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
             }
         }
         pairs.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.total_cmp(&y.1)).then(x.2.cmp(&y.2)).then(x.3.cmp(&y.3)));
-        let mut into: Vec<usize> = (0..lifts.len()).collect();
+        let mut into = Dsu::new(lifts.len());
         let mut floors: Vec<Vec<Level2>> = lifts.iter().map(|l| l.levels.clone()).collect();
-        fn root(p: &mut [usize], mut x: usize) -> usize {
-            while p[x] != x {
-                p[x] = p[p[x]];
-                x = p[x];
-            }
-            x
-        }
         for (_, _, i, j) in pairs {
-            let (a, c) = (root(&mut into, i), root(&mut into, j));
+            let (a, c) = (into.find(i as u32) as usize, into.find(j as u32) as usize);
             if a == c || floors[a].iter().any(|l| floors[c].contains(l)) {
                 continue; // one lift never has two outlines on one floor
             }
+            into.union(a as u32, c as u32); // the smaller root stays
             let (keep, gone) = (a.min(c), a.max(c));
-            into[gone] = keep;
             let moved = std::mem::take(&mut floors[gone]);
             floors[keep].extend(moved);
         }
         let mut merged = 0;
         for i in 0..lifts.len() {
-            let r = root(&mut into, i);
+            let r = into.find(i as u32) as usize;
             if r == i {
                 continue;
             }
@@ -1428,10 +1411,10 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
         if pts.is_empty() {
             return LatLon::NONE;
         }
-        let f = Frame::new(pts[0]);
+        let f = LocalFrame::new(pts[0]);
         if w.closed && pts.len() >= 4 {
-            let ring: Vec<P> = pts[..pts.len() - 1].iter().map(|p| f.to_xy(*p)).collect();
-            f.to_ll(area::centroid(&ring))
+            let ring: Vec<P> = pts[..pts.len() - 1].iter().map(|p| f.xy(*p)).collect();
+            f.ll(planar::centroid(&ring))
         } else {
             let total: f32 = pts.windows(2).map(|s| s[0].dist_m(&s[1])).sum();
             let mut left = total * 0.5;
@@ -1489,11 +1472,11 @@ pub fn build(rels: &Relations, ways: &Ways, nodes: &Nodes, bbox: Option<&BBox>, 
             if pts.len() < 3 {
                 continue;
             }
-            let f = Frame::new(pts[0]);
-            let xy: Vec<P> = pts.iter().map(|p| f.to_xy(*p)).collect();
-            let ar = area::signed_area(&xy).abs();
+            let f = LocalFrame::new(pts[0]);
+            let xy: Vec<P> = pts.iter().map(|p| f.xy(*p)).collect();
+            let ar = planar::signed_area(&xy).abs();
             if best.map(|b| ar > b.0).unwrap_or(true) {
-                best = Some((ar, f.to_ll(area::centroid(&xy))));
+                best = Some((ar, f.ll(planar::centroid(&xy))));
             }
         }
         let Some((_, pos)) = best else { continue };
@@ -1673,11 +1656,11 @@ mod tests {
     /// (id, node ids, tags) around Bern.
     fn world(nodes_in: &[(i64, f64, f64, Kv)], ways_in: &[(i64, &[i64], Kv)]) -> Built {
         let origin = LatLon::from_deg(46.95, 7.44);
-        let f = Frame::new(origin);
+        let f = LocalFrame::new(origin);
         let mut sorted: Vec<&(i64, f64, f64, Kv)> = nodes_in.iter().collect();
         sorted.sort_by_key(|n| n.0);
         let node_ids: Vec<i64> = sorted.iter().map(|n| n.0).collect();
-        let coords: Vec<LatLon> = sorted.iter().map(|n| f.to_ll((n.1, n.2))).collect();
+        let coords: Vec<LatLon> = sorted.iter().map(|n| f.ll((n.1, n.2))).collect();
         let mut tags = Vec::new();
         let mut stops = Vec::new();
         for (i, n) in sorted.iter().enumerate() {
@@ -1730,14 +1713,14 @@ mod tests {
     }
 
     fn at(g: &WalkGraph, x: f64, y: f64) -> Vec<u32> {
-        let p = Frame::new(LatLon::from_deg(46.95, 7.44)).to_ll((x, y));
+        let p = LocalFrame::new(LatLon::from_deg(46.95, 7.44)).ll((x, y));
         (0..g.nodes.len() as u32).filter(|&n| g.nodes[n as usize].dist_m(&p) < 0.05).collect()
     }
 
     fn walk(g: &WalkGraph, from: (f64, f64), to: (f64, f64), step_free: bool) -> Option<stats::TestRoute> {
-        let f = Frame::new(LatLon::from_deg(46.95, 7.44));
-        let a = stats::snap(g, f.to_ll(from), None, step_free, None)?;
-        let b = stats::snap(g, f.to_ll(to), None, step_free, None)?;
+        let f = LocalFrame::new(LatLon::from_deg(46.95, 7.44));
+        let a = stats::snap(g, f.ll(from), None, step_free, None)?;
+        let b = stats::snap(g, f.ll(to), None, step_free, None)?;
         stats::route(g, a, b, step_free)
     }
 

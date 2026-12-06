@@ -9,7 +9,7 @@
 
 use crate::json;
 use crate::state::{lonlat, App};
-use kante_core::geo::{BBox, LatLon};
+use kante_core::geo::{polyline, BBox, LatLon};
 use kante_core::time::{self, Date};
 use kante_core::*;
 use std::sync::Arc;
@@ -355,21 +355,13 @@ pub fn anchor(app: &App, run: &Run, i: usize) -> Option<LatLon> {
 
 /// The point a share `f` (0..=1) of the way along `pts`, and the bearing of travel there (None on a way of no length).
 pub fn along(pts: &[LatLon], f: f32) -> (LatLon, Option<f32>) {
-    let lens: Vec<f32> = pts.windows(2).map(|w| w[0].dist_m(&w[1])).collect();
-    let total: f32 = lens.iter().sum();
+    let cum = polyline::cum_m(pts);
+    let total = cum.last().copied().unwrap_or(0.0);
     if pts.len() < 2 || total <= 0.0 {
         return (pts.first().copied().unwrap_or(LatLon::NONE), None);
     }
-    let goal = total * f.clamp(0.0, 1.0);
-    let mut acc = 0.0;
-    for (k, &l) in lens.iter().enumerate() {
-        if l > 0.0 && (acc + l >= goal || k + 1 == lens.len()) {
-            let t = ((goal - acc) / l).clamp(0.0, 1.0);
-            return (pts[k].lerp(&pts[k + 1], t), Some(pts[k].bearing_deg(&pts[k + 1]).round()));
-        }
-        acc += l;
-    }
-    (pts[pts.len() - 1], None)
+    let (k, t) = polyline::locate(&cum, total * f.clamp(0.0, 1.0));
+    (pts[k].lerp(&pts[k + 1], t), Some(pts[k].bearing_deg(&pts[k + 1]).round()))
 }
 
 /// Where the vehicle of `run` is at `now`.
@@ -426,7 +418,7 @@ fn hop_len(app: &App, run: &Run, i: usize, j: usize) -> f32 {
             }
         }
     }
-    let len = |pts: &[LatLon]| pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum::<f32>();
+    let len = |pts: &[LatLon]| kante_core::geo::polyline::length_m(pts);
     match hop_way(app, run, i, j) {
         Some((pts, false)) => len(&pts),
         _ => {
@@ -531,7 +523,7 @@ fn position_on(app: &App, run: &Run, now: i64, served: &[(usize, i64, i64)]) -> 
             // on the way the vehicle takes: away from the stop speeding up, braking into the next (motion.rs)
             let way = hop_way(app, run, i, j);
             let len = match &way {
-                Some((pts, false)) => pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum::<f32>(),
+                Some((pts, false)) => kante_core::geo::polyline::length_m(pts),
                 _ => hop_len(app, run, i, j),
             };
             let (motion, share) = hop_motion(run, len, span as f32, (now - d_i) as f32);

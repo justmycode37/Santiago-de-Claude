@@ -1,8 +1,8 @@
 //! Straight-line footpaths: the fallback when no walking network is linked.
 
+use kante_core::geo::CellGrid;
 use kante_core::{Footpaths, StopIdx, Timetable};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 
 /// Footpaths between all pairs of stops closer than `max_m` as the crow
 /// flies: `var_m = distance × detour`, `fix_s = 0`. Symmetric, no self-entries,
@@ -11,15 +11,15 @@ pub fn crowfly_footpaths(tt: &Timetable, max_m: f32, detour: f32) -> Footpaths {
     let n = tt.stops.len();
     // `xy` distorts east–west distances by up to 2 %; slightly larger cells
     // guarantee that every pair within `max_m` is in neighbouring cells.
-    let cell = max_m.max(1.0) * 1.03;
-    let key = |s: usize| {
+    let mut grid = CellGrid::new((max_m.max(1.0) * 1.03) as f64);
+    let xy = |s: usize| {
         let (x, y) = tt.stops[s].pos.xy();
-        ((x / cell).floor() as i32, (y / cell).floor() as i32)
+        (x as f64, y as f64)
     };
-    let mut grid: FxHashMap<(i32, i32), Vec<StopIdx>> = FxHashMap::default();
     for s in 0..n {
         if !tt.stops[s].pos.is_none() {
-            grid.entry(key(s)).or_default().push(s as StopIdx);
+            let (x, y) = xy(s);
+            grid.insert(x, y, s as StopIdx);
         }
     }
     let reach = 1;
@@ -31,11 +31,11 @@ pub fn crowfly_footpaths(tt: &Timetable, max_m: f32, detour: f32) -> Footpaths {
             if p.is_none() {
                 return out;
             }
-            let (cx, cy) = key(s);
+            let (x, y) = xy(s);
+            let (cx, cy) = grid.cell_of(x, y);
             for dx in -reach..=reach {
                 for dy in -reach..=reach {
-                    let Some(c) = grid.get(&(cx + dx, cy + dy)) else { continue };
-                    for &o in c {
+                    for &o in grid.cell((cx + dx, cy + dy)) {
                         if o as usize == s {
                             continue;
                         }

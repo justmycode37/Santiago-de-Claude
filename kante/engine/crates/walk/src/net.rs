@@ -809,24 +809,6 @@ pub(crate) fn lvl0(l: Level2) -> Level2 {
     }
 }
 
-struct Dsu(Vec<u32>);
-impl Dsu {
-    fn find(&mut self, mut x: u32) -> u32 {
-        while self.0[x as usize] != x {
-            let p = self.0[x as usize];
-            self.0[x as usize] = self.0[p as usize];
-            x = p;
-        }
-        x
-    }
-    fn union(&mut self, a: u32, b: u32) {
-        let (a, b) = (self.find(a), self.find(b));
-        if a != b {
-            self.0[a as usize] = b;
-        }
-    }
-}
-
 impl Net {
     pub fn build(g: &WalkGraph) -> Net {
         let n0 = g.nodes.len() as u32;
@@ -1008,7 +990,7 @@ impl Net {
                 chain_edges.push(e as u32);
             }
         }
-        let mut dsu = Dsu((0..chain_edges.len() as u32).collect());
+        let mut dsu = Dsu::new(chain_edges.len());
         for (i, &e) in chain_edges.iter().enumerate() {
             let ed = &g.edges[e as usize];
             let w = way(e);
@@ -1187,8 +1169,7 @@ impl Net {
             q = r;
             i += 1;
         }
-        let k = (p0.lat as f64 * 1e-7).to_radians().cos();
-        let (dx, dy) = ((q.lon - p0.lon) as f64 * k, (q.lat - p0.lat) as f64);
+        let (dx, dy) = LocalFrame::new(p0).xy(q);
         ((dx.atan2(dy).to_degrees() + 360.0) % 360.0) as f32
     }
 
@@ -1388,7 +1369,7 @@ impl Net {
         let mut table = CostTable::new();
         table.fill(p);
         let ok = |arc: u32| arc != NO_NODE && table.through(&self.arcs[arc as usize]);
-        let mut dsu = Dsu((0..self.n).collect());
+        let mut dsu = Dsu::new(self.n as usize);
         let mut usable = vec![false; g.edges.len()];
         for (e, ed) in g.edges.iter().enumerate() {
             let ea = self.edge_arcs(g, e as u32);
@@ -1441,7 +1422,7 @@ impl Net {
     pub fn step_free_crumbs(&self, g: &WalkGraph) -> Vec<bool> {
         let comp = self.components(g, &WalkProfile::step_free(DEFAULT_SPEED_MPS));
         // Plain connectivity of the graph, whatever the edges are.
-        let mut all = Dsu((0..g.nodes.len() as u32).collect());
+        let mut all = Dsu::new(g.nodes.len());
         for ed in &g.edges {
             all.union(ed.a, ed.b);
         }

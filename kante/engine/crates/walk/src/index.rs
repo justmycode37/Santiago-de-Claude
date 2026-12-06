@@ -7,7 +7,7 @@
 
 use crate::net::{class_cost, lvl0, C_ROUGH, C_WC_BLOCK, C_X};
 use crate::SnapOptions;
-use kante_core::geo::{M_PER_DEG_LAT, REF_LAT};
+use kante_core::geo::{planar, M_PER_DEG_LAT, REF_LAT};
 use kante_core::*;
 use rayon::prelude::*;
 
@@ -252,9 +252,8 @@ impl Grid {
         // Distance from p to the border of its own lattice cell.
         let (rx, ry) = (fx - pcx as f32, fy - pcy as f32);
         let border = rx.min(1.0 - rx).min(ry).min(1.0 - ry).max(0.0) * self.cell;
-        // Local metric around p: metres per 1e-7 degree.
-        let kx = (1e-7 * M_PER_DEG_LAT * (p.lat as f64 * 1e-7).to_radians().cos()) as f32;
-        let ky = (1e-7 * M_PER_DEG_LAT) as f32;
+        // metres around p
+        let frame = LocalFrame::new(p);
 
         let mut bound = opts.max_dist_m;
         let mut seen = [u32::MAX; 64];
@@ -294,7 +293,7 @@ impl Grid {
                             if !edge_allowed(e, ed, opts, crumbs) {
                                 continue;
                             }
-                            if let Some(s) = project(g, e, ed, &p, kx, ky, bound) {
+                            if let Some(s) = project(g, e, ed, &frame, bound) {
                                 if out.iter().any(|o| o.edge == e) {
                                     continue;
                                 }
@@ -346,18 +345,16 @@ impl Grid {
 
 /// Project `p` onto edge `e`; `None` if farther than `bound` metres.
 #[inline]
-fn project(g: &WalkGraph, e: u32, ed: &WalkEdge, p: &LatLon, kx: f32, ky: f32, bound: f32) -> Option<Snap> {
+fn project(g: &WalkGraph, e: u32, ed: &WalkEdge, frame: &LocalFrame, bound: f32) -> Option<Snap> {
     let pts = &g.geom[ed.geom_off as usize..ed.geom_off as usize + ed.geom_len as usize];
     let first = pts.first()?;
-    let rel = |q: &LatLon| ((q.lon - p.lon) as f32 * kx, (q.lat - p.lat) as f32 * ky);
+    let rel = |q: &LatLon| frame.xy32(*q);
     let (mut ax, mut ay) = rel(first);
     let mut best = (ax * ax + ay * ay, 0usize, 0f32);
     for (i, q) in pts[1..].iter().enumerate() {
         let (bx, by) = rel(q);
-        let (dx, dy) = (bx - ax, by - ay);
-        let l2 = dx * dx + dy * dy;
-        let t = if l2 <= 1e-12 { 0.0 } else { (-(ax * dx + ay * dy) / l2).clamp(0.0, 1.0) };
-        let (qx, qy) = (ax + t * dx, ay + t * dy);
+        let t = planar::seg_t((0.0, 0.0), (ax, ay), (bx, by));
+        let (qx, qy) = planar::lerp((ax, ay), (bx, by), t);
         let d2 = qx * qx + qy * qy;
         if d2 < best.0 {
             best = (d2, i, t);

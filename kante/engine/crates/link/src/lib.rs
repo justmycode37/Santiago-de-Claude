@@ -103,7 +103,7 @@ pub mod register;
 #[cfg(test)]
 mod test_world;
 
-use kante_core::geo::{self, project_on_segment, BBox, LatLon};
+use kante_core::geo::{planar, project_on_segment, BBox, CellGrid, LatLon};
 use kante_core::*;
 use kante_walk::{SnapOptions, WalkCost, WalkRouter};
 use rayon::prelude::*;
@@ -125,43 +125,22 @@ const fn kind_bit(k: EdgeKind) -> u32 {
 }
 const VERTICAL: u32 = kind_bit(EdgeKind::Steps) | kind_bit(EdgeKind::Escalator) | kind_bit(EdgeKind::Lift);
 
-/// Cell key for a planar grid.
-fn cell_key(x: f32, y: f32, cell: f32) -> u64 {
-    let cx = (x / cell).floor() as i64 + (1 << 30);
-    let cy = (y / cell).floor() as i64 + (1 << 30);
-    ((cx as u64) << 32) | cy as u64
-}
-
-struct Grid {
-    cell: f32,
-    map: FxHashMap<u64, Vec<u32>>,
-}
+/// Points by cell of the national frame ([`LatLon::xy`]).
+struct Grid(CellGrid<u32>);
 
 impl Grid {
     fn new(points: impl Iterator<Item = (u32, LatLon)>, cell: f32) -> Grid {
-        let mut map: FxHashMap<u64, Vec<u32>> = FxHashMap::default();
-        for (i, p) in points {
-            if p.is_none() {
-                continue;
-            }
+        let mut g = CellGrid::new(cell as f64);
+        for (i, p) in points.filter(|(_, p)| !p.is_none()) {
             let (x, y) = p.xy();
-            map.entry(cell_key(x, y, cell)).or_default().push(i);
+            g.insert(x as f64, y as f64, i);
         }
-        Grid { cell, map }
+        Grid(g)
     }
-    fn around(&self, p: &LatLon, radius: f32, mut f: impl FnMut(u32)) {
+    fn around(&self, p: &LatLon, radius: f32, f: impl FnMut(u32)) {
         let (x, y) = p.xy();
         let r = radius * 1.03 + 1.0; // planar frame is up to 2 % off
-        let (x0, x1) = (((x - r) / self.cell).floor() as i64, ((x + r) / self.cell).floor() as i64);
-        let (y0, y1) = (((y - r) / self.cell).floor() as i64, ((y + r) / self.cell).floor() as i64);
-        for cx in x0..=x1 {
-            for cy in y0..=y1 {
-                let key = (((cx + (1 << 30)) as u64) << 32) | (cy + (1 << 30)) as u64;
-                if let Some(v) = self.map.get(&key) {
-                    v.iter().for_each(|&i| f(i));
-                }
-            }
-        }
+        self.0.around(x as f64, y as f64, r as f64, f)
     }
 }
 
@@ -332,21 +311,11 @@ struct Components {
 impl Components {
     fn new(g: &WalkGraph) -> Self {
         let n = g.nodes.len();
-        let mut parent: Vec<u32> = (0..n as u32).collect();
-        fn find(p: &mut [u32], mut x: u32) -> u32 {
-            while p[x as usize] != x {
-                p[x as usize] = p[p[x as usize] as usize];
-                x = p[x as usize];
-            }
-            x
-        }
+        let mut dsu = kante_core::Dsu::new(n);
         for e in &g.edges {
-            let (a, b) = (find(&mut parent, e.a), find(&mut parent, e.b));
-            if a != b {
-                parent[a.max(b) as usize] = a.min(b);
-            }
+            dsu.union(e.a, e.b);
         }
-        let of_node: Vec<u32> = (0..n as u32).map(|i| find(&mut parent, i)).collect();
+        let of_node = dsu.roots();
         let mut edges = vec![0u32; n];
         for e in &g.edges {
             edges[of_node[e.a as usize] as usize] += 1;
@@ -356,23 +325,6 @@ impl Components {
     /// Is this edge part of a network big enough to get anywhere?
     fn is_main(&self, g: &WalkGraph, edge: u32) -> bool {
         self.edges[self.of_node[g.edges[edge as usize].a as usize] as usize] >= 150
-    }
-}
-
-/// Planar metres around `o` (x east, y north); exact enough over a few hundred metres.
-#[derive(Clone, Copy)]
-struct Local {
-    o: LatLon,
-    kx: f32,
-}
-
-impl Local {
-    fn new(o: LatLon) -> Local {
-        Local { o, kx: (o.lat_deg().to_radians().cos() * geo::M_PER_DEG_LAT * 1e-7) as f32 }
-    }
-    #[inline]
-    fn xy(&self, p: &LatLon) -> (f32, f32) {
-        ((p.lon - self.o.lon) as f32 * self.kx, (p.lat - self.o.lat) as f32 * (geo::M_PER_DEG_LAT * 1e-7) as f32)
     }
 }
 
@@ -411,14 +363,11 @@ impl Proj {
 }
 
 fn project(p: (f32, f32), s: &Seg) -> Proj {
+    let raw = planar::seg_param(p, s.a, s.b);
+    let at = planar::lerp(s.a, s.b, raw.clamp(0.0, 1.0));
     let (dx, dy) = (s.b.0 - s.a.0, s.b.1 - s.a.1);
-    let l2 = dx * dx + dy * dy;
-    let raw = if l2 <= 1e-6 { 0.0 } else { ((p.0 - s.a.0) * dx + (p.1 - s.a.1) * dy) / l2 };
-    let t = raw.clamp(0.0, 1.0);
-    let at = (s.a.0 + t * dx, s.a.1 + t * dy);
-    let dist = ((p.0 - at.0).powi(2) + (p.1 - at.1).powi(2)).sqrt();
-    let cross = dx * (p.1 - s.a.1) - dy * (p.0 - s.a.0);
-    Proj { cw: s.cw, name: s.name, dist, bearing: dx.atan2(dy).to_degrees().rem_euclid(360.0), left: cross > 0.0, inside: raw > 0.0 && raw < 1.0, at }
+    let bearing = dx.atan2(dy).to_degrees().rem_euclid(360.0);
+    Proj { cw: s.cw, name: s.name, dist: planar::dist(p, at), bearing, left: planar::orient(s.a, s.b, p) > 0.0, inside: raw > 0.0 && raw < 1.0, at }
 }
 
 fn angle_between(a: f32, b: f32) -> f32 {
@@ -430,9 +379,8 @@ fn angle_between(a: f32, b: f32) -> f32 {
 /// keep a stop on its own side when snapping, and to describe that side.
 struct Lines<'a> {
     extract: &'a OsmExtract,
-    cell: f32,
-    /// cell → (carriageway index, segment index)
-    map: FxHashMap<u64, Vec<(u32, u16)>>,
+    /// (carriageway index, segment index) by cell of the national frame, only in cells near a stop
+    map: CellGrid<(u32, u16)>,
 }
 
 impl<'a> Lines<'a> {
@@ -440,20 +388,23 @@ impl<'a> Lines<'a> {
     const MARGIN: i32 = 2;
 
     fn new(extract: &'a OsmExtract, stops: &[Stop]) -> Self {
-        let cell = 64.0f32;
-        let mut wanted: FxHashSet<u64> = FxHashSet::default();
+        let mut map = CellGrid::new(64.0);
+        let mut wanted: FxHashSet<(i32, i32)> = FxHashSet::default();
         for s in stops {
             if s.pos.is_none() {
                 continue;
             }
             let (x, y) = s.pos.xy();
+            let (cx, cy) = map.cell_of(x as f64, y as f64);
             for dx in -Self::MARGIN..=Self::MARGIN {
                 for dy in -Self::MARGIN..=Self::MARGIN {
-                    wanted.insert(cell_key(x + dx as f32 * cell, y + dy as f32 * cell, cell));
+                    wanted.insert((cx + dx, cy + dy));
                 }
             }
         }
-        let chunks: Vec<Vec<(u64, (u32, u16))>> = extract
+        // (cell, (carriageway, segment))
+        type CellSeg = ((i32, i32), (u32, u16));
+        let chunks: Vec<Vec<CellSeg>> = extract
             .carriageways
             .par_iter()
             .enumerate()
@@ -463,16 +414,15 @@ impl<'a> Lines<'a> {
                 for (si, w) in geom.windows(2).enumerate() {
                     let (ax, ay) = w[0].xy();
                     let (bx, by) = w[1].xy();
-                    let (x0, x1) = ((ax.min(bx) / cell).floor() as i64, (ax.max(bx) / cell).floor() as i64);
-                    let (y0, y1) = ((ay.min(by) / cell).floor() as i64, (ay.max(by) / cell).floor() as i64);
-                    if (x1 - x0) * (y1 - y0) > 400 {
+                    let (x0, y0) = map.cell_of(ax.min(bx) as f64, ay.min(by) as f64);
+                    let (x1, y1) = map.cell_of(ax.max(bx) as f64, ay.max(by) as f64);
+                    if (x1 as i64 - x0 as i64) * (y1 as i64 - y0 as i64) > 400 {
                         continue; // absurdly long segment; not a street next to a stop
                     }
                     for cx in x0..=x1 {
                         for cy in y0..=y1 {
-                            let key = (((cx + (1 << 30)) as u64) << 32) | (cy + (1 << 30)) as u64;
-                            if wanted.contains(&key) {
-                                out.push((key, (ci as u32, si as u16)));
+                            if wanted.contains(&(cx, cy)) {
+                                out.push(((cx, cy), (ci as u32, si as u16)));
                             }
                         }
                     }
@@ -480,35 +430,34 @@ impl<'a> Lines<'a> {
                 out
             })
             .collect();
-        let mut map: FxHashMap<u64, Vec<(u32, u16)>> = FxHashMap::default();
         for c in chunks {
             for (k, v) in c {
-                map.entry(k).or_default().push(v);
+                map.push(k, v);
             }
         }
-        Lines { extract, cell, map }
+        Lines { extract, map }
     }
 
     /// Every indexed segment around `p` (about 130 m each way), in `p`'s local frame.
-    fn around(&self, p: &LatLon) -> (Local, Vec<Seg>) {
-        let frame = Local::new(*p);
+    fn around(&self, p: &LatLon) -> (LocalFrame, Vec<Seg>) {
+        let frame = LocalFrame::new(*p);
         let mut out: Vec<Seg> = Vec::new();
         if p.is_none() {
             return (frame, out);
         }
         let (x, y) = p.xy();
+        let (cx, cy) = self.map.cell_of(x as f64, y as f64);
         let mut seen: FxHashSet<(u32, u16)> = FxHashSet::default();
         for dx in -Self::MARGIN..=Self::MARGIN {
             for dy in -Self::MARGIN..=Self::MARGIN {
-                let Some(list) = self.map.get(&cell_key(x + dx as f32 * self.cell, y + dy as f32 * self.cell, self.cell)) else { continue };
-                for &(ci, si) in list {
+                for &(ci, si) in self.map.cell((cx + dx, cy + dy)) {
                     if !seen.insert((ci, si)) {
                         continue;
                     }
                     let cw = &self.extract.carriageways[ci as usize];
                     let a = self.extract.carriageway_geom[cw.geom_off as usize + si as usize];
                     let b = self.extract.carriageway_geom[cw.geom_off as usize + si as usize + 1];
-                    out.push(Seg { cw: ci, kind: cw.kind, name: cw.name, a: frame.xy(&a), b: frame.xy(&b) });
+                    out.push(Seg { cw: ci, kind: cw.kind, name: cw.name, a: frame.xy32(a), b: frame.xy32(b) });
                 }
             }
         }
@@ -584,7 +533,7 @@ fn no_side() -> SideInfo {
     SideInfo { side: 255, ref_kind: 255, line_bearing: -1, ..Default::default() }
 }
 
-fn link_stop(stop: &Stop, didok: u32, idx: &PlatformIndex, comps: &Components, router: &WalkRouter, segs: &(Local, Vec<Seg>)) -> StopLink {
+fn link_stop(stop: &Stop, didok: u32, idx: &PlatformIndex, comps: &Components, router: &WalkRouter, segs: &(LocalFrame, Vec<Seg>)) -> StopLink {
     let none = StopLink { matched: LinkMatch::None, snap: Snap { edge: NONE, frac: 0.0, pos: stop.pos, dist_m: 0.0 }, level: LEVEL_NONE, osm_id: 0, osm_type: 0, side: no_side() };
     if stop.pos.is_none() {
         return none;
@@ -627,7 +576,7 @@ fn link_stop(stop: &Stop, didok: u32, idx: &PlatformIndex, comps: &Components, r
         let opts = SnapOptions { max_dist_m, level: level_filter, profile: None, exclude_kinds: VERTICAL };
         let mut best: Option<(f32, Snap)> = None;
         for (pole, handicap) in std::iter::once((stop.pos, 0.0)).chain(node_pole.map(|p| (p, 0.3 * p.dist_m(&stop.pos)))) {
-            let at = frame.xy(&pole);
+            let at = frame.xy32(pole);
             // A tram stop whose point lies on the track is boarded from the
             // street: the pavement beyond the traffic lane is its waiting place.
             let in_street = segs.iter().any(|s| s.kind == CarriagewayKind::TramTrack && project(at, s).dist <= 2.0);
@@ -639,7 +588,7 @@ fn link_stop(stop: &Stop, didok: u32, idx: &PlatformIndex, comps: &Components, r
                 let foreign = ed.kind == EdgeKind::Platform && idx.by_edge.get(&snap.edge).is_some_and(|&pi| !modes_compatible(stop.modes, idx.extract.platforms[pi as usize].modes));
                 let score = handicap + d + 0.5 * (d - 10.0).max(0.0)
                     + if foreign { 8.0 } else { standing_penalty(ed, on_rails) }
-                    + crossing_penalty(segs, at, frame.xy(&snap.pos), in_street)
+                    + crossing_penalty(segs, at, frame.xy32(snap.pos), in_street)
                     // an isolated fragment only when nothing else is in reach
                     + if comps.is_main(g, snap.edge) { 0.0 } else { 1000.0 };
                 if best.is_none_or(|b| score < b.0) {
@@ -673,7 +622,7 @@ fn in_tunnel(router: &WalkRouter, at: LatLon) -> bool {
 }
 
 /// Which side of its road or track a stop is on (see the crate docs, §2).
-fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, segs: &(Local, Vec<Seg>)) -> SideInfo {
+fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, segs: &(LocalFrame, Vec<Seg>)) -> SideInfo {
     if stop.pos.is_none() {
         return no_side();
     }
@@ -685,7 +634,7 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
     }
     let (frame, segs) = segs;
     let g = router.graph();
-    let reg = frame.xy(&stop.pos);
+    let reg = frame.xy32(stop.pos);
     // The standing point is evidence of the side only when something other
     // than our own snapping put it there: an OSM platform matched by id or
     // label, or — for a boarding point with its own coordinate — an OSM
@@ -694,7 +643,7 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
     let identified = matches!(link.matched, LinkMatch::Sloid | LinkMatch::Label);
     let beside_object = link.matched == LinkMatch::Nearest && link.osm_id != 0 && stop.precision == Precision::Edge && link.snap.dist_m <= 12.0;
     let on_foot = link.matched != LinkMatch::None && !matches!(g.edges[link.snap.edge as usize].kind, EdgeKind::Road | EdgeKind::RoadBusy | EdgeKind::Crossing);
-    let stand = (on_foot && link.snap.dist_m <= 30.0 && (identified || beside_object)).then(|| frame.xy(&link.snap.pos));
+    let stand = (on_foot && link.snap.dist_m <= 30.0 && (identified || beside_object)).then(|| frame.xy32(link.snap.pos));
     let trust_stand = identified;
 
     // Nearest point of each carriageway of kind `k` to `p`, nearest first.
@@ -747,7 +696,7 @@ fn side_of(stop: &Stop, link: &StopLink, lines: &Lines, router: &WalkRouter, seg
         let mut line = cands[0];
         if k == CarriagewayKind::Road {
             // A road tunnel under the stop is not the stop's road.
-            let to_ll = |at: (f32, f32)| LatLon { lat: frame.o.lat + (at.1 / (geo::M_PER_DEG_LAT * 1e-7) as f32).round() as i32, lon: frame.o.lon + (at.0 / frame.kx).round() as i32 };
+            let to_ll = |at: (f32, f32)| frame.ll32(at);
             if let Some(surface) = cands.iter().take(4).find(|p| !in_tunnel(router, to_ll(p.at))) {
                 line = *surface;
             }
@@ -936,7 +885,7 @@ pub fn link(tt: &Timetable, router: &WalkRouter, extract: &OsmExtract, opts: &Li
         .map(|stop| {
             let didok = tt.stations[stop.station as usize].didok;
             if !area.contains(&stop.pos) {
-                return link_stop(&Stop { pos: LatLon::NONE, ..stop.clone() }, didok, &idx, &comps, router, &(Local::new(stop.pos), Vec::new()));
+                return link_stop(&Stop { pos: LatLon::NONE, ..stop.clone() }, didok, &idx, &comps, router, &(LocalFrame::new(stop.pos), Vec::new()));
             }
             let segs = lines.around(&stop.pos);
             let mut l = link_stop(stop, didok, &idx, &comps, router, &segs);
@@ -1030,7 +979,7 @@ mod tests {
     const LAT0: f64 = 46.948;
     const LON0: f64 = 7.44;
     fn pt(x: f32, y: f32) -> LatLon {
-        LatLon::from_deg(LAT0 + y as f64 / geo::M_PER_DEG_LAT, LON0 + x as f64 / (geo::M_PER_DEG_LAT * LAT0.to_radians().cos()))
+        LocalFrame::at_deg(LAT0, LON0).ll((x as f64, y as f64))
     }
 
     /// A small world: nodes, walk edges and carriageways given in metres.

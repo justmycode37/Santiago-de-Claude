@@ -5,6 +5,7 @@
 
 use kante_core::geo::{project_on_segment, BBox, LatLon};
 use kante_core::walk::*;
+use kante_core::Dsu;
 use std::collections::{BTreeMap, BinaryHeap};
 use std::fmt::Write;
 
@@ -36,25 +37,15 @@ pub struct Components {
 /// Connected components of the graph ignoring one-way restrictions.
 pub fn components(g: &WalkGraph) -> Components {
     let n = g.nodes.len();
-    let mut parent: Vec<u32> = (0..n as u32).collect();
-    fn find(p: &mut [u32], mut x: u32) -> u32 {
-        while p[x as usize] != x {
-            p[x as usize] = p[p[x as usize] as usize];
-            x = p[x as usize];
-        }
-        x
-    }
+    let mut dsu = Dsu::new(n);
     for e in &g.edges {
-        let (a, b) = (find(&mut parent, e.a), find(&mut parent, e.b));
-        if a != b {
-            parent[a.max(b) as usize] = a.min(b);
-        }
+        dsu.union(e.a, e.b);
     }
     let mut id = vec![u32::MAX; n];
     let mut comp = vec![0u32; n];
     let mut k = 0u32;
     for i in 0..n as u32 {
-        let r = find(&mut parent, i);
+        let r = dsu.find(i);
         if id[r as usize] == u32::MAX {
             id[r as usize] = k;
             k += 1;
@@ -572,7 +563,7 @@ pub fn check(g: &WalkGraph, x: &OsmExtract) -> Vec<String> {
         if geom[0] != g.nodes[e.a as usize] || geom[geom.len() - 1] != g.nodes[e.b as usize] {
             bad.push(format!("edge {i}: geometry does not start/end at its nodes"));
         }
-        let len: f32 = geom.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
+        let len: f32 = kante_core::geo::polyline::length_m(geom);
         if (len - e.len_m()).abs() > 0.2 + len * 0.001 {
             bad.push(format!("edge {i}: len_dm {} but geometry is {len:.1} m", e.len_dm));
         }

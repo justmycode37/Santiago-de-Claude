@@ -20,6 +20,7 @@
 pub mod dem;
 
 use dem::{wgs84_to_lv95, Terrain};
+use kante_core::geo::polyline;
 use kante_core::*;
 use rayon::prelude::*;
 
@@ -127,15 +128,6 @@ fn profile(h: &[f32], run: f32, clamped: &mut usize) -> EdgeSlope {
     finish(fwd, back, up, down)
 }
 
-/// Point at `d` metres along a polyline with cumulative lengths `cum`.
-fn along(pts: &[LatLon], cum: &[f32], d: f32) -> LatLon {
-    let i = cum.partition_point(|&c| c < d).clamp(1, pts.len() - 1);
-    let (a, b) = (pts[i - 1], pts[i]);
-    let seg = cum[i] - cum[i - 1];
-    let f = if seg > 0.0 { ((d - cum[i - 1]) / seg).clamp(0.0, 1.0) } else { 0.0 };
-    LatLon { lat: a.lat + ((b.lat - a.lat) as f32 * f).round() as i32, lon: a.lon + ((b.lon - a.lon) as f32 * f).round() as i32 }
-}
-
 /// The slopes of every edge of `g`.
 pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStats) {
     let mut st = SlopeStats::default();
@@ -168,17 +160,13 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
         let mut sample_pts: Vec<(f64, f64)> = Vec::new();
         for &e in chunk {
             let pts = g.edge_geom(e);
-            let mut cum = Vec::with_capacity(pts.len());
-            cum.push(0f32);
-            for w in pts.windows(2) {
-                cum.push(cum.last().unwrap() + w[0].dist_m(&w[1]));
-            }
-            let len = *cum.last().unwrap();
+            let cum = polyline::cum_m(pts);
+            let len = cum.last().copied().unwrap_or(0.0);
             // evenly spaced, so that smoothing keeps an even grade even
             let steps = ((len / SAMPLE_M).ceil() as usize).max(1);
             plan.push((len, steps, sample_pts.len()));
             for k in 1..steps {
-                sample_pts.push(wgs84_to_lv95(&along(pts, &cum, len * k as f32 / steps as f32)));
+                sample_pts.push(wgs84_to_lv95(&polyline::point_at(pts, &cum, len * k as f32 / steps as f32)));
             }
         }
         let hs = terrain.heights(&sample_pts);
@@ -273,21 +261,18 @@ pub fn build(g: &WalkGraph, terrain: &dyn Terrain) -> (Vec<EdgeSlope>, SlopeStat
 fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut [f32]) -> Vec<bool> {
     let n = g.nodes.len();
     // components of the span edges (union-find over their nodes)
-    let mut parent: Vec<u32> = (0..n as u32).collect();
+    let mut dsu = kante_core::Dsu::new(n);
     let spans: Vec<u32> = (0..g.edges.len() as u32).filter(|&e| classes[e as usize] == Class::Span).collect();
     for &e in &spans {
         let ed = &g.edges[e as usize];
-        let (ra, rb) = (find(&mut parent, ed.a), find(&mut parent, ed.b));
-        if ra != rb {
-            parent[ra as usize] = rb;
-        }
+        dsu.union(ed.a, ed.b);
     }
     // nodes of each component
     let mut comp: rustc_hash::FxHashMap<u32, Vec<u32>> = rustc_hash::FxHashMap::default();
     for &e in &spans {
         let ed = &g.edges[e as usize];
         for v in [ed.a, ed.b] {
-            let r = find(&mut parent, v);
+            let r = dsu.find(v);
             comp.entry(r).or_default().push(v);
         }
     }
@@ -343,17 +328,8 @@ fn interpolate_spans(g: &WalkGraph, classes: &[Class], anchor: &[bool], hn: &mut
     g.edges
         .iter()
         .enumerate()
-        .map(|(e, ed)| classes[e] == Class::Span && anchored_root.contains(&find(&mut parent, ed.a)))
+        .map(|(e, ed)| classes[e] == Class::Span && anchored_root.contains(&dsu.find(ed.a)))
         .collect()
-}
-
-/// Union-find root, halving the path.
-fn find(p: &mut [u32], mut x: u32) -> u32 {
-    while p[x as usize] != x {
-        p[x as usize] = p[p[x as usize] as usize];
-        x = p[x as usize];
-    }
-    x
 }
 
 /// Shortest distances (metres) along span edges from `src` to each of `nodes` (indexed by `local`).

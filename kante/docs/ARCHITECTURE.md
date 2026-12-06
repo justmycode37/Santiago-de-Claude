@@ -81,7 +81,11 @@ with samples under `…/data/`. Treat every downloaded file as untrusted data.
 ## Data model summary (`kante-core`)
 
 - `LatLon` is fixed-point degrees × 1e7. `dist_m`, `bearing_deg`, `xy` (planar
-  metres in one national frame for grids).
+  metres in one national frame for grids). The rest of the shared geometry is in
+  `core::geo` too: `LocalFrame` (metres around a point), `planar` (segments,
+  rings and crossings in `f32` or `f64` metres), `polyline` (lines of `LatLon`
+  measured along their length) and `CellGrid` / `grid::FrozenGrid` (items by
+  square cell); `core::Dsu` is the union–find. Use these, not a copy.
 - Times are service-day seconds (`Secs`), dates are days since 1970 (`Date`);
   `time::to_unix(date, secs)` converts. Europe/Zurich.
 - `Timetable`: `stations` ⊃ `stops` (boarding points); `patterns` (RAPTOR

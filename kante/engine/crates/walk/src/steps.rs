@@ -13,7 +13,7 @@
 use crate::net::{C_X, C_Y, NO_EDGE, NO_NODE};
 use crate::path::{Cat, Dir, Piece};
 use crate::{PathStep, StepKind, WalkCost};
-use kante_core::geo::compass8;
+use kante_core::geo::{compass8, polyline};
 use kante_core::*;
 
 /// Unnamed walk groups shorter than this disappear into a neighbour.
@@ -135,14 +135,7 @@ fn compass_word(bearing: f32) -> &'static str {
 
 impl<'a> Ctx<'a> {
     fn point_at(&self, d: f32) -> LatLon {
-        let n = self.geom.len();
-        if n == 1 || d <= 0.0 {
-            return self.geom[0];
-        }
-        let j = self.cum.partition_point(|&c| c <= d).clamp(1, n - 1);
-        let seg = self.cum[j] - self.cum[j - 1];
-        let t = if seg > 0.0 { ((d - self.cum[j - 1]) / seg).clamp(0.0, 1.0) } else { 1.0 };
-        self.geom[j - 1].lerp(&self.geom[j], t)
+        polyline::point_at(self.geom, &self.cum, d)
     }
 
     /// Signed turn at vertex `v` in degrees (positive = right), measured over
@@ -284,12 +277,7 @@ impl<'a> Ctx<'a> {
 }
 
 pub(crate) fn build(g: &WalkGraph, geom: &[LatLon], levels: &[Level2], pieces: &[Piece]) -> Vec<PathStep> {
-    let mut cum = Vec::with_capacity(geom.len());
-    cum.push(0f32);
-    for w in geom.windows(2) {
-        let l = cum[cum.len() - 1] + w[0].dist_m(&w[1]);
-        cum.push(l);
-    }
+    let cum = polyline::cum_m(geom);
     let n = pieces.len();
     let mut cx = Ctx { g, geom, pieces, cum, ev: vec![Ev::None; n.max(1)] };
     let zero = WalkCost { var_m: 0.0, fix_s: 0.0 };

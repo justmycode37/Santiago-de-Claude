@@ -7,7 +7,7 @@
 //! finished paths ([`crate::Shapes`]), not the network.
 
 use anyhow::{Context, Result};
-use kante_core::geo::LatLon;
+use kante_core::geo::{planar, LatLon};
 use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -161,16 +161,13 @@ impl Grid {
 /// The point of segment `a`–`b` nearest to `p`: (distance, fraction along the segment).
 #[inline]
 pub fn project(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let l2 = dx * dx + dy * dy;
-    let t = if l2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
-    let (qx, qy) = (a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
-    ((qx * qx + qy * qy).sqrt(), t)
+    let (t, _, d) = planar::project(p.into(), a.into(), b.into());
+    (d, t)
 }
 
 #[inline]
 pub fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+    planar::dist(a.into(), b.into())
 }
 
 pub fn xy(p: &LatLon) -> [f32; 2] {

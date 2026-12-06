@@ -18,6 +18,7 @@
 use crate::cats::{CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR};
 use crate::text::{self, Toks};
 use crate::*;
+use kante_core::LocalFrame;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
@@ -138,25 +139,18 @@ thread_local! {
     static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
 }
 
-/// The user's position with the two factors that turn coordinate deltas into metres.
+/// The user's position, and metres around it.
 #[derive(Clone, Copy)]
-struct Near {
-    lat: i32,
-    lon: i32,
-    kx: f32,
-    ky: f32,
-}
+struct Near(LocalFrame);
 
 impl Near {
     fn new(p: LatLon) -> Near {
-        let ky = (kante_core::geo::M_PER_DEG_LAT * 1e-7) as f32;
-        Near { lat: p.lat, lon: p.lon, kx: ky * (p.lat_deg().to_radians().cos() as f32), ky }
+        Near(LocalFrame::new(p))
     }
     #[inline]
     fn dist(&self, lat: i32, lon: i32) -> f32 {
-        // 64-bit differences: stray coordinates must not overflow.
-        let dx = (lon as i64 - self.lon as i64) as f32 * self.kx;
-        let dy = (lat as i64 - self.lat as i64) as f32 * self.ky;
+        // (64-bit differences: stray coordinates do not overflow)
+        let (dx, dy) = self.0.xy32(LatLon { lat, lon });
         (dx * dx + dy * dy).sqrt()
     }
     #[inline]
@@ -522,7 +516,7 @@ impl SearchIndex {
 
         // The cut kept the most prominent matches; add the closest ones.
         if let (true, Some(nr)) = (truncated, near) {
-            let (cx, cy) = self.dgrid.xy(LatLon { lat: nr.lat, lon: nr.lon });
+            let (cx, cy) = self.dgrid.xy(nr.0.origin);
             let mut budget = LOCAL_BUDGET;
             let mut found = 0;
             for r in 0..=8i32 {

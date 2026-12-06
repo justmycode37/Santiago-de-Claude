@@ -83,7 +83,7 @@ impl Shapes {
     }
     /// Works out every hop's length once (the server asks for them for every vehicle of every answer).
     pub fn measure(&mut self) {
-        self.hop_m = (0..self.hop_kind.len() as u32).map(|h| self.hop(h).windows(2).map(|w| w[0].dist_m(&w[1])).sum()).collect();
+        self.hop_m = (0..self.hop_kind.len() as u32).map(|h| kante_core::geo::polyline::length_m(self.hop(h))).collect();
     }
     /// Metres of pattern `p`'s way from its stop `from` to its stop `to` (`from < to`), as [`Shapes::piece`]'s points
     /// measure; None where it has none or some hop of it is a straight line (or the lengths were not measured).

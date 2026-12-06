@@ -29,6 +29,7 @@
 use anyhow::{bail, Context, Result};
 use kante_core::geo::{BBox, LatLon};
 use kante_core::io;
+use kante_core::Dsu;
 use kante_core::walk::*;
 use rayon::prelude::*;
 use std::fmt::Write as _;
@@ -139,27 +140,6 @@ fn is_carriageway(k: EdgeKind) -> bool {
 }
 
 const OFF_GROUND: u16 = EF_TUNNEL | EF_BRIDGE | EF_INDOOR;
-
-struct Dsu(Vec<u32>);
-impl Dsu {
-    fn new(n: usize) -> Self {
-        Dsu((0..n as u32).collect())
-    }
-    fn find(&mut self, mut x: u32) -> u32 {
-        while self.0[x as usize] != x {
-            let p = self.0[x as usize];
-            self.0[x as usize] = self.0[p as usize];
-            x = p;
-        }
-        x
-    }
-    fn union(&mut self, a: u32, b: u32) {
-        let (a, b) = (self.find(a), self.find(b));
-        if a != b {
-            self.0[a as usize] = b;
-        }
-    }
-}
 
 /// A path of set edges: `nodes.len() == edges.len() + 1`, `poly` is the oriented geometry,
 /// `node_pt[i]` the index in `poly` of `nodes[i]`, `seg_edge[k]` the edge of `poly[k]..poly[k+1]`.

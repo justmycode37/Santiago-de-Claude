@@ -134,7 +134,7 @@ pub(crate) fn point_on_edge(g: &WalkGraph, e: u32, f: f32) -> LatLon {
     if f >= 1.0 {
         return pts[pts.len() - 1];
     }
-    let total: f32 = pts.windows(2).map(|w| w[0].dist_m(&w[1])).sum();
+    let total: f32 = kante_core::geo::polyline::length_m(pts);
     let mut left = f * total;
     for w in pts.windows(2) {
         let l = w[0].dist_m(&w[1]);

@@ -6,8 +6,10 @@
 use crate::build::Builder;
 use crate::read::{Ways, NO_IDX};
 use crate::tags::{R_CARR_RAIL, R_CARR_ROAD, R_CARR_TRAM};
-use kante_core::geo::{project_on_segment, LatLon};
+use kante_core::geo::grid::box_cells;
+use kante_core::geo::{planar, project_on_segment, CellGrid, LatLon};
 use kante_core::walk::*;
+use kante_core::Dsu;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -19,22 +21,12 @@ pub const ANCHOR_M: f64 = 2000.0;
 /// Components shorter than this are removed after stitching.
 pub const PRUNE_BELOW_M: f64 = 150.0;
 
-const CELL: f32 = 32.0;
+const CELL: f64 = 32.0;
 
-#[inline]
-fn cell(p: LatLon) -> (i32, i32) {
-    let (x, y) = p.xy();
-    ((x / CELL).floor() as i32, (y / CELL).floor() as i32)
-}
-
+/// The cells (of the national frame, [`CELL`] across) a box round a → b reaching `pad` metres past it covers.
 fn cells_of(a: LatLon, b: LatLon, pad: f32) -> impl Iterator<Item = (i32, i32)> {
-    let (ax, ay) = a.xy();
-    let (bx, by) = b.xy();
-    let x0 = ((ax.min(bx) - pad) / CELL).floor() as i32;
-    let x1 = ((ax.max(bx) + pad) / CELL).floor() as i32;
-    let y0 = ((ay.min(by) - pad) / CELL).floor() as i32;
-    let y1 = ((ay.max(by) + pad) / CELL).floor() as i32;
-    (x0..=x1).flat_map(move |x| (y0..=y1).map(move |y| (x, y)))
+    let ((ax, ay), (bx, by)) = (a.xy(), b.xy());
+    box_cells(CELL, (ax.min(bx) - pad) as f64, (ay.min(by) - pad) as f64, (ax.max(bx) + pad) as f64, (ay.max(by) + pad) as f64)
 }
 
 /// Component id per node (edges marked dead are ignored), with length and
@@ -51,28 +43,17 @@ pub(crate) fn components(b: &Builder) -> (Vec<u32>, Vec<f64>, Vec<bool>) {
 /// island platform look like a piece of the network and leave it unstitched.
 fn components_with(b: &Builder) -> (Vec<u32>, Vec<f64>, Vec<bool>, Vec<f64>) {
     let n = b.gpos.len();
-    let mut parent: Vec<u32> = (0..n as u32).collect();
-    fn find(p: &mut [u32], mut x: u32) -> u32 {
-        while p[x as usize] != x {
-            p[x as usize] = p[p[x as usize] as usize];
-            x = p[x as usize];
-        }
-        x
-    }
+    let mut dsu = Dsu::new(n);
     for (i, e) in b.edges.iter().enumerate() {
-        if b.dead[i] {
-            continue;
-        }
-        let (x, y) = (find(&mut parent, e.a), find(&mut parent, e.b));
-        if x != y {
-            parent[x.max(y) as usize] = x.min(y);
+        if !b.dead[i] {
+            dsu.union(e.a, e.b);
         }
     }
     let mut id = vec![NO_IDX; n];
     let mut comp = vec![0u32; n];
     let mut k = 0u32;
     for i in 0..n as u32 {
-        let r = find(&mut parent, i);
+        let r = dsu.find(i);
         if id[r as usize] == NO_IDX {
             id[r as usize] = k;
             k += 1;
@@ -118,14 +99,12 @@ struct Cand {
     cost: f32,
 }
 
+/// Do p → q and u → v cross (at a point inside both)? Tested in units of 1e-7° around p, east–west scaled by
+/// cos(lat), as it always was: latitude stays exact, without the extra rounding of a conversion to metres.
 fn seg_cross(p: LatLon, q: LatLon, u: LatLon, v: LatLon) -> bool {
-    // planar orientation test in a frame local to p
     let k = (p.lat as f64 * 1e-7).to_radians().cos();
     let xy = |a: LatLon| ((a.lon - p.lon) as f64 * k, (a.lat - p.lat) as f64);
-    let (p2, q2, u2, v2) = ((0.0, 0.0), xy(q), xy(u), xy(v));
-    let o = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-    let (d1, d2, d3, d4) = (o(p2, q2, u2), o(p2, q2, v2), o(u2, v2, p2), o(u2, v2, q2));
-    ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0)) && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+    planar::crosses((0.0, 0.0), xy(q), xy(u), xy(v))
 }
 
 /// Join platform fragments to the network. One round; returns the number of
@@ -147,13 +126,12 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
     if frag_level.is_empty() {
         return 0;
     }
-    let mut grid: FxHashMap<(i32, i32), Vec<u32>> = FxHashMap::default();
+    let mut grid = CellGrid::new(CELL);
     for &n in frag_level.keys() {
-        grid.entry(cell(b.gpos[n as usize])).or_default().push(n);
+        let (x, y) = b.gpos[n as usize].xy();
+        grid.insert(x as f64, y as f64, n);
     }
-    for v in grid.values_mut() {
-        v.sort_unstable();
-    }
+    grid.sort_cells();
 
     // every (fragment node, network edge) pair within reach
     let edges = &b.edges;
@@ -180,8 +158,7 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
             let g = &geom[e.geom_off as usize..e.geom_off as usize + e.geom_len as usize];
             for (si, w) in g.windows(2).enumerate() {
                 for c in cells_of(w[0], w[1], STITCH_MAX_M + 2.0) {
-                    let Some(ns) = grid.get(&c) else { continue };
-                    for &n in ns {
+                    for &n in grid.cell(c) {
                         if frag_level[&n] != lv {
                             continue;
                         }
@@ -205,8 +182,8 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
     cands.sort_by(|x, y| x.comp.cmp(&y.comp).then(x.cost.partial_cmp(&y.cost).unwrap()).then(x.node.cmp(&y.node)).then(x.edge.cmp(&y.edge)));
 
     // carriageway segments near fragments, to avoid connectors across roads and tracks
-    let marked: FxHashSet<(i32, i32)> = grid.keys().flat_map(|&(x, y)| (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| (x + dx, y + dy)))).collect();
-    let mut cgrid: FxHashMap<(i32, i32), Vec<(LatLon, LatLon, u8)>> = FxHashMap::default();
+    let marked: FxHashSet<(i32, i32)> = grid.cells().flat_map(|((x, y), _)| (-1..=1).flat_map(move |dx| (-1..=1).map(move |dy| (x + dx, y + dy)))).collect();
+    let mut cgrid = CellGrid::new(CELL);
     for (i, w) in ways.recs.iter().enumerate() {
         let roles = w.class.roles & (R_CARR_ROAD | R_CARR_TRAM | R_CARR_RAIL);
         if !keep[i] || roles == 0 {
@@ -227,7 +204,7 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
             }
             for c in cells_of(p, q, 0.0) {
                 if marked.contains(&c) {
-                    cgrid.entry(c).or_default().push((p, q, kind));
+                    cgrid.push(c, (p, q, kind));
                 }
             }
         }
@@ -235,14 +212,12 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
     let crossing = |p: LatLon, q: LatLon| -> (bool, bool, bool) {
         let mut r = (false, false, false);
         for c in cells_of(p, q, 0.0) {
-            if let Some(v) = cgrid.get(&c) {
-                for &(u, w, kind) in v {
-                    if seg_cross(p, q, u, w) {
-                        match kind {
-                            0 => r.0 = true,
-                            1 => r.1 = true,
-                            _ => r.2 = true,
-                        }
+            for &(u, w, kind) in cgrid.cell(c) {
+                if seg_cross(p, q, u, w) {
+                    match kind {
+                        0 => r.0 = true,
+                        1 => r.1 = true,
+                        _ => r.2 = true,
                     }
                 }
             }
@@ -354,4 +329,18 @@ pub(crate) fn prune(b: &mut Builder) {
         }
     }
     b.stats.pruned_components = gone.len() as u64;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_segment_ending_on_another_does_not_cross_it() {
+        let o = LatLon::from_deg(46.95, 7.44);
+        let at = |lon: i32, lat: i32| LatLon { lat: o.lat + lat, lon: o.lon + lon };
+        // the rail's midpoint is the connector's end
+        assert!(!seg_cross(at(0, 0), at(1000, 1300), at(496, 1800), at(1504, 800)));
+        assert!(seg_cross(at(0, 0), at(2000, 2600), at(496, 1800), at(1504, 800)));
+    }
 }
