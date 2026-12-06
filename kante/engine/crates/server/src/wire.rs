@@ -222,8 +222,9 @@ impl From<json::StopCall> for pb::StopCall {
             quay: Some(c.quay.into()),
             arr: c.arr.map(|a| a + c.arr_delay_s.unwrap_or(0) as i64).map(ts),
             dep: c.dep.map(|d| d + c.dep_delay_s.unwrap_or(0) as i64).map(ts),
-            aimed_arr: c.arr.map(ts),
-            aimed_dep: c.dep.map(ts),
+            // (a live time without a delay has no timetable time: an extra journey's stop the feed gave none for)
+            aimed_arr: c.arr.filter(|_| !c.live || c.arr_delay_s.is_some()).map(ts),
+            aimed_dep: c.dep.filter(|_| !c.live || c.dep_delay_s.is_some()).map(ts),
             planned_label: c.planned_label,
             skipped: c.skipped,
             on_request: c.on_request,
@@ -302,7 +303,7 @@ impl From<json::Departure> for pb::Departure {
             service_date: d.service_date,
             seq: d.seq.into(),
             dep: ts(d.dep + d.delay_s.unwrap_or(0) as i64),
-            aimed_dep: ts(d.dep),
+            aimed_dep: (!d.live || d.delay_s.is_some()).then(|| ts(d.dep)),
             live: d.live,
             cancelled: d.cancelled,
             quay_id: d.quay_id,
@@ -1039,7 +1040,8 @@ mod tests {
         };
         let c = json::StopCall { seq: 3, quay, arr: Some(1000), dep: Some(1060), arr_delay_s: Some(120), dep_delay_s: None, planned_label: None, skipped: false, on_request: false, live: true };
         let p = pb::StopCall::from(c);
-        assert_eq!((p.arr, p.aimed_arr, p.dep, p.aimed_dep), (Some(1120), Some(1000), Some(1060), Some(1060)));
+        // (a live time without a delay: an extra journey's, the feed gave no timetable time for it)
+        assert_eq!((p.arr, p.aimed_arr, p.dep, p.aimed_dep), (Some(1120), Some(1000), Some(1060), None));
         let q = p.quay.unwrap();
         assert_eq!((q.pos.unwrap().lat, q.noun(), q.modes().collect::<Vec<_>>()), (46.9, pb::QuayNoun::Edge, vec![pb::Mode::Tram]));
     }

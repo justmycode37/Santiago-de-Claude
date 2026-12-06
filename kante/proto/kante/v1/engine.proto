@@ -259,7 +259,7 @@ message StopCall {
   // Expected; none at the first call (arr) and the last (dep).
   optional uint32 arr = 3;
   optional uint32 dep = 4;
-  // As timetabled.
+  // As timetabled; absent for an extra journey's stop the feed gave no timetable time for.
   optional uint32 aimed_arr = 5;
   optional uint32 aimed_dep = 6;
   // Set when the platform has changed: the timetable's one.
@@ -403,9 +403,10 @@ message Departure {
   string trip_id = 4;
   string service_date = 5;
   uint32 seq = 6;
-  // Expected, and as timetabled.
+  // Expected.
   uint32 dep = 7;
-  uint32 aimed_dep = 8;
+  // As timetabled; absent for an extra journey the feed gave no timetable time for.
+  optional uint32 aimed_dep = 8;
   // `dep` comes from a live feed.
   bool live = 9;
   bool cancelled = 10;
