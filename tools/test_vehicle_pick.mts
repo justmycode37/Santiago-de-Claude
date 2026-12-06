@@ -92,6 +92,12 @@ console.log('where a trip\'s vehicle is by its GetTrip answer');
   check(near(tripPoint(trip, { state: PositionState.BETWEEN, seq: 1, nextSeq: 2, frac: 0.5 }), [7.405, 46.96]), 'half way: on the bend of the way, not the straight line');
   check(near(tripPoint({ calls: trip.calls }, { state: PositionState.BETWEEN, seq: 2, nextSeq: 3, frac: 0.25 }), [7.4125, 46.95]), 'without a way: on the straight line');
   check(tripPoint(trip, { state: PositionState.BEFORE_START, seq: 1, frac: 0 }) === null && tripPoint(trip, null) === null, 'not under way: nowhere');
+  // the way is decoded once and kept: what a call gives back may be changed without changing the next call's
+  const at = tripPoint(trip, { state: PositionState.AT, seq: 2, frac: 0 })!;
+  at[0] = 0;
+  check(near(tripPoint(trip, { state: PositionState.AT, seq: 2, frac: 0 }), [7.41, 46.95]), 'the way kept is not changed by a caller');
+  check(near(tripPoint({ ...trip, path: pathOf([[7.5, 46.9], [7.6, 46.9]]), pathAt: [0, 1, 1] }, { state: PositionState.AT, seq: 2, frac: 0 }), [7.6, 46.9]),
+    'another trip\'s way is decoded again');
 }
 console.log('which leg of a ride runs now');
 check(legNow([null, 2000, 5000], 1000) === 0 && legNow([null, 2000, 5000], 3000) === 1 && legNow([null, 2000, 5000], 6000) === 2, 'the last leg that has left');

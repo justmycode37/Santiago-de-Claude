@@ -132,16 +132,26 @@ export function nearestVehicle<V extends Vehicle>(vehicles: V[], you: LngLat, yo
 // ---- Where a trip's vehicle is by the engine's GetTrip answer (src/app/vehicle-follow.ts, when the live layer does
 //      not draw it): its position moved on to now, placed on the trip's whole way (also before your stop). ----
 
+// The last trip's way decoded, by its string: a followed vehicle's (src/app/vehicle-follow.ts) is asked for twice a
+// frame, and its way can be thousands of points
+let decoded: { path: string; pts: LngLat[] } | null = null;
+function wayOf(path: string | undefined): LngLat[] {
+  if (!path) return [];
+  if (decoded?.path !== path) decoded = { path, pts: lls(path) };
+  return decoded.pts;
+}
+
 /** The point of a trip's way its position (KANTE_LIVE.advance()) is at: standing at a call, or `frac` of the way from
  *  one call to the next along `path` (the straight line between their boarding points without it). null: not under way. */
 export function tripPoint(trip: Partial<Pick<Trip, 'path' | 'pathAt'>> & Pick<Trip, 'calls'>,
   p: { state: PositionState; seq: number; nextSeq?: number; frac: number; from?: Coord; to?: Coord } | null): LngLat | null {
   if (!p || (p.state !== PositionState.AT && p.state !== PositionState.BETWEEN)) return null;
   const idx = (seq: number | undefined) => (seq == null ? -1 : trip.calls.findIndex((c) => c.seq === seq));
-  const i = idx(p.seq), c = trip.calls[i], path = lls(trip.path), pathAt = trip.pathAt || [];
+  const i = idx(p.seq), c = trip.calls[i], path = wayOf(trip.path), pathAt = trip.pathAt || [];
   const quay = (k: number): LngLat | null => (trip.calls[k]?.quay?.pos ? ll(trip.calls[k].quay!.pos) : null);
   const pFrom = p.from ? ll(p.from) : null, pTo = p.to ? ll(p.to) : null;
-  if (p.state === PositionState.AT) return (path.length && pathAt[i] != null && path[pathAt[i]] ? path[pathAt[i]] : null) || (c ? quay(i) : pFrom);
+  // (a copy of the point: the way is kept for the next call)
+  if (p.state === PositionState.AT) return (path.length && pathAt[i] != null && path[pathAt[i]] ? [...path[pathAt[i]]] as LngLat : null) || (c ? quay(i) : pFrom);
   const j = idx(p.nextSeq), f = Math.min(1, Math.max(0, Number(p.frac) || 0));
   if (path.length && i >= 0 && j > i && pathAt[i] != null && pathAt[j] != null && pathAt[j] > pathAt[i]) {
     const pts = path.slice(pathAt[i], pathAt[j] + 1);

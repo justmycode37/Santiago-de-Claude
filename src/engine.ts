@@ -109,6 +109,10 @@ const fail = (reason: KanteFailure, message: string, code?: Code): KanteError =>
 // the API's), UNIMPLEMENTED (an engine without this call), and PERMISSION_DENIED / UNAUTHENTICATED, which Connect makes
 // of an HTTP 403 / 401 from something in between (a proxy, Cloudflare blocking the request), never of the engine
 const NO = new Set([Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange]);
+// A request that could not be put into protobuf (a NaN where the schema has an integer: coord() of no position) never
+// left the page: refused as the engine would refuse it, not a sign that the engine is down
+const unsent = (err: ConnectError) => err.code === Code.Internal && err.rawMessage.startsWith('serialize binary');
+const notSent = (err: ConnectError) => fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, Code.InvalidArgument);
 // The engine answered (a refusal included): it is up, and its features are asked for if they are not known yet
 function answered() {
   down = false;
@@ -141,6 +145,7 @@ async function call<T extends object>(ask: (o: RpcOptions) => Promise<T>, { time
     } catch (e) {
       const err = ConnectError.from(e);
       if (ctl.signal.aborted) throw fail('down', 'engine: too slow', Code.DeadlineExceeded);
+      if (unsent(err)) throw notSent(err);
       if (NO.has(err.code)) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
       throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code); // offline, failed, too busy
     }
@@ -190,6 +195,7 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
   } catch (e) {
     if (signal.aborted) return;
     const err = ConnectError.from(e);
+    if (unsent(err)) throw notSent(err);
     // (too many streams open: the engine is up and says no to this one stream, as the old event stream's 503 did)
     if (NO.has(err.code) || err.code === Code.ResourceExhausted) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
     down = true;

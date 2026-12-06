@@ -69,18 +69,19 @@ PATHS = {"Trip": {"geometry": 7, "path": 7}, "RideLeg": {"geometry": 7, "path": 
 
 
 def decode_path(s, precision=7):
-    """An encoded polyline (a path of the API) as its points, [[lon, lat], …] in degrees."""
+    """An encoded polyline (a path of the API) as its points, [[lon, lat], …] in degrees. One cut short gives what
+    src/polyline.ts's decodePath() gives: a number it ends in is as far as it goes, one missing is 0."""
     out, i, lat, lon, f = [], 0, 0, 0, 10 ** precision
     while i < len(s):
         delta = []
         for _ in range(2):
             r = shift = 0
-            while True:
+            while i < len(s):
                 b = ord(s[i]) - 63
                 i += 1
                 r |= (b & 0x1F) << shift
                 shift += 5
-                if b < 0x20 or i >= len(s):
+                if b < 0x20:
                     break
             delta.append(~(r >> 1) if r & 1 else r >> 1)
         lat, lon = lat + delta[0], lon + delta[1]
@@ -159,7 +160,8 @@ def as_dict(msg):
         if (f.is_repeated if hasattr(f, "is_repeated") else f.label == f.LABEL_REPEATED):
             out[f.json_name] = [_value(f, x) for x in getattr(msg, f.name)]
         elif f.name in PATHS.get(d.name, {}):
-            out[f.json_name] = [{"lat": lat, "lon": lon} for lon, lat in decode_path(getattr(msg, f.name), PATHS[d.name][f.name])]
+            if _present(msg, f):  # (HopWay's is optional: absent where only the straight line is known)
+                out[f.json_name] = [{"lat": lat, "lon": lon} for lon, lat in decode_path(getattr(msg, f.name), PATHS[d.name][f.name])]
         elif _present(msg, f) and (f.message_type is None or msg.HasField(f.name)):
             out[f.json_name] = _value(f, getattr(msg, f.name))
     return out

@@ -1,15 +1,15 @@
 # The engine (kante/engine) and its API's schema (kante/proto): on pull requests and pushes to main that touch them,
 # the schema lints and breaks no client, the code generated from it (src/gen, kante/tools/pb: `npm run proto`) is
-# what the schema makes, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own
-# server, deploy/deploy.sh, not from here.)
+# what the schema makes, the Python client (kante/tools/kante_client.py) passes its tests, the engine builds, its
+# tests pass and clippy runs. (The engine is deployed by its own server, deploy/deploy.sh, not from here.)
 name: Engine
 
 on:
   pull_request:
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -47,6 +47,12 @@ jobs:
           git add -N src/gen kante/tools/pb
           git diff --exit-code --stat -- src/gen kante/tools/pb || {
             echo "::error::src/gen or kante/tools/pb is not what kante/proto makes: run npm run proto and commit it"; exit 1; }
+      # the Python client's codec and offline cases, on Debian's protobuf (the host's) and the newest
+      - name: The Python client (kante/tools/test_kante_client.py)
+        run: |
+          for v in 4.21.12 7.36.2; do
+            uv run --no-project --python 3.11 --with "protobuf==$v" python -I kante/tools/test_kante_client.py
+          done
 
   engine:
     runs-on: ubuntu-latest
