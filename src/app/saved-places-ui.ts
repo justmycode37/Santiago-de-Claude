@@ -4,9 +4,9 @@
 // them, to rename, change and remove. "Set home" puts the search in a mode where the place picked (or a spot tapped
 // on the map) becomes Home instead of an end of the trip; it lasts while the search box has the focus.
 // search-pins.ts render() calls the render functions; choose() in trip-ends.ts asks saveChoice() first.
-import { KIND, inputs, list } from './search.ts';
-import { onTap, render } from './search-pins.ts';
-import { choose, closeSearch, setField } from './trip-ends.ts';
+import { KIND, inputs, isPlaceResult, list } from './search.ts';
+import { loadPlaceSheet, onTap, render } from './search-pins.ts';
+import { blurSearch, choose, closeSearch, setField } from './trip-ends.ts';
 import { armMapPick } from './pins.ts';
 import { searchState } from './state.ts';
 import { showToast } from '../toast.ts';
@@ -36,20 +36,28 @@ function placeOf(r: Pick<SearchResult, 'title' | 'lngLat'> & Partial<Pick<Search
   if (r.kanteId) p.kanteId = r.kanteId;
   return p;
 }
-// A starred place goes by the name you gave it; Home and Work by their own (the trip says where it goes)
-const asResult = (e: SavedPlace): SearchResult => ({ title: e.role === 'fav' ? label(e) : e.p.title, subtitle: e.p.sub,
+// By its own name, as it was saved (the search history keeps the place, not the name you gave it)
+const asResult = (e: SavedPlace): SearchResult => ({ title: e.p.title, subtitle: e.p.sub,
   kind: (Object.hasOwn(KIND, e.p.kind) ? e.p.kind : 'other') as SearchKind, origin: e.p.origin as SearchOrigin,
   lngLat: [e.p.ll[0], e.p.ll[1]], ...(e.p.kanteId ? { kanteId: e.p.kanteId } : {}) });
 
 // Something changed: what shows them follows (this tab; another tab: the storage event in start())
-function changed() {
-  renderSettings();
+function changed(settings = true) {
+  if (settings) renderSettings();
   if (list.classList.contains('open') && !inputs[searchState.field].value.trim()) render();
 }
-/** Picking a saved place: as picking any result for that end of the trip (planned at once, from where you are). */
+/** Picking a saved place: Home and Work are planned at once, from where you are; a starred one as picking it in the
+ *  list (where to: a place's card, Directions are on it; else planned at once). */
 function use(e: SavedPlace, field: TripField) {
   if (!SAVED_PLACES.list().some((x) => x.id === e.id)) { render(); return; } // removed in another tab meanwhile
-  choose(asResult(e), field);
+  const r = asResult(e);
+  if (e.role === 'fav' && field === 'to' && isPlaceResult(r)) {
+    clearTimeout(searchState.debounce);
+    const id = ++searchState.reqId;
+    list.classList.remove('open');
+    blurSearch();
+    loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
+  } else choose(r, field);
 }
 
 // ---- "Set home": the next place picked becomes Home ----
@@ -72,8 +80,11 @@ export function endSetting() {
 /** Saves `r` as Home or Work. */
 export function saveAs(role: Role, r: Parameters<typeof placeOf>[0]) {
   const p = placeOf(r);
+  const was = p && SAVED_PLACES.find(p); // your other one: it moves (one place, one entry), and you are told
   const ok = !!p && SAVED_PLACES.setRole(role, p);
-  showToast(ok ? `${ROLE_NAME[role]} saved` : `${ROLE_NAME[role]} could not be saved on this device.`);
+  const other = was && was.role !== role && was.role !== 'fav' ? was.role : null;
+  showToast(!ok ? `${ROLE_NAME[role]} could not be saved on this device.`
+    : other ? `${ROLE_NAME[role]} saved. It is no longer your ${other === 'home' ? 'home' : 'work'}.` : `${ROLE_NAME[role]} saved`);
   changed();
 }
 /** choose() asks first: while setting Home or Work, the pick is saved instead (true: done, no trip). */
@@ -262,11 +273,8 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
   const text = document.createElement('span');
   text.className = 'set-text';
   const b = document.createElement('b'), small = document.createElement('small');
-  if (role === 'fav') {
-    b.append(name(label(e!)));
-    const sub = e!.name ? e!.p.title : e!.p.sub;
-    if (sub) small.append(name(sub)); else small.hidden = true;
-  } else {
+  if (role === 'fav') favText(e!, b, small);
+  else {
     b.textContent = ROLE_NAME[role];
     small.append(e ? name(e.p.title) : words('Not set'));
   }
@@ -276,27 +284,39 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
     const r = role;
     row.append(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); }));
   } else {
-    const rename = setBtn('Rename', () => renameInPlace(e!, b, rename));
+    const rename = setBtn('Rename', () => renameInPlace(e!, b, small, rename));
     row.append(rename);
   }
   if (e) row.append(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); }));
   return row;
 }
+// A starred place: the name you gave it, and below its own name (or, with none given, where it is)
+function favText(e: SavedPlace, b: HTMLElement, small: HTMLElement) {
+  b.replaceChildren(name(label(e)));
+  const sub = e.name ? e.p.title : e.p.sub;
+  small.replaceChildren(...(sub ? [name(sub)] : []));
+  small.hidden = !sub;
+}
 // Rename: the name becomes a text field where it is; Enter or leaving it keeps the name, Escape does not, and an
 // empty one gives the place its own name back
-function renameInPlace(e: SavedPlace, b: HTMLElement, btn: HTMLButtonElement) {
+function renameInPlace(row: SavedPlace, b: HTMLElement, small: HTMLElement, btn: HTMLButtonElement) {
+  const e = SAVED_PLACES.list().find((x) => x.id === row.id); // as it is now (renamed since the row was drawn?)
+  if (!e) { changed(); return; }
   const input = document.createElement('input');
   input.className = 'saved-rename';
   input.value = label(e);
   input.maxLength = 60;
   input.enterKeyHint = 'done';
-  input.setAttribute('aria-label', `New name for ${label(e)}`);
+  input.setAttribute('aria-label', 'New name'); // not the place's name: aria-labels go to the page's translation
   let done = false;
   const finish = (keep: boolean) => {
     if (done) return;
     done = true;
     if (keep) status(SAVED_PLACES.rename(e.id, input.value));
-    changed(); // drawn anew, with the name as it now is
+    // only this row's name changes: the list drawn anew would lose a tap on another of its buttons, which blurs this
+    favText(SAVED_PLACES.list().find((x) => x.id === e.id) || e, b, small);
+    btn.hidden = false;
+    changed(false);
   };
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }

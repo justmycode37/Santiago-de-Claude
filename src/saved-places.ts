@@ -138,14 +138,5 @@ export function remove(id: string): boolean {
   const left = items.filter((e) => e.id !== id);
   return left.length === items.length || save(left);
 }
-/** Forgets all of them. Returns whether that could be saved. */
-export function clear(): boolean {
-  try {
-    const s = storage();
-    if (!s) return false;
-    s.removeItem(KEY);
-    return true;
-  } catch { return false; }
-}
 
-export const SAVED_PLACES = { KEY, list, get, find, label, matching, count, notSaved, setRole, addFav, rename, remove, clear };
+export const SAVED_PLACES = { KEY, list, get, find, label, matching, count, notSaved, setRole, addFav, rename, remove };

@@ -191,7 +191,8 @@ export function start() {
       clearTimeout(searchState.debounce);
       if (PlaceSearch) PlaceSearch.endSession();
       clearPlacePins();
-      if (f === 'to' && journey.dest) endJourney(true); // the card stays open for another destination
+      if (settingRole()) { /* Home or Work being set: only the text goes, the trip on show stays */ }
+      else if (f === 'to' && journey.dest) endJourney(true); // the card stays open for another destination
       else if (f === 'from' && searchState.tripStart) setStart(null);
       setField(f, '');
       render();
@@ -213,6 +214,7 @@ export function start() {
     // straight there
     // (setting Home or Work: no categories, no list, the first result is the one)
     const setting = !!settingRole();
+    if (setting && !inputs[searchState.field].value.trim()) return; // nothing typed: no result of an earlier search saved
     const to = searchState.field === 'to' && !setting;
     const typed = to ? categoryForText(inputs.to.value) : null;
     const first = searchState.results[0];

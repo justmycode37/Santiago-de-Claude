@@ -51,14 +51,14 @@ them on purpose), and neither "Clear search history", "Clear" in the search list
 them; each of those says so.
 
 - **In the search**: nothing typed, one row of chips above "Recent" in both fields (where from, where to): Home,
-  Work, then the starred places in the order starred. A tap uses it as picking that place in the list would, except
-  that a place is planned at once rather than opening its card: as the destination the trip is planned from your
-  start (where you are), as the start to the destination on show. Home and Work show "Set home" / "Set work" until
-  they are set.
+  Work, then the starred places in the order starred. A tap uses it as picking that place in the list would (a
+  starred restaurant as the destination opens its card). Home and Work are planned at once: as the destination from
+  your start (where you are), as the start to the destination on show. Home and Work show "Set home" / "Set work"
+  until they are set.
 - **Setting Home or Work** ("Set home", or "Set" / "Change" in Settings): the search box asks for it ("Search for
   your home") and the list offers "Pick a spot on the map" and your recent places instead of categories. The next
-  place picked (any result: address, stop, place, a Google prediction, a recent place; Enter takes the first) is
-  saved, not planned. "Pick a spot on the map" arms the next tap on the map (the pin hint says so, Cancel undoes);
+  place picked (any result: address, stop, place, a Google prediction, a recent place; Enter takes the first, and does
+  nothing with nothing typed) is saved, not planned; × clears only the text, the trip on show stays. "Pick a spot on the map" arms the next tap on the map (the pin hint says so, Cancel undoes);
   the spot is named by its address when one is found. Leaving the search box ends it.
 - **Starring**: ☆ beside every result row (not while setting Home or Work), and "Save" on a place's card. Filled:
   starred; a tap takes it away. Your Home or Work shows its own icon there instead.
@@ -70,8 +70,8 @@ them; each of those says so.
 `saved-places-v1` holds `{ v: 1, items: [{ id, role: 'home' | 'work' | 'fav', p, name?, t }] }`, where `p` is a place
 as the search history keeps it (above; a spot picked on the map also has origin `pin`), `name` the name you gave it,
 `t` when it was saved. One Home, one Work, at most 30 starred, and one entry per place (the same place as in the
-history: the same engine id, else the same name close by): making a starred place Home moves it, and Home cannot
-also be starred. Stored data is checked as the history's is; what is not right is left out.
+history: the same engine id, else the same name close by): making a starred place Home moves it (Home made Work
+too; its toast says so), and Home cannot also be starred. Stored data is checked as the history's is; what is not right is left out.
 
 ## Remembered options
 

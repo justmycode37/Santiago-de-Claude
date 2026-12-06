@@ -106,7 +106,6 @@ check(H.clear() && H.count() === 0 && S.count() === 2, '"Clear search history" k
 H.rememberWhen(() => false);
 check(S.addFav(ZURICH, T0) && S.count() === 3 && S.matching('home', 5).length === 1, '"Remember searches" off: still saved and offered');
 H.rememberWhen(() => true);
-check(S.clear() && S.count() === 0, 'cleared');
 
 console.log('kept across a reload');
 {
@@ -149,7 +148,7 @@ check(S.list().length === 0 && S.addFav(CAFE, T0) && S.count() === 1, 'unreadabl
 
 console.log('storage blocked');
 S.useStorage(null);
-check(!S.setRole('home', KRAMGASSE, T0) && !S.addFav(CAFE, T0) && S.list().length === 0 && !S.clear(), 'no storage: nothing kept, nothing thrown');
+check(!S.setRole('home', KRAMGASSE, T0) && !S.addFav(CAFE, T0) && S.list().length === 0, 'no storage: nothing kept, nothing thrown');
 const throwing = { getItem(): string { throw new Error('SecurityError'); }, setItem(): void { throw new Error('QuotaExceeded'); }, removeItem(): void { throw new Error('SecurityError'); } };
 S.useStorage(throwing);
 check(!S.addFav(CAFE, T0) && S.list().length === 0 && S.find(CAFE) === null && S.matching('home', 3).length === 0, 'storage that throws: false and empty');
