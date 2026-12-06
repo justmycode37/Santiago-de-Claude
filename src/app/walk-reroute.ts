@@ -21,6 +21,7 @@ import { scheduleProgress } from './live-line.ts';
 import { nearestOnLine, tripLayout, type TrackState, type TripSnap } from './tracking.ts';
 import { journey, sheet, tracking } from './state.ts';
 import { SETTINGS } from '../settings.ts';
+import { nowMs, toNow } from '../now.ts';
 
 type FootStep = JourneyWalkStep | JourneyChangeStep;
 
@@ -102,7 +103,7 @@ export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number)
     return holding(st, p);
   }
   if (near.d <= enterTol(acc) || !fresh) return holding(st, p);
-  if (!R.offSince) R.offSince = Date.now();
+  if (!R.offSince) R.offSince = nowMs();
   let c = R.cand;
   if (!c || c.st !== st || c.lines !== st.lines || fixAt - c.lastAt > C.gapMs) {
     // where you left the way: the last fix on it (a minute ago at most, not ahead of here), else across from here
@@ -125,12 +126,12 @@ export function noteFix(s: TripSnap, fresh: boolean, fixAt: number, tol: number)
 // answered). Once said, it is not taken back for a retry.
 function holding(st: FootStep | null, p: LngLat | null) {
   if (!st || (tracking.track && tracking.track.off)) return false;
-  if (R.flight) return R.flight.st === st && Date.now() - R.flight.at < FLIGHT_MS;
-  if (!R.cand || R.cand.st !== st || !R.offSince || Date.now() - R.offSince >= HOLD_MS) return false;
-  return R.waitFor === 'taken' || Date.now() >= R.waitUntil || (!!p && movedOn(p));
+  if (R.flight) return R.flight.st === st && nowMs() - R.flight.at < FLIGHT_MS;
+  if (!R.cand || R.cand.st !== st || !R.offSince || nowMs() - R.offSince >= HOLD_MS) return false;
+  return R.waitFor === 'taken' || nowMs() >= R.waitUntil || (!!p && movedOn(p));
 }
-const movedOn = (p: LngLat) => R.waitFor === 'refused' && !!R.refusedAt && Date.now() - R.refusedAt.at >= WAIT.movedMs && distKm(R.refusedAt.ll, p) * 1000 >= WAIT.movedM;
-const mayAsk = (p: LngLat) => !R.flight && (Date.now() >= R.waitUntil || movedOn(p));
+const movedOn = (p: LngLat) => R.waitFor === 'refused' && !!R.refusedAt && nowMs() - R.refusedAt.at >= WAIT.movedMs && distKm(R.refusedAt.ll, p) * 1000 >= WAIT.movedM;
+const mayAsk = (p: LngLat) => !R.flight && (nowMs() >= R.waitUntil || movedOn(p));
 
 // A walk that may be rerouted, with you where you are on it: the engine routed it (not a straight line, not a station
 // model's way, not one whose route is still on its way), GPS is recent, you are not on a guessed stretch, have not
@@ -152,7 +153,7 @@ function eligible(st: FootStep, s: TripSnap, p: LngLat): boolean | 'coarse' {
 // the way you are going (heading, when the GPS fixes say it: walkCourse()): the engine counts a way back the way you
 // came as longer than it is, so of two ways about as long it takes the one on, as you would.
 function ask(st: FootStep, c: Candidate, p: LngLat) {
-  const now = Date.now(), lines = st.lines, last = lines[lines.length - 1];
+  const now = nowMs(), lines = st.lines, last = lines[lines.length - 1];
   const goal = walkGoal(st, last[last.length - 1]), to = lastEnd(st), { limitS } = rerouteAsk(st, now);
   const f: Flight = { st, rev: st.walkRev, lines, at: now, from: p, fromKm: c.fromKm };
   R.flight = f;
@@ -164,7 +165,7 @@ function ask(st: FootStep, c: Candidate, p: LngLat) {
 }
 /** What a walk from where you are is asked within: the time it sets out (s), and for a walk to a ride the seconds
  *  until that leaves (less the extra change time at a change). */
-export function rerouteAsk(st: FootStep, now = Date.now()): { time: number; limitS: number | null } {
+export function rerouteAsk(st: FootStep, now = nowMs()): { time: number; limitS: number | null } {
   const ride = st.type === 'change' || !st.final ? st.nextRide : null, dep = ride ? liveMs(ride.s.from, 'dep') : null;
   const extra = st.type === 'change' ? ((SETTINGS.prefs ? SETTINGS.prefs().extraChangeMin : 0) || 0) * 60 : 0;
   return { time: Math.floor(now / 1000), limitS: dep != null ? Math.max(0, Math.round((dep - now) / 1000 - extra)) : null };
@@ -188,11 +189,11 @@ function failed(f: Flight, e: unknown) {
   if (R.flight !== f) return;
   R.flight = null;
   if (KANTE.failure(e) === 'refused') { refused(f.from); return; }
-  Object.assign(R, { waitUntil: Date.now() + WAIT.down, waitFor: 'down' });
+  Object.assign(R, { waitUntil: nowMs() + WAIT.down, waitFor: 'down' });
   scheduleProgress(); // "Off the route", if you are, at once
 }
 function refused(ll: LngLat) {
-  const now = Date.now();
+  const now = nowMs();
   Object.assign(R, { waitUntil: now + WAIT.refused, waitFor: 'refused', refusedAt: { ll, at: now } });
   scheduleProgress();
 }
@@ -219,7 +220,7 @@ function apply(f: Flight, r: RoutedWalk & { floors: KanteFloorChange[] }) {
   delete t.walkedKmIn;
   tracking.track = t;
   R.lastOn = { st, km: kmIn, at: fixTime(), v: tracking.geoVersion };
-  Object.assign(R, { waitUntil: Date.now() + WAIT.taken, waitFor: 'taken', refusedAt: null, offSince: 0 });
+  Object.assign(R, { waitUntil: nowMs() + WAIT.taken, waitFor: 'taken', refusedAt: null, offSince: 0 });
   rerouteTimes(st, near.km);
   if (sheet.focus && sheet.focus.step === i) sheet.focus = null; // (a direction of the old way picked in the sheet)
   journey.routeKey = '';
@@ -257,7 +258,7 @@ export function rerouteTimes(st: FootStep, kmOn?: number) {
   });
   const t = tracking.track, i = journey.steps.indexOf(st), onIt = !!t && t.i === i && !!userLngLat;
   const on = kmOn != null ? kmOn : onIt ? nearestOnLine(st.lines.flat(), userLngLat!).km : 0;
-  const sPerM = remS / Math.max(1, remKm * 1000), at = fixAge() < 20000 ? fixTime() : Date.now();
+  const sPerM = remS / Math.max(1, remKm * 1000), at = fixAge() < 20000 ? toNow(fixTime()) : nowMs();
   const past = !!t && i >= 0 && t.i > i && !!st.reroute;
   st.reroute = { sPerM, eta: past ? st.reroute!.eta : at + Math.max(0, remKm - on) * 1e6 * sPerM };
   const doneM = walkedKm(st) * 1000;

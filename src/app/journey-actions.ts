@@ -19,6 +19,7 @@ import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
+import { nowMs } from '../now.ts';
 
 // The whole journey again
 
@@ -40,7 +41,7 @@ export function focusDir(i: number, k: number) {
   sheet.focus = { step: i, dir: k };
   journey.step = i;
   journey.overview = false;
-  tracking.userPickedAt = Date.now();
+  tracking.userPickedAt = nowMs();
   refreshRouteHighlight();
   const cs = (d.coords || []).filter(Boolean);
   if (cs.length > 1 && lengthKm(cs) > 0.03) fitCoords(cs, 18.5);
@@ -57,7 +58,7 @@ export function showQuay(i: number) {
   sheet.focus = null;
   journey.step = i;
   journey.overview = false;
-  tracking.userPickedAt = Date.now();
+  tracking.userPickedAt = nowMs();
   refreshRouteHighlight();
   if (r.depLL) map.flyTo({ center: r.depLL, zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');
@@ -147,8 +148,8 @@ async function share() {
   } : journey.shared!;
   const text = `${title}: ${shared.description || sharedWhen(shared)}`;
   const key = JSON.stringify(shareRecord(shared));
-  const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
-  lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
+  const url = lastShare?.key === key && nowMs() < lastShare.until ? lastShare.url : await shareUrl(shared);
+  lastShare = { key, url, until: url.includes('#r=') ? nowMs() + 60000 : Infinity };
   try {
     if (navigator.share) await navigator.share({ title, text, url });
     else { await navigator.clipboard.writeText(`${text}\n${url}`); showToast('Journey copied'); }

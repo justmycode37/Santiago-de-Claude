@@ -19,6 +19,7 @@ import type { KANTE_BOARD, BoardDeparture } from './engine-departures.ts';
 import type { SIGNLOC } from './signloc.ts';
 import type { LineLike } from './app/journey-steps.ts';
 import type { KanteError, KanteFailure } from './engine.ts';
+import { swissHm } from './swiss-time.ts';
 
 // ---- what the page gives Scan (src/extensions/ar/index.ts) ----
 
@@ -1669,7 +1670,7 @@ function renderSheet() {
     row('muted', `Which side of the road you're on is not clear from GPS (±${Math.round(pos!.acc)} m). Point the camera at the sign.`);
   }
   if (routeHere && route) {
-    const t = route.time ? new Date(route.time).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }) : '';
+    const t = route.time ? swissHm(Date.parse(route.time)) : '';
     const soon = route.live && route.live.state === 'approaching' && route.live.etaS != null && route.live.etaS < 900
       ? ` (arriving in ${Math.max(1, Math.round(route.live.etaS / 60))} min)` : route.live && route.live.state === 'at-stop' ? ' (at the stop now)' : '';
     const bus = `Your ${route.line || 'ride'}${route.to ? ' to ' + route.to.split(',').pop()!.trim() : ''}${t ? ' at ' + t : ''}${soon}`;
@@ -1691,7 +1692,7 @@ function renderSheet() {
   const failed = (stale: boolean) => {
     const why = ev.depWhy;
     const reason = why === 'off' || why === 'down' ? serviceUnavailable('Departures', why) : 'Departures could not be loaded.';
-    const since = ev.depOkAt ? new Date(ev.depOkAt).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }) : '';
+    const since = ev.depOkAt ? swissHm(ev.depOkAt) : '';
     nodes.push($('p', 'sv-hint', stale && since ? `Not updated since ${since}. ${reason}` : reason));
     if (why === 'off') return;
     const again = $('button', 'sv-retry', 'Try again');
@@ -1706,7 +1707,7 @@ function renderSheet() {
     const ul = $('ul', 'sv-deps');
     for (const d of deps.slice(0, 4)) {
       const li = $('li');
-      li.append($('time', null, new Date(d.time).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' })),
+      li.append($('time', null, swissHm(d.time)),
         app!.badge ? app!.badge(d.raw.shown) : $('span', 'sv-line', d.line || d.cat), $('span', 'sv-to', d.to));
       if (d.delay > 0) li.append($('span', 'sv-late', `+${d.delay}′`));
       ul.appendChild(li);

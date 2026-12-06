@@ -2,6 +2,8 @@
 import { dayLabel } from './journey-steps.ts';
 import { startJourney } from './pill.ts';
 import { journey } from './state.ts';
+import { nowMs } from '../now.ts';
+import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 
 /** When the trip should be: leave at ('dep') or arrive by ('arr') a date and time; both empty = now. */
 export type TimeMode = 'dep' | 'arr';
@@ -12,13 +14,15 @@ const tDim = document.getElementById('tDim')!;
 const tDate = document.getElementById('tDate') as HTMLInputElement;
 const tTime = document.getElementById('tTime') as HTMLInputElement;
 let tMode: TimeMode = 'dep';
-const pad2 = (n: number) => String(n).padStart(2, '0');
-export const dateValue = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-const timeValue = (d: Date) => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+// The date and time fields are in Swiss time (src/swiss-time.ts), as the timetable is, whatever zone the phone is in
+/** "2026-11-23": the Swiss date of a moment (ms). */
+export const dateValue = (ms: number) => swissDate(ms);
+const timeValue = (ms: number) => swissHm(ms);
 // The chip in the card: "Leave now", "Leave 14:30", "Arrive by 9:00 Tomorrow"
 export function updateWhenChip() {
   const { mode, date, time } = journey.query;
-  const day = date && date !== dateValue(new Date()) ? ' ' + dayLabel(date + 'T12:00') : '';
+  const noon = date ? fromSwiss(date, '12:00') : NaN;
+  const day = date && date !== dateValue(nowMs()) && Number.isFinite(noon) ? ' ' + dayLabel(noon) : '';
   document.getElementById('whenText')!.textContent = !date && !time ? 'Leave now'
     : `${mode === 'arr' ? 'Arrive by' : 'Leave'} ${time || ''}${day}`.replace(/\s+/g, ' ');
   document.getElementById('whenChip')!.hidden = !journey.dest;
@@ -30,7 +34,7 @@ function setTMode(m: TimeMode) {
 function openTimeSheet(mode: TimeMode) {
   if (!journey.dest) return;
   setTMode(mode);
-  const ref = journey.conn ? new Date(mode === 'arr' ? journey.conn.t1 : journey.conn.t0) : new Date();
+  const ref = journey.conn ? (mode === 'arr' ? journey.conn.t1 : journey.conn.t0) : nowMs();
   tDate.value = journey.query.date || dateValue(ref);
   tTime.value = journey.query.time || timeValue(ref);
   if (journey.query.mode !== mode && journey.conn) { tDate.value = dateValue(ref); tTime.value = timeValue(ref); }

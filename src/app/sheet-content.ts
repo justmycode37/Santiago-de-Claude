@@ -25,6 +25,7 @@ import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
+import { nowMs } from '../now.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -358,7 +359,7 @@ function onboardCard(): HTMLElement | null {
       ...(st.why !== 'noroute' ? [h('ul', 'ob-picks', walkRow())] : []));
   } else {
     card.classList.add('chosen');
-    card.append(optionRow(st.conn, Date.now()), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
+    card.append(optionRow(st.conn, nowMs()), kBtn('ob-link', null, findOnboard, 'Not this vehicle?'));
   }
   return card;
 }
@@ -395,7 +396,7 @@ function listHead() {
   return h('div', 'jhead', h('div', 'sheet-title', title, sheetActions()));
 }
 function listBody() {
-  const o = journey.options!, now = Date.now(), frag = document.createDocumentFragment();
+  const o = journey.options!, now = nowMs(), frag = document.createDocumentFragment();
   const ob = onboardCard();
   if (ob) frag.append(ob);
   if (journey.tab === 'walk' && o.walk) {
@@ -488,7 +489,7 @@ function buildHead(): HTMLDivElement {
     if (sheet.msg) head.append(h('div', 'jhead-act', h('span', 'jrow-act gone', sheet.msg), retry));
     return head;
   }
-  const now = Date.now(), end = journeyEnd();
+  const now = nowMs(), end = journeyEnd();
   const rides = journey.steps.filter((st) => st.type === 'ride');
   const tr = Math.max(0, rides.length - 1);
   const onFoot = () => { const d = walkDist(journey.steps[0]); return d ? `${fmtDist(d)} on foot` : 'On foot'; };

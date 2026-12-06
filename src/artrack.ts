@@ -16,6 +16,7 @@
 //
 // Times are seconds (Date.now() / 1000 on the phone). Boxes are arcore.ts's: [x, y, w, h], 0–1 of the picture.
 import { ARCORE, type ArBox, type ArCandidate, type ArDecision, type ArExpectation, type ArReading, type ArText } from './arcore.ts';
+import { swissHm } from './swiss-time.ts';
 export type { ArBox, ArText };
 
 /** One detected vehicle in one picture. cls is kept for the box's caption only: tracking ignores it (a tram flickers between "bus" and "train"). */
@@ -687,10 +688,7 @@ export function createArSession(ride: ArRide, onEvent?: (e: ArEvent) => void) {
 }
 export type ArSession = ReturnType<typeof createArSession>;
 
-const clock = (unix: number) => {
-  const d = new Date(unix * 1000);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
+const clock = (unix: number) => swissHm(unix * 1000); // as a display in Switzerland shows it
 
 /** /api/due's answer as a board (entries without a line or headsign are left out: nothing to compare a display with). */
 export function boardOf(d: KanteDueResponse, at: number): ArBoard {

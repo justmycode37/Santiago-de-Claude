@@ -20,6 +20,10 @@ npm run build   # dist/ once, without the dev server
 flag. A path walked on the map keeps you at its end until its panel is closed; "Reset all settings" also removes
 the dummy trips.
 
+Developer mode also runs the app at another time ("Test: another time"): a Swiss date and time, from which the
+clock runs on in that tab. `?clock=2026-11-23T08:00` in the address does the same, `?clock=off` ends it, and so
+does the chip at the bottom of the map that shows it is on. See "Time" below.
+
 ## Where things are
 
 | Source | Becomes |
@@ -138,6 +142,24 @@ Storage: tiles are answered from there without the network (refreshed in the bac
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It handles no other request, so
 the site's own files are always the browser's as without it. Raise `VERSION` in it to start with empty caches.
+
+## Time
+
+Timetables are in Swiss time, so the app shows and takes every time and day in it (`src/swiss-time.ts`), whatever
+zone the phone is set to: "08:12", "Tomorrow" and the time picker's fields are Swiss for a visitor whose phone is
+still on New York time. Opening hours are read on the Swiss wall clock too.
+
+Anything timed against the timetable (journeys, countdowns, where a vehicle is, departures) asks `src/now.ts` what
+time it is, not `Date.now()`. That clock (`src/clock.ts`) is the phone's, with two exceptions:
+
+- the simulated clock of developer mode or `?clock=` (kept in `sessionStorage` for the tab). Every request to the
+  engine then carries that time (`time` or `t`; `src/engine.ts`), and the live vehicles are polled instead of
+  streamed, since the stream has no time of its own. Starting or ending it reloads the page;
+- a phone clock more than 20 s off the engine's: every answer's `Date` header is compared with when it was asked
+  for, and the engine's time is used.
+
+Intervals measured on the phone (how old a GPS fix is, caches, retry pauses) stay on `Date.now()`.
+`tools/test_clock.mts` tests both modules, also run with `TZ=America/New_York`.
 
 ## Globals
 

@@ -11,6 +11,8 @@ import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide } from '../engine-journey.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
+import { nowMs } from '../now.ts';
+import { swissDayLabel, swissHm } from '../swiss-time.ts';
 
 // ---------------------------------------------------------------- lines
 
@@ -231,14 +233,12 @@ export function lineLabel(j: LineLike) {
   return `${c} ${n}`.trim();
 }
 
-export const fmtTime = (iso: string | number | null | undefined) => iso ? new Date(iso).toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' }) : '--:--';
-export function dayLabel(iso: string | number) {
-  const d = new Date(iso), now = new Date();
-  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-  if (d.toDateString() === now.toDateString()) return 'Today';
-  if (d.toDateString() === tomorrow.toDateString()) return 'Tomorrow';
-  return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-}
+// Times and days are Swiss (src/swiss-time.ts), whatever zone the phone is set to; "Today" is by the page's clock
+export const fmtTime = (iso: string | number | null | undefined) => {
+  const t = iso ? new Date(iso).getTime() : NaN;
+  return Number.isFinite(t) ? swissHm(t) : '--:--';
+};
+export const dayLabel = (iso: string | number) => swissDayLabel(new Date(iso).getTime(), nowMs());
 // "< 1 min", "23 min", "1 h 05 min"; never "0 min" for a time that is not zero
 export function kDur(s: number) {
   if (s > 0 && s < 60) return '< 1 min';

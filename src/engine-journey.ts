@@ -15,6 +15,8 @@ import { KANTE, type KanteTimeQuery } from './engine.ts';
 import { SETTINGS, type TransportMode } from './settings.ts';
 import type { JourneyChangeStep, JourneyStep, JourneyWalkStep } from './app/journey-steps.ts';
 import { makesRides, sameRides } from './shared-journey.ts';
+import { nowMs } from './now.ts';
+import { fromSwiss, swissParts } from './swiss-time.ts';
 
 // ---------------------------------------------------------------- a journey
 
@@ -116,7 +118,6 @@ export interface JourneyPlatformAt {
 export type { KanteRoutedWalk, KanteStraightWalk, KanteWalkParts } from './engine-walk.ts';
 
 const K = KANTE;
-const pad2 = (n: number) => String(n).padStart(2, '0');
 
 // ---- Settings → routing options (kante/engine/crates/server/src/json.rs, PlanOptions) ----
 // The app's transport types (settings.ts) → the engine's modes
@@ -374,9 +375,9 @@ function request(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat | nu
   const body: PlanBody = { from: { lat: fromLL[1], lon: fromLL[0] }, to, options: routing || options() };
   const { mode, date, time } = query || {};
   if (date || time) {
-    const now = new Date();
-    const day = date || `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
-    const t = new Date(`${day}T${time || `${pad2(now.getHours())}:${pad2(now.getMinutes())}`}`).getTime();
+    // the picker's date and time are Swiss, as the timetable is; left out: today, now (by the page's clock)
+    const now = swissParts(nowMs());
+    const t = fromSwiss(date || now.date, time || now.time);
     if (!Number.isFinite(t)) return null;
     body.time = Math.floor(t / 1000);
     if (mode === 'arr') body.arriveBy = true;
@@ -482,7 +483,7 @@ async function more(o: JourneyOptions | null | undefined, dir: 'earlier' | 'late
  *  taking. fromSeq: the stop you passed last; nextSeq: the one ahead; nowS: now by the engine's clock (unix s). Throws a
  *  KanteError when the engine is off or down. */
 async function onboard(trip: KanteTrip, tripAt: number, fromSeq: number, nextSeq: number | null,
-  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = Date.now() / 1000): Promise<JourneyOptions | null> {
+  dest: { lngLat?: LngLat | null; kanteId?: string }, nowS = nowMs() / 1000): Promise<JourneyOptions | null> {
   const base = request(dest.lngLat, dest);
   if (!base) return null;
   const calls = trip.calls || [], next = nextSeq == null ? null : calls.find((c) => c.seq === nextSeq);

@@ -80,6 +80,7 @@ import { ready, has as hasSolid, loadScript, loadSolid } from './station-solid-d
 import { isRailLayout, loadRailLayout } from './station-layout.ts';
 import { stationJourneyRoute } from './station-journey-route.ts';
 import { KANTE } from './engine.ts';
+import { swissHm } from './swiss-time.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
 // ------------------------------------------------------------------ loading
@@ -856,7 +857,7 @@ function renderTrain() {
 function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said: string } | null {
   const t = st.train, s = st.shown, L = st.layout, p = st.plan, end = endOf(t), board = t.role === 'board';
   const card = el('div', 'stv-vehicle' + (board ? '' : ' alight'));
-  const when = t.dep != null && board ? new Date((t.dep + (t.delayS || 0)) * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
+  const when = t.dep != null && board ? swissHm((t.dep + (t.delayS || 0)) * 1000) : '';
   const where = t.mode === 'train' ? `platform ${t.ref}` : t.ref ? `stop ${t.ref}` : end.name;
   card.append(el('div', 'stv-train-head', el('span', 'stv-kind stv-k-train', icon(t.mode === 'bus' ? 'bus' : t.mode === 'tram' ? 'tram' : 'train', 18)),
     el('div', 'stv-train-name', el('b', null, `${board ? '' : 'Arriving: '}${t.mode === 'train' ? (t.line || t.category) + (t.number ? ' · ' + t.number : '') : vehicleTitle(t)}`),

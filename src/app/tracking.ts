@@ -19,6 +19,7 @@ import { noteFix } from './walk-reroute.ts';
 import { KANTE_LIVE, type KanteAdvancedPosition } from '../live.ts';
 import { bearingDeg } from '../compass.ts';
 import type { JourneyRide } from '../engine-journey.ts';
+import { nowMs } from '../now.ts';
 
 // ---------------------------------------------------------------- your place on the trip
 
@@ -211,7 +212,7 @@ function timedVehicle(st: JourneyRideStep, now: number): TimedVehiclePlace | nul
 }
 
 // Where the live timetable says you are → { i, kmIn, ended }, or null before the trip starts
-function timeProgress(now = Date.now()): TimedPlace | null {
+function timeProgress(now = nowMs()): TimedPlace | null {
   let last: TimedPlace | null = null;
   for (let i = 0; i < journey.steps.length; i++) {
     const st = journey.steps[i];
@@ -229,7 +230,7 @@ function timeProgress(now = Date.now()): TimedPlace | null {
 }
 
 // The trip is under way (or about to be): only then does GPS move you along it, so a trip planned for later is left alone
-export function tripLive(now = Date.now()) {
+export function tripLive(now = nowMs()) {
   const first = journey.steps.find((st) => st.t0 != null);
   return !!first && now >= first.t0! - 30 * 60000 && now <= journeyEnd() + 30 * 60000;
 }
@@ -368,8 +369,8 @@ export function placeUserDot() {
   const routed = !!st && st.type !== 'ride' && (st.walks || []).some((w) => w && w.net && !w.approx); // only onto real paths, never a straight guess
   if (routed && t && !t.guess && t.d <= Math.max(12, Math.min(userAccuracy, 50))) at = pointAtKm(stepLine(st!), t.kmIn) || at;
   // on board (well along the ride: boarded()), on its line: GPS inside a vehicle wanders off its rails and roads
-  else if (t && boarded(t, Date.now()) && t.d <= Math.max(30, Math.min(1.5 * userAccuracy, 120))) {
-    const p = ridingPlace(t, Date.now());
+  else if (t && boarded(t, nowMs()) && t.d <= Math.max(30, Math.min(1.5 * userAccuracy, 120))) {
+    const p = ridingPlace(t, nowMs());
     at = pointAtKm(stepLine(journey.steps[p.i]), p.kmIn) || at;
   }
   userMarker.setLngLat(at);
@@ -431,7 +432,7 @@ function tripEndPoint(): LngLat | null {
 }
 function trackOnce() {
   if (!journey.steps.length || !gpsOn() || !tripLive()) { tracking.track = null; return; }
-  const now = Date.now(), lay = tripLayout(), tp = timeProgress(now);
+  const now = nowMs(), lay = tripLayout(), tp = timeProgress(now);
   // where you were at the last fix (measured on today's lines), else where the timetable puts you
   const prev = tracking.track && !tracking.track.off && tracking.track.v === tracking.geoVersion ? tracking.track : null;
   const ref = prev ? prev.km : tp ? lay.km0[tp.i] + tp.kmIn : 0;
@@ -537,7 +538,7 @@ function trackOnce() {
 // Your place on the trip: GPS when it is following you, else the live timetable
 export function journeyProgress(): TripPlace | null {
   if (tracking.track && !tracking.track.off && gpsOn()) {
-    const p = ridingPlace(tracking.track, Date.now());
+    const p = ridingPlace(tracking.track, nowMs());
     return p === tracking.track ? p : { ...tracking.track, ...p };
   }
   return journey.steps.length ? timeProgress() : null;
@@ -545,10 +546,10 @@ export function journeyProgress(): TripPlace | null {
 // …as a moment of the trip, for the bar at the top
 export function progressTime() {
   const t = tracking.track && !tracking.track.off && gpsOn() ? tracking.track : null;
-  if (!t) return { t: Date.now(), gps: false };
+  if (!t) return { t: nowMs(), gps: false };
   if (t.arrived) return { t: Infinity, gps: true };
-  const st = journey.steps[t.i], len = tripLayout().lens[t.i], kmIn = ridingPlace(t, Date.now()).kmIn;
-  if (st.t0 == null || st.t1 == null) return { t: Date.now(), gps: false };
+  const st = journey.steps[t.i], len = tripLayout().lens[t.i], kmIn = ridingPlace(t, nowMs()).kmIn;
+  if (st.t0 == null || st.t1 == null) return { t: nowMs(), gps: false };
   return { t: st.t0 + (st.t1 - st.t0) * (len ? Math.min(1, kmIn / len) : 1), gps: true };
 }
 
@@ -616,11 +617,11 @@ function animateVehMarker(t: number) {
   vehAnim = requestAnimationFrame(animateVehMarker);
   if (t - vehAnimAt < 50) return;
   vehAnimAt = t;
-  const now = Date.now(), st = vehShown.st, v = vehicleState(st, now);
+  const now = nowMs(), st = vehShown.st, v = vehicleState(st, now);
   if (v) placeVehMarker(st, shownKm(st, v.km, now));
 }
 export function updateNowMarker() {
-  const now = Date.now();
+  const now = nowMs();
   const ride = journey.steps.find((st): st is JourneyRideStep => st.type === 'ride' && st.t0 != null && now >= st.t0 && now <= st.t1!);
   const gps = !!tracking.track && !tracking.track.off && gpsOn();
   // once GPS shows you on board, your blue dot is the vehicle
