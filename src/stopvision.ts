@@ -539,11 +539,11 @@ function setStatus(title: string, detail: string) {
 }
 
 // ---------------------------------------------------------------- compass
-// Where the back camera points: the page's compass (src/compass.ts cameraNow(): true north, smoothed), while Scan is open;
-// not while it looks steeply down (or up), and as sure as the reading says
+// Where the back camera points: the page's compass (src/compass.ts cameraNow(): true north, smoothed, from the readings
+// not looking steeply down), while Scan is open, as sure as the newest reading says
 function onCompassReading() {
-  const c = cameraNow();
-  if (!c || (c.up != null && c.up < -0.85)) return; // gone, or at the ground: what was read last goes stale (headingOk())
+  const c = cameraNow(true);
+  if (!c) return; // gone: what was read last goes stale (headingOk())
   heading = c.deg;
   headingAcc = c.acc;
   headingAt = c.at;

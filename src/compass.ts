@@ -178,9 +178,8 @@ export interface CompassNow { deg: number; spread: number; at: number }
  *  of where the camera looks, cameraNow()), and with null when the compass is gone (iOS says it is off, the sensor is
  *  gone, the page is hidden). */
 type CompassListener = (e: OrientationLike | null, read: boolean, camera: boolean) => void;
-/** cameraNow(): also the newest reading's own accuracy (± deg, as the phone or cameraReading() gives it) and how far up
- *  the camera looks (cameraReading()). */
-export interface CameraNow extends CompassNow { acc: number; up: number | null }
+/** cameraNow(): also the newest reading's own accuracy (± deg, as the phone or cameraReading() gives it). */
+export interface CameraNow extends CompassNow { acc: number }
 
 /** The page, as far as the live compass needs it (none in the tests, which run in node: checked without the DOM's
  *  types). */
@@ -196,8 +195,9 @@ interface PageLike {
 }
 const page = (): PageLike | null => ('document' in globalThis ? (globalThis as unknown as PageLike) : null);
 
-const live = new CompassFilter(), liveCam = new CompassFilter();
-let camLast: CameraReading | null = null;
+// where the camera looks: every reading of it (AR), and those not steeply down (Scan, as it read them: cameraNow(true))
+const live = new CompassFilter(), liveCam = new CompassFilter(), liveLevel = new CompassFilter();
+let camLast: CameraReading | null = null, levelLast: CameraReading | null = null;
 const liveFns = new Set<CompassListener>();
 let liveOn = false, liveSource = '', liveLng = 7.44; // (Bern until where you are is known)
 
@@ -206,21 +206,27 @@ let liveOn = false, liveSource = '', liveLng = 7.44; // (Bern until where you ar
 export function compassNow(): CompassNow | null {
   return live.deg != null && live.at > -Infinity ? { deg: live.deg, spread: live.spread, at: live.at } : null;
 }
-/** Where the back camera looks now (as compassNow()), while the compass is on and the camera's direction can be told. */
-export function cameraNow(): CameraNow | null {
-  return liveCam.deg != null && liveCam.at > -Infinity && camLast
-    ? { deg: liveCam.deg, spread: liveCam.spread, at: liveCam.at, acc: camLast.acc, up: camLast.up } : null;
+/** Where the back camera looks now (as compassNow()), while the compass is on and the camera's direction can be told;
+ *  `level`: from the readings with the camera not looking steeply down only. */
+export function cameraNow(level = false): CameraNow | null {
+  const f = level ? liveLevel : liveCam, last = level ? levelLast : camLast;
+  return f.deg != null && f.at > -Infinity && last ? { deg: f.deg, spread: f.spread, at: f.at, acc: last.acc } : null;
 }
 const notify = (e: OrientationLike | null, read: boolean, camera = false) => {
   for (const fn of [...liveFns]) { try { fn(e, read, camera); } catch (err) { console.error(err); } }
 };
 /** The compass is gone until its next reading. */
-function dropCompass() { live.at = liveCam.at = -Infinity; notify(null, false); }
+function dropCompass() { live.at = liveCam.at = liveLevel.at = -Infinity; notify(null, false); }
 function onLiveOrientation(ev: Event) {
   const e = ev as Event & OrientationLike, W = page()!;
   const turn = (W.screen && W.screen.orientation ? W.screen.orientation.angle : W.orientation) || 0;
   const r = compassReading(e, turn), cam = cameraReading(e, turn), now = Date.now();
-  if (cam) { camLast = cam; liveCam.update({ deg: (cam.deg + swissDeclination(liveLng, now) + 360) % 360, acc: cam.acc }, now); }
+  if (cam) {
+    const seen = { deg: (cam.deg + swissDeclination(liveLng, now) + 360) % 360, acc: cam.acc };
+    camLast = cam;
+    liveCam.update(seen, now);
+    if (cam.up == null || cam.up >= -0.85) { levelLast = cam; liveLevel.update(seen, now); }
+  }
   if (!r) {
     // iOS says its compass is off, or the sensor is gone (an event without angles); else held at an angle that
     // cannot tell, or an event not relative to north: the last direction stays. Only the stream the readings come

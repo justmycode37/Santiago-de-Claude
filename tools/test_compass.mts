@@ -1,7 +1,7 @@
 // Tests for src/compass.ts: where the phone faces, and how wide the blue dot's beam is (src/app/heading.ts).
 //
 //   node tools/test_compass.mts
-import { CompassFilter, cameraReading, courseOf, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
+import { CompassFilter, cameraNow, cameraReading, courseOf, onCompass, SPREAD_MIN, angDiff, bearingDeg, compassOff, compassReading, swissDeclination } from '../src/compass.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -110,6 +110,24 @@ check(near(bearingDeg(east(0), east(100)), 90) && near(bearingDeg(north(0), nort
   check(near(o?.deg, 90), 'a rough fix indoors is not measured from: 15 m east once outside → 90°');
   const turn = courseOf([fix(east(0), 5, 0), fix(east(40), 5, 20000), fix([east(40)[0], north(15)[1]], 5, 30000)], need);
   check(near(turn?.deg, 0), 'round a corner: from the newest fix clearly behind, not the oldest');
+}
+
+console.log('The live compass (a made-up page)');
+{
+  let fire: (e: object) => void = () => {};
+  Object.assign(globalThis, {
+    DeviceOrientationEvent: function () {}, document: { hidden: false, addEventListener() {} },
+    addEventListener: (type: string, fn: (e: object) => void) => { if (type === 'deviceorientationabsolute') fire = fn; },
+    removeEventListener() {},
+  });
+  const stop = onCompass(() => {});
+  const ev = (alpha: number, beta: number) => fire({ type: 'deviceorientationabsolute', alpha, beta, gamma: 0, absolute: true });
+  for (let i = 0; i < 5; i++) ev(270, 90); // upright, the camera to the east
+  const before = cameraNow(true)!.deg;
+  for (let i = 0; i < 5; i++) ev(0, 25); // steeply down, to the north
+  check(Math.abs(angDiff(cameraNow(true)!.deg, before)) < 0.01 && Math.abs(angDiff(cameraNow()!.deg, before)) > 20,
+    `looking steeply down: AR's camera direction follows it (${cameraNow()!.deg.toFixed(0)}°), Scan's stays (${before.toFixed(0)}°)`);
+  stop();
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
