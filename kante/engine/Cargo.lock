@@ -781,6 +781,7 @@ dependencies = [
  "libc",
  "parking_lot",
  "prost",
+ "prost-types",
  "protox",
  "rayon",
  "rustc-hash",

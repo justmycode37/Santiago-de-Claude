@@ -342,6 +342,111 @@ mod tests {
         assert_eq!(due.radius, None);
     }
 
+    /// Every float a request can carry (however deep: in a nested message, a oneof or a list) is made finite by the
+    /// request's `Finite`, found from the schema itself: a float field added later to a request, or to a message in
+    /// one, fails here until `Finite` covers it (the compiler only checks that each request type has a `Finite`).
+    #[test]
+    fn every_float_a_request_can_carry_is_made_finite() {
+        use prost::Message;
+        use prost_types::field_descriptor_proto::Type;
+        use prost_types::DescriptorProto;
+        use std::collections::HashMap;
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../proto");
+        let fds = protox::compile([root.join("kante/v1/engine.proto")], [&root]).unwrap();
+        let file = fds.file.iter().find(|f| f.name() == "kante/v1/engine.proto").unwrap();
+        fn index<'a>(prefix: &str, ms: &'a [DescriptorProto], out: &mut HashMap<String, &'a DescriptorProto>) {
+            for m in ms {
+                let name = format!("{prefix}.{}", m.name());
+                index(&name, &m.nested_type, out);
+                out.insert(name, m);
+            }
+        }
+        let mut messages = HashMap::new();
+        index(&format!(".{}", file.package()), &file.message_type, &mut messages);
+
+        // the fields that lead from a message to each float in it (a message already on the way is not entered again)
+        type Path = Vec<(u32, Type, String)>;
+        fn floats(messages: &HashMap<String, &DescriptorProto>, name: &str, way: &mut Path, seen: &mut Vec<String>, out: &mut Vec<Path>) {
+            seen.push(name.to_string());
+            for f in &messages[name].field {
+                way.push((f.number() as u32, f.r#type(), f.name().to_string()));
+                match f.r#type() {
+                    Type::Float | Type::Double => out.push(way.clone()),
+                    Type::Message if !seen.iter().any(|s| s == f.type_name()) => floats(messages, f.type_name(), way, seen, out),
+                    _ => {}
+                }
+                way.pop();
+            }
+            seen.pop();
+        }
+        // a request with only that float, NaN, as protobuf bytes; and what a NaN looks like in them
+        fn varint(mut v: u64, out: &mut Vec<u8>) {
+            while v >= 0x80 {
+                out.push(v as u8 | 0x80);
+                v >>= 7;
+            }
+            out.push(v as u8);
+        }
+        fn nan_request(path: &Path) -> (Vec<u8>, Vec<u8>) {
+            let (n, ty, _) = path.last().unwrap();
+            let nan = if *ty == Type::Float { f32::NAN.to_le_bytes().to_vec() } else { f64::NAN.to_le_bytes().to_vec() };
+            let mut bytes = Vec::new();
+            varint(u64::from(n << 3 | if *ty == Type::Float { 5 } else { 1 }), &mut bytes);
+            bytes.extend(&nan);
+            for (n, _, _) in path.iter().rev().skip(1) {
+                let mut outer = Vec::new();
+                varint(u64::from(n << 3 | 2), &mut outer);
+                varint(bytes.len() as u64, &mut outer);
+                outer.extend(bytes);
+                bytes = outer;
+            }
+            (bytes, nan)
+        }
+        // a request as the codec decodes it (made finite), encoded again
+        fn decoded<M: Message + Default + Finite>(bytes: &[u8]) -> Vec<u8> {
+            let mut m = M::decode(bytes).unwrap();
+            m.finite();
+            m.encode_to_vec()
+        }
+        type Decode = fn(&[u8]) -> Vec<u8>;
+        let by_type: HashMap<&str, Decode> = HashMap::from([
+            ("MetaRequest", decoded::<pb::MetaRequest> as Decode),
+            ("SearchRequest", decoded::<pb::SearchRequest>),
+            ("ReverseRequest", decoded::<pb::ReverseRequest>),
+            ("PlanRequest", decoded::<pb::PlanRequest>),
+            ("WalkRequest", decoded::<pb::WalkRequest>),
+            ("ReachRequest", decoded::<pb::ReachRequest>),
+            ("DeparturesRequest", decoded::<pb::DeparturesRequest>),
+            ("TripRequest", decoded::<pb::TripRequest>),
+            ("FormationRequest", decoded::<pb::FormationRequest>),
+            ("VehiclesRequest", decoded::<pb::VehiclesRequest>),
+            ("StreamVehiclesRequest", decoded::<pb::StreamVehiclesRequest>),
+            ("DueRequest", decoded::<pb::DueRequest>),
+            ("IdentifyRequest", decoded::<pb::IdentifyRequest>),
+            ("MatchRequest", decoded::<pb::MatchRequest>),
+            ("SharedJourney", decoded::<pb::SharedJourney>),
+            ("GetShareRequest", decoded::<pb::GetShareRequest>),
+        ]);
+        let mut checked = 0;
+        for method in &file.service[0].method {
+            let input = method.input_type();
+            let short = input.rsplit('.').next().unwrap();
+            let decode = by_type.get(short).unwrap_or_else(|| panic!("{}'s request {short}: add it to this test", method.name()));
+            let mut paths = Vec::new();
+            floats(&messages, input, &mut Vec::new(), &mut Vec::new(), &mut paths);
+            for path in paths {
+                let (bytes, nan) = nan_request(&path);
+                let names: Vec<_> = path.iter().map(|p| p.2.as_str()).collect();
+                let again = decode(&bytes);
+                assert!(!again.windows(nan.len()).any(|w| w == nan), "{short}.{}: a NaN is kept; make it finite in its Finite", names.join("."));
+                checked += 1;
+            }
+        }
+        // PlanOptions (2) in four requests, PlaceRef.heading in five places, a walk's limit, Due's and Identify's
+        assert!(checked >= 17, "only {checked} floats found in the requests");
+    }
+
     fn shared(now: u32) -> pb::SharedJourney {
         let end = |title: &str, lat_e7, lon_e7| pb::ShareEnd { title: title.into(), subtitle: None, pos: Some(pb::Coord { lat_e7, lon_e7 }), kante_id: None };
         pb::SharedJourney {

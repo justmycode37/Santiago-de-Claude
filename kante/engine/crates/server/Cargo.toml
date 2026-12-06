@@ -44,3 +44,6 @@ protox = "0.10"
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+# grpc.rs's tests read the schema's descriptors (every float a request can carry)
+protox = "0.10"
+prost-types = "0.14"
