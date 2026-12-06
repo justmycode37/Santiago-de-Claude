@@ -265,6 +265,8 @@ export const connStart = (c: Journey) => c.t0;
 export const connEnd = (c: Journey) => c.t1;
 const connSecs = (c: Journey) => Math.max(0, connEnd(c) - connStart(c)) / 1000;
 
+// A ride of the journey is cancelled: as planned, or by the trip's live data (the journey shown polls it)
+const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
 function optionRow(conn: Journey, now: number) {
   const rides = conn.parts.filter(isRide), first = rides[0];
   const t0 = connStart(conn), t1 = Math.max(connEnd(conn), t0 + 60000);
@@ -313,10 +315,12 @@ function optionRow(conn: Journey, now: number) {
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
   const shownSpares = conn === journey.conn ? journey.steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf) : null;
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
+  if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
   const mins = `· ${gaps.length === 1 ? '' : '≥ '}${Math.min(...gaps)} min`;
   const changes = !rides.length ? ['On foot'] : !gaps.length ? ['Direct']
-    : [`${gaps.length} ${gaps.length === 1 ? 'change' : 'changes'}`, notes.flag === 'missed' ? '· missed' : notes.flag === 'tight' ? `${mins}, tight` : mins];
+    : [`${gaps.length} ${gaps.length === 1 ? 'change' : 'changes'}${notes.flag ? ', ' + notes.flag : ''}`, notes.flag === 'missed' ? '' : mins];
+  // (the flag in the first part: a narrow row keeps only that)
   const act = notes.cancelled && !aboard ? h('span', 'jrow-act late', 'Cancelled')
     : text ? h('span', 'jrow-act ' + (gone ? 'gone' : !forecast ? 'plain' : late > 0 ? 'late' : 'ok'), text, gone ? null : kDelay(late)) : null;
   const row = kBtn('jrow' + (gone || (notes.cancelled && !aboard) ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openOption(conn),
@@ -324,7 +328,7 @@ function optionRow(conn: Journey, now: number) {
     h('span', 'jrow-l2', h('b', 'jrow-time', fmtTime(conn.t0)), bar, h('b', 'jrow-time end', fmtTime(conn.t1))),
     h('span', 'jrow-l3', h('span', 'jrow-plat', first ? kPlat(quayOf({ s: first }, 'dep')) : null),
       h('span', 'jrow-mid', act,
-        h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.map((t) => h('span', null, t))))),
+        h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => h('span', null, t))))),
     notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
   return row;
@@ -461,7 +465,7 @@ function setJourneyTab(tab: JourneyTab) {
   const o = journey.options;
   if (!o || tab === journey.tab) return;
   journey.tab = tab;
-  const conn = tab === 'walk' ? o.walk : o.best !== o.walk ? o.best : o.list[0];
+  const conn = tab === 'walk' ? o.walk : o.best !== o.walk ? o.best : o.list.find((c) => !rideCancelled(c)) || o.list[0];
   if (conn && conn !== journey.conn) showOption(conn);
   else renderSheet();
 }
@@ -581,7 +585,32 @@ function ladder(st: JourneyChangeStep, i: number) {
   const n = st.next;
   const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${n.headsign}. Show on map`, () => goToStep(i),
     h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', `→ ${n.headsign}`)));
-  return ladderBlock(st, i, head, walkExtras(st, i), !journey.overview && journey.step === i, renderBody);
+  // what is on the planned change's walk, and what the engine says about it (as walkBlock())
+  const feats = walkFeatures(st.walks || [], !!SETTINGS.prefs().stepFree);
+  const on = feats.text.length || feats.stepFree ? h('div', 'quiet-line', feats.text.join(', ') || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
+  return ladderBlock(st, i, head, [...(on ? [on] : []), ...walkNotes(st, spareOf(st)), ...walkExtras(st, i)], !journey.overview && journey.step === i, renderBody);
+}
+// What the engine says about a walk or change besides its time and length (journey-notes.ts): a change shorter than
+// the official change time, when to leave to be early, its alerts, step-free access not checked
+function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<typeof spareOf> | null) {
+  const out: HTMLElement[] = [], stepFreeAsked = !!SETTINGS.prefs().stepFree;
+  // a change with less time than the timetable's official change time there
+  const legs = st.engineWalks || [], lastLeg = legs[legs.length - 1];
+  const depMs = st.type === 'change' ? liveMs(st.next.from, 'dep') : null;
+  const official = st.type === 'change' ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, lastLeg && lastLeg.officialMinS) : '';
+  // (under a tight or missed change's own warning, plain: one warning is enough)
+  if (official) out.push(spare && !spare.easy ? h('div', 'quiet-line', official) : h('div', 'quiet-line warn', kIcon('alert', 14), official));
+  // the walk to the first stop: when to leave, when that leaves time in hand at the stop (the ride now later)
+  if (st.type === 'walk' && !st.final && st.nextRide && !st.reroute && st.t0 != null) {
+    const early = earlyText(st.t1, liveMs(st.nextRide.s.from, 'dep'));
+    if (early) out.push(h('div', 'quiet-line', `Leave by ${fmtTime(st.t0)} ${early}`));
+  }
+  // what the engine says about this walk (step-free access it could not check); else, asked for step-free ways, the
+  // walk's own unmapped parts
+  const said = journey.conn ? walkAlerts(journey.conn, legs) : [];
+  said.forEach((a) => out.push(h('div', 'quiet-line' + (a.severity === 'info' ? '' : ' warn'), kIcon(a.severity === 'info' ? 'info' : 'alert', 14), h('span', null, a.text))));
+  if (!said.length && st.walks && stepFreeUnknown(st.walks, stepFreeAsked)) out.push(h('div', 'quiet-line warn', kIcon('alert', 14), STEP_FREE_UNKNOWN));
+  return out;
 }
 function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   const transfer = st.type === 'change';
@@ -619,22 +648,7 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
     kBtn('walk-sum', `${title}, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`, () => goToStep(i),
       h('strong', null, title), meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null));
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
-  // a change with less time than the timetable's official change time there
-  const legs = st.engineWalks || [], lastLeg = legs[legs.length - 1];
-  const depMs = st.type === 'change' ? liveMs(st.next.from, 'dep') : null;
-  const official = st.type === 'change' ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, lastLeg && lastLeg.officialMinS) : '';
-  // (under a tight or missed change's own warning, plain: one warning is enough)
-  if (official) main.append(spare && !spare.easy ? h('div', 'quiet-line', official) : h('div', 'quiet-line warn', kIcon('alert', 14), official));
-  // the walk to the first stop: when to leave, when that leaves time in hand at the stop (the ride now later)
-  if (st.type === 'walk' && !st.final && st.nextRide && !st.reroute && st.t0 != null) {
-    const early = earlyText(st.t1, liveMs(st.nextRide.s.from, 'dep'));
-    if (early) main.append(h('div', 'quiet-line', `Leave by ${fmtTime(st.t0)} ${early}`));
-  }
-  // what the engine says about this walk (step-free access it could not check); else, asked for step-free ways, the
-  // walk's own unmapped parts
-  const said = journey.conn ? walkAlerts(journey.conn, legs) : [];
-  said.forEach((a) => main.append(h('div', 'quiet-line' + (a.severity === 'info' ? '' : ' warn'), kIcon(a.severity === 'info' ? 'info' : 'alert', 14), h('span', null, a.text))));
-  if (!said.length && st.walks && stepFreeUnknown(st.walks, stepFreeAsked)) main.append(h('div', 'quiet-line warn', kIcon('alert', 14), STEP_FREE_UNKNOWN));
+  main.append(...walkNotes(st, spare));
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
   if (st.type === 'walk' && journey.conn && KanteJourney.longWalks(journey.conn).has(st.final ? 'egress' : 'access')) {
     main.append(h('div', 'spare tight', kIcon('alert', 15), h('span', null, h('b', null, 'Longer than your maximum walk'),
@@ -725,7 +739,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
     aboard ? null : kPlat(quayOf(st, 'dep'))));
   // cancelled (as planned, or by the trip's live data); where the vehicle goes on as another line or to another place;
   // a ride that runs every so often rather than to a timetable (journey-notes.ts)
-  const cancelled = s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled);
+  const cancelled = rideCancelled({ parts: [s] });
   const goesOn = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)));
   const headway = headwayText(s);
   li.append(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
@@ -736,7 +750,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
       rideLine(st, i),
       // (one sentence for the translator; the line and where it goes as on the signs)
       goesOn.map((g) => h('div', 'quiet-line', h('span', null, 'Stay on board, it goes on as'),
-        kBadge(KanteJourney.line(g.leg.line, g.leg.headsign)), kIcon('go', 12), nameSpan(g.leg.headsign))),
+        kBadge(KanteJourney.line(g.line, g.headsign)), kIcon('go', 12), nameSpan(g.headsign))),
       headway ? h('div', 'quiet-line', kIcon('clock', 14), headway) : null,
       h('div', 'ride-sum',
         stops > 0 ? kBtn('expander', null, () => { if (open) openStops.delete(i); else openStops.add(i); renderBody(); }, kIcon(open ? 'up' : 'down', 16), `${before || after ? stops : stops + 1} ${stops === 1 && (before || after) ? 'stop' : 'stops'} · ${kDur(rideS)}`)

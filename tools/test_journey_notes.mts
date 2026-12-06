@@ -24,12 +24,12 @@ interface Notes {
   topAlerts(j: KanteJourney): KanteJourneyAlert[];
   walkAlerts(j: KanteJourney, legs: KanteLeg[]): KanteJourneyAlert[];
   factsOf(w: KanteWalk): Facts;
-  walkFeatures(parts: { facts?: Facts }[], stepFreeAsked: boolean): { text: string[]; stepFree: boolean };
+  walkFeatures(parts: { approxTo?: number | null; facts?: Facts }[], stepFreeAsked: boolean): { text: string[]; stepFree: boolean };
   stepFreeUnknown(parts: { approx?: boolean; approxTo?: number | null; approxFrom?: number | null; facts?: Facts }[], asked: boolean): boolean;
   officialShort(waitS: number | null, officialMinS?: number | null): string;
   earlyText(walkArr: number | null, rideDep: number | null): string;
   headwayText(r: { legs: KanteRideLeg[] }): string;
-  continuesAs(r: { legs: KanteRideLeg[] }, label: (l: KanteRideLeg) => string): { at: string; leg: KanteRideLeg }[];
+  continuesAs(r: { legs: KanteRideLeg[] }, label: (l: KanteRideLeg) => string): KanteRideLeg[];
   ACCESS: Record<string, { text: string; ok: boolean }>;
 }
 interface Options { list: J[]; best: J; walk: J | null }
@@ -55,7 +55,7 @@ function journey(legs: KanteLeg[], alerts: KanteJourneyAlert[] = [], id = 'j'): 
 const s44 = ride(line('S44', 'S'), 'Thun', call('Bern', 1, undefined, T + 600), call('Thurnen, Bahnhof', 2, T + 1500));
 const bus = ride(line('323', 'B', 'bus'), 'Schwarzenburg', call('Thurnen, Bahnhof', 3, undefined, T + 1620), call('Riggisberg', 4, T + 2400));
 const change = walk('transfer', T + 1500, 34, { officialMinS: 120, slackS: 86 });
-const plan = (journeys: KanteJourney[]) => { answer = { journeys, from: {}, to: {}, tookMs: 1, realtime: true } as unknown as KantePlanResponse; };
+const plan = (journeys: KanteJourney[], walkOnly?: KanteJourney) => { answer = { journeys, ...(walkOnly ? { walkOnly } : {}), from: {}, to: {}, tookMs: 1, realtime: true } as unknown as KantePlanResponse; };
 const opts = async () => (await KanteJourney.plans([7.44, 46.95], { lngLat: [7.5, 46.84] }))!;
 
 console.log('a row of the list');
@@ -88,6 +88,8 @@ console.log('a row of the list');
   check(!N.rowNotes({ ...journey([s44]), parts: [] } as J).alert, 'no alert: no line');
   const door = journey([s44, walk('egress', T + 1500, 240)], [{ severity: 'warning', kind: 'other', leg: 1, text: 'No step-free way is known at Schwalmernstrasse 4' }]);
   check(!N.rowNotes({ ...door, parts: [] } as J).alert, 'one about a walk (the destination’s door, the same on every row): said at the walk, not on the row');
+  const atChange = journey([s44, change, bus], [{ severity: 'warning', kind: 'other', leg: 1, text: 'No step-free way is known at Thurnen, Bahnhof' }]);
+  check(N.rowNotes({ ...atChange, parts: [] } as J).alert?.leg === 1, 'one about a change’s walk (this journey’s own): on the row');
 }
 
 console.log('cancelled journeys in the list');
@@ -109,6 +111,12 @@ console.log('cancelled journeys in the list');
   check((await opts()).list.map((j) => j.id).join() === 's,f', 'a cancelled journey pushes no other out of the list');
   plan([cancelled]);
   check((await opts()).best.id === 'c', 'only cancelled ones: shown all the same');
+  const both = journey(cancelled.legs, [...(cancelled.alerts || []), { severity: 'severe', kind: 'missed-connection', leg: 0, text: 'You will miss this change' }], 'b');
+  plan([both, sound]);
+  check((await opts()).list.map((j) => j.id).join() === 'b,s', 'a cancelled one that also misses a change: still listed as cancelled');
+  const onFoot = journey([walk('direct', T, 4000)], [], 'w');
+  plan([cancelled], onFoot);
+  check((await opts()).best.id === 'w', 'only cancelled rides and a slower walk: the walk, which runs');
 }
 
 console.log('the engine’s alerts in the sheet');
@@ -123,7 +131,7 @@ console.log('the engine’s alerts in the sheet');
     unsure,
     { severity: 'warning', kind: 'other', text: 'Something about the whole journey' }]);
   const top = N.topAlerts(j).map((a) => a.text);
-  check(top.join(' | ') === '323 to Schwarzenburg is cancelled | Something about the whole journey', `at the top: the cancelled ride, and what is about no walk (${top.join(' | ')})`);
+  check(top.join(' | ') === 'Something about the whole journey', `at the top: what is about no walk; not the cancelled ride, which its ride says (${top.join(' | ')})`);
   check(N.walkAlerts(j, [legs[0] as KanteWalkLeg])[0] === unsure, 'about a walk: said at that walk');
   check(N.walkAlerts(j, [legs[2] as KanteWalkLeg]).length === 0, 'the change’s tight and official alerts: said by its own lines, by the live times');
   check(N.topAlerts(journey([s44])).length === 0, 'no alerts: nothing at the top');
@@ -140,6 +148,7 @@ console.log('walks');
   check(N.walkFeatures([{ facts: N.factsOf(walk('access', T, 300)) }], true).stepFree, 'asked for step-free ways: a flat walk says it is');
   check(!N.walkFeatures([{ facts: N.factsOf(walk('access', T, 300)) }, {}], true).stepFree, 'part of it not the engine’s (a station model): not said');
   check(!N.walkFeatures([{ facts: N.factsOf(walk('access', T, 300, { approximate: true })) }], true).stepFree, 'no path (a straight line): not said');
+  check(!N.walkFeatures([{ approxTo: 3, facts: N.factsOf(walk('access', T, 300)) }], true).stepFree, 'its end a guess (step-free access not checked there): not said');
   // the engine's walk as the sheet keeps it carries what is on it (KanteJourney.routed(), as /api/walk answers)
   check(KanteJourney.routed(walk('transfer', T, 122, { stairsUp: 30 }))!.facts!.stairsUp === 30, 'a routed walk carries the engine’s count');
   check(KanteJourney.routed(walk('access', T, 300, { approximate: true }))!.facts!.approximate, '…and one without a path, that it has none');
@@ -162,7 +171,7 @@ console.log('rides');
   check(N.continuesAs({ legs: [re1, same] }, label).length === 0, 'the same line to the same place (a train that joins another at Spiez): nothing said');
   const other = ride(line('RE2', 'RE'), 'Bern', call('Spiez', 2, T + 900, T + 960), call('Bern', 3, T + 2700), { stayOnBoard: true });
   const g = N.continuesAs({ legs: [re1, other] }, label);
-  check(g.length === 1 && g[0].at === 'Spiez' && g[0].leg === other, 'goes on as RE2 at Spiez: said, with the line');
+  check(g.length === 1 && g[0] === other, 'goes on as RE2 at Spiez: said, with the line');
   check(N.ACCESS.autonomous.text === 'Step-free boarding' && N.ACCESS.autonomous.ok && !N.ACCESS['assisted-on-notice'].ok, 'boarding: step-free, or help to book');
   // a stop on request stays one in the ride's stops
   plan([journey([ride(line('B', 'B', 'bus'), 'X', call('A', 1, undefined, T), call('C', 3, T + 600), { intermediate: [call('B', 2, T + 300, T + 300, { onRequest: true })] })])]);

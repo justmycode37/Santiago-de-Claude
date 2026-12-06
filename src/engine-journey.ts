@@ -313,7 +313,7 @@ const missed = (j: KanteJourney) => (j.alerts || []).some((a) => a.kind === 'mis
 function offers(res: KantePlanResponse, body: PlanBody): Offers {
   const sound = (j: KanteJourney) => !cancelled(j) && !missed(j);
   let list = (res.journeys || []).filter((j) => j.legs && j.legs.length && runsForward(j));
-  if (list.some(sound)) list = list.filter((j) => !missed(j));
+  if (list.some(sound)) list = list.filter((j) => cancelled(j) || !missed(j));
   let walk = res.walkOnly && res.walkOnly.legs && res.walkOnly.legs.length === 1 ? res.walkOnly : null;
   if (walk && body.arriveBy && body.time) {
     // the engine starts this walk when its last journey leaves: move it to end at the chosen time
@@ -354,6 +354,7 @@ function pick({ list, walk }: Offers, body: PlanBody) {
   const fine = list.some((j) => !cancelled(j)) ? list.filter((j) => !cancelled(j)) : list;
   const best = fine.reduce<KanteJourney | null>((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
   if (!walk || !best) return best || walk;
+  if (cancelled(best)) return walk; // every ride cancelled: walking does run
   const noSlower = body.arriveBy ? walk.dep >= best.dep : walk.arr <= best.arr;
   return noSlower && (walk.durationS <= body.options.maxWalkMin * 60 || longWalks(best).size > 0) ? walk : best;
 }
