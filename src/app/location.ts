@@ -67,6 +67,15 @@ function updateAccuracy() {
   accEl.style.display = d < 40 ? 'none' : '';
 }
 
+// Waiting for the first fix (a journey from where you are, opened again by a reload: journey-nav.ts)
+let waiting: (() => void)[] = [];
+const located = () => { const w = waiting; waiting = []; w.forEach((fn) => fn()); };
+/** Resolves with the first fix of this visit (at once when there is one), when location fails, or after `ms`. */
+export function whenLocated(ms: number): Promise<void> {
+  if (userLngLat) return Promise.resolve();
+  return new Promise((ok) => { waiting.push(ok); setTimeout(ok, ms); });
+}
+
 let lastSavedAt = 0;
 let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
 let lastRealPos: PositionFix | null = null; // the newest fix from the phone itself, to come back to after a simulated walk
@@ -121,10 +130,12 @@ export function onPosition(pos: PositionFix) {
     map.jumpTo({ center: userLngLat, zoom: 15 });
   }
   if (journey.conn) scheduleProgress(); // follow the trip with every fix
+  located();
 }
 
 export function onPositionError(err: GeolocationPositionError) {
   if (userLngLat) return; // keep the last known position
+  located();
   const msg = err.code === 1
     ? 'Location access is off. Allow it in Settings › Safari › Location.'
     : 'Your location could not be found.';

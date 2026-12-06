@@ -10,6 +10,7 @@
 // order, without a reload, and aborts ctx.signal for work still under way.
 import type { KANTE } from '../engine.ts';
 import type { SlotMap, SlotName } from './slots.ts';
+import type { AddressLayers, Layer, LayerKind } from '../layers.ts';
 
 /** An optional part of the Kante engine (its /api/meta `features`) and what the add-on does with it. */
 export interface KanteUse {
@@ -56,6 +57,12 @@ export interface ExtensionContext {
   contribute<K extends SlotName>(slot: K, item: SlotMap[K]): void;
   /** `fn` runs when the add-on is switched off (last registered, first run). */
   onDispose(fn: () => void): void;
+  /** A layer over the map that it opens (its page, its view): Back closes it like any other (src/layers.ts,
+   *  docs/back.md). Closed, and no longer one, when the add-on is switched off. */
+  layer(kind: string, spec: LayerKind): Layer;
+  /** The layers a page address asks of it ('#event/…'), bottom first: a link, an address typed in, and the address
+   *  the page was opened with. `rank` orders them among the app's (a journey 0, Settings 20). */
+  readAddress(rank: number, read: (url: URL) => AddressLayers): void;
   /** addEventListener, removed again when the add-on is switched off. */
   listen<T extends EventTarget>(target: T, type: string, fn: (e: Event) => void, options?: AddEventListenerOptions): void;
   /** This add-on's own keys in localStorage ("ext:<id>:<key>"); kept when it is switched off or removed. */

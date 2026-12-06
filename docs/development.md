@@ -20,6 +20,8 @@ npm run build   # dist/ once, without the dev server
 flag. A path walked on the map keeps you at its end until its panel is closed; "Reset all settings" also removes
 the dummy trips.
 
+Back, the address and reloads (every layer over the map has a history entry of its own) are in [back.md](back.md).
+
 ## Where things are
 
 | Source | Becomes |

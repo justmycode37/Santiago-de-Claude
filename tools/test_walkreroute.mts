@@ -49,6 +49,7 @@ fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: 
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
 fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillTimes: nothing, startJourney: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
+fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the Back stack)
 /** Which way the GPS fixes say you go (heading.ts walkCourse()), as each test sets it; null: they do not say. */
 let course: number | null = null;
 fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => course });

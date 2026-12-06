@@ -25,6 +25,7 @@ import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../a
 import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
 import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
 import type { ExtensionContext } from '../api.ts';
+import type { Layer } from '../../layers.ts';
 
 // ---- AR camera: one for the whole journey (its button is in the journey's footer). A live camera view that goes with
 //      you through the trip: on a walk or at a change it finds the stop and boarding edge of your next ride, its
@@ -54,13 +55,19 @@ let generation = 0;
 /** Cameras asked for by openings not yet handed to Scan: closeScan() stops them (also one granted later). */
 const pending = new Set<Promise<MediaStream>>();
 const stopCamera = (camera: Promise<MediaStream>) => camera.then((st) => st.getTracks().forEach((t) => t.stop()), () => {});
+/** Scan's screen is a layer of the Back stack (src/layers.ts): Back closes it (activate() makes it). */
+let scanLayer: Layer | null = null;
 function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orientation: Promise<unknown>, then?: () => void) {
   startPlatforms(); // the stop positions are needed straight away
+  const L = scanLayer;
+  const onClose = hooks.onClose;
+  hooks.onClose = () => { if (L) L.closed(); if (onClose) onClose(); };
+  if (L) L.open();
   const mine = generation;
   pending.add(camera);
   // then: as soon as the screen is up (open() builds it before it waits for the camera), not once the camera plays
   const go = () => platformsReady.then(() => {
-    if (mine !== generation) { stopCamera(camera); return; } // switched off meanwhile: don't leave the camera on
+    if (mine !== generation) { stopCamera(camera); if (L) L.closed(); return; } // closed meanwhile: don't leave the camera on
     pending.delete(camera); // Scan's now: it stops it when it closes
     const opened = scan!.open(hooks, camera, orientation);
     if (then) then();
@@ -70,6 +77,7 @@ function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orie
   else {
     load(import.meta.url, () => import('../../stopvision.ts')).then((m) => { scan = m.STOPVISION; }).then(go, (e) => {
       showToast(reloadNote(e, 'to use Scan') || 'Scan could not be loaded.');
+      if (L) L.closed();
       pending.delete(camera);
       stopCamera(camera); // don't leave the camera on
     });
@@ -742,6 +750,9 @@ function arLayer(mine: number) {
 const modeWord = (r: JourneyRideStep) => ({ train: 'train', tram: 'tram', bus: 'bus', boat: 'boat', cable: 'cable car' } as Record<LineMode, string>)[modeOf(r.s.line.category)];
 
 export function activate(ctx: ExtensionContext): void {
+  // (closed while it still loads: the opening is dropped)
+  scanLayer = ctx.layer('scan', { close: closeScan });
+  ctx.onDispose(() => { scanLayer = null; });
   ctx.contribute('journey.actions', arTripButton);
   ctx.onDispose(closeAr);
 }

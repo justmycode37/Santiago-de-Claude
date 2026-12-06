@@ -29,6 +29,7 @@ import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../vehicle-pick.ts';
+import { LAYERS } from '../layers.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 
 const ZOOM = 16; // close enough to see it as itself (from 15) with its line number (16)
@@ -67,6 +68,9 @@ const cam = {
 };
 function resetCam() { cam.first = true; cam.nextAt = 0; cam.vel = [0, 0]; cam.last = null; cam.still = ''; cam.gesture = false; startedAt = performance.now(); textAt = 0; }
 
+// Following a vehicle (outside a journey) and a line chosen in the search are layers of the Back stack (src/layers.ts)
+const trackLayer = LAYERS.kind('track', { close: () => stopFollowing() });
+const lineLayer = LAYERS.kind('line', { close: () => closeLine() });
 /** A vehicle is followed. */
 export const vehicleFollowing = () => !!cur;
 /** This ride's vehicle is followed. */
@@ -77,6 +81,7 @@ export const followsRide = (ride: JourneyRide) => !!cur && cur.ride === ride;
 /** Follow this trip's vehicle. */
 function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
   pauseFollowCam(); // (under way: the map stops following you)
+  if (!t.ride) trackLayer.open(); // (a ride of the journey: it is the step on the map that Back leaves)
   cur = { ride: t.ride || null, step: t.step ?? -1, tripId: t.tripId, serviceDate: t.serviceDate, line: t.line, headsign: t.headsign };
   own = null;
   shownText = '';
@@ -105,6 +110,7 @@ export function toggleRide(i: number) {
 }
 /** Follow no vehicle (a line chosen in the search stays on the map, to pick another). */
 export function stopFollowing() {
+  trackLayer.closed();
   if (!cur) return;
   cur = null;
   own = null;
@@ -128,6 +134,7 @@ function changed() {
  *  card to pick one (or the nearest). */
 export function showLine(g: LineGroup<KanteVehicle>, box: KanteBbox) {
   stopFollowing();
+  lineLayer.open();
   const j = KANTE_LIVE.journeyLike(g.line, g.headsigns[0]);
   lineSess = { group: g, label: lineName(j) };
   vehLine({ key: g.key, match: (l) => lineKey(l) === g.key, box });
@@ -143,6 +150,7 @@ export function showLine(g: LineGroup<KanteVehicle>, box: KanteBbox) {
 let lineTimer: ReturnType<typeof setInterval> | undefined;
 /** The line's vehicles off the map again (all of them come back as Settings has them). */
 export function closeLine() {
+  lineLayer.closed();
   if (!lineSess) return;
   lineSess = null;
   clearInterval(lineTimer);

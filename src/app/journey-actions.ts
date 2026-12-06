@@ -19,10 +19,12 @@ import { KANTE } from '../engine.ts';
 import { PRICING_HISTORY, type TicketFare } from '../pricing-history.ts';
 import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
+import { followOpened, stepLayer } from './journey-nav.ts';
 
 // The whole journey again
 
 export function overview() {
+  stepLayer.closed();
   pauseFollowCam();
   stopFollowing();
   sheet.focus = null;
@@ -38,6 +40,7 @@ export function focusDir(i: number, k: number) {
   pauseFollowCam();
   stopFollowing();
   sheet.focus = { step: i, dir: k };
+  stepLayer.open(); // Back: the whole journey again
   journey.step = i;
   journey.overview = false;
   tracking.userPickedAt = Date.now();
@@ -55,6 +58,7 @@ export function showQuay(i: number) {
   pauseFollowCam();
   stopFollowing();
   sheet.focus = null;
+  stepLayer.open();
   journey.step = i;
   journey.overview = false;
   tracking.userPickedAt = Date.now();
@@ -70,6 +74,7 @@ export function startFollowing() {
   stopFollowing(); // the map follows you, not a vehicle
   void askForCompass(true);
   setFollowing(true);
+  followOpened(); // Back: the journey as it was before Start; a reload comes back to following it (journey-nav.ts)
   if (!gpsOn() && window.isSecureContext && navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(onPosition, onPositionError, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
   }
@@ -131,17 +136,27 @@ export async function shareJourney() {
   sharing = true;
   try { await share(); } finally { sharing = false; }
 }
-async function share() {
+/** The journey on show as a link carries it (without its description): what Share sends, and what the address and
+ *  the history entry of an open journey keep (journey-nav.ts). null while there is none. */
+export function shownJourney(): SharedJourney | null {
   const { conn, dest, origin, query } = journey;
-  if (!dest || !origin || (!conn && !journey.shared)) return;
-  const title = `${journey.from} to ${dest.title}`;
+  if (!dest || !origin || !conn) return null;
   const start = searchState.tripStart;
-  const shared: SharedJourney = conn ? {
+  return {
     from: { title: journey.from, lngLat: origin.ll, subtitle: start?.subtitle, kanteId: start?.kanteId }, to: dest,
     mode: query.mode, at: query.mode === 'arr' ? conn.arr : conn.dep, rides: ridesOf(conn), core: KanteJourney.coreOf(conn) || undefined,
     // the settings it was planned with (opened from a link and found only at the sender's pace: theirs), for the
     // receiver to find it again
     options: (journey.sharedBySender && journey.shared?.options) || journey.options?.request.body.options || KanteJourney.options(),
+  };
+}
+async function share() {
+  const { conn, dest, origin } = journey;
+  if (!dest || !origin || (!conn && !journey.shared)) return;
+  const title = `${journey.from} to ${dest.title}`;
+  const shown = shownJourney();
+  const shared: SharedJourney = shown ? {
+    ...shown,
     description: [journeyHeadline(), ...journey.steps.filter((st) => st.type === 'ride')
       .map(st => `${fmtTime(st.t0)} ${stopName(st.s.from)} → ${fmtTime(st.t1)} ${stopName(st.s.to)} · ${lineLabel(st.s.line)}`)].join('\n'),
   } : journey.shared!;

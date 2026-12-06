@@ -258,6 +258,8 @@ export interface FareSuggestionsOptions {
   trigger?: HTMLElement | null;
   /** Called after the profile or a saved trip was changed. */
   onChange?: () => void;
+  /** Called once the window has closed (however: its button, Escape, a tap beside it, Back). */
+  onClosed?: () => void;
 }
 /** The fields of a form of the window, by name. */
 type FareFields<K extends string> = HTMLFormControlsCollection & Record<K, HTMLInputElement>;
@@ -317,7 +319,7 @@ function offerLink(offer: FareOffer) {
 }
 
 let currentWindow: { dialog: HTMLDialogElement; cleanup: () => void } | undefined;
-export function openSuggestions({ history, trigger = document.activeElement as HTMLElement | null, onChange }: FareSuggestionsOptions) {
+export function openSuggestions({ history, trigger = document.activeElement as HTMLElement | null, onChange, onClosed }: FareSuggestionsOptions) {
   if (currentWindow?.dialog.open) return currentWindow.dialog;
   currentWindow?.cleanup();
 
@@ -576,8 +578,8 @@ export function openSuggestions({ history, trigger = document.activeElement as H
   function cleanup() {
     if (currentWindow?.dialog !== dialog) return;
     currentWindow = undefined;
-    window.removeEventListener('hashchange', dismiss);
     dialog.remove();
+    if (onClosed) onClosed();
     if (trigger?.isConnected && trigger.getClientRects().length && !trigger.closest('[inert]')) {
       trigger.focus({ preventScroll: true });
     }
@@ -587,7 +589,6 @@ export function openSuggestions({ history, trigger = document.activeElement as H
     if (dialog.open) dialog.close();
     cleanup();
   }
-  window.addEventListener('hashchange', dismiss);
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
     dismiss();

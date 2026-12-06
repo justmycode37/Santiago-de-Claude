@@ -80,6 +80,7 @@ import { ready, has as hasSolid, loadScript, loadSolid } from './station-solid-d
 import { isRailLayout, loadRailLayout } from './station-layout.ts';
 import { stationJourneyRoute } from './station-journey-route.ts';
 import { KANTE } from './engine.ts';
+import { LAYERS } from './layers.ts';
 const RECENT_MS = 60e3;   // a remembered GPS fix older than this is not shown when the view opens
 
 // ------------------------------------------------------------------ loading
@@ -188,10 +189,11 @@ let seq = 0;                     // the latest open(): an older one that finishe
 let user: Station3DUser | null = null, userAt = 0;
 let listOpen = false;
 let lastChange: SolidChange = { route: null, step: -1, focusLevel: null };
-let historyState = false;
+/** The view is a layer of the Back stack (src/layers.ts): Back closes it, and closing it goes back past its entry. */
+const layer = LAYERS.kind('station3d', { close: () => close3d() });
 /** The sources of the model (OpenStreetMap, the cantons' cadastral survey, …): their terms ask for the credit. Shown
  *  at the foot of the card, where it wraps. */
-let sources = '';        // a history entry of ours: the phone's back button closes the view
+let sources = '';
 
 function shell(): Ui {
   const close = btn('stv-close', 'Close the 3D view', () => close3d(), icon('close', 20)) as HTMLButtonElement;
@@ -343,7 +345,6 @@ function trapTab(e: KeyboardEvent) {
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
-function onPop() { if (historyState) { historyState = false; close3d(true); } }
 
 function showState(kind: 'loading' | 'error', message?: string, retry?: () => void) {
   if (!ui) return;
@@ -376,8 +377,7 @@ function open(opts: Station3DOpenOptions) {
   ui.sheet.style.maxHeight = '';
   if (!ui.root.isConnected) {
     document.body.appendChild(ui.root);
-    if (!historyState) { try { history.pushState({ stationView: true }, ''); historyState = true; } catch (e) {} }
-    window.addEventListener('popstate', onPop);
+    layer.open();
     document.addEventListener('keydown', onKey);   // on the page: a button that re-renders takes the focus with it
   }
   document.documentElement.classList.add('stv-open');
@@ -449,8 +449,9 @@ function open(opts: Station3DOpenOptions) {
     fail(three ? 'three' : 'model', three ? 'Check your connection, then try again.' : 'This station\'s 3D model could not be loaded. Check your connection, then try again.');
   });
 }
-function close3d(fromHistory = false) {
+function close3d() {
   if (!cur && !view) return;
+  layer.closed();
   seq++;
   if (view) { view.dispose(); view = null; }
   trainStates = [];
@@ -459,9 +460,7 @@ function close3d(fromHistory = false) {
   cur = null;
   if (ui) ui.root.remove();
   document.documentElement.classList.remove('stv-open');
-  window.removeEventListener('popstate', onPop);
   document.removeEventListener('keydown', onKey);
-  if (historyState && !fromHistory) { historyState = false; try { history.back(); } catch (e) {} }
   emit('close');
   if (back && back.isConnected) { try { back.focus({ preventScroll: true }); } catch (e) {} }
 }

@@ -21,6 +21,7 @@ import { journey, searchState } from './state.ts';
 import { PlaceSearch, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
+import { LAYERS } from '../layers.ts';
 
 export interface SearchCategory {
   key: string;
@@ -161,10 +162,16 @@ export function enterCategory(c: SearchCategory) {
   setField('to', c.label);
   closeSearch();
   PlaceSearch.endSession(); // a list, not a pick
-  if (c.enter) { c.enter(); return; }
+  if (c.enter) {
+    categoryLayer.open(); // Back: the category leaves the map (src/layers.ts; a list of places is the sheet's layer)
+    c.enter();
+    return;
+  }
   loadCategory(c, false);
 }
+const categoryLayer = LAYERS.kind('category', { close: () => clearPlacePins() });
 export function exitCategory() {
+  categoryLayer.closed();
   if (!searchState.category) return;
   const label = searchState.category.label;
   searchState.category = null;

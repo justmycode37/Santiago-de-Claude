@@ -9,6 +9,7 @@ import { manifest as places } from './places/manifest.ts';
 import { manifest as fares } from './fares/manifest.ts';
 import { KANTE } from '../engine.ts';
 import { showToast } from '../toast.ts';
+import { LAYERS } from '../layers.ts';
 import type { ExtensionManifest } from './api.ts';
 
 // The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
@@ -72,38 +73,41 @@ export const EXTENSIONS = createHost({
   },
   downloadAssets,
   attachAssets,
+  layers: LAYERS,
 });
 
 /** Opens Settings › Add-ons (the menu's button, an add-on's link while it is not on). */
-const openAddons = (): void => { location.hash = 'settings/addons'; };
+const openAddons = (): void => { LAYERS.openAddress('#settings/addons'); };
 
-// A page address an add-on answers (#event/…) while that add-on is not on: say so, and offer it. The address is kept:
-// once that add-on is on (Get, or switched on), the page goes on to it.
-let offered = '';
+// A page address an add-on answers (#event/…) while that add-on is not on (no layer took it: src/layers.ts): say so,
+// and offer it. Once that add-on is on (Get, or switched on), the page goes on to the address.
 let resume: { id: string; hash: string } | null = null;
-function offerLinkOwner() {
-  const m = EXTENSIONS.linkOwner(location.hash);
-  if (!m) { offered = ''; return; }
+function offerLinkOwner(hash: string) {
+  const m = EXTENSIONS.linkOwner(hash);
+  if (!m) return;
   const s = EXTENSIONS.get(m.id)!;
-  if (s.status === 'on' || s.status === 'starting' || s.status === 'downloading' || offered === location.hash) return;
-  offered = location.hash;
-  resume = { id: m.id, hash: location.hash };
+  if (s.status === 'on' || s.status === 'starting' || s.status === 'downloading') return;
+  resume = { id: m.id, hash };
   showToast(`This link opens with the “${m.name}” add-on.`, 6000);
-  history.replaceState(null, '', location.pathname + location.search);
   openAddons();
 }
 function resumeLink() {
   if (!resume || !EXTENSIONS.isOn(resume.id)) return;
   const { hash } = resume;
   resume = null;
-  offered = '';
-  location.hash = hash.slice(1);
+  // (the add-on's layer goes where Settings was: Back from it goes to the map)
+  LAYERS.of('settings').close();
+  LAYERS.openAddress(hash);
 }
 
 /** Starts the add-ons (main.ts, after the page's own parts). */
 export function startExtensions(): void {
-  EXTENSIONS.start().then(offerLinkOwner);
-  window.addEventListener('hashchange', offerLinkOwner);
+  LAYERS.onUnclaimed(offerLinkOwner);
+  // the add-ons that are on have started (or wait for the engine): a layer of the address the page was opened with,
+  // or of its entry before a reload, that is still not theirs is given up
+  const settle = () => { const left = LAYERS.settle(); if (left) offerLinkOwner(left); };
+  EXTENSIONS.start().then(settle);
+  setTimeout(settle, 20000);
   EXTENSIONS.onChange(resumeLink);
   // an add-on got, switched or removed in another tab: this one follows
   window.addEventListener('storage', (e) => { if (e.key === STORE_KEY || e.key === null) EXTENSIONS.sync(); });

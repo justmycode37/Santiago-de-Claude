@@ -26,6 +26,7 @@ import { rememberPlace } from './search-history-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlacePrediction, type PlaceRef } from '../places.ts';
+import { LAYERS } from '../layers.ts';
 
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
 export interface PlaceList {
@@ -113,6 +114,7 @@ function openPanel(fieldText?: string) {
   } else if (fieldText != null) setField('to', fieldText);
   if (!isOpen) {
     isOpen = true;
+    placesLayer.open();
     document.body.classList.add('places-open');
     sheetEl.classList.add('open');
     setDetent('mid', false);
@@ -121,6 +123,7 @@ function openPanel(fieldText?: string) {
 function hidePanel() {
   if (!isOpen) return;
   isOpen = false;
+  placesLayer.closed();
   req++;
   document.body.classList.remove('places-open');
   sheetEl.classList.remove('open');
@@ -132,7 +135,20 @@ function hidePanel() {
 }
 // Closing it (the button, a pick, a new search): the places leave the map with it (clearPlacePins calls back here)
 placeView.close = hidePanel;
-closeBtn.addEventListener('click', () => { clearPlacePins(); if (!journey.dest) setField('to', ''); });
+// The sheet is a layer of the Back stack (src/layers.ts), and a card opened from its list one above it: Back goes
+// from the card to the list, and from the list to the map, as its two buttons do
+const placesLayer = LAYERS.kind('places', { close: () => { clearPlacePins(); if (!journey.dest) setField('to', ''); } });
+const placeLayer = LAYERS.kind('place', {
+  within: ['places'],
+  close: () => renderList(true),
+  // (Forward: the card again, while its list is the one on show)
+  reopen: (p) => {
+    const r = listState && typeof p.d === 'number' ? listState.list.places[p.d] : null;
+    if (r) showPlace(r, true);
+    return !!r;
+  },
+});
+closeBtn.addEventListener('click', () => placesLayer.close());
 backBtn.addEventListener('click', () => { if (listState) renderList(true); });
 handle.addEventListener('click', () => setDetent(detent === 'full' ? 'mid' : detent === 'mid' ? 'full' : 'mid'));
 addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
@@ -263,6 +279,7 @@ export function updateResults(list: object | null, places: SearchResult[]) {
 function renderList(restore: boolean) {
   if (!listState) return;
   req++;
+  placeLayer.closed();
   current = null;
   setSelected(null);
   sheetEl.classList.remove('card');
@@ -357,7 +374,8 @@ function reveal(ll: LngLat) {
 /** A place's card in the sheet. fromList: opened from the list (Back returns to it). */
 export async function showPlace(r: SearchResult, fromList = false) {
   openPanel(fromList ? undefined : r.title);
-  if (!fromList) { listState = null; pinEls = drawPlacePins([r], r.title, 'to', () => {}); }
+  if (!fromList) { listState = null; placeLayer.closed(); pinEls = drawPlacePins([r], r.title, 'to', () => {}); }
+  else if (listState) placeLayer.open({ d: listState.list.places.indexOf(r) });
   current = r;
   rememberPlace(r); // in Recent and Frequent (search-history-ui.ts)
   const id = ++req;
@@ -387,6 +405,7 @@ export async function showPlace(r: SearchResult, fromList = false) {
 export async function showPrediction(p: PlacePrediction) {
   openPanel(p.title);
   listState = null;
+  placeLayer.closed();
   const id = ++req;
   sheetEl.classList.add('card');
   backBtn.hidden = true;

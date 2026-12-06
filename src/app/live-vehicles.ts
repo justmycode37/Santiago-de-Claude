@@ -24,6 +24,7 @@ import { SETTINGS } from '../settings.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { currentTheme, onThemeChange } from '../theme.ts';
 import { carBody, drawBodies, project3D, roofLine, view3D, wayHeight, type Body, type CarLook, type Nose } from './vehicle-3d.ts';
+import { popupLayer } from '../layers.ts';
 
 // ---------------------------------------------------------------- live vehicles on the map
 
@@ -852,6 +853,7 @@ function propsOf(v: LiveVehicle): LiveVehicleProps {
   return p;
 }
 const vehPopup = new maplibregl.Popup({ closeButton: false, className: 'pf-pop vh-pop', maxWidth: 'none', offset: 12 });
+popupLayer(vehPopup, 'vehicle-popup'); // Back closes it (src/layers.ts)
 
 export const badge = (j: LineLike) => lineVars(mk('span', 'j-badge', lineLabel(j)), j);
 // Platform (rail, cable cars) · Bay (bus and tram edges, "Kante") · Pier (boats)

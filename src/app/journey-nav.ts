@@ -1,0 +1,218 @@
+// ---------- A journey's layers ----------
+// A planned trip is four layers of the Back stack (src/layers.ts, docs/back.md), one on top of the other:
+//   plan    the trip being planned: the journeys to choose from, or the one journey there is
+//   trip    one journey opened from that list
+//   step    one step of it shown close up on the map (Back: the whole journey again)
+//   follow  under way, after Start (Back: the journey as it was before Start)
+// so Back steps down them one at a time. A reload opens them again from the history entry: the same trip planned
+// again, and the same journey found among its journeys by its rides (as a shared link's is: pill.ts). While one
+// journey is on show the address is its link ('#r=…', src/shared-journey.ts), and a shared link ('#s=', '#r=',
+// '#journey=') opens as the plan layer.
+import { LAYERS } from '../layers.ts';
+import { readSharedJourney, sameRides, sharedFromRecord, sharedJourneyUrl, shareId, type SharedJourney } from '../shared-journey.ts';
+import { KANTE } from '../engine.ts';
+import { ridesOf } from '../engine-journey.ts';
+import { showToast } from '../toast.ts';
+import { map } from './map.ts';
+import { destMarker, startMarker } from './search.ts';
+import { userLngLat, whenLocated } from './location.ts';
+import { chooseTrip, setField, setFollowing, setPlanOpen, showDestinationJourney } from './trip-ends.ts';
+import { endJourney } from './routing.ts';
+import { overview, shownJourney, startFollowing } from './journey-actions.ts';
+import { chosenOnboard, showOptions, showPicked } from './sheet-content.ts';
+import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
+import type { JourneyQuery } from './time-picker.ts';
+
+/** What a plan's history entry keeps: enough to plan the same trip again. */
+interface PlanData {
+  to?: JourneyDest;
+  /** The start picked (null: where you are, or the map centre) */
+  from?: JourneyDest | null;
+  /** Where it was planned from (your position then, the map centre) */
+  origin?: JourneyOrigin | null;
+  query?: JourneyQuery;
+  /** Opened from a shared link: that journey, and the link ('#r=…', '#s=…') */
+  shared?: SharedJourney;
+  link?: string;
+}
+/** An open or followed journey as its entry keeps it: a link's fields, without the description. */
+type JourneyData = SharedJourney;
+
+const linkOf = (s: SharedJourney) => new URL(sharedJourneyUrl(location.href, s)).hash.slice(1);
+const allOf = () => {
+  const o = journey.options;
+  const ob = chosenOnboard();
+  return o ? [...o.list, ...(o.walk ? [o.walk] : []), ...(ob ? [ob] : [])] : [];
+};
+const find = (d: JourneyData) => allOf().find((c) => sameRides(ridesOf(c), d.rides)) || null;
+// (what an entry keeps of a journey: the options only when they are not the rider's own, to find it again)
+const dataOf = (s: SharedJourney): JourneyData => ({ ...s, description: undefined, options: journey.sharedBySender ? s.options : undefined });
+
+/** The shared link the trip on show was opened from ('' none). */
+let link = '';
+/** What a reload asked for, done once the trip has been planned again: open this journey, follow it. */
+let wanted: { d: JourneyData; follow: boolean } | null = null;
+
+export const planLayer = LAYERS.kind('plan', { close: () => endJourney(), reopen: (p) => reopenPlan((p.d || {}) as PlanData) });
+export const tripLayer = LAYERS.kind('trip', { within: ['plan'], close: () => showOptions(), reopen: (p) => reopenJourney(p.d as JourneyData, false) });
+export const stepLayer = LAYERS.kind('step', { within: ['plan', 'trip'], close: () => overview() });
+export const followLayer = LAYERS.kind('follow', { within: ['plan'], close: () => setFollowing(false), reopen: (p) => reopenJourney(p.d as JourneyData, true) });
+
+// The plan's entry: the trip; its address the link it came from, or the journey on show when there is no list
+function planPart() {
+  const d: PlanData = { to: journey.dest!, from: searchState.tripStart, origin: journey.origin, query: { ...journey.query } };
+  if (journey.shared) Object.assign(d, { shared: journey.shared, link });
+  const shown = !journey.list && shownJourney();
+  return { d, h: journey.shared && link ? link : shown ? linkOf(shown) : undefined };
+}
+function journeyPart() {
+  const s = shownJourney();
+  return s ? { d: dataOf(s), h: linkOf(s) } : null;
+}
+
+/** A trip is being planned (startJourney()): its entry, or its entry rewritten (another time, another start). */
+export function planOpened() {
+  if (!journey.dest) return;
+  if (!journey.shared) link = '';
+  planLayer.open(planPart());
+  // a new plan: the journey and step of the one before are gone (under way, the journey being followed stays; a
+  // reload's are opened once it is planned)
+  if (!wanted && !document.body.classList.contains('following')) { tripLayer.closed(); stepLayer.closed(); }
+}
+/** The trip has ended (endJourney()). */
+export function planClosed() {
+  wanted = null;
+  link = '';
+  planLayer.closed();
+}
+/** A journey of the list opened (a row tapped). */
+export function tripOpened() {
+  const p = journeyPart();
+  if (p) tripLayer.open(p);
+  if (planLayer.isOpen()) planLayer.open(planPart());
+}
+/** The list again (its button, or Back). */
+export function tripClosed() {
+  tripLayer.closed();
+  if (planLayer.isOpen()) planLayer.open(planPart());
+}
+/** Following the journey on show (Start). */
+export function followOpened() {
+  const p = journeyPart();
+  if (!p) return;
+  stepLayer.closed(); // the map follows you, not a step you picked
+  followLayer.open(p);
+}
+/** Another journey is on show (renderJourney()): the step picked before is gone, and the entries name this one. */
+export function journeyShown() {
+  stepLayer.closed();
+  if (!planLayer.isOpen() || !journey.dest) return;
+  planLayer.open(planPart());
+  const p = journeyPart();
+  if (p && tripLayer.isOpen()) tripLayer.open(p);
+  if (p && followLayer.isOpen()) followLayer.open(p);
+}
+
+// ---------------------------------------------------------------- a reload, Forward, a link
+
+function reopenPlan(d: PlanData) {
+  if (d.to) {
+    // (after the journey and following above it have said what they want: they are reopened just after this)
+    queueMicrotask(() => replan(d));
+    return true;
+  }
+  if (d.link) return openLink(d.link);
+  return false;
+}
+function replan(d: PlanData) {
+  const to = d.to!;
+  link = d.shared ? d.link || '' : '';
+  searchState.tripStart = d.from || null;
+  setField('from', d.from ? d.from.title : '');
+  if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);
+  else startMarker.remove();
+  const go = () => {
+    if (!planLayer.isOpen() || journey.dest) return; // (closed, or another trip, meanwhile)
+    const want = wanted;
+    // from where you are: where you are now (without a fix, from where you were); the map centre it was planned
+    // from stays that place (the map has moved since)
+    const origin = d.from || !d.origin || (d.origin.label === 'Your location' && userLngLat) ? undefined : d.origin;
+    showDestinationJourney(to, true, want ? want.d : d.shared, { query: d.query || { mode: 'dep', date: '', time: '' }, origin, restore: !!want });
+  };
+  // (planned from the map centre, or a place: from there again at once)
+  if (d.from || userLngLat || (d.origin && d.origin.label !== 'Your location')) { go(); return; }
+  // from where you are: the first fix of this visit first (else, after a while, from where it was planned before)
+  setField('to', to.title);
+  destMarker.setLngLat(to.lngLat).addTo(map);
+  setPlanOpen(true);
+  map.jumpTo({ center: to.lngLat, zoom: Math.max(map.getZoom(), 13) });
+  whenLocated(5000).then(go);
+}
+// A journey of the trip again (the open one, or the one followed): now if the trip's journeys are there, else once
+// it has been planned again
+function reopenJourney(d: JourneyData | undefined, follow: boolean) {
+  if (!d || typeof d.rides !== 'string') return false;
+  if (journey.options && !wanted) {
+    const conn = find(d);
+    if (!conn) return false;
+    if (conn !== journey.conn || journey.list) showPicked(conn);
+    if (follow) startFollowing();
+    return true;
+  }
+  wanted = { d: wanted && !follow ? wanted.d : d, follow: follow || !!(wanted && wanted.follow) };
+  return true;
+}
+/** The trip a reload asked for has been planned (startJourney()): `found` whether its journey was among it. */
+export function restored(found: boolean) {
+  const want = wanted;
+  wanted = null;
+  if (!want) return;
+  if (found) {
+    if (want.follow) startFollowing();
+    return;
+  }
+  tripLayer.closed();
+  followLayer.closed();
+  showToast('That journey isn’t offered any more. These are the journeys for the same trip.', 6000);
+}
+
+// A shared journey's link: '#s=<id>' (the engine keeps it: asked for, and opened when it comes, unless the trip has
+// been closed or another opened meanwhile), or the journey in the link itself ('#r=', '#journey=')
+function openLink(hash: string): boolean {
+  const id = shareId(hash);
+  if (id) {
+    const req = journey.req;
+    const stale = () => !planLayer.isOpen() || journey.req !== req || !!journey.dest;
+    KANTE.shareGet(id).then((raw) => {
+      if (stale()) return;
+      const shared = sharedFromRecord(raw);
+      if (shared) open(shared);
+      else { planLayer.closed(); showToast('This shared journey could not be read.'); }
+    }, (e) => {
+      if (stale()) return;
+      planLayer.closed();
+      const why = KANTE.failure(e);
+      showToast(why === 'refused' ? 'This shared journey is not kept any more.'
+        : why === 'off' ? 'The journey planner is switched off, so the shared journey cannot be opened.'
+        : 'The shared journey could not be loaded. Check your internet connection and open the link again.', 6000);
+    });
+    link = hash.slice(1);
+    return true;
+  }
+  const shared = readSharedJourney(hash);
+  if (!shared) return false;
+  link = hash.slice(1);
+  queueMicrotask(() => { if (planLayer.isOpen() && !journey.dest) open(shared); });
+  return true;
+  function open(s: SharedJourney) {
+    link = hash.slice(1);
+    chooseTrip(s.from, s.to, s);
+  }
+}
+/** Whether the address names a shared journey (main.ts: then nothing else is opened at start). */
+export const linkInAddress = () => /^#(s|r|journey)=/.test(location.hash);
+
+/** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
+export function start() {
+  LAYERS.readAddress(0, (url) => (/^#(s|r|journey)=/.test(url.hash) ? [{ k: 'plan', part: { d: { link: url.hash } satisfies PlanData, h: url.hash.slice(1) } }] : []));
+}

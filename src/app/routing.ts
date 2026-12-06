@@ -26,6 +26,7 @@ import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
+import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 
 // ---------------------------------------------------------------- walks
@@ -377,6 +378,7 @@ export function refineJourney(id: number) {
 // keepPlan: only the destination goes (its field was cleared); the card and the start stay for another one
 export function endJourney(keepPlan?: boolean) {
   const had = !!journey.dest;
+  planClosed(); // its layers and their history entries go (journey-nav.ts)
   journey.req++;
   document.body.classList.remove('journey-mode');
   setFollowing(false);

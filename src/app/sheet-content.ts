@@ -25,6 +25,7 @@ import { endJourney, lengthKm, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
+import { tripClosed, tripOpened } from './journey-nav.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -432,17 +433,24 @@ function showOption(conn: Journey) {
   refineJourney(id);
   livePoll(); // live times for its rides at once
 }
-// A row tapped: that journey, as before (the header gets a way back to the list)
+// A row tapped: that journey, as before (the header gets a way back to the list, and so does Back)
 function openOption(conn: Journey) {
+  showPicked(conn);
+  tripOpened();
+}
+/** That journey of the list opened (a row tapped, or Forward or a reload to it: journey-nav.ts). */
+export function showPicked(conn: Journey) {
   journey.list = false;
   if (conn === journey.conn) renderSheet();
   else showOption(conn);
   setDetent('low', true); // the map with that journey, its times, and Start
 }
-function showOptions() {
-  if (optionCount() < 2) return;
+/** The journeys to choose from again (the header's way back, and Back). */
+export function showOptions() {
+  if (optionCount() < 2) { tripClosed(); return; }
   stopFollowing(); // the journeys to choose from on the map
   journey.list = true;
+  tripClosed();
   sheet.focus = null;
   if (!journey.overview) { journey.overview = true; refreshRouteHighlight(); }
   renderSheet();

@@ -42,10 +42,9 @@ import * as vehicleFollow from './app/vehicle-follow.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
-import { readSharedJourney, sharedFromRecord, shareId } from './shared-journey.ts';
-import { KANTE } from './engine.ts';
-import { showToast } from './toast.ts';
-import { journey, searchState } from './app/state.ts';
+import * as journeyNav from './app/journey-nav.ts';
+import { linkInAddress } from './app/journey-nav.ts';
+import { LAYERS } from './layers.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
 //    is a file of its own, loaded once the page's parts have started (startExtensions() below), while it is installed
 //    and on. Nothing of the page imports an add-on's code: it reaches the page only through the extension points.
@@ -82,42 +81,19 @@ cacheMap();
 followCam.start();
 terrain.start();
 vehicleFollow.start();
+journeyNav.start();
 searchPins.startLineSearch();
 addonsPage.start();
 startExtensions();
 
-// A shared journey's link: '#s=<id>' (the engine keeps it: asked for, and opened when it comes, unless another link
-// or another trip has been opened meanwhile), or the journey in the link itself ('#r=', '#journey=')
-let sharedAsked = 0;
-function openSharedJourney() {
-  const hash = window.location.hash, id = shareId(hash), ask = ++sharedAsked;
-  if (id) {
-    const req = journey.req, start = searchState.tripStart, dest = journey.dest;
-    const stale = () => ask !== sharedAsked || window.location.hash !== hash
-      || journey.req !== req || searchState.tripStart !== start || journey.dest !== dest;
-    KANTE.shareGet(id).then((raw) => {
-      if (stale()) return;
-      const shared = sharedFromRecord(raw);
-      if (shared) tripEnds.chooseTrip(shared.from, shared.to, shared);
-      else showToast('This shared journey could not be read.');
-    }, (e) => {
-      if (stale()) return;
-      const why = KANTE.failure(e);
-      showToast(why === 'refused' ? 'This shared journey is not kept any more.'
-        : why === 'off' ? 'The journey planner is switched off, so the shared journey cannot be opened.'
-        : 'The shared journey could not be loaded. Check your internet connection and open the link again.', 6000);
-    });
-    return true;
-  }
-  const shared = readSharedJourney(hash);
-  if (shared) tripEnds.chooseTrip(shared.from, shared.to, shared);
-  return !!shared;
-}
-window.addEventListener('hashchange', openSharedJourney);
-if (!openSharedJourney() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
+// A demonstration walk inside Zürich HB (?walk=zurich-hb), unless the address opens a shared journey
+if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
   tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
   showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
 }
+// Back from here on (src/layers.ts): what the address asks for (a shared journey, #settings…), or after a reload
+// what this tab's history entry had open
+LAYERS.start();
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
 // (.search-wrap's max-height)

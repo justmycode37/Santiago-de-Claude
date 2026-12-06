@@ -6,6 +6,7 @@ import { setMenu } from '../../app/menu.ts';
 import { inSwitzerland, onPosition } from '../../app/location.ts';
 import { blurSearch, showDestinationJourney } from '../../app/trip-ends.ts';
 import type { ExtensionContext } from '../api.ts';
+import type { Layer } from '../../layers.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from '../../app/map.ts';
 import { overlayGroups, OVERLAY_MIN_ZOOM } from '../../app/overlays.ts';
@@ -200,7 +201,9 @@ let evPage: HTMLElement, evHero: HTMLElement, evContent: HTMLElement, related: H
 let eventJourneyButton: HTMLButtonElement, eventJourneyStatus: HTMLElement;
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => evPage.querySelector<T>('#' + id)!;
 let pageEvent: EventFeature | null = null;
-let pushedHash = false;
+/** The page is a layer of the Back stack (src/layers.ts) at #event/<id>: Back closes it, and the address opens it. */
+let layer: Layer | null = null;
+const partOf = (id: string) => ({ d: id, h: 'event/' + encodeURIComponent(id) });
 /** The events of the pin whose card was opened last (the page lists them). */
 let eventsAtPin: EventFeature[] = [];
 export const setEventsAtPin = (features: EventFeature[]): void => { eventsAtPin = features; };
@@ -208,8 +211,7 @@ export const setEventsAtPin = (features: EventFeature[]): void => { eventsAtPin 
 const findEvent = (id: string) => EVENTS.features.find((f) => f.properties.id === id);
 
 export function openEvent(id: string) {
-  pushedHash = true;
-  location.hash = 'event/' + encodeURIComponent(id);
+  if (layer && showEvent(id)) layer.open(partOf(id));
 }
 
 function renderEventPage(f: EventFeature) {
@@ -253,29 +255,25 @@ function renderEventPage(f: EventFeature) {
 
 let eventLocationRequest = 0;
 
-function routeFromHash() {
+// The page of event `id`; false when there is no such event (any more)
+function showEvent(id: string): boolean {
   eventLocationRequest++;
   eventJourneyButton.disabled = false;
   eventJourneyStatus.textContent = '';
-  const m = location.hash.match(/^#event\/(.+)$/);
-  const f = m && findEvent(decodeURIComponent(m[1]));
-  if (f) {
-    renderEventPage(f);
-    blurSearch();
-    setMenu(false);
-    evPage.classList.add('open');
-    evPage.setAttribute('aria-hidden', 'false');
-    byId('evBack').focus();
-  } else {
-    evPage.classList.remove('open');
-    evPage.setAttribute('aria-hidden', 'true');
-  }
+  const f = findEvent(id);
+  if (!f) return false;
+  renderEventPage(f);
+  blurSearch();
+  setMenu(false);
+  evPage.classList.add('open');
+  evPage.setAttribute('aria-hidden', 'false');
+  byId('evBack').focus();
+  return true;
 }
-
-function closeEvent() {
-  if (pushedHash) { pushedHash = false; history.back(); }
-  else history.replaceState(null, '', location.pathname + location.search);
-  routeFromHash();
+function hideEvent() {
+  eventLocationRequest++;
+  evPage.classList.remove('open');
+  evPage.setAttribute('aria-hidden', 'true');
 }
 
 /** Makes the page and starts answering #event/… (until the add-on is switched off: then the page goes). */
@@ -284,18 +282,22 @@ export function mountEventPage(ctx: ExtensionContext): void {
   box.innerHTML = PAGE;
   evPage = box.firstElementChild as HTMLElement;
   document.getElementById('searchWrap')!.before(evPage);
-  ctx.onDispose(() => { evPage.remove(); pageEvent = null; });
+  ctx.onDispose(() => { evPage.remove(); pageEvent = null; layer = null; });
   evHero = byId('evHero');
   evContent = byId('evContent');
   related = byId<HTMLSelectElement>('evRelated');
   eventJourneyButton = byId<HTMLButtonElement>('evShowJourney');
   eventJourneyStatus = byId('evJourneyStatus');
-  related.addEventListener('change', () => {
-    history.replaceState(null, '', '#event/' + encodeURIComponent(related.value));
-    routeFromHash();
+  const L = layer = ctx.layer('event', { close: hideEvent, reopen: (p) => typeof p.d === 'string' && showEvent(p.d) });
+  ctx.readAddress(30, (url) => {
+    const m = url.hash.match(/^#event\/(.+)$/);
+    let id = '';
+    try { id = m ? decodeURIComponent(m[1]) : ''; } catch { /* a link cut short */ }
+    return id ? [{ k: 'event', part: partOf(id) }] : [];
   });
-  ctx.listen(window, 'hashchange', () => { if (!location.hash) pushedHash = false; routeFromHash(); });
-  byId('evBack').addEventListener('click', closeEvent);
+  // another event at the same pin: the same page (and entry), about that one
+  related.addEventListener('change', () => { if (showEvent(related.value)) L.open(partOf(related.value)); });
+  byId('evBack').addEventListener('click', () => L.close());
   eventJourneyButton.addEventListener('click', () => {
     const event = pageEvent;
     if (!event) return;
@@ -317,9 +319,9 @@ export function mountEventPage(ctx: ExtensionContext): void {
       const destination = event.properties.areaOnly
         ? event.properties.title + ' (' + event.properties.city + ' area)'
         : event.properties.title;
-      pushedHash = false;
-      history.replaceState(null, '', location.pathname + location.search);
-      routeFromHash();
+      // (the journey takes the page's place: Back from it goes to the map)
+      hideEvent();
+      L.closed();
       showDestinationJourney({ title: destination, lngLat: event.geometry.coordinates });
     }, error => {
       if (request !== eventLocationRequest) return;
@@ -329,7 +331,6 @@ export function mountEventPage(ctx: ExtensionContext): void {
         : 'Your location could not be found. Tap Show journey to try again.';
     }, { enableHighAccuracy: true, maximumAge: 30000, timeout: 15000 });
   });
-  routeFromHash(); // a shared #event/… link opens straight on the page
 }
 
 // ---------- The events' cards on the map (the events add-on's MapOverlay, app/overlays.ts) ----------
