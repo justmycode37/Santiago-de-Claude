@@ -1,0 +1,146 @@
+// What the journey list and the journey sheet say about a journey besides its times: the engine's alerts, cancelled
+// rides, tight changes, what is on a walk (steps, escalators, lifts), boarding without steps, the official change
+// time, frequency-based rides, a vehicle that goes on as another line, stops on request. Each fact is said once,
+// where it matters, and nothing is said when there is nothing to say (docs/journeys.md, "What a journey says").
+//
+// No page here, only the engine's data in and plain English out (the translator, src/translate.ts, turns what is on
+// the screen into the app's language), so tools/test_journey_notes.mts checks it offline.
+import type { Journey, JourneyRide } from '../engine-journey.ts';
+
+// "< 1 min", "23 min", "1 h 05 min"; never "0 min" for a time that is not zero
+export function kDur(s: number) {
+  if (s > 0 && s < 60) return '< 1 min';
+  const m = Math.max(0, Math.round(s / 60));
+  if (m < 60) return `${m} min`;
+  const hh = Math.floor(m / 60), r = m % 60;
+  return r ? `${hh} h ${String(r).padStart(2, '0')} min` : `${hh} h`;
+}
+// where seconds decide: "45 s", "1 min 15 s", then whole minutes rounded down
+export function kDurExact(s: number) {
+  s = Math.max(0, Math.round(s));
+  if (s < 60) return `${s} s`;
+  if (s < 90) return s % 60 ? `1 min ${s % 60} s` : '1 min';
+  return kDur(Math.floor(s / 60) * 60);
+}
+const liveS = (c: KanteStopCall, which: 'arr' | 'dep') => {
+  const t = c[which];
+  return t == null ? null : t + ((which === 'arr' ? c.arrDelayS : c.depDelayS) || 0);
+};
+
+// ---- Alerts ----
+const RANK = { info: 0, warning: 1, severe: 2 } as const;
+// What the timeline already says at its step, by the live times: a tight or missed change (its time to spare), a
+// changed platform (where to stand), a delay (the times), a walk beyond the maximum walk (the walk)
+const SAID_IN_PLACE = new Set<KanteJourneyAlert['kind']>(['tight-change', 'missed-connection', 'platform-change', 'delay', 'long-walk']);
+/** The engine's alerts about a walk of the journey that the sheet says at that walk (`legs`: the walk's legs). */
+export function walkAlerts(j: KanteJourney, legs: readonly KanteLeg[] | null | undefined) {
+  return (j.alerts || []).filter((a) => !SAID_IN_PLACE.has(a.kind) && a.leg != null && !!legs && legs.includes(j.legs[a.leg]) && j.legs[a.leg].type === 'walk');
+}
+/** The engine's alerts the sheet shows at the top of the journey: a warning or worse that no step says by itself
+ *  (a cancelled ride, which its ride also says; whatever the engine has to say that is not about one walk). */
+export function topAlerts(j: KanteJourney) {
+  return (j.alerts || []).filter((a) => a.severity !== 'info' && !SAID_IN_PLACE.has(a.kind) && !(a.leg != null && j.legs[a.leg] && j.legs[a.leg].type === 'walk'))
+    .sort((a, b) => RANK[b.severity] - RANK[a.severity]);
+}
+/** A ride of the journey is cancelled (as planned). */
+export const isCancelled = (j: KanteJourney) => j.legs.some((l) => l.type === 'ride' && !!l.cancelled);
+
+// ---- A row of the journey list ----
+/** A change between two rides: the seconds to spare after the walk, and how it looks (as the sheet's spareOf()). */
+export interface ChangeSpare { s: number; level: 'ok' | 'tight' | 'missed'; short: boolean }
+/** Every change of the journey: the time between getting off and the next departure (live), less the walk. extraMin:
+ *  the extra change time of Settings (a change with less to spare than that is short). */
+export function changeSpares(conn: Pick<Journey, 'parts'>, extraMin = 0): ChangeSpare[] {
+  const out: ChangeSpare[] = [];
+  let prev: JourneyRide | null = null, walkS = 0;
+  conn.parts.forEach((p) => {
+    if (p.type === 'walk') { if (prev) walkS += p.durationS || 0; return; }
+    if (prev) {
+      const a = liveS(prev.to, 'arr'), d = liveS(p.from, 'dep');
+      if (a != null && d != null) {
+        const s = d - a - walkS;
+        out.push({ s, level: s < 0 ? 'missed' : s < 120 ? 'tight' : 'ok', short: extraMin > 0 && s < extraMin * 60 });
+      }
+    }
+    prev = p;
+    walkS = 0;
+  });
+  return out;
+}
+/** What a row of the list says about a journey besides its times: `cancelled` (a ride of it is), `flag` (its
+ *  tightest change: tight or missed; null when every change is easy) and `alert` (the most serious of the engine's
+ *  alerts the row does not show otherwise: not the cancelled ride, the tight change or the long walk, and not one
+ *  about a walk, which the sheet says at the walk: one about the destination's door would be on every row). */
+export function rowNotes(conn: Journey, extraMin = 0) {
+  const spares = changeSpares(conn, extraMin);
+  const worst = spares.reduce<ChangeSpare | null>((a, b) => (!a || b.s < a.s ? b : a), null);
+  const flag = !worst ? null : worst.level === 'missed' ? 'missed' : worst.level === 'tight' || worst.short ? 'tight' : null;
+  const shown = new Set<KanteJourneyAlert['kind']>(['cancelled', 'tight-change', 'missed-connection', 'long-walk']);
+  const alert = (conn.alerts || []).filter((a) => a.severity !== 'info' && !shown.has(a.kind) && !(a.leg != null && conn.legs[a.leg] && conn.legs[a.leg].type === 'walk'))
+    .reduce<KanteJourneyAlert | null>((a, b) => (!a || RANK[b.severity] > RANK[a.severity] ? b : a), null);
+  return { cancelled: isCancelled(conn), flag: flag as 'tight' | 'missed' | null, alert };
+}
+
+// ---- Walks ----
+/** What a walk has in it, as the engine counts it (KanteWalk), on a routed walk (KanteJourney.walkParts()). */
+export interface WalkFacts { stairsUp: number; stairsDown: number; escalators: number; lifts: number; stepFree: boolean; approximate: boolean }
+export const factsOf = (w: KanteWalk): WalkFacts => ({ stairsUp: w.stairsUp || 0, stairsDown: w.stairsDown || 0, escalators: w.escalators || 0,
+  lifts: w.lifts || 0, stepFree: !!w.stepFree, approximate: !!w.approximate });
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** The walk's parts as the engine routed them (`facts` of each; a station model's or a straight line's have none) →
+ *  what the walk card says: "30 steps up", "2 escalators", "lift", and `stepFree` when it is said (the walk has no
+ *  steps and either has an escalator or lift, or the traveller asked for step-free ways; not when part of it is not
+ *  the engine's). */
+export function walkFeatures(parts: readonly ({ facts?: WalkFacts } | null | undefined)[], stepFreeAsked: boolean) {
+  const fs = parts.map((p) => p && p.facts).filter((f): f is WalkFacts => !!f);
+  const sum = (k: 'stairsUp' | 'stairsDown' | 'escalators' | 'lifts') => fs.reduce((n, f) => n + f[k], 0);
+  const up = sum('stairsUp'), down = sum('stairsDown'), esc = sum('escalators'), lifts = sum('lifts');
+  const text = [up ? `${plural(up, 'step', 'steps')} up` : '', down ? `${plural(down, 'step', 'steps')} down` : '',
+    esc ? (esc === 1 ? 'escalator' : `${esc} escalators`) : '', lifts ? (lifts === 1 ? 'lift' : `${lifts} lifts`) : ''].filter(Boolean);
+  const all = fs.length > 0 && fs.length === parts.length;
+  const stepFree = all && fs.every((f) => f.stepFree && !f.approximate) && (esc + lifts > 0 || stepFreeAsked);
+  return { text, stepFree };
+}
+/** A walk whose step-free access could not be checked (asked for step-free ways; some of it is a straight line, or a
+ *  guess where no way is mapped). */
+export const stepFreeUnknown = (parts: readonly ({ approx?: boolean; noPath?: boolean; approxTo?: number | null; approxFrom?: number | null; facts?: WalkFacts } | null | undefined)[], stepFreeAsked: boolean) =>
+  stepFreeAsked && parts.some((p) => !p || p.approx || p.noPath || p.approxTo != null || p.approxFrom != null || (p.facts && p.facts.approximate));
+export const STEP_FREE_UNKNOWN = 'Step-free access not checked: part of this walk is not mapped';
+/** A change with less time than the timetable's official change time there (seconds between getting off and the
+ *  next departure) → "Shorter than the official 6 min change time here"; '' otherwise. */
+export function officialShort(waitS: number | null, officialMinS: number | null | undefined) {
+  if (waitS == null || officialMinS == null || !(officialMinS > 0) || waitS >= officialMinS) return '';
+  return `Shorter than the official ${Math.ceil(officialMinS / 60)} min change time here`;
+}
+/** The walk to the first stop: when to leave (hh:mm) and how early that gets you there (ms: when the walk arrives,
+ *  when the ride leaves, live) → "to be there 3 min early" when it is a minute or more; '' otherwise. */
+export function earlyText(walkArr: number | null, rideDep: number | null) {
+  if (walkArr == null || rideDep == null) return '';
+  const s = (rideDep - walkArr) / 1000;
+  return s >= 60 ? `to be there ${kDur(Math.floor(s / 60) * 60)} early` : '';
+}
+
+// ---- Rides ----
+/** Boarding without steps at a stop, as the stop register has it, for a traveller who asked for step-free ways. */
+export const ACCESS: Record<NonNullable<KanteQuay['access']>, { text: string; ok: boolean }> = {
+  autonomous: { text: 'Step-free boarding', ok: true },
+  assisted: { text: 'Boarding with staff help', ok: false },
+  'assisted-on-notice': { text: 'Boarding help must be booked ahead', ok: false },
+  'not-accessible': { text: 'Not wheelchair accessible', ok: false },
+};
+/** A ride that runs every so often rather than to a timetable → "Runs about every 15 min; times are approximate". */
+export function headwayText(ride: Pick<JourneyRide, 'legs'>) {
+  const h = ride.legs.map((l) => l.headwayS).find((s): s is number => s != null && s > 0);
+  return h ? `Runs about every ${kDur(h)}; times are approximate` : '';
+}
+/** Where the vehicle goes on as another line or to another place while you stay on board: for each such leg, the
+ *  stop where it does, and the leg (its line and headsign). `label` gives a leg's line as the badges show it. */
+export function continuesAs(ride: Pick<JourneyRide, 'legs'>, label: (l: KanteRideLeg) => string) {
+  const out: { at: string; leg: KanteRideLeg }[] = [];
+  ride.legs.forEach((l, n) => {
+    const before = ride.legs[n - 1];
+    if (!n || (label(l) === label(before) && l.headsign === before.headsign)) return;
+    out.push({ at: l.from.quay.stationName, leg: l });
+  });
+  return out;
+}

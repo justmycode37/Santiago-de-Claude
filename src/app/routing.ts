@@ -27,6 +27,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { KanteJourney } from '../engine-journey.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import type { Station3DTrain } from '../train-formation.ts';
+import type { WalkFacts } from './journey-notes.ts';
 
 // ---------------------------------------------------------------- walks
 
@@ -56,6 +57,8 @@ export interface RoutedWalk {
   walkS?: number;
   /** Metres climbed on it (the engine's, from the terrain model). */
   climb?: number;
+  /** What is on it: steps, escalators, lifts, whether it is step-free (the engine's walk; journey-notes.ts). */
+  facts?: WalkFacts;
 }
 /** What an end of a walk is: your position (GPS), a boarding point (on its floor, by its number and the engine's
  *  `quay` id), a point taken as it is (where a station model's own paths begin), or a place (the walk ends at its door). */
@@ -133,7 +136,7 @@ async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<Routed
     dirs.push({ kind: !dirs.length ? 'depart' : 'walk', text: `${verb} ${fmtDist(dist)}${along}`, coords: (s.geometry && s.geometry.coordinates) || [] });
   });
   const dist = Math.round(r.distance);
-  return { coords: [a, ...r.geometry.coordinates, b], steps: null, dist, dirs, ...(timed.walkS != null ? { walkS: timed.walkS } : {}) };
+  return { coords: [a, ...r.geometry.coordinates, b], steps: null, dist, dirs, ...(timed.walkS != null ? { walkS: timed.walkS } : {}), ...(timed.facts ? { facts: timed.facts } : {}) };
 }
 
 async function routeRide(path: LngLat[], mode: LineMode): Promise<LngLat[]> {
