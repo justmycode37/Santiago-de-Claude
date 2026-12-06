@@ -6,7 +6,7 @@
 // order given; each row has its pin on the map (the same .place-pin markers as before), and the two move together:
 // a row or a pin picked opens its card and lifts its pin, shown as the category card (photo, name, rating).
 // Card: photos (Google's load one at a time, each with its author), rating, price, open state and the week's hours,
-// address, phone, website, Directions (the journey planner) and Start here, Google's reviews (author, stars, when,
+// address, phone, website, Directions (the journey planner), Start here and Save, Google's reviews (author, stars, when,
 // text), or, without Google's details, Google's own card in an iframe (Maps Embed: free) on request.
 // Every part the data does not have is left out: no empty review section, no "rating: unknown".
 //
@@ -23,6 +23,7 @@ import { choose, setField, topUiBottom } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
+import { cardSaveButton } from './saved-places-ui.ts';
 import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlacePrediction, type PlaceRef } from '../places.ts';
@@ -470,6 +471,8 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
   action('Directions', ICON.go, true, () => choose(dest, 'to'));
   action('Start here', ICON.start, false, () => choose(dest, 'from'));
+  const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
+  if (save) actions.append(save);
   if (d && d.phone) action('Call', ICON.phone, false, 'tel:' + d.phone.replace(/[^\d+]/g, ''));
   if (d && d.website) action('Website', ICON.web, false, d.website);
   if (d && d.mapsUri) action('Google Maps', ICON.maps, false, d.mapsUri);

@@ -17,22 +17,39 @@ import { setDetent, sheetDetent } from './sheet.ts';
 import { renderSheet } from './sheet-content.ts';
 import { journey, searchState } from './state.ts';
 import { PlaceSearch } from '../places.ts';
-import { popupLayer } from '../layers.ts';
+import { LAYERS, popupLayer } from '../layers.ts';
 const PIN_WORD = { from: 'start', to: 'destination' };
 const pinHint = document.getElementById('pinHint')!;
 let armedPin: TripField | null = null; // the pin that the next tap on the map places
+// …or, instead, what the next tap on the map is for: a spot for Home or Work (saved-places-ui.ts)
+let mapPick: ((lngLat: LngLat) => void) | null = null;
+// (waiting for that tap is a layer of the Back stack, src/layers.ts: Back cancels it, as the hint's ✕ does)
+const pickLayer = LAYERS.kind('map-pick', { close: () => armPin(null) });
 export function armPin(f: TripField | null) {
   armedPin = f;
+  mapPick = null;
   for (const k of FIELDS) toks[k].classList.toggle('armed', k === f);
   document.body.classList.toggle('pin-armed', !!f);
   pinHint.hidden = !f;
-  if (!f) return;
+  if (!f) { pickLayer.closed(); return; }
   document.getElementById('pinHintText')!.textContent = `Tap the map to set the ${PIN_WORD[f]}`;
   closeSearch();
   setMenu(false);
   pinMenu.remove();
   if (f === 'from') setPlanOpen(true);
   if (document.body.classList.contains('journey-mode') && sheetDetent !== 'low') setDetent('low'); // as much map to tap on as there is
+  pickLayer.open();
+}
+
+/** The next tap on the map calls `fn` with its point (in Switzerland), with `text` in the hint, which can cancel it. */
+export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
+  armPin(null);
+  mapPick = fn;
+  document.body.classList.add('pin-armed');
+  pinHint.hidden = false;
+  document.getElementById('pinHintText')!.textContent = text;
+  pinMenu.remove();
+  pickLayer.open();
 }
 
 // → false when the pin cannot go there
@@ -154,6 +171,13 @@ function openPinMenu(lngLat: LngLat) {
 }
 // A tap on the map with a pin armed, or with the menu open → true: the tap has been used
 export function pinTap(lngLat: LngLat) {
+  if (mapPick) {
+    const fn = mapPick;
+    if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return true; }
+    armPin(null);
+    fn(lngLat);
+    return true;
+  }
   if (armedPin) {
     const f = armedPin;
     armPin(null);

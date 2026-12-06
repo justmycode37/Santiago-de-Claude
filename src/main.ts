@@ -39,6 +39,7 @@ import * as timePicker from './app/time-picker.ts';
 import * as followCam from './app/follow-cam.ts';
 import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
+import * as savedPlaces from './app/saved-places-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
@@ -83,6 +84,7 @@ terrain.start();
 vehicleFollow.start();
 journeyNav.start();
 searchPins.startLineSearch();
+savedPlaces.start();
 addonsPage.start();
 startExtensions();
 
