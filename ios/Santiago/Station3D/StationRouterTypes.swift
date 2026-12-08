@@ -138,6 +138,22 @@ nonisolated extension StationRouter {
             return max(0, steps.count - 1)
         }
 
+        /// The nearest point of the route to a position in plan (any level): the point, how far it is, and the piece
+        /// points[index] → points[index + 1] it lies on.
+        func nearest(to xy: XY) -> (point: XYL, dist: Double, index: Int)? {
+            guard points.count >= 2 else { return points.first.map { ($0, hypot($0.x - xy.x, $0.y - xy.y), 0) } }
+            var best: (point: XYL, dist: Double, index: Int)?
+            for i in 0..<(points.count - 1) {
+                let a = points[i], b = points[i + 1]
+                let dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy
+                let t = l2 > 1e-9 ? max(0, min(1, ((xy.x - a.x) * dx + (xy.y - a.y) * dy) / l2)) : 0
+                let p = XYL(a.x + t * dx, a.y + t * dy, a.level + t * (b.level - a.level))
+                let d = hypot(xy.x - p.x, xy.y - p.y)
+                if best == nil || d < best!.dist - 1e-9 { best = (p, d, i) }
+            }
+            return best
+        }
+
         /// Metres along the route where a step starts.
         func distance(ofStep i: Int) -> Double {
             guard steps.indices.contains(i) else { return 0 }
