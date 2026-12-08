@@ -19,7 +19,8 @@
 //   - Ids are the engine's: a station "st:Parentch:1:sloid:7000", a boarding point (quay) its GTFS stop id or SLOID, a
 //     trip its GTFS trip id with the operating day ("2026-11-21", Swiss time) beside it.
 //   - Errors are gRPC statuses: INVALID_ARGUMENT for a request that cannot be answered as asked (an unknown station, a
-//     time out of range, no route), NOT_FOUND for something that is not there (a trip, a shared journey),
+//     time out of range, no route), OUT_OF_RANGE for a journey on a day the timetable does not have (Meta's
+//     valid_from and valid_to say which it has), NOT_FOUND for something that is not there (a trip, a shared journey),
 //     FAILED_PRECONDITION for a part this engine has not got (no key for the formation service), RESOURCE_EXHAUSTED
 //     when the engine is busy or a limit is reached; anything else is a failure of the engine.
 

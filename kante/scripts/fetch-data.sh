@@ -180,6 +180,25 @@ timetable_year() { # timetable_year [YYYY-MM-DD]
   if [[ ! $d < $(printf '%s-12-%02d' "$y" $((first + 7))) ]]; then echo $((y + 1)); else echo "$y"; fi
 }
 dataset=${KANTE_GTFS_DATASET:-timetable-$(timetable_year)-gtfs2020}
+# In the last KANTE_GTFS_AHEAD_DAYS (30) days of a timetable year, the next year's timetable is joined to this one
+# (scripts/merge-gtfs.py), so that trips after the change can be planned before it. Without it, a trip after
+# the change finds no connection until the change itself.
+ahead=$(timetable_year "$(date -d "+${KANTE_GTFS_AHEAD_DAYS:-30} days" +%F)")
+next=
+[[ -z ${KANTE_GTFS_DATASET:-} && $ahead != "$(timetable_year)" ]] && next=timetable-$ahead-gtfs2020
+for f in "$RAW"/gtfs/timetable-*-gtfs2020.zip; do [[ $f == "$RAW/gtfs/$next.zip" ]] || rm -f "$f"; done
+join_next() { # join_next <zip>: the next year joined to <zip> when it is due; on any failure <zip> stays this year's alone
+  [[ -n $next ]] || return 0
+  # (a download that fails joins the one fetched before, if there is one)
+  if { fetch "$OTD/en/dataset/$next/permalink" "$RAW/gtfs/$next.zip" || [[ -s $RAW/gtfs/$next.zip ]]; } &&
+    python3 -I scripts/merge-gtfs.py "$1" "$RAW/gtfs/$next.zip" "$1.joined"; then
+    mv "$1.joined" "$1"
+    echo "joined $next to $dataset"
+  else
+    rm -f "$1.joined"
+    echo "warning: could not join $next (not published yet?); $dataset alone" >&2
+  fi
+}
 # The timetable is downloaded next to the one in use and only replaces it once it is complete, so a
 # build that runs meanwhile never finds it missing. A new timetable year is fetched even without --refresh.
 have=$(cat "$RAW"/gtfs/DATASET 2>/dev/null || true)
@@ -187,6 +206,7 @@ if [[ $have != "$dataset" || $refresh -eq 1 || ! -s "$RAW"/gtfs/gtfs.zip ]]; the
   [[ $have != "$dataset" ]] && echo "timetable: ${have:-none} -> $dataset"
   rm -f "$RAW"/gtfs/gtfs.next.zip
   if fetch "$OTD/en/dataset/$dataset/permalink" "$RAW"/gtfs/gtfs.next.zip; then
+    join_next "$RAW"/gtfs/gtfs.next.zip
     mv "$RAW"/gtfs/gtfs.next.zip "$RAW"/gtfs/gtfs.zip
     echo "$dataset" > "$RAW"/gtfs/DATASET
   elif [[ -s "$RAW"/gtfs/gtfs.zip ]]; then
