@@ -82,7 +82,7 @@ interface MapPlaces {
   cats: import('../map-layers.ts').PlaceClass[];
   items: MapPlaceRow[];
 }
-/** A tile of map-places/: its file name ('4-123-750' → map-places/4-123-750.json, a MapPlaceTileFile), its box and how
+/** A tile of map-places/: its file name ('4-123-750' → map-places/4-123-750.c.json, a MapPlaceTileFile), its box and how
  *  many places it has. */
 type MapPlaceTile = [key: string, west: number, south: number, east: number, north: number, count: number];
 /** map-places/index.json: the tables every tile's rows refer to, and the tiles. */
@@ -97,4 +97,15 @@ interface MapPlacesIndex {
   tiles: MapPlaceTile[];
 }
 /** A file of map-places/: its places, and the version of the tables (MapPlacesIndex) their categories and sources point into. */
-interface MapPlaceTileFile { v: string; rows: MapPlaceRow[] }
+interface MapPlaceTileFile {
+  v: string;
+  /** Per row: longitude and latitude in millionths of a degree, each less the row before's. */
+  x: number[];
+  y: number[];
+  /** The categories as runs: category, how many rows, category, how many rows… */
+  c: number[];
+  /** Per row: its name, 0 when it has none. */
+  n: (string | 0)[];
+  /** Per detail field: the rows that have it (each less the one before; the first as it is) and its values. */
+  d: Partial<Record<keyof MapPlaceDetails, [rows: number[], values: unknown[]]>>;
+}

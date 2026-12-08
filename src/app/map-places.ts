@@ -10,6 +10,7 @@ import { mk } from '../dom.ts';
 import { popup } from './state.ts';
 import { MAP_LAYERS, type MapColorName, type MapGroupKey } from '../map-layers.ts';
 import { boxAround } from '../geo.ts';
+import { rowsOfTile, tileFileName } from '../map-places-file.ts';
 
 /** The properties of a place on the map (the places add-on's source 'places'): i: its index in PLACES.items (which never changes), g: its group, gl: its
  *  glyph, c: the group's colour, o: who gets the room where icons would overlap (lower first), n: its name. */
@@ -55,14 +56,15 @@ function loadTile(key: string): Promise<boolean> {
   if (tileRows.has(key)) return Promise.resolve(true);
   let loading = tileLoading.get(key);
   if (!loading) {
-    loading = fetch(`map-places/${key}.json`, { cache: 'no-cache' }).then((res) => {
+    loading = fetch(`map-places/${tileFileName(key)}`, { cache: 'no-cache' }).then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json() as Promise<MapPlaceTileFile>;
     }).then((file) => {
-      // a tile of a newer build than the index (the site was updated meanwhile) has other categories
-      if (file.v !== VERSION) { showToast('Places have been updated: reload the page to see them.'); return false; }
+      // a tile of a newer build than the index (the site was updated meanwhile) has other categories, or another format
+      const rows = file.v === VERSION && rowsOfTile(file);
+      if (!rows) { showToast('Places have been updated: reload the page to see them.'); return false; }
       const items = PLACES!.items, first = items.length;
-      for (const r of file.rows) items.push(r);
+      for (const r of rows) items.push(r);
       tileRows.set(key, [first, items.length]);
       return true;
     }, () => {

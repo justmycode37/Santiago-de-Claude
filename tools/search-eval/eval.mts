@@ -28,6 +28,7 @@ import { create, fromBinary, fromJson, toBinary, toJson, type DescMessage, type 
 import { createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { EvalCase } from './build-cases.mts';
+import { rowsOfTile, tileFileName } from '../../src/map-places-file.ts';
 import { Engine, MetaSchema, PlaceKind, SearchRequestSchema, SearchResponseSchema, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
 
 const HERE = new URL('./', import.meta.url);
@@ -231,8 +232,8 @@ const loadBox = (w: number, s: number, e: number, n: number) => {
   for (const [key, tw, ts, te, tn] of placesIndex.tiles) {
     if (tilesLoaded.has(key) || !(tw < e && te > w && ts < n && tn > s)) continue;
     tilesLoaded.add(key);
-    const file = JSON.parse(fs.readFileSync(new URL(`${key}.json`, PLACES_DIR), 'utf8')) as MapPlaceTileFile;
-    for (const r of file.rows) PLACES.items.push(r);
+    const file = JSON.parse(fs.readFileSync(new URL(tileFileName(key), PLACES_DIR), 'utf8')) as MapPlaceTileFile;
+    for (const r of rowsOfTile(file)!) PLACES.items.push(r);
   }
 };
 const loadAround = (ll: readonly number[], km: number) => {
