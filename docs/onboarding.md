@@ -29,7 +29,8 @@ Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts
 
 | File | Role |
 |---|---|
-| `src/onboarding.ts` | The pages and the demo (`startDemo`): the three acts and their map. Adds the row "Show the introduction again" to Settings. |
+| `src/onboarding.ts` | In the page's main script: opens it on a first visit, adds the row "Show the introduction again" to Settings, and downloads the rest when it opens. |
+| `src/onboarding-pages.ts` | The pages and the demo (`startDemo`): the three acts and their map. A part of its own in the build, downloaded with `onboarding.css` only when the introduction opens. |
 | `onboarding.css` | Its styles, loaded only when the introduction shows. Rows, icons and switches are the settings page's own classes. |
 | `index.html`, `<head>` | Decides whether it shows, covers the map until it is over (`:root[data-onboarding]`), and holds back the location prompt (`EARLY_GEO.start()`). |
 
@@ -47,7 +48,7 @@ Every answer is written straight into the settings (`SETTINGS.set`, `settings.ts
 
 ## The demo
 
-One function in `src/onboarding.ts`, `startDemo(host, onState)`, is the only place that knows what the demo is.
+One function in `src/onboarding-pages.ts`, `startDemo(host, onState)`, is the only place that knows what the demo is.
 It plays a fixed journey (no timetable request, the same at any time of day) in three acts inside `host`, on one
 MapLibre map of its own with the app's map style, tilted, with the houses standing up. A card at the top says what the
 app tells you at that moment; the map follows you and turns with the way you go.
@@ -60,7 +61,7 @@ app tells you at that moment; the map follows you and turns with the way you go.
 
 The two walks are the routes the station router finds in `stations3d/bern.js` (stop C → stop B of Hirschengraben;
 stop B of Bern, Bahnhof → in front of the main entrance), and the track is the tram track of that model; all three
-are written into `src/onboarding.ts` in the model's metres, so the demo loads nothing but the map.
+are written into `src/onboarding-pages.ts` in the model's metres, so the demo loads nothing but the map.
 
 Before act 1 a page with the trip at a glance (the three legs, coming in slowly one after the other) covers the map
 until it is there, and for long enough to be read; then it fades and the walk sets off. The map counts as there once
