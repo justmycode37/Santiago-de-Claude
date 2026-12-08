@@ -51,25 +51,27 @@ function loadIndex(): Promise<boolean> {
   });
   return indexLoading;
 }
-let failedToast = 0;
+let failedToast = 0, updatedToast = false;
 function loadTile(key: string): Promise<boolean> {
   if (tileRows.has(key)) return Promise.resolve(true);
   let loading = tileLoading.get(key);
   if (!loading) {
-    loading = fetch(`map-places/${tileFileName(key)}`, { cache: 'no-cache' }).then((res) => {
+    loading = fetch(`map-places/${tileFileName(key)}`, { cache: 'no-cache' }).then(async (res) => {
+      // a tile the index lists that is not there: the site has been updated since (other tiles, or another format)
+      if (res.status === 404) return 'updated';
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json() as Promise<MapPlaceTileFile>;
-    }).then((file) => {
+      const file = await res.json() as MapPlaceTileFile;
       // a tile of a newer build than the index (the site was updated meanwhile) has other categories, or another format
-      const rows = file.v === VERSION && rowsOfTile(file);
-      if (!rows) { showToast('Places have been updated: reload the page to see them.'); return false; }
+      const rows = file.v === VERSION ? rowsOfTile(file) : null;
+      if (!rows) return 'updated';
       const items = PLACES!.items, first = items.length;
       for (const r of rows) items.push(r);
       tileRows.set(key, [first, items.length]);
-      return true;
-    }, () => {
-      if (Date.now() - failedToast > 30000) { failedToast = Date.now(); showToast('Some places could not be loaded.'); }
-      return false;
+      return 'loaded';
+    }).catch(() => 'failed').then((got) => {
+      if (got === 'updated' && !updatedToast) { updatedToast = true; showToast('Places have been updated: reload the page to see them.'); }
+      if (got === 'failed' && Date.now() - failedToast > 30000) { failedToast = Date.now(); showToast('Some places could not be loaded.'); }
+      return got === 'loaded';
     }).finally(() => tileLoading.delete(key));
     tileLoading.set(key, loading);
   }
