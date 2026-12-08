@@ -41,6 +41,8 @@ final class AppModel {
     /// once it has gone, so the two presentations never overlap.
     var wantsOnboarding = false
     var showAR = false
+    /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
+    var arContext: ARGuidanceContext?
 
     /// The map's camera.
     var camera: MapCameraPosition = .region(MKCoordinateRegion(

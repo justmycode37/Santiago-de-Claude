@@ -13,6 +13,7 @@ synced, so new files in `Santiago/` need no project change.
 | `Santiago/Core`, `Design` | Settings, location, places, the colour palette |
 | `Santiago/Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
 | `SantiagoTests` | Unit tests |
+| `docs` | Notes on single features ([AR camera](docs/ar.md)) |
 
 Details of settings, add-ons, events, places, fares and language: [docs/settings-addons.md](docs/settings-addons.md).
 
