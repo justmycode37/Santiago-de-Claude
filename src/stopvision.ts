@@ -29,14 +29,14 @@ import { cameraNow, onCompass } from './compass.ts';
 export type StopVisionMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 /** One edge of a stop as Scan reads it: its name on the sign ("7", "H", '' = none), the comparable form, the place. */
 export interface StopVisionEdge { ref: string; key: string; ll: LngLat; /** compass direction of travel of the vehicles stopping there */ bearing?: number | null }
-/** A stop of the page's PLATFORMS map (src/app/platforms.ts): the fields Scan reads. */
+/** A stop of the page's PLATFORMS (src/app/platforms.ts): the fields Scan reads. */
 export interface StopVisionStop { name: string; mode: StopVisionMode; edges: StopVisionEdge[] }
 /** Where the user is: the place, its accuracy in metres and the age of the fix in ms. */
 export interface StopVisionPosition { ll: LngLat; acc: number; age: number }
 /** The page's functions and data Scan works with. */
 export interface StopVisionHooks {
-  /** Every stop by UIC number ("8507000"). */
-  PLATFORMS: Map<string, StopVisionStop>;
+  /** Every stop by UIC number ("8507000"): the page's PLATFORMS, or a Map. */
+  PLATFORMS: { get(uic: string): StopVisionStop | undefined; [Symbol.iterator](): Iterator<[string, StopVisionStop]> };
   /** The line's badge as the page draws it; without it Scan writes the line number itself. */
   badge?(line: LineLike): HTMLElement;
   /** null = no position (yet, or location is off). */
