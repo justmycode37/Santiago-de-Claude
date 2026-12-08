@@ -58,19 +58,19 @@ final class ARGuidanceStore {
     // MARK: State
 
     /// The context's rides, with trips bound by Kante `Match` where the plan had none.
-    private var rides: [ARGuidanceContext.Ride]
-    private var session: VehicleSession?
+    @ObservationIgnored private var rides: [ARGuidanceContext.Ride]
+    @ObservationIgnored private var session: VehicleSession?
     /// Answers for an older phase are dropped.
-    private var generation = 0
-    private var tick: Task<Void, Never>?
-    private var boardTask: Task<Void, Never>?
-    private var busy = false
-    private var lastReadStart = 0.0
-    private var readCount = 0
-    private var heading: Double?
-    private var headingAt = 0.0
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var tick: Task<Void, Never>?
+    @ObservationIgnored private var boardTask: Task<Void, Never>?
+    @ObservationIgnored private var busy = false
+    @ObservationIgnored private var lastReadStart = 0.0
+    @ObservationIgnored private var readCount = 0
+    @ObservationIgnored private var heading: Double?
+    @ObservationIgnored private var headingAt = 0.0
     /// The camera's direction at the last vehicle detection, for the tracker's shift.
-    private var lastPose: (heading: Double, pitch: Double)?
+    @ObservationIgnored private var lastPose: (heading: Double, pitch: Double)?
 
     /// The sign read last, kept while the phone looks the same way.
     private struct SignSeen {
@@ -83,17 +83,17 @@ final class ARGuidanceStore {
         var station: String?
         var stationID: String?
     }
-    private var sign: SignSeen?
+    @ObservationIgnored private var sign: SignSeen?
 
     /// Scan mode: stations found by searching what signs say, and the board of what is due around.
     private struct Station { var name: String; var id: String; var coordinate: CLLocationCoordinate2D }
-    private var stations: [String: Station] = [:]
-    private var searched: Set<String> = []
-    private var searching = false
-    private var scanBoard: VehicleBoard?
-    private var scanBoardFor: String?
-    private var scanLabels: [Overlay] = []
-    private var identified: [String: Double] = [:]
+    @ObservationIgnored private var stations: [String: Station] = [:]
+    @ObservationIgnored private var searched: Set<String> = []
+    @ObservationIgnored private var searching = false
+    @ObservationIgnored private var scanBoard: VehicleBoard?
+    @ObservationIgnored private var scanBoardFor: String?
+    @ObservationIgnored private var scanLabels: [Overlay] = []
+    @ObservationIgnored private var identified: [String: Double] = [:]
 
     private static func now() -> Double { Date().timeIntervalSince1970 }
 
@@ -128,13 +128,24 @@ final class ARGuidanceStore {
         if let context {
             var c = context
             c.rides = rides
-            setPhase(ARPhase.of(c, now: Date(), location: location.location))
+            settle(ARPhase.of(c, now: Date(), location: location.location), now: now)
         } else if scanBoardFor == nil || boardTask == nil {
             loadScanBoard()
         }
         refreshCard(now)
         refreshOverlays(now)
         findings.removeAll { now - $0.at > 45 }
+    }
+
+    /// A new phase counts once it has held for a few seconds: a fix wandering about a boundary (150 m from the stop)
+    /// must not restart the vehicle search every time.
+    @ObservationIgnored private var pending: (phase: ARPhase, since: Double)?
+    static let settleS = 3.0
+
+    private func settle(_ p: ARPhase, now: Double) {
+        if phase == nil || p == phase { pending = nil; setPhase(p); return }
+        if pending?.phase != p { pending = (p, now) }
+        if let pending, now - pending.since >= Self.settleS { setPhase(pending.phase); self.pending = nil }
     }
 
     private func setPhase(_ p: ARPhase) {
@@ -211,7 +222,7 @@ final class ARGuidanceStore {
     /// A picture from the camera. Reads one at a time, the next as soon as the last is done.
     func offer(_ frame: CameraFrame) {
         if let h = frame.heading { heading = h; headingAt = frame.at }
-        imageSize = frame.size
+        if imageSize != frame.size { imageSize = frame.size }
         let now = Self.now()
         guard !busy, now - lastReadStart >= 0.2 else { return }
         busy = true
@@ -411,33 +422,37 @@ final class ARGuidanceStore {
         let distance = target.flatMap { t in fix.map { GuidanceMath.distance($0.coordinate, t) } }
         if let target, let fix, GuidanceMath.showsArrow(accuracy: fix.horizontalAccuracy, heading: goodHeading ? heading : nil, distance: distance) {
             let b = GuidanceMath.bearing(fix.coordinate, target)
-            arrowBearing = b
-            turn = GuidanceMath.turn(toward: b, from: heading!)
+            let t = GuidanceMath.turn(toward: b, from: heading!)
+            if arrowBearing.map({ abs($0 - b) > 0.5 }) ?? true { arrowBearing = b }
+            if turn.map({ abs($0 - t) > 1 }) ?? true { turn = t }
         } else {
-            arrowBearing = nil
-            turn = nil
+            if arrowBearing != nil { arrowBearing = nil }
+            if turn != nil { turn = nil }
         }
         let place = distance.map { $0 <= 8 ? "You're at \(targetName)" : "\(targetName) · \(GuidanceMath.distanceWords($0))" } ?? targetName
+        var t = "", sub = ""
         switch phase {
         case .board(let i)?:
             let r = rides[i]
-            title = session?.banner(now).text ?? "\(r.line) → \(r.destination)"
-            subtitle = r.quayLabel == nil ? place : "\(r.boardingStopName) · \(place)"
+            t = session?.banner(now).text ?? "\(r.line) → \(r.destination)"
+            sub = r.quayLabel == nil ? place : "\(r.boardingStopName) · \(place)"
         case .ride(let i)?:
             let r = rides[i]
-            title = "On \(r.mode == "train" ? "" : r.mode.capitalized + " ")\(r.line) → \(r.destination)"
+            t = "On \(r.mode == "train" ? "" : r.mode.capitalized + " ")\(r.line) → \(r.destination)"
             let left = fix.map { GuidanceMath.distance($0.coordinate, r.alightCoordinate) }
-            subtitle = ["Get off at \(r.alightStopName)", left.map(GuidanceMath.distanceWords) ?? "", r.arrival.map(SwissTime.clock) ?? ""]
+            sub = ["Get off at \(r.alightStopName)", left.map(GuidanceMath.distanceWords) ?? "", r.arrival.map(SwissTime.clock) ?? ""]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
         case .walk?:
-            title = "Walk to \(targetName)"
-            subtitle = distance == nil ? "Turn on location for the way" : place
+            t = "Walk to \(targetName)"
+            sub = distance == nil ? "Turn on location for the way" : place
         case .arrived?:
-            title = "You're there"
-            subtitle = context?.destinationName ?? ""
+            t = "You're there"
+            sub = context?.destinationName ?? ""
         case nil:
-            title = "Scan"
-            subtitle = "Point at a stop sign or a vehicle's display"
+            t = "Scan"
+            sub = "Point at a stop sign or a vehicle's display"
         }
+        if title != t { title = t }
+        if subtitle != sub { subtitle = sub }
     }
 }
