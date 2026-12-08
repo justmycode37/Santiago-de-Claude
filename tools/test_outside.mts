@@ -113,6 +113,7 @@ console.log('shelter.js');
   check(String(q.get('10:0:1751')) === 'roof,43' && String(q.get('10')) === 'indoor,' && String(q.get('10:1:1')) === 'open,42', 'a stop, its own point and its seconds');
   check(String(q.get('15:A:1:2')) === 'under,' && String(q.get('8500015')) === 'roof,', 'stops as steps from the one before');
   check(shelterOf('').size === 0, 'empty: none');
+  check(String(shelterOf('7 0:1x30,y').get('7:0:1')) === 'open,30' && String(shelterOf('7 y').get('7')) === 'open,', 'a class it does not know: open, with its seconds');
   const page = { window: {} as { SHELTER_DATA?: { s: string } } };
   vm.runInNewContext(fs.readFileSync(new URL('../shelter.js', import.meta.url), 'utf8'), page);
   const all = shelterOf(page.window.SHELTER_DATA!.s);

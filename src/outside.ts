@@ -98,8 +98,9 @@ export function shelterOf(packed: string): Map<string, [Cover, number | null]> {
     const space = line.indexOf(' ');
     stop += Number(line.slice(0, space));
     for (const point of line.slice(space + 1).split(',')) {
-      const m = /^([\d:A]*)([orui])(\d*)$/.exec(point);
-      if (m) out.set(m[1] ? `${stop}:${m[1]}` : String(stop), [CODE_COVER[m[2] as ShelterCode], m[3] ? Number(m[3]) : null]);
+      // a class this page does not know (of a later build) counts as open, with its seconds
+      const m = /^([\d:A]*)([a-z])(\d*)$/.exec(point);
+      if (m) out.set(m[1] ? `${stop}:${m[1]}` : String(stop), [CODE_COVER[m[2] as ShelterCode] || 'open', m[3] ? Number(m[3]) : null]);
     }
   }
   return out;
