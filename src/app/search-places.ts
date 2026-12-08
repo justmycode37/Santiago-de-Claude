@@ -25,6 +25,8 @@ const NEAR_WORDS = new Set(['closest', 'nearest', 'near', 'nearby', 'me', 'next'
   'around', 'here', 'my', 'nachste', 'nachster', 'nachstes', 'nachsten', 'in', 'der', 'die', 'das', 'nahe', 'wo', 'ist',
   'ein', 'eine', 'mir', 'bei', 'plus', 'proche', 'le', 'la']);
 export const NEAR_PHRASE = /^(closest|nearest|next|n[aä]chste[rsn]?)\s+|\s+(near me|nearby|in der n[aä]he)$/gi;
+// What the services are asked for a text: without "near me" and the like
+const remoteOf = (text: string) => text.replace(NEAR_PHRASE, '').trim() || text;
 const SEARCH_ALIASES = Object.fromEntries(Object.entries(MAP_LAYERS.SEARCH_ALIASES).map(([k, v]) => [stem(fold(k)), v]));
 const NAMED_BY_PLACE = new Set(['Info stand / kiosk', 'Mobile recycling point', 'Recycling', 'Bike pump', 'Bike parking',
   'Disabled parking', 'Taxi rank', 'Car sharing', 'EV parking', 'Tactile paving', 'Acoustic crossing signal']);
@@ -151,14 +153,13 @@ function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
   answer.catch(() => { if (answers.get(key)?.answer === answer) answers.delete(key); });
   return answer;
 }
-// The texts whose search had both answers (swisstopo's and the engine's), from where it measured: searched again
-// within ANSWER_MS, they are kept, so the search need not wait for a pause in typing (trip-ends.ts)
-const answered = new Map<string, number>();
-const answeredKey = (text: string) => `${text}|${searchOrigin().map((x) => x.toFixed(4))}|${window.APP_LANG?.pick(['de', 'fr', 'it', 'rm', 'en']) ?? 'en'}`;
-/** The answers for this text are kept: searching it again asks nothing. */
+/** An answer kept for this request (on its way, or in). */
+const isKept = (key: string) => { const k = answers.get(key); return !!k && Date.now() - k.at < ANSWER_MS; };
+/** The answers for this text are kept (swisstopo's, and the engine's while it is up): searching it again asks
+ *  nothing, so it need not wait for a pause in typing (trip-ends.ts). */
 export function searchKept(text: string) {
-  const at = answered.get(answeredKey(text));
-  return at != null && Date.now() - at < ANSWER_MS;
+  const remote = remoteOf(text);
+  return isKept(swisstopoUrl(remote)) && (!KANTE.available() || kanteAsks(remote).every(isKept));
 }
 const swisstopoAnswer = (url: string) => kept(url, async (): Promise<SwisstopoSearchAnswer> => {
   const res = await fetch(url);
@@ -167,8 +168,7 @@ const swisstopoAnswer = (url: string) => kept(url, async (): Promise<SwisstopoSe
 });
 
 // Addresses, towns, postcodes, mountains, lakes: swisstopo
-async function searchSwisstopo(text: string): Promise<SearchResult[]> {
-  const url = 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
+const swisstopoUrl = (text: string) => 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
     searchText: text,
     type: 'locations',
     origins: 'zipcode,gg25,gazetteer,address',
@@ -176,7 +176,8 @@ async function searchSwisstopo(text: string): Promise<SearchResult[]> {
     limit: '15',
     lang: (window.APP_LANG?.pick(['de', 'fr', 'it', 'rm', 'en']) ?? 'en'),
   });
-  const data = await swisstopoAnswer(url);
+async function searchSwisstopo(text: string): Promise<SearchResult[]> {
+  const data = await swisstopoAnswer(swisstopoUrl(text));
   const seen = new Set<string>();
   return (data.results || []).map((r): SearchResult => ({
     ...parseResult(r.attrs),
@@ -240,19 +241,26 @@ const STOP_WORDS = /\b(bus ?stop|tram ?stop|train ?station|railway station|stop|
 const PLATFORM_WORDS = /^(.+?)[\s,]+(?:(?:train|tram|bus)\s+)?(?:gleis|gl\.?|track|platform|plattform|quai|voie|v\.|binario|bin\.|kante|perron|bay|steig)\s*(\d{1,2}[a-z]?|[a-z])$/iu;
 const BARE_REF = /^(.{3,}?)[\s,]+(\d{1,2}|[a-z])$/iu;
 const PLATFORM_MODE: Record<string, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
-export async function searchKante(text: string): Promise<SearchResult[] | null> {
-  if (!KANTE.available()) return null;
-  const from = searchOrigin();
-  const near: LngLat = [+from[0].toFixed(4), +from[1].toFixed(4)];
-  const ask = (q: string) => kept(`kante|${q}|${near}`, () => KANTE.search({ q, near: coord(near), limit: 10 })).then((r) => r.results);
+// What the engine is asked for a text: the text (without the words that say a stop is meant), and for a bare
+// platform ("bern 7") the place alone too; each from where the search measures (to about 10 m)
+function kanteParse(text: string) {
   const named = PLATFORM_WORDS.exec(text.trim()), bareRef = named ? null : BARE_REF.exec(text.trim());
-  const platform = named || bareRef;
   const plain = (named ? named[1] : text).replace(STOP_WORDS, ' ').replace(/\s+/g, ' ').trim();
   const stopAsked = !!plain && plain !== text.replace(/\s+/g, ' ').trim();
+  const from = searchOrigin(), near: LngLat = [+from[0].toFixed(4), +from[1].toFixed(4)];
+  return { named, bareRef, platform: named || bareRef, stopAsked, near, qs: [stopAsked ? plain : text, ...(bareRef ? [bareRef[1]] : [])] };
+}
+const kanteKey = (q: string, near: LngLat) => `kante|${q}|${near}`;
+const kanteAsks = (text: string) => { const { qs, near } = kanteParse(text); return qs.map((q) => kanteKey(q, near)); };
+export async function searchKante(text: string): Promise<SearchResult[] | null> {
+  if (!KANTE.available()) return null;
+  const { bareRef, platform, stopAsked, near, qs } = kanteParse(text);
+  const from = searchOrigin();
+  const ask = (q: string) => kept(kanteKey(q, near), () => KANTE.search({ q, near: coord(near), limit: 10 })).then((r) => r.results);
   const slow = new Promise<null>((ok) => setTimeout(() => ok(null), 1500)); // a slow engine does not hold up the list
   const [res, stopRes] = await Promise.race([Promise.all([
-    ask(stopAsked ? plain : text),
-    bareRef ? ask(bareRef[1]) : Promise.resolve(null), // "bern 7": Bern's platform 7, or a house number 7
+    ask(qs[0]),
+    bareRef ? ask(qs[1]) : Promise.resolve(null), // "bern 7": Bern's platform 7, or a house number 7
   ]), slow]) || [null, null];
   if (!res) return null;
   const results = stopAsked ? [...res.filter((p) => p.kind === PlaceKind.STATION), ...res.filter((p) => p.kind !== PlaceKind.STATION)] : res;
@@ -429,7 +437,7 @@ function timeOnline<T>(req: Promise<T>): Promise<T> {
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   searchState.last = { field, text };
-  const remoteText = text.replace(NEAR_PHRASE, '').trim() || text;
+  const remoteText = remoteOf(text);
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;
   // while typing, places online come from OpenStreetMap (free); with a Google key, Google's predictions join them
@@ -510,9 +518,5 @@ export async function search(text: string) {
     if (id === searchState.reqId && (!late || placesReady)) show(allIn());
   }));
   await Promise.all(more);
-  if (swiss && kante) {
-    if (answered.size >= 300) answered.delete(answered.keys().next().value!);
-    answered.set(answeredKey(text), Date.now());
-  }
   if (late) await late;
 }
