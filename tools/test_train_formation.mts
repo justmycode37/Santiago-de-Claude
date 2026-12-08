@@ -5,15 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { coachesFor, evuOf, fromService, parseFormation, sectorList } from '../src/train-formation.ts';
+import { coachesFor, evuOf, parseFormation, sectorList } from '../src/train-formation.ts';
+import { fromService } from '../src/formation-service.ts';
 import type { FormationAnswer, TrainCoach } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
 
-declare global {
-  var window: typeof globalThis;
-}
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-globalThis.window = globalThis;
+Object.assign(globalThis, { window: globalThis }); // (the station models load as window.STATION3D)
 const loadModel = (key: string) => {
   vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'stations3d', key + '.js'), 'utf8'), { filename: key + '.js' });
   return window.STATION3D![key];
