@@ -53,7 +53,9 @@ final class LiveVehiclesStore {
     static let drawCap = 160
     static let pollSeconds = 15.0
     static let dimAfter = 45.0, dropAfter = 120.0
-    static let tickSeconds = 0.2
+    /// How often the vehicles are moved on: once a second, each gliding there over the next second (a lighter load on the main
+    /// thread than moving 160 annotations five times a second).
+    static let tickSeconds = 1.0
 
     // MARK: Internals
 
@@ -273,7 +275,8 @@ final class LiveVehiclesStore {
         guard let last = lastAnswer else { markers = []; return }
         let age = now.timeIntervalSince(last)
         if age > Self.dropAfter { entries = [:]; markers = []; return }
-        let tNow = engineNow(now), clock = now.timeIntervalSince1970
+        // (placed where it will be a tick on, and glided there meanwhile)
+        let tNow = engineNow(now) + Self.tickSeconds, clock = now.timeIntervalSince1970
         for key in Array(entries.keys) {
             guard var e = entries[key] else { continue }
             e.shown = VehicleMotion.show(e.shown, answer: e.hop, at: tNow, dt: clock - e.shownAt, paths: paths)
@@ -282,8 +285,14 @@ final class LiveVehiclesStore {
         }
         let dim = age > Self.dimAfter
         let centre = app.visibleRegion?.center
+        // only what the map shows (and a little around it), and the vehicles that matter wherever they are
+        let view = app.visibleRegion.map { r in
+            VehicleMotion.pad(LiveBox(LiveRegion(latitude: r.center.latitude, longitude: r.center.longitude, latitudeDelta: r.span.latitudeDelta, longitudeDelta: r.span.longitudeDelta)), 0.15)
+        }
         var list = entries.compactMap { key, e -> (Double, Marker)? in
             guard let s = e.shown else { return nil }
+            let matters = key == followedKey || key == selectedKey || key == mineKey
+            if let view, !matters, !view.contains(point: s.coordinate) { return nil }
             let d = centre.map { LiveGeo.distM($0, s.coordinate) } ?? 0
             let m = Marker(id: key, coordinate: s.coordinate, heading: s.heading, line: e.line, headsign: e.vehicle.headsign,
                            dim: dim, followed: key == followedKey || key == mineKey)
@@ -291,7 +300,7 @@ final class LiveVehiclesStore {
         }
         list.sort { $0.0 < $1.0 }
         let next = list.prefix(Self.drawCap).map(\.1)
-        if next != markers { markers = Array(next) }
+        if next != markers { withAnimation(.linear(duration: Self.tickSeconds)) { markers = Array(next) } }
         followCamera()
     }
 
@@ -318,7 +327,7 @@ final class LiveVehiclesStore {
         guard let key = followedKey else { return }
         // the traveller moved the map themselves: the camera is theirs
         if app.camera.positionedByUser { followedKey = nil; return }
-        guard let c = coordinate(of: key), Date().timeIntervalSince(lastFollowMove) > 1 else { return }
+        guard let c = coordinate(of: key), Date().timeIntervalSince(lastFollowMove) > 0.9 else { return }
         lastFollowMove = Date()
         let distance = max(600, (app.camera.camera?.distance ?? 1500))
         withAnimation(.linear(duration: 1)) {

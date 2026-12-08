@@ -358,6 +358,11 @@ nonisolated struct LiveBox: Sendable, Equatable {
         west = r.longitude - r.longitudeDelta / 2; east = r.longitude + r.longitudeDelta / 2
     }
 
+    /// The point is inside the box.
+    func contains(point p: CLLocationCoordinate2D) -> Bool {
+        p.latitude >= south && p.latitude <= north && p.longitude >= west && p.longitude <= east
+    }
+
     /// The box contains `inner` all the way.
     func contains(_ inner: LiveBox) -> Bool { inner.south >= south && inner.west >= west && inner.north <= north && inner.east <= east }
 

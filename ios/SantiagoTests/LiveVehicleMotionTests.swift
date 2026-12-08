@@ -149,4 +149,13 @@ final class LiveVehicleMotionTests: XCTestCase {
         XCTAssertTrue(box.isAskable)
         XCTAssertFalse(LiveBox(south: 46, west: 6, north: 48, east: 9).isAskable)
     }
+
+    func testOnlyAPointInsideTheBoxIsOnTheMap() {
+        let b = LiveBox(south: 46.9, west: 7.4, north: 47.0, east: 7.5)
+        XCTAssertTrue(b.contains(point: .init(latitude: 46.95, longitude: 7.45)))
+        XCTAssertFalse(b.contains(point: .init(latitude: 47.01, longitude: 7.45)))
+        XCTAssertFalse(b.contains(point: .init(latitude: 46.95, longitude: 7.39)))
+        let wider = VehicleMotion.pad(b, 0.15)
+        XCTAssertTrue(wider.contains(point: .init(latitude: 47.01, longitude: 7.45)), "a little around the map is kept")
+    }
 }
