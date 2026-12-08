@@ -1,7 +1,7 @@
 import MapKit
 import SwiftUI
 
-/// Puts the add-on stores into the environment and keeps what they draw on the map in step with the camera, the settings
+/// Puts the add-on stores into the environment, feeds the walking-pace measuring and keeps what they draw on the map in step with the camera, the settings
 /// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`. It also applies the interface language chosen in
 /// Settings (the environment's locale), so every `Text("…")` that has a translation shows it.
 struct AddonStores: ViewModifier {
@@ -10,6 +10,8 @@ struct AddonStores: ViewModifier {
     @State private var events = EventsStore()
     @State private var places = PlacesStore()
     @State private var fares = FareStore()
+    @State private var pace = WalkPace()
+    @Environment(\.scenePhase) private var scenePhase
 
     /// What the map's icons depend on; a change restarts the loading.
     private struct MapState: Equatable {
@@ -33,11 +35,23 @@ struct AddonStores: ViewModifier {
             .environment(events)
             .environment(places)
             .environment(fares)
+            .environment(pace)
             .environment(\.locale, AppLanguage.locale(app.settings.settings.language))
             .onChange(of: mapState) { _, _ in refreshMap() }
+            // "Adjust to how I walk": the location fixes measure the pace while the app is open
+            .onChange(of: app.location.location) { _, fix in
+                if let fix, app.settings.settings.autoSpeed { pace.feed(fix) }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { pace.pause() }
+            }
             .task {
                 fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
                 refreshMap()
+                // the check made at every start: does the usual pace fit another stop of the speed slider?
+                if app.settings.settings.autoSpeed, let kmh = pace.check(current: app.settings.settings.walkKmh) {
+                    app.settings.settings.walkKmh = kmh
+                }
             }
     }
 

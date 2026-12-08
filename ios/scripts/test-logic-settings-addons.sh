@@ -9,7 +9,7 @@ rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
 S="$here/Santiago"
 for f in Core/SettingsStore.swift Core/AppPlace.swift Kante/KanteHelpers.swift Kante/Generated \
-         Addons/Addon.swift Addons/Addons.swift Addons/Places Addons/Events Addons/Fares; do
+         Addons/Addon.swift Addons/Addons.swift Addons/Places Addons/Events Addons/Fares Settings/WalkPace.swift Settings/AppLanguage.swift; do
   [ -e "$S/$f" ] || continue
   mkdir -p "$work/Sources/Santiago/$(dirname "$f")"
   cp -R "$S/$f" "$work/Sources/Santiago/$(dirname "$f")/"
@@ -29,7 +29,7 @@ extension Color {
 }
 SW
 mkdir -p "$work/Tests/Santiago/Resources/Data" && cp -R "$S/Resources/Data/Events" "$work/Tests/Santiago/Resources/Data/" # (the data test finds it next to the sources)
-for t in SettingsTests PlacesTests EventsTests FaresTests; do
+for t in SettingsTests PlacesTests EventsTests FaresTests WalkPaceTests; do
   [ -e "$here/SantiagoTests/$t.swift" ] && cp "$here/SantiagoTests/$t.swift" "$work/Tests/SantiagoTests/"
 done
 cat > "$work/Package.swift" <<'PKG'
