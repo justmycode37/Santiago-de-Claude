@@ -10,15 +10,18 @@
 //   drawn  that style and all its tiles drawn (areTilesLoaded, the map's first 'idle' after the style)
 //   kB     bytes over the network up to `drawn`, and requests (each address once)
 // --repeat loads the page a second time in the same browser profile (HTTP cache, and with --sw the service worker).
+// Needs playwright-core and Chromium: PLAYWRIGHT_DIR and CHROMIUM below say where they are.
 // Run the site with a server like GitHub Pages: node ~/perf-bench/serve.mjs dist <port> (MAXAGE=0 there: a visit
 // after the ten minutes the pages' files are cached for).
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-const require = createRequire(process.env.HOME + '/perf-bench/');
+// playwright-core from PLAYWRIGHT_DIR (a folder with it in its node_modules; default ~/perf-bench), the browser from
+// CHROMIUM (default: Playwright's Chromium 1255 on a Mac with Apple silicon)
+const require = createRequire((process.env.PLAYWRIGHT_DIR || process.env.HOME + '/perf-bench') + '/');
 const { chromium } = require('playwright-core');
 
-const EXE = process.env.HOME + '/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+const EXE = process.env.CHROMIUM || process.env.HOME + '/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
 const args = process.argv.slice(2);
 const url = args[0];
 const runs = Number(args[1]) || 3;
