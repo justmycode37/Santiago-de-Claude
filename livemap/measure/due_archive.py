@@ -2,14 +2,15 @@
 archive/docs/ar-recognition-plan.md, step 2). Runs next to the engine on the server (deploy/units/kante-due-archive.service).
 
 Every POLL_S seconds, for the stations inside the city boxes below (the first STATIONS of each, in a fixed order),
-asks Due for the next 30 minutes and appends one gzip JSON line per station to DIR/due-YYYY-MM-DD.jsonl.gz:
+asks Due for the next 30 minutes and appends one JSON line per station to DIR/due-YYYY-MM-DD.jsonl.gz, each poll's lines
+written at once as one whole gzip member (so a stop mid-poll loses that poll, never the file):
 {"t": engine time, "recv": wall clock, "station": "<id>", "uic": 85xxxxx, "due": [...]}, each entry cut to what the
 comparison needs, under the names and words of the engine's JSON API's day (as
 kante_client.word() says them), so older files read the same. Only runs with live data are kept unless --all is given. Files older than KEEP_DAYS are deleted.
 
     python3 -I due_archive.py DIR [--engine http://127.0.0.1:8080] [--poll 60] [--stations 12] [--keep 28] [--all] [--once]
 """
-import argparse, datetime as dt, gzip, json, os, sys, time
+import argparse, datetime as dt, gzip, json, os, signal, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "kante" / "tools"))
@@ -76,6 +77,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="keep timetable-only runs too")
     ap.add_argument("--once", action="store_true", help="one poll, then stop (a check)")
     a = ap.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # systemctl stop: unwind and exit cleanly, not mid-write
     os.makedirs(a.dir, exist_ok=True)
     kante = Engine(a.engine, timeout=60)
     stations = []
@@ -86,18 +88,20 @@ def main():
         start = time.time()
         day = dt.date.today().isoformat()
         n = kept = 0
-        with gzip.open(os.path.join(a.dir, f"due-{day}.jsonl.gz"), "at", encoding="utf-8") as f:
-            for sid in stations:
-                try:
-                    d = kante.due(station=sid, before=0, after=1800, limit=200)
-                except Exception as e:  # a gap is itself a finding: written down
-                    f.write(json.dumps({"recv": time.time(), "station": sid, "error": str(e)}) + "\n")
-                    continue
-                due = [cut(x) for x in d.due if a.all or x.live_info.state in LIVE]
-                f.write(json.dumps({"t": d.t, "recv": time.time(), "station": sid, "uic": int(sid),
-                                    "complete": d.complete, "due": due}, ensure_ascii=False) + "\n")
-                n += 1
-                kept += len(due)
+        lines = []
+        for sid in stations:
+            try:
+                d = kante.due(station=sid, before=0, after=1800, limit=200)
+            except Exception as e:  # a gap is itself a finding: written down
+                lines.append(json.dumps({"recv": time.time(), "station": sid, "error": str(e)}) + "\n")
+                continue
+            due = [cut(x) for x in d.due if a.all or x.live_info.state in LIVE]
+            lines.append(json.dumps({"t": d.t, "recv": time.time(), "station": sid, "uic": int(sid),
+                                     "complete": d.complete, "due": due}, ensure_ascii=False) + "\n")
+            n += 1
+            kept += len(due)
+        with open(os.path.join(a.dir, f"due-{day}.jsonl.gz"), "ab") as f:
+            f.write(gzip.compress("".join(lines).encode("utf-8")))
         cutoff = (dt.date.today() - dt.timedelta(days=a.keep)).isoformat()
         for name in os.listdir(a.dir):
             if name.startswith("due-") and name[4:14] < cutoff:
