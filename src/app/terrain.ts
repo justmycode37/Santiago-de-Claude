@@ -48,6 +48,7 @@ let demWarm = false;
 /** Keep the DEM source in use while flat (once warm: demWarm). MapLibre loads sources of visible layers even when
  *  their paint is zero, and skips the hillshade draw at zero exaggeration. */
 export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean, satellite: boolean) {
+  if (map.getPitch() > 0) demWarm = true; // (tilted: in use from now on, as after warmDem())
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
   style.layers = style.layers.filter(l => !/^hillshade_(grey|yellow)$/.test(l.id));
@@ -57,7 +58,7 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   const before = style.layers.findIndex(l => l.id === 'landuse_outline' || l.type === 'symbol');
   style.layers.splice(before < 0 ? style.layers.length : before, 0, {
     id: SHADE, type: 'hillshade', source: DEM,
-    layout: { visibility: demWarm || map.getPitch() > 0 ? 'visible' : 'none' },
+    layout: { visibility: demWarm ? 'visible' : 'none' },
     paint: {
       'hillshade-exaggeration': map.getPitch() > 0 ? tiltedRelief : 0,
       'hillshade-exaggeration-transition': { duration: 0, delay: 0 },
