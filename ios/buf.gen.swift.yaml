@@ -1,0 +1,9 @@
+# The iOS app's code from the engine's schema; run from kante/proto (see ios/README.md).
+version: v2
+inputs:
+  - directory: .
+plugins:
+  - remote: buf.build/apple/swift
+    out: ../../ios/Santiago/Kante/Generated
+    opt:
+      - Visibility=Public
