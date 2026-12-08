@@ -24,6 +24,23 @@ struct LiveVehiclesLayer: MapContent {
     }
 }
 
+/// A walk of the followed trip that was asked again from where the traveller was (src/app/walk-reroute.ts): the new way, solid in
+/// sun over the planned one.
+struct TrackingMapLayer: MapContent {
+    let tracking: TrackingStore
+
+    var body: some MapContent {
+        ForEach(tracking.rerouted.keys.sorted(), id: \.self) { i in
+            if let path = tracking.rerouted[i] {
+                MapPolyline(coordinates: path)
+                    .stroke(Color(hex: 0x14161A).opacity(0.55), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: path)
+                    .stroke(Palette.walk, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+            }
+        }
+    }
+}
+
 /// One vehicle: its line's colour, a small arrow in the direction it drives (turned with the map), the label from zoom 16.
 struct VehicleDot: View {
     let marker: LiveVehiclesStore.Marker
