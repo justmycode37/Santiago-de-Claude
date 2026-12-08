@@ -38,20 +38,32 @@ def stream_member(ls):
     return c.compress("".join(ls).encode()) + c.flush(zlib.Z_SYNC_FLUSH)
 
 
-def read(raw):
+def read_lines(raw):
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "due-2026-12-08.jsonl.gz")
         with open(p, "wb") as f:
             f.write(raw)
-        out = []
-        for x in DC.gzip_lines(p):
-            try:
-                r = json.loads(x)
-            except ValueError:  # as load_archive: a garbled line is skipped
-                out.append(None)
-                continue
-            out.append(r.get("station", "WRONG") if isinstance(r, dict) else "WRONG")  # parses, yet was never written
-        return out
+        return list(DC.gzip_lines(p))
+
+
+def parses(x):
+    try:
+        json.loads(x)
+        return True
+    except ValueError:
+        return False
+
+
+def read(raw):
+    out = []
+    for x in read_lines(raw):
+        try:
+            r = json.loads(x)
+        except ValueError:  # as load_archive: a garbled line is skipped
+            out.append(None)
+            continue
+        out.append(r.get("station", "WRONG") if isinstance(r, dict) else "WRONG")  # parses, yet was never written
+    return out
 
 
 a, b, c = lines("a", 3000), lines("b", 200), lines("c", 5)
@@ -113,31 +125,46 @@ rs = [member(lines(f"r{k}-", 300)) for k in range(50)]
 got = read(b"".join(m[: len(m) // 2] for m in rs))
 check(50 * 50 < len(got) < 50 * 300 and None not in got and all(s.startswith("r") for s in got), f"50 cut members in a row: each its lines ({len(got)})")
 
-# files of whole, cut and corrupt members at random: no member's lines mixed with another's bytes (a line naming a
-# whole or cut member it never wrote; a corrupt member zlib cannot catch may give its own wrong text, a known limit,
-# see inflate); every whole member read whole
+# files of whole and cut members at random, cut members as long as a header or shorter too (an archiver stopped right
+# after opening the file): every line read was written as it is (a member decoded on into another's bytes makes
+# lines that parse yet were never written), every whole member read whole. Lines like Due's, so that such mixing
+# finds text to copy. (A corrupt member zlib cannot catch may give its own wrong text, a known limit, see inflate.)
+def due_lines(tag, n):
+    return [json.dumps({"t": rnd.randint(1, 10**9), "station": f"{tag}{i}", "due": [
+        {"tripId": f"ch:1:sjyid:{rnd.randint(1, 99999)}", "line": str(rnd.randint(1, 30)), "arr": rnd.randint(1, 10**9),
+         "live": rnd.choice(("observed", "predicted"))} for _ in range(rnd.randint(0, 4))]}) + "\n" for i in range(n)]
+
+
 rnd, leaks, missed = random.Random(7), 0, 0
-for f in range(200):
-    raw, written, whole_ones, intact = b"", set(), [], []
+for f in range(400):
+    raw, written, whole_ones = b"", set(), []
     for k in range(rnd.randint(1, 6)):
-        ls = lines(f"f{f}m{k}-", rnd.choice((3, 40, 400)))
-        m, kind = member(ls), rnd.choice(("whole", "whole", "cut", "corrupt"))
-        written |= {json.loads(x)["station"] for x in ls}
+        ls = due_lines(f"f{f}m{k}-", rnd.choice((3, 40, 72)))
+        m, kind = member(ls), rnd.choice(("whole", "whole", "cut", "stub"))
+        written |= {x.rstrip("\n").encode() for x in ls}
         if kind == "cut":
-            m = m[: rnd.randint(1, len(m) - 1)]
-        elif kind == "corrupt":
-            m = bytearray(m)
-            m[rnd.randint(10, len(m) - 1)] ^= 1 << rnd.randint(0, 7)
-            m = bytes(m)
+            m = m[: rnd.randint(10, len(m) - 1)]
+        elif kind == "stub":
+            m = m[: rnd.randint(1, 9)]
         else:
-            whole_ones.append([json.loads(x)["station"] for x in ls])
-        intact += [] if kind == "corrupt" else [f"f{f}m{k}-"]
+            whole_ones.append({x.rstrip("\n").encode() for x in ls})
         raw += m
-    got = read(raw)
-    leaks += any(s is not None and s not in written and s.startswith(tuple(intact)) for s in got)
-    missed += any(not set(w) <= set(got) for w in whole_ones)
-check(leaks == 0, f"random damaged files: no member mixed with another ({leaks} of 200 files)")
-check(missed == 0, f"random damaged files: whole members read ({missed} of 200 files missed one)")
+    got = read_lines(raw)
+    leaks += any(parses(x) and x not in written for x in got)
+    missed += any(not w <= set(got) for w in whole_ones)
+check(leaks == 0, f"random damaged files: every line read was written ({leaks} of 400 files)")
+check(missed == 0, f"random damaged files: whole members read ({missed} of 400 files missed one)")
+
+# a cut member, then one cut within its header (4 to 9 bytes), then a whole one: the stub is a boundary, so the cut
+# member is not decoded on into the stub's bytes
+rnd, leaks = random.Random(3), 0
+for _ in range(300):
+    ls, lc = due_lines("x", 72), due_lines("y", 5)
+    m = member(ls)
+    got = read_lines(m[: rnd.randint(10, len(m) - 1)] + member(lc)[: rnd.randint(4, 9)] + member(lc))
+    written = {x.rstrip("\n").encode() for x in ls + lc}
+    leaks += any(parses(x) and x not in written for x in got) or not {x.rstrip("\n").encode() for x in lc} <= set(got)
+check(leaks == 0, f"a cut member, a header stub, a whole one: no line mixed in ({leaks} of 300)")
 got = read(member(b) + bytes(64))
 check(got == want_b, "zeros after the last member are skipped")
 
