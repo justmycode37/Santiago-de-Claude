@@ -110,14 +110,27 @@ nonisolated enum JourneyPlanning {
 
     static func byDeparture(_ a: Journey, _ b: Journey) -> Bool { a.dep < b.dep }
 
+    /// Which journey of `fresh` takes the place of one of `list`: it makes the same rides (its times moved by a live
+    /// update since: another id). Old id to new id, only where the ids differ.
+    static func replacements(in list: [Journey], by fresh: [Journey]) -> [String: String] {
+        let again = Dictionary(fresh.filter { !$0.ridesKey.isEmpty }.map { ($0.ridesKey, $0) }, uniquingKeysWith: { _, b in b })
+        var out: [String: String] = [:]
+        for old in list where !old.ridesKey.isEmpty {
+            if let j = again[old.ridesKey], j.id != old.id { out[old.id] = j.id }
+        }
+        return out
+    }
+
     /// Merges a page of earlier or later journeys into the list: one that makes the same rides as one already there
-    /// (its times moved by a live update since: another id) replaces it.
+    /// (its times moved by a live update since: another id) replaces it. `keep` are ids that stay in the list; one
+    /// that has been replaced stays as its replacement.
     static func merge(_ list: [Journey], with fresh: [Journey], keep: [String], lessOutside: Bool, shelter: Shelter) -> [Journey] {
         let again = Dictionary(fresh.filter { !$0.ridesKey.isEmpty }.map { ($0.ridesKey, $0) }, uniquingKeysWith: { _, b in b })
+        let moved = replacements(in: list, by: fresh)
         let kept = list.filter { again[$0.ridesKey] == nil || $0.ridesKey.isEmpty }
         var out = prune(kept + fresh, lessOutside: lessOutside, shelter: shelter)
         // the one shown first stays, whatever the new page beats
-        for id in keep {
+        for id in keep.map({ moved[$0] ?? $0 }) {
             if let j = list.first(where: { $0.id == id }) ?? again.values.first(where: { $0.id == id }), !out.contains(where: { $0.id == j.id }) { out.append(j) }
         }
         return out.sorted(by: byDeparture)

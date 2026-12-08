@@ -209,6 +209,14 @@ final class JourneyPlanningTests: XCTestCase {
         XCTAssertNil(gone.kept)
     }
 
+    func testAPageThatMakesTheChosenRidesAgainUnderANewIdReplacesItWithoutAddingItTwice() {
+        let old = Journey(Fx.direct("old", dep: 10)), moved = again("moved"), later = Journey(Fx.direct("later", dep: 90))
+        XCTAssertEqual(JourneyPlanning.replacements(in: [old, later], by: [moved]), ["old": "moved"])
+        // the id kept as chosen is the old one: it stays as its replacement, once
+        let merged = JourneyPlanning.merge([old], with: [moved, later], keep: ["old"], lessOutside: false, shelter: .empty)
+        XCTAssertEqual(merged.map(\.id), ["moved", "later"])
+    }
+
     func testTheChosenRideThatHasLeftStaysInTheList() {
         let left = Journey(Fx.direct("left", dep: 10)), now = Journey(Fx.direct("now", dep: 60))
         let result = PlanResult(list: [now], walk: nil, best: now, earlier: nil, later: nil)

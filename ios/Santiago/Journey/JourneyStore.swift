@@ -233,9 +233,13 @@ final class JourneyStore {
                 for i in fresh.indices { fresh[i].outside = OutsideModel.outside(of: fresh[i], shelter: shelter) }
             }
             let keepIDs = [bestID, selectedID].compactMap { $0 }
-            let selectedKey = selected?.ridesKey
+            // a journey the page makes again under a new id (its times moved): the new one takes its place
+            let moved = JourneyPlanning.replacements(in: journeys, by: fresh)
             journeys = JourneyPlanning.merge(journeys, with: fresh, keep: keepIDs, lessOutside: app.settings.settings.lessOutside, shelter: shelter)
-            if let selectedKey, let again = journey(ridesKey: selectedKey) { selectedID = again.id }
+            bestID = bestID.map { moved[$0] ?? $0 }
+            selectedID = selectedID.map { moved[$0] ?? $0 }
+            for (old, new) in moved { aliases[old] = new }
+            for (k, v) in aliases { if let new = moved[v] { aliases[k] = new } }
             if bestID.flatMap(journey(id:)) == nil, let key = fresh.first?.ridesKey, let j = journey(ridesKey: key) { bestID = j.id }
             let next = res.flatMap { earlier ? ($0.hasEarlier ? $0.earlier : nil) : ($0.hasLater ? $0.later : nil) }
             if earlier { earlierToken = next; canEarlier = next != nil } else { laterToken = next; canLater = next != nil }
