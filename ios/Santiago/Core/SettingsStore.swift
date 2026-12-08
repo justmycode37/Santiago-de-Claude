@@ -46,8 +46,8 @@ struct Settings: Codable, Equatable, Sendable {
     var lessOutside = false
     /// The transport types to travel with; nil = all.
     var modes: [TransportMode]? = nil
-    /// Events and places: the map groups switched off.
-    var mapHidden: [String] = []
+    /// Events and places: the map groups switched off (all but events, toilets and drinking water at first).
+    var mapHidden: [String] = MapGroup.defaultHidden
     var liveVehicles = false
     var stations3dMap = true
     var firstPerson = false
@@ -104,6 +104,17 @@ struct Settings: Codable, Equatable, Sendable {
         e.noEscalators = noEscalators || e.stepFree
         e.flatterChanges = avoidHills || (flatterChanges && !ignoreHills)
         return e
+    }
+
+    /// The event tags switched on under "Events for you"; none = every event.
+    var eventTags: [String] {
+        var tags: [String] = []
+        if newcomer { tags += ["newcomers", "language"] }
+        if lowVision { tags += ["blind-low-vision"] }
+        if freeFood { tags += ["free-food"] }
+        if women { tags += ["women"] }
+        if adaptiveSport { tags += ["adaptive-sport"] }
+        return tags
     }
 
     /// The engine's plan options for these settings.
