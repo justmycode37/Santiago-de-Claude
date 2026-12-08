@@ -66,15 +66,25 @@ CHUNK = 1 << 16
 
 def inflate(data, pos, end):
     """The gzip member at data[pos:end] (a memoryview): (its text, whether it ended whole, where the next one begins).
-    A member cut short gives the text it has; a corrupt one (a bad block or checksum) none, as it may be wrong."""
+    A member cut short gives the text it has; a corrupt one (a bad block or checksum) None, as it may be wrong.
+    shortcut: a bit flip zlib does not notice before the bytes run out (it waits for more) reads like a cut and gives
+    some wrong text; archives are damaged by being cut (a stopped archiver), not by flipped bits."""
     d, out = zlib.decompressobj(31), []
     try:
         while pos < end and not d.eof:
             out.append(d.decompress(data[pos:min(pos + CHUNK, end)]))
             pos = min(pos + CHUNK, end)
     except zlib.error:
-        return b"", False, pos
+        return None, False, pos
     return b"".join(out), d.eof, pos - len(d.unused_data)
+
+
+def member_starts(raw, pos):
+    """Whether a member starts at pos (the magic's bytes there): its header's flags are none or a file name and its
+    extra flags 0, 2 or 4, as Python's gzip and zlib write them; the magic's bytes met by chance inside compressed data
+    rarely pass (about 1 in 10,000). Judged by the header alone, so that a member cut short or corrupt further on still
+    counts: decoding one member on into another's bytes can make wrong lines that still parse."""
+    return pos + 10 > len(raw) or (raw[pos + 3] in (0, 8) and raw[pos + 8] in (0, 2, 4))
 
 
 def gzip_lines(path):
@@ -88,10 +98,11 @@ def gzip_lines(path):
         text, whole, nxt = inflate(data, pos, len(raw))
         if not whole:  # decode again, only up to where the next member starts: what follows is not this member's
             nxt = raw.find(GZIP_MAGIC, pos + 1)
-            while nxt >= 0 and not inflate(data, nxt, len(raw))[1]:  # the magic's bytes by chance, not a whole member
+            # (within the damaged member's 10-byte header, its mtime may hold the magic: there a member must decode whole)
+            while nxt >= 0 and not (member_starts(raw, nxt) and (nxt >= pos + 10 or inflate(data, nxt, len(raw))[1])):
                 nxt = raw.find(GZIP_MAGIC, nxt + 1)
             nxt = len(raw) if nxt < 0 else nxt
-            text = inflate(data, pos, nxt)[0]
+            text = inflate(data, pos, nxt)[0] or b""
             text = text[: text.rfind(b"\n") + 1]  # the line the damage cut is dropped
             print(f"due_compare: {path}: a damaged gzip member at byte {pos}, read up to byte {nxt}", file=sys.stderr)
         yield from text.splitlines()

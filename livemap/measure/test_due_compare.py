@@ -6,6 +6,7 @@ damage and every member after it are read, a whole file reads whole. Exit code 1
 import gzip
 import json
 import os
+import random
 import sys
 import tempfile
 import zlib
@@ -45,9 +46,11 @@ def read(raw):
         out = []
         for x in DC.gzip_lines(p):
             try:
-                out.append(json.loads(x)["station"])
+                r = json.loads(x)
             except ValueError:  # as load_archive: a garbled line is skipped
                 out.append(None)
+                continue
+            out.append(r.get("station", "WRONG") if isinstance(r, dict) else "WRONG")  # parses, yet was never written
         return out
 
 
@@ -67,7 +70,8 @@ check(0 < len(head) <= len(a) and head == [f"a{i}" for i in range(len(head))], f
 half = member(a)[: len(member(a)) // 2]
 got = read(half + member(b) + member(c))
 check(got[-len(b) - len(c):] == want_b + [f"c{i}" for i in range(5)], "after a member cut mid-block: both members whole")
-check(got[: -len(b) - len(c)] == [f"a{i}" for i in range(len(got) - len(b) - len(c))], "the lines before the cut, none garbled")
+check(len(got) - len(b) - len(c) > 1000 and got[: -len(b) - len(c)] == [f"a{i}" for i in range(len(got) - len(b) - len(c))],
+      "the lines before the cut, none garbled")
 
 # today's file read while being written: the last member cut short
 got = read(member(b) + member(a)[:5000])
@@ -94,6 +98,46 @@ check(got[-len(b):] == want_b and len(got) > 2900 and [s for s in got[:-len(b)] 
       "a cut member with the magic's bytes inside: its lines past them, then the next member")
 got = read(fake)
 check(len(got) > 2900 and [s for s in got if s] == [f"a{i}" for i in range(len(got) - 1)], "the same, as the last member")
+
+# damaged members in a row (an archiver restarting and stopped again): each keeps what it has
+got = read(half + member(b)[: len(member(b)) // 2] + member(c))
+n_a = sum(1 for s in got if s and s[0] == "a")
+n_b = sum(1 for s in got if s and s[0] == "b")
+check(n_a > 1000 and 0 < n_b < len(b) and got[-5:] == want_c and None not in got, f"two cut members in a row ({n_a} + {n_b} lines), then a whole one")
+bad = bytearray(member(b))
+bad[len(bad) // 2] ^= 0xFF
+got = read(half + bytes(bad) + member(c))
+check(sum(1 for s in got if s and s[0] == "a") > 1000 and got[-5:] == want_c and not any(s and s[0] == "b" for s in got),
+      "a cut member, then a corrupt one: the first's lines, none of the second's")
+rs = [member(lines(f"r{k}-", 300)) for k in range(50)]
+got = read(b"".join(m[: len(m) // 2] for m in rs))
+check(50 * 50 < len(got) < 50 * 300 and None not in got and all(s.startswith("r") for s in got), f"50 cut members in a row: each its lines ({len(got)})")
+
+# files of whole, cut and corrupt members at random: no member's lines mixed with another's bytes (a line naming a
+# whole or cut member it never wrote; a corrupt member zlib cannot catch may give its own wrong text, a known limit,
+# see inflate); every whole member read whole
+rnd, leaks, missed = random.Random(7), 0, 0
+for f in range(200):
+    raw, written, whole_ones, intact = b"", set(), [], []
+    for k in range(rnd.randint(1, 6)):
+        ls = lines(f"f{f}m{k}-", rnd.choice((3, 40, 400)))
+        m, kind = member(ls), rnd.choice(("whole", "whole", "cut", "corrupt"))
+        written |= {json.loads(x)["station"] for x in ls}
+        if kind == "cut":
+            m = m[: rnd.randint(1, len(m) - 1)]
+        elif kind == "corrupt":
+            m = bytearray(m)
+            m[rnd.randint(10, len(m) - 1)] ^= 1 << rnd.randint(0, 7)
+            m = bytes(m)
+        else:
+            whole_ones.append([json.loads(x)["station"] for x in ls])
+        intact += [] if kind == "corrupt" else [f"f{f}m{k}-"]
+        raw += m
+    got = read(raw)
+    leaks += any(s is not None and s not in written and s.startswith(tuple(intact)) for s in got)
+    missed += any(not set(w) <= set(got) for w in whole_ones)
+check(leaks == 0, f"random damaged files: no member mixed with another ({leaks} of 200 files)")
+check(missed == 0, f"random damaged files: whole members read ({missed} of 200 files missed one)")
 got = read(member(b) + bytes(64))
 check(got == want_b, "zeros after the last member are skipped")
 
