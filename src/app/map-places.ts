@@ -109,8 +109,20 @@ export async function loadPlaces(area?: Box): Promise<boolean> {
   return !!PLACES;
 }
 
-/** The index of the places (13 kB), when the page has nothing else to do: a first search then needs only the tiles. */
-export function prefetchPlacesIndex(): void { loadIndex(); }
+/** How long after the platform data the page waits before it loads the places ahead of a search (ms). */
+const PREFETCH_AFTER = 2000;
+/** The places a search would load first (loadPlaces), ahead of it, once the page has been idle a while with the map
+ *  settled: the first view does not share the connection with them, and a later search has them at once. On a
+ *  connection that saves data or is slow, only the index (13 kB): a search then loads the tiles it needs. */
+export function prefetchPlaces(): void {
+  const net = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || ''))) { loadIndex(); return; }
+  const whenIdle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 5000 }) : setTimeout(f, 0));
+  setTimeout(() => whenIdle(() => {
+    if (map.loaded()) loadPlaces(); // (the map has no tiles on their way)
+    else map.once('idle', () => loadPlaces());
+  }), PREFETCH_AFTER);
+}
 
 /** Whether a tile's places are loaded. */
 export const tileLoaded = (key: string): boolean => tileRows.has(key);
