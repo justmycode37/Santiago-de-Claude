@@ -4989,7 +4989,8 @@ export declare const Engine: GenService<{
     output: typeof PlanResponseSchema;
   },
   /**
-   * A walk from one place to another, as a journey's walks are made.
+   * A walk from one place to another, as a journey's walks are made. INVALID_ARGUMENT for ends more than 20 km apart
+   * as the crow flies (no journey walks that far).
    *
    * @generated from rpc kante.v1.Engine.PlanWalk
    */
