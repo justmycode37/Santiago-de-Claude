@@ -17,14 +17,16 @@ const all = JSON.parse(file.toString('utf8')) as Record<string, GhostParts>;
 const keys = stationModelKeys();
 check(keys.length > 5 && keys.includes('bern') && keys.includes('zurich'), `the stations with a model (${keys.length})`);
 check(isDeepStrictEqual(Object.keys(all).sort(), keys), 'all of them in the file, and no other');
+// the models run in this realm (their arrays are this realm's), so the parts compare as they are: a typed array, -0 or
+// NaN in a model would not come through JSON the same, and is caught
+const g = globalThis as { window?: { STATION3D?: Record<string, StationModel> } };
+g.window = {};
 let differ = 0;
 for (const key of keys) {
-  const sandbox = { window: {} as { STATION3D?: Record<string, StationModel> } };
-  vm.runInNewContext(fs.readFileSync(new URL(`../stations3d/${key}.js`, import.meta.url), 'utf8'), sandbox);
-  const m = sandbox.window.STATION3D![key];
-  // as src/app/station-ghost.ts took them from the model before (JSON: arrays of this realm, not of the sandbox's)
-  const before = JSON.parse(JSON.stringify({ shellMesh: m.shellMesh ?? [],
-    floors: m.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring) }));
+  vm.runInThisContext(fs.readFileSync(new URL(`../stations3d/${key}.js`, import.meta.url), 'utf8'));
+  const m = g.window.STATION3D![key];
+  // as src/app/station-ghost.ts took them from the model before
+  const before = { shellMesh: m.shellMesh ?? [], floors: m.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring) };
   if (!isDeepStrictEqual(all[key], before)) { differ++; console.log('   ', key); }
 }
 check(!differ, `each station's roofs and floors as in its model (${differ} differ)`);
