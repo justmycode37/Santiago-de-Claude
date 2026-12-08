@@ -4,7 +4,7 @@ import { root } from '../theme.ts';
 import { setMenu } from './menu.ts';
 import { userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, wrap, type SearchResult, type TripField } from './search.ts';
-import { search } from './search-places.ts';
+import { search, searchKept } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { categoryForText, enterCategory } from './categories.ts';
@@ -188,8 +188,9 @@ export function start() {
       clearTimeout(searchState.debounce);
       clearPlacePins();
       if (text.length < 2) { searchState.reqId++; searchState.results = []; searchState.predictions = []; searchState.placeCategory = null; searchState.last = null; render(); return; }
-      // Google is counted per request: wait a little longer for a pause in typing
-      searchState.debounce = setTimeout(() => search(text), PlaceSearch && PlaceSearch.source === 'google' ? 350 : 200);
+      // Google is counted per request: wait a little longer for a pause in typing; a text searched a moment ago
+      // asks nothing (its answers are kept): at once
+      searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 0 : PlaceSearch && PlaceSearch.source === 'google' ? 350 : 200);
     });
     input.addEventListener('focus', () => {
       searchLayer.open();

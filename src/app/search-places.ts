@@ -151,6 +151,15 @@ function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
   answer.catch(() => { if (answers.get(key)?.answer === answer) answers.delete(key); });
   return answer;
 }
+// The texts whose search had both answers (swisstopo's and the engine's), from where it measured: searched again
+// within ANSWER_MS, they are kept, so the search need not wait for a pause in typing (trip-ends.ts)
+const answered = new Map<string, number>();
+const answeredKey = (text: string) => `${text}|${searchOrigin().map((x) => x.toFixed(4))}|${window.APP_LANG?.pick(['de', 'fr', 'it', 'rm', 'en']) ?? 'en'}`;
+/** The answers for this text are kept: searching it again asks nothing. */
+export function searchKept(text: string) {
+  const at = answered.get(answeredKey(text));
+  return at != null && Date.now() - at < ANSWER_MS;
+}
 const swisstopoAnswer = (url: string) => kept(url, async (): Promise<SwisstopoSearchAnswer> => {
   const res = await fetch(url);
   if (!res.ok) answers.delete(url); // (read as before, but not kept)
@@ -478,6 +487,10 @@ export async function search(text: string) {
   if (!onlineDone || !predictionsDone) {
     await web;
     if (id === searchState.reqId && (!late || placesReady)) show(true);
+  }
+  if (swiss && kante) {
+    if (answered.size >= 300) answered.delete(answered.keys().next().value!);
+    answered.set(answeredKey(text), Date.now());
   }
   if (late) await late;
 }
