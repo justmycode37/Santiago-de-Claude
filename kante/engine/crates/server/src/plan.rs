@@ -10,6 +10,7 @@ use kante_core::time::{self, Date, Secs};
 use kante_core::*;
 use kante_raptor::{Journey, Leg, Onboard, Query};
 use kante_walk::StepKind;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub fn profile_from(o: &model::PlanOptions) -> WalkProfile {
@@ -738,13 +739,13 @@ impl App {
     /// The stops within `reach` seconds' walk of `ep` (the traveller's longest walk, [`App::reach`]), and those
     /// beyond it within `far` seconds, with the seconds the walk takes (none when `far` is no farther). Both searches
     /// run at once.
-    fn reach_and_beyond(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> (Reach, Vec<(StopIdx, Secs)>) {
+    fn reach_and_beyond(&self, ep: &Endpoint, profile: &WalkProfile, reach: Secs, far: Secs, to_here: bool) -> (Arc<Reach>, Vec<(StopIdx, Secs)>) {
         if far <= reach {
             return (self.reach(ep, profile, reach, to_here), Vec::new());
         }
         let (near, wide) = rayon::join(|| self.reach(ep, profile, reach, to_here), || self.reach(ep, profile, far, to_here));
         // (`near.stops` is sorted by stop)
-        let beyond = wide.stops.into_iter().filter(|&(s, _)| near.stops.binary_search_by_key(&s, |&(n, _)| n).is_err()).collect();
+        let beyond = wide.stops.iter().copied().filter(|&(s, _)| near.stops.binary_search_by_key(&s, |&(n, _)| n).is_err()).collect();
         (near, beyond)
     }
 

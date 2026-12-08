@@ -88,6 +88,8 @@ pub struct App {
     pub doors: Option<kante_link::doors::DoorIndex>,
     /// The way each pattern's vehicles take on the rails and roads (`shapes.bin`); None: straight lines between stops.
     pub shapes: Option<kante_shapes::Shapes>,
+    /// The last stop searches' answers ([`App::reach`]).
+    pub reaches: parking_lot::Mutex<ReachCache>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -111,6 +113,52 @@ pub struct Reach {
     /// How each stop was reached: `station` (a stop of the station asked for), `point` (a line from the point),
     /// `door` (through a door), `line` (no network: the straight line).
     pub via: FxHashMap<StopIdx, &'static str>,
+}
+
+/// What a stop search ([`App::reach`]) is asked: its answer depends on nothing else (the walking network, the stops
+/// and the doors stay as they are while the engine runs).
+#[derive(PartialEq)]
+struct ReachKey {
+    pos: LatLon,
+    station: Option<StationIdx>,
+    /// (a place's name tells which building it is in: `End::place_at`)
+    name: String,
+    /// The walker, without the time …
+    profile: WalkProfile,
+    /// … for which only the ways closed then count (`WalkRouter::closed_key`).
+    closed: u64,
+    max_s: Secs,
+    to_here: bool,
+}
+
+/// How many stop searches' answers are kept.
+const REACHES_KEPT: usize = 128;
+
+/// The last [`REACHES_KEPT`] stop searches' answers, the newest last. A walk search from a place around a big
+/// station takes up to 200 ms, and the same one comes again and again: each page of earlier or later journeys, a
+/// shared journey looked for at several times, everyone going to the same station.
+#[derive(Default)]
+pub struct ReachCache {
+    kept: std::collections::VecDeque<(ReachKey, Arc<Reach>)>,
+}
+
+impl ReachCache {
+    fn get(&mut self, key: &ReachKey) -> Option<Arc<Reach>> {
+        let i = self.kept.iter().rposition(|(k, _)| k == key)?;
+        let hit = self.kept.remove(i)?;
+        let r = hit.1.clone();
+        self.kept.push_back(hit);
+        Some(r)
+    }
+    fn put(&mut self, key: ReachKey, r: Arc<Reach>) {
+        if let Some(i) = self.kept.iter().position(|(k, _)| *k == key) {
+            self.kept.remove(i);
+        }
+        if self.kept.len() >= REACHES_KEPT {
+            self.kept.pop_front();
+        }
+        self.kept.push_back((key, r));
+    }
 }
 
 /// Seconds added to every walked access/egress on top of the walking time:
@@ -454,6 +502,7 @@ impl App {
             data_dir: data_dir.to_path_buf(),
             doors,
             shapes,
+            reaches: Default::default(),
         })
     }
 
@@ -488,6 +537,7 @@ impl App {
             data_dir: PathBuf::new(),
             doors: None,
             shapes: None,
+            reaches: Default::default(),
             tt,
         }
     }
@@ -712,7 +762,27 @@ impl App {
     /// Which stops can be walked to from `ep` within `max_s` (`to_here`: from which stops `ep` can be walked to, an
     /// egress), and how long it takes. The search always runs from `ep`; for an egress against the direction of
     /// travel ([`WalkProfile::backwards`]), so its times are those of walking from the stop (up a hill, not down).
-    pub fn reach(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Reach {
+    /// The answer is kept ([`ReachCache`]): asked again, it is given at once.
+    pub fn reach(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Arc<Reach> {
+        let key = ReachKey {
+            pos: ep.pos,
+            station: ep.station,
+            name: ep.place.name.clone(),
+            profile: WalkProfile { at: None, ..*profile },
+            closed: self.walk.as_ref().map_or(0, |w| w.closed_key(profile.at)),
+            max_s,
+            to_here,
+        };
+        if let Some(r) = self.reaches.lock().get(&key) {
+            return r;
+        }
+        let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
+        self.reaches.lock().put(key, r.clone());
+        r
+    }
+
+    /// [`App::reach`], searched.
+    fn reach_now(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Reach {
         let search = WalkProfile { backwards: to_here, ..*profile };
         let profile = &search;
         let speed = profile.speed_mps;
@@ -789,5 +859,44 @@ impl App {
         let mut stops: Vec<(StopIdx, Secs)> = best.into_iter().collect();
         stops.sort_unstable();
         Reach { stops, end, via }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(n: i32, closed: u64) -> ReachKey {
+        let profile = crate::plan::profile_from(&model::PlanOptions::default());
+        ReachKey { pos: LatLon { lat: 469_490_000 + n, lon: 74_391_000 }, station: None, name: "Pinned location".into(), profile, closed, max_s: 1200, to_here: false }
+    }
+    fn reach(n: u32) -> Arc<Reach> {
+        Arc::new(Reach { stops: vec![(n, 60)], end: End::default(), via: FxHashMap::default() })
+    }
+
+    #[test]
+    fn a_stop_search_asked_again_is_given_as_it_was() {
+        let mut c = ReachCache::default();
+        let r = reach(1);
+        c.put(key(1, 0), r.clone());
+        assert!(Arc::ptr_eq(&c.get(&key(1, 0)).unwrap(), &r));
+        // another place, or other ways closed at its time: not the same search
+        assert!(c.get(&key(2, 0)).is_none());
+        assert!(c.get(&key(1, 7)).is_none());
+    }
+
+    #[test]
+    fn the_search_asked_longest_ago_goes_first() {
+        let mut c = ReachCache::default();
+        for n in 0..REACHES_KEPT as i32 {
+            c.put(key(n, 0), reach(n as u32));
+        }
+        // (asked again: kept as the newest)
+        assert!(c.get(&key(0, 0)).is_some());
+        c.put(key(-1, 0), reach(0));
+        assert_eq!(c.kept.len(), REACHES_KEPT);
+        assert!(c.get(&key(0, 0)).is_some());
+        assert!(c.get(&key(1, 0)).is_none(), "the oldest left");
+        assert!(c.get(&key(-1, 0)).is_some());
     }
 }
