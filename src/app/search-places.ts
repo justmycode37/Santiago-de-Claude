@@ -413,6 +413,19 @@ function combineOthers(text: string, swiss: SearchResult[] | null, online: Place
   return placesFirst ? [...places, ...s] : [...s, ...places];
 }
 
+// How long places online (Photon, Google's predictions) took to answer for the last search, ms (a failure: as long
+// as it took to fail). The list waits up to ONLINE_WAIT for them before it opens, so that they are in it from the
+// start; when the last answer took longer than that, it does not wait (they would most likely not come in time):
+// they join the list when they come, as they do after the wait. One quick answer, and it waits again.
+const ONLINE_WAIT = 250;
+let onlineMs = 0;
+function timeOnline<T>(req: Promise<T>): Promise<T> {
+  const t0 = performance.now();
+  const note = () => { onlineMs = performance.now() - t0; };
+  req.then(note, note);
+  return req;
+}
+
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   searchState.last = { field, text };
@@ -420,11 +433,11 @@ export async function search(text: string) {
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;
   // while typing, places online come from OpenStreetMap (free); with a Google key, Google's predictions join them
-  const onlineReq = searchPlacesOnline(remoteText, undefined, false).catch(() => null).then((v) => { online = v; onlineDone = true; });
+  const onlineReq = timeOnline(searchPlacesOnline(remoteText, undefined, false)).catch(() => null).then((v) => { online = v; onlineDone = true; });
   const google = !!PlaceSearch && PlaceSearch.source === 'google';
   let predictions: PlacePrediction[] = [];
   let predictionsDone = !google;
-  const predictionsReq = google ? PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() })
+  const predictionsReq = google ? timeOnline(PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() }))
     .catch(() => []).then((v) => { predictions = v; predictionsDone = true; }) : Promise.resolve();
   // the places around where it measures from (usually loaded already): they join the list when they are there, so a
   // slow tile never holds up the stops and addresses. All asked for at once, the nearest first (they join the list
@@ -459,7 +472,7 @@ export async function search(text: string) {
   // Addresses and our own places at once; places from the web join the list when they arrive, so a slow
   // answer from one source never holds up the others
   const web = Promise.all([onlineReq, predictionsReq]);
-  if (!onlineDone || !predictionsDone) await Promise.race([web, new Promise((ok) => setTimeout(ok, 250))]);
+  if ((!onlineDone || !predictionsDone) && onlineMs <= ONLINE_WAIT) await Promise.race([web, new Promise((ok) => setTimeout(ok, ONLINE_WAIT))]);
   if (id !== searchState.reqId) return;
   searchState.expanded = false;
   show(onlineDone && predictionsDone);
