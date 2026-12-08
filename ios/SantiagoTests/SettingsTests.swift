@@ -92,6 +92,13 @@ final class AddonsTests: XCTestCase {
         XCTAssertFalse(a.isEnabled(.ar))
     }
 
+    func testANewDeviceKeepsNoAddOnsAfterTheIntroduction() {
+        let d = defaults()
+        _ = Addons(defaults: d, existingDevice: false)
+        // the next start, once the introduction is done, must not take it for a device used before the add-ons
+        XCTAssertEqual(Addons(defaults: d, existingDevice: true).installed, [])
+    }
+
     func testADeviceUsedBeforeKeepsEveryFeature() {
         let d = defaults()
         let a = Addons(defaults: d, existingDevice: true)

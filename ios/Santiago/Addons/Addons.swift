@@ -20,7 +20,7 @@ final class Addons {
         } else {
             let existing = existingDevice ?? defaults.bool(forKey: "santiago.onboarded")
             on = existing ? Dictionary(uniqueKeysWithValues: Addon.allCases.map { ($0.rawValue, true) }) : [:]
-            if existing { save() }
+            save() // even when empty: the first start's choice sticks, as host.ts keeps it
         }
     }
 
