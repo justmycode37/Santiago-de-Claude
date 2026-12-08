@@ -53,7 +53,7 @@ the native one ships four.
 
 ## Search history
 
-"Clear search history" posts `Notification.Name.santiagoClearSearchHistory`; the search store must observe it.
+"Clear search history" clears the search store's history (`SearchStore.history.clear()`); saved places stay.
 
 ## Tests
 

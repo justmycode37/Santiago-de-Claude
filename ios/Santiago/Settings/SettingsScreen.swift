@@ -1,10 +1,5 @@
 import SwiftUI
 
-extension Notification.Name {
-    /// Posted by Settings › "Clear search history"; the search feature forgets its recent and frequent searches (saved places stay).
-    static let santiagoClearSearchHistory = Notification.Name("santiago.clearSearchHistory")
-}
-
 /// The choices of "Stairs and access": one pick sets the four access settings (src/settings.ts `accessChoice`).
 enum AccessChoice: String, CaseIterable, Identifiable {
     case any, fewer, noEsc, both, stepFree, wheelchair
@@ -65,6 +60,7 @@ struct SettingsScreen: View {
     @Environment(Addons.self) private var addons
     @Environment(FareStore.self) private var fares
     @Environment(WalkPace.self) private var pace
+    @Environment(SearchStore.self) private var search
     @Environment(\.dismiss) private var dismiss
 
     @State private var confirmReset = false
@@ -135,7 +131,7 @@ struct SettingsScreen: View {
                 .confirmationDialog("Clear your recent and frequent searches on this device? Your saved places stay.",
                                     isPresented: $confirmClearHistory, titleVisibility: .visible) {
                     Button("Clear search history", role: .destructive) {
-                        NotificationCenter.default.post(name: .santiagoClearSearchHistory, object: nil)
+                        search.history.clear() // recent and frequent searches; saved places stay
                         historyCleared = true
                     }
                 }
