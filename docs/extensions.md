@@ -40,7 +40,10 @@ src/extensions/
   "failed" with Try again.
 - **"Get" downloads** the add-on's code (through `load()`, `src/lazy.ts`: every file of its chunk) and the files of its
   manifest's `assets`. While it is installed and on it starts at every start-up, after the page's own parts
-  (`startExtensions()` in `main.ts`): data `scripts` run once, `styles` are linked while it is on.
+  (`startExtensions()` in `main.ts`): data `scripts` run once, `styles` are linked while it is on. On a plain visit
+  the add-ons start once the first map view has drawn and the page is idle, so they do not slow it down; they start
+  at once when the address asks for more than the map (a link, a layer open before a reload) and on the first touch
+  or key press, so what is opened next has their buttons.
 - **What is saved**: `app-extensions` in localStorage, `{ v: 1, on: { <id>: true | false } }` (installed; on or off).
   The first start on a device writes it: a device that had used the app before the add-ons (`onboarding` is `done`)
   gets all of them, so nobody loses a feature; a new device gets none until it picks them. An add-on's own settings

@@ -99,15 +99,41 @@ function resumeLink() {
   LAYERS.openAddress(hash);
 }
 
-/** Starts the add-ons (main.ts, after the page's own parts). */
-export function startExtensions(): void {
+// When the add-ons start. Their code, data and map layers would compete with the first map view (on a slow phone a
+// fifth longer until it shows), and what they add is not on the screen yet: their buttons are in the ••• menu, the
+// journey and the popups. So on a plain visit they start once that view has drawn and the page is idle. They start
+// at once when the page's address asks for more than the map (a link, a layer open before a reload, the demo walk),
+// and as soon as the page is touched or a key pressed, so whatever is opened next has them.
+const IDLE_WAIT = 1000; // ms, at most, for the page to be idle after the first view
+const LATEST = 8000; // ms after start, however the map does
+const askedFor = () => location.hash.length > 1 || location.search.length > 1
+  || !!(history.state && history.state.layers && history.state.layers.layers && history.state.layers.layers.length);
+
+/** Starts the add-ons (main.ts, after the page's own parts): once `firstView` (the first map view has drawn) and the
+ *  page is idle, or sooner (above). */
+export function startExtensions(firstView: Promise<void>): void {
   LAYERS.onUnclaimed(offerLinkOwner);
   // the add-ons that are on have started (or wait for the engine): a layer of the address the page was opened with,
   // or of its entry before a reload, that is still not theirs is given up
   const settle = () => { const left = LAYERS.settle(); if (left) offerLinkOwner(left); };
-  EXTENSIONS.start().then(settle);
-  setTimeout(settle, 20000);
+  let begun = false;
+  const begin = () => {
+    if (begun) return;
+    begun = true;
+    removeEventListener('pointerdown', begin, true);
+    removeEventListener('keydown', begin, true);
+    EXTENSIONS.start().then(settle);
+    setTimeout(settle, 20000);
+  };
   EXTENSIONS.onChange(resumeLink);
   // an add-on got, switched or removed in another tab: this one follows
   EXTENSIONS_KEY.onChange((elsewhere) => { if (elsewhere) EXTENSIONS.sync(); });
+  if (askedFor()) { begin(); return; }
+  addEventListener('pointerdown', begin, true);
+  addEventListener('keydown', begin, true);
+  firstView.then(() => {
+    if ('requestIdleCallback' in window) requestIdleCallback(begin, { timeout: IDLE_WAIT }); // (not in Safari)
+    else setTimeout(begin, 0);
+  });
+  setTimeout(begin, LATEST);
 }

@@ -88,6 +88,11 @@ function applyMapTheme(diff: boolean) {
   map.setStyle(style, { diff });
 }
 
+// The first map view has drawn (or could not be): what waits for it (the add-ons, main.ts) starts then
+let drawn!: () => void;
+/** Resolved once the first map view has drawn (the map's first 'idle' in its style), or the style could not load. */
+export const firstView = new Promise<void>((resolve) => { drawn = resolve; });
+
 export function start() {
   onThemeChange(() => applyMapTheme(true)); // a new theme from Settings or the system: the map's style follows
   showView();
@@ -110,8 +115,9 @@ export function start() {
     map.once('idle', () => {
       restoreOverlays();
       startPlatforms();
+      drawn();
     });
-  }).catch(() => { showToast('Map could not be loaded'); startPlatforms(); });
+  }).catch(() => { showToast('Map could not be loaded'); startPlatforms(); drawn(); });
   themeMeta.setAttribute('content', getComputedStyle(root).getPropertyValue('--page-bg').trim());
   // Follow the system setting until the user picks a theme themselves
   if (window.matchMedia as typeof matchMedia | undefined) {

@@ -106,7 +106,8 @@ parts gets it handed over instead: the map's style follows the theme through `on
 add-on gives `pricing-history.ts` its Trip history switch (`keepTripsWhen()`).
 
 The add-ons (`src/extensions/`) start last: `startExtensions()`, once every part has started, so each add-on finds the
-extension points it puts its buttons into ready. How they are made and what they may use: [extensions.md](extensions.md).
+extension points it puts its buttons into ready. On a plain visit they wait for the first map view to draw
+(`firstView`, `app/map-view.ts`), as the platform data and the overlays do, unless the page is touched first. How they are made and what they may use: [extensions.md](extensions.md).
 
 The page's own parts, `src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
 the sheet), so the order they load in follows their imports and is not fixed. That is why none of them does anything
