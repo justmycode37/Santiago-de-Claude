@@ -7,19 +7,7 @@ import Observation
 /// `plan()` after changing the trip's ends (src/engine-journey.ts `plans()`, `more()`; src/app/routing.ts).
 @Observable
 final class JourneyStore {
-    /// When the trip should be: leave at, or arrive by, a moment; no moment = now.
-    struct TimeQuery: Equatable {
-        var arriveBy = false
-        var date: Date?
-
-        var isNow: Bool { date == nil }
-        /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
-        var title: String {
-            guard let date else { return "Leave now" }
-            let day = SwissTime.dayLabel(date) == "Today" ? "" : " " + SwissTime.dayLabel(date)
-            return "\(arriveBy ? "Arrive by" : "Leave") \(SwissTime.clock(date.kanteSeconds))\(day)"
-        }
-    }
+    typealias TimeQuery = JourneyTimeQuery
 
     enum Phase: Equatable {
         /// No trip yet: an end is missing.

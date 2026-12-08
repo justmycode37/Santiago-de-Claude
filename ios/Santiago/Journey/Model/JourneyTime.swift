@@ -58,3 +58,17 @@ nonisolated extension SwissTime {
     /// "14:05" for an optional Unix time, "--:--" without one.
     static func clock(optional seconds: UInt32?) -> String { seconds.map { clock($0) } ?? "--:--" }
 }
+
+/// When the trip should be: leave at, or arrive by, a moment; no moment = now.
+nonisolated struct JourneyTimeQuery: Equatable, Sendable {
+    var arriveBy = false
+    var date: Date?
+
+    var isNow: Bool { date == nil }
+    /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
+    var title: String {
+        guard let date else { return "Leave now" }
+        let day = SwissTime.dayLabel(date) == "Today" ? "" : " " + SwissTime.dayLabel(date)
+        return "\(arriveBy ? "Arrive by" : "Leave") \(SwissTime.clock(date.kanteSeconds))\(day)"
+    }
+}

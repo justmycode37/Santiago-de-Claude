@@ -8,7 +8,7 @@ enum Fx {
     /// 2026-12-08 12:00:00 Swiss time (11:00 UTC): a winter day, UTC+1.
     static let noon: UInt32 = 1_796_727_600
 
-    static func at(_ minutes: Int, _ seconds: Int = 0) -> UInt32 { noon + UInt32(minutes * 60 + seconds) }
+    static func at(_ minutes: Int, _ seconds: Int = 0) -> UInt32 { UInt32(Int(noon) + minutes * 60 + seconds) }
 
     static func call(_ seq: UInt32, _ station: String, id: String = "st:Parentch:1:sloid:7000", label: String = "", sectors: String? = nil,
                      arr: UInt32? = nil, dep: UInt32? = nil, aimedArr: UInt32? = nil, aimedDep: UInt32? = nil, live: Bool = false,
