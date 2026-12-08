@@ -185,6 +185,7 @@ final class SearchStore {
     /// destination.
     func pick(_ r: SearchResult) {
         if r.origin != .pin { history.record(place: r.historyPlace) }
+        app?.detent = .fraction(0.32)
         if let role = assigning {
             assign(role, r.appPlace)
             return

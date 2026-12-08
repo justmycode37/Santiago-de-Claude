@@ -26,7 +26,15 @@ struct HomeSheet: View {
             .scrollDismissesKeyboard(.interactively)
         }
         .toolbar(.hidden, for: .navigationBar)
+        .confirmationDialog("Clear what you searched for?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Clear search history", role: .destructive) { search.history.clear() }
+        } message: {
+            Text("Your saved places stay.")
+        }
         .task { search.attach(app) }
+        .onChange(of: app.path) { _, path in
+            if !path.isEmpty { focused = false } // a card or the journeys opened: the keyboard goes
+        }
         .onChange(of: focused) { _, isFocused in
             if isFocused { app.detent = .large }
         }
@@ -151,11 +159,6 @@ struct HomeSheet: View {
         }
         .buttonStyle(.plain)
         .contextMenu { Button("Forget", systemImage: "trash", role: .destructive) { search.history.remove(e.id) } }
-        .confirmationDialog("Clear what you searched for?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Clear search history", role: .destructive) { search.history.clear() }
-        } message: {
-            Text("Your saved places stay.")
-        }
     }
 
     // MARK: Typing
