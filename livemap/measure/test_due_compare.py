@@ -71,15 +71,22 @@ check(got[: -len(b) - len(c)] == [f"a{i}" for i in range(len(got) - len(b) - len
 
 # today's file read while being written: the last member cut short
 got = read(member(b) + member(a)[:5000])
-check(got[: len(b)] == want_b and all(s.startswith("a") for s in got[len(b):]), "a last member cut short: what came before")
+check(got[: len(b)] == want_b and got[len(b):] == [f"a{i}" for i in range(len(got) - len(b))], "a last member cut short: what came before")
 
 # junk where a member should start, and a corrupt member
 got = read(member(b) + b"\x00junk" + member(c))
 check(got == want_b + [f"c{i}" for i in range(5)], "junk between members is skipped")
-bad = bytearray(member(a))
-bad[len(bad) // 2] ^= 0xFF
-got = read(bytes(bad) + member(c))
-check(got[-5:] == [f"c{i}" for i in range(5)], "after a corrupt member: the next member whole")
+want_c, ok_tail, ok_head = [f"c{i}" for i in range(5)], True, True
+for k in range(20, 97, 7):  # a flipped byte at several places: its member's text is not trusted
+    bad = bytearray(member(a))
+    bad[len(bad) * k // 100] ^= 0xFF
+    got = read(bytes(bad) + member(c))
+    ok_tail &= got[-5:] == want_c
+    ok_head &= got[:-5] == []
+check(ok_tail, "after a corrupt member: the next member whole")
+check(ok_head, "a corrupt member gives no lines (they may decode wrong)")
+got = read(member(b) + bytes(64))
+check(got == want_b, "zeros after the last member are skipped")
 
 print(f"\n{'all ok' if not failed else f'{failed} failed'}")
 sys.exit(1 if failed else 0)

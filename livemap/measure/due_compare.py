@@ -65,20 +65,22 @@ CHUNK = 1 << 16
 
 
 def inflate(data, pos, end):
-    """The gzip member at data[pos:end] (a memoryview): (its text, whether it ended whole, where the next one begins)."""
+    """The gzip member at data[pos:end] (a memoryview): (its text, whether it ended whole, where the next one begins).
+    A member cut short gives the text it has; a corrupt one (a bad block or checksum) none, as it may be wrong."""
     d, out = zlib.decompressobj(31), []
     try:
         while pos < end and not d.eof:
             out.append(d.decompress(data[pos:min(pos + CHUNK, end)]))
             pos = min(pos + CHUNK, end)
     except zlib.error:
-        pass
+        return b"", False, pos
     return b"".join(out), d.eof, pos - len(d.unused_data)
 
 
 def gzip_lines(path):
     """The lines (bytes) of a file of appended gzip members, read past damage: a member cut short (an archiver stopped
-    mid-write, or today's file read while written) or corrupt gives its whole lines up to the next member's start."""
+    mid-write, or today's file read while written) gives its whole lines up to the next member's start, a corrupt one
+    none; reading goes on at the next member."""
     with open(path, "rb") as f:
         raw = f.read()
     data, pos = memoryview(raw), 0
