@@ -369,7 +369,7 @@ export function refineJourney(id: number) {
   const task = walkTask(id);
   // the add-ons that want to know (the 3D view gets its stations ready in the background)
   const info = { req: id, steps: journey.steps };
-  SLOTS.render('journey.planned', (fn) => fn(info));
+  SLOTS.emit('journey.planned', info);
   journey.steps.forEach((st) => {
     const plan = (st.lines || []).length ? s3Plan(st) : null;
     if (plan) refineStationWalk(st as JourneyWalkStep | JourneyChangeStep, plan, task);
