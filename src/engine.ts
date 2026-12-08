@@ -98,8 +98,9 @@ const BASE = url || '';
 if (ignored) console.warn('Kante engine: ?kante= only accepts an engine on this machine; ignored', ignored);
 // The engine's API over gRPC-Web (binary): one client for every call
 const rpc = createClient(Engine, createGrpcWebTransport({ baseUrl: BASE || 'http://localhost', useBinaryFormat: true }));
-// when the last request failed (null: it did not)
-let downAt: number | null = null;
+// when the last request failed (null: it did not); downGen counts the changes to it
+let downAt: number | null = null, downGen = 0;
+const setDown = (at: number | null) => { downAt = at; downGen++; };
 let meta: Meta | null = null, metaP: Promise<Meta | null> | null = null, metaBusy = false, features = new Set<string>();
 // called whenever the meta answers (the add-ons that need one of its features wait for it: src/extensions/host.ts)
 const metaListeners = new Set<(meta: Meta) => void>();
@@ -110,11 +111,13 @@ const metaListeners = new Set<(meta: Meta) => void>();
 const waited = () => { const dt = downAt == null ? NaN : Date.now() - downAt; return dt < 0 || dt >= RETRY_MS; };
 const available = () => !!BASE && (downAt == null || waited());
 // A request starts: if it is the retry, the wait starts again; the function returned gives the retry back, for a
-// request that ends saying nothing about the engine (never sent, quiet, aborted), unless something has since
+// request that ends saying nothing about the engine (never sent, aborted), unless something has changed it since
 function retrying(): () => void {
   if (!waited()) return () => {};
-  const prev = downAt, at = downAt = Date.now();
-  return () => { if (downAt === at) downAt = prev; };
+  const prev = downAt;
+  setDown(Date.now());
+  const gen = downGen;
+  return () => { if (downGen === gen) setDown(prev); };
 }
 const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
 // The statuses the engine says no to a request with (it is up: kante/proto's conventions); any other failure is a
@@ -128,7 +131,7 @@ const unsent = (err: ConnectError) => err.code === Code.Internal && err.rawMessa
 const notSent = (err: ConnectError) => fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, Code.InvalidArgument);
 // The engine answered (a refusal included): it is up, and its features are asked for if they are not known yet
 function answered() {
-  downAt = null;
+  setDown(null);
   if (!meta && !metaBusy) setTimeout(ready, 0);
 }
 
@@ -144,7 +147,7 @@ const tOf = (a: object): number | undefined => ('t' in a && typeof a.t === 'numb
 /** Every call to the engine goes through here: `ask` makes it, with the signal and the header callback given. */
 async function call<T extends object>(ask: (o: RpcOptions) => Promise<T>, { timeout = 8000, pinned = false, quiet = false }: CallOptions = {}): Promise<T> {
   if (!BASE) throw fail('off', 'engine switched off');
-  const giveBack = retrying();
+  const giveBack = quiet ? () => {} : retrying(); // (a quiet call is not the retry: it says nothing about the engine)
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   const era = CLOCK.era();
@@ -168,7 +171,7 @@ async function call<T extends object>(ask: (o: RpcOptions) => Promise<T>, { time
     answered();
     return data;
   } catch (e) {
-    if ((e as KanteError).reason === 'down' && !quiet) downAt = Date.now();
+    if ((e as KanteError).reason === 'down' && !quiet) setDown(Date.now());
     else giveBack();
     throw e;
   } finally {
@@ -215,7 +218,7 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
     if (unsent(err)) { giveBack(); throw notSent(err); }
     // (too many streams open: the engine is up and says no to this one stream, as the old event stream's 503 did)
     if (NO.has(err.code) || err.code === Code.ResourceExhausted) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
-    downAt = Date.now();
+    setDown(Date.now());
     throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code);
   }
 }

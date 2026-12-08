@@ -8,14 +8,16 @@ const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; 
 
 // an engine that answers every call with an empty message (gRPC-Web: the message's frame, then the trailers'), until
 // it is gone
-let sent = 0, up = true;
+let sent = 0, up = true, hang = false;
 const frame = (flag: number, body: Uint8Array) => [flag, ...new Uint8Array(new Uint32Array([body.length]).buffer).reverse(), ...body];
 const answer = new Uint8Array([...frame(0, new Uint8Array()), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]);
 Object.assign(globalThis, {
   location: { search: '?kante=http://localhost:1' },
   window: { APP_CONFIG: {} },
-  fetch: async () => {
+  fetch: async (_url: unknown, init?: RequestInit) => {
     sent++;
+    // hang: no answer until the request is aborted
+    if (hang) return new Promise((_ok, no) => init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))));
     if (!up) throw new TypeError('Failed to fetch');
     return new Response(answer, { headers: { 'content-type': 'application/grpc-web+proto' } });
   },
@@ -56,8 +58,10 @@ console.log('Down, then the network comes back (search asks only while available
     check(KANTE.available() && KANTE.available(), 'available again RETRY_MS after the failure');
     await reason(KANTE.search({ q: 'Bern', near: coord([NaN, NaN]) }));
     check(KANTE.available(), 'a request that is never sent gives the retry back');
-    await reason(KANTE.formation('SBBP', '2026-11-24', '1'));
-    check(KANTE.available(), 'so does a quiet one that fails (it says nothing about the engine)');
+    const f = reason(KANTE.formation('SBBP', '2026-11-24', '1'));
+    check(KANTE.available(), 'a quiet call is not the retry (it says nothing about the engine)');
+    await f;
+    check(KANTE.available(), 'nor does it take the retry when it fails');
     const ac = new AbortController(), st = KANTE.streamVehicles({ $typeName: 'kante.v1.BBox', southWest: coord([7.4, 46.9]), northEast: coord([7.5, 47]) }, ac.signal);
     const sp = st.next();
     ac.abort();
@@ -78,6 +82,21 @@ console.log('Down, then the network comes back (search asks only while available
     await reason(KANTE.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
     skew -= 60000;
     check(KANTE.available(), 'a clock set back ends the wait');
+    // the retry, a stream, is on its way; another request fails in the same millisecond; the stream is then
+    // aborted: it must not give back a retry that is no longer its own
+    const t = Date.now();
+    Date.now = () => t;
+    hang = true;
+    const ac2 = new AbortController(), st2 = KANTE.streamVehicles({ $typeName: 'kante.v1.BBox', southWest: coord([7.4, 46.9]), northEast: coord([7.5, 47]) }, ac2.signal);
+    const sp2 = st2.next().catch(() => null);
+    const before = sent;
+    for (let i = 0; i < 20 && sent === before; i++) await new Promise((ok) => setTimeout(ok, 0));
+    hang = false;
+    check(sent > before && !KANTE.available(), 'the stream is the retry');
+    const r3 = await reason(KANTE.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+    ac2.abort();
+    await sp2;
+    check(r3.startsWith('down ') && !KANTE.available(), `a failure while the retry is on its way is not given back with it: ${r3}`);
   } finally {
     Date.now = now;
   }
