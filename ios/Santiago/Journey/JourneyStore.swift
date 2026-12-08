@@ -71,6 +71,8 @@ final class JourneyStore {
     private var planKey: String?
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
     private var aliases: [String: String] = [:]
+    /// Counts the trips planned (a refresh of the times is not a new one): the map fits a new trip.
+    private(set) var tripNumber = 0
     private var request: Kante_V1_PlanRequest?
     /// Counts the plans (and clears): an answer for an earlier one is not for the journeys now on screen.
     private var generation = 0
@@ -112,6 +114,7 @@ final class JourneyStore {
     func plan(keepSelection: Bool = false) {
         task?.cancel()
         generation += 1
+        if !keepSelection { tripNumber += 1 }
         guard let from = app.origin, let to = app.to else {
             clear()
             return
@@ -136,6 +139,7 @@ final class JourneyStore {
     func clear() {
         task?.cancel()
         generation += 1
+        tripNumber += 1
         journeys = []
         walkOnly = nil
         bestID = nil

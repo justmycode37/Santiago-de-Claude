@@ -9,6 +9,8 @@ struct JourneysScreen: View {
 
     @State private var editing: TripEnd?
     @State private var showTime = false
+    /// What the map was last fitted to (`JourneyFit`).
+    @State private var fitted: String?
 
     /// What decides that the journeys are planned again: the two ends, as chosen.
     private var tripKey: String { "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)" }
@@ -57,8 +59,7 @@ struct JourneysScreen: View {
         .sheet(isPresented: $showTime) {
             JourneyTimeSheet(query: $store.query) { store.plan() }
         }
-        .onChange(of: store.selected?.id) { _, _ in fitSelected() }
-        .onChange(of: store.phase) { _, phase in if phase == .loaded { fitSelected() } }
+        .onChange(of: fitKey) { _, _ in fitSelected() }
     }
 
     // MARK: The ends and the time
@@ -182,9 +183,16 @@ struct JourneysScreen: View {
         .listRowSeparator(.hidden)
     }
 
-    /// The map shows the chosen journey whole.
+    /// What the map is fitted to once the journeys are in: the trip and the chosen journey's rides.
+    private var fitKey: String? {
+        store.phase == .loaded ? JourneyFit.key(trip: store.tripNumber, journey: store.selected) : nil
+    }
+
+    /// The map shows the chosen journey whole: for a new trip and for another journey, not for a refresh of the times
+    /// and not while a step has the camera.
     private func fitSelected() {
-        guard let j = store.selected else { return }
+        guard JourneyFit.shouldFit(last: fitted, key: fitKey, focused: store.focusedPart != nil), let j = store.selected else { return }
+        fitted = fitKey
         JourneyMapLayer.fit(j, app: app)
     }
 }
