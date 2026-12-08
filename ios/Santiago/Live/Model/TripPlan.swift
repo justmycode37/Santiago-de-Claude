@@ -26,6 +26,8 @@ nonisolated struct TripStop: Sendable, Equatable {
     /// The platform as timetabled where it has changed.
     var plannedPlatform: String?
     var position: CLLocationCoordinate2D
+    /// The quay the call is at (the engine's id), to ask for a walk to the platform itself.
+    var quay = ""
 
     static func == (a: TripStop, b: TripStop) -> Bool {
         a.station == b.station && a.km == b.km && a.arr == b.arr && a.dep == b.dep && a.platform == b.platform && a.arrSeq == b.arrSeq && a.depSeq == b.depSeq
@@ -193,7 +195,7 @@ nonisolated extension TripPlan {
         TripStop(name: c.stopName, station: c.quay.stationID, arrTrip: key, arrSeq: Int(c.seq), depTrip: key, depSeq: Int(c.seq), km: 0,
                  arr: c.hasArr ? Double(c.arr) : nil, dep: c.hasDep ? Double(c.dep) : nil,
                  aimedArr: c.hasAimedArr ? Double(c.aimedArr) : nil, aimedDep: c.hasAimedDep ? Double(c.aimedDep) : nil,
-                 live: c.live, platform: c.platform, plannedPlatform: c.hasPlannedLabel ? c.plannedLabel : nil, position: c.quay.pos.coordinate)
+                 live: c.live, platform: c.platform, plannedPlatform: c.hasPlannedLabel ? c.plannedLabel : nil, position: c.quay.pos.coordinate, quay: c.quay.id)
     }
 
     /// Each stop's km: its nearest place on the line, going forward (the line runs through every stop: the first pass, not a

@@ -148,6 +148,20 @@ nonisolated struct TripTracker: Sendable {
         return (best, free)
     }
 
+    /// The step's line was replaced (a walk rerouted): you are on the new one, at this snap, and the fixes counted off the way are
+    /// forgotten.
+    mutating func rebased(to snap: TripSnap, version: Int) {
+        guard var t = track else { return }
+        t.snap = snap
+        t.version = version
+        t.offCount = 0
+        t.offAt = nil
+        t.off = false
+        t.backCount = 0
+        track = t
+        jump = nil
+    }
+
     // MARK: A ride that has left without you
 
     /// The ride that has left where you board it without you, or nil. Not as soon as its time has passed: only once it was
@@ -199,9 +213,14 @@ nonisolated struct TripTracker: Sendable {
         // not expect, GPS was lost for a while), or you were put on the wrong pass of a line that passes the same place twice
         let free = both.free
         if reach != nil, let free, abs(free.km - s.km) > 0.2, free.d + max(25, acc / 2) < s.d {
-            let j = jump
-            let along = j.map { (Self.topSpeed(plan.steps[free.i]) * max(0, fixTime - $0.at) / 1000 + 2 * acc + 100) / 1000 } ?? 0
-            let n = j == nil ? 1 : fixTime == j!.at ? j!.n : abs(free.km - j!.km) <= along ? j!.n + 1 : 1
+            var n = 1
+            if let j = jump {
+                // (how far along the line you can have got since the fix before, km)
+                let top: Double = Self.topSpeed(plan.steps[free.i])
+                let gone: Double = top * max(0, fixTime - j.at) / 1000
+                let along: Double = (gone + 2 * acc + 100) / 1000
+                if fixTime == j.at { n = j.n } else if abs(free.km - j.km) <= along { n = j.n + 1 }
+            }
             jump = (free.km, fixTime, n)
             if n >= 3 { s = free; jump = nil }
         } else { jump = nil }

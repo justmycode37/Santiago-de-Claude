@@ -33,6 +33,8 @@ final class LiveVehiclesStore {
     var selectedKey: String?
     /// The vehicle the camera follows.
     private(set) var followedKey: String?
+    /// The vehicle you are on while a trip is followed: ringed like the followed one, without moving the camera.
+    var mineKey: String?
     /// How the map is turned (degrees), for the arrows: a vehicle's heading is drawn relative to it.
     var mapHeading = 0.0
     /// How many vehicles are known (for the card's "not on the map").
@@ -282,7 +284,7 @@ final class LiveVehiclesStore {
             guard let s = e.shown else { return nil }
             let d = centre.map { LiveGeo.distM($0, s.coordinate) } ?? 0
             let m = Marker(id: key, coordinate: s.coordinate, heading: s.heading, line: e.line, headsign: e.vehicle.headsign,
-                           dim: dim, followed: key == followedKey)
+                           dim: dim, followed: key == followedKey || key == mineKey)
             return (key == followedKey || key == selectedKey ? -1 : d, m)
         }
         list.sort { $0.0 < $1.0 }
