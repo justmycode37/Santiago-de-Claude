@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 // What the app makes of the engine's answer to a Plan (`offers`, `pick`, `prune`, `plans` and `more` of
@@ -129,5 +130,73 @@ nonisolated enum JourneyPlanning {
         let seen = Set(answer.journeys.map(Journey.ridesKey))
         res.journeys += extra.journeys.filter { !seen.contains(Journey.ridesKey($0)) }
         return res
+    }
+}
+
+/// What `JourneyPlanning.result` makes of the engine's answer: every journey to choose from, in order of departure,
+/// and the one to show first.
+nonisolated struct PlanResult: Sendable {
+    var list: [Journey]
+    /// On foot all the way, when that is near enough.
+    var walk: Journey?
+    /// The one shown first: one of `list`, or `walk`.
+    var best: Journey
+    /// Where to ask on for journeys before and after these (nil: none left).
+    var earlier: String?
+    var later: String?
+}
+
+nonisolated extension JourneyPlanning {
+    /// The request for a trip: from a position to a position (a station found by the engine's search goes as its id,
+    /// so the trip ends at the station, not at a door near its middle), at a time ("leave at" or "arrive by"; nil:
+    /// now), with the traveller's routing options.
+    static func request(from: CLLocationCoordinate2D, to: CLLocationCoordinate2D, toKanteID: String?, at time: Date?, arriveBy: Bool,
+                        options: Kante_V1_PlanOptions) -> Kante_V1_PlanRequest {
+        var r = Kante_V1_PlanRequest()
+        var origin = Kante_V1_PlaceRef()
+        origin.pos = Kante_V1_Coord(from)
+        r.from = origin
+        var dest = Kante_V1_PlaceRef()
+        dest.pos = Kante_V1_Coord(to)
+        if let id = toKanteID, id.hasPrefix("st:") { dest.id = id }
+        r.to = dest
+        r.options = options
+        if let time {
+            r.time = time.kanteSeconds
+            r.arriveBy = arriveBy
+        }
+        return r
+    }
+
+    /// The request for "less outside": the journeys that walk less to and from the stops and leave more time at
+    /// changes are asked for too (the engine's answer has the quickest ones).
+    static func closerRequest(_ r: Kante_V1_PlanRequest) -> Kante_V1_PlanRequest {
+        var c = r
+        c.options.maxWalkMin = min(r.options.hasMaxWalkMin ? r.options.maxWalkMin : 20, 8)
+        c.options.transferMarginS = (r.options.hasTransferMarginS ? r.options.transferMarginS : 0) + 120
+        return c
+    }
+
+    /// Every journey the engine offers for the trip, the walk, and the one shown first; nil when it offers nothing.
+    /// With `lessOutside` the one shown first is the one with the least time outside that is little later
+    /// (`OutsideModel.pickLessOutside`).
+    static func result(answer: Kante_V1_PlanResponse, extra: Kante_V1_PlanResponse?, request: Kante_V1_PlanRequest,
+                       lessOutside: Bool, shelter: Shelter) -> PlanResult? {
+        let res = lessOutside ? combine(answer, extra: extra) : answer
+        let arriveBy = request.arriveBy
+        var offers = offers(res, arriveBy: arriveBy, time: request.hasTime ? request.time : nil)
+        for i in offers.list.indices { offers.list[i].outside = OutsideModel.outside(of: offers.list[i], shelter: shelter) }
+        if offers.walk != nil { offers.walk!.outside = OutsideModel.outside(of: offers.walk!, shelter: shelter) }
+        let maxWalk = Double(request.options.hasMaxWalkMin ? request.options.maxWalkMin : 20)
+        guard var best = pick(offers, arriveBy: arriveBy, maxWalkMin: maxWalk) else { return nil }
+        if lessOutside, best.id != offers.walk?.id {
+            best = OutsideModel.pickLessOutside(offers.list.filter { !$0.cancelled && !$0.missedConnection }, fastest: best, arriveBy: arriveBy, shelter: shelter)
+        }
+        var list = prune(offers.list, lessOutside: lessOutside, shelter: shelter)
+        // the one shown first stays, whatever else there is
+        if best.id != offers.walk?.id, !list.contains(where: { $0.id == best.id }) { list.append(best) }
+        list.sort(by: byDeparture)
+        return PlanResult(list: list, walk: offers.walk, best: best,
+                          earlier: res.hasEarlier ? res.earlier : nil, later: res.hasLater ? res.later : nil)
     }
 }
