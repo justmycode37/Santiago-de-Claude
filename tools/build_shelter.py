@@ -35,7 +35,9 @@ def packed(q):
     by_stop = collections.defaultdict(list)
     for sloid, (code, secs) in q.items():
         stop, _, rest = sloid.partition(":")
-        assert stop.isdigit() and all(c.isdigit() or c in ":A" for c in rest), sloid  # what the format can hold
+        # what the format can hold: a stop number as the reader writes it back (no leading zeros), and no "74669:" beside "74669"
+        assert stop.isdigit() and stop == str(int(stop)) and (rest or ":" not in sloid), sloid
+        assert all(c.isdigit() or c in ":A" for c in rest), sloid
         by_stop[int(stop)].append(f"{rest}{code}{'' if secs is None else secs}")
     out, last = [], 0
     for stop in sorted(by_stop):
