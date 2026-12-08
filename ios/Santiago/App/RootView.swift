@@ -28,7 +28,7 @@ struct RootView: View {
             }
             .fullScreenCover(isPresented: $app.showOnboarding, onDismiss: { sheetShown = true }) { OnboardingScreen() }
             .onAppear {
-                location.start()
+                if !app.showOnboarding { location.start() } // a first visit asks for location when the introduction ends
                 if !app.showOnboarding { sheetShown = true }
             }
             .onChange(of: app.showOnboarding) { _, onboarding in
