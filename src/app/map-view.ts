@@ -65,12 +65,35 @@ export function setMapView(view: MapView): Promise<void> {
   });
 }
 
-/** Gives the map its style again (the add-ons' overlays came or went). */
-export const restyle = (): void => applyMapTheme(true);
+/** Gives the map its style again (the add-ons' overlays came or went). `added`: only overlays were added after
+ *  the others (an add-on started), so their sources and layers are put into the map's style where the whole style
+ *  would have them, without setting it again (~75 ms at 4x CPU slowdown, to compare and set every layer and source). */
+export function restyle(added = false): void {
+  if (added && map.isStyleLoaded() && addMissing()) return;
+  applyMapTheme(true);
+}
+/** Adds the sources and layers of the style for now that the map's style lacks (true when it could). */
+function addMissing(): boolean {
+  const style = styleNow();
+  if (!style) return false;
+  for (const [id, source] of Object.entries(style.sources)) if (!map.getSource(id)) map.addSource(id, source);
+  // from the top down, each under the one above it in the style
+  let above: string | undefined;
+  for (const layer of [...style.layers].reverse()) {
+    if (!map.getLayer(layer.id)) map.addLayer(layer, above);
+    above = layer.id;
+  }
+  return true;
+}
 function applyMapTheme(diff: boolean) {
+  const style = styleNow();
+  if (style) map.setStyle(style, { diff });
+}
+/** The style for the theme and view of now: the base map with the route, the platforms and the overlays put in. */
+function styleNow(): maplibregl.StyleSpecification | null {
   const theme = currentTheme();
   const base = mapView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
-  if (!base) return;
+  if (!base) return null;
   const style = structuredClone(base);
   // Dots only show from zoom 17, so tiles past 17 are scaled up from 17 instead of being cut again
   style.sources.platforms = { type: 'geojson', data: platformsOnMap ? PLATFORM_FC : EMPTY_FC, maxzoom: PLATFORM_MIN_ZOOM };
@@ -85,7 +108,7 @@ function applyMapTheme(diff: boolean) {
   // the add-ons' layers above the base map's, below the platforms and the route (one that throws is left out)
   style.layers.push(...SLOTS.render('map.overlays', (o) => (o.layers ? o.layers(theme) : null)).flat(), ...platformLayers(), ...route.above);
   terrainStyle(style, theme === 'dark', base === satelliteStyle);
-  map.setStyle(style, { diff });
+  return style;
 }
 
 // The first map view has drawn (or could not be): what waits for it (the add-ons, main.ts) starts then
