@@ -28,7 +28,7 @@ const RASTER: Store = { name: `${PREFIX}raster-v${VERSION}`, max: 3000, maxAgeMs
 const TERRAIN: Store = { name: `${PREFIX}terrain-v${VERSION}`, max: 600, maxAgeMs: 30 * 864e5 };
 /** Styles, TileJSON, fonts (glyph ranges) and icon sheets: refreshed in the background on every use. */
 const STATIC: Store = { name: `${PREFIX}static-v${VERSION}`, max: 400, maxAgeMs: 0 };
-/** The app's own files named by their content: never fetched again (the name is that content). A build is some 60. */
+/** The app's own files named by their content: never fetched again (respond()). A build is some 60. */
 const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Infinity };
 const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE];
 
@@ -82,6 +82,7 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
     if (!FROM_SERVER.has(req.cache)) hit = await cache.match(key);
   } catch (e) { /* no storage (private browsing, quota): straight to the network */ }
   if (hit) {
+    if (store === CODE) return hit; // never fetched again: the name is that content
     // stale: still answered from the cache at once, and fetched again for next time
     if (age(hit) >= store.maxAgeMs) event.waitUntil(refresh(req, store, key).catch(() => {}));
     return hit;
