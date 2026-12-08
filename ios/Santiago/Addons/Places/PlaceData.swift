@@ -6,7 +6,7 @@ import Foundation
 // main actor.
 
 /// What a kind of place is: its group, its glyph, its rank (1 hospitals … 5 benches) and its name.
-nonisolated struct PlaceCategory: Decodable, Hashable, Sendable {
+nonisolated struct MapPlaceCategory: Decodable, Hashable, Sendable {
     var group: String
     var glyph: String
     var rank: Int
@@ -82,7 +82,7 @@ nonisolated struct PlaceIndex: Decodable, Sendable {
     var generated: String
     var version: String
     var sources: [String]
-    var cats: [PlaceCategory]
+    var cats: [MapPlaceCategory]
     var tiles: [PlaceTile]
 
     /// The tiles that touch the box.
@@ -90,7 +90,7 @@ nonisolated struct PlaceIndex: Decodable, Sendable {
 }
 
 /// What is known of a place besides its name (every field may be missing).
-nonisolated struct PlaceDetails: Decodable, Hashable, Sendable {
+nonisolated struct MapPlaceDetails: Decodable, Hashable, Sendable {
     var a: String?     // address
     var h: String?     // opening hours (OpenStreetMap's; "24/7" = day and night)
     var w: String?     // wheelchair: getting to the place (yes, limited, no)
@@ -115,9 +115,9 @@ nonisolated struct PlaceRow: Decodable, Hashable, Sendable {
     var lat: Double
     var cat: Int
     var name: String?
-    var details: PlaceDetails?
+    var details: MapPlaceDetails?
 
-    init(lon: Double, lat: Double, cat: Int, name: String? = nil, details: PlaceDetails? = nil) {
+    init(lon: Double, lat: Double, cat: Int, name: String? = nil, details: MapPlaceDetails? = nil) {
         self.lon = lon; self.lat = lat; self.cat = cat; self.name = name; self.details = details
     }
 
@@ -128,7 +128,7 @@ nonisolated struct PlaceRow: Decodable, Hashable, Sendable {
         lat = try c.decode(Double.self)
         cat = try c.decode(Int.self)
         if let n = try? c.decode(String.self) { name = n.isEmpty ? nil : n } else { _ = try? c.decode(Int.self) }
-        details = c.isAtEnd ? nil : try? c.decode(PlaceDetails.self)
+        details = c.isAtEnd ? nil : try? c.decode(MapPlaceDetails.self)
     }
 }
 
@@ -142,7 +142,7 @@ nonisolated struct MapPlace: Identifiable, Hashable, Sendable {
     /// "<tile>:<row>"
     var id: String
     var row: PlaceRow
-    var category: PlaceCategory
+    var category: MapPlaceCategory
     /// Who gets the room where icons would overlap (lower first): higher rank, then earlier group, then named before
     /// unnamed (src/app/map-places.ts `featuresOf`).
     var order: Int
@@ -153,7 +153,7 @@ nonisolated struct MapPlace: Identifiable, Hashable, Sendable {
     static func == (a: MapPlace, b: MapPlace) -> Bool { a.id == b.id }
     func hash(into h: inout Hasher) { h.combine(id) }
 
-    init(tile: String, index: Int, row: PlaceRow, category: PlaceCategory) {
+    init(tile: String, index: Int, row: PlaceRow, category: MapPlaceCategory) {
         id = "\(tile):\(index)"
         self.row = row
         self.category = category

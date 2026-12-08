@@ -85,13 +85,13 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(PlaceLayout.spacing(zoom: 20), 3)
     }
 
-    private func place(_ i: Int, lon: Double, lat: Double, cat: PlaceCategory, name: String? = nil) -> MapPlace {
+    private func place(_ i: Int, lon: Double, lat: Double, cat: MapPlaceCategory, name: String? = nil) -> MapPlace {
         MapPlace(tile: "t", index: i, row: PlaceRow(lon: lon, lat: lat, cat: 0, name: name), category: cat)
     }
 
     func testCrowdedIconsKeepOnlyTheBetterRankedOne() {
-        let wc = PlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
-        let bench = PlaceCategory(group: "rest", glyph: "bench", rank: 5, label: "Bench")
+        let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        let bench = MapPlaceCategory(group: "rest", glyph: "bench", rank: 5, label: "Bench")
         let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96) // 0.02° across 390 points
         let near = [place(0, lon: 7.4100, lat: 46.9500, cat: bench), place(1, lon: 7.4101, lat: 46.9500, cat: wc)]
         let shown = PlaceLayout.select(near, in: box, groups: [.toilets, .rest], zoom: 15)
@@ -101,8 +101,8 @@ final class PlacesTests: XCTestCase {
     }
 
     func testOnlyShownGroupsInsideTheBoxAndNoSigns() {
-        let wc = PlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
-        let sign = PlaceCategory(group: "transit", glyph: "sign", rank: 5, label: "Platform sector sign")
+        let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        let sign = MapPlaceCategory(group: "transit", glyph: "sign", rank: 5, label: "Platform sector sign")
         let box = GeoBox(west: 7.40, south: 46.94, east: 7.42, north: 46.96)
         let places = [place(0, lon: 7.41, lat: 46.95, cat: wc), place(1, lon: 7.30, lat: 46.95, cat: wc), place(2, lon: 7.411, lat: 46.9505, cat: sign)]
         XCTAssertEqual(PlaceLayout.select(places, in: box, groups: [.toilets, .transit], zoom: 18).map(\.id), ["t:0"])
@@ -110,7 +110,7 @@ final class PlacesTests: XCTestCase {
     }
 
     func testTheNumberOfIconsIsCapped() {
-        let wc = PlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
+        let wc = MapPlaceCategory(group: "toilets", glyph: "wc", rank: 2, label: "Public toilet")
         let box = GeoBox(west: 7.0, south: 46.0, east: 7.1, north: 46.1)
         let many = (0..<400).map { place($0, lon: 7.0 + Double($0 % 20) * 0.005, lat: 46.0 + Double($0 / 20) * 0.005, cat: wc) }
         XCTAssertLessThanOrEqual(PlaceLayout.select(many, in: box, groups: [.toilets], zoom: 19, limit: 50).count, 50)
@@ -119,19 +119,19 @@ final class PlacesTests: XCTestCase {
     // MARK: The card
 
     func testToiletTags() {
-        var x = PlaceDetails()
+        var x = MapPlaceDetails()
         x.f = "yes"; x.pr = "CHF 1.00"; x.tw = "yes"; x.e = 1; x.c = 1; x.k = "key"
         XCTAssertEqual(PlaceCard.tags(x), ["Fee CHF 1.00", "Wheelchair toilet", "Eurokey", "Baby changing", "Key needed"])
-        var free = PlaceDetails()
+        var free = MapPlaceDetails()
         free.f = "no"; free.w = "limited"
         XCTAssertEqual(PlaceCard.tags(free), ["Free", "Partly wheelchair accessible"])
-        var noToilet = PlaceDetails()
+        var noToilet = MapPlaceDetails()
         noToilet.w = "yes"; noToilet.tw = "no"
         XCTAssertEqual(PlaceCard.tags(noToilet), ["Wheelchair accessible", "No wheelchair toilet"])
     }
 
     func testCardRows() {
-        var x = PlaceDetails()
+        var x = MapPlaceDetails()
         x.a = "Neuengasse 15, 3011 Bern"; x.h = "24/7"; x.u = "https://www.example.ch/page"; x.f = "mixed"; x.pr = "CHF 2.00"
         let rows = PlaceCard.rows(x)
         XCTAssertEqual(rows.map(\.label), ["Address", "Open", "Fee", "Website"])
@@ -142,7 +142,7 @@ final class PlacesTests: XCTestCase {
 
     func testPlaceBecomesAnAppPlace() throws {
         let index = try PlaceParsing.index(Data(indexJSON.utf8))
-        var d = PlaceDetails()
+        var d = MapPlaceDetails()
         d.h = "Mo-Fr 08:00-17:00"; d.p = "+41 31 000 00 00"; d.f = "no"
         let p = MapPlace(tile: "3-49-371", index: 4, row: PlaceRow(lon: 7.44, lat: 46.95, cat: 0, name: "Bahnhof WC", details: d), category: index.cats[0])
         let app = p.appPlace(sources: index.sources)

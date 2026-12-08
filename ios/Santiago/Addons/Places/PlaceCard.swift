@@ -4,7 +4,7 @@ import SwiftUI
 /// and rows such as Address and Opening hours. Plain functions of the data, so they are tested.
 nonisolated enum PlaceCard {
     /// Short facts about the place, in English (the strings of the string catalog).
-    static func tags(_ x: PlaceDetails) -> [String] {
+    static func tags(_ x: MapPlaceDetails) -> [String] {
         var tags: [String] = []
         if x.f == "no" { tags.append("Free") }
         if x.f == "yes" { tags.append(x.pr.map { "Fee \($0)" } ?? "Fee") }
@@ -23,7 +23,7 @@ nonisolated enum PlaceCard {
     }
 
     /// The card's rows as (label, value); labels are keys of the string catalog.
-    static func rows(_ x: PlaceDetails) -> [(label: String, value: String)] {
+    static func rows(_ x: MapPlaceDetails) -> [(label: String, value: String)] {
         var rows: [(String, String)] = []
         if let a = x.a { rows.append(("Address", a)) }
         if let h = x.h { rows.append((h == "24/7" ? "Open" : "Opening hours", h == "24/7" ? "Day and night" : h)) }
@@ -43,7 +43,7 @@ nonisolated enum PlaceCard {
     }
 
     /// The source line: "Source: OpenStreetMap".
-    static func source(_ x: PlaceDetails?, sources: [String]) -> String? {
+    static func source(_ x: MapPlaceDetails?, sources: [String]) -> String? {
         let i = x?.s ?? 0
         return sources.indices.contains(i) ? sources[i] : nil
     }
