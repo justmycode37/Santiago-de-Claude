@@ -189,7 +189,9 @@ next=
 for f in "$RAW"/gtfs/timetable-*-gtfs2020.zip; do [[ $f == "$RAW/gtfs/$next.zip" ]] || rm -f "$f"; done
 join_next() { # join_next <zip>: the next year joined to <zip> when it is due; on any failure <zip> stays this year's alone
   [[ -n $next ]] || return 0
-  if fetch "$OTD/en/dataset/$next/permalink" "$RAW/gtfs/$next.zip" && python3 -I scripts/merge-gtfs.py "$1" "$RAW/gtfs/$next.zip" "$1.joined"; then
+  # (a download that fails joins the one fetched before, if there is one)
+  if { fetch "$OTD/en/dataset/$next/permalink" "$RAW/gtfs/$next.zip" || [[ -s $RAW/gtfs/$next.zip ]]; } &&
+    python3 -I scripts/merge-gtfs.py "$1" "$RAW/gtfs/$next.zip" "$1.joined"; then
     mv "$1.joined" "$1"
     echo "joined $next to $dataset"
   else

@@ -47,11 +47,12 @@ fn at(t: u32) -> Result<Moment, Status> {
     Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string()))
 }
 
-/// A journey asked for on a day the timetable has (by its Swiss date, so 23:30 on its last day is one): else
-/// OUT_OF_RANGE, naming the days it has, for the app to say so rather than "no connection".
+/// A journey asked for on a day the timetable has (by its Swiss date, so 23:30 on its last day is one, and so is the
+/// night after it, which its last day's trips still run into): else OUT_OF_RANGE, naming the days it has, for the app
+/// to say so rather than "no connection".
 fn in_timetable(tt: &kante_core::Timetable, t: Moment) -> Result<(), Status> {
     let day = t.service_time().0;
-    if day < tt.start_date || day > tt.end_date() {
+    if day < tt.start_date || day > tt.end_date() + 1 {
         let (from, to, day) = (time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), time::fmt_date(day));
         return Err(Status::out_of_range(format!("no timetable for {day}: it runs from {from} to {to}")));
     }
@@ -224,8 +225,9 @@ impl Engine for Service {
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
         let req: crate::model::PlanRequest = r.into_inner().try_into().map_err(Status::invalid_argument)?;
-        // (a further page goes on from a list already given: past the timetable's end it is only empty)
-        if req.page.is_none() {
+        // (a further page goes on from a list already given: past the timetable's end it is only empty; one already on
+        // board is on a trip the timetable has)
+        if req.page.is_none() && req.onboard.is_none() {
             in_timetable(&self.app.tt, req.time.unwrap_or_else(Moment::now))?;
         }
         api::plan_of(self.app.clone(), req).await.map(|p| Response::new(p.into())).map_err(refused)
@@ -451,12 +453,14 @@ mod tests {
         let out = |r: Result<Response<pb::PlanResponse>, Status>| r.err().filter(|s| s.code() == tonic::Code::OutOfRange).map(|s| s.message().to_string());
         let last = time::fmt_date(today + 1);
         for arrive_by in [false, true] {
-            let e = out(s.plan(plan_req(at(today + 2, 3600), arrive_by, None)).await).expect("after its last day");
-            assert!(e.contains(&last) && e.contains(&time::fmt_date(today + 2)), "{e}");
+            let e = out(s.plan(plan_req(at(today + 3, 3600), arrive_by, None)).await).expect("after its last day");
+            assert!(e.contains(&last) && e.contains(&time::fmt_date(today + 3)), "{e}");
             assert!(out(s.plan(plan_req(at(today - 2, 12 * 3600), arrive_by, None)).await).is_some(), "before its first day");
             // late on its last day, and early on its first, it has
             assert!(out(s.plan(plan_req(at(today + 1, 22 * 3600 + 1800), arrive_by, None)).await).is_none());
             assert!(out(s.plan(plan_req(at(today - 1, 3600), arrive_by, None)).await).is_none());
+            // and the night after its last day, which its last day's trips run into
+            assert!(out(s.plan(plan_req(at(today + 2, 1800), arrive_by, None)).await).is_none());
         }
         // a further page is not refused for its day
         let page = format!("l:{}", time::to_unix(today + 5, 3600));

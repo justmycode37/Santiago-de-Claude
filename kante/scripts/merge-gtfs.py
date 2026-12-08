@@ -66,7 +66,7 @@ def merge(this_path, next_path, out_path):
 
     clash = {}
     for kind, owners in OWNERS.items():
-        mine = {v for name, col in owners for v in column(this, name, col)}
+        mine = {v for name, col in owners for v in column(this, name, col) if v}  # (an empty id is no id: never renamed)
         clash[kind] = {v for name, col in owners for v in column(nxt, name, col) if v in mine}
 
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as out:
@@ -90,10 +90,12 @@ def merge(this_path, next_path, out_path):
                 seen = set()
                 pad = [""] * (len(head) - len(h1))
                 for row in rows1:
-                    if k1 is not None:
+                    if not row:  # a blank line
+                        continue
+                    if k1 is not None and k1 < len(row):
                         seen.add(row[k1])
                     elif generic and not any(row[i] for i in g1 if i < len(row)):
-                        seen.add(tuple(row[i] for i in pair1))
+                        seen.add(tuple(row[i] if i < len(row) else "" for i in pair1))
                     w.writerow(row + pad if pad else row)
 
                 # the next year's rows, in this file's column order; ids that clash renamed
@@ -106,9 +108,12 @@ def merge(this_path, next_path, out_path):
                     w.writerows(rows2)  # nothing to change: the fast path stop_times.txt takes
                     continue
                 for row in rows2:
-                    if k2 is not None and row[k2] in seen:
+                    if not row:
                         continue
-                    if generic and not any(row[i] for i in g2 if i < len(row)) and tuple(row[i] for i in pair2) in seen:
+                    if k2 is not None and k2 < len(row) and row[k2] in seen:
+                        continue
+                    if generic and not any(row[i] for i in g2 if i < len(row)) and \
+                            tuple(row[i] if i < len(row) else "" for i in pair2) in seen:
                         continue
                     row = [row[i] if i is not None and i < len(row) else "" for i in take]
                     for i, ids in renames:

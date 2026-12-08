@@ -687,7 +687,9 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         const query = sharedQuery(shared, shift);
         // (a reload's journey was planned at the trip's time, maybe "now": it is looked for at its own time first)
         const asked = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
-        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }) : own;
+        // (a shift past the timetable's last day finds nothing there: the journey already found stays)
+        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing })
+          .catch((e) => { if (noTimetable(e)) return null; throw e; }) : own;
         if (id !== journey.req) return;
         if (again && !again.shared && again[dir]) {
           await KanteJourney.more(again, dir);
@@ -735,7 +737,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     if (id !== journey.req) return;
     // the engine is switched off or cannot be reached: say so, and (when it can come back) offer to ask again
     const why = engineFailure(e), days = noTimetable(e);
-    const meta = days ? await KANTE.ready() : null;
+    const meta = days ? await KANTE.ready(true) : null; // (asked again: a tab open since before a new timetable has its old dates)
     if (id !== journey.req) return;
     sheet.msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
     sheet.retry = why !== 'off' && !days;

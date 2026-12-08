@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as d:
                          "S1,S2,,,2,120\n",
     })
     feed(b, "20261213", "20271211", {
-        "stops.txt": "stop_id,stop_name,platform_code\nS1,New name,\nS3,Three,4\n",
+        "stops.txt": "stop_id,stop_name,platform_code\nS1,New name,\n\nS3,Three,4\n",  # (a blank line: skipped)
         "calendar.txt": "service_id,monday\nSV,0\n",
         "calendar_dates.txt": "service_id,date,exception_type\nSV,20261214,1\n",
         "trips.txt": "route_id,service_id,trip_id\nR2,SV,T2\n",
