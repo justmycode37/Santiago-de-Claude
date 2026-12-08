@@ -288,7 +288,8 @@ function snapBoth(p: LngLat, ref: number, now: number, reach?: Reach | null, dw 
         if (lo <= hi && (kk < lo || kk > hi) && s1 > s0) {
           const kc = Math.min(hi, Math.max(lo, kk)), t = (kc - s0) / (s1 - s0);
           const pt: LngLat = [cs[j][0] + (cs[j + 1][0] - cs[j][0]) * t, cs[j][1] + (cs[j + 1][1] - cs[j][1]) * t];
-          const kin = kc - lay.km0[i], gc = guesses.find(([a, b]) => kin >= a && kin <= b && (kin > a || a === k0));
+          // (cum[j] exactly at the segment's start, where a guess may begin: kc - km0[i] can miss it by a rounding)
+          const kin = kc === s0 ? cum[j] : kc - lay.km0[i], gc = guesses.find(([a, b]) => kin >= a && kin <= b && (kin > a || a === k0));
           consider(distKm(p, pt) * 1000, kin, gc ? (nearEnd ? kin : gc[0]) : undefined, true);
         }
       }
