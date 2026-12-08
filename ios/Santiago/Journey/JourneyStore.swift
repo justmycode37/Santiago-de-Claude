@@ -43,6 +43,9 @@ final class JourneyStore {
     private(set) var selectedID: String?
     private(set) var phase: Phase = .idle
     var query = TimeQuery()
+    /// A part of the chosen journey the traveller is looking at (its index in `Journey.parts`); the map keeps its
+    /// colour and fades the rest. nil: the whole journey.
+    var focusedPart: Int?
     /// More journeys before and after these can be asked for.
     private(set) var canEarlier = false
     private(set) var canLater = false
@@ -87,7 +90,10 @@ final class JourneyStore {
 
     // MARK: Choosing
 
-    func select(_ journey: Journey) { selectedID = journey.id }
+    func select(_ journey: Journey) {
+        if selectedID != journey.id { focusedPart = nil }
+        selectedID = journey.id
+    }
     func select(id: String) { if self.journey(id: id) != nil { selectedID = id } }
 
     // MARK: Planning
@@ -107,6 +113,12 @@ final class JourneyStore {
         task = Task { [weak self] in
             await self?.run(from: from, to: to, query: q, lessOutside: settings.lessOutside, options: settings.planOptions, keep: keep)
         }
+    }
+
+    /// Plans again and waits for the answer (pull to refresh).
+    func refresh() async {
+        plan()
+        await task?.value
     }
 
     /// Forgets the journeys (the trip has no end).
