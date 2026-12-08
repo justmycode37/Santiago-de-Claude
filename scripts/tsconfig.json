@@ -12,5 +12,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["."]
+  "include": [".", "../src/types/data.d.ts"]
 }
