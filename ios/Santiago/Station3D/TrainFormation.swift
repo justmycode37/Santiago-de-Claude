@@ -176,7 +176,7 @@ nonisolated final class TrainFormationService: @unchecked Sendable {
     static let shared = TrainFormationService()
 
     /// Why there are no coaches.
-    enum Missing: String, Sendable { case nokey, none, failed, operatorUnknown = "operator", unplaced }
+    enum Missing: String, Sendable { case nokey, noFormation = "none", failed, operatorUnknown = "operator", unplaced }
 
     struct Result: Sendable {
         var formation: Kante_V1_Formation?
@@ -203,7 +203,7 @@ nonisolated final class TrainFormationService: @unchecked Sendable {
         } catch let e as KanteError {
             switch e.code {
             case KanteError.failedPrecondition, 12: result = Result(missing: .nokey)   // 12: UNIMPLEMENTED
-            case KanteError.notFound: result = Result(missing: .none)
+            case KanteError.notFound: result = Result(missing: .noFormation)
             default: result = Result(missing: e.reason == .off ? .nokey : .failed)
             }
         } catch {
