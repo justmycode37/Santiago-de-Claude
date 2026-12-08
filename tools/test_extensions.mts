@@ -1,7 +1,7 @@
 // The add-on host (src/extensions/host.ts) and the extension points (slots.ts): what is installed on a new and on a
 // used device, Get, switching off and on again (everything undone, nothing doubled), failures, an add-on switched off
 // while it starts, what the device and the Kante engine must have, Remove, and storage that throws. Offline; exit code
-// 1 on any failure.
+// 1 on any failure. Also when the add-ons start on a page (start-time.ts).
 //
 //   node tools/test_extensions.mts
 
@@ -302,6 +302,76 @@ console.log('links and extension points');
   const third = SLOTS.add('journey.actions', (() => { before.push(1); return null; }) as unknown);
   check(before.length === 0, 'a slot that is not an event calls nothing when an item is added');
   first(); second(); third();
+}
+
+console.log('when the add-ons start (start-time.ts)');
+{
+  interface StartDeps {
+    asked: boolean; firstView: Promise<void>; target: { addEventListener: (...a: never[]) => void; removeEventListener: (...a: never[]) => void };
+    idle?: (fn: () => void, o: { timeout: number }) => void; setTimeout: (fn: () => void, ms: number) => unknown;
+  }
+  const { startWhen, askedFor, LATEST, IDLE_WAIT } = await import(new URL('start-time.ts', SRC).href) as {
+    startWhen: (deps: StartDeps, begin: () => void) => void; askedFor: (hash: string, search: string, state: unknown) => boolean;
+    LATEST: number; IDLE_WAIT: number;
+  };
+  /** A page of its own: its listeners, timers and idle callbacks, run when the test says so. */
+  function page(asked = false, idle = true) {
+    let drawn!: () => void;
+    const firstView = new Promise<void>((r) => { drawn = r; });
+    const listeners = new Map<string, () => void>(), timers: { fn: () => void; ms: number }[] = [], idles: { fn: () => void; timeout: number }[] = [];
+    const target = new EventTarget();
+    let begun = 0;
+    startWhen({
+      asked, firstView, target: {
+        addEventListener: ((type: string, fn: () => void) => { listeners.set(type, fn); target.addEventListener(type, fn); }) as never,
+        removeEventListener: ((type: string, fn: () => void) => { listeners.delete(type); target.removeEventListener(type, fn); }) as never,
+      },
+      idle: idle ? (fn, o) => { idles.push({ fn, timeout: o.timeout }); } : undefined,
+      setTimeout: (fn, ms) => { timers.push({ fn, ms }); },
+    }, () => begun++);
+    return { drawn, listeners, timers, idles, target, begun: () => begun };
+  }
+  {
+    const p = page(true);
+    check(p.begun() === 1 && !p.listeners.size && !p.timers.length, 'asked for (a link): at once, nothing left waiting');
+  }
+  {
+    const p = page();
+    check(p.begun() === 0 && p.listeners.has('pointerdown') && p.listeners.has('keydown'), 'a plain visit waits, listening for the first input');
+    await tick();
+    check(p.begun() === 0 && !p.idles.length, 'not before the first map view');
+    p.drawn(); await tick();
+    check(p.idles.length === 1 && p.idles[0].timeout === IDLE_WAIT && p.begun() === 0, 'the first view drawn: once the page is idle');
+    p.idles[0].fn();
+    check(p.begun() === 1 && !p.listeners.size, 'idle: they start, the input listeners go');
+    p.timers.forEach((t) => t.fn());
+    check(p.begun() === 1, 'the latest-start timer later does nothing');
+  }
+  {
+    const p = page();
+    p.target.dispatchEvent(new Event('pointerdown'));
+    check(p.begun() === 1 && !p.listeners.size, 'a touch before the first view starts them at once');
+    p.drawn(); await tick(); p.idles.forEach((i) => i.fn());
+    check(p.begun() === 1, 'and only once');
+  }
+  {
+    const p = page(false, false);
+    p.drawn(); await tick();
+    const zero = p.timers.find((t) => t.ms === 0);
+    check(!!zero, 'no requestIdleCallback (Safari): right after the first view');
+    zero!.fn();
+    check(p.begun() === 1, '…and they start');
+  }
+  {
+    const p = page();
+    const latest = p.timers.find((t) => t.ms === LATEST);
+    latest!.fn();
+    check(p.begun() === 1, 'a map that never draws: they start after LATEST all the same');
+  }
+  check(askedFor('#event/x', '', null) && askedFor('', '?walk=zurich-hb', null) && askedFor('', '', { layers: { pos: 1, layers: [{ k: 'plan' }] } }),
+    'asked for: a hash, a query, a layer open before a reload');
+  check(!askedFor('', '', null) && !askedFor('#', '?utm_source=x&fbclid=y', { layers: { pos: 0, layers: [] } }),
+    'not asked for: a plain address, tracking parameters alone, an entry with nothing open');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
