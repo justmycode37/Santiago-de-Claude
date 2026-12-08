@@ -6,6 +6,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
+import { prefetchPlacesIndex } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime } from './journey-steps.ts';
 import { mk, serviceUnavailable } from '../dom.ts';
@@ -140,6 +141,8 @@ export const platformsReady = new Promise<void>((resolve) => {
       indexPlatforms(pack);
       performance.mark('platforms-ready');
       resolve();
+      // then the index of the places the search looks through (map-places/), so a first search needs only their tiles
+      setTimeout(prefetchPlacesIndex, 1000);
     }, () => resolve());
   };
 });

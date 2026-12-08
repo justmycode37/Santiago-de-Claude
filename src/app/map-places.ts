@@ -109,6 +109,9 @@ export async function loadPlaces(area?: Box): Promise<boolean> {
   return !!PLACES;
 }
 
+/** The index of the places (13 kB), when the page has nothing else to do: a first search then needs only the tiles. */
+export function prefetchPlacesIndex(): void { loadIndex(); }
+
 /** Whether a tile's places are loaded. */
 export const tileLoaded = (key: string): boolean => tileRows.has(key);
 /** The places of a loaded tile as map features (made once, then kept). */
