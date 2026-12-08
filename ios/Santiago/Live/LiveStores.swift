@@ -34,7 +34,10 @@ struct LiveStores: ViewModifier {
             .environment(tracking)
             .environment(onboard)
             .onChange(of: wanted) { _, _ in vehicles.update() }
-            .onChange(of: scenePhase) { _, phase in vehicles.setActive(phase == .active) }
+            // (.inactive is a call, a pulled-down centre or the app switcher: the vehicles go on; only the background stops them)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { vehicles.setActive(true) } else if phase == .background { vehicles.setActive(false) }
+            }
             .task { vehicles.update() }
     }
 }
