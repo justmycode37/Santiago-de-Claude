@@ -390,6 +390,7 @@ export function endJourney(keepPlan?: boolean) {
   clearInterval(journey.liveTimer);
   journey.conn = null;
   journey.dest = null;
+  journey.origin = null; // the next trip's map centre is read again (planOrigin())
   journey.shared = null;
   journey.sharedBySender = false;
   journey.options = null;
