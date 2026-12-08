@@ -223,6 +223,12 @@ final class SearchStore {
         plan(to: to)
     }
 
+    /// A place chosen from a list of places or from its pin on the map: it is remembered, and its card opens.
+    func select(_ r: SearchResult) {
+        if r.origin != .pin { history.record(place: r.historyPlace) }
+        openCard(r)
+    }
+
     /// A card for a place, on the map and in the sheet.
     func openCard(_ r: SearchResult) {
         guard let app else { return }

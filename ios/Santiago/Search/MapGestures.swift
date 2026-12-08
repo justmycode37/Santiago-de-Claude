@@ -1,0 +1,34 @@
+import MapKit
+import SwiftUI
+
+/// What the search needs of the map's touches: a long press drops a pin (named by what stands there), and while Home or
+/// Work waits for a spot, a tap picks it. Wraps the map in a `MapReader`; MapScreen applies it with `.searchGestures()`.
+struct MapSearchGestures: ViewModifier {
+    @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
+    /// Where the finger went down, while it is down.
+    @State private var touch: CGPoint?
+
+    func body(content: Content) -> some View {
+        MapReader { proxy in
+            content
+                .onAppear { search.attach(app) }
+                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                    .onChanged { if touch == nil { touch = $0.startLocation } }
+                    .onEnded { _ in touch = nil })
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 12)
+                    .onEnded { _ in
+                        if let touch, let c = proxy.convert(touch, from: .local) { search.dropPin(at: c) }
+                    })
+                .simultaneousGesture(SpatialTapGesture()
+                    .onEnded { tap in
+                        if search.pickingOnMap != nil, let c = proxy.convert(tap.location, from: .local) { search.mapTapped(c) }
+                    })
+        }
+    }
+}
+
+extension View {
+    /// The search's long press and tap on the map.
+    func searchGestures() -> some View { modifier(MapSearchGestures()) }
+}
