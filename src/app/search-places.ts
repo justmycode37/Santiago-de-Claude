@@ -446,14 +446,21 @@ export async function search(text: string) {
   const origin = searchOrigin();
   const nearReq = ensurePlacesNear(origin, PLACES_NEAR_KM).catch(() => false).then(() => { nearReady = true; });
   const placesReq = Promise.all([ensurePlacesNear(origin, 10), loadPlaces()]).catch(() => false).then(() => { placesReady = true; });
-  const [swiss, kante] = await Promise.all([
-    searchSwisstopo(remoteText).catch(() => null),
-    searchKante(remoteText).catch(() => null),
-  ]);
+  let swiss: SearchResult[] | null = null;
+  let swissDone = false;
+  const swissReq = searchSwisstopo(remoteText).catch(() => null).then((v) => { swiss = v; swissDone = true; });
+  const kante = await searchKante(remoteText).catch(() => null);
   if (!placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
   if (id !== searchState.reqId) return; // a newer query is in flight
   let local = searchPlaces(text);
   const localHasNear = nearReady; // the list's first places include the nearest: no update for them alone
+  // The engine's rows lead the list (combineResults()), so with them it opens without waiting for swisstopo, whose
+  // rows go below them; without them, or when a kind of place is asked for (its places lead, swisstopo's come
+  // next), swisstopo is waited for as before.
+  if (!swissDone && !(kante && kante.length && !local.kinds.length)) {
+    await swissReq;
+    if (id !== searchState.reqId) return;
+  }
   // draw: false updates the results without opening the list again
   const show = (final: boolean, draw = true) => {
     if (field !== searchState.field) return; // the other field has been picked meanwhile
@@ -469,13 +476,14 @@ export async function search(text: string) {
     // (our own places still on their way: not "No results" yet)
     render(!final || !placesReady ? 'Searching…' : swiss || online || kante || predictions.length ? 'No results' : 'Search unavailable');
   };
+  const allIn = () => onlineDone && predictionsDone && swissDone;
   // Addresses and our own places at once; places from the web join the list when they arrive, so a slow
   // answer from one source never holds up the others
   const web = Promise.all([onlineReq, predictionsReq]);
   if ((!onlineDone || !predictionsDone) && onlineMs <= ONLINE_WAIT) await Promise.race([web, new Promise((ok) => setTimeout(ok, ONLINE_WAIT))]);
   if (id !== searchState.reqId) return;
   searchState.expanded = false;
-  show(onlineDone && predictionsDone);
+  show(allIn());
   // Photos from Wikidata join the engine's rows when they arrive (the rows are the same objects), while this
   // search's list is still open: not over the map once a result is picked or the places are on the map
   fillPhotos(kante).then((found) => {
@@ -495,12 +503,13 @@ export async function search(text: string) {
   const late = placesReady ? null : placesReq.then(() => {
     if (id !== searchState.reqId) return;
     local = searchPlaces(text);
-    show(onlineDone && predictionsDone, list.classList.contains('open'));
+    show(allIn(), list.classList.contains('open'));
   });
-  if (!onlineDone || !predictionsDone) {
-    await web;
-    if (id === searchState.reqId && (!late || placesReady)) show(true);
-  }
+  // swisstopo and the places online, each into the list when it comes
+  const more = [swissDone ? null : swissReq, onlineDone && predictionsDone ? null : web].filter((p) => p != null).map((p) => p.then(() => {
+    if (id === searchState.reqId && (!late || placesReady)) show(allIn());
+  }));
+  await Promise.all(more);
   if (swiss && kante) {
     if (answered.size >= 300) answered.delete(answered.keys().next().value!);
     answered.set(answeredKey(text), Date.now());
