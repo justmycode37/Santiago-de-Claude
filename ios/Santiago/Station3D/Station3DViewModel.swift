@@ -57,6 +57,11 @@ final class Station3DViewModel {
     private var otherModel: Station3D.Model?
     /// The coach door the walk is aimed at now (nil: the platform as asked for).
     private var aimedDoor: TrainLayout.Door?
+    /// The train's formation is still being asked for: no plan without it yet.
+    private var formationPending = false
+    /// Bumped by every new route / train plan: an answer for an older one is dropped.
+    private var routeGeneration = 0
+    private var trainGeneration = 0
 
     var prefs = StationRouter.Prefs()
 
@@ -90,6 +95,7 @@ final class Station3DViewModel {
             loadError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return
         }
+        formationPending = train != nil
         if from != nil || to != nil { await computeRoute() }
         if train != nil { await loadTrain() }
     }
@@ -122,6 +128,8 @@ final class Station3DViewModel {
 
     func computeRoute() async {
         stop()
+        routeGeneration += 1
+        let generation = routeGeneration
         aimedDoor = nil
         guard let model, let from, let to else {
             route = nil; timeline = nil; step = nil
@@ -131,6 +139,7 @@ final class Station3DViewModel {
         routeError = nil
         let a = from.endpoint(in: model), b = to.endpoint(in: model), prefs = prefs
         let r = await Task.detached(priority: .userInitiated) { StationRouter.route(model, from: a, to: b, prefs: prefs) }.value
+        guard generation == routeGeneration else { return }   // the ends changed meanwhile
         routing = false
         route = r
         timeline = r.map(Station3DTimeline.init)
@@ -236,15 +245,20 @@ final class Station3DViewModel {
         if let k = otherEnd.modelKey ?? Station3DCatalog.modelKey(for: otherEnd.uic), k != key {
             otherModel = try? await Station3DLoader.shared.model(k)
         }
+        formationPending = false
         planTrain()
     }
 
     /// Lays out the train and chooses the coach (off the main actor: it routes to every door).
     func planTrain() {
         guard let model else { return }
+        trainGeneration += 1
+        let generation = trainGeneration
+        // while the formation is being asked for, nothing is planned (a guess would only be overwritten)
+        if train != nil && formationPending { return }
         let routeEnd = route?.points.last.map { Station3D.XY($0.x, $0.y) }
         guard let train else {
-            planTypicalTrain(model, routeEnd)
+            planTypicalTrain(model, routeEnd, generation)
             return
         }
         let end = train.end
@@ -279,28 +293,30 @@ final class Station3DViewModel {
                     ?? TrainLayout.layout(model, ref: end.ref, coaches: nil, approx: true)
                 return (plan, l, true)
             }.value
+            guard generation == self.trainGeneration else { return }   // a newer plan is under way
             self.plan = result.0
             self.trainLayout = result.1
             self.typicalTrain = result.2 && result.0 == nil
             let door = shownAtBoard ? result.0?.board?.door : result.0?.alight?.door
-            await self.aim(at: door, role: train.role, model: model)
+            await self.aim(at: door, role: train.role, model: model, generation: generation)
         }
     }
 
     /// Aims the walk at the chosen coach's door, from the ends as asked for: the way to it where you board, the way
     /// from it where you get off; back to the whole platform when no coach suits. Only when the door changes.
-    private func aim(at door: TrainLayout.Door?, role: Station3DTrain.Role, model: Station3D.Model) async {
+    private func aim(at door: TrainLayout.Door?, role: Station3DTrain.Role, model: Station3D.Model, generation: Int) async {
         guard door != aimedDoor, let from, let to else { return }
+        let routeGen = routeGeneration
         guard let ends = Station3DTrain.aimedEnds(from: from, to: to, role: role, door: door, model: model) else { return }
         let prefs = self.prefs
         let r = await Task.detached { StationRouter.route(model, from: ends.0, to: ends.1, prefs: prefs) }.value
-        guard let r, !r.incomplete else { return }
+        guard generation == trainGeneration, routeGen == routeGeneration, let r, !r.incomplete else { return }
         aimedDoor = door
         reaim(r)
     }
 
     /// A walk without a train: a typical one stands at the platform the way ends at.
-    private func planTypicalTrain(_ model: Station3D.Model, _ end: Station3D.XY?) {
+    private func planTypicalTrain(_ model: Station3D.Model, _ end: Station3D.XY?, _ generation: Int) {
         guard let stop = route?.toStop, stop.isTrain, let end else { trainLayout = nil; return }
         let ref = stop.ref
         Task {
@@ -309,6 +325,7 @@ final class Station3DViewModel {
                 return TrainLayout.layout(model, ref: ref, coaches: nil, sectors: all, around: end, maxLen: 4 * TrainLayout.coachM)
                     ?? TrainLayout.layout(model, ref: ref, coaches: nil, approx: true)
             }.value
+            guard generation == self.trainGeneration else { return }
             self.trainLayout = l
             self.typicalTrain = true
         }
