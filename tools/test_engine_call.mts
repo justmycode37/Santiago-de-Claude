@@ -1,21 +1,26 @@
-// src/engine.ts's call(), with the network stubbed: a request that cannot be put into protobuf (a NaN position) is
-// refused without leaving the page and does not mark the engine down; a request that reaches no engine does.
+// src/engine.ts's call(), with the network stubbed: the meta is asked for as the page starts, and its answer read
+// once the client has loaded; a request that cannot be put into protobuf (a NaN position) is refused without leaving
+// the page and does not mark the engine down; a request that reaches no engine does.
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_engine_call.mts
+import { requestHeader } from '@connectrpc/connect/protocol-grpc-web';
+
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 
 // an engine that answers every call with an empty message (gRPC-Web: the message's frame, then the trailers'), until
 // it is gone
 let sent = 0, up = true, hang = false;
+const asked: { url: string; headers: Record<string, string> }[] = [];
 const frame = (flag: number, body: Uint8Array) => [flag, ...new Uint8Array(new Uint32Array([body.length]).buffer).reverse(), ...body];
 const answer = new Uint8Array([...frame(0, new Uint8Array()), ...frame(0x80, new TextEncoder().encode('grpc-status: 0\r\n'))]);
 Object.assign(globalThis, {
   location: { search: '?kante=http://localhost:1' },
   window: { APP_CONFIG: {} },
-  fetch: async (_url: unknown, init?: RequestInit) => {
+  fetch: async (url: unknown, init?: RequestInit) => {
     sent++;
+    asked.push({ url: String(url), headers: Object.fromEntries(new Headers(init?.headers)) });
     // hang: no answer until the request is aborted
     if (hang) return new Promise((_ok, no) => init?.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError'))));
     if (!up) throw new TypeError('Failed to fetch');
@@ -25,7 +30,16 @@ Object.assign(globalThis, {
 // (by its URL: engine.ts is the page's, typed against the DOM, which the tools' type check has not got)
 const { KANTE } = await import(new URL('../src/engine.ts', import.meta.url).href);
 const { coord } = await import('../src/kante-api.ts');
-check(await KANTE.ready() && KANTE.available(), 'the engine answers');
+console.log('The meta, as the page starts');
+{
+  check(sent === 1 && asked[0].url === 'http://localhost:1/kante.v1.Engine/GetMeta', `asked for at once: ${asked[0]?.url}`);
+  check(JSON.stringify(asked[0].headers) === JSON.stringify(Object.fromEntries(requestHeader(true, undefined, undefined, false))), 'as the client asks for it');
+  await new Promise((ok) => setTimeout(ok, 50));
+  check(!KANTE.ok(), 'its answer waits for the client');
+  KANTE.load(); // (src/main.ts, once the map has drawn)
+  check(await KANTE.ready() && KANTE.available() && KANTE.ok(), 'the engine answers');
+  check(sent === 1, 'the client reads that answer: no second request');
+}
 sent = 0;
 const reason = (p: Promise<unknown>) => p.then(() => 'answered', (e) => `${KANTE.failure(e)} ${(e as { code?: number }).code ?? ''} ${(e as Error).message}`);
 
