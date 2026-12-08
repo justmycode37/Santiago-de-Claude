@@ -19,11 +19,16 @@ import { journey, sheet } from '../../app/state.ts';
 import { SETTINGS } from '../../settings.ts';
 import { switchRow } from '../settings-ui.ts';
 import type { ExtensionContext } from '../api.ts';
+import type { Fix } from '../../gps-filter.ts';
 import type { StationRouteStopRef } from '../../station-route.ts';
 import { Mode } from '../../kante-api.ts';
 
 /** How long after a journey is shown its stations are got ready in the background (the map's own work first). */
 const PRELOAD_MS = 2500;
+/** A GPS fix older than this is not handed on (where you were, not where you are). */
+const FIX_FRESH_MS = 60e3;
+/** The fixes handed on, on this page (a fix is one object, slots.ts keeps the last). */
+const fed = new WeakSet<Fix>();
 
 function openStep(st: JourneyStep, button: HTMLElement | null) {
   const plan = s3Plan(st); // now, not when the sheet was drawn: the start follows your position
@@ -129,8 +134,14 @@ export function activate(ctx: ExtensionContext): void {
     return view3d;
   });
 
-  // every GPS fix, through the indoor filter (indoornav.ts) once it is there: it adds the floor and the phone's steps
-  ctx.contribute('position', (fix) => (indoor.nav || Station3D).setUser({ ll: fix.ll, accuracy: fix.acc, heading: fix.course ?? undefined, at: fix.t }));
+  // every GPS fix, through the indoor filter (indoornav.ts) once it is there: it adds the floor and the phone's steps.
+  // The last fix before it started comes again as it starts (slots.ts): only while recent (as station3d.ts recent()),
+  // and never one it has had already (switched off and on again), so the filter counts each fix once
+  ctx.contribute('position', (fix) => {
+    if (fed.has(fix) || Date.now() - fix.t > FIX_FRESH_MS) return;
+    fed.add(fix);
+    (indoor.nav || Station3D).setUser({ ll: fix.ll, accuracy: fix.acc, heading: fix.course ?? undefined, at: fix.t });
+  });
 
   // a journey through modelled stations: the view gets them ready in the background, so "3D view" opens at once
   const timers = new Set<ReturnType<typeof setTimeout>>();
