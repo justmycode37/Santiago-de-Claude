@@ -213,7 +213,7 @@ async function journeyPhase(page) {
 // Pans, zooms and a tilt over Bern (zoom 15, where the live vehicles and places show), with frame times
 async function mapPhase(page) {
   const out = {};
-  await page.evaluate(() => window.map.jumpTo({ center: [7.4391, 46.9490], zoom: 15, pitch: 0, bearing: 0 }));
+  await page.evaluate(() => { window.map.jumpTo({ center: [7.4391, 46.9490], zoom: 15, pitch: 0, bearing: 0 }); });
   await page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout: 30000, polling: 100 }).catch(() => {});
   await page.waitForTimeout(3000); // the vehicles come in
   const moves = {
