@@ -13,6 +13,8 @@ enum SheetRoute: Hashable {
     case events
     case event(String)
     case station3D(String)
+    /// The 3D view of a station with a walk (and the train) from a journey.
+    case station3DWalk(Station3DRequest)
     case addons
 }
 
