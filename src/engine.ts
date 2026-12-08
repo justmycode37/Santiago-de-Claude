@@ -107,7 +107,7 @@ const metaListeners = new Set<(meta: Meta) => void>();
 // A down engine counts as available again RETRY_MS after the failure (wall clock: it runs on while the phone sleeps;
 // a clock set back ends the wait), until the next request is sent: that one is the retry, and while it is on its
 // way the callers that wait for the engine (search) wait RETRY_MS more
-const waited = () => downAt != null && !(Date.now() - downAt >= 0 && Date.now() - downAt < RETRY_MS);
+const waited = () => { const dt = downAt == null ? NaN : Date.now() - downAt; return dt < 0 || dt >= RETRY_MS; };
 const available = () => !!BASE && (downAt == null || waited());
 // A request starts: if it is the retry, the wait starts again; the function returned gives the retry back, for a
 // request that ends saying nothing about the engine (never sent, quiet, aborted), unless something has since
