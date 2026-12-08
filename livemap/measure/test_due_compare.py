@@ -32,6 +32,16 @@ def member(ls):
     return gzip.compress("".join(ls).encode())
 
 
+def old_member(ls):
+    """A member as gzip.open("at") wrote it: a header with the file's name (FLG 8)."""
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "due-2026-12-08.jsonl.gz")
+        with gzip.open(p, "at", encoding="utf-8") as f:
+            f.write("".join(ls))
+        with open(p, "rb") as f:
+            return f.read()
+
+
 def stream_member(ls):
     """A member as gzip.open("at") left it when killed mid-write: the deflate stream flushed but not finished."""
     c = zlib.compressobj(6, zlib.DEFLATED, 31)
@@ -44,14 +54,6 @@ def read_lines(raw):
         with open(p, "wb") as f:
             f.write(raw)
         return list(DC.gzip_lines(p))
-
-
-def parses(x):
-    try:
-        json.loads(x)
-        return True
-    except ValueError:
-        return False
 
 
 def read(raw):
@@ -140,31 +142,48 @@ for f in range(400):
     raw, written, whole_ones = b"", set(), []
     for k in range(rnd.randint(1, 6)):
         ls = due_lines(f"f{f}m{k}-", rnd.choice((3, 40, 72)))
-        m, kind = member(ls), rnd.choice(("whole", "whole", "cut", "stub"))
+        m, kind = rnd.choice((member, old_member))(ls), rnd.choice(("whole", "whole", "cut", "stub", "stub"))
         written |= {x.rstrip("\n").encode() for x in ls}
         if kind == "cut":
             m = m[: rnd.randint(10, len(m) - 1)]
-        elif kind == "stub":
-            m = m[: rnd.randint(1, 9)]
+        elif kind == "stub":  # cut within the header (an old member's: within its file name too)
+            m = m[: rnd.randint(1, 9 if m[3] == 0 else 33)]
         else:
             whole_ones.append({x.rstrip("\n").encode() for x in ls})
         raw += m
     got = read_lines(raw)
-    leaks += any(parses(x) and x not in written for x in got)
+    leaks += any(x not in written for x in got)
     missed += any(not w <= set(got) for w in whole_ones)
 check(leaks == 0, f"random damaged files: every line read was written ({leaks} of 400 files)")
 check(missed == 0, f"random damaged files: whole members read ({missed} of 400 files missed one)")
 
-# a cut member, then one cut within its header (4 to 9 bytes), then a whole one: the stub is a boundary, so the cut
-# member is not decoded on into the stub's bytes
-rnd, leaks = random.Random(3), 0
-for _ in range(300):
-    ls, lc = due_lines("x", 72), due_lines("y", 5)
-    m = member(ls)
-    got = read_lines(m[: rnd.randint(10, len(m) - 1)] + member(lc)[: rnd.randint(4, 9)] + member(lc))
-    written = {x.rstrip("\n").encode() for x in ls + lc}
-    leaks += any(parses(x) and x not in written for x in got) or not {x.rstrip("\n").encode() for x in lc} <= set(got)
-check(leaks == 0, f"a cut member, a header stub, a whole one: no line mixed in ({leaks} of 300)")
+# a cut member, then one or two members cut within their header (every length pair), then a whole one or the end:
+# the stubs are boundaries, so the cut member is not decoded on into their bytes
+# (repetitive lines, so that a member decoded on into foreign bytes finds text to copy and makes whole lines)
+leaks, n = 0, 0
+ls, lc = lines("x", 40), lines("y", 5)
+m, mc = member(ls), member(lc)
+written = {x.rstrip("\n").encode() for x in ls + lc}
+for cut in range(20, len(m) - 1, 5):
+    for s1 in range(1, 10):
+        for s2 in (0, 1, 2, 8):
+            for tail in (mc, b""):
+                got = read_lines(m[:cut] + mc[:s1] + mc[:s2] + tail)
+                n += 1
+                leaks += any(x not in written for x in got) or (tail != b"" and not {x.rstrip("\n").encode() for x in lc} <= set(got))
+check(leaks == 0, f"a cut member, header stubs, then a whole one or the end: no line mixed in ({leaks} of {n})")
+
+# load_archive on a damaged day: the predictions of the whole members, none from the damage; text beyond ASCII
+due = [{"tripId": f"t{i}", "serviceDate": "2026-12-08", "seq": 3, "quayId": "ch:1:sloid:7000:1:2", "aimedArr": 1796720000 + 60 * i,
+        "arr": 1796720030 + 60 * i, "live": "observed", "line": "Genève 1", "mode": "tram"} for i in range(10)]
+rec = json.dumps({"t": 1796719000, "recv": 1796719000.5, "station": "8507000", "uic": 8507000, "complete": True, "due": due},
+                 ensure_ascii=False) + "\n"
+with tempfile.TemporaryDirectory() as d:
+    with open(os.path.join(d, "due-2026-12-08.jsonl.gz"), "wb") as f:
+        f.write(old_member([rec])[:-30] + member([rec]) + member([rec])[:5] + member(["[1, 2]\n", rec]))
+    preds = DC.load_archive(d, None)
+check(sum(len(v) for v in preds.values()) == 20 and all(k[2] == "geneve1" for k in preds),
+      f"load_archive: the whole members' predictions, a line not an object skipped ({sum(len(v) for v in preds.values())} of 20)")
 got = read(member(b) + bytes(64))
 check(got == want_b, "zeros after the last member are skipped")
 

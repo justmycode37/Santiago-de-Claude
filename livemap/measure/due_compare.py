@@ -83,10 +83,10 @@ def member_starts(raw, pos):
     """Whether a member starts at pos (the magic's bytes there): its header's flags are none or a file name and its
     extra flags 0, 2 or 4, as Python's gzip and zlib write them; the magic's bytes met by chance inside compressed data
     rarely pass (about 1 in 10,000). Judged by the header alone, so that a member cut short or corrupt further on still
-    counts: decoding one member on into another's bytes can make wrong lines that still parse. A header cut short (by
-    the file's end or the next magic) cannot be judged, so it counts too."""
-    nxt = raw.find(GZIP_MAGIC, pos + 3, pos + 12)
-    return (len(raw) if nxt < 0 else nxt) < pos + 10 or (raw[pos + 3] in (0, 8) and raw[pos + 8] in (0, 2, 4))
+    counts: decoding one member on into another's bytes can make wrong lines that still parse. A header that may be
+    cut short (by the file's end, or by a 1f that may start another member) cannot be judged, so it counts too: in
+    doubt a start, which at worst loses the rest of a damaged member."""
+    return len(raw) < pos + 10 or 0x1F in raw[pos + 3:pos + 10] or (raw[pos + 3] in (0, 8) and raw[pos + 8] in (0, 2, 4))
 
 
 def gzip_lines(path):
@@ -104,8 +104,10 @@ def gzip_lines(path):
             while nxt >= 0 and not (member_starts(raw, nxt) and (nxt >= pos + 10 or inflate(data, nxt, len(raw))[1])):
                 nxt = raw.find(GZIP_MAGIC, nxt + 1)
             nxt = len(raw) if nxt < 0 else nxt
-            # a member cut after 1 or 2 bytes (1f, 1f 8b) holds no whole magic: never decode those as this member's
-            end = nxt - next((k for k in (2, 1) if nxt - k > pos and raw[nxt - k:nxt] == GZIP_MAGIC[:k]), 0)
+            # members cut after 1 or 2 bytes (1f, 1f 8b) hold no whole magic: never decode those as this member's
+            end = nxt
+            while end - 1 > pos and raw[end - 1] == 0x1F or end - 2 > pos and raw[end - 2:end] == GZIP_MAGIC[:2]:
+                end -= 1 if raw[end - 1] == 0x1F else 2
             text = inflate(data, pos, end)[0] or b""
             text = text[: text.rfind(b"\n") + 1]  # the line the damage cut is dropped
             print(f"due_compare: {path}: a damaged gzip member at byte {pos}, read up to byte {nxt}", file=sys.stderr)
