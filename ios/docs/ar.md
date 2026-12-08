@@ -1,14 +1,15 @@
 # AR camera and Scan (iOS)
 
 The native port of the web app's AR camera ([docs/ar.md](../../docs/ar.md), [docs/scan.md](../../docs/scan.md)).
-Code: `Santiago/AR/`. Opened from the map's camera button (`AppModel.showAR`).
+Code: `Santiago/AR/`. With the AR add-on on: a journey's **AR** button (guidance) or the map's camera button (Scan).
 
 ## Two modes
 
 - **Journey** (`AppModel.arContext` set): one flow for the whole trip. `ARPhase.of` works out where the traveller is
   (GPS when it is good to 50 m, else the timetable): find the stop and the vehicle of the next ride, on board (where
   to get off), the last walk (arrow to the door), there. A new phase must hold 3 s before the guidance restarts.
-  Journey screens build the context with `ARGuidanceContext(journey:)` from a `Kante_V1_Journey`.
+  The journey screen builds the context with `ARGuidanceContext(journey:)` from the engine's `Kante_V1_Journey`.
+  A fix older than 45 s counts as none (underground), and a ride ends 5 min after its arrival unless GPS says otherwise.
 - **Scan** (no context): reads any stop sign or vehicle display in view and lists what it recognised. Sign text is
   looked up with Kante `Search` near the traveller; a recognised display is checked with Kante `Identify`.
 
