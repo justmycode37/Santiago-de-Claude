@@ -51,7 +51,7 @@ undone on Stop and when the screen is left.
 ## Already on board
 
 The card at the top of the journeys (when the trip starts where you are, now, and has an end): the vehicles around you
-(`Vehicles`, a box of 3 to 8 km by your speed, the nearest twelve) and their trips (`GetTrip`) are ranked by `RideDetect.rank` on the
+(`Vehicles`, a box of 3 to 8 km by your speed, the nearest twelve, plus the trips `Identify` names for where you are and the way you face) and their trips (`GetTrip`) are ranked by `RideDetect.rank` on the
 last two and a half minutes of fixes (`LocationService.recentFixes`): moving with you first, then by how near and whether it goes
 your way. Pick yours or "I'm walking"; the journey from on board it is `PlanRequest.onboard` (from the stop ahead while the vehicle
 has still to get there), kept when its first ride is that trip and gets off ahead of you. It opens like any journey, so Start follows
