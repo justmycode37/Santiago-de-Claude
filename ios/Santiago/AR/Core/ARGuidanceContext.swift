@@ -125,7 +125,8 @@ nonisolated enum ARPhase: Equatable, Sendable {
             let boarded: Bool
             if let fix {
                 let away = GuidanceMath.distance(fix, r.boardingCoordinate) > boardedAwayM
-                boarded = away && (r.departure.map { now.timeIntervalSince($0) > -60 } ?? false)
+                // without a departure time, being well away from the stop is enough
+                boarded = away && (r.departure.map { now.timeIntervalSince($0) > -60 } ?? true)
             } else {
                 boarded = r.departure.map { now.timeIntervalSince($0) > boardedWithoutGPSS } ?? false
             }

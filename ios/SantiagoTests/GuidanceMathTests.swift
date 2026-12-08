@@ -85,6 +85,13 @@ final class GuidanceMathTests: XCTestCase {
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(950), location: nil), .walk)
     }
 
+    func testWithoutADepartureTimeDistanceDecides() {
+        var c = context()
+        c.rides[0].departure = nil
+        XCTAssertEqual(ARPhase.of(c, now: t0, location: fix(46.9478, 7.4475)), .board(0))
+        XCTAssertEqual(ARPhase.of(c, now: t0, location: fix(46.9400, 7.4490)), .ride(0))
+    }
+
     func testAnOldFixCountsAsNone() {
         let c = context()
         // underground: the last fix is the platform's, taken before departure
