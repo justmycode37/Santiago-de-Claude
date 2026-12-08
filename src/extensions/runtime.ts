@@ -103,10 +103,14 @@ function resumeLink() {
 // fifth longer until it shows), and what they add is not on the screen yet: their buttons are in the ••• menu, the
 // journey and the popups. So on a plain visit they start once that view has drawn and the page is idle. They start
 // at once when the page's address asks for more than the map (a link, a layer open before a reload, the demo walk),
-// and as soon as the page is touched or a key pressed, so whatever is opened next has them.
+// and as soon as the page is touched, scrolled, clicked or a key pressed, so whatever is opened next has them.
+// (wheel: a desktop zoom; click and focusin: a screen reader's tap, which may send no pointer event)
+const FIRST_INPUT = ['pointerdown', 'keydown', 'wheel', 'click', 'focusin'] as const;
 const IDLE_WAIT = 1000; // ms, at most, for the page to be idle after the first view
 const LATEST = 8000; // ms after start, however the map does
-const askedFor = () => location.hash.length > 1 || location.search.length > 1
+// (a link's tracking parameters alone, utm_… or fbclid, ask for nothing)
+const TRACKING = /^(utm_|fbclid$|gclid$|mc_)/;
+const askedFor = () => location.hash.length > 1 || [...new URLSearchParams(location.search).keys()].some((k) => !TRACKING.test(k))
   || !!(history.state && history.state.layers && history.state.layers.layers && history.state.layers.layers.length);
 
 /** Starts the add-ons (main.ts, after the page's own parts): once `firstView` (the first map view has drawn) and the
@@ -120,8 +124,7 @@ export function startExtensions(firstView: Promise<void>): void {
   const begin = () => {
     if (begun) return;
     begun = true;
-    removeEventListener('pointerdown', begin, true);
-    removeEventListener('keydown', begin, true);
+    for (const type of FIRST_INPUT) removeEventListener(type, begin, true);
     EXTENSIONS.start().then(settle);
     setTimeout(settle, 20000);
   };
@@ -129,8 +132,7 @@ export function startExtensions(firstView: Promise<void>): void {
   // an add-on got, switched or removed in another tab: this one follows
   EXTENSIONS_KEY.onChange((elsewhere) => { if (elsewhere) EXTENSIONS.sync(); });
   if (askedFor()) { begin(); return; }
-  addEventListener('pointerdown', begin, true);
-  addEventListener('keydown', begin, true);
+  for (const type of FIRST_INPUT) addEventListener(type, begin, { capture: true, passive: true });
   firstView.then(() => {
     if ('requestIdleCallback' in window) requestIdleCallback(begin, { timeout: IDLE_WAIT }); // (not in Safari)
     else setTimeout(begin, 0);
