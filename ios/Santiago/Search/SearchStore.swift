@@ -416,10 +416,9 @@ final class SearchStore {
         named.title = title
         named.subtitle = subtitle
         renamed[r.id] = named.appPlace
+        // The card reads the new name through latest(_:); its route in the sheet's path is left as it is, since
+        // replacing it would rebuild that screen and every one above it.
         pins = pins.map { $0.id == r.id ? named : $0 }
-        if let app, let i = app.path.lastIndex(where: { if case .place(let p) = $0 { return p.id == r.id } else { return false } }) {
-            app.path[i] = .place(named.appPlace)
-        }
     }
 
     /// The card's place with its name once the engine told it.
