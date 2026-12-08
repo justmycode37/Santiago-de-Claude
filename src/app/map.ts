@@ -42,5 +42,9 @@ export const map = new maplibregl.Map({
   bearingSnap: 0, // Keep the chosen heading even when a gesture ends close to north.
   fadeDuration: 120,
   refreshExpiredTiles: false,
+  // The styles are swisstopo's with the app's own layers put in (app/map-view.ts), the same at every load: checking
+  // each one against the style spec costs ~80 ms of the first view at 4x CPU slowdown and again at every theme switch.
+  // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.)
+  validateStyle: false,
 });
 map.keyboard.disableRotation();
