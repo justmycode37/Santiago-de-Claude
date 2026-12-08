@@ -2,7 +2,7 @@
 //! each of which is sorted by scheduled departure.
 
 use crate::{DepartureEvent, Router, EARLY_SLACK};
-use kante_core::time::{Date, Secs, DAY};
+use kante_core::time::{Date, Secs};
 use kante_core::{DelayBounds, LiveView, StopIdx, TripIdx};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -38,7 +38,7 @@ pub(crate) fn departures(rt: &Router, stops: &[StopIdx], date: Date, from: Secs,
         for b in days.boardable(s) {
             let h = days.pat(b.pattern);
             for d in 0..3usize {
-                let shift = (d as Secs - 1) * DAY;
+                let shift = days.shift(d as i32 - 1);
                 // A trip scheduled before `from` can still be due if it runs late.
                 let lo = from.saturating_sub(bounds[d].pattern(b.pattern).map_or(0, |b| b.min(max_delay)));
                 if h.max + shift < lo {
