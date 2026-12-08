@@ -4,6 +4,7 @@ import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejs
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { hiddenInDark } from '../map-style.ts';
+import { askedFor } from '../extensions/start-time.ts';
 
 /** How long the map's first files wait for MapLibre's code at most (on a slow connection, they start meanwhile). */
 const MAPLIBRE_WAIT = 4000;
@@ -50,9 +51,9 @@ const MAPLIBRE_WAIT = 4000;
   } catch (e) {}
   // The view the map draws first: where the phone's location puts it once a fix has come (src/app/location.ts centres
   // the map on the first one, at zoom 15; none outside Switzerland), else where it opens (src/app/map.ts). None when
-  // the address or the introduction moves it straight away.
+  // the address (a link, ?walk=, a layer open before a reload: askedFor()) or the introduction moves it straight away.
   const firstView = () => {
-    if (location.hash || html.dataset.onboarding) return null;
+    if (askedFor(location.hash, location.search, history.state) || html.dataset.onboarding) return null;
     if (latest) {
       const at = cleanLocation([latest.coords.longitude, latest.coords.latitude]);
       return at && { center: at, zoom: SAVED_ZOOM };
