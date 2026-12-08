@@ -8,7 +8,7 @@ work="${TMPDIR:-/tmp}/santiago-arcore-$(echo "$here" | shasum | cut -c1-8)"
 rm -rf "$work/Sources" "$work/Tests"
 mkdir -p "$work/Sources" "$work/Tests/ARCoreTests"
 ln -sfn "$here/Santiago/AR/Core" "$work/Sources/Santiago"
-for f in DisplayMatcherTests DisplayBenchTests VehicleTrackerTests GuidanceMathTests SignTextTests; do
+for f in DisplayMatcherTests DisplayBenchTests VehicleTrackerTests GuidanceMathTests SignTextTests DisplayRegionsTests; do
   [ -f "$here/SantiagoTests/$f.swift" ] && ln -sfn "$here/SantiagoTests/$f.swift" "$work/Tests/ARCoreTests/$f.swift"
 done
 cat > "$work/Package.swift" <<'PKG'
