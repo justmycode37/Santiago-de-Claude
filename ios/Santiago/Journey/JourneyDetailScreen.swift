@@ -32,6 +32,14 @@ struct JourneyDetailScreen: View {
             if let j = journey { JourneyMapLayer.fit(j, app: app) }
         }
         .onDisappear { store.focusedPart = nil }
+        // the times are live: ask again every 30 seconds while the journey is on screen
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if Task.isCancelled { break }
+                await store.refresh()
+            }
+        }
         .sheet(item: $shareSheet) { items in
             ActivityView(items: items.items).presentationDetents([.medium, .large])
         }

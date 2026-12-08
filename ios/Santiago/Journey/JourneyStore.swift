@@ -54,7 +54,8 @@ final class JourneyStore {
     var all: [Journey] { journeys + (walkOnly.map { [$0] } ?? []) }
 
     func journey(id: String) -> Journey? {
-        journeys.first { $0.id == id } ?? (walkOnly?.id == id ? walkOnly : nil)
+        let id = aliases[id] ?? id
+        return journeys.first { $0.id == id } ?? (walkOnly?.id == id ? walkOnly : nil)
     }
 
     /// The journey by the rides it makes (an id changes when live times move).
@@ -66,6 +67,10 @@ final class JourneyStore {
 
     unowned let app: AppModel
     private var task: Task<Void, Never>?
+    /// What the last plan was for (the ends and the time): a screen that appears again does not plan again.
+    private var planKey: String?
+    /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
+    private var aliases: [String: String] = [:]
     private var request: Kante_V1_PlanRequest?
     private var earlierToken: String?
     private var laterToken: String?
@@ -86,17 +91,32 @@ final class JourneyStore {
 
     // MARK: Planning
 
+    /// What decides that the journeys are planned again: the two ends, as chosen, and the time.
+    private var tripKey: String {
+        "\(app.from?.id ?? "here")|\(app.to?.id ?? "")|\(app.origin != nil)|\(query.arriveBy)|\(query.date?.kanteSeconds ?? 0)|\(app.settings.settings.lessOutside)"
+    }
+
+    /// Plans where the trip, the time or Less outside have changed since the last plan, or the last one failed.
+    func planIfNeeded() {
+        if planKey == tripKey, phase != .idle, !isFailed { return }
+        plan()
+    }
+
+    private var isFailed: Bool { if case .failed = phase { return true } else { return false } }
+
     /// Plans from `app.origin` to `app.to` with the traveller's settings and `query`. The journeys of the last plan
-    /// stay on screen until the new answer is in; the chosen journey stays chosen when the new answer still has it.
-    func plan() {
+    /// stay on screen until the new answer is in. `keepSelection`: the chosen journey stays chosen, and on screen
+    /// where the new answer no longer has it (it has left, say): a plan to refresh the times, not a new trip.
+    func plan(keepSelection: Bool = false) {
         task?.cancel()
         guard let from = app.origin, let to = app.to else {
             clear()
             return
         }
-        let keep = selected?.ridesKey
+        let keep = keepSelection ? selected : nil
         let q = query
         let settings = app.settings.settings
+        planKey = tripKey
         phase = .loading
         task = Task { [weak self] in
             await self?.run(from: from, to: to, query: q, lessOutside: settings.lessOutside, options: settings.planOptions, keep: keep)
@@ -105,7 +125,7 @@ final class JourneyStore {
 
     /// Plans again and waits for the answer (pull to refresh).
     func refresh() async {
-        plan()
+        plan(keepSelection: true)
         await task?.value
     }
 
@@ -119,12 +139,14 @@ final class JourneyStore {
         canEarlier = false
         canLater = false
         request = nil
+        planKey = nil
+        aliases = [:]
         plannedFrom = nil
         plannedTo = nil
         phase = .idle
     }
 
-    private func run(from: AppPlace, to: AppPlace, query: TimeQuery, lessOutside: Bool, options: Kante_V1_PlanOptions, keep: String?) async {
+    private func run(from: AppPlace, to: AppPlace, query: TimeQuery, lessOutside: Bool, options: Kante_V1_PlanOptions, keep: Journey?) async {
         let request = JourneyPlanning.request(from: from.coordinate, to: to.coordinate, toKanteID: to.kanteID, at: query.date,
                                               arriveBy: query.arriveBy, options: options)
         let kante = app.kante
@@ -146,7 +168,7 @@ final class JourneyStore {
         }
     }
 
-    private func finish(_ result: PlanResult?, request: Kante_V1_PlanRequest, from: AppPlace, to: AppPlace, keep: String?) {
+    private func finish(_ result: PlanResult?, request: Kante_V1_PlanRequest, from: AppPlace, to: AppPlace, keep: Journey?) {
         plannedFrom = from
         plannedTo = to
         plannedArriveBy = request.arriveBy
@@ -161,14 +183,30 @@ final class JourneyStore {
             phase = .noRoute
             return
         }
-        journeys = result.list
+        var all = result.list
+        // the chosen journey stays, even where the engine has no such journey any more (it has left)
+        var kept: Journey?
+        if let keep, keep.ridesKey.isEmpty || !all.contains(where: { $0.ridesKey == keep.ridesKey }), result.walk?.id != keep.id {
+            all.append(keep)
+            all.sort(by: JourneyPlanning.byDeparture)
+            kept = keep
+        } else if let keep {
+            kept = all.first { $0.ridesKey == keep.ridesKey }
+        }
+        var newAliases: [String: String] = [:]
+        for old in self.all where !old.ridesKey.isEmpty {
+            if let j = all.first(where: { $0.ridesKey == old.ridesKey }), j.id != old.id { newAliases[old.id] = j.id }
+        }
+        for (k, v) in aliases where all.contains(where: { $0.id == v }) { newAliases[k] = newAliases[v] ?? v }
+        aliases = newAliases
+        journeys = all
         walkOnly = result.walk
         bestID = result.best.id
         earlierToken = result.earlier
         laterToken = result.later
         canEarlier = result.earlier != nil
         canLater = result.later != nil
-        selectedID = keep.flatMap { journey(ridesKey: $0)?.id } ?? result.best.id
+        selectedID = kept?.id ?? result.best.id
         phase = .loaded
     }
 

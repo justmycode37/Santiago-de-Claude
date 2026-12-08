@@ -47,7 +47,7 @@ struct JourneysScreen: View {
         .navigationTitle("Journeys")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refresh() }
-        .task(id: tripKey) { store.plan() }
+        .task(id: tripKey) { store.planIfNeeded() }
         .sheet(item: $editing) { end in
             PlacePicker(end: end) { place in
                 if end == .from { app.from = place } else { app.to = place }
