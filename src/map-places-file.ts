@@ -2,7 +2,9 @@
 // tools/build-map-places.mts writes each tile's rows (MapPlaceRow) as columns, which zip about a fifth smaller than the
 // rows themselves: the positions as whole millionths of a degree, each the step from the row before; the categories
 // as runs (the rows are sorted by category); the names; and each detail field (address, opening hours, …) as the rows
-// that have it, each as the step from the one before, and its values. rowsOfTile() gives back the rows as they were.
+// that have it, each as the step from the one before, and its values. rowsOfTile() gives back the rows as they were,
+// but for the order of a row's detail keys: they come back in the order the tile first has them, which may differ
+// from the row's own (nothing reads them in order).
 // The file is map-places/<key>.c.json (MapPlaceTileFile); a page of the builds before (<key>.json, rows) finds no
 // file of its format, and the reverse.
 

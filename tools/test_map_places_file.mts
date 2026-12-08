@@ -19,7 +19,8 @@ const rows: MapPlaceRow[] = [
   [7.1, 45.9, 7, 'Bank', { h: '24/7' }],
 ];
 const file = tileFile('abc', rows);
-check(isDeepStrictEqual(rowsOfTile(JSON.parse(JSON.stringify(file))), rows), 'the same rows, in the same order, with the same details');
+// isDeepStrictEqual does not compare the order of an object's keys: a row's details may come back in another order
+check(isDeepStrictEqual(rowsOfTile(JSON.parse(JSON.stringify(file))), rows), 'the same rows, in the same order, with the same details (keys in any order)');
 check(file.c.join() === '3,3,0,1,7,1', 'categories as runs');
 check(isDeepStrictEqual(file.d.a, [[0, 3], ['Bahnhofplatz 10, 3011 Bern', 'Weg 1']]), 'a detail field: its rows as steps, its values');
 check(isDeepStrictEqual(rowsOfTile(tileFile('abc', [])), []), 'an empty tile');
