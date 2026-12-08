@@ -9,7 +9,7 @@ import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { categoryMode, lineColorOf, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -219,7 +219,7 @@ const MODE_ICON = {
 };
 export const icon = (name: keyof typeof MODE_ICON) => `<svg viewBox="0 0 24 24" aria-hidden="true">${MODE_ICON[name]}</svg>`;
 
-export const modeOf = categoryMode;
+export { categoryMode as modeOf } from '../line-colors.ts';
 export function lineLabel(j: LineLike) {
   const c = (j.category || '').toUpperCase();
   // "000063" → "63"; a placeholder like "?" (replacement buses) is no number

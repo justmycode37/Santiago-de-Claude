@@ -11,4 +11,5 @@ assert.equal(categoryMode('BAT'), 'boat');
 assert.equal(categoryMode('FUN'), 'cable');
 assert.equal(categoryMode('B'), 'bus');
 assert.equal(categoryMode(null), 'bus');
+
 console.log('Line modes passed.');

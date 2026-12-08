@@ -160,7 +160,7 @@ export function refreshRouteHighlight() {
 
 // The selected ride reads the transportation tiles already in the map, even with live vehicles off.
 const base = 'base_v1.0.0';
-// (by the engine's own mode: a category the page does not know, "RJ", still runs on rails)
+// (by the engine's own mode: a category the page does not know still runs on rails)
 const RAIL_MODES = new Set<Mode | undefined>([Mode.RAIL, Mode.RACK, Mode.TRAM, Mode.METRO, Mode.FUNICULAR]);
 let listening = false, active = false, hasDepth = false, timer = 0;
 function railPaths() {
