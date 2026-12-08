@@ -127,7 +127,8 @@ nonisolated final class Station3DLoader: @unchecked Sendable {
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
     }
 
-    /// The walking model (`<key>.js`) of a station.
+    /// The walking model (`<key>.js`) of a station. Runs off the caller's actor: reading and decoding take a moment.
+    @concurrent
     func model(_ key: String) async throws -> Station3D.Model {
         if let m = lock.withLock({ models[key] }) { return m }
         let m = try await load("\(key).js", Station3D.Model.self) { $0.key == key }
@@ -136,6 +137,7 @@ nonisolated final class Station3DLoader: @unchecked Sendable {
     }
 
     /// The 3D companion (`<key>.solid.js`) of a station.
+    @concurrent
     func solid(_ key: String) async throws -> Station3D.Solid {
         if let s = lock.withLock({ solids[key] }) { return s }
         let s = try await load("\(key).solid.js", Station3D.Solid.self) { $0.key == key }
