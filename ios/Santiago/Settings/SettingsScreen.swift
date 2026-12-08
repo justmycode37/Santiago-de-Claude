@@ -104,7 +104,7 @@ struct SettingsScreen: View {
                 HStack {
                     SettingLabel(title: "Language", symbol: "globe", color: .navy)
                     Spacer()
-                    Text(AppLanguage.of(store.settings.language)?.nativeName ?? String(localized: "Device language"))
+                    Text(AppLanguage.of(store.settings.language)?.nativeName ?? store.t("Device language"))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -112,7 +112,7 @@ struct SettingsScreen: View {
                 HStack {
                     SettingLabel(title: "Add-ons", symbol: "puzzlepiece.extension.fill", color: .rose)
                     Spacer()
-                    Text(addons.enabledCount > 0 ? "\(addons.enabledCount) on" : String(localized: "None")).foregroundStyle(.secondary)
+                    Text(addons.enabledCount > 0 ? "\(addons.enabledCount) on" : store.t("None")).foregroundStyle(.secondary)
                 }
             }
         }
@@ -279,8 +279,8 @@ struct SettingsScreen: View {
             HStack(alignment: .top, spacing: 12) {
                 SettingIcon(symbol: "figure.walk.motion", color: .navy)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Walking speed set to \(String(localized: String.LocalizationValue(Settings.nearestPreset(n.to).label)))").font(.headline)
-                    Text("Was \(String(localized: String.LocalizationValue(Settings.nearestPreset(n.from).label))). Based on how you walk.")
+                    Text("Walking speed set to \(store.t(Settings.nearestPreset(n.to).label))").font(.headline)
+                    Text("Was \(store.t(Settings.nearestPreset(n.from).label)). Based on how you walk.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()

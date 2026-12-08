@@ -43,3 +43,11 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         return bundle
     }
 }
+
+extension SettingsStore {
+    /// A string of the catalog in the chosen language, for text that is not a SwiftUI `Text` literal (those follow the
+    /// environment's locale by themselves).
+    func t(_ key: String) -> String {
+        String(localized: String.LocalizationValue(key), bundle: AppLanguage.bundle(settings.language))
+    }
+}
