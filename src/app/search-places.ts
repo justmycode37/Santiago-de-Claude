@@ -3,7 +3,7 @@
 //      "Amavita") lists the places called that, nearest first ----
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
-import { KIND, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
+import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
 import { render } from './search-pins.ts';
 import { GROUP_BY_KEY, PLACES, ensurePlacesNear } from './map-places.ts';
 import { fmtDist } from '../util.ts';
@@ -415,7 +415,11 @@ export async function search(text: string) {
     // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
     searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
     searchState.predictions = attachPredictions(searchState.results, predictions);
-    if (!draw) return;
+    // a list closed meanwhile (Back, Escape, a tap on the map: the field lost the focus; another app came to the front;
+    // the field went back to the place it stands for) is not opened again. The results still update, so Enter and
+    // the field focused again have them.
+    const input = inputs[field];
+    if (!draw || document.activeElement !== input || !document.hasFocus() || input.value.trim() !== text) return;
     // (our own places still on their way: not "No results" yet)
     render(!final || !placesReady ? 'Searching…' : swiss || online || kante || predictions.length ? 'No results' : 'Search unavailable');
   };

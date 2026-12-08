@@ -8,17 +8,17 @@ import { bearingDeg, boxAround, cumKm, distM, projectOnto } from '../geo.ts';
 import { ll, lls, modeOf as engineMode, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { RIDE_DETECT, RIDE, type RideCandidate, type RideDecision, type RideFix, type RideMatch, type RideSeen } from './ride-detect.ts';
 import { developerMode } from '../dom.ts';
-import { KanteJourney, ridesOf, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
+import { KanteJourney, noTimetable, ridesOf, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
 import { gpsOn, fixAge, onPosition, recentFixList, userLngLat } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
-import { fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
+import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, placeSheet, setDetent, sheetDetent } from './sheet.ts';
-import { journey, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
@@ -34,6 +34,8 @@ import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
 import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
+import { fromSwiss, swissDate } from '../swiss-time.ts';
+import type { Meta } from '../gen/kante/v1/engine_pb.js';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
 // Asked by checkRide() below (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
@@ -631,8 +633,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.options = null;
   journey.list = false;
   journey.more = null;
-  journey.origin = origin || (searchState.tripStart ? { ll: searchState.tripStart.lngLat, label: searchState.tripStart.title }
-    : userLngLat ? { ll: userLngLat, label: 'Your location' } : { ll: map.getCenter().toArray(), label: 'Map centre' });
+  journey.origin = origin || planOrigin(keepQuery ? journey.origin : null, searchState.tripStart, userLngLat, () => map.getCenter().toArray());
   journey.from = journey.origin.label;
   planOpened(); // its history entry (journey-nav.ts)
   updateWhenChip();
@@ -686,7 +687,9 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         const query = sharedQuery(shared, shift);
         // (a reload's journey was planned at the trip's time, maybe "now": it is looked for at its own time first)
         const asked = !shift && !routing && (!restore || JSON.stringify(query) === JSON.stringify(journey.query));
-        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing }) : own;
+        // (a shift past the timetable's last day finds nothing there: the journey already found stays)
+        const again = !asked ? await KanteJourney.plans(from, r, query, { rides: shared.rides, core: shared.core, options: routing })
+          .catch((e) => { if (noTimetable(e)) return null; throw e; }) : own;
         if (id !== journey.req) return;
         if (again && !again.shared && again[dir]) {
           await KanteJourney.more(again, dir);
@@ -733,11 +736,23 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   } catch (e) {
     if (id !== journey.req) return;
     // the engine is switched off or cannot be reached: say so, and (when it can come back) offer to ask again
-    const why = engineFailure(e);
-    sheet.msg = why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
-    sheet.retry = why !== 'off';
-    renderSheet(); // (a reload's journey stays wanted: "Try again" plans for it again, journey-nav.ts)
+    const why = engineFailure(e), days = noTimetable(e);
+    const meta = days ? await KANTE.ready(true) : null; // (asked again: a tab open since before a new timetable has its old dates)
+    if (id !== journey.req) return;
+    sheet.msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
+    sheet.retry = why !== 'off' && !days;
+    renderSheet();
+    if (restore && !sheet.retry) restored(false); // (with "Try again" a reload's journey stays wanted: it plans for it again, journey-nav.ts)
   }
+}
+// The trip's day is not in the engine's timetable (a new one comes in December): which days it has, by its meta
+function timetableMessage(meta: Meta | null) {
+  const day = (d: string) => dayLabel(fromSwiss(d, '12:00')).replace(/^(Today|Tomorrow|Yesterday)$/, (w) => w.toLowerCase());
+  const asked = journey.query.date || swissDate(nowMs());
+  const what = `The timetable for ${day(asked)} isn't available`;
+  if (meta?.validTo && asked > meta.validTo) return `${what} yet — it covers trips until ${day(meta.validTo)}.`;
+  if (meta?.validFrom && asked < meta.validFrom) return `${what} — it covers trips from ${day(meta.validFrom)}.`;
+  return `${what}.`;
 }
 // "Try again" after the engine could not be reached: the same trip, from the same place, at the same time (the
 // first try has moved the map, so the map centre is no longer where it started)

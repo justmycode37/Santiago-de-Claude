@@ -1,0 +1,68 @@
+# Less outside
+
+A switch beside the time chip of the trip card, **Less outside**, for cold, hot or wet days. While it is on (it stays on
+until switched off; the setting is `lessOutside`), the journey shown first is the one that keeps you outside least
+for little more time, and every journey says how many minutes of it are outside. It changes no route the engine
+finds: it asks for more of them and chooses among them differently.
+
+What it is worth was measured before it was built: [kante/tools/outside/RESULTS.md](../kante/tools/outside/RESULTS.md)
+(3 000 trips replayed against the measured times of November and December 2026: 29 % less time outside for 1.8
+minutes later, on average).
+
+## What counts as outside
+
+`src/outside.ts`, `outsideOf()`:
+
+- **Walking**: each stretch of the engine's walk is open, under a roof (an arcade, a passage through a building),
+  underground (an underpass, or floors below the street) or indoors, from the walk's `covered` ranges and `levels`.
+  Its seconds are the walk's, by distance. A walk without a path is all open.
+- **Waiting** for a ride, from when you get to the stop to when it leaves: at the stop, under what is over it
+  (`shelter.js`, below). The time the vehicle already stands at the stop is waited in it. A wait long enough to walk to
+  the nearest indoor space and back with a minute in hand is spent there.
+- **Riding** is inside.
+
+*Minutes outside* in the list and the journey header are the open and roofed ones. The choice weighs them as the
+cold does: open 1, roof ½, underground ¼, indoors and in a vehicle 0.
+
+## The journey shown first
+
+`pickLessOutside()`: of the journeys arriving at most 10 minutes after the quickest (with *Arrive by*: leaving at most
+10 minutes before the latest), the least `arrival + 2 × weighted time outside`, where leaving before the quickest costs
+the minutes it is earlier, and each change adds what missing it is expected to cost: its chance of being missed by the
+time it leaves (49 % under 30 s … 3 % at 8 minutes or more, as measured) times a wait for the next vehicle (the trip's
+headway where the engine gives one, else 7.5 min for a tram, 10 for a bus, 15 for an S-Bahn, 30 for other trains), in
+time and outside.
+
+With it on, `KanteJourney.plans()` asks the engine twice: as always, and once more with a maximum walk of 8 minutes and
+two more minutes at each change, for the journeys that ride closer to the door and keep their changes. The answers are
+merged. A journey is left out of the list as beaten by another only when that one also keeps you outside no longer.
+
+## Where it shows
+
+- The trip card: the **Less outside** chip (`#outsideChip`, `src/app/time-picker.ts`).
+- Each row of the journeys: a fourth line, "9 min outside", and the stretches outside drawn over the dotted walks and
+  waits of its bar.
+- The journey's header: "45 min · 1 change · 9 min outside".
+- A change with two minutes or more to wait: where to wait ("Roof at the stop", "Wait indoors, 1 min away", "No roof
+  known at the stop").
+
+## Shelter data: `shelter.js`
+
+What is over each Swiss boarding point, from OpenStreetMap, loaded the first time the switch is on (420 kB, 85 kB
+gzipped). Built in two steps:
+
+```bash
+cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir> > shelter.csv
+python3 tools/build_shelter.py shelter.csv
+```
+
+The engine's `shelter` tool classifies each stop of the timetable by where it is matched in OpenStreetMap: indoors,
+underground, under a roof (a covered way, a stop tagged `shelter=yes`, an `amenity=shelter` within 15 m, inside a
+roof or station outline) or open, and finds the nearest indoor space within 4 minutes on foot (a waiting room, a
+station hall, an indoor corridor). `build_shelter.py` keeps the boarding points that have a roof or such a space: 18 000
+of them. A stop OpenStreetMap says nothing about counts as open.
+
+## Not yet
+
+- The engine does not route walks to prefer covered ways; the minutes saved by walking are those of the ways it takes.
+- No weather: the switch is the traveller's. Nothing is said about temperature or health.

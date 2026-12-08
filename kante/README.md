@@ -63,5 +63,7 @@ Learned travel times (optional): `data/profiles/hop.csv.gz` and `dwell.csv.gz`, 
 
 - `scripts/fetch-data.sh` takes the timetable year in force on the day it runs (a new one starts on the
   second Sunday of December); the hosted engine fetches it again twice a week (`deploy/refresh-data.sh`).
+  In the last 30 days of a timetable year it joins the next year's timetable to it (`scripts/merge-gtfs.py`),
+  so trips after the change can be planned before it.
 - Step-free routes have gaps where OpenStreetMap lacks lifts or ramps, and some walks inside stations
   are drawn wrong. The Kante README in Powercoders-Hackathon lists the known problems.

@@ -6,10 +6,10 @@ name: Engine
 
 on:
   pull_request:
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -53,6 +53,8 @@ jobs:
           for v in 4.21.12 7.36.2; do
             uv run --no-project --python 3.11 --with "protobuf==$v" python -I kante/tools/test_kante_client.py
           done
+      - name: Joining two timetable years (kante/scripts/test_merge_gtfs.py)
+        run: python3 -I kante/scripts/test_merge_gtfs.py
 
   engine:
     runs-on: ubuntu-latest

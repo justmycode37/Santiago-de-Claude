@@ -380,7 +380,7 @@ due {
 ```
 
 `complete`: nothing is missing from the list. It is false when more trips were due than `limit` (`truncated`; also
-when the engine's own scan of the departures stopped at its cap), when the engine has no live data yet, or when a live
+when the engine's own scan of the departures stopped at its cap), for a window longer than two hours, when the engine has no live data yet, or when a live
 feed the engine reads has not answered for 5 minutes (a replacement bus or a changed platform could
 be missing). The AR camera never calls a vehicle "yours" on an incomplete board.
 
@@ -392,13 +392,14 @@ times before the profiles, so the two can be compared later (`livemap/measure/du
 today). `serves_to` (with `to`): whether the run calls at that station after this stop, not skipped today, and
 lets riders off there; an express and a local with the same display differ here. `complete` is about runs that
 can be boarded here and those that only set down here and are under way within 4 km at some moment of the window
-(looked at every two minutes). `prev_stop`/`next_stop`: the boarding points of the stops before and after, where it comes from and goes to.
+(looked at every two minutes; a window longer than two hours is looked at more sparsely, 61 times in all, and its board
+is never `complete`). `prev_stop`/`next_stop`: the boarding points of the stops before and after, where it comes from and goes to.
 
 `state`: `APPROACHING` (not yet there), `AT_STOP` (between live arrival and departure), `DEPARTED`.
 
 Included: departures from the asked boarding points, counting the platform in use (a train moved from 4 to
 5 shows at 5, not at 4); vehicles already under way that only set down here (e.g. at the end of their run;
-`dep` is absent); extra journeys. Vehicles that only set down here are found among those under way within 4 km at some moment of the window (looked at every two minutes); one that never is, is missing.
+`dep` is absent); extra journeys. Vehicles that only set down here are found among those under way within 4 km at some moment of the window (looked at every two minutes, or more sparsely over two hours); one that never is, is missing.
 `delay_s` is only given where the time is live.
 `approach_bearing` is the direction the vehicle drives in when it arrives (from the stop before);
 `depart_bearing` when it leaves (to the next stop). Either is absent where there is no such stop.

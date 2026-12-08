@@ -1,5 +1,5 @@
 // ---- The live line in the sheet's header: "120 m to Platform 7 · S1 in 4 min", "On 10 · 3 stops to Bern" ----
-import { gpsOn } from './location.ts';
+import { gpsOn, userLngLat } from './location.ts';
 import { setRoute } from './journey-map.ts';
 import { fmtTime, hasForecast, lateMin, liveMs, spareOf, stepFeatures, stopName, type JourneyChangeStep, type JourneyRideStep } from './journey-steps.ts';
 import { journeyProgress, rideGone, stopKms, tripLayout } from './tracking.ts';
@@ -9,7 +9,9 @@ import { platformOf, platformWord, splitPlatform } from './live-vehicles.ts';
 import { h, kBadge, kDelay, quayOf } from './sheet.ts';
 import { renderHead } from './sheet-content.ts';
 import { startJourney, updateProgress } from './pill.ts';
-import { journey, tracking } from './state.ts';
+import { journey, searchState, tracking } from './state.ts';
+import { setField } from './trip-ends.ts';
+import { startMarker } from './search.ts';
 import { KANTE_LIVE, type KanteRunOrWait } from '../live.ts';
 import { SETTINGS } from '../settings.ts';
 import type { JourneyRide } from '../engine-journey.ts';
@@ -132,6 +134,13 @@ export function renderLive() { renderHead(); }
 export function replan() {
   if (!journey.dest) return;
   journey.query = { mode: 'dep', date: '', time: '' };
+  // a picked start you have left (GPS follows you on the trip): replanned from where you are, the start becomes you
+  // (before you are on the route, tracking.track stays null and the picked start still holds: tracking.ts)
+  if (searchState.tripStart && tracking.track && gpsOn() && userLngLat) {
+    searchState.tripStart = null;
+    setField('from', '');
+    startMarker.remove();
+  }
   startJourney(journey.dest, true);
 }
 

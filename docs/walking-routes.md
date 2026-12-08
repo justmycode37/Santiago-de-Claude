@@ -206,7 +206,8 @@ as the generated TypeScript names them:
 walk's time). An engine without them still gives the
 path; the page then draws it without a door. `PlanWalk` takes, for each end, a boarding point (`quay`: its id or
 SLOID), a point taken as it is (`exact`: where a station model's paths begin) or a coordinate, and `time` (when the
-walk sets out, Unix seconds: ways closed then are avoided; without it every way is open).
+walk sets out, Unix seconds: ways closed then are avoided; without it every way is open). Ends more than 20 km apart
+as the crow flies are refused (INVALID_ARGUMENT; the page then draws the straight line).
 `KanteJourney.routed()` turns a walk into the shape the page draws (`src/engine-journey.ts`; an `approximate` one is
 the straight line with the engine's time, metres and "Walk about …" direction); `routeWalk()` in `src/app/routing.ts` asks for one. A walk moved since the
 plan through a station whose model has no route (or does not load) is asked for once, along the streets. A walk the

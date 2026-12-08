@@ -28,6 +28,14 @@ export interface JourneyDest {
 }
 /** Where a plan starts from (startJourney()): the place, and its name in the sheet ("Your location", "Map centre", a start). */
 export interface JourneyOrigin { ll: LngLat; label: string }
+/** Where a plan starts with none given: the picked start, else your position, else the map centre. The trip planned
+ *  again (`prev`: its last origin) keeps where it started (its map centre, or where you were without a fix now):
+ *  the first plan has moved the map since. */
+export function planOrigin(prev: JourneyOrigin | null, start: JourneyDest | null, you: LngLat | null, centre: () => LngLat): JourneyOrigin {
+  if (start) return { ll: start.lngLat, label: start.title };
+  if (you) return { ll: you, label: 'Your location' };
+  return prev || { ll: centre(), label: 'Map centre' };
+}
 /** The list's two tabs: by public transport, or on foot all the way. */
 export type JourneyTab = 'pt' | 'walk';
 /** Which way the list is being extended (`journeyMore`). */

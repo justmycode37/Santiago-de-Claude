@@ -299,7 +299,7 @@ fn cmd_onboard(cx: &Ctx, args: &Args) -> Result<()> {
         (cat.is_none_or(|c| &tt.trip_line(e.trip).category == c)).then_some((*e, np))
     });
     let (ev, next_pos) = found.ok_or_else(|| anyhow!("no trip from {} towards {}", args.at(1).unwrap(), args.at(2).unwrap()))?;
-    let shift = (ev.date - date) * time::DAY;
+    let shift = (time::service_day_start_unix(ev.date) - time::service_day_start_unix(date)) as Secs;
     let arr_next = tt.arr(ev.trip, next_pos) + shift;
     let now = (ev.dep + arr_next) / 2;
     println!(

@@ -705,6 +705,7 @@ dependencies = [
  "kante-core",
  "kante-osm",
  "kante-walk",
+ "osmpbf",
  "rayon",
  "rustc-hash",
  "serde",

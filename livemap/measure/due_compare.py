@@ -15,7 +15,7 @@ operating day, station, line and timetabled arrival minute. Reported, by how far
 ISTDATEN_DIR holds the raw day files (YYYY-MM-DD_istdaten.csv); a missing one is downloaded with the code of
 ist_daten_hops.py (about 0.7 GB each).
 """
-import argparse, collections, csv, datetime as dt, gzip, importlib.util, json, os, unicodedata
+import argparse, collections, csv, datetime as dt, importlib.util, json, os, sys, unicodedata, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BUCKETS = [(0, 120), (120, 300), (300, 600), (600, 1200), (1200, 1800)]
@@ -60,28 +60,82 @@ def station_of_quay(quay, fallback):
     return fallback
 
 
+GZIP_MAGIC = bytes((0x1F, 0x8B, 0x08))  # how a gzip member (deflate) starts
+CHUNK = 1 << 16
+
+
+def inflate(data, pos, end):
+    """The gzip member at data[pos:end] (a memoryview): (its text, whether it ended whole, where the next one begins).
+    A member cut short gives the text it has; a corrupt one (a bad block or checksum) None, as it may be wrong.
+    shortcut: a bit flip zlib does not notice before the bytes run out (it waits for more) reads like a cut and gives
+    some wrong text; archives are damaged by being cut (a stopped archiver), not by flipped bits."""
+    d, out = zlib.decompressobj(31), []
+    try:
+        while pos < end and not d.eof:
+            out.append(d.decompress(data[pos:min(pos + CHUNK, end)]))
+            pos = min(pos + CHUNK, end)
+    except zlib.error:
+        return None, False, pos
+    return b"".join(out), d.eof, pos - len(d.unused_data)
+
+
+def member_starts(raw, pos):
+    """Whether a member starts at pos (the magic's bytes there): its header's flags are none or a file name and its
+    extra flags 0, 2 or 4, as Python's gzip and zlib write them; the magic's bytes met by chance inside compressed data
+    rarely pass (about 1 in 10,000). Judged by the header alone, so that a member cut short or corrupt further on still
+    counts: decoding one member on into another's bytes can make wrong lines that still parse. A header that may be
+    cut short (by the file's end, or by a 1f that may start another member) cannot be judged, so it counts too: in
+    doubt a start, which at worst loses the rest of a damaged member."""
+    return len(raw) < pos + 10 or 0x1F in raw[pos + 3:pos + 10] or (raw[pos + 3] in (0, 8) and raw[pos + 8] in (0, 2, 4))
+
+
+def gzip_lines(path):
+    """The lines (bytes) of a file of appended gzip members, read past damage: a member cut short (an archiver stopped
+    mid-write, or today's file read while written) gives its whole lines up to the next member's start, a corrupt one
+    none; reading goes on at the next member."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    data, pos = memoryview(raw), 0
+    while pos < len(raw):
+        text, whole, nxt = inflate(data, pos, len(raw))
+        if not whole:  # decode again, only up to where the next member starts: what follows is not this member's
+            nxt = raw.find(GZIP_MAGIC, pos + 1)
+            # (within the damaged member's 10-byte header, its mtime may hold the magic: there a member must decode whole)
+            while nxt >= 0 and not (member_starts(raw, nxt) and (nxt >= pos + 10 or inflate(data, nxt, len(raw))[1])):
+                nxt = raw.find(GZIP_MAGIC, nxt + 1)
+            nxt = len(raw) if nxt < 0 else nxt
+            # members cut after 1 or 2 bytes (1f, 1f 8b) hold no whole magic: never decode those as this member's
+            end = nxt
+            while end - 1 > pos and raw[end - 1] == 0x1F or end - 2 > pos and raw[end - 2:end] == GZIP_MAGIC[:2]:
+                end -= 1 if raw[end - 1] == 0x1F else 2
+            text = inflate(data, pos, end)[0] or b""
+            text = text[: text.rfind(b"\n") + 1]  # the line the damage cut is dropped
+            print(f"due_compare: {path}: a damaged gzip member at byte {pos}, read up to byte {nxt}", file=sys.stderr)
+        yield from text.splitlines()
+        pos = nxt
+
+
 def load_archive(path, days):
     """key (day, station, line, timetabled minute) -> list of predictions."""
     preds = collections.defaultdict(list)
     for name in sorted(os.listdir(path)):
         if not name.startswith("due-") or (days and name[4:14] not in days):
             continue
-        with gzip.open(os.path.join(path, name), "rt", encoding="utf-8") as f:
-            for line in f:
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue  # a line cut short when the archiver stopped
-                if "due" not in rec:
+        for line in gzip_lines(os.path.join(path, name)):
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue  # a line cut short or garbled (UnicodeDecodeError is a ValueError too)
+            if not isinstance(rec, dict) or "due" not in rec:
+                continue
+            for d in rec["due"]:
+                if not d.get("aimedArr") or not d.get("arr") or d.get("cancelled") or d.get("live") not in ("observed", "predicted"):
                     continue
-                for d in rec["due"]:
-                    if not d.get("aimedArr") or not d.get("arr") or d.get("cancelled") or d.get("live") not in ("observed", "predicted"):
-                        continue
-                    if d.get("seq") == 0:
-                        continue  # where a run starts there is no arrival to compare (Ist-Daten has none either)
-                    key = (d["serviceDate"], station_of_quay(d.get("quayId"), rec.get("uic")), norm_line(d.get("line")), local_minute(d["aimedArr"]))
-                    preds[key].append({"t": rec["t"], "arr": d["arr"], "raw": d.get("forecastArr") or d["arr"], "profiled": bool(d.get("profiled")),
-                                       "live": d["live"], "mode": d.get("mode") or "other"})
+                if d.get("seq") == 0:
+                    continue  # where a run starts there is no arrival to compare (Ist-Daten has none either)
+                key = (d["serviceDate"], station_of_quay(d.get("quayId"), rec.get("uic")), norm_line(d.get("line")), local_minute(d["aimedArr"]))
+                preds[key].append({"t": rec["t"], "arr": d["arr"], "raw": d.get("forecastArr") or d["arr"], "profiled": bool(d.get("profiled")),
+                                   "live": d["live"], "mode": d.get("mode") or "other"})
     return preds
 
 
