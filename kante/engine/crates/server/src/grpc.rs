@@ -7,6 +7,7 @@ use crate::pb::{self, engine_server::Engine};
 use crate::shares::{self, Shares};
 use crate::state::App;
 use crate::{formation, liveapi, wire};
+use kante_core::time;
 use axum::http::StatusCode;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -44,6 +45,17 @@ fn refused(e: ApiError) -> Status {
 /// A time a request carries, checked as every request's is (moment.rs).
 fn at(t: u32) -> Result<Moment, Status> {
     Moment::try_from(i64::from(t)).map_err(|e| Status::invalid_argument(e.to_string()))
+}
+
+/// A journey asked for on a day the timetable has (by its Swiss date, so 23:30 on its last day is one): else
+/// OUT_OF_RANGE, naming the days it has, for the app to say so rather than "no connection".
+fn in_timetable(tt: &kante_core::Timetable, t: Moment) -> Result<(), Status> {
+    let day = t.service_time().0;
+    if day < tt.start_date || day > tt.end_date() {
+        let (from, to, day) = (time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), time::fmt_date(day));
+        return Err(Status::out_of_range(format!("no timetable for {day}: it runs from {from} to {to}")));
+    }
+    Ok(())
 }
 
 fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
@@ -211,7 +223,12 @@ impl Engine for Service {
     }
 
     async fn plan(&self, r: Request<pb::PlanRequest>) -> Result<Response<pb::PlanResponse>, Status> {
-        api::plan_of(self.app.clone(), r.into_inner().try_into().map_err(Status::invalid_argument)?).await.map(|p| Response::new(p.into())).map_err(refused)
+        let req: crate::model::PlanRequest = r.into_inner().try_into().map_err(Status::invalid_argument)?;
+        // (a further page goes on from a list already given: past the timetable's end it is only empty)
+        if req.page.is_none() {
+            in_timetable(&self.app.tt, req.time.unwrap_or_else(Moment::now))?;
+        }
+        api::plan_of(self.app.clone(), req).await.map(|p| Response::new(p.into())).map_err(refused)
     }
 
     async fn plan_walk(&self, r: Request<pb::WalkRequest>) -> Result<Response<pb::Walk>, Status> {
@@ -423,6 +440,27 @@ mod tests {
         }
         assert!(!refused_for_time(s.plan(plan_req(Some(now), false, None)).await));
         assert!(!refused_for_time(s.plan_walk(walk_req(Some(now))).await));
+    }
+
+    #[tokio::test]
+    async fn a_journey_on_a_day_without_timetable_is_out_of_range() {
+        let s = svc();
+        // (the timetable runs from yesterday to tomorrow)
+        let today = time::from_unix(now_unix()).0;
+        let at = |day: Date, secs: i32| Some(time::to_unix(day, secs) as u32);
+        let out = |r: Result<Response<pb::PlanResponse>, Status>| r.err().filter(|s| s.code() == tonic::Code::OutOfRange).map(|s| s.message().to_string());
+        let last = time::fmt_date(today + 1);
+        for arrive_by in [false, true] {
+            let e = out(s.plan(plan_req(at(today + 2, 3600), arrive_by, None)).await).expect("after its last day");
+            assert!(e.contains(&last) && e.contains(&time::fmt_date(today + 2)), "{e}");
+            assert!(out(s.plan(plan_req(at(today - 2, 12 * 3600), arrive_by, None)).await).is_some(), "before its first day");
+            // late on its last day, and early on its first, it has
+            assert!(out(s.plan(plan_req(at(today + 1, 22 * 3600 + 1800), arrive_by, None)).await).is_none());
+            assert!(out(s.plan(plan_req(at(today - 1, 3600), arrive_by, None)).await).is_none());
+        }
+        // a further page is not refused for its day
+        let page = format!("l:{}", time::to_unix(today + 5, 3600));
+        assert!(out(s.plan(plan_req(None, false, Some(page))).await).is_none());
     }
 
     #[test]
