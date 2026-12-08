@@ -228,18 +228,26 @@ export function start() {
   map.on('idle', settle);
 }
 
-// ---- The local area, fetched ahead of a tilt (docs/map-terrain.md) ----
-// Tilted, the map sees much further than flat: towards the horizon it needs tiles of lower zooms it has not loaded,
-// and the terrain under all of it. So whenever the map settles somewhere new, the tiles a tilted view of this place
-// would need, in every direction, are fetched quietly in the background: those of the base map and of the terrain,
-// the 3 × 3 around the middle at the map's zoom and the two below it. The service worker keeps them (src/sw/sw.ts),
-// so a tilt draws from the device instead of waiting on the network; MapLibre still reads them, but nothing is fetched.
+// ---- The terrain of the local area, fetched ahead of a tilt (docs/map-terrain.md) ----
+// Tilted, the map draws the land's shape from the terrain model, which a flat map does not load, and sees further,
+// towards the horizon. So whenever the map settles somewhere new, the terrain tiles the first tilted view of this
+// place draws are fetched quietly in the background: MapLibre's coarse tile first, then round the middle the 3 × 3
+// at the zoom it draws the terrain at near, and one zoom lower the tiles under those and a little further the way the
+// map faces (where a tilted view looks). The service worker keeps them (src/sw/sw.ts), so a tilt draws its land from
+// the device instead of waiting on the network; MapLibre still reads them, but nothing is fetched. The base map's own
+// tiles of a tilted view are left to the tilt: mostly those the flat view has, and measured, fetching them ahead made
+// a tilt no faster on a good connection, for some 2 MB at every place the map settles.
 /** Tiles fetched at once, so the map's own requests come first. */
 const PARALLEL = 2;
 /** From this zoom (closer, the area is small enough to fetch). */
 const FROM_ZOOM = 12;
-/** Zoom levels below the map's own, for the base map and (coarser, it is drawn from lower zooms) the terrain. */
-const LEVELS = [0, 1, 2], TERRAIN_LEVELS = [1, 2, 3];
+/** How many zoom levels coarser than the map MapLibre draws the terrain near the middle. */
+const TERRAIN_DOWN = 1;
+/** The terrain's coarse tile, of this zoom, which MapLibre asks for at every first tilt (measured: 5/16/11 for all of
+ *  Switzerland, 0.2 MB). */
+const COARSE_TERRAIN = 5;
+/** How many tiles further the way the map faces the lower zoom's tiles reach (a tilted view looks that way). */
+const AHEAD = 2;
 
 const done = new Set<string>(); // fetched (or on their way) in this visit
 const queue: string[] = [];
@@ -257,29 +265,37 @@ function pump() {
   }
 }
 
-/** The tiles (their addresses) a tilted view round the map's middle would need, of each of the map's tiled sources. */
+/** The terrain tiles (their addresses) the first tilted view round the map's middle draws, in the order they are
+ *  fetched: the coarse tile, the 3 × 3 round the middle, the tiles one zoom lower under those and ahead. */
 function areaTiles(): { key: string; urls: string[] } | null {
   const zoom = map.getZoom();
   if (zoom < FROM_ZOOM) return null;
-  const { lng, lat } = map.getCenter();
+  const at: LngLat = [map.getCenter().lng, map.getCenter().lat];
+  // the way the map faces, in tiles: AHEAD tiles east (x) and south (y), rounded to whole ones
+  const b = map.getBearing() * Math.PI / 180;
+  const ahead = [Math.round(AHEAD * Math.sin(b)), Math.round(-AHEAD * Math.cos(b))];
   const urls: string[] = [];
   let key = '';
   for (const [id, src] of Object.entries(map.getStyle().sources)) {
-    if ((src.type !== 'vector' && src.type !== 'raster-dem') || !('tiles' in src) || !src.tiles?.length) continue;
-    const tileSize = 'tileSize' in src && src.tileSize ? src.tileSize : 512;
-    const top = Math.floor(zoom + Math.log2(512 / tileSize));
-    for (const down of src.type === 'raster-dem' ? TERRAIN_LEVELS : LEVELS) {
-      const z = Math.min(src.maxzoom ?? 22, top - down);
-      if (z < (src.minzoom ?? 0)) continue;
-      const n = 2 ** z, [cx, cy] = tileOf([lng, lat], z);
-      if (down === 0) key += `${id}/${z}/${cx}/${cy};`;
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-        const x = (cx + dx + n) % n, y = cy + dy;
-        if (y < 0 || y >= n) continue;
-        const t = src.tiles[(x + y) % src.tiles.length]; // (as MapLibre picks among a source's servers)
-        urls.push(t.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)));
-      }
-    }
+    if (src.type !== 'raster-dem' || !src.tiles?.length) continue;
+    const minzoom = src.minzoom ?? 0;
+    const z = Math.min(src.maxzoom ?? 22, Math.floor(zoom + Math.log2(512 / (src.tileSize ?? 512))) - TERRAIN_DOWN);
+    if (z < minzoom) continue;
+    const tiles = src.tiles;
+    const add = (tz: number, x: number, y: number) => {
+      const n = 2 ** tz;
+      if (y < 0 || y >= n) return;
+      x = (x + n) % n;
+      urls.push(tiles[(x + y) % tiles.length].replace('{z}', String(tz)).replace('{x}', String(x)).replace('{y}', String(y))); // (as MapLibre picks among a source's servers)
+    };
+    const [cx, cy] = tileOf(at, z);
+    key += `${id}/${z}/${cx}/${cy};`;
+    if (COARSE_TERRAIN >= minzoom && COARSE_TERRAIN < z) add(COARSE_TERRAIN, ...tileOf(at, COARSE_TERRAIN));
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) add(z, cx + dx, cy + dy);
+    if (z - 1 < minzoom) continue;
+    const x0 = cx - 1 + Math.min(0, ahead[0]), x1 = cx + 1 + Math.max(0, ahead[0]);
+    const y0 = cy - 1 + Math.min(0, ahead[1]), y1 = cy + 1 + Math.max(0, ahead[1]);
+    for (let x = Math.floor(x0 / 2); x <= Math.floor(x1 / 2); x++) for (let y = Math.floor(y0 / 2); y <= Math.floor(y1 / 2); y++) add(z - 1, x, y);
   }
   return { key, urls };
 }

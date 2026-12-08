@@ -46,11 +46,16 @@ end, flat or tilted.
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
   from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
-- **The local area, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `area-cache.ts` quietly
-  fetches the tiles a tilted view of that place would need, in every direction: the 3 × 3 round the middle at the
-  map's zoom and the two below it, for the base map and the terrain, two at a time. The service worker keeps them
-  (`src/sw/sw.ts`, terrain tiles for 30 days), so a tilt draws from the device. (MapLibre says the map is idle
-  after every frame drawn at rest; the area is listed only when the map's middle is in a new tile.)
+- **The local terrain, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `terrain.ts`
+  (`areaTiles()`) quietly fetches the terrain tiles the first tilted view of that place draws, two at a time:
+  MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
+  draws the terrain at near (one coarser than the map), and one zoom lower the tiles under those and two tiles
+  further the way the map faces. The service worker keeps them (`src/sw/sw.ts`, for 30 days), so a tilt draws its
+  land from the device. The base map's tiles are left to the tilt (mostly those the flat view has). Measured
+  (`tools/perf/tilt-load.mjs`, 9 Mbit/s, CPU 4× slower, four places): 0.9–1.9 MB fetched ahead instead of
+  2.3–4.1 MB when the base map's tiles of three zoom levels were fetched too, a tilt as fast (0.5–0.7 s either way,
+  and about as fast with nothing fetched ahead), and it then fetches at most some 0.45 MB. (MapLibre says the map is
+  idle after every frame drawn at rest; the area is listed only when the map's middle is in a new tile.)
 
 ## The glass layer (`src/app/ghost-layer.ts`)
 
