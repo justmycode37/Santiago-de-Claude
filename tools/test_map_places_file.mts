@@ -31,6 +31,11 @@ const refused = (row: unknown) => { try { tileFile('abc', [row as MapPlaceRow]);
 check(refused([7.1, 46, 0, 0, {}]) && refused([7.1, 46, 0, 0, { a: undefined }]) && refused([7.1, 46, 0]) && refused([7.1, 46, 0, null]),
   'rows it could not give back as they are: empty details, a value undefined, no name');
 check(rowsOfTile({ v: 'abc', rows } as unknown as MapPlaceTileFile) === null, 'a file of the builds before is not read');
+const broken = (change: (f: MapPlaceTileFile) => void) => { const f = structuredClone(file); change(f); return rowsOfTile(f) === null; };
+check(broken((f) => f.y.pop()) && broken((f) => f.n.pop()), 'columns of different lengths: not read');
+check(broken((f) => { f.c[1]--; }) && broken((f) => { f.c[1]++; }) && broken((f) => f.c.pop()), 'category runs that do not cover the rows: not read');
+check(broken((f) => { f.d.a![0][1] = 99; }) && broken((f) => { f.d.a![0][1] = 0; }) && broken((f) => { f.d.a![1].pop(); }),
+  'details of a row outside the tile, of a row twice, or without their value: not read');
 
 console.log('map-places/');
 const dir = new URL('../map-places/', import.meta.url);

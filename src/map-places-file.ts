@@ -39,20 +39,31 @@ export function tileFile(v: string, rows: MapPlaceRow[]): MapPlaceTileFile {
   return { v, x, y, c, n, d };
 }
 
-/** The rows of a tile's file, in its order; null when the file is not of this format. */
+/** The rows of a tile's file, in its order; null when the file is not of this format or does not add up. */
 export function rowsOfTile(file: MapPlaceTileFile): MapPlaceRow[] | null {
-  if (!file || !Array.isArray(file.x) || !Array.isArray(file.c) || !file.d) return null;
-  const rows: MapPlaceRow[] = new Array(file.x.length);
+  if (!file || !Array.isArray(file.x) || !Array.isArray(file.c) || !file.d || typeof file.d !== 'object') return null;
+  const count = file.x.length;
+  if (!Array.isArray(file.y) || !Array.isArray(file.n) || file.y.length !== count || file.n.length !== count || file.c.length % 2) return null;
+  const rows: MapPlaceRow[] = new Array(count);
   let x = 0, y = 0, at = 0;
   for (let r = 0; r < file.c.length; r += 2) {
-    for (let end = at + file.c[r + 1]; at < end; at++) {
+    const end = at + file.c[r + 1];
+    if (!(end > at && end <= count)) return null;
+    for (; at < end; at++) {
       x += file.x[at]; y += file.y[at];
       rows[at] = [x / 1e6, y / 1e6, file.c[r], file.n[at]];
     }
   }
-  for (const [k, [steps, values]] of Object.entries(file.d)) {
+  if (at !== count) return null; // the category runs do not cover every row
+  for (const [k, field] of Object.entries(file.d)) {
+    const [steps, values] = field || [];
+    if (!Array.isArray(steps) || !Array.isArray(values) || steps.length !== values.length) return null;
     let i = 0;
-    steps.forEach((step, j) => { i += step; ((rows[i][4] ||= {}) as Record<string, unknown>)[k] = values[j]; });
+    for (let j = 0; j < steps.length; j++) {
+      i += steps[j];
+      if (!(i >= 0 && i < count) || (j && !steps[j])) return null; // a row outside the tile, or the same row twice
+      ((rows[i][4] ||= {}) as Record<string, unknown>)[k] = values[j];
+    }
   }
   return rows;
 }
