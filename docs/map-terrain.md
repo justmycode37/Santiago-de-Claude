@@ -101,7 +101,9 @@ map in pale blue light.
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
      station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
      larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
-     (`shellMesh`). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
+     (`shellMesh`). Those, and which of a modelled station's floors are its own, come for all the modelled stations in
+     one small file the build makes from their models (`station-ghosts-<hash>.json`, 34 kB zipped), not with the whole
+     model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
      it:
      - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
      - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.

@@ -41,6 +41,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
+| `stations3d/<key>.js` (the hand-made station models) | `station-ghosts-<hash>.json` as well: the parts of all of them the tilted map's glass stations are drawn with, one small file (`src/station-ghost-parts.ts`, [map-terrain.md](map-terrain.md)) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/` | copied as they are |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
@@ -57,7 +58,8 @@ fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`shelter-<hash>.js`: the modules know their names through esbuild's `define`, `NAMED_DATA` in `scripts/build.mts`);
+`shelter-<hash>.js`, `station-ghosts-<hash>.json`: the modules know their names through esbuild's `define`, `NAMED_DATA`
+in `scripts/build.mts`);
 only the pages and the other data keep their names:
 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the

@@ -12,5 +12,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": [".", "../src/types/data.d.ts"]
+  "include": [".", "../src/types/data.d.ts", "../src/types/station-model.d.ts"]
 }

@@ -20,9 +20,10 @@
 //                        <script> (src/inline: theme, first visit, early location and map style; src/pages)
 //   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
-//   NAMED_DATA         → data made from files in the repository root, named by its content (platforms.js →
+//   NAMED_DATA         → data made from files of the repository, named by its content (platforms.js →
 //                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
-//                        shelter-<hash>.js)
+//                        shelter-<hash>.js; the parts of the station models the tilted map draws, from
+//                        stations3d/<key>.js → station-ghosts-<hash>.json: src/station-ghost-parts.ts)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
@@ -30,6 +31,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 
@@ -80,6 +82,8 @@ const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'conf
 const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
   { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
   { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
+  { file: 'station-ghosts.json', define: '__STATION_GHOSTS__', from: ['stations3d/index.js', ...stationModelKeys().map((k) => `stations3d/${k}.js`), 'src/station-ghost-parts.ts'],
+    make: stationGhosts },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 
@@ -295,6 +299,17 @@ export function copyStatic(release: boolean): void {
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
   fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
+}
+
+/** The stations with a hand-made model (stations3d/<key>.js), as stations3d/index.js lists them. */
+export function stationModelKeys(): string[] {
+  const sandbox = { window: {} as { STATION3D_INDEX?: Record<string, string> } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'stations3d/index.js'), 'utf8'), sandbox);
+  return [...new Set(Object.values(sandbox.window.STATION3D_INDEX ?? {}))].sort();
+}
+/** The parts of those models the tilted map draws: scripts/pack-station-ghosts.mts, in a process of its own. */
+export function stationGhosts(): Buffer {
+  return execFileSync(process.execPath, [path.join(ROOT, 'scripts/pack-station-ghosts.mts')], { maxBuffer: 1 << 26 });
 }
 
 /** platforms.js packed (src/platform-pack.ts) and zipped: scripts/pack-platforms.mts, in a process of its own. */
