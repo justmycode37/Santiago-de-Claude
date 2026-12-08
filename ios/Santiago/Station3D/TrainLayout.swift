@@ -170,7 +170,8 @@ nonisolated struct TrainLayout: Sendable {
                 for (i, p) in line.enumerated() { if i > 0 { s += (p - line[i - 1]).length }; pts.append(p) }
                 secs.append((sp.name, s0, s))
             }
-            return pts.count >= 2 ? (dedupe(pts), secs) : nil
+            let clean = dedupe(pts)
+            return clean.count >= 2 ? (clean, secs) : nil
         }
         let marks = model.sectors.filter { StationRouter.platformKey($0.ref) == key && $0.xy != nil }
         guard !marks.isEmpty else { return nil }
@@ -240,7 +241,7 @@ nonisolated struct TrainLayout: Sendable {
         var edge = edgeOf(model, key)
         let isApprox = edge == nil && approx
         if edge == nil && isApprox { edge = lineOfStop(model, key) }
-        guard let edge else { return nil }
+        guard let edge, edge.pts.count >= 2 else { return nil }
         let stop = model.stops.first { $0.mode == "train" && StationRouter.platformKey($0.ref) == key }
         let level = stop?.level ?? 0
         let E = edge.pts
