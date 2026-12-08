@@ -48,8 +48,9 @@ import * as journeyNav from './app/journey-nav.ts';
 import { linkInAddress } from './app/journey-nav.ts';
 import { LAYERS } from './layers.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
-//    is a file of its own, loaded once the page's parts have started (startExtensions() below), while it is installed
-//    and on. Nothing of the page imports an add-on's code: it reaches the page only through the extension points.
+//    is a file of its own, loaded while it is installed and on once the first map view has drawn (or at once when the
+//    page is tapped first or its address asks for more than the map: startExtensions() below). Nothing of the page
+//    imports an add-on's code: it reaches the page only through the extension points.
 import * as addonsPage from './extensions/addons-page.ts';
 import { startExtensions } from './extensions/runtime.ts';
 
@@ -88,7 +89,7 @@ searchPins.startLineSearch();
 mapControls.start();
 savedPlaces.start();
 addonsPage.start();
-startExtensions();
+startExtensions(mapView.firstView);
 
 // A demonstration walk inside Zürich HB (?walk=zurich-hb), unless the address opens a shared journey
 if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
