@@ -85,6 +85,15 @@ for k in range(20, 97, 7):  # a flipped byte at several places: its member's tex
     ok_head &= got[:-5] == []
 check(ok_tail, "after a corrupt member: the next member whole")
 check(ok_head, "a corrupt member gives no lines (they may decode wrong)")
+# the magic's bytes (1f 8b 08) by chance inside a cut member: in its header's mtime, and in its data (stored blocks
+# keep it as is); the lines after it are still read
+fake = gzip.compress("".join(a[:1500]).encode() + b"\x1f\x8b\x08 not json\n" + "".join(a[1500:]).encode(),
+                     compresslevel=0, mtime=0x088B1F00)[:-100]
+got = read(fake + member(b))
+check(got[-len(b):] == want_b and len(got) > 2900 and [s for s in got[:-len(b)] if s] == [f"a{i}" for i in range(len(got) - len(b) - 1)],
+      "a cut member with the magic's bytes inside: its lines past them, then the next member")
+got = read(fake)
+check(len(got) > 2900 and [s for s in got if s] == [f"a{i}" for i in range(len(got) - 1)], "the same, as the last member")
 got = read(member(b) + bytes(64))
 check(got == want_b, "zeros after the last member are skipped")
 

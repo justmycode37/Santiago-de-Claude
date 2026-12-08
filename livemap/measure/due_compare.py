@@ -88,6 +88,8 @@ def gzip_lines(path):
         text, whole, nxt = inflate(data, pos, len(raw))
         if not whole:  # decode again, only up to where the next member starts: what follows is not this member's
             nxt = raw.find(GZIP_MAGIC, pos + 1)
+            while nxt >= 0 and not inflate(data, nxt, len(raw))[1]:  # the magic's bytes by chance, not a whole member
+                nxt = raw.find(GZIP_MAGIC, nxt + 1)
             nxt = len(raw) if nxt < 0 else nxt
             text = inflate(data, pos, nxt)[0]
             text = text[: text.rfind(b"\n") + 1]  # the line the damage cut is dropped

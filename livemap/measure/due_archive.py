@@ -100,8 +100,9 @@ def main():
                                      "complete": d.complete, "due": due}, ensure_ascii=False) + "\n")
             n += 1
             kept += len(due)
+        blob = gzip.compress("".join(lines).encode("utf-8"))
         with open(os.path.join(a.dir, f"due-{day}.jsonl.gz"), "ab") as f:
-            f.write(gzip.compress("".join(lines).encode("utf-8")))
+            f.write(blob)
         cutoff = (dt.date.today() - dt.timedelta(days=a.keep)).isoformat()
         for name in os.listdir(a.dir):
             if name.startswith("due-") and name[4:14] < cutoff:
