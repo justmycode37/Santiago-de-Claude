@@ -145,7 +145,7 @@ nonisolated enum PhotonSearch {
         var c = URLComponents(string: "https://photon.komoot.io/reverse")!
         var items: [URLQueryItem] = [
             .init(name: "lat", value: round3(center.lat)), .init(name: "lon", value: round3(center.lon)),
-            .init(name: "radius", value: String(Int(min(radiusKm, 25).rounded(.up)))), .init(name: "limit", value: "40"), .init(name: "lang", value: language),
+            .init(name: "radius", value: String(format: "%g", min(radiusKm, 25))), .init(name: "limit", value: "40"), .init(name: "lang", value: language),
         ]
         items += cat.tags.map { URLQueryItem(name: "osm_tag", value: $0) }
         c.queryItems = items
