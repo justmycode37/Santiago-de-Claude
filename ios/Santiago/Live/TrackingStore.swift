@@ -56,6 +56,8 @@ final class TrackingStore {
     @ObservationIgnored private var lastCamera: (centre: CLLocationCoordinate2D, distance: Double)?
     /// The first move of a session (or "Back to where you are") may take the camera from where the traveller left it.
     @ObservationIgnored private var takeCamera = true
+    /// Background location and the awake screen are on (only while the trip is under way and not arrived for good).
+    @ObservationIgnored private var keepingAwake = false
     @ObservationIgnored private var alerted: Set<String> = []
     @ObservationIgnored private var shownKm: [Int: Double] = [:]
 
@@ -95,8 +97,6 @@ final class TrackingStore {
         lastCamera = nil
         live.stopFollowing() // (one thing follows at a time)
         live.cameraTaken = true
-        UIApplication.shared.isIdleTimerDisabled = true
-        app.location.setTracking(true)
         app.location.onFix = { [weak self] l in self?.noteFix(l) }
         app.location.start()
         loop = Task { [weak self] in
@@ -125,13 +125,20 @@ final class TrackingStore {
         position = nil
         rerouted = [:]
         trips = [:]
-        UIApplication.shared.isIdleTimerDisabled = false
+        keepAwake(false)
         app.location.onFix = nil
-        app.location.setTracking(false)
         live.watch(trips: nil)
         live.mineKey = nil
         live.cameraTaken = false
         tracker.reset()
+    }
+
+    /// Background location (and the screen awake) while the trip is under way, not before it starts or after you have arrived.
+    private func keepAwake(_ on: Bool) {
+        guard on != keepingAwake else { return }
+        keepingAwake = on
+        UIApplication.shared.isIdleTimerDisabled = on
+        app.location.setTracking(on)
     }
 
     /// Takes the camera back (the traveller moved the map; "Back to where you are").
@@ -202,6 +209,7 @@ final class TrackingStore {
 
     private func tick() {
         now = Date().timeIntervalSince1970
+        if let plan { keepAwake(plan.isLive(now: now) && !tracker.arrivedForGood) }
         if now - lastTripsFetch.timeIntervalSince1970 >= Self.tripsEvery { fetchTrips() }
         // GPS gone quiet: the place follows the clock and the vehicle (see `place`)
         refresh()
