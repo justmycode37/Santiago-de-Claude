@@ -25,6 +25,7 @@ const style = {
     { id: 'town', type: 'symbol', source: 'base', minzoom: 6, maxzoom: 12, layout: { 'text-font': ['Frutiger Neue Condensed Bold', 'Arial Unicode MS Regular'] } },
     { id: 'poi', type: 'symbol', source: 'base', minzoom: 16, layout: { 'text-font': ['Frutiger Neue Condensed Medium'] } },
     { id: 'road', type: 'line', source: 'base' },
+    { id: 'rail', type: 'line', source: 'tms' },
   ],
 } as unknown as maplibregl.StyleSpecification;
 
@@ -36,6 +37,13 @@ check(bern.length === 4 && bern[2] === 'https://t/13/4265/5309', `a TMS source c
 const close = firstTiles(style, [7.4474, 46.948], 15, 390, 844);
 check(close.every((u) => u.includes('/14/')), 'past its last zoom the source\'s own tiles of zoom 14 (MapLibre scales them)');
 check(firstTiles(style, [7.4474, 46.948], 13.6, 390, 844)[0].includes('/14/'), 'the zoom is rounded, as MapLibre does for vector tiles');
+
+const relief = { ...style, sources: { ...style.sources, relief: { type: 'vector', tiles: ['https://r/{z}/{x}/{y}.pbf'], maxzoom: 14 } },
+  layers: [...style.layers, { id: 'scree', type: 'fill', source: 'relief', minzoom: 11 }, { id: 'old', type: 'fill', source: 'tms', maxzoom: 10 }] } as unknown as maplibregl.StyleSpecification;
+check(firstTiles(relief, [7.4474, 46.948], 13, 390, 844).some((u) => u.startsWith('https://r/')), 'a source a shown layer draws');
+check(!firstTiles(relief, [7.4474, 46.948], 13, 390, 844, (id) => id === 'scree').some((u) => u.startsWith('https://r/')), 'not one whose layers are all hidden (the dark map\'s relief)');
+const onlyLow = { ...relief, layers: relief.layers.filter((l) => !('source' in l) || l.source !== 'tms' || l.id === 'old') } as maplibregl.StyleSpecification;
+check(!firstTiles(onlyLow, [7.4474, 46.948], 13, 390, 844).some((u) => u.startsWith('https://t/')), 'nor one whose layers are not shown at that zoom');
 
 console.log('Icons and fonts');
 const files = styleFiles(style, { from: 13, to: 15, pixelRatio: 2, sprite: true });

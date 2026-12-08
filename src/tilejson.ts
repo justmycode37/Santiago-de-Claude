@@ -24,15 +24,20 @@ export function fetchStyleWithTiles(url: string): Promise<maplibregl.StyleSpecif
 
 /**
  * The addresses of the vector tiles a map of `width` × `height` CSS pixels at `center` and `zoom` asks for first, of
- * each vector source of the style with its tiles written in: as MapLibre picks them (512 px tiles, the zoom rounded
- * and kept within the source's zooms).
+ * each vector source of the style with its tiles written in that a layer shown at that zoom draws (not one `hidden`
+ * hides: the dark map's, src/map-style.ts): as MapLibre picks them (512 px tiles, the zoom rounded and kept within the
+ * source's zooms).
  */
-export function firstTiles(style: maplibregl.StyleSpecification, center: LngLat, zoom: number, width: number, height: number): string[] {
+export function firstTiles(style: maplibregl.StyleSpecification, center: LngLat, zoom: number, width: number, height: number,
+  hidden: (layerId: string) => boolean = () => false): string[] {
   const urls: string[] = [];
   const world = 512 * 2 ** zoom; // the world's width in pixels at that zoom
   const cx = mercX(center[0]) * world, cy = mercY(center[1]) * world;
-  for (const src of Object.values(style.sources)) {
-    if (src.type !== 'vector' || !src.tiles?.length) continue;
+  // (as MapLibre loads a source only for a layer that is shown at the map's zoom)
+  const shown = new Set(style.layers.filter((l) => 'source' in l && l.layout?.visibility !== 'none' && !hidden(l.id)
+    && zoom >= (l.minzoom ?? 0) && zoom < (l.maxzoom ?? 24)).map((l) => (l as { source: string }).source));
+  for (const [id, src] of Object.entries(style.sources)) {
+    if (src.type !== 'vector' || !src.tiles?.length || !shown.has(id)) continue;
     const z = Math.max(src.minzoom ?? 0, Math.min(src.maxzoom ?? 22, Math.round(zoom)));
     const n = 2 ** z, size = world / n;
     const col = (px: number) => Math.min(n - 1, Math.max(0, Math.floor(px / size)));
