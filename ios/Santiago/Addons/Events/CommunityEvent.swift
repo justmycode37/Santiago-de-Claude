@@ -112,27 +112,55 @@ nonisolated enum EventDates {
         return f.date(from: s)
     }
 
-    private static let months = ["jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9,
-                                 "oct": 10, "nov": 11, "dec": 12]
+    /// Month names and abbreviations in English, German, French and Italian (the events are written in all four).
+    private static let months: [String: Int] = {
+        let names: [[String]] = [
+            ["january", "januar", "janvier", "gennaio", "jan", "janv", "gen"],
+            ["february", "februar", "février", "fevrier", "febbraio", "feb", "févr", "fevr"],
+            ["march", "märz", "maerz", "mars", "marzo", "mar", "mär"],
+            ["april", "avril", "aprile", "apr", "avr"],
+            ["may", "mai", "maggio", "mag"],
+            ["june", "juni", "juin", "giugno", "jun", "giu"],
+            ["july", "juli", "juillet", "luglio", "jul", "juil", "lug"],
+            ["august", "août", "aout", "agosto", "aug", "ago"],
+            ["september", "septembre", "settembre", "sep", "sept", "set"],
+            ["october", "oktober", "octobre", "ottobre", "oct", "okt", "ott"],
+            ["november", "novembre", "nov"],
+            ["december", "dezember", "décembre", "decembre", "dicembre", "dec", "dez", "déc", "dic"],
+        ]
+        var m: [String: Int] = [:]
+        for (i, words) in names.enumerated() { for w in words { m[w] = i + 1 } }
+        return m
+    }()
+
+    private static func month(_ word: String) -> Int? {
+        let w = word.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        return months[w] ?? (w.hasPrefix("jui") ? nil : months[String(w.prefix(3))])
+    }
 
     /// The days the text names: its first date and, after a dash, its last. Both nil for "Tuesdays, 09:30" (it recurs).
     static func span(_ when: String) -> (start: Date, end: Date)? {
-        guard let re = try? NSRegularExpression(pattern: #"(\d{1,2})\.? ([A-Za-z]{3,9}) (\d{4})"#) else { return nil }
+        guard let re = try? NSRegularExpression(pattern: #"(\d{1,2})\.? (\p{L}{3,10}\.?) (\d{4})"#) else { return nil }
         let ns = when as NSString
         let found: [Date] = re.matches(in: when, range: NSRange(location: 0, length: ns.length)).compactMap { m in
             guard let d = Int(ns.substring(with: m.range(at: 1))), let y = Int(ns.substring(with: m.range(at: 3))),
-                  let mo = months[String(ns.substring(with: m.range(at: 2)).prefix(3)).lowercased()] else { return nil }
+                  let mo = month(ns.substring(with: m.range(at: 2))) else { return nil }
             return calendar.date(from: DateComponents(year: y, month: mo, day: d))
         }
         guard let first = found.first else { return nil }
         return (first, found.count > 1 ? max(first, found[1]) : first)
     }
 
-    /// Whether the event is on at some point of `[from, to)` (days at the Swiss clock). Events with no date of their own
-    /// (they recur) are not part of a date filter.
+    /// Whether the event is on at some point of `[from, to)` (days at the Swiss clock). An event with no date of its own
+    /// (a weekly course, "Tuesdays, 09:30") goes on, so it is on in every period until its `through`.
     static func isOn(_ event: CommunityEvent, from: Date, to: Date) -> Bool {
-        guard let s = span(event.when) else { return false }
-        let endOfLast = calendar.date(byAdding: .day, value: 1, to: s.end) ?? s.end
+        guard let s = span(event.when) else {
+            if let end = event.end { return end > from }
+            return true
+        }
+        var last = s.end
+        if let end = event.end, end > last { last = end }
+        let endOfLast = calendar.date(byAdding: .day, value: 1, to: last) ?? last
         return s.start < to && endOfLast > from
     }
 

@@ -69,6 +69,13 @@ final class EventsTests: XCTestCase {
         let full = try XCTUnwrap(EventDates.span("10 December 2026 from 14:30"))
         XCTAssertEqual(SwissDate.key(full.start), "2026-12-10")
         XCTAssertNil(EventDates.span("Tuesdays, 09:30–11:30"))
+        let french = try XCTUnwrap(EventDates.span("lundi 31 août 2026 - jeudi 17 juin 2027"))
+        XCTAssertEqual(EventDates.calendar.component(.month, from: french.start), 8)
+        XCTAssertEqual(EventDates.calendar.component(.month, from: french.end), 6)
+        let german = try XCTUnwrap(EventDates.span("3. März 2027"))
+        XCTAssertEqual(EventDates.calendar.component(.month, from: german.start), 3)
+        let juillet = try XCTUnwrap(EventDates.span("12 juillet 2027"))
+        XCTAssertEqual(EventDates.calendar.component(.month, from: juillet.start), 7)
         XCTAssertNil(EventDates.span("Timetable from HEKS"))
     }
 
@@ -84,9 +91,9 @@ final class EventsTests: XCTestCase {
             return all.filter { EventDates.isOn($0, from: r.from, to: r.to) }.map(\.id)
         }
         XCTAssertEqual(ids(.any), ["t", "s", "l", "long", "r"])
-        XCTAssertEqual(ids(.today), ["t", "long"])
-        XCTAssertEqual(ids(.week), ["t", "s", "long"])
-        XCTAssertEqual(ids(.month), ["t", "s", "long"])
+        XCTAssertEqual(ids(.today), ["t", "long", "r"])
+        XCTAssertEqual(ids(.week), ["t", "s", "long", "r"])
+        XCTAssertEqual(ids(.month), ["t", "s", "long", "r"])
     }
 
     func testTheCurrentYearIsLeftOutOfTheShortDate() {
