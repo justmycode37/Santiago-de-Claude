@@ -1053,6 +1053,7 @@ impl App {
             Ok(WalkEnd { name: p.place.name.clone(), pos: p.pos, stop: None, end })
         };
         let (mut ea, eb) = (end(&req.from)?, end(&req.to)?);
+        walkable(&ea.pos, &eb.pos)?;
         // on the move: the walk sets out the way the walker is going (a point, not a boarding point)
         if let (Some(deg), None) = (req.from.heading.filter(|d| d.is_finite()), ea.stop) {
             ea.end.heading = Some(kante_walk::Heading { at: ea.pos, deg: deg.rem_euclid(360.0) });
@@ -1103,6 +1104,18 @@ fn far_reach(req: &model::PlanRequest, profile: &WalkProfile, reach: Secs, longe
 const LONG_WALK_SAVES: Secs = 30 * 60;
 /// No stop farther than this walk is looked at.
 const FARTHEST_REACH: Secs = 90 * 60;
+/// `PlanWalk` draws no walk between ends farther apart than this, as the crow flies: a journey's own walks stay
+/// within [`FARTHEST_REACH`] at the fastest pace (3 m/s: 16.2 km), and a longer one would search much of the country's
+/// walking network for an answer nobody walks.
+const LONGEST_WALK_M: f32 = 20_000.0;
+
+/// Are these two ends near enough for `PlanWalk` to walk between ([`LONGEST_WALK_M`])?
+fn walkable(a: &LatLon, b: &LatLon) -> Result<(), String> {
+    match a.dist_m(b) {
+        d if d <= LONGEST_WALK_M => Ok(()),
+        d => Err(format!("too far to walk: {:.1} km as the crow flies (at most {:.0} km)", d / 1000.0, LONGEST_WALK_M / 1000.0)),
+    }
+}
 
 /// The journeys within the traveller's longest walk and, beside them, those worth a longer one. `search(false)`
 /// searches with the stops within the longest walk (worth doing: `near`); `search(true)` with those beyond it as
@@ -1369,6 +1382,18 @@ fn page(mut picked: Vec<Journey>, rescue: bool) -> (Vec<Journey>, Option<(Secs, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plan_walk_refuses_ends_too_far_apart() {
+        let bern = LatLon::from_deg(46.949, 7.439);
+        assert!(walkable(&bern, &bern).is_ok());
+        // Bern to Thun (about 26 km) is too far; Bern to Belp (about 8 km) is not
+        assert!(walkable(&bern, &LatLon::from_deg(46.885, 7.494)).is_ok());
+        let e = walkable(&bern, &LatLon::from_deg(46.758, 7.628)).unwrap_err();
+        assert!(e.starts_with("too far to walk"), "{e}");
+        // Geneva to Romanshorn
+        assert!(walkable(&LatLon::from_deg(46.210, 6.142), &LatLon::from_deg(47.565, 9.379)).is_err());
+    }
 
     #[test]
     fn the_step_free_alert_names_the_place_whose_end_is_guessed() {

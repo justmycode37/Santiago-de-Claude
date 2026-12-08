@@ -37,7 +37,8 @@ service Engine {
 
   // Journeys from one place (or from on board a vehicle) to another.
   rpc Plan(PlanRequest) returns (PlanResponse);
-  // A walk from one place to another, as a journey's walks are made.
+  // A walk from one place to another, as a journey's walks are made. INVALID_ARGUMENT for ends more than 20 km apart
+  // as the crow flies (no journey walks that far).
   rpc PlanWalk(WalkRequest) returns (Walk);
   // The boarding points a journey planned from (or to) a place may walk to (for comparing builds: kante/tools/compare).
   rpc Reach(ReachRequest) returns (ReachResponse);
