@@ -7,7 +7,9 @@ import { create } from '@bufbuild/protobuf';
 import {
   CoverKind, FloorSchema, LineSchema, Mode, QuaySchema, RideLegSchema, StopCallSchema, WalkKind, WalkSchema, pathOf, type RideLeg, type Walk,
 } from '../src/kante-api.ts';
-import { outsideOf, pickLessOutside, setShelter } from '../src/outside.ts';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { outsideOf, pickLessOutside, setShelter, shelterOf } from '../src/outside.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -102,6 +104,20 @@ console.log('the journey shown first');
   const a1 = journey([walk(T + 300, 600, ['', '']), ride('4000:0:1', T + 900, T + 1500)]);
   const a2 = journey([walk(T + 120, 120, ['']), ride('1000:0:1', T + 240, T + 1500)]);
   check(pickLessOutside([a1, a2], a1, true) === a2, 'arriving by a time: leaving a little earlier for less outside');
+}
+
+console.log('shelter.js');
+{
+  const q = shelterOf('10 0:1751r43,i,1:1o42;5 A:1:2u;8500000 r');
+  check(q.size === 5, 'every boarding point of the text');
+  check(String(q.get('10:0:1751')) === 'roof,43' && String(q.get('10')) === 'indoor,' && String(q.get('10:1:1')) === 'open,42', 'a stop, its own point and its seconds');
+  check(String(q.get('15:A:1:2')) === 'under,' && String(q.get('8500015')) === 'roof,', 'stops as steps from the one before');
+  check(shelterOf('').size === 0, 'empty: none');
+  const page = { window: {} as { SHELTER_DATA?: { s: string } } };
+  vm.runInNewContext(fs.readFileSync(new URL('../shelter.js', import.meta.url), 'utf8'), page);
+  const all = shelterOf(page.window.SHELTER_DATA!.s);
+  const points = page.window.SHELTER_DATA!.s.split(';').reduce((n, line) => n + line.split(',').length, 0);
+  check(all.size === points && all.size > 15000, `the repository's shelter.js: every boarding point read (${all.size})`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

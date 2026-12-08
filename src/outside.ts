@@ -62,14 +62,15 @@ const pMiss = (slack: number) => { let i = 0; while (i + 1 < SLACK_S.length && s
 
 // ---- What is over each boarding point (shelter.js) ----
 type ShelterCode = 'o' | 'r' | 'u' | 'i';
-interface ShelterData { date: string; q: Record<string, [ShelterCode, number | null]> }
+/** shelter.js (tools/build_shelter.py has the format): the boarding points packed by stop into one text. */
+interface ShelterData { date: string; s?: string }
 const CODE_COVER: Record<ShelterCode, Cover> = { o: 'open', r: 'roof', u: 'under', i: 'indoor' };
 let shelter: Map<string, [Cover, number | null]> | null = null;
 let loading: Promise<void> | null = null;
 // The page, as much of it as loading a script takes (described here: the tests check this module without the DOM's types)
 interface Script { src: string; async: boolean; onload: (() => void) | null; onerror: (() => void) | null }
 interface Page { document: { createElement(tag: 'script'): Script; head: { appendChild(el: Script): unknown } }; SHELTER_DATA?: ShelterData }
-/** Loads shelter.js (once; about 90 kB over the wire). Never rejects: without it every stop counts as open. */
+/** Loads shelter.js (once; about 50 kB over the wire). Never rejects: without it every stop counts as open. */
 export function loadShelter(): Promise<void> {
   if (loading) return loading;
   const page = globalThis as unknown as Page;
@@ -78,8 +79,7 @@ export function loadShelter(): Promise<void> {
     s.src = 'shelter.js';
     s.async = true;
     s.onload = () => {
-      const d = page.SHELTER_DATA;
-      shelter = new Map(Object.entries(d?.q || {}).map(([k, [c, r]]): [string, [Cover, number | null]] => [k, [CODE_COVER[c] || 'open', r]]));
+      shelter = shelterOf(page.SHELTER_DATA?.s || '');
       delete page.SHELTER_DATA;
       resolve();
     };
@@ -87,6 +87,20 @@ export function loadShelter(): Promise<void> {
     page.document.head.appendChild(s);
   });
   return loading;
+}
+/** SHELTER_DATA.s as the boarding points' covers and seconds to an indoor space, keyed by SLOID without "ch:1:sloid:". */
+export function shelterOf(packed: string): Map<string, [Cover, number | null]> {
+  const out = new Map<string, [Cover, number | null]>();
+  let stop = 0;
+  for (const line of packed ? packed.split(';') : []) {
+    const space = line.indexOf(' ');
+    stop += Number(line.slice(0, space));
+    for (const point of line.slice(space + 1).split(',')) {
+      const m = /^([\d:A]*)([orui])(\d*)$/.exec(point);
+      if (m) out.set(m[1] ? `${stop}:${m[1]}` : String(stop), [CODE_COVER[m[2] as ShelterCode], m[3] ? Number(m[3]) : null]);
+    }
+  }
+  return out;
 }
 /** For tests: the boarding points' covers, keyed by SLOID without "ch:1:sloid:". */
 export function setShelter(q: Record<string, [Cover, number | null]>) { shelter = new Map(Object.entries(q)); }
