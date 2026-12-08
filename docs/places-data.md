@@ -279,7 +279,11 @@ on a day that is one in some cantons only, since a place does not say which cant
 months or `sunrise` is shown as mapped, never guessed; 91% of the places' hours are understood). No reviews or
 ratings: OSM has none.
 
-**With `googlePlacesKey` in `config.js`** (`src/places.ts`), Google is asked only for what each step needs, to
+The searching (Photon, Wikidata, Google: `src/place-search.ts`) is not in the page's main script: it is downloaded
+when the page is idle after the first map view, or at the first focus of a field. `src/places.ts` has what the page
+needs before that (the category words, "open now", distances in words) and hands each search on to it.
+
+**With `googlePlacesKey` in `config.js`** (`src/place-search.ts`), Google is asked only for what each step needs, to
 stay inside the free monthly caps (since March 2025 per SKU: Essentials 10,000, Pro 5,000, Enterprise 1,000; a
 request is billed at the highest SKU of any field it asks for). The app's own limits are per device: only the
 project's daily quotas (below) make sure all visitors together stay inside the caps:
@@ -298,7 +302,7 @@ project's daily quotas (below) make sure all visitors together stay inside the c
 - Every Google answer is kept in memory for the page's life (the same text from about the same spot, ~1 km, or the
   same place is never asked twice). Nothing of Google's content is stored on the device: Google's terms allow
   storing place IDs (and coordinates for 30 days) only. `localStorage` holds just the day's request counts.
-- Over the per-device daily limit (`DAILY` in `places.ts`, about a 31st of each cap; `googleDailyLimits` in
+- Over the per-device daily limit (`DAILY` in `place-search.ts`, about a 31st of each cap; `googleDailyLimits` in
   `config.js` lowers it), or after Google answers 429 (quota) or 403, that kind of request switches to OSM for the
   rest of the day, and a card offers Google's free Embed card instead of Google's details.
 - `googlePlacesMode: 'embed'` never calls the Places API: OSM everywhere, Google's Embed card on request. It costs
