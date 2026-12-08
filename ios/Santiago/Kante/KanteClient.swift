@@ -1,0 +1,228 @@
+import Foundation
+import SwiftProtobuf
+
+/// Client for the Kante engine (kante/ in this repository): the team's journey planner with exact boarding points,
+/// a multi-level walking network and live data. It speaks the engine's protobuf API (kante/proto/kante/v1/engine.proto,
+/// generated into Kante/Generated/engine.pb.swift) over gRPC-Web, the same transport the web app uses.
+///
+/// Every call returns the engine's answer or throws a `KanteError`: `.off` (no engine configured), `.down` (no answer,
+/// too slow, a failure of the engine or too busy) or `.refused` (the engine answered with a gRPC status such as
+/// INVALID_ARGUMENT or NOT_FOUND: no route, an unknown station).
+nonisolated final class KanteClient: @unchecked Sendable {
+    static let defaultURL = URL(string: "https://kante.omniroute.app")!
+    static let shared = KanteClient()
+
+    /// The engine's address; nil switches the engine off.
+    var baseURL: URL?
+    private let session: URLSession
+    private let lock = NSLock()
+    private var _isUp = true
+    /// False after a failed request, true again after any answer.
+    var isUp: Bool { lock.withLock { _isUp } }
+
+    init(baseURL: URL? = KanteClient.defaultURL, session: URLSession? = nil) {
+        self.baseURL = baseURL
+        if let session { self.session = session } else {
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 20
+            config.waitsForConnectivity = false
+            self.session = URLSession(configuration: config)
+        }
+    }
+
+    private func mark(_ up: Bool) { lock.withLock { _isUp = up } }
+
+    // MARK: - The engine's calls
+
+    func meta() async throws -> Kante_V1_Meta { try await unary("GetMeta", Kante_V1_MetaRequest()) }
+    func search(_ r: Kante_V1_SearchRequest) async throws -> Kante_V1_SearchResponse { try await unary("Search", r) }
+    func reverse(_ r: Kante_V1_ReverseRequest) async throws -> Kante_V1_Place { try await unary("Reverse", r) }
+    func plan(_ r: Kante_V1_PlanRequest) async throws -> Kante_V1_PlanResponse { try await unary("Plan", r, timeout: 40) }
+    func planWalk(_ r: Kante_V1_WalkRequest) async throws -> Kante_V1_Walk { try await unary("PlanWalk", r) }
+    func reach(_ r: Kante_V1_ReachRequest) async throws -> Kante_V1_ReachResponse { try await unary("Reach", r) }
+    func departures(_ r: Kante_V1_DeparturesRequest) async throws -> Kante_V1_DeparturesResponse { try await unary("Departures", r) }
+    func trip(_ r: Kante_V1_TripRequest) async throws -> Kante_V1_Trip { try await unary("GetTrip", r) }
+    func formation(_ r: Kante_V1_FormationRequest) async throws -> Kante_V1_Formation { try await unary("GetFormation", r) }
+    func vehicles(_ r: Kante_V1_VehiclesRequest) async throws -> Kante_V1_VehiclesResponse { try await unary("Vehicles", r) }
+    func due(_ r: Kante_V1_DueRequest) async throws -> Kante_V1_DueResponse { try await unary("Due", r) }
+    func identify(_ r: Kante_V1_IdentifyRequest) async throws -> Kante_V1_IdentifyResponse { try await unary("Identify", r) }
+    func match(_ r: Kante_V1_MatchRequest) async throws -> Kante_V1_MatchResponse { try await unary("Match", r) }
+    func saveShare(_ r: Kante_V1_SharedJourney) async throws -> Kante_V1_SaveShareResponse { try await unary("SaveShare", r) }
+    func share(_ r: Kante_V1_GetShareRequest) async throws -> Kante_V1_SharedJourney { try await unary("GetShare", r) }
+
+    /// The live vehicles as a stream: one `VehiclesResponse` per update, until the task is cancelled.
+    func streamVehicles(_ r: Kante_V1_StreamVehiclesRequest) -> AsyncThrowingStream<Kante_V1_VehiclesResponse, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    let request = try self.request("StreamVehicles", r, timeout: 3600)
+                    let (bytes, response) = try await self.session.bytes(for: request)
+                    try self.check(response)
+                    var reader = GrpcWebFrameReader()
+                    var buffer = [UInt8]()
+                    var sawTrailers = false
+                    buffer.reserveCapacity(64 * 1024)
+                    for try await byte in bytes {
+                        buffer.append(byte)
+                        // Parse whenever a full frame may be there; frames are small so this stays cheap.
+                        if buffer.count >= 5 {
+                            for frame in try reader.feed(&buffer) {
+                                switch frame {
+                                case .data(let d):
+                                    continuation.yield(try Kante_V1_VehiclesResponse(serializedBytes: d))
+                                case .trailers(let t):
+                                    sawTrailers = true
+                                    if let error = KanteError.from(trailers: t) { throw error }
+                                }
+                            }
+                        }
+                    }
+                    // A stream cut off without its trailers (a proxy timeout, a restart, a network change) failed.
+                    guard sawTrailers, buffer.isEmpty else { throw KanteError(reason: .down, message: "The answer was cut off") }
+                    self.mark(true)
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch var k as KanteError where k.reason == .down && k.code == KanteError.resourceExhausted {
+                    // Too many streams open: the engine is up and refuses this one stream, as the web app reads it.
+                    k.reason = .refused
+                    continuation.finish(throwing: self.classify(k))
+                } catch {
+                    continuation.finish(throwing: self.classify(error))
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    // MARK: - gRPC-Web
+
+    private func request<M: SwiftProtobuf.Message>(_ method: String, _ message: M, timeout: TimeInterval) throws -> URLRequest {
+        guard let baseURL else { throw KanteError(reason: .off) }
+        var request = URLRequest(url: baseURL.appendingPathComponent("kante.v1.Engine/\(method)"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/grpc-web+proto", forHTTPHeaderField: "Accept")
+        request.setValue("1", forHTTPHeaderField: "X-Grpc-Web")
+        let payload: Data = try message.serializedData()
+        var body = Data([0])
+        var length = UInt32(payload.count).bigEndian
+        body.append(Data(bytes: &length, count: 4))
+        body.append(payload)
+        request.httpBody = body
+        return request
+    }
+
+    private func check(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { throw KanteError(reason: .down) }
+        // A trailers-only answer carries its status in the headers.
+        if let status = http.value(forHTTPHeaderField: "grpc-status"), let code = Int(status), code != 0 {
+            let message = http.value(forHTTPHeaderField: "grpc-message")?.removingPercentEncoding
+            throw KanteError.status(code, message: message)
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw KanteError(reason: .down, message: "HTTP \(http.statusCode)")
+        }
+    }
+
+    private func unary<Req: SwiftProtobuf.Message, Res: SwiftProtobuf.Message>(
+        _ method: String, _ message: Req, timeout: TimeInterval = 20
+    ) async throws -> Res {
+        do {
+            let request = try request(method, message, timeout: timeout)
+            let (data, response) = try await session.data(for: request)
+            try check(response)
+            var buffer = [UInt8](data)
+            var reader = GrpcWebFrameReader()
+            var result: Res?
+            var sawTrailers = false
+            for frame in try reader.feed(&buffer) {
+                switch frame {
+                case .data(let d): result = try Res(serializedBytes: d)
+                case .trailers(let t):
+                    sawTrailers = true
+                    if let error = KanteError.from(trailers: t) { throw error }
+                }
+            }
+            // An answer without its trailers, or with half a frame left, was cut off.
+            guard sawTrailers, buffer.isEmpty, let result else { throw KanteError(reason: .down, message: "The answer was cut off") }
+            mark(true)
+            return result
+        } catch {
+            throw classify(error)
+        }
+    }
+
+    private func classify(_ error: Error) -> Error {
+        if let k = error as? KanteError {
+            if k.reason == .refused { mark(true) } else if k.reason == .down { mark(false) }
+            return k
+        }
+        if error is CancellationError { return error }
+        if let u = error as? URLError, u.code == .cancelled { return CancellationError() }
+        mark(false)
+        return KanteError(reason: .down, message: error.localizedDescription)
+    }
+}
+
+/// Why a call to the engine failed.
+nonisolated struct KanteError: Error, LocalizedError, Sendable {
+    enum Reason: Sendable { case off, down, refused }
+    var reason: Reason
+    /// The gRPC status code, when the engine answered with one.
+    var code: Int?
+    var message: String?
+
+    var errorDescription: String? {
+        switch reason {
+        case .off: return "The journey engine is switched off."
+        case .down: return "The journey engine can't be reached right now."
+        case .refused: return message ?? "The journey engine couldn't answer that."
+        }
+    }
+
+    static let invalidArgument = 3, notFound = 5, resourceExhausted = 8, failedPrecondition = 9, outOfRange = 11
+
+    static func status(_ code: Int, message: String?) -> KanteError {
+        // RESOURCE_EXHAUSTED (busy) and the codes that mean a failure of the engine count as down.
+        let refused: Set<Int> = [invalidArgument, notFound, failedPrecondition, outOfRange]
+        return KanteError(reason: refused.contains(code) ? .refused : .down, code: code, message: message)
+    }
+
+    static func from(trailers: [String: String]) -> KanteError? {
+        guard let s = trailers["grpc-status"], let code = Int(s), code != 0 else { return nil }
+        return status(code, message: trailers["grpc-message"]?.removingPercentEncoding)
+    }
+}
+
+/// Splits a gRPC-Web body into its frames: a flag byte (0 data, 0x80 trailers), a 4-byte big-endian length, the bytes.
+nonisolated struct GrpcWebFrameReader {
+    enum Frame { case data(Data), trailers([String: String]) }
+
+    /// Takes every whole frame off the front of `buffer` and leaves a partial one there.
+    mutating func feed(_ buffer: inout [UInt8]) throws -> [Frame] {
+        var frames: [Frame] = []
+        var offset = 0
+        while buffer.count - offset >= 5 {
+            let flag = buffer[offset]
+            let length = Int(buffer[offset + 1]) << 24 | Int(buffer[offset + 2]) << 16 | Int(buffer[offset + 3]) << 8 | Int(buffer[offset + 4])
+            guard buffer.count - offset - 5 >= length else { break }
+            let bytes = Data(buffer[(offset + 5)..<(offset + 5 + length)])
+            if flag & 0x80 != 0 {
+                var trailers: [String: String] = [:]
+                for line in String(decoding: bytes, as: UTF8.self).split(whereSeparator: { $0 == "\r" || $0 == "\n" }) {
+                    guard let colon = line.firstIndex(of: ":") else { continue }
+                    let key = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                    trailers[key] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                }
+                frames.append(.trailers(trailers))
+            } else {
+                frames.append(.data(bytes))
+            }
+            offset += 5 + length
+        }
+        if offset > 0 { buffer.removeFirst(offset) }
+        return frames
+    }
+}

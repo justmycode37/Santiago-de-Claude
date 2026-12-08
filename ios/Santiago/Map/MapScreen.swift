@@ -1,0 +1,57 @@
+import MapKit
+import SwiftUI
+
+/// The map under everything. Each feature draws its own layer (Map/Layers/): search pins, the journey, the live
+/// vehicles, events and places. A layer is MapContent; a feature fills its own file.
+struct MapScreen: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        Map(position: $app.camera) {
+            UserAnnotation()
+            PlacesMapLayer()
+            SearchPinsLayer()
+            JourneyMapLayer()
+            LiveVehiclesLayer()
+        }
+        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: false))
+        .mapControls {
+            MapUserLocationButton()
+            MapCompass()
+            MapPitchToggle()
+            MapScaleView()
+        }
+        .onMapCameraChange(frequency: .onEnd) { context in
+            app.visibleRegion = context.region
+        }
+        .overlay(alignment: .topTrailing) {
+            MapButtons()
+                .padding(.trailing, 8)
+                .padding(.top, 120)
+        }
+    }
+}
+
+/// The round buttons over the map: settings and the AR camera.
+struct MapButtons: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        VStack(spacing: 10) {
+            button("gearshape.fill", label: "Settings") { app.showSettings = true }
+            button("camera.viewfinder", label: "AR camera") { app.showAR = true }
+        }
+    }
+
+    private func button(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .background(.regularMaterial, in: Circle())
+                .foregroundStyle(Palette.accentInk)
+        }
+        .accessibilityLabel(label)
+    }
+}
