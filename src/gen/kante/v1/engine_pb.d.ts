@@ -2398,6 +2398,8 @@ export declare type OnboardRef = Message<"kante.v1.OnboardRef"> & {
   tripId: string;
 
   /**
+   * YYYY-MM-DD (or YYYYMMDD), within about a year of now; NOT_FOUND when the trip does not run that day.
+   *
    * @generated from field: string service_date = 2;
    */
   serviceDate: string;

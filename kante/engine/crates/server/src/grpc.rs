@@ -341,9 +341,14 @@ mod tests {
 
     /// An engine whose timetable has one station (`st`, with the quay `q`) and nothing calling there.
     fn svc() -> Service {
+        svc_of(|_| {})
+    }
+
+    /// [`svc`], with its timetable changed by `edit`.
+    fn svc_of(edit: impl FnOnce(&mut Timetable)) -> Service {
         let today: Date = time::from_unix(now_unix()).0;
         let pos = LatLon::from_deg(46.949, 7.439);
-        let tt = Timetable {
+        let mut tt = Timetable {
             start_date: today - 1,
             n_days: 3,
             service_words: 1,
@@ -364,6 +369,7 @@ mod tests {
             stop_pattern_off: vec![0, 0],
             ..Timetable::default()
         };
+        edit(&mut tt);
         let dir = std::env::temp_dir().join(format!("kante-grpc-test-{}", std::process::id()));
         Service { app: Arc::new(App::bare(tt)), shares: Shares::open(dir, String::new()) }
     }
@@ -442,6 +448,41 @@ mod tests {
         }
         assert!(!refused_for_time(s.plan(plan_req(Some(now), false, None)).await));
         assert!(!refused_for_time(s.plan_walk(walk_req(Some(now))).await));
+    }
+
+    #[tokio::test]
+    async fn an_onboard_plan_needs_a_date_in_range_on_which_its_trip_runs() {
+        // the trip `t1`, running today only (its pattern is never looked at: no plan gets that far)
+        let s = svc_of(|tt| {
+            tt.strings.push("t1".into());
+            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0 }];
+            tt.service_bits = vec![0b010];
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let (day, ymd) = (time::fmt_date(today), time::fmt_date(today).replace('-', ""));
+        let onboard = |trip: &str, date: &str| crate::model::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: None };
+        let checked = |trip: &str, date: &str| api::onboard_of(&s.app, &onboard(trip, date)).map_err(|e| status_of(e.0, e.1).code());
+        assert_eq!(checked("t1", &day).ok(), Some((0, today)));
+        assert_eq!(checked("t1", &ymd).ok(), Some((0, today)));
+        // a day it does not run, and a trip there is not: not there
+        assert_eq!(checked("t1", &time::fmt_date(today + 1)).err(), Some(tonic::Code::NotFound));
+        assert_eq!(checked("t1", &time::fmt_date(today - 1)).err(), Some(tonic::Code::NotFound));
+        assert_eq!(checked("nope", &day).err(), Some(tonic::Code::NotFound));
+        // a date far from now, or one that is no date: the client's mistake
+        let junk = [format!("x{ymd}"), format!("{ymd}0"), day.replace('-', "/"), format!("{}-{}", &ymd[..3], &ymd[3..]), ymd[..7].to_string(), String::new()];
+        for date in ["19700101", "20990101", "0000-01-01", "99991231"].map(String::from).iter().chain(&junk) {
+            assert_eq!(checked("t1", date).err(), Some(tonic::Code::InvalidArgument), "{date}");
+        }
+        // and so the plan is refused, before any search
+        let plan = |trip: &str, date: &str| {
+            let start = Some(pb::plan_request::Start::Onboard(pb::OnboardRef { trip_id: trip.into(), service_date: date.into(), next_seq: Some(1) }));
+            Request::new(pb::PlanRequest { start, to: place(46.95, 7.44), ..Default::default() })
+        };
+        let code = |r: Result<Response<pb::PlanResponse>, Status>| r.err().map(|e| e.code());
+        assert_eq!(code(s.plan(plan("t1", "19700101")).await), Some(tonic::Code::InvalidArgument));
+        assert_eq!(code(s.plan(plan("t1", &format!("a{ymd}"))).await), Some(tonic::Code::InvalidArgument));
+        assert_eq!(code(s.plan(plan("t1", &time::fmt_date(today + 1))).await), Some(tonic::Code::NotFound));
+        assert_eq!(code(s.plan(plan("nope", &day)).await), Some(tonic::Code::NotFound));
     }
 
     #[tokio::test]
