@@ -38,6 +38,8 @@ final class PlacesStore {
     private let directory: URL
     /// Tiles kept in memory (the ones in view stay).
     private let memoryLimit = 80
+    /// When the index in memory was read.
+    @ObservationIgnored private var indexReadAt = Date.distantPast
 
     init(base: URL = PlacesSource.base, directory: URL = PlacesSource.cacheDirectory()) {
         self.base = base
@@ -84,12 +86,26 @@ final class PlacesStore {
     func loadBox(_ box: GeoBox) async -> [String] {
         guard let index = await loadIndex() else { return [] }
         let keys = index.tiles(touching: box).map(\.key)
-        await withTaskGroup(of: Void.self) { group in
-            for key in keys { group.addTask { _ = await self.loadTile(key, index: index) } }
+        let failures = await withTaskGroup(of: Bool.self) { group in
+            for key in keys { group.addTask { await self.loadTile(key, index: index) } }
+            var failed = 0
+            for await ok in group where !ok { failed += 1 }
+            return failed
         }
         touch(keys)
+        // Tiles that will not load may be of a newer build than the index this process read (the site was deployed
+        // while the app lived on): read the index again, at most every few minutes, and start over with its tiles.
+        if failures > 0, index.version == self.index?.version,
+           Date().timeIntervalSince(indexReadAt) > Self.indexRecheckSeconds {
+            self.index = nil
+            tiles = [:]
+            recent = []
+        }
         return keys
     }
+
+    /// How long an index is trusted before tiles that fail make the store read it again.
+    static let indexRecheckSeconds: TimeInterval = 300
 
     /// Loads the places within about `km` of a point (for a search "near here") and returns them.
     func places(near c: CLLocationCoordinate2D, km: Double) async -> [MapPlace] {
@@ -109,6 +125,7 @@ final class PlacesStore {
         let result = await task.value
         indexTask = nil
         if let result {
+            indexReadAt = Date()
             index = result
             generated = result.generated
             failed = false
