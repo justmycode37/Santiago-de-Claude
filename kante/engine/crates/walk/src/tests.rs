@@ -1832,6 +1832,8 @@ fn times_with_the_same_ways_closed_are_told_apart_by_them() {
     assert_eq!(r.closed_ways(at(9 * 60)), r.closed_ways(at(12 * 60)));
     assert_eq!(r.closed_ways(at(23 * 60)).len(), 1, "closed then");
     assert_eq!(r.closed_ways(at(23 * 60)), r.closed_ways(at(3 * 60)));
+    // (the same time again: the answer kept)
+    assert!(std::sync::Arc::ptr_eq(&r.closed_ways(at(3 * 60)), &r.closed_ways(at(3 * 60))));
 }
 
 #[test]
