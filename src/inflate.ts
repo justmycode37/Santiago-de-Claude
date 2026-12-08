@@ -1,9 +1,9 @@
 // ---------- gunzip, for browsers without DecompressionStream ----------
 // Safari before 16.4 cannot unzip a file the server sends as it is (platforms.bin, src/app/platforms.ts). This does it
-// in JavaScript: DEFLATE (RFC 1951) inside gzip's frame (RFC 1952), checksum not checked. Loaded only on such a
-// browser.
+// in JavaScript: DEFLATE (RFC 1951) inside gzip's frame (RFC 1952), with its length and checksum checked. Loaded only
+// on such a browser.
 
-/** The data inside a gzip file. Throws when it is not one. */
+/** The data inside a gzip file. Throws when it is not one, or it is cut short or damaged. */
 export function gunzip(gz: Uint8Array): Uint8Array {
   if (gz[0] !== 0x1f || gz[1] !== 0x8b || gz[2] !== 8) throw new Error('not gzip');
   const flags = gz[3];
@@ -12,8 +12,26 @@ export function gunzip(gz: Uint8Array): Uint8Array {
   if (flags & 8) while (gz[at++]); // file name
   if (flags & 16) while (gz[at++]); // comment
   if (flags & 2) at += 2; // header checksum
-  const size = (gz[gz.length - 4] | (gz[gz.length - 3] << 8) | (gz[gz.length - 2] << 16) | (gz[gz.length - 1] << 24)) >>> 0;
-  return inflate(gz.subarray(at, gz.length - 8), size);
+  const word = (i: number) => (gz[i] | (gz[i + 1] << 8) | (gz[i + 2] << 16) | (gz[i + 3] << 24)) >>> 0;
+  const size = word(gz.length - 4);
+  const out = inflate(gz.subarray(at, gz.length - 8), size);
+  if (out.length !== size || crc32(out) !== word(gz.length - 8)) throw new Error('damaged gzip');
+  return out;
+}
+
+let crcTable: Uint32Array | null = null;
+function crc32(data: Uint8Array): number {
+  if (!crcTable) {
+    crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < data.length; i++) crc = crcTable[(crc ^ data[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 /** A Huffman code: how many codes of each length, and the symbols in the order of their codes. */
@@ -38,7 +56,10 @@ export function inflate(src: Uint8Array, size: number): Uint8Array {
   const out = new Uint8Array(size);
   let pos = 0, bitBuf = 0, bitCount = 0, o = 0;
   const bits = (n: number) => {
-    while (bitCount < n) { bitBuf |= (src[pos++] ?? 0) << bitCount; bitCount += 8; }
+    while (bitCount < n) {
+      if (pos >= src.length) throw new Error('gzip cut short');
+      bitBuf |= src[pos++] << bitCount; bitCount += 8;
+    }
     const v = bitBuf & ((1 << n) - 1);
     bitBuf >>>= n; bitCount -= n;
     return v;
@@ -64,6 +85,7 @@ export function inflate(src: Uint8Array, size: number): Uint8Array {
       bitBuf = 0; bitCount = 0; // to the byte
       const len = src[pos] | (src[pos + 1] << 8);
       pos += 4;
+      if (o + len > size || pos + len > src.length) throw new Error('damaged gzip');
       out.set(src.subarray(pos, pos + len), o);
       pos += len; o += len;
       continue;
@@ -89,6 +111,7 @@ export function inflate(src: Uint8Array, size: number): Uint8Array {
     } else if (type !== 1) throw new Error('bad block');
     for (;;) {
       const sym = decode(lit);
+      if (o >= size && sym !== 256) throw new Error('longer than gzip says');
       if (sym < 256) out[o++] = sym;
       else if (sym === 256) break;
       else {

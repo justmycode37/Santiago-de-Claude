@@ -65,6 +65,11 @@ const other = packed.slice();
 other[3] = '2'.charCodeAt(0);
 check(unpackPlatforms(other) === null, 'a file of another format is not read');
 check(unpackPlatforms(new Uint8Array(3)) === null, 'nor a file too short to say');
+check(unpackPlatforms(packed.subarray(0, packed.length - 1)) === null && unpackPlatforms(Uint8Array.from([...packed, 0])) === null,
+  'nor one a byte short or long');
+const bent = packed.slice();
+bent[8] = 0x5b; // the head's first byte: no longer JSON
+check(unpackPlatforms(bent) === null, 'nor one with a damaged head');
 
 console.log('unzipped without DecompressionStream (src/inflate.ts)');
 check(Buffer.from(gunzip(zipped)).equals(Buffer.from(packed)), 'platforms.bin');
@@ -74,6 +79,10 @@ check(Buffer.from(gunzip(zlib.gzipSync(Buffer.alloc(0)))).length === 0, 'an empt
 let threw = false;
 try { gunzip(Uint8Array.from([1, 2, 3])); } catch { threw = true; }
 check(threw, 'not gzip: an error');
+const fails = (gz: Uint8Array) => { try { gunzip(gz); return false; } catch { return true; } };
+const flipped = Buffer.from(zipped);
+flipped[flipped.length >> 1] ^= 0x10;
+check(fails(zipped.subarray(0, zipped.length - 9)) && fails(flipped), 'cut short or damaged: an error (length and checksum)');
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

@@ -98,8 +98,15 @@ export function packPlatforms(data: PlatformData): Uint8Array {
   return out;
 }
 
-/** Reads platforms.bin (unzipped); null when it is not of this format. */
+/** Reads platforms.bin (unzipped); null when it is not of this format, or not whole. */
 export function unpackPlatforms(bytes: Uint8Array): PlatformPack | null {
+  try {
+    return unpack(bytes);
+  } catch {
+    return null; // a head that is not JSON
+  }
+}
+function unpack(bytes: Uint8Array): PlatformPack | null {
   const text = new TextDecoder();
   if (bytes.length < 8 || text.decode(bytes.subarray(0, 4)) !== MAGIC) return null;
   const headLength = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(4, true);
@@ -132,6 +139,9 @@ export function unpackPlatforms(bytes: Uint8Array): PlatformPack | null {
     }
     lastX = x[first[s]]; lastY = y[first[s]];
   }
+  // every column read to its end, and the columns to the end of the file: else it is not what the head says
+  if (at !== bytes.length || modeCol.length !== n || refCol.length !== edges || ![idCol, countCol, xyCol, bearingCol].every((c) => c.finished())
+    || modes.some((m) => !m) || refs.some((r) => r == null)) return null;
   return { date: head.date, ids, names, modes, first, x, y, refs, bearing, level: new Map(head.levels), sectors: head.sectors, tramMarks: head.tramMarks };
 }
 
@@ -152,6 +162,8 @@ class Varints {
   private at = 0;
   private bytes: Uint8Array;
   constructor(bytes: Uint8Array) { this.bytes = bytes; }
+  /** Whether all of the bytes have been read, and no more. */
+  finished(): boolean { return this.at === this.bytes.length; }
   next(): number {
     let v = 0, scale = 1, b: number;
     do { b = this.bytes[this.at++]; v += (b & 127) * scale; scale *= 128; } while (b & 128);
