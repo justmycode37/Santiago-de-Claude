@@ -25,6 +25,7 @@ import { makesRides, sameRides } from './shared-journey.ts';
 import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
+import { categoryMode } from './line-colors.ts';
 import { loadShelter, outside, pickLessOutside } from './outside.ts';
 
 // ---------------------------------------------------------------- a journey
@@ -182,12 +183,6 @@ function options(): RoutingOptions {
 type AppMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
 const APP_MODE: Partial<Record<Mode, AppMode>> = { [Mode.RAIL]: 'train', [Mode.RACK]: 'train', [Mode.TRAM]: 'tram', [Mode.METRO]: 'tram', [Mode.BOAT]: 'boat',
   [Mode.FUNICULAR]: 'cable', [Mode.CABLEWAY]: 'cable', [Mode.LIFT]: 'cable' };
-const CATEGORY_MODE: [RegExp, AppMode][] = [
-  [/^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJX|TER)$/, 'train'],
-  [/^(T|TRAM|M)$/, 'tram'],
-  [/^(BAT|FAE|BAV)$/, 'boat'],
-  [/^(FUN|PB|GB|SL|LB|ASC)$/, 'cable'],
-];
 const PLAIN_CATEGORY = { train: 'R', tram: 'T', bus: 'B', boat: 'BAT', cable: 'FUN' };
 function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
   line = line || {};
@@ -195,9 +190,8 @@ function lineOf(line: Partial<Line> | null | undefined, to: string): ShownLine {
   const name = line.name || '';
   let category = (line.category || '').toUpperCase();
   let number = name.toUpperCase().startsWith(category) ? name.slice(category.length).trim() : name;
-  const known = CATEGORY_MODE.find(([re]) => re.test(category));
   // a category the page would take for another mode: a plain one of the right mode, the full name as its number
-  if ((known ? known[1] : 'bus') !== mode) { category = PLAIN_CATEGORY[mode]; number = name; }
+  if (categoryMode(category) !== mode) { category = PLAIN_CATEGORY[mode]; number = name; }
   return { name: `${category} ${number}`.trim(), category, number, operator: line.operator || '', to };
 }
 
