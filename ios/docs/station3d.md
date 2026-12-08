@@ -20,7 +20,8 @@ app.open(.station3DWalk(Station3DRequest(
         line: "IC 8", headsign: "Romanshorn", departure: departureDate))))
 ```
 
-`Station3DCatalog.hasModel(stationID:)` says whether a station has a model (the ten of `stations3d/index.js`:
+The view needs the 3D stations add-on (`Addon.station3D`); `addons.offersStation3D(stationID)` checks both that and
+the model, for entry points. `Station3DCatalog.hasModel(stationID:)` says whether a station has a model (the ten of `stations3d/index.js`:
 Bern, Europaplatz, Wankdorf, Brünnen Westside, Bümpliz Nord, Zürich HB, Basel SBB, Luzern, Lausanne, Genève).
 
 ## Pieces

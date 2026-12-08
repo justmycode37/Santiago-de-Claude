@@ -9,6 +9,7 @@ struct Station3DScreen: View {
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(AppModel.self) private var app
     @Environment(LocationService.self) private var location
+    @Environment(Addons.self) private var addons
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSteps = false
 
@@ -24,14 +25,24 @@ struct Station3DScreen: View {
         content
             .navigationTitle(vm.name)
             .navigationBarTitleDisplayMode(.inline)
-            .task { await vm.load(settings: settingsStore.settings) }
+            .task(id: addons.isEnabled(.station3D)) {
+                if addons.isEnabled(.station3D) && vm.model == nil && vm.loadError == nil { await vm.load(settings: settingsStore.settings) }
+            }
             .onAppear { app.detent = .large }
             .onDisappear { vm.stop() }
     }
 
     @ViewBuilder
     private var content: some View {
-        if let error = vm.loadError {
+        if !addons.isEnabled(.station3D) {
+            ContentUnavailableView {
+                Label("3D stations is off", systemImage: "cube.transparent")
+            } description: {
+                Text("Get or switch on the 3D stations add-on to see this station in 3D.")
+            } actions: {
+                Button("Add-ons") { app.open(.addons) }
+            }
+        } else if let error = vm.loadError {
             ContentUnavailableView("No 3D view", systemImage: "building.2", description: Text(error))
         } else if vm.solid == nil {
             ProgressView("Loading the station…")
