@@ -2366,7 +2366,7 @@ export async function open(opts: SolidOptions) {
   }
 
   // ------------------------------------------------------------------ render loop (on demand)
-  let pending = false, disposed = false, raf = 0;
+  let pending = false, disposed = false, raf = 0, compiling = true;
   /** First person: the background at street level and below ground (set by build). */
   const skyCol = new THREE.Color(), underCol = new THREE.Color();
   // the hologram's shimmer: a frame every GLOW_MS while the train shows and the page is seen (not every display
@@ -2377,6 +2377,7 @@ export async function open(opts: SolidOptions) {
   function request() { if (!pending && !disposed) { pending = true; raf = requestAnimationFrame(render); } }
   function render(now: number) {
     pending = false;
+    if (compiling) return;   // (drawn once the shaders are made: see the start below)
     const tick = glowTick;
     glowTick = false;
     if (anim) anim(now);
@@ -3087,6 +3088,13 @@ export async function open(opts: SolidOptions) {
   build();
   resize();
   whole();
+  // The shader programs of what was built, compiled before the first frame: in parallel and without holding the page
+  // where the browser can (KHR_parallel_shader_compile), not one after the other inside the first render, where
+  // waiting for them was the longest part of an opening (tools/perf/station3d-bench.mjs). The frames asked for
+  // meanwhile are drawn once they are made. (Nobody can dispose the view before open() has returned it.)
+  await renderer.compileAsync(scene, camera);
+  compiling = false;
+  request();
   prewarmSoon();
 
   return {
