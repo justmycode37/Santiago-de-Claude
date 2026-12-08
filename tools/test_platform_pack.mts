@@ -1,0 +1,79 @@
+// Tests for platforms.bin (src/platform-pack.ts): every stop and edge of platforms.js comes back from it as it went
+// in, the same data always gives the same file, and a file of another format is not read. Offline; exit code 1 on any
+// failure.
+//
+//   node tools/test_platform_pack.mts
+import fs from 'node:fs';
+import vm from 'node:vm';
+import zlib from 'node:zlib';
+import { packPlatforms, unpackPlatforms } from '../src/platform-pack.ts';
+import { platformsBin } from '../scripts/build.mts';
+import { gunzip } from '../src/inflate.ts';
+
+let passed = 0, failed = 0;
+const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+
+const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
+vm.runInNewContext(fs.readFileSync(new URL('../platforms.js', import.meta.url), 'utf8'), sandbox);
+const data = sandbox.window.PLATFORM_DATA!;
+
+console.log('platforms.js, packed and read again');
+const packed = packPlatforms(data);
+const pack = unpackPlatforms(packed)!;
+check(!!pack, 'the file is read');
+const stops = Object.entries(data.stops);
+check(pack.ids.length === stops.length, `as many stops (${stops.length})`);
+let wrong = 0, edges = 0;
+stops.forEach(([id, [name, mode, es]], s) => {
+  if (pack.ids[s] !== id || pack.names[s] !== name || pack.modes[s] !== mode || pack.first[s + 1] - pack.first[s] !== es.length) {
+    if (wrong++ < 5) console.log('   ', id, name, '→', pack.ids[s], pack.names[s]);
+    return;
+  }
+  es.forEach(([x, y, ref = '', bearing = null, level = null], i) => {
+    const e = pack.first[s] + i;
+    edges++;
+    const b = pack.bearing[e] < 0 ? null : pack.bearing[e];
+    if (pack.x[e] !== x || pack.y[e] !== y || pack.refs[e] !== (ref || '') || b !== bearing || (pack.level.get(e) ?? null) !== level) {
+      if (wrong++ < 5) console.log('   ', id, i, [x, y, ref, bearing, level], '→', [pack.x[e], pack.y[e], pack.refs[e], b, pack.level.get(e)]);
+    }
+  });
+});
+check(!wrong, `every stop and edge the same, in the same order (${edges} edges; ${wrong} differ)`);
+check(pack.first[stops.length] === edges, 'no edges beyond');
+check(pack.date === data.date, 'the date');
+check(JSON.stringify(pack.sectors) === JSON.stringify(data.sectors), 'the sectors');
+check(JSON.stringify(pack.tramMarks) === JSON.stringify(data.tramMarks), 'the tram stop marks');
+
+console.log('small cases');
+const tiny: PlatformData = { date: '2026-01-01', stops: {
+  8500002: ['B', 'c', [[700000, 4600000]]],
+  8500001: ['A, Süd', 'm', [[812345, 4712345, 'C', 0, -1.5], [812340, 4712350, '', 359], [700001, 4600001, 'Gleis 7', null, 2]]],
+} };
+const t = unpackPlatforms(packPlatforms(tiny))!;
+check(t.ids.join() === '8500001,8500002' && t.names.join('|') === 'A, Süd|B', 'stops in the order of their numbers, names with accents');
+check([...t.x].join() === '812345,812340,700001,700000' && [...t.y].join() === '4712345,4712350,4600001,4600000', 'positions that go back and forth');
+check([...t.bearing].join() === '0,359,-1,-1' && t.refs.join('|') === 'C||Gleis 7|', 'bearings and names');
+check(t.level.get(0) === -1.5 && t.level.get(2) === 2 && !t.level.has(1), 'floors, also half ones');
+check(!t.sectors && !t.tramMarks, 'no tables when platforms.js has none');
+
+console.log('the file');
+check(Buffer.from(packPlatforms(data)).equals(Buffer.from(packed)), 'the same data packs to the same bytes');
+const zipped = platformsBin();
+check(zipped.equals(platformsBin()), 'and zips to the same bytes');
+check(zipped.length < 500_000, `platforms.bin is ${Math.round(zipped.length / 1024)} kB`);
+const other = packed.slice();
+other[3] = '2'.charCodeAt(0);
+check(unpackPlatforms(other) === null, 'a file of another format is not read');
+check(unpackPlatforms(new Uint8Array(3)) === null, 'nor a file too short to say');
+
+console.log('unzipped without DecompressionStream (src/inflate.ts)');
+check(Buffer.from(gunzip(zipped)).equals(Buffer.from(packed)), 'platforms.bin');
+const text = Buffer.from('Gleis 7, Gleis 7, Gleis 7 — Bern, Bahnhof; '.repeat(500) + Array.from({ length: 3000 }, (_, i) => (i * 7919) % 251).join());
+for (const level of [0, 1, 6, 9]) check(Buffer.from(gunzip(zlib.gzipSync(text, { level }))).equals(text), `gzip level ${level} (stored, fixed and dynamic blocks)`);
+check(Buffer.from(gunzip(zlib.gzipSync(Buffer.alloc(0)))).length === 0, 'an empty file');
+let threw = false;
+try { gunzip(Uint8Array.from([1, 2, 3])); } catch { threw = true; }
+check(threw, 'not gzip: an error');
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);

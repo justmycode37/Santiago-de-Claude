@@ -20,13 +20,17 @@
 //                        <script> (src/inline: theme, first visit, early location and map style; src/pages)
 //   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
+//   platforms.js       → also platforms.bin, the same data packed and zipped (src/platform-pack.ts)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import * as esbuild from 'esbuild';
+import { packPlatforms } from '../src/platform-pack.ts';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
@@ -277,9 +281,21 @@ export function copyStatic(release: boolean): void {
     if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(fs.readFileSync(path.join(ROOT, f), 'utf8')) + '\n');
     else copy(path.join(ROOT, f), path.join(DIST, f));
   }
+  const bin = path.join(DIST, 'platforms.bin'), made = fs.statSync(bin, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+  if (['platforms.js', 'src/platform-pack.ts'].some((f) => fs.statSync(path.join(ROOT, f)).mtimeMs > made)) fs.writeFileSync(bin, platformsBin());
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
   fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
+}
+
+/**
+ * platforms.bin: platforms.js packed (src/platform-pack.ts) and zipped. The same platforms.js gives the same bytes: gzip
+ * of the zlib Node.js comes with, with no file name or time in its header.
+ */
+export function platformsBin(): Buffer {
+  const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'platforms.js'), 'utf8'), sandbox);
+  return zlib.gzipSync(packPlatforms(sandbox.window.PLATFORM_DATA!), { level: 9 });
 }
 
 /**
