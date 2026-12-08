@@ -80,7 +80,17 @@ final class GuidanceMathTests: XCTestCase {
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(-300), location: nil), .board(0))
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(60), location: nil), .board(0), "two minutes' grace on the platform")
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(200), location: nil), .ride(0))
-        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(700), location: nil), .walk)
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(700), location: nil), .ride(0), "a late arrival still counts as on board")
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(950), location: nil), .walk)
+    }
+
+    func testAFixThatComesAndGoesOnALateRideDoesNotFlap() {
+        let c = context()
+        let onTheWay = fix(46.9400, 7.4490)
+        for t in stride(from: 650.0, through: 880, by: 30) {
+            XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(t), location: onTheWay), .ride(0), "with a fix at \(t) s")
+            XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(t), location: nil), .ride(0), "without one at \(t) s")
+        }
     }
 
     func testPhaseWithGPS() {

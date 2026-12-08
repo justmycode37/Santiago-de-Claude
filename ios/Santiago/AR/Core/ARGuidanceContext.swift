@@ -97,6 +97,9 @@ nonisolated enum ARPhase: Equatable, Sendable {
     static let arrivedM = 25.0
     /// A position good enough to decide by.
     static let usableAccuracyM = 50.0
+    /// A ride is over this long after its arrival (unless GPS still has the traveller on its stop), with or without a
+    /// fix, so a fix that comes and goes on a late train does not switch the phase back and forth.
+    static let arrivalGraceS = 300.0
 
     /// Where the traveller is now. `location`: the latest fix, nil without one.
     static func of(_ c: ARGuidanceContext, now: Date, location: CLLocation?) -> ARPhase {
@@ -108,10 +111,10 @@ nonisolated enum ARPhase: Equatable, Sendable {
                 let atEnd = GuidanceMath.distance(fix, r.alightCoordinate) <= 80
                 let left = r.departure.map { now.timeIntervalSince($0) > -60 } ?? true
                 // got off there; or long past its arrival and not still at its stop
-                let past = r.arrival.map { now.timeIntervalSince($0) > 300 } ?? false
+                let past = r.arrival.map { now.timeIntervalSince($0) > arrivalGraceS } ?? false
                 finished = (atEnd && left) || (past && GuidanceMath.distance(fix, r.boardingCoordinate) > boardedAwayM)
             } else {
-                finished = r.arrival.map { now.timeIntervalSince($0) > 30 } ?? false
+                finished = r.arrival.map { now.timeIntervalSince($0) > arrivalGraceS } ?? false
             }
             if finished { continue }
             let boarded: Bool
