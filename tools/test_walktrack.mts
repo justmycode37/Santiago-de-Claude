@@ -11,9 +11,11 @@
 import { mock } from 'node:test';
 import { create, fromJson, type JsonValue, type MessageInitShape } from '@bufbuild/protobuf';
 import {
-  DoorKind, LegSchema, LiveState, Mode, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, WalkKind, WalkSchema, WalkStepKind, coord, pathOf,
-  type Coord, type Journey, type JourneySchema, type Leg, type Quay, type Walk, type WalkPoint, type WalkPointSchema,
+  DoorKind, LiveState, Mode, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, pathOf, type Coord, type Journey, type JourneySchema, type Leg, type Quay, type Walk, type WalkPoint, type WalkPointSchema,
 } from '../src/kante-api.ts';
+import {
+  LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema,
+} from '../src/gen/kante/v1/engine_pb.js';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };

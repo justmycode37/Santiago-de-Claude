@@ -5,7 +5,8 @@
 //   node tools/test_vehicle_pick.mts
 import { create } from '@bufbuild/protobuf';
 import { groupLines, legNow, lineMatches, lineQuery, nearestVehicle, tripPoint } from '../src/vehicle-pick.ts';
-import { Basis, LiveState, LineSchema, Mode, OnwardSchema, PositionState, StopCallSchema, VehicleSchema, coord, pathOf, type Line, type StopCall, type Vehicle } from '../src/kante-api.ts';
+import { Basis, LiveState, Mode, PositionState, coord, pathOf, type Line, type StopCall, type Vehicle } from '../src/kante-api.ts';
+import { LineSchema, OnwardSchema, StopCallSchema, VehicleSchema } from '../src/gen/kante/v1/engine_pb.js';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };

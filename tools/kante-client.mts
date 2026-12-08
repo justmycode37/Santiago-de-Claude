@@ -5,7 +5,7 @@
 //   const meta = await kante.getMeta({});
 import { createClient, type Client } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
-import { Engine } from '../src/kante-api.ts';
+import { Engine } from '../src/gen/kante/v1/engine_pb.js';
 
 /** A client of the engine at `baseUrl` (no trailing slash). Some hosts in front of the public engine refuse a client
  *  without a User-Agent of its own: `agent` is sent as it. */
