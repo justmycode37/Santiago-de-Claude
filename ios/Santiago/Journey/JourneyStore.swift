@@ -72,6 +72,8 @@ final class JourneyStore {
     /// A journey's id changes when its live times move: where a new plan has the same rides, the old id leads to it.
     private var aliases: [String: String] = [:]
     private var request: Kante_V1_PlanRequest?
+    /// Counts the plans (and clears): an answer for an earlier one is not for the journeys now on screen.
+    private var generation = 0
     private var earlierToken: String?
     private var laterToken: String?
     private let shelter: Shelter
@@ -109,6 +111,7 @@ final class JourneyStore {
     /// where the new answer no longer has it (it has left, say): a plan to refresh the times, not a new trip.
     func plan(keepSelection: Bool = false) {
         task?.cancel()
+        generation += 1
         guard let from = app.origin, let to = app.to else {
             clear()
             return
@@ -132,6 +135,7 @@ final class JourneyStore {
     /// Forgets the journeys (the trip has no end).
     func clear() {
         task?.cancel()
+        generation += 1
         journeys = []
         walkOnly = nil
         bestID = nil
@@ -221,10 +225,13 @@ final class JourneyStore {
         guard !loadingMore, let request, let token = earlier ? earlierToken : laterToken else { return }
         loadingMore = true
         defer { loadingMore = false }
+        let started = generation
         var page = request
         page.page = token
         do {
             let res = try await Self.ask(app.kante, page)
+            // a new plan (or none) has come since: this page belongs to the trip before
+            guard started == generation else { return }
             var fresh: [Journey] = []
             if let res {
                 let seen = Set(journeys.map(\.id))
