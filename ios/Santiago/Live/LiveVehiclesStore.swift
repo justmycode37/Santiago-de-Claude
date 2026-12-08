@@ -52,7 +52,7 @@ final class LiveVehiclesStore {
     static let cap = 250
     static let drawCap = 160
     static let pollSeconds = 15.0
-    static let dimAfter = 45.0, dropAfter = 120.0, stallAfter = 40.0
+    static let dimAfter = 45.0, dropAfter = 120.0
     static let tickSeconds = 0.2
 
     // MARK: Internals
@@ -72,6 +72,8 @@ final class LiveVehiclesStore {
     /// engine time − this device's clock (s), as the last answer says it; the engine's clock never goes back.
     @ObservationIgnored private let clock: EngineClock
     @ObservationIgnored private var lastAnswer: Date?
+    /// The last time the stream itself said something (the polls meanwhile do not count: they would hide a silent stream).
+    @ObservationIgnored private var lastStreamAnswer: Date?
     @ObservationIgnored private var watched: Set<String>?
     @ObservationIgnored private var watchedView: LiveBox?
     @ObservationIgnored private var box: LiveBox?
@@ -158,6 +160,7 @@ final class LiveVehiclesStore {
         box = nil
         mode = ""
         lastAnswer = nil
+        lastStreamAnswer = nil
     }
 
     // MARK: The stream, and polling while it is down
@@ -175,19 +178,19 @@ final class LiveVehiclesStore {
                         guard id == generation else { return }
                         fails = 0
                         stopPolling()
+                        lastStreamAnswer = Date()
                         apply(answer)
                     }
                 } catch {
                     // (refused or failed: polled meanwhile, and asked again)
                 }
             }
-            // a stream that is open but brings nothing for `stallAfter` counts as broken
+            // a stream that is open but brings nothing for `StreamWatch.stallAfter` counts as broken
             let watchdog = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(5))
                     guard let self, !Task.isCancelled else { return }
-                    let last = max(lastAnswer ?? started, started)
-                    if Date().timeIntervalSince(last) > Self.stallAfter { consumer.cancel(); return }
+                    if StreamWatch.stalled(lastStream: lastStreamAnswer, started: started, now: Date()) { consumer.cancel(); return }
                 }
             }
             await withTaskCancellationHandler { await consumer.value } onCancel: { consumer.cancel() }

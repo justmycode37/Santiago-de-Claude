@@ -124,3 +124,19 @@ final class LiveEngineClockTests: XCTestCase {
         XCTAssertEqual(c.now(device: 1_000_050), 1_000_049, accuracy: 1e-9)
     }
 }
+
+final class LiveStreamWatchTests: XCTestCase {
+    func testAStreamThatSaysNothingStallsEvenWhilePollsAnswer() {
+        let start = Date(timeIntervalSince1970: 1000)
+        XCTAssertFalse(StreamWatch.stalled(lastStream: nil, started: start, now: start.addingTimeInterval(30)))
+        // (no stream answer: the polls' answers are not passed in, so 41 s on it is stalled)
+        XCTAssertTrue(StreamWatch.stalled(lastStream: nil, started: start, now: start.addingTimeInterval(41)))
+        XCTAssertFalse(StreamWatch.stalled(lastStream: start.addingTimeInterval(30), started: start, now: start.addingTimeInterval(60)))
+        XCTAssertTrue(StreamWatch.stalled(lastStream: start.addingTimeInterval(30), started: start, now: start.addingTimeInterval(71)))
+    }
+
+    func testAnAnswerOfAnEarlierStreamDoesNotCountForANewOne() {
+        let old = Date(timeIntervalSince1970: 1000), reopened = old.addingTimeInterval(100)
+        XCTAssertFalse(StreamWatch.stalled(lastStream: old, started: reopened, now: reopened.addingTimeInterval(10)))
+    }
+}

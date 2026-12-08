@@ -18,3 +18,14 @@ nonisolated final class EngineClock: @unchecked Sendable {
         return last
     }
 }
+
+nonisolated enum StreamWatch {
+    /// A stream that is open but brings nothing for this long counts as broken (seconds).
+    static let stallAfter = 40.0
+
+    /// Whether the stream has gone quiet: nothing from the stream itself since it was opened (`started`) or since its last answer.
+    /// Answers of the polls running meanwhile are not the stream's.
+    static func stalled(lastStream: Date?, started: Date, now: Date) -> Bool {
+        now.timeIntervalSince(max(lastStream ?? started, started)) > stallAfter
+    }
+}
