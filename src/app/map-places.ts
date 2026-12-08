@@ -102,10 +102,10 @@ export async function ensurePlacesNear(ll: LngLat, km: number): Promise<boolean>
  *  all of what is in view, up to 30 km from its middle (a whole canton would be tens of megabytes). */
 export async function loadPlaces(area?: Box): Promise<boolean> {
   const c = map.getCenter().toArray() as LngLat, near = boxAroundKm(c, area ? 30 : 15), b = map.getBounds();
-  if (!area) await loadBox(boxAroundKm(c, PLACES_NEAR_KM));
   const a: Box = area || [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   const view: Box = [Math.max(a[0], near[0]), Math.max(a[1], near[1]), Math.min(a[2], near[2]), Math.min(a[3], near[3])];
-  await Promise.all([loadBox(view), loadBox(boxAroundKm(c, 10))]);
+  // all asked for at once, those within PLACES_NEAR_KM of the middle first (a tile is fetched once, by whichever asks first)
+  await Promise.all([area ? null : loadBox(boxAroundKm(c, PLACES_NEAR_KM)), loadBox(view), loadBox(boxAroundKm(c, 10))]);
   return !!PLACES;
 }
 
