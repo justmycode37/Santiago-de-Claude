@@ -193,7 +193,7 @@ export function start() {
       // search of keys typed in quick succession (the places online are asked again); never with Google.
       const google = !!PlaceSearch && PlaceSearch.source === 'google';
       searchState.debounce = setTimeout(() => search(text), google ? 350 : searchKept(text) ? 60 : 200);
-      typeAhead(text, f); // the list follows the keys meanwhile (search-places.ts)
+      typeAhead(text, f); // the engine meanwhile, as you type (search-places.ts)
     });
     input.addEventListener('focus', () => {
       searchLayer.open();

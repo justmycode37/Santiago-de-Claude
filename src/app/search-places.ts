@@ -89,6 +89,19 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
 export const searchOrigin = (): LngLat => (gpsOn() && map.getBounds().contains(userLngLat!) ? userLngLat! : map.getCenter().toArray());
 // Only the tiles loaded count: search() loads those within 10 km of searchOrigin() (ensurePlacesNear) and in view.
 // many: for "Search this area": up to 40 of each, of those in view (the list only needs the nearest few)
+// Whether a text may ask for a kind of our own places (as searchPlaces() reads it, without looking at the places
+// themselves: a word that is also a name, "coop", counts): quick enough for every key
+let kindWords: Pick<PlaceSearchIndex, 'cat' | 'group'> | null = null;
+export function asksKind(text: string) {
+  // (the kinds' words only: placeSearchIndex() also takes in the names of the places loaded, which takes longer)
+  if (!kindWords && PLACES) kindWords = { cat: PLACES.cats.map(([, , , label]) => wordsOf(label).map(stem)), group: PLACES.cats.map(([g]) => wordsOf(GROUP_BY_KEY[g].label).map(stem)) };
+  const idx = kindWords;
+  const plain = wordsOf(text).filter((w) => !NEAR_WORDS.has(w));
+  if (!idx || !plain.length) return false;
+  const tokens = plain.map(stem).flatMap((w) => (SEARCH_ALIASES[w] ? wordsOf(SEARCH_ALIASES[w]).map(stem) : [w]));
+  const fits = (label: string[]) => tokens.every((t) => label.some((w) => w === t || (t.length >= 3 && w.startsWith(t))));
+  return idx.cat.some((label, i) => fits(label) || fits(idx.group[i]));
+}
 export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   const idx = placeSearchIndex();
   const plain = wordsOf(text).filter((w) => !NEAR_WORDS.has(w));
@@ -438,6 +451,7 @@ function timeOnline<T>(source: keyof typeof onlineMs, req: Promise<T>, id: numbe
 
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
+  aheadDone();
   searchState.last = { field, text };
   const remoteText = remoteOf(text);
   let online: PlaceSearchAnswer | null = null;
@@ -542,9 +556,20 @@ export async function search(text: string) {
   if (late) await late;
 }
 
-// ---- While you type ----
-// Each key narrows the rows listed to those that still fit the longer text, so the list follows the keys at once
-// while search() waits for its pause in typing; when none fits, the list stays as it is.
+// ---- Type-ahead: the engine while you type ----
+// The engine is our own server and answers in well under 100 ms, so it is asked as you type, not only after the
+// pause in typing that search() waits for (swisstopo and the places online keep that pause). Each key first narrows
+// the rows listed to those that still fit the longer text. The engine is asked at once when nothing is listed yet,
+// and after a short pause for the text typed last: a little longer than you take between two keys (AHEAD_MS for a
+// quick typist, at most AHEAD_MAX_MS, shorter than search()'s pause). One request at a time, the latest text when it
+// is back, and at most AHEAD_ASKS of them while you type on (until search() runs after its pause; the first at once,
+// the last after the pause): typing at any pace asks the engine a few times more than search() alone would, not once
+// a key. A text whose answer is kept asks nothing and is listed at once. The engine's rows are listed as soon as they
+// are in, as search() lists them until swisstopo has answered; search() then adds the others below them.
+const AHEAD_MS = 120, AHEAD_MAX_MS = 160, AHEAD_ASKS = 2;
+let aheadText = '', aheadField: TripField = 'to', aheadBusy = false, aheadTimer: ReturnType<typeof setTimeout> | undefined, keyAt = 0;
+let aheadPause = AHEAD_MS;
+let aheadAsks = 0;
 /** The text the rows listed were found for, in which field; `full`: by search() (all the sources). */
 let listFor: { field: TripField; text: string; full: boolean } | null = null;
 
@@ -553,16 +578,63 @@ function fits(r: { title: string; subtitle?: string }, words: string[]) {
   const own = wordsOf(r.title + ' ' + (r.subtitle || ''));
   return words.every((w) => own.some((o) => o.startsWith(w)));
 }
+// The field still shows this text, and has the focus
+const current = (field: TripField, text: string) => searchState.field === field && document.activeElement === inputs[field]
+  && document.hasFocus() && inputs[field].value.trim() === text;
+const listedFull = (field: TripField, text: string) => !!listFor && listFor.field === field && listFor.text === text && listFor.full;
 
-/** A key in a search field (a text of 2 letters or more): the rows listed narrowed to it. */
+/** A key in a search field (a text of 2 letters or more): the rows listed narrowed to it, and the engine asked. */
 export function typeAhead(text: string, field: TripField) {
-  if (!listFor || listFor.field !== field || !list.classList.contains('open') || listFor.text === text
-    || !fold(text).startsWith(fold(listFor.text))) return;
-  const words = wordsOf(text);
-  const rows = searchState.results.filter((r) => fits(r, words));
-  if (!rows.length) return;
-  searchState.results = rows;
-  searchState.predictions = searchState.predictions.filter((p) => fits(p, words));
+  clearTimeout(aheadTimer);
+  aheadText = text;
+  aheadField = field;
+  const gap = performance.now() - keyAt;
+  keyAt += gap;
+  if (gap < 400) aheadPause = Math.min(AHEAD_MAX_MS, Math.max(AHEAD_MS, gap * 1.3)); // (the pace of this word)
+  // the rows listed for a shorter text, those that still fit (none fit: the list stays as it is)
+  let fitting = 0;
+  if (listFor && listFor.field === field && list.classList.contains('open')) {
+    if (listFor.text === text) fitting = searchState.results.length;
+    else if (fold(text).startsWith(fold(listFor.text))) {
+      const words = wordsOf(text);
+      const rows = searchState.results.filter((r) => fits(r, words));
+      fitting = rows.length;
+      if (rows.length) {
+        searchState.results = rows;
+        searchState.predictions = searchState.predictions.filter((p) => fits(p, words));
+        listFor = { field, text, full: false };
+        render();
+      }
+    }
+  }
+  if (!KANTE.available() || aheadBusy) return; // (asked when the answer on its way is back)
+  // (at once: a kept answer, which asks nothing; or nothing listed, while that leaves an ask for the pause)
+  const now = kanteAsks(remoteOf(text)).every(isKept) || (!fitting && aheadAsks < AHEAD_ASKS - 1);
+  aheadTimer = setTimeout(askAhead, now ? 0 : aheadPause);
+}
+/** search() has run: the next keys may ask the engine again. */
+const aheadDone = () => { aheadAsks = 0; };
+async function askAhead() {
+  const text = aheadText, field = aheadField;
+  if (!current(field, text) || listedFull(field, text)) return;
+  const known = kanteAsks(remoteOf(text)).every(isKept);
+  if (!known && aheadAsks >= AHEAD_ASKS) return; // search() asks it after its pause
+  if (!known) aheadAsks++;
+  aheadBusy = true;
+  const rows = await searchKante(remoteOf(text)).catch(() => null);
+  aheadBusy = false;
+  // typed on meanwhile: the newer text, after what is left of its pause
+  if (aheadText !== text || aheadField !== field) {
+    aheadTimer = setTimeout(askAhead, Math.max(0, aheadPause - (performance.now() - keyAt)));
+    return;
+  }
+  if (!rows || !rows.length || !current(field, text) || listedFull(field, text)) return;
+  // a kind of place ("pharmacy"): its places lead the list, from every source, so it waits for search()
+  if ((PlaceSearch && PlaceSearch.matchCategory(splitOpenNow(remoteOf(text))[0])) || asksKind(text)) return;
+  searchState.placeCategory = null;
+  searchState.results = nudgeNearYou(text, rows, false, gpsOn() ? userLngLat : null);
+  searchState.predictions = searchState.predictions.filter((p) => fits(p, wordsOf(text)));
+  searchState.expanded = false;
   listFor = { field, text, full: false };
   render();
 }
