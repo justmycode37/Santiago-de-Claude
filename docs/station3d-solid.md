@@ -17,7 +17,7 @@ python tools/build_station_layouts.py switzerland.osm.pbf --traffic traffic-poin
 node tools/test_station_layouts.mts
 ```
 
-Use fresh cache paths when updating inputs. The generated database in `stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits. The app fetches only the requested pack. To open a generated layout directly, use e.g. `station3d-solid.html?key=rail-8509251` for Samedan.
+Use fresh cache paths when updating inputs. The generated database in `stations3d/layouts/` is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), SBB Open Data and ATLAS. Each pack groups station IDs by their first five digits; the build also writes each station as a file of its own (`stations3d/layouts/<uic>.json`, the same form with only that station), and the app fetches only the stations it shows. To open a generated layout directly, use e.g. `station3d-solid.html?key=rail-8509251` for Samedan.
 
 `station3d-solid.html?key=zurich` shows a station as **one building at true heights**, not as floors pulled apart:
 

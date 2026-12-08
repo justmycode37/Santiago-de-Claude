@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { loadRailLayout } from '../src/station-layout.ts';
 import { StationRoute } from '../src/station-route.ts';
 import { stationJourneyRoute } from '../src/station-journey-route.ts';
+import { stationLayoutFile } from '../scripts/build.mts';
 
 const root = new URL('../', import.meta.url);
 const win = {} as typeof globalThis;
@@ -17,7 +18,13 @@ const reviewed = JSON.parse(await readFile(new URL('tools/station3d_data/platfor
 };
 const expected = rail.filter(id => !win.STATION3D_INDEX[id]);
 assert.deepEqual([...win.STATION_LAYOUT_IDS!].sort(), expected.sort());
-globalThis.fetch = async url => new Response(await readFile(new URL(String(url), root), 'utf8'));
+// a station's own file as the build makes it from its pack (scripts/build.mts)
+globalThis.fetch = async url => {
+  const one = /^stations3d\/layouts\/(\d{7})\.json$/.exec(String(url));
+  if (!one) return new Response(await readFile(new URL(String(url), root), 'utf8'));
+  const pack = JSON.parse(await readFile(new URL('stations3d/layouts/' + one[1].slice(0, 5) + '.json', root), 'utf8'));
+  return new Response(stationLayoutFile(pack, one[1]));
+};
 for (const uic of expected) {
   const key = 'rail-' + uic;
   await loadRailLayout(key);

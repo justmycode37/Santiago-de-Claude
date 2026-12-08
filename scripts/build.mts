@@ -297,8 +297,26 @@ export function copyStatic(release: boolean): void {
     else copy(path.join(ROOT, f), path.join(DIST, f));
   }
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
+  splitStationLayouts();
   fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
+}
+
+/**
+ * The station layouts (stations3d/layouts/<first five digits>.json, packs of up to 60 stations) also one file a
+ * station, stations3d/layouts/<uic>.json, in the same form with only that station: the page loads those it shows
+ * (src/station-layout.ts). The packs stay, for a page of the deploy before.
+ */
+function splitStationLayouts(): void {
+  const dir = path.join(ROOT, 'stations3d/layouts');
+  for (const f of fs.readdirSync(dir).filter((f) => /^\d{5}\.json$/.test(f))) {
+    const pack = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as { stations: Record<string, unknown> };
+    for (const uic of Object.keys(pack.stations)) fs.writeFileSync(path.join(DIST, 'stations3d/layouts', uic + '.json'), stationLayoutFile(pack, uic));
+  }
+}
+/** One station of a layout pack, as a pack of its own. */
+export function stationLayoutFile(pack: { stations: Record<string, unknown> }, uic: string): string {
+  return JSON.stringify({ ...pack, stations: { [uic]: pack.stations[uic] } });
 }
 
 /** The stations with a hand-made model (stations3d/<key>.js), as stations3d/index.js lists them. */
