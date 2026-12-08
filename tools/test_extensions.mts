@@ -38,6 +38,7 @@ interface Host {
 interface Slots {
   add(slot: string, item: unknown): Disposer; list(slot: string): { key?: string }[];
   onChange(slot: string, fn: () => void): Disposer; render(slot: string, call: (item: () => unknown) => unknown): unknown[];
+  emit(slot: string, value: unknown): void;
 }
 const SRC = new URL('../src/extensions/', import.meta.url);
 const { createHost, EXTENSIONS_KEY } = await import(new URL('host.ts', SRC).href) as { createHost: (deps: HostDeps) => Host; EXTENSIONS_KEY: { name: string } };
@@ -287,6 +288,20 @@ console.log('links and extension points');
   remove(); remove(); keep();
   check(heard === 4, 'onChange heard each add and remove once (a second remove is nothing)');
   stop();
+
+  // an event extension point: an add-on that starts later is told the last value at once, then every new one
+  const early: unknown[] = [], late: unknown[] = [];
+  const first = SLOTS.add('journey.planned', (v: unknown) => early.push(v));
+  SLOTS.emit('journey.planned', { req: 1, steps: [] });
+  SLOTS.emit('journey.planned', { req: 2, steps: [] });
+  const second = SLOTS.add('journey.planned', (v: unknown) => late.push(v));
+  check(early.length === 2 && late.length === 1 && (late[0] as { req: number }).req === 2, 'an item added later gets the last journey planned, once');
+  SLOTS.emit('journey.planned', { req: 3, steps: [] });
+  check(early.length === 3 && late.length === 2, 'then each new one, as the items added before');
+  const before: unknown[] = [];
+  const third = SLOTS.add('journey.actions', (() => { before.push(1); return null; }) as unknown);
+  check(before.length === 0, 'a slot that is not an event calls nothing when an item is added');
+  first(); second(); third();
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
