@@ -34,6 +34,8 @@ export interface Settings {
   extraChangeMin: number;
   /** The longest single walk, in minutes. */
   maxWalkMin: number;
+  /** "Less outside": of the journeys, the one with the least time in the cold that is little later (src/outside.ts). */
+  lessOutside: boolean;
   /** The transport types to travel with; null = all of them. */
   modes: TransportMode[] | null;
   /** Events and places: the groups switched off. */
@@ -83,6 +85,7 @@ export const DEFAULTS: Settings = {
   flatterChanges: true,
   extraChangeMin: 0, // a change takes the walk between the two platforms; minutes here are added to it
   maxWalkMin: 20,
+  lessOutside: false,
   modes: null, // null = every transport type
   // Events and places: groups switched off (map-layers.ts GROUPS keys); only FIRST_LAYERS are on at first
   mapHidden: LAYER_KEYS.filter((k) => !FIRST_LAYERS.includes(k)),

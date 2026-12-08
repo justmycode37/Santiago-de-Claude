@@ -100,7 +100,8 @@ const load = (file: string) => import(new URL(file, APP).href);
 type Walk = NonNullable<Step['walks']>[number];
 const J: { setWalk(st: Step, leg: ApiWalk): void; routed(leg: ApiWalk): Walk | null } = (await load('../engine-journey.ts')).KanteJourney;
 const steps: { stepFeatures(steps: Step[]): Feature[] } = await load('journey-steps.ts');
-const tracking: { snapToTrip(p: LngLat, ref: number, now: number): Track | null; trackJourney(): void } = await load('tracking.ts');
+const tracking: { snapToTrip(p: LngLat, ref: number, now: number, reach?: { lo: number; hi: number }): Track | null; trackJourney(): void;
+  tripLayout(): { km0: number[] } } = await load('tracking.ts');
 const routing: { refineWalks(id: number): void } = await load('routing.ts');
 const S: {
   journey: { steps: Step[]; req: number; conn: Conn | null; options: null; query: object };
@@ -384,6 +385,16 @@ console.log('10. the selected train through a portal, and a gap in the base map'
   check(same(parts.map(p => p.under), [false, true, false]), 'the matched tunnel alone is dashed');
   check(same(parts.map(p => p.portal), [false, true, false]), 'a portal at the mapped join, none at the missing track');
   check(parts.every((p, i) => !i || same(parts[i - 1].coords.at(-1), p.coords[0])), 'the route stays joined at every boundary');
+}
+console.log('11. a later step with a guessed start, a fix past it and where you can be ending where that step begins');
+{
+  // a ride (nothing guessed) ending 1 km away, then a walk guessed from its start: the snap kept within reach lands
+  // exactly on the walk's first point, km0[1] into the trip, and is on the guess (km into the walk, not into the trip)
+  const st = walkOf(legG({ approxStart: 1 }));
+  S.journey.steps = [{ type: 'ride', path: [off(G[0], -1000, 0), off(G[0], -1000, 100)], t0: null } as unknown as Step, st];
+  S.tracking.geoVersion++;
+  const hi = tracking.tripLayout().km0[1], s = tracking.snapToTrip(off(G[0], 20, 2), 0, Date.now(), { lo: 0, hi })!;
+  check(s.i === 1 && s.kmIn === 0 && s.walkedKmIn === 0, `on its guessed start: a guess (${JSON.stringify({ i: s.i, kmIn: s.kmIn, walked: s.walkedKmIn })})`);
 }
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

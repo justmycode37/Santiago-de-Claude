@@ -506,6 +506,8 @@
     .chip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .chip:active { opacity: .7; }
     .chip[hidden] { display: none; }
+    .chip svg.big { width: 16px; height: 16px; stroke-width: 2.2; margin-left: -3px; }
+    .chip.toggle[aria-pressed="true"] { background: var(--navy); color: #fff; }
     .chip.quiet { margin-left: auto; background: none; color: var(--bar-secondary); }
     body.journey-mode #tripClose { display: none; }
     /* Under the card: "Search this area" once the map has moved away from the places shown, and the hint while a pin is armed */
@@ -686,6 +688,8 @@
       --warn-bg: color-mix(in srgb, var(--tang) 15%, #fff);
       --ok: var(--accent-ink);
       --ok-bg: color-mix(in srgb, var(--navy) 11%, #fff);
+      --out: #86A9D6;               /* time outside ("Less outside"): a cold navy */
+      --out-ink: var(--accent-ink);
       --shadow-2: 0 -1px 2px rgba(10, 12, 16, .1), 0 -6px 20px rgba(10, 12, 16, .1);
       --safe-b: env(safe-area-inset-bottom, 0px);
       --ease: cubic-bezier(.2, .8, .2, 1);
@@ -708,6 +712,7 @@
       --alarm-bg: color-mix(in srgb, var(--rose) 24%, #16191e);
       --warn-bg: color-mix(in srgb, var(--tang) 20%, #16191e);
       --ok-bg: color-mix(in srgb, var(--navy) 38%, #16191e);
+      --out: #6F8FC0;
       --shadow-2: 0 -1px 2px rgba(0, 0, 0, .5), 0 -6px 20px rgba(0, 0, 0, .4);
     }
     /* a line's own colours (lineVars()): the badge is the same on both themes; its bar and the outline of a badge
@@ -839,6 +844,10 @@
     .kj .tbar-base { position: absolute; left: 4px; right: 4px; top: 8px; height: 4px; background: radial-gradient(circle, var(--dot) 1.6px, transparent 1.8px) 0 0 / 7px 4px repeat-x; }
     .kj .tbar-ride { position: absolute; top: 7px; height: 6px; border-radius: 3px; background: var(--Lbar); }
     .kj .tbar-change { position: absolute; top: 5px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--card); border: 2px solid var(--ink); }
+    .kj .tbar-out { position: absolute; top: 7px; height: 6px; border-radius: 3px; background: var(--out); }
+    .kj .tbar-out.roof { background: color-mix(in srgb, var(--out) 45%, transparent); }
+    .kj .jrow-out { display: flex; align-items: center; gap: 6px; margin-top: -2px; font-size: 14px; font-weight: 600; color: var(--out-ink); }
+    .kj .jrow-out .icon { flex: none; }
     .kj .tbar-end { position: absolute; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
     .kj .tbar-end.a { left: 0; }
     .kj .tbar-end.b { right: 0; }
@@ -2256,6 +2265,7 @@
       </div>
       <div class="trip-chips">
         <button class="chip" id="whenChip" type="button" aria-haspopup="dialog" hidden><span id="whenText">Leave now</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg></button>
+        <button class="chip toggle" id="outsideChip" type="button" aria-pressed="false" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg>Less outside</button>
         <button class="chip quiet" id="tripClose" type="button">Close</button>
       </div>
     </form>

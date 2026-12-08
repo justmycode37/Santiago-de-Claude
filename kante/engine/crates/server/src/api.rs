@@ -324,7 +324,7 @@ pub struct DueParams {
     pub to: Option<String>,
 }
 
-pub fn due_of(app: &App, p: DueParams) -> Result<model::DueResponse, ApiError> {
+pub async fn due_of(app: Arc<App>, p: DueParams) -> Result<model::DueResponse, ApiError> {
     let tt = &app.tt;
     let stops: Vec<StopIdx> = if let Some(q) = &p.quay {
         let stops = app.quays_of(q);
@@ -333,7 +333,7 @@ pub fn due_of(app: &App, p: DueParams) -> Result<model::DueResponse, ApiError> {
         }
         stops
     } else if let Some(id) = &p.station {
-        let st = liveapi::station_of(app, id).ok_or_else(|| bad("unknown station"))?;
+        let st = liveapi::station_of(&app, id).ok_or_else(|| bad("unknown station"))?;
         tt.stations[st as usize].stops.clone()
     } else if let (Some(lat), Some(lon)) = (p.lat, p.lon) {
         if !valid_lat(lat) || !lon.is_finite() || lon.abs() > 180.0 {
@@ -358,11 +358,12 @@ pub fn due_of(app: &App, p: DueParams) -> Result<model::DueResponse, ApiError> {
         after: p.after.unwrap_or(900).clamp(0, 7200),
         limit: p.limit.unwrap_or(30).clamp(1, 200),
         to: match &p.to {
-            Some(id) => Some(liveapi::station_of(app, id).ok_or_else(|| bad("unknown station in to"))?),
+            Some(id) => Some(liveapi::station_of(&app, id).ok_or_else(|| bad("unknown station in to"))?),
             None => None,
         },
     };
-    Ok(liveapi::due(app, &q))
+    let a = app.clone();
+    liveapi::run_heavy(&app.due_slots, move || liveapi::due(&a, &q)).await.ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
 }
 
 pub struct IdentifyParams {
@@ -451,7 +452,8 @@ pub async fn plan_of(app: Arc<App>, req: model::PlanRequest) -> Result<model::Pl
     if let Some(ob) = &req.onboard {
         onboard_of(&app, ob)?;
     }
-    let res = tokio::task::spawn_blocking(move || app.plan(&req)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let a = app.clone();
+    let res = liveapi::run_heavy(&app.plan_slots, move || a.plan(&req)).await.ok_or_else(failed)?;
     res.map_err(bad)
 }
 
@@ -462,7 +464,9 @@ pub struct ReachRequest {
 
 /// The boarding points within reach: [quay id, seconds, how: station | point | door | line].
 pub async fn reach_of(app: Arc<App>, req: ReachRequest) -> Result<Vec<(String, time::Secs, &'static str)>, ApiError> {
-    let res = tokio::task::spawn_blocking(move || -> Result<Vec<(String, time::Secs, &'static str)>, String> {
+    let a = app.clone();
+    let res = liveapi::run_heavy(&app.plan_slots, move || -> Result<Vec<(String, time::Secs, &'static str)>, String> {
+        let app = a;
         let profile = crate::plan::profile_from(&req.options);
         let ep = app.resolve(&req.from)?;
         let max_s = (req.options.max_walk_min.clamp(1.0, 90.0) * 60.0) as time::Secs;
@@ -471,11 +475,17 @@ pub async fn reach_of(app: Arc<App>, req: ReachRequest) -> Result<Vec<(String, t
         Ok(r.stops.iter().map(|&(s, t)| (app.tt.stops[s as usize].gtfs_id.clone(), t, r.via.get(&s).copied().unwrap_or(""))).collect())
     })
     .await
-    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    .ok_or_else(failed)?;
     res.map_err(bad)
 }
 
 pub async fn walk_of(app: Arc<App>, req: model::WalkRequest) -> Result<model::WalkLeg, ApiError> {
-    let res = tokio::task::spawn_blocking(move || app.walk_direct(&req)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let a = app.clone();
+    let res = liveapi::run_heavy(&app.plan_slots, move || a.walk_direct(&req)).await.ok_or_else(failed)?;
     res.map_err(bad)
+}
+
+/// The work of a plan, walk or reach did not finish (it panicked).
+fn failed() -> ApiError {
+    ApiError(StatusCode::INTERNAL_SERVER_ERROR, "the request failed".into())
 }

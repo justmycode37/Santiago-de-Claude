@@ -53,7 +53,9 @@ fake('live-vehicles.ts', { vehShowsTrip: () => false, levelShort: String, platfo
   splitPlatform: () => ({}), vehUpdate: nothing });
 fake('sheet-content.ts', { connStart: (c: { t0: number }) => c.t0, connEnd: (c: { t1: number }) => c.t1, queueSheet: nothing, renderHead: nothing });
 fake('station-walk.ts', { s3Plan: () => null, s3Prefs: () => ({}) });
-fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillTimes: nothing, startJourney: nothing });
+/** The start each startJourney() call found (Replan, test 12). */
+const replans: unknown[] = [];
+fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillTimes: nothing, startJourney: () => replans.push(S.searchState.tripStart) });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the Back stack)
 /** Which way the GPS fixes say you go (heading.ts walkCourse()), as each test sets it; null: they do not say. */
@@ -91,11 +93,11 @@ const JS: { buildSteps(conn: object, destTitle: string): Foot[]; stepFeatures(st
   syncEnds(steps: object[]): void } = await load('journey-steps.ts');
 const LOC: { onPosition(pos: { coords: { longitude: number; latitude: number; accuracy: number }; timestamp: number }): void } = await load('location.ts');
 const TR: { trackJourney(): void } = await load('tracking.ts');
-const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null } = await load('live-line.ts');
+const LL: { liveParts(now: number): { kind: string; parts: unknown[] } | null; replan(): void } = await load('live-line.ts');
 const R: { refineWalks(id: number, onlyMoved?: boolean): void } = await load('routing.ts');
 const G: { lengthKm(cs: LngLat[]): number } = await load('../geo.ts');
-const S: { journey: { steps: Foot[]; conn: object | null; list: boolean; req: number }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number };
-  searchState: { tripStart: null } } = await load('state.ts');
+const S: { journey: { steps: Foot[]; conn: object | null; list: boolean; req: number; dest?: object }; tracking: { track: Track | null; geoVersion: number; autoStep: number; userPickedAt: number };
+  searchState: { tripStart: object | null } } = await load('state.ts');
 follow = () => TR.trackJourney();
 
 let clock = Math.floor(Date.now() / 60000) * 60000;
@@ -489,6 +491,25 @@ console.log('15. waiting at the stop for a bus that is late without the live dat
   const long = await fix(152, 0, DEP + 8 * 60 + 5);
   check(long.live.startsWith('Missed') && long.live.includes('It was due at'), `on the way, timetable only, 8 min after: "${long.live}"`);
   busTrip = null;
+}
+
+console.log('16. Replan with a picked start: from it before you are on the trip, from where you are once GPS follows you');
+{
+  await show();
+  const BERN = { title: 'Bern', lngLat: at(-2000, 0) };
+  S.journey.dest = { title: 'Kunsthaus', lngLat: PIN };
+  S.searchState.tripStart = BERN;
+  replans.length = 0;
+  // a fix far from the trip: GPS on, not following it (tracking.ts keeps no track for a trip from elsewhere)
+  clock = NOW * 1000;
+  LOC.onPosition({ coords: { longitude: at(0, 900)[0], latitude: at(0, 900)[1], accuracy: 10 }, timestamp: clock });
+  await settle();
+  LL.replan();
+  check(S.tracking.track === null && replans[0] === BERN && S.searchState.tripStart === BERN, 'not on the trip yet: replanned from the picked start');
+  // on the walk to the stop: followed, so replanned from your position and the picked start is gone
+  await fix(100, 0, NOW + 100 / 1.3);
+  LL.replan();
+  check(replans[1] === null && S.searchState.tripStart === null, 'followed by GPS: replanned from where you are');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -628,7 +628,7 @@ pub struct MatchResponse {
 
 pub struct DueResponse {
     pub t: i64,
-    /// Nothing is missing: not cut at `limit`, and every live feed answered within the last 5 minutes.
+    /// Nothing is missing: not cut at `limit`, a window of at most two hours, and every live feed answered within the last 5 minutes.
     pub complete: bool,
     /// More trips were due than `limit`.
     pub truncated: bool,

@@ -283,12 +283,13 @@ function snapBoth(p: LngLat, ref: number, now: number, reach?: Reach | null, dw 
       // the fix's foot on the segment is out of reach, but some of the segment is not: its nearest place within reach
       // (a long straight stretch must not let one fix carry you to its far end)
       if (reach) {
-        const k0 = lay.km0[i] + cum[j], k1 = lay.km0[i] + cum[j + 1], kk = lay.km0[i] + k;
-        const lo = Math.max(k0, reach.lo), hi = Math.min(k1, reach.hi);
-        if (lo <= hi && (kk < lo || kk > hi) && k1 > k0) {
-          const kc = Math.min(hi, Math.max(lo, kk)), t = (kc - k0) / (k1 - k0);
+        const s0 = lay.km0[i] + cum[j], s1 = lay.km0[i] + cum[j + 1], kk = lay.km0[i] + k; // (the segment, km into the trip)
+        const lo = Math.max(s0, reach.lo), hi = Math.min(s1, reach.hi);
+        if (lo <= hi && (kk < lo || kk > hi) && s1 > s0) {
+          const kc = Math.min(hi, Math.max(lo, kk)), t = (kc - s0) / (s1 - s0);
           const pt: LngLat = [cs[j][0] + (cs[j + 1][0] - cs[j][0]) * t, cs[j][1] + (cs[j + 1][1] - cs[j][1]) * t];
-          const kin = kc - lay.km0[i], gc = guesses.find(([a, b]) => kin >= a && kin <= b && (kin > a || a === k0));
+          // (cum[j] exactly at the segment's start, where a guess may begin: kc - km0[i] can miss it by a rounding)
+          const kin = kc === s0 ? cum[j] : kc - lay.km0[i], gc = guesses.find(([a, b]) => kin >= a && kin <= b && (kin > a || a === k0));
           consider(distKm(p, pt) * 1000, kin, gc ? (nearEnd ? kin : gc[0]) : undefined, true);
         }
       }

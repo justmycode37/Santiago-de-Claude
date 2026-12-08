@@ -1,6 +1,7 @@
-// Unit tests for src/ppocr.ts's model-free parts: resizing, the two models' inputs, DB boxes and CTC decoding.
+// Unit tests for src/ppocr.ts's model-free parts: resizing, the two models' inputs, DB boxes, CTC decoding and the
+// model cache.
 // tools/check_ppocr.mts runs the real models on rendered displays (it needs onnxruntime-web and the models).
-import { ctcDecode, dbBoxes, detInput, recInput, resizeRegion, PPOCR_LIMITS } from '../src/ppocr.ts';
+import { ctcDecode, dbBoxes, detInput, modelBytes, recInput, resizeRegion, PPOCR_LIMITS } from '../src/ppocr.ts';
 import { PPOCR_LATIN_CHARS } from '../src/ppocr-chars.ts';
 
 let passed = 0, failed = 0;
@@ -52,6 +53,39 @@ steps.forEach((k, t) => { probs[t * C + k] = 0.9; });
 const out = ctcDecode(probs, steps.length, C);
 check(out.text === '10B' && Math.abs(out.score - 0.9) < 1e-6, `repeats collapse, blanks drop: "${out.text}"`);
 check(PPOCR_LATIN_CHARS[0] === '' && PPOCR_LATIN_CHARS[C - 1] === ' ' && C === 838, 'the character list: blank, 836 characters, space');
+
+console.log('Model cache');
+{
+  const enc = (t: string) => new TextEncoder().encode(t).buffer as ArrayBuffer, dec = (b?: ArrayBuffer) => b && new TextDecoder().decode(b);
+  const good = enc('model'), bad = enc('broken');
+  const sha = [...new Uint8Array(await crypto.subtle.digest('SHA-256', good))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const spec = { url: 'https://models/m.onnx', sha256: sha };
+  const kept = new Map<string, ArrayBuffer>();
+  const cache = {
+    async match(u: string) { const b = kept.get(u); return b ? new Response(b) : undefined; },
+    async put(u: string, r: Response) { kept.set(u, await r.arrayBuffer()); },
+    async delete(u: string) { return kept.delete(u); },
+  };
+  let fetches = 0;
+  const serve = (b: ArrayBuffer) => async () => { fetches++; return b.slice(0); };
+  const settle = () => new Promise((r) => setTimeout(r, 0)); // put() is not awaited
+  let threw = false;
+  try { await modelBytes(spec, cache, serve(bad)); } catch (e) { threw = true; }
+  await settle();
+  check(threw && !kept.has(spec.url), 'a download with the wrong SHA-256 is refused and not kept');
+  await modelBytes(spec, cache, serve(good)); await settle();
+  check(dec(kept.get(spec.url)) === 'model', 'a download with the right SHA-256 is kept');
+  fetches = 0;
+  await modelBytes(spec, cache, serve(good));
+  check(fetches === 0 && kept.has(spec.url), 'a good cached copy is used, not downloaded again');
+  kept.set(spec.url, bad); kept.set('other', good);
+  threw = false;
+  try { await modelBytes(spec, cache, async () => { throw new Error('offline'); }); } catch (e) { threw = true; }
+  check(threw && !kept.has(spec.url) && kept.has('other'), 'a cached copy with the wrong SHA-256 is dropped (only it) even when offline');
+  kept.set(spec.url, bad);
+  const b =await modelBytes(spec, cache, serve(good)); await settle();
+  check(fetches === 1 && dec(b) === 'model' && dec(kept.get(spec.url)) === 'model', 'a cached copy with the wrong SHA-256 is dropped and downloaded again');
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
