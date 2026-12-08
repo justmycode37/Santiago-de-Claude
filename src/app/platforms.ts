@@ -45,11 +45,43 @@ interface PlatformTap { properties: { id: string; i: number | null } }
 
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = { type: 'FeatureCollection', features: [] };
 export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-// The ~52,000 dots are only handed to the map the first time it comes near the zoom where they show:
-// indexing them occupies a map worker, which would otherwise hold up the base map tiles.
+// The map gets the dots of the area around the view, not all ~52,000 of them: handing it those took the page's
+// thread a moment and occupied a map worker indexing them, which held up the base map tiles. The area is the view and
+// twice as much again on each side (at most DOT_REACH from its centre), from when the map first comes near the zoom
+// where the dots show; a view that moves out of it gets a new one.
 export let platformsOnMap = false;
+/** The area whose dots the map has: west, south, east, north (degrees × 100 000). */
+let dotArea: number[] | null = null;
+const DOT_REACH = 25000; // 0.25°, ~20 km
+/** The edges by square of DOT_CELL (degrees × 100 000) they are in: their places among all edges (pack.x, pack.y). */
+const DOT_CELL = 2000;
+const dotCells = new Map<number, number[]>();
+let dots: { pack: PlatformPack; stopOf: Uint32Array } | null = null;
+const cellOf = (x: number, y: number) => Math.floor(x / DOT_CELL) * 100000 + Math.floor(y / DOT_CELL);
 function showPlatformsIfNeeded() {
-  if (platformsOnMap || !PLATFORM_FC.features.length || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
+  if (!dots || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
+  const b = map.getBounds(), c = map.getCenter(), cx = Math.round(c.lng * 1e5), cy = Math.round(c.lat * 1e5);
+  // the view, but not further than DOT_REACH from its centre (a tilted map sees to the horizon)
+  const view = [Math.max(b.getWest() * 1e5, cx - DOT_REACH), Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
+    Math.min(b.getEast() * 1e5, cx + DOT_REACH), Math.min(b.getNorth() * 1e5, cy + DOT_REACH)];
+  if (dotArea && view[0] >= dotArea[0] && view[1] >= dotArea[1] && view[2] <= dotArea[2] && view[3] <= dotArea[3]) return;
+  const w = view[2] - view[0], h = view[3] - view[1];
+  const area = dotArea = [Math.max(view[0] - 2 * w, cx - DOT_REACH), Math.max(view[1] - 2 * h, cy - DOT_REACH),
+    Math.min(view[2] + 2 * w, cx + DOT_REACH), Math.min(view[3] + 2 * h, cy + DOT_REACH)];
+  const { pack, stopOf } = dots, inside: number[] = [];
+  for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
+    for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
+      for (const e of dotCells.get(gx * 100000 + gy) || []) {
+        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) inside.push(e);
+      }
+    }
+  }
+  // in the order of the data, which is the order dots in the same place are drawn in
+  PLATFORM_FC.features = inside.sort((p, q) => p - q).map((e) => {
+    const s = stopOf[e];
+    return { type: 'Feature', properties: { id: pack.ids[s], i: e - pack.first[s], ref: pack.refs[e] },
+      geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] } };
+  });
   platformsOnMap = true;
   const src = map.getSource('platforms') as maplibregl.GeoJSONSource | undefined;
   if (src) src.setData(PLATFORM_FC);
@@ -64,17 +96,20 @@ export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 function indexPlatforms(pack: PlatformPack) {
   const keys = new Map<string, string>(); // the edges have few names (~100)
   const keyOf = (ref: string) => { let k = keys.get(ref); if (k == null) keys.set(ref, k = platformKey(ref)); return k; };
-  const features: GeoJSON.Feature<GeoJSON.Point, PlatformDotProps>[] = [];
+  const stopOf = new Uint32Array(pack.x.length);
   pack.ids.forEach((id, s) => {
     const edges: PlatformEdge[] = [];
     for (let e = pack.first[s]; e < pack.first[s + 1]; e++) {
-      const ref = pack.refs[e], ll: LngLat = [pack.x[e] / 1e5, pack.y[e] / 1e5];
-      edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll });
-      features.push({ type: 'Feature', properties: { id, i: e - pack.first[s], ref }, geometry: { type: 'Point', coordinates: ll } });
+      const ref = pack.refs[e];
+      edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
+      stopOf[e] = s;
+      const cell = cellOf(pack.x[e], pack.y[e]);
+      const list = dotCells.get(cell);
+      if (list) list.push(e); else dotCells.set(cell, [e]);
     }
     PLATFORMS.set(id, { name: pack.names[s], mode: PLATFORM_MODES[pack.modes[s]] || 'bus', edges });
   });
-  PLATFORM_FC.features = features;
+  dots = { pack, stopOf };
   showPlatformsIfNeeded();
   platformDetail = { sectors: pack.sectors, tramMarks: pack.tramMarks };
 }
@@ -207,7 +242,7 @@ export const engineFailure = (e: unknown): 'off' | 'down' | null => {
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
 
 export function start() {
-  map.on('zoomend', showPlatformsIfNeeded);
+  map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
   // Forgiving tap: the nearest dot or place icon within ~16 px, so small dots are easy to hit on a phone
   map.on('click', (e) => {

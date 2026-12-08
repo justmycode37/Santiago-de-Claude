@@ -23,6 +23,9 @@ positions as the step from the point before; the whole is zipped by the build (g
 2.5 MB script for the browser to parse. Left out: `src` (where a point is not ATLAS's own), which the page does not use.
 `tools/test_platform_pack.mts` checks that every stop and edge comes back as it is in `platforms.js`.
 
+The map gets the dots of the area around the view only (the view and twice its size on each side), not all 52,000,
+and a new area when the view leaves it.
+
 ## What changed against the previous `platforms.js`
 
 Official ATLAS positions and directions are kept as they are. The build only adds data where ATLAS has none,
