@@ -20,7 +20,7 @@
 //                        <script> (src/inline: theme, first visit, early location and map style; src/pages)
 //   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
-//   platforms.js       → also platforms.bin, the same data packed and zipped (src/platform-pack.ts)
+//   platforms.js       → platforms.bin, the same data packed and zipped (src/platform-pack.ts)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
@@ -71,6 +71,8 @@ const DEMO_PAGE = 'demo/index.html';
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
+/** Data in the repository root that the page loads in another form, made from it by the build (platformsBin()). */
+const PACKED = ['platforms.js'];
 
 const web = (file: string) => file.split(path.sep).join('/');
 
@@ -275,7 +277,7 @@ function copyDir(from: string, to: string): void {
 
 /** The files served as they are: the stylesheets, scripts and manifest in the repository root, STATIC_DIRS and DEMO. */
 export function copyStatic(release: boolean): void {
-  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)))) {
+  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !PACKED.includes(f))) {
     // a release minifies the stylesheets; the data scripts stay as they are (minified, they are only a few percent
     // smaller once zipped)
     if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(fs.readFileSync(path.join(ROOT, f), 'utf8')) + '\n');

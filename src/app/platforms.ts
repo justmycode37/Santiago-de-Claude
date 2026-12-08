@@ -1,7 +1,8 @@
 // ---------- Platforms & stop edges ----------
 // Exact position of every platform (Gleis) and bus/tram stop edge (Kante) in Switzerland, from the
-// official ATLAS data (platforms.js, built by tools/build_platforms.py). Always drawn on the map from
-// zoom 17, and used to put journey boarding/alighting points on the right platform.
+// official ATLAS data (platforms.js, built by tools/build_platforms.py; the page loads it packed, as platforms.bin:
+// src/platform-pack.ts). Always drawn on the map from zoom 17, and used to put journey boarding/alighting points on
+// the right platform.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
@@ -16,6 +17,8 @@ import { KANTE_BOARD } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
+import { load } from '../lazy.ts';
+import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 
 /** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
 type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
@@ -56,45 +59,53 @@ const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 
 
 export { platformKey };
 
-/** The small indexes the live canvas needs after the packed stop table has been released. */
+/** The small indexes the live canvas needs besides the stops. */
 export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
-function indexPlatforms(data: PlatformData | undefined) {
-  if (!data || !data.stops) return;
+function indexPlatforms(pack: PlatformPack) {
+  const keys = new Map<string, string>(); // the edges have few names (~100)
+  const keyOf = (ref: string) => { let k = keys.get(ref); if (k == null) keys.set(ref, k = platformKey(ref)); return k; };
   const features: GeoJSON.Feature<GeoJSON.Point, PlatformDotProps>[] = [];
-  for (const [id, [name, m, raw]] of Object.entries(data.stops)) {
-    const mode = PLATFORM_MODES[m] || 'bus';
-    const edges = raw.map(([x, y, ref = '', bearing = null, level = null]): PlatformEdge =>
-      ({ ref: ref || '', key: platformKey(ref), bearing, level, ll: [x / 1e5, y / 1e5] }));
-    PLATFORMS.set(id, { name, mode, edges });
-    edges.forEach((e, i) => {
-      features.push({ type: 'Feature', properties: { id, i, ref: e.ref }, geometry: { type: 'Point', coordinates: e.ll } });
-    });
-  }
+  pack.ids.forEach((id, s) => {
+    const edges: PlatformEdge[] = [];
+    for (let e = pack.first[s]; e < pack.first[s + 1]; e++) {
+      const ref = pack.refs[e], ll: LngLat = [pack.x[e] / 1e5, pack.y[e] / 1e5];
+      edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll });
+      features.push({ type: 'Feature', properties: { id, i: e - pack.first[s], ref }, geometry: { type: 'Point', coordinates: ll } });
+    }
+    PLATFORMS.set(id, { name: pack.names[s], mode: PLATFORM_MODES[pack.modes[s]] || 'bus', edges });
+  });
   PLATFORM_FC.features = features;
   showPlatformsIfNeeded();
-  platformDetail = { sectors: data.sectors, tramMarks: data.tramMarks };
-  delete window.PLATFORM_DATA;
+  platformDetail = { sectors: pack.sectors, tramMarks: pack.tramMarks };
 }
 
-// Loaded after the first map view (it is ~2 MB), as a script so it also works when index.html is opened
-// as a file. startPlatforms() runs on the first map idle, when a journey needs it, or after 8 s at the latest.
+/** platforms.bin (src/platform-pack.ts), unzipped and read; null when it is missing or of another format. */
+async function loadPlatforms(): Promise<PlatformPack | null> {
+  const res = await fetch('platforms.bin');
+  if (!res.ok || !res.body) return null;
+  const bytes = typeof DecompressionStream === 'function'
+    ? new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+    : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(await res.arrayBuffer()));
+  return unpackPlatforms(bytes);
+}
+
+// Loaded after the first map view (~470 kB). startPlatforms() runs on the first map idle, when a journey needs it,
+// or after 8 s at the latest.
 export let startPlatforms!: () => void;
 export const platformsReady = new Promise<void>((resolve) => {
   let started = false;
   startPlatforms = () => {
     if (started) return;
     started = true;
-    const s = document.createElement('script');
-    s.src = 'platforms.js';
-    s.async = true;
-    s.onload = () => {
-      indexPlatforms(window.PLATFORM_DATA);
+    performance.mark('platforms-start'); // the marks: how long the data takes (tools/perf/platforms-bench.mjs)
+    loadPlatforms().then((pack) => {
+      if (!pack) return resolve(); // journeys fall back to station positions
+      indexPlatforms(pack);
+      performance.mark('platforms-ready');
       resolve();
       // Then the places around the map that the search looks through (map-places/), so the first search needn't wait for them
       setTimeout(loadPlaces, 1000);
-    };
-    s.onerror = () => resolve(); // journeys fall back to station positions
-    document.head.appendChild(s);
+    }, () => resolve());
   };
 });
 

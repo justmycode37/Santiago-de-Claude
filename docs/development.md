@@ -39,6 +39,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
 | `*.html` | copied, with each line `<!-- build: src/… -->` replaced by that script |
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
+| `platforms.js` | `platforms.bin`: the same data packed and zipped (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/` | copied as they are |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 

@@ -1,6 +1,6 @@
 """Serve the built app (dist/) for local use or a phone, with gzip and browser caching.
 
-Same as `python3 -m http.server`, but text files (index.html, platforms.js, ...) are sent gzipped,
+Same as `python3 -m http.server`, but text files (index.html, the scripts, ...) are sent gzipped,
 about a quarter of their size, and the browser keeps every file: it checks back on each visit and gets a
 short "not modified" answer when a file is unchanged. That makes the app open much faster on a phone.
 
