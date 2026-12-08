@@ -70,13 +70,15 @@ let loading: Promise<void> | null = null;
 // The page, as much of it as loading a script takes (described here: the tests check this module without the DOM's types)
 interface Script { src: string; async: boolean; onload: (() => void) | null; onerror: (() => void) | null }
 interface Page { document: { createElement(tag: 'script'): Script; head: { appendChild(el: Script): unknown } }; SHELTER_DATA?: ShelterData }
+/** shelter.js as the build publishes it, named by its content (shelter-<hash>.js, scripts/build.mts); not built: shelter.js. */
+declare const __SHELTER__: string | undefined;
 /** Loads shelter.js (once; about 50 kB over the wire). Never rejects: without it every stop counts as open. */
 export function loadShelter(): Promise<void> {
   if (loading) return loading;
   const page = globalThis as unknown as Page;
   loading = new Promise<void>((resolve) => {
     const s = page.document.createElement('script');
-    s.src = 'shelter.js';
+    s.src = typeof __SHELTER__ === 'string' ? __SHELTER__ : 'shelter.js';
     s.async = true;
     s.onload = () => {
       shelter = shelterOf(page.SHELTER_DATA?.s || '');
