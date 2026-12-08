@@ -40,7 +40,8 @@ function stopOf(pack: PlatformPack, s: number): PlatformStop {
 export class PlatformIndex {
   #pack: PlatformPack | null = null;
   #stops: (PlatformStop | undefined)[] = [];
-  load(pack: PlatformPack) { this.#pack = pack; this.#stops = new Array(pack.uic.length); }
+  #all: Map<string, PlatformStop> | null = null; // every stop, once one pass has made them all (Scan makes one every 3 s)
+  load(pack: PlatformPack) { this.#pack = pack; this.#stops = new Array(pack.uic.length); this.#all = null; }
   get size(): number { return this.#pack ? this.#pack.uic.length : 0; }
   /** The stop's place in the data; -1 when there is none. */
   #find(id: string): number {
@@ -56,7 +57,18 @@ export class PlatformIndex {
   #stop(s: number): PlatformStop { return this.#stops[s] ||= stopOf(this.#pack!, s); }
   get(id: string): PlatformStop | undefined { const s = this.#find(id); return s < 0 ? undefined : this.#stop(s); }
   has(id: string): boolean { return this.#find(id) >= 0; }
-  *[Symbol.iterator](): Generator<[string, PlatformStop]> {
-    for (let s = 0; s < this.size; s++) yield [String(this.#pack!.uic[s]), this.#stop(s)];
+  [Symbol.iterator](): IterableIterator<[string, PlatformStop]> {
+    if (this.#all) return this.#all.entries();
+    const n = this.size, pack = this.#pack;
+    let s = 0;
+    // the first pass makes every stop, and then a Map of them that the passes after go through
+    return {
+      next: (): IteratorResult<[string, PlatformStop]> => {
+        if (s < n) return { value: [String(pack!.uic[s]), this.#stop(s++)], done: false };
+        if (n && !this.#all && pack === this.#pack) this.#all = new Map(this.#stops.map((st, i) => [String(pack!.uic[i]), st!]));
+        return { value: undefined, done: true };
+      },
+      [Symbol.iterator]() { return this; },
+    };
   }
 }

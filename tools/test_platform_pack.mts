@@ -68,6 +68,7 @@ console.log('PLATFORMS (src/platform-index.ts), against a Map made from platform
   const bern = index.get('8507000')!;
   check(bern === index.get('8507000') && bern.edges === bern.edges, 'a stop and its edges are made once');
   check([...index].every(([id, st]) => st === index.get(id)), 'iterating gives the same objects');
+  check(isDeepStrictEqual([...index].map(([id]) => id), keys), 'and in the same order after a whole pass');
   const fresh = new PlatformIndex();
   fresh.load(pack);
   const zug = fresh.get('8502204')!;
