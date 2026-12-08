@@ -97,6 +97,7 @@ export const SLOTS = {
     if (!list) items.set(slot, (list = []));
     list.push(item);
     changed(slot);
+    // (an event's last value comes after changed(): what listens to the slot has seen the item before it acts)
     if (isEvent(slot) && last.has(slot)) {
       try { (item as (value: unknown) => void)(last.get(slot)); } catch (e) { console.error(e); }
     }
