@@ -55,8 +55,9 @@ fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
-`chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is `shelter.js` (`shelter-<hash>.js`: the modules
-know its name, `__SHELTER__`, like the workers'); only the pages and the other data keep their names:
+`chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`shelter-<hash>.js`:
+the modules know its name through esbuild's `define`, `NAMED_DATA` in `scripts/build.mts`); only the pages and the
+other data keep their names:
 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the
   files they import the same way. A page cached from before a deploy loads the old files or none, never a mix.
