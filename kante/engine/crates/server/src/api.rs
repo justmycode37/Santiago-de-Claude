@@ -427,7 +427,30 @@ pub fn match_of(app: &App, p: MatchParams) -> Result<model::MatchResponse, ApiEr
 
 // ------------------------------------------------------------------ planning
 
+/// The trip an on-board plan starts on and its service date: a date written `YYYY-MM-DD` or `YYYYMMDD`, within the
+/// range every time a request carries is held to (moment.rs), on which the trip runs.
+pub fn onboard_of(app: &App, ob: &model::OnboardRef) -> Result<(TripIdx, time::Date), ApiError> {
+    let s = ob.service_date.as_bytes();
+    let well_formed = match s.len() {
+        8 => s.iter().all(u8::is_ascii_digit),
+        10 => s.iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() }),
+        _ => false,
+    };
+    let date = time::parse_date(&ob.service_date).filter(|_| well_formed).ok_or_else(|| bad("serviceDate must be YYYY-MM-DD"))?;
+    // (noon UTC of that date: within an hour of the service day's noon)
+    Moment::try_from(i64::from(date) * 86_400 + 43_200).map_err(|e| bad(e.to_string()))?;
+    let trip = app.router.find_trip(&ob.trip_id).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "unknown trip".into()))?;
+    if !app.tt.trip_active(trip, date) {
+        return Err(ApiError(StatusCode::NOT_FOUND, "the trip does not run on that date".into()));
+    }
+    Ok((trip, date))
+}
+
 pub async fn plan_of(app: Arc<App>, req: model::PlanRequest) -> Result<model::PlanResponse, ApiError> {
+    // (checked here too for its status: the plan's own errors are all the client's mistake)
+    if let Some(ob) = &req.onboard {
+        onboard_of(&app, ob)?;
+    }
     let res = tokio::task::spawn_blocking(move || app.plan(&req)).await.map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     res.map_err(bad)
 }

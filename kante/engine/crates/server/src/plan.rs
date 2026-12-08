@@ -815,8 +815,7 @@ impl App {
 
         // ---- on-board plan: one search from inside the vehicle
         if let Some(ob) = &req.onboard {
-            let trip = self.router.find_trip(&ob.trip_id).ok_or("unknown trip")?;
-            let tdate = time::parse_date(&ob.service_date).ok_or("bad serviceDate")?;
+            let (trip, tdate) = crate::api::onboard_of(self, ob).map_err(|e| e.1)?;
             let t = req.time.unwrap_or(now).unix();
             let n = tt.pattern_stops(tt.trips[trip as usize].pattern).len();
             let tl = live.and_then(|l| l.trip(tdate, trip));
