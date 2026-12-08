@@ -6,8 +6,9 @@
 // the site is never held back by it: a page names the files of its own build, and a name is only ever that content.
 //
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
-// once its ten minutes are up), else fetched and kept. A file of an older build is no longer asked for and goes
-// first as the cache fills (touch()).
+// once its ten minutes are up), else fetched and kept; with it the versions of MapLibre (and three.js) from unpkg,
+// whose addresses name their version. A file of an older build is no longer asked for and goes first as the cache
+// fills (touch()).
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -35,11 +36,15 @@ const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE];
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
 
+/** A package of unpkg at an exact version (maplibre-gl@6.19.0/…): that address is only ever that file. */
+const VERSIONED = /^\/(@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+(-[\w.]+)?\//;
+
 /** Which cache a request belongs in, or null to leave it alone. */
 function storeFor(url: URL): Store | null {
   if (url.origin === self.location.origin) {
     return url.href.startsWith(self.registration.scope) && !url.search && HASHED.test(url.pathname) ? CODE : null;
   }
+  if (url.hostname === 'unpkg.com') return VERSIONED.test(url.pathname) && /\.(m?js|css)$/.test(url.pathname) ? CODE : null;
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(url.hostname)) {
     if (/^\/tiles\/[^/]+\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname)) return VECTOR;
     if (/^\/(styles|fonts|tiles)\//.test(url.pathname)) return STATIC;
@@ -104,11 +109,12 @@ async function refresh(req: Request, store: Store, key: string): Promise<void> {
 
 /**
  * A whole, readable answer: not an error, not part of a file, not an opaque one (no size, counted large). The app's
- * code only as JavaScript and from its own address: a server that answers an unknown address with a page, or sends it
+ * code only as JavaScript (a stylesheet as CSS) and from its own address: a server that answers an unknown address with a page, or sends it
  * on elsewhere, must not leave that in place of a script for good.
  */
 const storable = (res: Response, store: Store) => res.status === 200 && (res.type === 'cors' || res.type === 'basic')
-  && (store !== CODE || (!res.redirected && /^(text|application)\/(x-)?javascript\b/i.test(res.headers.get('content-type') || '')));
+  && (store !== CODE || (!res.redirected && (/\.css$/.test(new URL(res.url).pathname) ? /^text\/css\b/i
+    : /^(text|application)\/(x-)?javascript\b/i).test(res.headers.get('content-type') || '')));
 
 /** When this worker stored the answer. Not the server's Date header: a cross-origin answer does not show it. */
 const STORED_AT = 'x-stored-at';
