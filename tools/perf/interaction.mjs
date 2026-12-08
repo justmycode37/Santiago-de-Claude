@@ -68,7 +68,7 @@ async function replay(route) {
   } catch (e) {
     // (no answer within 8 s: the page has given up long before; replayed as a failure after as long)
     fs.writeFileSync(CACHE + k + '.bin', '');
-    fs.writeFileSync(CACHE + k + '.json', JSON.stringify({ url: u, method: req.method(), failed: true, ms: Date.now() - t0 }));
+    fs.writeFileSync(CACHE + k + ".json", JSON.stringify({ url: u, method: req.method(), failed: true, ms: Date.now() - t0, ...(req.method() === "POST" ? { body64: body.toString("base64") } : {}) }));
     return route.abort().catch(() => {});
   }
 }
@@ -102,6 +102,8 @@ const r0 = (x) => (x == null ? null : Math.round(x));
 const longIn = (P, t0, t1) => P.long.filter(([s]) => s >= t0 && s <= t1);
 const blocking = (ls) => Math.round(ls.reduce((s, [, d]) => s + Math.max(0, d - 50), 0));
 
+// --key <ms>: the time between two keys (90: a quick typist; 200: one at an ordinary pace)
+const KEY_MS = args.includes('--key') ? Number(args[args.indexOf('--key') + 1]) : 90;
 const QUERIES = process.env.QUERIES ? process.env.QUERIES.split(',') : ['Bern', 'Zürich HB', 'Kramgasse 49', 'restaurant', 'Migros', 'Wankdorf', 'apotheke', 'Bümpliz Nord'];
 const JOURNEYS = [['Bern', 'Zürich HB'], ['Bern Bahnhof', 'Bern Wankdorf'], ['Bern Zytglogge', 'Bern Brunnadern'], ['Bern', 'Lausanne']];
 
@@ -112,6 +114,12 @@ async function newPage(browser) {
   await ctx.addInitScript(probe);
   const page = await ctx.newPage();
   const errors = [];
+  // the search requests, by service: when each was sent and when its answer was in (wall clock, ms)
+  page.__reqs = [];
+  const service = (u) => (/Engine\/Search$/.test(u) ? 'engine' : /SearchServer/.test(u) ? 'swisstopo' : /photon/.test(u) ? 'photon' : /places\.googleapis/.test(u) ? 'google' : null);
+  page.on('request', (r) => { const sv = service(r.url()); if (sv) page.__reqs.push({ r, sv, t0: Date.now(), body: r.postDataBuffer() }); });
+  const done = (r) => { const x = page.__reqs.find((q) => q.r === r); if (x) x.t1 = Date.now(); };
+  page.on('requestfinished', done); page.on('requestfailed', done);
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
   if (process.env.DEBUG) { page.on('requestfailed', (r) => console.log('  failed:', r.method(), r.url().slice(0, 120), r.failure()?.errorText)); await page.addInitScript(() => { window.__debug = true; }); page.on('console', (m) => console.log('  page:', m.text().slice(0, 400))); }
   const cdp = await ctx.newCDPSession(page);
@@ -124,14 +132,15 @@ async function newPage(browser) {
   return { ctx, page, errors };
 }
 
-// Type `text` into a field (one key every 90 ms, as a quick typist), and wait for the list to settle.
+// Type `text` into a field (one key every KEY_MS), and wait for the list to settle.
 async function typeSearch(page, field, text) {
   const sel = field === 'from' ? '#qFrom' : '#q';
   await page.click(sel);
   await page.fill(sel, '');
   await page.waitForTimeout(300);
   const tStart = await page.evaluate(() => performance.now());
-  for (const ch of text.slice(0, -1)) { await page.keyboard.type(ch); await page.waitForTimeout(90); }
+  const wall0 = Date.now(), nReq = page.__reqs.length;
+  for (const ch of text.slice(0, -1)) { await page.keyboard.type(ch); await page.waitForTimeout(KEY_MS); }
   await page.keyboard.type(text.slice(-1));
   // (the key's own time: a list that answers at once may be drawn before playwright is back)
   const tKey = await page.evaluate(() => { const P = window.__perf; return P.lastKey = P.keyAt; });
@@ -141,7 +150,7 @@ async function typeSearch(page, field, text) {
     const now = performance.now();
     return (m && m[0] >= P.lastKey && now - m[0] > 1500 && !m[3]) || now - P.lastKey > 8000;
   }, null, { polling: 50, timeout: 20000 });
-  return page.evaluate(([tStart, tKey]) => {
+  const res = await page.evaluate(([tStart, tKey]) => {
     const P = window.__perf;
     const after = P.mut.filter(([t]) => t >= tKey);
     // the first list with rows (not "Searching…") after the last key, and the last change
@@ -150,8 +159,16 @@ async function typeSearch(page, field, text) {
     const ev = P.events.filter(([t]) => t >= tStart && t <= tKey + 3000);
     if (window.__debug) console.log(JSON.stringify([document.getElementById('q').value, document.activeElement.id, document.hasFocus()]), Math.round(tKey - tStart), JSON.stringify(P.mut.filter(([t]) => t >= tStart).map((m) => [Math.round(m[0] - tKey), ...m.slice(1)])), document.getElementById('results').textContent.slice(0, 200), JSON.stringify(performance.getEntriesByType('resource').filter((e) => e.startTime > tStart && !/vectortiles|\.pbf/.test(e.name)).map((e) => [e.name.slice(0, 70), Math.round(e.startTime - tKey), Math.round(e.duration)])));
     return { first: first ? first[0] - tKey : null, final: lastM ? lastM[0] - tKey : null, rows: lastM ? lastM[1] : 0,
-      long: P.long.filter(([t]) => t >= tStart).map(([, d]) => d), maxEvent: ev.reduce((m, [, d]) => Math.max(m, d), 0) };
+      long: P.long.filter(([t]) => t >= tStart).map(([, d]) => d), maxEvent: ev.reduce((m, [, d]) => Math.max(m, d), 0),
+      keyWall: performance.timeOrigin + tKey };
   }, [tStart, tKey]);
+  // requests per service while typing this text; when the engine's answer for the whole text was in (its `q` field:
+  // tag 1, the length, the text)
+  const reqs = page.__reqs.slice(nReq).filter((x) => x.t0 >= wall0);
+  const count = (sv) => reqs.filter((x) => x.sv === sv).length;
+  const utf = Buffer.from(text), q = Buffer.concat([Buffer.from([0x0a, utf.length]), utf]);
+  const own = reqs.find((x) => x.sv === 'engine' && x.body && x.body.indexOf(q) >= 0 && x.t1);
+  return { ...res, engine: own ? Math.max(0, own.t1 - res.keyWall) : null, nEngine: count('engine'), nSwisstopo: count('swisstopo'), nPhoton: count('photon') };
 }
 
 async function pickFirst(page) {
@@ -281,14 +298,17 @@ await browser.close();
 
 // ---- medians over the runs
 if (only.includes('search')) {
-  console.log('SEARCH (ms after the last key; median of runs)   first   final  rows  maxEvent  long');
+  console.log(`SEARCH (ms after the last key, a key every ${KEY_MS} ms; median)  first  engine   final  rows  maxEvent  long   requests: engine swisstopo photon`);
   for (const q of all[0].search?.map((s) => s.q) || []) {
     const xs = all.map((r) => r.search?.find((s) => s.q === q)).filter(Boolean);
-    console.log('  ' + q.padEnd(24), String(r0(med(xs.map((x) => x.first)))).padStart(28), String(r0(med(xs.map((x) => x.final)))).padStart(7),
-      String(med(xs.map((x) => x.rows))).padStart(5), String(r0(med(xs.map((x) => x.maxEvent)))).padStart(9), String(med(xs.map((x) => x.long.length))).padStart(5));
+    console.log('  ' + q.padEnd(24), String(r0(med(xs.map((x) => x.first)))).padStart(29), String(r0(med(xs.map((x) => x.engine)))).padStart(7), String(r0(med(xs.map((x) => x.final)))).padStart(7),
+      String(med(xs.map((x) => x.rows))).padStart(5), String(r0(med(xs.map((x) => x.maxEvent)))).padStart(9), String(med(xs.map((x) => x.long.length))).padStart(5),
+      String(med(xs.map((x) => x.nEngine))).padStart(17), String(med(xs.map((x) => x.nSwisstopo))).padStart(9), String(med(xs.map((x) => x.nPhoton))).padStart(6));
   }
   const firsts = all.flatMap((r) => (r.search || []).map((s) => s.first));
-  console.log('  ALL median first', r0(med(firsts)), ' median final', r0(med(all.flatMap((r) => (r.search || []).map((s) => s.final)))));
+  const sum = (k) => all.reduce((n, r) => n + (r.search || []).reduce((m, s) => m + s[k], 0), 0) / all.length;
+  console.log('  ALL median first', r0(med(firsts)), ' engine', r0(med(all.flatMap((r) => (r.search || []).map((s) => s.engine)))),
+    ' final', r0(med(all.flatMap((r) => (r.search || []).map((s) => s.final)))), ' requests per run: engine', sum('nEngine'), 'swisstopo', sum('nSwisstopo'), 'photon', sum('nPhoton'));
 }
 if (only.includes('journey')) {
   console.log('JOURNEY (ms after the tap)                       shown  refined  draws  long  maxLong   ask  answer');
