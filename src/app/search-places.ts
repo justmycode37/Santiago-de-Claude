@@ -421,15 +421,17 @@ function combineOthers(text: string, swiss: SearchResult[] | null, online: Place
   return placesFirst ? [...places, ...s] : [...s, ...places];
 }
 
-// How long places online (Photon, Google's predictions) took to answer for the last search, ms (a failure: as long
-// as it took to fail). The list waits up to ONLINE_WAIT for them before it opens, so that they are in it from the
-// start; when the last answer took longer than that, it does not wait (they would most likely not come in time):
-// they join the list when they come, as they do after the wait. One quick answer, and it waits again.
+// How long each source of places online took to answer for the last search, ms: OpenStreetMap (Photon) and
+// Google's predictions, each on its own (a failure: as long as it took to fail; an answer to a search a newer one has
+// replaced does not count). The list waits up to ONLINE_WAIT for them before it opens, so that they are in it from
+// the start, but only for a source whose last answer came within that: a slower one would most likely not come in
+// time either, and its places join the list when they come, as they do after the wait. One quick answer, and it is
+// waited for again.
 const ONLINE_WAIT = 250;
-let onlineMs = 0;
-function timeOnline<T>(req: Promise<T>): Promise<T> {
+const onlineMs = { osm: 0, google: 0 };
+function timeOnline<T>(source: keyof typeof onlineMs, req: Promise<T>, id: number): Promise<T> {
   const t0 = performance.now();
-  const note = () => { onlineMs = performance.now() - t0; };
+  const note = () => { if (id === searchState.reqId) onlineMs[source] = performance.now() - t0; };
   req.then(note, note);
   return req;
 }
@@ -441,11 +443,11 @@ export async function search(text: string) {
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;
   // while typing, places online come from OpenStreetMap (free); with a Google key, Google's predictions join them
-  const onlineReq = timeOnline(searchPlacesOnline(remoteText, undefined, false)).catch(() => null).then((v) => { online = v; onlineDone = true; });
+  const onlineReq = timeOnline('osm', searchPlacesOnline(remoteText, undefined, false), id).catch(() => null).then((v) => { online = v; onlineDone = true; });
   const google = !!PlaceSearch && PlaceSearch.source === 'google';
   let predictions: PlacePrediction[] = [];
   let predictionsDone = !google;
-  const predictionsReq = google ? timeOnline(PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() }))
+  const predictionsReq = google ? timeOnline('google', PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() }), id)
     .catch(() => []).then((v) => { predictions = v; predictionsDone = true; }) : Promise.resolve();
   // the places around where it measures from (usually loaded already): they join the list when they are there, so a
   // slow tile never holds up the stops and addresses. All asked for at once, the nearest first (they join the list
@@ -488,7 +490,17 @@ export async function search(text: string) {
   // Addresses and our own places at once; places from the web join the list when they arrive, so a slow
   // answer from one source never holds up the others
   const web = Promise.all([onlineReq, predictionsReq]);
-  if ((!onlineDone || !predictionsDone) && onlineMs <= ONLINE_WAIT) await Promise.race([web, new Promise((ok) => setTimeout(ok, ONLINE_WAIT))]);
+  const waitFor = [!onlineDone && onlineMs.osm <= ONLINE_WAIT ? onlineReq : null, !predictionsDone && onlineMs.google <= ONLINE_WAIT ? predictionsReq : null]
+    .filter((p) => p != null);
+  if (waitFor.length) {
+    const inTime = await Promise.race([Promise.all(waitFor).then(() => true), new Promise<false>((ok) => setTimeout(() => ok(false), ONLINE_WAIT))]);
+    if (id !== searchState.reqId) return;
+    // (still on its way: slower than the wait, whenever it comes)
+    if (!inTime) {
+      if (!onlineDone) onlineMs.osm = Math.max(onlineMs.osm, ONLINE_WAIT + 1);
+      if (!predictionsDone) onlineMs.google = Math.max(onlineMs.google, ONLINE_WAIT + 1);
+    }
+  }
   if (id !== searchState.reqId) return;
   searchState.expanded = false;
   show(allIn());
