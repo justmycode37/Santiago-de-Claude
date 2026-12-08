@@ -54,6 +54,16 @@ nav.restoreDropped();
 check(!layers.trip.open && !layers.follow.open && toasts.length === 0, 'restoreDropped() closes the trip and follow layers, no toast');
 layers.trip.open = true;
 check(nav.restoring() === undefined, 'restoreDropped() clears what was wanted');
+layers.follow.open = true;
+nav.restoreDropped();
+check(layers.trip.open && layers.follow.open, 'restoreDropped() with nothing wanted leaves the entries (really following)');
+layers.trip.open = false; layers.follow.open = false;
+
+// a reload while following: the follow layer alone reopens
+layers.follow.reopen!({ d });
+layers.follow.open = true;
+check(nav.restoring() === d, 'restoring() gives the followed journey with only the follow layer open');
+nav.restoreDropped();
 
 // restored(false): the journey is not offered any more
 layers.trip.reopen!({ d });
