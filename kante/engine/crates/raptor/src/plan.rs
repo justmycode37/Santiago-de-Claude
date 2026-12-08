@@ -403,7 +403,7 @@ impl<'a> Engine<'a> {
         let live: Option<&'a dyn LiveView> = self.live;
         Cur {
             base: pat.times_off as usize + (trip - pat.trips_off) as usize * 2 * pat.n_stops as usize,
-            shift: day as Secs * DAY,
+            shift: self.days.shift(day as i32),
             live: live.and_then(|l| l.trip(self.q.date + day as Date, trip)),
             trip,
             rec: NONE,
@@ -455,7 +455,7 @@ impl<'a> Engine<'a> {
                 // round the clock, so the first hit is normally the answer.
                 let wraps = h.wraps();
                 for d in 0..3usize {
-                    let shift = (d as Secs - 1) * DAY;
+                    let shift = self.days.shift(d as i32 - 1);
                     if pmax + shift < t {
                         continue;
                     }
@@ -478,7 +478,7 @@ impl<'a> Engine<'a> {
             }
             Some(lv) => {
                 for d in 0..3usize {
-                    let shift = (d as Secs - 1) * DAY;
+                    let shift = self.days.shift(d as i32 - 1);
                     let Some(back) = backs[d] else {
                         // No live trip on this date: the first scheduled one at or after `t`.
                         if pmax + shift < t || pmin + shift >= best_dep {
@@ -530,7 +530,7 @@ impl<'a> Engine<'a> {
             let pat = &self.tt.patterns[p as usize];
             Cur {
                 base: pat.times_off as usize + (trip - pat.trips_off) as usize * 2 * pat.n_stops as usize,
-                shift: (d as Secs - 1) * DAY,
+                shift: self.days.shift(d as i32 - 1),
                 live,
                 trip,
                 rec: NONE,
@@ -555,7 +555,7 @@ impl<'a> Engine<'a> {
         }
         (0..d).rev().find_map(|dd| {
             let (col, _) = self.days.column(h, dd, i);
-            col.last().map(|&x| x + (dd as Secs - 1) * DAY)
+            col.last().map(|&x| x + self.days.shift(dd as i32 - 1))
         })
     }
 
@@ -563,7 +563,7 @@ impl<'a> Engine<'a> {
     fn trips_in(&self, h: &PatDays, p: PatternIdx, i: usize, lo: Secs, hi: Secs, mut f: impl FnMut(TripIdx, i8, Secs)) {
         let (pmin, pmax) = (h.min, h.max);
         for d in 0..3usize {
-            let shift = (d as Secs - 1) * DAY;
+            let shift = self.days.shift(d as i32 - 1);
             let (back, ahead, live) = match self.pat_back(d, p) {
                 Some(b) => (b, EARLY_SLACK, self.live),
                 None => (0, 0, None),
@@ -745,7 +745,7 @@ impl<'a> Engine<'a> {
                 if day.abs() > 3 || !tt.trip_active(b, date_a + dd) {
                     continue;
                 }
-                let gap = dep0 + day * DAY - sched_arr;
+                let gap = dep0 + self.days.shift(day) - sched_arr;
                 if (0..=MAX_CONT_GAP).contains(&gap) {
                     found = Some(day as i8);
                     break;
@@ -760,7 +760,7 @@ impl<'a> Engine<'a> {
             // Live data that has the trip leave before the vehicle arrives (it went with another vehicle, or the
             // feeds contradict each other): no staying seated into it. (The live snapshot carries a late vehicle's
             // lateness into the trip it goes on as, so this is what is left over.)
-            let b_dep0 = tt.times[base + 1] + day as Secs * DAY + live_b.map_or(0, |l| l.dep_delay_at(0));
+            let b_dep0 = tt.times[base + 1] + self.days.shift(day as i32) + live_b.map_or(0, |l| l.dep_delay_at(0));
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
@@ -772,7 +772,7 @@ impl<'a> Engine<'a> {
             }
             self.s.cont_done.insert((b, day), k as u8);
             let prev = self.rec(cur);
-            let mut child = Cur { base, shift: day as Secs * DAY, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
+            let mut child = Cur { base, shift: self.days.shift(day as i32), live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
             self.ride(k, &mut child, 0);
         }
     }
@@ -879,7 +879,7 @@ impl<'a> Engine<'a> {
                 let list = tt.stop_patterns(s);
                 'days: for d in 0..3usize {
                     let day = &days.days[d];
-                    let shift = (d as Secs - 1) * DAY;
+                    let shift = days.shift(d as i32 - 1);
                     if !day.sd_ok {
                         listed = false;
                         break;

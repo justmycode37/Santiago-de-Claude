@@ -1,7 +1,7 @@
 use crate::testutil::*;
 use crate::*;
 use kante_core::geo::{BBox, LatLon};
-use kante_core::time::{Date, Secs, DAY};
+use kante_core::time::{self, Date, Secs, DAY};
 use kante_core::*;
 use std::sync::Arc;
 
@@ -57,7 +57,7 @@ fn rides(j: &Journey) -> Vec<(TripIdx, u16, u16)> {
 }
 
 fn live_times(tt: &Timetable, q: &Query, trip: TripIdx, date: Date, pos: usize) -> (Secs, Secs, bool) {
-    let shift = (date - q.date) * DAY;
+    let shift = (time::service_day_start_unix(date) - time::service_day_start_unix(q.date)) as Secs;
     let l = q.live.and_then(|l| l.trip(date, trip));
     (
         tt.arr(trip, pos) + shift + l.map_or(0, |l| l.arr_delay_at(pos)),
@@ -1022,6 +1022,55 @@ fn no_detour_to_catch_a_trip_that_passes_the_origin() {
 }
 
 // ───────────────────────── departures, vehicles, ids, footpaths ─────────────────────────
+
+#[test]
+fn night_trips_on_clock_change_days() {
+    let ymd = |y, m, d| time::date_from_ymd(y, m, d).unwrap();
+    let world = |first: Date| {
+        let mut b = Builder::new();
+        b.starting(first);
+        let a = b.stop_at("A", 0.0, 0.0);
+        let z = b.stop_at("Z", 10_000.0, 0.0);
+        let l = b.line("N", Mode::Bus);
+        let p = b.pattern(l, &[a, z]);
+        // Only on the third date of the calendar, after midnight (local time = timetable time − 24 h).
+        let third = b.service(&[2]);
+        let t = b.trip_on(p, third, &[(hm(24, 30), hm(24, 30)), (hm(24, 50), hm(24, 50))]);
+        (World::new(b), a, z, t)
+    };
+
+    // Spring forward: the 24:30 of 27 March 2027 leaves at 00:30 CET = 01:30 CEST on the 28th,
+    // which is 01:30 in the 28th's own timetable time (the night is 23 h long).
+    let sat = ymd(2027, 3, 27);
+    let (w, a, z, t) = world(sat - 2);
+    let sun = sat + 1;
+    assert_eq!(time::to_unix(sat, hm(24, 30)), time::to_unix(sun, hm(1, 30)));
+    let ev = w.rt.departures(&[a], sun, hm(0, 15), 3, None);
+    assert_eq!(ev.iter().map(|e| (e.trip, e.date, e.dep)).collect::<Vec<_>>(), vec![(w.t(t), sat, hm(1, 30))]);
+    let js = w.plan(&Query::new(sun, hm(1, 0), &[(a, 0)], &[(z, 0)], &w.none));
+    assert_eq!(js.len(), 1);
+    assert!(matches!(js[0].legs[1], Leg::Ride { date, dep, arr, .. } if date == sat && dep == hm(1, 30) && arr == hm(1, 50)));
+    assert_eq!((js[0].dep, js[0].arr), (hm(1, 30), hm(1, 50)));
+    // Gone by 01:35.
+    assert!(w.rt.departures(&[a], sun, hm(1, 35), 3, None).is_empty());
+    let all = BBox { min: LatLon::from_xy(-1000.0, -1000.0), max: LatLon::from_xy(11_000.0, 1000.0) };
+    assert_eq!(w.rt.vehicles(&all, sun, hm(1, 40), None), vec![VehicleSeg { trip: w.t(t), date: sat, pos: 0, dwell: false, dep: hm(1, 30), arr: hm(1, 50) }]);
+    // Asked on the 27th itself, it is still 24:30.
+    assert_eq!(w.rt.departures(&[a], sat, hm(24, 0), 3, None).iter().map(|e| e.dep).collect::<Vec<_>>(), vec![hm(24, 30)]);
+
+    // Fall back: the 24:30 of 30 October 2027 is 23:30 of the day before in the 31st's timetable time (25 h night).
+    let sat = ymd(2027, 10, 30);
+    let (w, a, z, t) = world(sat - 2);
+    let sun = sat + 1;
+    assert_eq!(time::to_unix(sat, hm(24, 30)), time::to_unix(sun, hm(23, 30) - DAY));
+    let ev = w.rt.departures(&[a], sun, hm(22, 0) - DAY, 3, None);
+    assert_eq!(ev.iter().map(|e| (e.trip, e.date, e.dep)).collect::<Vec<_>>(), vec![(w.t(t), sat, hm(23, 30) - DAY)]);
+    let js = w.plan(&Query::new(sun, hm(22, 0) - DAY, &[(a, 0)], &[(z, 0)], &w.none));
+    assert_eq!(js.len(), 1);
+    assert_eq!((js[0].dep, js[0].arr), (hm(23, 30) - DAY, hm(23, 50) - DAY));
+    // Already gone at 00:00 on the 31st (the fixed 24 h shift had it leave at 00:30).
+    assert!(w.rt.departures(&[a], sun, hm(0, 0), 3, None).is_empty());
+}
 
 #[test]
 fn departure_board() {

@@ -1,7 +1,7 @@
 //! Per-date trip indices, cached inside the [`crate::Router`].
 
 use crate::vehicles::UnderWay;
-use kante_core::time::{Date, Secs};
+use kante_core::time::{service_day_start_unix, Date, Secs};
 use kante_core::{DayIndex, PatternIdx, StopIdx, Timetable, TripIdx, FLAG_NO_PICKUP};
 use parking_lot::Mutex;
 use rayon::prelude::*;
@@ -119,6 +119,10 @@ pub(crate) struct DaySet {
     #[allow(dead_code)]
     pub date: Date,
     pub days: [Arc<DayData>; 3],
+    /// `off[day + MAX_DAY]`: start of service date `date + day` relative to that
+    /// of `date`, in seconds. Not `day * DAY`: a service day is 23 or 25 h long
+    /// on the nights the clocks change.
+    off: [Secs; 2 * MAX_DAY + 1],
     /// `Timetable::stop_patterns` reduced to what can be boarded around this
     /// date: patterns with a trip on one of the three dates, at positions
     /// that allow pickup and are not the last. CSR by stop.
@@ -151,7 +155,8 @@ impl PatDays {
     /// spans 24 h or more).
     #[inline]
     pub fn wraps(&self) -> bool {
-        self.max - self.min >= kante_core::time::DAY
+        // (a day is an hour shorter on the night the clocks go forward)
+        self.max - self.min >= kante_core::time::DAY - 3600
     }
 }
 
@@ -163,7 +168,24 @@ pub(crate) struct Boardable {
     pub mode: u16,
 }
 
+/// How many service dates before or after the query date a trip instance may
+/// be on (on-board starts and stay-seated continuations).
+pub(crate) const MAX_DAY: usize = 3;
+
+/// See `DaySet::off`.
+fn day_offsets(date: Date) -> [Secs; 2 * MAX_DAY + 1] {
+    let base = service_day_start_unix(date);
+    std::array::from_fn(|i| (service_day_start_unix(date + i as Date - MAX_DAY as Date) - base) as Secs)
+}
+
 impl DaySet {
+    /// Seconds to add to a time of service date `date + day` to count it from
+    /// the start of `date`; `day` within ±`MAX_DAY`.
+    #[inline]
+    pub fn shift(&self, day: i32) -> Secs {
+        self.off[(day + MAX_DAY as i32) as usize]
+    }
+
     #[inline]
     pub fn boardable(&self, s: StopIdx) -> &[Boardable] {
         &self.sp[self.sp_off[s as usize] as usize..self.sp_off[s as usize + 1] as usize]
@@ -263,7 +285,7 @@ impl DayCache {
                 h
             })
             .collect();
-        let set = Arc::new(DaySet { date, days, sp_off, sp, pat });
+        let set = Arc::new(DaySet { date, days, off: day_offsets(date), sp_off, sp, pat });
         let mut g = self.sets.lock();
         if let Some(s) = g.iter().find(|s| s.date == date) {
             return s.clone();
@@ -273,5 +295,27 @@ impl DayCache {
         }
         g.push(set.clone());
         set
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kante_core::time::{date_from_ymd, DAY};
+
+    #[test]
+    fn day_offsets_follow_the_clock_changes() {
+        let d = |y, m, d| date_from_ymd(y, m, d).unwrap();
+        let at = |date, day: i32| day_offsets(date)[(day + MAX_DAY as i32) as usize];
+        // Spring forward in the night to 28 March 2027: that night is 23 h long.
+        assert_eq!(at(d(2027, 3, 27), 1), DAY - 3600);
+        assert_eq!(at(d(2027, 3, 28), -1), -(DAY - 3600));
+        assert_eq!(at(d(2027, 3, 26), 2), 2 * DAY - 3600);
+        // Fall back in the night to 31 October 2027: 25 h.
+        assert_eq!(at(d(2027, 10, 30), 1), DAY + 3600);
+        assert_eq!(at(d(2027, 10, 31), -1), -(DAY + 3600));
+        // An ordinary week.
+        let june = d(2027, 6, 15);
+        assert_eq!((-3..=3).map(|k| at(june, k)).collect::<Vec<_>>(), (-3..=3).map(|k| k * DAY).collect::<Vec<_>>());
     }
 }
