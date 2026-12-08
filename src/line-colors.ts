@@ -3,7 +3,26 @@
 //      by operator and line number (line-color-data.ts, built by tools/build-line-colors.mts;
 //      docs/line-colours.md). A line without one is shown as its kind is in Switzerland: long-distance trains in
 //      the red of the departure boards, everything else in a plain grey that claims no colour. ----
-import { LINE_COLOR_DATA } from './line-color-data.ts';
+//      The table (35 kB) is not in the page's main script, so the first map view does not wait for it: the page
+//      downloads it beside it as it starts (app/journey-steps.ts), long before the first ride or vehicle is shown,
+//      and hands it over (useLineColorTable()). A line asked for before then is shown in its kind's colour, and
+//      whenNewColors() tells the parts that drew one that the table has come. ----
+
+type ColorTable = Record<string, Record<string, string>>;
+let table: ColorTable | null = null;
+let missed = false;
+const arrived: (() => void)[] = [];
+/** The colour table (line-color-data.ts), once it has been downloaded. */
+export function useLineColorTable(t: ColorTable): void {
+  table = t;
+  if (!missed) return;
+  missed = false;
+  for (const fn of arrived) { try { fn(); } catch (e) { console.error(e); } }
+}
+/** Whether the table is there (a colour from lineColorOf() is then the line's for good, and may be kept). */
+export const lineColorsKnown = (): boolean => !!table;
+/** `fn` is called when the table comes, if a line was shown in its kind's colour before it had. */
+export function whenNewColors(fn: () => void): void { arrived.push(fn); }
 
 /** The mode a timetable category stands for (modeOf, src/engine-journey.ts); any other category is a bus. */
 export function categoryMode(category: string | null | undefined): 'train' | 'tram' | 'bus' | 'boat' | 'cable' {
@@ -89,7 +108,8 @@ function lineTo(entry: string, to: string | null | undefined) {
  *  table has counts: "S7" before "7"); `kind` says what it is shown as when the table does not have it. `to`, where
  *  the ride goes (its headsign), tells apart lines the operator runs under one number. */
 export function lineColorOf(operator: string | null | undefined, refs: string[], kind: LineKind, to?: string | null): LineColor {
-  const of = LINE_COLOR_DATA[(operator || '').trim().toLowerCase()];
+  if (!table) missed = true;
+  const of = table && table[(operator || '').trim().toLowerCase()];
   let entry = of && refs.map((r) => of[refOf(r)]).find(Boolean);
   if (entry && entry.includes('@')) entry = lineTo(entry, to);
   entry = entry || (of && of['*']);

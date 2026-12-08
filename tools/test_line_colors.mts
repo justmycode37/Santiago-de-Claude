@@ -3,7 +3,7 @@
 // and its line seen on both themes. Offline; exit code 1 on any failure.
 //
 //   node tools/test_line_colors.mts
-import { colorsOf, contrast, lineColorOf } from '../src/line-colors.ts';
+import { colorsOf, contrast, lineColorOf, lineColorsKnown, useLineColorTable, whenNewColors } from '../src/line-colors.ts';
 import { LINE_COLOR_DATA } from '../src/line-color-data.ts';
 
 let passed = 0, failed = 0;
@@ -19,6 +19,16 @@ const hue = (hex: string) => {
   if (r > 180 && b > 100 && g < 150) return 'pink';
   return 'other';
 };
+
+console.log('the table, downloaded beside the page');
+{
+  let told = 0;
+  whenNewColors(() => told++);
+  const before = lineColorOf('Städtische Verkehrsbetriebe Bern', ['T9', '9'], 'plain');
+  check(!lineColorsKnown() && before.bg === colorsOf('#5B6370').bg, 'before the table has come: the kind\'s colour');
+  useLineColorTable(LINE_COLOR_DATA);
+  check(lineColorsKnown() && told === 1, 'once it is there, those that drew a line before are told');
+}
 
 console.log('lines known by a colour');
 const BERN = 'Städtische Verkehrsbetriebe Bern', ZURICH = 'Verkehrsbetriebe Zürich INFO+';

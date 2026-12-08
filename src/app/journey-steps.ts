@@ -9,7 +9,8 @@ import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { categoryMode as modeOf, lineColorOf, type LineColor } from '../line-colors.ts';
+import { categoryMode as modeOf, lineColorOf, lineColorsKnown, useLineColorTable, type LineColor } from '../line-colors.ts';
+import { load } from '../lazy.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -172,17 +173,25 @@ export type JourneyStep = JourneyWalkStep | JourneyChangeStep | JourneyRideStep 
 const LONG_DISTANCE = /^(IC|ICE|ICN|EC|IR|RJ|RJX|TGV|NJ|EN|PE|GEX|BEX|VAE|EXT)$/;
 const FAST_REGIONAL = /^(RE|IRE|RB|TER)$/;
 const lineColors = new Map<string, LineColor>();
+// The colour table, downloaded beside the page's main script as the page starts (src/line-colors.ts); after a
+// failure, again when the next line is asked for
+let colorTable: Promise<void> | null = null;
+function loadLineColors() {
+  colorTable ||= load(import.meta.url, () => import('../line-color-data.ts')).then((m) => useLineColorTable(m.LINE_COLOR_DATA), () => { colorTable = null; });
+}
+loadLineColors();
 /** The colour a line is known by (src/line-colors.ts): its own by operator and number, else the one of its kind. */
 export function lineColor(j: LineLike): LineColor {
   const cat = (j.category || '').toUpperCase(), num = String(j.number || '');
   const key = `${j.operator || ''}|${cat}|${num}|${j.to || ''}`;
   let c = lineColors.get(key);
   if (!c) {
+    if (!lineColorsKnown()) loadLineColors();
     const train = modeOf(cat) === 'train', numbered = /[A-Za-z0-9]/.test(num);
     const long = train && LONG_DISTANCE.test(cat);
     // the timetable's own name of the line is the number ("9"), or the category with it ("S7")
     c = lineColorOf(j.operator, long || !numbered ? [] : [cat + num, num], long || (train && (FAST_REGIONAL.test(cat) || !numbered)) ? 'sbb' : 'plain', j.to);
-    lineColors.set(key, c);
+    if (lineColorsKnown()) lineColors.set(key, c); // (not the kind's colour, shown before the table had come)
   }
   return c;
 }

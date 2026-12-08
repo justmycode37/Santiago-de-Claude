@@ -12,6 +12,7 @@ import { map } from './map.ts';
 import { PLATFORMS, platformDetail, platformPopup, platformsReady, startPlatforms } from './platforms.ts';
 import { spriteImage, vehicleGlyph } from './sprites.ts';
 import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
+import { whenNewColors } from '../line-colors.ts';
 import { h, kBadge, kBtn } from './sheet.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
@@ -871,7 +872,7 @@ function vehicleAt(p: Pt): number | null {
   }
   return best;
 }
-const vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
+let vehProps = new WeakMap<LiveVehicle, LiveVehicleProps>();
 function propsOf(v: LiveVehicle): LiveVehicleProps {
   let p = vehProps.get(v);
   if (!p) {
@@ -939,6 +940,8 @@ export function start() {
   map.on('moveend', linesForView);
   map.on('moveend', () => { if (vehList.length) badgesLater(); });
   onThemeChange(() => { if (vehList.length) badgesLater(); });
+  // vehicles drawn before the line colours had come (line-colors.ts): in their lines' colours from the next frame
+  whenNewColors(() => { vehProps = new WeakMap(); if (vehList.length) { badgesLater(); paintLoop(); } });
   // the canvas: drawn in each frame the map draws, with it (see paintLoop()), sized with it
   map.on('render', paintWithMap);
   map.on('resize', () => { sized = false; }); // (sized and drawn with the map's next frame)
