@@ -37,6 +37,8 @@ final class LiveVehiclesStore {
     var mineKey: String?
     /// How the map is turned (degrees), for the arrows: a vehicle's heading is drawn relative to it.
     var mapHeading = 0.0
+    /// A followed trip is on (the tracking owns the camera): a vehicle is not followed meanwhile.
+    var cameraTaken = false
     /// How many vehicles are known (for the card's "not on the map").
     var knownCount: Int { entries.count }
 
@@ -303,6 +305,7 @@ final class LiveVehiclesStore {
 
     /// Follows a vehicle with the camera ("Follow" on its card) until `stopFollowing()` or the traveller moves the map.
     func follow(_ key: String) {
+        guard !cameraTaken else { return }
         followedKey = key
         lastFollowMove = .distantPast
         // it may be outside the box the map asks for: it is asked for too, as it stands

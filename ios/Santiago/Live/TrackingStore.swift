@@ -52,6 +52,8 @@ final class TrackingStore {
     @ObservationIgnored private var lastTripsFetch = Date.distantPast
     @ObservationIgnored private var lastCameraHeading: Double?
     @ObservationIgnored private var lastCameraMove = Date.distantPast
+    /// The first move of a session (or "Back to where you are") may take the camera from where the traveller left it.
+    @ObservationIgnored private var takeCamera = true
     @ObservationIgnored private var alerted: Set<String> = []
     @ObservationIgnored private var shownKm: [Int: Double] = [:]
 
@@ -87,6 +89,9 @@ final class TrackingStore {
         place = nil
         position = nil
         lastCameraHeading = nil
+        takeCamera = true
+        live.stopFollowing() // (one thing follows at a time)
+        live.cameraTaken = true
         UIApplication.shared.isIdleTimerDisabled = true
         app.location.setTracking(true)
         app.location.onFix = { [weak self] l in self?.noteFix(l) }
@@ -122,12 +127,16 @@ final class TrackingStore {
         app.location.setTracking(false)
         live.watch(trips: nil)
         live.mineKey = nil
+        live.cameraTaken = false
         tracker.reset()
     }
 
     /// Takes the camera back (the traveller moved the map; "Back to where you are").
     func follow() {
         following = true
+        takeCamera = true
+        live.stopFollowing()
+        live.cameraTaken = true
         lastCameraHeading = nil
         lastCameraMove = .distantPast
         moveCamera(animated: true)
@@ -193,7 +202,6 @@ final class TrackingStore {
         // GPS gone quiet: the place follows the clock and the vehicle (see `place`)
         refresh()
         updateWatching()
-        if following, app.camera.positionedByUser { following = false }
         if following, Date().timeIntervalSince(lastCameraMove) > 3 { moveCamera(animated: true) }
     }
 
@@ -384,6 +392,9 @@ final class TrackingStore {
     /// The camera on you: looking ahead, tilted, turned the way you face, as close as the pace says (on foot nearer than on a ride).
     private func moveCamera(animated: Bool) {
         guard following, let plan, let c = position ?? app.location.location?.coordinate else { return }
+        // the traveller moved the map themselves: it is theirs until "Back to where you are" (setting the camera clears the flag)
+        if !takeCamera, app.camera.positionedByUser { following = false; live.cameraTaken = false; return }
+        takeCamera = false
         lastCameraMove = Date()
         let onRide = track.map { plan.steps.indices.contains($0.i) && plan.steps[$0.i].isRide && !$0.off && tracker.boarded($0, plan: plan, now: now) } ?? false
         let compass = app.location.heading.map { FollowCam.Heading(deg: $0, spread: 25) }
