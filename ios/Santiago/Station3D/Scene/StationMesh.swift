@@ -147,6 +147,8 @@ nonisolated struct StationMesh {
     static func triangulate(_ ring: [Station3D.XY]) -> [(Int, Int, Int)] {
         let n = ring.count
         guard n >= 3 else { return [] }
+        // (clipping is cubic at worst: a very long outline is closed as a fan)
+        if n > 300 { return (1..<(n - 1)).map { (0, $0, $0 + 1) } }
         var area = 0.0
         for i in 0..<n { let a = ring[i], b = ring[(i + 1) % n]; area += a.x * b.y - b.x * a.y }
         var idx = Array(0..<n)
