@@ -20,11 +20,6 @@ extension SearchResult {
                         kanteID: kanteID, symbol: icon.symbol, category: category, info: info)
     }
 
-    /// What the history keeps of the result.
-    var historyPlace: HistoryPlace {
-        HistoryPlace(title: title, sub: subtitle, kind: kind.rawValue, origin: origin.rawValue, lat: position.lat, lon: position.lon, kanteID: kanteID)
-    }
-
     /// A place of the app as a row again (a pin on the map, an entry of the history).
     init(place p: AppPlace) {
         let kind = SearchKind(rawValue: p.info?[PlaceInfo.kind] ?? "") ?? (p.kind == .stop ? .station : p.kind == .poi ? .other : .address)
@@ -37,6 +32,13 @@ extension SearchResult {
         photo = p.info?[PlaceInfo.image]
         photoIsLogo = p.info?[PlaceInfo.photoIsLogo] == "1"
         if p.origin == .pin { iconOverride = SearchIcon(symbol: "mappin", tint: .tang) }
+    }
+}
+
+nonisolated extension SearchResult {
+    /// What the history keeps of the result.
+    var historyPlace: HistoryPlace {
+        HistoryPlace(title: title, sub: subtitle, kind: kind.rawValue, origin: origin.rawValue, lat: position.lat, lon: position.lon, kanteID: kanteID)
     }
 }
 
@@ -60,7 +62,7 @@ extension AppPlace {
     var photoURL: URL? { info?[PlaceInfo.image].flatMap(URL.init(string:)) }
 }
 
-extension HistoryPlace {
+nonisolated extension HistoryPlace {
     /// A kept place as a row, to open again.
     var searchResult: SearchResult {
         var r = SearchResult(title: title, subtitle: sub, kind: SearchKind(rawValue: kind) ?? .other,
