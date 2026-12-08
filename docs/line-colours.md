@@ -15,6 +15,11 @@ none, and the HRDF export has them for Lausanne's tl only. So they come from two
 2. **OpenStreetMap**: the `colour` tag of the public transport route relations, which mappers take from the same
    plans. It fills in what the first does not have.
 
+The table (about 35 kB) is a file of its own in the build, not part of the page's main script: the page downloads
+it beside that script as it starts (`app/journey-steps.ts`), so the first map view does not wait for it. A line shown
+before it has come (it rarely is) gets its kind's colour, and the live vehicles are drawn again in their own once it
+is there (`whenNewColors()`).
+
 Where both have a line they mostly agree (nine in ten within a shade); where they do not, OpenStreetMap was
 usually out of date (Lausanne, the Chablais) or a placeholder (`0000FF`, `red`).
 
