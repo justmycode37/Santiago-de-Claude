@@ -48,15 +48,18 @@ struct LineBadge: View {
     }
 }
 
-/// The times of a stop: the expected one, and the timetable's struck through where it is late.
+/// The times of a stop: the expected one, and the timetable's struck through where it is late. `stacked` puts the
+/// timetable's under it, for a narrow column.
 struct StopTimeView: View {
     let expected: UInt32?
     let aimed: UInt32?
     let late: Int
     var bold = true
+    var stacked = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 4))
+        layout {
             Text(SwissTime.clock(optional: expected ?? aimed))
                 .font(.subheadline.monospacedDigit().weight(bold ? .semibold : .regular))
                 .foregroundStyle(late > 0 ? Palette.alert : .primary)

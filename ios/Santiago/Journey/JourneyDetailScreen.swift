@@ -238,7 +238,7 @@ private struct TerminalRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            StopTimeView(expected: expected ?? time, aimed: expected != nil ? time : nil, late: late)
+            StopTimeView(expected: expected ?? time, aimed: expected != nil ? time : nil, late: late, stacked: true)
                 .frame(width: 64, alignment: .leading)
             Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(color).frame(width: 14)
             Text(title).font(.headline)
@@ -286,7 +286,7 @@ private struct RideStep: View {
         VStack(alignment: .leading, spacing: 8) {
             stop(ride.from, departure: true)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Color.clear.frame(width: 64 + 14, height: 1)
+                Color.clear.frame(width: 64 + 14 + 10, height: 1)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         LineBadge(ride.line)
@@ -391,7 +391,7 @@ private struct RideStep: View {
     private func stop(_ c: Kante_V1_StopCall, departure: Bool) -> some View {
         let late = c.lateMinutes(arrival: !departure)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
-            StopTimeView(expected: departure ? c.expectedDep : c.expectedArr, aimed: departure ? c.timetabledDep : c.timetabledArr, late: late)
+            StopTimeView(expected: departure ? c.expectedDep : c.expectedArr, aimed: departure ? c.timetabledDep : c.timetabledArr, late: late, stacked: true)
                 .frame(width: 64, alignment: .leading)
             Image(systemName: "circle.fill").font(.system(size: 10)).foregroundStyle(color.stroke).frame(width: 14)
             VStack(alignment: .leading, spacing: 2) {
@@ -428,7 +428,7 @@ private struct ChangeNote: View {
     var body: some View {
         if let s = JourneyNotes.spare(atPart: index, in: journey) {
             HStack(spacing: 10) {
-                Color.clear.frame(width: 64 + 14, height: 1)
+                Color.clear.frame(width: 64 + 14 + 10, height: 1)
                 Label("Change at \(station) · \(JourneyNotes.spareText(s))", systemImage: "arrow.triangle.swap")
                     .font(.subheadline)
                     .foregroundStyle(s < 0 ? Palette.alert : (s < 120 || (extraChangeMin > 0 && s < extraChangeMin * 60)) ? Palette.warn : .secondary)
@@ -455,7 +455,7 @@ private struct WalkStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Color.clear.frame(width: 64 + 14, height: 1)
+                Color.clear.frame(width: 64 + 14 + 10, height: 1)
                 VStack(alignment: .leading, spacing: 4) {
                     Label(title, systemImage: "figure.walk").font(.subheadline.weight(.semibold))
                     Text(facts).font(.caption).foregroundStyle(.secondary)

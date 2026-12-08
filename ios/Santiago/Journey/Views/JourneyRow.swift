@@ -6,7 +6,6 @@ struct JourneyRow: View {
     let journey: Journey
     var extraChangeMin = 0
     var showOutside = false
-    var selected = false
 
     private var notes: JourneyNotes.RowNotes { JourneyNotes.rowNotes(journey, extraMin: extraChangeMin) }
     private var firstRide: JourneyRide? { journey.rides.first }

@@ -149,8 +149,7 @@ struct JourneysScreen: View {
             store.select(j)
             app.open(.journeyDetail(j.id))
         } label: {
-            JourneyRow(journey: j, extraChangeMin: settings.settings.extraChangeMin, showOutside: settings.settings.lessOutside,
-                       selected: store.selected?.id == j.id)
+            JourneyRow(journey: j, extraChangeMin: settings.settings.extraChangeMin, showOutside: settings.settings.lessOutside)
         }
         .buttonStyle(.plain)
         .listRowBackground(store.selected?.id == j.id ? Palette.accent.opacity(0.12) : Color.clear)
