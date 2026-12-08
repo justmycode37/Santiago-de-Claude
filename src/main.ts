@@ -53,6 +53,7 @@ import { LAYERS } from './layers.ts';
 //    imports an add-on's code: it reaches the page only through the extension points.
 import * as addonsPage from './extensions/addons-page.ts';
 import { startExtensions } from './extensions/runtime.ts';
+import { preloadPlaceSearch } from './places.ts';
 
 declare global {
   interface Window {
@@ -90,6 +91,7 @@ mapControls.start();
 savedPlaces.start();
 addonsPage.start();
 startExtensions(mapView.firstView);
+preloadLater();
 
 // A demonstration walk inside Zürich HB (?walk=zurich-hb), unless the address opens a shared journey
 if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
@@ -110,6 +112,15 @@ function keepResultsAboveKeyboard() {
     vv.addEventListener('scroll', place);
     place();
   }
+}
+// What the first map view does not need is downloaded once it has drawn and the page is idle, or as soon as a field
+// is focused: the place search (places.ts), so a search typed later answers as quickly as before
+function preloadLater() {
+  addEventListener('focusin', preloadPlaceSearch, { once: true, capture: true });
+  mapView.firstView.then(() => {
+    if ('requestIdleCallback' in window) requestIdleCallback(preloadPlaceSearch, { timeout: 2000 }); // (not in Safari)
+    else setTimeout(preloadPlaceSearch, 500);
+  });
 }
 // Keeps the base map on this device: registers the service worker (src/sw/sw.ts → dist/sw.js) that stores
 // swisstopo's tiles, satellite photos, fonts and styles, so places already looked at draw at once when you come
