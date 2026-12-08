@@ -290,6 +290,8 @@ console.log('links and extension points');
   stop();
 
   // an event extension point: an add-on that starts later is told the last value at once, then every new one
+  // (slots.ts keeps it for the page's life: forgotten first, so what ran before in this file does not count)
+  SLOTS.forget('journey.planned');
   const early: unknown[] = [], late: unknown[] = [];
   const first = SLOTS.add('journey.planned', (v: unknown) => early.push(v));
   SLOTS.emit('journey.planned', { req: 1, steps: [] });
@@ -341,7 +343,8 @@ console.log('when the add-ons start (start-time.ts)');
   }
   {
     const p = page();
-    check(p.begun() === 0 && p.listeners.has('pointerdown') && p.listeners.has('keydown'), 'a plain visit waits, listening for the first input');
+    check(p.begun() === 0 && ['pointerdown', 'keydown', 'wheel', 'click', 'focusin'].every((t) => p.listeners.has(t)),
+      'a plain visit waits, listening for the first touch, key, scroll, click or focus');
     await tick();
     check(p.begun() === 0 && !p.idles.length, 'not before the first map view');
     p.drawn(); await tick();
