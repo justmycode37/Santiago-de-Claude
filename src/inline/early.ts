@@ -9,6 +9,7 @@ const MAPLIBRE_WAIT = 4000;
 
 (function () {
   // Location: fixes that come in early wait here until the main script attaches to them
+  let latest: GeolocationPosition | null = null; // (the newest fix, for the map's first tiles below)
   const geo = window.EARLY_GEO = {
     fixes: [], errors: [], on: null,
     attach(onFix, onError) {
@@ -20,7 +21,7 @@ const MAPLIBRE_WAIT = 4000;
   geo.start = () => {
     if (geo.started || !window.isSecureContext || !navigator.geolocation) return;
     geo.started = true;
-    const fix = (p: GeolocationPosition) => (geo.on ? geo.on.onFix(p) : geo.fixes.push(p));
+    const fix = (p: GeolocationPosition) => { latest = p; if (geo.on) geo.on.onFix(p); else geo.fixes.push(p); };
     const fail = (e: GeolocationPositionError) => (geo.on ? geo.on.onError(e) : geo.errors.push(e));
     try {
       // A position the phone already has (up to 10 min old) comes back at once; the precise one follows
@@ -46,10 +47,20 @@ const MAPLIBRE_WAIT = 4000;
     satellite = localStorage.getItem('mapView') === 'satellite'; // its own icons ('mapView', src/app/map-view.ts), the same fonts
     saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null'));
   } catch (e) {}
-  // the view the map opens in (src/app/map.ts); not when the address or the introduction moves it straight away
-  const view = location.hash || html.dataset.onboarding ? null : saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
+  // The view the map draws first: where the phone's location puts it once a fix has come (src/app/location.ts centres
+  // the map on the first one, at zoom 15; none outside Switzerland), else where it opens (src/app/map.ts). None when
+  // the address or the introduction moves it straight away.
+  const firstView = () => {
+    if (location.hash || html.dataset.onboarding) return null;
+    if (latest) {
+      const at = cleanLocation([latest.coords.longitude, latest.coords.latitude]);
+      return at && { center: at, zoom: SAVED_ZOOM };
+    }
+    return saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
+  };
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
   Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+    const view = firstView();
     prefetch([
       ...(view && !satellite ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight) : []),
       ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite }),
