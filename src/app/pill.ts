@@ -32,7 +32,7 @@ import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
-import { journeyShown, planOpened, restored, stepLayer } from './journey-nav.ts';
+import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
@@ -626,6 +626,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
   journey.dest = r;
   journey.shared = (!restore && shared) || null;
+  if (!restore) restoreDropped(); // another trip: a reload's journey still to be opened is given up
   journey.sharedBySender = false;
   journey.conn = null;
   journey.steps = [];
@@ -741,7 +742,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     sheet.msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
     sheet.retry = why !== 'off' && !days;
     renderSheet();
-    if (restore) restored(false);
+    if (restore && !sheet.retry) restored(false); // (with "Try again" a reload's journey stays wanted: it plans for it again, journey-nav.ts)
   }
 }
 // The trip's day is not in the engine's timetable (a new one comes in December): which days it has, by its meta
@@ -757,7 +758,8 @@ function timetableMessage(meta: Meta | null) {
 // first try has moved the map, so the map centre is no longer where it started)
 export function retryJourney() {
   if (!journey.dest) return;
-  startJourney(journey.dest, true, journey.origin || undefined, journey.shared || undefined);
+  const want = restoring(); // a reload's trip that failed: its journey is looked for again
+  startJourney(journey.dest, true, journey.origin || undefined, want || journey.shared || undefined, !!want);
 }
 
 export function start() {

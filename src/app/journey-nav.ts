@@ -162,6 +162,16 @@ function reopenJourney(d: JourneyData | undefined, follow: boolean) {
   wanted = { d: wanted && !follow ? wanted.d : d, follow: follow || !!(wanted && wanted.follow) };
   return true;
 }
+/** The journey a reload is still to open (its trip could not be planned yet: "Try again" asks for it again), unless
+ * Back has left it meanwhile */
+export const restoring = (): SharedJourney | undefined => (tripLayer.isOpen() || followLayer.isOpen() ? wanted?.d : undefined);
+/** Another trip is planned, not the reload's: what the reload wanted is given up, with its entries (as restored(false)). */
+export function restoreDropped() {
+  if (!wanted) return;
+  wanted = null;
+  tripLayer.closed();
+  followLayer.closed();
+}
 /** The trip a reload asked for has been planned (startJourney()): `found` whether its journey was among it. */
 export function restored(found: boolean) {
   const want = wanted;
