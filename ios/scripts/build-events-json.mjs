@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Converts the web app's event datasets (bern-events.js, community-programmes.js, swiss-workshops.js and the
 // hand-written listings of src/extensions/events/index.ts) into one JSON array the iOS app bundles:
-//   ios/Santiago/Resources/Data/Events/events.json
+//   ios/Santiago/Resources/Data/Events/community-events.json
 // Every row is one event on one date (series are flattened as the web app does). Run from anywhere:
 //   node ios/scripts/build-events-json.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -43,6 +43,6 @@ for (const e of all) {
     ...(e.areaOnly ? { areaOnly: true } : {}),
   });
 }
-const out = join(root, 'ios/Santiago/Resources/Data/Events/events.json');
+const out = join(root, 'ios/Santiago/Resources/Data/Events/community-events.json');
 writeFileSync(out, JSON.stringify(rows));
 console.log(`${rows.length} events → ${out}`);
