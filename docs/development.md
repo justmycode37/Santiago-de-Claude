@@ -211,6 +211,9 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
   module of the page that uses the DOM (with the DOM's types, which clash with Node's elsewhere).
 - `npm run search-eval` scores the search bar against about 2,100 queries for real targets, offline, from
   recorded answers of the sources (`tools/search-eval/`, [its README](../tools/search-eval/README.md)).
+- `tools/perf/` holds benchmarks: `kante-latency.mts` times the Kante engine's calls as the app makes them, and
+  `kante-plans.mts` plans ten trips the app's way and keeps the answers, to compare two engine builds
+  (`kante/docs/ARCHITECTURE.md`, API).
 - `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`.
 
 Still JavaScript, on purpose: the generated data files, `config.example.js` (a template for `config.js`, which the
