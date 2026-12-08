@@ -31,9 +31,10 @@ Kante engine's `Plan` and `Departures` calls (`Kante/KanteClient.swift`).
   does not have is shown in the palette: long-distance trains and trains without a number in rose (the web's board red), the rest in
   navy (its plain grey). Walks are sun, dashed.
 - The place search used to edit the two ends is deliberately minimal; the Search feature owns the real one.
-- Not ported: the fare quote (transport.opendata.ch), walking routes redrawn by the 3D station models, GPS rerouting,
-  "already on board" planning, the ladder drawing of a change that works at two stops (it is said in a line instead). Live data
-  is the plan asked again every 30 s while a journey is open, not `GetTrip` per ride.
+- Not ported: the fare quote (transport.opendata.ch), walking routes redrawn by the 3D station models, the ladder drawing of a
+  change that works at two stops (it is said in a line instead). Live data while a journey is open is the plan asked again every
+  30 s; once it is followed (Start), `GetTrip` per ride instead. GPS following, walk rerouting and "already on board" planning are
+  in [live.md](live.md).
 
 ## Data and scripts
 

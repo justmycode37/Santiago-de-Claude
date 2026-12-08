@@ -14,7 +14,8 @@ synced, so new files in `Santiago/` need no project change.
 | `Santiago/Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
 | `SantiagoTests` | Unit tests |
 
-Details of settings, add-ons, events, places, fares and language: [docs/settings-addons.md](docs/settings-addons.md).
+Details of settings, add-ons, events, places, fares and language: [docs/settings-addons.md](docs/settings-addons.md). Live vehicles and
+following a journey: [docs/live.md](docs/live.md).
 
 Regenerate the engine's Swift code after a change to `kante/proto/kante/v1/engine.proto`:
 
