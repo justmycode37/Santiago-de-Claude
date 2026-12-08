@@ -66,7 +66,9 @@ const MAPLIBRE_WAIT = 4000;
   // asks for them only once its first tiles are in and laid out, long after these have come. The tiles and the icons
   // it asks for while these would still be on their way.
   const ua = navigator.userAgent, shared = !/AppleWebKit\//.test(ua) || /(Chrome|Chromium)\//.test(ua);
-  Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+  // Not when the service worker answers the map's files (a later visit: src/sw/sw.ts): it has them on the device, and
+  // each fetch of a font or the icons makes it fetch that file again in the background (measured: no faster with them)
+  if (!navigator.serviceWorker?.controller) Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
     const view = firstView();
     prefetch([
       ...(view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : []),
