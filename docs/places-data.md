@@ -281,10 +281,12 @@ ratings: OSM has none.
 
 **While typing** (`search()` in `src/app/search-places.ts`): the sources are asked after a pause in typing (200 ms,
 350 ms with Google) and each joins the list when it answers. The list opens with the engine's rows, which lead it,
-without waiting for swisstopo's (they go below); without the engine's rows, or for a kind of place ("pharmacy"),
-it waits for swisstopo as well. It waits up to 250 ms for the places online, unless their last answer took longer
-than that. The answers of swisstopo and the engine are kept for ten minutes: a text searched again (a letter
-deleted and typed again, the field opened again) asks nothing and is listed at once, without the pause.
+without waiting for swisstopo, and has only those until swisstopo has answered; the others then join below them.
+Without the engine's rows, or for a kind of place ("pharmacy"), it waits for swisstopo as well. It waits up to
+250 ms for the places online, but only for a source (Photon, Google's predictions) whose last answer came within
+that. The answers of swisstopo and the engine are kept for ten minutes: a text searched again (a letter deleted and
+typed again, the field opened again) asks them nothing and waits only 60 ms for a pause in typing (with Google, the
+usual 350 ms).
 
 **With `googlePlacesKey` in `config.js`** (`src/places.ts`), Google is asked only for what each step needs, to
 stay inside the free monthly caps (since March 2025 per SKU: Essentials 10,000, Pro 5,000, Enterprise 1,000; a
