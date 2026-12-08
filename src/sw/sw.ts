@@ -71,11 +71,15 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(respond(event, req, store, cacheKey(url)));
 });
 
+/** Request cache modes that ask for the server's answer, not a stored one (src/lazy.ts checks a part's files so). */
+const FROM_SERVER = new Set<RequestCache>(['no-store', 'reload', 'no-cache']);
+
 async function respond(event: FetchEvent, req: Request, store: Store, key: string): Promise<Response> {
   let cache: Cache | null = null, hit: Response | undefined;
   try {
     cache = await caches.open(store.name);
-    hit = await cache.match(key);
+    // asked for the server's answer: fetched, and a good one replaces what is stored (also one that is broken)
+    if (!FROM_SERVER.has(req.cache)) hit = await cache.match(key);
   } catch (e) { /* no storage (private browsing, quota): straight to the network */ }
   if (hit) {
     // stale: still answered from the cache at once, and fetched again for next time
@@ -84,18 +88,23 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
   }
   // req carries the map's AbortSignal: a tile it no longer wants is not fetched to the end
   const res = await fetch(req);
-  if (cache && storable(res)) event.waitUntil(put(cache, store, key, res.clone()).catch(() => {}));
+  if (cache && storable(res, store)) event.waitUntil(put(cache, store, key, res.clone()).catch(() => {}));
   return res;
 }
 
 /** Fetches a file again in the background (without the map's signal: nobody waits for it). */
 async function refresh(req: Request, store: Store, key: string): Promise<void> {
   const res = await fetch(req.url, { mode: 'cors', credentials: 'omit' });
-  if (storable(res)) await put(await caches.open(store.name), store, key, res);
+  if (storable(res, store)) await put(await caches.open(store.name), store, key, res);
 }
 
-/** A whole, readable answer: not an error, not part of a file, not an opaque one (no size, counted large). */
-const storable = (res: Response) => res.status === 200 && (res.type === 'cors' || res.type === 'basic');
+/**
+ * A whole, readable answer: not an error, not part of a file, not an opaque one (no size, counted large). The app's
+ * code only as JavaScript and from its own address: a server that answers an unknown address with a page, or sends it
+ * on elsewhere, must not leave that in place of a script for good.
+ */
+const storable = (res: Response, store: Store) => res.status === 200 && (res.type === 'cors' || res.type === 'basic')
+  && (store !== CODE || (!res.redirected && /^(text|application)\/(x-)?javascript\b/i.test(res.headers.get('content-type') || '')));
 
 /** When this worker stored the answer. Not the server's Date header: a cross-origin answer does not show it. */
 const STORED_AT = 'x-stored-at';
