@@ -43,9 +43,10 @@ struct ARCameraView: UIViewRepresentable {
         view.scene.rootNode.addChildNode(context.coordinator.arrow)
         let config = ARWorldTrackingConfiguration()
         config.worldAlignment = .gravityAndHeading
-        // the sharpest picture at 30 fps: small displays far away need every pixel
+        // the sharpest picture at 30 fps up to 1920 wide: a whole 4K picture takes Vision about a second to read, too
+        // slow for the tracker (boxes must come about every second); close reads of one display band recover detail
         if let format = ARWorldTrackingConfiguration.supportedVideoFormats
-            .filter({ $0.framesPerSecond <= 30 })
+            .filter({ $0.framesPerSecond <= 30 && max($0.imageResolution.width, $0.imageResolution.height) <= 1920 })
             .max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) {
             config.videoFormat = format
         }
