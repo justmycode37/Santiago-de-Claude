@@ -15,6 +15,8 @@ synced, so new files in `Santiago/` need no project change.
 | `SantiagoTests` | Unit tests |
 | `docs` | Notes on single features ([AR camera](docs/ar.md)) |
 
+Details of settings, add-ons, events, places, fares and language: [docs/settings-addons.md](docs/settings-addons.md).
+
 Regenerate the engine's Swift code after a change to `kante/proto/kante/v1/engine.proto`:
 
 ```bash
