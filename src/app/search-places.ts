@@ -5,7 +5,7 @@ import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
 import { render } from './search-pins.ts';
-import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear } from './map-places.ts';
+import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
@@ -85,7 +85,7 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
 // Where a search measures from: you, while the map shows where you are; the middle of the map once you have moved
 // it somewhere else (looking for a Coop in another part of town)
 export const searchOrigin = (): LngLat => (gpsOn() && map.getBounds().contains(userLngLat!) ? userLngLat! : map.getCenter().toArray());
-// Only the tiles loaded count: search() loads those within 10 km of searchOrigin() first (ensurePlacesNear).
+// Only the tiles loaded count: search() loads those within 10 km of searchOrigin() (ensurePlacesNear) and in view.
 // many: for "Search this area": up to 40 of each, of those in view (the list only needs the nearest few)
 export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   const idx = placeSearchIndex();
@@ -398,11 +398,12 @@ export async function search(text: string) {
   const predictionsReq = google ? PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() })
     .catch(() => []).then((v) => { predictions = v; predictionsDone = true; }) : Promise.resolve();
   // the places around where it measures from (usually loaded already): they join the list when they are there, so a
-  // slow tile never holds up the stops and addresses. Those nearest first, then those within 10 km.
+  // slow tile never holds up the stops and addresses. Those nearest first, then those within 10 km and those in view
+  // (up to 15 km from its middle: a name is found however far away it is).
   let placesReady = false, nearReady = false;
   const origin = searchOrigin();
   const nearReq = ensurePlacesNear(origin, PLACES_NEAR_KM).catch(() => false).then(() => { nearReady = true; });
-  const placesReq = nearReq.then(() => ensurePlacesNear(origin, 10)).catch(() => false).then(() => { placesReady = true; });
+  const placesReq = nearReq.then(() => Promise.all([ensurePlacesNear(origin, 10), loadPlaces()])).catch(() => false).then(() => { placesReady = true; });
   const [swiss, kante] = await Promise.all([
     searchSwisstopo(remoteText).catch(() => null),
     searchKante(remoteText).catch(() => null),
