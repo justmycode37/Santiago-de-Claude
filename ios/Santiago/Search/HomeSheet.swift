@@ -52,7 +52,7 @@ struct HomeSheet: View {
                 .submitLabel(.search)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .onSubmit { search.submit(); focused = false; app.detent = .fraction(0.32) }
+                .onSubmit { submitTyped(); focused = false; app.detent = .fraction(0.32) }
             if !search.query.isEmpty {
                 Button { search.setQuery("") } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .accessibilityLabel("Clear the search")
@@ -163,17 +163,39 @@ struct HomeSheet: View {
 
     // MARK: Typing
 
-    @ViewBuilder private var typedResults: some View {
-        let q = typed
-        let savedMatches = search.assigning == nil ? search.saved.matching(q, 2) : []
+    /// The saved places the typed text names, shown above the results.
+    private func savedMatches(_ q: String) -> [SavedPlace] {
+        search.assigning == nil ? Array(search.saved.matching(q, 2)) : []
+    }
+
+    /// The history rows the typed text names, shown above the results (places only while Home or Work is being set).
+    private func historyMatches(_ q: String) -> ArraySlice<HistoryEntry> {
         let inResults = { (p: HistoryPlace) in search.results.contains { HistoryRules.samePlace(p, $0.historyPlace) } }
-        let entries = search.history.matching(q, 40) { e in
+        return search.history.matching(q, 40) { e in
             switch e.item {
             case .place(let p): return !inResults(p)
-            case .category(let c): return search.typedCategory?.key != c.key
+            case .category(let c): return search.assigning == nil && search.typedCategory?.key != c.key
             case .trip: return app.from == nil && search.assigning == nil
             }
         }.prefix(2)
+    }
+
+    /// Enter: the saved place or history row on top opens first (pickTypedHistory in search-history-ui.ts), else the search.
+    private func submitTyped() {
+        let q = typed
+        if let s = savedMatches(q).first {
+            search.pick(saved: s)
+        } else if let e = historyMatches(q).first {
+            search.pick(history: e)
+        } else {
+            search.submit()
+        }
+    }
+
+    @ViewBuilder private var typedResults: some View {
+        let q = typed
+        let savedMatches = savedMatches(q)
+        let entries = historyMatches(q)
         if let role = search.assigning {
             HStack {
                 Text(role == .home ? "Set your home" : "Set your work").font(.subheadline.weight(.semibold))

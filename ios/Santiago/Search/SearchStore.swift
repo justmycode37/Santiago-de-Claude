@@ -53,6 +53,8 @@ final class SearchStore {
     @ObservationIgnored private var listID = 0
     @ObservationIgnored private var sources = SearchRank.Sources()
     @ObservationIgnored private var arrivals = Set<String>()
+    /// Enter was pressed before the typed text's search had answered: carried out once every source is in.
+    @ObservationIgnored private var pendingSubmit = false
 
     init(history: SearchHistory = SearchHistory(), saved: SavedPlaces = SavedPlaces()) {
         self.history = history
@@ -82,6 +84,7 @@ final class SearchStore {
 
     func setQuery(_ text: String) {
         query = text
+        pendingSubmit = false
         searchTask?.cancel()
         requestID += 1
         let q = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -150,6 +153,10 @@ final class SearchStore {
         if arrivals.count == 3 {
             status = sources.swisstopo == nil && sources.online == nil && sources.kante == nil ? .unavailable : .done
             fillPhotos(of: sources.kante ?? [], id: id)
+            if pendingSubmit {
+                pendingSubmit = false
+                submitResults()
+            }
         }
     }
 
@@ -258,13 +265,28 @@ final class SearchStore {
 
     // MARK: Lists of places
 
-    /// Enter: a category the text names lists its best places; else the places the search found; else the first result.
+    /// Enter: a category the text names lists its best places; else, when the best result is a place and the search found
+    /// more, those places; else the first result. While Home or Work is being set, the first result becomes it. The
+    /// results of the text as typed are waited for (trip-ends.ts), never those of what was typed before.
     func submit() {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if q.isEmpty { return }
-        if let c = typedCategory { open(c); return }
+        if assigning == nil, let c = typedCategory { open(c); return }
+        if status == .searching {
+            pendingSubmit = true
+            return
+        }
+        submitResults()
+    }
+
+    private func submitResults() {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if assigning != nil {
+            results.first.map(pick)
+            return
+        }
         let places = results.filter(\.isPlace)
-        if places.count > 1 {
+        if results.first?.isPlace == true && places.count >= 2 {
             history.record(place: places[0].historyPlace)
             show(PlaceList(title: "“\(q)”", text: q, category: nil, places: Array(places.prefix(15)), loading: false))
             setQuery("")
