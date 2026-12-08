@@ -65,6 +65,12 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   does nothing.
 - A name without a hash would be served from the cache for those ten minutes next to a new page (or the reverse),
   and would mix two builds.
+- The service worker keeps these files (`src/sw/sw.ts`, "The map" below). A tab opened before a deploy may then go
+  on running its build, also the parts it loads later, as long as the worker has them: no "The app has been
+  updated…" for those. That is safe for the same reason: they are the files of that page's own build, never another
+  one's. A part it does not have is fetched from the server as before (gone: the message). A copy of the page's
+  script that fails to load is fetched again from the server, which replaces it, and the page reloads once
+  (`scriptFailed()`).
 
 ### Installing the app
 
