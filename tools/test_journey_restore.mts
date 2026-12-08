@@ -49,11 +49,11 @@ check(nav.restoring() === undefined, 'restoring() is undefined once Back has clo
 
 // dropped: another trip is planned
 layers.trip.open = true; layers.follow.open = true;
+layers.trip.reopen!({ d });
 nav.restoreDropped();
+check(!layers.trip.open && !layers.follow.open && toasts.length === 0, 'restoreDropped() closes the trip and follow layers, no toast');
 layers.trip.open = true;
 check(nav.restoring() === undefined, 'restoreDropped() clears what was wanted');
-nav.restoreDropped();
-check(!layers.follow.open && toasts.length === 0, 'restoreDropped() closes the follow layer, no toast');
 
 // restored(false): the journey is not offered any more
 layers.trip.reopen!({ d });
