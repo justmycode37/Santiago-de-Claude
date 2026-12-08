@@ -11,9 +11,10 @@ struct LiveStores: ViewModifier {
 
     init(app: AppModel) {
         self.app = app
-        let vehicles = LiveVehiclesStore(app: app)
+        let clock = EngineClock()
+        let vehicles = LiveVehiclesStore(app: app, clock: clock)
         _vehicles = State(initialValue: vehicles)
-        _tracking = State(initialValue: TrackingStore(app: app, live: vehicles))
+        _tracking = State(initialValue: TrackingStore(app: app, live: vehicles, clock: clock))
         _onboard = State(initialValue: OnboardStore(app: app))
     }
 

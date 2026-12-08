@@ -39,6 +39,8 @@ final class TrackingStore {
 
     @ObservationIgnored private let app: AppModel
     @ObservationIgnored private let live: LiveVehiclesStore
+    /// The engine's clock (shared with the vehicles): the times of the trip are the engine's.
+    @ObservationIgnored private let clock: EngineClock
     @ObservationIgnored private var tracker = TripTracker()
     @ObservationIgnored private var filter = GpsFilter()
     @ObservationIgnored private var course = CourseTracker()
@@ -66,9 +68,10 @@ final class TrackingStore {
     static let tripsEvery = 30.0
     static let tickSeconds = 1.0
 
-    init(app: AppModel, live: LiveVehiclesStore) {
+    init(app: AppModel, live: LiveVehiclesStore, clock: EngineClock = EngineClock()) {
         self.app = app
         self.live = live
+        self.clock = clock
     }
 
     // MARK: Session
@@ -193,9 +196,9 @@ final class TrackingStore {
     private func context(fixAgeMs: Double) -> TrackContext {
         var c = TrackContext(now: now)
         guard let plan else { return c }
-        let live = trips
-        c.rideGone = { i in plan.steps.indices.contains(i) && TripVehicle.gone(plan.steps[i], trips: live, now: Date().timeIntervalSince1970) }
-        c.hasForecast = { i in plan.steps.indices.contains(i) && TripVehicle.hasForecast(plan.steps[i], trips: live, now: Date().timeIntervalSince1970) }
+        let live = trips, clock = clock
+        c.rideGone = { i in plan.steps.indices.contains(i) && TripVehicle.gone(plan.steps[i], trips: live, now: clock.now()) }
+        c.hasForecast = { i in plan.steps.indices.contains(i) && TripVehicle.hasForecast(plan.steps[i], trips: live, now: clock.now()) }
         c.vehicleKm = { [self] i in plan.steps.indices.contains(i) ? vehicleKm(plan.steps[i]) : nil }
         c.fixAgeMs = fixAgeMs
         c.startsElsewhere = app.from != nil
@@ -211,9 +214,9 @@ final class TrackingStore {
     // MARK: Every second
 
     private func tick() {
-        now = Date().timeIntervalSince1970
+        now = clock.now()
         if let plan { keepAwake(plan.isLive(now: now) && !tracker.arrivedForGood) }
-        if now - lastTripsFetch.timeIntervalSince1970 >= Self.tripsEvery { fetchTrips() }
+        if Date().timeIntervalSince(lastTripsFetch) >= Self.tripsEvery { fetchTrips() }
         // GPS gone quiet: the place follows the clock and the vehicle (see `place`)
         refresh()
         updateWatching()
@@ -232,9 +235,9 @@ final class TrackingStore {
             shown = plan.timeProgress(now: now) { [self] st, _ in TripVehicle.place(st, plan: plan, trips: trips, now: now, engineNow: now)?.place }
         }
         place = shown
-        let live = trips
+        let live = trips, clock = clock
         status = TripStatusBuilder.status(plan: plan, track: track, now: now,
-                                          rideGone: { TripVehicle.gone(plan.steps[$0], trips: live, now: Date().timeIntervalSince1970) },
+                                          rideGone: { TripVehicle.gone(plan.steps[$0], trips: live, now: clock.now()) },
                                           cancelled: { plan.steps.indices.contains($0) && plan.steps[$0].cancelled },
                                           walkKmh: app.settings.settings.walkKmh, extraChangeS: Double(app.settings.settings.extraChangeMin * 60), place: shown)
         alertIfNeeded()
@@ -272,7 +275,7 @@ final class TrackingStore {
 
     private func took(_ got: [String: Kante_V1_Trip], session mine: Int) {
         guard var plan, journeyID != nil, mine == session else { return }
-        let at = Date().timeIntervalSince1970
+        let at = clock.now()
         for (k, t) in got { trips[k] = FetchedTrip(trip: t, at: at) }
         plan = plan.applying(trips.mapValues(\.trip))
         self.plan = plan
@@ -324,7 +327,7 @@ final class TrackingStore {
     private func askWalk(_ c: WalkReroute.Candidate, from p: CLLocationCoordinate2D, fixAt: Double) {
         guard let plan, plan.steps.indices.contains(c.step), let goal = plan.steps[c.step].line.points.last else { reroute.dropped(); return }
         let step = plan.steps[c.step]
-        let nowS = Date().timeIntervalSince1970
+        let nowS = clock.now()
         var r = Kante_V1_WalkRequest()
         r.from.pos = Kante_V1_Coord(p)
         if let deg = course.walkCourse(fixAt: fixAt) { r.from.heading = Float(deg.rounded()) }

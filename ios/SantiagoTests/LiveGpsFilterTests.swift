@@ -106,3 +106,21 @@ final class LiveGpsFilterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(line.project(bern, from: 1.2)!.km, 1.2)
     }
 }
+
+/// The engine's clock as the device sees it.
+final class LiveEngineClockTests: XCTestCase {
+    func testItIsTheDevicesClockMovedByWhatTheLastAnswerSaid() {
+        let c = EngineClock()
+        c.note(engine: 1_000_030, device: 1_000_000)
+        XCTAssertEqual(c.now(device: 1_000_010), 1_000_040)
+    }
+
+    func testItNeverGoesBackWhenALaterAnswerIsOlder() {
+        let c = EngineClock()
+        c.note(engine: 1_000_030, device: 1_000_000)
+        XCTAssertEqual(c.now(device: 1_000_010), 1_000_040)
+        c.note(engine: 1_000_011, device: 1_000_012) // the engine is now 1 s behind the device
+        XCTAssertEqual(c.now(device: 1_000_012), 1_000_040)
+        XCTAssertEqual(c.now(device: 1_000_050), 1_000_049, accuracy: 1e-9)
+    }
+}

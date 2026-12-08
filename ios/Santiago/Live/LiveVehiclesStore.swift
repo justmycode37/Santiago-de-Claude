@@ -70,8 +70,7 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var entries: [String: Entry] = [:]
     @ObservationIgnored private let paths = HopPaths()
     /// engine time − this device's clock (s), as the last answer says it; the engine's clock never goes back.
-    @ObservationIgnored private var clockOffset = 0.0
-    @ObservationIgnored private var lastEngineNow = 0.0
+    @ObservationIgnored private let clock: EngineClock
     @ObservationIgnored private var lastAnswer: Date?
     @ObservationIgnored private var watched: Set<String>?
     @ObservationIgnored private var watchedView: LiveBox?
@@ -84,7 +83,8 @@ final class LiveVehiclesStore {
     @ObservationIgnored private var lastFollowMove = Date.distantPast
     @ObservationIgnored private var active = true
 
-    init(app: AppModel, kante: KanteClient = .shared) {
+    init(app: AppModel, kante: KanteClient = .shared, clock: EngineClock = EngineClock()) {
+        self.clock = clock
         self.app = app
         self.kante = kante
     }
@@ -223,7 +223,7 @@ final class LiveVehiclesStore {
         let now = Date()
         lastAnswer = now
         let t = answer.t > 0 ? Double(answer.t) : now.timeIntervalSince1970
-        clockOffset = t - now.timeIntervalSince1970
+        clock.note(engine: t, device: now.timeIntervalSince1970)
         var list = answer.vehicles.filter { watched == nil || watched!.contains($0.tripKey) }
         // the nearest the view's middle first, as many as a phone draws smoothly (the one followed is never left out)
         if list.count > Self.cap, let c = app.visibleRegion?.center {
@@ -263,10 +263,7 @@ final class LiveVehiclesStore {
     }
 
     /// The engine's clock now (unix s), never going back.
-    private func engineNow(_ now: Date = Date()) -> Double {
-        lastEngineNow = max(lastEngineNow, now.timeIntervalSince1970 + clockOffset)
-        return lastEngineNow
-    }
+    private func engineNow(_ now: Date = Date()) -> Double { clock.now(device: now.timeIntervalSince1970) }
 
     private func tick() {
         let now = Date()
