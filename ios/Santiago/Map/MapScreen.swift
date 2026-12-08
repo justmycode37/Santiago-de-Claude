@@ -38,11 +38,14 @@ struct MapScreen: View {
 /// The round buttons over the map: settings and the AR camera.
 struct MapButtons: View {
     @Environment(AppModel.self) private var app
+    @Environment(Addons.self) private var addons
 
     var body: some View {
         VStack(spacing: 10) {
             button("gearshape.fill", label: "Settings") { app.showSettings = true }
-            button("camera.viewfinder", label: "AR camera") { app.showAR = true }
+            if addons.isEnabled(.ar) {
+                button("camera.viewfinder", label: "AR camera") { app.arContext = nil; app.showAR = true }
+            }
         }
     }
 
