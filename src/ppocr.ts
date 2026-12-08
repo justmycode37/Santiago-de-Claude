@@ -207,15 +207,36 @@ export async function readRegion(m: OcrModels, img: OcrImage, frame: { width: nu
 }
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-/** Fetch both models, check their SHA-256, and open them. Rejects on a network error or a different file. */
-export async function loadModels(rt: OcrRuntime, fetchBytes: (url: string) => Promise<ArrayBuffer> = (u) => fetch(u).then((r) => {
+const fetchModel = (u: string) => fetch(u).then((r) => {
   if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
   return r.arrayBuffer();
-})): Promise<OcrModels> {
+});
+/** Where downloaded models are kept: the part of the browser's Cache Storage used here. */
+export interface ModelCache {
+  match(url: string): Promise<Response | undefined>;
+  put(url: string, r: Response): Promise<void>;
+  delete(url: string): Promise<boolean>;
+}
+/** A model's bytes, from `cache` when it holds a copy with the right SHA-256, else from `fetchBytes`. Only a download
+ *  whose SHA-256 matches is kept, and only a cached copy whose SHA-256 is wrong is dropped. Rejects on a different file. */
+export async function modelBytes(spec: { url: string; sha256: string }, cache: ModelCache | null,
+  fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel): Promise<ArrayBuffer> {
+  const sum = async (b: ArrayBuffer) => hex(await crypto.subtle.digest('SHA-256', b));
+  try {
+    const hit = cache && await cache.match(spec.url);
+    if (hit) { const b = await hit.arrayBuffer(); if (await sum(b) === spec.sha256) return b; await cache!.delete(spec.url); }
+  } catch (e) { /* no usable cache: the network */ }
+  const bytes = await fetchBytes(spec.url), got = await sum(bytes);
+  if (got !== spec.sha256) throw new Error(`${spec.url}: SHA-256 ${got}, expected ${spec.sha256}`);
+  if (cache) cache.put(spec.url, new Response(bytes.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => {});
+  return bytes;
+}
+/** Fetch both models (through `cache` when given), check their SHA-256, and open them. Rejects on a network error or a
+ *  different file. */
+export async function loadModels(rt: OcrRuntime, fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel,
+  cache: ModelCache | null = null): Promise<OcrModels> {
   const open = async (spec: { url: string; sha256: string }) => {
-    const bytes = await fetchBytes(spec.url);
-    const sum = hex(await crypto.subtle.digest('SHA-256', bytes));
-    if (sum !== spec.sha256) throw new Error(`${spec.url}: SHA-256 ${sum}, expected ${spec.sha256}`);
+    const bytes = await modelBytes(spec, cache, fetchBytes);
     return rt.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   };
   const [det, rec] = await Promise.all([open(PPOCR_MODELS.det), open(PPOCR_MODELS.rec)]);
