@@ -50,4 +50,22 @@ final class KanteTests: XCTestCase {
         XCTAssertTrue(s.stepFree)
         XCTAssertEqual(s.planOptions.stairs, .never)
     }
+
+    func testEffectiveSettingsMatchTheWeb() {
+        var s = Settings()
+        s.wheelchair = true
+        XCTAssertEqual(s.planOptions.stairs, .never)
+        XCTAssertFalse(s.planOptions.escalators)
+        XCTAssertTrue(s.planOptions.wheelchair)
+
+        s = Settings()
+        s.ignoreHills = true
+        XCTAssertFalse(s.planOptions.flatterChanges)
+
+        s = Settings()
+        s.avoidHills = true
+        s.flatterChanges = false
+        XCTAssertTrue(s.planOptions.flatterChanges)
+        XCTAssertEqual(s.planOptions.hills, .avoid)
+    }
 }

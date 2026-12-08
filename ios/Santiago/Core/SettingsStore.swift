@@ -95,18 +95,30 @@ struct Settings: Codable, Equatable, Sendable {
         speedPresets.min { abs($0.kmh - kmh) < abs($1.kmh - kmh) }!
     }
 
+    /// The settings as journeys use them (`effective()` in src/settings.ts): a wheelchair means step-free, step-free
+    /// means fewer stairs and no escalators, avoiding hills walks the flatter way at changes and ignoring them never does.
+    var effective: Settings {
+        var e = self
+        e.stepFree = stepFree || wheelchair
+        e.fewerStairs = fewerStairs || e.stepFree
+        e.noEscalators = noEscalators || e.stepFree
+        e.flatterChanges = avoidHills || (flatterChanges && !ignoreHills)
+        return e
+    }
+
     /// The engine's plan options for these settings.
     var planOptions: Kante_V1_PlanOptions {
+        let s = effective
         var o = Kante_V1_PlanOptions()
-        o.walkSpeed = Float((walkKmh / 3.6 * 1000).rounded() / 1000)
-        o.stairs = stepFree ? .never : fewerStairs ? .avoid : .ok
-        o.escalators = !noEscalators
-        o.wheelchair = wheelchair
-        o.hills = avoidHills ? .avoid : ignoreHills ? .ignore : .normal
-        o.flatterChanges = flatterChanges
-        o.transferMarginS = Int32(extraChangeMin * 60)
-        o.maxWalkMin = Float(maxWalkMin)
-        if let modes { o.modes = modes.flatMap(\.kanteModes) }
+        o.walkSpeed = Float((s.walkKmh / 3.6 * 1000).rounded() / 1000)
+        o.stairs = s.stepFree ? .never : s.fewerStairs ? .avoid : .ok
+        o.escalators = !s.noEscalators
+        o.wheelchair = s.wheelchair
+        o.hills = s.avoidHills ? .avoid : s.ignoreHills ? .ignore : .normal
+        o.flatterChanges = s.flatterChanges
+        o.transferMarginS = Int32(s.extraChangeMin * 60)
+        o.maxWalkMin = Float(s.maxWalkMin)
+        if let modes = s.modes, !modes.isEmpty { o.modes = modes.flatMap(\.kanteModes) }
         return o
     }
 }
