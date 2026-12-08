@@ -36,7 +36,7 @@ struct JourneyTimeSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        query = .init(arriveBy: arriveBy, date: date)
+                        query = .picked(arriveBy: arriveBy, date)
                         dismiss()
                         onDone()
                     }

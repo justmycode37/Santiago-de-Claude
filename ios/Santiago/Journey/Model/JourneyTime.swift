@@ -65,6 +65,11 @@ nonisolated struct JourneyTimeQuery: Equatable, Sendable {
     var date: Date?
 
     var isNow: Bool { date == nil }
+
+    /// A time picked in the sheet: to the minute (the picker keeps the seconds of the moment it opened).
+    static func picked(arriveBy: Bool, _ date: Date) -> JourneyTimeQuery {
+        JourneyTimeQuery(arriveBy: arriveBy, date: Date(timeIntervalSince1970: (date.timeIntervalSince1970 / 60).rounded(.down) * 60))
+    }
     /// "Leave now", "Leave 14:30", "Arrive by 09:00 Tomorrow".
     var title: String {
         guard let date else { return "Leave now" }

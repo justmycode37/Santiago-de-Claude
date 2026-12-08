@@ -135,4 +135,12 @@ final class JourneyTimeTests: XCTestCase {
         XCTAssertLessThan(r.center.latitude, (46.95 + 47.38) / 2, "the centre is lower than the points': they sit above the sheet")
         XCTAssertNil(JourneyGeometry.region([]))
     }
+
+    func testAPickedTimeIsToTheMinute() {
+        let opened = Date(timeIntervalSince1970: 1_800_000_000 + 37.5) // 37.5 s into a minute
+        let q = JourneyTimeQuery.picked(arriveBy: true, opened)
+        XCTAssertTrue(q.arriveBy)
+        XCTAssertEqual(q.date?.timeIntervalSince1970, 1_800_000_000)
+        XCTAssertEqual(q.date?.kanteSeconds.isMultiple(of: 60), true)
+    }
 }
