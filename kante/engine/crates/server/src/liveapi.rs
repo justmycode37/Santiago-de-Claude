@@ -628,9 +628,14 @@ fn calls_after(calls: impl Iterator<Item = (StationIdx, bool, bool)>, to: Statio
 /// How far past the window a forecast is still looked at: the profiles can bring a call forward into it.
 const PROFILE_MARGIN_S: i64 = 600;
 
-/// The moments the vehicles under way are looked at for a window: every 120 s from `from`, and `to` itself.
+/// At most this many looks plus `to` itself per window, whatever its width (each is a scan of the vehicles under way).
+const MAX_SNAPSHOTS: i64 = 60;
+
+/// The moments the vehicles under way are looked at for a window: every 120 s from `from` (more sparsely over a
+/// window longer than [`MAX_SNAPSHOTS`] × 120 s, so no more than that many), and `to` itself.
 fn snapshot_moments(from: i64, to: i64) -> Vec<i64> {
-    let mut m: Vec<i64> = (0..).map(|k| from + 120 * k).take_while(|&t| t < to).collect();
+    let step = 120.max(((to - from).max(0) + MAX_SNAPSHOTS - 1) / MAX_SNAPSHOTS);
+    let mut m: Vec<i64> = (0..).map(|k| from + step * k).take_while(|&t| t < to).collect();
     m.push(to);
     m
 }
@@ -687,16 +692,20 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
     // departures. Found among the vehicles under way at the start of the window and now, so one
     // that has just ended its run here is still listed. Those not yet under way are not.
     let mut area = BBox::empty();
+    let mut sparse = false;
     for &s in &q.stops {
         area.extend(&tt.stops[s as usize].pos);
     }
     if !q.stops.is_empty() {
         let c = area.min.lerp(&area.max, 0.5);
         let mut under_way = Vec::new();
+        let moments = snapshot_moments(q.t - q.before, q.t + q.after);
+        // looked at less often than every two minutes: a short run between two looks can be missing
+        sparse = moments.windows(2).any(|w| w[1] - w[0] > 120);
         // Every two minutes across the whole window: a short run that starts and ends inside it, or one coming from
         // further than the 4 km around, is under way within 4 km at one of them (a board without it would wrongly be
         // complete: a vehicle that only sets down here may show the rider's display).
-        for moment in snapshot_moments(q.t - q.before, q.t + q.after) {
+        for moment in moments {
             let (d, s) = time::from_unix(moment);
             under_way.extend(app.router.vehicles(&BBox::around(c, 4000.0), d, s, live));
         }
@@ -740,7 +749,7 @@ pub fn due_in(app: &App, live: Option<&dyn LiveView>, q: &DueQuery) -> model::Du
     let truncated = out.len() > q.limit || capped;
     out.truncate(q.limit);
     // complete only when this board was built on live data (the snapshot it used), and the feeds are fresh
-    model::DueResponse { t: q.t, complete: !truncated && live.is_some() && feeds_fresh(app), truncated, due: out }
+    model::DueResponse { t: q.t, complete: !truncated && !sparse && live.is_some() && feeds_fresh(app), truncated, due: out }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1265,6 +1274,17 @@ mod tests {
         assert_eq!(snapshot_moments(1000, 1300), vec![1000, 1120, 1240, 1300]);
         assert_eq!(snapshot_moments(1000, 1000), vec![1000]);
         assert!(snapshot_moments(0, 1200).windows(2).all(|w| w[1] - w[0] <= 120), "no gap longer than two minutes");
+        // the widest window the API allows (3600 s before, 7200 s after): bounded work, still reaching both ends
+        let wide = snapshot_moments(0, 10_800);
+        assert!(wide.len() as i64 <= MAX_SNAPSHOTS + 1, "{} looks", wide.len());
+        assert_eq!((wide[0], *wide.last().unwrap()), (0, 10_800));
+        assert!(wide.windows(2).all(|w| w[1] - w[0] <= 180));
+        // two hours keeps the two-minute step
+        let two_h = snapshot_moments(0, 7200);
+        assert_eq!(two_h.len(), 61);
+        assert!(two_h.windows(2).all(|w| w[1] - w[0] <= 120));
+        // a second longer is looked at more sparsely: its board is not complete
+        assert!(snapshot_moments(0, 7201).windows(2).any(|w| w[1] - w[0] > 120));
     }
 
     #[test]

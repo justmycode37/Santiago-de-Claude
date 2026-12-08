@@ -300,7 +300,7 @@ impl Engine for Service {
             Some(At::Near(c)) => (p.lat, p.lon) = (Some(c.lat()), Some(c.lon())),
             None => {}
         }
-        api::due_of(&self.app, p).map(|d| Response::new(d.into())).map_err(refused)
+        api::due_of(self.app.clone(), p).await.map(|d| Response::new(d.into())).map_err(refused)
     }
 
     async fn identify(&self, r: Request<pb::IdentifyRequest>) -> Result<Response<pb::IdentifyResponse>, Status> {
