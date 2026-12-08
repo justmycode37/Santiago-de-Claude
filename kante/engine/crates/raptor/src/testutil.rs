@@ -46,7 +46,12 @@ impl Builder {
         b
     }
 
-    /// A service running on the given day offsets from `D0`.
+    /// Start the calendar on `date` instead of `D0`.
+    pub fn starting(&mut self, date: Date) {
+        self.tt.start_date = date;
+    }
+
+    /// A service running on the given day offsets from the first date (`D0`).
     pub fn service(&mut self, days: &[u32]) -> ServiceIdx {
         self.tt.service_bits.push(days.iter().fold(0, |m, d| m | 1u64 << d));
         self.tt.service_bits.len() as ServiceIdx - 1

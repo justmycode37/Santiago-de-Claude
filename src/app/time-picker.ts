@@ -6,6 +6,7 @@ import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
 import { defineKey } from '../store.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
+import { SETTINGS } from '../settings.ts';
 
 /** When the trip should be: leave at ('dep') or arrive by ('arr') a date and time; both empty = now. */
 export type TimeMode = 'dep' | 'arr';
@@ -28,6 +29,10 @@ export function updateWhenChip() {
   document.getElementById('whenText')!.textContent = !date && !time ? 'Leave now'
     : `${mode === 'arr' ? 'Arrive by' : 'Leave'} ${time || ''}${day}`.replace(/\s+/g, ' ');
   document.getElementById('whenChip')!.hidden = !journey.dest;
+  // beside it, "Less outside" (outside.ts): on or off for every trip, until switched again
+  const less = document.getElementById('outsideChip')!;
+  less.hidden = !journey.dest;
+  less.setAttribute('aria-pressed', String(!!SETTINGS.prefs().lessOutside));
 }
 function setTMode(m: TimeMode) {
   tMode = m;
@@ -70,6 +75,11 @@ export function start() {
   document.getElementById('whenChip')!.addEventListener('click', () => {
     const { mode, date, time } = journey.query;
     openTimeSheet(date || time ? mode : lastMode());
+  });
+  document.getElementById('outsideChip')!.addEventListener('click', () => {
+    SETTINGS.set({ lessOutside: !SETTINGS.prefs().lessOutside });
+    updateWhenChip();
+    if (journey.dest) startJourney(journey.dest, true);
   });
   document.getElementById('jDepBtn')!.addEventListener('click', () => openTimeSheet('dep'));
   document.getElementById('jArrBtn')!.addEventListener('click', () => openTimeSheet('arr'));

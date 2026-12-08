@@ -367,34 +367,30 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
   return arModel;
 }
 
-// The display reader: PP-OCRv5 det + rec in onnxruntime-web (ppocr.ts), loaded on first use.
+// The display reader: PP-OCRv5 det + rec in onnxruntime-web (ppocr.ts), loaded on first use. A failed load (no network,
+// or onnxruntime cannot open the models on this phone) is not retried for a minute, then for twice as long each time
+// (at most 30 min); it keeps the models it downloaded (Cache Storage, only copies whose SHA-256 matched).
 type ArReader = { m: OcrModels; read: typeof import('../../ppocr.ts').readRegion };
 let arReader: Promise<ArReader | null> | null = null;
+let arReaderRetry = 0, arReaderWait = 60_000;
 function arDisplayReader(): Promise<ArReader | null> {
-  if (!arReader) {
+  if (!arReader && Date.now() >= arReaderRetry) {
     arReader = (async () => {
       const [rt, mod] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../ppocr.ts'))]);
-      return { m: await mod.loadModels(rt, arModelBytes), read: mod.readRegion };
+      // Hugging Face redirects to a signed address that changes every time, so the browser's own cache would fetch the
+      // 13 MB again for every AR session: Cache Storage, under the fixed-revision address
+      let cache: Cache | null = null;
+      try { cache = await caches.open('ar-models-v1'); } catch (e) { /* no Cache Storage */ }
+      const m = await mod.loadModels(rt, undefined, cache);
+      arReaderWait = 60_000;
+      return { m, read: mod.readRegion };
     })().catch((e) => {
       console.warn('AR: no display reader', e);
-      try { caches.delete('ar-models-v1').catch(() => {}); } catch (x) { /* no Cache Storage */ } // a bad copy is not kept
+      arReaderRetry = Date.now() + arReaderWait; arReaderWait = Math.min(arReaderWait * 2, 30 * 60_000);
       arReader = null; return null;
     });
   }
-  return arReader;
-}
-
-/** A model's bytes, kept in Cache Storage under its fixed-revision address: Hugging Face redirects to a signed address
- *  that changes every time, so the browser's own cache would fetch the 13 MB again for every AR session. ppocr.ts
- *  checks the SHA-256 of whatever comes back, cached or not; a mismatch fails the load (and is not kept). */
-async function arModelBytes(url: string): Promise<ArrayBuffer> {
-  let cache: Cache | null = null;
-  try { cache = await caches.open('ar-models-v1'); const hit = await cache.match(url); if (hit) return await hit.arrayBuffer(); } catch (e) { cache = null; }
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
-  const bytes = await r.arrayBuffer();
-  if (cache) cache.put(url, new Response(bytes.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => {});
-  return bytes;
+  return arReader ?? Promise.resolve(null);
 }
 
 let arSession = 0;

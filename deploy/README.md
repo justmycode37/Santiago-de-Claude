@@ -126,7 +126,9 @@ The downloaded data is not refreshed by itself. To refresh it, run
   new release is built from it with `deploy.sh --force`. A timetable year ends on the second Sunday of
   December (13 December 2026); `kante/scripts/fetch-data.sh` then switches to the next year's dataset by
   itself, so the engine keeps knowing trips after that day. The 02:30 run on that Sunday does the switch,
-  before the first trains. `refresh-data.sh` compares the timetable of the *running* release with the one in
+  before the first trains. In the 30 days before the change, the next year's timetable is joined to this one
+  (`kante/scripts/merge-gtfs.py`), so a trip after the change can already be planned; the engine then holds
+  both years' trips (about 40% more). `refresh-data.sh` compares the timetable of the *running* release with the one in
   force, so a failed download or build is tried again the next night, and a release is only kept when its
   timetable is valid today (`deploy.sh` checks `validTo`).
 - **Learned travel times.** On Mondays the last 15 days of the open "Ist-Daten" archive are reduced to how

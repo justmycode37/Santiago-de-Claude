@@ -74,6 +74,10 @@ pub struct App {
     pub shutdown: tokio::sync::watch::Sender<bool>,
     /// Vehicle lists being computed at once (requests and streams wait their turn).
     pub heavy: Arc<tokio::sync::Semaphore>,
+    /// Due boards being built at once (apart from `heavy`, so the camera's boards do not wait behind vehicle lists).
+    pub due_slots: Arc<tokio::sync::Semaphore>,
+    /// Plans, walks and reaches being computed at once.
+    pub plan_slots: Arc<tokio::sync::Semaphore>,
     /// Open `StreamVehicles` connections.
     pub streams: std::sync::atomic::AtomicUsize,
     /// Learned travel and dwell times per pair of stops.
@@ -84,6 +88,11 @@ pub struct App {
     pub doors: Option<kante_link::doors::DoorIndex>,
     /// The way each pattern's vehicles take on the rails and roads (`shapes.bin`); None: straight lines between stops.
     pub shapes: Option<kante_shapes::Shapes>,
+}
+
+/// One permit per core: CPU-bound requests beyond that only queue up.
+fn per_core() -> Arc<tokio::sync::Semaphore> {
+    Arc::new(tokio::sync::Semaphore::new(std::thread::available_parallelism().map_or(4, |n| n.get())))
 }
 
 pub struct Endpoint {
@@ -437,6 +446,8 @@ impl App {
             live_tx: tokio::sync::watch::channel(0).0,
             shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
+            due_slots: per_core(),
+            plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
             walk_bbox,
@@ -469,6 +480,8 @@ impl App {
             live_tx: tokio::sync::watch::channel(0).0,
             shutdown: tokio::sync::watch::channel(false).0,
             heavy: Arc::new(tokio::sync::Semaphore::new(4)),
+            due_slots: per_core(),
+            plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),

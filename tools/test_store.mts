@@ -34,8 +34,12 @@ console.log('keys');
   check(json.get() === null, 'not valid: the default');
   check(json.set({ n: 2 }) && s.getItem('t-json') === '{"n":2}' && json.get()!.n === 2, 'JSON, written as it was before');
   check(json.set(null) && s.getItem('t-json') === null, 'an empty value is not kept');
+  // Node 26 has a sessionStorage of its own: take it away, as older Node and a browser that blocks it have none
+  const nodeSession = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  delete (globalThis as { sessionStorage?: Storage }).sessionStorage;
   const session = textKey('t-session', { area: 'session' });
-  check(!session.set('x') && session.get() === null, 'no sessionStorage (Node): false, the default');
+  check(!session.set('x') && session.get() === null, 'no sessionStorage: false, the default');
+  if (nodeSession) Object.defineProperty(globalThis, 'sessionStorage', nodeSession);
   const list = storedList<number>('t-list', (v) => (typeof v === 'number' ? v : null));
   s.setItem('t-list', JSON.stringify({ v: 1, items: [1, 'two', 3] }));
   check(list.get().join() === '1,3', 'a list: what is wrong in it is left out');

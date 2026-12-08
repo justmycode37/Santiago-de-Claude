@@ -15,14 +15,20 @@ const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const TSCONFIGS = ['tsconfig.json', 'src/pages', 'src/sw', 'scripts', 'tools', 'tools/tsconfig.page.json'];
 const TSC = path.join(ROOT, 'node_modules/typescript/bin/tsc');
 
-type Job = { name: string; args: string[] };
+type Job = { name: string; args: string[]; env?: NodeJS.ProcessEnv };
+/** Tests also run in another time zone, to show Swiss time does not depend on the machine's. */
+const OTHER_ZONE = ['test_clock.mts', 'test_shared_journey.mts'];
 const [what, ...words] = process.argv.slice(2);
 let jobs: Job[];
 if (what === 'check') jobs = TSCONFIGS.map((p) => ({ name: `tsc -p ${p}`, args: [TSC, '-p', p] }));
 else if (what === 'test') {
   const files = fs.readdirSync(path.join(ROOT, 'tools')).filter((f) => /^test_.*\.mts$/.test(f) && (!words.length || words.some((w) => f.includes(w))));
   // the flag lets a test stub modules (mock.module() of node:test); it changes nothing for the others
-  jobs = files.sort().map((f) => ({ name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] }));
+  jobs = files.sort().flatMap((f) => {
+    const job = { name: `tools/${f}`, args: ['--experimental-test-module-mocks', `tools/${f}`] };
+    // TZ set here, not in package.json: cmd.exe, which npm uses on Windows, has no `TZ=… node`
+    return OTHER_ZONE.includes(f) ? [job, { ...job, name: `TZ=America/New_York ${job.name}`, env: { ...process.env, TZ: 'America/New_York' } }] : [job];
+  });
 } else {
   console.error('Usage: node scripts/parallel.mts test [word…] | check');
   process.exit(2);
@@ -32,7 +38,7 @@ if (!jobs.length) { console.error(`No test has ${words.join(' or ')} in its name
 function run(job: Job): Promise<boolean> {
   const started = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, job.args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, job.args, { cwd: ROOT, env: job.env, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { out += d; });

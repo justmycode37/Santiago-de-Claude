@@ -11,7 +11,7 @@
 
 use crate::{Router, VehicleSeg, EARLY_SLACK};
 use kante_core::geo::{BBox, LatLon};
-use kante_core::time::{Date, Secs, DAY};
+use kante_core::time::{Date, Secs};
 use kante_core::{DayIndex, LiveView, PatternIdx, Timetable, TripIdx};
 
 const BUCKET: Secs = 900;
@@ -124,7 +124,7 @@ pub(crate) fn vehicles(rt: &Router, bbox: &BBox, date: Date, now: Secs, live: Op
     let early = if live.is_some() { EARLY_SLACK } else { 0 };
     let mut out = Vec::new();
     for d in 0..3usize {
-        let shift = (d as Secs - 1) * DAY;
+        let shift = days.shift(d as i32 - 1);
         let t = now - shift;
         let day = &days.days[d];
         if day.idx.trips.is_empty() {

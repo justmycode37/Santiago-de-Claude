@@ -76,6 +76,8 @@ const KICON = {
   arrow: '<path d="M12 3.5l5.5 15-5.5-3.3-5.5 3.3z" fill="currentColor" stroke-linejoin="round"/>',
   refresh: '<path d="M19.5 12a7.5 7.5 0 11-2.4-5.5M19.5 4.5v4h-4"/>',
   cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  temp: '<path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z"/><path d="M12 16.5V9"/>',
+  shelter: '<path d="M3 10.5L12 4l9 6.5M6 9v11h12V9"/>',
 };
 /** The name of an icon of the sheet's set. */
 export type KIconName = keyof typeof KICON;

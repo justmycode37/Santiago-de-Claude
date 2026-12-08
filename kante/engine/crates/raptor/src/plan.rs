@@ -36,13 +36,14 @@
 //!
 //! "First trip of a pattern leaving position `i` at or after `t`" is a binary
 //! search in the day's column of scheduled departures (`DayData`), per
-//! service date (`date - 1`, `date`, `date + 1`, shifted by ±24 h). With live
+//! service date (`date - 1`, `date`, `date + 1`, shifted by the real length
+//! of the night between them: 23, 24 or 25 h, see `DaySet::shift`). With live
 //! data the search starts earlier by the largest delay of the pattern's trips
 //! on that date and compares live times; a pattern without live trips on a
 //! date is searched as without live data. The same per-date bounds, per stop,
 //! size the window of the stop departure lists.
 
-use crate::days::{Boardable, DaySet, PatDays, ENT_BITS};
+use crate::days::{Boardable, DaySet, PatDays, ENT_BITS, MAX_DAY};
 use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
@@ -297,7 +298,7 @@ fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {
     let speed = if q.walk_speed.is_finite() && q.walk_speed > 0.05 { q.walk_speed } else { kante_core::DEFAULT_SPEED_MPS };
     // Without live data on any date the search can touch (continuations and
     // on-board starts reach ±3 days), plan as without live data.
-    let live = q.live.filter(|l| (-3..=3).any(|d| l.delay_bounds(q.date.saturating_add(d)).any()));
+    let live = q.live.filter(|l| (-(MAX_DAY as i32)..=MAX_DAY as i32).any(|d| l.delay_bounds(q.date.saturating_add(d)).any()));
     let bounds = match live {
         Some(l) => [0, 1, 2].map(|d| l.delay_bounds(q.date + d - 1).fit(tt.patterns.len(), tt.stops.len())),
         None => [DelayBounds::NONE; 3],
@@ -403,7 +404,7 @@ impl<'a> Engine<'a> {
         let live: Option<&'a dyn LiveView> = self.live;
         Cur {
             base: pat.times_off as usize + (trip - pat.trips_off) as usize * 2 * pat.n_stops as usize,
-            shift: day as Secs * DAY,
+            shift: self.days.shift(day as i32),
             live: live.and_then(|l| l.trip(self.q.date + day as Date, trip)),
             trip,
             rec: NONE,
@@ -455,7 +456,7 @@ impl<'a> Engine<'a> {
                 // round the clock, so the first hit is normally the answer.
                 let wraps = h.wraps();
                 for d in 0..3usize {
-                    let shift = (d as Secs - 1) * DAY;
+                    let shift = self.days.shift(d as i32 - 1);
                     if pmax + shift < t {
                         continue;
                     }
@@ -478,7 +479,7 @@ impl<'a> Engine<'a> {
             }
             Some(lv) => {
                 for d in 0..3usize {
-                    let shift = (d as Secs - 1) * DAY;
+                    let shift = self.days.shift(d as i32 - 1);
                     let Some(back) = backs[d] else {
                         // No live trip on this date: the first scheduled one at or after `t`.
                         if pmax + shift < t || pmin + shift >= best_dep {
@@ -530,7 +531,7 @@ impl<'a> Engine<'a> {
             let pat = &self.tt.patterns[p as usize];
             Cur {
                 base: pat.times_off as usize + (trip - pat.trips_off) as usize * 2 * pat.n_stops as usize,
-                shift: (d as Secs - 1) * DAY,
+                shift: self.days.shift(d as i32 - 1),
                 live,
                 trip,
                 rec: NONE,
@@ -555,7 +556,7 @@ impl<'a> Engine<'a> {
         }
         (0..d).rev().find_map(|dd| {
             let (col, _) = self.days.column(h, dd, i);
-            col.last().map(|&x| x + (dd as Secs - 1) * DAY)
+            col.last().map(|&x| x + self.days.shift(dd as i32 - 1))
         })
     }
 
@@ -563,7 +564,7 @@ impl<'a> Engine<'a> {
     fn trips_in(&self, h: &PatDays, p: PatternIdx, i: usize, lo: Secs, hi: Secs, mut f: impl FnMut(TripIdx, i8, Secs)) {
         let (pmin, pmax) = (h.min, h.max);
         for d in 0..3usize {
-            let shift = (d as Secs - 1) * DAY;
+            let shift = self.days.shift(d as i32 - 1);
             let (back, ahead, live) = match self.pat_back(d, p) {
                 Some(b) => (b, EARLY_SLACK, self.live),
                 None => (0, 0, None),
@@ -742,10 +743,10 @@ impl<'a> Engine<'a> {
             let mut found = None;
             for dd in [0, 1, -1] {
                 let day = cur.day as i32 + dd;
-                if day.abs() > 3 || !tt.trip_active(b, date_a + dd) {
+                if day.abs() > MAX_DAY as i32 || !tt.trip_active(b, date_a + dd) {
                     continue;
                 }
-                let gap = dep0 + day * DAY - sched_arr;
+                let gap = dep0 + self.days.shift(day) - sched_arr;
                 if (0..=MAX_CONT_GAP).contains(&gap) {
                     found = Some(day as i8);
                     break;
@@ -760,7 +761,7 @@ impl<'a> Engine<'a> {
             // Live data that has the trip leave before the vehicle arrives (it went with another vehicle, or the
             // feeds contradict each other): no staying seated into it. (The live snapshot carries a late vehicle's
             // lateness into the trip it goes on as, so this is what is left over.)
-            let b_dep0 = tt.times[base + 1] + day as Secs * DAY + live_b.map_or(0, |l| l.dep_delay_at(0));
+            let b_dep0 = tt.times[base + 1] + self.days.shift(day as i32) + live_b.map_or(0, |l| l.dep_delay_at(0));
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
@@ -772,7 +773,7 @@ impl<'a> Engine<'a> {
             }
             self.s.cont_done.insert((b, day), k as u8);
             let prev = self.rec(cur);
-            let mut child = Cur { base, shift: day as Secs * DAY, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
+            let mut child = Cur { base, shift: self.days.shift(day as i32), live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
             self.ride(k, &mut child, 0);
         }
     }
@@ -879,7 +880,7 @@ impl<'a> Engine<'a> {
                 let list = tt.stop_patterns(s);
                 'days: for d in 0..3usize {
                     let day = &days.days[d];
-                    let shift = (d as Secs - 1) * DAY;
+                    let shift = days.shift(d as i32 - 1);
                     if !day.sd_ok {
                         listed = false;
                         break;
@@ -1129,7 +1130,7 @@ impl<'a> Engine<'a> {
     fn run_onboard(&mut self, ob: Onboard, out: &mut Vec<Journey>) {
         let tt = self.tt;
         let day = ob.date - self.q.date;
-        if ob.trip as usize >= tt.trips.len() || day.abs() > 3 {
+        if ob.trip as usize >= tt.trips.len() || day.abs() > MAX_DAY as i32 {
             return;
         }
         let pat = &tt.patterns[tt.trips[ob.trip as usize].pattern as usize];

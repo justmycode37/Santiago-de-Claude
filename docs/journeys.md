@@ -25,6 +25,9 @@ The one place that knows where the engine is and whether it is up.
   (INVALID_ARGUMENT, NOT_FOUND, FAILED_PRECONDITION and the like: no route, unknown station, no further page) are
   `refused`; only a refusal
   is taken as "none" (no journey, no departures, no earlier or later page). `KANTE.failure(e)` reads it.
+  The one exception: `Plan` for a day the engine's timetable does not have is OUT_OF_RANGE, and the trip's sheet says
+  so ("The timetable for Thu 17 Dec isn't available yet — it covers trips until Sat 12 Dec.", by the meta's
+  `validFrom` / `validTo`) instead of "No public transport connection found".
 
 ## The journey model: `src/engine-journey.ts` (`KanteJourney`)
 

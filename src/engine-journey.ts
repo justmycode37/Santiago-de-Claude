@@ -12,7 +12,8 @@
 // plans() gives every journey the engine offers for a trip (and walking all the way when that is near enough),
 // with the one to show first. It throws when the engine is off or cannot be reached, so the page can say so.
 import { routed, walkParts } from './engine-walk.ts';
-import { KANTE, type KanteAsk, type KanteTimeQuery } from './engine.ts';
+import { Code } from '@connectrpc/connect';
+import { KANTE, type KanteAsk, type KanteError, type KanteTimeQuery } from './engine.ts';
 import {
   AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, coord, ll, lls, pathOf,
   type Journey as ApiJourney, type Leg, type Line, type PlaceRefSchema, type PlanRequestSchema, type PlanResponse,
@@ -25,6 +26,7 @@ import { nowMs, toNow } from './now.ts';
 import { fromSwiss, swissParts } from './swiss-time.ts';
 import { bearingDeg } from './geo.ts';
 import { categoryMode } from './line-colors.ts';
+import { loadShelter, outside, pickLessOutside } from './outside.ts';
 
 // ---------------------------------------------------------------- a journey
 
@@ -401,10 +403,12 @@ function pick({ list, walk }: Offers, body: PlanBody) {
 // left out: next to its neighbours a page of the engine's answer can hold such leftovers. A journey with a walk
 // beyond the maximum walk beats none that keeps to it: it is offered beside them, not in their place. A cancelled one
 // neither beats another nor is beaten: it is there to say that it does not run.
+// With "Less outside" on, a journey beats another only when it also keeps you outside no longer (outside.ts).
 function prune(list: Journey[]) {
   const long = new Map(list.map((j) => [j, longWalks(j).size > 0]));
+  const less = SETTINGS.prefs().lessOutside, warmer = (b: Journey, a: Journey) => !less || outside(b).cost <= outside(a).cost + 30;
   return list.filter((a) => cancelled(a) || !list.some((b) => b !== a && !cancelled(b) && !(long.get(b) && !long.get(a)) && b.dep >= a.dep && b.arr <= a.arr && b.transfers <= a.transfers
-    && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers)));
+    && (b.dep > a.dep || b.arr < a.arr || b.transfers < a.transfers) && warmer(b, a)));
 }
 const byDeparture = (a: Journey, b: Journey) => a.dep - b.dep;
 // The rides a journey makes: the same trips on the same service days between the same stops, in order ('' with none)
@@ -436,10 +440,12 @@ async function ask(body: KanteAsk<typeof PlanRequestSchema>) {
   try {
     return await K.plan(body);
   } catch (e) {
-    if (K.failure(e) === 'refused') return null;
-    throw e; // off or down: the page says so
+    if (K.failure(e) === 'refused' && !noTimetable(e)) return null;
+    throw e; // off or down, or a day its timetable does not have: the page says so
   }
 }
+/** The engine has no timetable for the day asked about (OUT_OF_RANGE): its meta's validFrom / validTo say which it has. */
+export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as KanteError).code === Code.OutOfRange;
 // Every way to make the trip, for the list to choose from → { list: by departure, walk: walking all the way (or
 // null), best: the one to show first, earlier / later: whether more() has any, request: what more() asks with }
 /** Every journey the engine offers for the trip, and walking all the way when that is near enough. null: the engine
@@ -453,15 +459,27 @@ async function plans(fromLL: LngLat | null | undefined, dest: { lngLat?: LngLat 
   want?: SharedRides & { options?: RoutingOptions }): Promise<JourneyOptions | null> {
   const body = request(fromLL, dest, query, want?.options);
   if (!body) return null;
-  const res = await ask(body);
-  if (!res) return null;
+  // "Less outside": the journeys that walk less to and from the stops and leave more time at changes are asked for too
+  // (the engine's answer has the quickest ones), and what is over each stop is loaded (outside.ts)
+  const less = !want && SETTINGS.prefs().lessOutside;
+  const closer: PlanBody | null = less ? { ...body, options: { ...body.options, maxWalkMin: Math.min(body.options.maxWalkMin, 8),
+    transferMarginS: body.options.transferMarginS + 120 } } : null;
+  const [answer, extra] = await Promise.all([ask(body), closer ? ask(closer).catch(() => null) : null,
+    less ? Promise.race([loadShelter(), new Promise((r) => setTimeout(r, 4000))]) : null]);
+  if (!answer) return null;
+  let res = answer;
+  if (extra && extra.journeys.length) {
+    const seen = new Set(res.journeys.map(ridesOf));
+    res = { ...res, journeys: [...res.journeys, ...extra.journeys.filter((j) => !seen.has(ridesOf(j)))] };
+  }
   const o = offers(res, body);
   const first = pick(o, body);
   if (!first) return null;
   const made = new Map<ApiJourney, Journey>(o.list.map((j) => [j, journeyOf(j)]));
   const walk = o.walk ? journeyOf(o.walk) : null;
   const shared = !want ? undefined : want.rides ? findShared([...made.values()], want, body) : walk;
-  const best = shared || (first === o.walk ? walk! : made.get(first)!);
+  let best = shared || (first === o.walk ? walk! : made.get(first)!);
+  if (less && best !== walk) best = pickLessOutside([...made.values()].filter((j) => !cancelled(j) && !missed(j)), best, !!body.arriveBy);
   const list = prune([...made.values()]);
   if (best !== walk && !list.includes(best)) list.push(best); // the one shown first stays, whatever else there is
   list.sort(byDeparture);
