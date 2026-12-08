@@ -123,6 +123,32 @@ nonisolated enum JourneyPlanning {
         return out.sorted(by: byDeparture)
     }
 
+    /// Where an old id leads once `new` is the list: a journey with the same rides (or the walk, on foot all the way)
+    /// has another id after a live update. What led to an id that has changed again leads on to the latest one, and
+    /// what leads to a journey that is gone is dropped.
+    static func aliases(old: [Journey], known: [String: String], new: [Journey]) -> [String: String] {
+        var out: [String: String] = [:]
+        for o in old {
+            let match = o.isWalkOnly ? new.first(where: \.isWalkOnly) : (o.ridesKey.isEmpty ? nil : new.first { $0.ridesKey == o.ridesKey })
+            if let j = match, j.id != o.id { out[o.id] = j.id }
+        }
+        for (k, v) in known {
+            let target = out[v] ?? v
+            if target != k, new.contains(where: { $0.id == target }) { out[k] = target }
+        }
+        return out
+    }
+
+    /// The list of a new answer with the chosen journey kept on, and the journey that is the chosen one afterwards.
+    /// A journey the engine has no more (it has left) stays in the list, but a walk does not: where the answer has a
+    /// walk, that is the chosen one, else none.
+    static func keeping(_ keep: Journey?, in result: PlanResult) -> (list: [Journey], kept: Journey?) {
+        guard let keep else { return (result.list, nil) }
+        if keep.isWalkOnly { return (result.list, result.walk) }
+        if !keep.ridesKey.isEmpty, let j = result.list.first(where: { $0.ridesKey == keep.ridesKey }) { return (result.list, j) }
+        return ((result.list + [keep]).sorted(by: byDeparture), keep)
+    }
+
     /// The journeys with the extra ones of a second request added where they make other rides.
     static func combine(_ answer: Kante_V1_PlanResponse, extra: Kante_V1_PlanResponse?) -> Kante_V1_PlanResponse {
         guard let extra, !extra.journeys.isEmpty else { return answer }

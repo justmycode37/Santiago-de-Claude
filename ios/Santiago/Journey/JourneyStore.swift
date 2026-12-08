@@ -183,22 +183,9 @@ final class JourneyStore {
             phase = .noRoute
             return
         }
-        var all = result.list
         // the chosen journey stays, even where the engine has no such journey any more (it has left)
-        var kept: Journey?
-        if let keep, keep.ridesKey.isEmpty || !all.contains(where: { $0.ridesKey == keep.ridesKey }), result.walk?.id != keep.id {
-            all.append(keep)
-            all.sort(by: JourneyPlanning.byDeparture)
-            kept = keep
-        } else if let keep {
-            kept = all.first { $0.ridesKey == keep.ridesKey }
-        }
-        var newAliases: [String: String] = [:]
-        for old in self.all where !old.ridesKey.isEmpty {
-            if let j = all.first(where: { $0.ridesKey == old.ridesKey }), j.id != old.id { newAliases[old.id] = j.id }
-        }
-        for (k, v) in aliases where all.contains(where: { $0.id == v }) { newAliases[k] = newAliases[v] ?? v }
-        aliases = newAliases
+        let (all, kept) = JourneyPlanning.keeping(keep, in: result)
+        aliases = JourneyPlanning.aliases(old: self.all, known: aliases, new: all + (result.walk.map { [$0] } ?? []))
         journeys = all
         walkOnly = result.walk
         bestID = result.best.id
