@@ -84,6 +84,13 @@ nonisolated enum FollowCam {
         return LiveGeo.bearing(a, b)
     }
 
+    /// Whether the camera has anything to do: the point it looks at moved by more than a few pixels (about 0.4 % of the camera's
+    /// distance, 4 px at the zoom), or the map is to turn, or the distance changed. A fix that only jitters moves nothing.
+    static func shouldMove(from last: CLLocationCoordinate2D?, to centre: CLLocationCoordinate2D, distance: Double, lastDistance: Double?, turns: Bool) -> Bool {
+        guard let last, let lastDistance else { return true }
+        return turns || abs(distance - lastDistance) > 1 || LiveGeo.distM(last, centre) > distance * 0.004
+    }
+
     /// The distance of the camera for the pace (on foot or on a ride) and how close you have pinched it.
     static func distance(onRide: Bool, bias: Double = 1) -> Double { min(8000, max(120, (onRide ? zoomRideDistance : zoomWalkDistance) * bias)) }
 }

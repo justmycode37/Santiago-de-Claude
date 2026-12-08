@@ -336,6 +336,17 @@ final class LiveTripStatusTests: XCTestCase {
         XCTAssertNil(FollowCam.lineBearing(LiveLine([bern]), atKm: 0))
     }
 
+    func testTheCameraStaysPutForAFixThatOnlyJittersAndMovesForARealStep() {
+        let a = CLLocationCoordinate2D(latitude: 46.95, longitude: 7.44)
+        let near = LiveGeo.offset(a, east: 1, north: 0), far = LiveGeo.offset(a, east: 6, north: 0)
+        XCTAssertTrue(FollowCam.shouldMove(from: nil, to: a, distance: 380, lastDistance: nil, turns: false), "the first time")
+        XCTAssertFalse(FollowCam.shouldMove(from: a, to: near, distance: 380, lastDistance: 380, turns: false), "a metre on foot is under 4 px")
+        XCTAssertTrue(FollowCam.shouldMove(from: a, to: far, distance: 380, lastDistance: 380, turns: false))
+        XCTAssertFalse(FollowCam.shouldMove(from: a, to: far, distance: 2200, lastDistance: 2200, turns: false), "6 m on a ride is still under 4 px")
+        XCTAssertTrue(FollowCam.shouldMove(from: a, to: near, distance: 380, lastDistance: 380, turns: true), "the map is to turn")
+        XCTAssertTrue(FollowCam.shouldMove(from: a, to: near, distance: 2200, lastDistance: 380, turns: false), "from a walk to a ride")
+    }
+
     func testTheCameraIsCloserOnFootThanOnARide() {
         XCTAssertLessThan(FollowCam.distance(onRide: false), FollowCam.distance(onRide: true))
         XCTAssertEqual(FollowCam.distance(onRide: false, bias: 1000), 8000)

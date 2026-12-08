@@ -52,6 +52,8 @@ final class TrackingStore {
     @ObservationIgnored private var lastTripsFetch = Date.distantPast
     @ObservationIgnored private var lastCameraHeading: Double?
     @ObservationIgnored private var lastCameraMove = Date.distantPast
+    /// What the camera was last put at.
+    @ObservationIgnored private var lastCamera: (centre: CLLocationCoordinate2D, distance: Double)?
     /// The first move of a session (or "Back to where you are") may take the camera from where the traveller left it.
     @ObservationIgnored private var takeCamera = true
     @ObservationIgnored private var alerted: Set<String> = []
@@ -90,6 +92,7 @@ final class TrackingStore {
         position = nil
         lastCameraHeading = nil
         takeCamera = true
+        lastCamera = nil
         live.stopFollowing() // (one thing follows at a time)
         live.cameraTaken = true
         UIApplication.shared.isIdleTimerDisabled = true
@@ -135,6 +138,7 @@ final class TrackingStore {
     func follow() {
         following = true
         takeCamera = true
+        lastCamera = nil
         live.stopFollowing()
         live.cameraTaken = true
         lastCameraHeading = nil
@@ -402,13 +406,16 @@ final class TrackingStore {
         var bearing: Double?
         if let t = track, plan.steps.indices.contains(t.i) { bearing = FollowCam.lineBearing(plan.steps[t.i].line, atKm: t.kmIn) }
         var turn = lastCameraHeading ?? 0
+        var turns = false
         if let target = FollowCam.target(onRide: onRide, lineBearing: bearing, heading: heading) {
-            if lastCameraHeading == nil || FollowCam.shouldTurn(current: turn, target: target.deg, deadband: target.deadband) { turn = target.deg }
+            if lastCameraHeading == nil || FollowCam.shouldTurn(current: turn, target: target.deg, deadband: target.deadband) { turn = target.deg; turns = true }
         }
-        lastCameraHeading = turn
         let distance = FollowCam.distance(onRide: onRide)
         // you are kept in the upper part, clear of the sheet: the camera looks at a point behind you
         let centre = LiveGeo.offset(c, east: -sin(turn * .pi / 180) * distance * 0.22, north: -cos(turn * .pi / 180) * distance * 0.22)
+        guard FollowCam.shouldMove(from: lastCamera?.centre, to: centre, distance: distance, lastDistance: lastCamera?.distance, turns: turns) else { return }
+        lastCameraHeading = turn
+        lastCamera = (centre, distance)
         let camera = MapCamera(centerCoordinate: centre, distance: distance, heading: turn, pitch: FollowCam.pitch)
         if animated { withAnimation(.linear(duration: 1)) { app.camera = .camera(camera) } } else { app.camera = .camera(camera) }
     }
