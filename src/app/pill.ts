@@ -32,7 +32,7 @@ import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
 import { updateWhenChip } from './time-picker.ts';
 import { followCamOn, pauseFollowCam } from './follow-cam.ts';
 import { closeLine, followsRide, stopFollowing, toggleRide, vehicleFollowing } from './vehicle-follow.ts';
-import { journeyShown, planOpened, restored, stepLayer } from './journey-nav.ts';
+import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLayer } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
@@ -624,6 +624,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (!keepQuery) journey.query = { mode: 'dep', date: '', time: '' };
   journey.dest = r;
   journey.shared = (!restore && shared) || null;
+  if (!restore) restoreDropped(); // another trip: a reload's journey still to be opened is given up
   journey.sharedBySender = false;
   journey.conn = null;
   journey.steps = [];
@@ -735,15 +736,15 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     const why = engineFailure(e);
     sheet.msg = why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
     sheet.retry = why !== 'off';
-    renderSheet();
-    if (restore) restored(false);
+    renderSheet(); // (a reload's journey stays wanted: "Try again" plans for it again, journey-nav.ts)
   }
 }
 // "Try again" after the engine could not be reached: the same trip, from the same place, at the same time (the
 // first try has moved the map, so the map centre is no longer where it started)
 export function retryJourney() {
   if (!journey.dest) return;
-  startJourney(journey.dest, true, journey.origin || undefined, journey.shared || undefined);
+  const want = restoring(); // a reload's trip that failed: its journey is looked for again
+  startJourney(journey.dest, true, journey.origin || undefined, want || journey.shared || undefined, !!want);
 }
 
 export function start() {
