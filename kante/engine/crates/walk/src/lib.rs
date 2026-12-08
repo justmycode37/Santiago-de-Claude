@@ -440,10 +440,10 @@ impl WalkRouter {
         Some((i, j, path::build(self, &f[i].0, &t[j].0, profile, &legs), secs))
     }
 
-    /// Which ways with opening hours are closed at `at`, in one number (0: none): searches whose profiles differ
-    /// only in a time with the same number have the same answer.
-    pub fn closed_key(&self, at: Option<WalkTime>) -> u64 {
-        self.net.closed_key(at)
+    /// Which ways with opening hours are closed at `at` (their indices, ascending; empty: none): searches whose
+    /// profiles differ only in a time with the same ways closed have the same answer.
+    pub fn closed_ways(&self, at: Option<WalkTime>) -> Arc<[u32]> {
+        self.net.closed_ways(at).into()
     }
 
     /// [`WalkRouter::many_to_many_raw`] by the time walked alone, as [`WalkRouter::quickest_between`]: per target

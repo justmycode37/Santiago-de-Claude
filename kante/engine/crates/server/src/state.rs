@@ -125,8 +125,8 @@ struct ReachKey {
     name: String,
     /// The walker, without the time …
     profile: WalkProfile,
-    /// … for which only the ways closed then count (`WalkRouter::closed_key`).
-    closed: u64,
+    /// … for which only the ways closed then count (`WalkRouter::closed_ways`).
+    closed: Arc<[u32]>,
     max_s: Secs,
     to_here: bool,
 }
@@ -769,7 +769,7 @@ impl App {
             station: ep.station,
             name: ep.place.name.clone(),
             profile: WalkProfile { at: None, ..*profile },
-            closed: self.walk.as_ref().map_or(0, |w| w.closed_key(profile.at)),
+            closed: self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at)),
             max_s,
             to_here,
         };
@@ -866,9 +866,9 @@ impl App {
 mod tests {
     use super::*;
 
-    fn key(n: i32, closed: u64) -> ReachKey {
+    fn key(n: i32, closed: &[u32]) -> ReachKey {
         let profile = crate::plan::profile_from(&model::PlanOptions::default());
-        ReachKey { pos: LatLon { lat: 469_490_000 + n, lon: 74_391_000 }, station: None, name: "Pinned location".into(), profile, closed, max_s: 1200, to_here: false }
+        ReachKey { pos: LatLon { lat: 469_490_000 + n, lon: 74_391_000 }, station: None, name: "Pinned location".into(), profile, closed: closed.into(), max_s: 1200, to_here: false }
     }
     fn reach(n: u32) -> Arc<Reach> {
         Arc::new(Reach { stops: vec![(n, 60)], end: End::default(), via: FxHashMap::default() })
@@ -878,25 +878,25 @@ mod tests {
     fn a_stop_search_asked_again_is_given_as_it_was() {
         let mut c = ReachCache::default();
         let r = reach(1);
-        c.put(key(1, 0), r.clone());
-        assert!(Arc::ptr_eq(&c.get(&key(1, 0)).unwrap(), &r));
+        c.put(key(1, &[]), r.clone());
+        assert!(Arc::ptr_eq(&c.get(&key(1, &[])).unwrap(), &r));
         // another place, or other ways closed at its time: not the same search
-        assert!(c.get(&key(2, 0)).is_none());
-        assert!(c.get(&key(1, 7)).is_none());
+        assert!(c.get(&key(2, &[])).is_none());
+        assert!(c.get(&key(1, &[7])).is_none());
     }
 
     #[test]
     fn the_search_asked_longest_ago_goes_first() {
         let mut c = ReachCache::default();
         for n in 0..REACHES_KEPT as i32 {
-            c.put(key(n, 0), reach(n as u32));
+            c.put(key(n, &[]), reach(n as u32));
         }
         // (asked again: kept as the newest)
-        assert!(c.get(&key(0, 0)).is_some());
-        c.put(key(-1, 0), reach(0));
+        assert!(c.get(&key(0, &[])).is_some());
+        c.put(key(-1, &[]), reach(0));
         assert_eq!(c.kept.len(), REACHES_KEPT);
-        assert!(c.get(&key(0, 0)).is_some());
-        assert!(c.get(&key(1, 0)).is_none(), "the oldest left");
-        assert!(c.get(&key(-1, 0)).is_some());
+        assert!(c.get(&key(0, &[])).is_some());
+        assert!(c.get(&key(1, &[])).is_none(), "the oldest left");
+        assert!(c.get(&key(-1, &[])).is_some());
     }
 }

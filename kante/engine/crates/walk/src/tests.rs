@@ -1820,18 +1820,18 @@ fn a_way_closed_at_the_time_is_walked_round() {
 }
 
 #[test]
-fn times_with_the_same_ways_closed_share_one_key() {
+fn times_with_the_same_ways_closed_are_told_apart_by_them() {
     let mut b = Gb::new();
     let (n1, n2) = (b.node(0.0, 0.0), b.node(100.0, 0.0));
     let path = b.edge(n1, n2, EdgeKind::Footway);
     b.hours(path, "oh:Mo-Su 06:00-22:00");
     let r = b.build();
     let at = |minute: u16| Some(WalkTime { month: 11, mday: 24, wday: 1, minute });
-    assert_eq!(r.closed_key(None), 0, "no time: every way open");
-    assert_eq!(r.closed_key(at(12 * 60)), 0, "open then");
-    assert_eq!(r.closed_key(at(9 * 60)), r.closed_key(at(12 * 60)));
-    assert_ne!(r.closed_key(at(23 * 60)), 0, "closed then");
-    assert_eq!(r.closed_key(at(23 * 60)), r.closed_key(at(3 * 60)));
+    assert!(r.closed_ways(None).is_empty(), "no time: every way open");
+    assert!(r.closed_ways(at(12 * 60)).is_empty(), "open then");
+    assert_eq!(r.closed_ways(at(9 * 60)), r.closed_ways(at(12 * 60)));
+    assert_eq!(r.closed_ways(at(23 * 60)).len(), 1, "closed then");
+    assert_eq!(r.closed_ways(at(23 * 60)), r.closed_ways(at(3 * 60)));
 }
 
 #[test]

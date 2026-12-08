@@ -440,7 +440,7 @@ and `wire.rs` turns them into the API's messages (and its requests into what the
 Most of a plan's time is the walk search for the stops near each end (`App::reach`, up to 200 ms around a big
 station; the journey search itself takes some 30 ms). The searches of the two ends run at the same time, and the
 server keeps the last 128 answers (`ReachCache`, by place, walker and the ways closed at the time asked:
-`WalkRouter::closed_key`), so the next page of journeys, a trip asked again or another trip to the same station
+`WalkRouter::closed_ways`), so the next page of journeys, a trip asked again or another trip to the same station
 skips them. `tools/perf/kante-latency.mts` times each call the app makes, and `tools/perf/kante-plans.mts` plans
 ten trips across the country the app's way and keeps every answer, to compare two builds byte for byte.
 
