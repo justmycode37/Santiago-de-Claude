@@ -13,6 +13,8 @@ enum SheetRoute: Hashable {
     case events
     case event(String)
     case station3D(String)
+    /// The 3D view of a station with a walk (and the train) from a journey.
+    case station3DWalk(Station3DRequest)
     case addons
     /// A live vehicle's card (`tripID|serviceDate`).
     case vehicle(String)
@@ -41,6 +43,8 @@ final class AppModel {
     /// once it has gone, so the two presentations never overlap.
     var wantsOnboarding = false
     var showAR = false
+    /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
+    var arContext: ARGuidanceContext?
 
     /// The map's camera.
     var camera: MapCameraPosition = .region(MKCoordinateRegion(

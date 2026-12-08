@@ -9,6 +9,7 @@ struct JourneyDetailScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(JourneyStore.self) private var store
     @Environment(SettingsStore.self) private var settings
+    @Environment(Addons.self) private var addons
 
     @State private var shareSheet: ShareItems?
     @State private var sharing = false
@@ -118,6 +119,17 @@ struct JourneyDetailScreen: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(j.isWalkOnly)
+
+                if addons.isEnabled(.ar) {
+                    Button {
+                        app.arContext = ARGuidanceContext(journey: j.api, destinationName: app.to?.name)
+                        app.showAR = true
+                    } label: {
+                        Label("AR", systemImage: "camera.viewfinder")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("AR camera for the whole trip: your stop, your vehicle and the way")
+                }
 
                 if let ticket = TicketLink.url(for: j) {
                     Link(destination: ticket) {
