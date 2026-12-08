@@ -5,8 +5,6 @@
 //      the red of the departure boards, everything else in a plain grey that claims no colour. ----
 import { LINE_COLOR_DATA } from './line-color-data.ts';
 
-/** A line's colours. Its badge is the same on the light and the dark theme; what is drawn in its colour straight
- *  onto the page or the map (a ride's line, a bar) is moved off the background where the two would run together. */
 /** The mode a timetable category stands for (modeOf, src/engine-journey.ts); any other category is a bus. */
 export function categoryMode(category: string | null | undefined): 'train' | 'tram' | 'bus' | 'boat' | 'cable' {
   const c = (category || '').toUpperCase(); // some rides come without a category
@@ -17,6 +15,8 @@ export function categoryMode(category: string | null | undefined): 'train' | 'tr
   return 'bus';
 }
 
+/** A line's colours. Its badge is the same on the light and the dark theme; what is drawn in its colour straight
+ *  onto the page or the map (a ride's line, a bar) is moved off the background where the two would run together. */
 export interface LineColor {
   /** The badge: background and text. */
   bg: string;
