@@ -33,7 +33,10 @@ src/extensions/
 - **Extension points** (`SlotMap` in `slots.ts`): `journey.stepViews`, `journey.actions`, `journey.fare`,
   `journey.planned`, `platform.views`, `position`, `map.overlays`, `search.categories`, `settings.parts`. Core draws
   whatever is in them and draws again when an add-on comes or goes (`SLOTS.onChange`). An item that throws is left
-  out (`SLOTS.render`), so one add-on cannot break the part of the page that draws it.
+  out (`SLOTS.render`), so one add-on cannot break the part of the page that draws it. Two are events, called with
+  each new value (`SLOTS.emit`): `journey.planned` and `position`. An add-on that starts later (they start after the
+  first map view) gets the last value at once when it contributes, so it does not miss the journey planned or the GPS
+  fix that came before it; a journey's `req` tells it whether that journey is still the one shown.
 - **Switching off undoes everything.** `ctx.contribute`, `ctx.listen` and `ctx.onDispose` register what the add-on
   added; off runs it all in reverse order, aborts `ctx.signal`, and anything registered after that (an `activate()`
   still awaiting something) is undone at once. An add-on that throws in `activate()` is undone the same way and shows
