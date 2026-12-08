@@ -6,12 +6,15 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(LocationService.self) private var location
+    /// The bottom sheet is shown only once the onboarding cover has gone: presenting one while the other is still
+    /// being dismissed can be dropped by SwiftUI, and a constant binding would never retry it.
+    @State private var sheetShown = false
 
     var body: some View {
         @Bindable var app = app
         MapScreen()
             .ignoresSafeArea()
-            .sheet(isPresented: .constant(!app.showOnboarding)) {
+            .sheet(isPresented: $sheetShown) {
                 NavigationStack(path: $app.path) {
                     HomeSheet()
                         .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
@@ -23,7 +26,14 @@ struct RootView: View {
                 .sheet(isPresented: $app.showSettings) { SettingsScreen() }
                 .fullScreenCover(isPresented: $app.showAR) { ARScreen() }
             }
-            .fullScreenCover(isPresented: $app.showOnboarding) { OnboardingScreen() }
-            .onAppear { location.start() }
+            .fullScreenCover(isPresented: $app.showOnboarding, onDismiss: { sheetShown = true }) { OnboardingScreen() }
+            .onAppear {
+                location.start()
+                if !app.showOnboarding { sheetShown = true }
+            }
+            .onChange(of: app.showOnboarding) { _, onboarding in
+                // Onboarding opened again (e.g. from Settings): take the sheet down first; onDismiss brings it back.
+                if onboarding { sheetShown = false }
+            }
     }
 }
