@@ -150,7 +150,10 @@ fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 
 sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
 answered from the browser's cache, or join them while they are on their way. Safari, and every browser on an iPhone,
 does not join a download on its way but downloads the file again, so there only the fonts are fetched ahead (the map
-asks for them long after they have come). `tools/perf/map-load.mjs`
+asks for them long after they have come). Nothing is fetched ahead when the address opens the map elsewhere (a link,
+`?walk=`, a layer open before a reload), on the introduction, or when the service worker already answers the map's
+files (a later visit); only the tiles of sources a shown layer draws (the dark map hides the relief).
+`tools/perf/map-load.mjs`
 measures how long the first map takes to be drawn (see its header).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
