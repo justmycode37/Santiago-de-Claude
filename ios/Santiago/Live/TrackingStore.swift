@@ -56,6 +56,8 @@ final class TrackingStore {
     @ObservationIgnored private var lastCamera: (centre: CLLocationCoordinate2D, distance: Double)?
     /// The first move of a session (or "Back to where you are") may take the camera from where the traveller left it.
     @ObservationIgnored private var takeCamera = true
+    /// Counts the sessions: an answer for an earlier one is not for this one.
+    @ObservationIgnored private var session = 0
     /// Background location and the awake screen are on (only while the trip is under way and not arrived for good).
     @ObservationIgnored private var keepingAwake = false
     @ObservationIgnored private var alerted: Set<String> = []
@@ -75,6 +77,8 @@ final class TrackingStore {
     func start(journeyID id: String) {
         if journeyID == id { return }
         stop()
+        session += 1
+        lastTripsFetch = .distantPast
         guard let journey = app.journeys.journey(id: id) else { return }
         let name = app.journeys.plannedTo?.name ?? app.to?.name ?? ""
         plan = TripPlan(journey: journey, destinationName: name)
@@ -245,7 +249,7 @@ final class TrackingStore {
         let from = place?.i ?? track?.i ?? 0
         let keys = Set(plan.steps.filter { $0.isRide && $0.index >= from }.flatMap(\.trips))
         guard !keys.isEmpty else { return }
-        let kante = app.kante
+        let kante = app.kante, mine = session
         tripsTask = Task { [weak self] in
             await withTaskGroup(of: (String, Kante_V1_Trip)?.self) { group in
                 for key in keys {
@@ -260,14 +264,14 @@ final class TrackingStore {
                 }
                 var got: [String: Kante_V1_Trip] = [:]
                 for await one in group { if let one { got[one.0] = one.1 } }
-                self?.took(got)
+                self?.took(got, session: mine)
             }
-            self?.tripsTask = nil
+            if self?.session == mine { self?.tripsTask = nil }
         }
     }
 
-    private func took(_ got: [String: Kante_V1_Trip]) {
-        guard var plan, journeyID != nil else { return }
+    private func took(_ got: [String: Kante_V1_Trip], session mine: Int) {
+        guard var plan, journeyID != nil, mine == session else { return }
         let at = Date().timeIntervalSince1970
         for (k, t) in got { trips[k] = FetchedTrip(trip: t, at: at) }
         plan = plan.applying(trips.mapValues(\.trip))
@@ -334,17 +338,17 @@ final class TrackingStore {
         }
         r.options = app.settings.settings.planOptions
         r.time = UInt32(nowS)
-        let version = self.version, index = c.step, kante = app.kante
+        let version = self.version, index = c.step, kante = app.kante, mine = session
         walkTask?.cancel()
         walkTask = Task { [weak self] in
             do {
                 let w = try await kante.planWalk(r)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self?.session == mine else { return }
                 self?.rerouteAnswered(w, index: index, version: version, from: p)
             } catch is CancellationError {
                 return
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self?.session == mine else { return }
                 self?.rerouteFailed(error, from: p)
             }
         }
