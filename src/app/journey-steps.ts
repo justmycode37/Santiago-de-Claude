@@ -9,7 +9,7 @@ import { type RoutedWalk, type WalkEnd } from './routing.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
-import { lineColorOf, type LineColor } from '../line-colors.ts';
+import { categoryMode, lineColorOf, type LineColor } from '../line-colors.ts';
 import { KanteJourney, type Journey, type JourneyPart, type JourneyPlatformAt, type JourneyRide, type JourneyWalk } from '../engine-journey.ts';
 import { ll, type Quay, type StopCall } from '../kante-api.ts';
 import type { RouteFeature, RouteFeatureProps } from './journey-map.ts';
@@ -219,14 +219,7 @@ const MODE_ICON = {
 };
 export const icon = (name: keyof typeof MODE_ICON) => `<svg viewBox="0 0 24 24" aria-hidden="true">${MODE_ICON[name]}</svg>`;
 
-export function modeOf(category: string | null | undefined): LineMode {
-  const c = (category || '').toUpperCase(); // some rides come without a category
-  if (/^(IC|ICE|ICN|IR|IRE|EC|EN|EXT|NJ|RE|R|RB|S|SN|PE|TGV|RJX|TER)$/.test(c)) return 'train';
-  if (/^(T|TRAM|M)$/.test(c)) return 'tram';
-  if (/^(BAT|FAE|BAV)$/.test(c)) return 'boat';
-  if (/^(FUN|PB|GB|SL|LB|ASC)$/.test(c)) return 'cable';
-  return 'bus';
-}
+export const modeOf = categoryMode;
 export function lineLabel(j: LineLike) {
   const c = (j.category || '').toUpperCase();
   // "000063" → "63"; a placeholder like "?" (replacement buses) is no number
