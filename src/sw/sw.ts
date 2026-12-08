@@ -6,8 +6,8 @@
 // the site is never held back by it: a page names the files of its own build, and a name is only ever that content.
 //
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
-// once its ten minutes are up), else fetched and kept. A file of an older build is no longer asked for and goes as
-// the cache fills.
+// once its ten minutes are up), else fetched and kept. A file of an older build is no longer asked for and goes
+// first as the cache fills (touch()).
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -82,7 +82,10 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
     if (!FROM_SERVER.has(req.cache)) hit = await cache.match(key);
   } catch (e) { /* no storage (private browsing, quota): straight to the network */ }
   if (hit) {
-    if (store === CODE) return hit; // never fetched again: the name is that content
+    if (store === CODE) { // never fetched again: the name is that content
+      if (cache) event.waitUntil(touch(cache, key, hit).catch(() => {}));
+      return hit;
+    }
     // stale: still answered from the cache at once, and fetched again for next time
     if (age(hit) >= store.maxAgeMs) event.waitUntil(refresh(req, store, key).catch(() => {}));
     return hit;
@@ -137,6 +140,23 @@ async function put(cache: Cache, store: Store, key: string, res: Response): Prom
   const n = sinceTrim.get(store.name) ?? TRIM_EVERY - 1;
   sinceTrim.set(store.name, n + 1);
   if (n + 1 >= TRIM_EVERY) { sinceTrim.set(store.name, 0); await trim(cache, store.max).catch(() => {}); }
+}
+/**
+ * The app's code in use goes to the end of its cache, so that trimming takes the files no longer asked for (those of
+ * older builds) first, not the oldest stored: a file unchanged over many builds was stored early and is still in use.
+ * Once for each file while the worker runs (the browser stops it often): a write for each file a page starts with.
+ */
+const touched = new Set<string>();
+async function touch(cache: Cache, key: string, hit: Response): Promise<void> {
+  if (touched.has(key)) return;
+  touched.add(key);
+  // put again as it is now, unless it was replaced meanwhile (a request for the server's answer: respond()), which must
+  // not be undone. Deleted first: Chrome moves a key put again to the end, Safari keeps it in its place
+  const now = await cache.match(key);
+  if (!now || now.headers.get(STORED_AT) !== hit.headers.get(STORED_AT)) return;
+  const body = await now.arrayBuffer();
+  await cache.delete(key);
+  await cache.put(key, new Response(body, { status: now.status, statusText: now.statusText, headers: now.headers }));
 }
 /** Storage is full: the oldest half of this cache goes. */
 async function halve(cache: Cache): Promise<void> {
