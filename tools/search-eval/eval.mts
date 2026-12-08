@@ -244,7 +244,7 @@ const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href);
 fake('map.ts', { map });
 fake('location.ts', { gpsOn: () => false, userLngLat: null });
 fake('search-pins.ts', { render: nothing });
-fake('map-places.ts', { PLACES,
+fake('map-places.ts', { PLACES, PLACES_NEAR_KM: 2,
   ensurePlacesNear: (ll: LngLat, km: number) => { loadAround(ll, km); return Promise.resolve(true); },
   loadPlaces: () => { const b = bounds(); loadBox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()); loadAround(view.at, 10); return Promise.resolve(true); },
   GROUP_BY_KEY: Object.fromEntries(MAP_LAYERS.GROUPS.map((g: { key: string }) => [g.key, g])) });

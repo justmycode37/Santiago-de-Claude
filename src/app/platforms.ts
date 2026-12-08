@@ -6,7 +6,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
-import { loadPlaces } from './map-places.ts';
+import { prefetchPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime } from './journey-steps.ts';
 import { mk, serviceUnavailable } from '../dom.ts';
@@ -126,8 +126,8 @@ export const platformsReady = new Promise<void>((resolve) => {
       indexPlatforms(pack);
       performance.mark('platforms-ready');
       resolve();
-      // Then the places around the map that the search looks through (map-places/), so the first search needn't wait for them
-      setTimeout(loadPlaces, 1000);
+      // then, once the page is idle, the places the search looks through (map-places/), so a search has them at once
+      prefetchPlaces();
     }, () => resolve());
   };
 });
