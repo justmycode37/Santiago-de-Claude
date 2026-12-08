@@ -232,10 +232,7 @@ struct SettingsScreen: View {
                         pace.forget()
                     }
                 }
-            Button("Show the introduction again") {
-                dismiss()
-                Task { try? await Task.sleep(for: .milliseconds(450)); app.showOnboarding = true }
-            }
+            Button("Show the introduction again") { app.wantsOnboarding = true }
         } footer: {
             Text("Your saved places and search history stay.")
         }

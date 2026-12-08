@@ -32,6 +32,9 @@ final class AppModel {
     /// Full-screen pages over the map.
     var showSettings = false
     var showOnboarding = false
+    /// Asks for the introduction again (from Settings): the bottom sheet goes down first and the introduction opens
+    /// once it has gone, so the two presentations never overlap.
+    var wantsOnboarding = false
     var showAR = false
 
     /// The map's camera.

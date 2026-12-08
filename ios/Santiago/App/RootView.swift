@@ -14,7 +14,12 @@ struct RootView: View {
         @Bindable var app = app
         MapScreen()
             .ignoresSafeArea()
-            .sheet(isPresented: $sheetShown) {
+            .sheet(isPresented: $sheetShown, onDismiss: {
+                guard app.wantsOnboarding else { return }
+                app.wantsOnboarding = false
+                app.showSettings = false
+                app.showOnboarding = true
+            }) {
                 NavigationStack(path: $app.path) {
                     HomeSheet()
                         .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
@@ -31,9 +36,10 @@ struct RootView: View {
                 if !app.showOnboarding { location.start() } // a first visit asks for location when the introduction ends
                 if !app.showOnboarding { sheetShown = true }
             }
-            .onChange(of: app.showOnboarding) { _, onboarding in
-                // Onboarding opened again (e.g. from Settings): take the sheet down first; onDismiss brings it back.
-                if onboarding { sheetShown = false }
+            .onChange(of: app.wantsOnboarding) { _, wants in
+                // The introduction again (from Settings): take the sheet down; its onDismiss opens the introduction,
+                // and the introduction's onDismiss brings the sheet back.
+                if wants { sheetShown = false }
             }
     }
 }
