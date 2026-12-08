@@ -142,6 +142,14 @@ writes the CDN address of the version in `package.json` into the bundle instead 
 stylesheet; the build fails when their version is not the installed one. MapLibre 6 needs WebGL 2 (iOS 15 and
 later).
 
+The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
+location, the style, and MapLibre's worker (preloaded in `index.html`; MapLibre fetches it itself, otherwise only once
+the map is made). Once MapLibre's own file is in (until then the connection is needed for the code), it fetches the
+tiles of the view the map opens in (where the user was last time, at zoom 15, else Bern at 13: `src/map-start.ts`),
+the icon sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own
+are answered from the browser's cache, or wait for them while they are on their way. `tools/perf/map-load.mjs`
+measures how long the first map takes to be drawn (see its header).
+
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
 cuts into zoom 15–16 tiles itself (its `zoomLevelsToOverscale`, 4 by default) and scales beyond that. The normal
 and the satellite style are fetched with their tile sets written in (`src/tilejson.ts`), so both ask for the same

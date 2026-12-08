@@ -1,6 +1,11 @@
 // Start the two slow things before the map library and the event data (about 1.5 MB) have downloaded:
 // finding the user's location and fetching the base map style. On a phone each takes a second or more.
-import { fetchStyleWithTiles } from '../tilejson.ts';
+import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejson.ts';
+import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
+import { LAST_LOCATION } from '../storage-names.ts';
+
+/** How long the map's first files wait for MapLibre's code at most (on a slow connection, they start meanwhile). */
+const MAPLIBRE_WAIT = 4000;
 
 (function () {
   // Location: fixes that come in early wait here until the main script attaches to them
@@ -34,4 +39,32 @@ import { fetchStyleWithTiles } from '../tilejson.ts';
   // Base map style with its two tile sets written in (src/tilejson.ts): saves two round trips before the first tile
   window.EARLY_STYLE = fetchStyleWithTiles('https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json');
   window.EARLY_STYLE.catch(() => {}); // handled where it is used
+  // and what the map asks for next, fetched while the page's script starts (src/tilejson.ts): its first tiles, icons
+  // and fonts. Only once MapLibre's code is in: until then that is what the connection is needed for.
+  let satellite = false, saved: LngLat | null = null;
+  try {
+    satellite = localStorage.getItem('mapView') === 'satellite'; // its own icons ('mapView', src/app/map-view.ts), the same fonts
+    saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null'));
+  } catch (e) {}
+  // the view the map opens in (src/app/map.ts); not when the address or the introduction moves it straight away
+  const view = location.hash || html.dataset.onboarding ? null : saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+    prefetch([
+      ...(view && !satellite ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight) : []),
+      ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite }),
+    ]);
+  }, () => {});
+
+  /** Resolves once MapLibre's code (index.html preloads it) has downloaded, or after MAPLIBRE_WAIT ms at most. */
+  function mapLibreLoaded(): Promise<void> {
+    return new Promise((done) => {
+      const isIt = (e: PerformanceEntry) => /\/maplibre-gl\.mjs$/.test(e.name);
+      try {
+        const seen = new PerformanceObserver((list) => { if (list.getEntries().some(isIt)) { seen.disconnect(); done(); } });
+        seen.observe({ type: 'resource', buffered: true });
+      } catch (e) { done(); }
+      setTimeout(done, MAPLIBRE_WAIT);
+    });
+  }
 })();

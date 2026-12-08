@@ -1,0 +1,51 @@
+// Tests for what the <head> fetches ahead of the map (src/tilejson.ts): the first tiles of the view the map opens in,
+// as MapLibre asks for them, and the icon sheet and fonts of the style.
+//
+//   node tools/test_tilejson.mts
+import { firstTiles, styleFiles } from '../src/tilejson.ts';
+
+let passed = 0, failed = 0;
+const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+const T = 'https://vectortiles.geo.admin.ch/tiles/ch.swisstopo.base.vt/v1.0.0/{z}/{x}/{y}.pbf';
+const style = {
+  version: 8,
+  sprite: 'https://example.ch/sprite/sprite',
+  glyphs: 'https://example.ch/fonts/{fontstack}/{range}.pbf',
+  sources: {
+    base: { type: 'vector', tiles: [T], minzoom: 0, maxzoom: 14 },
+    tms: { type: 'vector', tiles: ['https://t/{z}/{x}/{y}'], scheme: 'tms', maxzoom: 14 },
+    old: { type: 'vector', url: 'https://example.ch/tiles.json' }, // its tile set not written in: nothing to ask for
+    photos: { type: 'raster', tiles: ['https://r/{z}/{x}/{y}'] },
+  },
+  layers: [
+    { id: 'water', type: 'symbol', source: 'base', minzoom: 7, layout: { 'text-font': ['Frutiger Neue Italic'] } },
+    { id: 'lake', type: 'symbol', source: 'base', minzoom: 9, layout: { 'text-font': ['match', ['get', 'class'], 'lake_elevation', ['literal', ['Frutiger Neue Italic']], ['literal', ['Frutiger Neue Regular']]] } },
+    { id: 'town', type: 'symbol', source: 'base', minzoom: 6, maxzoom: 12, layout: { 'text-font': ['Frutiger Neue Condensed Bold', 'Arial Unicode MS Regular'] } },
+    { id: 'poi', type: 'symbol', source: 'base', minzoom: 16, layout: { 'text-font': ['Frutiger Neue Condensed Medium'] } },
+    { id: 'road', type: 'line', source: 'base' },
+  ],
+} as unknown as maplibregl.StyleSpecification;
+
+console.log('First tiles');
+// Bern at zoom 13 on a phone (390 × 844): the two tiles MapLibre asks for (recorded in the browser)
+const bern = firstTiles(style, [7.4474, 46.948], 13, 390, 844);
+check(same(bern.slice(0, 2), [T.replace('{z}/{x}/{y}', '13/4265/2882'), T.replace('{z}/{x}/{y}', '13/4265/2883')]), `Bern at zoom 13: ${bern.slice(0, 2).join(' ')}`);
+check(bern.length === 4 && bern[2] === 'https://t/13/4265/5309', `a TMS source counts rows from the south: ${bern[2]}`);
+const close = firstTiles(style, [7.4474, 46.948], 15, 390, 844);
+check(close.every((u) => u.includes('/14/')), 'past its last zoom the source\'s own tiles of zoom 14 (MapLibre scales them)');
+check(firstTiles(style, [7.4474, 46.948], 13.6, 390, 844)[0].includes('/14/'), 'the zoom is rounded, as MapLibre does for vector tiles');
+
+console.log('Icons and fonts');
+const files = styleFiles(style, { from: 13, to: 15, pixelRatio: 2, sprite: true });
+check(same(files.slice(0, 2), ['https://example.ch/sprite/sprite@2x.json', 'https://example.ch/sprite/sprite@2x.png']), 'the icon sheet at twice the pixels');
+check(same(files.slice(2), ['https://example.ch/fonts/Frutiger Neue Italic/0-255.pbf', 'https://example.ch/fonts/Frutiger Neue Regular/0-255.pbf']),
+  `the fonts of the labels at zoom 13–15, also inside expressions: ${files.slice(2).join(' ')}`);
+check(styleFiles(style, { from: 6, to: 6, pixelRatio: 1, sprite: true }).includes('https://example.ch/fonts/Frutiger Neue Condensed Bold,Arial Unicode MS Regular/0-255.pbf'),
+  'a list of fonts is one request, the fonts joined by commas');
+check(styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: false }).every((u) => u.includes('/fonts/')), 'no icon sheet when not asked for');
+check(styleFiles(style, { from: 13, to: 15, pixelRatio: 1, sprite: true })[0] === 'https://example.ch/sprite/sprite.json', 'the plain icon sheet at a pixel ratio of 1');
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);
