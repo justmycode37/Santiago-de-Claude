@@ -19,23 +19,8 @@ import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
+import { PlatformIndex } from '../platform-index.ts';
 
-/** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
-type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-/** One platform or stop edge of a stop. */
-interface PlatformEdge {
-  /** Its name as signed: "7", "H"; '' when it has none. */
-  ref: string;
-  /** The comparable form of the name (platformKey()): "7A-D" → "7", "Kante H" → "H"; '' when it has none. */
-  key: string;
-  /** The compass direction the vehicles that stop there travel in; null when the data does not say. */
-  bearing: number | null;
-  /** The floor when it is not at street level, else null. */
-  level: number | null;
-  ll: LngLat;
-}
-/** A stop of PLATFORMS (by UIC number, "8507000"): its name, how it is served, its edges (at least one). */
-interface PlatformStop { name: string; mode: PlatformMode; edges: PlatformEdge[] }
 /** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
 interface PlatformDotProps { id: string; i: number; ref: string }
 /** A dot as the map gives it back for a tap (queryRenderedFeatures). */
@@ -55,9 +40,23 @@ let dotArea: number[] | null = null;
 const DOT_REACH = 25000; // 0.25°, ~20 km
 /** The edges by square of DOT_CELL (degrees × 100 000) they are in: their places among all edges (pack.x, pack.y). */
 const DOT_CELL = 2000;
-const dotCells = new Map<number, number[]>();
-let dots: { pack: PlatformPack; stopOf: Uint32Array } | null = null;
+/** The platform data, once it has come. */
+let dots: PlatformPack | null = null;
+/** Per edge its stop (by their places in the data), and the edges by square: made the first time the dots are needed
+ *  (not when the data comes, which is when the page is busiest). */
+let dotIndex: { stopOf: Uint32Array; cells: Map<number, number[]> } | null = null;
 const cellOf = (x: number, y: number) => Math.floor(x / DOT_CELL) * 100000 + Math.floor(y / DOT_CELL);
+function dotIndexOf(pack: PlatformPack) {
+  if (dotIndex) return dotIndex;
+  const stopOf = new Uint32Array(pack.x.length), cells = new Map<number, number[]>();
+  for (let s = 0; s < pack.uic.length; s++) stopOf.fill(s, pack.first[s], pack.first[s + 1]);
+  for (let e = 0; e < pack.x.length; e++) {
+    const cell = cellOf(pack.x[e], pack.y[e]);
+    const list = cells.get(cell);
+    if (list) list.push(e); else cells.set(cell, [e]);
+  }
+  return dotIndex = { stopOf, cells };
+}
 function showPlatformsIfNeeded() {
   if (!dots || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
   const b = map.getBounds(), c = map.getCenter(), cx = Math.round(c.lng * 1e5), cy = Math.round(c.lat * 1e5);
@@ -69,10 +68,10 @@ function showPlatformsIfNeeded() {
   // beyond the view even where the view is cut at DOT_REACH, so the next frame of a tilted map is still inside it
   const area = dotArea = [Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
     Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH)];
-  const { pack, stopOf } = dots, inside: number[] = [];
+  const pack = dots, { stopOf, cells } = dotIndexOf(pack), inside: number[] = [];
   for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
     for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
-      for (const e of dotCells.get(gx * 100000 + gy) || []) {
+      for (const e of cells.get(gx * 100000 + gy) || []) {
         if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) inside.push(e);
       }
     }
@@ -80,37 +79,22 @@ function showPlatformsIfNeeded() {
   // in the order of the data, which is the order dots in the same place are drawn in
   PLATFORM_FC.features = inside.sort((p, q) => p - q).map((e) => {
     const s = stopOf[e];
-    return { type: 'Feature', properties: { id: pack.ids[s], i: e - pack.first[s], ref: pack.refs[e] },
+    return { type: 'Feature', properties: { id: String(pack.uic[s]), i: e - pack.first[s], ref: pack.refNames[pack.ref[e]] },
       geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] } };
   });
   platformsOnMap = true;
   const src = map.getSource('platforms') as maplibregl.GeoJSONSource | undefined;
   if (src) src.setData(PLATFORM_FC);
 }
-export const PLATFORMS = new Map<string, PlatformStop>(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
-const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
+export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
 
 export { platformKey };
 
 /** The small indexes the live canvas needs besides the stops. */
 export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
 function indexPlatforms(pack: PlatformPack) {
-  const keys = new Map<string, string>(); // the edges have few names (~100)
-  const keyOf = (ref: string) => { let k = keys.get(ref); if (k == null) keys.set(ref, k = platformKey(ref)); return k; };
-  const stopOf = new Uint32Array(pack.x.length);
-  pack.ids.forEach((id, s) => {
-    const edges: PlatformEdge[] = [];
-    for (let e = pack.first[s]; e < pack.first[s + 1]; e++) {
-      const ref = pack.refs[e];
-      edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
-      stopOf[e] = s;
-      const cell = cellOf(pack.x[e], pack.y[e]);
-      const list = dotCells.get(cell);
-      if (list) list.push(e); else dotCells.set(cell, [e]);
-    }
-    PLATFORMS.set(id, { name: pack.names[s], mode: PLATFORM_MODES[pack.modes[s]] || 'bus', edges });
-  });
-  dots = { pack, stopOf };
+  PLATFORMS.load(pack);
+  dots = pack;
   showPlatformsIfNeeded();
   platformDetail = { sectors: pack.sectors, tramMarks: pack.tramMarks };
 }
