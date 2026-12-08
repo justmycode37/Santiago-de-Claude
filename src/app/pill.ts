@@ -18,7 +18,7 @@ import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney,
 import { refineJourney } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, placeSheet, setDetent, sheetDetent } from './sheet.ts';
-import { journey, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
@@ -632,8 +632,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.options = null;
   journey.list = false;
   journey.more = null;
-  journey.origin = origin || (searchState.tripStart ? { ll: searchState.tripStart.lngLat, label: searchState.tripStart.title }
-    : userLngLat ? { ll: userLngLat, label: 'Your location' } : { ll: map.getCenter().toArray(), label: 'Map centre' });
+  journey.origin = origin || planOrigin(keepQuery ? journey.origin : null, searchState.tripStart, userLngLat, () => map.getCenter().toArray());
   journey.from = journey.origin.label;
   planOpened(); // its history entry (journey-nav.ts)
   updateWhenChip();

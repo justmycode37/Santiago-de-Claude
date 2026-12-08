@@ -16,7 +16,7 @@ import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
-import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import { PlaceSearch } from '../places.ts';
 import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
@@ -122,6 +122,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   else startMarker.remove();
   setPlanOpen(true);
   setFollowing(false);
+  journey.origin = null; // (a start cleared: not kept as where the trip starts)
   if (journey.dest) startJourney(journey.dest, true);
   else if (r && fly) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 });
   return true;
@@ -154,8 +155,9 @@ export function select(i: number) {
 function swapEnds() {
   const a = searchState.tripStart, b = journey.dest;
   if (!a && !b) return;
-  const dest = a || { title: userLngLat ? 'Your location' : 'Map centre', subtitle: '', kind: 'address', origin: 'pin',
-    lngLat: userLngLat || map.getCenter().toArray() };
+  // (where the trip on show starts, not the map centre now: planning it has moved the map)
+  const o = planOrigin(b && journey.origin, null, userLngLat, () => map.getCenter().toArray());
+  const dest = a || { title: o.label, subtitle: '', kind: 'address', origin: 'pin', lngLat: o.ll };
   if (sameEnds(dest, b)) { refuseSame('to'); return; } // (the destination is where you are: swapped, both would be)
   searchState.tripStart = b || null;
   setField('from', searchState.tripStart ? searchState.tripStart.title : '');
