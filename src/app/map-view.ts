@@ -69,7 +69,9 @@ export function setMapView(view: MapView): Promise<void> {
  *  the others (an add-on started), so their sources and layers are put into the map's style where the whole style
  *  would have them, without setting it again (~75 ms at 4x CPU slowdown, to compare and set every layer and source). */
 export function restyle(added = false): void {
-  if (added && addMissing()) return;
+  if (added) {
+    try { if (addMissing()) return; } catch (e) { console.warn(e); } // (one the map refused: the whole style)
+  }
   applyMapTheme(true);
 }
 /** The base map and theme of the style last set (null before the first): what the map shows, or soon will. */
