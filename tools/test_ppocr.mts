@@ -78,8 +78,12 @@ console.log('Model cache');
   fetches = 0;
   await modelBytes(spec, cache, serve(good));
   check(fetches === 0 && kept.has(spec.url), 'a good cached copy is used, not downloaded again');
+  kept.set(spec.url, bad); kept.set('other', good);
+  threw = false;
+  try { await modelBytes(spec, cache, async () => { throw new Error('offline'); }); } catch (e) { threw = true; }
+  check(threw && !kept.has(spec.url) && kept.has('other'), 'a cached copy with the wrong SHA-256 is dropped (only it) even when offline');
   kept.set(spec.url, bad);
-  const b = await modelBytes(spec, cache, serve(good)); await settle();
+  const b =await modelBytes(spec, cache, serve(good)); await settle();
   check(fetches === 1 && dec(b) === 'model' && dec(kept.get(spec.url)) === 'model', 'a cached copy with the wrong SHA-256 is dropped and downloaded again');
 }
 
