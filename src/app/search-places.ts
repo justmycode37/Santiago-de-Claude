@@ -3,7 +3,7 @@
 //      "Amavita") lists the places called that, nearest first ----
 import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
-import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
+import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer, type TripField } from './search.ts';
 import { render } from './search-pins.ts';
 import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
@@ -493,6 +493,7 @@ export async function search(text: string) {
     if (!draw || document.activeElement !== input || !document.hasFocus() || input.value.trim() !== text) return;
     // (our own places still on their way: not "No results" yet)
     render(!final || !placesReady ? 'Searching…' : swiss || online || kante || predictions.length ? 'No results' : 'Search unavailable');
+    listFor = { field, text, full: true };
   };
   const allIn = () => onlineDone && predictionsDone && swissDone;
   // Addresses and our own places at once; places from the web join the list when they arrive, so a slow
@@ -539,4 +540,29 @@ export async function search(text: string) {
   }));
   await Promise.all(more);
   if (late) await late;
+}
+
+// ---- While you type ----
+// Each key narrows the rows listed to those that still fit the longer text, so the list follows the keys at once
+// while search() waits for its pause in typing; when none fits, the list stays as it is.
+/** The text the rows listed were found for, in which field; `full`: by search() (all the sources). */
+let listFor: { field: TripField; text: string; full: boolean } | null = null;
+
+// A row still fits a longer text when every word of the text begins a word of its name or of its grey line
+function fits(r: { title: string; subtitle?: string }, words: string[]) {
+  const own = wordsOf(r.title + ' ' + (r.subtitle || ''));
+  return words.every((w) => own.some((o) => o.startsWith(w)));
+}
+
+/** A key in a search field (a text of 2 letters or more): the rows listed narrowed to it. */
+export function typeAhead(text: string, field: TripField) {
+  if (!listFor || listFor.field !== field || !list.classList.contains('open') || listFor.text === text
+    || !fold(text).startsWith(fold(listFor.text))) return;
+  const words = wordsOf(text);
+  const rows = searchState.results.filter((r) => fits(r, words));
+  if (!rows.length) return;
+  searchState.results = rows;
+  searchState.predictions = searchState.predictions.filter((p) => fits(p, words));
+  listFor = { field, text, full: false };
+  render();
 }

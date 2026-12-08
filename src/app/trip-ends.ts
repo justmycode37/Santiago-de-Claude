@@ -4,7 +4,7 @@ import { root } from '../theme.ts';
 import { setMenu } from './menu.ts';
 import { userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, wrap, type SearchResult, type TripField } from './search.ts';
-import { search, searchKept } from './search-places.ts';
+import { search, searchKept, typeAhead } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { categoryForText, enterCategory } from './categories.ts';
@@ -193,6 +193,7 @@ export function start() {
       // search of keys typed in quick succession (the places online are asked again); never with Google.
       const google = !!PlaceSearch && PlaceSearch.source === 'google';
       searchState.debounce = setTimeout(() => search(text), google ? 350 : searchKept(text) ? 60 : 200);
+      typeAhead(text, f); // the list follows the keys meanwhile (search-places.ts)
     });
     input.addEventListener('focus', () => {
       searchLayer.open();
