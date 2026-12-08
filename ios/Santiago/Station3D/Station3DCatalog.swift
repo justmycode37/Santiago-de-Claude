@@ -130,8 +130,7 @@ nonisolated final class Station3DLoader: @unchecked Sendable {
     /// The walking model (`<key>.js`) of a station.
     func model(_ key: String) async throws -> Station3D.Model {
         if let m = lock.withLock({ models[key] }) { return m }
-        let data = try await script("\(key).js")
-        let m = try StationScriptPayload.decode(Station3D.Model.self, from: data)
+        let m = try await load("\(key).js", Station3D.Model.self) { $0.key == key }
         lock.withLock { models[key] = m }
         return m
     }
@@ -139,8 +138,7 @@ nonisolated final class Station3DLoader: @unchecked Sendable {
     /// The 3D companion (`<key>.solid.js`) of a station.
     func solid(_ key: String) async throws -> Station3D.Solid {
         if let s = lock.withLock({ solids[key] }) { return s }
-        let data = try await script("\(key).solid.js")
-        let s = try StationScriptPayload.decode(Station3D.Solid.self, from: data)
+        let s = try await load("\(key).solid.js", Station3D.Solid.self) { $0.key == key }
         lock.withLock { solids[key] = s }
         return s
     }
@@ -148,24 +146,35 @@ nonisolated final class Station3DLoader: @unchecked Sendable {
     /// The model only when it is already in memory (no waiting): for code that must answer at once.
     func cachedModel(_ key: String) -> Station3D.Model? { lock.withLock { models[key] } }
 
-    private func script(_ name: String) async throws -> Data {
+    /// A station script from the disk cache, else the web app. Only what decodes as the station asked for is used and
+    /// kept: a cached file that does not (a page a captive portal served, a cut-off download) is deleted and fetched
+    /// again.
+    private func load<T: Decodable & Sendable>(_ name: String, _ type: T.Type, isIt: @escaping @Sendable (T) -> Bool) async throws -> T {
         guard Station3DCatalog.entries.contains(where: { name.hasPrefix($0.key + ".") }) else { throw LoadError.unknownStation(name) }
         let file = directory.appendingPathComponent(name)
-        if let data = try? Data(contentsOf: file), (try? StationScriptPayload.payload(of: data)) != nil {
-            let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow } ?? 0
-            if age > maxAge { Task.detached(priority: .background) { [self] in _ = try? await download(name, to: file) } }
-            return data
+        if let data = try? Data(contentsOf: file) {
+            if let value = try? StationScriptPayload.decode(type, from: data), isIt(value) {
+                let age = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate).map { -$0.timeIntervalSinceNow } ?? 0
+                if age > maxAge {
+                    Task.detached(priority: .background) { [self] in _ = try? await download(name, type, to: file, isIt: isIt) }
+                }
+                return value
+            }
+            try? FileManager.default.removeItem(at: file)
         }
-        return try await download(name, to: file)
+        return try await download(name, type, to: file, isIt: isIt)
     }
 
-    @discardableResult
-    private func download(_ name: String, to file: URL) async throws -> Data {
+    /// Downloads a station script; it is written to the cache only once it decodes as the station asked for.
+    private func download<T: Decodable & Sendable>(_ name: String, _ type: T.Type, to file: URL, isIt: @Sendable (T) -> Bool) async throws -> T {
         let url = Station3DCatalog.baseURL.appendingPathComponent(name)
         let (data, response) = try await session.data(from: url)
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw LoadError.download("HTTP \(http.statusCode)") }
-        _ = try StationScriptPayload.payload(of: data)
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode != 200 { throw LoadError.download("HTTP \(http.statusCode)") }
+            if let mime = http.mimeType?.lowercased(), mime.contains("html") { throw LoadError.download("not a station file") }
+        }
+        guard let value = try? StationScriptPayload.decode(type, from: data), isIt(value) else { throw LoadError.download("not a station file") }
         try? data.write(to: file, options: .atomic)
-        return data
+        return value
     }
 }
