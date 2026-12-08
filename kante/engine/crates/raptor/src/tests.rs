@@ -1073,6 +1073,33 @@ fn night_trips_on_clock_change_days() {
 }
 
 #[test]
+fn in_seat_continuation_over_the_spring_night() {
+    let sat = time::date_from_ymd(2027, 3, 27).unwrap();
+    let mut b = Builder::new();
+    b.starting(sat - 2);
+    let (a, x, z) = (b.stop("A"), b.stop("X"), b.stop("Z"));
+    let l = b.line("N", Mode::Rail);
+    let (p1, p2) = (b.pattern(l, &[a, x]), b.pattern(l, &[x, z]));
+    let (on_sat, on_sun) = (b.service(&[2]), b.service(&[3]));
+    // Reaches X at 24:30 on the 27th = 01:30 on the 28th.
+    let t1 = b.trip_on(p1, on_sat, &[(hm(23, 30), hm(23, 30)), (hm(24, 30), hm(24, 30))]);
+    // Both listed as continuations: the 00:35 left before t1 arrived (a fixed 24 h shift saw it 5 min after), the 01:31 is the real one
+    // (one minute after: only staying seated catches it, a change needs 2 min).
+    let early = b.trip_on(p2, on_sun, &[(hm(0, 35), hm(0, 35)), (hm(1, 0), hm(1, 0))]);
+    let real = b.trip_on(p2, on_sun, &[(hm(1, 31), hm(1, 31)), (hm(2, 0), hm(2, 0))]);
+    b.continuation(t1, early, NONE);
+    b.continuation(t1, real, NONE);
+    let w = World::new(b);
+    let js = w.plan(&Query::new(sat, hm(23, 0), &[(a, 0)], &[(z, 0)], &w.none));
+    assert_eq!(js.len(), 1);
+    assert_eq!(js[0].transfers, 0);
+    assert_eq!(
+        js[0].legs[2],
+        Leg::Ride { trip: w.t(real), date: sat + 1, from_pos: 0, to_pos: 1, dep: hm(24, 31), arr: hm(25, 0), stay_seated: true, onboard: false }
+    );
+}
+
+#[test]
 fn departure_board() {
     let mut b = Builder::new();
     let (a, a2, z) = (b.stop("A"), b.stop("A2"), b.stop("Z"));

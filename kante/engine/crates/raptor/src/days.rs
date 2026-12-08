@@ -151,8 +151,8 @@ pub(crate) struct PatDays {
 }
 
 impl PatDays {
-    /// Trips of consecutive service dates interleave in time (the pattern
-    /// spans 24 h or more).
+    /// Trips of consecutive service dates can interleave in time (the pattern
+    /// spans 23 h or more: the shortest night between two service dates).
     #[inline]
     pub fn wraps(&self) -> bool {
         // (a day is an hour shorter on the night the clocks go forward)
