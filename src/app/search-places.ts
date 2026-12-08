@@ -411,7 +411,7 @@ export async function search(text: string) {
   if (!placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
   if (id !== searchState.reqId) return; // a newer query is in flight
   let local = searchPlaces(text);
-  const localHasNear = nearReady;
+  const localHasNear = nearReady; // the list's first places include the nearest: no update for them alone
   // draw: false updates the results without opening the list again
   const show = (final: boolean, draw = true) => {
     if (field !== searchState.field) return; // the other field has been picked meanwhile

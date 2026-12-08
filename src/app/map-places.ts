@@ -96,9 +96,9 @@ export async function ensurePlacesNear(ll: LngLat, km: number): Promise<boolean>
   await loadBox(boxAroundKm(ll, km));
   return !!PLACES;
 }
-/** Loads the places in the part of the map in view (at most 15 km from its middle) and within 10 km of its middle:
- *  for the categories, and ahead of a search (when the search field is focused; those within PLACES_NEAR_KM of the
- *  middle first, so the nearest are there soonest). `area` ([west, south, east, north]): "Search this area" asks for
+/** Loads the places in the part of the map in view (at most 15 km from its middle) and within 10 km of its middle,
+ *  those within PLACES_NEAR_KM of the middle asked for first: for the categories and the search, which wait for them,
+ *  and when the search field is focused, so they are on their way before the first key. `area` ([west, south, east, north]): "Search this area" asks for
  *  all of what is in view, up to 30 km from its middle (a whole canton would be tens of megabytes). */
 export async function loadPlaces(area?: Box): Promise<boolean> {
   const c = map.getCenter().toArray() as LngLat, near = boxAroundKm(c, area ? 30 : 15), b = map.getBounds();
