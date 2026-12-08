@@ -188,9 +188,11 @@ export function start() {
       clearTimeout(searchState.debounce);
       clearPlacePins();
       if (text.length < 2) { searchState.reqId++; searchState.results = []; searchState.predictions = []; searchState.placeCategory = null; searchState.last = null; render(); return; }
-      // Google is counted per request: wait a little longer for a pause in typing; a text searched a moment ago
-      // asks nothing (its answers are kept): at once
-      searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 0 : PlaceSearch && PlaceSearch.source === 'google' ? 350 : 200);
+      // Google is counted per request: wait a little longer for a pause in typing. A text searched a moment ago
+      // asks swisstopo and the engine nothing (their answers are kept): a short pause then, which still makes one
+      // search of keys typed in quick succession (the places online are asked again); never with Google.
+      const google = !!PlaceSearch && PlaceSearch.source === 'google';
+      searchState.debounce = setTimeout(() => search(text), google ? 350 : searchKept(text) ? 60 : 200);
     });
     input.addEventListener('focus', () => {
       searchLayer.open();
