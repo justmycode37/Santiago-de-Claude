@@ -47,8 +47,8 @@ export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotPr
 export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 // The map gets the dots of the area around the view, not all ~52,000 of them: handing it those took the page's
 // thread a moment and occupied a map worker indexing them, which held up the base map tiles. The area is the view and
-// twice as much again on each side (at most DOT_REACH from its centre), from when the map first comes near the zoom
-// where the dots show; a view that moves out of it gets a new one.
+// twice as much again on each side (the view at most DOT_REACH from its centre, the area twice that), from when the
+// map first comes near the zoom where the dots show; a view that moves out of it gets a new one.
 export let platformsOnMap = false;
 /** The area whose dots the map has: west, south, east, north (degrees × 100 000). */
 let dotArea: number[] | null = null;
@@ -66,8 +66,9 @@ function showPlatformsIfNeeded() {
     Math.min(b.getEast() * 1e5, cx + DOT_REACH), Math.min(b.getNorth() * 1e5, cy + DOT_REACH)];
   if (dotArea && view[0] >= dotArea[0] && view[1] >= dotArea[1] && view[2] <= dotArea[2] && view[3] <= dotArea[3]) return;
   const w = view[2] - view[0], h = view[3] - view[1];
-  const area = dotArea = [Math.max(view[0] - 2 * w, cx - DOT_REACH), Math.max(view[1] - 2 * h, cy - DOT_REACH),
-    Math.min(view[2] + 2 * w, cx + DOT_REACH), Math.min(view[3] + 2 * h, cy + DOT_REACH)];
+  // beyond the view even where the view is cut at DOT_REACH, so the next frame of a tilted map is still inside it
+  const area = dotArea = [Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
+    Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH)];
   const { pack, stopOf } = dots, inside: number[] = [];
   for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
     for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
