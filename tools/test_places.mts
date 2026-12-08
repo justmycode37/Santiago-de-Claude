@@ -1,4 +1,4 @@
-// The place search's data layer (src/places.ts) and the opening hours it reads (src/opening-hours.ts), offline.
+// The place search's data layer (src/places.ts and the searching it downloads, src/place-search.ts) and the opening hours it reads (src/opening-hours.ts), offline.
 // Google Places API (New) is answered by fixtures in the shape Google's reference documents (no key is used or
 // needed); what is checked is what the page asks of Google and what that costs: field masks on the cheapest SKU
 // that has the fields, one session token per typing session, Details only when a place is opened, every answer
@@ -150,7 +150,9 @@ const maskHas = (mask: string, fields: string[]) => fields.some((f) => mask.spli
 
 // ---- with a key ----
 g.APP_CONFIG = { googlePlacesKey: KEY, googleDailyLimits: { details: 2 } };
-const { PlaceSearch, splitOpenNow, openFirst, googleOpen } = await import(new URL('places.ts?google', SRC).href);
+// (the searching itself, place-search.ts: places.ts hands its calls on to it; a module of its own per config)
+const { PlaceSearch, googleOpen } = await import(new URL('place-search.ts?google', SRC).href);
+const { splitOpenNow, openFirst } = await import(new URL('places.ts', SRC).href);
 
 console.log('Google: open state (a fixed clock)');
 const zurich = (iso: string) => new Date(`${iso}+01:00`); // Google's times are moments, shown in Swiss time (November: UTC+1)
@@ -266,7 +268,7 @@ check(allCalls.filter(google).length > 10 && !allCalls.some((c) => c.url.include
 console.log('googlePlacesMode: embed (never the Places API)');
 g.APP_CONFIG = { googlePlacesKey: KEY, googlePlacesMode: 'embed' };
 store.clear();
-const E = (await import(new URL('places.ts?embed', SRC).href)).PlaceSearch;
+const E = (await import(new URL('place-search.ts?embed', SRC).href)).PlaceSearch;
 calls = [];
 await E.search('pizza', { center, origin });
 check(calls.length === 1 && calls[0].url.includes('photon'), 'the list from OpenStreetMap');
@@ -277,11 +279,20 @@ check(e.embed.includes('q=Einstein+Kaffee%2C+Kramgasse+49%2C+Bern') && !calls.so
 // ---- no key ----
 console.log('no key');
 g.APP_CONFIG = undefined;
-const N = (await import(new URL('places.ts?none', SRC).href)).PlaceSearch;
+const N = (await import(new URL('place-search.ts?none', SRC).href)).PlaceSearch;
 calls = [];
 await N.search('pizza', { center, origin });
 check(N.source === 'osm' && !N.embedAvailable && calls.every((c) => !google(c)), 'OpenStreetMap only');
 check((await N.details({ title: 'X' })).embed === '', 'no Embed card without a key');
+
+// ---- places.ts: what the page has from the start, handing each search on ----
+console.log('places.ts hands the searching on to place-search.ts');
+const F = (await import(new URL('places.ts', SRC).href)).PlaceSearch;
+calls = [];
+F.endSession(); // (before it is downloaded: nothing to end)
+const viaF = await F.search('pizza', { center, origin, google: false });
+check(Array.isArray(viaF.results) && viaF.results.length > 0 && calls.some((c) => c.url.includes('photon')), 'search() downloads the searching and answers');
+check(F.matchCategory('apotheke') === 'Pharmacies' && F.formatDistance(1400) === '1.4 km', 'the category words and distances need no download');
 
 console.warn = origWarn;
 console.log(`\n${passed} passed, ${failed} failed`);
