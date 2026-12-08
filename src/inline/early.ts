@@ -59,11 +59,16 @@ const MAPLIBRE_WAIT = 4000;
     return saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
   };
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  // Safari, and every browser on an iPhone (WebKit), downloads a file again when it is asked for a second time while the
+  // first download is still on its way (Chrome and Firefox share it). There only the fonts are fetched ahead: the map
+  // asks for them only once its first tiles are in and laid out, long after these have come. The tiles and the icons
+  // it asks for while these would still be on their way.
+  const ua = navigator.userAgent, shared = !/AppleWebKit\//.test(ua) || /(Chrome|Chromium)\//.test(ua);
   Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
     const view = firstView();
     prefetch([
-      ...(view && !satellite ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight) : []),
-      ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite }),
+      ...(view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight) : []),
+      ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared }),
     ]);
   }, () => {});
 
