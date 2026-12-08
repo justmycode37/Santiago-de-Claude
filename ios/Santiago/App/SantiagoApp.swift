@@ -10,6 +10,7 @@ struct SantiagoApp: App {
                 .environment(app)
                 .environment(app.settings)
                 .environment(app.location)
+                .addonStores(app)
                 .tint(Palette.accent)
                 .preferredColorScheme(colorScheme)
         }

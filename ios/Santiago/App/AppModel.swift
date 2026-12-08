@@ -11,6 +11,7 @@ enum SheetRoute: Hashable {
     case tracking(String)
     case departures(AppPlace)
     case events
+    case event(String)
     case station3D(String)
     case addons
 }

@@ -1,0 +1,64 @@
+import MapKit
+import SwiftUI
+
+/// Puts the add-on stores into the environment and keeps what they draw on the map in step with the camera, the settings
+/// and which add-ons are on. One line in SantiagoApp: `.addonStores(app)`. It also applies the interface language chosen in
+/// Settings (the environment's locale), so every `Text("…")` that has a translation shows it.
+struct AddonStores: ViewModifier {
+    let app: AppModel
+    @State private var addons = Addons()
+    @State private var events = EventsStore()
+    @State private var places = PlacesStore()
+    @State private var fares = FareStore()
+
+    /// What the map's icons depend on; a change restarts the loading.
+    private struct MapState: Equatable {
+        var region: RegionKey?
+        var hidden: [String]
+        var tags: [String]
+        var newcomer: Bool
+        var placesOn: Bool
+        var eventsOn: Bool
+    }
+
+    private var mapState: MapState {
+        let s = app.settings.settings
+        return MapState(region: app.visibleRegion.map(RegionKey.init), hidden: s.mapHidden, tags: s.eventTags, newcomer: s.newcomer,
+                        placesOn: addons.isEnabled(.places), eventsOn: addons.isEnabled(.events))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(addons)
+            .environment(events)
+            .environment(places)
+            .environment(fares)
+            .environment(\.locale, AppLanguage.locale(app.settings.settings.language))
+            .onChange(of: mapState) { _, _ in refreshMap() }
+            .task {
+                fares.keeping = { [addons, app] in addons.isEnabled(.fares) && app.settings.settings.fareTracking }
+                refreshMap()
+            }
+    }
+
+    private func refreshMap() {
+        let s = app.settings.settings
+        places.update(region: app.visibleRegion, hidden: s.mapHidden, enabled: addons.isEnabled(.places))
+        events.update(region: app.visibleRegion, settings: s, enabled: addons.isEnabled(.events))
+    }
+}
+
+extension View {
+    /// The add-on stores, the map layers' loading and the interface language (see `AddonStores`).
+    func addonStores(_ app: AppModel) -> some View { modifier(AddonStores(app: app)) }
+}
+
+/// A map region as a value to compare (MKCoordinateRegion is not Equatable); rounded so a hairline move does not count.
+struct RegionKey: Equatable {
+    var lat: Int, lon: Int, dLat: Int, dLon: Int
+
+    init(_ r: MKCoordinateRegion) {
+        func q(_ v: Double) -> Int { Int((v * 100_000).rounded()) }
+        lat = q(r.center.latitude); lon = q(r.center.longitude); dLat = q(r.span.latitudeDelta); dLon = q(r.span.longitudeDelta)
+    }
+}
