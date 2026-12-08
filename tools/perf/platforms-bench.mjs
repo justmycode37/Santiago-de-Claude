@@ -1,5 +1,10 @@
 // How long the platform data takes on a first visit: node tools/perf/platforms-bench.mjs <url> [runs] [--throttle]
-// Needs playwright-core and a Chromium (PLAYWRIGHT_CORE: where playwright-core is, CHROME: the browser to run).
+// Needs playwright-core and a Chromium. The defaults are one machine's (the shared ~/perf-bench of the performance
+// work, and Playwright's Chromium for Testing on an ARM Mac); elsewhere set
+//   PLAYWRIGHT_CORE  the path of playwright-core's index.mjs (default ~/perf-bench/node_modules/playwright-core/index.mjs)
+//   CHROME           the browser to run (default Playwright's Chromium 1255 for macOS arm64; when it is not there,
+//                    Playwright's own default)
+//   REPLAY_DIR       where other servers' files are recorded and replayed from (default ~/perf-bench/replay/)
 // Serve dist/ gzipped like GitHub Pages first (tools/serve.py, or any static server that gzips text).
 // Per run: the bytes of the platform files, when the page asked for them and when PLATFORMS was ready (the marks
 // 'platforms-start' and 'platforms-ready' of src/app/platforms.ts), the long tasks of the main thread in between,
