@@ -254,6 +254,13 @@ const queue: string[] = [];
 let active = 0;
 let lastArea = '';
 
+/** The data saver is on, or the connection is slow (as the browser tells: Chrome on Android does, Safari not): nothing
+ *  is fetched ahead, a tilt fetches what it needs itself (some 0.7–1.1 MB) instead of every place the map settles at. */
+function saving(): boolean {
+  const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? ''));
+}
+
 function pump() {
   while (active < PARALLEL && queue.length) {
     const url = queue.shift()!;
@@ -305,7 +312,7 @@ function areaTiles(): { key: string; urls: string[] } | null {
 let lastPlace = '', styles = 0;
 
 function warmArea() {
-  if (map.isMoving()) return;
+  if (map.isMoving() || saving()) return;
   const zoom = Math.floor(map.getZoom()), { lng, lat } = map.getCenter();
   const place = `${styles}/${zoom}/${tileKey([lng, lat], zoom)}`;
   if (place === lastPlace) return;

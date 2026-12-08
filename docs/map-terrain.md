@@ -54,8 +54,10 @@ end, flat or tilted.
   land from the device. The base map's tiles are left to the tilt (mostly those the flat view has). Measured
   (`tools/perf/tilt-load.mjs`, 9 Mbit/s, CPU 4× slower, four places): 0.9–1.9 MB fetched ahead instead of
   2.3–4.1 MB when the base map's tiles of three zoom levels were fetched too, a tilt as fast (0.5–0.7 s either way,
-  and about as fast with nothing fetched ahead), and it then fetches at most some 0.45 MB. (MapLibre says the map is
-  idle after every frame drawn at rest; the area is listed only when the map's middle is in a new tile.)
+  and about as fast with nothing fetched ahead), and it then fetches at most some 0.45 MB. Nothing is fetched ahead
+  with the data saver on or on a slow connection (`navigator.connection`: 3g or slower), where a tilt fetches what
+  it needs itself. (MapLibre says the map is idle after every frame drawn at rest; the area is listed only when the
+  map's middle is in a new tile.)
 
 ## The glass layer (`src/app/ghost-layer.ts`)
 
