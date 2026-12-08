@@ -392,7 +392,8 @@ times before the profiles, so the two can be compared later (`livemap/measure/du
 today). `serves_to` (with `to`): whether the run calls at that station after this stop, not skipped today, and
 lets riders off there; an express and a local with the same display differ here. `complete` is about runs that
 can be boarded here and those that only set down here and are under way within 4 km at some moment of the window
-(looked at every two minutes). `prev_stop`/`next_stop`: the boarding points of the stops before and after, where it comes from and goes to.
+(looked at every two minutes; a window longer than two hours is looked at more sparsely, 61 times in all, and its board
+is never `complete`). `prev_stop`/`next_stop`: the boarding points of the stops before and after, where it comes from and goes to.
 
 `state`: `APPROACHING` (not yet there), `AT_STOP` (between live arrival and departure), `DEPARTED`.
 
