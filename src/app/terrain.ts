@@ -3,8 +3,9 @@
 // valleys and mountains from a terrain model. No building stands up except train stations, as
 // glass volumes (xray.ts).
 //
-// The elevation tiles, station code and nearby tiles can warm up while the map is flat. Only a pitched
-// camera draws terrain, so the overhead view uses the vector map directly on its first frame back.
+// The elevation tiles, station code and nearby tiles warm up while the map is flat, once it has first settled (not
+// while its first tiles come). Only a pitched camera draws terrain, so the overhead view uses the vector map directly
+// on its first frame back.
 //
 // Tilted, MapLibre draws the flat map into a texture per terrain tile and lays those over the land (its drape). Most
 // of a tilted frame's cost on a phone is that drawing, so it is kept small: one run of draped layers (oneDrapeRun),
@@ -40,8 +41,12 @@ export function ramp(value: number, from: number, to: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** Keep the DEM source in use while flat. MapLibre loads sources of visible layers even when their
- *  paint is zero, and skips the hillshade draw at zero exaggeration. */
+/** Whether the terrain model is in use while flat: from shortly after the map first settles (warmDem), so its tiles
+ *  (some 200 kB for a phone's screen) do not hold up the first view's. */
+let demWarm = false;
+
+/** Keep the DEM source in use while flat (once warm: demWarm). MapLibre loads sources of visible layers even when
+ *  their paint is zero, and skips the hillshade draw at zero exaggeration. */
 export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean, satellite: boolean) {
   style.sources[DEM] = DEM_SOURCE;
   delete style.sky;
@@ -52,6 +57,7 @@ export function terrainStyle(style: maplibregl.StyleSpecification, dark: boolean
   const before = style.layers.findIndex(l => l.id === 'landuse_outline' || l.type === 'symbol');
   style.layers.splice(before < 0 ? style.layers.length : before, 0, {
     id: SHADE, type: 'hillshade', source: DEM,
+    layout: { visibility: demWarm || map.getPitch() > 0 ? 'visible' : 'none' },
     paint: {
       'hillshade-exaggeration': map.getPitch() > 0 ? tiltedRelief : 0,
       'hillshade-exaggeration-transition': { duration: 0, delay: 0 },
@@ -186,9 +192,16 @@ function fewerTiles() {
   try { map.setSourceTileLodParams(9.314, TILT_TILES); } catch (e) { /* no style yet */ }
 }
 
+/** The terrain model in use from now on, also while flat (its tiles load and are kept for the tilt). */
+function warmDem() {
+  demWarm = true;
+  try { if (map.getLayer(SHADE)) map.setLayoutProperty(SHADE, 'visibility', 'visible'); } catch (e) { /* no style yet: the next one has it */ }
+}
+
 function syncTerrain() {
   const on = map.getPitch() > 0;
   if (on === !!map.getTerrain() || !map.getSource(DEM)) return;
+  if (on && !demWarm) warmDem();
   // MapLibre loads all the terrain model's tiles again when the terrain comes on (and each one that comes draws the
   // drapes over it again). Reuse any tiles already loaded by the hillshade source.
   let dem: { reload(): void; getIds(): string[] } | undefined, reload: (() => void) | undefined;
@@ -223,7 +236,7 @@ export function start() {
     map.off('idle', settle);
     fewerTiles();
     // the tilted map's parts ready (its code, the stations near, the area's tiles); the terrain waits for a tilt
-    setTimeout(() => { xray(); startAreaCache(); syncTerrain(); }, WARM_AFTER);
+    setTimeout(() => { warmDem(); xray(); startAreaCache(); syncTerrain(); }, WARM_AFTER);
   };
   map.on('idle', settle);
 }
