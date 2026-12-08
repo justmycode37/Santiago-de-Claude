@@ -103,10 +103,12 @@ final class ARGuidanceStore {
         guard tick == nil else { return }
         location.start()
         update()
+        // every loop holds the store only while it works, never across its sleep, and ends once the store is gone
         tick = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(400))
-                self?.update()
+                guard let self else { return }
+                self.update()
             }
         }
     }
@@ -162,6 +164,7 @@ final class ARGuidanceStore {
         boardTask = Task { [weak self] in
             await self?.bindTrip(i, generation: g)
             while !Task.isCancelled {
+                guard self != nil else { return }
                 await self?.loadBoard(i, generation: g)
                 try? await Task.sleep(for: .seconds(15))
             }
@@ -204,16 +207,19 @@ final class ARGuidanceStore {
         let g = generation
         boardTask = Task { [weak self] in
             while !Task.isCancelled {
-                guard let self else { return }
-                let near = self.location.location.map { Kante_V1_Coord($0.coordinate) }
-                if key != "near" || near != nil {
-                    let req = KanteAR.dueRequest(station: key == "near" ? nil : key, near: near, to: nil, limit: 60)
-                    if let due = try? await self.kante.due(req), g == self.generation, key == self.scanBoardFor {
-                        self.scanBoard = VehicleBoard(due: due, at: Self.now())
-                    }
-                }
+                guard self != nil else { return }
+                await self?.pollScanBoard(key, generation: g)
                 try? await Task.sleep(for: .seconds(20))
             }
+        }
+    }
+
+    private func pollScanBoard(_ key: String, generation g: Int) async {
+        let near = location.location.map { Kante_V1_Coord($0.coordinate) }
+        guard key != "near" || near != nil else { return }
+        let req = KanteAR.dueRequest(station: key == "near" ? nil : key, near: near, to: nil, limit: 60)
+        if let due = try? await kante.due(req), g == generation, key == scanBoardFor {
+            scanBoard = VehicleBoard(due: due, at: Self.now())
         }
     }
 
