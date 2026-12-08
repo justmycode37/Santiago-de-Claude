@@ -27,6 +27,9 @@ final class AppModel {
     let location: LocationService
     let kante: KanteClient
 
+    /// The journeys planned from `origin` to `to` (Journey/JourneyStore.swift).
+    @ObservationIgnored private(set) lazy var journeys = JourneyStore(app: self)
+
     /// The sheet's navigation stack (Apple Maps style: the map stays, the sheet changes).
     var path: [SheetRoute] = []
     /// How far the sheet is pulled up.

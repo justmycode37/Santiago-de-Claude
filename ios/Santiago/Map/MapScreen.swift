@@ -13,7 +13,7 @@ struct MapScreen: View {
             UserAnnotation()
             PlacesMapLayer()
             SearchPinsLayer(store: search)
-            JourneyMapLayer()
+            JourneyMapLayer(app: app)
             LiveVehiclesLayer()
         }
         .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: false))
