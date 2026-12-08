@@ -25,6 +25,7 @@ import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney,
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
+import { outside, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
@@ -306,6 +307,17 @@ function optionRow(conn: Journey, now: number) {
     change.style.left = pct((liveMs(rides[k - 1].to, 'arr')! + liveMs(s.from, 'dep')!) / 2) + '%';
     bar.append(change);
   });
+  // "Less outside": where the journey keeps you outside, over the dotted walks and waits (outside.ts)
+  const less = SETTINGS.prefs().lessOutside, out = less ? outside(conn) : null;
+  if (out) out.spans.forEach((sp) => {
+    if (sp.cover !== 'open' && sp.cover !== 'roof') return;
+    const a = pct(sp.t0 * 1000), b = pct(sp.t1 * 1000);
+    if (b - a < 0.5) return;
+    const seg = h('i', 'tbar-out' + (sp.cover === 'roof' ? ' roof' : ''));
+    seg.style.left = a + '%';
+    seg.style.width = (b - a) + '%';
+    bar.append(seg);
+  });
   bar.append(h('i', 'tbar-end a'), h('i', 'tbar-end b'));
   // line 3: where it leaves from, in how long, and the changes (with the time there is for the tightest)
   const walkFirst = !isRide(conn.parts[0]);
@@ -334,7 +346,8 @@ function optionRow(conn: Journey, now: number) {
     h('span', 'jrow-l3', h('span', 'jrow-plat', first ? kPlat(quayOf({ s: first }, 'dep')) : null),
       h('span', 'jrow-mid', act,
         h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => h('span', null, t))))),
-    notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null);
+    notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
+    out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
   return row;
 }
@@ -524,7 +537,8 @@ function buildHead(): HTMLDivElement {
       legChain(), sheetActions()));
   if (!following) head.append(
     h('div', 'jhead-times', h('b', null, `${fmtTime(start)} – ${fmtTime(end)}`),
-      h('span', null, `${kDur((end - start) / 1000)} · ${!rides.length ? onFoot() : tr === 0 ? 'Direct' : `${tr} ${tr === 1 ? 'change' : 'changes'}`}`)));
+      h('span', null, `${kDur((end - start) / 1000)} · ${!rides.length ? onFoot() : tr === 0 ? 'Direct' : `${tr} ${tr === 1 ? 'change' : 'changes'}`}`
+        + (SETTINGS.prefs().lessOutside ? ` · ${Math.round(outside(journey.conn).secs / 60)} min outside` : ''))));
   const act = h('div', 'jhead-act');
   // live: off the route, missed a ride, followed by GPS, or a ride under way — otherwise what to do first
   const lp = liveParts(now);
@@ -604,6 +618,13 @@ function ladder(st: JourneyChangeStep, i: number) {
 }
 // What the engine says about a walk or change besides its time and length (journey-notes.ts): a change shorter than
 // the official change time, when to leave to be early, its alerts, step-free access not checked
+// Where a wait at a change is spent: "Wait indoors, 2 min away" when there is time to walk there and back, else what is
+// over the platform (a stop OpenStreetMap says nothing about is said to have no known shelter); nothing for a short wait
+function waitText(w: OutsideWait) {
+  if (w.secs < 120) return '';
+  if (w.refuge) return `Wait indoors, ${Math.max(1, Math.round(w.refugeS! / 60))} min away`;
+  return w.cover === 'indoor' ? 'Stop indoors' : w.cover === 'under' ? 'Stop underground' : w.cover === 'roof' ? 'Roof at the stop' : 'No roof known at the stop';
+}
 function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<typeof spareOf> | null) {
   const out: HTMLElement[] = [], stepFreeAsked = !!SETTINGS.prefs().stepFree;
   // a change with less time than the timetable's official change time there
@@ -612,6 +633,12 @@ function walkNotes(st: JourneyWalkStep | JourneyChangeStep, spare: ReturnType<ty
   const official = st.type === 'change' ? officialShort(st.t0 != null && depMs != null ? (depMs - st.t0) / 1000 : null, lastLeg && lastLeg.officialMinS) : '';
   // (under a tight or missed change's own warning, plain: one warning is enough)
   if (official) out.push(spare && !spare.easy ? h('div', 'quiet-line', official) : h('div', 'quiet-line warn', kIcon('alert', 14), official));
+  // "Less outside": where to wait for the next ride (outside.ts)
+  if (st.type === 'change' && journey.conn && SETTINGS.prefs().lessOutside) {
+    const k = journey.conn.parts.filter(isRide).indexOf(st.next), w = outside(journey.conn).waits.find((x) => x.ride === k);
+    const text = w && waitText(w);
+    if (text) out.push(h('div', 'quiet-line', kIcon(w!.refuge || w!.cover !== 'open' ? 'shelter' : 'temp', 14), h('span', null, text)));
+  }
   // the walk to the first stop: when to leave, when that leaves time in hand at the stop (the ride now later)
   if (st.type === 'walk' && !st.final && st.nextRide && !st.reroute && st.t0 != null) {
     const early = earlyText(st.t1, liveMs(st.nextRide.s.from, 'dep'));
