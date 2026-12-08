@@ -13,6 +13,20 @@ python3 tools/build_platforms.py   # with no arguments it downloads ATLAS and us
 `data/raw/traffic-point.csv` is ATLAS's traffic-point export, "actual date" (opentransportdata.swiss, dataset
 `traffic-point-v2`); the extract only needs it to know which stops to keep roads for.
 
+## What the page loads (`platforms.bin`)
+
+`platforms.js` stays the build's output and what the tools read. The page loads the same data packed:
+`scripts/build.mts` turns it into `dist/platforms-<hash>.bin` on every build, named by its content so a page only
+ever reads its own build's (`src/platform-pack.ts` has the format), and
+`src/app/platforms.ts` reads that. The stops are in columns: names as text, numbers as small variable-length integers,
+positions as the step from the point before; the whole is zipped by the build (gzip, unzipped with
+`DecompressionStream`, or `src/inflate.ts` on a browser without it). 472 kB instead of 842 kB over the wire, and no
+2.5 MB script for the browser to parse. Left out: `src` (where a point is not ATLAS's own), which the page does not use.
+`tools/test_platform_pack.mts` checks that every stop and edge comes back as it is in `platforms.js`.
+
+The map gets the dots of the area around the view only (the view and twice its size on each side), not all 52,000,
+and a new area when the view leaves it.
+
 ## What changed against the previous `platforms.js`
 
 Official ATLAS positions and directions are kept as they are. The build only adds data where ATLAS has none,
@@ -65,5 +79,5 @@ Estimated directions do about as well as official ones (88 % vs 85 % on this sma
 ## Not done
 - Stops where ATLAS has one point but OSM shows poles on both sides: the missing side is not added.
 - ATLAS positions are not corrected (one sample point sits in a car park).
-- `index.html` reads `src` into each edge but does not show it yet (task A of the handoff: label `estimated` /
-  `unknown`).
+- The page does not show `src` yet (task A of the handoff: label `estimated` / `unknown`); `platforms.bin` would need
+  it added first.

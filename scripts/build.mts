@@ -20,7 +20,8 @@
 //                        <script> (src/inline: theme, first visit, early location and map style; src/pages)
 //   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
-//   NAMED_DATA         → data made from files in the repository root, named by its content (shelter.js →
+//   NAMED_DATA         → data made from files in the repository root, named by its content (platforms.js →
+//                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
 //                        shelter-<hash>.js)
 //   STATIC_DIRS, DEMO  → copied
 //
@@ -29,6 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -76,6 +78,7 @@ const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'conf
  * (`define`), so a page never reads the data of another build. See "Files and deploys" in docs/development.md.
  */
 const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
+  { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
   { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
@@ -292,6 +295,11 @@ export function copyStatic(release: boolean): void {
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
   fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
+}
+
+/** platforms.js packed (src/platform-pack.ts) and zipped: scripts/pack-platforms.mts, in a process of its own. */
+export function platformsBin(): Buffer {
+  return execFileSync(process.execPath, [path.join(ROOT, 'scripts/pack-platforms.mts')], { maxBuffer: 1 << 26 });
 }
 
 /** NAMED_DATA's files as made last (by the times of their sources): `npm run dev` makes one again only when they change. */
