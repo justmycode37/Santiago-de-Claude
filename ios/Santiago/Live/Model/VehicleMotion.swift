@@ -353,7 +353,7 @@ nonisolated struct LiveBox: Sendable, Equatable {
         self.south = south; self.west = west; self.north = north; self.east = east
     }
 
-    init(_ r: MKRegionLike) {
+    init(_ r: LiveRegion) {
         south = r.latitude - r.latitudeDelta / 2; north = r.latitude + r.latitudeDelta / 2
         west = r.longitude - r.longitudeDelta / 2; east = r.longitude + r.longitudeDelta / 2
     }
@@ -376,7 +376,7 @@ nonisolated struct LiveBox: Sendable, Equatable {
 }
 
 /// A region as centre and span in degrees (MapKit's `MKCoordinateRegion` is not available to the Mac logic tests).
-nonisolated struct MKRegionLike: Sendable {
+nonisolated struct LiveRegion: Sendable {
     var latitude: Double
     var longitude: Double
     var latitudeDelta: Double
