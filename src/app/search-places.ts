@@ -137,6 +137,26 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   return { kinds: kinds.map(([r, km]) => placeResult(r, km)), names: names.map(([r, km]) => placeResult(r, km)), toilets };
 }
 
+// The answers of swisstopo and the engine's search, kept for a while: typing back to a text searched before (a
+// letter deleted, the field opened again) asks nothing (the request is the same, so is the answer). A request on
+// its way is shared; one that failed is asked again.
+const ANSWER_MS = 10 * 60 * 1000;
+const answers = new Map<string, { at: number; answer: Promise<unknown> }>();
+function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
+  const k = answers.get(key);
+  if (k && Date.now() - k.at < ANSWER_MS) return k.answer as Promise<T>;
+  const answer = ask();
+  if (answers.size >= 300) answers.delete(answers.keys().next().value!);
+  answers.set(key, { at: Date.now(), answer });
+  answer.catch(() => { if (answers.get(key)?.answer === answer) answers.delete(key); });
+  return answer;
+}
+const swisstopoAnswer = (url: string) => kept(url, async (): Promise<SwisstopoSearchAnswer> => {
+  const res = await fetch(url);
+  if (!res.ok) answers.delete(url); // (read as before, but not kept)
+  return res.json();
+});
+
 // Addresses, towns, postcodes, mountains, lakes: swisstopo
 async function searchSwisstopo(text: string): Promise<SearchResult[]> {
   const url = 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
@@ -147,8 +167,7 @@ async function searchSwisstopo(text: string): Promise<SearchResult[]> {
     limit: '15',
     lang: (window.APP_LANG?.pick(['de', 'fr', 'it', 'rm', 'en']) ?? 'en'),
   });
-  const res = await fetch(url);
-  const data: SwisstopoSearchAnswer = await res.json();
+  const data = await swisstopoAnswer(url);
   const seen = new Set<string>();
   return (data.results || []).map((r): SearchResult => ({
     ...parseResult(r.attrs),
@@ -215,7 +234,8 @@ const PLATFORM_MODE: Record<string, string> = { train: 'Train', tram: 'Tram', bu
 export async function searchKante(text: string): Promise<SearchResult[] | null> {
   if (!KANTE.available()) return null;
   const from = searchOrigin();
-  const ask = (q: string) => KANTE.search({ q, near: coord([+from[0].toFixed(4), +from[1].toFixed(4)]), limit: 10 }).then((r) => r.results);
+  const near: LngLat = [+from[0].toFixed(4), +from[1].toFixed(4)];
+  const ask = (q: string) => kept(`kante|${q}|${near}`, () => KANTE.search({ q, near: coord(near), limit: 10 })).then((r) => r.results);
   const named = PLATFORM_WORDS.exec(text.trim()), bareRef = named ? null : BARE_REF.exec(text.trim());
   const platform = named || bareRef;
   const plain = (named ? named[1] : text).replace(STOP_WORDS, ' ').replace(/\s+/g, ' ').trim();
