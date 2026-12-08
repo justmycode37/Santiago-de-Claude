@@ -63,25 +63,28 @@ const pMiss = (slack: number) => { let i = 0; while (i + 1 < SLACK_S.length && s
 // ---- What is over each boarding point (shelter.js) ----
 type ShelterCode = 'o' | 'r' | 'u' | 'i';
 interface ShelterData { date: string; q: Record<string, [ShelterCode, number | null]> }
-declare global { interface Window { SHELTER_DATA?: ShelterData } }
 const CODE_COVER: Record<ShelterCode, Cover> = { o: 'open', r: 'roof', u: 'under', i: 'indoor' };
 let shelter: Map<string, [Cover, number | null]> | null = null;
 let loading: Promise<void> | null = null;
+// The page, as much of it as loading a script takes (described here: the tests check this module without the DOM's types)
+interface Script { src: string; async: boolean; onload: (() => void) | null; onerror: (() => void) | null }
+interface Page { document: { createElement(tag: 'script'): Script; head: { appendChild(el: Script): unknown } }; SHELTER_DATA?: ShelterData }
 /** Loads shelter.js (once; about 90 kB over the wire). Never rejects: without it every stop counts as open. */
 export function loadShelter(): Promise<void> {
   if (loading) return loading;
+  const page = globalThis as unknown as Page;
   loading = new Promise<void>((resolve) => {
-    const s = document.createElement('script');
+    const s = page.document.createElement('script');
     s.src = 'shelter.js';
     s.async = true;
     s.onload = () => {
-      const d = window.SHELTER_DATA;
-      shelter = new Map(Object.entries(d?.q || {}).map(([k, [c, r]]) => [k, [CODE_COVER[c] || 'open', r]]));
-      delete window.SHELTER_DATA;
+      const d = page.SHELTER_DATA;
+      shelter = new Map(Object.entries(d?.q || {}).map(([k, [c, r]]): [string, [Cover, number | null]] => [k, [CODE_COVER[c] || 'open', r]]));
+      delete page.SHELTER_DATA;
       resolve();
     };
     s.onerror = () => { loading = null; resolve(); };
-    document.head.appendChild(s);
+    page.document.head.appendChild(s);
   });
   return loading;
 }
