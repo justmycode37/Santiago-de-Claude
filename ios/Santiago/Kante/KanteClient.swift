@@ -60,6 +60,7 @@ nonisolated final class KanteClient: @unchecked Sendable {
                     try self.check(response)
                     var reader = GrpcWebFrameReader()
                     var buffer = [UInt8]()
+                    var sawTrailers = false
                     buffer.reserveCapacity(64 * 1024)
                     for try await byte in bytes {
                         buffer.append(byte)
@@ -70,15 +71,22 @@ nonisolated final class KanteClient: @unchecked Sendable {
                                 case .data(let d):
                                     continuation.yield(try Kante_V1_VehiclesResponse(serializedBytes: d))
                                 case .trailers(let t):
+                                    sawTrailers = true
                                     if let error = KanteError.from(trailers: t) { throw error }
                                 }
                             }
                         }
                     }
+                    // A stream cut off without its trailers (a proxy timeout, a restart, a network change) failed.
+                    guard sawTrailers, buffer.isEmpty else { throw KanteError(reason: .down, message: "The answer was cut off") }
                     self.mark(true)
                     continuation.finish()
                 } catch is CancellationError {
                     continuation.finish()
+                } catch var k as KanteError where k.reason == .down && k.code == KanteError.resourceExhausted {
+                    // Too many streams open: the engine is up and refuses this one stream, as the web app reads it.
+                    k.reason = .refused
+                    continuation.finish(throwing: self.classify(k))
                 } catch {
                     continuation.finish(throwing: self.classify(error))
                 }
@@ -128,13 +136,17 @@ nonisolated final class KanteClient: @unchecked Sendable {
             var buffer = [UInt8](data)
             var reader = GrpcWebFrameReader()
             var result: Res?
+            var sawTrailers = false
             for frame in try reader.feed(&buffer) {
                 switch frame {
                 case .data(let d): result = try Res(serializedBytes: d)
-                case .trailers(let t): if let error = KanteError.from(trailers: t) { throw error }
+                case .trailers(let t):
+                    sawTrailers = true
+                    if let error = KanteError.from(trailers: t) { throw error }
                 }
             }
-            guard let result else { throw KanteError(reason: .down, message: "Empty answer") }
+            // An answer without its trailers, or with half a frame left, was cut off.
+            guard sawTrailers, buffer.isEmpty, let result else { throw KanteError(reason: .down, message: "The answer was cut off") }
             mark(true)
             return result
         } catch {
