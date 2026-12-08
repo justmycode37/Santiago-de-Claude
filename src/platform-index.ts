@@ -23,28 +23,14 @@ export interface PlatformStop { name: string; mode: PlatformMode; edges: Platfor
 const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
 const refKeys = new Map<string, string>(); // the edges have few names (~100)
 const keyOf = (ref: string) => { let k = refKeys.get(ref); if (k == null) refKeys.set(ref, k = platformKey(ref)); return k; };
-/** A stop of PLATFORMS. Its edges are made the first time they are asked for: most stops' never are. */
-class PackedStop implements PlatformStop {
-  name: string;
-  mode: PlatformMode;
-  #pack: PlatformPack;
-  #s: number;
-  #edges: PlatformEdge[] | null = null;
-  constructor(pack: PlatformPack, s: number) {
-    this.name = pack.names[s];
-    this.mode = PLATFORM_MODES[pack.modes[s]] || 'bus';
-    this.#pack = pack;
-    this.#s = s;
+/** A stop of PLATFORMS, with its edges: a plain object, made the first time the stop is asked for. */
+function stopOf(pack: PlatformPack, s: number): PlatformStop {
+  const edges: PlatformEdge[] = [];
+  for (let e = pack.first[s]; e < pack.first[s + 1]; e++) {
+    const ref = pack.refNames[pack.ref[e]];
+    edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
   }
-  get edges(): PlatformEdge[] {
-    if (this.#edges) return this.#edges;
-    const pack = this.#pack, edges: PlatformEdge[] = [];
-    for (let e = pack.first[this.#s]; e < pack.first[this.#s + 1]; e++) {
-      const ref = pack.refNames[pack.ref[e]];
-      edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
-    }
-    return this.#edges = edges;
-  }
+  return { name: pack.names[s], mode: PLATFORM_MODES[pack.modes[s]] || 'bus', edges };
 }
 /**
  * Every stop by UIC number ("8507000"), read as a Map is (get, has, size, for…of in the order of the numbers), straight
@@ -53,7 +39,7 @@ class PackedStop implements PlatformStop {
  */
 export class PlatformIndex {
   #pack: PlatformPack | null = null;
-  #stops: (PackedStop | undefined)[] = [];
+  #stops: (PlatformStop | undefined)[] = [];
   load(pack: PlatformPack) { this.#pack = pack; this.#stops = new Array(pack.uic.length); }
   get size(): number { return this.#pack ? this.#pack.uic.length : 0; }
   /** The stop's place in the data; -1 when there is none. */
@@ -67,7 +53,7 @@ export class PlatformIndex {
     }
     return -1;
   }
-  #stop(s: number): PackedStop { return this.#stops[s] ||= new PackedStop(this.#pack!, s); }
+  #stop(s: number): PlatformStop { return this.#stops[s] ||= stopOf(this.#pack!, s); }
   get(id: string): PlatformStop | undefined { const s = this.#find(id); return s < 0 ? undefined : this.#stop(s); }
   has(id: string): boolean { return this.#find(id) >= 0; }
   *[Symbol.iterator](): Generator<[string, PlatformStop]> {

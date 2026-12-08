@@ -68,6 +68,14 @@ console.log('PLATFORMS (src/platform-index.ts), against a Map made from platform
   const bern = index.get('8507000')!;
   check(bern === index.get('8507000') && bern.edges === bern.edges, 'a stop and its edges are made once');
   check([...index].every(([id, st]) => st === index.get(id)), 'iterating gives the same objects');
+  const fresh = new PlatformIndex();
+  fresh.load(pack);
+  const zug = fresh.get('8502204')!;
+  check(isDeepStrictEqual({ ...zug }, { name: zug.name, mode: zug.mode, edges: zug.edges })
+    && isDeepStrictEqual(JSON.parse(JSON.stringify(zug)), JSON.parse(JSON.stringify(before.get('8502204'))))
+    && isDeepStrictEqual(structuredClone(zug).edges, zug.edges), 'a stop copies as a plain object does (spread, JSON, structuredClone)');
+  zug.edges = [];
+  check(fresh.get('8502204')!.edges.length === 0, 'and its edges can be set');
   check(['08507000', '8507000.0', ' 8507000', '', 'abc', '1', '99999999'].every((id) => !index.has(id) && index.get(id) === undefined),
     'only the numbers as written: nothing for "08507000", "8507000.0", unknown numbers');
 }
