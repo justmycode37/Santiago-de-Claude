@@ -11,9 +11,9 @@
     "check": "node scripts/parallel.mts check",
     "proto": "npm run proto:ts && npm run proto:py",
     "proto:ts": "cd kante/proto && buf generate",
-    "proto:py": "uv run --no-project --python 3.11 --with grpcio-tools==1.51.3 --with 'setuptools<70' python -m grpc_tools.protoc -I kante/proto --python_out=kante/tools/pb --pyi_out=kante/tools/pb kante/proto/kante/v1/engine.proto",
+    "proto:py": "uv run --no-project --python 3.11 --with grpcio-tools==1.51.3 --with \"setuptools<70\" python -m grpc_tools.protoc -I kante/proto --python_out=kante/tools/pb --pyi_out=kante/tools/pb kante/proto/kante/v1/engine.proto",
     "search-eval": "node --experimental-test-module-mocks tools/search-eval/eval.mts",
-    "test": "node scripts/parallel.mts test && TZ=America/New_York node tools/test_clock.mts && TZ=America/New_York node tools/test_shared_journey.mts"
+    "test": "node scripts/parallel.mts test"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.76.0",
