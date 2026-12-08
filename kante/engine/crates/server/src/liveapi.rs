@@ -1283,6 +1283,8 @@ mod tests {
         let two_h = snapshot_moments(0, 7200);
         assert_eq!(two_h.len(), 61);
         assert!(two_h.windows(2).all(|w| w[1] - w[0] <= 120));
+        // a second longer is looked at more sparsely: its board is not complete
+        assert!(snapshot_moments(0, 7201).windows(2).any(|w| w[1] - w[0] > 120));
     }
 
     #[test]

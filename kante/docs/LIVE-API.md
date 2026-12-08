@@ -380,7 +380,7 @@ due {
 ```
 
 `complete`: nothing is missing from the list. It is false when more trips were due than `limit` (`truncated`; also
-when the engine's own scan of the departures stopped at its cap), when the engine has no live data yet, or when a live
+when the engine's own scan of the departures stopped at its cap), for a window longer than two hours, when the engine has no live data yet, or when a live
 feed the engine reads has not answered for 5 minutes (a replacement bus or a changed platform could
 be missing). The AR camera never calls a vehicle "yours" on an incomplete board.
 
@@ -399,7 +399,7 @@ is never `complete`). `prev_stop`/`next_stop`: the boarding points of the stops 
 
 Included: departures from the asked boarding points, counting the platform in use (a train moved from 4 to
 5 shows at 5, not at 4); vehicles already under way that only set down here (e.g. at the end of their run;
-`dep` is absent); extra journeys. Vehicles that only set down here are found among those under way within 4 km at some moment of the window (looked at every two minutes); one that never is, is missing.
+`dep` is absent); extra journeys. Vehicles that only set down here are found among those under way within 4 km at some moment of the window (looked at every two minutes, or more sparsely over two hours); one that never is, is missing.
 `delay_s` is only given where the time is live.
 `approach_bearing` is the direction the vehicle drives in when it arrives (from the stop before);
 `depart_bearing` when it leaves (to the next stop). Either is absent where there is no such stop.
