@@ -1,0 +1,39 @@
+#!/bin/bash
+# Runs the unit tests of the app's pure logic (engine client helpers, journey planning, line colours …) on the Mac with
+# SwiftPM, for when `xcodebuild test` cannot run (no iOS simulator runtime installed). Only the sources that need no
+# UIKit or SwiftUI are compiled: the engine's messages, Kante/, Core/AppPlace.swift and every Model/ folder of a
+# feature. Only test files that carry the line `// LOGIC_TEST` run here; the others need the rest of the app.
+# Usage: ios/scripts/test-logic.sh [swift test arguments, e.g. --filter JourneyTests]
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+work="${TMPDIR:-/tmp}/santiago-logic-$(echo "$here" | shasum | cut -c1-8)"
+rm -rf "$work/Sources" "$work/Tests"
+mkdir -p "$work/Sources/Santiago" "$work/Tests/SantiagoTests"
+S="$here/Santiago"
+ln -s "$S/Kante" "$work/Sources/Santiago/Kante"
+ln -s "$S/Core/AppPlace.swift" "$work/Sources/Santiago/AppPlace.swift"
+n=0
+for d in "$S"/*/Model; do n=$((n+1)); ln -s "$d" "$work/Sources/Santiago/Model$n"; done
+# (a copy of the resources the logic reads)
+mkdir -p "$work/Sources/Santiago/Resources"
+for t in "$here"/SantiagoTests/*.swift; do
+  if ! grep -q "LOGIC_TEST" "$t"; then continue; fi
+  ln -s "$t" "$work/Tests/SantiagoTests/$(basename "$t")"
+done
+cat > "$work/Package.swift" <<'PKG'
+// swift-tools-version:6.2
+import PackageDescription
+let settings: [SwiftSetting] = [.swiftLanguageMode(.v5), .defaultIsolation(MainActor.self),
+  .enableUpcomingFeature("NonisolatedNonsendingByDefault"), .enableUpcomingFeature("InferIsolatedConformances")]
+let package = Package(
+  name: "SantiagoLogic",
+  platforms: [.macOS(.v15)],
+  dependencies: [.package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0")],
+  targets: [
+    .target(name: "Santiago", dependencies: [.product(name: "SwiftProtobuf", package: "swift-protobuf")], path: "Sources/Santiago", swiftSettings: settings),
+    .testTarget(name: "SantiagoTests", dependencies: ["Santiago"], path: "Tests/SantiagoTests", swiftSettings: settings),
+  ]
+)
+PKG
+cd "$work"
+SANTIAGO_RESOURCES="$S/Resources/Data" swift test "$@" 2>&1 | grep -v "^\[" | tail -60
