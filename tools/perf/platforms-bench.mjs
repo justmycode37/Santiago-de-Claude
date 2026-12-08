@@ -7,7 +7,8 @@
 //   REPLAY_DIR       where other servers' files are recorded and replayed from (default ~/perf-bench/replay/)
 // Serve dist/ gzipped like GitHub Pages first (tools/serve.py, or any static server that gzips text).
 // Per run: the bytes of the platform files, when the page asked for them and when PLATFORMS was ready (the marks
-// 'platforms-start' and 'platforms-ready' of src/app/platforms.ts), the long tasks of the main thread in between,
+// 'platforms-start' and 'platforms-ready' of src/app/platforms.ts), the page's thread's work on the data once unzipped
+// ('platforms-data' to 'platforms-ready'), the long tasks of the main thread in between,
 // and how long the dots take to show at Bern station once the map is zoomed in there.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -67,9 +68,10 @@ for (let i = 0; i < runs; i++) {
   await page.waitForFunction(() => performance.getEntriesByName('platforms-ready').length, null, { timeout: 120000, polling: 20 });
   const r = await page.evaluate(() => {
     const t = (n) => performance.getEntriesByName(n)[0]?.startTime;
-    const start = t('platforms-start'), ready = t('platforms-ready');
+    const start = t('platforms-start'), ready = t('platforms-ready'), data = t('platforms-data');
     const long = window.__long.filter(([s, d]) => s + d > start && s < ready).reduce((a, [s, d]) => a + Math.min(d, ready - s) - Math.max(0, start - s), 0);
-    return { start: Math.round(start), ready: Math.round(ready), loadMs: Math.round(ready - start), longMs: Math.round(long) };
+    // indexMs: reading and indexing the unzipped data, one task of the page's thread
+    return { start: Math.round(start), ready: Math.round(ready), loadMs: Math.round(ready - start), indexMs: data == null ? null : Math.round(ready - data), longMs: Math.round(long) };
   });
   // the dots: zoom in on Bern station and wait for the first one to be drawn
   await page.waitForTimeout(500);
@@ -93,5 +95,5 @@ for (let i = 0; i < runs; i++) {
   await ctx.close();
 }
 const med = (k) => { const v = results.map((r) => r[k]).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
-console.log('MEDIAN', Object.fromEntries(['loadMs', 'longMs', 'dotsMs', 'dotsLongMs'].map((k) => [k, med(k)])));
+console.log('MEDIAN', Object.fromEntries(['loadMs', 'indexMs', 'longMs', 'dotsMs', 'dotsLongMs'].map((k) => [k, med(k)])));
 await browser.close();

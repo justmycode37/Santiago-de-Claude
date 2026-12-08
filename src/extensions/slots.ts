@@ -72,8 +72,14 @@ export interface SlotMap {
   'settings.parts': SettingsPart;
 }
 export type SlotName = keyof SlotMap;
+/** The extension points that are events (core calls their items with each new value: SLOTS.emit). An item added
+ *  later, by an add-on that starts after the page (runtime.ts), is called with the last value at once: the journey
+ *  planned before it started, the last GPS fix. */
+export type EventSlot = 'journey.planned' | 'position';
 
 const items = new Map<SlotName, unknown[]>();
+const last = new Map<EventSlot, unknown>();
+const isEvent = (slot: SlotName): slot is EventSlot => slot === 'journey.planned' || slot === 'position';
 const listeners = new Map<SlotName, Set<() => void>>();
 let version = 0;
 
@@ -91,6 +97,10 @@ export const SLOTS = {
     if (!list) items.set(slot, (list = []));
     list.push(item);
     changed(slot);
+    // (an event's last value comes after changed(): what listens to the slot has seen the item before it acts)
+    if (isEvent(slot) && last.has(slot)) {
+      try { (item as (value: unknown) => void)(last.get(slot)); } catch (e) { console.error(e); }
+    }
     let gone = false;
     return () => {
       if (gone) return;
@@ -112,6 +122,15 @@ export const SLOTS = {
       listeners.get(n)!.add(fn);
     }
     return () => { for (const n of names) listeners.get(n)?.delete(fn); };
+  },
+  /** The last value of an event extension point is over (the journey has ended): an item added later gets none. */
+  forget(slot: EventSlot): void {
+    last.delete(slot);
+  },
+  /** Calls every item of an event extension point with `value`, and keeps it for an item added later. */
+  emit<K extends EventSlot>(slot: K, value: Parameters<SlotMap[K]>[0]): void {
+    last.set(slot, value);
+    SLOTS.render(slot, (fn) => (fn as (v: typeof value) => void)(value));
   },
   /** Goes up by one at every change of any extension point (a cheap "has anything changed since"). */
   get version(): number { return version; },

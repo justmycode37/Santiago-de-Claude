@@ -48,8 +48,10 @@ merged. A journey is left out of the list as beaten by another only when that on
 
 ## Shelter data: `shelter.js`
 
-What is over each Swiss boarding point, from OpenStreetMap, loaded the first time the switch is on (420 kB, 85 kB
-gzipped). Built in two steps:
+What is over each Swiss boarding point, from OpenStreetMap, loaded the first time the switch is on (137 kB, 49 kB
+gzipped: the boarding points are packed by stop into one text, see `tools/build_shelter.py`; `shelterOf()` in
+`src/outside.ts` reads it; the site has it as `shelter-<hash>.js`, named by its content, so a page reads only its own
+build's). Built in two steps:
 
 ```bash
 cd kante/engine && cargo run --release -p kante-link --bin shelter -- <engine data dir> > shelter.csv

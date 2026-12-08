@@ -21,7 +21,8 @@
 //   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
 //   NAMED_DATA         → data made from files in the repository root, named by its content (platforms.js →
-//                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts)
+//                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
+//                        shelter-<hash>.js)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
@@ -78,6 +79,7 @@ const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'conf
  */
 const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
   { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
+  { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 

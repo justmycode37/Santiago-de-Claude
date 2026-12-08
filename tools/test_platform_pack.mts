@@ -9,6 +9,9 @@ import zlib from 'node:zlib';
 import { packPlatforms, unpackPlatforms } from '../src/platform-pack.ts';
 import { platformsBin } from '../scripts/build.mts';
 import { gunzip } from '../src/inflate.ts';
+import { PlatformIndex } from '../src/platform-index.ts';
+import { platformKey } from '../src/util.ts';
+import { isDeepStrictEqual } from 'node:util';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -22,19 +25,19 @@ const packed = packPlatforms(data);
 const pack = unpackPlatforms(packed)!;
 check(!!pack, 'the file is read');
 const stops = Object.entries(data.stops);
-check(pack.ids.length === stops.length, `as many stops (${stops.length})`);
+check(pack.uic.length === stops.length, `as many stops (${stops.length})`);
 let wrong = 0, edges = 0;
 stops.forEach(([id, [name, mode, es]], s) => {
-  if (pack.ids[s] !== id || pack.names[s] !== name || pack.modes[s] !== mode || pack.first[s + 1] - pack.first[s] !== es.length) {
-    if (wrong++ < 5) console.log('   ', id, name, '→', pack.ids[s], pack.names[s]);
+  if (String(pack.uic[s]) !== id || pack.names[s] !== name || pack.modes[s] !== mode || pack.first[s + 1] - pack.first[s] !== es.length) {
+    if (wrong++ < 5) console.log('   ', id, name, '→', pack.uic[s], pack.names[s]);
     return;
   }
   es.forEach(([x, y, ref = '', bearing = null, level = null], i) => {
     const e = pack.first[s] + i;
     edges++;
     const b = pack.bearing[e] < 0 ? null : pack.bearing[e];
-    if (pack.x[e] !== x || pack.y[e] !== y || pack.refs[e] !== (ref || '') || b !== bearing || (pack.level.get(e) ?? null) !== level) {
-      if (wrong++ < 5) console.log('   ', id, i, [x, y, ref, bearing, level], '→', [pack.x[e], pack.y[e], pack.refs[e], b, pack.level.get(e)]);
+    if (pack.x[e] !== x || pack.y[e] !== y || pack.refNames[pack.ref[e]] !== (ref || '') || b !== bearing || (pack.level.get(e) ?? null) !== level) {
+      if (wrong++ < 5) console.log('   ', id, i, [x, y, ref, bearing, level], '→', [pack.x[e], pack.y[e], pack.refNames[pack.ref[e]], b, pack.level.get(e)]);
     }
   });
 });
@@ -44,15 +47,49 @@ check(pack.date === data.date, 'the date');
 check(JSON.stringify(pack.sectors) === JSON.stringify(data.sectors), 'the sectors');
 check(JSON.stringify(pack.tramMarks) === JSON.stringify(data.tramMarks), 'the tram stop marks');
 
+console.log('PLATFORMS (src/platform-index.ts), against a Map made from platforms.js as the page made it before');
+{
+  const MODES: Record<string, string> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
+  const before = new Map(Object.entries(data.stops).map(([id, [name, m, raw]]) => [id, { name, mode: MODES[m] || 'bus',
+    // (Array.from: arrays of this realm, not of platforms.js's sandbox, so the comparison is of the contents)
+    edges: Array.from(raw, ([x, y, ref = '', bearing = null, level = null]) => ({ ref: ref || '', key: platformKey(ref), bearing, level, ll: [x / 1e5, y / 1e5] })) }]));
+  const index = new PlatformIndex();
+  check(index.size === 0 && index.get('8507000') === undefined && [...index].length === 0, 'empty before the data has come');
+  index.load(pack);
+  check(index.size === before.size, `as many stops (${index.size})`);
+  const keys = [...index].map(([id]) => id);
+  check(isDeepStrictEqual(keys, [...before.keys()]), 'iterated in the same order');
+  let differ = 0;
+  for (const [id, st] of before) {
+    const got = index.get(id)!;
+    if (!index.has(id) || got.name !== st.name || got.mode !== st.mode || !isDeepStrictEqual(got.edges, st.edges)) differ++;
+  }
+  check(!differ, `every stop by its number: the same name, mode and edges (${differ} differ)`);
+  const bern = index.get('8507000')!;
+  check(bern === index.get('8507000') && bern.edges === bern.edges, 'a stop and its edges are made once');
+  check([...index].every(([id, st]) => st === index.get(id)), 'iterating gives the same objects');
+  check(isDeepStrictEqual([...index].map(([id]) => id), keys), 'and in the same order after a whole pass');
+  const fresh = new PlatformIndex();
+  fresh.load(pack);
+  const zug = fresh.get('8502204')!;
+  check(isDeepStrictEqual({ ...zug }, { name: zug.name, mode: zug.mode, edges: zug.edges })
+    && isDeepStrictEqual(JSON.parse(JSON.stringify(zug)), JSON.parse(JSON.stringify(before.get('8502204'))))
+    && isDeepStrictEqual(structuredClone(zug).edges, zug.edges), 'a stop copies as a plain object does (spread, JSON, structuredClone)');
+  zug.edges = [];
+  check(fresh.get('8502204')!.edges.length === 0, 'and its edges can be set');
+  check(['08507000', '8507000.0', ' 8507000', '', 'abc', '1', '99999999'].every((id) => !index.has(id) && index.get(id) === undefined),
+    'only the numbers as written: nothing for "08507000", "8507000.0", unknown numbers');
+}
+
 console.log('small cases');
 const tiny: PlatformData = { date: '2026-01-01', stops: {
   8500002: ['B', 'c', [[700000, 4600000]]],
   8500001: ['A, Süd', 'm', [[812345, 4712345, 'C', 0, -1.5], [812340, 4712350, '', 359], [700001, 4600001, 'Gleis 7', null, 2]]],
 } };
 const t = unpackPlatforms(packPlatforms(tiny))!;
-check(t.ids.join() === '8500001,8500002' && t.names.join('|') === 'A, Süd|B', 'stops in the order of their numbers, names with accents');
+check([...t.uic].join() === '8500001,8500002' && t.names.join('|') === 'A, Süd|B', 'stops in the order of their numbers, names with accents');
 check([...t.x].join() === '812345,812340,700001,700000' && [...t.y].join() === '4712345,4712350,4600001,4600000', 'positions that go back and forth');
-check([...t.bearing].join() === '0,359,-1,-1' && t.refs.join('|') === 'C||Gleis 7|', 'bearings and names');
+check([...t.bearing].join() === '0,359,-1,-1' && [...t.ref].map((r) => t.refNames[r]).join('|') === 'C||Gleis 7|', 'bearings and names');
 check(t.level.get(0) === -1.5 && t.level.get(2) === 2 && !t.level.has(1), 'floors, also half ones');
 check(!t.sectors && !t.tramMarks, 'no tables when platforms.js has none');
 
