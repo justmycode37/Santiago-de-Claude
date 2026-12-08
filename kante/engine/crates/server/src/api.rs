@@ -437,7 +437,7 @@ pub fn onboard_of(app: &App, ob: &model::OnboardRef) -> Result<(TripIdx, time::D
         _ => false,
     };
     let date = time::parse_date(&ob.service_date).filter(|_| well_formed).ok_or_else(|| bad("serviceDate must be YYYY-MM-DD"))?;
-    // (noon UTC of that date: within an hour of the service day's noon)
+    // (noon UTC of that date: within two hours of the service day's noon)
     Moment::try_from(i64::from(date) * 86_400 + 43_200).map_err(|e| bad(e.to_string()))?;
     let trip = app.router.find_trip(&ob.trip_id).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "unknown trip".into()))?;
     if !app.tt.trip_active(trip, date) {
