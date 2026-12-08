@@ -8,6 +8,7 @@ struct Station3DScreen: View {
     @State private var vm: Station3DViewModel
     @Environment(SettingsStore.self) private var settingsStore
     @Environment(AppModel.self) private var app
+    @Environment(LocationService.self) private var location
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showSteps = false
 
@@ -36,7 +37,7 @@ struct Station3DScreen: View {
             ProgressView("Loading the station…")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            StationSceneView(vm: vm)
+            StationSceneView(vm: vm, user: vm.userPoint(location.location))
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .topTrailing) { controls }
                 .safeAreaInset(edge: .bottom) { card }

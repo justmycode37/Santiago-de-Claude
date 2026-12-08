@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import Observation
 import SwiftUI
@@ -323,6 +324,18 @@ final class Station3DViewModel {
             step = best
             playTime = tl.time(ofStep: best)
         }
+    }
+
+    /// Where you are in the model (the device's position, `setUser` in the web view): on the way when within 25 m of it
+    /// with an accuracy of 40 m or better (the way says which floor), else at street level; nil far from the station.
+    func userPoint(_ location: CLLocation?) -> (point: Station3D.XYL, accuracy: Double)? {
+        guard let model, let location, location.horizontalAccuracy >= 0 else { return nil }
+        let xy = model.toLocal(location.coordinate)
+        guard xy.length < 700 else { return nil }
+        if let route, location.horizontalAccuracy <= 40, let near = route.nearest(to: xy), near.dist <= 25 {
+            return (near.point, location.horizontalAccuracy)
+        }
+        return (Station3D.XYL(xy.x, xy.y, 0), location.horizontalAccuracy)
     }
 
     /// The chosen coach's index in the layout (to draw it in the way's yellow).

@@ -7,6 +7,8 @@ import UIKit
 /// behind and above the walker, or at eye height in first person) and the train at the platform.
 struct StationSceneView: UIViewRepresentable {
     let vm: Station3DViewModel
+    /// Where you are, when you are at the station.
+    var user: (point: Station3D.XYL, accuracy: Double)?
     @Environment(\.colorScheme) private var scheme
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -38,6 +40,7 @@ struct StationSceneView: UIViewRepresentable {
             playing: vm.playing, firstPerson: vm.firstPerson, trainID: vm.trainLayout.map { "\($0.ref)|\($0.cars.count)|\($0.cars.first?.s0 ?? 0)" },
             chosen: vm.chosenCar, typical: vm.typicalTrain)
         c.update(state, vm: vm)
+        c.placeUser(user, vm: vm, k: vm.exaggeration, dark: scheme == .dark)
     }
 
     @MainActor
@@ -161,6 +164,43 @@ struct StationSceneView: UIViewRepresentable {
                 frame(vm, model: model, k: s.k)
             }
             view?.rendersContinuously = s.playing || vm.trainLayout != nil
+        }
+
+        // MARK: Where you are
+
+        private var puck: SCNNode?
+
+        /// A navy puck with its accuracy as a faint disc.
+        func placeUser(_ user: (point: Station3D.XYL, accuracy: Double)?, vm: Station3DViewModel, k: Double, dark: Bool) {
+            guard let user, let model = vm.model, built != nil else { puck?.removeFromParentNode(); puck = nil; return }
+            let C = StationColors(dark: dark)
+            if puck == nil {
+                let n = SCNNode()
+                n.name = "you"
+                let dot = SCNCylinder(radius: 0.9, height: 0.25)
+                dot.firstMaterial?.diffuse.contents = C.navy
+                dot.firstMaterial?.lightingModel = .constant
+                let ring = SCNCylinder(radius: 1.15, height: 0.2)
+                ring.firstMaterial?.diffuse.contents = UIColor.white
+                ring.firstMaterial?.lightingModel = .constant
+                n.addChildNode(SCNNode(geometry: ring))
+                let d = SCNNode(geometry: dot)
+                d.position.y = 0.05
+                n.addChildNode(d)
+                let acc = SCNCylinder(radius: 1, height: 0.05)
+                acc.firstMaterial?.diffuse.contents = C.navy.withAlphaComponent(0.15)
+                acc.firstMaterial?.lightingModel = .constant
+                acc.firstMaterial?.writesToDepthBuffer = false
+                let a = SCNNode(geometry: acc)
+                a.name = "accuracy"
+                n.addChildNode(a)
+                n.renderingOrder = 40
+                overlay.addChildNode(n)
+                puck = n
+            }
+            puck?.position = SCNVector3(StationOverlay.scene(user.point, model, k, lift: 0.3))
+            let r = Float(max(2, min(40, user.accuracy)))
+            puck?.childNode(withName: "accuracy", recursively: false)?.scale = SCNVector3(r, 1, r)
         }
 
         // MARK: Labels
