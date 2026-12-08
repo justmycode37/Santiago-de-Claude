@@ -188,7 +188,6 @@ final class TrackingStore {
         let before = track
         track = tracker.update(p, acc: est.accuracy, taken: fix, fixAt: fix.time, plan: plan, version: version, ctx: ctx)
         if let t = track, before?.i != t.i { shownKm[t.i] = nil }
-        alertIfNeeded()
     }
 
     private func context(fixAgeMs: Double) -> TrackContext {
@@ -238,6 +237,7 @@ final class TrackingStore {
                                           rideGone: { TripVehicle.gone(plan.steps[$0], trips: live, now: Date().timeIntervalSince1970) },
                                           cancelled: { plan.steps.indices.contains($0) && plan.steps[$0].cancelled },
                                           walkKmh: app.settings.settings.walkKmh, extraChangeS: Double(app.settings.settings.extraChangeMin * 60), place: shown)
+        alertIfNeeded()
     }
 
     // MARK: Trips
@@ -390,17 +390,10 @@ final class TrackingStore {
 
     // MARK: Prompts
 
-    /// A buzz, once, when you must get off, when a ride is missed or you are off the route, and on arriving.
+    /// A buzz, once, when you must get off (as the status line says), when a ride is missed or you are off the route, and on arriving.
     private func alertIfNeeded() {
-        guard let t = track, let plan else { return }
-        var key: String?
-        var kind = UINotificationFeedbackGenerator.FeedbackType.warning
-        if t.arrived { key = "arrived"; kind = .success }
-        else if t.off { key = "off\(t.offAt ?? 0)" }
-        else if let m = t.missed { key = "missed\(m)" }
-        else if plan.steps.indices.contains(t.i), plan.steps[t.i].isRide, let to = plan.steps[t.i].stops.last, to.km - t.kmIn < 0.45, t.kmIn > 0.2 { key = "alight\(t.i)"; kind = .success }
-        guard let key, alerted.insert(key).inserted else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(kind)
+        guard let plan, let alert = TrackAlert.next(track: track, status: status, plan: plan), alerted.insert(alert.key).inserted else { return }
+        UINotificationFeedbackGenerator().notificationOccurred(alert.kind == .success ? .success : .warning)
     }
 
     // MARK: The map following

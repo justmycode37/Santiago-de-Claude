@@ -146,6 +146,35 @@ final class LiveTripStatusTests: XCTestCase {
         XCTAssertTrue(s.lead.hasPrefix("Not enough time to change at B2"), s.lead)
     }
 
+    // MARK: Alerts
+
+    func testGetOffIsToldWhenTheStatusLineSaysItAndNotAStopEarly() throws {
+        // three stops: Bern, a stop halfway (46.965), Zürich: the next stop is the one to get off at only after the middle one
+        let a = Fx.call(1, "Bern", label: "7", dep: Fx.at(10), pos: bern)
+        let m = Fx.call(2, "Mitte", id: "st:m", arr: Fx.at(20), dep: Fx.at(20), pos: CLLocationCoordinate2D(latitude: 46.965, longitude: 7.44))
+        let z = Fx.call(3, "Zürich HB", id: "st:Parentch:1:sloid:3000", label: "31", arr: Fx.at(30), pos: zurich)
+        let p = TripPlan(journey: Journey(Fx.journey("j3", [Fx.ride("trip-j3", line: Fx.ic, headsign: "Zürich HB", from: a, to: z, via: [m])])), destinationName: "Zürich HB")
+        let early = track(snap(i: 0, kmIn: 0.3, in: p))
+        let s1 = status(p, early, now: t(15))
+        XCTAssertNil(TrackAlert.next(track: early, status: s1, plan: p), "two stops to go: \(String(describing: s1?.text))")
+        let late = track(snap(i: 0, kmIn: 0.8, in: p))
+        let alert = try XCTUnwrap(TrackAlert.next(track: late, status: status(p, late, now: t(26)), plan: p))
+        XCTAssertEqual(alert.key, "alight0")
+        XCTAssertEqual(alert.title, "Get off at Zürich HB")
+        XCTAssertEqual(alert.kind, .success)
+    }
+
+    func testOffMissedAndArrivedAreTold() throws {
+        let p = plan()
+        let off = track(snap(i: 0, kmIn: 0.1, d: 84, in: p), off: true)
+        XCTAssertEqual(TrackAlert.next(track: off, status: status(p, off, now: t(8)), plan: p)?.title, "Off the route")
+        let missed = track(snap(i: 0, kmIn: 0.1, in: p), missed: 1)
+        XCTAssertEqual(try XCTUnwrap(TrackAlert.next(track: missed, status: nil, plan: p)).key, "missed1")
+        let done = track(snap(i: 2, kmIn: 0.1, in: p), arrived: true)
+        XCTAssertEqual(try XCTUnwrap(TrackAlert.next(track: done, status: nil, plan: p)).title, "You have arrived")
+        XCTAssertNil(TrackAlert.next(track: track(snap(i: 0, kmIn: 0.1, in: p)), status: nil, plan: p))
+    }
+
     // MARK: The vehicle you ride
 
     func calls() -> [Kante_V1_StopCall] {
