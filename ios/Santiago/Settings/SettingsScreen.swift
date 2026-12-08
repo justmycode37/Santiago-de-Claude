@@ -89,6 +89,8 @@ struct SettingsScreen: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            // screens of the sheet reached from here (an event of the Events add-on, …)
+            .navigationDestination(for: SheetRoute.self) { SheetDestination(route: $0) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
