@@ -55,6 +55,8 @@ final class Station3DViewModel {
     private(set) var crowd: TrainCrowd.Forecast?
     private var formation: Kante_V1_Formation?
     private var otherModel: Station3D.Model?
+    /// The coach door the walk is aimed at now (nil: the platform as asked for).
+    private var aimedDoor: TrainLayout.Door?
 
     var prefs = StationRouter.Prefs()
 
@@ -120,6 +122,7 @@ final class Station3DViewModel {
 
     func computeRoute() async {
         stop()
+        aimedDoor = nil
         guard let model, let from, let to else {
             route = nil; timeline = nil; step = nil
             return
@@ -279,18 +282,21 @@ final class Station3DViewModel {
             self.plan = result.0
             self.trainLayout = result.1
             self.typicalTrain = result.2 && result.0 == nil
-            if shownAtBoard, let door = result.0?.board?.door, let to = self.to, case .platform(let uic, let ref, _) = to, self.route != nil,
-               self.route?.toAt != true {
-                // aim the walk at the coach's door
-                let a = self.from.map { $0.endpoint(in: model) }
-                let b = StationRouter.Endpoint.stop(StationRouter.StopRef(uic: uic.flatMap(Station3DCatalog.uic(of:)) ?? uic, ref: ref, sector: door.sector, at: door.xy))
-                if let a {
-                    let prefs = self.prefs
-                    let r = await Task.detached { StationRouter.route(model, from: a, to: b, prefs: prefs) }.value
-                    if let r, !r.incomplete { self.reaim(r) }
-                }
-            }
+            let door = shownAtBoard ? result.0?.board?.door : result.0?.alight?.door
+            await self.aim(at: door, role: train.role, model: model)
         }
+    }
+
+    /// Aims the walk at the chosen coach's door, from the ends as asked for: the way to it where you board, the way
+    /// from it where you get off; back to the whole platform when no coach suits. Only when the door changes.
+    private func aim(at door: TrainLayout.Door?, role: Station3DTrain.Role, model: Station3D.Model) async {
+        guard door != aimedDoor, let from, let to else { return }
+        guard let ends = Station3DTrain.aimedEnds(from: from, to: to, role: role, door: door, model: model) else { return }
+        let prefs = self.prefs
+        let r = await Task.detached { StationRouter.route(model, from: ends.0, to: ends.1, prefs: prefs) }.value
+        guard let r, !r.incomplete else { return }
+        aimedDoor = door
+        reaim(r)
     }
 
     /// A walk without a train: a typical one stands at the platform the way ends at.

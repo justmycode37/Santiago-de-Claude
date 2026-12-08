@@ -337,4 +337,28 @@ final class Station3DTests: XCTestCase {
         let best = try XCTUnwrap([2, 3].min { (side.best[$0]?.seconds ?? .max) < (side.best[$1]?.seconds ?? .max) })
         XCTAssertEqual(chosen.idx, best)
     }
+
+    func testTheWalkIsAimedAtTheChosenDoorAtEitherEnd() throws {
+        let cs = try XCTUnwrap(TrainFormation.coaches(formation(), at: "0000001", toUic: "9999999"))
+        let layout = try XCTUnwrap(TrainLayout.layout(F, ref: "1", coaches: cs))
+        let door = try XCTUnwrap(layout.doors(of: 3).first)
+        let platform = Station3DPoint.platform(uic: "0000001", ref: "1"), square = Station3DPoint.entrance("Station square")
+        // boarding: the way leads to the door
+        let board = try XCTUnwrap(Station3DTrain.aimedEnds(from: square, to: platform, role: .board, door: door, model: F))
+        let rb = try route(board.0, board.1)
+        XCTAssertTrue(rb.toAt)
+        XCTAssertLessThan(hypot(rb.points.last!.x - door.xy.x, rb.points.last!.y - door.xy.y), 9)
+        // getting off: the way starts at the door
+        let alight = try XCTUnwrap(Station3DTrain.aimedEnds(from: platform, to: square, role: .alight, door: door, model: F))
+        let ra = try route(alight.0, alight.1)
+        XCTAssertTrue(ra.fromAt)
+        XCTAssertLessThan(hypot(ra.points[0].x - door.xy.x, ra.points[0].y - door.xy.y), 9)
+        // no coach that suits: the platform as asked for
+        let whole = try XCTUnwrap(Station3DTrain.aimedEnds(from: square, to: platform, role: .board, door: nil, model: F))
+        let rw = try route(whole.0, whole.1)
+        XCTAssertFalse(rw.toAt)
+        XCTAssertEqual(rw.nodes.last, 10)
+        // a walk that does not end at the platform is not aimed
+        XCTAssertNil(Station3DTrain.aimedEnds(from: platform, to: square, role: .board, door: door, model: F))
+    }
 }
