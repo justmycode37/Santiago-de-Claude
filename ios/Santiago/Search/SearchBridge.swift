@@ -1,0 +1,73 @@
+import Foundation
+
+/// The search's results, the app's shared `AppPlace` and what the history keeps of a place, turned into one another.
+
+extension SearchResult {
+    /// The result as the place the rest of the app (journeys, departures, the map) shares.
+    var appPlace: AppPlace {
+        var info = self.info
+        info[PlaceInfo.kind] = kind.rawValue
+        info[PlaceInfo.origin] = origin.rawValue
+        if let osmID { info[PlaceInfo.osmID] = osmID }
+        if let a = address, !a.isEmpty { info[PlaceInfo.address] = a }
+        if let photo { info[PlaceInfo.image] = photo; if photoIsLogo { info[PlaceInfo.photoIsLogo] = "1" } }
+        let appKind: AppPlace.Kind
+        if origin == .pin { appKind = .pin }
+        else if kind == .station || (kanteID?.hasPrefix("st:") ?? false) { appKind = .stop }
+        else if [.address, .city, .postcode].contains(kind) { appKind = .address }
+        else { appKind = .poi }
+        return AppPlace(id: id, name: title, subtitle: subtitle.isEmpty ? nil : subtitle, coordinate: coordinate, kind: appKind,
+                        kanteID: kanteID, symbol: icon.symbol, category: category, info: info)
+    }
+
+    /// A place of the app as a row again (a pin on the map, an entry of the history).
+    init(place p: AppPlace) {
+        let kind = SearchKind(rawValue: p.info?[PlaceInfo.kind] ?? "") ?? (p.kind == .stop ? .station : p.kind == .poi ? .other : .address)
+        let origin = SearchOrigin(rawValue: p.info?[PlaceInfo.origin] ?? "") ?? (p.kind == .pin ? .pin : p.kanteID != nil ? .kante : .place)
+        self.init(id: p.id, title: p.name, subtitle: p.subtitle ?? "", kind: kind, origin: origin, position: LatLon(p.coordinate),
+                  kanteID: p.kanteID, osmID: p.info?[PlaceInfo.osmID])
+        info = (p.info ?? [:]).filter { ![PlaceInfo.kind, PlaceInfo.origin, PlaceInfo.osmID, PlaceInfo.address, PlaceInfo.photoIsLogo].contains($0.key) }
+        category = p.category
+        address = p.info?[PlaceInfo.address]
+        photo = p.info?[PlaceInfo.image]
+        photoIsLogo = p.info?[PlaceInfo.photoIsLogo] == "1"
+        if p.origin == .pin { iconOverride = SearchIcon(symbol: "mappin", tint: .tang) }
+    }
+}
+
+nonisolated extension SearchResult {
+    /// What the history keeps of the result.
+    var historyPlace: HistoryPlace {
+        HistoryPlace(title: title, sub: subtitle, kind: kind.rawValue, origin: origin.rawValue, lat: position.lat, lon: position.lon, kanteID: kanteID)
+    }
+}
+
+extension AppPlace {
+    var origin: SearchOrigin? { SearchOrigin(rawValue: info?[PlaceInfo.origin] ?? "") }
+
+    /// What the history and the saved places keep of it; nil for the current position.
+    var historyPlace: HistoryPlace? {
+        guard kind != .currentLocation, kind != .event else { return nil }
+        let k = info?[PlaceInfo.kind] ?? (kind == .stop ? "station" : kind == .poi ? "other" : "address")
+        let o = info?[PlaceInfo.origin] ?? (kind == .pin ? "pin" : kanteID != nil ? "kante" : "place")
+        return HistoryPlace(title: name, sub: subtitle ?? "", kind: k, origin: o, lat: latitude, lon: longitude, kanteID: kanteID)
+    }
+
+    /// Its icon: the symbol it carries on the colour of its kind.
+    var searchIcon: SearchIcon {
+        let kind = SearchKind(rawValue: info?[PlaceInfo.kind] ?? "") ?? .other
+        return SearchIcon(symbol: symbol ?? kind.icon.symbol, tint: kind.icon.tint == .navy && self.kind == .pin ? .tang : kind.icon.tint)
+    }
+
+    var photoURL: URL? { info?[PlaceInfo.image].flatMap(URL.init(string:)) }
+}
+
+nonisolated extension HistoryPlace {
+    /// A kept place as a row, to open again.
+    var searchResult: SearchResult {
+        var r = SearchResult(title: title, subtitle: sub, kind: SearchKind(rawValue: kind) ?? .other,
+                             origin: SearchOrigin(rawValue: origin) ?? .gazetteer, position: position, kanteID: kanteID)
+        if r.origin == .pin { r.iconOverride = SearchIcon(symbol: "mappin", tint: .tang) }
+        return r
+    }
+}

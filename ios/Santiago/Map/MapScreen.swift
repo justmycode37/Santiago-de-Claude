@@ -5,13 +5,14 @@ import SwiftUI
 /// vehicles, events and places. A layer is MapContent; a feature fills its own file.
 struct MapScreen: View {
     @Environment(AppModel.self) private var app
+    @Environment(SearchStore.self) private var search
 
     var body: some View {
         @Bindable var app = app
         Map(position: $app.camera) {
             UserAnnotation()
             PlacesMapLayer()
-            SearchPinsLayer()
+            SearchPinsLayer(store: search)
             JourneyMapLayer()
             LiveVehiclesLayer()
         }
@@ -25,6 +26,7 @@ struct MapScreen: View {
         .onMapCameraChange(frequency: .onEnd) { context in
             app.visibleRegion = context.region
         }
+        .searchGestures()
         .overlay(alignment: .topTrailing) {
             MapButtons()
                 .padding(.trailing, 8)

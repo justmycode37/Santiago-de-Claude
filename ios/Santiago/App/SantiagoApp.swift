@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct SantiagoApp: App {
     @State private var app = AppModel()
+    @State private var search = SearchStore()
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +11,7 @@ struct SantiagoApp: App {
                 .environment(app)
                 .environment(app.settings)
                 .environment(app.location)
+                .environment(search)
                 .addonStores(app)
                 .tint(Palette.accent)
                 .preferredColorScheme(colorScheme)
