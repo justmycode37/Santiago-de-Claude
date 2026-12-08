@@ -71,6 +71,12 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   one's. A part it does not have is fetched from the server as before (gone: the message). A copy of the page's
   script that fails to load is fetched again from the server, which replaces it, and the page reloads once
   (`scriptFailed()`).
+- Without a connection the worker answers the page with its last copy, which it keeps only together with every file
+  that copy starts with (its scripts and module preloads, and MapLibre's files from unpkg, whose addresses name their
+  version): the app then starts as on the last visit, with its own build. Only when the server cannot be reached at
+  all, never when it is slow: that copy would then fetch the files that keep their names (`config.js`, the stations'
+  index, the add-ons' data) from the server, of a newer build than itself. Offline those come only from the
+  browser's cache, as within the ten minutes above.
 
 ### Installing the app
 
@@ -154,8 +160,9 @@ after the map, so that visit's tiles are only in the browser's own HTTP cache; l
 keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
 above) and answers them from there without the network, not even the check the browser's cache makes once its ten
 minutes are up: a name is only ever that content, and a page names the files of its own build, so builds never mix.
-It handles no other request: the pages, the stylesheets and the data are always the browser's as without it, so a
-new version of the site is never held back. Raise `VERSION` in it to start with empty caches.
+The page itself always comes from the server; the worker keeps its last copy for a start without a connection
+("Files and deploys" above). It handles no other request: the stylesheets and the data are always the browser's as
+without it, so a new version of the site is never held back. Raise `VERSION` in it to start with empty caches.
 
 ## Time
 

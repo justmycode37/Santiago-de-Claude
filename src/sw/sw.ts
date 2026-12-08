@@ -8,7 +8,12 @@
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
 // once its ten minutes are up), else fetched and kept; with it the versions of MapLibre (and three.js) from unpkg,
 // whose addresses name their version. A file of an older build is no longer asked for and goes first as the cache
-// fills (touch()).
+// fills (touch()), but never one the kept page needs.
+// The page (index.html): always from the server, as without a service worker. Its last copy is kept, with every file
+// it starts with, and answered only when the server cannot be reached at all (no connection): then the app starts
+// with its own build, as it was on the last visit (offlinePage()). Not when the server is only slow: the page would
+// then fetch the files that keep their names (config.js, the stations' index, the add-ons' data) from the server,
+// of a newer build than itself.
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -31,7 +36,9 @@ const TERRAIN: Store = { name: `${PREFIX}terrain-v${VERSION}`, max: 600, maxAgeM
 const STATIC: Store = { name: `${PREFIX}static-v${VERSION}`, max: 400, maxAgeMs: 0 };
 /** The app's own files named by their content: never fetched again (respond()). A build is some 60. */
 const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Infinity };
-const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE];
+/** The last copy of the page, for a start without a connection (keepPage(), offlinePage()). */
+const PAGE: Store = { name: `${PREFIX}page-v${VERSION}`, max: 1, maxAgeMs: 0 };
+const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, PAGE];
 
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
@@ -63,14 +70,23 @@ self.addEventListener('activate', (event) => {
     const keep = new Set(STORES.map((s) => s.name));
     for (const name of await caches.keys()) if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
     await self.clients.claim();
+    // the page and what it starts with, kept from the first visit on (from the browser's cache, which has them)
+    await fetch(self.registration.scope).then((res) => keepPage(res)).catch(() => {});
   })());
 });
+
+/** The page itself: index.html at the worker's scope (with or without its name and a query). */
+function isPage(req: Request, url: URL): boolean {
+  const root = new URL(self.registration.scope).pathname;
+  return req.mode === 'navigate' && url.origin === self.location.origin && (url.pathname === root || url.pathname === root + 'index.html');
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || req.headers.has('range')) return;
   let url: URL;
   try { url = new URL(req.url); } catch (e) { return; }
+  if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
   const store = storeFor(url);
   if (!store) return; // not ours: the browser handles it as without a service worker
   event.respondWith(respond(event, req, store, cacheKey(url)));
@@ -99,6 +115,71 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
   const res = await fetch(req);
   if (cache && storable(res, store)) event.waitUntil(put(cache, store, key, res.clone()).catch(() => {}));
   return res;
+}
+
+/** The page: the server's answer, and a good one kept (keepPage()). Without a connection, the kept copy if it is whole. */
+async function page(event: FetchEvent, req: Request): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(req);
+  } catch (e) {
+    // no connection (not a slow one: fetch() fails only when the server cannot be reached)
+    const copy = await offlinePage().catch(() => null);
+    if (copy) return copy;
+    throw e;
+  }
+  event.waitUntil(keepPage(res.clone()).catch(() => {}));
+  return res;
+}
+
+/** The files of the app's code a page starts with (its scripts, module preloads and stylesheets that are kept). */
+function startFiles(html: string, base: string): string[] {
+  const files = new Set<string>();
+  for (const [, tag] of html.matchAll(/<(?:script|link)\b([^>]*)>/g)) {
+    const ref = /\b(?:src|href)="([^"]+)"/.exec(tag);
+    if (!ref || (/^\s*rel=|\srel=/.test(tag) && !/\srel="(?:modulepreload|preload|stylesheet)"/.test(tag))) continue;
+    let url: URL;
+    try { url = new URL(ref[1].replace(/&amp;/g, '&'), base); } catch (e) { continue; }
+    if (storeFor(url) === CODE) files.add(cacheKey(url));
+  }
+  return [...files];
+}
+
+/**
+ * Keeps the page `res` (the server's, whole) for a start without a connection: first every file it starts with in the
+ * code's cache (fetched if missing, from the browser's cache mostly), then the page itself. So the kept copy is never
+ * without one of its files (a page of an older build stays until this one is whole).
+ */
+async function keepPage(res: Response): Promise<void> {
+  if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
+  const html = await res.text();
+  const code = await caches.open(CODE.name);
+  for (const file of startFiles(html, res.url)) {
+    if (await code.match(file)) continue;
+    const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' });
+    if (!storable(got, CODE)) return; // not whole: the copy kept so far stays
+    await put(code, CODE, file, got);
+  }
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  headers.set(STORED_AT, String(Date.now()));
+  await (await caches.open(PAGE.name)).put(self.registration.scope, new Response(html, { status: 200, headers }));
+}
+
+/** The kept page, if every file it starts with is in the code's cache (else none: the browser shows it is offline). */
+async function offlinePage(): Promise<Response | null> {
+  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
+  if (!copy) return null;
+  const code = await caches.open(CODE.name);
+  for (const file of startFiles(await copy.clone().text(), self.registration.scope)) if (!(await code.match(file))) return null;
+  return copy;
+}
+
+/** The files the kept page starts with: trimming the code's cache leaves them. */
+async function pageFiles(): Promise<Set<string>> {
+  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
+  return new Set(copy ? startFiles(await copy.text(), self.registration.scope) : []);
 }
 
 /** Fetches a file again in the background (without the map's signal: nobody waits for it). */
@@ -145,7 +226,10 @@ async function put(cache: Cache, store: Store, key: string, res: Response): Prom
   }
   const n = sinceTrim.get(store.name) ?? TRIM_EVERY - 1;
   sinceTrim.set(store.name, n + 1);
-  if (n + 1 >= TRIM_EVERY) { sinceTrim.set(store.name, 0); await trim(cache, store.max).catch(() => {}); }
+  if (n + 1 >= TRIM_EVERY) {
+    sinceTrim.set(store.name, 0);
+    await trim(cache, store.max, store === CODE ? await pageFiles().catch(() => new Set<string>()) : undefined).catch(() => {});
+  }
 }
 /**
  * The app's code in use goes to the end of its cache, so that trimming takes the files no longer asked for (those of
@@ -171,12 +255,12 @@ async function touch(cache: Cache, key: string, hit: Response): Promise<void> {
   await cache.delete(key);
   await cache.put(key, moved);
 }
-/** Storage is full: the oldest half of this cache goes. */
+/** Storage is full: the oldest half of this cache goes (not the files the kept page needs). */
 async function halve(cache: Cache): Promise<void> {
-  await trim(cache, Math.floor((await cache.keys()).length / 2));
+  await trim(cache, Math.floor((await cache.keys()).length / 2), await pageFiles().catch(() => new Set<string>()));
 }
-/** Deletes the oldest files (keys come back in the order they were stored) down to `keep`. */
-async function trim(cache: Cache, keep: number): Promise<void> {
-  const keys = await cache.keys();
+/** Deletes the oldest files (keys come back in the order they were stored) down to `keep`, but none of `spare`. */
+async function trim(cache: Cache, keep: number, spare?: Set<string>): Promise<void> {
+  const keys = (await cache.keys()).filter((k) => !spare?.has(k.url));
   for (const k of keys.slice(0, Math.max(0, keys.length - keep))) await cache.delete(k);
 }
