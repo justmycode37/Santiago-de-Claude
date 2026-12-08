@@ -6,6 +6,7 @@ struct LiveStores: ViewModifier {
     let app: AppModel
     @State private var vehicles: LiveVehiclesStore
     @State private var tracking: TrackingStore
+    @State private var onboard: OnboardStore
     @Environment(\.scenePhase) private var scenePhase
 
     init(app: AppModel) {
@@ -13,6 +14,7 @@ struct LiveStores: ViewModifier {
         let vehicles = LiveVehiclesStore(app: app)
         _vehicles = State(initialValue: vehicles)
         _tracking = State(initialValue: TrackingStore(app: app, live: vehicles))
+        _onboard = State(initialValue: OnboardStore(app: app))
     }
 
     /// What decides whether the vehicles are asked for again: where the map is, and whether Settings has them on.
@@ -29,6 +31,7 @@ struct LiveStores: ViewModifier {
         content
             .environment(vehicles)
             .environment(tracking)
+            .environment(onboard)
             .onChange(of: wanted) { _, _ in vehicles.update() }
             .onChange(of: scenePhase) { _, phase in vehicles.setActive(phase == .active) }
             .task { vehicles.update() }

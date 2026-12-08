@@ -29,6 +29,9 @@ final class JourneyStore {
     /// The one the engine and the traveller's settings put first.
     private(set) var bestID: String?
     private(set) var selectedID: String?
+    /// The journey from on board the vehicle the traveller is on ("Already on board?", Live/OnboardStore.swift): offered beside
+    /// the planned ones until the trip changes.
+    private(set) var onboardJourney: Journey?
     private(set) var phase: Phase = .idle
     var query = TimeQuery()
     /// A part of the chosen journey the traveller is looking at (its index in `Journey.parts`); the map keeps its
@@ -55,7 +58,13 @@ final class JourneyStore {
 
     func journey(id: String) -> Journey? {
         let id = aliases[id] ?? id
-        return journeys.first { $0.id == id } ?? (walkOnly?.id == id ? walkOnly : nil)
+        return journeys.first { $0.id == id } ?? (walkOnly?.id == id ? walkOnly : nil) ?? (onboardJourney?.id == id ? onboardJourney : nil)
+    }
+
+    /// Offers the journey from on board a vehicle and chooses it; nil forgets it.
+    func showOnboard(_ journey: Journey?) {
+        onboardJourney = journey
+        if let journey { selectedID = journey.id; focusedPart = nil }
     }
 
     /// The journey by the rides it makes (an id changes when live times move).
@@ -114,7 +123,7 @@ final class JourneyStore {
     func plan(keepSelection: Bool = false) {
         task?.cancel()
         generation += 1
-        if !keepSelection { tripNumber += 1 }
+        if !keepSelection { tripNumber += 1; onboardJourney = nil }
         guard let from = app.origin, let to = app.to else {
             clear()
             return
@@ -140,6 +149,7 @@ final class JourneyStore {
         task?.cancel()
         generation += 1
         tripNumber += 1
+        onboardJourney = nil
         journeys = []
         walkOnly = nil
         bestID = nil

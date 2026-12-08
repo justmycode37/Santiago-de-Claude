@@ -24,6 +24,8 @@ struct JourneysScreen: View {
             }
             .listRowSeparator(.hidden)
 
+            OnboardCard()
+
             switch store.phase {
             case .idle:
                 hint("Choose a destination", detail: "Search for a place and tap Directions, or fill in To above.", symbol: "mappin.and.ellipse")

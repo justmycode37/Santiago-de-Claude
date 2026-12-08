@@ -11,6 +11,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
     @ObservationIgnored var onFix: ((CLLocation) -> Void)?
+    /// The fixes of the last two and a half minutes, oldest first: "Already on board?" tells which vehicle you are on from them.
+    @ObservationIgnored private(set) var recentFixes: [CLLocation] = []
 
     override init() {
         authorization = manager.authorizationStatus
@@ -48,6 +50,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         guard let last = locations.last else { return }
         Task { @MainActor in
             self.location = last
+            self.recentFixes = (self.recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
             for l in locations { self.onFix?(l) }
         }
     }

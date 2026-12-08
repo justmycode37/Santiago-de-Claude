@@ -8,6 +8,7 @@ struct VehicleCardScreen: View {
 
     @Environment(AppModel.self) private var app
     @Environment(LiveVehiclesStore.self) private var vehicles
+    @Environment(OnboardStore.self) private var onboard
 
     @State private var trip: Kante_V1_Trip?
     @State private var failed = false
@@ -94,6 +95,11 @@ struct VehicleCardScreen: View {
                     Button { vehicles.follow(key) } label: { Label("Follow", systemImage: "location.viewfinder") }
                         .buttonStyle(.bordered)
                         .disabled(vehicle == nil)
+                }
+                // on it already: the journey from on board it, to the destination chosen
+                if app.to != nil, app.location.isAuthorized {
+                    Button { Task { await onboard.choose(vehicle: key) } } label: { Label("I'm on this", systemImage: "figure.wave") }
+                        .buttonStyle(.bordered)
                 }
             }
         }
