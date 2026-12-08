@@ -440,6 +440,12 @@ impl WalkRouter {
         Some((i, j, path::build(self, &f[i].0, &t[j].0, profile, &legs), secs))
     }
 
+    /// Which ways with opening hours are closed at `at`, in one number (0: none): searches whose profiles differ
+    /// only in a time with the same number have the same answer.
+    pub fn closed_key(&self, at: Option<WalkTime>) -> u64 {
+        self.net.closed_key(at)
+    }
+
     /// [`WalkRouter::many_to_many_raw`] by the time walked alone, as [`WalkRouter::quickest_between`]: per target
     /// within `max_time_s`, the source the quickest walk comes from and its cost. Whether a target can be walked to
     /// within a time does not depend on preferences.

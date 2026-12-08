@@ -620,6 +620,28 @@ impl Net {
             None => node..node + 1,
         }
     }
+    /// Which of the network's ways with opening hours are closed at `at`, as [`CostTable::set_time`] has them, in
+    /// one number: two times with the same number give every search the same costs. 0 when none is closed.
+    pub fn closed_key(&self, at: Option<WalkTime>) -> u64 {
+        let Some(t) = at.filter(|_| rules::is_on(rules::HOURS)) else { return 0 };
+        use std::hash::Hasher;
+        let mut h = rustc_hash::FxHasher::default();
+        let mut n = 0u32;
+        for (i, hours) in self.hours.iter().enumerate() {
+            if hours.as_ref().is_some_and(|x| x.closed_at(t)) {
+                h.write_u32(i as u32);
+                n += 1;
+            }
+        }
+        match n {
+            0 => 0,
+            _ => {
+                h.write_u32(n);
+                h.finish() | 1
+            }
+        }
+    }
+
     /// Index into `hours` of an edge's opening hours.
     #[inline]
     pub fn hours_of(&self, e: u32) -> Option<u32> {
