@@ -785,7 +785,19 @@ impl App {
         // beyond a walk that is already longer than the traveller's, taken because there was nothing within it
         let far = far_reach(req, &profile, reach, max_walk);
         let to_ep = self.resolve(&req.to)?;
-        let (egress, far_egress) = self.reach_and_beyond(&to_ep, &profile, reach, far, true);
+        // door to door: the stops near the start are searched at the same time as those near the end (an error of the
+        // start's is still told after one of the end's)
+        let from_ep: Option<Result<Endpoint, String>> = match req.onboard {
+            Some(_) => None,
+            None => Some(req.from.as_ref().ok_or_else(|| "from is required".to_string()).and_then(|r| self.resolve(r))),
+        };
+        let ((egress, far_egress), access) = match &from_ep {
+            Some(Ok(ep)) => {
+                let (e, a) = rayon::join(|| self.reach_and_beyond(&to_ep, &profile, reach, far, true), || self.reach_and_beyond(ep, &profile, reach, far, false));
+                (e, Some(a))
+            }
+            _ => (self.reach_and_beyond(&to_ep, &profile, reach, far, true), None),
+        };
         if egress.stops.is_empty() && far_egress.is_empty() {
             return Err(NO_STOP.into());
         }
@@ -872,8 +884,11 @@ impl App {
         }
 
         // ---- door-to-door plan
-        let from_ep: Endpoint = self.resolve(req.from.as_ref().ok_or("from is required")?)?;
-        let (access, far_access) = self.reach_and_beyond(&from_ep, &profile, reach, far, false);
+        let from_ep: Endpoint = from_ep.ok_or("from is required")??;
+        let (access, far_access) = match access {
+            Some(a) => a,
+            None => self.reach_and_beyond(&from_ep, &profile, reach, far, false),
+        };
         let from_end = WalkEnd { name: from_ep.place.name.clone(), pos: from_ep.pos, stop: None, end: access.end.clone() };
         query.access = &access.stops;
         // (a journey that starts at one of the far ones counts as leaving that much earlier: `Query::access_late`)
