@@ -12,6 +12,7 @@ import { showToast } from '../toast.ts';
 import { LAYERS } from '../layers.ts';
 import type { ExtensionManifest } from './api.ts';
 import { ONBOARDING_KEY } from '../onboarding.ts';
+import { askedFor, startWhen } from './start-time.ts';
 
 // The add-ons this version of the app has, in the order the Add-ons page lists them. A new add-on is a folder of
 // src/extensions/ with its manifest.ts and index.ts (docs/extensions.md), and one line here.
@@ -99,43 +100,25 @@ function resumeLink() {
   LAYERS.openAddress(hash);
 }
 
-// When the add-ons start. Their code, data and map layers would compete with the first map view (on a slow phone a
-// fifth longer until it shows), and what they add is not on the screen yet: their buttons are in the ••• menu, the
-// journey and the popups. So on a plain visit they start once that view has drawn and the page is idle. They start
-// at once when the page's address asks for more than the map (a link, a layer open before a reload, the demo walk),
-// and as soon as the page is touched, scrolled, clicked or a key pressed, so whatever is opened next has them.
-// (wheel: a desktop zoom; click and focusin: a screen reader's tap, which may send no pointer event)
-const FIRST_INPUT = ['pointerdown', 'keydown', 'wheel', 'click', 'focusin'] as const;
-const IDLE_WAIT = 1000; // ms, at most, for the page to be idle after the first view
-const LATEST = 8000; // ms after start, however the map does
-// (a link's tracking parameters alone, utm_… or fbclid, ask for nothing)
-const TRACKING = /^(utm_|fbclid$|gclid$|mc_)/;
-const askedFor = () => location.hash.length > 1 || [...new URLSearchParams(location.search).keys()].some((k) => !TRACKING.test(k))
-  || !!(history.state && history.state.layers && history.state.layers.layers && history.state.layers.layers.length);
-
 /** Starts the add-ons (main.ts, after the page's own parts): once `firstView` (the first map view has drawn) and the
- *  page is idle, or sooner (above). */
+ *  page is idle, or sooner (start-time.ts). */
 export function startExtensions(firstView: Promise<void>): void {
   LAYERS.onUnclaimed(offerLinkOwner);
   // the add-ons that are on have started (or wait for the engine): a layer of the address the page was opened with,
   // or of its entry before a reload, that is still not theirs is given up
   const settle = () => { const left = LAYERS.settle(); if (left) offerLinkOwner(left); };
-  let begun = false;
   const begin = () => {
-    if (begun) return;
-    begun = true;
-    for (const type of FIRST_INPUT) removeEventListener(type, begin, true);
     EXTENSIONS.start().then(settle);
     setTimeout(settle, 20000);
   };
   EXTENSIONS.onChange(resumeLink);
   // an add-on got, switched or removed in another tab: this one follows
   EXTENSIONS_KEY.onChange((elsewhere) => { if (elsewhere) EXTENSIONS.sync(); });
-  if (askedFor()) { begin(); return; }
-  for (const type of FIRST_INPUT) addEventListener(type, begin, { capture: true, passive: true });
-  firstView.then(() => {
-    if ('requestIdleCallback' in window) requestIdleCallback(begin, { timeout: IDLE_WAIT }); // (not in Safari)
-    else setTimeout(begin, 0);
-  });
-  setTimeout(begin, LATEST);
+  startWhen({
+    asked: askedFor(location.hash, location.search, history.state),
+    firstView,
+    target: window,
+    idle: 'requestIdleCallback' in window ? (fn, o) => requestIdleCallback(fn, o) : undefined, // (not in Safari)
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+  }, begin);
 }

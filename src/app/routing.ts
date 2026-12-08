@@ -369,7 +369,7 @@ export function refineJourney(id: number) {
   const task = walkTask(id);
   // the add-ons that want to know (the 3D view gets its stations ready in the background)
   const info = { req: id, steps: journey.steps };
-  SLOTS.render('journey.planned', (fn) => fn(info));
+  SLOTS.emit('journey.planned', info);
   journey.steps.forEach((st) => {
     const plan = (st.lines || []).length ? s3Plan(st) : null;
     if (plan) refineStationWalk(st as JourneyWalkStep | JourneyChangeStep, plan, task);
@@ -384,6 +384,7 @@ export function endJourney(keepPlan?: boolean) {
   const had = !!journey.dest;
   planClosed(); // its layers and their history entries go (journey-nav.ts)
   journey.req++;
+  SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
   document.body.classList.remove('journey-mode');
   setFollowing(false);
   clearInterval(journey.progressTimer);
