@@ -42,7 +42,7 @@ export function reloadNote(e: unknown, action: string): string | null {
 const graph = new Map<string, string[]>();
 // files loaded as modules: what the page loaded as it started, then the files of every part that has loaded
 const loaded = new Set<string>();
-if (typeof document !== 'undefined') {
+if (typeof document !== 'undefined' && typeof document.getElementById === 'function') { // (a page: not Node, nor a test's stand-in)
   const at = (file: string) => new URL(file, document.baseURI).href;
   const data = document.getElementById('bundle-files');
   if (data) for (const [file, imports] of Object.entries(JSON.parse(data.textContent!) as Record<string, string[]>)) graph.set(at(file), imports.map(at));
