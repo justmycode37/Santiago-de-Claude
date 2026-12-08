@@ -124,6 +124,7 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
   const bytes = typeof DecompressionStream === 'function'
     ? new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
     : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(await res.arrayBuffer()));
+  performance.mark('platforms-data'); // unzipped: what follows until 'platforms-ready' is the page's thread's work
   return unpackPlatforms(bytes);
 }
 
