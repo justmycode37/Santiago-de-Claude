@@ -144,8 +144,12 @@ and the satellite style are fetched with their tile sets written in (`src/tilejs
 tile addresses. `src/sw/sw.ts` keeps swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
-after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It handles no other request, so
-the site's own files are always the browser's as without it. Raise `VERSION` in it to start with empty caches.
+after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
+keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
+above) and answers them from there without the network, not even the check the browser's cache makes once its ten
+minutes are up: a name is only ever that content, and a page names the files of its own build, so builds never mix.
+It handles no other request: the pages, the stylesheets and the data are always the browser's as without it, so a
+new version of the site is never held back. Raise `VERSION` in it to start with empty caches.
 
 ## Time
 
