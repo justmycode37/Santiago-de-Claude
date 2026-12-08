@@ -1,0 +1,53 @@
+import CoreLocation
+import XCTest
+@testable import Santiago
+
+final class KanteTests: XCTestCase {
+    func testPolylineRoundTrip() {
+        let pts = [CLLocationCoordinate2D(latitude: 46.9480, longitude: 7.4474),
+                   CLLocationCoordinate2D(latitude: 46.9490123, longitude: 7.4391234),
+                   CLLocationCoordinate2D(latitude: -33.4489, longitude: -70.6693)]
+        for precision in [5, 7] {
+            let back = Polyline.decode(Polyline.encode(pts, precision: precision), precision: precision)
+            XCTAssertEqual(back.count, pts.count)
+            for (a, b) in zip(pts, back) {
+                XCTAssertEqual(a.latitude, b.latitude, accuracy: pow(10, -Double(precision)))
+                XCTAssertEqual(a.longitude, b.longitude, accuracy: pow(10, -Double(precision)))
+            }
+        }
+    }
+
+    func testGooglePolylineExample() {
+        // Google's documented example at precision 5.
+        let pts = Polyline.decode("_p~iF~ps|U_ulLnnqC_mqNvxq`@", precision: 5)
+        XCTAssertEqual(pts.count, 3)
+        XCTAssertEqual(pts[0].latitude, 38.5, accuracy: 1e-6)
+        XCTAssertEqual(pts[0].longitude, -120.2, accuracy: 1e-6)
+        XCTAssertEqual(pts[2].latitude, 43.252, accuracy: 1e-6)
+        XCTAssertEqual(pts[2].longitude, -126.453, accuracy: 1e-6)
+    }
+
+    func testGrpcWebFrames() throws {
+        var buffer: [UInt8] = [0, 0, 0, 0, 2, 0x08, 0x01]
+        let trailer = Array("grpc-status: 5\r\ngrpc-message: not%20found\r\n".utf8)
+        buffer += [0x80, 0, 0, 0, UInt8(trailer.count)] + trailer
+        buffer += [0, 0, 0] // a partial frame stays
+        var reader = GrpcWebFrameReader()
+        let frames = try reader.feed(&buffer)
+        XCTAssertEqual(frames.count, 2)
+        XCTAssertEqual(buffer.count, 3)
+        guard case .trailers(let t) = frames[1] else { return XCTFail("no trailers") }
+        let error = KanteError.from(trailers: t)
+        XCTAssertEqual(error?.reason, .refused)
+        XCTAssertEqual(error?.message, "not found")
+    }
+
+    func testSettingsDecodeTolerant() throws {
+        let json = #"{"walkKmh": 5.2, "maxWalkMin": 500, "unknown": true, "stepFree": true}"#
+        let s = try JSONDecoder().decode(Settings.self, from: Data(json.utf8))
+        XCTAssertEqual(s.walkKmh, 5.5)
+        XCTAssertEqual(s.maxWalkMin, 60)
+        XCTAssertTrue(s.stepFree)
+        XCTAssertEqual(s.planOptions.stairs, .never)
+    }
+}
