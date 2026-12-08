@@ -1,0 +1,73 @@
+import SwiftUI
+
+extension LineColor {
+    /// The badge: the line's colour with its text colour; the same on both themes.
+    var badgeBackground: Color { Color(hex: bg) }
+    var badgeForeground: Color { Color(hex: fg) }
+    /// A line or bar in the colour (a ride on the map, the bar beside it in the timeline), moved off the background
+    /// where the two would run together.
+    var stroke: Color { Color(light: line, dark: darkLine) }
+    /// An outline for a badge whose colour is the page's.
+    var outline: Color? {
+        guard let edge, let darkEdge else { return nil }
+        return Color(light: edge, dark: darkEdge)
+    }
+}
+
+/// A line's badge ("IC 8", "S7", "10") in the colour the line is known by (docs/line-colours.md); reusable by every
+/// screen that names a line.
+struct LineBadge: View {
+    let line: ShownLine
+    var compact = false
+
+    init(_ line: ShownLine, compact: Bool = false) {
+        self.line = line
+        self.compact = compact
+    }
+
+    init(_ line: Kante_V1_Line, headsign: String = "", compact: Bool = false) {
+        self.init(ShownLine(line, to: headsign), compact: compact)
+    }
+
+    var body: some View {
+        let color = LineColors.color(for: line)
+        Text(line.label.isEmpty ? "?" : line.label)
+            .font(.system(compact ? .caption : .subheadline, design: .rounded, weight: .bold))
+            .foregroundStyle(color.badgeForeground)
+            .lineLimit(1)
+            .padding(.horizontal, compact ? 6 : 8)
+            .padding(.vertical, compact ? 1 : 2)
+            .background(color.badgeBackground, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay {
+                if let edge = color.outline {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(edge, lineWidth: 1)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(line.mode == .train ? "Train" : line.mode == .tram ? "Tram" : line.mode == .bus ? "Bus" : line.mode == .boat ? "Boat" : "Cableway") \(line.label)")
+    }
+}
+
+/// The times of a stop: the expected one, and the timetable's struck through where it is late.
+struct StopTimeView: View {
+    let expected: UInt32?
+    let aimed: UInt32?
+    let late: Int
+    var bold = true
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(SwissTime.clock(optional: expected ?? aimed))
+                .font(.subheadline.monospacedDigit().weight(bold ? .semibold : .regular))
+                .foregroundStyle(late > 0 ? Palette.alert : .primary)
+            if late > 0, let aimed {
+                Text(SwissTime.clock(aimed))
+                    .font(.caption.monospacedDigit())
+                    .strikethrough()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(late > 0 ? "\(SwissTime.clock(optional: expected)), \(late) minutes late" : SwissTime.clock(optional: expected ?? aimed))
+    }
+}
