@@ -4,7 +4,7 @@
 import { map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
-import { THEME_KEY, currentTheme, onThemeChange, root, setTheme, themeMeta } from '../theme.ts';
+import { THEME_KEY, currentTheme, onThemeChange, root, setTheme, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
 import { showToast } from '../toast.ts';
@@ -69,11 +69,22 @@ export function setMapView(view: MapView): Promise<void> {
  *  the others (an add-on started), so their sources and layers are put into the map's style where the whole style
  *  would have them, without setting it again (~75 ms at 4x CPU slowdown, to compare and set every layer and source). */
 export function restyle(added = false): void {
-  if (added && map.isStyleLoaded() && addMissing()) return;
+  if (added && addMissing()) return;
   applyMapTheme(true);
 }
-/** Adds the sources and layers of the style for now that the map's style lacks (true when it could). */
+/** The base map and theme of the style last set (null before the first): what the map shows, or soon will. */
+let shown: { base: maplibregl.StyleSpecification; theme: Theme } | null = null;
+/** The base map and theme the style should have now. */
+function wanted(): { base: maplibregl.StyleSpecification; theme: Theme } | null {
+  const theme = currentTheme();
+  const base = mapView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
+  return base ? { base, theme } : null;
+}
+/** Adds the sources and layers of the style for now that the map's style lacks (true when it could): only onto the
+ *  style last set, when it is of the same base map and theme (not the plain background before the first, say). */
 function addMissing(): boolean {
+  const want = wanted();
+  if (!want || !shown || want.base !== shown.base || want.theme !== shown.theme) return false;
   const style = styleNow();
   if (!style) return false;
   for (const [id, source] of Object.entries(style.sources)) if (!map.getSource(id)) map.addSource(id, source);
@@ -86,14 +97,17 @@ function addMissing(): boolean {
   return true;
 }
 function applyMapTheme(diff: boolean) {
+  const want = wanted();
   const style = styleNow();
-  if (style) map.setStyle(style, { diff });
+  if (!style) return;
+  map.setStyle(style, { diff });
+  shown = want;
 }
 /** The style for the theme and view of now: the base map with the route, the platforms and the overlays put in. */
 function styleNow(): maplibregl.StyleSpecification | null {
-  const theme = currentTheme();
-  const base = mapView === 'satellite' && satelliteStyle ? satelliteStyle : STYLES[theme];
-  if (!base) return null;
+  const want = wanted();
+  if (!want) return null;
+  const { base, theme } = want;
   const style = structuredClone(base);
   // Dots only show from zoom 17, so tiles past 17 are scaled up from 17 instead of being cut again
   style.sources.platforms = { type: 'geojson', data: platformsOnMap ? PLATFORM_FC : EMPTY_FC, maxzoom: PLATFORM_MIN_ZOOM };
