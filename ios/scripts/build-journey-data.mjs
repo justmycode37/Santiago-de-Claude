@@ -2,6 +2,7 @@
 // Converts the web app's journey data to JSON for the iOS app (ios/Santiago/Resources/Data/Journey/):
 //   src/line-color-data.ts → journey-line-colors.json   (operator → line → "RRGGBB [TTTTTT]", docs/line-colours.md)
 //   shelter.js             → journey-shelter.json       (what is over each boarding point, docs/less-outside.md)
+//   stations3d/index.js    → journey-station3d.json     (stop UIC number → 3D station model, for the 3D station button)
 // Run from anywhere: node ios/scripts/build-journey-data.mjs
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,4 +22,8 @@ const shelter = readFileSync(join(root, 'shelter.js'), 'utf8');
 const data = JSON.parse(shelter.slice(shelter.indexOf('{', shelter.indexOf('SHELTER_DATA')), shelter.lastIndexOf('}') + 1));
 writeFileSync(join(out, 'journey-shelter.json'), JSON.stringify(data));
 
-console.log(`${Object.keys(table).length} operators, ${Object.keys(data.q).length} boarding points (${data.date})`);
+const index = readFileSync(join(root, 'stations3d', 'index.js'), 'utf8');
+const models = JSON.parse(index.slice(index.indexOf('{', index.indexOf('STATION3D_INDEX')), index.lastIndexOf('}') + 1));
+writeFileSync(join(out, 'journey-station3d.json'), JSON.stringify(models));
+
+console.log(`${Object.keys(models).length} stops with a 3D station, ${Object.keys(table).length} operators, ${Object.keys(data.q).length} boarding points (${data.date})`);
