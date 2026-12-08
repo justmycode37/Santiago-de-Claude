@@ -9,7 +9,7 @@ import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } fr
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
-import { PlaceSearch, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
+import { PlaceSearch, splitOpenNow, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
@@ -464,19 +464,27 @@ export async function search(text: string) {
   if (id !== searchState.reqId) return; // a newer query is in flight
   let local = searchPlaces(text);
   const localHasNear = nearReady; // the list's first places include the nearest: no update for them alone
-  // The engine's rows lead the list (combineResults()), so with them it opens without waiting for swisstopo, whose
-  // rows go below them; without them, or when a kind of place is asked for (its places lead, swisstopo's come
-  // next), swisstopo is waited for as before.
-  if (!swissDone && !(kante && kante.length && !local.kinds.length)) {
+  // The engine's rows lead the list (combineResults()), so with them it opens without waiting for swisstopo, and
+  // shows the engine's rows alone until swisstopo has answered (show()); the others then join below them. Without
+  // the engine's rows, or when a kind of place is asked for (by our own places, or by the word: its places lead,
+  // from whichever source), swisstopo is waited for as before.
+  const kindWord = !!PlaceSearch && !!PlaceSearch.matchCategory(splitOpenNow(remoteText)[0]);
+  if (!swissDone && !(kante && kante.length && !local.kinds.length && !kindWord)) {
     await swissReq;
     if (id !== searchState.reqId) return;
   }
   // draw: false updates the results without opening the list again
   const show = (final: boolean, draw = true) => {
     if (field !== searchState.field) return; // the other field has been picked meanwhile
-    const combined = combineResults(text, swiss, online, local, kante);
-    // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
-    searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
+    if (!swissDone) {
+      // (opened on the engine's rows: those alone until swisstopo is in, so that the others only join below them)
+      searchState.placeCategory = null;
+      searchState.results = nudgeNearYou(text, kante || [], false, gpsOn() ? userLngLat : null);
+    } else {
+      const combined = combineResults(text, swiss, online, local, kante);
+      // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
+      searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
+    }
     searchState.predictions = attachPredictions(searchState.results, predictions);
     // a list closed meanwhile (Back, Escape, a tap on the map: the field lost the focus; another app came to the front;
     // the field went back to the place it stands for) is not opened again. The results still update, so Enter and
