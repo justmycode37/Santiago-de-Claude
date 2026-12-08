@@ -384,6 +384,7 @@ export function endJourney(keepPlan?: boolean) {
   const had = !!journey.dest;
   planClosed(); // its layers and their history entries go (journey-nav.ts)
   journey.req++;
+  SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
   document.body.classList.remove('journey-mode');
   setFollowing(false);
   clearInterval(journey.progressTimer);

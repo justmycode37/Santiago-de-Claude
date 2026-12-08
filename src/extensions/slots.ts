@@ -122,6 +122,10 @@ export const SLOTS = {
     }
     return () => { for (const n of names) listeners.get(n)?.delete(fn); };
   },
+  /** The last value of an event extension point is over (the journey has ended): an item added later gets none. */
+  forget(slot: EventSlot): void {
+    last.delete(slot);
+  },
   /** Calls every item of an event extension point with `value`, and keeps it for an item added later. */
   emit<K extends EventSlot>(slot: K, value: Parameters<SlotMap[K]>[0]): void {
     last.set(slot, value);

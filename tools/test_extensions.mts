@@ -38,7 +38,7 @@ interface Host {
 interface Slots {
   add(slot: string, item: unknown): Disposer; list(slot: string): { key?: string }[];
   onChange(slot: string, fn: () => void): Disposer; render(slot: string, call: (item: () => unknown) => unknown): unknown[];
-  emit(slot: string, value: unknown): void;
+  emit(slot: string, value: unknown): void; forget(slot: string): void;
 }
 const SRC = new URL('../src/extensions/', import.meta.url);
 const { createHost, EXTENSIONS_KEY } = await import(new URL('host.ts', SRC).href) as { createHost: (deps: HostDeps) => Host; EXTENSIONS_KEY: { name: string } };
@@ -301,7 +301,11 @@ console.log('links and extension points');
   const before: unknown[] = [];
   const third = SLOTS.add('journey.actions', (() => { before.push(1); return null; }) as unknown);
   check(before.length === 0, 'a slot that is not an event calls nothing when an item is added');
-  first(); second(); third();
+  SLOTS.forget('journey.planned'); // the journey ended
+  const after: unknown[] = [];
+  const fourth = SLOTS.add('journey.planned', (v: unknown) => after.push(v));
+  check(after.length === 0, 'after forget() (the journey ended) an item added later gets nothing');
+  first(); second(); third(); fourth();
 }
 
 console.log('when the add-ons start (start-time.ts)');
