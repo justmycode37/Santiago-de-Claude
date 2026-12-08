@@ -228,6 +228,7 @@ struct SettingsScreen: View {
                     Button("Reset all settings", role: .destructive) {
                         store.settings = Settings()
                         fares.setHalfFare(false)
+                        if fares.hasDummy { fares.setDummy(false) } // developer mode goes off with its dummy trips (settings.ts)
                         pace.forget()
                     }
                 }
