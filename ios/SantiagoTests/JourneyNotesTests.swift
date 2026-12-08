@@ -37,6 +37,19 @@ final class JourneyNotesTests: XCTestCase {
         XCTAssertNil(JourneyNotes.spare(atPart: 0, in: Journey(Fx.direct("d", dep: 10))))
     }
 
+    func testTheSpareOfAChangeWithoutAWalkIsBetweenTheTwoRides() {
+        // two rides, the second leaving 4 min after the first arrives, on the same platform: no walk part
+        let a = Fx.call(1, "A", label: "1", dep: Fx.at(0)), m = Fx.call(2, "M", label: "2", arr: Fx.at(20))
+        let m2 = Fx.call(1, "M", label: "2", dep: Fx.at(24)), z = Fx.call(2, "Z", label: "6", arr: Fx.at(50))
+        let j = Journey(Fx.journey("c", [Fx.ride("t1", line: Fx.ic, headsign: "M", from: a, to: m), Fx.ride("t2", line: Fx.ic, headsign: "Z", from: m2, to: z)]))
+        XCTAssertEqual(j.parts.count, 2)
+        XCTAssertEqual(JourneyNotes.spare(atPart: 1, in: j), 240, "the ride's index stands for the change before it")
+        XCTAssertNil(JourneyNotes.spare(atPart: 0, in: j), "nothing before the first ride")
+        // with a walk between, the second ride's index reaches back over it
+        let w = change(walkS: 60, spare: 200)
+        XCTAssertEqual(JourneyNotes.spare(atPart: 2, in: w), 200)
+    }
+
     func testSpareText() {
         XCTAssertEqual(JourneyNotes.spareText(-1), "too late")
         XCTAssertEqual(JourneyNotes.spareText(30), "tight")

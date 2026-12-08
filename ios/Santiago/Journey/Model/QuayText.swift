@@ -79,10 +79,12 @@ nonisolated enum StationModels {
 
 nonisolated extension JourneyNotes {
     /// The seconds to spare at the change a walk of the journey belongs to (the time between getting off and the next
-    /// departure, less the walks between), or nil where it is not between two rides.
+    /// departure, less the walks between), or nil where it is not between two rides. For a ride's index: the change
+    /// just before it.
     static func spare(atPart index: Int, in j: Journey) -> Int? {
         guard j.parts.indices.contains(index) else { return nil }
-        var before = index
+        // a ride's own index stands for the gap before it: the ride before it, and no walk between
+        var before = j.parts[index].ride != nil ? index - 1 : index
         while before >= 0, j.parts[before].ride == nil { before -= 1 }
         var after = index
         while after < j.parts.count, j.parts[after].ride == nil { after += 1 }
