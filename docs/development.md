@@ -184,8 +184,8 @@ with `stationFrame()`, never with `localFrame()`.
 
 `window` holds only what is used from outside the bundle:
 
-- the generated data files and `config.js`, plain scripts that put themselves on `window` (`PLATFORM_DATA`,
-  `MAP_PLACES`, `STATION3D`, …; the events' `BERN_EVENTS` & co. once the events add-on has run them), and the callback
+- the generated data files and `config.js`, plain scripts that put themselves on `window` (`MAP_PLACES`,
+  `STATION3D`, …; the events' `BERN_EVENTS` & co. once the events add-on has run them), and the callback
   the stop images' tiles call when they load (`STOP_IMAGES_TILE`);
 - `APP_LANG` from `translate.js`, which runs before the bundle;
 - `EARLY_GEO`, `EARLY_STYLE` and `scriptFailed` from the scripts in the `<head>` of `index.html` (the location and the
