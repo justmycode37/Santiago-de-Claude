@@ -143,11 +143,14 @@ stylesheet; the build fails when their version is not the installed one. MapLibr
 later).
 
 The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
-location, the style, and MapLibre's worker (preloaded in `index.html`; MapLibre fetches it itself, otherwise only once
-the map is made). Once MapLibre's own file is in (until then the connection is needed for the code), it fetches the
-tiles of the view the map opens in (where the user was last time, at zoom 15, else Bern at 13: `src/map-start.ts`),
-the icon sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own
-are answered from the browser's cache, or wait for them while they are on their way. `tools/perf/map-load.mjs`
+location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made, as
+a module that imports that address, which the browser's cache then has). Once MapLibre's own file is in (until then the
+connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
+fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-start.ts`), the icon
+sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
+answered from the browser's cache, or join them while they are on their way. Safari, and every browser on an iPhone,
+does not join a download on its way but downloads the file again, so there only the fonts are fetched ahead (the map
+asks for them long after they have come). `tools/perf/map-load.mjs`
 measures how long the first map takes to be drawn (see its header).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
