@@ -30,7 +30,7 @@ export type SettingsChangeListener = (patch: Partial<Settings>, by: SettingsChan
 /** The journey options the 3D station view's router takes (station-route.ts). */
 export type JourneySettings = Pick<Settings, 'stepFree' | 'fewerStairs' | 'noEscalators' | 'wheelchair' | 'walkKmh'>;
 
-const JOURNEY_KEYS: (keyof Settings)[] = ['stepFree', 'fewerStairs', 'noEscalators', 'wheelchair', 'walkKmh', 'avoidHills', 'ignoreHills', 'flatterChanges', 'extraChangeMin', 'maxWalkMin', 'modes'];
+const JOURNEY_KEYS: (keyof Settings)[] = ['stepFree', 'fewerStairs', 'noEscalators', 'wheelchair', 'walkKmh', 'avoidHills', 'ignoreHills', 'flatterChanges', 'extraChangeMin', 'maxWalkMin', 'lessOutside', 'modes'];
 // this tab's copy of the settings; `state` is it as it is now
 const copy = settingsCopy();
 let state = copy.get();
