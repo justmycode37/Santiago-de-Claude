@@ -189,6 +189,21 @@ platform cards and the journey's walks and changes open it. `station3d-solid.htm
 page of its own, for development. (An earlier viewer with floors pulled apart and a first-person walk,
 `station3d.js`, was removed in November 2026.)
 
+What an opening waits for, and how it is kept short:
+
+- **The code.** At a tap the stand-in fetches the view, the renderer (`src/station3d-solid.ts`) and three.js (its
+  file and the two addons, as `<link rel="modulepreload">` from the import map) all at once, not one after the other
+  as each asks for the next. A journey through a modelled station gets them, and the station's model, 2.5 s after it
+  shows (`Station3D.preload`); zooming the map in to a station loads its model for the x-ray anyway.
+- **The shaders.** The first frame needs a shader program for each kind of material. They are compiled before it, in parallel where the
+  browser can (`renderer.compileAsync`, KHR_parallel_shader_compile), while the loading card stays up: compiled
+  inside the first frame they held the page for most of the opening.
+
+`node tools/perf/station3d-bench.mjs <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
+card to the first frame of the model, for Bern, Zürich HB, Wankdorf and a generated layout (Gümligen), each in a
+fresh browser, and once more for the same station (`again`). `--throttle` slows the network to 9 Mbit/s with 60 ms
+and the processor 4×; `--journey` taps "3D view" in a planned trip.
+
 ## What the data does not have yet (Zürich HB)
 
 - **Walls below ground**: OpenStreetMap has none (its 35 indoor walls are on level 0), and the shops of ShopVille and
