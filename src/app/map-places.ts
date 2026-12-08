@@ -77,24 +77,32 @@ function loadTile(key: string): Promise<boolean> {
   }
   return loading;
 }
-/** Loads the tiles that touch the box; → their keys (also of those that could not be loaded) */
+/** Loads the tiles that touch the box, those nearest its middle asked for first; → their keys (also of those that
+ *  could not be loaded) */
 export async function loadBox(box: Box): Promise<string[]> {
   if (!await loadIndex()) return [];
-  const keys = TILES.filter((t) => t[1] < box[2] && t[3] > box[0] && t[2] < box[3] && t[4] > box[1]).map((t) => t[0]);
+  const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+  const away = (t: MapPlaceTile) => Math.hypot(Math.max(t[1] - cx, 0, cx - t[3]), Math.max(t[2] - cy, 0, cy - t[4]));
+  const keys = TILES.filter((t) => t[1] < box[2] && t[3] > box[0] && t[2] < box[3] && t[4] > box[1])
+    .sort((a, b) => away(a) - away(b)).map((t) => t[0]);
   await Promise.all(keys.map(loadTile));
   return keys;
 }
 
+/** How far around where it measures from the search has the places first (km); those within 10 km follow. */
+export const PLACES_NEAR_KM = 2;
 /** Loads the places within about km of a point (for the search); true once they are there. */
 export async function ensurePlacesNear(ll: LngLat, km: number): Promise<boolean> {
   await loadBox(boxAroundKm(ll, km));
   return !!PLACES;
 }
 /** Loads the places in the part of the map in view (at most 15 km from its middle) and within 10 km of its middle:
- *  for the categories, and ahead of the first search. `area` ([west, south, east, north]): "Search this area" asks for
+ *  for the categories, and ahead of a search (when the search field is focused; those within PLACES_NEAR_KM of the
+ *  middle first, so the nearest are there soonest). `area` ([west, south, east, north]): "Search this area" asks for
  *  all of what is in view, up to 30 km from its middle (a whole canton would be tens of megabytes). */
 export async function loadPlaces(area?: Box): Promise<boolean> {
   const c = map.getCenter().toArray() as LngLat, near = boxAroundKm(c, area ? 30 : 15), b = map.getBounds();
+  if (!area) await loadBox(boxAroundKm(c, PLACES_NEAR_KM));
   const a: Box = area || [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   const view: Box = [Math.max(a[0], near[0]), Math.max(a[1], near[1]), Math.min(a[2], near[2]), Math.min(a[3], near[3])];
   await Promise.all([loadBox(view), loadBox(boxAroundKm(c, 10))]);

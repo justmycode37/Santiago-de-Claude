@@ -5,7 +5,7 @@ import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer } from './search.ts';
 import { render } from './search-pins.ts';
-import { GROUP_BY_KEY, PLACES, ensurePlacesNear } from './map-places.ts';
+import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
@@ -398,9 +398,11 @@ export async function search(text: string) {
   const predictionsReq = google ? PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() })
     .catch(() => []).then((v) => { predictions = v; predictionsDone = true; }) : Promise.resolve();
   // the places around where it measures from (usually loaded already): they join the list when they are there, so a
-  // slow tile never holds up the stops and addresses
-  let placesReady = false;
-  const placesReq = ensurePlacesNear(searchOrigin(), 10).catch(() => false).then(() => { placesReady = true; });
+  // slow tile never holds up the stops and addresses. Those nearest first, then those within 10 km.
+  let placesReady = false, nearReady = false;
+  const origin = searchOrigin();
+  const nearReq = ensurePlacesNear(origin, PLACES_NEAR_KM).catch(() => false).then(() => { nearReady = true; });
+  const placesReq = nearReq.then(() => ensurePlacesNear(origin, 10)).catch(() => false).then(() => { placesReady = true; });
   const [swiss, kante] = await Promise.all([
     searchSwisstopo(remoteText).catch(() => null),
     searchKante(remoteText).catch(() => null),
@@ -408,6 +410,7 @@ export async function search(text: string) {
   if (!placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
   if (id !== searchState.reqId) return; // a newer query is in flight
   let local = searchPlaces(text);
+  const localHasNear = nearReady;
   // draw: false updates the results without opening the list again
   const show = (final: boolean, draw = true) => {
     if (field !== searchState.field) return; // the other field has been picked meanwhile
@@ -438,6 +441,14 @@ export async function search(text: string) {
   }).catch(() => {});
   // our own places, once their tiles are there: into the list while it is still open for this search (a list closed
   // meanwhile, by a pick or a drag of the map, is not opened again). search() ends only then, so Enter has them.
+  // The nearest ones first, when they are there before the rest.
+  if (!localHasNear) {
+    nearReq.then(() => {
+      if (id !== searchState.reqId || placesReady) return;
+      local = searchPlaces(text);
+      show(false, list.classList.contains('open'));
+    });
+  }
   const late = placesReady ? null : placesReq.then(() => {
     if (id !== searchState.reqId) return;
     local = searchPlaces(text);
