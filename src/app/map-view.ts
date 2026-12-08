@@ -89,6 +89,7 @@ function addMissing(): boolean {
   if (!want || !shown || want.base !== shown.base || want.theme !== shown.theme) return false;
   const style = styleNow();
   if (!style) return false;
+  // (a source id two overlays share: the map keeps the one it has, where the whole style would take the last one's)
   let sources = false;
   for (const [id, source] of Object.entries(style.sources)) {
     if (!map.getSource(id)) { map.addSource(id, source); sources = true; }
@@ -98,7 +99,7 @@ function addMissing(): boolean {
   let above: string | undefined;
   for (const layer of [...style.layers].reverse()) {
     if (!map.getLayer(layer.id)) map.addLayer(layer, above);
-    above = layer.id;
+    if (map.getLayer(layer.id)) above = layer.id;
   }
   return true;
 }
