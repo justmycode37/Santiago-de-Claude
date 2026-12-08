@@ -1,0 +1,133 @@
+import Foundation
+import Observation
+
+/// A transport type the traveller can switch off in Settings.
+enum TransportMode: String, Codable, CaseIterable, Sendable, Identifiable {
+    case train, tram, bus, ship, cableway
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .train: return "Train"
+        case .tram: return "Tram"
+        case .bus: return "Bus"
+        case .ship: return "Boat"
+        case .cableway: return "Cableway"
+        }
+    }
+    /// The engine's modes this choice stands for.
+    var kanteModes: [Kante_V1_Mode] {
+        switch self {
+        case .train: return [.rail, .rack]
+        case .tram: return [.tram, .metro]
+        case .bus: return [.bus, .onDemand, .other]
+        case .ship: return [.boat]
+        case .cableway: return [.cableway, .funicular, .lift]
+        }
+    }
+}
+
+/// The settings, saved on the device (src/settings-store.ts in the web app).
+struct Settings: Codable, Equatable, Sendable {
+    var stepFree = false
+    var fewerStairs = false
+    var noEscalators = false
+    var wheelchair = false
+    /// Walking speed, one of the five presets: 3, 4, 4.7 (what the timetable assumes), 5.5, 6.5 km/h.
+    var walkKmh = 4.7
+    var autoSpeed = false
+    var avoidHills = false
+    var ignoreHills = false
+    var flatterChanges = true
+    /// Minutes added to every change.
+    var extraChangeMin = 0
+    /// The longest single walk, in minutes.
+    var maxWalkMin = 20
+    /// "Less outside": of the journeys, the one with the least time in the cold that is little later.
+    var lessOutside = false
+    /// The transport types to travel with; nil = all.
+    var modes: [TransportMode]? = nil
+    /// Events and places: the map groups switched off.
+    var mapHidden: [String] = []
+    var liveVehicles = false
+    var stations3dMap = true
+    var firstPerson = false
+    var newcomer = false
+    var lowVision = false
+    var freeFood = false
+    var women = false
+    var adaptiveSport = false
+    var fareTracking = false
+    var searchHistory = true
+    var devOptions = false
+    /// The interface language (a Google Translate code); nil = the device's.
+    var language: String? = nil
+    /// "system", "light" or "dark".
+    var appearance = "system"
+
+    init() {}
+
+    // Decode tolerantly: a field this build does not know or one missing keeps its default.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = Settings.init()
+        func v<T: Decodable>(_ k: CodingKeys, _ def: T) -> T { (try? c.decodeIfPresent(T.self, forKey: k)) ?? def }
+        stepFree = v(.stepFree, d.stepFree); fewerStairs = v(.fewerStairs, d.fewerStairs)
+        noEscalators = v(.noEscalators, d.noEscalators); wheelchair = v(.wheelchair, d.wheelchair)
+        walkKmh = Settings.nearestPreset(v(.walkKmh, d.walkKmh)).kmh; autoSpeed = v(.autoSpeed, d.autoSpeed)
+        avoidHills = v(.avoidHills, d.avoidHills); ignoreHills = v(.ignoreHills, d.ignoreHills)
+        flatterChanges = v(.flatterChanges, d.flatterChanges)
+        extraChangeMin = min(15, max(0, v(.extraChangeMin, d.extraChangeMin)))
+        maxWalkMin = min(60, max(5, v(.maxWalkMin, d.maxWalkMin)))
+        lessOutside = v(.lessOutside, d.lessOutside); modes = v(.modes, d.modes); mapHidden = v(.mapHidden, d.mapHidden)
+        liveVehicles = v(.liveVehicles, d.liveVehicles); stations3dMap = v(.stations3dMap, d.stations3dMap)
+        firstPerson = v(.firstPerson, d.firstPerson); newcomer = v(.newcomer, d.newcomer); lowVision = v(.lowVision, d.lowVision)
+        freeFood = v(.freeFood, d.freeFood); women = v(.women, d.women); adaptiveSport = v(.adaptiveSport, d.adaptiveSport)
+        fareTracking = v(.fareTracking, d.fareTracking); searchHistory = v(.searchHistory, d.searchHistory)
+        devOptions = v(.devOptions, d.devOptions); language = v(.language, d.language); appearance = v(.appearance, d.appearance)
+    }
+
+    struct SpeedPreset: Hashable, Sendable { let label: String; let kmh: Double }
+    static let speedPresets: [SpeedPreset] = [
+        .init(label: "Slow", kmh: 3), .init(label: "Relaxed", kmh: 4), .init(label: "Normal", kmh: 4.7),
+        .init(label: "Brisk", kmh: 5.5), .init(label: "Fast", kmh: 6.5),
+    ]
+    static func nearestPreset(_ kmh: Double) -> SpeedPreset {
+        speedPresets.min { abs($0.kmh - kmh) < abs($1.kmh - kmh) }!
+    }
+
+    /// The engine's plan options for these settings.
+    var planOptions: Kante_V1_PlanOptions {
+        var o = Kante_V1_PlanOptions()
+        o.walkSpeed = Float((walkKmh / 3.6 * 1000).rounded() / 1000)
+        o.stairs = stepFree ? .never : fewerStairs ? .avoid : .ok
+        o.escalators = !noEscalators
+        o.wheelchair = wheelchair
+        o.hills = avoidHills ? .avoid : ignoreHills ? .ignore : .normal
+        o.flatterChanges = flatterChanges
+        o.transferMarginS = Int32(extraChangeMin * 60)
+        o.maxWalkMin = Float(maxWalkMin)
+        if let modes { o.modes = modes.flatMap(\.kanteModes) }
+        return o
+    }
+}
+
+/// The settings as the app observes them; every change is saved.
+@Observable
+final class SettingsStore {
+    static let key = "santiago.settings.v1"
+    var settings: Settings { didSet { save() } }
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.key), let s = try? JSONDecoder().decode(Settings.self, from: data) {
+            settings = s
+        } else {
+            settings = Settings()
+        }
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(settings) { defaults.set(data, forKey: Self.key) }
+    }
+}
