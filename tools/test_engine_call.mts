@@ -44,6 +44,44 @@ console.log('A request that reaches no engine');
   check(r.startsWith('down ') && sent === 1, `down: ${r}`);
   check(!KANTE.available(), 'the engine is marked down');
 }
+console.log('Down, then the network comes back (search asks only while available())');
+{
+  const now = Date.now;
+  let skew = 0;
+  Date.now = () => now() + skew;
+  try {
+    skew = KANTE.RETRY_MS - 1000;
+    check(!KANTE.available(), 'still down just before RETRY_MS');
+    skew = KANTE.RETRY_MS;
+    check(KANTE.available() && KANTE.available(), 'available again RETRY_MS after the failure');
+    await reason(KANTE.search({ q: 'Bern', near: coord([NaN, NaN]) }));
+    check(KANTE.available(), 'a request that is never sent gives the retry back');
+    await reason(KANTE.formation('SBBP', '2026-11-24', '1'));
+    check(KANTE.available(), 'so does a quiet one that fails (it says nothing about the engine)');
+    const ac = new AbortController(), st = KANTE.streamVehicles({ $typeName: 'kante.v1.BBox', southWest: coord([7.4, 46.9]), northEast: coord([7.5, 47]) }, ac.signal);
+    const sp = st.next();
+    ac.abort();
+    await sp.catch(() => null);
+    check(KANTE.available(), 'and a stream aborted before any answer');
+    const p = reason(KANTE.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+    check(!KANTE.available(), 'until a request is sent: that one is the retry, the others wait for its answer');
+    const r = await p;
+    check(r.startsWith('down ') && !KANTE.available(), `a failed retry marks it down for another RETRY_MS: ${r}`);
+    skew = 2 * KANTE.RETRY_MS - 1000;
+    check(!KANTE.available(), 'still down just before the next RETRY_MS');
+    skew = 2 * KANTE.RETRY_MS;
+    up = true;
+    check(KANTE.available(), 'available again for the next retry');
+    const r2 = await reason(KANTE.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+    check(r2 === 'answered' && KANTE.available() && KANTE.available(), `an answer marks it up, for every caller: ${r2}`);
+    up = false;
+    await reason(KANTE.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+    skew -= 60000;
+    check(KANTE.available(), 'a clock set back ends the wait');
+  } finally {
+    Date.now = now;
+  }
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

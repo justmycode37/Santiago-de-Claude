@@ -12,6 +12,7 @@
 //   - Whether it is up: a failed request (no answer, too slow, a failure of the engine, too busy) marks it down; any
 //     answer marks it up again. Nothing is held back while it is down: every caller asks at its own pace (the live
 //     trips every 30 s, the vehicles every 15 s, the meta every RETRY_MS), so each attempt is a real request.
+//     Only search skips the engine while it is down (available()), and asks it again RETRY_MS after a failure.
 //   - What it has: its meta (GetMeta), asked once it can be reached, lists its optional features ('due', 'stream', …).
 //   - What time it is: every request made while the clock is simulated (developer mode, ?clock=; src/clock.ts) asks
 //     for that time (`time` or `t`, as each call takes it; the live stream has none, so it is not offered then),
@@ -97,12 +98,24 @@ const BASE = url || '';
 if (ignored) console.warn('Kante engine: ?kante= only accepts an engine on this machine; ignored', ignored);
 // The engine's API over gRPC-Web (binary): one client for every call
 const rpc = createClient(Engine, createGrpcWebTransport({ baseUrl: BASE || 'http://localhost', useBinaryFormat: true }));
-let down = false;
+// when the last request failed (null: it did not)
+let downAt: number | null = null;
 let meta: Meta | null = null, metaP: Promise<Meta | null> | null = null, metaBusy = false, features = new Set<string>();
 // called whenever the meta answers (the add-ons that need one of its features wait for it: src/extensions/host.ts)
 const metaListeners = new Set<(meta: Meta) => void>();
 
-const available = () => !!BASE && !down;
+// A down engine counts as available again RETRY_MS after the failure (wall clock: it runs on while the phone sleeps;
+// a clock set back ends the wait), until the next request is sent: that one is the retry, and while it is on its
+// way the callers that wait for the engine (search) wait RETRY_MS more
+const waited = () => downAt != null && !(Date.now() - downAt >= 0 && Date.now() - downAt < RETRY_MS);
+const available = () => !!BASE && (downAt == null || waited());
+// A request starts: if it is the retry, the wait starts again; the function returned gives the retry back, for a
+// request that ends saying nothing about the engine (never sent, quiet, aborted), unless something has since
+function retrying(): () => void {
+  if (!waited()) return () => {};
+  const prev = downAt, at = downAt = Date.now();
+  return () => { if (downAt === at) downAt = prev; };
+}
 const fail = (reason: KanteFailure, message: string, code?: Code): KanteError => Object.assign(new Error(message), { reason, code });
 // The statuses the engine says no to a request with (it is up: kante/proto's conventions); any other failure is a
 // failed request: UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED (too busy), INTERNAL, UNKNOWN (no answer, or not
@@ -115,7 +128,7 @@ const unsent = (err: ConnectError) => err.code === Code.Internal && err.rawMessa
 const notSent = (err: ConnectError) => fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, Code.InvalidArgument);
 // The engine answered (a refusal included): it is up, and its features are asked for if they are not known yet
 function answered() {
-  down = false;
+  downAt = null;
   if (!meta && !metaBusy) setTimeout(ready, 0);
 }
 
@@ -131,6 +144,7 @@ const tOf = (a: object): number | undefined => ('t' in a && typeof a.t === 'numb
 /** Every call to the engine goes through here: `ask` makes it, with the signal and the header callback given. */
 async function call<T extends object>(ask: (o: RpcOptions) => Promise<T>, { timeout = 8000, pinned = false, quiet = false }: CallOptions = {}): Promise<T> {
   if (!BASE) throw fail('off', 'engine switched off');
+  const giveBack = retrying();
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   const era = CLOCK.era();
@@ -154,7 +168,8 @@ async function call<T extends object>(ask: (o: RpcOptions) => Promise<T>, { time
     answered();
     return data;
   } catch (e) {
-    if ((e as KanteError).reason === 'down' && !quiet) down = true;
+    if ((e as KanteError).reason === 'down' && !quiet) downAt = Date.now();
+    else giveBack();
     throw e;
   } finally {
     clearTimeout(timer);
@@ -181,6 +196,7 @@ function ready(force?: boolean): Promise<Meta | null> {
  *  `signal` aborts or the stream ends. Throws a KanteError as a call does (when it cannot start, or breaks off). */
 async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<VehiclesResponse> {
   if (!BASE) throw fail('off', 'engine switched off');
+  const giveBack = retrying();
   const era = CLOCK.era();
   const stream = rpc.streamVehicles({ bbox }, {
     signal,
@@ -192,13 +208,14 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
       answered();
       yield res;
     }
+    giveBack(); // (ended before any answer)
   } catch (e) {
-    if (signal.aborted) return;
+    if (signal.aborted) { giveBack(); return; }
     const err = ConnectError.from(e);
-    if (unsent(err)) throw notSent(err);
+    if (unsent(err)) { giveBack(); throw notSent(err); }
     // (too many streams open: the engine is up and says no to this one stream, as the old event stream's 503 did)
     if (NO.has(err.code) || err.code === Code.ResourceExhausted) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
-    down = true;
+    downAt = Date.now();
     throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code);
   }
 }
@@ -223,7 +240,7 @@ export const KANTE = {
   ignored,
   /** ms between two tries of the meta while it cannot be reached (src/app/live-engine.ts). */
   RETRY_MS,
-  /** Switched on, and its last request did not fail. */
+  /** Switched on, and its last request did not fail (or failed RETRY_MS ago or more, and no request has been sent since). */
   available,
   /** The meta has answered once (its features are known). */
   ok: (): boolean => !!meta,
