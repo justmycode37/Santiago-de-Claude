@@ -1,0 +1,37 @@
+import SwiftUI
+
+/// Puts the live features' stores into the environment and keeps the vehicles in step with the camera, Settings and the app's
+/// state. One line in SantiagoApp: `.liveStores(app)`.
+struct LiveStores: ViewModifier {
+    let app: AppModel
+    @State private var vehicles: LiveVehiclesStore
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(app: AppModel) {
+        self.app = app
+        _vehicles = State(initialValue: LiveVehiclesStore(app: app))
+    }
+
+    /// What decides whether the vehicles are asked for again: where the map is, and whether Settings has them on.
+    private struct Wanted: Equatable {
+        var region: RegionKey?
+        var on: Bool
+    }
+
+    private var wanted: Wanted {
+        Wanted(region: app.visibleRegion.map(RegionKey.init), on: app.settings.settings.liveVehicles)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .environment(vehicles)
+            .onChange(of: wanted) { _, _ in vehicles.update() }
+            .onChange(of: scenePhase) { _, phase in vehicles.setActive(phase == .active) }
+            .task { vehicles.update() }
+    }
+}
+
+extension View {
+    /// The live vehicles and live tracking stores (see `LiveStores`).
+    func liveStores(_ app: AppModel) -> some View { modifier(LiveStores(app: app)) }
+}

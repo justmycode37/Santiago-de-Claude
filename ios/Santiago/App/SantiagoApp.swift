@@ -14,6 +14,7 @@ struct SantiagoApp: App {
                 .environment(search)
                 .environment(app.journeys)
                 .addonStores(app)
+                .liveStores(app)
                 .tint(Palette.accent)
                 .preferredColorScheme(colorScheme)
         }

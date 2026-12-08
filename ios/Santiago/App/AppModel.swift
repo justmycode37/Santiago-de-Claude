@@ -14,6 +14,8 @@ enum SheetRoute: Hashable {
     case event(String)
     case station3D(String)
     case addons
+    /// A live vehicle's card (`tripID|serviceDate`).
+    case vehicle(String)
 }
 
 /// The app's shared state: the sheet's navigation, the map's camera, the trip's two ends and the services every
