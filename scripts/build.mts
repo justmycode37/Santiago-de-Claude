@@ -20,17 +20,17 @@
 //                        <script> (src/inline: theme, first visit, early location and map style; src/pages)
 //   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
-//   platforms.js       → platforms.bin, the same data packed and zipped (src/platform-pack.ts)
+//   NAMED_DATA         → data made from files in the repository root, named by its content (platforms.js →
+//                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import zlib from 'node:zlib';
+import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
-import { packPlatforms } from '../src/platform-pack.ts';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
@@ -71,8 +71,15 @@ const DEMO_PAGE = 'demo/index.html';
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
-/** Data in the repository root that the page loads in another form, made from it by the build (platformsBin()). */
-const PACKED = ['platforms.js'];
+/**
+ * Data the page loads under a name by its content, like the scripts (<name>-<hash>.<ext>), made from files in the
+ * repository root (`from`, which are not published themselves): the modules know the name through esbuild's define
+ * (`define`), so a page never reads the data of another build. See "Files and deploys" in docs/development.md.
+ */
+const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
+  { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
+];
+const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 
 const web = (file: string) => file.split(path.sep).join('/');
 
@@ -108,11 +115,11 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string): Made[] {
+function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string, data: Record<string, string>): Made[] {
   const result = buildSync({
     ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
-    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __LINES_WORKER__: JSON.stringify(linesWorker), __GHOST_WORKER__: JSON.stringify(ghostWorker) },
+    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __LINES_WORKER__: JSON.stringify(linesWorker), __GHOST_WORKER__: JSON.stringify(ghostWorker), ...data },
   });
   const meta = result.metafile.outputs;
   const name = (f: string) => served(path.join(ROOT, f));
@@ -277,27 +284,40 @@ function copyDir(from: string, to: string): void {
 
 /** The files served as they are: the stylesheets, scripts and manifest in the repository root, STATIC_DIRS and DEMO. */
 export function copyStatic(release: boolean): void {
-  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !PACKED.includes(f))) {
+  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamedData(f))) {
     // a release minifies the stylesheets; the data scripts stay as they are (minified, they are only a few percent
     // smaller once zipped)
     if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(fs.readFileSync(path.join(ROOT, f), 'utf8')) + '\n');
     else copy(path.join(ROOT, f), path.join(DIST, f));
   }
-  const bin = path.join(DIST, 'platforms.bin'), made = fs.statSync(bin, { throwIfNoEntry: false })?.mtimeMs ?? 0;
-  if (['platforms.js', 'src/platform-pack.ts'].some((f) => fs.statSync(path.join(ROOT, f)).mtimeMs > made)) fs.writeFileSync(bin, platformsBin());
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
   fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
 }
 
-/**
- * platforms.bin: platforms.js packed (src/platform-pack.ts) and zipped. The same platforms.js gives the same bytes: gzip
- * of the zlib Node.js comes with, with no file name or time in its header.
- */
+/** platforms.js packed (src/platform-pack.ts) and zipped: scripts/pack-platforms.mts, in a process of its own. */
 export function platformsBin(): Buffer {
-  const sandbox = { window: {} as { PLATFORM_DATA?: PlatformData } };
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'platforms.js'), 'utf8'), sandbox);
-  return zlib.gzipSync(packPlatforms(sandbox.window.PLATFORM_DATA!), { level: 9 });
+  return execFileSync(process.execPath, [path.join(ROOT, 'scripts/pack-platforms.mts')], { maxBuffer: 1 << 26 });
+}
+
+/** NAMED_DATA's files as made last (by the times of their sources): `npm run dev` makes one again only when they change. */
+const namedMade = new Map<string, { sources: string; made: Made }>();
+/** NAMED_DATA as files named by their content, and their names for the modules (esbuild's define). */
+function namedData(): { made: Made[]; define: Record<string, string> } {
+  const made: Made[] = [], define: Record<string, string> = {};
+  for (const d of NAMED_DATA) {
+    const sources = d.from.map((f) => fs.statSync(path.join(ROOT, f)).mtimeMs).join();
+    let last = namedMade.get(d.file);
+    if (last?.sources !== sources) {
+      const content = d.make();
+      const hash = crypto.createHash('sha256').update(content).digest('hex').slice(0, 10);
+      last = { sources, made: { file: d.file.replace(/(\.[a-z]+)$/, `-${hash}$1`), content } };
+      namedMade.set(d.file, last);
+    }
+    made.push(last.made);
+    define[d.define] = JSON.stringify(last.made.file);
+  }
+  return { made, define };
 }
 
 /**
@@ -312,7 +332,8 @@ function makeScripts(release: boolean): Made[] {
   const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER);
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
-  return [...bundle(release, built, lines.file, ghosts.file), ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
+  const data = namedData();
+  return [...bundle(release, built, lines.file, ghosts.file, data.define), ...data.made, ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
     ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built))];
 }

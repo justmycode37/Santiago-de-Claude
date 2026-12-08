@@ -16,7 +16,8 @@ python3 tools/build_platforms.py   # with no arguments it downloads ATLAS and us
 ## What the page loads (`platforms.bin`)
 
 `platforms.js` stays the build's output and what the tools read. The page loads the same data packed:
-`scripts/build.mts` turns it into `dist/platforms.bin` on every build (`src/platform-pack.ts` has the format), and
+`scripts/build.mts` turns it into `dist/platforms-<hash>.bin` on every build, named by its content so a page only
+ever reads its own build's (`src/platform-pack.ts` has the format), and
 `src/app/platforms.ts` reads that. The stops are in columns: names as text, numbers as small variable-length integers,
 positions as the step from the point before; the whole is zipped by the build (gzip, unzipped with
 `DecompressionStream`, or `src/inflate.ts` on a browser without it). 472 kB instead of 842 kB over the wire, and no

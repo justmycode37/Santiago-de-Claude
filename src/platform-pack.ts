@@ -1,8 +1,8 @@
 // ---------- platforms.bin: the platforms and stop edges, packed ----------
 // platforms.js (tools/build_platforms.py) is a 2.5 MB script, 840 kB zipped. The page loads the same data as
-// platforms.bin, which the build makes from it (scripts/build.mts): about half the bytes, and nothing for the browser
-// to parse as JavaScript. The file is zipped by the build (gzip; the page unzips it with DecompressionStream), since
-// a server sends a file of unknown type as it is.
+// platforms.bin, which the build makes from it (scripts/build.mts; published as platforms-<hash>.bin, by its content):
+// about half the bytes, and nothing for the browser to parse as JavaScript. The file is zipped by the build (gzip;
+// the page unzips it with DecompressionStream), since a server sends a file of unknown type as it is.
 //
 // Unzipped, it is:
 //   "PLF1", the length of the head (4 bytes, little-endian), the head (JSON), then the columns the head lists,
