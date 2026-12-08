@@ -41,7 +41,8 @@ end, flat or tilted.
 - **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
   on tilt and draws from those tiles immediately.
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
-  `setSourceTileLodParams`); the far ones come a zoom level coarser.
+  `setSourceTileLodParams`, for every source of a new style and for a source an add-on's overlay adds in place);
+  the far ones come a zoom level coarser.
 - **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read

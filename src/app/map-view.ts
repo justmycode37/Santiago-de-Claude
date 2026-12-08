@@ -12,7 +12,7 @@ import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMa
 import { ROUTE_FC, routeLayers } from './journey-map.ts';
 import { restoreOverlays } from './overlays.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { terrainStyle } from './terrain.ts';
+import { fewerTiles, terrainStyle } from './terrain.ts';
 
 // The view is remembered on this device.
 export type MapView = 'map' | 'satellite';
@@ -87,7 +87,11 @@ function addMissing(): boolean {
   if (!want || !shown || want.base !== shown.base || want.theme !== shown.theme) return false;
   const style = styleNow();
   if (!style) return false;
-  for (const [id, source] of Object.entries(style.sources)) if (!map.getSource(id)) map.addSource(id, source);
+  let sources = false;
+  for (const [id, source] of Object.entries(style.sources)) {
+    if (!map.getSource(id)) { map.addSource(id, source); sources = true; }
+  }
+  if (sources) fewerTiles(); // (as a new style's sources get at its 'style.load', which adding one does not fire)
   // from the top down, each under the one above it in the style
   let above: string | undefined;
   for (const layer of [...style.layers].reverse()) {
