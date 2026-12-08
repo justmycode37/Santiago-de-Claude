@@ -11,7 +11,8 @@
 /** The file name of a tile's key ('4-123-750' → '4-123-750.c.json'). */
 export const tileFileName = (key: string) => `${key}.c.json`;
 
-/** A tile's rows as its file has them. Every position must have at most six decimals. */
+/** A tile's rows as its file has them. Throws on a row it could not give back as it is: a position with more than six
+ *  decimals, a name that is neither text nor 0, details that are empty or have a value undefined. */
 export function tileFile(v: string, rows: MapPlaceRow[]): MapPlaceTileFile {
   const x: number[] = [], y: number[] = [], c: number[] = [], n: (string | 0)[] = [], d: MapPlaceTileFile['d'] = {};
   const lastRow = new Map<string, number>();
@@ -19,6 +20,10 @@ export function tileFile(v: string, rows: MapPlaceRow[]): MapPlaceTileFile {
   rows.forEach(([lon, lat, cat, name, details], i) => {
     const mx = Math.round(lon * 1e6), my = Math.round(lat * 1e6);
     if (mx / 1e6 !== lon || my / 1e6 !== lat) throw new Error(`map-places: ${lon},${lat} has more than six decimals`);
+    if (typeof name !== 'string' && name !== 0) throw new Error(`map-places: the name of ${lon},${lat} is ${name}`);
+    if (details && (!Object.keys(details).length || Object.values(details).some((v) => v === undefined))) {
+      throw new Error(`map-places: the details of ${lon},${lat} are empty or have a value undefined`);
+    }
     x.push(mx - lastX); y.push(my - lastY);
     lastX = mx; lastY = my;
     if (c.length && c[c.length - 2] === cat) c[c.length - 1]++;

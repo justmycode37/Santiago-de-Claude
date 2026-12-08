@@ -27,6 +27,9 @@ check(isDeepStrictEqual(rowsOfTile(tileFile('abc', [])), []), 'an empty tile');
 let threw = false;
 try { tileFile('abc', [[7.1234567, 46, 0, 0]]); } catch { threw = true; }
 check(threw, 'a position with more than six decimals is refused, not rounded');
+const refused = (row: unknown) => { try { tileFile('abc', [row as MapPlaceRow]); return false; } catch { return true; } };
+check(refused([7.1, 46, 0, 0, {}]) && refused([7.1, 46, 0, 0, { a: undefined }]) && refused([7.1, 46, 0]) && refused([7.1, 46, 0, null]),
+  'rows it could not give back as they are: empty details, a value undefined, no name');
 check(rowsOfTile({ v: 'abc', rows } as unknown as MapPlaceTileFile) === null, 'a file of the builds before is not read');
 
 console.log('map-places/');
