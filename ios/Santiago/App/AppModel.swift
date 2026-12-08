@@ -32,6 +32,8 @@ final class AppModel {
     var showSettings = false
     var showOnboarding = false
     var showAR = false
+    /// The journey the AR camera guides through (set before `showAR`); nil opens it in Scan mode.
+    var arContext: ARGuidanceContext?
 
     /// The map's camera.
     var camera: MapCameraPosition = .region(MKCoordinateRegion(
