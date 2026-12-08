@@ -20,9 +20,5 @@
 	<string>The AR camera reads stop signs and vehicle displays to guide you to the right ride.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Motion sensors help find which floor of a station you are on.</string>
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>location</string>
-	</array>
 </dict>
 </plist>
