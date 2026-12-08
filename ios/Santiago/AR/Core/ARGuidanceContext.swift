@@ -100,10 +100,15 @@ nonisolated enum ARPhase: Equatable, Sendable {
     /// A ride is over this long after its arrival (unless GPS still has the traveller on its stop), with or without a
     /// fix, so a fix that comes and goes on a late train does not switch the phase back and forth.
     static let arrivalGraceS = 300.0
+    /// A fix older than this counts as none (underground the last fix is the platform's, for as long as the ride lasts).
+    static let maxFixAgeS = 45.0
 
     /// Where the traveller is now. `location`: the latest fix, nil without one.
     static func of(_ c: ARGuidanceContext, now: Date, location: CLLocation?) -> ARPhase {
-        let fix = location.flatMap { $0.horizontalAccuracy >= 0 && $0.horizontalAccuracy <= usableAccuracyM ? $0.coordinate : nil }
+        let fix = location.flatMap { l in
+            l.horizontalAccuracy >= 0 && l.horizontalAccuracy <= usableAccuracyM && now.timeIntervalSince(l.timestamp) <= maxFixAgeS
+                ? l.coordinate : nil
+        }
         if let fix, let dest = c.destinationCoordinate, GuidanceMath.distance(fix, dest) <= arrivedM { return .arrived }
         for (i, r) in c.rides.enumerated() {
             let finished: Bool

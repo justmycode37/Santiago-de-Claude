@@ -70,9 +70,10 @@ final class GuidanceMathTests: XCTestCase {
         return ARGuidanceContext(rides: [ride], destinationName: "Gurten", destinationLatitude: 46.9300, destinationLongitude: 7.4500)
     }
 
-    private func fix(_ lat: Double, _ lon: Double, _ acc: Double = 8) -> CLLocation {
+    /// A fix taken `at` seconds after t0; by default one that is never too old.
+    private func fix(_ lat: Double, _ lon: Double, _ acc: Double = 8, at: Double? = nil) -> CLLocation {
         CLLocation(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon), altitude: 0, horizontalAccuracy: acc,
-                   verticalAccuracy: 5, timestamp: Date())
+                   verticalAccuracy: 5, timestamp: at.map { t0.addingTimeInterval($0) } ?? Date.distantFuture)
     }
 
     func testPhaseWithoutGPSFollowsTheTimetable() {
@@ -82,6 +83,14 @@ final class GuidanceMathTests: XCTestCase {
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(200), location: nil), .ride(0))
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(700), location: nil), .ride(0), "a late arrival still counts as on board")
         XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(950), location: nil), .walk)
+    }
+
+    func testAnOldFixCountsAsNone() {
+        let c = context()
+        // underground: the last fix is the platform's, taken before departure
+        let platform = fix(46.9478, 7.4475, at: -30)
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(-20), location: platform), .board(0), "fresh: on the platform")
+        XCTAssertEqual(ARPhase.of(c, now: t0.addingTimeInterval(300), location: platform), .ride(0), "stale: the timetable decides")
     }
 
     func testAFixThatComesAndGoesOnALateRideDoesNotFlap() {
