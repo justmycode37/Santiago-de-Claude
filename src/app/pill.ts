@@ -794,6 +794,8 @@ export function retryJourney() {
 
 export function start() {
   if (window.ResizeObserver) new ResizeObserver(() => renderBar()).observe(jBar);
+  // the trip could not be planned for want of a connection: asked again as soon as there is one
+  addEventListener('online', () => { if (sheet.retry && sheet.msg && journey.dest && !journey.conn) retryJourney(); });
   jBar.addEventListener('click', (e) => {
     if (!journey.conn || !journey.steps.length) return;
     const geo = barLayout();

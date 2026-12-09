@@ -288,6 +288,7 @@ export async function openPlatform(f: PlatformTap) {
       list.replaceChildren();
       const why = engineFailure(e);
       note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
+      if (why === 'down' && !navigator.onLine) addEventListener('online', () => { if (req === popup.req) load(); }, { once: true }); // (by itself once there is a connection)
       if (why !== 'off') {
         const again = mk('button', 'pf-3d pf-retry', 'Try again');
         again.type = 'button';

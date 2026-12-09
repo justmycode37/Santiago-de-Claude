@@ -11,6 +11,9 @@ export const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string |
 // The developer options: Settings reflects the saved switch on the document, so lazy-loaded views share it too
 export const developerMode = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
 export function serviceUnavailable(service: string, reason: 'off' | 'down'): string {
+  // (no connection at all, as the phone sees it: in a tunnel, underground, airplane mode; they come by themselves
+  // when it is back, where the page asks again on 'online')
+  if (reason === 'down' && typeof navigator !== 'undefined' && navigator.onLine === false) return `No connection. ${service} load once you're back online.`;
   if (!developerMode()) return service + ' unavailable right now.';
   return service + (reason === 'off' ? ' unavailable: the Kante engine is switched off.' : ' unavailable: the Kante engine is not responding.');
 }
