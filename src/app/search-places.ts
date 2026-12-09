@@ -507,8 +507,9 @@ export async function search(text: string) {
     // the field focused again have them.
     if (!draw || document.activeElement !== input || !document.hasFocus()) return;
     // (our own places still on their way: not "No results" yet)
-    const answered = !!(swiss || online || kante), offline = !answered && navigator.onLine === false;
-    render(!final || !placesReady ? 'Searching…' : answered ? 'No results' : offline ? 'No connection. The search works again once you’re online.' : 'Search unavailable');
+    // (offline, an empty answer is no answer: a source may give none rather than fail)
+    const answered = !!(swiss || online || kante), offline = navigator.onLine === false && !searchState.results.length;
+    render(!final || !placesReady ? 'Searching…' : offline ? 'No connection. The search works again once you’re online.' : answered ? 'No results' : 'Search unavailable');
     if (final && offline) searchWhenOnline(field, text);
     listFor = { field, text, full: true };
   };
