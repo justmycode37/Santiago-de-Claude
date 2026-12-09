@@ -31,9 +31,10 @@ export function rideTrip(s: JourneyRide | null | undefined, n: number, anyState?
   if (!k || !k.trip || nowMs() - k.at > 100000) return null;
   return anyState || KANTE_LIVE.isLive(KANTE_LIVE.liveInfoOf(k.trip)) ? k.trip : null;
 }
-// Fresh live data for every ride still to come or under way
+// Fresh live data for every ride still to come or under way; out of sight only while you follow the trip (its line on
+// the lock screen, and a changed platform or a cancelled ride said by a notification: trip-reminders.ts)
 export async function livePoll() {
-  if (!journey.conn || document.hidden || !tripLive() || !KANTE || !KANTE.base) return;
+  if (!journey.conn || (document.hidden && !document.body.classList.contains('following')) || !tripLive() || !KANTE || !KANTE.base) return;
   const id = journey.req, now = nowMs();
   // rides already behind you keep their last answer
   const rides = journey.conn.parts.filter(isRide).filter((s) => (liveMs(s.to, 'arr') || 0) > now - 120000);
@@ -77,6 +78,7 @@ function liveUpdated(before: string) {
   renderSheet();
   updatePillTimes();
   updateProgress();
+  globalThis.dispatchEvent?.(new Event('app:live-changed')); // (trip-reminders.ts; none in the tests' node)
 }
 
 export function start() {
