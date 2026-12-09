@@ -547,21 +547,27 @@ function buildHead(): HTMLDivElement {
   // your stop is next: a buzz, once a ride, while you follow the trip (alight-buzz.ts)
   if (lp && lp.alight && lp.alightKey && journey.conn) buzzAtStop(journey.conn, lp.alightKey, following, SETTINGS.prefs().alightBuzz);
   const rideNow = rides.some((st) => st.t0 != null && now >= st.t0 && now <= st.t1!);
+  // the bell: a notification when it is time to leave, with the screen off too (the Android app: trip-reminders.ts)
+  const set = reminders.leaveSet();
+  const bell = !following && reminders.offerLeave(now)
+    ? kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => { void reminders.toggleLeave().then(() => renderHead(true)); }, kIcon('bell', 18))
+    : null;
+  // what goes at the row's end: the platform, the hurry, the bell (one, or together)
+  const ending = (...items: (HTMLElement | null | undefined)[]) => {
+    const got = items.filter((x): x is HTMLElement => !!x);
+    if (got.length > 1) act.append(h('span', 'jhead-end', ...got));
+    else if (got.length) act.append(got[0]);
+  };
   if (now > end + 120000) act.append(h('span', 'jrow-act gone', 'This journey has ended'));
   else if (lp && lp.kind === 'off') act.append(h('span', 'jrow-act late', lp.parts), kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'));
-  else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts), ...(lp.rest ? [h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest)] : [])); // append(null) would write "null"
-  else {
+  else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) {
+    act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts));
+    ending(lp.rest ? h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell);
+  } else {
     const a = firstAction(now);
     if (a.text) act.append(h('span', 'jrow-act ' + (a.gone ? 'gone' : a.state), a.text, a.gone ? null : kDelay(a.delay!)));
     else if (a.quay) act.append(h('span'));
-    const plat = a.quay && kPlat(a.quay, true); // null at a stop without signed bays
-    // the bell: a notification when it is time to leave, with the screen off too (the Android app: trip-reminders.ts)
-    const set = reminders.leaveSet();
-    const bell = !following && reminders.offerLeave(now)
-      ? kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => { void reminders.toggleLeave().then(() => renderHead(true)); }, kIcon('bell', 18))
-      : null;
-    if (plat && bell) act.append(h('span', 'jhead-end', plat, bell));
-    else if (plat || bell) act.append((plat || bell)!);
+    ending(a.quay && kPlat(a.quay, true), bell); // (no platform at a stop without signed bays)
   }
   reminders.syncLeave();
   if (act.childNodes.length) head.append(act);
