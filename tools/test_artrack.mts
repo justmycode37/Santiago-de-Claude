@@ -201,7 +201,7 @@ suite('A vehicle that takes the place of a lost one inherits nothing', [
 ]);
 suite('Two reads of the same picture are one frame', [
   { at: 0, say: 'board', board: board(), det: { A: LEFT }, expect: { A: 'none' } },
-  { at: 0.5, say: 'Tesseract reads 9 Wabern on the picture of t=0.3', det: { A: LEFT }, words: { captured: 0.3, on: { A: ['9', 'Wabern'] } }, expect: { A: 'neutral' } },
+  { at: 0.5, say: 'Scan reads 9 Wabern on the picture of t=0.3', det: { A: LEFT }, words: { captured: 0.3, on: { A: ['9', 'Wabern'] } }, expect: { A: 'neutral' } },
   { at: 0.7, say: 'PP-OCR reads the same picture (0.05 s apart): still one frame, no red', det: { A: LEFT },
     words: { captured: 0.35, on: { A: ['9', 'Wabern'] } }, expect: { A: ['neutral', /Display: 9/] } },
   { at: 0.9, say: 'a later picture: two frames, red', det: { A: LEFT }, words: { captured: 0.9, on: { A: ['9', 'Wabern'] } }, expect: { A: 'red' } },

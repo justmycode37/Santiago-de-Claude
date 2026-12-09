@@ -1,6 +1,7 @@
 import { pictureTime } from './pictime.ts';
 import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
 import { ORT_DIST } from './util.ts';
+import { PPOCR_CACHE, loadModels, readRegion, type OcrLimits, type OcrModels, type OcrRuntime, type OcrWord } from './ppocr.ts';
 import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
@@ -8,9 +9,9 @@ import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 //   1. Where you are and where the camera points (GPS + compass) against the exact position of every stop edge
 //      (platforms.js). This finds the stops around you and which of them are in front of the camera, but on its
 //      own it only says "nearby", never "recognised".
-//   2. Reading signs (tesseract.js OCR): the stop name on the pole, and also a Kante / Gleis / Quai letter or
-//      number, line numbers and destinations, which are compared with the stop's live departures to tell the
-//      edges of a stop apart. A clearly read name is the strongest evidence.
+//   2. Reading signs (PP-OCR, ppocr.ts: the AR camera's display reader): the stop name on the pole, and also a
+//      Kante / Gleis / Quai letter or number, line numbers and destinations, which are compared with the stop's
+//      live departures to tell the edges of a stop apart. A clearly read name is the strongest evidence.
 //   3. Comparing the camera picture with reference photos of the stops around you (stop-images/, built by
 //      tools/build_stop_images.py from Wikimedia Commons, Wikidata, SBB, OpenStreetMap, Panoramax and Mapillary).
 //      Only the photos' fingerprints are stored; the phone fingerprints its own camera frame with the same model
@@ -58,6 +59,9 @@ export interface StopVisionHooks {
   ar?: boolean;
   /** Ask for the camera again (after it stopped, or was refused and you tap to retry); default: the back camera. */
   camera?(): Promise<MediaStream>;
+  /** The page's PP-OCR models (the AR camera's display reader), shared rather than opened twice; null: not available
+   *  now. Without the hook Scan opens its own. */
+  reader?(): Promise<OcrModels | null>;
 }
 export interface StopVisionRoute {
   uic: string;
@@ -238,7 +242,12 @@ export interface StopVisionDebug {
   edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null;
 }
 
-const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+/** How Scan reads signs with PP-OCR (ppocr.ts; the AR camera's displays use PPOCR_LIMITS as they are): the whole picture
+ *  at 1280 px on its long side, up to 30 lines, each line read as the detector boxed it. Chosen on 162 stop-sign photos
+ *  (tools/scan-ocr-bench/): 960 px read fewer names; the AR's 20 % taller lines doubled letters ("Beleeveeplatz"). */
+export const SIGN_LIMITS: Partial<OcrLimits> = { DET_SIDE: 1280, MAX_LINES: 30, REC_PAD_Y: 0 };
+/** The longest side of the picture given to the reader (a phone photo is shrunk to this first). */
+const READ_MAX = 1920;
 const INPUT = 224;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
@@ -257,13 +266,11 @@ interface ScanUI {
   status: HTMLDivElement; sheet: HTMLDivElement; debug: HTMLPreElement; tags: Map<string, HTMLDivElement>; shownKey: string;
   hl: SVGSVGElement; hlLabel: HTMLDivElement;
 }
-// A frame prepared for OCR, and where it came from in the picture (to put what was read back onto it)
-interface OcrShot { image: Blob | HTMLCanvasElement; r: Region; scale: number }
 // The live camera or the photo taken instead: a video has the one pair of sizes, a picture the other
 interface FrameSize { videoWidth?: number; videoHeight?: number; naturalWidth?: number; naturalHeight?: number }
 type Frame = (HTMLVideoElement | HTMLImageElement) & FrameSize;
-interface Region { x: number; y: number; w: number; h: number }
-type Canvas2DNoFilter = Omit<CanvasRenderingContext2D, 'filter'>; // browsers without canvas filters
+/** A part of the picture, in picture pixels. */
+export interface Region { x: number; y: number; w: number; h: number }
 interface ServedLine { edge: number | null; line: string | null; to: string | null }
 interface ScanPca { k: number; mean: Float32Array; w: Int8Array; scale: Float32Array }
 // what the model worker answers
@@ -290,8 +297,8 @@ let conflict: ScanConflict | null = null;   // a clearly read stop name that is 
 const evidence = new Map<string, StopVisionEvidence>(); // uic → { ocr, ocrAt, ocrWhat, edgeOcr, vis, visRef, visStreak, departures }
 const tiles = new Map<string, StopVisionTile>();    // photo tiles loaded: key → { uic: refs }
 let modelState: LoadState = 'idle';
-let ocr: TesseractWorker | null = null, ocrState: LoadState = 'idle', ocrLang = '', ocrFailedAt = 0;
-let lastOcr = 0, lastVis = 0, ocrPass = 0;
+let ocr: OcrModels | null = null, ocrOwn = false, ocrState: LoadState = 'idle', ocrFailedAt = 0;
+let lastOcr = 0, lastVis = 0;
 let tapRead: { x: number; y: number } | null = null;      // { x, y } in video pixels: read the sign there next
 
 let stillImage: string | null = null;   // a photo taken with the file input instead of the live camera
@@ -624,30 +631,29 @@ function score() {
 }
 
 // ---------------------------------------------------------------- reading signs
-function ocrLanguage(ll: LngLat | null) {
-  if (!ll) return 'deu+fra';
-  const [lon, lat] = ll;
-  if (lat < 46.45 && lon > 8.38) return 'ita';
-  if (lon < 6.95 || (lat < 46.4 && lon < 7.55)) return 'fra';
-  if (lon < 7.35 && lat < 47.25) return 'fra+deu'; // Fribourg, Biel/Bienne, Valais border
-  return 'deu';
-}
-
+// The sign reader: the AR camera's PP-OCR models when the page gives them (app.reader), else Scan opens the same ones
+// itself (scan-bench.html), kept in the same Cache Storage. A failed load is tried again after 30 s.
 async function ensureOcr() {
-  const lang = ocrLanguage(position() && position()!.ll);
-  if (ocr && ocrLang === lang) return ocr;
+  if (ocr) return ocr;
   if (ocrState === 'loading' || (ocrState === 'failed' && Date.now() - ocrFailedAt < 30000)) return null;
   ocrState = 'loading';
   const t0 = performance.now();
   const mine = session;
   try {
-    if (!window.Tesseract) await loadScript(TESSERACT);
-    if (ocr) { const old = ocr; ocr = null; await old.terminate(); }
-    const reader = await window.Tesseract!.createWorker(lang.split('+'), 1); // LSTM engine; language data from jsDelivr
-    if (mine !== session || !running) { reader.terminate(); ocrState = 'idle'; return null; } // closed meanwhile
-    ocr = reader;
-    await ocr.setParameters({ tessedit_pageseg_mode: '11' });     // sparse text: signs scattered in a street scene
-    ocrLang = lang;
+    let m: OcrModels | null, own = false;
+    if (app && app.reader) m = await app.reader();
+    else {
+      if (!window.ort) await loadScript(ORT_DIST + 'ort.wasm.min.js');
+      const rt = window.ort!;
+      rt.env.wasm.wasmPaths = ORT_DIST;
+      let cache: Cache | null = null;
+      try { cache = await caches.open(PPOCR_CACHE); } catch (e) { /* no Cache Storage */ }
+      m = await loadModels(rt as unknown as OcrRuntime, undefined, cache);
+      own = true;
+    }
+    if (!m) throw new Error('no reader');
+    if (mine !== session || !running) { if (own) releaseOcr(m); ocrState = 'idle'; return null; } // closed meanwhile
+    ocr = m; ocrOwn = own;
     ocrState = 'ready';
     stats.ocrLoadMs = Math.round(performance.now() - t0);
     return ocr;
@@ -657,6 +663,9 @@ async function ensureOcr() {
     console.warn('Scan: OCR unavailable', err);
     return null;
   }
+}
+function releaseOcr(m: OcrModels) {
+  for (const s of [m.det, m.rec] as Array<{ release?: () => Promise<void> }>) if (s.release) s.release().catch(() => {});
 }
 
 // Sharpness of a grey frame (variance of the Laplacian): skip blurred frames
@@ -676,47 +685,20 @@ function sharpness(ctx: CanvasRenderingContext2D, w: number, h: number) {
 function source(): Frame { return stillImage ? ui!.still : ui!.video; }
 function sourceSize() { const s = source(); return [s.videoWidth || s.naturalWidth, s.videoHeight || s.naturalHeight] as [w: number, h: number]; }
 
-// A frame (or the part around a tap) for OCR: grey, contrast stretched, optionally inverted (white on blue signs)
-// The frame (or the part around a tap) for OCR, as a JPEG: grey, more contrast, inverted for light-on-dark signs.
-// The browser's own canvas filters do the pixel work (no JS loop over a million pixels on the page), and the
-// JPEG is encoded asynchronously; browsers without canvas filters fall back to a JS loop.
-let ocrCanvasEl: HTMLCanvasElement | null = null, lumaCanvas: HTMLCanvasElement | null = null;
-function isDark(region: Region) {
-  if (!lumaCanvas) { lumaCanvas = document.createElement('canvas'); lumaCanvas.width = lumaCanvas.height = 24; }
-  const g = lumaCanvas.getContext('2d', { willReadFrequently: true })!;
-  g.drawImage(source(), region.x, region.y, region.w, region.h, 0, 0, 24, 24);
-  const d = g.getImageData(0, 0, 24, 24).data;
-  let sum = 0;
-  for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
-  return sum / 576 < 100; // mostly dark: the text is probably light
-}
-async function ocrImage(region: Region | null, invert: boolean | ((dark: boolean) => boolean)) {
+// The frame (or the part around a tap) as RGBA pixels for PP-OCR, at most READ_MAX px on its long side. No grey, no
+// inversion: PP-OCR reads light-on-dark and dark-on-light signs alike.
+let ocrCanvasEl: HTMLCanvasElement | null = null;
+function ocrImage(region: Region | null) {
   const [w, h] = sourceSize();
-  const r = region || (ocrPass % 4 >= 2
-    ? { x: w * 0.05, y: h * 0.03, w: w * 0.9, h: h * 0.94 }   // the whole picture
-    : { x: w * 0.05, y: h * 0.05, w: w * 0.9, h: h * 0.75 }); // its upper part, where signs mostly are
-  const flip = typeof invert === 'function' ? invert(isDark(r)) : invert;
-  const scale = Math.min(1, 1400 / r.w);
+  const r = region || { x: 0, y: 0, w, h };
+  const scale = Math.min(1, READ_MAX / Math.max(r.w, r.h));
   if (!ocrCanvasEl) ocrCanvasEl = document.createElement('canvas');
   const c = ocrCanvasEl;
-  c.width = Math.round(r.w * scale); c.height = Math.round(r.h * scale);
-  const ctx: CanvasRenderingContext2D | Canvas2DNoFilter = c.getContext('2d', { willReadFrequently: true })!;
-  if ('filter' in ctx) {
-    ctx.filter = `grayscale(1) contrast(1.35)${flip ? ' invert(1)' : ''}`;
-    ctx.drawImage(source(), r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
-    ctx.filter = 'none';
-  } else {
-    ctx.drawImage(source(), r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
-    const img = ctx.getImageData(0, 0, c.width, c.height);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const v = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
-      d[i] = d[i + 1] = d[i + 2] = flip ? 255 - v : v;
-    }
-    ctx.putImageData(img, 0, 0);
-  }
-  const blob = await new Promise<Blob | null>((resolve) => (c.toBlob ? c.toBlob(resolve, 'image/jpeg', 0.92) : resolve(null)));
-  return { image: blob || c, r, scale }; // r, scale: to put what was read back onto the picture
+  c.width = Math.max(1, Math.round(r.w * scale)); c.height = Math.max(1, Math.round(r.h * scale));
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source(), r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+  return { img: ctx.getImageData(0, 0, c.width, c.height), r }; // r: to put what was read back onto the picture
 }
 
 let gateCanvas: HTMLCanvasElement | null = null;
@@ -739,59 +721,51 @@ async function readSigns() {
   if (tap) {
     const rw = w * 0.7, rh = h * 0.28;
     region = { x: Math.max(0, Math.min(w - rw, tap.x - rw / 2)), y: Math.max(0, Math.min(h - rh, tap.y - rh / 2)), w: rw, h: rh };
-  } else if (stillImage && stillReads >= 4) return; // a photo does not change: each reading mode once, both polarities
+  } else if (stillImage && stillReads >= 1) return; // a photo does not change: one reading of all of it is all it gives
   if (stillImage && !tap) stillReads++;
-  ocrPass++;
-  // polarity follows the picture (dark crop → light text); every 4th reading, and the second reading of a photo,
-  // tries the other one, for signs that fool the guess
-  const other = stillImage && !tap ? stillReads === 2 : ocrPass % 4 === 0;
   const gen = sourceGen;
   const capturedAt = pictureTime(source()); // the moment this picture was shown (src/pictime.ts)
-  const shot = await ocrImage(region, (dark) => (other ? !dark : dark));
+  const shot = ocrImage(region);
   const shotHeading = headingOk() ? heading : null;
-  // Tesseract's two ways of finding text each read signs the other misses (measured on Swiss stop signs:
-  // "sparse text" reads Aspholz and Simmirank, "page" reads Buchs Rathaus), so the passes take turns
-  await reader.setParameters({ tessedit_pageseg_mode: ocrPass % 2 ? '3' : '11' });
-  if (!running || !ui || mine !== session) return;
   const t0 = performance.now();
-  const { data } = await reader.recognize(shot.image, {}, { text: true, blocks: true });
+  const lines = await readRegion(reader, shot.img, undefined, SIGN_LIMITS); // (waits while the AR camera reads a display)
   stats.ocr.push(performance.now() - t0);
   if (!running || mine !== session || gen !== sourceGen) return; // Scan closed, or another picture by now
   if (tap && tapRead === tap) { tapRead = null; ui.ring.classList.remove('on'); }
-  const layout = layoutOf(data, shot);
+  const { layout, text } = layoutOf(lines, shot.r);
   // other parts of the app can use the words with their place in the picture (the AR camera: vehicle displays)
   try {
     const [fw, fh] = sourceSize();
     const detail: ScanWordsDetail = { words: layout.words.map((w) => ({ text: w.text, box: w.box, conf: w.conf })), width: fw || 0, height: fh || 0, tap: !!tap, capturedAt };
     window.dispatchEvent(new CustomEvent('scan:words', { detail }));
   } catch (e) {}
-  await useText(data.text || '', !!tap, layout, shotHeading);
+  await useText(text, !!tap, layout, shotHeading);
 }
 
-// ---- where the words are: Tesseract's blocks → words with boxes in picture pixels (confident words only)
-function layoutOf(data: TesseractPage, shot: OcrShot): ScanLayout {
+// ---- where the words are: PP-OCR's lines → words with boxes in picture pixels
+/** PP-OCR's lines (boxes normalised to `r`, the part of the picture read) → Scan's words and the text in reading order
+ *  (top to bottom, left to right; PP-OCR gives the biggest line first). Each line is split at its spaces, a word's box
+ *  the part of the line its characters take (proportional to their count), its confidence the line's score × 100.
+ *  Big lettering keeps every word for matching names (a match with a real stop name is itself the evidence); the
+ *  typical text size uses confident words only. Measured with tools/scan-ocr-bench/. */
+export function layoutOf(found: OcrWord[], r: Region): { layout: ScanLayout; text: string } {
   const words: ScanWord[] = [];
-  let lineNo = 0;
-  const box = (bb: TesseractBBox): ScanBox => ({ x0: shot.r.x + bb.x0 / shot.scale, y0: shot.r.y + bb.y0 / shot.scale,
-                         x1: shot.r.x + bb.x1 / shot.scale, y1: shot.r.y + bb.y1 / shot.scale });
-  (data.blocks || []).forEach((bl, bi) => {
-    for (const pa of bl.paragraphs || []) for (const ln of pa.lines || []) {
-      lineNo++;
-      for (const w of ln.words || []) {
-        const toks = norm(w.text).split(' ').filter(Boolean);
-        const n = toks.join('');
-        if (!n) continue;
-        // big lettering (the stop name) often reads with a low confidence: keep every word for matching names
-        // (a match with a real stop name is itself the evidence); the typical text size uses confident words only
-        const bx = box(w.bbox);
-        words.push({ text: w.text, n, toks, box: bx, h: bx.y1 - bx.y0, block: bi, line: lineNo, conf: w.confidence });
-      }
+  const lines = found.slice().sort((a, b) => (Math.abs(a.box[1] - b.box[1]) < Math.min(a.box[3], b.box[3]) / 2 ? a.box[0] - b.box[0] : a.box[1] - b.box[1]));
+  lines.forEach((l, li) => {
+    const len = l.text.length, x0 = r.x + l.box[0] * r.w, y0 = r.y + l.box[1] * r.h, lw = l.box[2] * r.w, h = l.box[3] * r.h;
+    for (const m of l.text.matchAll(/\S+/g)) {
+      const toks = norm(m[0]).split(' ').filter(Boolean);
+      const n = toks.join('');
+      if (!n) continue;
+      const box = { x0: x0 + lw * m.index / len, y0, x1: x0 + lw * (m.index + m[0].length) / len, y1: y0 + h };
+      words.push({ text: m[0], n, toks, box, h, block: li, line: li + 1, conf: l.score * 100 });
     }
   });
   const hs = words.filter((w) => w.n.length >= 3 && w.conf >= 50).map((w) => w.h).sort((x, y) => x - y);
-  const lines = new Map<number, ScanWord[]>();
-  for (const w of words) { if (!lines.has(w.line)) lines.set(w.line, []); lines.get(w.line)!.push(w); }
-  return { words, lines: [...lines.values()], medianH: hs.length ? hs[hs.length >> 1] : 0, maxH: hs.length ? hs[hs.length - 1] : 0, confident: hs.length };
+  const byLine = new Map<number, ScanWord[]>();
+  for (const w of words) { if (!byLine.has(w.line)) byLine.set(w.line, []); byLine.get(w.line)!.push(w); }
+  const layout = { words, lines: [...byLine.values()], medianH: hs.length ? hs[hs.length >> 1] : 0, maxH: hs.length ? hs[hs.length - 1] : 0, confident: hs.length };
+  return { layout, text: lines.map((l) => l.text).join('\n') };
 }
 const union = (u: ScanBox | null, v: ScanBox): ScanBox => (u ? { x0: Math.min(u.x0, v.x0), y0: Math.min(u.y0, v.y0), x1: Math.max(u.x1, v.x1), y1: Math.max(u.y1, v.y1) } : { ...v });
 
@@ -1354,7 +1328,7 @@ function diagnostics() {
   const pos = position();
   return [
     `${fps} fps · frames >50 ms: ${stats.longFrames}`,
-    `signs: ${pctl(stats.ocr, 0.5)} ms (p95 ${pctl(stats.ocr, 0.95)}) · loaded in ${stats.ocrLoadMs} ms · ${ocrLang || '-'}`,
+    `signs: ${pctl(stats.ocr, 0.5)} ms (p95 ${pctl(stats.ocr, 0.95)}) · loaded in ${stats.ocrLoadMs} ms · PP-OCR${ocr ? (ocrOwn ? '' : ' (shared)') : ' -'}`,
     `photos: ${pctl(stats.photo, 0.5)} ms (p95 ${pctl(stats.photo, 0.95)}) · ${stats.engine} · loaded in ${stats.modelLoadMs} ms`,
     `tiles: ${tiles.size} (${Math.round(kb)} KB) · stops near: ${candidates.length}`,
     `GPS ±${pos ? Math.round(pos.acc) : '-'} m · compass ${headingOk() ? Math.round(heading!) + '° ±' + Math.round(headingAcc) : 'off'}`,
@@ -1914,8 +1888,8 @@ function closeScan() {
   tapRead = null;
   // free the memory: both engines (the model stays in the browser cache), photo tiles, decoded fingerprints
   releaseModel();
-  if (ocr) ocr.terminate().catch(() => {});
-  ocr = null; ocrState = 'idle'; ocrLang = '';
+  if (ocr && ocrOwn) releaseOcr(ocr); // the AR camera's models stay theirs
+  ocr = null; ocrOwn = false; ocrState = 'idle';
   tiles.clear(); tileBytes.clear(); nameIndex = null;
   highlight = null; conflict = null; routeLive = null;
   candidates = []; candidatesBy = ''; prevTop = null;
@@ -1936,9 +1910,9 @@ async function bench(img: HTMLImageElement, runs = 8, log: (text: string, sofar?
   await ensureModel(); out.modelLoadMs = Math.round(performance.now() - t); out.engine = stats.engine; log('image model ready', out);
   for (let i = 0; i < runs; i++) { await embedFrame(); log(`photo ${i + 1}/${runs}`); }
   for (let i = 0; i < Math.min(3, runs); i++) {
-    const img2 = await ocrImage(null, i % 2 === 1);
-    const t0 = performance.now(); const { data } = await ocr!.recognize(img2.image); stats.ocr.push(performance.now() - t0);
-    out.text = (data.text || '').replace(/\s+/g, ' ').trim().slice(0, 80); log(`signs ${i + 1}/3`);
+    const t0 = performance.now(), shot = ocrImage(null);
+    const lines = await readRegion(ocr!, shot.img, undefined, SIGN_LIMITS); stats.ocr.push(performance.now() - t0);
+    out.text = layoutOf(lines, shot.r).text.replace(/\s+/g, ' ').trim().slice(0, 80); log(`signs ${i + 1}/3`);
   }
   out.photoMs = { p50: pctl(stats.photo, 0.5), p95: pctl(stats.photo, 0.95) };
   out.ocrMs = { p50: pctl(stats.ocr, 0.5), p95: pctl(stats.ocr, 0.95) };

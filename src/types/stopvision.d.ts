@@ -1,5 +1,5 @@
 // What Scan (src/stopvision.ts) reads besides the page: the photo database (stop-images/, written by
-// tools/build_stop_images.py) and the two libraries it loads from a CDN.
+// tools/build_stop_images.py) and onnxruntime-web, which it loads from ORT_DIST (src/util.ts).
 
 // ---- stop-images/ (tools/build_stop_images.py): photo fingerprints and timetable lines of stops ----
 
@@ -47,23 +47,7 @@ interface StopImagesIndex {
 /** Loaded on demand by src/stopvision.ts. */
 declare var STOP_IMAGES_INDEX: StopImagesIndex | undefined;
 
-// ---- tesseract.js 6 and onnxruntime-web 1.20, loaded from jsDelivr: the parts Scan uses ----
-
-interface TesseractBBox { x0: number; y0: number; x1: number; y1: number }
-interface TesseractWord { text: string; confidence: number; bbox: TesseractBBox }
-/** With output { blocks: true }: blocks → paragraphs → lines → words, each with its box in image pixels. */
-interface TesseractBlock { bbox: TesseractBBox; paragraphs?: Array<{ lines?: Array<{ words?: TesseractWord[] }> }> }
-interface TesseractPage { text: string; blocks?: TesseractBlock[] | null }
-interface TesseractWorker {
-  setParameters(params: Record<string, string>): Promise<unknown>;
-  recognize(image: Blob | HTMLCanvasElement, options?: Record<string, unknown>, output?: Record<string, boolean>): Promise<{ data: TesseractPage }>;
-  terminate(): Promise<unknown>;
-}
-interface TesseractGlobal {
-  /** oem 1 = the LSTM engine. */
-  createWorker(langs: string | string[], oem?: number): Promise<TesseractWorker>;
-}
-declare var Tesseract: TesseractGlobal | undefined;
+// ---- onnxruntime-web 1.20 (the photo model; the sign reader's runtime is typed in src/ppocr.ts): the parts Scan uses ----
 
 interface OrtTensor { data: Float32Array }
 interface OrtSession {
