@@ -19,6 +19,9 @@ const once = (key: string) => {
 };
 
 (function () {
+  // started from the service worker's copy of the page, without a connection: the worker is told which tab this is,
+  // so that the site's files it fetches later come only from the browser's cache (src/sw/sw.ts markCopy())
+  if (document.documentElement.hasAttribute('data-offline-copy')) navigator.serviceWorker?.controller?.postMessage({ offlineTab: true });
   window.scriptFailed = (src) => {
     const files = [src, ...[...document.querySelectorAll('link[rel="modulepreload"]')].map((l) => (l as HTMLLinkElement).href)];
     Promise.all(files.map((f) => fetch(f, { method: 'HEAD', cache: 'no-store' }).then((r) => (r.status === 404 || r.status === 410 ? f : null), () => null)))

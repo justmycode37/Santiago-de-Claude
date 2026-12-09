@@ -87,7 +87,10 @@ const isPage = (req: Request, url: URL) => req.mode === 'navigate' && isPageUrl(
 // may have now), is kept like one the worker answered.
 self.addEventListener('message', (event) => {
   const tab = event.source;
-  if (!(event.data && (event.data as { keepPage?: boolean }).keepPage) || !(tab instanceof WindowClient)) return;
+  if (!(tab instanceof WindowClient) || !event.data) return;
+  // a tab started from the kept copy (markCopy())
+  if ((event.data as { offlineTab?: boolean }).offlineTab) { event.waitUntil(markOffline(tab.id).catch(() => {})); return; }
+  if (!(event.data as { keepPage?: boolean }).keepPage) return;
   const url = new URL(tab.url);
   url.hash = '';
   if (!isPageUrl(url)) return;
@@ -109,13 +112,18 @@ self.addEventListener('fetch', (event) => {
   let url: URL;
   try { url = new URL(req.url); } catch (e) { return; }
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
+  if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
+    url.searchParams.delete(OFFLINE_MARK);
+    event.respondWith(fromCacheOnly(url.href));
+    return;
+  }
   const store = storeFor(url);
   if (store) { event.respondWith(respond(event, req, store, cacheKey(url))); return; }
   // not ours: the browser handles it as without a service worker, unless a tab started from the kept copy asks for a
   // file of the site (see markOffline())
   const id = event.clientId;
   if (url.origin !== self.location.origin || !id || (offlineTabsRead && !offlineTabsRead.has(id))) return;
-  event.respondWith(offlineTabIds().then((ids) => (ids.has(id) ? fromCacheOnly(req) : fetch(req))));
+  event.respondWith(offlineTabIds().then((ids) => (ids.has(id) ? fromCacheOnly(req.url) : fetch(req))));
 });
 
 /** Request cache modes that ask for the server's answer, not a stored one (src/lazy.ts checks a part's files so). */
@@ -156,7 +164,7 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
     const copy = await offlinePage().catch(() => null);
     if (!copy) throw e;
     if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId).catch(() => {}));
-    return copy;
+    return markCopy(copy);
   }
   event.waitUntil(keepPage(res.clone()).catch(() => {}));
   return res;
@@ -187,9 +195,23 @@ async function markOffline(id: string): Promise<void> {
   await (await caches.open(PAGE.name)).put(tabsKey(), new Response(JSON.stringify([...ids]), { headers: { 'content-type': 'application/json' } }));
 }
 /** A file of the site that keeps its name, asked for by a tab started from the kept copy: only from the browser's cache. */
-function fromCacheOnly(req: Request): Promise<Response> {
-  return fetch(new Request(req.url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' }))
+function fromCacheOnly(url: string): Promise<Response> {
+  return fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' }))
     .catch(() => Response.error());
+}
+
+// The kept copy as it is answered names its own plain scripts and stylesheets (config.js, the stations' index) with
+// OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
+// page runs a line, and Safari before 16 does not say which tab a page's request starts (resultingClientId). The
+// copy also tells the worker it runs (data-offline-copy: src/inline/updated.ts posts { offlineTab }), for what it
+// fetches later.
+const OFFLINE_MARK = 'sw-offline';
+async function markCopy(copy: Response): Promise<Response> {
+  const html = (await copy.text())
+    .replace(/<html\b/, '<html data-offline-copy=""')
+    .replace(/(<script\b[^>]*\ssrc="|<link\b[^>]*\srel="stylesheet"[^>]*\shref=")(?![a-z]+:|\/\/)([^"?#]+)"/g,
+      (tag: string, start: string, file: string) => (HASHED.test('/' + file) ? tag : `${start}${file}?${OFFLINE_MARK}"`));
+  return new Response(html, { status: 200, headers: copy.headers });
 }
 
 /** The files of the app's code a page starts with (its scripts, module preloads and stylesheets that are kept). */
