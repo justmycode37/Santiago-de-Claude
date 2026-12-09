@@ -145,11 +145,42 @@ The page is made for a phone first (Chrome and the Android WebView, 360–412 px
   would open the copy bar over the map's own long press. Buttons have `touch-action: manipulation`, no wait for a
   double tap even where the zoom is forced on.
 - **TalkBack** reads only what can be seen: the menu's buttons are `inert` while it is closed (they are only faded
-  out), the time sheet is `aria-hidden` while down.
+  out), the time sheet is `aria-hidden` and `inert` while down. More in *Screen readers* below.
 - **The keyboard** covers the page in Chrome (it does not resize it); the results list stops above it (`--vvh`,
   `keepResultsAboveKeyboard()` in `src/main.ts`).
 - **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`src/app/sheet.ts`,
   `src/app/place-sheet.ts`).
+
+### Screen readers
+
+Audited in December 2026 in desktop Chromium's accessibility tree (what Chrome hands TalkBack), with a phone's
+viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver. The rules the fixes follow:
+
+- **Reading order.** The search card and the progress pill come first in `index.html`, before the map; they are drawn
+  over it all the same (each has its own `z-index`).
+- **Said, not shown:** `announce()` (`src/announce.ts`) puts a sentence in one polite live region, `#srSay`. It says
+  the number of search results once the list settles, why there are none ("No connection…"), every toast, and the
+  walking direction stepped to. The toast itself is not a live region, and the sentence is put there already
+  translated (`APP_LANG.say()`): TalkBack hears it once, not in English and then again in the app's language.
+- **Live data:** `src/app/live-say.ts` tells only what changes for an opened or followed journey: a ride 2 min or
+  more later or earlier than last said, a new platform, a cancellation. Each once, not at every poll
+  (`tools/test_live_say.mts`).
+- **Focus:** a sheet that opens takes the focus at its heading (`focusOn()`): a place's card, a list of places, the
+  journeys, an opened journey (its heading is its lines: "Walk 15 min, Tram 7, S44"). Only when the focus is lost or
+  already in that sheet, never away from a field being typed in. The time sheet takes it and gives it back. A
+  button drawn anew (Next direction, the stops of a ride) gets it back.
+- **The search list** stays open while the focus is on a button in it (☆, ↖, a category): TalkBack focuses a
+  button as it presses it. A row's name is its title and subtitle, by `aria-labelledby`.
+- **No place names in an `aria-label`**: the page's translation sends labels to Google. Name by reference
+  (`aria-labelledby`, `aria-describedby`), or with words a screen reader reads but the eye does not (`.sr-only`,
+  `kSaid()` in `src/app/sheet.ts`). An `aria-label` on a plain `span` is not read at all.
+- **Small grey text** (`--bar-secondary`) is `#6c6c70` in the light theme: 4.5:1 on the grey rows.
+
+What this did not cover: the map's own content (stops, platforms and their departure boards are drawn in the canvas
+and need a tap; the map is one region named "Map"), the 3D station view, the AR and Scan cameras, and the add-ons'
+own pages beyond their list. Place names are read in the app's language: their own (German, French, Italian) is not
+known per name. The page cannot be zoomed (`user-scalable=no`, for the map's own pinch); Chrome's "Force enable
+zoom" overrides it.
 
 ### Tested on Android only
 
