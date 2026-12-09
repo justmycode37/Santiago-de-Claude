@@ -160,7 +160,11 @@ function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker
     };
     reach(file);
     built.set(out.entryPoint, { file: name(file), imports, graph });
-    if (ENTRIES.includes(out.entryPoint)) checkAddons(out.entryPoint, [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs)));
+    if (ENTRIES.includes(out.entryPoint)) {
+      const inputs = [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs));
+      checkAddons(out.entryPoint, inputs);
+      if (out.entryPoint === 'src/main.ts') checkEngineClient(out.entryPoint, inputs);
+    }
   }
   checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)), release);
   return outputs(result.outputFiles);
@@ -174,6 +178,17 @@ function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker
 function checkAddons(entry: string, inputs: string[]): void {
   const bad = [...new Set(inputs.filter((f) => /^src\/extensions\/[^/]+\/(?!manifest\.ts$)/.test(f)))];
   if (bad.length) throw new Error(`${entry} imports add-on code as it starts (only an add-on's manifest.ts may be): ${bad.join(', ')}`);
+}
+
+/**
+ * The engine's client (src/engine-rpc.ts: Connect, protobuf's runtime, the schema's descriptors) loads after the
+ * app's first map view (src/engine.ts): none of it may be in what the app's script imports as it starts. Any import
+ * of them by a module the page starts with brings them all along, even an unused one (the bundler loads every module
+ * it can reach): docs/development.md, "The order things start in".
+ */
+function checkEngineClient(entry: string, inputs: string[]): void {
+  const bad = [...new Set(inputs.filter((f) => /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/.test(f)))];
+  if (bad.length) throw new Error(`${entry} imports the engine's client as it starts (src/engine-rpc.ts loads it later): ${bad.join(', ')}`);
 }
 
 /**

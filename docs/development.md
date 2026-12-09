@@ -120,7 +120,8 @@ The engine's client waits for the first map view too: `src/engine.ts` sends the 
 but the client that reads it (`src/engine-rpc.ts`: Connect, protobuf's runtime and the schema's descriptors) loads
 then, or at the first call before it. So nothing the page starts with imports `@connectrpc/connect`,
 `@bufbuild/protobuf` or `src/gen/kante/v1/engine_pb.js` (the bundler would load all of it with the page): the enums
-come from `engine_api.js` through `src/kante-api.ts`, the status codes from `src/grpc-web.ts`.
+come from `engine_api.js` through `src/kante-api.ts`, the status codes from `src/grpc-web.ts`. The build fails if
+any of it is among `main.ts`'s first files (`checkEngineClient()`, `scripts/build.mts`).
 
 The page's own parts, `src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
 the sheet), so the order they load in follows their imports and is not fixed. That is why none of them does anything
