@@ -50,6 +50,8 @@ export interface Settings {
   firstPerson: boolean;
   /** Two fingers twisted on the map turn it (on purpose only: src/pinch-twist.ts); off: two fingers only zoom. */
   twoFingerTurn: boolean;
+  /** While a trip is followed, the phone vibrates once a ride as your stop comes next (src/alight-buzz.ts). */
+  alightBuzz: boolean;
   // Events: show the ones for…
   newcomer: boolean;
   lowVision: boolean;
@@ -99,6 +101,8 @@ export const DEFAULTS: Settings = {
   firstPerson: false,
   // the map: two fingers twisted on purpose turn it
   twoFingerTurn: true,
+  // a buzz as your stop comes next, while you follow the trip
+  alightBuzz: true,
   // Events
   newcomer: false,
   lowVision: false,
