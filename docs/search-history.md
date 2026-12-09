@@ -33,6 +33,9 @@ before and simply remembers nothing.
     keyboard commits it after the fill.
   - Without a mouse or touch it cannot be reached: the result rows themselves are not reached by Tab either (Enter
     opens the top one).
+- **No connection** (the phone offline): a search that finds nothing says "No connection. The search works again
+  once you’re online." and runs again by itself once the phone is online, if the same text is still in the field
+  (`searchWhenOnline()` in `src/app/search-places.ts`). Stops and places bundled with the app still answer offline.
 - **Settings › Search history**: "Remember searches" (on by default) and "Clear search history". Off: nothing new is
   kept and the search shows none of it; what is kept stays until it is cleared. Another open tab follows the
   switch.
