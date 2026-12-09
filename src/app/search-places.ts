@@ -435,6 +435,18 @@ function timeOnline<T>(source: keyof typeof onlineMs, req: Promise<T>, id: numbe
   return req;
 }
 
+// No connection: the same text is searched again as soon as there is one, while it is still in the field being typed in
+let whenOnline: (() => void) | null = null;
+function searchWhenOnline(field: typeof searchState.field, text: string) {
+  if (whenOnline) removeEventListener('online', whenOnline);
+  whenOnline = () => {
+    whenOnline = null;
+    const input = inputs[field];
+    if (field === searchState.field && document.activeElement === input && input.value.trim() === text) void search(text);
+  };
+  addEventListener('online', whenOnline, { once: true });
+}
+
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   aheadDone();
@@ -495,7 +507,9 @@ export async function search(text: string) {
     // the field focused again have them.
     if (!draw || document.activeElement !== input || !document.hasFocus()) return;
     // (our own places still on their way: not "No results" yet)
-    render(!final || !placesReady ? 'Searching…' : swiss || online || kante ? 'No results' : 'Search unavailable');
+    const answered = !!(swiss || online || kante), offline = !answered && navigator.onLine === false;
+    render(!final || !placesReady ? 'Searching…' : answered ? 'No results' : offline ? 'No connection. The search works again once you’re online.' : 'Search unavailable');
+    if (final && offline) searchWhenOnline(field, text);
     listFor = { field, text, full: true };
   };
   const allIn = () => onlineDone && swissDone;
