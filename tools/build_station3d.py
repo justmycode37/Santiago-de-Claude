@@ -127,6 +127,9 @@ PLATFORMS_JS = os.path.join(ROOT, 'platforms.js')
 #   modes_from_osm  True: the same for the edges with a letter, from OSM: an edge whose letter OSM has on a bus or
 #             tram stop position or platform near it is a tram stop when one of them is tram=yes, else a bus stop.
 #             (Always done for a stop id that OSM has as a railway station, where ATLAS calls it bus or tram.)
+#   modes     {uic: 'tram' | 'bus' | 'train'}: the mode of a stop id where ATLAS's is wrong for its edges, with the
+#             evidence (Zürich: the Forchbahn's stops in the city are tram stops, which ATLAS calls train stops for the
+#             Forchbahn). Edges without a letter take it; with modes_from_osm the lettered ones still take OSM's.
 #   level_shift  boxes in which OSM counts the floors differently from the rest of the station (a shopping centre
 #             that calls its ground floor level 1): [minX, minY, maxX, maxY, shift]. The shift is added to every
 #             level=* of the things that lie in the box entirely.
@@ -2938,6 +2941,8 @@ class Builder:
                 self.note('stops', f'{uic}: not in platforms.js')
                 continue
             name, mode, edges = st
+            if uic in self.cfg.get('modes', {}):
+                mode = {'train': 't', 'tram': 'm', 'bus': 'b'}[self.cfg['modes'][uic]]
             for su, sx, sy, why in self.cfg.get('skip_edges', []):
                 # an ATLAS edge the station table shows to be wrong: the one of this stop id nearest the point
                 if su != uic or not edges:
