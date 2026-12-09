@@ -239,7 +239,8 @@ export const amenityStatements = (ch: boolean) => [
   "nwr[shop=supermarket]", 'nwr[emergency~"^(defibrillator|phone)$"]', "nwr[leisure=playground]", "nwr[highway=elevator]",
   "nwr[amenity=parking_space][parking_space=disabled]", 'nwr[amenity=parking]["capacity:disabled"]',
   `nwr[amenity~${rx([...AMENITY_SAME.filter((a) => !ch || CH_BASIC.has(a)), ...LOCKERS, "device_charging_station", ...(ch ? [] : ["charging_station", "changing_table"])])}]`,
-  ...(ch ? [] : ['nwr[amenity=vending_machine][vending~"public_transport_tickets"]', "nwr[office=diplomatic]"]),
+  ...(ch ? ["nwr[toilets=yes][amenity!=toilets]", "nwr[tourism=alpine_hut]", 'nwr["toilets:wheelchair"~"^(yes|designated|limited)$"][amenity!=toilets]',
+    'nwr["toilets:access"][amenity!=toilets]', "nwr[drinking_water=yes]", "nwr[shower=yes][amenity!=shower]"] : ['nwr[amenity=vending_machine][vending~"public_transport_tickets"]', "nwr[office=diplomatic]"]),
 ];
 /** Keeps an amenity once: the same category at the same spot (~1 m), or the same category and name within 15 m (feed nodes first). */
 export function amenityDeduper() {

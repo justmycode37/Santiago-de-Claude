@@ -238,6 +238,8 @@ function chWide() {
   type OsmToilet = LatLon & Record<"id" | "name" | "address" | "postcode" | "city" | "canton" | "access" | "wheelchair" | "toilets_wheelchair"
     | "changing_table" | "unisex" | "opening_hours" | "operator" | "level" | "check_date" | "fee" | "charge" | "fee_conditional", string | null>
     & { paid: "free" | "paid" | null; address_source?: string; address_distance_m?: number };
+  /** A place of data/ch/osm-amenities.json.gz's toilets_on_site: fee/access/toilets_wheelchair are its toilets:* tags. */
+  type SiteToilet = OsmToilet & { host: string | null; toilets_tagged: boolean };
   /** A record of data/ch/official-ch.json, as far as it is read here. */
   type OfficialItem = LatLon & Record<"id" | "source" | "category" | "name" | "address" | "postcode" | "city" | "canton" | "opening_hours" | "fee" | "wheelchair", string | null>
     & { props?: { ART_resolved?: string; typ?: string; eurokey?: boolean; EUROKEY_resolved?: string; operator?: string; additionalInformation?: string } };
@@ -291,7 +293,9 @@ function chWide() {
   // --- OSM (Bern's merged file knows OSM centralkey=eurokey, which the slim CH file dropped)
   const bern = readJson<{ items: BernToilet[] }>(BERN_FILE).items;
   const bernEurokey = new Set(bern.filter((i) => i.eurokey === "yes").map((i) => i.id));
-  const osm = readJson<{ categories: { toilets: OsmToilet[] } }>("data/ch/osm-amenities.json.gz").categories.toilets;
+  const osmCats = readJson<{ categories: { toilets: OsmToilet[]; toilets_on_site?: SiteToilet[] } }>("data/ch/osm-amenities.json.gz").categories;
+  const osm = osmCats.toilets, sites = osmCats.toilets_on_site;
+  assert.ok(sites?.length, "data/ch/osm-amenities.json.gz has no toilets_on_site: run tools/build-amenities.mts --ch");
   const items: Toilet[] = osm.map((t) => {
     const paid = t.fee === "donation" ? "free" : nn(t.paid);
     return {
@@ -388,6 +392,49 @@ function chWide() {
   const unNette = matchAll(netteRecs.filter((r) => !netteById.includes(r)), CITY_M, (r, o, d) => d, "nette", true);
   items.push(...unCity, ...unAtlas, ...unNette);
 
+  // --- places with a WC but no toilet mapped on its own (OSM toilets=yes on a hut, restaurant, campsite), and staffed mountain
+  // huts, which all have one for guests: added where no toilet (nor another such place) is within SITE_M. Who may use it: its
+  // toilets:access, else the place's access, else customers; open to all only at a public place or an unstaffed bivouac.
+  // An unknown place (no host, office=*, a hospital building) is a business: customers, never public (review of 2026-12-10).
+  const SITE_M = 50;
+  const PUBLIC_HOST = /^(tourism=(wilderness_hut|picnic_site|viewpoint|information)|amenity=(parking|townhall|library|community_centre|shelter|public_bath|marketplace|bbq)|leisure=(bathing_place|park|beach_resort|playground|nature_reserve)|highway=rest_area|aerialway=.*|railway=.*|building=(toilets|train_station|transportation))$/;
+  const BIVOUAC = /bivouac|biwak|bivacc/i; // an unstaffed hut: only with toilets=yes, and open to all
+  // OSM access → ours: undefined = not stated or not understood (the host decides), null = anyone
+  const siteAccessTag = (v: string | null | undefined) => {
+    const a = v?.trim().toLowerCase();
+    if (!a || a === "unknown") return undefined;
+    if (/^(yes|public)$/.test(a)) return null;
+    if (/^(kunden?|clients?|guests)$/.test(a)) return "customers";
+    if (a === "restricted") return "permit";
+    if (a === "closed") return "no";
+    return /^(customers|private|permit|permissive|no|key|centralkey|wheelchair|employees|military)$/.test(a) ? a : undefined;
+  };
+  const siteAccess = (s: SiteToilet) => {
+    const a = siteAccessTag(s.access);
+    if (a !== undefined) return a;
+    return PUBLIC_HOST.test(s.host ?? "") || (/^tourism=(alpine_hut|wilderness_hut)$/.test(s.host ?? "") && BIVOUAC.test(s.name ?? "")) ? null : "customers";
+  };
+  for (const [host, name, access, want] of [["tourism=alpine_hut", "Monte Rosa Hütte", null, "customers"], ["tourism=alpine_hut", "Bivouac du Dolent", null, null],
+    ["shop=mall", null, null, "customers"], ["amenity=parking", null, null, null], ["tourism=wilderness_hut", null, null, null], ["amenity=nightclub", null, null, "customers"],
+    ["highway=rest_area", "Rastplatz Grauholz", null, null], [null, "UBS", null, "customers"], ["building=apartments", null, null, "customers"],
+    ["tourism=camp_site", "Camping le Bivouac", null, "customers"], ["tourism=alpine_hut", "Alpinhütte Bäregg", "restricted", "permit"],
+    ["amenity=restaurant", "Schafräti", "Kunde", "customers"], ["amenity=restaurant", null, "odd", "customers"], ["amenity=parking", null, "yes", null]] as const)
+    assert.equal(siteAccess({ host, name, access } as SiteToilet), want, `${host} ${name} ${access}`);
+  const siteStats = { tagged: 0, huts: 0 };
+  for (const s of sites) {
+    if (items.some((i) => metres(i, s) <= SITE_M)) continue;
+    siteStats[s.toilets_tagged ? "tagged" : "huts"]++;
+    items.push({
+      id: s.id!, lat: s.lat, lon: s.lon, ...blank(),
+      ...Object.fromEntries(["name", "address", "postcode", "city", "canton", "wheelchair", "changing_table", "opening_hours", "operator", "check_date",
+        "address_source", "address_distance_m"].map((f) => [f, nn(s[f as keyof SiteToilet])])),
+      access: siteAccess(s),
+      paid: s.fee === "no" ? "free" : s.fee === "yes" ? "paid" : null, toilets_wheelchair: nn(s.toilets_wheelchair),
+      sources: [`osm:${s.id}`],
+      notes: [s.toilets_tagged ? "The toilet of this place, in or by the building." : "Staffed mountain hut: a toilet for guests is assumed, it is not mapped."],
+    });
+  }
+
   const out = items.map((i): ToiletRecord => ({
     id: i.id, lat: +i.lat.toFixed(6), lon: +i.lon.toFixed(6), name: i.name, address: i.address, postcode: i.postcode, city: i.city, canton: i.canton,
     sources: i.sources, access: i.access, paid: i.paid, price: i.price, wheelchair: i.wheelchair, toilets_wheelchair: i.toilets_wheelchair,
@@ -403,7 +450,8 @@ function chWide() {
   assert.ok(out.every((i) => i.price == null || (/^(CHF|EUR) \d+\.\d\d$/.test(i.price) && i.paid !== "free")), "bad price");
   assert.ok(out.every((i) => i.canton && /^[A-Z]{2}$/.test(i.canton)), "missing canton");
   const nMatched = Object.values(stats.matched).reduce((a, b) => a + b, 0);
-  assert.equal(out.length, osm.length + offRecs.length + netteRecs.length - nMatched, "item count");
+  assert.equal(out.length, osm.length + offRecs.length + netteRecs.length - nMatched + siteStats.tagged + siteStats.huts, "item count");
+  assert.ok(siteStats.tagged > 500 && siteStats.huts > 300, "too few places with a WC added");
   assert.ok(osm.length > 5000 && city.length > 400 && atlas.length > 500 && netteRecs.length === 12);
   assert.ok(out.filter((i) => i.paid === "mixed").length > 30, "Zürich mixed sites not detected");
   const enc = JSON.stringify({
@@ -413,6 +461,7 @@ function chWide() {
       ...[...new Set(offRecs.map((r) => r.id.split("/")[0]))].map((k) => ({ key: k, name: `${k} via data/ch/official-ch.json (see docs/places-data.md)`,
         licence: officialDoc.sources.find((s) => s.key === k)?.licence ?? null, count: offRecs.filter((r) => r.id.startsWith(k + "/")).length })),
       { key: "nette", name: "Stadt Bern, Nette Toilette flyer (2018), via data/toilets.json", licence: "public city information (facts)", count: netteRecs.length },
+      { key: "osm.site", name: "OpenStreetMap toilets=yes on a place, and staffed mountain huts (tourism=alpine_hut)", url: "https://www.openstreetmap.org", licence: "ODbL 1.0", count: siteStats.tagged + siteStats.huts },
     ],
     items: out,
   });
@@ -422,6 +471,7 @@ function chWide() {
   const paidRow = (a: ToiletRecord[]) => ["free", "paid", "mixed", null].map((p) => a.filter((i) => i.paid === p).length).join(" / ");
   console.log(`inputs: osm ${osm.length}, city WC ${city.length}, atlas ${atlas.length} (dropped "Keine Toiletten": ${official.length - offRecs.length}), nette ${netteRecs.length}`);
   console.log(`matched: city->OSM ${stats.matched.official ?? 0}, atlas->OSM ${stats.matched.atlas ?? 0}, nette->OSM ${stats.matched.nette ?? 0}; conflicts noted ${stats.conflicts}`);
+  console.log(`places with a WC: ${sites.length}, added ${siteStats.tagged} tagged toilets=yes + ${siteStats.huts} mountain huts (the rest have a toilet within ${SITE_M} m)`);
   console.log(`merged items: ${out.length}; paid free/paid/mixed/unknown: ${paidRow(out)}; price known ${out.filter((i) => i.price).length}`);
   console.log(`toilets_wheelchair known ${pc(out.filter((i) => i.toilets_wheelchair).length, out.length)}, eurokey=yes ${out.filter((i) => i.eurokey).length}`);
   for (const k of ["osm", ...new Set(offRecs.map((r) => r.id.split("/")[0])), "nette"]) {

@@ -116,11 +116,17 @@ else would do ("Or [6] [10] · walk"); a tap lists them with when each leaves, w
 gets you there or how much time it leaves for the next ride. A change whose two rides share a stretch is drawn as a
 ladder (`ladderBlock()` in `src/app/leeway.ts`): the first ride's line runs on into it, the second's runs beside it
 over the stops they share, and a capsule across the two marks each stop where the change works (outlined in the
-brand colour: the planned one; none where the second ride leaves first), with the times of both rides there and the
-time to spare. The second line then curves into the column, and its ride goes on with where to stand and its own
-stops. A ladder where the change works at more than two stops shows the planned one and "Also at …"; a tap shows
-them all. The stops in between stay folded as before. They are information: the journey you follow stays the one
-planned.
+brand colour: the planned one). The capsule is solid where you stay at one boarding point (Morgental) and dotted,
+as the timeline draws a walk, where you walk between the two (Butzenstrasse), with the minutes of that walk first
+in the line under the stop, then when the second ride leaves there (and from where, when its stop has another name)
+and the time to spare. The times on the left are the first ride's all the way down, as in the ride above, so they
+run in order. A stop where the change does not work has no capsule and is as quiet as one only the second ride
+makes ("7 leaves first"; "7 only", with no time of its own on the left). A change at one boarding point is a ladder too, of that one stop: the 7 and the 6 side by side at the
+Central, the 7 going on to Stettbach. A tight or missed planned change keeps its own warning ("1 min 6 s to spare")
+under its stop, in place of the time to spare. The second line then curves into the column, and its ride goes on
+with where to stand and its own stops. A ladder where the change works at more than two stops shows the planned one
+and "Also at …"; a tap shows them all. The stops in between stay folded as before. They are information: the
+journey you follow stays the one planned.
 
 ## What a journey says: `src/app/journey-notes.ts`
 
@@ -142,7 +148,7 @@ matters, as one quiet line or one tag, and nothing is said when there is nothing
 | the first ride later than the plan (`slackS`) | "Leave by 14:02 to be there 3 min early", where it is a minute or more |
 | a quay's `access`, step-free ways asked for | the stand card: "Step-free boarding", "Boarding with staff help", "Boarding help must be booked ahead", "Not wheelchair accessible" |
 | a ride leg's `headwayS` | under the ride: "Runs about every 15 min; times are approximate" |
-| a leg that goes on as another line or headsign (`stayOnBoard`) | under the ride: "Stay on board, it goes on as [S5] → Neuchâtel" |
+| a leg that goes on as another line or headsign (`stayOnBoard`) | the ride, a line at a time: at the stop where it changes, a row headed "Stay on board" in large type ("at Zürich, Bahnhofplatz/HB" under it) with a down arrow on the rail, ringed in the new line's colour, which fades there into the new line's colour; under it that line's card ("[6] → Zürich, Zoo", no Follow of its own: the first card's follows the vehicle on) and its own folded stops ("5 stops · 7 min"). Where a ladder draws that stop, under the ride: "Stay on board, it goes on as [6] → Zürich, Zoo" |
 | a stop call's `onRequest` | "On request" beside the stop in the ride's unfolded stops |
 
 **Cancelled journeys** are listed, marked, rather than hidden: a traveller who knows the 08:12 is cancelled should

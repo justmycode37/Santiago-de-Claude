@@ -59,7 +59,7 @@ type Stop = typeof STOPS[number];
 const stopByName = new Map(STOPS.map((s) => [s.name, s]));
 interface OsmRow { id: string; lat: number; lon: number; name: string | null; address: string | null; postcode: string | null; city: string | null }
 const osm: Record<string, OsmRow[]> = JSON.parse(zlib.gunzipSync(fs.readFileSync(new URL('data/ch/osm-amenities.json.gz', ROOT))).toString('utf8')).categories;
-const KINDS: Record<string, OsmRow[]> = Object.fromEntries(Object.keys(osm).sort().map((k) => [k, osm[k]]));
+const KINDS: Record<string, OsmRow[]> = Object.fromEntries(Object.keys(osm).filter((k) => k !== 'toilets_on_site').sort().map((k) => [k, osm[k]]));
 KINDS.toilets = JSON.parse(fs.readFileSync(new URL('data/ch/toilets-ch.json', ROOT), 'utf8')).items;
 const ALL = Object.values(KINDS).flat();
 

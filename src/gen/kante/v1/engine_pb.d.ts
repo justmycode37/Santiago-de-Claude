@@ -2917,7 +2917,7 @@ export declare type RideLeg = Message<"kante.v1.RideLeg"> & {
 
   /**
    * Where else the change from this ride to the next one works, in the order this ride gets there; the planned one
-   * among them. Empty unless it works at two.
+   * among them. Empty unless it works at two, or the planned change is at one boarding point.
    *
    * @generated from field: repeated kante.v1.ChangeStop change_stops = 21;
    */
