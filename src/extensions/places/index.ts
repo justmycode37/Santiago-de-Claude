@@ -1,7 +1,7 @@
 // ---- The places add-on: toilets, drinking water, health, help… as icons on the map (its MapOverlay, app/overlays.ts),
 //      for the groups switched on under Settings › "Events and places"; a tap opens the place's card (core:
 //      openPlace in app/map-places.ts, which also loads the data the search uses). ----
-import { map } from '../../app/map.ts';
+import { CHECK_STYLES, map } from '../../app/map.ts';
 import { EMPTY_FC, platformPopup } from '../../app/platforms.ts';
 import { featuresOf, loadBox, openPlace, tileLoaded, type PlaceDotProps } from '../../app/map-places.ts';
 import { overlayGroups, OVERLAY_MIN_ZOOM } from '../../app/overlays.ts';
@@ -83,8 +83,9 @@ function updatePlaces() {
   const groups = placeGroupsShown();
   showPlacesIfNeeded();
   if (map.getLayer(LAYER)) {
-    map.setLayoutProperty(LAYER, 'visibility', groups.length ? 'visible' : 'none');
-    map.setFilter(LAYER, placeFilter(groups));
+    // (checked only where the styles are, map.ts CHECK_STYLES: MapLibre copies the whole style to check a filter)
+    map.setLayoutProperty(LAYER, 'visibility', groups.length ? 'visible' : 'none', { validate: CHECK_STYLES });
+    map.setFilter(LAYER, placeFilter(groups), { validate: CHECK_STYLES });
   }
   if (popup.place && !groups.includes(popup.place)) { popup.place = null; platformPopup.remove(); }
 }
