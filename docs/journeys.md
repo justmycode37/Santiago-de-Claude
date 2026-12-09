@@ -400,6 +400,17 @@ Start. Settings › Walking and accessibility › "Vibrate before your stop" (on
 Android app vibrate; Safari has no vibration, and nothing happens there. A page may only vibrate after a tap on it,
 which Start is.
 
+**Reminders with the screen off** (`src/app/trip-reminders.ts`; the Android app only, whose `Remind` plugin sets an
+alarm that posts a notification: a page cannot wake itself at a set time, so a browser shows none of this):
+
+- **When to leave**: a bell at the end of the journey's "Leave in …" row (or the GPS line before the trip starts),
+  offered while leaving is at least 3 minutes off. A notification comes a minute before it is time to go: "Time to
+  leave · Leave now for the IC 6 at 22:34 from Bern". It moves with the live times while the app is open, and goes
+  with the journey. The first tap asks for Android's permission to notify.
+- **Your stop**: while you follow a trip with "Vibrate before your stop" on, and the app goes out of sight (the screen
+  off, another app), a notification two minutes before each ride reaches your stop. Back in sight, they are taken
+  back: the app buzzes itself then.
+
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
