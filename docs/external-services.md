@@ -27,7 +27,7 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | Overpass `overpass-api.de` | fallback when the OSM API call fails | `src/places.ts` `enrich()` | **Remove** |
 | Wikidata `www.wikidata.org` | photo (P18) and brand logo (P154) | `src/places.ts` `wikidataImages()` | **Consolidate**: resolve at engine build time |
 | OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `src/app/routing.ts` `routeRide()` | **Remove**: the deployed engine sends shapes for every ride (`kante/engine/crates/shapes`) |
-| OSRM foot `routing.openstreetmap.de/routed-foot` | walks outside the engine's map (abroad) | `src/app/routing.ts` `footWalk()` | **Consolidate**: build the engine's walk network with a border buffer |
+| OSRM foot `routing.openstreetmap.de/routed-foot` | walks the engine has no path for | `src/app/routing.ts` `footWalk()` | **Kept** as the fallback: the engine's network now covers Liechtenstein and the land round the stops abroad (`kante/docs/CROSS-BORDER.md`), leaving walks from cut-off pieces of OpenStreetMap's network (12 of 8 119 at pins abroad, December 2026) |
 | unpkg | three.js | `index.html`, `station3d-solid.html` import maps | **Self-host** (as MapLibre already is) |
 | jsDelivr | onnxruntime-web; Tesseract.js and its language data | `src/util.ts`, `src/stopvision.ts` | **Self-host** ORT; Tesseract see below |
 | Hugging Face | DINOv2 (24 MB, Scan), PP-OCRv5 det + rec (AR) | `stop-images/index.js`, `src/ppocr.ts` | **Self-host** (as YOLOX already is under `models/`) |
@@ -87,8 +87,8 @@ is also why it is the weakest link in production); measure it with `--photon` be
    build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon`.
 4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval`.
 5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
-   occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
-   walk network with a border buffer (removes OSRM foot).
+   occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses). The
+   walk network with a border buffer is done; OSRM foot stays for the walks it still cannot route (row above).
 6. **Build tools**: Overpass and the OSM API replaced by the Geofabrik extract.
 
 What stays: the engine, opentransportdata.swiss, swisstopo (tiles and downloads), Geofabrik, Mapterhorn, Google
