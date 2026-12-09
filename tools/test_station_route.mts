@@ -468,6 +468,47 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['North exit of the underpass → platform 5', ['entrance', /^Fellerstrasse/], ['stop', 'train', '5']],
     ['Platform 4 → south exit of the underpass', ['stop', 'train', '4'], ['entrance', /^Fellergut/]],
   ]],
+  ['winterthur', [
+    ['Platform 1 → platform 8', ['stop', 'train', '1'], ['stop', 'train', '8']],
+    ['Bus edge D (Bushof) → platform 5', ['stop', 'bus', 'D'], ['stop', 'train', '5']],
+    ['Platform 9 → bus edge M (Museumstrasse)', ['stop', 'train', '9'], ['stop', 'bus', 'M']],
+    ['Entrance Bahnhofplatz → platform 3', ['entrance', /Bahnhofplatz/], ['stop', 'train', '3']],
+    ['Entrance Rudolfstrasse (north underpass) → platform 2', ['entrance', /north underpass/], ['stop', 'train', '2']],
+  ]],
+  ['oerlikon', [
+    ['Platform 1 → platform 8', ['stop', 'train', '1'], ['stop', 'train', '8']],
+    ['Platform 4 → bus (Bahnhof Nord)', ['stop', 'train', '4'], ['stop', 'bus', '']],
+    ['Tram (Bahnhof) → platform 6', ['stop', 'tram', ''], ['stop', 'train', '6']],
+    ['Entrance station building → platform 3', ['entrance', /Station building/], ['stop', 'train', '3']],
+    ['Entrance Schaffhauserstrasse → platform 2', ['entrance', /Schaffhauser/], ['stop', 'train', '2']],
+  ]],
+  ['olten', [
+    ['Platform 1 → platform 12', ['stop', 'train', '1'], ['stop', 'train', '12']],
+    ['Bus edge A → platform 8', ['stop', 'bus', 'A'], ['stop', 'train', '8']],
+    ['Platform 10 → bus edge E', ['stop', 'train', '10'], ['stop', 'bus', 'E']],
+    ['Entrance Tannwaldstrasse → platform 2', ['entrance', /east side/], ['stop', 'train', '2']],
+  ]],
+  ['aarau', [
+    ['Platform 1 → platform 6', ['stop', 'train', '1'], ['stop', 'train', '6']],
+    ['Bus edge A (Bahnhofplatz) → platform 4', ['stop', 'bus', 'A'], ['stop', 'train', '4']],
+    ['Platform 2 → WSB platform 12', ['stop', 'train', '2'], ['stop', 'train', '12']],
+    ['Entrance main hall → platform 5', ['entrance', /main hall/], ['stop', 'train', '5']],
+    ['Entrance Einstein-Passage → platform 3', ['entrance', /Einstein/], ['stop', 'train', '3']],
+  ]],
+  ['chur', [
+    ['Platform 1 → platform 14', ['stop', 'train', '1'], ['stop', 'train', '14']],
+    ['Platform 9 → Postautostation stand K', ['stop', 'train', '9'], ['stop', 'bus', 'K']],
+    ['Postautostation stand X → platform 4', ['stop', 'bus', 'X'], ['stop', 'train', '4']],
+    ['Bus edge A (Bahnhofplatz) → platform 11', ['stop', 'bus', 'A'], ['stop', 'train', '11']],
+    ['Entrance station building → platform 7', ['entrance', /station building/], ['stop', 'train', '7']],
+    ['Entrance Ottostrasse → platform 2', ['entrance', /Ottostrasse/], ['stop', 'train', '2']],
+  ]],
+  ['zollikofen', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['RBS platform 22 → platform 2', ['stop', 'train', '22'], ['stop', 'train', '2']],
+    ['Bus edge D → platform 21', ['stop', 'bus', 'D'], ['stop', 'train', '21']],
+    ['Entrance west side → platform 1', ['entrance', /West side/], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,791 layouts. Of these, 1,488 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,785 layouts. Of these, 1,482 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -140,9 +140,29 @@ limited to about 15 at a time, the way's own first.
 
 ## Data
 
-Stations with a continuous view: all ten models (Zürich HB, Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz
-Nord, Basel SBB, Luzern, Lausanne, Genève; `stations3d/solid-index.js`).
+Stations with a continuous view: every model (`stations3d/solid-index.js`), see the coverage below.
 The Bern-area companions were built from the OpenStreetMap cache of 21 November 2026; their models are unchanged.
+
+### Coverage
+
+A station gets a detailed model only where OpenStreetMap maps it well enough for one: its floors (`level=*`), the
+stairs and lifts between them (with their levels or step counts) and its platforms. A model whose floors, stairs and
+lifts are wrong is worse than the generated layout it replaces, so busy stations with thin mapping are left out.
+Each new model replaces the station's generated layout (`stations3d/layouts/`, whose builder leaves out every stop id
+of `stations3d/index.js`).
+
+| Model | Stop ids | Floors | Since |
+| --- | --- | --- | --- |
+| Zürich HB, Bern, Wankdorf, Europaplatz, Brünnen Westside, Bümpliz Nord, Basel SBB, Luzern, Lausanne, Genève | see `stations3d/index.js` | | November 2026 |
+| Winterthur (`winterthur`) | 8506000 trains, 8506899 Bushof, 8588552 Museumstrasse/HB | two underpasses (−1), platforms and streets (0), car park over the platforms (1–3) | December 2026 |
+| Zürich Oerlikon (`oerlikon`) | 8503006 trains, 8580449 trams and buses (Bahnhof), 8591062 buses (Bahnhof Nord) | west underpass and east passage (−1), platforms and streets (0); the streets dip 5–7 m under the railway in the north-east | December 2026 |
+| Olten (`olten`) | 8500218 trains, 8572352 buses (Bahnhof) | north and south underpasses (−1), platforms and streets (0) | December 2026 |
+| Aarau (`aarau`) | 8502113 trains (SBB and AVA), 8502996 buses (Bahnhof), 8511309 buses (Bahnhof Süd) | two underpasses and the shopping level under the hall (−1), platforms and streets (0) | December 2026 |
+| Chur (`chur`) | 8509000 trains (SBB and RhB), 8581044 buses (Bahnhofplatz), 8575112 PostAuto (Postautostation) | underpass (−1), platforms and Bahnhofplatz (0), Gürtelstrasse and the stair landing (1), the Postautostation deck over the tracks (2); car park lobby (−2) | December 2026 |
+| Zollikofen (`zollikofen`) | 8504410 trains (SBB and RBS), 8571392 buses (Bahnhof) | platforms and Bernstrasse (0), the footbridge over the tracks (2) | December 2026 |
+
+Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
+station table, from swisstopo terrain; the comments there say which and how sure they are.
 
 | File | Made by | From |
 | --- | --- | --- |

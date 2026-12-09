@@ -109,3 +109,40 @@ Made by `tools/station3d_sbb_layers.py lausanne` and `... geneve` (2026-11-21), 
   are level 2, and the sector signs and the furniture standing on a platform go on that level.
 - **Not available.** There is no `spans.json` and no `platform_edges.geojson`: data.sbb.ch no longer offers its
   platform-edge lines.
+
+## Winterthur (`winterthur/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur` (2026-12-09), as for Zürich HB: 65 sector signs and 59 sector
+centres on tracks 1-9 (3 moved onto their OSM platform by the builder), 40 clocks and 9 ticket machines. SBB lists
+them in one section, none underground: no `sbb_sections`. No `spans.json`, no `platform_edges.geojson`, no measured
+heights.
+
+## Zürich Oerlikon (`oerlikon/`)
+
+Made by `tools/station3d_sbb_layers.py oerlikon` (2026-12-09), as for Zürich HB: 39 sector signs and 30 sector centres
+on tracks 1-8, 45 clocks and 11 ticket machines, all in one SBB section (no `sbb_sections`). No `spans.json`, no
+`platform_edges.geojson`, no measured heights.
+
+## Olten (`olten/`)
+
+Made by `tools/station3d_sbb_layers.py olten` (2026-12-09), as for Zürich HB: 51 sector signs and 35 sector centres on
+tracks 1-4 and 7-12, 23 clocks and 7 ticket machines, all in one SBB section. Solothurn's cadastral survey is not
+fetched (`tools/station3d_av.py` has the cantons whose terms were checked), so there is no `av_objects.geojson`.
+
+## Aarau (`aarau/`)
+
+Made by `tools/station3d_sbb_layers.py aarau` (2026-12-09), as for Zürich HB: 27 sector signs and 27 sector centres on
+tracks 1-6 (none on the AVA's 11-13), 17 clocks and 7 ticket machines, all in one SBB section. No cadastral survey
+(Aargau is not among the cantons `tools/station3d_av.py` fetches).
+
+## Chur (`chur/`)
+
+Made by `tools/station3d_sbb_layers.py chur` (2026-12-09), as for Zürich HB: 53 sector signs and 40 sector centres on
+tracks 1, 2, 4, 5 and 7-14, 28 clocks and 5 ticket machines. No cadastral survey (Graubünden is not among the cantons
+`tools/station3d_av.py` fetches).
+
+## Zollikofen (`zollikofen/`)
+
+Made by `tools/station3d_sbb_layers.py zollikofen` (2026-12-09): no sector signs (SBB lists none here), 8 clocks and
+4 ticket machines. `av_objects.geojson` by `tools/station3d_av.py zollikofen` (Amtliche Vermessung Kanton Bern):
+canopies and pillars of the platforms.
