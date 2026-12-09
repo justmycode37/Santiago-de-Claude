@@ -1537,6 +1537,49 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wiedikon': {
+        'name': 'Zürich Wiedikon',
+        'origin': (8.52199, 47.37247),
+        'bbox': (47.3690, 8.5160, 47.3760, 8.5285),
+        'extent': (-140, -150, 195, 130),
+        # The station in its cutting between Seebahnstrasse and the tracks to the freight yard: platform 1 and the
+        # island platform 2/3 (OSM draws them 320 m long, north-west to south-east), the station building over
+        # their south-east ends with a lift down to each, the stairs at their north-west ends, and the tram and bus
+        # stops round the station building (Zürich Wiedikon, Bahnhof). Left out: Kalkbreite/Bahnhof Wiedikon
+        # (8591218), a stop of its own 140-260 m north-west.
+        'uics': ['8503011', '8573710'],
+        # Level 0 is the street round the station, about 413.0 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 9.12.2026) reads 412.7-413.2 on Seebahnstrasse, Birmensdorferstrasse
+        # and at the station building, 412.3-412.8 at the north-west end.
+        #   -1  -7.1  the platforms: 31 + 11 and 35 steps on the stairs down from the station building, 41 and 42 at
+        #             the north-west end (7.0-7.1 m at 17 cm a step); the terrain reads 405.3-406.2 on the track bed
+        'levels': {
+            -1: (-7.1, 'Platforms'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The stairs in the station building: 31 steps up from platform 2/3 (way 111021516) and 35 from
+            # platform 1 (way 46153023) to one landing, and 11 more from there to the street (way 922906896), each
+            # level=-1;0 in OSM. That put the landing on the street and the top of the 11 steps back down on the
+            # platforms, and the street round the station building with it. The landing is 11 steps (1.9 m) below
+            # the street, level -0.26:
+            ['tags', 'way', 111021516, {'level': '-1;-0.26'}],
+            ['tags', 'way', 46153023, {'level': '-1;-0.26'}],
+            ['tags', 'way', 922906896, {'level': '-0.26;0'}],
+            # The lifts from platform 1 and platform 2/3 (nodes 8567360661, 8567360662, indoor=yes) come up in the
+            # station building (way 505594242) next to the top of those stairs, which a footway (way 603349774)
+            # joins to the street; OSM draws no path from the lifts to it (10 m and 9 m):
+            ['way', [8567360661, 8567360663], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['way', [8567360662, 8567360663], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+        ],
+        'entrances': [
+            ['Station building', 128, -103, 0],
+            ['North-west stairs', -112, 110, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

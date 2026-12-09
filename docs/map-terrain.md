@@ -273,10 +273,10 @@ cost 27,636 bytes. Two single-station packs exceed the usual cap at 88,006 and 9
 
 **Models added since.** A station that gets a detailed model later has its exterior built on its own (`--keys`), which
 writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Chur, Zollikofen, Zürich Stadelhofen,
-Zürich Hardbrücke and Zürich Enge (110 kB). The index now lists 1,238 stations in 5.30 MB. Their layouts' entries stay
-in the packs, unused, until the next full build leaves them out (it re-splits every pack after them). A detailed
-model's exterior matches against its own floors, platforms and entrances, so it can hold fewer structures than its
-layout's entry did (Oerlikon: its six platform roofs, against eleven structures).
+Zürich Hardbrücke, Zürich Enge and Zürich Wiedikon (115 kB). The index now lists 1,239 stations in 5.31 MB. Their
+layouts' entries stay in the packs, unused, until the next full build leaves them out (it re-splits every pack after
+them). A detailed model's exterior matches against its own floors, platforms and entrances, so it can hold fewer
+structures than its layout's entry did (Oerlikon: its six platform roofs, against eleven structures).
 
 For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file
 (59,909 bytes) after the shared 38,174-byte index. The 95th percentile is two files and 121,232 bytes. Gzipping

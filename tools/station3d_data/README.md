@@ -165,3 +165,10 @@ centres on tracks 1-4, 12 clocks and 8 ticket machines. `av_objects.geojson` by 
 Made by `tools/station3d_sbb_layers.py enge` (2026-12-09), as for Zürich HB: 14 sector signs and 12 sector centres on
 tracks 1 and 2, 4 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py enge` (Amtliche
 Vermessung Kanton Zürich): the underpasses, the platform canopies and their pillars.
+
+## Zürich Wiedikon (`wiedikon/`)
+
+Made by `tools/station3d_sbb_layers.py wiedikon` (2026-12-09), as for Zürich HB: 21 sector signs and 18 sector
+centres on tracks 1-3, 6 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py wiedikon`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the platform canopies and their
+pillars.
