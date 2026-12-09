@@ -36,7 +36,7 @@ arrow while GPS and compass are good; and a two-line card at the bottom (what to
 | Part | How | Status |
 | --- | --- | --- |
 | Stop and boarding edge | Scan's sign OCR + GPS + compass. It outlines the sign and says where the next ride leaves from ([scan.md](scan.md)). | Live |
-| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `src/yolox.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone, YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](../archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |
+| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `src/yolox.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (not timed while the display reader's models open), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](../archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |
 | Display reading | PP-OCRv5 (mobile detector + latin recogniser, `src/ppocr.ts`, onnxruntime-web) reads one vehicle's display band at a time at full camera resolution, and a band across the road every fourth turn. Vehicles whose display is not known yet go first; a known one is read again every 1.5 s (`readTarget`). Scan's Tesseract sweeps the whole picture. The models come from Hugging Face at fixed revisions, SHA-256 checked; only a matching copy is kept in Cache Storage (and only a mismatching cached copy is dropped). A failed load waits 1 min before trying again, doubling up to 30 min. | Live; reads rendered LED displays near and far (`tools/check_ppocr.mts`); real displays and phone speed not measured |
 | Which vehicle | Every detected vehicle is a track (`src/artrack.ts`). Every read, stamped with the moment its picture was taken, goes to the track whose box held it then, through `ARCORE.read` → `ARCORE.decide` (`src/arcore.ts`, RightSide's display matcher) against the ride and the Kante `Due` board. Green, red or the display text only, by the rules below. | Live |
 | Banner | Your run, found on the board by its `tripId` and `serviceDate`: when it comes, and the boarding point when it changed. Times go stale 40 s after the last good poll. | Live |
@@ -84,9 +84,13 @@ pace ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)). In Developer mo
 capture goes into `tools/ar-replays/` and is replayed there too.
 
 `tools/perf/ar-bench.mjs` times a tap on AR to the first picture each reader has processed, with Chromium's fake
-camera showing a vehicle display and nothing cached. On a laptop: YOLOX after about 2 s, PP-OCR about 3 s, Scan's
-first sign reading about 4.5 s, mostly the downloads (the models, tesseract.js and its language). Starting the
-sign reader's download before the camera made all three later (they share the connection), so it waits for the camera.
+camera showing a vehicle display and nothing cached; the CDNs' files are replayed from recordings, so a slow CDN does
+not decide it. The downloads decide it on a phone's connection: on 9 Mbit/s (`--throttle`) the detector's model, the
+two PP-OCR models and onnxruntime's runtime are 20 MB. So the detector goes first: its model and onnxruntime's
+runtime (fetched with its script, not after the first model) download before the display reader's models start
+(15 s at most): the detector's first picture comes after about 13 s instead of 25 s, the display reader's after
+about 25 s as before. Starting the sign reader's download before the camera made all of them later (they share the
+connection), so it waits for the camera.
 
 ## The decision logic
 
