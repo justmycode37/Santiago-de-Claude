@@ -1,13 +1,16 @@
 // The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map and the app's code on this
 // device. Only these go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and the styles, fonts and
 // icons that come with them, the tilted map's terrain tiles (Mapterhorn), and the app's own files named by their
-// content (main-<hash>.js, chunks/…-<hash>.js: see "Files and deploys" in docs/development.md). Every other request,
-// the pages and the data above all, is left to the browser as if there were no service worker, so a new version of
-// the site is never held back by it: a page names the files of its own build, and a name is only ever that content.
+// content (main-<hash>.js, chunks/…-<hash>.js, the data named so: see "Files and deploys" in docs/development.md).
+// Every other request, the pages and the data that keeps its name above all, is left to the browser as if there were
+// no service worker, so a new version of the site is never held back by it: a page names the files of its own build,
+// and a name is only ever that content.
 //
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
 // once its ten minutes are up), else fetched and kept. A file of an older build is no longer asked for and goes
-// first as the cache fills (touch()).
+// first as the cache fills (touch()). The same for the data the build names by its content (platforms-<hash>.bin,
+// shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and stations3d/layouts-<hash>/: NAMED_DATA
+// and NAMED_DIRS in scripts/build.mts), in caches of their own (the large files in a small one).
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -30,15 +33,34 @@ const TERRAIN: Store = { name: `${PREFIX}terrain-v${VERSION}`, max: 600, maxAgeM
 const STATIC: Store = { name: `${PREFIX}static-v${VERSION}`, max: 400, maxAgeMs: 0 };
 /** The app's own files named by their content: never fetched again (respond()). A build is some 60. */
 const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Infinity };
-const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE];
+/** The data named by its content, a file a station (station-ghosts-<hash>/, stations3d/layouts-<hash>/): never fetched
+ *  again either; small files, a few dozen a build. */
+const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 2000, maxAgeMs: Infinity };
+/** The large data named by its content (platforms-<hash>.bin, ~0.5 MB; shelter-<hash>.js): a few builds' worth. */
+const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 6, maxAgeMs: Infinity };
+const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, DATA, BIG_DATA];
+/** The stores whose files never change: a name is only ever that content. */
+const FIXED = new Set([CODE, DATA, BIG_DATA]);
 
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
+/** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
+ *  (station-ghosts-<hash>/bern.json). */
+const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
+/** The type a file of the app's code or data is served as, by its ending: anything else (a page in its place) is not kept. */
+const TYPES: [RegExp, RegExp][] = [
+  [/\.m?js$/, /^(text|application)\/(x-)?javascript\b/i],
+  [/\.css$/, /^text\/css\b/i],
+  [/\.json$/, /^application\/json\b/i],
+  [/\.bin$/, /^application\/octet-stream\b/i],
+];
 
 /** Which cache a request belongs in, or null to leave it alone. */
 function storeFor(url: URL): Store | null {
   if (url.origin === self.location.origin) {
-    return url.href.startsWith(self.registration.scope) && !url.search && HASHED.test(url.pathname) ? CODE : null;
+    if (!url.href.startsWith(self.registration.scope) || url.search) return null;
+    if (HASHED.test(url.pathname)) return CODE;
+    return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
   }
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(url.hostname)) {
     if (/^\/tiles\/[^/]+\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname)) return VECTOR;
@@ -82,7 +104,7 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
     if (!FROM_SERVER.has(req.cache)) hit = await cache.match(key);
   } catch (e) { /* no storage (private browsing, quota): straight to the network */ }
   if (hit) {
-    if (store === CODE) { // never fetched again: the name is that content
+    if (FIXED.has(store)) { // never fetched again: the name is that content
       if (cache) event.waitUntil(touch(cache, key, hit).catch(() => {}));
       return hit;
     }
@@ -104,11 +126,16 @@ async function refresh(req: Request, store: Store, key: string): Promise<void> {
 
 /**
  * A whole, readable answer: not an error, not part of a file, not an opaque one (no size, counted large). The app's
- * code only as JavaScript and from its own address: a server that answers an unknown address with a page, or sends it
- * on elsewhere, must not leave that in place of a script for good.
+ * code and named data only as the type their names say (JavaScript, JSON, …) and from their own address: a server
+ * that answers an unknown address with a page, or sends it on elsewhere, must not leave that in their place for good.
  */
 const storable = (res: Response, store: Store) => res.status === 200 && (res.type === 'cors' || res.type === 'basic')
-  && (store !== CODE || (!res.redirected && /^(text|application)\/(x-)?javascript\b/i.test(res.headers.get('content-type') || '')));
+  && (!FIXED.has(store) || (!res.redirected && typeFits(res)));
+/** The answer is of the type its file's ending says (TYPES). */
+function typeFits(res: Response): boolean {
+  const type = TYPES.find(([ending]) => ending.test(new URL(res.url).pathname));
+  return !!type && type[1].test(res.headers.get('content-type') || '');
+}
 
 /** When this worker stored the answer. Not the server's Date header: a cross-origin answer does not show it. */
 const STORED_AT = 'x-stored-at';
