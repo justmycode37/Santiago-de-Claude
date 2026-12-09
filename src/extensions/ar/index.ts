@@ -336,10 +336,11 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
     let fetched = () => {};
     detFetched = new Promise<void>((r) => { fetched = r; });
     arModel = (async () => {
-      const rtLoad = arOrt();
-      rtLoad.catch(() => {}); // (awaited below: the model downloads meanwhile)
+      const rtLoad = arOrt(), stop = new AbortController();
+      // (awaited below: the model downloads meanwhile, unless onnxruntime cannot load; it could not run it then)
+      rtLoad.catch(() => stop.abort());
       const yx = await load(import.meta.url, () => import('../../yolox.ts'));
-      const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href);
+      const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href, { signal: stop.signal });
       if (!r.ok) throw new Error(`yolox_${which}.onnx: HTTP ${r.status}`);
       const bytes = await r.arrayBuffer();
       fetched();
