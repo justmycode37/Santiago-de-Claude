@@ -180,9 +180,13 @@ async function share() {
 }
 // The page links are made from: this one, or the address config.js says the app is published at (shared-journey.ts)
 const page = () => linkPage(location.href, window.APP_CONFIG && window.APP_CONFIG.appUrl);
-// The short link (the engine keeps the journey whole), else, without the engine, the journey in the link itself
+// The short link (the engine keeps the journey whole), else, without the engine, the journey in the link itself. A
+// link to the published page (config.js appUrl) is opened with the hosted engine: a journey kept by another engine
+// (one config.js or ?kante= chose) would not be found there, so then the journey goes in the link itself.
 async function shareUrl(shared: SharedJourney) {
-  try {
+  const config = window.APP_CONFIG;
+  const elsewhere = page() !== location.href && (KANTE.fromLink || typeof (config && config.kanteUrl) === 'string');
+  if (!elsewhere) try {
     const record = shareRecord(shared);
     // an engine from before the settings went along takes the journey without them
     const { id, app } = await KANTE.shareSave(record).catch((e) => {
