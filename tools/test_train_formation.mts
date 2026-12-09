@@ -150,6 +150,31 @@ test('parseFormation: nothing for a stop it has not, or no answer', () => {
   eq(parseFormation(null, '8507000'), null);
   eq(parseFormation(fromService({} as FormationAnswer), '8507000'), null);
 });
+test("parseFormation: the parts of a unit with the unit's EVN are coaches of their own (Thurbo, 9 December 2026)", () => {
+  const part = (position: number, type: string, sectors: string, seats: number): V => ({ position, vehicleIdentifier: { typeCodeName: type, evn: '94 85 7 526 803-2' },
+    formationVehicleAtScheduledStops: [{ stopPoint: BERN, sectors }], vehicleProperties: { number2class: seats, fromStop: BERN, toStop: OLTEN } });
+  const unit: FormationAnswer = { formationsAtScheduledStops: [{ scheduledStop: { stopPoint: BERN } }, { scheduledStop: { stopPoint: OLTEN } }],
+    formations: [{ formationVehicles: [part(1, 'Bt526 AKL(F)', 'C', 56), part(2, 'Re526 AKL(.)', 'C', 0), part(3, 'B526 AKL(F)', 'B,C', 56), part(4, 'ABt526 AKL(F)', 'B', 34)] }] };
+  const cs = parseFormation(fromService(unit), 8507000, 8500218)!;
+  eq(cs.map((c) => `${c.pos}${c.kind[0]}${c.sectors.join('')}`), ['1cC', '2lC', '3cBC', '4cB']);
+  eq(new Set(cs.map((c) => c.id)).size, 4);
+});
+test('parseFormation: a vehicle is at a stop only within its part of the journey (SBB S 19262, 9 December 2026)', () => {
+  const ZH = { uic: 8503000, name: 'Zürich HB' };
+  const v = (position: number, evn: string, from: typeof BERN, to: typeof BERN, at: [typeof BERN, string][]): V => ({ position, vehicleIdentifier: { evn },
+    formationVehicleAtScheduledStops: at.map(([stopPoint, sectors]) => ({ stopPoint, sectors })), vehicleProperties: { number2class: 80, fromStop: from, toStop: to } });
+  // Bern → Olten one unit; at Olten a second is put in front of it; both lists of the first run to Zürich
+  const two: FormationAnswer = { formationsAtScheduledStops: [{ scheduledStop: { stopPoint: BERN } }, { scheduledStop: { stopPoint: OLTEN } }, { scheduledStop: { stopPoint: ZH } }],
+    formations: [
+      { formationVehicles: [v(1, 'a', BERN, OLTEN, [[BERN, 'A'], [OLTEN, 'A'], [ZH, 'A']]), v(2, 'b', BERN, OLTEN, [[BERN, 'B'], [OLTEN, 'B'], [ZH, 'B']])] },
+      { formationVehicles: [v(1, 'c', OLTEN, ZH, [[BERN, 'A'], [OLTEN, 'A'], [ZH, 'C']]), v(2, 'd', OLTEN, ZH, [[BERN, 'B'], [OLTEN, 'B'], [ZH, 'D']]),
+        v(3, 'a', OLTEN, ZH, [[OLTEN, 'C'], [ZH, 'E']]), v(4, 'b', OLTEN, ZH, [[OLTEN, 'D'], [ZH, 'F']])] },
+    ] };
+  eq(parseFormation(fromService(two), 8507000)!.map((c) => c.id + c.sectors.join('')), ['aA', 'bB']);
+  eq(parseFormation(fromService(two), 8503000, null, true)!.map((c) => c.id + c.sectors.join('')), ['cC', 'dD', 'aE', 'bF']);
+  // from Bern the first unit does not reach Zürich in its own part (it goes on in the second)
+  eq(parseFormation(fromService(two), 8507000, 8503000)!.map((c) => c.reaches), [null, null]);
+});
 // The engine's Formation for a train formations_full has nothing for, read from formations_stop_based's short strings
 // (kante/engine/crates/server/src/formation.rs, the test a_stop_based_answer_is_read_into_vehicles: the same answer,
 // these the vehicles it gives): Bern → Thun (turns) → Spiez (goes on shorter) → Interlaken Ost.

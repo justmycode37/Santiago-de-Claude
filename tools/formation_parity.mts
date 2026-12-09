@@ -1,7 +1,7 @@
 // Does the engine have every train formation transport.opendata.ch's /v1/formation has? A parity run, for deciding
 // whether the app's fallback to /v1/formation (src/train-formation.ts, formationFor) can go. docs/train-formation.md
 //
-//   node tools/formation_parity.mts [--engine URL] [--trains 2000] [--rate 24] [--out parity.json] [--skip earlier.json]
+//   node tools/formation_parity.mts [--engine URL] [--trains 2000] [--rate 24] [--out parity.json] [--skip earlier.json,…]
 //
 // It takes today's trains of the railways the Train Formation Service has from transport.opendata.ch's station boards
 // (those leaving between 90 minutes ago and two hours from now: transport.opendata.ch has fetched their formation by
@@ -30,7 +30,9 @@ const WANT = Number(arg('trains', '2000'));
 const RATE = Number(arg('rate', '24'));
 const OUT = arg('out', '');
 // a run's --out before: its trains are not asked again (a second run tops up the number)
-const SKIP = new Set<string>(arg('skip', '') ? (JSON.parse(fs.readFileSync(arg('skip', ''), 'utf8')) as Row[]).map((r) => `${r.train.evu}/${r.train.date}/${r.train.number}`) : []);
+// (several, with commas between)
+const SKIP = new Set<string>(arg('skip', '').split(',').filter(Boolean)
+  .flatMap((f) => (JSON.parse(fs.readFileSync(f, 'utf8')) as Row[]).map((r) => `${r.train.evu}/${r.train.date}/${r.train.number}`)));
 const TAPI = 'https://transport.opendata.ch/v1/';
 const AGENT = 'santiago-de-claude-tools/1.0 (formation parity)';
 
