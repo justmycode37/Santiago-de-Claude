@@ -64,7 +64,22 @@ export function warmShaders(): void {
   next();
 }
 
-const whenIdle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 1000 }) : setTimeout(f, 50));
+// Nothing here is urgent: a compile waits for the GPU (tens of ms on a phone), so it runs only in a real idle moment
+// with time left, and not within 300 ms of the user's last touch, key or wheel. Safari has no requestIdleCallback:
+// a slower timer there, with the same check of the last input.
+let lastInput = 0;
+for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart']) {
+  addEventListener(type, () => { lastInput = performance.now(); }, { capture: true, passive: true });
+}
+const QUIET_MS = 300;
+function whenIdle(f: () => void): void {
+  const ready = () => performance.now() - lastInput >= QUIET_MS;
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback((d) => { if (d.timeRemaining() >= 8 && ready()) f(); else whenIdle(f); });
+  } else {
+    setTimeout(() => { if (ready()) f(); else whenIdle(f); }, 250);
+  }
+}
 
 function next() {
   if (!warm || waiting || !queue.length) return;
