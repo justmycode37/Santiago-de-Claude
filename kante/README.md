@@ -14,7 +14,7 @@ engine is at https://kante.omniroute.app.
 | Path | What |
 |---|---|
 | `engine/crates/` | The engine. `docs/ARCHITECTURE.md` explains the crates |
-| `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland and the building address register (about 1 GB); `--elevation` swisstopo's terrain model (10 GB), for hills |
+| `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland, the building address register and the occupancy forecast (about 1 GB); `--elevation` swisstopo's terrain model (10 GB), for hills |
 | `scripts/plan.py` | Plans a trip from the command line |
 
 Vehicles are placed on their own line's tracks and roads, laid onto OpenStreetMap by `kante build`
@@ -58,6 +58,12 @@ service; see `../docs/train-formation.md`).
 Learned travel times (optional): `data/profiles/hop.csv.gz` and `dwell.csv.gz`, made by
 `python3 -I livemap/measure/ist_daten_hops.py --days 15 --cache DIR --write-profile` (files
 `profile_hop.csv.gz` and `profile_dwell.csv.gz`). The hosted engine rebuilds them weekly (`deploy/refresh-data.sh`).
+
+Occupancy forecast (optional): `data/occupancy/occupancy.zip`, opentransportdata.swiss's daily
+[occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) (SBB, BLS, Thurbo, SOB, zb;
+about three months ahead), fetched by `scripts/fetch-data.sh` (alone: `--occupancy`). The running engine reads it
+by itself (a new file within ten minutes) and puts it on the trains' calls (`StopCall.occupancy`); GetMeta lists
+"occupancy" while one is loaded. The hosted engine fetches it daily (`deploy/refresh-data.sh`).
 
 ## Things to know
 

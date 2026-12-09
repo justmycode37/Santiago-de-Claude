@@ -995,7 +995,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     card.append(row);
   }
   card.append(el('div', 'stv-train-src', [s && s.coaches ? 'Coaches: Train Formation Service, opentransportdata.swiss' : 'Sectors: timetable',
-    s && s.crowd ? 'occupancy forecast via transport.opendata.ch' : ''].filter(Boolean).join(' · ')));
+    s && s.crowd ? 'occupancy forecast: opentransportdata.swiss' + (s.crowdVia ? ' via ' + s.crowdVia : '') : ''].filter(Boolean).join(' · ')));
   return { el: card, said: lines.map((x) => (typeof x === 'string' ? x : x.textContent || '')).join('') };
 }
 

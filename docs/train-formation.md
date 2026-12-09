@@ -105,12 +105,15 @@ confirm one of these, the card says which, and the walk leads to the platform as
 | What | Source | Key |
 | --- | --- | --- |
 | The coaches, their order, the sectors each stands in at each stop, classes, wheelchair / bike / family spaces, closed coaches, where the train splits | [Train Formation Service](https://opentransportdata.swiss/de/cookbook/formationsdaten/) of opentransportdata.swiss, `formation/v2/formations_full` (SBB, BLS, SOB, Thurbo, RhB, zb, TPF, transN, MBC, Ã–BB, SZU) | yes |
-| How full, per class | the occupancy forecast (SBB, BLS, SOB, Thurbo, zb), as [transport.opendata.ch](https://transport.opendata.ch/docs.html)'s station board passes it on (`capacity1st` / `capacity2nd`) | no |
+| How full, per class | opentransportdata.swiss's [occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) (SBB, BLS, SOB, Thurbo, zb), from the Kante engine with the plan (the boarding call's `occupancy`; engines listing "occupancy"). For a train it has none for, or from an older engine: [transport.opendata.ch](https://transport.opendata.ch/docs.html)'s station board (`capacity1st` / `capacity2nd`), which also gives TPF's trains a figure | no |
 | Where it stops, without the formation | the sectors the timetable gives the train's platform ("7A-D") | no |
 | The platform's sectors in 3D | the station model (`sectorSpans`, else `sectors`; SBB open data) | â€” |
 
 The occupancy forecast is **one figure per class for the train** (from this stop to the next), not per coach: no
-open source has the crowding of single coaches. The view says "expected" next to it.
+open source has the crowding of single coaches. The view says "expected" next to it, and where it came from
+("occupancy forecast: opentransportdata.swiss", "via transport.opendata.ch" when the station board gave it). The
+engine's and the station board's figures were the same for all 7,599 train-stops both had one for
+([external-services.md](external-services.md#measurement-occupancy)).
 
 The formation says which sectors a coach is in, not where in them. The coaches are laid end to end at their real
 lengths and the whole train slid along the track to where it fits the sectors best (`src/train-layout.ts`).

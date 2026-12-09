@@ -68,7 +68,14 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
     uic: stopUic(call), ref: call.quay?.label || '', sectors: call.quay?.sectors || '',
     // where you get off: the end of its first trip (you stay seated on any after it, in the same coaches)
     toUic: first.to ? stopUic(first.to) : '', toName: first.to ? stopName(first.to) : '',
+    occupancy: crowdOfCall(bc),
   };
+}
+// The engine's forecast from the boarding call on (OccupancyLevel 1–3 are TrainCrowd's own levels; 0: not known)
+function crowdOfCall(c: StopCall): Station3DTrain['occupancy'] {
+  const o = c.occupancy, lv = (n: number | undefined) => (n === 1 || n === 2 || n === 3 ? n : null);
+  const first = lv(o?.first), second = lv(o?.second);
+  return first || second ? { first, second } : null;
 }
 // Add the station walks and connecting rides used to choose a coach in the station view.
 function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {

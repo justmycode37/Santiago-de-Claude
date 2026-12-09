@@ -82,6 +82,8 @@ pub struct App {
     pub streams: std::sync::atomic::AtomicUsize,
     /// Learned travel and dwell times per pair of stops.
     pub profiles: crate::profiles::Shared,
+    /// The occupancy forecast (empty until it is loaded, and without the file).
+    pub occupancy: crate::occupancy::Shared,
     pub walk_bbox: BBox,
     pub data_dir: PathBuf,
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
@@ -571,6 +573,7 @@ impl App {
             plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
+            occupancy: Default::default(),
             walk_bbox,
             data_dir: data_dir.to_path_buf(),
             doors,
@@ -606,6 +609,7 @@ impl App {
             plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
+            occupancy: Default::default(),
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
             data_dir: PathBuf::new(),
             doors: None,

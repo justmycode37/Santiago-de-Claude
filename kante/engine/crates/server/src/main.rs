@@ -19,6 +19,7 @@ mod identify;
 mod liveapi;
 mod motion;
 mod pb;
+mod occupancy;
 mod profiles;
 mod plan;
 mod probe;
@@ -88,6 +89,7 @@ fn serve(args: &Args) -> Result<()> {
     let app = Arc::new(state::App::load(&data)?);
     live::start(app.clone());
     profiles::start(app.clone());
+    occupancy::start(app.clone());
     warm::start(app.clone());
 
     let port: u16 = args.get("port").map(|p| p.parse()).transpose().context("--port")?.unwrap_or(8080);

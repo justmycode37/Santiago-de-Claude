@@ -5,6 +5,7 @@
 #   scripts/fetch-data.sh [--refresh]
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
 #   scripts/fetch-data.sh --elevation  only the terrain model (10 GB), if it is not there yet
+#   scripts/fetch-data.sh --occupancy  only the occupancy forecast, always (it is published daily)
 #
 # Sources (all open, no key needed):
 #   - National GTFS timetable   opentransportdata.swiss (updated Mon + Thu; the
@@ -16,6 +17,10 @@
 #   - Terrain model              data.geo.admin.ch (swisstopo swissALTIRegio, 10 m, yearly; optional,
 #                                --elevation only: the hills walks climb. Without it walks are timed as
 #                                if flat. Never fetched again once there, not even with --refresh)
+#   - Occupancy forecast         opentransportdata.swiss (daily; optional: how full trains are expected to be). Not an
+#                                input of `kante build`: the engine reads <data>/occupancy/occupancy.zip while it runs
+#                                (kante/engine/crates/server/src/occupancy.rs), so it goes to $KANTE_OCCUPANCY, else
+#                                to the folder beside $KANTE_RAW (data/occupancy)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,6 +30,8 @@ only_register=0
 [[ "${1:-}" == "--register" ]] && only_register=1
 only_elevation=0
 [[ "${1:-}" == "--elevation" ]] && only_elevation=1
+only_occupancy=0
+[[ "${1:-}" == "--occupancy" ]] && only_occupancy=1
 
 OTD=https://data.opentransportdata.swiss
 RAW=${KANTE_RAW:-data/raw}
@@ -95,6 +102,33 @@ register() {
 if (( only_register )); then
   register
   exit 0
+fi
+
+# The occupancy forecast (~140 MB): a ZIP of YYYY-MM-DD/operator-NN.json, one file per operating day and operator
+# (SBB, BLS, Thurbo, SOB, zb), about three months ahead. Replaced only by a download that is one (fetch's .part, then
+# mv), so a failed one keeps the forecast there is.
+OCCUPANCY=${KANTE_OCCUPANCY:-$(dirname "$RAW")/occupancy}
+occupancy_ok() { # a day's file of the profile's shape: an operator, a day and trains with sections
+  python3 -I -c '
+import json, re, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = sorted(n for n in z.namelist() if re.fullmatch(r"\d{4}-\d{2}-\d{2}/operator-\d+\.json", n))
+if not names: sys.exit(1)
+d = json.loads(z.read(min(names, key=lambda n: z.getinfo(n).file_size)))
+t = d.get("trains") or []
+sys.exit(0 if d.get("operatorRef") and d.get("opDate") and t and "sections" in t[0] else 1)' "$1"
+}
+occupancy() {
+  if ! fetch "$OTD/en/dataset/occupancy-forecast-json-dataset/permalink" "$OCCUPANCY"/occupancy.zip occupancy_ok 900; then
+    if [[ -s "$OCCUPANCY"/occupancy.zip ]]; then echo "keep  $OCCUPANCY/occupancy.zip (could not fetch a new one)"
+    else echo "warning: no occupancy forecast; the engine will have none" >&2; fi
+    return 1
+  fi
+}
+if (( only_occupancy )); then
+  refresh=1
+  occupancy
+  exit
 fi
 
 # swisstopo's terrain model, swissALTIRegio (10 m, a cloud-optimised GeoTIFF of 10 GB): what kante build's
@@ -246,6 +280,7 @@ if ! fetch "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf" "$R
 fi
 
 register
+occupancy || true
 
 echo
 echo "Raw data ready in $RAW."

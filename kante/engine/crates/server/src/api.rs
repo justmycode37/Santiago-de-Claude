@@ -37,6 +37,15 @@ fn release() -> Option<String> {
         .clone()
 }
 
+/// The optional parts this engine has (GetMeta's `features`): those that depend on data only while it is loaded.
+fn features(app: &App) -> Vec<&'static str> {
+    let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "departures-top-up"];
+    if app.occupancy.read().loaded() {
+        f.push("occupancy");
+    }
+    f
+}
+
 pub fn meta_of(app: &App) -> model::MetaResponse {
     let tt = &app.tt;
     let b = &app.walk_bbox;
@@ -46,7 +55,7 @@ pub fn meta_of(app: &App) -> model::MetaResponse {
         valid_to: time::fmt_date(tt.end_date()),
         walk_bbox: [b.min.lon_deg(), b.min.lat_deg(), b.max.lon_deg(), b.max.lat_deg()],
         realtime: app.live.read().meta.clone(),
-        features: vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "departures-top-up"],
+        features: features(app),
         counts: model::Counts {
             stations: tt.stations.len(),
             quays: tt.stops.len(),
@@ -284,6 +293,7 @@ fn extra_trip(app: &App, x: &ExtraTrip, now: i64) -> model::TripResponse {
                 skipped: c.skipped,
                 on_request: false,
                 live: true,
+                occupancy: None,
             }
         })
         .collect();
