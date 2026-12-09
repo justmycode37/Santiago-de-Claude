@@ -11,6 +11,7 @@ import { PLATFORMS } from './platforms.ts';
 import { GHOST_ZOOM, ramp } from './terrain.ts';
 import { setDrawable } from './ghost-layer.ts';
 import { loadScript, loadSolid } from '../station-solid-data.ts';
+import { loadStationExterior } from '../station-exterior.ts';
 import { isRailLayout, loadRailLayout } from '../station-layout.ts';
 import type { GhostMesh, MapBuilding } from '../ghost-geometry.ts';
 import { buildExtras, buildStation, keep, kept, type BuiltGhost } from './ghost-build.ts';
@@ -53,39 +54,11 @@ interface Ghost {
   outside: XY[][];
   /** The base map's buildings over it, once looked for in the map's tiles (or on its way: a promise). */
   extras?: GhostMesh | Promise<unknown>;
+  /** Keep the layout visible if its exterior could not load. Try again next visit. */
+  missingExterior?: boolean;
 }
 const made = new Map<string, Ghost | Promise<void>>();
 let shown: string[] = [];
-
-// The real outside of the stations that have it (swissBUILDINGS3D: tools/build_station_exteriors.py)
-/** stations3d/exterior/<key>.json, or one station of a pack (rails-<uic>.json, the layout stations): positions in
- *  whole units of `scale` metres. */
-interface Exterior { scale?: number; meshes: StationShellMesh[] }
-/** Each station with an exterior → the file that holds it. */
-let exteriorFiles: Promise<Map<string, string>> | null = null;
-const loadingFiles = new Map<string, Promise<Record<string, Exterior>>>(); // one request for stations of one pack
-function exterior(key: string): Promise<StationShellMesh[]> {
-  exteriorFiles ||= fetch('stations3d/exterior/index.json').then((r) => (r.ok ? r.json() : { keys: [] }))
-    .then((j: { keys: string[]; packs?: Record<string, string[]> }) => new Map([...j.keys.map((k) => [k, k] as const),
-      ...Object.entries(j.packs ?? {}).flatMap(([file, keys]) => keys.map((k) => [k, file] as const))]),
-    () => { exteriorFiles = null; return new Map<string, string>(); });
-  return exteriorFiles.then((files) => {
-    const file = files.get(key);
-    if (!file) return [];
-    let got = loadingFiles.get(file);
-    if (!got) {
-      got = fetch(`stations3d/exterior/${file}.json`)
-        .then((r): Promise<Exterior | { stations: Record<string, Exterior> }> => (r.ok ? r.json() : Promise.resolve({ stations: {} })))
-        .then((j) => ('stations' in j ? j.stations : { [key]: j }))
-        .finally(() => loadingFiles.delete(file));
-      loadingFiles.set(file, got);
-    }
-    return got.then((all) => {
-      const e = all[key];
-      return e?.meshes ? e.meshes.map((m) => ({ ...m, positions: m.positions.map((v) => v * (e.scale ?? 1)) })) : [];
-    }, () => []);
-  });
-}
 
 /** A station's glass: kept on this device from before, else its data loaded and built in the worker (and kept). */
 async function make(key: string): Promise<Ghost> {
@@ -95,17 +68,18 @@ async function make(key: string): Promise<Ghost> {
     return { ...stored, ...(extras ? { extras } : {}) };
   }
   const g = await build(key);
-  void keep(key, 'station', g);
+  if (!g.missingExterior) void keep(key, 'station', g);
   return g;
 }
 async function build(key: string): Promise<Ghost> {
   if (isRailLayout(key)) {
-    const [meshes] = await Promise.all([exterior(key), loadRailLayout(key)]);
+    const [meshes] = await Promise.all([loadStationExterior(key), loadRailLayout(key)]);
     const solid = window.STATION3D_SOLID![key];
-    return { origin: solid.origin, ...await buildStation(solid, { ownShell: true, meshes }) };
+    return { origin: solid.origin, missingExterior: meshes === undefined, ...await buildStation(solid, { ownShell: true, meshes }) };
   }
-  const [solid, real, parts] = await Promise.all([loadSolid(key), exterior(key), partsOf(key)]);
-  return { origin: solid.origin, ...await buildStation(solid, { meshes: [...parts?.shellMesh ?? [], ...real], floors: parts?.floors }) };
+  const [solid, real, parts] = await Promise.all([loadSolid(key), loadStationExterior(key), partsOf(key)]);
+  const meshes = [...(parts?.shellMesh ?? []), ...(real ?? [])];
+  return { origin: solid.origin, missingExterior: real === undefined, ...await buildStation(solid, { meshes, floors: parts?.floors }) };
 }
 
 // Of the model itself: its hand-picked real roofs (Bern's), and which floors are the station's own (ghostParts). The
@@ -164,6 +138,9 @@ function update() {
     return true;
   });
   // forget the ones made longest ago once there are too many
+  for (const [key, g] of made) {
+    if (!(g instanceof Promise) && g.missingExterior && !near.includes(key)) made.delete(key);
+  }
   const others = [...made.keys()].filter((k) => !near.includes(k) && !(made.get(k) instanceof Promise));
   for (const k of others.slice(0, Math.max(0, others.length + near.length - KEPT))) made.delete(k);
 }
@@ -214,8 +191,8 @@ function addExtras() {
     if (!buildings.length) continue; // (not in the tiles yet: looked for again when they change)
     g.extras = buildExtras(buildings, g.floors, g.outside).then((mesh) => {
       g.extras = mesh;
-      void keep(key, 'extras', mesh);
-      if (shown.includes(key)) setDrawable('station-extras:' + key, { origin: g.origin, mesh, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
+      if (!g.missingExterior) void keep(key, 'extras', mesh);
+      if (made.get(key) === g && shown.includes(key)) setDrawable('station-extras:' + key, { origin: g.origin, mesh, zoomFade, base: () => map.queryTerrainElevation(g.origin) ?? 0 });
     }, () => { g.extras = undefined; looked.delete(key); });
   }
 }
