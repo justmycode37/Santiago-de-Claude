@@ -125,7 +125,11 @@ nonisolated enum SwisstopoSearch {
 /// The search's shared HTTP: one session, a generic client name, the device's language.
 nonisolated enum SearchHTTP {
     static let session: URLSession = {
-        let c = URLSessionConfiguration.default
+        // Nothing asked (what you typed, near where) is kept on disk, and no cookie tells these services it is you again.
+        let c = URLSessionConfiguration.ephemeral
+        c.urlCache = nil
+        c.httpShouldSetCookies = false
+        c.httpCookieAcceptPolicy = .never
         c.timeoutIntervalForRequest = 8
         c.httpAdditionalHeaders = ["User-Agent": "Santiago-iOS"]
         return URLSession(configuration: c)
