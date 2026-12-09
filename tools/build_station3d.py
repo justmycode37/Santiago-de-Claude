@@ -1657,6 +1657,61 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'tiefenbrunnen': {
+        'name': 'Zürich Tiefenbrunnen',
+        'origin': (8.56195, 47.34982),
+        'bbox': (47.3460, 8.5560, 47.3530, 8.5685),
+        'extent': (-180, -175, 115, 155),
+        # the hillside east of Seefeldstrasse (up to 9 m above the platforms), keeping the street's pavement
+        'extent_cut': [(94, -100, 115, -40), (60, -40, 115, 10), (31, 10, 115, 60), (2, 60, 115, 100),
+                       (-20, 100, 115, 155)],
+        # The station between the lake shore and the hillside of Riesbach: platform 1 on the side of the station
+        # building and the lake and the island platform 2/3 (OSM draws them 320 m long, north-west to south-east),
+        # the underpass from the lake side to Seefeldstrasse on the hillside with a ramp down from each platform,
+        # and the tram loop and the bus stops on the lake side (Zürich Tiefenbrunnen, Bahnhof). Left out: the boat
+        # landing (Zürich Tiefenbrunnen (See), 8505332), a stop of its own on the lake.
+        'uics': ['8503004', '8576182'],
+        # Level 0 is the surface of the platforms and the streets on the lake side, about 408.2 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 407.8-408.7 there and
+        # 408.3 on Seefeldstrasse at the east end of the underpass.
+        #   -1  -4.2  the underpass: 24 and 26 steps on its stairs from the lake side, 24 from the island and up to
+        #             Seefeldstrasse (4.1-4.4 m at 17 cm a step)
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        # ATLAS edges that OSM and SBB contradict: a fourth train edge, 39, on platform 1 70 m south-east of edge 1
+        # (OSM has no track or stop position 39, SBB's list of platforms, data.sbb.ch "perron", only 1 and 2/3), and
+        # two edges of the tram and bus stop away from its stops, one on train platform 1 and one between track 3
+        # and Seefeldstrasse above the east end of the underpass: no bus or tram stop, platform or tram track within
+        # 10 m of either; the stop's six stop positions in OSM are all on the lake side. Left in, a route "to the tram"
+        # would end on a train platform.
+        'skip_edges': [['8503004', 17, -52, 'no track, stop position or platform 39 in OSM or in SBB\'s list'],
+                       ['8576182', -48, 63, 'a tram and bus edge on train platform 1'],
+                       ['8576182', -14, 61, 'a tram and bus edge with no stop, platform or tram track near it']],
+        'osm_edits': [
+            # The platforms are multipolygons with the stairwells as holes; the underpass (way 79298847, layer=-1)
+            # and the ramps down to it from the platforms (ways 79227445, 78605536, incline=down) have no level.
+            ['tags', 'way', 79298847, {'level': '-1'}],
+            ['tags', 'way', 79227445, {'level': '0;-1'}],
+            ['tags', 'way', 78605536, {'level': '0;-1'}],
+            # The lift at the east end of the underpass (node 11933833486, no level, on no way) opens 2 m from the
+            # pavement of Seefeldstrasse (way 563070379, whose nearest node is 10 m away): a path from its door
+            # onto the pavement
+            ['tags', 'node', 11933833486, {'level': '-1;0'}],
+            ['node', 'lift_top', -9.6, 69.0],
+            ['way', [11933833486, 'lift_top'], {'highway': 'footway', 'level': '0'}],
+            ['way', [5426983679, 'lift_top', 8764755184], {'highway': 'footway', 'footway': 'sidewalk', 'level': '0'}],
+        ],
+        'entrances': [
+            ['Lake side (tram and bus stops)', -60, 20, 0],
+            ['Seefeldstrasse (east end of the underpass)', -1, 60, 0],
+        ],
+        'area_names': [[-50, 48, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

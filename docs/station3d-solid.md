@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,779 layouts. Of these, 1,476 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,778 layouts. Of these, 1,475 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -165,6 +165,7 @@ of `stations3d/index.js`).
 | Zürich Enge (`enge`) | 8503010 trains, 8591058 trams (Bahnhof, Tessinerplatz), 8591059 trams and buses (Bahnhof/Bederstrasse, on the bridge) | the two underpasses (−1), platforms and Tessinerplatz (0), Bederstrasse and its bridge over the tracks, Grütlistrasse (1) | December 2026 |
 | Zürich Wiedikon (`wiedikon`) | 8503011 trains, 8573710 trams and buses (Bahnhof) | the platforms in their cutting (−1), the station building and the streets (0) | December 2026 |
 | Zürich Wipkingen (`wipkingen`) | 8503015 trains, 8591066 buses (Bahnhof) | the underpass from Dammstrasse (−1), platforms (0), Nordbrücke over the tunnel portal (1); the platforms climb 3 m from south to north and are drawn flat | December 2026 |
+| Zürich Tiefenbrunnen (`tiefenbrunnen`) | 8503004 trains, 8576182 trams and buses (Bahnhof) | the underpass from the lake side to Seefeldstrasse with a ramp from each platform and a lift at its east end (−1), platforms, the tram loop and the streets (0) | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.

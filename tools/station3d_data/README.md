@@ -179,3 +179,10 @@ Made by `tools/station3d_sbb_layers.py wipkingen` (2026-12-09), as for Zürich H
 (on track 1 only: SBB lists none for track 2), 4 clocks and 2 ticket machines. `av_objects.geojson` by
 `tools/station3d_av.py wipkingen` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station,
 the tunnels and the platform canopies.
+
+## Zürich Tiefenbrunnen (`tiefenbrunnen/`)
+
+Made by `tools/station3d_sbb_layers.py tiefenbrunnen` (2026-12-09), as for Zürich HB: 13 sector signs and 13 sector
+centres on tracks 1-3, 7 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py tiefenbrunnen`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform
+canopies.
