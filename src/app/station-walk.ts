@@ -157,7 +157,8 @@ export function warmStations(points: LngLat[], date?: string) {
       if (stop && points.some((p) => stop.edges.some((e) => distKm(p, e.ll) <= S3_NEAR_KM))) keys.add(key);
     }
     const prefs = { ...SETTINGS.journey(), date: date || undefined };
-    const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 0));
+    // at idle; without requestIdleCallback (Safari) a little later, not during the map's move to the trip
+    const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
     for (const key of keys) {
       Station3D.loadData(key, true).then((model) => { if (model) idle(() => stationRouter()?.warm(model, prefs)); });
     }
