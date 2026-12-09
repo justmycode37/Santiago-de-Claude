@@ -26,7 +26,7 @@ const LINK_Q = /[?&](?:q|query|destination|daddr)=([^&#\s]+)/i;
 const TEXT_AT = /(?<![\d.])(-?\d{1,2}\.\d{3,})\s*[,;]\s*(-?\d{1,3}\.\d{3,})(?![\d.])/;
 /** Degrees, minutes and seconds, as a map shares a dropped pin: 47°22'36.8"N 8°32'30.1"E */
 const DMS = /(\d{1,2})°\s*(\d{1,2})['′]\s*([\d.]+)(?:"|″|'')?\s*([NS])[\s,]+(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.]+)(?:"|″|'')?\s*([EW])/i;
-const URL_RE = /\b(?:https?:\/\/|geo:)\S+/gi;
+const URL_RE = /(?:https?:\/\/|geo:)\S+/gi; // (also one glued to a word: "Bern:https://…")
 /** A line that reads as an address: a Swiss postcode, or a street and its number. */
 const ADDRESS = /\b\d{4}\s+\p{L}|\p{L}{3,}\.?\s+\d+\s*[a-z]?\b(?:,|$)/u;
 const COUNTRY = /,\s*(?:Switzerland|Schweiz|Suisse|Svizzera|Svizra|CH)\s*$/i;
@@ -40,7 +40,7 @@ function point(lat: string, lng: string): [number, number] | undefined {
 function decode(s: string): string {
   try { return decodeURIComponent(s.replace(/\+/g, ' ')); } catch { return s.replace(/\+/g, ' '); }
 }
-const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(COUNTRY, '').trim().slice(0, MAX_Q).trim();
+const tidy = (s: string) => s.replace(/\s+/g, ' ').replace(/[\s:;,–-]+$/, '').replace(COUNTRY, '').trim().slice(0, MAX_Q).trim();
 
 /** Where a geo: link's q= points: "47.37,8.54(Name)", or a text to search for. */
 function geoQuery(query: string, place: SharedPlace) {

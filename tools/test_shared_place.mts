@@ -43,6 +43,7 @@ console.log('text only');
 check('an address', () => assert.deepEqual(sharedPlace({ text: 'Spitalgasse 4, 3011 Bern' }), { q: 'Spitalgasse 4, 3011 Bern' }));
 check('a name', () => assert.deepEqual(sharedPlace({ text: 'Zytglogge' }), { q: 'Zytglogge' }));
 check('a name with a number in it is a name', () => assert.deepEqual(sharedPlace({ text: 'Café 3 Könige' }), { q: 'Café 3 Könige' }));
+check('a link glued to the text is left out', () => assert.deepEqual(sharedPlace({ text: 'Bundesplatz 3, 3005 Bern:https://maps.app.goo.gl/x' }), { q: 'Bundesplatz 3, 3005 Bern' }));
 check('a short link alone names nothing', () => assert.equal(sharedPlace({ text: 'https://maps.app.goo.gl/AbCdEf123' }), null));
 check('nothing', () => assert.equal(sharedPlace({}), null));
 check('a long message is cut', () => assert((sharedPlace({ text: 'x'.repeat(500) })?.q ?? '').length <= 120));
