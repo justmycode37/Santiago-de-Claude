@@ -147,6 +147,7 @@ self.addEventListener('fetch', (event) => {
   if (store) { event.respondWith(respond(event, req, store, cacheKey(url))); return; }
   // not ours: the browser handles it as without a service worker, unless a tab started from the kept copy asks for a
   // file of the site (see markOffline())
+  // (until the list is read, as the worker starts, such a request goes through the worker unchanged: fetch(req))
   const id = event.clientId;
   if (url.origin !== self.location.origin || !id || (offlineTabsRead && !offlineTabsRead.has(id))) return;
   event.respondWith(offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!.build) : fetch(req))));
@@ -197,7 +198,7 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
     if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId, buildOf(html)).catch(() => {}));
     return markCopy(copy);
   }
-  event.waitUntil(keepPage(res.clone()).catch(() => {}));
+  event.waitUntil(keepPage(res.clone(), KEEP_AFTER_MS).catch(() => {}));
   return res;
 }
 
@@ -312,8 +313,9 @@ function startFiles(html: string, base: string): string[] {
  * code's cache (fetched if missing, from the browser's cache mostly), then the page itself. So the kept copy is never
  * without one of its files (a page of an older build stays until this one is whole).
  */
-async function keepPage(res: Response): Promise<void> {
+async function keepPage(res: Response, wait = 0): Promise<void> {
   if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
+  const mine = ++keepsStarted;
   const html = await res.text();
   const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
   const kept = await pages.match(self.registration.scope);
@@ -321,6 +323,8 @@ async function keepPage(res: Response): Promise<void> {
   // another page: the one kept so far is no longer the page last run, from now on (not only once this one is whole)
   if (kept) await pages.delete(self.registration.scope);
   const files = startFiles(html, res.url);
+  // (a page just answered fetches its files itself: those then come into the cache through respond(), not twice)
+  if (wait) await new Promise((r) => setTimeout(r, wait));
   for (const f of files) keeping.set(f, (keeping.get(f) ?? 0) + 1); // trimming spares them meanwhile, as the kept page's
   try {
     for (const file of files) {
@@ -338,8 +342,13 @@ async function keepPage(res: Response): Promise<void> {
   headers.delete('content-length');
   headers.delete('content-encoding');
   headers.set(STORED_AT, String(Date.now()));
+  if (mine !== keepsStarted) return; // a later page is being kept: it is the one last run
   await pages.put(self.registration.scope, new Response(html, { status: 200, headers }));
 }
+/** How many keeps of a page have started: only the latest writes its copy (keepPage()). */
+let keepsStarted = 0;
+/** How long a page the worker answered is given to fetch its files itself before keepPage() fetches the missing ones. */
+const KEEP_AFTER_MS = 10000;
 /** The files of the pages being kept (keepPage(); two at once may share files), with how many name each: trimming
  *  the code's cache leaves them, as the kept page's. */
 const keeping = new Map<string, number>();

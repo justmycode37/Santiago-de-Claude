@@ -208,7 +208,8 @@ up: a name is only ever that content, and a page names the files of its own buil
 only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. The page itself
 always comes from the server when it can be reached; the worker keeps its last copy for a start without a connection
 ("Files and deploys" above). It leaves every other request to the browser as without it (but the site's files a tab
-started from that copy asks for: only from the browser's cache), so a new version of the site is never held back.
+started from that copy asks for: only from the browser's cache; and just after the worker starts, until it has read
+which tabs those are, the site's requests go through it unchanged), so a new version of the site is never held back.
 Raise `VERSION` in it to start with empty caches.
 
 ## Time
