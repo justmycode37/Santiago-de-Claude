@@ -64,7 +64,7 @@
     :root {
       --bar-bg: #ffffff;
       --bar-text: #1c1c1e;
-      --bar-secondary: #8e8e93;
+      --bar-secondary: #6c6c70;   /* small grey text: 4.5:1 on the grey rows (#8e8e93 was 2.9:1) */
       --icon: #000000;
       --pressed: #f2f2f7;
       --clear-bg: #c7c7cc;
@@ -113,6 +113,8 @@
       color-scheme: dark;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    /* Read by a screen reader, not shown: words that the picture says ("Platform" for "Pl.", the lines of a journey) */
+    .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
     /* A long press on a button or on a marker on the map (a stop's or a place's name) selects no text: on Android it
        would select the word and open the copy bar, over the map's own long press (a trip from or to there). The text
        of the sheets and the popups can still be selected. manipulation: no wait for a second tap of a double tap
@@ -1923,6 +1925,44 @@
   </style>
 </head>
 <body>
+  <!-- First in the page, though drawn over the map: a screen reader reads the page in this order, and the search
+       (or, under way, the progress pill) is where to start -->
+  <div class="search-wrap" id="searchWrap">
+    <form class="trip" id="searchForm" role="search">
+      <!-- With two fields, Enter submits the form only through a submit button (HTML's implicit submission) -->
+      <button type="submit" hidden tabindex="-1" aria-hidden="true"></button>
+      <div class="trip-rows">
+        <div class="trip-row from">
+          <button class="pin-tok" type="button" data-pin="from" aria-label="Start pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art from" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
+          <input id="qFrom" type="search" placeholder="Your location" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Start: search places and addresses, or leave empty to start where you are" />
+          <button class="clear" type="button" data-clear="from" aria-label="Start from where you are"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
+        </div>
+        <div class="trip-row to">
+          <button class="pin-tok" type="button" data-pin="to" aria-label="Destination pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art to" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
+          <input id="q" type="search" placeholder="Search places" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Destination: search places, food, shops and addresses" />
+          <button class="clear" id="clear" type="button" data-clear="to" aria-label="Clear the destination"><span><svg viewBox="0 0 10 10" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
+        </div>
+        <button class="trip-btn" id="tripBtn" type="button" aria-label="Choose where the trip starts">
+          <svg class="ic-plan" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>
+          <svg class="ic-swap" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4.5 8.5L8 5l3.5 3.5M16 4v15M12.5 15.5L16 19l3.5-3.5" /></svg>
+        </button>
+      </div>
+      <div class="trip-chips">
+        <button class="chip" id="whenChip" type="button" aria-haspopup="dialog" hidden><span id="whenText">Leave now</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg></button>
+        <button class="chip toggle" id="outsideChip" type="button" aria-pressed="false" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg>Less outside</button>
+        <button class="chip quiet" id="tripClose" type="button">Close</button>
+      </div>
+    </form>
+    <div class="float-chip hint" id="pinHint" role="status" hidden><span id="pinHintText"></span><button type="button" id="pinHintCancel">Cancel</button></div>
+    <button class="float-chip" id="areaChip" type="button" hidden>Search this area</button>
+    <ul class="results" id="results" role="listbox"></ul>
+  </div>
+  <div class="j-pill glass" id="jPill">
+    <button class="j-edit" id="jEdit" type="button" aria-label="Change the start or the destination"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+    <button class="j-time" id="jDepBtn" type="button"><span class="sr-only">Departure </span><b id="jDep">--:--</b></button>
+    <div class="j-bar" id="jBar"></div>
+    <button class="j-time" id="jArrBtn" type="button"><span class="sr-only">Arrival </span><b id="jArr">--:--</b></button>
+  </div>
   <div id="map"></div>
   <div class="edge-top" aria-hidden="true"></div>
   <div class="edge-shade" aria-hidden="true"></div>
@@ -1992,7 +2032,10 @@
     <div class="map-attrib">© <a href="https://www.swisstopo.admin.ch/" target="_blank" rel="noopener noreferrer">swisstopo</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
   </div>
 
-  <div class="toast" id="toast" role="status"></div>
+  <div class="toast" id="toast"></div>
+  <!-- What a screen reader is told without anything to see: the number of results, a live change to the journey
+       (src/announce.ts), in the app's language: put there translated, not by the page's translation -->
+  <p class="sr-only" id="srSay" role="status" translate="no"></p>
 
   <!-- The walking speed was changed to match how you walk (walk-pace.js). Stays until closed. -->
   <div class="pace-note" id="paceNote" role="status" hidden>
@@ -2024,15 +2067,9 @@
     </div>
   </div>
 
-  <div class="j-pill glass" id="jPill">
-    <button class="j-edit" id="jEdit" type="button" aria-label="Change the start or the destination"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-    <button class="j-time" id="jDepBtn" type="button" aria-label="Change departure time"><b id="jDep">--:--</b></button>
-    <div class="j-bar" id="jBar"></div>
-    <button class="j-time" id="jArrBtn" type="button" aria-label="Change arrival time"><b id="jArr">--:--</b></button>
-  </div>
 
   <div class="t-dim" id="tDim"></div>
-  <div class="t-sheet" id="tSheet" role="dialog" aria-label="Choose travel time" aria-hidden="true">
+  <div class="t-sheet" id="tSheet" role="dialog" aria-label="Choose travel time" aria-hidden="true" inert>
     <div class="t-seg" id="tSeg">
       <button type="button" data-mode="dep">Depart at</button>
       <button type="button" data-mode="arr">Arrive by</button>
@@ -2283,7 +2320,7 @@
     <!-- Settings → Add-ons (URL #settings/addons): get, switch on or off and remove add-ons (src/extensions/addons-page.ts) -->
     <div class="lang-page" id="addonsPage" role="dialog" aria-modal="true" aria-labelledby="addonsTitle" aria-hidden="true">
       <div class="set-inner">
-        <button class="lang-back" id="addonsBack" type="button">
+        <button class="lang-back" id="addonsBack" type="button" aria-label="Back to Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
         </button>
         <h1 class="lang-title" id="addonsTitle">Add-ons</h1>
@@ -2335,7 +2372,7 @@
     <!-- Settings → Language (URL #settings/language): every language Google Translate offers (translate.js) -->
     <div class="lang-page" id="langPage" role="dialog" aria-modal="true" aria-labelledby="langTitle" aria-hidden="true">
       <div class="set-inner">
-        <button class="lang-back" id="langBack" type="button">
+        <button class="lang-back" id="langBack" type="button" aria-label="Back to Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg><span>Settings</span>
         </button>
         <h1 class="lang-title" id="langTitle">Language</h1>
@@ -2354,36 +2391,6 @@
     </div>
   </section>
 
-  <div class="search-wrap" id="searchWrap">
-    <form class="trip" id="searchForm" role="search">
-      <!-- With two fields, Enter submits the form only through a submit button (HTML's implicit submission) -->
-      <button type="submit" hidden tabindex="-1" aria-hidden="true"></button>
-      <div class="trip-rows">
-        <div class="trip-row from">
-          <button class="pin-tok" type="button" data-pin="from" aria-label="Start pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art from" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
-          <input id="qFrom" type="search" placeholder="Your location" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Start: search places and addresses, or leave empty to start where you are" />
-          <button class="clear" type="button" data-clear="from" aria-label="Start from where you are"><span><svg viewBox="0 0 10 10" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
-        </div>
-        <div class="trip-row to">
-          <button class="pin-tok" type="button" data-pin="to" aria-label="Destination pin: drag it onto the map, or tap it and then tap the map"><span><svg class="pin-art to" viewBox="-2 -2 30 38" aria-hidden="true"><path d="M13 34C10 25 0 20 0 13A13 13 0 0 1 26 13C26 20 16 25 13 34Z"/><circle cx="13" cy="13" r="5"/></svg></span></button>
-          <input id="q" type="search" placeholder="Search places" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="Destination: search places, food, shops and addresses" />
-          <button class="clear" id="clear" type="button" data-clear="to" aria-label="Clear the destination"><span><svg viewBox="0 0 10 10" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span></button>
-        </div>
-        <button class="trip-btn" id="tripBtn" type="button" aria-label="Choose where the trip starts">
-          <svg class="ic-plan" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 20v-6.5a4 4 0 0 1 4-4h9" /><path d="M14.5 5.5l4 4-4 4" /></svg>
-          <svg class="ic-swap" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 20V5M4.5 8.5L8 5l3.5 3.5M16 4v15M12.5 15.5L16 19l3.5-3.5" /></svg>
-        </button>
-      </div>
-      <div class="trip-chips">
-        <button class="chip" id="whenChip" type="button" aria-haspopup="dialog" hidden><span id="whenText">Leave now</span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" /></svg></button>
-        <button class="chip toggle" id="outsideChip" type="button" aria-pressed="false" hidden><svg class="big" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.8V5.5a2 2 0 0 1 4 0v8.3a4 4 0 1 1-4 0z" /><path d="M12 16.5V9" /></svg>Less outside</button>
-        <button class="chip quiet" id="tripClose" type="button">Close</button>
-      </div>
-    </form>
-    <div class="float-chip hint" id="pinHint" role="status" hidden><span id="pinHintText"></span><button type="button" id="pinHintCancel">Cancel</button></div>
-    <button class="float-chip" id="areaChip" type="button" hidden>Search this area</button>
-    <ul class="results" id="results" role="listbox"></ul>
-  </div>
 
   <!-- Journey: the Kante app's journey sheet (nikitas-implementation) — header, timeline, and the action bar below -->
   <section class="kj ksheet" id="journey" aria-label="Journey details" data-detent="low">

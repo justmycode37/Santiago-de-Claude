@@ -496,6 +496,9 @@ const appLang = {
   picker: pickerLayer,
   /** The app's language as Google Translate names it: 'en', 'de', 'zh-CN', 'iw', … */
   get code(): string { return lang; },
+  /** `text` in the app's language, to `cb` (at once in English): for words that are only said, never shown, such as
+   *  what a screen reader is told (src/announce.ts), which the page's translation does not see. */
+  say: (text: string, cb: (t: string) => void) => { if (lang === 'en' || !worth(text)) cb(text); else translate(text, cb); },
   /** The language to ask a service for: the app's language (without region: 'de', 'zh') when it is among the
    *  ones the service offers (['de', 'fr', 'it', 'en']), else `fallback` ('en' when left out). */
   pick: (offered: readonly string[], fallback = 'en'): string => {

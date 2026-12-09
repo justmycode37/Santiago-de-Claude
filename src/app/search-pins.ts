@@ -26,6 +26,7 @@ import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
 import { fillText } from './search-fill.ts';
+import { announce } from '../announce.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -368,6 +369,39 @@ function renderEmptyQuery() {
 }
 
 export function render(emptyText = 'No results') {
+  const hadFocus = list.contains(document.activeElement); // a screen reader's focus on a button of a row
+  draw(emptyText);
+  nameRows();
+  sayCount(emptyText);
+  // the row it was on is gone: back to the search box the list belongs to (not lost on the page)
+  if (hadFocus && !list.contains(document.activeElement) && list.classList.contains('open')) inputs[searchState.field].focus({ preventScroll: true });
+}
+// A row's name for a screen reader: its title and its subtitle, not the names of the ☆ and ↖ buttons in it. By their
+// ids (aria-labelledby), not copied into an aria-label: the page's translation would send the place's name to Google.
+let rowIds = 0;
+function nameRows() {
+  list.querySelectorAll<HTMLElement>('[role="option"]').forEach((row) => {
+    if (!row.querySelector('button')) return; // (nothing else in it: its words are its name)
+    const parts = [...row.querySelectorAll<HTMLElement>(':scope > .text > .title, :scope > .text > .subtitle')].filter((e) => e.textContent!.trim());
+    if (!parts.length) return;
+    for (const e of parts) if (!e.id) e.id = `row${++rowIds}`;
+    row.setAttribute('aria-labelledby', parts.map((e) => e.id).join(' '));
+  });
+}
+// While typing: how many results there are, or why there are none ("No connection…"), said once the list has
+// settled; the list itself appears with no sound
+let sayTimer: ReturnType<typeof setTimeout> | undefined;
+function sayCount(emptyText: string) {
+  clearTimeout(sayTimer);
+  const input = inputs[searchState.field], text = input.value.trim();
+  if (!text || emptyText === 'Searching…' || document.activeElement !== input) return;
+  sayTimer = setTimeout(() => {
+    if (input.value.trim() !== text || document.activeElement !== input || !list.classList.contains('open')) return;
+    const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length;
+    announce(n ? `${n} ${n === 1 ? 'result' : 'results'}` : list.querySelector('.empty')?.textContent || emptyText);
+  }, 900);
+}
+function draw(emptyText: string) {
   list.innerHTML = '';
   if (!inputs[searchState.field].value.trim()) { renderEmptyQuery(); return; }
   const typedCategory = categoryForText(inputs[searchState.field].value);
@@ -424,6 +458,7 @@ export function render(emptyText = 'No results') {
   if (!searchState.expanded && searchState.results.length > visible.length) {
     const more = document.createElement('li');
     more.className = 'more';
+    more.setAttribute('role', 'option');
     more.textContent = 'Show more…';
     onTap(more, () => { searchState.expanded = true; render(); });
     list.appendChild(more);

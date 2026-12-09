@@ -30,7 +30,11 @@ export function setField(f: TripField, text: string) {
   inputs[f].value = text;
   clears[f].classList.toggle('show', !!text);
 }
-export function blurSearch() { for (const f of FIELDS) inputs[f].blur(); }
+export function blurSearch() {
+  for (const f of FIELDS) inputs[f].blur();
+  // a screen reader's focus on a button in the list (see leaveField()): it goes too, and the search with it
+  if (document.activeElement instanceof HTMLElement && list.contains(document.activeElement)) document.activeElement.blur();
+}
 export function closeSearch() { list.classList.remove('open'); blurSearch(); }
 // Typing in either field is a layer (src/layers.ts): Back closes the keyboard (Android's own first Back) and then the
 // search. It stays open when the journey under it ends because its destination is being typed anew.
@@ -179,6 +183,26 @@ export function start() {
     }).observe(form);
   }
   layoutTop();
+  // The search box left: the search closes, and the field shows what it stands for again
+  const leaveField = (f: TripField) => {
+    // (the window losing focus to another app blurs the field too: the search is still open when you come back)
+    if (document.hasFocus()) searchLayer.closed();
+    else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) searchLayer.closed(); }, { once: true });
+    list.classList.remove('open');
+    document.body.classList.remove('searching');
+    endSetting(); // setting Home or Work lasts while the box has the focus
+    // back to what the field stands for, unless its search is on the map as pins
+    if (pins && pins.field === f) return;
+    const p = pointOf(f);
+    if (p) setField(f, p.title);
+    else if (f === 'from' && journey.dest) setField(f, ''); // the trip on show starts where you are
+  };
+  // the focus on a button of the list leaves it, and not for a field: as if the field had been left
+  list.addEventListener('focusout', (e) => {
+    const to = e.relatedTarget;
+    if (to instanceof Node && (list.contains(to) || FIELDS.some((g) => inputs[g] === to))) return;
+    leaveField(searchState.field);
+  });
   for (const f of FIELDS) {
     const input = inputs[f];
     input.addEventListener('input', (e) => {
@@ -211,18 +235,11 @@ export function start() {
       else if (searchState.last && searchState.last.field === f && searchState.last.text === input.value.trim()) render();
       else list.classList.remove('open');
     });
-    input.addEventListener('blur', () => {
-      // (the window losing focus to another app blurs the field too: the search is still open when you come back)
-      if (document.hasFocus()) searchLayer.closed();
-      else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) searchLayer.closed(); }, { once: true });
-      list.classList.remove('open');
-      document.body.classList.remove('searching');
-      endSetting(); // setting Home or Work lasts while the box has the focus
-      // back to what the field stands for, unless its search is on the map as pins
-      if (pins && pins.field === f) return;
-      const p = pointOf(f);
-      if (p) setField(f, p.title);
-      else if (f === 'from' && journey.dest) setField(f, ''); // the trip on show starts where you are
+    input.addEventListener('blur', (e) => {
+      // The focus moved onto a button in the list (☆, ↖, a category): TalkBack focuses a button as it presses it, and
+      // a keyboard tabs there. The search stays open until the focus leaves the list (below).
+      if (e.relatedTarget instanceof Node && list.contains(e.relatedTarget)) return;
+      leaveField(f);
     });
     clears[f].addEventListener('pointerdown', (e) => e.preventDefault());
     clears[f].addEventListener('click', () => {

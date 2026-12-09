@@ -36,8 +36,13 @@ export function updateWhenChip() {
 }
 function setTMode(m: TimeMode) {
   tMode = m;
-  document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+  document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === m);
+    b.setAttribute('aria-pressed', String(b.dataset.mode === m));
+  });
 }
+// The button the sheet was opened with: the focus goes back to it when the sheet closes (a screen reader stays there)
+let opener: HTMLElement | null = null;
 function openTimeSheet(mode: TimeMode) {
   if (!journey.dest) return;
   setTMode(mode);
@@ -47,14 +52,26 @@ function openTimeSheet(mode: TimeMode) {
   if (journey.query.mode !== mode && journey.conn) { tDate.value = dateValue(ref); tTime.value = timeValue(ref); }
   tSheet.classList.add('open');
   tDim.classList.add('open');
+  // up: in front of everything for a screen reader too, which starts on the mode chosen; down: hidden from it and
+  // out of the keyboard's way (inert)
   tSheet.setAttribute('aria-hidden', 'false');
+  tSheet.setAttribute('aria-modal', 'true');
+  tSheet.inert = false;
+  opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  tSheet.querySelector<HTMLButtonElement>('#tSeg button.active')?.focus({ preventScroll: true });
   timeLayer.open();
 }
 export function closeTimeSheet() {
   timeLayer.closed();
+  const had = tSheet.contains(document.activeElement) || document.activeElement === document.body; // (body: a tap on the dim)
   tSheet.classList.remove('open');
   tDim.classList.remove('open');
   tSheet.setAttribute('aria-hidden', 'true');
+  tSheet.removeAttribute('aria-modal');
+  tSheet.inert = true;
+  // back where it was opened, if that is still to be seen (a trip searched anew redraws the pill's times, not the button)
+  if (had && opener && opener.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true });
+  opener = null;
 }
 // A layer of the Back stack (src/layers.ts), of the journey's (it ends with it)
 const timeLayer = LAYERS.kind('time', { within: ['plan'], close: closeTimeSheet });
