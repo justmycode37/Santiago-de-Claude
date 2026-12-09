@@ -86,8 +86,11 @@ const MAPLIBRE_WAIT = 4000;
   // the answer (EARLY_PLATFORMS: one request, also in Safari), and reading it still waits for the first view. Only when
   // the first tiles were fetched ahead: else (Safari, the satellite view, a link, the introduction, a later visit with
   // the service worker) the map is still asking for its own then, and the data waits for the first view as before.
-  // Not when the page's script asked for it first (it sets EARLY_PLATFORMS to null).
-  void mapFiles.then((ahead) => {
+  // Not when the page's script asked for it first (it sets EARLY_PLATFORMS to null). And not before the page's script
+  // has run (DOMContentLoaded): measured, started as soon as the first tiles were in, it held up the first view's last
+  // steps a little; from there, the data is as early (both ~0.6 s sooner than after the first view).
+  const scriptRun = new Promise<void>((done) => (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', () => done(), { once: true }) : done()));
+  void Promise.all([mapFiles, scriptRun]).then(([ahead]) => {
     if (!ahead || window.EARLY_PLATFORMS !== undefined) return;
     window.EARLY_PLATFORMS = fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', { priority: 'low' } as RequestInit);
     window.EARLY_PLATFORMS.catch(() => {}); // (the page's script fetches it again then)
