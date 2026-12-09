@@ -42,6 +42,15 @@ end, flat or tilted.
   2 to 3 times sooner, a tilt 1.4 times.
 - **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
   on tilt and draws from those tiles immediately.
+- **Shaders compiled ahead** (`src/app/terrain-shaders.ts`). MapLibre compiles a shader the first time a frame needs
+  it, and with the terrain on every layer needs its own (the same shader with the terrain's code), as does the
+  terrain itself. The first tilt compiled some 30 at once: one frame of 100–170 ms as the tilt began (headless
+  Chromium on a laptop's GPU, `tools/perf/interaction.mjs`, the map phase's tilt; a double tap's tilt the same). Once
+  the map has warmed up (`warmDem()`), the terrain's twin of each shader the flat map has drawn with, and the
+  terrain's own, are compiled one at a time in quiet moments, only while the map is at rest (compiling waits for the
+  GPU's work before it, so during a move it could hold a frame up). The tilt's first frame is then an ordinary one
+  (longest frame 17 ms). It costs some 70 more compiles a visit (a few ms each there), whether the map is tilted
+  or not; a tilt before they are done compiles the rest itself, as before.
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
   `setSourceTileLodParams`, for every source of a new style and for a source an add-on's overlay adds in place);
   the far ones come a zoom level coarser.
