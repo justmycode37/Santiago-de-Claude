@@ -196,8 +196,10 @@ def exterior(st, fetch):
     if footprint.is_empty and doors.is_empty: return None
     structures = [Polygon(r[0], r[1:]).buffer(0) for r in st.get('structures', [])]
     tracks = shapely.union_all([LineString(line) for line in st.get('tracks', [])])
-    # Surveyed kerbs and platform axes can be represented by narrow strips. A canopy can overhang them.
-    overhang = footprint.buffer(1.5)
+    # Layout kerbs and platform axes are drawn as 2–3.4 m strips. Allow a roof to overhang these.
+    # Expanding full platform polygons also catches adjacent forecourt shelters (e.g. Payerne).
+    strips = [p for p in polygons if not tracks.is_empty and p.buffer(-1.8).is_empty]
+    overhang = footprint.union(shapely.union_all(strips).buffer(1.5))
     search = overhang.union(doors)
     x0, y0, x1, y1 = search.bounds
     x0 -= PAD; y0 -= PAD; x1 += PAD; y1 += PAD

@@ -37,6 +37,8 @@ class StationExteriors(unittest.TestCase):
         roof = rectangle(1, 1.8, 12, 2)
         self.assertIsNotNone(build(kerb, roof, tracks=[[[0, -3], [15, -3]]]))
         self.assertIsNone(build(kerb, roof, tracks=[[[0, -30], [15, -30]]]))
+        # At a mapped full-width platform, the adjacent forecourt has its own shelters.
+        self.assertIsNone(build([[rectangle(0, -8, 15, 10)]], roof, tracks=[[[0, -3], [15, -3]]]))
 
     def test_tagged_platform_roof_attached_to_station_building(self):
         part = [rectangle(0, 0, 3, 10)]
