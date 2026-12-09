@@ -160,7 +160,9 @@ const RETRY_MS = 500;
 async function page(event: FetchEvent, req: Request): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(req).catch(() => new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS)));
+    // (not when the browser knows it has no connection: no reason to wait then)
+    res = await fetch(req).catch((e: unknown) => (self.navigator.onLine === false ? Promise.reject(e)
+      : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
   } catch (e) {
     // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
     const copy = await offlinePage().catch(() => null);
