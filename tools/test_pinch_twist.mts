@@ -1,0 +1,47 @@
+// Two fingers on the map (src/pinch-twist.ts): a pinch zooms without turning the map; a deliberate twist turns it.
+// Offline; exit code 1 on any failure.
+//
+//   node tools/test_pinch_twist.mts
+import { TWIST_DEG, ZOOM_LOCK, turnDeg, twistStarts, type FingerVector, type Twist } from '../src/pinch-twist.ts';
+
+let passed = 0, failed = 0;
+const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+/** Fingers `len` px apart at `deg` degrees. */
+const v = (len: number, deg: number): FingerVector => ({ x: len * Math.cos(deg * Math.PI / 180), y: len * Math.sin(deg * Math.PI / 180) });
+/** A gesture from `from`, through `steps`: the step at which the map starts turning, or -1. */
+function run(from: FingerVector, steps: FingerVector[]) {
+  const t: Twist = { start: from, zoomed: false };
+  return steps.findIndex((s) => twistStarts(t, s));
+}
+const path = (len0: number, len1: number, deg1: number, n = 20) =>
+  Array.from({ length: n }, (_, i) => v(len0 + (len1 - len0) * (i + 1) / n, deg1 * (i + 1) / n));
+
+console.log('the angle');
+check(Math.abs(turnDeg(v(100, 0), v(100, 30)) - 30) < 1e-9, '30° one way');
+check(Math.abs(turnDeg(v(100, 30), v(100, 0)) + 30) < 1e-9, '30° the other');
+check(Math.abs(Math.abs(turnDeg(v(100, 170), v(100, -170))) - 20) < 1e-9, 'across ±180°: 20°');
+
+console.log('pinches that only zoom');
+check(run(v(200, 0), path(200, 500, 15)) === -1, 'spread to 2.5×, turning 15° on the way: no turn');
+check(run(v(400, 0), path(400, 150, -18)) === -1, 'pinch to 0.4×, turning 18°: no turn');
+check(run(v(200, 0), path(200, 600, 40)) === -1, 'a wide spread that turns 40° along the way, but zooms first: no turn');
+check(run(v(300, 0), [v(300, 10), v(300, 19.5)]) === -1, `fingers turning ${19.5}° without zooming: not yet`);
+
+console.log('deliberate twists');
+check(run(v(300, 0), path(300, 310, 60)) >= 0, 'a 60° twist at the same spread turns');
+check(run(v(300, 0), path(300, 310, 60)) === Math.ceil(TWIST_DEG / 3) - 1, `starting at ${TWIST_DEG}°`);
+check(run(v(120, 0), path(120, 130, -45)) >= 0, 'fingers close together, a 45° twist the other way');
+check(run(v(300, 0), [v(330, 5), v(345, 22)]) === 1, 'a twist with a little zoom (below the lock) still turns');
+
+console.log('a pinch that zoomed, then twists');
+const t: Twist = { start: v(200, 0), zoomed: false };
+check(!twistStarts(t, v(200 * 2 ** ZOOM_LOCK + 1, 3)), 'zoomed past the lock');
+check(t.zoomed, '…which is remembered');
+check(!twistStarts(t, v(260, 90)), 'a 90° twist later in the same gesture: still no turn');
+
+console.log('nothing to measure');
+check(!twistStarts({ start: { x: 0, y: 0 }, zoomed: false }, v(100, 45)), 'fingers on the same spot at first');
+check(!twistStarts({ start: v(100, 0), zoomed: false }, { x: 0, y: 0 }), 'fingers on the same spot now');
+
+console.log(failed ? `\n${failed} of ${passed + failed} failed` : `\nAll ${passed} passed`);
+if (failed) process.exit(1);

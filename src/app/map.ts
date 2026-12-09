@@ -3,6 +3,7 @@ import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
 import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
+import { twistStarts, type FingerVector, type Twist } from '../pinch-twist.ts';
 // ---------- Map ----------
 export { CH_BOUNDS } from '../map-start.ts';
 // Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
@@ -53,3 +54,20 @@ export const map = new maplibregl.Map({
   validateStyle: CHECK_STYLES,
 });
 map.keyboard.disableRotation();
+// Two fingers turn the map only on purpose (src/pinch-twist.ts): MapLibre's own test, which a pinch to zoom passes,
+// is replaced on its handler (a private part: maplibre-gl is pinned to one version in package.json; should the part
+// be gone, MapLibre's own test stays). Settings can switch turning off altogether (setTwoFingerTurn()).
+type RotateHandler = { _startVector?: FingerVector; _isBelowThreshold?: (v: FingerVector) => boolean; _twist?: Twist };
+const rotateHandler = (map.touchZoomRotate as unknown as { _touchRotate?: RotateHandler })._touchRotate;
+if (rotateHandler && typeof rotateHandler._isBelowThreshold === 'function') {
+  rotateHandler._isBelowThreshold = function (this: RotateHandler, v: FingerVector) {
+    if (!this._startVector) return true;
+    if (!this._twist || this._twist.start !== this._startVector) this._twist = { start: this._startVector, zoomed: false }; // a new gesture
+    return !twistStarts(this._twist, v);
+  };
+}
+/** Settings › "Turn the map with two fingers". */
+export function setTwoFingerTurn(on: boolean) {
+  if (on) map.touchZoomRotate.enableRotation();
+  else map.touchZoomRotate.disableRotation();
+}
