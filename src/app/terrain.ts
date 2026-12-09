@@ -237,8 +237,14 @@ export function start() {
     if (!map.getSource(DEM)) return;
     map.off('idle', settle);
     fewerTiles();
-    // the tilted map's parts ready (its code, the stations near, the area's tiles); the terrain waits for a tilt
-    setTimeout(() => { warmDem(); xray(); startAreaCache(); syncTerrain(); }, WARM_AFTER);
+    // the tilted map's parts ready (its code, the stations near, the area's tiles); the terrain waits for a tilt.
+    // The area's tiles once the terrain tiles warmDem() has the map load are in: those the warm-up lists too are then
+    // in the browser's cache, not fetched twice (Safari would, both at once)
+    setTimeout(() => {
+      warmDem(); xray(); syncTerrain();
+      map.once('idle', startAreaCache);
+      map.triggerRepaint(); // (an idle comes after a frame)
+    }, WARM_AFTER);
   };
   map.on('idle', settle);
 }
