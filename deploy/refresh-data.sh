@@ -21,7 +21,8 @@
 #   ~/kante-host/ist-daten, so a weekly run downloads about 7 of them). The engine picks the new files up
 #   by itself within ten minutes; no restart.
 # - The occupancy forecast (kante/engine/crates/server/src/occupancy.rs): fetched every day into ~/kante-host/occupancy
-#   (a failed download keeps the one there is). The engine picks it up by itself within ten minutes; no restart.
+#   (a failed download keeps the one there is; once a day: the timetable's fetch brings it too). The engine picks it up
+#   by itself within ten minutes; no restart.
 set -euo pipefail
 
 ROOT=$HOME/kante-host
@@ -36,6 +37,7 @@ repo=$ROOT/repo
 [[ -f $ROOT/config.env ]] && . "$ROOT/config.env"
 PORT=${KANTE_PORT:-8080}
 failed=0  # a release failed this run
+started=$(date +%s)
 
 # A release with the data there is now (deploy.sh --force). Its exit status 3 is a release that is live, with an error
 # in its log about a service that cannot run (a missing Python module): not a failed release.
@@ -86,7 +88,8 @@ if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]] || (( short 
   log "fetching the timetable ($want, running: ${running:-unknown}, until ${ends:-unknown}) and the map"
   # (the running release's binary cuts the countries around, about once a month: fetch-data.sh border())
   # (KANTE_REQUIRE_BORDER: here they must be cut, fetch-data.sh border(); a warning on a development machine)
-  if KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_REQUIRE_BORDER=1 "$repo/kante/scripts/fetch-data.sh" --refresh; then
+  # (its occupancy forecast into $ROOT/occupancy, where the engine reads it: then not fetched again below)
+  if KANTE_RAW=$ROOT/raw KANTE_OCCUPANCY=$ROOT/occupancy KANTE_BIN=$ROOT/current/kante KANTE_REQUIRE_BORDER=1 "$repo/kante/scripts/fetch-data.sh" --refresh; then
     got=$(raw_ends)
     if (( ! now )) && [[ $dow != 1 && $dow != 4 && $running == "$want" && ! ${got:-0} > $ends ]]; then
       # only here for the next year, which could not be joined again: no release (and no restart) for nothing new
@@ -149,8 +152,12 @@ if (( now )) || [[ $dow == 1 ]] || [[ ! -s $ROOT/profiles/hop.csv.gz ]]; then
   fi
 fi
 
-# --- occupancy forecast (published daily; optional: the app asks transport.opendata.ch while the engine has none)
-if grep -q -- '--occupancy' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
+# --- occupancy forecast (published daily; optional: the app asks transport.opendata.ch while the engine has none). Not
+# fetched again (140 MB) when this run already did, with the timetable (fetch-data.sh --refresh) or a release.
+occ=$ROOT/occupancy/occupancy.zip
+if [[ -s $occ ]] && (( $(stat -c %Y "$occ" 2>/dev/null || echo 0) >= started )); then
+  log "occupancy forecast fetched this run already"
+elif grep -q -- '--occupancy' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
   mkdir -p "$ROOT/occupancy"
   if KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 "$repo/kante/scripts/fetch-data.sh" --occupancy; then
     log "occupancy forecast updated"

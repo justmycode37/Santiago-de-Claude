@@ -9,4 +9,8 @@ OOMScoreAdjust=900
 Type=oneshot
 ExecStart=%h/kante-host/repo/deploy/deploy.sh
 Nice=10
-TimeoutStartSec=120min
+# A deploy that has every input to fetch (the register, the occupancy forecast and the search's directories 20 min
+# each, the countries around 30, Wikidata 15), then a clean cargo build and `kante build`, can run past two hours.
+# One cut short is cleaned up after and tried again once (deploy.sh recover_attempt). deploy.sh copies a changed unit
+# here and reloads systemd (sync_units), which also applies to a run in progress.
+TimeoutStartSec=4h

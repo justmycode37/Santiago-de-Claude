@@ -155,13 +155,18 @@ def ask(ids, tries=5):
     raise RuntimeError("Wikidata did not answer")
 
 
-def fetch_batch(fetch, ids, log=print):
+def fetch_batch(fetch, ids, log=print, pause=PAUSE, sleep=time.sleep):
     """{qid: (p18, p154)} for these ids, in one request as a rule. An id Wikidata refuses as no entity at all has no
     pictures, and the request is asked again without it; one it refuses without saying which is found by asking for
-    each alone. Any other failure is raised (and the ids not cached)."""
+    each alone. Every request after the first waits `pause` first, as run()'s batches do (Wikimedia's limit counts
+    them all: 10 a minute without a contact). Any other failure is raised (and the ids not cached)."""
     out = {}
     ids = list(ids)
+    first = True
     while ids:
+        if not first:
+            sleep(pause)
+        first = False
         try:
             out.update(pictures_of(fetch(ids), ids))
             return out
@@ -176,7 +181,8 @@ def fetch_batch(fetch, ids, log=print):
                 return out
             else:
                 for q in ids:
-                    out.update(fetch_batch(fetch, [q], log))
+                    sleep(pause)
+                    out.update(fetch_batch(fetch, [q], log, pause, sleep))
                 return out
     return out
 
@@ -207,7 +213,7 @@ def run(wanted, path, fetch=ask, today=None, max_age_days=30, pause=PAUSE, max_s
                 log("wikidata: stopping after %d s; the rest next time" % max_seconds)
                 break
             ids = todo[i:i + BATCH]
-            for q, (p18, p154) in fetch_batch(fetch, ids, log).items():
+            for q, (p18, p154) in fetch_batch(fetch, ids, log, pause).items():
                 cache[q] = (p18, p154, today.isoformat())
             done += len(ids)
             if (i // BATCH) % 20 == 19:

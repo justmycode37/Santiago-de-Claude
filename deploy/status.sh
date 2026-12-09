@@ -30,8 +30,12 @@ if [[ -n $meta ]]; then
 else
   echo "engine:   not answering on port $PORT"
 fi
-# a release deploy.sh would not switch to, as it lacked a feature the running engine lists (features_kept)
-[[ -s $ROOT/state/lost-features ]] && echo "ERROR:    $(cat "$ROOT/state/lost-features")"
+# a release deploy.sh would not switch to, as it lacked a feature the running engine lists (features_kept), or one it
+# switched to without a feature whose loss is only a warning ("a warning" in the line)
+if [[ -s $ROOT/state/lost-features ]]; then
+  lost=$(cat "$ROOT/state/lost-features")
+  if [[ $lost == *"(a warning"* ]]; then echo "warning:  $lost"; else echo "ERROR:    $lost"; fi
+fi
 
 if [[ -f $ROOT/cloudflared.yml ]]; then
   echo "address:  https://$(awk '/hostname:/ {print $NF; exit}' "$ROOT/cloudflared.yml")"
