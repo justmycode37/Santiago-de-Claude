@@ -111,21 +111,23 @@ self.addEventListener('message', (event) => {
   const tab = event.source;
   if (!(tab instanceof WindowClient) || !event.data) return;
   // a tab started from the kept copy (markCopy())
-  const data = event.data as { offlineTab?: string; keepPage?: boolean };
+  const data = event.data as { offlineTab?: string; keepPage?: { url?: string; build?: string } };
   if (data.offlineTab) { event.waitUntil(markOffline(tab.id, data.offlineTab).catch(() => {})); return; }
   if (!data.keepPage) return;
-  const url = new URL(tab.url);
-  url.hash = '';
-  if (!isPageUrl(url)) return;
-  event.waitUntil(keepTabPage(url.href).catch(() => {}));
+  const { url, build } = data.keepPage;
+  event.waitUntil(keepTabPage(String(url), String(build)).catch(() => {}));
 });
-/** Keeps the page a tab runs, from the browser's cache (by the tab's address, else the scope's). If it is not there,
- *  no copy at all: the one kept so far is not the page last run. */
-async function keepTabPage(href: string): Promise<void> {
-  for (const u of new Set([href, self.registration.scope])) {
-    const res = await fetch(new Request(u, { cache: 'only-if-cached', mode: 'same-origin' })).catch(() => null);
-    if (res && res.ok) { await keepPage(res); return; }
-  }
+/**
+ * Keeps the page a tab runs: the one it was loaded from (`href`, its navigation's address: the tab's own may have
+ * changed since, history.pushState), from the browser's cache, and only if it is of the tab's `build`. Else no copy at
+ * all: the one kept so far is not the page last run.
+ */
+async function keepTabPage(href: string, build: string): Promise<void> {
+  let url: URL | null = null;
+  try { url = new URL(href); url.hash = ''; } catch (e) { /* none */ }
+  const res = url && isPageUrl(url) ? await fetch(new Request(url.href, { cache: 'only-if-cached', mode: 'same-origin' })).catch(() => null) : null;
+  const html = res && res.ok ? await res.clone().text() : null;
+  if (res && html !== null && build && buildOf(html) === build) { await keepPage(res); return; }
   await (await caches.open(PAGE.name)).delete(self.registration.scope);
 }
 

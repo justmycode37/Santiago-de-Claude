@@ -135,7 +135,12 @@ function cacheMap() {
     // updateViaCache 'none': a new sw.js is picked up on the next visit, not once the HTTP cache lets go of the old one.
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
     // the first visit: the worker keeps this page for a start without a connection once it is there (src/sw/sw.ts)
-    if (!answered) void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: true })).catch(() => {});
+    // (the address it was loaded from, and its build: the worker keeps that page only if it is still this one)
+    if (!answered) {
+      const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
+      const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
+      void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
+    }
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
