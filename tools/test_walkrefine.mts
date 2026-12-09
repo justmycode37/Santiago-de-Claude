@@ -31,8 +31,7 @@ const defer = <T,>(): Deferred<T> => {
   const p = new Promise<T>((r, j) => { res = r; rej = j; });
   return { p, res, rej };
 };
-// (two turns: a walk through a station model not made ready is routed after the next frame, which waits for a turn
-// of its own; the fake router's models never are)
+// (two turns: a walk through a station model is routed after the next frame, which waits for a turn of its own)
 const settle = () => new Promise((r) => setTimeout(() => setTimeout(r, 0), 0));
 
 // ---- the app as these tests stand in for it: only what the routing code and the engine's journeys read and write ----
@@ -182,8 +181,7 @@ fake('walk-reroute.ts', { rerouteTimes: nothing, rerouteAsk: () => ({ time: 0, l
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };
 fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => [] } });
 fake('../station3d.ts', { Station3D: { loadData: () => { const d = defer<FakeModel>(); page.station.push(d); return d.p; }, preload: nothing },
-  stationRouter: () => ({ z: (_model: FakeModel, level: number) => level * 4.5, route: (model: FakeModel) => model.route,
-    ready: () => false, toLngLat: (_model: FakeModel, p: LngLat) => p }) });
+  stationRouter: () => ({ z: (_model: FakeModel, level: number) => level * 4.5, route: (model: FakeModel) => model.route, toLngLat: (_model: FakeModel, p: LngLat) => p }) });
 fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.test', uicOf: (id: string) => id, failure: () => 'down',
   walk: (body: WalkReq) => { const d = defer<FakeEngineWalk>(); page.asked.push({ body, d }); return d.p.then((w) => pbWalk(w)); },
   plan: async () => page.planned, trip: async (tripId: string) => page.trips[tripId] || null } });

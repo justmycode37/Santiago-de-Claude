@@ -10,9 +10,10 @@ model the model's own router (`src/station-route.ts`) draws the part inside, so 
 does. While the engine plans a trip, the models within 500 m of where it starts and ends are loaded and made ready
 for their first route once the page is idle (`warmStations()` in `src/app/station-walk.ts`, `StationRoute.warm()`);
 fetched at low priority, and not at all with the data saver on or on a slow connection.
-A walk through a model made ready is routed at once, so the journeys are first drawn with its time; through one
-that is not (still loading, or not ready yet), it is routed after the frame that draws the journeys, and the walk's
-time, and the time to leave, change when it is in.
+Such a walk is routed after the frame that draws the journeys, so they are first drawn with the engine's time for
+it; when the model's route differs, the walk's time, and for a first walk the time to leave, change a few frames
+later. (Routing it at once instead, before that frame, made the longest task after the answer some 30 ms longer
+again at 4× CPU: about what warming saves.)
 
 When the engine answers that it has no path at all (`approximate`: the place is outside its map, which ends
 at the border), the walk is asked of OSRM's foot profile (`routing.openstreetmap.de/routed-foot`, `footWalk()` in

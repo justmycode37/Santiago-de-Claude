@@ -72,8 +72,7 @@
 // The graph is indexed once per model object (WeakMap), with a table of its arcs and, per walking pace, their costs;
 // closures are applied per date at search time (cached per model and date), so the same model works for any day.
 // Treat a model as read-only after its first route. warm() does most of that first part ahead of the first route
-// (the parts kept per stop or platform are still made by the routes that need them), and ready() says whether it has
-// been done.
+// (the parts kept per stop or platform are still made by the routes that need them).
 //
 // Endpoints. { stop }: refs compare by platformKey; all stops of that stop id with that ref are candidates and the
 // route picks the best (open ones first). A numeric ref matches exactly ("11" never means platform 1); letter refs also
@@ -1107,9 +1106,8 @@ function arcTable(P: Prepared): ArcTable {
   }
   return P.arcs = t;
 }
-const costKey = (S: SearchSettings) => `${S.v}|${S.scale}|${S.fewer}`; // what edgeCost() reads of the settings
 function arcCosts(P: Prepared, S: SearchSettings) {
-  const key = costKey(S);
+  const key = `${S.v}|${S.scale}|${S.fewer}`; // what edgeCost() reads of the settings
   const costs = P.costs ||= new Map();
   let c = costs.get(key);
   if (c) return c;
@@ -1960,13 +1958,6 @@ function warm(model: StationModel, prefs?: Prefs) {
   arcCosts(P, S);
   closedFor(P, S.date);
 }
-/** Whether warm() (or a route before) has made the model ready for a route at these settings. */
-function ready(model: StationModel, prefs?: Prefs) {
-  const P = model && prepCache.get(model);
-  if (!P || !P.arcs || !P.costs) return false;
-  const S = settings(prefs);
-  return P.costs.has(costKey(S)) && P.closedCache.has(dateKey(S.date));
-}
 
 /** null: route() gives a complete route. */
 function why(model: StationModel, from: Endpoint, to: Endpoint, prefs?: Prefs): StationRouteWhy | null {
@@ -2144,4 +2135,4 @@ function pointAt(route: StationRoutePath, m: number): XYL | null {
   return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), p[2] + t * (q[2] - p[2])];
 }
 
-export const StationRoute = { toLocal, toLngLat, z, route, warm, ready, snap, pointAt, sectorTimes, why, isClosed, notices, resolve, platformKey, levelName, TIME };
+export const StationRoute = { toLocal, toLngLat, z, route, warm, snap, pointAt, sectorTimes, why, isClosed, notices, resolve, platformKey, levelName, TIME };

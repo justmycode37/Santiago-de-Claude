@@ -171,14 +171,11 @@ export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan:
   let model = null, route = null;
   try {
     model = await Station3D.loadData(plan.key);
-    const prefs = s3Prefs(st);
-    // made ready already (while the engine planned: station-walk.ts warmStations(), or by a route before): routed
-    // now, so the journeys are drawn with its time; otherwise after the next frame, so that the journeys and the
-    // route as planned are drawn first (in a hidden tab, where no frame comes, after a turn)
-    if (model && !stationRouter()!.ready(model, prefs)) {
-      await new Promise((done) => (document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0))));
-    }
-    route = model && stationRouter()!.route(model, plan.from, plan.to, prefs);
+    // after the next frame (in a hidden tab, where no frame comes, after a turn): the journeys and the route as
+    // planned are drawn first, with the engine's time for the walk, which the model's route then replaces (the model
+    // has often been loaded, and made ready, while the engine planned: station-walk.ts warmStations())
+    await new Promise((done) => (document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0))));
+    route = model && stationRouter()!.route(model, plan.from, plan.to, s3Prefs(st));
   } catch (e) { route = null; }
   // no path in the model: the street router, or for a walk as planned that the engine has routed, the engine's own path
   if (!route || route.points.length < 2 || route.same) return asPlanned && st.kanteWalk ? null : street();
