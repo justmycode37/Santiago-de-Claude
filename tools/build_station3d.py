@@ -990,7 +990,8 @@ def fetch_osm(key, cfg, refresh=False, path=None):
 
 def load_platforms():
     text = open(PLATFORMS_JS, encoding='utf-8').read()
-    return json.loads(text[text.index('{'):text.rindex('}') + 1])
+    # the first statement only: platforms.js goes on with window.PLATFORM_DATA.sectors = ... and more
+    return json.JSONDecoder().raw_decode(text, text.index('{'))[0]
 
 
 PREFIX = re.compile(r'^(gleis|gl\.|kante|quai|voie|binario|steg|perron)\s+', re.I)
