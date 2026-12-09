@@ -52,8 +52,8 @@ calls, and are out of scope.
 | Source | Used for | Verdict |
 |---|---|---|
 | opentransportdata.swiss: GTFS, ATLAS, Ist-Daten | timetable, platforms/stop edges, learned travel times | **Keep** |
-| Geofabrik Switzerland extract | walk network, search, shapes, `extract_osm_stops.py` | **Keep**, and make it the one way OSM comes in |
-| Overpass (`overpass-api.de`, `overpass.kumi.systems`, `overpass.osm.ch`, `overpass.private.coffee`), OSM API | `build_platforms.py`, `build_stop_images.py`, `tools/lib.mts` (amenities, places): **done**, now read the Geofabrik extract through `tools/osm_pbf.py` (same elements, measured). `build-line-colors.mts`: **kept on Overpass**, the Swiss extract lacks 8 of its 1,810 lines (foreign networks; `--pbf` is there for when Overpass is down). `build_station3d.py` (Overpass) and `build_station_layouts.py` (OSM API for cross-border stations): **out of scope**, unchanged | **Consolidate**, partly done: no rate limits, reproducible |
+| Geofabrik Switzerland extract, and Liechtenstein and the regions around the border | walk network, search, shapes, `extract_osm_stops.py`; every data build that reads OpenStreetMap (`tools/osm_pbf.py`) | **Keep**: the one way OSM comes in |
+| Overpass (`overpass-api.de`, `overpass.kumi.systems`, `overpass.osm.ch`, `overpass.private.coffee`), OSM API | `build_platforms.py`, `build_stop_images.py`, `tools/lib.mts` (amenities, places), `build-line-colors.mts`, `build_station3d.py`, `build_station_layouts.py` | **Removed** (December 2026): all read the Geofabrik extracts through `tools/osm_pbf.py` (the regions around the border too where they reach beyond it), with the same answers, measured below. No build tool asks Overpass or the OSM API |
 | swisstopo: building address register, swissALTIRegio, swissBUILDINGS3D | doors, search addresses, hills, station exteriors | **Keep** |
 | swisstopo: directory of localities and postcodes, swissNAMES3D | search: postcodes, villages, hamlets, peaks, lakes | **Added** (optional build inputs, so swisstopo search can go) |
 | geodienste.ch (cadastral survey) | 3D station walls | **Keep** |
@@ -128,7 +128,7 @@ against Overpass (`overpass.osm.ch`, `overpass-api.de`) on 9 Dec 2026, about 14 
 | `build_stop_images.py`: photo links on stops, Bern, Zürich, Geneva, Lugano | 1, 10, 20, 0 | 1, 10, 20, 0 | **Switched.** Identical. Over the whole country 771 against 672: the 99 others lie beyond the border, 2 of them tied to a Swiss stop number (Schaan Bahnhof, Annemasse), which only a `--bbox` across the border would ask for. `--all` never asked Overpass (it timed out) and now reads the extract |
 | `tools/lib.mts` (amenities, places), Bern box and the cantons ZG and BS, 22 queries | 31,686 | 31,675 | **Switched.** 11 answers (7 elements) only on Overpass, all edits after the extract (4 new parking ways, a capacity tag added to one, 2 new nodes); 1 relation across the border (Buchswald bei Grenzach, in BS) has its centre 856 m away because the German part is missing; 4 tag edits |
 | `tools/lib.mts` end to end, `--ch` | | | Amenities 94,351 against the committed 94,025 (21 Nov), places 352,037 against 352,487 (27 Nov): 0.2 % churn in the 11 to 18 days between |
-| `build-line-colors.mts`: relations with a colour | 11,318 | 5,863 | **Kept on Overpass.** 1,810 lines of 126 operators against 1,802: 8 lines lost, 0 changed. Südbadenbus 7302, 7307, 7309 (Germany), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil N1, N4, all networks wholly beyond the border. `--pbf` makes the build read the extract |
+| `build-line-colors.mts`: relations with a colour, the Swiss extract alone | 11,318 | 5,863 | 1,810 lines of 126 operators against 1,802: 8 lines lost, 0 changed. Südbadenbus 7302, 7307, 7309 (Germany), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil N1, N4, all networks wholly beyond the border but in the Swiss timetable. Hence the extracts around (next table) |
 
 Against `overpass.osm.ch` alone (8,193 line relations, it has no Annecy) the extract loses 5 of those lines, not 8.
 Overpass was also unavailable several times during the work (HTTP 502 and 500 from three of the four servers, a
@@ -136,9 +136,28 @@ Overpass was also unavailable several times during the work (HTTP 502 and 500 fr
 levels, saying no more than "no OSM levels". `tools/test_osm_pbf.mts` checks the adapter's rules (box,
 area, crossing ways, `!=`, sets, regular expressions) on a small extract made on the spot.
 
-Still on Overpass or the OSM API, and out of this work: `build_station3d.py` (Overpass, `out geom` for a station's box)
-and `build_station_layouts.py` (the OSM API for cross-border stations). The extract can answer neither beyond the
-border.
+### The last three, with the regions around the border
+
+`tools/osm_pbf.py --around` reads Switzerland, Liechtenstein and the whole Geofabrik regions around the border (the
+list of `kante/scripts/fetch-data.sh`, downloaded once to `~/.cache/osm-extracts/`, about 5 GB; the engine's own copies
+are cut to the land round its stops, which keeps no relation whole), each element once. The extracts of 8 Dec 2026
+21:21 UTC against Overpass asked for that same moment (`[date:"2026-12-08T21:21:32Z"]`) and against the OSM API on
+9 Dec 2026 (it keeps no history), with the same timetable, ATLAS and kerb inputs on both sides:
+
+| Build | Overpass / OSM API | Extracts | Verdict |
+|---|---:|---:|---|
+| `build-line-colors.mts`: relations with a colour | 11,318 | 11,318 | **Switched.** The same relations and tags; the same centre for 11,288, the other 30 reach beyond the regions read (ICE to Berlin and Hamburg, EuroVelo 5) and decide no line. `src/line-color-data.ts` byte-identical: 1,842 lines of 126 operators (also against Overpass's live answer of 9 Dec) |
+| `build_station3d.py`: `out body geom` in the box of each of the 10 stations | 32,825 | 32,825 | **Switched.** Element for element the same, in the same order (ids, tags, nodes, geometry, bounds, members). The 10 models are byte-identical but for their first line, which now gives the extract's date (8 Dec) where Overpass gave its server's (9 Dec) |
+| `build_station_layouts.py`: the 45 stations it asks for a map of (across the border, or with sparse platform mapping) | 173,886 | 173,847 | **Switched.** 173,817 elements the same. The others are edits after the extract: one changeset at 03:41 on 9 Dec at Chemex (55 elements added, 10 changed, a way deleted with its 7 nodes, 8 nodes taken out of another) and 4 tag edits at three other stations. All 108 output files (1,790 layouts) byte-identical |
+
+Overpass answered 502 for much of the afternoon of 9 Dec (`overpass-api.de`; `overpass.kumi.systems` gave no JSON at
+all), so the ten station boxes took up to eight attempts each. Reading the extracts takes about two minutes for the line
+colours, four for the station models and seventeen for the layouts' 45 boxes (once: they are cached per station).
+
+Outside this work, two things the comparison turned up: `build_station3d.py` could not read `platforms.js` since
+29 Nov (the file has more statements than `PLATFORM_DATA`; fixed), and `build_station_layouts.py` stops on Waldshut
+(8500399) with today's map whatever the source: its tracks are `railway=construction` without `construction=rail`
+since 27 Nov 2026, so it finds no railway there (the comparison skipped that one station on both sides).
 
 ### After the engine took them in
 
@@ -274,7 +293,9 @@ named as the house's number by the engine itself (the app strips them too, for a
    occupancy from opentransportdata.swiss into the engine (done; transport.opendata.ch's station board stays for
    TPF's trains, see "Measurement: occupancy"); the walk network with a border buffer is done, and OSRM foot is
    no longer asked by an engine that lists `walks-abroad` (row above).
-6. **Build tools**: Overpass replaced by the Geofabrik extract in `build_platforms.py`, `build_stop_images.py` and `tools/lib.mts`; still on Overpass: `build-line-colors.mts` (8 border lines would be lost), `build_station3d.py`, and the OSM API in `build_station_layouts.py`.
+6. **Build tools** (done): Overpass and the OSM API replaced by the Geofabrik extracts in every build
+   (`build_platforms.py`, `build_stop_images.py`, `tools/lib.mts`, `build-line-colors.mts`, `build_station3d.py`,
+   `build_station_layouts.py`), with the regions around the border where a build reaches beyond it.
 
 What stays: the engine, opentransportdata.swiss, swisstopo (tiles and downloads), Geofabrik, Mapterhorn, Google
 Translate, Wikimedia Commons, and transport.opendata.ch for fares until there is a replacement.
