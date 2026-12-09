@@ -42,6 +42,18 @@ A working note for picking up again after a limit or a restart. Remove it before
   (`resume.ts`, `?resume=1`). Checked on the emulator by killing the process.
 - **Larger text** (Android's font size): the journey's live row and the action bar fit at 130 %. A change of the
   font size no longer restarts the app.
+- **No connection**: journeys and departures say so, and load by themselves once the phone is online again.
+- **Sharing**:
+  - Santiago is left out of its own share sheet.
+  - A journey link passed on in a chat and shared to the app opens that journey.
+- **"Stop following"** on the trip's lock-screen notification. It doesn't open the app.
+- Gemini's second review (reminders v2, resume, larger text): all 15 findings fixed. Among them:
+  - the app starts at its link or `?resume=1` (Capacitor's start path), so no start page loads first;
+  - a trip that ended over half an hour ago is no longer followed again.
+- Merged `zurich-stations-3d`: Stadelhofen, Hardbrücke, Enge, Wiedikon, Wipkingen, Tiefenbrunnen and Stettbach in 3D,
+  plus exteriors for 13 stations. Altstetten and Flughafen were skipped (OSM's data is not good enough there).
+- Merged `buildings-3d-fixes`: all 8 remaining building findings fixed. Data while following a ride is halved, slopes
+  are placed right, frame spikes are gone, and the failure paths work.
 - The APK wrapper is at `../Santiago-de-Claude-apk`, a local git repo with no remote. Build it with
   `node build-apk.mjs [ref] [--no-drive]`.
   - It registers the Home and Work shortcuts.
@@ -50,19 +62,10 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- `buildings-3d-fixes` (agent): the rest of the building review's findings. They cover:
-  - the data used while following a ride;
-  - Lausanne's older dataset;
-  - buildings floating on slopes;
-  - the outer cells vanishing during gestures;
-  - frame spikes;
-  - the failure paths.
-- `zurich-stations-3d` (agent): the outsides for the six new stations, then Stadelhofen, Altstetten, Flughafen,
-  Hardbrücke, Enge, Wiedikon, Wipkingen, Tiefenbrunnen and Stettbach.
+- A Gemini review of `buildings-3d-fixes`.
 
 ## Next
 
-1. Merge both branches, test them on the emulator, have them reviewed, and fix what the reviews find.
-2. Build a fresh APK into Drive. The last one is `santiago-t3-zurich-3d-20261209-2211-ec3ae0a4.apk`, with everything
-   above except the two agents' work.
-3. Keep improving Android: performance of the tilted map, the follow mode, offline use.
+1. Fix what the buildings review finds, then build a fresh APK into Drive. The last one is
+   `santiago-t3-zurich-3d-20261209-2241-a35a50c7.apk`. It has everything above except `buildings-3d-fixes`.
+2. Keep improving Android: the follow mode, offline use.
