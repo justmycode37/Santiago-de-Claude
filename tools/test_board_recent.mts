@@ -14,14 +14,18 @@ const dep = (quayId: string, seq: number, inMin: number) => ({ quayId, tripId: '
   cancelled: false, live: false, headsign: 'There', number: '', line: { mode: Mode.BUS, category: 'B', name: String(seq), operator: '' } });
 const quays = [{ id: 'qA', label: 'A', precision: QuayPrecision.EDGE, pos: coord(st.edges[0].ll) },
   { id: 'qB', label: 'B', precision: QuayPrecision.EDGE, pos: coord(st.edges[1].ll) }];
-let asked = 0;
+let asked = 0, quaysAsked = 0;
+// an engine with "departures-top-up" (topUps: true) gives each quay's own next ones in the board's answer
+let topUps = false;
 const KANTE = {
   stationIdOf: (uic: string | number) => `st:${uic}`,
   failure: () => null,
-  departures: async (req: { at: { case: string; value: string } }) => {
+  has: (f: string) => topUps && f === 'departures-top-up',
+  departures: async (req: { at: { case: string; value: string }; topUp?: number }) => {
     asked++;
-    if (req.at.case === 'quay') return { departures: req.at.value === 'qA' ? [dep('qA', 3, 30)] : [], quays };
-    return { departures: [dep('qA', 1, 5), dep('qB', 2, 7)], quays };
+    if (req.at.case === 'quay') { quaysAsked++; return { departures: req.at.value === 'qA' ? [dep('qA', 3, 30)] : [], quays }; }
+    const given = req.topUp ? [{ quayId: 'qA', departures: [dep('qA', 3, 30)] }, { quayId: 'qB', departures: [] }] : [];
+    return { departures: [dep('qA', 1, 5), dep('qB', 2, 7)], quays, topUps: given };
   },
 };
 mock.module(new URL('../src/engine.ts', import.meta.url).href, { exports: { KANTE } });
@@ -50,4 +54,11 @@ try {
   assert.equal(KANTE_BOARD.recent(8500001, st, 0), null, 'a minute later: none');
   assert.equal(KANTE_BOARD.recent(8500001, st, 1), null, 'for no edge');
 } finally { Date.now = real; }
+// the same board in one answer from an engine with the feature: no quay asked by itself
+topUps = true;
+asked = 0; quaysAsked = 0;
+assert.equal(titles(await KANTE_BOARD.load(8500001, st, 0)), 't1 t2 t3', "edge A's board, its own from the board's answer");
+assert.deepEqual([asked, quaysAsked], [1, 0], 'one call');
+asked = 0;
+assert.equal(titles(await KANTE_BOARD.load(8500001, st, null)), 't1 t2', 'the whole stop: none of its quays');
 console.log('board recent: all passed');

@@ -46,7 +46,7 @@ pub fn meta_of(app: &App) -> model::MetaResponse {
         valid_to: time::fmt_date(tt.end_date()),
         walk_bbox: [b.min.lon_deg(), b.min.lat_deg(), b.max.lon_deg(), b.max.lat_deg()],
         realtime: app.live.read().meta.clone(),
-        features: vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation"],
+        features: vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "departures-top-up"],
         counts: model::Counts {
             stations: tt.stations.len(),
             quays: tt.stops.len(),
@@ -142,6 +142,9 @@ pub struct DepParams {
     pub quay: Option<String>,
     pub time: Option<Moment>,
     pub limit: Option<usize>,
+    /// With `station`: each quay with fewer departures than this on the board (not cancelled) gets its own
+    /// (`DeparturesResponse::top_ups`).
+    pub top_up: Option<usize>,
 }
 
 pub fn departures_of(app: &App, p: DepParams) -> Result<model::DeparturesResponse, ApiError> {
@@ -156,7 +159,8 @@ pub fn departures_of(app: &App, p: DepParams) -> Result<model::DeparturesRespons
     } else {
         return Err(bad("station or quay is required"));
     };
-    let (date, secs) = p.time.unwrap_or_else(Moment::now).service_time();
+    let at = p.time.unwrap_or_else(Moment::now);
+    let (date, secs) = at.service_time();
     let live_arc = app.live_view();
     let live = live_arc.as_deref();
     let limit = p.limit.unwrap_or(40).clamp(1, 200);
@@ -196,12 +200,24 @@ pub fn departures_of(app: &App, p: DepParams) -> Result<model::DeparturesRespons
         departures.extend(liveapi::extra_departures(app, l, &stops, from, until));
         departures.sort_by_key(|d| d.dep + d.delay_s.unwrap_or(0) as i64);
     }
-    Ok(model::DeparturesResponse {
-        station: app.station_place(station),
-        quays: tt.stations[station as usize].stops.iter().map(|&s| app.quay(s)).collect(),
-        departures,
-        realtime: live.is_some(),
-    })
+    let quays: Vec<model::Quay> = tt.stations[station as usize].stops.iter().map(|&s| app.quay(s)).collect();
+    // each quay with few departures on the board: its own, as a request for it alone answers them (the app's board of
+    // one platform, src/engine-departures.ts addOwn(), in the same answer)
+    let mut top_ups = Vec::new();
+    if let (Some(n), Some(_)) = (p.top_up.map(|n| n.clamp(1, 10)), &p.station) {
+        let key = |d: &model::Departure| (d.trip_id.clone(), d.service_date.clone(), d.seq);
+        let have: std::collections::HashSet<_> = departures.iter().map(key).collect();
+        for q in &quays {
+            if departures.iter().filter(|d| !d.cancelled && d.quay_id == q.id).count() >= n {
+                continue;
+            }
+            let own = DepParams { station: None, quay: Some(q.id.clone()), time: Some(at), limit: Some(n), top_up: None };
+            if let Ok(r) = departures_of(app, own) {
+                top_ups.push((q.id.clone(), r.departures.into_iter().filter(|d| !have.contains(&key(d))).collect()));
+            }
+        }
+    }
+    Ok(model::DeparturesResponse { station: app.station_place(station), quays, departures, realtime: live.is_some(), top_ups })
 }
 
 pub fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<model::TripResponse, ApiError> {

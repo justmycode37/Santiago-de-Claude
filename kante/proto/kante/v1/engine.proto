@@ -398,6 +398,17 @@ message DeparturesRequest {
   optional uint32 time = 3;
   // 1…200; default 40.
   optional uint32 limit = 4;
+  // With `station`: each of its quays with fewer than this many departures in `departures` (not counting cancelled
+  // ones) also gets its own next ones, as a request for that quay with this `limit` and the same `time` answers
+  // them (`DeparturesResponse.top_ups`). 1…10 (the app asks for 6). An engine without the meta feature
+  // "departures-top-up" ignores it.
+  optional uint32 top_up = 5;
+}
+
+// A quay's own next departures (`DeparturesRequest.top_up`), less those already in the station's.
+message QuayDepartures {
+  string quay_id = 1;
+  repeated Departure departures = 2;
 }
 
 message Departure {
@@ -433,6 +444,8 @@ message DeparturesResponse {
   repeated Departure departures = 3;
   // The engine has live data.
   bool realtime = 4;
+  // Asked with `top_up`: one for each quay it applies to, in the order of `quays`.
+  repeated QuayDepartures top_ups = 5;
 }
 
 message TripRequest {
@@ -1228,7 +1241,7 @@ message Meta {
   BBox walk_bbox = 4;
   RealtimeMeta realtime = 5;
   // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-  // "hills", "formation"): names, as add-ons ask for them (src/extensions/api.ts).
+  // "hills", "formation", "departures-top-up"): names, as add-ons ask for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
   repeated string attribution = 8;

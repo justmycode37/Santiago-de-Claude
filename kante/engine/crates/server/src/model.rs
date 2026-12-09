@@ -377,6 +377,8 @@ pub struct DeparturesResponse {
     pub quays: Vec<Quay>,
     pub departures: Vec<Departure>,
     pub realtime: bool,
+    /// Asked with `top_up` (api::DepParams): quay id, its own next departures not in `departures`.
+    pub top_ups: Vec<(String, Vec<Departure>)>,
 }
 
 pub struct Departure {

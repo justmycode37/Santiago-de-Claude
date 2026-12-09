@@ -342,6 +342,12 @@ is `then` RE4 1253 from Klosters Platz platform 3; RE13 1055 → Zernez is `then
 
 `station` may also be a UIC number. Extra journeys leaving in the same window are included.
 
+With `station` and `top_up: n` (meta feature `departures-top-up`), each of its quays with fewer than `n`
+departures on the board (not counting cancelled ones) also gets its own next ones in `top_ups`: what `Departures`
+with that `quay`, `limit: n` and the same `time` answers, less those already on the board. The app's board of one
+platform takes them from there rather than asking each quay by itself (`src/engine-departures.ts`, `addOwn`); an
+engine without the feature ignores the field, and the app asks the quays as before.
+
 ## `Due` — what is about to stop here (for the camera)
 
 Every trip due at a boarding point in a time window, with what a vehicle's display would show and where

@@ -251,7 +251,7 @@ impl Engine for Service {
             Some(At::Quay(q)) => (None, Some(q)),
             None => (None, None),
         };
-        let p = api::DepParams { station, quay, time: at_opt(r.time)?, limit: count(r.limit) };
+        let p = api::DepParams { station, quay, time: at_opt(r.time)?, limit: count(r.limit), top_up: count(r.top_up) };
         api::departures_of(&self.app, p).map(|d| Response::new(d.into())).map_err(refused)
     }
 
@@ -412,6 +412,22 @@ mod tests {
             assert!(refused_for_time(s.departures(dep(At::Station("st".into()), Some(t))).await), "{t}");
             assert!(refused_for_time(s.departures(dep(At::Quay("q".into()), Some(t))).await), "{t}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_station_s_board_tops_up_its_sparse_quays_when_asked() {
+        use pb::departures_request::At;
+        let s = svc();
+        let ask = |at: At, top_up: Option<u32>| Request::new(pb::DeparturesRequest { at: Some(at), top_up, ..Default::default() });
+        let tops = |r: Result<Response<pb::DeparturesResponse>, Status>| r.unwrap().into_inner().top_ups;
+        // its one quay has no departure: its own (none) come with the board, under its id
+        let t = tops(s.departures(ask(At::Station("st".into()), Some(6))).await);
+        assert_eq!(t.iter().map(|q| (q.quay_id.as_str(), q.departures.len())).collect::<Vec<_>>(), [("q", 0)]);
+        // not asked, or asked of a quay: none
+        assert!(tops(s.departures(ask(At::Station("st".into()), None)).await).is_empty());
+        assert!(tops(s.departures(ask(At::Quay("q".into()), Some(6))).await).is_empty());
+        // and the meta says the engine has it
+        assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "departures-top-up"));
     }
 
     #[tokio::test]

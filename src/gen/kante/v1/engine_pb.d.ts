@@ -822,6 +822,16 @@ export declare type DeparturesRequest = Message<"kante.v1.DeparturesRequest"> & 
    * @generated from field: optional uint32 limit = 4;
    */
   limit?: number | undefined;
+
+  /**
+   * With `station`: each of its quays with fewer than this many departures in `departures` (not counting cancelled
+   * ones) also gets its own next ones, as a request for that quay with this `limit` and the same `time` answers
+   * them (`DeparturesResponse.top_ups`). 1…10 (the app asks for 6). An engine without the meta feature
+   * "departures-top-up" ignores it.
+   *
+   * @generated from field: optional uint32 top_up = 5;
+   */
+  topUp?: number | undefined;
 };
 
 /**
@@ -829,6 +839,29 @@ export declare type DeparturesRequest = Message<"kante.v1.DeparturesRequest"> & 
  * Use `create(DeparturesRequestSchema)` to create a new message.
  */
 export declare const DeparturesRequestSchema: GenMessage<DeparturesRequest>;
+
+/**
+ * A quay's own next departures (`DeparturesRequest.top_up`), less those already in the station's.
+ *
+ * @generated from message kante.v1.QuayDepartures
+ */
+export declare type QuayDepartures = Message<"kante.v1.QuayDepartures"> & {
+  /**
+   * @generated from field: string quay_id = 1;
+   */
+  quayId: string;
+
+  /**
+   * @generated from field: repeated kante.v1.Departure departures = 2;
+   */
+  departures: Departure[];
+};
+
+/**
+ * Describes the message kante.v1.QuayDepartures.
+ * Use `create(QuayDeparturesSchema)` to create a new message.
+ */
+export declare const QuayDeparturesSchema: GenMessage<QuayDepartures>;
 
 /**
  * @generated from message kante.v1.Departure
@@ -959,6 +992,13 @@ export declare type DeparturesResponse = Message<"kante.v1.DeparturesResponse"> 
    * @generated from field: bool realtime = 4;
    */
   realtime: boolean;
+
+  /**
+   * Asked with `top_up`: one for each quay it applies to, in the order of `quays`.
+   *
+   * @generated from field: repeated kante.v1.QuayDepartures top_ups = 5;
+   */
+  topUps: QuayDepartures[];
 };
 
 /**
@@ -3522,7 +3562,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
 
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-   * "hills", "formation"): names, as add-ons ask for them (src/extensions/api.ts).
+   * "hills", "formation", "departures-top-up"): names, as add-ons ask for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
    */
