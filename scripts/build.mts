@@ -280,12 +280,34 @@ function buildPage(release: boolean, page: string, built: Built): Made {
     if (worker && w !== MAPLIBRE_VERSION) throw new Error(`${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`);
   }
   if (release) html = slimPage(html);
-  return { file: page, content: html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
+  const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
     if (ENTRIES.includes(source)) return moduleTags(b!, indent, page, attributes);
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${'../'.repeat(page.split('/').length - 1)}${b!.file}"></script>`;
     return `${indent}<script${attributes}>\n${inlineScript(release, source)}${indent}</script>`;
-  }) };
+  });
+  if (page === 'index.html') checkOfflineMarks(page, made);
+  return { file: page, content: made };
+}
+
+/**
+ * The page the service worker keeps for a start without a connection names its plain scripts and stylesheets of the
+ * site (those that keep their names) so that markCopy() in src/sw/sw.ts can mark them: <script … src="x"> and
+ * <link … rel="stylesheet" … href="x">, in double quotes, rel before href, without a query. Else the build stops.
+ */
+function checkOfflineMarks(page: string, html: string): void {
+  for (const [tag] of html.matchAll(/<(?:script|link)\b[^>]*>/gi)) {
+    const script = /^<script/i.test(tag), sheet = /\srel=["']?stylesheet/i.test(tag);
+    if (!script && !sheet) continue;
+    const ref = /\s(?:src|href)=["']?([^"'\s>]+)/i.exec(tag)?.[1];
+    // another site's, or a file named by its content (never marked)
+    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref)) continue;
+    const marked = script ? /^<script\b[^>]*\ssrc="[^"?#]+"/.test(tag) : /^<link\b[^>]*\srel="stylesheet"[^>]*\shref="[^"?#]+"/.test(tag);
+    if (!marked) {
+      throw new Error(`${page}: ${tag} would not be marked in the service worker's offline copy (src/sw/sw.ts markCopy()): `
+        + 'write it as <script src="…"> or <link rel="stylesheet" href="…">, in double quotes, without a query');
+    }
+  }
 }
 
 /**

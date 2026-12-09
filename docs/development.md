@@ -78,6 +78,24 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   one's. A part it does not have is fetched from the server as before (gone: the message). A copy of the page's
   script that fails to load is fetched again from the server, which replaces it, and the page reloads once
   (`scriptFailed()`).
+- Without a connection the worker answers the page with its last copy (`src/sw/sw.ts`). That copy is always the page
+  last run online, or there is none: it is kept only together with every file it starts with (its scripts and module
+  preloads, and MapLibre's files from unpkg, whose addresses name their version), a different page replaces it at
+  once, and one that cannot be kept whole leaves no copy. The app then starts as on the last visit, with its own build.
+  Only when the server cannot be reached at all (tried twice, half a second apart, unless the browser knows it is
+  offline), never when it is slow: the copy would then fetch the files that keep their names (`config.js`, the
+  stations' index, the add-ons' data) from the server, of a newer build than itself. A tab started from the copy gets
+  those only from the browser's cache, as within the ten minutes above: the copy names its plain scripts and
+  stylesheets with `?sw-offline` (fetched before the page runs), and the worker knows the tab by the browser
+  (`resultingClientId`) or because the copy tells it (`data-offline-copy`, `src/inline/updated.ts`: Safari before 16
+  does not say). A file not in that cache: once the server is reached, of the tab's build still, the tab is left to
+  the network; of a newer build, the file is not fetched and the tab is told "A newer version of the app is there.
+  Reload the page to use it." The start files are what the page names (MapLibre's worker among them, by its preload);
+  the app's own workers (`lines-worker-<hash>.js`, `ghost-worker-<hash>.js`) and the parts loaded later (the 3D view,
+  Scan) work offline only if an earlier visit used them, and the worker kept them then. Someone who used the app
+  before this worker came has a copy from the second visit after it (the first is still answered by the worker before);
+  a first visit has one once the worker has started. The build stops when `index.html` names a plain script or
+  stylesheet of the site in another shape than the copy can mark (`checkOfflineMarks()`).
 
 ### Installing the app
 
@@ -190,9 +208,12 @@ one, the stations' parts and layouts in their `…-<hash>/` folders in a larger 
 `stations3d/exterior/<key>.json`, which keeps its name and is not kept, so they still need the network), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
 up: a name is only ever that content, and a page names the files of its own build, so builds never mix. Each is kept
-only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. It handles no other request: the pages, the stylesheets and the data that keeps
-its name are always the browser's as without it, so a new version of the site is never held back. Raise `VERSION` in
-it to start with empty caches.
+only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. The page itself
+always comes from the server when it can be reached; the worker keeps its last copy for a start without a connection
+("Files and deploys" above). It leaves every other request to the browser as without it (but the site's files a tab
+started from that copy asks for: only from the browser's cache; and just after the worker starts, until it has read
+which tabs those are, the site's requests go through it unchanged), so a new version of the site is never held back.
+Raise `VERSION` in it to start with empty caches.
 
 ## Time
 
