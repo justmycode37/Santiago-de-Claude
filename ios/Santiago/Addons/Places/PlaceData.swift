@@ -163,7 +163,23 @@ nonisolated struct MapPlace: Identifiable, Hashable, Sendable {
 }
 
 nonisolated enum PlaceParsing {
-    static func index(_ data: Data) throws -> PlaceIndex { try JSONDecoder().decode(PlaceIndex.self, from: data) }
+    struct UnsafeName: Error {}
+
+    /// A build's version or a tile's key as a file name: letters, digits, `-`, `_` and `.` (never first), at most 64.
+    /// Both come from the network and name files in the cache folder: anything else ("..", a "/") could leave it.
+    static func isFileName(_ s: String) -> Bool {
+        guard !s.isEmpty, s.utf8.count <= 64, s.utf8.first != UInt8(ascii: ".") else { return false }
+        return s.utf8.allSatisfy { b in
+            (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) || b == 0x2D || b == 0x5F || b == 0x2E
+        }
+    }
+
+    /// The index; refused when its version or one of its tiles is not a plain file name.
+    static func index(_ data: Data) throws -> PlaceIndex {
+        let index = try JSONDecoder().decode(PlaceIndex.self, from: data)
+        guard isFileName(index.version), index.version != "index.json", index.tiles.allSatisfy({ isFileName($0.key) }) else { throw UnsafeName() }
+        return index
+    }
 
     /// The places of a tile file; nil when it is of another build than the index (`version`).
     static func places(tile key: String, data: Data, index: PlaceIndex) throws -> [MapPlace]? {

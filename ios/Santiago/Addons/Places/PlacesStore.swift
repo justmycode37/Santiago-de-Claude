@@ -182,6 +182,7 @@ final class PlacesStore {
 
     @concurrent
     static func fetchTile(_ key: String, index: PlaceIndex, base: URL, directory: URL) async -> [MapPlace]? {
+        guard PlaceParsing.isFileName(key), PlaceParsing.isFileName(index.version) else { return nil }
         let folder = directory.appendingPathComponent(index.version, isDirectory: true)
         let file = folder.appendingPathComponent("\(key).json")
         if let data = try? Data(contentsOf: file), let places = try? PlaceParsing.places(tile: key, data: data, index: index) {

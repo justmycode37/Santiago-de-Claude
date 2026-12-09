@@ -184,12 +184,14 @@ nonisolated enum StationSceneBuilder {
 
     /// Stairs as a solid flight: each step a tread and a riser, strings along both sides.
     private static func stairs(_ m: inout StationMesh, _ c: Station3D.Solid.Connector) {
+        guard c.pts.count >= 2 else { return }
         let w = max(1.0, c.width)
         let rise = abs((c.pts.last?.z ?? 0) - (c.pts.first?.z ?? 0))
-        let total = max(1, c.steps ?? Int((rise / 0.17).rounded()))
+        let total = max(1, min(c.steps ?? Int(((rise.isFinite ? min(rise, 500) : 0) / 0.17).rounded()), 5000))
         var lens: [Double] = []
         for i in 1..<c.pts.count { lens.append(hypot(c.pts[i].x - c.pts[i - 1].x, c.pts[i].y - c.pts[i - 1].y)) }
         let sum = max(lens.reduce(0, +), 0.01)
+        guard sum.isFinite, sum < 1e5 else { return } // (not a flight of stairs: the counts below would not be numbers)
         for i in 1..<c.pts.count {
             let a = c.pts[i - 1], b = c.pts[i]
             let dz = b.z - a.z

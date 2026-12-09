@@ -157,7 +157,7 @@ nonisolated enum PlaceEnrichment {
         r.openNow = open?.open
         r.openText = open?.text ?? ""
         var image = ""
-        if let i = tags["image"], i.range(of: "^https?://.+\\.(jpe?g|png|webp)$", options: [.regularExpression, .caseInsensitive]) != nil { image = i }
+        if let i = tags["image"], i.range(of: "^https://[^\\s]+\\.(jpe?g|png|webp)$", options: [.regularExpression, .caseInsensitive]) != nil { image = i }
         if image.isEmpty, let c = tags["wikimedia_commons"], c.lowercased().hasPrefix("file:") { image = commonsFile(c) }
         if !image.isEmpty { r.photo = image; r.info[PlaceInfo.image] = image }
         var extra = ""

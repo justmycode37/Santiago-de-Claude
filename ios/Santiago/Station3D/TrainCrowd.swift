@@ -25,12 +25,13 @@ nonisolated enum TrainCrowd {
     }
 
     static func level(_ s: LooseString?) -> Int? {
-        guard let v = s.flatMap({ Int($0.value) ?? Double($0.value).map { Int($0) } }), (1...3).contains(v) else { return nil }
+        // (Int(exactly:): "1e999" and "nan" are numbers to Double, and Int() of them stops the app)
+        guard let v = s.flatMap({ Int($0.value) ?? Double($0.value).flatMap { Int(exactly: $0.rounded(.towardZero)) } }), (1...3).contains(v) else { return nil }
         return v
     }
 
     /// The forecast for train `number` leaving `uic` at `departure`; nil when the board does not have it.
-    static func forecast(uic: String, number: String, departure: Date, session: URLSession = .shared) async -> Forecast? {
+    static func forecast(uic: String, number: String, departure: Date, session: URLSession = SearchHTTP.session) async -> Forecast? {
         guard let num = Int(number), num > 0 else { return nil }
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")

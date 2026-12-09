@@ -29,7 +29,7 @@ nonisolated enum JourneyPlanning {
             var j = res.walkOnly
             if arriveBy, let time, time > 0 {
                 // the engine starts this walk when its last journey leaves: move it to end at the chosen time
-                let dep = time - UInt32(max(0, only.durationS)), arr = time
+                let dep = time - min(time, UInt32(max(0, only.durationS))), arr = time
                 only.dep = dep
                 only.arr = arr
                 j.dep = dep

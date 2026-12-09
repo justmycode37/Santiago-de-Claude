@@ -68,4 +68,20 @@ final class KanteTests: XCTestCase {
         XCTAssertTrue(s.planOptions.flatterChanges)
         XCTAssertEqual(s.planOptions.hills, .avoid)
     }
+
+    func testAPolylineThatIsNoneDoesNotStopTheApp() {
+        // deltas of 2^62 − 1, again and again: the third would overflow the sum, which wraps
+        let huge = "}" + String(repeating: "~", count: 11) + "F"
+        XCTAssertEqual(Polyline.decode(String(repeating: huge, count: 8)).count, 4)
+        // a number that goes on past what any number needs is where the path ends
+        XCTAssertEqual(Polyline.decode("_p~iF~ps|U" + String(repeating: "~", count: 40), precision: 5).count, 1)
+    }
+
+    func testAFrameLongerThanAnyAnswerIsRefused() {
+        var reader = GrpcWebFrameReader()
+        var buffer: [UInt8] = [0, 0xFF, 0xFF, 0xFF, 0xFF, 1, 2, 3]
+        XCTAssertThrowsError(try reader.feed(&buffer))
+        var fits: [UInt8] = [0, 0, 0, 0, 2, 7]
+        XCTAssertTrue(try reader.feed(&fits).isEmpty, "a frame still on its way is waited for")
+    }
 }

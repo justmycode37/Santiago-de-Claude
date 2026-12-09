@@ -159,4 +159,11 @@ final class JourneyOutsideTests: XCTestCase {
         let s = try Shelter(json: Data(contentsOf: URL(fileURLWithPath: dir + "/Journey/journey-shelter.json")))
         XCTAssertGreaterThan(s.covers.count, 10_000)
     }
+
+    func testCoverSaidToReachFarPastTheWalksEndCoversTheWalkAndNoMore() {
+        let all = Kante_V1_Covered.with { $0.kind = .indoors; $0.from = 0; $0.to = .max }
+        XCTAssertEqual(OutsideModel.outside(of: journey("a", walkS: 200, waitS: 0, covered: [all]), shelter: .empty).cost, 0, accuracy: 0.001)
+        let past = Kante_V1_Covered.with { $0.kind = .indoors; $0.from = 4_000_000_000; $0.to = .max }
+        XCTAssertEqual(OutsideModel.outside(of: journey("a", walkS: 200, waitS: 0, covered: [past]), shelter: .empty).secs, 200, accuracy: 0.001)
+    }
 }
