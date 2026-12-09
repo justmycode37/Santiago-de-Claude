@@ -77,12 +77,14 @@ export function start() {
   SETTINGS.onChange(refreshOverlays);
   // an overlay came or went (an add-on switched on or off): the button, the map's style and what is drawn follow.
   // The style is rebuilt only when the overlays with sources or layers changed (the events' cards have none:
-  // rebuilding it costs ~40 ms at 4x CPU slowdown for nothing)
+  // rebuilding it costs ~40 ms at 4x CPU slowdown for nothing); ones only added after the others go into it as they are
   let styled: MapOverlay[] = [];
   SLOTS.onChange('map.overlays', () => {
     syncButton();
     const now = SLOTS.list('map.overlays').filter((o) => o.sources || o.layers);
-    if (now.length !== styled.length || now.some((o, i) => o !== styled[i])) restyle();
+    if (now.length !== styled.length || now.some((o, i) => o !== styled[i])) {
+      restyle(now.length > styled.length && styled.every((o, i) => o === now[i]));
+    }
     styled = now;
     refreshOverlays();
   });
