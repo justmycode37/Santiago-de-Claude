@@ -144,13 +144,13 @@ function edgesOf(geometry: THREE.BufferGeometry, thresholdAngle = 1): THREE.Buff
     for (let j = 0; j < 3; j++) h[j] = vid(vs[j]);
     if (h[0] === h[1] || h[1] === h[2] || h[2] === h[0]) continue;   // degenerate
     for (let j = 0; j < 3; j++) {
-      const n = (j + 1) % 3, v0 = vs[j], v1 = vs[n];
-      const key = h[j] * M + h[n], rev = h[n] * M + h[j];
+      const jn = (j + 1) % 3, v0 = vs[j], v1 = vs[jn];
+      const key = h[j] * M + h[jn], rev = h[jn] * M + h[j];
       const other = edges.get(rev);
       if (other) {
         if (_nrm.x * other.nx + _nrm.y * other.ny + _nrm.z * other.nz <= thresholdDot) out.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z);
         edges.set(rev, null);
-      } else if (!edges.has(key)) edges.set(key, { i0: ix[j], i1: ix[n], nx: _nrm.x, ny: _nrm.y, nz: _nrm.z });
+      } else if (!edges.has(key)) edges.set(key, { i0: ix[j], i1: ix[jn], nx: _nrm.x, ny: _nrm.y, nz: _nrm.z });
     }
   }
   for (const e of edges.values()) {
