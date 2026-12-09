@@ -68,6 +68,7 @@ fn world() -> SearchIndex {
     raw.add_street("Bundesgasse", &[ll(46.9461, 7.4382), ll(46.9461, 7.4460)]);
 
     raw.add_poi("Bern", "Berne Berna", "City", 70, CLASS_PLACE_MAJOR, "", "", ll(46.9485, 7.4522), 4);
+    raw.add_poi_tags("place:city", 30);
     raw.add_poi("Zürich", "Zurich Zurigo", "City", 70, CLASS_PLACE_MAJOR, "", "", ll(47.3744, 8.5410), 8);
     raw.add_poi("Wabern", "", "Village", 52, CLASS_PLACE_MINOR, "", "", ll(46.9290, 7.4480), 12);
     raw.add_poi("Zytglogge", "Zeitglockenturm Clock Tower", "Attraction", 60, CLASS_POI, "3011", "Bern", ll(46.9480, 7.4478), 16);
@@ -75,6 +76,7 @@ fn world() -> SearchIndex {
     raw.add_poi("Coop", "", "Supermarket", 34, CLASS_POI, "8001", "Zürich", ll(47.3767, 8.5422), 24);
     raw.add_poi("Coop", "", "Supermarket", 34, CLASS_POI, "3600", "Thun", ll(46.7570, 7.6280), 28);
     raw.add_poi("Dr. Noyer", "apotheke pharmacie", "Pharmacy", 32, CLASS_POI, "3011", "Bern", ll(46.9481, 7.4376), 32);
+    raw.add_poi_tags("amenity:pharmacy shop:chemist", 4);
     raw.add_poi("Universität Bern", "", "University", 62, CLASS_POI, "3012", "Bern", ll(46.9511, 7.4379), 36);
     raw.add_poi("Zentrum Paul Klee", "", "Museum", 62, CLASS_POI, "3006", "Bern", ll(46.9491, 7.4743), 40);
     raw.add_poi("Paul Klee", "", "Café", 30, CLASS_POI, "1025", "Saint-Sulpice", ll(46.5182, 6.5680), 44);
@@ -86,12 +88,20 @@ fn world() -> SearchIndex {
     // Restaurants, found by what they serve as well as by name.
     raw.add_poi("Da Mario", "", "Restaurant", 33, CLASS_POI, "3011", "Bern", ll(46.9490, 7.4410), 64);
     raw.add_poi_info(&PoiInfo { cuisine: "Italian, Pizza".into(), website: "https://damario.example".into(), opening_hours: "Mo-Sa 11:00-23:00".into(), ..PoiInfo::default() }, "italian italienisch pizza pizzeria");
+    raw.add_poi_tags("amenity:restaurant", 12);
     raw.add_poi("Napoli", "", "Restaurant", 30, CLASS_POI, "8001", "Zürich", ll(47.3770, 8.5400), 68);
     raw.add_poi_info(&PoiInfo { cuisine: "Pizza".into(), ..PoiInfo::default() }, "pizza pizzeria");
+    raw.add_poi_tags("amenity:restaurant", 5);
     raw.add_poi("Sakura", "", "Restaurant", 30, CLASS_POI, "3011", "Bern", ll(46.9478, 7.4430), 72);
     raw.add_poi_info(&PoiInfo { cuisine: "Sushi, Japanese".into(), image: "https://commons.wikimedia.org/wiki/Special:FilePath/Sakura.jpg?width=400".into(), wikidata: "Q4242".into(), ..PoiInfo::default() }, "sushi japanese japanese japanisch");
+    raw.add_poi_tags("amenity:restaurant tourism:hotel", 8);
     raw.add_poi("Tibits", "", "Restaurant", 33, CLASS_POI, "3011", "Bern", ll(46.9486, 7.4403), 76);
     raw.add_poi_info(&PoiInfo { diet: "Vegan options, Vegetarian".into(), ..PoiInfo::default() }, "vegan vegetarian vegetarisch");
+    raw.add_poi_tags("amenity:restaurant", 6);
+    // Found only by kind, never by a name typed: a cash machine without a name, a toilet with one, a car park.
+    raw.add_tag_only("", "UBS", "Cash machine", "amenity:atm", "", "", ll(46.9484, 7.4395), 80, &PoiInfo { wheelchair: "yes".into(), ..PoiInfo::default() });
+    raw.add_tag_only("WC Bahnhof", "", "Toilets", "amenity:toilets", "Bahnhofplatz", "1", ll(46.9483, 7.4392), 84, &PoiInfo::default());
+    raw.add_tag_only("", "", "Car park", "amenity:parking", "", "", ll(46.9500, 7.4380), 88, &PoiInfo::default());
     build_from_raw(&tt, &raw)
 }
 
@@ -145,8 +155,9 @@ fn the_last_word_is_a_prefix_every_word_must_match() {
     assert_eq!(first(&ix, "geneve aer").name, "Genève-Aéroport");
     // A longer first word also works as a prefix…
     assert_eq!(first(&ix, "uni bern").name, "Universität Bern");
-    // …but nothing matches if a word matches nowhere.
-    assert!(ix.search("bern xylophon", None, 5).is_empty());
+    // …and a word that matches nowhere finds nothing; with others, it is left out (below anything that matched it all).
+    assert!(ix.search("xylophon", None, 5).is_empty());
+    assert_eq!(first(&ix, "bern xylophon").name, first(&ix, "bern").name);
     assert!(ix.search("", None, 5).is_empty());
     assert!(ix.search("  ,; ", None, 5).is_empty());
     assert!(ix.search("bern", None, 0).is_empty());
@@ -228,9 +239,10 @@ fn house_numbers() {
     let typing = ix.search("bundesgasse 3", None, 6);
     assert_eq!(names(&typing)[..2], ["Bundesgasse 3", "Bundesgasse 3a"]);
     assert!(typing[2..].iter().all(|h| h.name.starts_with("Bundesgasse 3") && h.name.len() == "Bundesgasse 30".len()), "{:?}", names(&typing));
-    // Not the last word: only the exact house and its letter variants.
+    // Not the last word: only the exact house and its letter variants (then at most the street itself).
     let done = ix.search("bundesgasse 3 bern", None, 6);
-    assert_eq!(names(&done), ["Bundesgasse 3", "Bundesgasse 3a"]);
+    assert_eq!(names(&done)[..2], ["Bundesgasse 3", "Bundesgasse 3a"]);
+    assert!(done[2..].iter().all(|h| h.name == "Bundesgasse"), "{:?}", names(&done));
     // A range is found by its first number.
     assert_eq!(first(&ix, "kornhausplatz 12").name, "Kornhausplatz 12-14");
     // An address query puts the address first even where a stop has the street's name.
@@ -244,7 +256,7 @@ fn house_numbers() {
     assert_eq!(first(&ix, "rue du 23 juin 5").name, "Rue du 23-Juin 5");
     assert_eq!(first(&ix, "rue du 23 juin").name, "Rue du 23-Juin");
     // The same house mapped twice is one result.
-    assert_eq!(ix.search("bundesgasse 7 bern", None, 5).len(), 1);
+    assert_eq!(ix.search("bundesgasse 7 bern", None, 5).iter().filter(|h| h.name.starts_with("Bundesgasse 7")).count(), 1);
 }
 
 #[test]
@@ -327,7 +339,7 @@ fn resolve_returns_the_same_hit() {
         }
     }
     assert!(seen > 30);
-    for bad in ["", "st:", "st:nope", "poi:", "poi:x", "poi:999999", "addr:", "addr:-1", "addr:99999998", "addr:99999999", "coord:1,2", "bern"] {
+    for bad in ["", "st:", "st:nope", "poi:", "poi:x", "poi:999999", "poi:81", "addr:", "addr:-1", "addr:99999998", "addr:99999999", "coord:1,2", "bern"] {
         assert!(ix.resolve(bad).is_none(), "{bad}");
     }
 }
@@ -357,9 +369,13 @@ fn reverse() {
 fn survives_the_cache_file() {
     let ix = world();
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("search-test.bin");
-    kante_core::io::save(&path, kante_search::SEARCH_SCHEMA, &ix).unwrap();
-    let back: SearchIndex = kante_core::io::load(&path, kante_search::SEARCH_SCHEMA).unwrap();
+    kante_search::save(&path, &ix).unwrap();
+    let back = kante_search::load(&path).unwrap();
     std::fs::remove_file(&path).ok();
+    assert!(back.has_tags());
+    let bern = ll(BERN.0, BERN.1);
+    let kinds = |ix: &SearchIndex| names(&ix.search_tags(&["amenity:restaurant", "amenity:atm"], "", bern, None, 1500.0, 10)).join("|");
+    assert_eq!(kinds(&back), kinds(&ix));
     assert_eq!(back.feed_version(), "test-feed");
     assert_eq!(back.station_count(), 17);
     for q in ["bern", "bundesgasse 3 bern", "coop", "hirschengrabn"] {
@@ -375,11 +391,11 @@ fn survives_the_cache_file() {
 #[test]
 fn stations_only_and_empty() {
     let tt = Timetable { stations: vec![station("1", "Bern", BERN.0, BERN.1, 5, true), station("2", "", 0.0, 0.0, 1, true)], ..Timetable::default() };
-    let ix = kante_search::build(&tt, None, None).unwrap();
+    let ix = kante_search::build(&tt, &[], None).unwrap();
     assert_eq!(names(&ix.search("ber", None, 5)), ["Bern"]);
     assert!(ix.reverse(ll(BERN.0, BERN.1)).is_none());
     assert!(ix.resolve("st:2").is_none());
-    let empty = kante_search::build(&Timetable::default(), None, None).unwrap();
+    let empty = kante_search::build(&Timetable::default(), &[], None).unwrap();
     assert!(empty.search("bern", None, 5).is_empty());
     assert!(empty.reverse(ll(BERN.0, BERN.1)).is_none());
     assert!(empty.resolve("st:1").is_none());
@@ -449,4 +465,222 @@ fn places_carry_icon_category_and_details() {
     assert_eq!(first(&ix, "bundesgasse 3").icon, "address");
     let other = ix.search("coop", None, 5);
     assert!(other.iter().all(|h| h.icon == "grocery" && h.category == "Supermarket" && h.info.is_none()));
+}
+
+#[test]
+fn places_by_kind_nearest_first() {
+    let ix = world();
+    let bern = ll(BERN.0, BERN.1);
+    let restaurants = ix.search_tags(&["amenity:restaurant"], "", bern, None, 1500.0, 10);
+    assert_eq!(names(&restaurants), ["Tibits", "Da Mario", "Sakura"]);
+    assert!(restaurants.windows(2).all(|w| w[0].score <= w[1].score), "nearest first, score = metres");
+    assert!(restaurants.iter().all(|h| h.tag == "amenity:restaurant"));
+    // further out, or anywhere in a box: Zürich's too
+    let ch = kante_core::BBox::from_deg(45.8, 5.9, 47.9, 10.5);
+    assert_eq!(names(&ix.search_tags(&["amenity:restaurant"], "", bern, Some(ch), 1500.0, 10)), ["Tibits", "Da Mario", "Sakura", "Napoli"]);
+    // a hotel's restaurant is found as either, and says which was asked
+    let hotels = ix.search_tags(&["tourism:hotel"], "", bern, None, 1500.0, 10);
+    assert_eq!((names(&hotels), hotels[0].tag.as_str()), (vec!["Sakura"], "tourism:hotel"));
+    // narrowed by name, or by what they serve (typed in full)
+    assert_eq!(names(&ix.search_tags(&["amenity:restaurant"], "da", bern, None, 1500.0, 10)), ["Da Mario"]);
+    assert_eq!(names(&ix.search_tags(&["amenity:restaurant"], "pizza", bern, Some(ch), 1500.0, 10)), ["Da Mario", "Napoli"]);
+    assert!(ix.search_tags(&["amenity:restaurant"], "pizz", bern, None, 1500.0, 10).is_empty());
+    // several kinds at once; unknown ones find nothing; a limit is kept
+    assert_eq!(names(&ix.search_tags(&["amenity:pharmacy", "shop:chemist", "amenity:nothing"], "", bern, None, 1500.0, 10)), ["Dr. Noyer"]);
+    assert_eq!(ix.search_tags(&["amenity:restaurant"], "", bern, None, 1500.0, 2).len(), 2);
+    assert!(ix.search_tags(&["amenity:nothing"], "", bern, None, 1500.0, 10).is_empty());
+    assert!(ix.search_tags(&["amenity:restaurant"], "", LatLon::NONE, None, 1500.0, 10).is_empty());
+}
+
+#[test]
+fn places_without_a_name_are_found_by_kind_only() {
+    let ix = world();
+    let bern = ll(BERN.0, BERN.1);
+    let atm = ix.search_tags(&["amenity:atm"], "", bern, None, 1500.0, 10);
+    assert_eq!(atm.len(), 1);
+    let a = &atm[0];
+    assert_eq!((a.name.as_str(), a.category.as_str(), a.icon.as_str(), a.tag.as_str()), ("Cash machine (UBS)", "Cash machine", "bank", "amenity:atm"));
+    assert_eq!(a.detail, "Cash machine · Bern");
+    assert_eq!(a.info.as_ref().map(|i| i.wheelchair.as_str()), Some("yes"));
+    assert_eq!(ix.resolve(&a.id).map(|h| h.name), Some("Cash machine (UBS)".to_string()));
+    let wc = ix.search_tags(&["amenity:toilets"], "", bern, None, 1500.0, 10);
+    assert_eq!((wc[0].name.as_str(), wc[0].detail.as_str()), ("WC Bahnhof", "Toilets · Bahnhofplatz 1, Bern"));
+    assert_eq!(names(&ix.search_tags(&["amenity:parking"], "", bern, None, 1500.0, 10)), ["Car park"]);
+    assert_eq!(names(&ix.search_tags(&["amenity:atm"], "ubs", bern, None, 1500.0, 10)), ["Cash machine (UBS)"]);
+    // never by text: the type-ahead is as it was
+    for q in ["wc", "wc bahnhof", "ubs", "cash machine", "car park", "toilets"] {
+        assert!(ix.search(q, Some(bern), 10).iter().all(|h| h.category != "Toilets" && h.category != "Cash machine" && h.name != "Car park"), "{q}");
+    }
+    assert_eq!(ix.stats().places, 19);
+}
+
+#[test]
+fn places_carry_prominence_and_tag() {
+    let ix = world();
+    let m = first(&ix, "da mario");
+    // website 1.5 + hours 1 + 12 tags 1.2 = 3.7, the app's score
+    assert_eq!((m.prominence, m.tag.as_str()), (Some(37), "amenity:restaurant"));
+    // Wikidata 3 + a photo 2 + 8 tags 0.8 = 5.8
+    assert_eq!(first(&ix, "sakura").prominence, Some(58));
+    assert_eq!(first(&ix, "zytglogge").prominence, Some(0));
+    assert_eq!(first(&ix, "zytglogge").tag, "");
+    assert_eq!((first(&ix, "bern hb").prominence, first(&ix, "bundesgasse 3").prominence), (None, None));
+}
+
+#[test]
+fn reverse_names_the_place_under_the_pin() {
+    let ix = world();
+    // 10 m from the pharmacy: the pharmacy, with how far it is
+    let p = ix.reverse(ll(46.94818, 7.43768)).expect("place");
+    assert_eq!((p.name.as_str(), p.kind), ("Dr. Noyer", HitKind::Poi));
+    assert!(p.score > 5.0 && p.score < 30.0, "{}", p.score);
+    // before the house beside it (Bundesgasse 31, 22 m away)
+    assert_eq!(ix.reverse(ll(46.9464, 7.4442)).map(|h| h.name), Some("Bundeshaus".to_string()));
+    // but not before a house nearer than it (Bundesgasse 31 at 6 m, the Bundeshaus 28 m away)
+    assert_eq!(ix.reverse(ll(46.94625, 7.4442)).map(|h| h.name), Some("Bundesgasse 31".to_string()));
+    // a town is not a place one is at: its streets and houses come first
+    let h = ix.reverse(ll(46.94622, 7.43862)).expect("house");
+    assert_eq!(h.name, "Bundesgasse 3");
+}
+
+
+/// Liechtenstein and the north-east: towns typed in full, and a country's name after a place.
+fn east() -> SearchIndex {
+    let tt = Timetable {
+        feed_version: "test-feed".into(),
+        stations: vec![
+            station("8506131", "Eschenz", 47.6454, 8.8766, 1_500, true),
+            station("8502022", "Eschenbach LU", 47.1324, 8.3228, 1_400, true),
+            station("8509613", "Eschen, Dorfplatz", 47.2123, 9.5239, 300, false),
+            station("8503135", "Steg", 47.3539, 8.9324, 2_500, true),
+            station("8501603", "Gampel-Steg", 46.3065, 7.7476, 2_200, true),
+            station("8509627", "Steg FL, Tunnel", 47.1138, 9.5717, 100, false),
+            station("8574362", "Planken, Schulhaus", 47.1857, 9.5458, 100, false),
+        ],
+        ..Timetable::default()
+    };
+    let mut raw = RawData::default();
+    raw.add_poi("Eschen", "", "Village", 52, CLASS_PLACE_MINOR, "9492", "Eschen", ll(47.2126, 9.5233), 4);
+    raw.add_poi("Eschenberg", "", "Peak", 55, CLASS_NATURE, "", "Winterthur", ll(47.4813, 8.7353), 8);
+    raw.add_poi("Eschenbergturm", "", "Viewpoint", 52, CLASS_POI, "", "Winterthur", ll(47.4811, 8.7349), 12);
+    raw.add_poi("Steg", "", "Village", 52, CLASS_PLACE_MINOR, "9497", "Triesenberg", ll(47.1126, 9.5767), 16);
+    raw.add_poi("Steg", "", "Hamlet", 40, CLASS_PLACE_MINOR, "3616", "Schwarzenegg", ll(46.7881, 7.7238), 20);
+    raw.add_poi("Planken", "", "Village", 52, CLASS_PLACE_MINOR, "9498", "Planken", ll(47.1859, 9.5452), 24);
+    raw.add_poi("Liechtensteinisches Landesspital", "", "Hospital", 60, CLASS_POI, "9490", "Vaduz", ll(47.1347, 9.5227), 28);
+    raw.add_poi("Kunstmuseum Liechtenstein", "", "Museum", 60, CLASS_POI, "9490", "Vaduz", ll(47.1395, 9.5221), 32);
+    raw.add_poi("Kunst Museum Winterthur", "", "Museum", 60, CLASS_POI, "8400", "Winterthur", ll(47.5016, 8.7304), 36);
+    // the building address register numbers a house's outbuildings after it: 11.1 is a garage of number 11
+    raw.add_addr("Erlenring", "11", "8400", "Winterthur", ll(47.5000, 8.7400));
+    raw.add_addr("Erlenring", "11.1", "8400", "Winterthur", ll(47.5000, 8.7403));
+    raw.add_addr("Erlenring", "13", "8400", "Winterthur", ll(47.5000, 8.7410));
+    build_from_raw(&tt, &raw)
+}
+const WINTERTHUR: (f64, f64) = (47.4977, 8.7394);
+
+#[test]
+fn a_town_typed_in_full_before_what_only_begins_with_it() {
+    let ix = east();
+    let w = Some(ll(WINTERTHUR.0, WINTERTHUR.1));
+    // the village of Eschen before the Eschenberg next to the map, and its stop after it
+    let eschen = ix.search("Eschen", w, 5);
+    assert_eq!((eschen[0].name.as_str(), eschen[0].detail.as_str()), ("Eschen", "Village · 9492"), "{:?}", names(&eschen));
+    assert!(names(&eschen).contains(&"Eschenberg"));
+    // a station of that very name stays first; the village before the rest, the hamlet of that name not
+    let steg = ix.search("steg", w, 4);
+    assert_eq!(names(&steg)[..2], ["Steg", "Steg"], "{steg:?}");
+    assert_eq!((steg[0].kind, steg[1].detail.as_str()), (HitKind::Station, "Village · 9497 Triesenberg"));
+    assert_ne!(steg[2].detail, "Hamlet · 3616 Schwarzenegg");
+    // not while typing on: "esch" is not a whole name
+    assert_eq!(first(&ix, "esch").name, "Eschenz");
+}
+
+#[test]
+fn a_country_named_after_a_place_says_where() {
+    let ix = east();
+    let w = Some(ll(WINTERTHUR.0, WINTERTHUR.1));
+    let top = |q: &str| ix.search(q, w, 3).into_iter().next().map(|h| (h.name, h.detail)).unwrap_or_default();
+    assert_eq!(top("steg liechtenstein"), ("Steg".to_string(), "Village · 9497 Triesenberg".to_string()));
+    assert_eq!(top("Steg, Liechtenstein").0, "Steg");
+    // Planken and its stop (which rank among it as a town's stops do), as for "planken" alone
+    let planken = |q: &str| names(&ix.search(q, w, 2)).iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    assert_eq!(planken("planken liechtenstein"), planken("planken"));
+    assert_eq!(planken("planken liechtens"), planken("planken"));
+    assert!(planken("planken").contains(&"Planken".to_string()));
+    assert_eq!(top("eschen fürstentum liechtenstein").0, "Eschen");
+    // a name with the country's in it is still found by it
+    assert_eq!(top("kunstmuseum liechtenstein").0, "Kunstmuseum Liechtenstein");
+    assert_eq!(top("liechtensteinisches landesspital").0, "Liechtensteinisches Landesspital");
+    // and Switzerland's: what is in Liechtenstein ranks as if far away
+    let steg = ix.search("steg schweiz", w, 3);
+    assert_eq!((steg[0].name.as_str(), steg[0].kind), ("Steg", HitKind::Station));
+    assert_eq!(names(&steg)[1..], ["Gampel-Steg", "Steg"], "{steg:?}"); // (Liechtenstein's last)
+    // the country alone is a name like any other
+    assert_eq!(top("liechtenstein").0, "Liechtensteinisches Landesspital");
+}
+
+#[test]
+fn an_outbuilding_is_named_as_its_house() {
+    let ix = east();
+    let garage = ix.reverse(ll(47.5000, 8.74032)).unwrap();
+    assert_eq!((garage.name.as_str(), garage.detail.as_str()), ("Erlenring 11", "8400 Winterthur"));
+    // its own position all the same, and found once when the number is typed
+    assert!(garage.pos.dist_m(&ll(47.5000, 8.7403)) < 1.0);
+    let found = ix.search("erlenring 11", None, 5);
+    assert_eq!(names(&found).iter().filter(|n| **n == "Erlenring 11").count(), 1, "{:?}", names(&found));
+    assert_eq!(first(&ix, "erlenring 11").pos, ll(47.5000, 8.7400));
+}
+
+#[test]
+fn places_by_kind_with_the_named_ones_a_little_farther() {
+    let tt = Timetable { feed_version: "test-feed".into(), ..Timetable::default() };
+    let mut raw = RawData::default();
+    let bern = ll(BERN.0, BERN.1);
+    // five cash machines without a name next to the station, a bank's 600 m away, another's 900 m
+    for i in 0..5u64 {
+        raw.add_tag_only("", "", "Cash machine", "amenity:atm", "", "", ll(BERN.0 + 0.0004 * i as f64, BERN.1), 100 + 4 * i, &PoiInfo::default());
+    }
+    raw.add_tag_only("Bancomat BCBE", "", "Cash machine", "amenity:atm", "", "", ll(BERN.0 + 0.0054, BERN.1), 200, &PoiInfo::default());
+    raw.add_tag_only("Postomat", "", "Cash machine", "amenity:atm", "", "", ll(BERN.0 + 0.0081, BERN.1), 204, &PoiInfo::default());
+    let ix = build_from_raw(&tt, &raw);
+    let atm = |limit, named| ix.search_tags_named(&["amenity:atm"], "", bern, None, 1500.0, limit, named);
+    assert_eq!(atm(3, 0).len(), 3);
+    assert!(atm(3, 0).iter().all(|h| h.name == "Cash machine"));
+    // the three nearest, then the nearest with a name until one has one
+    assert_eq!(names(&atm(3, 1)), ["Cash machine", "Cash machine", "Cash machine", "Bancomat BCBE"]);
+    assert_eq!(names(&atm(3, 2))[3..], ["Bancomat BCBE", "Postomat"]);
+    // named ones among the nearest count
+    assert_eq!(atm(7, 2).len(), 7);
+    assert_eq!(atm(7, 5).len(), 7);
+    assert_eq!(ix.search_tags(&["amenity:atm"], "", bern, None, 1500.0, 3).len(), 3);
+}
+
+#[test]
+fn pictures_listed_as_a_source_only_when_the_cache_has_every_item() {
+    let tt = Timetable { feed_version: "test-feed".into(), stations: vec![station("8507000", "Bern", BERN.0, BERN.1, 10_000, true)], ..Timetable::default() };
+    let dir = std::env::temp_dir().join(format!("kante-search-pictures-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("pictures.tsv");
+    std::fs::write(&path, "qid\tp18\tp154\tfetched\nQ1\tZytglogge Bern.jpg\t\t2026-12-01\n").unwrap();
+    let off = kante_search::Official::default();
+    let build = |p: Option<&std::path::Path>| kante_search::build_with(&tt, &[], None, &off, p, &mut |_| {}).unwrap();
+    // no place names an item the cache lacks (here none at all): every picture is in, clients need not ask Wikidata
+    assert!(build(Some(&path)).sources().iter().any(|s| s == "pictures"));
+    // without the cache they must (a cache lacking an item a place names: `pictures::missing`)
+    assert!(!build(None).sources().iter().any(|s| s == "pictures"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_box_is_applied_before_the_best_are_taken() {
+    let ix = world();
+    // "bundesplatz": Luzern's ranks first; a box round Bern still finds Bern's with a limit of one
+    let all = ix.search("bundesplatz", None, 1);
+    assert_eq!(all[0].name, "Luzern, Bundesplatz");
+    let bern = kante_core::BBox::from_deg(46.94, 7.43, 46.95, 7.45);
+    let inside = ix.search_within("bundesplatz", None, Some(bern), 1);
+    assert_eq!(inside.len(), 1);
+    assert_eq!(inside[0].name, "Bern, Bundesplatz");
+    // nothing that matches lies inside: nothing
+    let nowhere = kante_core::BBox::from_deg(45.9, 6.0, 46.0, 6.1);
+    assert!(ix.search_within("bundesplatz", None, Some(nowhere), 5).is_empty());
 }

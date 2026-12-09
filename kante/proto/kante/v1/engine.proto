@@ -140,6 +140,12 @@ message Place {
   optional string category = 9;
   // Search, places: what OpenStreetMap knows about them, when anything.
   PoiInfo info = 10;
+  // Search, places: how well known it is, 0…100 (a Wikidata item, a photo, a website, opening hours, how much of it
+  // is mapped). A category's list ranks by it ("the best restaurants here"), where distance alone would not.
+  optional uint32 prominence = 11;
+  // Search and Reverse, places: the OpenStreetMap tag that makes it this kind of place, "amenity:pharmacy" (the
+  // same key:value form as SearchRequest.tags).
+  optional string tag = 12;
 }
 
 // What a map shows about a place besides its name. Empty: not known.
@@ -160,20 +166,41 @@ message PoiInfo {
   string brand_wikidata = 8;
   // Hotels: "4", "3S".
   string stars = 9;
+  // OpenStreetMap's wheelchair tag: "yes", "limited" or "no"; empty when not mapped.
+  string wheelchair = 10;
+  // The brand's logo: an https URL of an image (Wikidata P154 of `brand_wikidata`, looked up when the engine's data
+  // is built). `image` is also filled from the item's Wikidata photo (P18) when OpenStreetMap has none.
+  string logo = 11;
 }
 
 message SearchRequest {
   string q = 1;
   // Places near here rank higher among equals, and carry `dist_m`.
   Coord near = 2;
-  // 1…30; default 10.
+  // 1…30; default 10. With `tags`: 1…40.
   optional uint32 limit = 3;
+  // Places of a kind, nearest to `near` first: only places with one of these OpenStreetMap tags ("amenity:pharmacy",
+  // "shop:chemist"; key:value), places without a name included (a cash machine, a toilet). `q` may then be empty
+  // (every place of that kind) or a name to narrow them by. Needs `near`. Engines with the "search-tags" feature.
+  repeated string tags = 4;
+  // Only results inside this box. Without it, with `tags`: within `radius_m` of `near`.
+  BBox within = 5;
+  // With `tags` and no `within`: how far from `near` to look, metres (default 1500, at most 25000).
+  optional uint32 radius_m = 6;
+  // With `tags`: after the `limit` nearest, the nearest places that have a name, until this many of the results have
+  // one (at most 40; the results are then up to `limit` + `named`, nearest first). A list of cash machines or toilets
+  // is mostly places without a name: this keeps the named ones a little farther within reach. (An engine from before
+  // this field answers the `limit` nearest.)
+  optional uint32 named = 7;
 }
 
 message SearchResponse {
   repeated Place results = 1;
 }
 
+// What is at a point, for a pin dropped on the map. Engines with the "reverse-poi" feature answer a named place
+// under the pin (within 30 m) before the house or street, and set `dist_m` (metres from `pos` to the answer), so that
+// the app can say "Near …" when it is some way off.
 message ReverseRequest {
   Coord pos = 1;
 }
@@ -273,6 +300,25 @@ message StopCall {
   bool on_request = 9;
   // The times come from a live feed (reported, or carried on from an earlier report), not from the timetable.
   bool live = 10;
+  // Trains: how full it is expected to be from this stop on, per class (opentransportdata.swiss's occupancy
+  // forecast). Absent when not known. Engines with the "occupancy" feature.
+  optional Occupancy occupancy = 11;
+}
+
+// An occupancy forecast, per class.
+message Occupancy {
+  OccupancyLevel first = 1;
+  OccupancyLevel second = 2;
+}
+
+enum OccupancyLevel {
+  OCCUPANCY_LEVEL_UNSPECIFIED = 0;
+  // Seats are likely to be free.
+  OCCUPANCY_LEVEL_LOW = 1;
+  // Some seats are likely to be taken.
+  OCCUPANCY_LEVEL_MEDIUM = 2;
+  // Few seats are likely to be free.
+  OCCUPANCY_LEVEL_HIGH = 3;
 }
 
 // ------------------------------------------------------------------ live data
@@ -492,6 +538,8 @@ message FormationRequest {
 
 // A train's formation, as much of the Train Formation Service's answer (formation/v2/formations_full) as the app
 // reads: the vehicles of every part of the journey in order, and the stops where it splits. Station numbers are UIC.
+// For a train formations_full has nothing for, the vehicles are read from the short strings of formations_stop_based
+// (`short_kind` set; no type, EVN, seats or length; one sector a vehicle at each stop).
 message Formation {
   repeated FormationStop stops = 1;
   repeated FormationVehicle vehicles = 2;
@@ -541,6 +589,10 @@ message FormationVehicle {
   bool stroller = 21;
   bool family = 22;
   bool business = 23;
+  // Read from the stop-based short string: its kind there ("1", "2", "12", "FA" family, "CC" couchette, "WL" sleeper,
+  // "WR" restaurant, "W1" / "W2" restaurant with seats of that class, "LK" locomotive, "D" luggage, "K" no class).
+  // Empty for a vehicle of formations_full.
+  string short_kind = 24;
 }
 
 message FormationVehicleAt {
@@ -1241,7 +1293,9 @@ message Meta {
   BBox walk_bbox = 4;
   RealtimeMeta realtime = 5;
   // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-  // "hills", "formation", "departures-top-up"): names, as add-ons ask for them (src/extensions/api.ts).
+  // "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
+  // "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
+  // for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
   repeated string attribution = 8;

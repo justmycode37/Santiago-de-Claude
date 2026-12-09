@@ -5,17 +5,23 @@
 #   deploy/refresh-data.sh --now      refresh the timetable and rebuild now, whatever the day
 #
 # - Timetable, stop registry and map: fetched again on Mondays and Thursdays (when the national timetable
-#   is updated) and whenever a new timetable year starts (second Sunday of December), then a new release
+#   is updated; the countries around the map, cut to the parts round the stops, once a month) and whenever a new timetable year starts (second Sunday of December), then a new release
 #   is built from them with deploy.sh --force. Without this the engine would keep the timetable it was
 #   installed with, and stop knowing any trips when that timetable year ends. In the 30 days before the change,
 #   while the running engine does not have the next year joined, fetched every night until it does.
+# - The search's place directories go with that run (fetch-data.sh decides by their age): the directory of localities
+#   and postcodes when over a week old, swissNAMES3D when over a month old and swisstopo names a new edition (yearly).
 # - The terrain model (swisstopo swissALTIRegio, 10 GB: the hills walks climb): fetched once when it is missing (a
 #   download cut short goes on the next day), and a release is built with it whenever the running engine has no
 #   slopes while the model is there (the first night after it was added, or after a deploy that could not read it).
+# - Wikidata's photos and logos for the search index (an optional input): on Mondays, before the timetable, the items
+#   not fetched yet and those a month old, so that Monday's release is built with them.
 # - Learned travel and dwell times (kante/engine/crates/server/src/profiles.rs): rebuilt on Mondays from
 #   the last 15 days of the open "Ist-Daten" archive (about 0.7 GB a day; days already reduced are kept in
 #   ~/kante-host/ist-daten, so a weekly run downloads about 7 of them). The engine picks the new files up
 #   by itself within ten minutes; no restart.
+# - The occupancy forecast (kante/engine/crates/server/src/occupancy.rs): fetched every day into ~/kante-host/occupancy
+#   (a failed download keeps the one there is). The engine picks it up by itself within ten minutes; no restart.
 set -euo pipefail
 
 ROOT=$HOME/kante-host
@@ -43,6 +49,16 @@ release() {
   return "$rc"
 }
 
+# --- Wikidata's photos and logos (the running release's engine lists the items; one from before it lists none, and
+# nothing is fetched)
+if (( now )) || [[ $dow == 1 ]]; then
+  if grep -q -- '--wikidata' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null && [[ -x $ROOT/current/kante ]]; then
+    log "fetching Wikidata's pictures"
+    KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} KANTE_WIKIDATA_MAX_SECONDS=1800 \
+      timeout 2400 "$repo/kante/scripts/fetch-data.sh" --wikidata || log "Wikidata's pictures could not be fetched; keeping the ones there are"
+  fi
+fi
+
 # (the running engine's GetMeta: engine.sh, by the release's own `kante probe` or the JSON API of one from before it)
 # shellcheck source=deploy/engine.sh
 . "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
@@ -68,7 +84,9 @@ d = r["feed_end_date"]; print(f"{d[:4]}-{d[4:6]}-{d[6:]}")' "$ROOT/raw/gtfs/gtfs
 }
 if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]] || (( short )); then
   log "fetching the timetable ($want, running: ${running:-unknown}, until ${ends:-unknown}) and the map"
-  if KANTE_RAW=$ROOT/raw "$repo/kante/scripts/fetch-data.sh" --refresh; then
+  # (the running release's binary cuts the countries around, about once a month: fetch-data.sh border())
+  # (KANTE_REQUIRE_BORDER: here they must be cut, fetch-data.sh border(); a warning on a development machine)
+  if KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_REQUIRE_BORDER=1 "$repo/kante/scripts/fetch-data.sh" --refresh; then
     got=$(raw_ends)
     if (( ! now )) && [[ $dow != 1 && $dow != 4 && $running == "$want" && ! ${got:-0} > $ends ]]; then
       # only here for the next year, which could not be joined again: no release (and no restart) for nothing new
@@ -128,5 +146,15 @@ if (( now )) || [[ $dow == 1 ]] || [[ ! -s $ROOT/profiles/hop.csv.gz ]]; then
     log "profiles updated"
   else
     log "profile build failed; keeping the ones there are"
+  fi
+fi
+
+# --- occupancy forecast (published daily; optional: the app asks transport.opendata.ch while the engine has none)
+if grep -q -- '--occupancy' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
+  mkdir -p "$ROOT/occupancy"
+  if KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 "$repo/kante/scripts/fetch-data.sh" --occupancy; then
+    log "occupancy forecast updated"
+  else
+    log "occupancy forecast download failed; keeping the one there is"
   fi
 fi

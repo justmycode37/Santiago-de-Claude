@@ -5,10 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { coachesFor, evuOf, parseFormation, sectorList } from '../src/train-formation.ts';
-import { fromService } from '../src/formation-service.ts';
-import type { FormationAnswer, TrainCoach } from '../src/train-formation.ts';
+import { coachesFor, evuOf, loadTrain, parseFormation, parseTripFormation, sectorList } from '../src/train-formation.ts';
+import { fromService, type FormationAnswer } from './formation-answer.mts';
+import type { RideEnd, Station3DTrain, TrainCoach, TrainEngine, TripFormationStop } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
+import { create } from '@bufbuild/protobuf';
+import { FormationSchema, type Formation } from '../src/gen/kante/v1/engine_pb.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 Object.assign(globalThis, { window: globalThis }); // (the station models load as window.STATION3D)
@@ -100,16 +102,113 @@ test('parseFormation: where the train turns or leaves coaches, the coaches leavi
   const arr = parseFormation(fromService(turn), 8507000, null, true)!;
   eq(arr.map((c) => c.pos + c.sectors.join('')), ['1A', '2B', '3C']);
 });
-test('evuOf: ÖBB is not SBB; sectorList: reversed and unsorted', () => {
-  eq(evuOf('Österreichische Bundesbahnen'), 'OeBB');
-  eq(evuOf('ÖBB'), 'OeBB');
+test('evuOf: ÖBB is neither SBB nor the OeBB of the service; sectorList: reversed and unsorted', () => {
+  eq(evuOf('Österreichische Bundesbahnen'), null);
+  eq(evuOf('ÖBB'), null);
+  eq(evuOf('Oensingen-Balsthal-Bahn'), 'OeBB');
+  eq(evuOf('Regionalverkehr Bern-Solothurn'), null);
   eq(sectorList('D-A'), ['A', 'B', 'C', 'D']);
   eq(sectorList('BA'), ['A', 'B']);
+});
+// transport.opendata.ch's /v1/formation (the shape of IC61 616 on 2026-12-09, shortened): the train turns in Bern
+// and its coaches are counted anew there; a part leaves for Brig at Spiez
+const tcoach = (position: number, sector: string, number: string | null, type: string, classes: number[], offers: string[] = []) =>
+  ({ position, sector, number, type, classes, offers, closed: false });
+const TRIP: TripFormationStop[] = [
+  { station: { id: '8507493' }, coaches: [tcoach(1, 'A', null, 'locomotive', []), tcoach(2, 'B', '1', 'coach', [1], ['wheelchair', 'business']),
+    tcoach(3, 'C', '2', 'coach', [2]), tcoach(4, 'D', '3', 'family', [2])], destinations: [{ id: '8500010', name: 'Basel SBB', fromPosition: 1, toPosition: 4 }] },
+  { station: { id: '8507000' }, coaches: [tcoach(1, 'A', '3', 'family', [2]), tcoach(2, 'B', '2', 'coach', [2]), tcoach(3, 'C', '1', 'coach', [1], ['wheelchair']),
+    tcoach(4, 'D', null, 'locomotive', []), tcoach(5, 'E', '9', 'parked', [])],
+    destinations: [{ id: '8500010', name: 'Basel SBB', fromPosition: 1, toPosition: 3 }, { id: '8501609', name: 'Brig', fromPosition: 4, toPosition: 5 }] },
+  { station: { id: '8500010' }, coaches: [tcoach(1, 'D', '3', 'family', [2]), tcoach(2, 'C', '2', 'coach', [2]), tcoach(3, 'B', '1', 'coach', [1])] },
+];
+test('parseTripFormation: the coaches at the stop, their class and sector; the same coach by its number after a turn', () => {
+  const at = parseTripFormation(TRIP, '8507493', '8500010')!;
+  eq(at.map((c) => `${c.pos}${c.sectors.join('')}${c.cls ?? '-'}${c.kind[0]}`), ['1A-l', '2B1c', '3C2c', '4D2c']);
+  // (the locomotive has no number: it goes on with the train, which does not split here)
+  eq(at.map((c) => c.reaches), [true, true, true, true]);
+  eq(at.map((c) => c.id), ['pos:1@8507493', 'no:1', 'no:2', 'no:3']);
+  assert(at[1].wheelchair && at[1].business && at[3].family && at[0].len === 18.5 && at[1].len === 26.5);
+  const bern = parseTripFormation(TRIP, 8507000, 8500010)!;
+  eq(bern.map((c) => c.id), ['no:3', 'no:2', 'no:1', 'pos:4@8507000', 'no:9']);
+  // where the train splits, one without a number is not known to go on; the numbered ones are by their number
+  eq(bern.map((c) => c.reaches), [true, true, true, null, false]);
+  eq(bern.map((c) => c.goesTo), ['Basel SBB', 'Basel SBB', 'Basel SBB', 'Brig', 'Brig']);
+  assert(bern[4].closed && bern[4].kind === 'other', 'a parked coach is closed');
+  eq(coachesFor(bern, 1, false), { picks: [2], missing: null });
+  // getting off where a part ends (not listed there: the answer lists the coaches leaving a stop)
+  eq(parseTripFormation(TRIP, 8507000, 8501609)!.map((c) => c.reaches), [null, null, null, true, true]);
+  eq(parseTripFormation(TRIP, '8503000'), null);
+  eq(parseTripFormation(null, '8507000'), null);
+});
+test('parseTripFormation: no detail where you get off is not known, not "no coach stops there"', () => {
+  const at = parseTripFormation(TRIP, '8507000', '8509000')!;
+  eq(at.map((c) => c.reaches), [null, null, null, null, null]);
 });
 test('parseFormation: nothing for a stop it has not, or no answer', () => {
   eq(parseFormation(fromService(ANSWER), '8503000'), null);
   eq(parseFormation(null, '8507000'), null);
   eq(parseFormation(fromService({} as FormationAnswer), '8507000'), null);
+});
+test("parseFormation: the parts of a unit with the unit's EVN are coaches of their own (Thurbo, 9 December 2026)", () => {
+  const part = (position: number, type: string, sectors: string, seats: number): V => ({ position, vehicleIdentifier: { typeCodeName: type, evn: '94 85 7 526 803-2' },
+    formationVehicleAtScheduledStops: [{ stopPoint: BERN, sectors }], vehicleProperties: { number2class: seats, fromStop: BERN, toStop: OLTEN } });
+  const unit: FormationAnswer = { formationsAtScheduledStops: [{ scheduledStop: { stopPoint: BERN } }, { scheduledStop: { stopPoint: OLTEN } }],
+    formations: [{ formationVehicles: [part(1, 'Bt526 AKL(F)', 'C', 56), part(2, 'Re526 AKL(.)', 'C', 0), part(3, 'B526 AKL(F)', 'B,C', 56), part(4, 'ABt526 AKL(F)', 'B', 34)] }] };
+  const cs = parseFormation(fromService(unit), 8507000, 8500218)!;
+  eq(cs.map((c) => `${c.pos}${c.kind[0]}${c.sectors.join('')}`), ['1cC', '2lC', '3cBC', '4cB']);
+  eq(new Set(cs.map((c) => c.id)).size, 4);
+});
+test('parseFormation: a vehicle is at a stop only within its part of the journey (SBB S 19262, 9 December 2026)', () => {
+  const ZH = { uic: 8503000, name: 'Zürich HB' };
+  const v = (position: number, evn: string, from: typeof BERN, to: typeof BERN, at: [typeof BERN, string][]): V => ({ position, vehicleIdentifier: { evn },
+    formationVehicleAtScheduledStops: at.map(([stopPoint, sectors]) => ({ stopPoint, sectors })), vehicleProperties: { number2class: 80, fromStop: from, toStop: to } });
+  // Bern → Olten one unit; at Olten a second is put in front of it; both lists of the first run to Zürich
+  const two: FormationAnswer = { formationsAtScheduledStops: [{ scheduledStop: { stopPoint: BERN } }, { scheduledStop: { stopPoint: OLTEN } }, { scheduledStop: { stopPoint: ZH } }],
+    formations: [
+      { formationVehicles: [v(1, 'a', BERN, OLTEN, [[BERN, 'A'], [OLTEN, 'A'], [ZH, 'A']]), v(2, 'b', BERN, OLTEN, [[BERN, 'B'], [OLTEN, 'B'], [ZH, 'B']])] },
+      { formationVehicles: [v(1, 'c', OLTEN, ZH, [[BERN, 'A'], [OLTEN, 'A'], [ZH, 'C']]), v(2, 'd', OLTEN, ZH, [[BERN, 'B'], [OLTEN, 'B'], [ZH, 'D']]),
+        v(3, 'a', OLTEN, ZH, [[OLTEN, 'C'], [ZH, 'E']]), v(4, 'b', OLTEN, ZH, [[OLTEN, 'D'], [ZH, 'F']])] },
+    ] };
+  eq(parseFormation(fromService(two), 8507000)!.map((c) => c.id + c.sectors.join('')), ['aA', 'bB']);
+  eq(parseFormation(fromService(two), 8503000, null, true)!.map((c) => c.id + c.sectors.join('')), ['cC', 'dD', 'aE', 'bF']);
+  // from Bern the first unit does not reach Zürich in its own part (it goes on in the second)
+  eq(parseFormation(fromService(two), 8507000, 8503000)!.map((c) => c.reaches), [null, null]);
+});
+// The engine's Formation for a train formations_full has nothing for, read from formations_stop_based's short strings
+// (kante/engine/crates/server/src/formation.rs, the test a_stop_based_answer_is_read_into_vehicles: the same answer,
+// these the vehicles it gives): Bern → Thun (turns) → Spiez (goes on shorter) → Interlaken Ost.
+const SHORT: Formation = create(FormationSchema, {
+  stops: [
+    { uic: '8507000', goals: [{ fromPosition: 1, toPosition: 2, destination: 'Spiez' }, { fromPosition: 3, toPosition: 4, destination: 'Interlaken Ost' }] },
+    { uic: '8507100', goals: [{ fromPosition: 3, toPosition: 4, destination: 'Interlaken Ost' }, { fromPosition: 1, toPosition: 2, destination: 'Spiez' }] },
+    { uic: '8507483' }, { uic: '8507492' },
+  ],
+  vehicles: [
+    { position: 1, shortKind: 'LK', fromUic: '8507000', toUic: '8507483', stops: [{ uic: '8507000', sectors: 'A' }, { uic: '8507100', sectors: 'E' }] },
+    { position: 2, number: 11, shortKind: '1', fromUic: '8507000', toUic: '8507483', stops: [{ uic: '8507000', sectors: 'A' }, { uic: '8507100', sectors: 'E' }] },
+    { position: 3, number: 12, shortKind: '2', fromUic: '8507000', toUic: '8507483', wheelchair: true, lowFloor: true, stops: [{ uic: '8507000', sectors: 'B' }, { uic: '8507100', sectors: 'D' }] },
+    { position: 4, number: 13, shortKind: '2', fromUic: '8507000', toUic: '8507483', stops: [{ uic: '8507000', sectors: 'B' }, { uic: '8507100', sectors: 'D' }] },
+    { position: 1, number: 13, shortKind: '2', fromUic: '8507483', toUic: '8507492', stops: [{ uic: '8507483', sectors: 'A' }] },
+    { position: 2, number: 12, shortKind: '2', fromUic: '8507483', toUic: '8507492', closed: true, wheelchair: true, lowFloor: true, stops: [{ uic: '8507483', sectors: 'A' }] },
+  ],
+});
+test('parseFormation: vehicles read from the stop-based short string (shortKind): kind, class, sector, the same coach by its number', () => {
+  const bern = parseFormation(SHORT, '8507000', '8507100')!;
+  eq(bern.map((c) => `${c.pos}${c.sectors.join('')}${c.cls ?? '-'}${c.kind[0]}`), ['1A-l', '2A1c', '3B2c', '4B2c']);
+  eq(bern.map((c) => c.id), ['pos:1', 'no:11', 'no:12', 'no:13']);
+  eq(bern.map((c) => c.goesTo), ['Spiez', 'Spiez', 'Interlaken Ost', 'Interlaken Ost']);
+  assert(bern[2].wheelchair && bern[2].lowFloor && bern[1].len === 26.5 && bern[0].len === 18.5);
+  eq(coachesFor(bern, 1, false), { picks: [1], missing: null });
+  // where the train turns, the same coaches the other way round (the ids hold, so the coach is chosen over both ends)
+  eq(parseFormation(SHORT, '8507100')!.map((c) => `${c.id}${c.sectors.join('')}`), ['pos:1E', 'no:11E', 'no:12D', 'no:13D']);
+  // from Spiez: the shorter train, the closed coach
+  const spiez = parseFormation(SHORT, '8507483')!;
+  eq(spiez.map((c) => `${c.id}${c.closed ? '-' : ''}`), ['no:13', 'no:12-']);
+  // every kind the short string writes
+  const kinds = ['12', 'FA', 'K', 'CC', 'WL', 'WR', 'W1', 'W2', 'D', '?'].map((k, i) => ({ position: i + 1, shortKind: k, stops: [{ uic: '1', sectors: 'A' }] }));
+  eq(parseFormation(create(FormationSchema, { vehicles: kinds }), '1')!.map((c) => `${c.kind}:${c.cls ?? '-'}`),
+    ['coach:12', 'coach:2', 'other:-', 'sleeper:2', 'sleeper:-', 'restaurant:-', 'restaurant:1', 'restaurant:2', 'luggage:-', 'other:-']);
 });
 // one train, split: positions 1–3 go to Olten, 4–6 to Basel; where each part stops is in the per-stop list
 const SPLIT: FormationAnswer = JSON.parse(JSON.stringify(ANSWER));
@@ -207,5 +306,36 @@ test('layoutTrain: a platform without sectors in the model', () => {
   eq(layoutTrain(model, '999', { coaches: null, sectors: ['A'] }), null);
 });
 
+// ---------------------------------------------------------------- how full
+// The engine's forecast comes with the plan; where it has none (or no "occupancy"), transport.opendata.ch's board.
+{
+  const end = (uic: string): RideEnd => ({ uic, ref: '7', sectors: 'A-D', name: 'Bern', key: null, walk: null, ll: null, heading: null });
+  const train = (n: string, occupancy?: Station3DTrain['occupancy']): Station3DTrain => ({
+    id: 'trip-' + n, mode: 'train', role: 'board', board: end('8507000'), alight: end('8503000'), through: true, number: n,
+    operator: 'Unknown Railway', category: 'IC', line: 'IC8', headsign: 'Zürich HB', date: '2026-12-10', dep: 1_797_000_000,
+    uic: '8507000', ref: '7', sectors: 'A-D', ...(occupancy !== undefined ? { occupancy } : {}),
+  });
+  const engine = (has: string[]): TrainEngine => ({ base: '', formation: () => Promise.reject(new Error('none')), has: (f) => has.includes(f) });
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify({ stationboard: [{ name: '20900', stop: { departure: new Date(1_797_000_000e3).toISOString(), prognosis: { capacity1st: 1, capacity2nd: 3 } } }] }));
+  }) as typeof fetch;
+  const a = await loadTrain(train('900', { first: 2, second: null }), engine(['occupancy']));
+  test('crowd: the engine\'s forecast when it lists "occupancy", no station board asked', () => {
+    eq([a.crowd, a.crowdVia, asked.length], [{ first: 2, second: null }, undefined, 0]);
+  });
+  const b = await loadTrain(train('20900', null), engine([]));
+  test('crowd: from an engine without "occupancy", the station board', () => {
+    eq([b.crowd, b.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
+  });
+  const c = await loadTrain({ ...train('20900', null), id: 'trip-20900-tpf' }, engine(['occupancy']));
+  test("crowd: the engine has no forecast for this train (TPF's): the station board", () => {
+    // (the same train from the same stop at the same time: the board's answer is kept, not asked for again)
+    eq([c.crowd, c.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
+  });
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
-if (failed) process.exit(1);
+// (exits: loadTrain keeps its answers for three minutes on a timer)
+process.exit(failed ? 1 : 0);

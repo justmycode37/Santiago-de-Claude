@@ -4,7 +4,8 @@ Every walk in a journey (to the stop, between platforms, to the destination's do
 Kante engine's: its path, metres, time, written directions and floor changes come with each walking leg of
 `Plan`, and from `PlanWalk` when a walk has to be asked for again (a live platform change, the
 stretches before and after a station model). The engine routes on one pedestrian network for the whole of
-Switzerland, built from OpenStreetMap (`kante/engine/crates/osm`, `walk`, `link`; the doors in
+Switzerland and Liechtenstein, and round the stops abroad and the land across the border
+([kante/docs/CROSS-BORDER.md](../kante/docs/CROSS-BORDER.md)), built from OpenStreetMap (`kante/engine/crates/osm`, `walk`, `link`; the doors in
 `kante/engine/crates/link/src/doors.rs`). Inside the ten stations with a 3D
 model the model's own router (`src/station-route.ts`) draws the part inside, so the map shows the way the 3D view
 does. While the engine plans a trip, the models within 500 m of where it starts and ends are loaded and made ready
@@ -15,12 +16,13 @@ it; when the model's route differs, the walk's time, and for a first walk the ti
 later. (Routing it at once instead, before that frame, made the longest task after the answer some 30 ms longer
 again at 4× CPU: about what warming saves.)
 
-When the engine answers that it has no path at all (`approximate`: the place is outside its map, which ends
-at the border), the walk is asked of OSRM's foot profile (`routing.openstreetmap.de/routed-foot`, `footWalk()` in
-`src/app/routing.ts`), as the site asked it before the engine routed walks: its line, metres and street-by-street
-directions. Its times stay the engine's, so a journey opened keeps the times of its row. This is the one fallback; it is never asked for a walk the engine routed,
-guessed ends included. When OSRM has no way either, or the engine cannot be reached, the walk is a dashed straight
-line, timed by the engine when it answered. A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
+Walks are the engine's alone. An end with no way near it, or only ways the rest of the network cannot be reached
+from, walks to the nearest way within 1 km by a guessed line (`kante/docs/WALK-ENDS.md`, "Off an island"); in
+December 2026 that left no walk without a path in samples of 1 150 plans (about 30 000 walks, in Switzerland and at
+stops abroad). When the engine still answers that it has no path at all (`approximate`: nothing within 1 km), or
+cannot be reached, the walk is a dashed straight line, timed by the engine when it answered. (Until then the app
+asked OSRM's foot profile, `routing.openstreetmap.de/routed-foot`, for a walk with no path; since December 2026 only while the engine does not list `walks-abroad` in GetMeta's
+features (it lists it when its walking network was built with the maps of the countries around): of the 18 walks with no path in those samples, the engine now routes all, within 5–15 % of OSRM's length.) A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
 spare at a change says so ("About 3 min to spare — the walk is estimated"), and it is asked again with the next live
 update.
 

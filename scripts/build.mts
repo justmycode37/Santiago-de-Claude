@@ -28,6 +28,10 @@
 //                        src/station-ghost-parts.ts), the station layouts (stations3d/layouts/<5 digits>.json →
 //                        stations3d/layouts-<hash>/<uic>.json)
 //   STATIC_DIRS, DEMO  → copied
+//   libraries          → MapLibre, three.js and onnxruntime-web from node_modules (the versions in
+//                        package.json), each in a folder named by its content (maplibre-<hash>/, …: LIBRARIES)
+//   models/hf/         → the image models of Hugging Face the pages use, downloaded when the site is built
+//                        (scripts/models.mts) and checked against their SHA-256
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
 import fs from 'node:fs';
@@ -37,6 +41,8 @@ import crypto from 'node:crypto';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
+import { cached as cachedModel, models } from './models.mts';
+import { hfFile } from '../src/util.ts';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const DIST = path.join(ROOT, 'dist');
@@ -57,11 +63,14 @@ const GHOST_WORKER = 'src/app/ghost-worker.ts';
 /** The platform data's worker (src/app/platforms.ts starts it): dist/platforms-worker-<hash>.js, made the same way;
  *  the modules know its name (__PLATFORMS_WORKER__). It unzips and reads platforms.bin off the page's thread. */
 const PLATFORMS_WORKER = 'src/app/platforms-worker.ts';
+/** The PP-OCR reader's worker (src/ppocr-reader.ts starts it): dist/ppocr-worker-<hash>.js, made the same way, with
+ *  ppocr.ts written into it; the modules know its name (__PPOCR_WORKER__). Scan and the AR camera read text there. */
+const PPOCR_WORKER = 'src/ppocr-worker.ts';
 /** The service worker (src/main.ts registers it): dist/sw.js, under a name that stays the same. */
 const SERVICE_WORKER = 'src/sw/sw.ts';
 /**
  * MapLibre, the version installed (package.json), published with the site: its files as they are in a folder named by
- * their content (maplibre-<hash>/, maplibreFiles()), fetched on the site's own connection instead of a second one to
+ * their content (maplibre-<hash>/, LIBRARIES), fetched on the site's own connection instead of a second one to
  * a CDN. The modules import 'maplibre-gl'; esbuild leaves that as an import of MAPLIBRE_URL (a stand-in: unpkg's
  * address of the same file), which each file of the bundle then names by its own way to the folder (localMapLibre()),
  * so the page needs no import map for it (Safari has import maps only from 16.4). The pages name unpkg's addresses
@@ -70,11 +79,36 @@ const SERVICE_WORKER = 'src/sw/sw.ts';
 const MAPLIBRE_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/package.json'), 'utf8')) as { version: string }).version;
 const MAPLIBRE_CDN = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/`;
 const MAPLIBRE_URL = `${MAPLIBRE_CDN}maplibre-gl.mjs`;
-/** MapLibre's files published (with their source maps; the worker is found next to maplibre-gl.mjs, by its name). */
-const MAPLIBRE_FILES = ['maplibre-gl.mjs', 'maplibre-gl.mjs.map', 'maplibre-gl-worker.mjs', 'maplibre-gl-worker.mjs.map', 'maplibre-gl.css'];
-/** Loaded by the pages from the CDN, through their import map (three.js) or by their address (maplibre): left as imports. */
+/**
+ * three.js, the same way (three-<hash>/): the pages' import maps name unpkg's addresses of the version installed
+ * (three.module.min.js and the addons' folder), checked and written as the folder (buildPage()). Of the addons only
+ * those a module imports (and the files they import) are published.
+ */
+const THREE_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/three/package.json'), 'utf8')) as { version: string }).version;
+/** Loaded by the pages from their import map (three.js) or by their address (maplibre): left as imports. */
 const EXTERNAL = ['three', 'three/addons/*', MAPLIBRE_URL];
 const ALIAS = { 'maplibre-gl': MAPLIBRE_URL };
+/** A file published from node_modules: [its path in the library's folder, its path under node_modules/]. */
+type LibraryFile = [published: string, source: string];
+/**
+ * The libraries the pages load, published with the site from node_modules, each in a folder named by the content of its
+ * files (<name>-<hash>/: 10 hex digits, by which src/sw/sw.ts knows them): no page asks a CDN for them. The modules
+ * know the folders of those they load themselves through esbuild's define (`define`), relative to the site.
+ * `addons`: three.js's addons the modules import.
+ */
+const LIBRARIES: { name: string; define?: string; files: (addons: Set<string>) => LibraryFile[] }[] = [
+  // (with their source maps; the worker is found next to maplibre-gl.mjs, by its name)
+  { name: 'maplibre', files: () => ['maplibre-gl.mjs', 'maplibre-gl.mjs.map', 'maplibre-gl-worker.mjs', 'maplibre-gl-worker.mjs.map', 'maplibre-gl.css']
+    .map((f) => [f, `maplibre-gl/dist/${f}`]) },
+  { name: 'three', files: (addons) => [['three.module.min.js', 'three/build/three.module.min.js'],
+    ...threeAddons(addons).map((f): LibraryFile => [`addons/${f}`, `three/examples/jsm/${f}`])] },
+  // the WebAssembly runtime only (ort.wasm.min.js), as a plain script, and what it loads beside it: Scan's photo model
+  // and sign reader (src/stopvision.ts, src/ppocr.ts) and the AR camera's display reader (src/extensions/ar/index.ts)
+  { name: 'ort', define: '__ORT_DIST__', files: () => ['ort.wasm.min.js', 'ort.wasm.min.js.map', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']
+    .map((f) => [f, `onnxruntime-web/dist/${f}`]) },
+];
+/** A folder named by a library's files (LIBRARIES), as the build checks for it. */
+const LIBRARY_DIR = new RegExp(`(^|/)(?:${LIBRARIES.map((l) => l.name).join('|')})-[0-9a-f]{10}/`);
 /**
  * A line in a page that a script from src/ replaces: "<!-- build: src/inline/early.ts -->". Attributes after the
  * path go onto the <script> tag: "<!-- build: src/main.ts type="module" -->".
@@ -146,14 +180,16 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(release: boolean, built: Built, workers: { lines: string; ghosts: string; platforms: string }, data: Record<string, string>, maplibreDir: string): Made[] {
+function bundle(release: boolean, built: Built, workers: { lines: string; ghosts: string; platforms: string; ppocr: string }, data: Record<string, string>, maplibreDir: string, addons: Set<string>): Made[] {
   const result = buildSync({
     ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
     external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __CHECK_STYLES__: JSON.stringify(!release), __LINES_WORKER__: JSON.stringify(workers.lines), __GHOST_WORKER__: JSON.stringify(workers.ghosts),
-      __PLATFORMS_WORKER__: JSON.stringify(workers.platforms), ...data },
+      __PLATFORMS_WORKER__: JSON.stringify(workers.platforms), __PPOCR_WORKER__: JSON.stringify(workers.ppocr), ...data },
   });
   const meta = result.metafile.outputs;
+  // three.js's addons the modules import (published with three.js: LIBRARIES)
+  for (const out of Object.values(meta)) for (const i of out.imports) if (i.external && i.path.startsWith('three/addons/')) addons.add(i.path.slice('three/addons/'.length));
   const name = (f: string) => served(path.join(ROOT, f));
   const statics = (f: string) => meta[f].imports.filter((i) => i.kind === 'import-statement' && !i.external).map((i) => i.path);
   for (const [file, out] of Object.entries(meta)) {
@@ -195,13 +231,37 @@ function localMapLibre(file: string, content: string | Uint8Array, dir: string):
   return Buffer.from(text.split(`"${MAPLIBRE_URL}"`).join(`"${local}"${' '.repeat(MAPLIBRE_URL.length - local.length)}`), 'utf8');
 }
 
-/** MapLibre's files (MAPLIBRE_FILES) in a folder named by their content: maplibre-<hash>/. */
-function maplibreFiles(): { dir: string; made: Made[] } {
-  const files = MAPLIBRE_FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/dist', f))] as const);
+/** The libraries' folders as made last (by their files' times): `npm run dev` reads the 25 MB again only when they change. */
+const librariesMade = new Map<string, { sources: string; dir: string; made: Made[] }>();
+/** A library's files (LIBRARIES) in a folder named by their content: <name>-<hash>/. */
+function libraryFiles(name: string, files: LibraryFile[]): { dir: string; made: Made[] } {
+  const sources = files.map(([f, from]) => `${f}:${fs.statSync(path.join(ROOT, 'node_modules', from)).mtimeMs}`).join();
+  const last = librariesMade.get(name);
+  if (last?.sources === sources) return last;
+  const read = files.map(([f, from]) => [f, fs.readFileSync(path.join(ROOT, 'node_modules', from))] as const);
   const hash = crypto.createHash('sha256');
-  for (const [name, content] of files) hash.update(name + '\0').update(content).update('\0');
-  const dir = `maplibre-${hash.digest('hex').slice(0, 10)}`; // (10 hex digits: src/sw/sw.ts MAPLIBRE knows the folder by them)
-  return { dir, made: files.map(([name, content]) => ({ file: `${dir}/${name}`, content })) };
+  for (const [f, content] of read) hash.update(f + '\0').update(content).update('\0');
+  const dir = `${name}-${hash.digest('hex').slice(0, 10)}`; // (10 hex digits: src/sw/sw.ts knows the folders by them)
+  const made = { sources, dir, made: read.map(([f, content]): Made => ({ file: `${dir}/${f}`, content })) };
+  librariesMade.set(name, made);
+  return made;
+}
+
+/** three.js's addons `wanted` (paths under examples/jsm/), with the addons' files they import in turn. */
+function threeAddons(wanted: Set<string>): string[] {
+  const all = new Set<string>(), todo = [...wanted];
+  while (todo.length) {
+    const f = todo.pop()!;
+    if (all.has(f)) continue;
+    all.add(f);
+    const code = fs.readFileSync(path.join(ROOT, 'node_modules/three/examples/jsm', f), 'utf8');
+    for (const [, spec] of code.matchAll(/\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      if (spec.startsWith('.')) todo.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), spec)));
+      else if (spec.startsWith('three/addons/')) todo.push(spec.slice('three/addons/'.length));
+      else if (spec !== 'three') throw new Error(`three/addons/${f} imports ${spec}, which the pages' import map does not have`);
+    }
+  }
+  return [...all].sort();
 }
 
 /**
@@ -302,7 +362,7 @@ function inlineScript(release: boolean, source: string, define: Record<string, s
 }
 
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
-function buildPage(release: boolean, page: string, built: Built, define: Record<string, string>, maplibreDir: string): Made {
+function buildPage(release: boolean, page: string, built: Built, define: Record<string, string>, dirs: Record<string, string>): Made {
   let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
   // the stylesheet and the preloads of MapLibre and its worker must be of the version the bundle imports (the worker's
   // address as MapLibre asks for it: ?v=<version>)
@@ -310,8 +370,17 @@ function buildPage(release: boolean, page: string, built: Built, define: Record<
     if (v !== MAPLIBRE_VERSION) throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
     if (worker && w !== MAPLIBRE_VERSION) throw new Error(`${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`);
   }
-  // MapLibre's files as the site publishes them (maplibreFiles()), from the page
-  html = html.split(MAPLIBRE_CDN).join(`${'../'.repeat(page.split('/').length - 1)}${maplibreDir}/`);
+  const up = '../'.repeat(page.split('/').length - 1);
+  // MapLibre's files as the site publishes them (LIBRARIES), from the page
+  html = html.split(MAPLIBRE_CDN).join(`${up}${dirs.maplibre}/`);
+  // three.js in the import map, the same way: the version installed, its folder (an import map's address starts with
+  // ./ or ../ to be one; resolved against the page's, so it works under any path the site is served at)
+  for (const [, v] of html.matchAll(/unpkg\.com\/three@([\w.-]+)\//g)) {
+    if (v !== THREE_VERSION) throw new Error(`${page}: three@${v}, but ${THREE_VERSION} is installed (package.json)`);
+  }
+  const three = `https://unpkg.com/three@${THREE_VERSION}/`;
+  html = html.split(`${three}build/three.module.min.js`).join(`${up || './'}${dirs.three}/three.module.min.js`)
+    .split(`${three}examples/jsm/`).join(`${up || './'}${dirs.three}/addons/`);
   if (release) html = slimPage(html);
   const made = html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
@@ -333,8 +402,8 @@ function checkOfflineMarks(page: string, html: string): void {
     const script = /^<script/i.test(tag), sheet = /\srel=["']?stylesheet/i.test(tag);
     if (!script && !sheet) continue;
     const ref = /\s(?:src|href)=["']?([^"'\s>]+)/i.exec(tag)?.[1];
-    // another site's, or a file the worker keeps with the app's code (named by its content, MapLibre's folder): never marked
-    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || /(^|\/)maplibre-[0-9a-f]{10}\//.test(ref)) continue;
+    // another site's, or a file the worker keeps with the app's code (named by its content, a library's folder): never marked
+    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || LIBRARY_DIR.test(ref)) continue;
     const marked = script ? /^<script\b[^>]*\ssrc="[^"?#]+"/.test(tag) : /^<link\b[^>]*\srel="stylesheet"[^>]*\shref="[^"?#]+"/.test(tag);
     if (!marked) {
       throw new Error(`${page}: ${tag} would not be marked in the service worker's offline copy (src/sw/sw.ts markCopy()): `
@@ -472,25 +541,47 @@ export function buildScripts(release = false): void {
 function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
   const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER), platforms = scriptFile(release, PLATFORMS_WORKER);
+  const ppocr = scriptFile(release, PPOCR_WORKER);
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
-  const data = namedData(), maplibre = maplibreFiles();
-  const made = [...bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file }, data.define, maplibre.dir), ...maplibre.made, ...data.made,
-    ...lines.made, ...ghosts.made, ...platforms.made, ...classicScripts(release, built), ...sw.made,
+  const data = namedData(), addons = new Set<string>();
+  // the libraries' folders the modules load from (LIBRARIES' `define`) are named by the libraries' files alone: known
+  // before the bundle is made, but for three.js's (its addons are those the bundle imports), which only the pages name
+  const dirs: Record<string, string> = {}, libs: Made[] = [];
+  const library = (l: (typeof LIBRARIES)[number]) => { const { dir, made } = libraryFiles(l.name, l.files(addons)); dirs[l.name] = dir; libs.push(...made); };
+  for (const l of LIBRARIES) if (l.name !== 'three') library(l);
+  const define = { ...data.define, ...Object.fromEntries(LIBRARIES.filter((l) => l.define).map((l) => [l.define!, JSON.stringify(dirs[l.name] + '/')])) };
+  const scripts = bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file, ppocr: ppocr.file }, define, dirs.maplibre, addons);
+  library(LIBRARIES.find((l) => l.name === 'three')!);
+  const made = [...scripts, ...libs, ...data.made,
+    ...lines.made, ...ghosts.made, ...platforms.made, ...ppocr.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
-    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }, maplibre.dir))];
-  checkNoMapLibreCdn(made, maplibre.dir);
+    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }, dirs))];
+  checkNoCdn(made);
   return made;
 }
 
-/** No script or page the build made may still name MapLibre on unpkg (an address written otherwise than the rewrite
- *  takes: in single quotes, from a plain script): the page would load a second copy of it from there. */
-function checkNoMapLibreCdn(made: Made[], dir: string): void {
-  const cdn = MAPLIBRE_CDN.replace(/^https:/, ''); // (also //unpkg.com/…)
+/** The sites the pages used to load libraries and models from. No script or page the build made may name one (an
+ *  address written otherwise than the rewrites take: in single quotes, from a plain script), but in the libraries' own
+ *  files: the page would load from there. */
+const CDNS = ['//unpkg.com/', '//cdn.jsdelivr.net/', '//huggingface.co/'];
+function checkNoCdn(made: Made[]): void {
   for (const { file, content } of made) {
-    if (file.startsWith(dir + '/') || !/\.(js|html)$/.test(file)) continue;
+    if (LIBRARY_DIR.test(file) || !/\.(js|html)$/.test(file)) continue;
     const text = typeof content === 'string' ? content : Buffer.from(content).toString('utf8');
-    if (text.includes(cdn)) throw new Error(`${file} still names MapLibre on unpkg (${MAPLIBRE_CDN}): the build writes only "${MAPLIBRE_URL}" in the bundle and unpkg's addresses in the pages as the published folder`);
+    const cdn = CDNS.find((c) => text.includes(c));
+    if (cdn) throw new Error(`${file} names ${cdn.slice(2, -1)}: the site publishes what the pages load (LIBRARIES; the models: scripts/models.mts). MapLibre and three.js: the build writes unpkg's addresses in the pages as their folders, and "${MAPLIBRE_URL}" in the bundle`);
+  }
+}
+
+/** The models (scripts/models.mts) as dist/models/hf/…: downloaded first if they are not kept yet, in a process of
+ *  its own (the build is synchronous). */
+function copyModels(): void {
+  execFileSync(process.execPath, [path.join(ROOT, 'scripts/models.mts')], { stdio: ['ignore', 'inherit', 'inherit'] });
+  for (const m of models()) {
+    const to = path.join(DIST, hfFile(m));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    copy(cachedModel(m), to);
   }
 }
 
@@ -498,6 +589,9 @@ function checkNoMapLibreCdn(made: Made[], dir: string): void {
 function writeScripts(made: Made[]): void {
   for (const { file, content } of made) {
     const out = path.join(DIST, file);
+    // a library's file already there is that file (its folder is named by its content): not written again on every
+    // rebuild of `npm run dev` (onnxruntime's is some 12 MB)
+    if (written.has(file) && LIBRARY_DIR.test(file)) continue;
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, content);
   }
@@ -505,9 +599,13 @@ function writeScripts(made: Made[]): void {
   for (const file of written) {
     if (now.has(file)) continue;
     fs.rmSync(path.join(DIST, file), { force: true });
-    // a folder named by its content (maplibre-<hash>/, …-<hash>/) that is left empty goes too
-    const dir = path.dirname(path.join(DIST, file));
-    if (dir !== DIST && /-[0-9a-f]{10}$/.test(dir)) { try { fs.rmdirSync(dir); } catch { /* not empty */ } }
+    // a folder named by its content (maplibre-<hash>/, …-<hash>/) that is left empty goes too, with its folders
+    // (three-<hash>/addons/controls/)
+    const top = /^([^/]*-[0-9a-f]{10})\//.exec(file)?.[1] ?? /^(.*-[0-9a-f]{10})\/[^/]+$/.exec(file)?.[1];
+    if (!top) continue;
+    for (let dir = path.dirname(path.join(DIST, file)); dir.startsWith(path.join(DIST, top)); dir = path.dirname(dir)) {
+      try { fs.rmdirSync(dir); } catch { break; /* not empty */ }
+    }
   }
   written = now;
 }
@@ -517,6 +615,7 @@ export function build({ release = false, clean = release }: { release?: boolean;
   if (clean) { fs.rmSync(DIST, { recursive: true, force: true }); written = new Set(); }
   fs.mkdirSync(DIST, { recursive: true });
   copyStatic(release);
+  copyModels();
   writeScripts(made);
 }
 

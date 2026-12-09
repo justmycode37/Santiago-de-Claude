@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use kante_core::{BBox, LatLon};
 use osmpbf::{Blob, BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
-use std::path::Path;
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Span {
@@ -54,6 +54,11 @@ pub struct RawPoi {
     pub kw: Span,
     /// Its `PoiInfo`, encoded (`PoiInfo::encode`).
     pub info: Span,
+    /// The OpenStreetMap tags it is found by in a search by kind, "amenity:restaurant tourism:hotel"
+    /// (`cats::kind_tags`): its own first.
+    pub tags: Span,
+    /// How many tags it has (`cats::prominence`).
+    pub n_tags: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -70,6 +75,9 @@ pub struct RawData {
     pub text: String,
     pub addrs: Vec<RawAddr>,
     pub pois: Vec<RawPoi>,
+    /// Places found only by kind, never by a name typed (`cats::utility`): a cash machine, a toilet, a car park
+    /// without a name. `name` is empty for those without one, `alt` is their operator.
+    pub extra: Vec<RawPoi>,
     pub segs: Vec<RawSeg>,
     pub seg_pts: Vec<LatLon>,
 }
@@ -115,8 +123,43 @@ impl RawData {
             wiki: false,
             kw: Span::default(),
             info: Span::default(),
+            tags: Span::default(),
+            n_tags: 0,
         };
         self.pois.push(p);
+    }
+
+    /// The tags of the place added last ("amenity:restaurant tourism:hotel", its own first), and how many it has.
+    pub fn add_poi_tags(&mut self, tags: &str, n_tags: u8) {
+        let tags = self.put(tags);
+        if let Some(p) = self.pois.last_mut() {
+            p.tags = tags;
+            p.n_tags = n_tags;
+        }
+    }
+
+    /// A place found only by kind (`RawData::extra`): `name` may be empty.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_tag_only(&mut self, name: &str, operator: &str, label: &str, tags: &str, street: &str, hn: &str, pos: LatLon, code: u64, info: &crate::PoiInfo) {
+        let p = RawPoi {
+            name: self.put(name),
+            alt: self.put(operator),
+            label: self.put(label),
+            city: Span::default(),
+            postcode: Span::default(),
+            street: self.put(street),
+            hn: self.put(hn),
+            pos,
+            code,
+            score: 0,
+            class: crate::CLASS_POI,
+            wiki: false,
+            kw: Span::default(),
+            info: self.put_verbatim(&info.encode()),
+            tags: self.put(tags),
+            n_tags: 0,
+        };
+        self.extra.push(p);
     }
 
     /// Details of the place added last, and the words it is found by besides its name and category
@@ -131,7 +174,7 @@ impl RawData {
     }
 
     /// Store `s` as it is: the caller has cleaned it (an encoded `PoiInfo` keeps its 0x1f separators).
-    fn put_verbatim(&mut self, s: &str) -> Span {
+    pub(crate) fn put_verbatim(&mut self, s: &str) -> Span {
         if s.is_empty() || s.len() > 4096 || self.text.len() + s.len() > u32::MAX as usize - 1024 {
             return Span::default();
         }
@@ -154,6 +197,12 @@ impl RawData {
         }
     }
 
+    fn shift_poi(p: &mut RawPoi, by: u32) {
+        for sp in [&mut p.name, &mut p.alt, &mut p.label, &mut p.city, &mut p.postcode, &mut p.street, &mut p.hn, &mut p.kw, &mut p.info, &mut p.tags] {
+            *sp = Self::shift(*sp, by);
+        }
+    }
+
     /// Append `o`, keeping only what lies inside `bbox`.
     fn absorb(&mut self, o: RawData, bbox: Option<&BBox>) {
         if self.text.len() + o.text.len() >= u32::MAX as usize {
@@ -173,16 +222,14 @@ impl RawData {
         }
         for mut p in o.pois {
             if inside(&p.pos) {
-                p.name = Self::shift(p.name, by);
-                p.alt = Self::shift(p.alt, by);
-                p.label = Self::shift(p.label, by);
-                p.city = Self::shift(p.city, by);
-                p.postcode = Self::shift(p.postcode, by);
-                p.street = Self::shift(p.street, by);
-                p.hn = Self::shift(p.hn, by);
-                p.kw = Self::shift(p.kw, by);
-                p.info = Self::shift(p.info, by);
+                Self::shift_poi(&mut p, by);
                 self.pois.push(p);
+            }
+        }
+        for mut p in o.extra {
+            if inside(&p.pos) {
+                Self::shift_poi(&mut p, by);
+                self.extra.push(p);
             }
         }
         for s in o.segs {
@@ -200,6 +247,7 @@ impl RawData {
 const P_ADDR: u8 = 0;
 const P_POI: u8 = 1;
 const P_SEG: u8 = 2;
+const P_EXTRA: u8 = 3;
 
 /// An item whose position is still a list of references.
 struct Pend {
@@ -224,14 +272,27 @@ struct Chunk {
 struct Found {
     addr: Option<u32>,
     poi: Option<u32>,
+    /// A place found only by kind (`RawData::extra`).
+    extra: Option<u32>,
     street: bool,
+}
+
+impl Found {
+    fn any_place(&self) -> bool {
+        self.addr.is_some() || self.poi.is_some() || self.extra.is_some()
+    }
+}
+
+/// Worth reading in full: a name, an address, or a kind found without a name (`cats::utility`).
+fn wanted(t: &Tags) -> bool {
+    !t.name.is_empty() || !t.hn.is_empty() || !t.brand.is_empty() || cats::maybe_utility(t.amenity)
 }
 
 /// Turn one tagged element into raw items. `pos` is `LatLon::NONE` for ways
 /// and relations (filled in later).
 fn handle(ch: &mut Chunk, t: &Tags, pos: LatLon, code: u64, is_way: bool) -> Found {
     let d = &mut ch.data;
-    let mut found = Found { addr: None, poi: None, street: false };
+    let mut found = Found { addr: None, poi: None, extra: None, street: false };
 
     let street = if !t.street.is_empty() { t.street } else { t.addr_place };
     let hn = t.hn.trim();
@@ -242,8 +303,36 @@ fn handle(ch: &mut Chunk, t: &Tags, pos: LatLon, code: u64, is_way: bool) -> Fou
     }
 
     let name = if !t.name.trim().is_empty() { t.name } else { t.brand };
-    if !name.trim().is_empty() {
-        if let Some(cls) = cats::classify(t) {
+    let named = !name.trim().is_empty();
+    let cls = if named { cats::classify(t) } else { None };
+    if cls.is_none() {
+        // found by kind only: a cash machine, a toilet, a car park without a name
+        if let Some(u) = cats::utility(t) {
+            let (info, _) = cats::details(t);
+            let p = RawPoi {
+                name: if named { d.put(name) } else { Span::default() },
+                alt: d.put(t.operator),
+                label: d.put(&u.label),
+                city: Span::default(),
+                postcode: Span::default(),
+                street: d.put(t.street),
+                hn: if t.street.is_empty() || hn.len() > 12 { Span::default() } else { d.put(hn) },
+                pos,
+                code,
+                score: 0,
+                class: u.class,
+                wiki: false,
+                kw: Span::default(),
+                info: d.put_verbatim(&info.encode()),
+                tags: d.put(&cats::kind_tags(t, u.key)),
+                n_tags: t.n.min(255) as u8,
+            };
+            found.extra = Some(d.extra.len() as u32);
+            d.extra.push(p);
+        }
+    }
+    if named {
+        if let Some(cls) = cls {
             let mut alt = String::new();
             for a in [t.short_name, t.alt_name, t.official_name, t.loc_name, t.old_name, t.name_de, t.name_fr, t.name_it, t.name_en, t.name_rm, t.brand] {
                 if !a.is_empty() && a != name && alt.len() < 300 {
@@ -267,6 +356,8 @@ fn handle(ch: &mut Chunk, t: &Tags, pos: LatLon, code: u64, is_way: bool) -> Fou
                 wiki: !t.wikidata.is_empty() || !t.wikipedia.is_empty(),
                 kw: d.put(&kw),
                 info: d.put_verbatim(&info.encode()),
+                tags: d.put(&cats::kind_tags(t, cls.key)),
+                n_tags: t.n.min(255) as u8,
             };
             found.poi = Some(d.pois.len() as u32);
             d.pois.push(p);
@@ -308,12 +399,12 @@ fn relation_phase(blobs: &[Blob]) -> Vec<Chunk> {
             for g in block.groups() {
                 for r in g.relations() {
                     let t = Tags::collect(r.tags());
-                    if t.typ != "multipolygon" || (t.name.is_empty() && t.hn.is_empty() && t.brand.is_empty()) {
+                    if t.typ != "multipolygon" || !wanted(&t) {
                         continue;
                     }
                     let code = ((r.id() as u64) << 2) | 2;
                     let f = handle(&mut ch, &t, LatLon::NONE, code, false);
-                    if f.addr.is_none() && f.poi.is_none() {
+                    if !f.any_place() {
                         continue;
                     }
                     let start = ch.refs.len() as u32;
@@ -331,6 +422,9 @@ fn relation_phase(blobs: &[Blob]) -> Vec<Chunk> {
                     }
                     if let Some(i) = f.poi {
                         ch.pend.push(Pend { kind: P_POI, idx: i, start, len });
+                    }
+                    if let Some(i) = f.extra {
+                        ch.pend.push(Pend { kind: P_EXTRA, idx: i, start, len });
                     }
                 }
             }
@@ -368,12 +462,12 @@ fn way_phase(blobs: &[Blob], rel_ways: &[i64]) -> Vec<Chunk> {
                         ch.rel_ways.push((w.id(), sample, n as u8));
                     }
                     let t = Tags::collect(w.tags());
-                    if t.name.is_empty() && t.hn.is_empty() && t.brand.is_empty() {
+                    if !wanted(&t) {
                         continue;
                     }
                     let code = ((w.id() as u64) << 2) | 1;
                     let f = handle(&mut ch, &t, LatLon::NONE, code, true);
-                    if f.addr.is_none() && f.poi.is_none() && !f.street {
+                    if !f.any_place() && !f.street {
                         continue;
                     }
                     let start = ch.refs.len() as u32;
@@ -384,6 +478,9 @@ fn way_phase(blobs: &[Blob], rel_ways: &[i64]) -> Vec<Chunk> {
                     }
                     if let Some(i) = f.poi {
                         ch.pend.push(Pend { kind: P_POI, idx: i, start, len });
+                    }
+                    if let Some(i) = f.extra {
+                        ch.pend.push(Pend { kind: P_EXTRA, idx: i, start, len });
                     }
                     if f.street {
                         let name = ch.data.put(t.name);
@@ -431,7 +528,7 @@ fn node_phase(blobs: &[Blob], needed: &[i64], bbox: Option<&BBox>) -> Vec<Chunk>
                         continue;
                     }
                     let t = Tags::collect(std::iter::once(first).chain(tags));
-                    if t.name.is_empty() && t.hn.is_empty() && t.brand.is_empty() {
+                    if !wanted(&t) {
                         continue;
                     }
                     handle(&mut ch, &t, pos, (n.id() as u64) << 2, false);
@@ -444,7 +541,7 @@ fn node_phase(blobs: &[Blob], needed: &[i64], bbox: Option<&BBox>) -> Vec<Chunk>
                         continue;
                     }
                     let t = Tags::collect(n.tags());
-                    if t.name.is_empty() && t.hn.is_empty() && t.brand.is_empty() {
+                    if !wanted(&t) {
                         continue;
                     }
                     handle(&mut ch, &t, pos, (n.id() as u64) << 2, false);
@@ -485,46 +582,66 @@ fn resolve_chunk(ch: &mut Chunk, needed: &[i64], lat: &[i32], lon: &[i32]) {
         };
         match p.kind {
             P_ADDR => ch.data.addrs[p.idx as usize].pos = pos,
+            P_EXTRA => ch.data.extra[p.idx as usize].pos = pos,
             _ => ch.data.pois[p.idx as usize].pos = pos,
         }
     }
 }
 
-/// Read the extract. `log` receives progress lines.
-pub fn read_pbf(path: &Path, bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> Result<RawData> {
+/// Read the extracts (Switzerland's, Liechtenstein's: an object in two of them, along the border, is read from
+/// each). `log` receives progress lines.
+pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> Result<RawData> {
     let t0 = std::time::Instant::now();
-    let mut sorted = false;
-    let mut blobs: Vec<Blob> = Vec::new();
-    for b in BlobReader::from_path(path).with_context(|| format!("open {}", path.display()))? {
-        let b = b.with_context(|| format!("read {}", path.display()))?;
-        match b.get_type() {
-            osmpbf::BlobType::OsmHeader => {
-                if let Ok(h) = b.to_headerblock() {
-                    sorted = h.optional_features().iter().any(|f| f == "Sort.Type_then_ID");
+    // the blobs each phase reads, of every file: a file sorted by type then id has its nodes, ways and relations in
+    // three runs (a blob can end one and start the next), else every blob may hold any
+    let (mut node_blobs, mut way_blobs, mut rel_blobs): (Vec<Blob>, Vec<Blob>, Vec<Blob>) = Default::default();
+    for path in paths {
+        let mut sorted = false;
+        let mut blobs: Vec<Blob> = Vec::new();
+        for b in BlobReader::from_path(path).with_context(|| format!("open {}", path.display()))? {
+            let b = b.with_context(|| format!("read {}", path.display()))?;
+            match b.get_type() {
+                osmpbf::BlobType::OsmHeader => {
+                    if let Ok(h) = b.to_headerblock() {
+                        sorted = h.optional_features().iter().any(|f| f == "Sort.Type_then_ID");
+                    }
                 }
+                osmpbf::BlobType::OsmData => blobs.push(b),
+                _ => {}
             }
-            osmpbf::BlobType::OsmData => blobs.push(b),
-            _ => {}
+        }
+        let n = blobs.len();
+        let (first_way, first_rel) = if sorted {
+            let idx: Vec<usize> = (0..n).collect();
+            (idx.partition_point(|&i| block_kind(&blobs[i]) < 1), idx.partition_point(|&i| block_kind(&blobs[i]) < 2))
+        } else {
+            (0, 0)
+        };
+        let (node_r, way_r, rel_r) = if sorted { (0..(first_way + 1).min(n), first_way..(first_rel + 1).min(n), first_rel..n) } else { (0..n, 0..n, 0..n) };
+        log(format!("pbf: {} {n} blobs read in {:.1}s (sorted: {sorted}, ways from blob {first_way}, relations from {first_rel})", path.display(), t0.elapsed().as_secs_f32()));
+        for (i, b) in blobs.into_iter().enumerate() {
+            if node_r.contains(&i) {
+                node_blobs.push(b.clone());
+            }
+            if way_r.contains(&i) {
+                way_blobs.push(b.clone());
+            }
+            if rel_r.contains(&i) {
+                rel_blobs.push(b);
+            }
         }
     }
-    let n = blobs.len();
-    let (first_way, first_rel) = if sorted {
-        let idx: Vec<usize> = (0..n).collect();
-        (idx.partition_point(|&i| block_kind(&blobs[i]) < 1), idx.partition_point(|&i| block_kind(&blobs[i]) < 2))
-    } else {
-        (0, 0)
-    };
-    let (node_r, way_r, rel_r) = if sorted { (0..(first_way + 1).min(n), first_way..(first_rel + 1).min(n), first_rel..n) } else { (0..n, 0..n, 0..n) };
-    log(format!("pbf: {n} blobs read in {:.1}s (sorted: {sorted}, ways from blob {first_way}, relations from {first_rel})", t0.elapsed().as_secs_f32()));
 
     // Relations → which ways do we need a few nodes of?
-    let mut rel_chunks = relation_phase(&blobs[rel_r]);
+    let mut rel_chunks = relation_phase(&rel_blobs);
+    drop(rel_blobs);
     let mut rel_ways: Vec<i64> = rel_chunks.iter().flat_map(|c| c.refs.iter().copied()).collect();
     rel_ways.par_sort_unstable();
     rel_ways.dedup();
 
     // Ways.
-    let mut way_chunks = way_phase(&blobs[way_r], &rel_ways);
+    let mut way_chunks = way_phase(&way_blobs, &rel_ways);
+    drop(way_blobs);
     let mut sampled: Vec<(i64, [i64; 8], u8)> = way_chunks.iter_mut().flat_map(|c| std::mem::take(&mut c.rel_ways)).collect();
     sampled.par_sort_unstable_by_key(|s| s.0);
     // Relations now point at node ids like ways do.
@@ -553,8 +670,8 @@ pub fn read_pbf(path: &Path, bbox: Option<BBox>, log: &mut dyn FnMut(String)) ->
     }
 
     // Nodes: tagged ones become items, referenced ones give coordinates.
-    let mut node_chunks = node_phase(&blobs[node_r], &needed, bbox.as_ref());
-    drop(blobs);
+    let mut node_chunks = node_phase(&node_blobs, &needed, bbox.as_ref());
+    drop(node_blobs);
     let mut lat = vec![i32::MIN; needed.len()];
     let mut lon = vec![i32::MIN; needed.len()];
     for ch in &mut node_chunks {
@@ -573,10 +690,17 @@ pub fn read_pbf(path: &Path, bbox: Option<BBox>, log: &mut dyn FnMut(String)) ->
     for ch in node_chunks.into_iter().chain(way_chunks).chain(rel_chunks) {
         out.absorb(ch.data, bbox.as_ref());
     }
+    // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once
+    // (by its OpenStreetMap id), as `tags.rs` keeps the places found by kind only once.
+    if paths.len() > 1 {
+        let mut seen: rustc_hash::FxHashSet<u64> = rustc_hash::FxHashSet::default();
+        out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
+    }
     log(format!(
-        "pbf: {} address points, {} places, {} street segments ({} points) in {:.1}s",
+        "pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s",
         out.addrs.len(),
         out.pois.len(),
+        out.extra.len(),
         out.segs.len(),
         out.seg_pts.len(),
         t0.elapsed().as_secs_f32()

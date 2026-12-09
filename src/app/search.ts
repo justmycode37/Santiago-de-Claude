@@ -32,7 +32,7 @@ export interface SearchResult {
   /** Our own places: their icon (the others get the one of their `kind`). */
   icon?: SearchIcon;
   /** Places found online (places.ts): who knows them. */
-  source?: 'osm' | 'google';
+  source?: 'osm';
   /** The Kante engine's id ('st:…' a station, 'poi:…', 'addr:…'): a station is planned to as the station. */
   kanteId?: string;
   /** A photo of the place (or, with photoIsLogo, its brand's logo), shown beside its row. */
@@ -41,24 +41,22 @@ export interface SearchResult {
   /** The engine's places: what OpenStreetMap knows about them (cuisine, hours, website, Wikidata). Our own places
    *  carry their hours, phone and website here too. */
   info?: PlaceInfo;
-  /** Places found online (places.ts): 'osm:N123', 'google:ChIJ…'. */
+  /** Places found online (places.ts): 'osm:N123', or the engine's 'poi:…'. */
   id?: string;
-  /** Google's id of the place, when known: a Google result, or a row a Google prediction turned out to be. */
-  googleId?: string;
+  /** Places found online from the engine: one without a name, called by its kind ('Cash machine (UBS)'), which a list
+   *  of the nearest ranks a little farther than it is (places.ts nearKey()). */
+  unnamed?: boolean;
   /** Places: their kind in words ('Café') and their address, for the place card. */
   category?: string;
   address?: string;
-  /** Places, when known (Google once opened, OpenStreetMap from its hours): what the list shows of them. */
-  rating?: number | null;
-  ratingCount?: number;
-  priceLevel?: number | null;
+  /** Places, when known (OpenStreetMap from its hours): what the list shows of them. */
   openNow?: boolean | null;
   openText?: string;
 }
 /** A place, which "Show on the map" puts on the map: ours, one found online, or one of the engine's (not a town, a
- *  mountain or a lake, which are where places are rather than places to go to). */
+ *  mountain, a lake or a postcode, which are where places are rather than places to go to). */
 export const isPlaceResult = (r: SearchResult) => r.origin === 'place'
-  || (r.origin === 'kante' && !!r.kanteId && r.kanteId.startsWith('poi:') && !['city', 'mountain', 'water', 'nature'].includes(r.kind));
+  || (r.origin === 'kante' && !!r.kanteId && r.kanteId.startsWith('poi:') && !['city', 'mountain', 'water', 'nature', 'postcode'].includes(r.kind));
 /** Anything that begins with a longitude and a latitude: a LngLat, or a row of map-places/. */
 export type LngLatFirst = readonly [lng: number, lat: number, ...rest: unknown[]];
 /** What our own places (map-places/) have for a search text. */

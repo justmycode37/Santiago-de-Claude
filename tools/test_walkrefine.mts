@@ -105,10 +105,12 @@ interface AppPage {
   /** The station models asked for (Station3D.loadData()), answered when the test says with the route through it. */
   station: Deferred<FakeModel>[];
   plan: { key: string } | null;
+  /** The engine's GetMeta features (KANTE.has()). */
+  features?: string[];
   /** What the engine's Plan answers (KANTE.plan()), and GetTrip for each trip (KANTE.trip()). */
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
-  /** The URLs fetched (the routers on the web: OSRM's foot profile, the ride routers), and what OSRM's foot profile
+  /** The URLs fetched (the router on the web: OSRM's foot profile), and what OSRM's foot profile
    *  answers for a walk between two points (null: no answer). */
   fetched: string[];
   foot: ((a: LngLat, b: LngLat) => object | null) | null;
@@ -183,11 +185,11 @@ fake('../settings.ts', { SETTINGS: { prefs: () => prefs, transportations: () => 
 fake('../station3d.ts', { Station3D: { loadData: () => { const d = defer<FakeModel>(); page.station.push(d); return d.p; }, preload: nothing },
   stationRouter: () => ({ z: (_model: FakeModel, level: number) => level * 4.5, route: (model: FakeModel) => model.route, toLngLat: (_model: FakeModel, p: LngLat) => p }) });
 fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.test', uicOf: (id: string) => id, failure: () => 'down',
+  has: (f: string) => !!page.features?.includes(f),
   walk: (body: WalkReq) => { const d = defer<FakeEngineWalk>(); page.asked.push({ body, d }); return d.p.then((w) => pbWalk(w)); },
   plan: async () => page.planned, trip: async (tripId: string) => page.trips[tripId] || null } });
 fake('../live.ts', { KANTE_LIVE: { isLive: () => true, liveInfoOf: () => ({}) } });
-// (the rides' tracks and roads are asked of BRouter and OSRM: no answer here, so they stay the lines between the stops;
-// OSRM's foot profile answers what the test sets, page.foot)
+// (OSRM's foot profile answers what the test sets, page.foot)
 const fetchStub = async (url: string) => {
   page.fetched.push(url);
   const m = /routed-foot\/route\/v1\/foot\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)\?/.exec(url);
@@ -790,6 +792,19 @@ console.log('20. a walk the engine has no path for at all: OSRM foot draws it, t
   c.asked[1].d.res({ kind: 'direct', durationS: 600, distanceM: 600, approximate: true, geometry: [east(W1, 80), east(W2, -80)], levels: [null, null], steps: [step('walk', 0, 1, 'Walk about 600 m')] });
   const rw2 = await r2;
   check(rw2.approx === true && rw2.dist === 600 && rw2.walkS === 600, `no answer from OSRM either: the engine's straight line, metres and time (${rw2.dist} m, ${rw2.walkS} s)`);
+}
+{
+  // an engine with the maps of the countries around ("walks-abroad"): a walk it has no path for stays its straight
+  // line, and OSRM foot is not asked
+  const c = app();
+  c.features = ['walks-abroad'];
+  c.foot = () => { throw new Error('not to be asked'); };
+  const r = R.routeWalk(A, C);
+  await settle();
+  c.asked[0].d.res({ kind: 'direct', durationS: 600, distanceM: 600, approximate: true, geometry: [A, C], levels: [null, null], steps: [] });
+  const rw = await r;
+  check((rw as { noPath?: boolean }).noPath === true && rw.walkS === 600 && c.fetched.every((u) => !u.includes('routed-foot')), `with "walks-abroad": the engine's straight line, OSRM foot not asked (${c.fetched.length} fetched)`);
+  c.features = [];
 }
 {
   // a walk the engine routed, and one with guessed ends: OSRM foot is not asked

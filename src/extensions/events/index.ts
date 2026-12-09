@@ -440,11 +440,8 @@ function makeVenueCard(features: EventFeature[]) {
   const photo = document.createElement('img');
   photo.loading = 'lazy';
   photo.alt = '';
-  photo.addEventListener('error', () => {
-    const original = event.imageSource;
-    if (original && photo.src !== original) photo.src = original;
-    else button.classList.add('no-photo');
-  });
+  // the site's own copy or nothing: the organiser's site (imageSource, the credit) is never asked
+  photo.addEventListener('error', () => button.classList.add('no-photo'));
   const caption = document.createElement('span');
   caption.className = 'ev-caption';
   const title = document.createElement('strong');

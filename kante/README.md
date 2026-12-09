@@ -14,7 +14,7 @@ engine is at https://kante.omniroute.app.
 | Path | What |
 |---|---|
 | `engine/crates/` | The engine. `docs/ARCHITECTURE.md` explains the crates |
-| `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland and the building address register (about 1 GB); `--elevation` swisstopo's terrain model (10 GB), for hills |
+| `scripts/fetch-data.sh` | Downloads the timetable, the stop registry, OpenStreetMap Switzerland, the building address register and the occupancy forecast (about 1 GB); `--elevation` swisstopo's terrain model (10 GB), for hills |
 | `scripts/plan.py` | Plans a trip from the command line |
 
 Vehicles are placed on their own line's tracks and roads, laid onto OpenStreetMap by `kante build`
@@ -22,13 +22,15 @@ Vehicles are placed on their own line's tracks and roads, laid onto OpenStreetMa
 
 ## Running it
 
-Needs Rust, about 6 GB of disk (16 GB with the terrain model) and 4 GB of memory.
+Needs Rust, about 6 GB of disk (16 GB with the terrain model) and 5 GB of memory.
 
 ```sh
 cd kante
 scripts/fetch-data.sh                                   # → data/raw
 scripts/fetch-data.sh --elevation                       # optional: hills (without it walks are timed as if flat)
 (cd engine && cargo build --release -p kante-server)
+scripts/fetch-data.sh --border                          # optional: Liechtenstein and the countries around, cut by the binary (docs/CROSS-BORDER.md)
+scripts/fetch-data.sh --wikidata                        # optional: photos and logos for search results (slow: ~50 min)
 engine/target/release/kante build --data data           # data/raw → data/built, under a minute
 engine/target/release/kante serve --data data --port 8080 --app none
 scripts/plan.py "Zürich HB" "Ostermundigen, Rüti" 2026-11-23T08:00 steps=1
@@ -58,6 +60,12 @@ service; see `../docs/train-formation.md`).
 Learned travel times (optional): `data/profiles/hop.csv.gz` and `dwell.csv.gz`, made by
 `python3 -I livemap/measure/ist_daten_hops.py --days 15 --cache DIR --write-profile` (files
 `profile_hop.csv.gz` and `profile_dwell.csv.gz`). The hosted engine rebuilds them weekly (`deploy/refresh-data.sh`).
+
+Occupancy forecast (optional): `data/occupancy/occupancy.zip`, opentransportdata.swiss's daily
+[occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) (SBB, BLS, Thurbo, SOB, zb;
+about three months ahead), fetched by `scripts/fetch-data.sh` (alone: `--occupancy`). The running engine reads it
+by itself (a new file within ten minutes) and puts it on the trains' calls (`StopCall.occupancy`); GetMeta lists
+"occupancy" while one is loaded. The hosted engine fetches it daily (`deploy/refresh-data.sh`).
 
 ## Things to know
 

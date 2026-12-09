@@ -213,8 +213,18 @@ impl Engine for Service {
 
     async fn search(&self, r: Request<pb::SearchRequest>) -> Result<Response<pb::SearchResponse>, Status> {
         let r = r.into_inner();
-        let p = api::SearchParams { q: r.q, lat: r.near.map(pb::Coord::lat), lon: r.near.map(pb::Coord::lon), limit: count(r.limit) };
-        let res = api::search_of(&self.app, p);
+        let within = r.within.map(|b| api::bbox_of(&wire::bbox(Some(b)))).transpose().map_err(refused)?;
+        let p = api::SearchParams {
+            q: r.q,
+            lat: r.near.map(pb::Coord::lat),
+            lon: r.near.map(pb::Coord::lon),
+            limit: count(r.limit),
+            tags: r.tags,
+            within,
+            radius_m: r.radius_m,
+            named: r.named,
+        };
+        let res = api::search_of(&self.app, p).map_err(refused)?;
         ok(pb::SearchResponse { results: res.results.into_iter().map(Into::into).collect() })
     }
 

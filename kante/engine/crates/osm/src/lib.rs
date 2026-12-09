@@ -2,12 +2,15 @@
 //!
 //! ```no_run
 //! # use kante_osm::*;
-//! let (graph, extract) = import(&OsmOptions { pbf: "switzerland-latest.osm.pbf".into(), bbox: None })?;
+//! let (graph, extract) = import(&OsmOptions { pbfs: vec!["switzerland-latest.osm.pbf".into()], bbox: None })?;
 //! # anyhow::Ok(())
 //! ```
 //!
-//! Three parallel passes over the file (relations → ways → nodes, see
+//! Three parallel passes over the files (relations → ways → nodes, see
 //! [`read`]), then [`build`] cuts the walkable ways into a compact graph.
+//! Several files are read as one (Switzerland, Liechtenstein and the pieces
+//! of the countries around that [`clip`] cuts): an object in two of them is
+//! kept once.
 //! The whole of Switzerland takes about 6 s on 32 cores and peaks around
 //! 1.8 GB of memory; the resulting graph is about 360 MB.
 //!
@@ -218,6 +221,7 @@ pub mod area;
 pub mod attrs;
 pub mod build;
 pub mod buildings;
+pub mod clip;
 pub mod read;
 pub mod stats;
 mod stitch;
@@ -234,7 +238,8 @@ use std::time::Instant;
 pub use build::BuildStats;
 
 pub struct OsmOptions {
-    pub pbf: PathBuf,
+    /// The extracts, read as one.
+    pub pbfs: Vec<PathBuf>,
     /// Only import this area (None = whole file).
     pub bbox: Option<BBox>,
 }
@@ -255,17 +260,17 @@ pub fn import_full(opts: &OsmOptions, buildings: Option<&buildings::BuildingsRaw
     let obstacles = buildings.map(build::Obstacles::new);
     let mut stats = BuildStats::default();
     let t = Instant::now();
-    let rels = read::read_relations(&opts.pbf)?;
+    let rels = read::read_relations(&opts.pbfs)?;
     stats.relations_read = rels.n_relations;
     stats.secs_relations = t.elapsed().as_secs_f32();
     rss("relations");
     let t = Instant::now();
-    let ways = read::read_ways(&opts.pbf, &rels)?;
+    let ways = read::read_ways(&opts.pbfs, &rels)?;
     stats.ways_read = ways.n_ways;
     stats.secs_ways = t.elapsed().as_secs_f32();
     rss("ways");
     let t = Instant::now();
-    let nodes = read::read_nodes(&opts.pbf, &ways.node_ids, opts.bbox.as_ref())?;
+    let nodes = read::read_nodes(&opts.pbfs, &ways.node_ids, opts.bbox.as_ref())?;
     stats.nodes_read = nodes.n_nodes;
     stats.secs_nodes = t.elapsed().as_secs_f32();
     rss("nodes");

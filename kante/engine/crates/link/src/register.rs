@@ -3,10 +3,13 @@
 //! about 140 MB): one point per building address, placed by the register's
 //! rules at the building's entrance. Used for the doors of buildings that
 //! OpenStreetMap maps without one (most buildings in Zürich, Geneva and
-//! Lausanne).
+//! Lausanne), and by the search index for every address with its postcode and
+//! locality ([`for_each`]).
 
 use anyhow::{bail, Context, Result};
 use kante_core::geo::{BBox, LatLon};
+pub use kante_core::swiss::lv95_to_wgs84;
+use kante_core::swiss::{split_csv, LV95_E, LV95_N};
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
@@ -18,18 +21,36 @@ pub struct Address {
     pub label: String,
 }
 
-/// Swiss LV95 (E, N) → WGS84, swisstopo's approximate formulas (about 1 m).
-pub fn lv95_to_wgs84(e: f64, n: f64) -> LatLon {
-    let (y, x) = ((e - 2_600_000.0) / 1e6, (n - 1_200_000.0) / 1e6);
-    let lon = 2.6779094 + 4.728982 * y + 0.791484 * y * x + 0.1306 * y * x * x - 0.0436 * y * y * y;
-    let lat = 16.9023892 + 3.238272 * x - 0.270978 * y * y - 0.002528 * x * x - 0.0447 * y * y * x - 0.0140 * x * x * x;
-    LatLon::from_deg(lat * 100.0 / 36.0, lon * 100.0 / 36.0)
+/// One real address with all the register says of where it is.
+#[derive(Clone, Copy, Debug)]
+pub struct Row<'a> {
+    pub pos: LatLon,
+    /// "Bundesgasse"
+    pub street: &'a str,
+    /// "3", "3a", "31.1"
+    pub number: &'a str,
+    /// "3011"
+    pub postcode: &'a str,
+    /// The postal locality: "Bern", "Bodio TI"
+    pub locality: &'a str,
+    /// The municipality: "Bern", "Giornico"
+    pub municipality: &'a str,
+    /// "BE"
+    pub canton: &'a str,
 }
 
 /// The real addresses of the register (zipped CSV as published), within `bbox` if given.
 pub fn read(zip_path: &Path, bbox: Option<&BBox>) -> Result<Vec<Address>> {
-    let f = std::fs::File::open(zip_path).with_context(|| format!("open {}", zip_path.display()))?;
-    let mut z = zip::ZipArchive::new(f).with_context(|| format!("{} is not a zip file", zip_path.display()))?;
+    let mut out = Vec::new();
+    for_each(zip_path, bbox, |r| out.push(Address { pos: r.pos, label: format!("{} {}", r.street, r.number).trim().to_string() }))?;
+    Ok(out)
+}
+
+/// Every real address with a number and coordinates in Switzerland, within `bbox` if given, handed to `f`; fails
+/// (after reading it all) for a file that is not the register: one with fewer than [`MIN_ADDRESSES`] such rows.
+pub fn for_each(zip_path: &Path, bbox: Option<&BBox>, mut f: impl FnMut(&Row)) -> Result<usize> {
+    let file = std::fs::File::open(zip_path).with_context(|| format!("open {}", zip_path.display()))?;
+    let mut z = zip::ZipArchive::new(file).with_context(|| format!("{} is not a zip file", zip_path.display()))?;
     let name = (0..z.len()).filter_map(|i| z.by_index(i).ok().and_then(|e| e.name().ok().map(|n| n.to_string()))).find(|n| n.ends_with(".csv")).context("no .csv in the register's zip")?;
     let r = BufReader::with_capacity(1 << 20, z.by_name(&name)?);
     let mut lines = r.lines();
@@ -37,13 +58,16 @@ pub fn read(zip_path: &Path, bbox: Option<&BBox>) -> Result<Vec<Address>> {
     let head = head.trim_start_matches('\u{feff}');
     let cols: Vec<&str> = head.split(';').collect();
     let col = |c: &str| cols.iter().position(|x| *x == c).with_context(|| format!("register: no column {c}"));
+    let opt = |c: &str| cols.iter().position(|x| *x == c);
     let (status, number, east, north, street) = (col("ADR_STATUS")?, col("ADR_NUMBER")?, col("ADR_EASTING")?, col("ADR_NORTHING")?, col("STN_LABEL")?);
-    let mut out = Vec::new();
+    // "3011 Bern"; the municipality and canton (older files and tests may lack them)
+    let (zip_label, com, canton) = (opt("ZIP_LABEL"), opt("COM_NAME"), opt("COM_CANTON"));
     let mut valid = 0usize;
+    let mut r: Vec<String> = Vec::with_capacity(cols.len());
     for line in lines {
         let line = line?;
-        let r: Vec<&str> = line.split(';').collect();
-        // a few rows have ";" inside a field: skipped
+        // building names may hold quoted ";" and '"'
+        split_csv(&line, b';', &mut r);
         if r.len() != cols.len() || r[status] != "real" || r[number].is_empty() {
             continue;
         }
@@ -56,15 +80,23 @@ pub fn read(zip_path: &Path, bbox: Option<&BBox>) -> Result<Vec<Address>> {
         if bbox.is_some_and(|b| !b.contains(&pos)) {
             continue;
         }
-        out.push(Address { pos, label: format!("{} {}", r[street], r[number]).trim().to_string() });
+        let (postcode, locality) = zip_label.map_or(("", ""), |i| split_zip_label(&r[i]));
+        let get = |i: Option<usize>| i.map_or("", |i| r[i].trim());
+        f(&Row { pos, street: r[street].trim(), number: r[number].trim(), postcode, locality, municipality: get(com), canton: get(canton) });
     }
     check_count(zip_path, valid)?;
-    Ok(out)
+    Ok(valid)
 }
 
-/// Switzerland in LV95 metres.
-const LV95_E: std::ops::RangeInclusive<f64> = 2_480_000.0..=2_840_000.0;
-const LV95_N: std::ops::RangeInclusive<f64> = 1_070_000.0..=1_300_000.0;
+/// "3011 Bern" → ("3011", "Bern"); a label without a four-digit postcode first is all locality.
+fn split_zip_label(s: &str) -> (&str, &str) {
+    let s = s.trim();
+    match s.split_once(' ') {
+        Some((pc, loc)) if pc.len() == 4 && pc.bytes().all(|b| b.is_ascii_digit()) => (pc, loc.trim()),
+        _ => ("", s),
+    }
+}
+
 /// The register has about 3.2 million real addresses; one with fewer than this is not the register.
 pub const MIN_ADDRESSES: usize = 1_000_000;
 
@@ -98,9 +130,14 @@ mod tests {
     }
 
     #[test]
-    fn lv95() {
-        // Grellingerstrasse 31, Basel (the register's first row): the same as tools' Python formula gave
-        let p = lv95_to_wgs84(2_612_677.919, 1_266_615.227);
-        assert!(p.dist_m(&LatLon::from_deg(47.550133, 7.607052)) < 0.5, "{p:?}");
+    fn rows_with_quoted_names_are_read_whole() {
+        // a building name with ";" and '"' in it, as the register has them: the fields after it stay in their columns
+        let row = "1;Via dei Grotti;5;\"Cascina; \"\"Grotto\"\"\";6743 Bodio TI;Giornico;TI;real;2713438.037;1137585.965";
+        let mut r = Vec::new();
+        split_csv(row, b';', &mut r);
+        assert_eq!(r.len(), 10);
+        assert_eq!(r[3], "Cascina; \"Grotto\"");
+        assert_eq!(split_zip_label(&r[4]), ("6743", "Bodio TI"));
+        assert_eq!(split_zip_label("Bern"), ("", "Bern"));
     }
 }

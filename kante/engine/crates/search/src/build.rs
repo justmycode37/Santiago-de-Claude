@@ -1,5 +1,6 @@
 //! Raw items + stations → the flat index.
 
+use crate::official::{self, Official};
 use crate::osm::RawData;
 use crate::text::{self, Toks};
 use crate::*;
@@ -280,6 +281,114 @@ struct DocB {
     src: u32,
 }
 
+/// Where a (postcode, town) lies beyond its own name: its municipality and canton (ids into `Official::strs`, 0 when
+/// unknown), as the register's addresses there say by majority, else the directory of localities.
+#[derive(Default)]
+struct Regions {
+    by_loc: FxHashMap<(u32, u32), (u32, u32)>,
+    /// A postcode's canton, for a town spelt otherwise than the official name.
+    by_pc: FxHashMap<u32, u32>,
+}
+
+impl Regions {
+    fn of(&self, pid: u32, cid: u32) -> (u32, u32) {
+        if let Some(&r) = self.by_loc.get(&(pid, cid)) {
+            return r;
+        }
+        (0, self.by_pc.get(&pid).copied().unwrap_or(0))
+    }
+}
+
+/// Adds the register's addresses to `addrs`. An address of OpenStreetMap's that the register has too (the same street
+/// and number within 50 m, whatever town each says) is left out: the register's has the official postcode and
+/// locality and lies at the entrance. Addresses only OpenStreetMap has (a new building, Liechtenstein) stay.
+fn merge_register(off: &Official, addrs: &mut Vec<A>, streets_k: &mut Keyed, cities_k: &mut Keyed, pcs: &mut Interner, hns: &mut Interner, log: &mut dyn FnMut(String)) -> Regions {
+    let mut regions = Regions::default();
+    let city_of = |cities_k: &Keyed, s: &str| cities_k.keys.map.get(normalize(s).as_str()).copied();
+    // the register's strings as ids of ours, each looked up once
+    let n = off.strs.len();
+    let (mut c_street, mut c_hn, mut c_pc, mut c_city) = (vec![u32::MAX; n], vec![u32::MAX; n], vec![u32::MAX; n], vec![u32::MAX; n]);
+    let n_osm = addrs.len();
+    let mut votes: FxHashMap<(u32, u32), (u32, u32, i32)> = FxHashMap::default();
+    for a in &off.addrs {
+        let (st, hn, pc, city) = (a.street as usize, a.hn as usize, a.pc as usize, a.loc as usize);
+        if c_street[st] == u32::MAX {
+            c_street[st] = streets_k.get(off.s(a.street), street_key);
+        }
+        if c_hn[hn] == u32::MAX {
+            c_hn[hn] = hns.get(off.s(a.hn));
+        }
+        if c_pc[pc] == u32::MAX {
+            c_pc[pc] = pcs.get(clean_postcode(off.s(a.pc)));
+        }
+        if c_city[city] == u32::MAX {
+            c_city[city] = cities_k.get(off.s(a.loc), normalize);
+        }
+        let x = A { skey: c_street[st], hn: c_hn[hn], pid: c_pc[pc], cid: c_city[city], pos: a.pos };
+        if x.skey == 0 {
+            continue;
+        }
+        // majority (municipality, canton) of each (postcode, town): Boyer–Moore
+        let e = votes.entry((x.pid, x.cid)).or_insert((a.com, a.canton, 0));
+        if (e.0, e.1) == (a.com, a.canton) {
+            e.2 += 1;
+        } else if e.2 <= 1 {
+            *e = (a.com, a.canton, 1);
+        } else {
+            e.2 -= 1;
+        }
+        addrs.push(x);
+    }
+    // the directory first, the register's addresses over it
+    let mut share: FxHashMap<(u32, u32), f32> = FxHashMap::default();
+    for l in &off.localities {
+        let pid = pcs.get(clean_postcode(off.s(l.pc)));
+        regions.by_pc.entry(pid).or_insert(l.canton);
+        if let Some(cid) = city_of(cities_k, off.s(l.name)) {
+            let s = share.entry((pid, cid)).or_insert(-1.0);
+            if l.share > *s {
+                *s = l.share;
+                regions.by_loc.insert((pid, cid), (l.com, l.canton));
+            }
+        }
+    }
+    for (k, (com, canton, _)) in votes {
+        regions.by_loc.insert(k, (com, canton));
+    }
+    if addrs.len() == n_osm {
+        return regions;
+    }
+    // OpenStreetMap's twins of the register's addresses: house numbers compared as normalised ("3 A" is "3a")
+    let mut norm = Interner::default();
+    let hnorm: Vec<u32> = hns.items.iter().map(|s| norm.get(&normalize(s))).collect();
+    let key = |a: &A| (a.skey, hnorm[a.hn as usize]);
+    let mut by_key: Vec<u32> = (n_osm as u32..addrs.len() as u32).collect();
+    by_key.par_sort_unstable_by_key(|&i| key(&addrs[i as usize]));
+    let twin: Vec<bool> = addrs[..n_osm]
+        .par_iter()
+        .map(|a| {
+            let k = key(a);
+            let lo = by_key.partition_point(|&i| key(&addrs[i as usize]) < k);
+            by_key[lo..].iter().take_while(|&&i| key(&addrs[i as usize]) == k).any(|&i| addrs[i as usize].pos.dist_m(&a.pos) < 50.0)
+        })
+        .collect();
+    let n_twins = twin.iter().filter(|&&t| t).count();
+    let mut i = 0;
+    addrs.retain(|_| {
+        let keep = i >= n_osm || !twin[i];
+        i += 1;
+        keep
+    });
+    log(format!(
+        "build: {} addresses from the register; {} of OpenStreetMap's {} are among them, {} only in OpenStreetMap",
+        addrs.len() - (n_osm - n_twins),
+        n_twins,
+        n_osm,
+        n_osm - n_twins
+    ));
+    regions
+}
+
 fn is_canton(s: &str) -> bool {
     matches!(
         s,
@@ -291,9 +400,14 @@ fn stat_u8(score: f32) -> u8 {
     (score * 2.0).round().clamp(0.0, 255.0) as u8
 }
 
-pub(crate) fn assemble(tt: &Timetable, raw: &RawData, log: &mut dyn FnMut(String)) -> SearchIndex {
+pub(crate) fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
     let t0 = Instant::now();
-    let mut ix = SearchIndex { feed_version: tt.feed_version.clone(), n_stations: tt.stations.len() as u32, ..SearchIndex::default() };
+    let mut ix = SearchIndex {
+        feed_version: tt.feed_version.clone(),
+        n_stations: tt.stations.len() as u32,
+        sources: off.sources.iter().map(|s| s.to_string()).collect(),
+        ..SearchIndex::default()
+    };
 
     // ---- 1. address strings -------------------------------------------------
     let mut streets_k = Keyed::new();
@@ -312,6 +426,7 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, log: &mut dyn FnMut(String
         }
         addrs.push(A { skey, hn: hns.get(hn), pid: pcs.get(clean_postcode(raw.s(a.postcode))), cid: cities_k.get(raw.s(a.city), normalize), pos: a.pos });
     }
+    let region = merge_register(off, &mut addrs, &mut streets_k, &mut cities_k, &mut pcs, &mut hns, log);
 
     // Towns and postcodes tagged on places (interned here so that ids are
     // final before anything is sized by them).
@@ -664,7 +779,8 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, log: &mut dyn FnMut(String
                 name_buf.push_str(s.name.trim());
                 // People say "Bern Bahnhof" and "Bern HB" for the station called "Bern".
                 if s.modes & kante_core::Mode::Rail.bit() != 0 && !s.name.contains(',') {
-                    let one_word = !s.name.trim().contains(' ') || s.name.ends_with(" SBB");
+                    // (a town of more than one word, "St. Gallen", "La Chaux-de-Fonds", is still a town)
+                    let one_word = !s.name.trim().contains(' ') || s.name.ends_with(" SBB") || cities_k.keys.map.contains_key(normalize(s.name.trim()).as_str());
                     keywords = if one_word { "bahnhof gare stazione station hb" } else { "bahnhof gare stazione station" };
                 }
                 pos = s.pos;
@@ -767,6 +883,26 @@ pub(crate) fn assemble(tt: &Timetable, raw: &RawData, log: &mut dyn FnMut(String
         }
         for t in toks.iter() {
             add(&mut fwd, t, CLS_LOC, false, 44);
+        }
+        // Its municipality and canton ("Wil SG", "Riehen Basel-Stadt"), marked minor: a word that matches only
+        // those counts for less (query.rs).
+        if loc != NONE {
+            let (pid, cid) = locs.list[loc as usize];
+            let (com, canton) = region.of(pid, cid);
+            if com != 0 || canton != 0 {
+                toks.clear();
+                let c = off.s(com);
+                if com != 0 && normalize(c) != normalize(cities_k.display(cid)) {
+                    text::tokenize_into(c, &mut toks);
+                }
+                if canton != 0 {
+                    text::tokenize_into(off.s(canton), &mut toks);
+                    text::tokenize_into(official::canton_names(off.s(canton)), &mut toks);
+                }
+                for t in toks.iter() {
+                    add(&mut fwd, t, CLS_LOC, true, 56);
+                }
+            }
         }
 
         // Document row.

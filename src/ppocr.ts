@@ -1,23 +1,24 @@
-// PP-OCRv5 in the browser, for the AR camera's vehicle displays: PaddlePaddle's mobile text detector (DB) finds the
-// lines of text in a crop, the latin recogniser reads each one (the weights the archived iOS app bundled as
-// VehicleDisplayRecognizer). Both run in onnxruntime-web (WebAssembly). The same front end as the display bench's
+// PP-OCRv5 in the browser, for the AR camera's vehicle displays and Scan's stop signs: PaddlePaddle's mobile text
+// detector (DB) finds the lines of text in a crop, the latin recogniser reads each one (the weights the archived iOS
+// app bundled as VehicleDisplayRecognizer). Both run in onnxruntime-web (WebAssembly). The same front end as the display bench's
 // tools/display-bench/ocr_frames.py, so what the bench measures is what the web runs.
 //
 // The work is plain functions on RGBA pixels (no DOM), so Node runs them with onnxruntime-web too
-// (tools/check_ppocr.mts); src/extensions/ar/index.ts draws the crops and calls readRegion().
+// (tools/check_ppocr.mts, tools/scan-ocr-bench/). On the page they run in a worker (src/ppocr-worker.ts, opened by
+// src/ppocr-reader.ts): src/extensions/ar/index.ts draws the crops of vehicle displays, and Scan (src/stopvision.ts)
+// reads whole camera pictures with the same models and its own limits (SIGN_LIMITS there).
 //
-// Models: Apache-2.0, fetched from Hugging Face at a fixed revision and checked against their SHA-256 before use.
+// Models: Apache-2.0, of Hugging Face at a fixed revision, published with the site (scripts/models.mts downloads them
+// when it is built) and checked against their SHA-256 before use.
 import { PPOCR_LATIN_CHARS } from './ppocr-chars.ts';
+import { hfFile, hfOldKey, modelBytes, pageBase, type HfModel, type ModelCache } from './util.ts';
+export { modelBytes, type ModelCache } from './util.ts';
 
-export const PPOCR_MODELS = {
-  det: {
-    url: 'https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx',
-    sha256: 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d',
-  },
-  rec: {
-    url: 'https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx',
-    sha256: '7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498',
-  },
+export const PPOCR_MODELS: { det: HfModel; rec: HfModel } = {
+  det: { repo: 'PaddlePaddle/PP-OCRv5_mobile_det_onnx', rev: 'e6f4fa85f00e168c862bc462aebca69eef9b3d3d', file: 'inference.onnx',
+    sha256: 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d' },
+  rec: { repo: 'PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx', rev: '89d3a50e2c27e2e7cceeab0e944c25c807d5db4f', file: 'inference.onnx',
+    sha256: '7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498' },
 };
 
 /** RGBA pixels, row by row. */
@@ -49,6 +50,8 @@ export const PPOCR_LIMITS = {
    *  often taller than its destination, and the detector sizes the line by the destination. */
   REC_PAD_Y: 0.2,
 };
+/** The limits of one reading: PPOCR_LIMITS (the AR camera's displays), any of them changed. */
+export type OcrLimits = typeof PPOCR_LIMITS;
 
 // ---------------------------------------------------------------- pixels
 /** Resize an RGBA region (x, y, w, h in source pixels) to outW × outH. Shrinking: bilinear, averaged over k × k samples
@@ -105,8 +108,7 @@ function cubic(img: OcrImage, x: number, y: number, sx: number, sy: number, outW
 }
 
 /** The detector's tensor: BGR, (v/255 − mean) / std, channels first; and its size (multiples of 32). */
-export function detInput(img: OcrImage): { data: Float32Array; width: number; height: number } {
-  const L = PPOCR_LIMITS;
+export function detInput(img: OcrImage, L: OcrLimits = PPOCR_LIMITS): { data: Float32Array; width: number; height: number } {
   const scale = Math.min(L.DET_UPSCALE, L.DET_SIDE / Math.max(img.width, img.height));
   const width = Math.max(32, Math.round(img.width * scale / 32) * 32), height = Math.max(32, Math.round(img.height * scale / 32) * 32);
   const r = resizeRegion(img, 0, 0, img.width, img.height, width, height);
@@ -124,8 +126,7 @@ export function detInput(img: OcrImage): { data: Float32Array; width: number; he
  *  breaks big digits apart); each connected region whose mean probability is at least BOX_THRESH, grown by
  *  area × UNCLIP / perimeter on every side (PaddleOCR grows the region's polygon the same way; displays are level, so
  *  its bounding box does). */
-export function dbBoxes(prob: Float32Array, width: number, height: number): [number, number, number, number][] {
-  const L = PPOCR_LIMITS;
+export function dbBoxes(prob: Float32Array, width: number, height: number, L: OcrLimits = PPOCR_LIMITS): [number, number, number, number][] {
   const on = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     if (prob[y * width + x] <= L.DET_THRESH) continue;
@@ -157,8 +158,7 @@ export function dbBoxes(prob: Float32Array, width: number, height: number): [num
 
 /** The recogniser's tensor for one line (x, y, w, h of `img`, default all of it): 48 px high, BGR, v/127.5 − 1,
  *  padded with zeros to at least 320 wide. One resize from the source pixels. */
-export function recInput(img: OcrImage, x = 0, y = 0, lw = img.width, lh = img.height): { data: Float32Array; width: number } {
-  const L = PPOCR_LIMITS;
+export function recInput(img: OcrImage, x = 0, y = 0, lw = img.width, lh = img.height, L: OcrLimits = PPOCR_LIMITS): { data: Float32Array; width: number } {
   const w = Math.min(L.REC_MAX_W, Math.max(16, Math.ceil(L.REC_H * lw / Math.max(1, lh))));
   const width = Math.max(320, w), r = resizeRegion(img, x, y, lw, lh, w, L.REC_H);
   const n = width * L.REC_H, out = new Float32Array(3 * n); // zeros: the padding
@@ -182,20 +182,31 @@ export function ctcDecode(probs: ArrayLike<number>, steps: number, classes: numb
 }
 
 // ---------------------------------------------------------------- the models
-/** Read the text in `region` of `img` (pixels; default the whole image). Boxes come back normalised to `frame`
- *  (the whole camera picture: its width and height, and where `img` sits in it), as the display matcher wants them. */
-export async function readRegion(m: OcrModels, img: OcrImage, frame: { width: number; height: number; x: number; y: number } = { width: img.width, height: img.height, x: 0, y: 0 }): Promise<OcrWord[]> {
-  const L = PPOCR_LIMITS;
-  const det = detInput(img);
+/** The reading under way with each pair of models: the AR camera and Scan share them, and one model runs one
+ *  picture at a time. */
+const running = new WeakMap<OcrModels, Promise<unknown>>();
+/** Read the text in `img`. Boxes come back normalised to `frame` (the whole camera picture: its width and height, and
+ *  where `img` sits in it), as the display matcher wants them. `limits`: PPOCR_LIMITS with some changed (Scan's signs).
+ *  Readings with the same models wait for each other. */
+export function readRegion(m: OcrModels, img: OcrImage, frame: { width: number; height: number; x: number; y: number } = { width: img.width, height: img.height, x: 0, y: 0 },
+  limits?: Partial<OcrLimits>): Promise<OcrWord[]> {
+  const L = limits ? { ...PPOCR_LIMITS, ...limits } : PPOCR_LIMITS;
+  const before = running.get(m) || Promise.resolve();
+  const mine = before.then(() => readOne(m, img, frame, L));
+  running.set(m, mine.catch(() => {}));
+  return mine;
+}
+async function readOne(m: OcrModels, img: OcrImage, frame: { width: number; height: number; x: number; y: number }, L: OcrLimits): Promise<OcrWord[]> {
+  const det = detInput(img, L);
   const dout = await m.det.run({ [m.det.inputNames[0]]: new m.rt.Tensor('float32', det.data, [1, 3, det.height, det.width]) });
   const pm = Object.values(dout)[0];
-  const boxes = dbBoxes(pm.data as Float32Array, det.width, det.height).slice(0, L.MAX_LINES);
+  const boxes = dbBoxes(pm.data as Float32Array, det.width, det.height, L).slice(0, L.MAX_LINES);
   const words: OcrWord[] = [];
   for (const [bx0, by0, bx1, by1] of boxes) {
     const pad = (by1 - by0) * L.REC_PAD_Y, ty0 = Math.max(0, by0 - pad), ty1 = Math.min(1, by1 + pad);
     const x = bx0 * img.width, y = ty0 * img.height, w = (bx1 - bx0) * img.width, h = (ty1 - ty0) * img.height;
     if (w < 5 || h < 5) continue;
-    const rec = recInput(img, x, y, w, h);
+    const rec = recInput(img, x, y, w, h, L);
     const rout = await m.rec.run({ [m.rec.inputNames[0]]: new m.rt.Tensor('float32', rec.data, [1, 3, L.REC_H, rec.width]) });
     const r = Object.values(rout)[0];
     const [, steps, classes] = r.dims;
@@ -206,39 +217,25 @@ export async function readRegion(m: OcrModels, img: OcrImage, frame: { width: nu
   return words;
 }
 
-const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-const fetchModel = (u: string) => fetch(u).then((r) => {
-  if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
-  return r.arrayBuffer();
-});
-/** Where downloaded models are kept: the part of the browser's Cache Storage used here. */
-export interface ModelCache {
-  match(url: string): Promise<Response | undefined>;
-  put(url: string, r: Response): Promise<void>;
-  delete(url: string): Promise<boolean>;
+/** The Cache Storage that keeps the downloaded models (the AR camera and Scan share it). */
+export const PPOCR_CACHE = 'ar-models-v1';
+/** Fetch both models' bytes (through `cache` when given) and check their SHA-256. Rejects on a network error or a
+ *  different file. `base`: the site's address (the page's), against which the models' files are fetched; without one
+ *  (Node), `fetchBytes` is asked for each by its path in the site (hfFile()). */
+export async function fetchModels(fetchBytes?: (url: string) => Promise<ArrayBuffer>, cache: ModelCache | null = null,
+  base: string | undefined = pageBase()): Promise<{ det: ArrayBuffer; rec: ArrayBuffer }> {
+  const get = (m: HfModel) => modelBytes({ url: base ? new URL(hfFile(m), base).href : hfFile(m), sha256: m.sha256, old: hfOldKey(m) }, cache, fetchBytes);
+  const [det, rec] = await Promise.all([get(PPOCR_MODELS.det), get(PPOCR_MODELS.rec)]);
+  return { det, rec };
 }
-/** A model's bytes, from `cache` when it holds a copy with the right SHA-256, else from `fetchBytes`. Only a download
- *  whose SHA-256 matches is kept, and only a cached copy whose SHA-256 is wrong is dropped. Rejects on a different file. */
-export async function modelBytes(spec: { url: string; sha256: string }, cache: ModelCache | null,
-  fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel): Promise<ArrayBuffer> {
-  const sum = async (b: ArrayBuffer) => hex(await crypto.subtle.digest('SHA-256', b));
-  try {
-    const hit = cache && await cache.match(spec.url);
-    if (hit) { const b = await hit.arrayBuffer(); if (await sum(b) === spec.sha256) return b; await cache!.delete(spec.url); }
-  } catch (e) { /* no usable cache: the network */ }
-  const bytes = await fetchBytes(spec.url), got = await sum(bytes);
-  if (got !== spec.sha256) throw new Error(`${spec.url}: SHA-256 ${got}, expected ${spec.sha256}`);
-  if (cache) cache.put(spec.url, new Response(bytes.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => {});
-  return bytes;
-}
-/** Fetch both models (through `cache` when given), check their SHA-256, and open them. Rejects on a network error or a
- *  different file. */
-export async function loadModels(rt: OcrRuntime, fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel,
-  cache: ModelCache | null = null): Promise<OcrModels> {
-  const open = async (spec: { url: string; sha256: string }) => {
-    const bytes = await modelBytes(spec, cache, fetchBytes);
-    return rt.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-  };
-  const [det, rec] = await Promise.all([open(PPOCR_MODELS.det), open(PPOCR_MODELS.rec)]);
+/** Open the two models from their bytes (fetchModels()): src/ppocr-worker.ts does this with the bytes the page sends. */
+export async function openModels(rt: OcrRuntime, bytes: { det: ArrayBuffer; rec: ArrayBuffer }): Promise<OcrModels> {
+  const open = (b: ArrayBuffer) => rt.InferenceSession.create(new Uint8Array(b), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  const [det, rec] = await Promise.all([open(bytes.det), open(bytes.rec)]);
   return { rt, det, rec };
+}
+/** fetchModels() and openModels() in one (Node's tools, and the page when it has no worker). */
+export async function loadModels(rt: OcrRuntime, fetchBytes?: (url: string) => Promise<ArrayBuffer>,
+  cache: ModelCache | null = null, base: string | undefined = pageBase()): Promise<OcrModels> {
+  return openModels(rt, await fetchModels(fetchBytes, cache, base));
 }

@@ -1,4 +1,4 @@
-// The other sites the app loads from (unpkg, swisstopo, Mapterhorn, the engine…), answered from recordings on this
+// The other sites the app loads from (swisstopo, Mapterhorn, the engine…), answered from recordings on this
 // machine over HTTPS and HTTP/2, so that a benchmark's browser fetches them through its own network stack: the
 // throttled connection, its cache and the service worker all work as with the real sites, without their delays.
 //

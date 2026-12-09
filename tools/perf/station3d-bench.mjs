@@ -32,7 +32,7 @@ const ALL = [
 ];
 const STATIONS = ALL.filter((s) => !only || only.includes(s.name));
 
-// External requests (three.js on unpkg, the base map) are replayed from the shared harness's recordings, through CDP
+// External requests (the base map) are replayed from the shared harness's recordings, through CDP
 // (Playwright's own routing turns the HTTP cache off). Text goes through a small local server that gzips it, as the
 // CDNs do (CDP cannot fulfil a request with a compressed body). The Kante engine is not reachable (no departures),
 // except with --journey, which plans its trip with the live engine.

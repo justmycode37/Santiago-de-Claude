@@ -1,34 +1,21 @@
 // Place search for the search bar: restaurants, cafés, shops, pharmacies, toilets, museums, … anything with a
-// name on the map, like Google Maps. The page then plans the trip there with its own journey planner.
+// name on the map. The page then plans the trip there with its own journey planner.
 //
-// Two sources:
-// - OpenStreetMap through Photon (photon.komoot.io): free, no key. Category words ("restaurant", "Apotheke",
-//   "toilet", …) list the nearest places of that kind; anything else is searched by name ("Migros", "Einstein
-//   Kaffee", "Zentrum Paul Klee"), nearest first. Details (website, hours, phone, a photo) come from OpenStreetMap's
-//   API and Wikidata (enrich(), details()).
-// - Google Places API (New), when config.js sets a key. Built to stay inside Google's free monthly caps (per SKU:
-//   Essentials 10,000, Pro 5,000, Enterprise 1,000 requests; docs/places-data.md):
-//     typing        Autocomplete (New) with a session token (Essentials; free when the session ends in Details)
-//     results list  Text Search with Pro fields only (name, point, kind, address): no rating, hours or photos
-//     opening one   Place Details with rating, price, hours, phone, website, photos and reviews (Enterprise +
-//                   Atmosphere), once per place and page; its photos load one at a time, when shown
-//   A daily budget per SKU on this device (DAILY, about a 31st of each cap) and Google's own "quota exceeded"
-//   switch to OpenStreetMap and to the Maps Embed API (free, no limit) for the rest of the day.
-//   googlePlacesMode: 'embed' never calls the Places API: OpenStreetMap everywhere, Google's own card (Embed) on a
-//   place. Anything that fails at Google falls back to OpenStreetMap.
+// The source is OpenStreetMap, through the Kante engine's search (src/engine.ts) when its GetMeta features list
+// "search-tags" (places by kind, with their details and the Wikidata pictures it had when it was built: all of them
+// with "search-pictures", else Wikidata is asked for the rest) and "reverse-poi" (a pin's label), else through Photon
+// (photon.komoot.io), with the details from OpenStreetMap's API and Wikidata (enrich(), details()). Category words ("restaurant", "Apotheke", "toilet", …) list the nearest places of
+// that kind; anything else is searched by name ("Migros", "Einstein Kaffee", "Zentrum Paul Klee"), nearest first.
 //
-// PlaceSearch.search(text, { center, origin, radiusKm, bbox, google }) → Promise<{ category, openNow, results }>;
+// PlaceSearch.search(text, { center, origin, radiusKm, bbox }) → Promise<{ category, openNow, results }>;
 //   `center` biases the search (the map view), `origin` is where distances are measured from (you), both [lng, lat].
-//   `bbox` [west, south, east, north] keeps only places inside it ("Search this area"). google: false asks
-//   OpenStreetMap only (what the search bar does while you type).
-// PlaceSearch.suggest(text, { center, origin }) → Google's predictions while you type ([] without Google).
-// PlaceSearch.details(place) → what the place card shows. PlaceSearch.resolve(placeId) → a prediction's point.
+//   `bbox` [west, south, east, north] keeps only places inside it ("Search this area").
+// PlaceSearch.details(place) → what the place card shows.
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
 import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
-import { nowMs } from './now.ts';
-import { jsonKey } from './store.ts';
-import { swissDate, swissHm, swissParts } from './swiss-time.ts';
+import { KANTE } from './engine.ts';
+import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
 
 /** Which icon a place gets in the list and on the map. */
 export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed'
@@ -44,12 +31,12 @@ interface PlaceSearchOptions {
   radiusKm?: number;
   /** Only places inside it ("Search this area"). */
   bbox?: PlaceBbox | null;
-  /** false: OpenStreetMap only, even with a Google key (while typing: Google's predictions come from suggest()). */
-  google?: boolean;
+  /** Where from: the engine when it can (the default), or Photon as before it could (tools/search-eval's reference). */
+  via?: 'engine' | 'photon';
 }
 export interface PlaceSearchResult {
   title: string;
-  /** Distance, category, rating, open or closed, address: '120 m · Café · Kramgasse 12, Bern'. */
+  /** Distance, category, open or closed, address: '120 m · Café · Kramgasse 12, Bern'. */
   subtitle: string;
   /** In words ('Café', 'Fast food'), or ''. */
   category: string;
@@ -57,24 +44,18 @@ export interface PlaceSearchResult {
   kind: PlaceKind;
   lngLat: LngLat;
   origin: 'place';
-  source: 'osm' | 'google';
-  /** 'osm:N123456', 'google:ChIJ…' */
+  source: 'osm';
+  /** 'osm:N123456' (Photon's), or the engine's 'poi:…' */
   id: string;
   /** Metres from `origin`, or null when no origin was given. */
   distance: number | null;
   /** OpenStreetMap: it is a building, not the shop or office in it. */
   building?: boolean;
-  /** Google, once its details are known: stars, 1 to 5. */
-  rating?: number | null;
-  /** Open at this moment (Google after details, OpenStreetMap when its hours are understood); null: unknown. */
+  /** Open at this moment (when its hours are understood); null: unknown. */
   openNow?: boolean | null;
   /** 'Open · Closes 22:00', when known. */
   openText?: string;
-  /** Google, once its details are known: how many people rated it. */
-  ratingCount?: number;
-  /** Google, once its details are known: 1 (inexpensive) to 4 (very expensive). */
-  priceLevel?: number | null;
-  /** Its website, '' when none is known (Google, or OpenStreetMap after enrich()). */
+  /** Its website, '' when none is known (after enrich()). */
   website?: string;
   /** A photo of it to show on its card, '' when there is none. */
   photo?: string;
@@ -85,62 +66,33 @@ export interface PlaceSearchResult {
   wheelchair?: string;
   /** OpenStreetMap after enrich(): how well known it is, the stand-in for a rating. */
   score?: number;
-  /** Website, photo and score have been looked up (always for Google, after enrich() for OpenStreetMap). */
+  /** Website, photo and score have been looked up (enrich()), or came with it (the engine's). */
   details?: boolean;
+  /** The engine's: what it knows of it (the place card shows it as it is: details()). */
+  info?: PlaceInfo;
+  /** The engine's: a place without a name, called by its kind ("Cash machine", "Toilets (SBB)"). */
+  unnamed?: boolean;
 }
 export interface PlaceSearchAnswer {
   /** The kind of place the text asked for ('Restaurants' for "restaurant near me"), or null for a name. */
   category: string | null;
-  /** "open now" was asked ("pharmacy open now", "Apotheke jetzt offen"): Google lists only open ones; for
-   *  OpenStreetMap's the list keeps those open or of unknown hours, open ones first (openFirst()). */
+  /** "open now" was asked ("pharmacy open now", "Apotheke jetzt offen"): the list keeps those open or of unknown
+   *  hours, open ones first (openFirst()). */
   openNow: boolean;
   results: PlaceSearchResult[];
 }
-/** A prediction of Google's while typing: a name and where it is, but no point yet (resolve() or details()). */
-export interface PlacePrediction {
-  placeId: string;
-  title: string;
-  /** 'Spitalgasse 4, Bern' */
-  subtitle: string;
-  kind: PlaceKind;
-  /** Metres from `origin`, when given. */
-  distance: number | null;
-}
-/** A photo on the place card: from Google (`googleName`, fetched only when shown: googlePhoto()) or a free one (`url`). */
+/** A photo on the place card. */
 export interface PlacePhoto {
-  url?: string;
-  googleName?: string;
-  /** Who took it, each with a link to them (Google requires the credit wherever the photo is shown large). */
-  credits?: { name: string; uri: string }[];
-  /** The photo on Google Maps. */
-  mapsUri?: string;
+  url: string;
   /** A brand's logo rather than a photo of the place. */
   logo?: boolean;
 }
-export interface PlaceReview {
-  author: string;
-  authorUri: string;
-  avatar: string;
-  /** The review on Google Maps. */
-  mapsUri: string;
-  rating: number;
-  /** '3 weeks ago' */
-  when: string;
-  text: string;
-}
 /** What the place card shows. Every list may be empty and every text '': the card leaves those parts out. */
 export interface PlaceDetails {
-  source: 'google' | 'osm';
   title: string;
   category: string;
   address: string;
-  /** Where it is, when the details say (a prediction's place). */
   lngLat: LngLat | null;
-  rating: number | null;
-  ratingCount: number;
-  priceLevel: number | null;
-  /** 'CHF 20–40' (Google's price range), '' when not known. */
-  priceRange: string;
   open: OpenState | null;
   /** 'Monday: 08:00–18:00', … */
   weekHours: string[];
@@ -148,30 +100,21 @@ export interface PlaceDetails {
   hoursText: string;
   phone: string;
   website: string;
-  /** One line about it (Google's editorial summary). */
+  /** One line about it (its cuisine). */
   summary: string;
   wheelchair: string;
   photos: PlacePhoto[];
-  reviews: PlaceReview[];
-  /** Its page on Google Maps. */
-  mapsUri: string;
-  /** Google's own card for it in an iframe (Maps Embed API: free), '' without a key. */
-  embed: string;
-  /** Google's details could not be had now (daily budget used, quota, failure): what is shown is OpenStreetMap's. */
-  limited: boolean;
 }
-/** What details() is given: a place found by search, a row of the search bar, or a prediction. */
+/** What details() is given: a place found by search, or a row of the search bar. */
 export interface PlaceRef {
   title: string;
   category?: string;
   address?: string;
   lngLat?: LngLat | null;
-  /** 'osm:N123' (its OpenStreetMap tags are fetched), 'google:ChIJ…' */
+  /** 'osm:N123' (its OpenStreetMap tags are fetched) */
   id?: string;
-  /** Google's id, when known (a prediction, a Google result, or a row a Google prediction matched). */
-  googleId?: string;
   /** What the row already knows (the engine's places, our own places): used as it is, without a request. */
-  info?: { openingHours?: string; website?: string; phone?: string; image?: string; wikidata?: string; cuisine?: string; wheelchair?: string };
+  info?: PlaceInfo;
   photo?: string;
   photoIsLogo?: boolean;
 }
@@ -198,51 +141,12 @@ interface PhotonProperties {
 }
 interface PhotonFeature { geometry: { coordinates: LngLat }; properties?: PhotonProperties }
 interface PhotonAnswer { features?: PhotonFeature[] }
-/** Google Places (New): the fields asked for in SEARCH_FIELDS (Text Search) and DETAILS_FIELDS (Place Details). */
-interface GoogleAuthor { displayName?: string; uri?: string; photoUri?: string }
-interface GoogleMoney { currencyCode?: string; units?: string }
-interface GooglePlace {
-  id: string;
-  displayName?: { text?: string };
-  shortFormattedAddress?: string;
-  formattedAddress?: string;
-  location?: { latitude: number; longitude: number };
-  primaryType?: string;
-  primaryTypeDisplayName?: { text?: string };
-  types?: string[];
-  businessStatus?: string;
-  rating?: number;
-  userRatingCount?: number;
-  priceLevel?: string;
-  priceRange?: { startPrice?: GoogleMoney; endPrice?: GoogleMoney };
-  websiteUri?: string;
-  googleMapsUri?: string;
-  nationalPhoneNumber?: string;
-  internationalPhoneNumber?: string;
-  editorialSummary?: { text?: string };
-  photos?: { name: string; authorAttributions?: GoogleAuthor[]; googleMapsUri?: string }[];
-  currentOpeningHours?: { openNow?: boolean; nextOpenTime?: string; nextCloseTime?: string; weekdayDescriptions?: string[] };
-  regularOpeningHours?: { weekdayDescriptions?: string[] };
-  reviews?: { rating?: number; relativePublishTimeDescription?: string; text?: { text?: string }; originalText?: { text?: string }; authorAttribution?: GoogleAuthor;
-    googleMapsUri?: string }[];
-  accessibilityOptions?: { wheelchairAccessibleEntrance?: boolean };
-}
-interface GoogleAnswer { places?: GooglePlace[] }
-interface GoogleSuggestions {
-  suggestions?: { placePrediction?: { placeId: string; types?: string[]; distanceMeters?: number;
-    structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } }; text?: { text?: string } } }[];
-}
-
-const CONFIG = window.APP_CONFIG || {};
-const GOOGLE_KEY = (CONFIG.googlePlacesKey || '').trim();
-/** The Places API (web service) is asked: a key, and not the Embed-only mode. */
-const GOOGLE_API = !!GOOGLE_KEY && CONFIG.googlePlacesMode !== 'embed';
 const PHOTON = 'https://photon.komoot.io/';
 const COUNTRIES = new Set(['CH', 'LI']); // the timetable covers Switzerland and Liechtenstein
 
 // Category words (English, German, French, Italian) → OpenStreetMap tags. Photon's reverse search with these
 // tags returns the nearest places of that kind.
-const CATEGORIES = [
+export const CATEGORIES = [
   { label: 'Restaurants', words: ['restaurant', 'restaurants', 'ristorante', 'gaststatte', 'beiz', 'dinner', 'lunch'], tags: ['amenity:restaurant'] },
   { label: 'Food', words: ['food', 'eat', 'essen', 'manger', 'mangiare', 'hungry'], tags: ['amenity:restaurant', 'amenity:fast_food', 'amenity:cafe', 'amenity:food_court'] },
   { label: 'Fast food', words: ['fast food', 'fastfood', 'takeaway', 'take away', 'imbiss', 'snack'], tags: ['amenity:fast_food'] },
@@ -268,7 +172,8 @@ const CATEGORIES = [
     'municipio', 'integration office'], tags: ['amenity:townhall', 'office:government'],
     // office:government is any office: keep the ones newcomers deal with
     names: /migra|einwohner|bev[oö]lkerung|population|integration|gemeinde|stadtverwaltung|commune|ausl[aä]nder|zivilstand|etat civil|state secretariat|sem\b/i },
-  { label: 'Police', words: ['police', 'polizei', 'polizia'], tags: ['amenity:police'] },
+  { label: 'Police', words: ['police', 'polizei', 'polizia', 'police station', 'polizeiposten', 'polizeiwache', 'polizeistation',
+    'poste de police', 'gendarmerie', 'commissariat'], tags: ['amenity:police'] },
   { label: 'Hotels', words: ['hotel', 'hotels', 'hostel', 'hostels', 'accommodation', 'unterkunft', 'albergo', 'b&b', 'guest house'], tags: ['tourism:hotel', 'tourism:hostel', 'tourism:guest_house', 'tourism:motel'] },
   { label: 'Museums', words: ['museum', 'museums', 'musee', 'museo', 'gallery', 'galerie'], tags: ['tourism:museum', 'tourism:gallery'] },
   { label: 'Sights', words: ['sights', 'attraction', 'attractions', 'sightseeing', 'sehenswurdigkeit', 'viewpoint', 'aussicht'], tags: ['tourism:attraction', 'tourism:viewpoint'] },
@@ -295,19 +200,19 @@ const NEARBY = /\s*\b(near me|nearby|near by|around me|close by|close to me|in d
 
 // each category's words folded, once (matchCategory() runs on every key typed)
 const FOLDED = CATEGORIES.map((c) => c.words.map((w) => [w, fold(w)] as const));
-function matchCategory(text: string) {
+function matchCategory(text: string, whole = false) {
   const q = fold(text).replace(NEARBY, '').replace(/^(the |a |an |some )/, '').replace(/^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) /, '');
   if (!q) return null;
   let i = FOLDED.findIndex((ws) => ws.some(([, f]) => f === q));
   // while typing: "restau" → Restaurants (a word long enough not to be the start of a name by chance)
-  if (i < 0 && q.length >= 4) i = FOLDED.findIndex((ws) => ws.some(([w, f]) => w.length > q.length && f.startsWith(q)));
+  if (i < 0 && q.length >= 4 && !whole) i = FOLDED.findIndex((ws) => ws.some(([w, f]) => w.length > q.length && f.startsWith(q)));
   return i < 0 ? null : CATEGORIES[i];
 }
 
 const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
 const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
 
-// OpenStreetMap / Google place types → icon kind (index.html draws one icon per kind)
+// Place types → icon kind (index.html draws one icon per kind)
 const KIND_BY_TYPE: Record<string, PlaceKind> = {
   restaurant: 'food', fast_food: 'food', food_court: 'food', meal_takeaway: 'food', meal_delivery: 'food',
   cafe: 'cafe', coffee_shop: 'cafe', ice_cream: 'cafe', bakery: 'cafe', ice_cream_shop: 'cafe', confectionery: 'cafe', pastry: 'cafe', tea_house: 'cafe',
@@ -363,7 +268,6 @@ function subtitle(r: Found) {
   const parts = [];
   if (r.category) parts.push(r.category);
   if (r.distance != null) parts.push(formatDistance(r.distance));
-  if (r.rating) parts.push(`★ ${r.rating.toFixed(1)}`);
   if (r.openText) parts.push(r.openText.split(' · ')[0]);
   else if (r.openNow === true) parts.push('Open');
   else if (r.openNow === false) parts.push('Closed');
@@ -425,261 +329,122 @@ async function photonByName(text: string, center: LngLat, origin: Origin, bbox: 
     .sort((a, b) => a.score - b.score).map((x) => x.r);
 }
 
-// ---- Google Places API (New), called straight from the page (restrict the key to the site's address) ----
-
-/** The SKUs the page uses, by what they are billed as. */
-type GoogleSku = 'autocomplete' | 'search' | 'details' | 'resolve' | 'photo';
-// Requests per day on this device, about a 31st of each free monthly cap: autocomplete (Autocomplete Requests,
-// Essentials 10,000), search (Text Search Pro, 5,000), details (Place Details Enterprise + Atmosphere, 1,000),
-// resolve (Place Details Essentials, 10,000), photo (Place Details Photos, Enterprise, 1,000). config.js may lower
-// them (googleDailyLimits). The project's own quotas in the Cloud console are the hard stop (docs/places-data.md).
-const DAILY: Record<GoogleSku, number> = { autocomplete: 300, search: 150, details: 30, resolve: 300, photo: 30, ...(CONFIG.googleDailyLimits || {}) };
-interface Budget { day: string; used: Partial<Record<GoogleSku, number>>; out: Partial<Record<GoogleSku, boolean>> }
-const BUDGET_KEY = jsonKey<Budget | null>('google-places-budget', {
-  clean: (v) => (v && typeof v === 'object' ? v as Budget : null), // (another day's: a new one, below)
-  default: () => null,
-});
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-let budget: Budget | null = null;
-function budgetNow(): Budget {
-  if (!budget || budget.day !== today()) {
-    budget = BUDGET_KEY.get();
-    if (!budget || budget.day !== today()) budget = { day: today(), used: {}, out: {} };
-  }
-  return budget;
+// ---- The engine's places (GetMeta "search-tags"): the same lists from the engine's index, details included ----
+/** The engine has this optional part, by its meta (waited for up to 1.5 s when it is not known yet). An engine that
+ *  is down does not count: Photon is asked then. */
+async function engineHas(feature: string): Promise<boolean> {
+  if (!KANTE.available()) return false;
+  if (!KANTE.ok()) await Promise.race([KANTE.ready().catch(() => null), new Promise((ok) => setTimeout(ok, 1500))]);
+  return KANTE.has(feature);
 }
-function saveBudget() { BUDGET_KEY.set(budget); } // (blocked: counted for this page only)
-/** A request of this SKU may still be made today (Google, budget left, no "quota exceeded" today). */
-const canAsk = (sku: GoogleSku) => { const b = budgetNow(); return GOOGLE_API && !b.out[sku] && (b.used[sku] || 0) < DAILY[sku]; };
-function spend(sku: GoogleSku) { const b = budgetNow(); b.used[sku] = (b.used[sku] || 0) + 1; saveBudget(); }
-function exhausted(sku: GoogleSku) { budgetNow().out[sku] = true; saveBudget(); }
+/** The engine's places carry every photo and brand logo Wikidata has for them, looked up when its data was built:
+ *  Wikidata is not asked for them ("search-pictures", kante/docs/SEARCH.md). An engine without it may lack some (its
+ *  build could not fetch them all): a place of its without a photo is looked up on Wikidata, as before the engine. */
+export const picturesInEngine = (): boolean => KANTE.has('search-pictures');
 
-class GoogleError extends Error {
-  status: number;
-  constructor(status: number) { super(`Google Places HTTP ${status}`); this.status = status; }
-}
-// Google's answers are kept for the page's life (Places content may not be stored beyond that; place ids may):
-// the same text, area or place is never asked twice. The key of a request leaves out the session token.
-const googleCache = new Map<string, unknown>();
-async function google<T>(sku: GoogleSku, cacheKey: string, url: string, init: RequestInit): Promise<T> {
-  if (googleCache.has(cacheKey)) return googleCache.get(cacheKey) as T;
-  if (!canAsk(sku)) throw new GoogleError(0);
-  spend(sku);
-  const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': GOOGLE_KEY, ...init.headers } });
-  // over a quota (the project's, or a cap set in the console): nothing more of this kind today
-  if (res.status === 429 || res.status === 403) exhausted(sku); // 403: key not allowed here, API off: no use retrying
-  if (!res.ok) throw new GoogleError(res.status);
-  const data = await res.json();
-  if (googleCache.size > 300) googleCache.delete(googleCache.keys().next().value!);
-  googleCache.set(cacheKey, data);
+type EngineAsk = Parameters<typeof KANTE.search>[0];
+async function engineSearch(req: EngineAsk) {
+  const key = `kante ${JSON.stringify(req)}`;
+  if (cache.has(key)) return cache.get(key) as Awaited<ReturnType<typeof KANTE.search>>;
+  const data = await KANTE.search(req);
+  if (cache.size > 200) cache.delete(cache.keys().next().value!);
+  cache.set(key, data);
   return data;
 }
-const lang = () => window.APP_LANG?.pick(['de', 'fr', 'it', 'en']) ?? 'en';
-const coarse = (x: number) => x.toFixed(2); // ~1 km: searches from nearly the same view share one answer
+const bboxOf = (b: PlaceBbox) => ({ southWest: coord([b[0], b[1]]), northEast: coord([b[2], b[3]]) });
+const withScheme = (u: string | undefined) => (!u ? '' : /^https?:\/\//.test(u) ? u : 'https://' + u);
 
-// Results list: Text Search with Pro fields only (5,000 free a month). Rating, price, hours and photos are
-// Enterprise fields: details() asks for them when a place is opened.
-const SEARCH_FIELDS = ['places.id', 'places.displayName', 'places.shortFormattedAddress', 'places.location', 'places.primaryType',
-  'places.primaryTypeDisplayName', 'places.types', 'places.businessStatus'].join(',');
-async function googleSearch(text: string, center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox, openNow: boolean) {
-  const where = bbox
-    ? { locationRestriction: { rectangle: { low: { latitude: +round(bbox[1]), longitude: +round(bbox[0]) }, high: { latitude: +round(bbox[3]), longitude: +round(bbox[2]) } } } }
-    : { locationBias: { circle: { center: { latitude: +coarse(center[1]), longitude: +coarse(center[0]) }, radius: Math.round(Math.min(radiusKm, 50)) * 1000 || 1000 } } };
-  const body = JSON.stringify({ textQuery: text, languageCode: lang(), regionCode: 'CH', pageSize: 15, ...(openNow ? { openNow: true } : {}), ...where });
-  const data = await google<GoogleAnswer>('search', 'search:' + fold(text) + body, 'https://places.googleapis.com/v1/places:searchText', {
-    method: 'POST', headers: { 'X-Goog-FieldMask': SEARCH_FIELDS }, body });
-  return (data.places || []).filter((p) => p.location && p.businessStatus !== 'CLOSED_PERMANENTLY').map((p): Found => {
-    const lngLat: LngLat = [p.location!.longitude, p.location!.latitude];
-    const known = detailsSeen.get(p.id); // opened before: its rating and hours are known
-    return {
-      title: (p.displayName && p.displayName.text) || '',
-      category: (p.primaryTypeDisplayName && p.primaryTypeDisplayName.text) || '',
-      address: p.shortFormattedAddress || '',
-      kind: kindFor(p.primaryType, ...(p.types || [])),
-      lngLat,
-      origin: 'place',
-      source: 'google',
-      id: `google:${p.id}`,
-      rating: known ? known.rating : null,
-      ratingCount: known ? known.ratingCount : 0,
-      priceLevel: known ? known.priceLevel : null,
-      openNow: known && known.open ? known.open.open : null,
-      openText: known && known.open ? known.open.text : '',
-      details: true,
-      distance: origin ? distance(origin, lngLat) : null,
-    };
-  }).filter((r) => r.title);
-}
-
-// Typing: Autocomplete (New). One session token from the first keystroke to a pick: the Place Details that ends it
-// makes the session's predictions free. A session with no pick is billed per request (10,000 free a month).
-// includedRegionCodes keeps it to Switzerland and Liechtenstein (it also means no query predictions: the search
-// bar has its own "search for …" rows).
-let session: string | null = null;
-const newToken = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
-/** Ends the typing session without a pick (the search field closed or cleared, another field, a list asked for). */
-function endSession() { session = null; }
-async function suggest(text: string, { center, origin }: PlaceSearchOptions = {}): Promise<PlacePrediction[]> {
-  const q = text.trim();
-  if (q.length < 3 || !center || !canAsk('autocomplete')) return [];
-  session ||= newToken();
-  const base = { input: q, languageCode: lang(), regionCode: 'CH', includedRegionCodes: ['ch', 'li'],
-    locationBias: { circle: { center: { latitude: +coarse(center[1]), longitude: +coarse(center[0]) }, radius: 20000 } },
-    ...(origin ? { origin: { latitude: +round(origin[1]), longitude: +round(origin[0]) } } : {}) };
-  try {
-    const data = await google<GoogleSuggestions>('autocomplete', 'ac:' + fold(q) + JSON.stringify(base), 'https://places.googleapis.com/v1/places:autocomplete', {
-      method: 'POST', body: JSON.stringify({ ...base, sessionToken: session }),
-      headers: { 'X-Goog-FieldMask': 'suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types,suggestions.placePrediction.distanceMeters' } });
-    return (data.suggestions || []).flatMap((s) => {
-      const p = s.placePrediction;
-      if (!p || !p.placeId) return [];
-      const title = p.structuredFormat?.mainText?.text || p.text?.text || '';
-      return title ? [{ placeId: p.placeId, title, subtitle: (p.structuredFormat?.secondaryText?.text || '').replace(/, (Switzerland|Schweiz|Suisse|Svizzera)$/, ''),
-        kind: kindFor(...(p.types || [])), distance: p.distanceMeters ?? null }] : [];
-    });
-  } catch (e) {
-    if (!(e instanceof GoogleError && e.status === 0)) console.warn('Google Autocomplete failed', e instanceof GoogleError ? e.status : e);
-    return [];
-  }
-}
-
-// A prediction picked for the start of a trip: only its point (Place Details Essentials, 10,000 free), which also
-// ends the typing session (a session ended by an Essentials request still bills its first 12 predictions, as
-// Autocomplete Requests: 10,000 free).
-async function resolve(placeId: string): Promise<LngLat | null> {
-  const token = session;
-  endSession(); // a pick ends the typing session (one known already sends nothing: its predictions are then billed each)
-  const known = detailsSeen.get(placeId);
-  if (known && known.lngLat) return known.lngLat;
-  try {
-    const p = await google<GooglePlace>('resolve', 'resolve:' + placeId, `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}${token ? `?sessionToken=${token}` : ''}`,
-      { headers: { 'X-Goog-FieldMask': 'id,location' } });
-    return p.location ? [p.location.longitude, p.location.latitude] : null;
-  } catch { return null; }
-}
-
-// Opening a place: one Place Details request with everything the card shows (Enterprise + Atmosphere: 1,000 free
-// a month), once per place and page.
-const DETAILS_FIELDS = ['id', 'displayName', 'shortFormattedAddress', 'location', 'primaryTypeDisplayName', 'rating', 'userRatingCount',
-  'priceLevel', 'priceRange', 'currentOpeningHours', 'regularOpeningHours', 'nationalPhoneNumber', 'internationalPhoneNumber', 'websiteUri',
-  'googleMapsUri', 'editorialSummary', 'accessibilityOptions', 'photos', 'reviews'].join(',');
-const PRICE: Record<string, number> = { PRICE_LEVEL_FREE: 0, PRICE_LEVEL_INEXPENSIVE: 1, PRICE_LEVEL_MODERATE: 2, PRICE_LEVEL_EXPENSIVE: 3, PRICE_LEVEL_VERY_EXPENSIVE: 4 };
-const hhmm = (iso: string) => { const t = Date.parse(iso); return Number.isFinite(t) ? swissHm(t) : ''; }; // Swiss time, as the place is
-/** Google's open state: 'Open · Closes 22:00', 'Closed · Opens 11:30' (another day: 'Opens Mon 11:30'). */
-export function googleOpen(h: GooglePlace['currentOpeningHours'], now = nowMs()): OpenState | null {
-  if (!h || h.openNow == null) return null;
-  const at = h.openNow ? h.nextCloseTime : h.nextOpenTime;
-  let when = at ? hhmm(at) : '';
-  if (at && when) {
-    // (days in Switzerland, where the place is)
-    const d = swissParts(Date.parse(at)), days = Math.round((Date.parse(d.date) - Date.parse(swissDate(now))) / 864e5);
-    if (days === 1) when = 'tomorrow ' + when;
-    else if (days > 1) when = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.weekday] + ' ' + when;
-  }
-  return h.openNow ? { open: true, text: when ? `Open · Closes ${when}` : 'Open' } : { open: false, text: when ? `Closed · Opens ${when}` : 'Closed' };
-}
-const money = (m?: GoogleMoney) => (m && m.units ? `${m.currencyCode === 'CHF' || !m.currencyCode ? 'CHF' : m.currencyCode} ${m.units}` : '');
-/** Places opened on this page: Google id → its details (so a list shows the rating of those you have seen). */
-const detailsSeen = new Map<string, PlaceDetails>();
-function fromGoogleDetails(p: GooglePlace): PlaceDetails {
-  const range = p.priceRange ? [money(p.priceRange.startPrice), (p.priceRange.endPrice && p.priceRange.endPrice.units) || ''].filter(Boolean).join('–') : '';
+/** One of the engine's places as Photon's are after enrich(): its details, and prominence / 10 as enrich()'s score. */
+function fromEngine(p: Place, origin: Origin): Found | null {
+  if (p.kind !== EngineKind.POI || !p.name) return null;
+  const lngLat = ll(p.pos);
+  const [key = '', value = ''] = (p.tag || '').split(':');
+  // detail: 'Cash machine · Bundesplatz 4, Bern'
+  const [what, ...where] = (p.detail || '').split(' · ');
+  const kind = p.category || what || humanize(value);
+  const info = placeInfo(p.info) || {};
+  const hours = info.openingHours || '';
+  const open = openState(hours);
+  // what it serves, or its stars, after its kind (as enrich() adds them)
+  const extra = info.cuisine ? info.cuisine.split(', ')[0] : info.stars ? `${info.stars}★ hotel` : '';
+  const category = key === 'building' ? '' : extra && !kind.toLowerCase().includes(extra.toLowerCase()) ? (kind ? `${kind}, ${extra}` : extra) : kind;
   return {
-    source: 'google',
-    title: (p.displayName && p.displayName.text) || '',
-    category: (p.primaryTypeDisplayName && p.primaryTypeDisplayName.text) || '',
-    address: p.shortFormattedAddress || p.formattedAddress || '',
-    lngLat: p.location ? [p.location.longitude, p.location.latitude] : null,
-    rating: p.rating || null,
-    ratingCount: p.userRatingCount || 0,
-    priceLevel: p.priceLevel && p.priceLevel in PRICE ? PRICE[p.priceLevel] : null,
-    priceRange: range,
-    open: googleOpen(p.currentOpeningHours),
-    weekHours: (p.currentOpeningHours && p.currentOpeningHours.weekdayDescriptions) || (p.regularOpeningHours && p.regularOpeningHours.weekdayDescriptions) || [],
-    hoursText: '',
-    phone: p.nationalPhoneNumber || p.internationalPhoneNumber || '',
-    website: p.websiteUri || '',
-    summary: (p.editorialSummary && p.editorialSummary.text) || '',
-    wheelchair: p.accessibilityOptions && p.accessibilityOptions.wheelchairAccessibleEntrance != null
-      ? (p.accessibilityOptions.wheelchairAccessibleEntrance ? 'Wheelchair accessible entrance' : 'No wheelchair accessible entrance') : '',
-    photos: (p.photos || []).slice(0, 6).map((ph) => ({
-      googleName: ph.name,
-      credits: (ph.authorAttributions || []).filter((a) => a.displayName).map((a) => ({ name: a.displayName!, uri: https(a.uri) })),
-      mapsUri: ph.googleMapsUri || '',
-    })),
-    reviews: (p.reviews || []).slice(0, 5).map((r) => ({
-      author: (r.authorAttribution && r.authorAttribution.displayName) || 'A Google user',
-      authorUri: https(r.authorAttribution && r.authorAttribution.uri),
-      avatar: https(r.authorAttribution && r.authorAttribution.photoUri),
-      mapsUri: r.googleMapsUri || '',
-      rating: r.rating || 0,
-      when: r.relativePublishTimeDescription || '',
-      text: (r.text && r.text.text) || (r.originalText && r.originalText.text) || '',
-    })).filter((r) => r.rating || r.text),
-    mapsUri: p.googleMapsUri || '',
-    embed: embedUrl({ title: '', googleId: p.id }),
-    limited: false,
+    title: p.name,
+    category,
+    address: where.join(' · '),
+    kind: kindFor(value, p.icon),
+    lngLat,
+    origin: 'place',
+    source: 'osm',
+    id: p.id,
+    building: key === 'building',
+    distance: origin ? distance(origin, lngLat) : null,
+    website: withScheme(info.website),
+    hours,
+    phone: info.phone || '',
+    wheelchair: info.wheelchair || '',
+    photo: info.image || '',
+    openNow: open ? open.open : null,
+    openText: open ? open.text : '',
+    score: (p.prominence ?? 0) / 10,
+    details: true,
+    info,
+    // (the engine calls a place without a name by its kind, with its operator when mapped: 'Cash machine (UBS)')
+    unnamed: !!p.category && (p.name === p.category || p.name.startsWith(`${p.category} (`)),
   };
 }
 
-/** Google's addresses come as '//maps.google.com/…' at times. */
-const https = (u?: string) => (u ? (u.startsWith('//') ? 'https:' + u : u) : '');
-
-// Google's photos: each one fetched is a billed request (Place Details Photos, 1,000 free a month), so it is asked
-// for its short-lived address once (skipHttpRedirect) and that address is shown again from memory for the page's
-// life, however often the card, the row or the map card is drawn. Counted when asked; '' over budget or on failure.
-const photoUris = new Map<string, string>();
-const photoAsks = new Map<string, Promise<string>>();
-function googlePhoto(name: string, px: number): Promise<string> {
-  const key = `${name}@${px}`;
-  const asked = photoAsks.get(key);
-  if (asked) return asked;
-  if (!canAsk('photo')) return Promise.resolve('');
-  spend('photo');
-  const ask = fetch(`https://places.googleapis.com/v1/${name}/media?maxWidthPx=${px}&skipHttpRedirect=true`, { headers: { 'X-Goog-Api-Key': GOOGLE_KEY } })
-    .then((res) => {
-      if (res.status === 429 || res.status === 403) exhausted('photo');
-      return res.ok ? res.json() as Promise<{ photoUri?: string }> : null;
-    })
-    .then((j) => { const uri = (j && j.photoUri) || ''; if (uri) photoUris.set(key, uri); else photoAsks.delete(key); return uri; })
-    .catch(() => { photoAsks.delete(key); return ''; });
-  photoAsks.set(key, ask);
-  return ask;
+// A list of the nearest places of a kind: a place without a name (only the engine has them: a cash machine, a toilet
+// is what a traveller looks for, named or not) as if it were UNNAMED_M farther, so that a named one little farther
+// comes first, and one much farther does not. tools/search-eval --suite kinds: with 250 m the first place of a list of
+// cash machines, toilets, car parks and the like is a median 229 m away (211 m by distance alone, 1 357 m named ones
+// first, 1 970 m before the engine), and the first five hold 2.9 places without a name (3.2 by distance alone).
+const UNNAMED_M = 250;
+/** How far a place counts for a list of the nearest (metres; a place without a name a little farther). */
+export const nearKey = (r: { distance?: number | null; unnamed?: boolean }): number => (r.distance ?? Infinity) + (r.unnamed ? UNNAMED_M : 0);
+/** Nearest to `from` first, as nearKey() counts. */
+export function nearestFirst<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat): T[] {
+  const d = (r: T) => nearKey({ distance: distance(from, r.lngLat), unnamed: r.unnamed });
+  return list.slice().sort((a, b) => d(a) - d(b));
 }
-/** Google's own card of a place (Maps Embed API: free and without limit; needs the key and the Embed API enabled). */
-function embedUrl(r: PlaceRef): string {
-  if (!GOOGLE_KEY) return '';
-  const q = r.googleId ? `place_id:${r.googleId}` : [r.title, r.address].filter(Boolean).join(', ');
-  return q ? `https://www.google.com/maps/embed/v1/place?${new URLSearchParams({ key: GOOGLE_KEY, q, language: lang() })}` : '';
+
+/** The places of a list to rank (categories.ts): the `n` nearest as nearKey() counts, and the `n` nearest with a name
+ *  (those Photon's list had) wherever they are among the places without one, nearest first. */
+export function nearestPool<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat, n = 30): T[] {
+  const all = nearestFirst(list, from), near = all.slice(0, n);
+  const named = all.filter((r) => !r.unnamed).slice(0, n).filter((r) => !near.includes(r));
+  return [...near, ...named];
+}
+
+// Nearest places of one kind (their OpenStreetMap tags), widening the circle when there are few, as photonNearby().
+// The 40 nearest, and the nearest with a name until 40 have one (`named`): the places without a name (only the engine
+// has them) do not crowd out those Photon's list had. (An engine before `named` answers the 40 nearest.)
+async function engineNearby(cat: (typeof CATEGORIES)[number], center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox) {
+  const near = coord([+round(center[0]), +round(center[1])]);
+  let found: Found[] = [];
+  for (const r of bbox ? [radiusKm] : [radiusKm, Math.max(radiusKm * 4, 5)]) { // an area asked for is not widened
+    const area = bbox ? { within: bboxOf(bbox) } : { radiusM: Math.round(Math.min(r, 25) * 1000) };
+    const data = await engineSearch({ q: '', near, tags: cat.tags, limit: 40, named: 40, ...area });
+    found = dedupe(data.results.filter((p) => !cat.names || p.tag === 'amenity:townhall' || cat.names.test(p.name))
+      .map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
+    if (found.filter((f) => !f.unnamed).length >= 6 || r >= 25) break; // (fewer than six named: farther, as Photon was asked)
+  }
+  return nearestFirst(found, origin || center);
+}
+
+// Places by name: the engine's own ranking (how well the name matches, how well known, how near)
+async function engineByName(text: string, center: LngLat, origin: Origin, bbox: Bbox) {
+  const near = coord([+round(center[0]), +round(center[1])]);
+  const data = await engineSearch({ q: text, near, limit: 30, ...(bbox ? { within: bboxOf(bbox) } : {}) });
+  // places to go to, as Photon's are kept (SKIP_KEYS): not a town, a peak, a lake or a postcode, which are where
+  // places are (the search lists those as such: src/app/search-places.ts)
+  const destination = (p: Place) => !SKIP_KEYS.has((p.tag || '').split(':')[0]) && p.category !== 'Postcode';
+  return dedupe(data.results.filter(destination).map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
 }
 
 // ---- What a place card shows ----
-async function details(r: PlaceRef): Promise<PlaceDetails> {
-  const googleId = r.googleId || (r.id && r.id.startsWith('google:') ? r.id.slice(7) : '');
-  // A pick ends the typing session. A place opened before sends nothing (that session's predictions are then billed
-  // each, as Autocomplete Requests); over today's budget the session is left to resolve(), which may still end it.
-  if (googleId && detailsSeen.has(googleId)) { endSession(); return detailsSeen.get(googleId)!; }
-  if (googleId && canAsk('details')) {
-    const token = session;
-    endSession();
-    try {
-      const p = await google<GooglePlace>('details', 'details:' + googleId, `https://places.googleapis.com/v1/places/${encodeURIComponent(googleId)}?${new URLSearchParams({
-        languageCode: lang(), regionCode: 'CH', ...(token ? { sessionToken: token } : {}) })}`, { headers: { 'X-Goog-FieldMask': DETAILS_FIELDS } });
-      const d = fromGoogleDetails(p);
-      if (!d.title) d.title = r.title;
-      detailsSeen.set(googleId, d);
-      return d;
-    } catch (e) {
-      if (!(e instanceof GoogleError && e.status === 0)) console.warn('Google Place Details failed, using OpenStreetMap', e instanceof GoogleError ? e.status : e);
-    }
-  }
-  const d = await osmDetails(r);
-  d.embed = embedUrl({ ...r, googleId });
-  d.limited = !!googleId && GOOGLE_API;
-  return d;
-}
-
 // OpenStreetMap: what the row knows (the engine's places, ours), else its tags fetched by id (Photon's places)
-async function osmDetails(r: PlaceRef): Promise<PlaceDetails> {
+async function details(r: PlaceRef): Promise<PlaceDetails> {
   const info = { ...(r.info || {}) };
   let photo = r.photo || info.image || '';
   let logo = !!(r.photoIsLogo && photo);
@@ -693,23 +458,19 @@ async function osmDetails(r: PlaceRef): Promise<PlaceDetails> {
       info.wheelchair ||= found.wheelchair;
       if (!photo && found.photo) photo = found.photo;
     }
-  } else if (!photo && info.wikidata) {
+  } else if (!photo && info.wikidata && !picturesInEngine()) {
     const pics = await wikidataImages([[info.wikidata, 'P18']]);
     photo = pics.get(`${info.wikidata}:P18`) || '';
     logo = false;
   }
+  if (!photo && info.logo) { photo = info.logo; logo = true; } // (the engine's: its brand's logo)
   const week = weekLines(info.openingHours);
   const WHEEL: Record<string, string> = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
   return {
-    source: 'osm',
     title: r.title,
     category: r.category || '',
     address: r.address || '',
     lngLat: r.lngLat || null,
-    rating: null,
-    ratingCount: 0,
-    priceLevel: null,
-    priceRange: '',
     open: openState(info.openingHours),
     weekHours: week,
     hoursText: week.length ? '' : (info.openingHours || ''),
@@ -718,14 +479,10 @@ async function osmDetails(r: PlaceRef): Promise<PlaceDetails> {
     summary: info.cuisine ? info.cuisine[0].toUpperCase() + info.cuisine.slice(1) : '',
     wheelchair: (info.wheelchair && WHEEL[info.wheelchair]) || '',
     photos: photo ? [{ url: photo, logo }] : [],
-    reviews: [],
-    mapsUri: '',
-    embed: '',
-    limited: false,
   };
 }
 
-// "open now" in the words people type: asked of Google (openNow), and the list keeps open places first
+// "open now" in the words people type: the list keeps open places first
 const OPEN_NOW = /(^|\s)(open now|opened now|open right now|jetzt offen|jetzt geoffnet|offen jetzt|geoffnet jetzt|ouvert maintenant|ouvert en ce moment|aperto ora|aperto adesso)(\s|$)|\s(geoffnet|offen|ouvert|aperto)$/;
 /** The text without "open now", and whether it was there ("pharmacy open now" → ['pharmacy', true]). */
 export function splitOpenNow(text: string): [string, boolean] {
@@ -740,25 +497,22 @@ export function openFirst<T extends { openNow?: boolean | null }>(list: T[]): T[
   return [...list.filter((r) => r.openNow === true), ...list.filter((r) => r.openNow == null)];
 }
 
-async function search(text: string, { center, origin, radiusKm = 1.5, bbox, google: useGoogle = true }: PlaceSearchOptions = {}): Promise<PlaceSearchAnswer> {
+async function search(text: string, { center, origin, radiusKm = 1.5, bbox, via }: PlaceSearchOptions = {}): Promise<PlaceSearchAnswer> {
   const [q, openNow] = splitOpenNow(text.trim());
   if (q.length < 2 || !center) return { category: null, openNow, results: [] };
   const cat = matchCategory(q);
-  let list: Found[] | null = null;
-  if (useGoogle && canAsk('search')) {
-    // "near me" is already said by the location bias
-    const query = NEARBY.test(fold(q)) ? fold(q).replace(NEARBY, '') || q : q;
-    try { list = await googleSearch(query, center, origin, radiusKm, bbox, openNow); }
-    catch (e) { if (!(e instanceof GoogleError && e.status === 0)) console.warn('Google Places failed, using OpenStreetMap', e instanceof GoogleError ? e.status : e); }
-  }
-  if (!list) list = cat ? await photonNearby(cat, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
+  // the engine when it has places by kind; Photon when it has not, or does not answer
+  let list = via !== 'photon' && await engineHas('search-tags')
+    ? await (cat ? engineNearby(cat, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null) : null;
+  list ||= cat ? await photonNearby(cat, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
   for (const r of list) r.subtitle = subtitle(r);
   return { category: cat ? cat.label : null, openNow, results: list as PlaceSearchResult[] };
 }
 
 // ---- Details for the best places of a category (OpenStreetMap has no ratings or photos of its own) ----
 // OpenStreetMap's API gives the tags of the places found (website, opening hours, a photo on Wikimedia Commons,
-// a Wikidata entry); a second one asks Wikidata for the photo of those that only have an entry there.
+// a Wikidata entry); a second one asks Wikidata for the photo of those that only have an entry there. The engine's
+// places come with their details: only their photo may be missing (photoWanted()).
 // How well known a place is stands in for its rating: it ranks the places of a category.
 interface OsmTags { [k: string]: string | undefined }
 type WikidataClaim = { mainsnak?: { datavalue?: { value?: string } } }[];
@@ -792,27 +546,28 @@ export async function wikidataImages(wanted: [qid: string, prop: 'P18' | 'P154']
   return found;
 }
 const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
+/** One of the engine's places whose photo Wikidata may have and the engine has not: from an engine without
+ *  "search-pictures" (picturesInEngine()), a place with a Wikidata item and no photo. */
+const photoWanted = (r: PlaceSearchResult) => !!r.details && !r.photo && !!r.info?.wikidata && !picturesInEngine();
+/** enrich() has something to look up for this list. */
+const wantsDetails = (list: PlaceSearchResult[]) => list.some((r) => (!r.details && /^osm:[NWR]\d+$/.test(r.id)) || photoWanted(r));
 async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
   const osm = list.filter((r) => r.source === 'osm' && /^osm:[NWR]\d+$/.test(r.id) && !r.details);
-  if (!osm.length) return list;
+  const engine = list.filter(photoWanted);
+  if (!osm.length && !engine.length) return list;
   const ids: Record<keyof typeof OSM_TYPES, string[]> = { N: [], W: [], R: [] };
   for (const r of osm) ids[r.id[4] as keyof typeof OSM_TYPES].push(r.id.slice(5));
+  const wikidata: Record<string, PlaceSearchResult[]> = {};
+  for (const r of engine) (wikidata[r.info!.wikidata!] ||= []).push(r);
   type Elements = { elements?: { type: string; id: number; tags?: OsmTags }[] };
   const types = (Object.keys(OSM_TYPES) as (keyof typeof OSM_TYPES)[]).filter((t) => ids[t].length);
   const tagsById = new Map<string, OsmTags>();
   const keep = (data: Elements) => { for (const e of data.elements || []) tagsById.set(`osm:${e.type[0].toUpperCase()}${e.id}`, e.tags || {}); };
-  try {
-    // OpenStreetMap's own API: fast, one request per type (nodes, ways, relations)
-    const answers = await Promise.all(types.map((t) => getJSON<Elements>(
-      `https://api.openstreetmap.org/api/0.6/${OSM_TYPES[t]}s.json?${OSM_TYPES[t]}s=${ids[t].join(',')}`, { signal: AbortSignal.timeout(5000) })));
-    answers.forEach(keep);
-  } catch (e) {
-    // one of them deleted since Photon's copy (the API then answers nothing at all): Overpass skips those
-    const query = encodeURIComponent(`[out:json][timeout:8];(${types.map((t) => `${OSM_TYPES[t]}(id:${ids[t].join(',')});`).join('')});out tags;`);
-    try { keep(await getJSON<Elements>(`https://overpass-api.de/api/interpreter?data=${query}`, { signal: AbortSignal.timeout(6000) })); }
-    catch (err) { console.warn('No details for the places found', err); }
-  }
-  const wikidata: Record<string, PlaceSearchResult[]> = {};
+  // OpenStreetMap's own API: fast, one request per type (nodes, ways, relations). A type whose request fails (one of
+  // them deleted since Photon's copy: the API then answers nothing for all of them) has no details this time.
+  await Promise.all(types.map((t) => getJSON<Elements>(
+    `https://api.openstreetmap.org/api/0.6/${OSM_TYPES[t]}s.json?${OSM_TYPES[t]}s=${ids[t].join(',')}`, { signal: AbortSignal.timeout(5000) })
+    .then(keep, (e) => console.warn('No details for the places found', e))));
   for (const r of osm) {
     const t = tagsById.get(r.id) || {};
     const site = t.website || t['contact:website'] || '';
@@ -839,8 +594,13 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
 }
 
 // What stands at a point, for a pin dropped on the map: the place it is on, else the nearest address
-// ("Kramgasse 12"), "Near …" when that is some way off
-async function reverse(lngLat: LngLat) {
+// ("Kramgasse 12"), "Near …" when that is some way off. The engine's Reverse when it has "reverse-poi", else Photon's.
+async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = {}) {
+  if (via !== 'photon' && await engineHas('reverse-poi')) {
+    const p = await KANTE.reverse(coord(lngLat)).catch(() => null);
+    // (no distance: the engine knows nothing there, "Pinned location", as beyond the border: Photon is asked)
+    if (p && p.distM != null) return engineLabel(p, lngLat);
+  }
   const params = new URLSearchParams({ lat: lngLat[1].toFixed(5), lon: lngLat[0].toFixed(5), lang: (window.APP_LANG?.pick(['de', 'fr', 'en']) ?? 'en') });
   const data = await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`);
   const f = (data.features || [])[0];
@@ -854,35 +614,34 @@ async function reverse(lngLat: LngLat) {
   return label ? { title: far > 80 ? `Near ${label}` : label } : null;
 }
 
+/** The label of the engine's Reverse: its name, "Near …" beyond 80 m. The building address register numbers a house's
+ *  outbuildings after it ("Erlenring 11.1", a garage of number 11): such a pin is labelled as the house. (Engines
+ *  since December 2026 name it so themselves; this is for one built before.) */
+function engineLabel(p: Place, at: LngLat): { title: string } | null {
+  if (!p.name) return null;
+  // (a place under the pin has its kind, `tag`: its name stays as it is, "Studio 2.1")
+  const name = p.kind === EngineKind.POI || p.tag ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
+  const far = p.distM ?? (p.kind === EngineKind.COORD ? 0 : distance(at, ll(p.pos)));
+  return { title: far > 80 ? `Near ${name}` : name };
+}
+
 export const PlaceSearch = {
   /** Places for what was typed: the nearest of a kind for a category word, else places with that name. */
   search,
-  /** Google's predictions while typing ([] without Google, under 3 letters, or once today's budget is used). */
-  suggest,
-  /** Ends a typing session without a pick (field closed or cleared): the next keystroke starts a new one. */
-  endSession,
-  /** A prediction's point, for the start of a trip (the cheapest Place Details). */
-  resolve,
-  /** What the place card shows: Google's details for a Google place (asked once), else OpenStreetMap's. */
+  /** What the place card shows: what the row knows, else OpenStreetMap's tags and Wikidata's photo. */
   details,
-  /** A Google photo's address to show, `px` wide: fetched (and counted) once per page, '' over budget or on failure. */
-  photo: googlePhoto,
-  /** A Google photo's address if it has been fetched already (no request), else ''. */
-  photoKnown: (name: string, px: number): string => photoUris.get(`${name}@${px}`) || '',
-  /** Google's details of a place opened on this page, if any (what the list then shows of it). */
-  seen: (googleId: string): PlaceDetails | null => detailsSeen.get(googleId) || null,
   /** What stands at a point ('Kramgasse 12', 'Near Bärenpark'), or null when nothing is known there. */
   reverse,
-  /** OpenStreetMap places: adds website, opening hours, a photo and a score from OpenStreetMap and Wikidata (in place). */
+  /** OpenStreetMap places: adds website, opening hours, a photo and a score from OpenStreetMap and Wikidata (in place);
+   *  the engine's: Wikidata's photo, when its engine may lack it. */
   enrich,
-  /** The kind of place a text asks for ('Pharmacies' for "apotheke"), or null. */
-  matchCategory: (t: string): string | null => { const c = matchCategory(t); return c ? c.label : null; },
-  /** Where search() looks first: 'google' with a key (not in the Embed-only mode), else 'osm'. */
-  source: GOOGLE_API ? 'google' : 'osm',
-  /** A Google key is set: place cards can show Google's own card (Embed), even in the Embed-only mode. */
-  embedAvailable: !!GOOGLE_KEY,
+  /** enrich() would add something to this list. */
+  wantsDetails,
+  /** The kind of place a text asks for ('Pharmacies' for "apotheke"), or null. whole: only by a whole word of it, not
+   *  by its start ("restau", "Chur" → Churches). */
+  matchCategory: (t: string, whole = false): string | null => { const c = matchCategory(t, whole); return c ? c.label : null; },
   /** The credit line to show with results. */
-  attribution: GOOGLE_API ? 'Google Maps' : 'Places © OpenStreetMap contributors',
+  attribution: 'Places © OpenStreetMap contributors',
   /** Metres in words: '120 m', '1.4 km', '12 km'. */
   formatDistance,
 };

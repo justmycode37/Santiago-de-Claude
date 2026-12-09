@@ -11,7 +11,7 @@ import { doorsOf, pickCoach, planCoach, planNearestDoor } from '../src/coach-pla
 import { FILLER, layoutAtStop, layoutTrain } from '../src/train-layout.ts';
 import { Code } from '@connectrpc/connect';
 import type { Station3DTrain, TrainEngine } from '../src/train-formation.ts';
-import { fromService, type FormationAnswer } from '../src/formation-service.ts';
+import { fromService, type FormationAnswer } from './formation-answer.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 Object.assign(globalThis, { window: globalThis }); // (the station models load as window.STATION3D)

@@ -28,6 +28,16 @@ jobs:
           cache: npm
       - run: npm ci
 
+      # The image models the site publishes (scripts/models.mts), as downloaded from the repository's release "models" by
+      # an earlier run: a deploy downloads a model only once. After `npm ci`, which empties node_modules/.
+      - name: Models' SHA-256
+        id: models
+        run: echo "key=$(node scripts/models.mts --key)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: node_modules/.cache/hf-models
+          key: hf-models-${{ steps.models.outputs.key }}
+
       # src/ → the page's bundle (main.js, chunks/) and its other scripts, plus the files served as they are (scripts/build.mts)
       - name: Build the site
         run: node scripts/build.mts --release

@@ -24,7 +24,7 @@ interface EventListing {
   url: string;
   /** A picture: a file of this site (event-images/…) or an address. */
   image?: string;
-  /** Where the picture was taken from, shown when the site's own copy does not load. */
+  /** Where the picture was taken from: a credit, never loaded (tools/event_images.py copies pictures into the site). */
   imageSource?: string;
   /** Only the town is known: `coordinates` is a point in the town, not the venue. */
   areaOnly?: boolean;

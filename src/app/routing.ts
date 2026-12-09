@@ -1,9 +1,10 @@
 // ---------- Accurate route shapes ----------
-// Walks are the Kante engine's (its path comes with every walk of a journey, and from PlanWalk). Only a walk the
-// engine has no path for at all (its map ends at the border) is asked of OSRM's foot profile, as before the engine
-// routed walks (footWalk()): its line and directions, never a time (the engine's stays). The engine's rides only give stop coordinates, so the lines between them are routed:
-// trains → BRouter rail profile (brouter.de), buses/trams → OSM road routing. Anything implausible falls back to the
-// straight line.
+// Walks are the Kante engine's (its path comes with every walk of a journey, and from PlanWalk). A walk the engine
+// has no path for at all is asked of OSRM's foot profile only while the engine has no maps of the countries around
+// (GetMeta "walks-abroad" not listed: an engine from before them, or one whose border maps could not be fetched), as
+// before the engine routed walks (footWalk()): its line and directions, never a time (the engine's stays). With
+// "walks-abroad" it stays the straight line with the engine's time. Rides are drawn along the way the engine sends
+// with each of them (its shapes, kante/engine/crates/shapes); a ride it sends without one is drawn through its stops.
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
 import { userLngLat } from './location.ts';
@@ -12,7 +13,7 @@ import { clearPlacePins, render } from './search-pins.ts';
 import { blurSearch, setField, setFollowing, setPlanOpen } from './trip-ends.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
-import { applyLiveTimes, changeRoomS, modeOf, type JourneyChangeStep, type JourneyWalkStep, type LineMode } from './journey-steps.ts';
+import { applyLiveTimes, changeRoomS, type JourneyChangeStep, type JourneyWalkStep } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
@@ -46,7 +47,7 @@ export interface RoutedWalk {
   net?: boolean;
   /** A straight line, not a route (no router found a way). */
   approx?: boolean;
-  /** The engine answered, but has no path for any of it (`approximate`): OSRM's foot profile is asked (footWalk()). */
+  /** The engine answered, but has no path for any of it (`approximate`): OSRM's foot profile is asked (footWalk(), unless the engine has "walks-abroad"). */
   noPath?: boolean;
   /** Coordinate indices: the guessed straight bits from the start (0…approxTo) and to the end (approxFrom…). */
   approxTo?: number | null;
@@ -95,12 +96,11 @@ function getJSON<T>(url: string) {
 const plausible = (route: LngLat[] | false | null | undefined, straight: LngLat[]) => route && route.length > 1 && lengthKm(route) <= Math.max(lengthKm(straight) * 2.5, lengthKm(straight) + 0.4);
 const ll = (c: LngLat) => `${c[0].toFixed(6)},${c[1].toFixed(6)}`;
 
-// What the routers answer, as far as it is read: OSRM (routing.openstreetmap.de; its foot profile with its
-// turn-by-turn steps), BRouter
+// What the router answers, as far as it is read: OSRM (routing.openstreetmap.de; its foot profile with its
+// turn-by-turn steps)
 interface OsrmStep { distance?: number; name?: string; maneuver?: { type?: string; modifier?: string }; geometry?: { coordinates: LngLat[] } }
 interface OsrmRoute { geometry: { coordinates: LngLat[] }; distance: number; legs?: { steps?: OsrmStep[] }[] }
 interface OsrmAnswer { code: string; routes: OsrmRoute[] }
-interface BrouterAnswer { features?: { geometry: { coordinates: number[][] } }[] }
 // A walk between two points, by the Kante engine (PlanWalk): its path, metres, written directions, floor changes, the
 // door it ends at, its stretches under a roof and its guessed ends. ends: [from, to], what each end is (WalkEnd): a
 // boarding point (by the engine's id), a point taken as it is, or a place (the walk then ends at its door). No path:
@@ -125,7 +125,7 @@ export async function routeWalk(a: LngLat, b: LngLat, ends?: [WalkEnd, WalkEnd],
 const TURN: Record<string, string> = { left: 'Turn left', right: 'Turn right', 'slight left': 'Bear left', 'slight right': 'Bear right',
   'sharp left': 'Turn sharp left', 'sharp right': 'Turn sharp right', straight: 'Continue straight', uturn: 'Turn around' };
 async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<RoutedWalk | null> {
-  if (distKm(a, b) < 0.02) return null;
+  if (KANTE.has('walks-abroad') || distKm(a, b) < 0.02) return null;
   const d = await getJSON<OsrmAnswer>(`https://routing.openstreetmap.de/routed-foot/route/v1/foot/${ll(a)};${ll(b)}?overview=full&geometries=geojson&steps=true`);
   const r = d && d.code === 'Ok' && d.routes[0];
   if (!r || !plausible(r.geometry.coordinates, [a, b])) return null;
@@ -139,19 +139,6 @@ async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<Routed
   });
   const dist = Math.round(r.distance);
   return { coords: [a, ...r.geometry.coordinates, b], steps: null, dist, dirs, ...(timed.walkS != null ? { walkS: timed.walkS } : {}), ...(timed.facts ? { facts: timed.facts } : {}) };
-}
-
-async function routeRide(path: LngLat[], mode: LineMode): Promise<LngLat[]> {
-  if (path.length < 2) return path;
-  let g: LngLat[] | false | null | undefined = null;
-  if (mode === 'train') {
-    const d = await getJSON<BrouterAnswer>(`https://brouter.de/brouter?lonlats=${path.map(ll).join('|')}&profile=rail&alternativeidx=0&format=geojson`);
-    g = d && d.features && d.features[0] && d.features[0].geometry.coordinates.map((c): LngLat => [c[0], c[1]]);
-  } else if (mode === 'bus' || mode === 'tram') {
-    const d = await getJSON<OsrmAnswer>(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${path.map(ll).join(';')}?overview=full&geometries=geojson`);
-    g = d && d.code === 'Ok' && d.routes[0] && d.routes[0].geometry.coordinates;
-  }
-  return plausible(g, path) ? [path[0], ...g as LngLat[], path[path.length - 1]] : path;
 }
 
 // A walk that passes through a station with a 3D model: the model's route for the part inside it, the street
@@ -378,8 +365,6 @@ export function refineJourney(id: number) {
     const plan = (st.lines || []).length ? s3Plan(st) : null;
     if (plan) refineStationWalk(st as JourneyWalkStep | JourneyChangeStep, plan, task);
     else if (st.type === 'walk' || st.type === 'change') refineWalk(st, task);
-    // the engine's way on the rails and roads when it has one; else the street and rail routers through the stops
-    if (st.type === 'ride' && !st.pathIdx) task(routeRide(st.path, modeOf(st.s.line.category)), (res) => { st.path = res; });
   });
 }
 

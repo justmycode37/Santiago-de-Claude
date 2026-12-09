@@ -4,9 +4,9 @@
 //   Bern (default) → data/official-places.json: Stadt Bern geoportal layers, Kanton Bern GPKG downloads (AED, hospitals,
 //     elderly/disability care), SBB data.sbb.ch point datasets and the Velospot GBFS feed, in the Bern box.
 //   --ch → data/ch/official-ch.json: basic amenities across Switzerland: ATLAS station toilets, city toilet / fountain /
-//     AED / hospital datasets (Zürich, Basel, Geneva, Luzern, St.Gallen, Zug, Biel), Kanton Bern AED + hospitals, the
-//     national hospital-site list (Kanton Solothurn), BAZL hospital helipads, BABS emergency meeting points, SBB station
-//     amenities, pharmacies (BL, GE), Geneva post offices, Luzern libraries.
+//     AED datasets (Zürich, Basel, Geneva, Luzern, St.Gallen, Zug, Biel), Kanton Bern AED, SBB station amenities,
+//     pharmacies (BL, GE), Geneva post offices. Hospital lists, helipads, emergency meeting points, Basel's fountains
+//     and Luzern's libraries were dropped (December 2026): nothing read them (docs/external-services.md).
 import { writeFileSync, mkdtempSync, rmSync, mkdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -359,9 +359,7 @@ async function swiss() {
   const inCH = (lat: number, lon: number) => lat >= 45.8 && lat <= 47.9 && lon >= 5.9 && lon <= 10.6;
   const TERMS_OPEN = "opendata.swiss terms_open (https://opendata.swiss/terms-of-use#terms_open)";
   const TERMS_BY = "opendata.swiss terms_by: free use, source must be cited (https://opendata.swiss/terms-of-use#terms_by)";
-  const TERMS_BY_ASK = "opendata.swiss terms_by_ask: non-commercial use free with attribution, commercial use needs the publisher's permission (https://opendata.swiss/terms-of-use#terms_by_ask)";
   const CC_BY = "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)";
-  const GEOADMIN_TERMS = "geo.admin.ch federal geodata, free use with source attribution (https://www.geo.admin.ch/en/general-terms-of-use-fsdi)";
   const TODAY = new Date().toISOString().slice(0, 10);
 
   type LV95 = [e: number, n: number];
@@ -373,8 +371,8 @@ async function swiss() {
   // "Rue Caroline 1, 1227 Les Acacias" / "26 route de chêne 1207 genève" -> postcode + city
   const plzOrt = (s: unknown) => { const m = clean(s)?.match(/(?:^|[\s,])(\d{4})\s+([^\d,]+)$/); return m ? { postcode: m[1], city: m[2].trim() } : {}; };
 
-  type OfficialCategory = "toilets" | "shower" | "drinking_water" | "fountain" | "aed" | "hospital" | "hospital_helipad" | "emergency_department"
-    | "emergency_meeting_point" | "wifi" | "ticket_machine" | "waiting_room" | "pharmacy" | "post_office" | "library";
+  type OfficialCategory = "toilets" | "shower" | "drinking_water" | "fountain" | "aed" | "wifi" | "ticket_machine" | "waiting_room"
+    | "pharmacy" | "post_office";
   type Wheelchair = "yes" | "limited" | "no";
   // A source record as it was read (a GeoJSON feature's properties, a row of a JSON export, of a CSV or of a GPKG table).
   // Each source's interface (further down) names the columns that are read.
@@ -562,15 +560,6 @@ async function swiss() {
     }));
     return { key: "zh.brunnen", name: "Stadt Zürich Wasserversorgung: Brunnen (public, non-private fountains)", url: "https://www.ogd.stadt-zuerich.ch/wfs/geoportal/Brunnen", licence: TERMS_OPEN, items };
   }
-  async function zhSpital(svc: string, layer: string, category: OfficialCategory) {
-    const key = `zh.${svc.toLowerCase()}`;
-    const items = (await zhWfs<ZhPoi>(svc, layer)).map(({ geometry: g, properties: p }) => item(key, p.poi_id ?? p.objectid, g.coordinates[1], g.coordinates[0], {
-      ...zhPoi(p), category, wheelchair: /^1_/.test(p.hindernisfreiheit!) ? "yes" : null, // "1_..." = barrier-free, "0__" = no statement
-      props: trim(Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith("oeffnungszeiten_")))),
-    }));
-    return { key, name: `Stadt Zürich: ${svc}`, url: `https://www.ogd.stadt-zuerich.ch/wfs/geoportal/${svc}`, licence: TERMS_OPEN, items };
-  }
-
   // ---------- 3. Opendatasoft portals (data.bs.ch, daten.stadt.sg.ch, data.bl.ch): exports/json ----------
   interface LatLon { lat: number; lon: number }
   // A row of an Opendatasoft export: the point is in geo_point_2d (data.bl.ch: koordinaten).
@@ -586,7 +575,6 @@ async function swiss() {
     gebuehr: string | null;
     link: string | null;
   }
-  interface BsBrunnen extends OdsRow { name: string | null; desc: string | null; picture_link: string | null }
   interface BsAed extends OdsRow {
     id: number;
     standort: string | null;
@@ -597,7 +585,6 @@ async function swiss() {
     kanton: string | null;
     verfuegbarkeit: string | null;
   }
-  interface BsSpital extends Props { ID: number; Name: string; Adresse: string | null; Telefon: string | null; Homepage: string | null; Notfallstation: boolean | null }
   interface SgPoi extends OdsRow {
     kategorie: string;
     bezeichnun: string | null;
@@ -621,29 +608,12 @@ async function swiss() {
     }));
     return { key: "bs.wc", name: "Kanton Basel-Stadt: Sanitäre Anlagen (public toilets, pissoirs, showers)", url: "https://data.bs.ch/explore/dataset/100031/", licence: CC_BY, items };
   }
-  async function bsBrunnen() {
-    const items = (await ods<BsBrunnen>("data.bs.ch", "100008")).map((r, i) => item("bs.brunnen", i + 1, ll(r).lat, ll(r).lon, {
-      // shortcut: no id and no potable flag in the source (it mixes drinking fountains, decorative fountains and paddling
-      // pools): ids are row numbers, so they change if rows are added; everything is "fountain".
-      category: "fountain", name: r.name, address: clean(r.desc)?.replace(/\s*\(Foto[^)]*\)/, ""), city: "Basel", canton: "BS", props: trim({ name: r.name, desc: r.desc, picture_link: r.picture_link }, true),
-    }));
-    return { key: "bs.brunnen", name: "Kanton Basel-Stadt: Bade-, Trinkwasser- und Zierbrunnen", url: "https://data.bs.ch/explore/dataset/100008/", licence: TERMS_BY_ASK, items };
-  }
   async function bsAed() {
     const items = (await ods<BsAed>("data.bs.ch", "100019")).map((r) => item("bs.aed", r.id, ll(r).lat, ll(r).lon, {
       category: "aed", name: r.standort, address: join_(" ", r.strasse, r.hausnummer), postcode: r.plz, city: r.ort, canton: r.kanton ?? "BS",
       opening_hours: r.verfuegbarkeit, props: trim(r),
     }));
     return { key: "bs.aed", name: "Kanton Basel-Stadt: Defibrillatoren", url: "https://data.bs.ch/explore/dataset/100019/", licence: CC_BY, items };
-  }
-  async function bsSpital() {
-    const url = "https://api.geo.bs.ch/stac/v1/download/SPTL/latest/geojson";
-    const fc: FeatureCollection<BsSpital> = JSON.parse(unzip(await get(url, "buf"), (n) => n.endsWith(".geojson")).toString("utf8"));
-    const items = fc.features.map(({ geometry: g, properties: p }) => item("bs.spital", p.ID, g.coordinates[1], g.coordinates[0], {
-      category: "hospital", name: p.Name, address: p.Adresse, canton: "BS", phone: p.Telefon, website: p.Homepage,
-      props: trim({ ...p, emergency_department: p.Notfallstation }),
-    }));
-    return { key: "bs.spital", name: "Kanton Basel-Stadt: Spitäler (with Notfallstation flag)", url, licence: TERMS_BY, items };
   }
   async function sgWc() {
     const rows = (await ods<SgPoi>("daten.stadt.sg.ch", "points-of-interest-")).filter((r) => r.kategorie === "Öffentliche WC");
@@ -688,15 +658,6 @@ async function swiss() {
   interface BielBrunnen extends Props { ident: number; potable: number; remarque: string | null }
   interface ZgMobiliar extends Props { id: string; kategorie: string; invnummer: number }
   interface LuWc extends Props { GlobalID: string; NAME: string | null; PLZ: string | null; IN_BETRIEB: number; HINDERNISFREI: number | null }
-  interface LuBibliothek extends Props {
-    GlobalID: string;
-    NAME: string | null;
-    ADRESSE: string | null;
-    PLZ: string | null;
-    ORT: string | null;
-    TELEFON: string | null;
-    WEBSITE: string | null;
-  }
   async function bielBrunnen() {
     const url = "https://sig.biel-bienne.ch/datastore/E322_Brunnen-Fontaines/e322_brunnen.json";
     const items = (await get<{ brunnen: FeatureCollection<BielBrunnen> }>(url)).brunnen.features.map(({ geometry: g, properties: p }) => {
@@ -724,15 +685,7 @@ async function swiss() {
     }));
     return { key: "lu.wc", name: "Stadt Luzern: WC-Anlagen (in Betrieb; incl. Nette Toilette)", url, licence: TERMS_OPEN, items };
   }
-  async function luBibliothek() {
-    const url = "https://map.stadtluzern.ch/ogd/ogddownload/gis/citymaps/citymaps_poi/citymaps_bibliothek_gpkg.zip";
-    const items = (await gpkgRows<LuBibliothek>(url, "CITYMAPS_BIBLIOTHEK")).map(({ lat, lon, lv95, props: p }) => item("lu.bibliothek", p.GlobalID.replace(/[{}]/g, ""), lat, lon, {
-      category: "library", name: p.NAME, address: p.ADRESSE, postcode: p.PLZ, city: p.ORT, canton: "LU", phone: p.TELEFON, website: p.WEBSITE, props: trim({ ...p, lv95 }),
-    }));
-    return { key: "lu.bibliothek", name: "Stadt Luzern: Bibliotheken", url, licence: TERMS_OPEN, items };
-  }
-
-  // ---------- 6. Kanton Bern GPKG (whole canton) ----------
+  // ---------- 6. Kanton Bern AED (whole canton) ----------
   interface BeAed extends Props {
     objectid: number;
     sto_id: number | null;
@@ -745,15 +698,6 @@ async function swiss() {
     lat_deg: number | null; // the AED table ships WGS84 too
     long_deg: number | null;
   }
-  interface BeSpital extends Props {
-    objectid: number;
-    bez_sto: string | null;
-    bez_firma: string | null;
-    lokalisat: string | null;
-    plz: number | null;
-    ortschaft: string | null;
-    url: string | null;
-  }
   const beUrl = (code: string) => `https://geofiles.be.ch/geoportal/pub/download/${code}/${code.toLowerCase()}.gpkg.zip`;
   async function beAed() {
     const rows = await gpkgRows<BeAed>(beUrl("AEDSTO"), "geodb.aedsto_aedsto_vw");
@@ -765,81 +709,7 @@ async function swiss() {
     }));
     return { key: "kantonbern.aed", name: "Kanton Bern: AED-Standorte (AEDSTO), whole canton", url: beUrl("AEDSTO"), licence: TERMS_OPEN, items };
   }
-  async function beSpital() {
-    const flags = (r: BeSpital) => Object.entries({ akut: "Akutspital", geburt: "Geburtshilfe", psychklin: "Psychiatrische Klinik", rehaklin: "Rehaklinik" }).filter(([k]) => r[k] === 1).map(([, l]) => l).join(", ");
-    const items = (await gpkgRows<BeSpital>(beUrl("SPITAL"), "geodb.spital_spitklin_vw")).map(({ lat, lon, lv95, props: p }) => item("kantonbern.spital", p.objectid, lat, lon, {
-      category: "hospital", name: pick(p.bez_sto, p.bez_firma), address: p.lokalisat, postcode: p.plz, city: p.ortschaft, canton: "BE", website: p.url,
-      props: trim({ ...p, types: flags(p), lv95 }),
-    }));
-    return { key: "kantonbern.spital", name: "Kanton Bern: Spitäler und Kliniken (SPITAL), whole canton", url: beUrl("SPITAL"), licence: TERMS_OPEN, items };
-  }
-
-  // ---------- 7. National: hospital sites (SO), BAZL helipads, BABS meeting points ----------
-  interface SoSpital extends Props {
-    T_Id: number;
-    institut: string | null;
-    aname: string | null;
-    strasse_hausnummer: string | null;
-    plz_ortschaft: string | null; // "4500 Solothurn"
-    kanton: string | null;
-  }
-  // api3.geo.admin.ch identify answer for the BAZL layer (geojson geometry in LV95), as far as it is read.
-  interface BazlIdentifyAnswer {
-    results: { featureId: string | number; geometry: PointGeometry; properties: Props & { name: string | null; location: string | null; canton: string } }[];
-  }
-  // data.geo.admin.ch STAC collection and its items, as far as they are read.
-  interface StacCollection { license?: string }
-  interface StacItems { features: { assets: Record<string, { href: string }> }[] }
-  // An emergency meeting point of the BABS geojson (a Point in LV95).
-  interface BabsProps extends Props {
-    "ntp-id": string;
-    kanton: string;
-    gemeinde: string;
-    gebbezeichnung: string | null;
-    strasse: string | null;
-    nummer: string | null;
-    plz: number;
-    ort: string;
-    linkkanton: string | null;
-    linkbabs: string | null;
-  }
-  async function soSpital() {
-    const url = "https://files.geo.so.ch/ch.so.gesa.leistungserbringerstandorte_erreichbarkeitsanalyse/aktuell/ch.so.gesa.leistungserbringerstandorte_erreichbarkeitsanalyse.gpkg.zip";
-    const items = (await gpkgRows<SoSpital>(url, "standort")).map(({ lat, lon, lv95, props: p }) => {
-      const [postcode, ...city] = (p.plz_ortschaft ?? "").split(" ");
-      return item("so.spitalstandorte", p.T_Id, lat, lon, {
-        category: "hospital", name: join_(" – ", p.institut, p.aname), address: p.strasse_hausnummer, postcode: /^\d{4}$/.test(postcode) ? postcode : null,
-        city: city.join(" ") || null, canton: p.kanton, props: trim({ ...p, erreichbarkeit_aggregiert: null, lv95 }),
-      });
-    });
-    return { key: "so.spitalstandorte", name: "Kanton Solothurn: Leistungserbringerstandorte Spitäler und Kliniken (all of CH, 2023)", url, licence: TERMS_OPEN, items };
-  }
-  async function bazl() {
-    const ch = "2480000,1070000,2850000,1300000";
-    const url = `https://api3.geo.admin.ch/rest/services/api/MapServer/identify?layers=all:ch.bazl.spitallandeplaetze&geometryType=esriGeometryEnvelope&geometry=${ch}&mapExtent=${ch}&imageDisplay=1000,1000,96&tolerance=0&sr=2056&geometryFormat=geojson&returnGeometry=true&lang=de&limit=200`;
-    const res = (await get<BazlIdentifyAnswer>(url)).results;
-    assert(res.length < 200, "BAZL identify hit its 200 limit: page it");
-    const items = res.filter((r) => r.properties.canton !== "FL").map((r) => {
-      const [lon, lat] = lv95ToWgs(...r.geometry.coordinates);
-      return item("bazl.spitallandeplaetze", r.featureId, lat, lon, { category: "hospital_helipad", name: r.properties.name, city: r.properties.location, canton: r.properties.canton, props: trim(r.properties) });
-    });
-    return { key: "bazl.spitallandeplaetze", name: "BAZL Spitallandeplätze (hospital helipads; proxy for emergency hospitals)", url, licence: GEOADMIN_TERMS, items };
-  }
-  async function babs() {
-    const coll = await get<StacCollection>("https://data.geo.admin.ch/api/stac/v0.9/collections/ch.babs.notfalltreffpunkte");
-    const stac = await get<StacItems>("https://data.geo.admin.ch/api/stac/v0.9/collections/ch.babs.notfalltreffpunkte/items");
-    const url = Object.values(stac.features[0].assets).find((a) => a.href.endsWith(".geojson"))!.href;
-    const items = (await get<FeatureCollection<BabsProps>>(url)).features.filter((f) => !["FL", "DE"].includes(f.properties.kanton)).map(({ properties: p, geometry: g }) => {
-      const [lon, lat] = lv95ToWgs(...g.coordinates);
-      return item("babs.notfalltreffpunkte", p["ntp-id"], lat, lon, {
-        category: "emergency_meeting_point", name: `Notfalltreffpunkt ${pick(p.gebbezeichnung, p.gemeinde)}`, address: join_(" ", p.strasse, p.nummer),
-        postcode: p.plz, city: p.ort, canton: p.kanton, website: pick(p.linkkanton, p.linkbabs), props: trim(p),
-      });
-    });
-    return { key: "babs.notfalltreffpunkte", name: "BABS Notfalltreffpunkte (emergency meeting points), all cantons", url, licence: coll.license ? `${coll.license}; ${GEOADMIN_TERMS}` : GEOADMIN_TERMS, items };
-  }
-
-  // ---------- 8. SBB data.sbb.ch (Opendatasoft v2.1) ----------
+  // ---------- 7. SBB data.sbb.ch (Opendatasoft v2.1) ----------
   // A dataset's description, as far as it is read.
   interface OdsDataset { metas: { default: { title: string; license?: string | null } } }
   // A row of a data.sbb.ch export. Each dataset's interface (above SOURCES) names the columns its source reads.
@@ -865,7 +735,6 @@ async function swiss() {
   // The attributes each Geneva layer's source reads.
   interface GeWc extends SitgProps { INTITULE: string | null; ADRESSE: string | null; REMARQUES: string | null; OUVERTURE: string | null; USAGER: string | null }
   interface GeAed extends SitgProps { TYPE_DE_LIEU: string | null; POSITION: string | null; ADRESSE: string | null; H24: string | null; HORAIRE: string | null }
-  interface GeHopital extends SitgProps { NOM_ETABLISSEMENT: string | null; ADRESSE: string | null; TELEPHONE: string | null; SITE_WEB: string | null }
   interface GePharmacie extends SitgProps { NOM_SITE: string | null; ADRESSE: string | null; CONTACT: string | null }
   interface GePoste extends SitgProps { DESCRIPTION1: string | null; NO_POSTAL: number | null; NOM: string | null; LIEN_WWW: string | null }
   // The columns each SBB dataset's source reads.
@@ -896,7 +765,6 @@ async function swiss() {
     { key: "sg.wc", run: sgWc },
     { key: "zg.stadtmobiliar", run: zgMobiliar },
     { key: "zh.brunnen", run: zhBrunnen },
-    { key: "bs.brunnen", run: bsBrunnen },
     { key: "sg.brunnen", run: sgBrunnen },
     { key: "biel.brunnen", run: bielBrunnen },
     { key: "kantonbern.aed", run: beAed },
@@ -905,16 +773,6 @@ async function swiss() {
       category: "aed", name: join_(" – ", p.TYPE_DE_LIEU, p.POSITION), address: p.ADRESSE,
       opening_hours: p.H24 === "OUI" ? "24/7" : p.HORAIRE, // unlock codes / contact phones are dropped in trim()
     })),
-    { key: "so.spitalstandorte", run: soSpital },
-    { key: "bazl.spitallandeplaetze", run: bazl },
-    { key: "kantonbern.spital", run: beSpital },
-    { key: "zh.spital", run: () => zhSpital("Spital", "poi_spital_view", "hospital") },
-    { key: "zh.spitalnotaufnahme", run: () => zhSpital("Spitalnotaufnahme", "poi_spitalnotaufnahmen_view", "emergency_department") },
-    { key: "bs.spital", run: bsSpital },
-    SITG("DAS_HOPITAUX_CLINIQUES", "ge.hopitaux", "Canton de Genève: Hôpitaux et cliniques (SITG)", TERMS_OPEN, (p: GeHopital) => ({
-      category: "hospital", name: p.NOM_ETABLISSEMENT, address: p.ADRESSE, phone: p.TELEPHONE, website: p.SITE_WEB,
-    })),
-    { key: "babs.notfalltreffpunkte", run: babs },
     { key: "sbb.wifistation", run: () => sbb("wifistation", "wifi", { id: (r: WifiRow) => r.bpuic, f: (r) => ({ name: `SBB Wifi@Station ${r.standort}` }) }) },
     { key: "sbb.billetautomat", run: () => sbb("billetautomat", "ticket_machine", { id: (r: TicketMachineRow) => r.id_automat, f: (r) => ({ name: `Billetautomat ${r.bps_name}` }) }) },
     { key: "sbb.haltestelle-wartehallen", run: () => sbb("haltestelle-wartehallen", "waiting_room", { id: (r: WaitingRoomRow) => r.globalid ?? r.sloid, f: (r) => ({
@@ -926,7 +784,6 @@ async function swiss() {
     SITG("GEO_POSTE_PT", "ge.poste", "Canton de Genève: Offices postaux (SITG)", TERMS_OPEN, (p: GePoste) => ({
       category: "post_office", name: p.DESCRIPTION1, postcode: p.NO_POSTAL, city: p.NOM, website: p.LIEN_WWW,
     })),
-    { key: "lu.bibliothek", run: luBibliothek },
   ];
 
   // ---------- self-checks of the pure helpers ----------
@@ -962,8 +819,6 @@ async function swiss() {
   for (const i of items) assert(i.paid === null || ((i.category === "toilets" || i.category === "shower") && ["free", "paid"].includes(i.paid)), `paid ${i.id}`);
   const worst = lvCheck.length ? Math.max(...lvCheck.map(([lat, lon, e, n]) => { const [lo, la] = lv95ToWgs(e, n); return metres(lat, lon, la, lo); })) : Infinity;
   assert(lvCheck.length > 100 && worst < 5, `LV95 check: ${lvCheck.length} pts, worst ${worst} m`);
-  const bernNtp = items.find((i) => i.source === "babs.notfalltreffpunkte" && i.city === "Bern");
-  if (bernNtp) assert(metres(bernNtp.lat, bernNtp.lon, 46.95, 7.44) < 8000, "BABS Bern position");
 
   mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(OUT, JSON.stringify({ generated: new Date().toISOString(), sources, items }));

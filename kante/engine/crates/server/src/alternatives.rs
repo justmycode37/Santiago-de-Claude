@@ -565,6 +565,7 @@ mod tests {
             planned_label: None,
             skipped: false,
             on_request: false,
+            occupancy: None,
             live: false,
         }
     }

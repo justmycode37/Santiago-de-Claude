@@ -6,7 +6,8 @@ Source: opentransportdata.swiss ATLAS master data (via opendata.swiss), "actual 
     and compass direction (= direction of travel of the vehicles stopping there)
   - service-point-v2: one row per stop (name, means of transport, position)
 
-Floor levels come from OpenStreetMap (level=* on platforms that are not at street level, via Overpass).
+Floor levels come from OpenStreetMap (level=* on platforms that are not at street level), read from the Geofabrik extract
+of Switzerland by tools/osm_pbf.py (the engine's switzerland-latest.osm.pbf; needs pyosmium and shapely).
 
 Usage:
   python3 tools/build_platforms.py                                  # download the current data
@@ -36,12 +37,11 @@ import math
 import os
 import re
 import sys
-import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'platforms.js')
-CKAN = 'https://ckan.opendata.swiss/api/3/action/package_show?id='
+OTD = 'https://data.opentransportdata.swiss/dataset/'
 UA = 'Mozilla/5.0 (platforms.js builder)'
 
 
@@ -52,16 +52,14 @@ def get(url):
 
 
 def actual_date_csv(package, suffix):
-    meta = json.loads(get(CKAN + package))
-    for res in meta['result']['resources']:
-        url = res.get('download_url') or res.get('url') or ''
-        if url.endswith(suffix):
-            print('downloading', url.rsplit('/', 1)[-1], file=sys.stderr)
-            return get(url).decode('utf-8-sig')
+    # the resource ids change when the data is republished: the current link is read from the dataset's page
+    m = re.search(r'https://[^"\'\s]*/download/' + re.escape(suffix) + r'(?=["\'\s])', get(OTD + package).decode('utf-8'))
+    if m:
+        print('downloading', suffix, file=sys.stderr)
+        return get(m.group(0)).decode('utf-8-sig')
     raise SystemExit(f'{suffix} not found in {package}')
 
 
-OVERPASS = 'https://overpass-api.de/api/interpreter'
 LEVELS_QUERY = """[out:json][timeout:300];
 area["ISO3166-1"="CH"][admin_level=2]->.ch;
 (nwr(area.ch)["public_transport"="platform"]["level"]["level"!="0"];
@@ -70,17 +68,17 @@ out tags bb;"""
 
 
 def osm_levels(path=None):
-    """Platforms that are not at street level: [{refs, uic, level, box}]. Empty when Overpass is unavailable."""
+    """Platforms that are not at street level: [{refs, uic, level, box}]. Read from `path` (an Overpass-format file,
+    such as the one tools/extract_osm_stops.py writes), else from the OSM extract. Empty without either."""
     try:
         if path:
             data = json.load(open(path))
         else:
-            print('downloading platform levels from OpenStreetMap (about a minute)', file=sys.stderr)
-            req = urllib.request.Request(OVERPASS, data=urllib.parse.urlencode({'data': LEVELS_QUERY}).encode(),
-                                         headers={'User-Agent': 'swiss-platforms-builder/1.0'})
-            with urllib.request.urlopen(req, timeout=330) as res:
-                data = json.loads(res.read())
-    except Exception as e:  # levels are a bonus: build without them rather than fail
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import osm_pbf
+            print('reading platform levels from the OpenStreetMap extract (about a minute)', file=sys.stderr)
+            data = osm_pbf.query(LEVELS_QUERY)
+    except (Exception, SystemExit) as e:  # levels are a bonus: build without them rather than fail
         print(f'no OSM levels ({e})', file=sys.stderr)
         return []
     out = []

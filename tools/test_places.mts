@@ -1,16 +1,13 @@
 // The place search's data layer (src/places.ts) and the opening hours it reads (src/opening-hours.ts), offline.
-// Google Places API (New) is answered by fixtures in the shape Google's reference documents (no key is used or
-// needed); what is checked is what the page asks of Google and what that costs: field masks on the cheapest SKU
-// that has the fields, one session token per typing session, Details only when a place is opened, every answer
-// asked once, the daily budget and "quota exceeded" switching to OpenStreetMap and Google's free Embed card, and
-// the key never in a log. Exit code 1 on any failure.
+// Photon, OpenStreetMap's API and the Kante engine (gRPC-Web, its messages from src/gen) are answered by fixtures in
+// their documented shapes; what is checked is what the page asks of them, which of them it asks (the engine only for
+// the features its meta lists), and what a place card shows. Exit code 1 on any failure.
 //
 //   node tools/test_places.mts
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
 const SRC = new URL('../src/', import.meta.url);
-const KEY = 'TEST-KEY-not-a-real-one';
 
 // ---- opening hours ----
 const { openState, weekLines, parseOpeningHours } = await import(new URL('opening-hours.ts', SRC).href);
@@ -85,172 +82,210 @@ check(parseOpeningHours('') === null, 'empty: null');
 check(weekLines(shop)[0] === 'Monday: 08:00–18:30' && weekLines(shop)[6] === 'Sunday: Closed', 'the week written out');
 
 // ---- the page around places.ts ----
+import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+import { CoordSchema, MetaSchema, PlaceSchema, ReverseRequestSchema, SearchRequestSchema, SearchResponseSchema, type SearchRequest } from '../src/gen/kante/v1/engine_pb.js';
+import { PlaceKind } from '../src/gen/kante/v1/engine_api.js';
 const store = new Map<string, string>();
-const warned: string[] = [];
-const origWarn = console.warn;
-console.warn = (...a: unknown[]) => { warned.push(a.map((x) => (x instanceof Error ? x.message + x.stack : typeof x === 'string' ? x : JSON.stringify(x))).join(' ')); };
-interface Call { url: string; method: string; mask: string; body: Record<string, unknown> | null }
+interface Call { url: string; method: string }
 let calls: Call[] = [];
-const allCalls: Call[] = []; // every request of the run, for the checks on the key
-let nextStatus: number | null = null;
 const g = globalThis as unknown as Record<string, unknown>;
 g.window = globalThis;
+g.location = { search: '' }; // (src/engine.ts reads the page's address: the hosted engine)
 g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
 
-// Fixtures in the documented shapes (places.searchText, places.autocomplete, places.get; Photon's GeoJSON)
-const SEARCH = { places: [
-  { id: 'ChIJpizza1', displayName: { text: 'Pizzeria Lorenzini' }, shortFormattedAddress: 'Hotelgasse 8, Bern', location: { latitude: 46.9481, longitude: 7.4466 },
-    primaryType: 'pizza_restaurant', primaryTypeDisplayName: { text: 'Pizza restaurant' }, types: ['pizza_restaurant', 'restaurant'], businessStatus: 'OPERATIONAL' },
-  { id: 'ChIJgone', displayName: { text: 'Old Pizza' }, location: { latitude: 46.95, longitude: 7.44 }, businessStatus: 'CLOSED_PERMANENTLY' },
-] };
-const AUTOCOMPLETE = { suggestions: [
-  { placePrediction: { placeId: 'ChIJeinstein', types: ['cafe', 'food'], distanceMeters: 420,
-    structuredFormat: { mainText: { text: 'Einstein Kaffee' }, secondaryText: { text: 'Kramgasse 49, Bern, Schweiz' } } } },
-] };
-const DETAILS = {
-  id: 'ChIJeinstein', displayName: { text: 'Einstein Kaffee' }, shortFormattedAddress: 'Kramgasse 49, Bern', location: { latitude: 46.9478, longitude: 7.4512 },
-  primaryTypeDisplayName: { text: 'Café' }, rating: 4.4, userRatingCount: 1234, priceLevel: 'PRICE_LEVEL_MODERATE',
-  priceRange: { startPrice: { currencyCode: 'CHF', units: '10' }, endPrice: { currencyCode: 'CHF', units: '20' } },
-  currentOpeningHours: { openNow: true, nextCloseTime: new Date(Date.now() + 3600e3).toISOString(), weekdayDescriptions: ['Monday: 8:00 AM – 6:00 PM'] },
-  nationalPhoneNumber: '031 312 28 28', websiteUri: 'https://einstein-kaffee.ch', googleMapsUri: 'https://maps.google.com/?cid=1',
-  editorialSummary: { text: 'Coffee in the house where Einstein lived.' },
-  photos: [{ name: 'places/ChIJeinstein/photos/AAA', googleMapsUri: 'https://maps.google.com/photo/1',
-    authorAttributions: [{ displayName: 'Ana', uri: '//maps.google.com/maps/contrib/1' }, { displayName: 'Cleo', uri: 'https://maps.google.com/maps/contrib/3' }] }],
-  reviews: [{ rating: 5, relativePublishTimeDescription: '2 weeks ago', text: { text: 'Great coffee.' }, googleMapsUri: 'https://www.google.com/maps/reviews/1',
-    authorAttribution: { displayName: 'Ben', uri: 'https://www.google.com/maps/contrib/2', photoUri: 'https://lh3.googleusercontent.com/a/b' } }],
-};
+// Fixtures in the documented shapes (Photon's GeoJSON, the OSM API's elements)
 const PHOTON = { features: [
   { geometry: { coordinates: [7.447, 46.948] }, properties: { osm_type: 'N', osm_id: 1, osm_key: 'amenity', osm_value: 'pharmacy', name: 'Apotheke Zytglogge', countrycode: 'CH', street: 'Kramgasse', housenumber: '1', city: 'Bern' } },
 ] };
+// The engine: its features (GetMeta), the places it answers by tag or name, the place under a pin; every request kept
+let features: string[] = [];
+let engineDown = false;
+const searches: SearchRequest[] = [];
+const ll7 = (lng: number, lat: number) => create(CoordSchema, { lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
+const pharmacy = (id: number, name: string, lng: number, extra: MessageInitShape<typeof PlaceSchema> = {}) => create(PlaceSchema, {
+  id: `poi:${id}`, kind: PlaceKind.POI, name, detail: 'Pharmacy · Marktgasse 2, Bern', pos: ll7(lng, 46.948), icon: 'pharmacy', category: 'Pharmacy',
+  tag: 'amenity:pharmacy', prominence: 30, ...extra });
+// at 46.948: 0.001° of longitude ≈ 76 m. center [7.4474, 46.948]
+let byTag = [
+  pharmacy(4, 'Pharmacy', 7.4484, { prominence: 2 }), // unnamed, 76 m
+  pharmacy(8, 'Apotheke Bubenberg', 7.4494, { info: { openingHours: 'Mo-Su 08:00-20:00', website: 'bubenberg.ch', image: 'https://commons.wikimedia.org/x.jpg',
+    phone: '+41 31 000 00 00', wheelchair: 'yes', wikidata: 'Q1' }, prominence: 54 }), // 152 m
+  pharmacy(12, 'Pharmacy (Amavita)', 7.4479, { prominence: 5 }), // unnamed, 38 m
+  pharmacy(16, 'Apotheke Weit', 7.4534), // 457 m
+];
+function engineAnswer(method: string, body: Uint8Array): [DescMessage, object] | null {
+  const msg = body.subarray(5);
+  if (method === 'GetMeta') return [MetaSchema, create(MetaSchema, { features })];
+  if (method === 'Search') {
+    const q = fromBinary(SearchRequestSchema, msg);
+    searches.push(q);
+    if (q.tags.length) return [SearchResponseSchema, create(SearchResponseSchema, { results: byTag })];
+    return [SearchResponseSchema, create(SearchResponseSchema, { results: [
+      create(PlaceSchema, { id: 'st:1', kind: PlaceKind.STATION, name: 'Bern', pos: ll7(7.439, 46.949) }),
+      pharmacy(20, 'Apotheke Zytglogge', 7.447, { detail: 'Pharmacy · Kramgasse 1, Bern', info: { cuisine: '' } }),
+    ] })];
+  }
+  if (method === 'Reverse') {
+    const pos = fromBinary(ReverseRequestSchema, msg).pos!;
+    // a pin on Kramgasse: an outbuilding of number 12 ("12.1"), 20 m off; elsewhere a place 120 m off
+    // (beyond the border, Konstanz: nothing known, "Pinned location" without a distance)
+    if (pos.lonE7 === 91750000) return [PlaceSchema, create(PlaceSchema, { id: 'coord:2', kind: PlaceKind.COORD, name: 'Pinned location', pos })];
+    // (a place under the pin whose name ends in a number: kept as it is)
+    if (pos.lonE7 === 74400000) return [PlaceSchema, create(PlaceSchema, { id: 'coord:3', kind: PlaceKind.COORD, name: 'Studio 2.1', distM: 5, tag: 'amenity:studio', pos })];
+    return [PlaceSchema, pos.lonE7 === 74474000 ? create(PlaceSchema, { id: 'coord:1', kind: PlaceKind.COORD, name: 'Kramgasse 12.1', distM: 20, pos })
+      : create(PlaceSchema, { id: 'poi:9', kind: PlaceKind.POI, name: 'Bärenpark', distM: 120, pos })];
+  }
+  return null;
+}
+const frame = (flag: number, b: Uint8Array) => { const out = new Uint8Array(5 + b.length); out[0] = flag; new DataView(out.buffer).setUint32(1, b.length); out.set(b, 5); return out; };
 g.fetch = async (input: string, init: RequestInit = {}) => {
   const url = String(input);
-  const headers = (init.headers || {}) as Record<string, string>;
-  const call = { url, method: init.method || 'GET', mask: headers['X-Goog-FieldMask'] || '', body: init.body ? JSON.parse(String(init.body)) : null };
-  calls.push(call);
-  allCalls.push(call);
-  const status = nextStatus;
-  nextStatus = null;
-  const answer = (data: unknown) => ({ ok: (status ?? 200) < 400, status: status ?? 200, json: async () => data });
-  if (url.includes('places:searchText')) return answer(SEARCH);
-  if (url.includes('/media?')) return answer({ name: url.split('?')[0].slice(36), photoUri: 'https://lh3.googleusercontent.com/place-photos/x=w640' });
-  if (url.includes('places:autocomplete')) return answer(AUTOCOMPLETE);
-  if (url.includes('places.googleapis.com/v1/places/')) return answer(url.includes('ChIJeinstein') ? DETAILS : { ...DETAILS, id: 'ChIJother', displayName: { text: 'Other' } });
+  calls.push({ url, method: init.method || 'GET' });
+  const answer = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+  const rpc = /\/kante\.v1\.Engine\/(\w+)$/.exec(url);
+  if (rpc) {
+    const headers = { 'content-type': 'application/grpc-web+proto' };
+    const a = engineDown ? null : engineAnswer(rpc[1], new Uint8Array(init.body as ArrayBuffer));
+    if (!a) return new Response(null, { status: 200, headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'down' } });
+    const trailer = new TextEncoder().encode('grpc-status: 0\r\n');
+    return new Response(new Uint8Array([...frame(0, toBinary(a[0], a[1] as never)), ...frame(0x80, trailer)]), { status: 200, headers });
+  }
   if (url.includes('photon.komoot.io')) return answer(PHOTON);
+  if (url.includes('api.openstreetmap.org/api/0.6/ways')) return { ok: false, status: 404, json: async () => null };
   if (url.includes('api.openstreetmap.org')) return answer({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } }] });
-  if (url.includes('wikidata.org')) return answer({ entities: {} });
+  // Wikidata: Q5 has a photo (P18), the others none
+  if (url.includes('wikidata.org')) return answer({ entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } } } });
   return answer({});
 };
 
 const center: LngLat = [7.4474, 46.948];
 const origin: LngLat = [7.44, 46.95];
-const google = (c: Call) => c.url.includes('places.googleapis.com');
-const ATMOSPHERE = ['reviews', 'editorialSummary'];
-const ENTERPRISE = ['rating', 'userRatingCount', 'priceLevel', 'priceRange', 'currentOpeningHours', 'regularOpeningHours', 'websiteUri', 'nationalPhoneNumber', 'internationalPhoneNumber'];
-const maskHas = (mask: string, fields: string[]) => fields.some((f) => mask.split(',').some((m) => m.replace(/^places\./, '').split('.')[0] === f));
+const { PlaceSearch, splitOpenNow, openFirst } = await import(new URL('places.ts', SRC).href);
+const { KANTE } = await import(new URL('engine.ts', SRC).href);
+await KANTE.ready();
+const engineCalls = () => calls.filter((c) => c.url.includes('/kante.v1.Engine/') && !c.url.endsWith('/GetMeta'));
 
-// ---- with a key ----
-g.APP_CONFIG = { googlePlacesKey: KEY, googleDailyLimits: { details: 2 } };
-const { PlaceSearch, splitOpenNow, openFirst, googleOpen } = await import(new URL('places.ts?google', SRC).href);
-
-console.log('Google: open state (a fixed clock)');
-const zurich = (iso: string) => new Date(`${iso}+01:00`); // Google's times are moments, shown in Swiss time (November: UTC+1)
-const wed10 = zurich('2026-11-25T10:00').getTime();
-check(googleOpen({ openNow: true, nextCloseTime: zurich('2026-11-25T18:30').toISOString() }, wed10).text === 'Open · Closes 18:30', 'open, closes today');
-check(googleOpen({ openNow: false, nextOpenTime: zurich('2026-11-26T08:00').toISOString() }, wed10).text === 'Closed · Opens tomorrow 08:00', 'closed, opens tomorrow');
-check(googleOpen({ openNow: false, nextOpenTime: zurich('2026-11-30T09:00').toISOString() }, wed10).text === 'Closed · Opens Mon 09:00', 'closed, opens on Monday');
-check(googleOpen({ openNow: true }, wed10).text === 'Open' && googleOpen(undefined, wed10) === null, 'no time known: "Open"; no hours: null');
-
-console.log('results list: Text Search on the Pro SKU');
-let a = await PlaceSearch.search('pizza', { center, origin, radiusKm: 1.5 });
-const search1 = calls.filter((c) => c.url.includes('places:searchText'));
-check(search1.length === 1 && calls.length === 1, 'one request, to Text Search');
-check(!maskHas(search1[0].mask, [...ENTERPRISE, ...ATMOSPHERE, 'photos']), `field mask has no Enterprise/Atmosphere field and no photos: ${search1[0].mask}`);
-check(search1[0].mask.includes('places.location') && search1[0].mask.includes('places.displayName'), 'it has what the list needs (name, point)');
-check(a.results.length === 1 && a.results[0].title === 'Pizzeria Lorenzini', 'permanently closed places are left out');
-check(a.results[0].id === 'google:ChIJpizza1' && a.results[0].kind === 'food' && a.results[0].rating == null, 'mapped: id, icon kind, no rating yet');
+console.log('search: OpenStreetMap through Photon (an engine without "search-tags")');
 calls = [];
-await PlaceSearch.search('pizza', { center: [center[0] + 0.001, center[1] + 0.001], origin, radiusKm: 1.6 });
-check(calls.length === 0, 'the same text from nearly the same view: no second request');
+let a = await PlaceSearch.search('apotheke', { center, origin });
+check(calls.length > 0 && calls.every((c) => c.url.includes('photon.komoot.io')), 'Photon only, not the engine');
+check(a.category === 'Pharmacies' && a.results[0]?.id === 'osm:N1' && a.results[0].source === 'osm' && a.results[0].kind === 'health', 'a category word: its places, mapped');
+calls = [];
+a = await PlaceSearch.search('Zytglogge', { center, origin });
+check(calls.length === 1 && calls[0].url.includes('photon.komoot.io/api/?') && a.category === null && a.results.length === 1, 'a name: searched by name');
 a = await PlaceSearch.search('pharmacy open now', { center, origin });
-const openBody = calls.find((c) => c.url.includes('places:searchText'))!.body!;
-check(openBody.openNow === true && openBody.textQuery === 'pharmacy' && a.openNow, '"pharmacy open now": openNow asked of Google, the words left out');
-calls = [];
-a = await PlaceSearch.search('apotheke', { center, origin, google: false });
-check(calls.length > 0 && calls.every((c) => c.url.includes('photon.komoot.io')), 'google: false (typing): OpenStreetMap only');
+check(a.openNow && a.category === 'Pharmacies', '"pharmacy open now": the words left out, open asked');
+check(PlaceSearch.attribution === 'Places © OpenStreetMap contributors', 'credited to OpenStreetMap');
 
-console.log('typing: Autocomplete with one session token');
-calls = [];
-const p1 = await PlaceSearch.suggest('Einst', { center, origin });
-await PlaceSearch.suggest('Einstei', { center, origin });
-const ac = calls.filter((c) => c.url.includes('places:autocomplete'));
-const token = ac[0] && ac[0].body!.sessionToken;
-check(ac.length === 2 && typeof token === 'string' && ac[1].body!.sessionToken === token, 'the same session token on every keystroke');
-check(JSON.stringify(ac[0].body!.includedRegionCodes) === '["ch","li"]' && ac[0].body!.origin, 'Switzerland and Liechtenstein, distances from you');
-check(p1.length === 1 && p1[0].title === 'Einstein Kaffee' && p1[0].subtitle === 'Kramgasse 49, Bern' && p1[0].distance === 420 && p1[0].kind === 'cafe',
-  'a prediction: name, where (without the country), distance, icon');
-calls = [];
-check((await PlaceSearch.suggest('Ei', { center, origin })).length === 0 && calls.length === 0, 'under three letters: not asked');
-
-console.log('opening a place: Place Details, once');
-calls = [];
-const d = await PlaceSearch.details({ title: 'Einstein Kaffee', googleId: 'ChIJeinstein' });
-const det = calls.filter((c) => c.url.includes('/v1/places/ChIJeinstein'));
-check(det.length === 1 && det[0].url.includes(`sessionToken=${token}`), 'Details ends the typing session with its token (the predictions are then free)');
-check(maskHas(det[0].mask, ['reviews', 'rating', 'currentOpeningHours', 'photos']) && !det[0].mask.includes('*'), 'Details asks for what the card shows, no wildcard');
-check(d.rating === 4.4 && d.ratingCount === 1234 && d.priceLevel === 2 && d.priceRange === 'CHF 10–20', 'rating, count, price level and range');
-check(d.open?.open === true && /^Open · Closes (tomorrow )?\d\d:\d\d$/.test(d.open.text), `open state from nextCloseTime: ${d.open?.text}`);
-check(d.reviews.length === 1 && d.reviews[0].author === 'Ben' && d.reviews[0].when === '2 weeks ago' && d.reviews[0].avatar, 'a review: author, avatar, stars, when, text');
-check(d.photos[0].googleName === 'places/ChIJeinstein/photos/AAA' && JSON.stringify(d.photos[0].credits) === JSON.stringify([
-  { name: 'Ana', uri: 'https://maps.google.com/maps/contrib/1' }, { name: 'Cleo', uri: 'https://maps.google.com/maps/contrib/3' }]) && d.photos[0].mapsUri === 'https://maps.google.com/photo/1',
-  'photos: by name (fetched only when shown), every author credited, the photo\'s own Google Maps link');
-check(d.reviews[0].mapsUri === 'https://www.google.com/maps/reviews/1' && d.reviews[0].authorUri === 'https://www.google.com/maps/contrib/2', 'a review keeps its author\'s and its own link');
-check(d.embed.startsWith('https://www.google.com/maps/embed/v1/place?') && d.embed.includes('place_id%3AChIJeinstein'), 'Google\'s Embed card offered');
-check(d.lngLat && d.lngLat[0] === 7.4512, 'the point (a prediction has none)');
-calls = [];
-await PlaceSearch.details({ title: 'Einstein Kaffee', googleId: 'ChIJeinstein' });
-check(calls.length === 0, 'opened again: from the page\'s memory');
-check(PlaceSearch.seen('ChIJeinstein')?.rating === 4.4, 'the list can show the rating of a place opened before');
-await PlaceSearch.suggest('Kaffee', { center, origin });
-const token2 = calls[0] && calls[0].body!.sessionToken;
-check(token2 && token2 !== token, 'a new session after the pick');
-calls = [];
-await PlaceSearch.details({ title: 'Einstein Kaffee', googleId: 'ChIJeinstein' }); // picked again: known, nothing sent
-await PlaceSearch.suggest('Kaffee B', { center, origin });
-check(calls.length === 1 && calls[0].body!.sessionToken !== token2, 'a place picked again (from memory) ends its session too: the next keystroke is a new one');
-calls = [];
-const ll = await PlaceSearch.resolve('ChIJstart');
-check(calls.length === 1 && calls[0].mask === 'id,location' && ll && ll[0] === 7.4512, 'a start picked from a prediction: only its point (Essentials)');
-calls = [];
-const ph = await PlaceSearch.photo('places/X/photos/Y', 640);
-const ph2 = await PlaceSearch.photo('places/X/photos/Y', 640);
-check(ph === 'https://lh3.googleusercontent.com/place-photos/x=w640' && ph2 === ph && calls.length === 1, 'a photo: its address asked once, then from memory (redrawn rows and cards fetch nothing)');
-check(calls[0].url === 'https://places.googleapis.com/v1/places/X/photos/Y/media?maxWidthPx=640&skipHttpRedirect=true' && !calls[0].url.includes(KEY), 'photo media without redirect, key in the header');
-check(JSON.parse(store.get('google-places-budget')!).used.photo === 1 && PlaceSearch.photoKnown('places/X/photos/Y', 640) === ph, 'counted once; known without a request');
-
-console.log('the daily budget and Google\'s quota');
-calls = [];
-const over = await PlaceSearch.details({ title: 'Somewhere', googleId: 'ChIJover', id: 'osm:N1' });
-const over2 = await PlaceSearch.details({ title: 'Elsewhere', googleId: 'ChIJover2' });
-check(calls.filter(google).length === 1, `details budget of 2 a day: the third place is not asked of Google (${calls.filter(google).length} asked)`);
-check(over2.source === 'osm' && over2.limited && over2.embed.includes('place_id%3AChIJover2') && over2.reviews.length === 0,
-  'over the budget: OpenStreetMap\'s details, no reviews, Google\'s free Embed card instead');
-check(over.source === 'google', 'within the budget: Google\'s');
-calls = [];
-nextStatus = 429;
-const q1 = await PlaceSearch.search('sushi', { center, origin });
-const q2 = await PlaceSearch.search('ramen', { center, origin });
-check(calls.filter((c) => c.url.includes('searchText')).length === 1 && q1.results[0]?.source === 'osm' && q2.results[0]?.source === 'osm',
-  '"quota exceeded" (429): OpenStreetMap now and for the rest of the day, Google not asked again');
-check(JSON.parse(store.get('google-places-budget')!).out.search === true, 'remembered on this device for the day');
-
-console.log('without Google\'s details: OpenStreetMap');
+console.log('a place card: OpenStreetMap');
 calls = [];
 const osm = await PlaceSearch.details({ title: 'Apotheke Zytglogge', id: 'osm:N1', lngLat: [7.447, 46.948] });
-check(osm.source === 'osm' && osm.reviews.length === 0 && osm.rating === null, 'no reviews, no rating: never made up');
+check(calls.some((c) => c.url.includes('api.openstreetmap.org')), "its tags asked of OpenStreetMap's API");
 check(osm.phone === '+41 31 311 11 11' && osm.weekHours[0] === 'Monday: 08:00–20:00' && osm.wheelchair === 'Wheelchair accessible' && osm.open, 'hours, open state, phone, wheelchair from its tags');
 const row = await PlaceSearch.details({ title: 'Bar', info: { openingHours: 'Mo-Su 17:00-sunset', website: 'bar.ch' } });
 check(row.weekHours.length === 0 && row.hoursText === 'Mo-Su 17:00-sunset' && row.open === null && row.website === 'https://bar.ch',
   'hours it cannot read: shown as mapped, not as open or closed');
+const pic = await PlaceSearch.details({ title: 'Kiosk', info: {}, photo: 'https://example.org/logo.png', photoIsLogo: true });
+check(pic.photos.length === 1 && pic.photos[0].url === 'https://example.org/logo.png' && pic.photos[0].logo, "the row's photo (or logo) as it is");
+
+calls = [];
+await PlaceSearch.enrich([{ title: 'Bahnhof', subtitle: '', category: '', address: '', kind: 'other', lngLat: [7.44, 46.95], origin: 'place', source: 'osm', id: 'osm:W5', distance: null }]);
+check(calls.some((c) => c.url.includes('api.openstreetmap.org')) && !calls.some((c) => c.url.includes('overpass')), "OpenStreetMap's API failing: no details, Overpass not asked");
+calls = [];
+check((await PlaceSearch.reverse([7.4474, 46.948]))?.title !== undefined && calls.every((c) => c.url.includes('photon.komoot.io')), 'a pin: Photon');
+
+console.log('search: the engine (its meta lists "search-tags" and "reverse-poi")');
+features = ['search-tags', 'reverse-poi'];
+await KANTE.ready(true);
+calls = [];
+searches.length = 0;
+a = await PlaceSearch.search('apotheke', { center, origin: center });
+let q = searches[0];
+check(!calls.some((c) => /photon|openstreetmap|wikidata/.test(c.url)) && engineCalls().length === 2, 'the engine only: no Photon, OpenStreetMap API or Wikidata');
+check(JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]' && q.radiusM === 1500 && q.limit === 40 && q.named === 40 && q.q === '' && !q.within,
+  "the category's OpenStreetMap tags, within 1.5 km, 40 places and the nearest 40 with a name");
+const best = a.results.find((r: { title: string }) => r.title === 'Apotheke Bubenberg');
+check(a.category === 'Pharmacies' && best?.id === 'poi:8' && best.kind === 'health' && best.address === 'Marktgasse 2, Bern' && best.category === 'Pharmacy',
+  "a place mapped: the engine's id, icon kind, kind and address");
+check(best?.hours === 'Mo-Su 08:00-20:00' && best.website === 'https://bubenberg.ch' && best.photo === 'https://commons.wikimedia.org/x.jpg' && best.phone === '+41 31 000 00 00'
+  && best.wheelchair === 'yes' && best.score === 5.4 && best.details === true && best.openNow != null, "its details as enrich() would add them, prominence / 10 as the score");
+check(JSON.stringify(a.results.map((r: { id: string }) => r.id)) === '["poi:8","poi:12","poi:4","poi:16"]'
+  && a.results[1].unnamed && a.results[2].unnamed && !a.results[0].unnamed,
+  'nearest first, a place without a name ("Pharmacy (Amavita)") as if 250 m farther: the named one at 152 m before them');
+check(searches.length === 2 && searches[1].radiusM === 6000 && searches[1].tags.length === 2, 'fewer than six (four): asked again within 6 km, as Photon was');
+byTag = [...byTag, ...[30, 31, 32].map((i) => pharmacy(i, `Apotheke ${i}`, 7.45))];
+searches.length = 0;
+await PlaceSearch.search('pharmacy', { center: [7.46, 46.95], origin: center });
+check(searches.length === 2, 'seven, five of them with a name: widened (those without one are not what Photon counted)');
+byTag = [...byTag, pharmacy(33, 'Apotheke 33', 7.45)];
+searches.length = 0;
+await PlaceSearch.search('pharmacy', { center: [7.48, 46.95], origin: center });
+check(searches.length === 1, 'six or more with a name: not widened');
+calls = [];
+await PlaceSearch.search('apotheke', { center: [7.46, 46.95], origin: center });
+check(!engineCalls().length, 'the same search again: its answer kept');
+searches.length = 0;
+await PlaceSearch.search('apotheke', { center, origin: center, bbox: [7.44, 46.94, 7.46, 46.96] });
+q = searches[0];
+check(searches.length === 1 && !!q.within && q.radiusM == null && Math.abs(q.within.southWest!.lonE7 - 74400000) < 2, '"Search this area": inside the box, not widened');
+searches.length = 0;
+a = await PlaceSearch.search('Zytglogge', { center, origin: center });
+q = searches[0];
+check(q?.q === 'Zytglogge' && q.limit === 30 && !q.tags.length && a.category === null, 'a name: the engine searched by it');
+check(a.results.length === 1 && a.results[0].id === 'poi:20', "only its places (its stations are the search bar's own)");
+calls = [];
+const card = await PlaceSearch.details({ title: 'Migros', id: 'poi:30', info: { wikidata: 'Q2', brandWikidata: 'Q3', logo: 'https://commons.wikimedia.org/logo.svg' } });
+check(calls.length === 1 && calls[0].url.includes('wikidata.org') && card.photos.length === 1 && card.photos[0].logo && card.photos[0].url.endsWith('logo.svg'),
+  "a card of the engine's without a photo: Wikidata asked for one (the engine lacks \"search-pictures\"), none there: its brand's logo");
+calls = [];
+check((await PlaceSearch.reverse([7.4474, 46.948]))?.title === 'Kramgasse 12', "a pin: the engine's Reverse, an outbuilding's number (12.1) as its house's");
+check((await PlaceSearch.reverse([7.45, 46.95]))?.title === 'Near Bärenpark' && !calls.some((c) => c.url.includes('photon')), '"Near …" beyond 80 m; Photon not asked');
+check((await PlaceSearch.reverse([7.45, 46.95], { via: 'photon' }))?.title !== undefined && calls.some((c) => c.url.includes('photon')), "via: 'photon' asks Photon (search-eval's reference)");
+calls.length = 0;
+check((await PlaceSearch.reverse([9.175, 47.66]))?.title !== 'Pinned location' && calls.some((c) => c.url.includes('photon')), 'a pin the engine knows nothing at (beyond the border): Photon asked');
+check((await PlaceSearch.reverse([7.44, 46.95]))?.title === 'Studio 2.1', "a place under the pin keeps a name ending in a number");
+
+console.log("photos: Wikidata for the engine's places it may lack them for");
+const { nearestPool } = await import(new URL('places.ts', SRC).href);
+const engineRow = (id: string, wikidata: string, photo = '') => ({ title: id, subtitle: '', category: 'Pharmacy', address: '', kind: 'health', lngLat: center,
+  origin: 'place', source: 'osm', id, distance: null, details: true, photo, score: 1, info: { wikidata } });
+let rows = [engineRow('poi:40', 'Q5'), engineRow('poi:41', 'Q6', 'https://commons.wikimedia.org/y.jpg'), engineRow('poi:42', 'Q7')];
+check(PlaceSearch.wantsDetails(rows), 'an engine without "search-pictures": its places with a Wikidata item and no photo want one');
+calls = [];
+await PlaceSearch.enrich(rows);
+const asked = calls.filter((c) => c.url.includes('wikidata.org'));
+check(asked.length === 1 && asked[0].url.endsWith('ids=Q5|Q7') && !calls.some((c) => c.url.includes('openstreetmap')),
+  'Wikidata asked once, for those two (not the one with a photo); not OpenStreetMap: the engine gave their details');
+check(rows[0].photo.includes('Apotheke%20Weit.jpg') && rows[0].score === 3 && rows[2].photo === '' && rows[1].photo.endsWith('y.jpg'),
+  "Q5's photo (+2 to its score); Q7 has none; the photo it had kept");
+features = ['search-tags', 'reverse-poi', 'search-pictures'];
+await KANTE.ready(true);
+rows = [engineRow('poi:43', 'Q8')];
+calls = [];
+check(!PlaceSearch.wantsDetails(rows) && (await PlaceSearch.enrich(rows))[0].photo === '' && !calls.length,
+  'an engine with "search-pictures" (every picture its places have): Wikidata not asked');
+calls = [];
+const card2 = await PlaceSearch.details({ title: 'Coop', id: 'poi:31', info: { wikidata: 'Q9', logo: 'https://commons.wikimedia.org/coop.svg' } });
+check(!calls.length && card2.photos[0]?.logo, "and a card of its: its brand's logo, Wikidata not asked");
+// an item Wikidata has no picture for (deleted, redirected to one without, neither P18 nor P154): the engine fetched it
+// when it was built, so a place naming it has no photo, and none is looked for
+calls = [];
+const card3 = await PlaceSearch.details({ title: 'Brunnen', id: 'poi:32', info: { wikidata: 'Q10', brandWikidata: 'Q11' } });
+rows = [engineRow('poi:44', 'Q10')];
+check(!calls.length && !card3.photos.length && !PlaceSearch.wantsDetails(rows) && (await PlaceSearch.enrich(rows))[0].photo === '' && !calls.length,
+  'and a place whose item has no picture: none shown, Wikidata not asked');
+const pool = nearestPool([
+  ...Array.from({ length: 4 }, (_, i) => ({ id: `u${i}`, lngLat: [7.4474 + 0.0001 * i, 46.948] as LngLat, unnamed: true })),
+  { id: 'n1', lngLat: [7.4527, 46.948] as LngLat }, { id: 'n2', lngLat: [7.4554, 46.948] as LngLat }], center, 3);
+check(JSON.stringify(pool.map((r: { id: string }) => r.id)) === '["u0","u1","u2","n1","n2"]',
+  "the pool categories.ts ranks: the 3 nearest (a place without a name counts 250 m farther), and the 3 nearest with a name");
+check(PlaceSearch.matchCategory('polizeiposten') === 'Police' && PlaceSearch.matchCategory('gendarmerie') === 'Police', 'a police post: the police');
+
+engineDown = true;
+calls = [];
+a = await PlaceSearch.search('apotheke', { center: [7.4, 46.9], origin: center });
+check(a.results[0]?.id === 'osm:N1' && calls.some((c) => c.url.includes('photon.komoot.io')), 'the engine failing: Photon');
+engineDown = false;
 
 console.log('"open now"');
 check(JSON.stringify(splitOpenNow('Apotheke jetzt geöffnet')) === '["apotheke",true]', 'German');
@@ -259,30 +294,6 @@ check(JSON.stringify(splitOpenNow('Open Air Kino')) === '["Open Air Kino",false]
 check(JSON.stringify(openFirst([{ openNow: false, n: 1 }, { openNow: null, n: 2 }, { openNow: true, n: 3 }]).map((r: { n: number }) => r.n)) === '[3,2]',
   'open first, then unknown; closed left out');
 
-check(warned.length > 0 && !warned.some((w) => w.includes(KEY)), 'the key is in no warning');
-check(allCalls.filter(google).length > 10 && !allCalls.some((c) => c.url.includes(KEY)), `all ${allCalls.filter(google).length} Google requests carry the key in a header, not the address`);
-
-// ---- Embed only ----
-console.log('googlePlacesMode: embed (never the Places API)');
-g.APP_CONFIG = { googlePlacesKey: KEY, googlePlacesMode: 'embed' };
-store.clear();
-const E = (await import(new URL('places.ts?embed', SRC).href)).PlaceSearch;
-calls = [];
-await E.search('pizza', { center, origin });
-check(calls.length === 1 && calls[0].url.includes('photon'), 'the list from OpenStreetMap');
-check((await E.suggest('Einstein', { center, origin })).length === 0 && calls.length === 1, 'no predictions, no request');
-const e = await E.details({ title: 'Einstein Kaffee', address: 'Kramgasse 49, Bern', info: {} });
-check(e.embed.includes('q=Einstein+Kaffee%2C+Kramgasse+49%2C+Bern') && !calls.some(google), 'Google\'s card by name and address, free');
-
-// ---- no key ----
-console.log('no key');
-g.APP_CONFIG = undefined;
-const N = (await import(new URL('places.ts?none', SRC).href)).PlaceSearch;
-calls = [];
-await N.search('pizza', { center, origin });
-check(N.source === 'osm' && !N.embedAvailable && calls.every((c) => !google(c)), 'OpenStreetMap only');
-check((await N.details({ title: 'X' })).embed === '', 'no Embed card without a key');
-
-console.warn = origWarn;
-console.log(`\n${passed} passed, ${failed} failed`);
+console.log(`
+${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

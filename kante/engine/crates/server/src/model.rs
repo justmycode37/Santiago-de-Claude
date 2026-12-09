@@ -26,6 +26,10 @@ pub struct Place {
     pub category: Option<String>,
     /// `Search`, places: cuisine, opening hours, website, phone, photo, Wikidata items, when mapped.
     pub info: Option<kante_search::PoiInfo>,
+    /// `Search`, places: how well known, 0…100 (an index with places by kind).
+    pub prominence: Option<u32>,
+    /// `Search`, places: the OpenStreetMap tag that makes it this kind ("amenity:pharmacy").
+    pub tag: Option<String>,
 }
 
 pub struct SearchResponse {
@@ -275,6 +279,8 @@ pub struct StopCall {
     /// The times here come from a live feed (reported, or carried on from an
     /// earlier report), not from the timetable. Delays are only live where this is set.
     pub live: bool,
+    /// Trains: the occupancy forecast from here on, (first class, second class), 1 low … 3 high, 0 not known.
+    pub occupancy: Option<(u8, u8)>,
 }
 
 #[derive(Clone)]
