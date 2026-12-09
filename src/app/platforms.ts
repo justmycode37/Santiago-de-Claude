@@ -13,12 +13,13 @@ import { mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf } from './live-vehicles.ts';
 import { popup } from './state.ts';
-import { KANTE_BOARD } from '../engine-departures.ts';
+import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
+import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
 import { PlatformIndex } from '../platform-index.ts';
 
 /** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
@@ -96,22 +97,70 @@ function indexPlatforms(pack: PlatformPack) {
   PLATFORMS.load(pack);
   dots = pack;
   showPlatformsIfNeeded();
-  platformDetail = { sectors: pack.sectors, tramMarks: pack.tramMarks };
+  platformDetail = pack; // (its sectors and tramMarks: from the worker, read when first asked for)
 }
 
 /** platforms.bin as the build publishes it, named by its content (platforms-<hash>.bin, scripts/build.mts). */
 declare const __PLATFORMS__: string | undefined;
-/** platforms.bin (src/platform-pack.ts), unzipped and read; null when it is missing or of another format. */
+/** The worker that unzips and reads it (src/app/platforms-worker.ts, dist/platforms-worker-<hash>.js). */
+declare const __PLATFORMS_WORKER__: string | undefined;
+/**
+ * platforms.bin (src/platform-pack.ts), unzipped and read; null when it is missing or of another format. Read in a
+ * worker, which is started while the file downloads; where there is none, or it cannot start, here.
+ */
 async function loadPlatforms(): Promise<PlatformPack | null> {
-  const file = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
-  // the download the <head> started (src/inline/early.ts), else one of its own
-  const early = window.EARLY_PLATFORMS;
-  window.EARLY_PLATFORMS = undefined;
-  const res = await (early ? early().catch(() => fetch(file)) : fetch(file));
-  if (!res.ok || !res.body) return null;
+  let worker: Worker | null = null, answer: Promise<PlatformsAnswer | null> | null = null;
+  try {
+    if (typeof __PLATFORMS_WORKER__ === 'string' && window.Worker && typeof DecompressionStream === 'function') {
+      const w = worker = new Worker(new URL(__PLATFORMS_WORKER__, document.baseURI));
+      // listened to from the start: a worker that cannot load says so while the file is still downloading
+      answer = new Promise((resolve) => {
+        w.onmessage = (e: MessageEvent<PlatformsAnswer>) => resolve(e.data);
+        w.onerror = w.onmessageerror = () => resolve(null);
+      });
+    }
+  } catch { worker = null; }
+  try {
+    const file = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
+    // the download the <head> started (src/inline/early.ts), else one of its own
+    const early = window.EARLY_PLATFORMS;
+    window.EARLY_PLATFORMS = undefined;
+    const res = await (early ? early().catch(() => fetch(file)) : fetch(file));
+    if (!res.ok || !res.body) return null;
+    if (!worker || !answer) return readHere(res.body);
+    const zipped = await res.arrayBuffer();
+    worker.postMessage(zipped); // a copy: the file is kept for reading here should the worker not answer
+    // (a worker the browser stopped without an error event never answers: read here after 10 s)
+    let late = 0;
+    const a = await Promise.race([answer, new Promise<null>((r) => { late = window.setTimeout(() => r(null), 10000); })]);
+    clearTimeout(late);
+    // no answer, or the worker could not read it (a quirk or memory of its own): read here, from the copy kept
+    if (!a || 'error' in a) {
+      if (a) console.warn('platforms worker:', a.error);
+      return readHere(new Response(zipped).body!);
+    }
+    performance.mark('platforms-data'); // what follows until 'platforms-ready' is the page's thread's work
+    return a.pack && withDetail(a.pack);
+  } finally {
+    worker?.terminate();
+  }
+}
+/** The worker's data, its tables (sectors, tramMarks) read from their JSON the first time they are asked for, or once
+ *  the page is idle. */
+function withDetail({ detail, ...pack }: PackedPlatforms): PlatformPack {
+  let tables: Pick<PlatformPack, 'sectors' | 'tramMarks'> | null = null;
+  const read = () => tables ||= JSON.parse(detail) as Pick<PlatformPack, 'sectors' | 'tramMarks'>;
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(() => read(), { timeout: 5000 }); else setTimeout(read, 1000);
+  return Object.defineProperties(pack as PlatformPack, {
+    sectors: { get: () => read().sectors, enumerable: true },
+    tramMarks: { get: () => read().tramMarks, enumerable: true },
+  });
+}
+/** platforms.bin unzipped and read on the page's thread. */
+async function readHere(body: NonNullable<Response['body']>): Promise<PlatformPack | null> {
   const bytes = typeof DecompressionStream === 'function'
-    ? new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
-    : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(await res.arrayBuffer()));
+    ? new Uint8Array(await new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+    : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(await new Response(body).arrayBuffer()));
   performance.mark('platforms-data'); // unzipped: what follows until 'platforms-ready' is the page's thread's work
   return unpackPlatforms(bytes);
 }
@@ -194,23 +243,41 @@ export async function openPlatform(f: PlatformTap) {
   box.append(...SLOTS.render('platform.views', (view) => view(views)));
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
+  let drawn = '';
+  const draw = (all: BoardDeparture[]) => {
+    const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!));
+    const rows = (here.length ? here : all).slice(0, 6);
+    const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
+    // (the same rows again, as the board asked afresh mostly is: left as they are)
+    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late].join(' ')).join('|');
+    if (sig === drawn) return;
+    drawn = sig;
+    note.textContent = text;
+    list.replaceChildren(...rows.map((d) => {
+      const li = mk('li');
+      li.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
+      if (d.late > 0) li.append(mk('span', 'j-delay', `+${d.late}′`));
+      return li;
+    }));
+  };
   const load = async () => {
-    note.textContent = 'Loading departures…';
-    list.replaceChildren();
     box.querySelector('.pf-retry')?.remove();
+    // the board of this stop as loaded in the last minute: at once, while it is asked afresh
+    const recent = KANTE_BOARD!.recent(f.properties.id, st!, f.properties.i);
+    drawn = '';
+    if (recent) { draw(recent); platformPopup.setLngLat(edge.ll); } // (re-fit to the taller card)
+    else {
+      note.textContent = 'Loading departures…';
+      list.replaceChildren();
+    }
     try {
       const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
       if (req !== popup.req) return;
-      const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!));
-      note.textContent = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
-      list.replaceChildren(...(here.length ? here : all).slice(0, 6).map((d) => {
-        const li = mk('li');
-        li.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
-        if (d.late > 0) li.append(mk('span', 'j-delay', `+${d.late}′`));
-        return li;
-      }));
+      draw(all);
     } catch (e) {
       if (req !== popup.req) return;
+      drawn = '';
+      list.replaceChildren();
       const why = engineFailure(e);
       note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
       if (why !== 'off') {

@@ -83,6 +83,11 @@ checks what is shown after each one. `archive/tools/ar_bench.mts` replays the pu
 pace ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)). In Developer mode, `?ardebug=1` adds "Save last 10 s" for field tests ([ar-field-test.md](ar-field-test.md)); a saved
 capture goes into `tools/ar-replays/` and is replayed there too.
 
+`tools/perf/ar-bench.mjs` times a tap on AR to the first picture each reader has processed, with Chromium's fake
+camera showing a vehicle display and nothing cached. On a laptop: YOLOX after about 2 s, PP-OCR about 3 s, Scan's
+first sign reading about 4.5 s, mostly the downloads (the models, tesseract.js and its language). Starting the
+sign reader's download before the camera made all three later (they share the connection), so it waits for the camera.
+
 ## The decision logic
 
 `src/arcore.ts` is DOM-free and shared with Node (`tools/test_arcore.mts`, part of `npm test`). On the display

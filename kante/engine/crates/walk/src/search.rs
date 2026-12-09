@@ -295,6 +295,71 @@ fn seed_with(g: &WalkGraph, net: &Net, s: &mut Scratch, from: &Snap, h: impl Fn(
     true
 }
 
+/// The opening hours (indices into [`Net::hours`], ascending) that a search by generalised cost from `froms` to
+/// `targets` within `max_time_s` ([`many_to_many_mode`], not by the time walked) can meet, whatever the time: so two
+/// such searches at times when these are alike open and closed have the same answer. Those of the sources' and the
+/// targets' own edges, and of every arc out of a node that some walk from a source reaches within the search's bound
+/// at the lowest cost it can have: no transitions, slopes or closed ways, from the sources' nodes at no cost, one-way
+/// edges and barriers taken either way. A search at any time walks no node more cheaply than that, so it leaves no
+/// other node than these and looks at no other arc's hours.
+pub(crate) fn hours_within(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)], targets: &[Snap], profile: &WalkProfile, max_time_s: f32) -> Vec<u32> {
+    let mut out: Vec<u32> = Vec::new();
+    if net.hours.is_empty() || targets.is_empty() || froms.is_empty() || max_time_s.is_nan() || max_time_s < 0.0 {
+        return out;
+    }
+    let mut t = CostTable::new();
+    t.fill(profile);
+    let speed = profile.speed_mps.max(0.05);
+    let extra = if net.jun.node.is_empty() { 0.0 } else { crate::net::TRANS_SLACK_S };
+    // (the bound of many_to_many_mode)
+    let bound = max_time_s * bound_slack(profile) + extra + froms.iter().map(|f| f.1 / speed + f.2).fold(0.0, f32::max);
+    let mut dist: rustc_hash::FxHashMap<u32, f32> = rustc_hash::FxHashMap::default();
+    // (a non-negative f32's bits order as the number does)
+    let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<(u32, u32)>> = std::collections::BinaryHeap::new();
+    for e in froms.iter().map(|f| f.0.edge).chain(targets.iter().map(|t| t.edge)) {
+        if (e as usize) < g.edges.len() {
+            out.extend(net.hours_of(e));
+        }
+    }
+    for (f, _, _) in froms {
+        if f.edge as usize >= g.edges.len() {
+            continue;
+        }
+        let ea = net.edge_arcs(g, f.edge);
+        for v in [ea.ia, ea.ib] {
+            if v != NO_NODE && dist.insert(v, 0.0).is_none() {
+                heap.push(std::cmp::Reverse((0, v)));
+            }
+        }
+    }
+    while let Some(std::cmp::Reverse((bits, u))) = heap.pop() {
+        let d = f32::from_bits(bits);
+        if d > bound {
+            break;
+        }
+        if dist.get(&u).is_some_and(|&x| d > x) {
+            continue; // stale
+        }
+        for a in &net.arcs[net.out(u)] {
+            if a.head_block & crate::net::ARC_HOURS != 0 {
+                out.extend(net.hours_of(a.edge()));
+            }
+            let gm = t.gen_m[crate::net::gen_index(a)];
+            if !gm.is_finite() {
+                continue;
+            }
+            let nd = d + a.len_m * gm + a.share as f32 * t.gen_c[a.cls as usize];
+            if nd <= bound && dist.get(&a.head).is_none_or(|&x| nd < x) {
+                dist.insert(a.head, nd);
+                heap.push(std::cmp::Reverse((nd.to_bits(), a.head)));
+            }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 pub(crate) fn one_to_many(g: &WalkGraph, net: &Net, from: &Snap, targets: &[Snap], profile: &WalkProfile, max_time_s: f32) -> Vec<Option<WalkCost>> {
     many_to_many(g, net, &[(*from, 0.0, 0.0)], targets, profile, max_time_s)
 }

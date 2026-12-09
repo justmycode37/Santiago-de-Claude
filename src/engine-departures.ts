@@ -9,7 +9,7 @@ import { platformKey } from './util.ts';
 import { distM } from './geo.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
-import { nowS } from './now.ts';
+import { nowMs, nowS } from './now.ts';
 import { Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 
 // ---------------------------------------------------------------- KANTE_BOARD (src/engine-departures.ts): departure boards
@@ -123,6 +123,26 @@ async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: DeparturesRespo
   }
 }
 
+// The boards loaded in the last minute, shown at once when the same stop is tapped again (or another edge of it)
+// while it is asked afresh: by the engine's id of the stop, its answer as the engine gave it; and by the stop and
+// edge, the board as load() made it (with the edge's own departures added).
+const RECENT_MS = 60000;
+const recentStops = new Map<string, { at: number; data: DeparturesResponse }>();
+const recentBoards = new Map<string, { at: number; board: BoardDeparture[] }>();
+const boardKey = (id: string, edge?: number | null) => `${id}|${edge ?? ''}`;
+/** The board of a stop (or edge) as loaded in the last minute, else null: to show while load() asks afresh. */
+function recent(uic: string | number, st: KanteBoardStop, edge?: number | null): BoardDeparture[] | null {
+  const id = KANTE ? KANTE.stationIdOf(uic) : null;
+  if (!id) return null;
+  const fresh = <T extends { at: number }>(k: T | undefined) => (k && Date.now() - k.at < RECENT_MS ? k : null);
+  const own = fresh(recentBoards.get(boardKey(id, edge)));
+  const stop = own ? null : fresh(recentStops.get(id));
+  const board = own ? own.board : stop ? toBoard(st, stop.data) : null;
+  // (not the departures gone meanwhile; none left: "Loading…" rather than an empty board)
+  const left = board?.filter((d) => d.time >= nowMs());
+  return left?.length ? left : null;
+}
+
 /** The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
  *  st: its entry in PLATFORMS; edge: the edge the board is for (index; left out: the stop as a whole), which gets
  *  more departures of its own when the stop's board has few. Throws a KanteError when the engine is off or down. */
@@ -142,8 +162,13 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
     }
   }
   if (!data) { stationOf.set(id, null); return []; }
+  if (recentStops.size >= 50) recentStops.delete(recentStops.keys().next().value!);
+  recentStops.set(id, { at: Date.now(), data: { ...data, departures: [...data.departures] } }); // (before addOwn() adds to it)
   if (edge != null && toBoard(st, data).filter((d) => d.edges.includes(edge)).length < FEW) await addOwn(K, st, data, edge);
-  return toBoard(st, data);
+  const board = toBoard(st, data);
+  if (recentBoards.size >= 50) recentBoards.delete(recentBoards.keys().next().value!);
+  recentBoards.set(boardKey(id, edge), { at: Date.now(), board });
+  return board;
 }
 
-export const KANTE_BOARD = { load, toBoard, edgesOfQuays };
+export const KANTE_BOARD = { load, recent, toBoard, edgesOfQuays };

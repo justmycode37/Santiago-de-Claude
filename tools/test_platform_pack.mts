@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import zlib from 'node:zlib';
-import { packPlatforms, unpackPlatforms } from '../src/platform-pack.ts';
+import { packPlatforms, stopMode, stopName, unpackPlatforms } from '../src/platform-pack.ts';
 import { platformsBin } from '../scripts/build.mts';
 import { gunzip } from '../src/inflate.ts';
 import { PlatformIndex } from '../src/platform-index.ts';
@@ -28,8 +28,8 @@ const stops = Object.entries(data.stops);
 check(pack.uic.length === stops.length, `as many stops (${stops.length})`);
 let wrong = 0, edges = 0;
 stops.forEach(([id, [name, mode, es]], s) => {
-  if (String(pack.uic[s]) !== id || pack.names[s] !== name || pack.modes[s] !== mode || pack.first[s + 1] - pack.first[s] !== es.length) {
-    if (wrong++ < 5) console.log('   ', id, name, '→', pack.uic[s], pack.names[s]);
+  if (String(pack.uic[s]) !== id || stopName(pack, s) !== name || stopMode(pack, s) !== mode || pack.first[s + 1] - pack.first[s] !== es.length) {
+    if (wrong++ < 5) console.log('   ', id, name, '→', pack.uic[s], stopName(pack, s));
     return;
   }
   es.forEach(([x, y, ref = '', bearing = null, level = null], i) => {
@@ -87,7 +87,7 @@ const tiny: PlatformData = { date: '2026-01-01', stops: {
   8500001: ['A, Süd', 'm', [[812345, 4712345, 'C', 0, -1.5], [812340, 4712350, '', 359], [700001, 4600001, 'Gleis 7', null, 2]]],
 } };
 const t = unpackPlatforms(packPlatforms(tiny))!;
-check([...t.uic].join() === '8500001,8500002' && t.names.join('|') === 'A, Süd|B', 'stops in the order of their numbers, names with accents');
+check([...t.uic].join() === '8500001,8500002' && [0, 1].map((s) => stopName(t, s)).join('|') === 'A, Süd|B' && t.nameAt.length === 3, 'stops in the order of their numbers, names with accents');
 check([...t.x].join() === '812345,812340,700001,700000' && [...t.y].join() === '4712345,4712350,4600001,4600000', 'positions that go back and forth');
 check([...t.bearing].join() === '0,359,-1,-1' && [...t.ref].map((r) => t.refNames[r]).join('|') === 'C||Gleis 7|', 'bearings and names');
 check(t.level.get(0) === -1.5 && t.level.get(2) === 2 && !t.level.has(1), 'floors, also half ones');

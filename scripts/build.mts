@@ -54,6 +54,9 @@ const LINES_WORKER = 'src/app/lines-worker.ts';
 /** The tilted map's worker (src/app/ghost-build.ts starts it): dist/ghost-worker-<hash>.js, made the same way; the
  *  modules know its name (__GHOST_WORKER__). It builds the stations' glass off the page's thread. */
 const GHOST_WORKER = 'src/app/ghost-worker.ts';
+/** The platform data's worker (src/app/platforms.ts starts it): dist/platforms-worker-<hash>.js, made the same way;
+ *  the modules know its name (__PLATFORMS_WORKER__). It unzips and reads platforms.bin off the page's thread. */
+const PLATFORMS_WORKER = 'src/app/platforms-worker.ts';
 /** The service worker (src/main.ts registers it): dist/sw.js, under a name that stays the same. */
 const SERVICE_WORKER = 'src/sw/sw.ts';
 /**
@@ -136,11 +139,12 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string, data: Record<string, string>): Made[] {
+function bundle(release: boolean, built: Built, workers: { lines: string; ghosts: string; platforms: string }, data: Record<string, string>): Made[] {
   const result = buildSync({
     ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
-    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __CHECK_STYLES__: JSON.stringify(!release), __LINES_WORKER__: JSON.stringify(linesWorker), __GHOST_WORKER__: JSON.stringify(ghostWorker), ...data },
+    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __CHECK_STYLES__: JSON.stringify(!release), __LINES_WORKER__: JSON.stringify(workers.lines), __GHOST_WORKER__: JSON.stringify(workers.ghosts),
+      __PLATFORMS_WORKER__: JSON.stringify(workers.platforms), ...data },
   });
   const meta = result.metafile.outputs;
   const name = (f: string) => served(path.join(ROOT, f));
@@ -412,11 +416,12 @@ export function buildScripts(release = false): void {
 }
 function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
-  const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER);
+  const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER), platforms = scriptFile(release, PLATFORMS_WORKER);
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
   const data = namedData();
-  return [...bundle(release, built, lines.file, ghosts.file, data.define), ...data.made, ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
+  return [...bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file }, data.define), ...data.made,
+    ...lines.made, ...ghosts.made, ...platforms.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
     ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, data.define))];
 }

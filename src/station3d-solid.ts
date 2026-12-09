@@ -105,6 +105,61 @@ export interface SolidTrainInput {
   ambient?: boolean;
 }
 const HOLO = 0x52d6ff, HOLO_TARGET = 0xffc928, HOLO_LIGHT = 0x0a7fb5, HOLO_TARGET_LIGHT = 0xc98a00, HOLO_OFF = 0x3ddc84, HOLO_OFF_LIGHT = 0x1f8a4c;
+/** The lines of `new THREE.EdgesGeometry(geometry, thresholdAngle)` (three.js r170), the same lines in the same order,
+ *  found without its strings: it keyed every vertex and every edge of every triangle by a string of its coordinates,
+ *  which made it a third of build(). Here a vertex is a number (its coordinates rounded to 1/10000 as there), and an
+ *  edge a pair of them. */
+const _tri = new THREE.Triangle(), _nrm = new THREE.Vector3(), _e0 = new THREE.Vector3(), _e1 = new THREE.Vector3();
+function edgesOf(geometry: THREE.BufferGeometry, thresholdAngle = 1): THREE.BufferGeometry {
+  const thresholdDot = Math.cos(THREE.MathUtils.DEG2RAD * thresholdAngle);
+  const index = geometry.getIndex(), pos = geometry.getAttribute('position');
+  const count = index ? index.count : pos.count;
+  // x and y (rounded) as one number while they fit in 26 bits each (±3.3 km), z in a map under them; else as text
+  let n = 0;
+  const near = new Map<number, Map<number, number>>(), far = new Map<string, number>();
+  const vid = (v: THREE.Vector3) => {
+    const x = Math.round(v.x * 1e4), y = Math.round(v.y * 1e4), z = Math.round(v.z * 1e4);
+    let id;
+    if (Math.abs(x) < 2 ** 25 && Math.abs(y) < 2 ** 25) {
+      const xy = x * 2 ** 26 + y;
+      let zs = near.get(xy);
+      if (!zs) near.set(xy, zs = new Map());
+      id = zs.get(z);
+      if (id === undefined) zs.set(z, id = n++);
+    } else {
+      const k = x + ',' + y + ',' + z;
+      id = far.get(k);
+      if (id === undefined) far.set(k, id = n++);
+    }
+    return id;
+  };
+  // an edge (from vertex a to b) → the corners it was first seen with and that triangle's normal; null: matched
+  const M = 2 ** 26;   // (ids stay far below: a vertex per corner at most)
+  const edges = new Map<number, { i0: number; i1: number; nx: number; ny: number; nz: number } | null>();
+  const out: number[] = [], ix = [0, 0, 0], vs = [_tri.a, _tri.b, _tri.c], h = [0, 0, 0];
+  for (let i = 0; i < count; i += 3) {
+    for (let j = 0; j < 3; j++) ix[j] = index ? index.getX(i + j) : i + j;
+    for (let j = 0; j < 3; j++) vs[j].fromBufferAttribute(pos, ix[j]);
+    _tri.getNormal(_nrm);
+    for (let j = 0; j < 3; j++) h[j] = vid(vs[j]);
+    if (h[0] === h[1] || h[1] === h[2] || h[2] === h[0]) continue;   // degenerate
+    for (let j = 0; j < 3; j++) {
+      const jn = (j + 1) % 3, v0 = vs[j], v1 = vs[jn];
+      const key = h[j] * M + h[jn], rev = h[jn] * M + h[j];
+      const other = edges.get(rev);
+      if (other) {
+        if (_nrm.x * other.nx + _nrm.y * other.ny + _nrm.z * other.nz <= thresholdDot) out.push(v0.x, v0.y, v0.z, v1.x, v1.y, v1.z);
+        edges.set(rev, null);
+      } else if (!edges.has(key)) edges.set(key, { i0: ix[j], i1: ix[jn], nx: _nrm.x, ny: _nrm.y, nz: _nrm.z });
+    }
+  }
+  for (const e of edges.values()) {
+    if (!e) continue;
+    _e0.fromBufferAttribute(pos, e.i0); _e1.fromBufferAttribute(pos, e.i1);
+    out.push(_e0.x, _e0.y, _e0.z, _e1.x, _e1.y, _e1.z);
+  }
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+}
 /** Text for a label's innerHTML (names from the timetable go into it). */
 const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
 
@@ -458,7 +513,7 @@ export async function open(opts: SolidOptions) {
       const mesh = new THREE.Mesh(g, cutaway(new THREE.MeshLambertMaterial({ vertexColors: true })));
       mesh.userData.level = lv;
       world.add(mesh);
-      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(g, 40), shared.outline);
+      const lines = new THREE.LineSegments(edgesOf(g, 40), shared.outline);
       world.add(lines);
       gs.forEach((x) => x.dispose());
     }
@@ -490,7 +545,7 @@ export async function open(opts: SolidOptions) {
       const g = merged(roomGs);
       const rm = new THREE.Mesh(g, cutaway(new THREE.MeshLambertMaterial({ vertexColors: true })));
       world.add(rm);
-      world.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 40), shared.outline));
+      world.add(new THREE.LineSegments(edgesOf(g, 40), shared.outline));
     }
     // tracks: a dark bed and two rails (first person: a trough below ground, see povTracks)
     const bedGs = [], railPts = [];
@@ -531,7 +586,7 @@ export async function open(opts: SolidOptions) {
       const volumes = solid!.shell.map(sh => prism(sh.ring, sh.base * S, (sh.top - sh.base) * S, sh.holes));
       const geometry = merged(volumes);
       const material = cutaway(new THREE.MeshLambertMaterial({ color: P.room, transparent: true, opacity: 0.34, depthWrite: false }));
-      world.add(new THREE.Mesh(geometry, material), new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 40), shared.outline));
+      world.add(new THREE.Mesh(geometry, material), new THREE.LineSegments(edgesOf(geometry, 40), shared.outline));
     }
     if (fp.length) world.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(fp), cutaway(new THREE.LineBasicMaterial({ color: P.outline, transparent: true, opacity: 0.4, depthWrite: false }))));
     singlePass(world);
@@ -1180,7 +1235,7 @@ export async function open(opts: SolidOptions) {
         // the lift the way rides is not cut away with the floors round it (the cut opens its shaft): it stays in view
         const mine = lifts.find((l) => Math.hypot(l.xy[0] - x, l.xy[1] - y) < 4);
         (mine ? glassOn : shafts).push(box);
-        (mine ? edgesOn : shaftEdges).push(new THREE.EdgesGeometry(box));
+        (mine ? edgesOn : shaftEdges).push(edgesOf(box));
         // the floors it stops at: a quiet ring; where the way gets on and off, a ring in the way's colour
         for (const z of zs) {
           const on = !!mine && mine.zs.some((q) => Math.abs(q - z) < 0.3);
@@ -1328,7 +1383,7 @@ export async function open(opts: SolidOptions) {
     if (pads.length) {
       const g = merged(pads.map((x) => { const y = x.toNonIndexed(); x.dispose(); y.deleteAttribute('uv'); return y; }));
       world!.add(new THREE.Mesh(g, cutaway(new THREE.MeshLambertMaterial({ color: P.step }))));
-      world!.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 40), shared.outline!));
+      world!.add(new THREE.LineSegments(edgesOf(g, 40), shared.outline!));
     }
     if (glassOn.length) {
       const m = new THREE.Mesh(merged(glassOn), new THREE.MeshLambertMaterial({ color: P.glass, transparent: true, opacity: 0.3, depthWrite: false, side: pov ? THREE.FrontSide : THREE.DoubleSide }));
@@ -1988,7 +2043,7 @@ export async function open(opts: SolidOptions) {
       g.translate(0.2, 0, 0);
       const body = new THREE.Mesh(g, mats.get(mk)!);
       body.renderOrder = 6;
-      const lines = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), edgeMat(on));
+      const lines = new THREE.LineSegments(edgesOf(g, 28), edgeMat(on));
       lines.renderOrder = 7;
       for (const o of [body, lines]) { o.position.copy(a); o.rotation.y = Math.atan2(-d.z, d.x); group.add(o); }
       // under it: the light it stands in, coloured by how full its class is expected to be
@@ -2366,7 +2421,7 @@ export async function open(opts: SolidOptions) {
   }
 
   // ------------------------------------------------------------------ render loop (on demand)
-  let pending = false, disposed = false, raf = 0;
+  let pending = false, disposed = false, raf = 0, compiling = true;
   /** First person: the background at street level and below ground (set by build). */
   const skyCol = new THREE.Color(), underCol = new THREE.Color();
   // the hologram's shimmer: a frame every GLOW_MS while the train shows and the page is seen (not every display
@@ -2377,6 +2432,7 @@ export async function open(opts: SolidOptions) {
   function request() { if (!pending && !disposed) { pending = true; raf = requestAnimationFrame(render); } }
   function render(now: number) {
     pending = false;
+    if (compiling) return;   // (drawn once the shaders are made: see the start below)
     const tick = glowTick;
     glowTick = false;
     if (anim) anim(now);
@@ -3087,6 +3143,27 @@ export async function open(opts: SolidOptions) {
   build();
   resize();
   whole();
+  // The shader programs of what was built, compiled before the first frame: in parallel and without holding the page
+  // where the browser can (KHR_parallel_shader_compile), not one after the other inside the first render, where
+  // waiting for them was the longest part of an opening (tools/perf/station3d-bench.mjs). The frames asked for
+  // meanwhile are drawn once they are made. (Nobody can dispose the view before open() has returned it.) Waited for
+  // 2 s at most, and not on a lost context, where they never report ready (three's compileAsync would wait forever):
+  // the first frame makes what is left.
+  renderer.compile(scene, camera);
+  const gl = renderer.getContext();
+  if (gl.getExtension('KHR_parallel_shader_compile')) {
+    const programs = (renderer.info.programs || []) as unknown as { isReady(): boolean }[];
+    const until = performance.now() + 2000;
+    await new Promise<void>((done) => {
+      const check = () => {
+        if (gl.isContextLost() || performance.now() > until || programs.every((p) => p.isReady())) done();
+        else setTimeout(check, 10);
+      };
+      check();
+    });
+  }
+  compiling = false;
+  request();
   prewarmSoon();
 
   return {

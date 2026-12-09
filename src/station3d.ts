@@ -135,6 +135,29 @@ function loadView(): Promise<typeof StationView> {
   }).catch((e) => { svLoading = null; throw e; });
   return svLoading;
 }
+// The renderer (station3d-solid.ts) and three.js, fetched at the same time as the view instead of after it (the view
+// asks for them only once it has loaded and opens): a tap waits for one round of downloads, not three in a row.
+// load() makes it one download, whoever asks first; a failure here is the view's to report when it asks itself.
+let rendererP: Promise<unknown> | null = null;
+function loadRenderer() {
+  if (rendererP) return;
+  preloadThree();
+  rendererP = load(import.meta.url, () => import('./station3d-solid.ts')).catch(() => { rendererP = null; });
+}
+// three.js and the two addons station3d-solid.ts imports, from the page's import map, downloaded into the browser's
+// cache while the renderer's own files download, for the import to take from there. With fetch(), not
+// <link rel="modulepreload">: the browser would remember a failed modulepreload (no connection underground) until the
+// page is reloaded, and the 3D view could not open once the connection is back (lazy.ts).
+function preloadThree() {
+  if (!navigator.onLine) return;
+  let im: Record<string, string> | undefined;
+  try { im = JSON.parse(document.querySelector('script[type="importmap"]')?.textContent || '{}').imports; } catch { return; }
+  if (!im || !im.three) return;
+  const files = [im.three];
+  if (im['three/addons/']) files.push(im['three/addons/'] + 'controls/OrbitControls.js', im['three/addons/'] + 'utils/BufferGeometryUtils.js');
+  // (as a module script asks for it: the same entry in the cache)
+  for (const href of files) fetch(href, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
+}
 function failed(opts: Station3DOpenOptions, err: Station3DEventMap['error'] = { code: 'three', message: 'Check your connection, then try again.' }) {
   if (wanted !== opts) return;   // closed or replaced meanwhile: nobody is waiting for this one
   wanted = null;
@@ -147,6 +170,7 @@ export const Station3D = {
   has: (uic: string | number): string | null => (window.STATION3D_INDEX && window.STATION3D_INDEX[String(uic)]) || null,
   open: (opts: Station3DOpenOptions): void => {
     wanted = opts;
+    loadRenderer();
     loadView().then((sv) => sv.ready().then(() => sv)).then((sv) => {
       if (wanted !== opts) return;
       if (!sv.has(opts.key)) { failed(opts, { code: 'none', message: 'There is no 3D view of this station.' }); return; }
@@ -171,9 +195,10 @@ export const Station3D = {
     if (view) view.off(name, fn);
   },
   // ahead of an open: the station view with this station, and the indoor position alongside (not waited for), so
-  // it is ready when the view opens
-  preload: (key?: string | null): Promise<boolean> => {
-    loadIndoor();
+  // it is ready when the view opens. indoor false: not the indoor position (a finger on the button may be a scroll).
+  preload: (key?: string | null, indoor = true): Promise<boolean> => {
+    if (indoor) loadIndoor();
+    loadRenderer();
     return loadView().then((sv) => sv.ready().then(() => (key && sv.has(key) ? sv.preload(key) : false))).catch(() => false);
   },
   // the model and the router (no 3D): for a station's walk on the 2D map

@@ -30,6 +30,19 @@ const FIX_FRESH_MS = 60e3;
 /** The fixes handed on, on this page (a fix is one object, slots.ts keeps the last). */
 const fed = new WeakSet<Fix>();
 
+// A finger on a "3D view" button: the view's code and the station start to download while it is still down (a tap
+// lasts about a tenth of a second before its click), and the click opens the view as before. Not the indoor position
+// (a scroll can start on the button), nor for a mouse's other buttons.
+function warmOnPress<T extends HTMLElement>(button: T, key: string): T {
+  const warm = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    button.removeEventListener('pointerdown', warm);
+    Station3D.preload(key, false);
+  };
+  button.addEventListener('pointerdown', warm);
+  return button;
+}
+
 function openStep(st: JourneyStep, button: HTMLElement | null) {
   const plan = s3Plan(st); // now, not when the sheet was drawn: the start follows your position
   if (!plan) return;
@@ -71,7 +84,7 @@ function platformWalk(uic: string, ref: string) {
 function layoutButton(cls: string, key: string, name: string, ref: string, planned?: { st: Extract<JourneyStep, { type: 'walk' | 'change' }>; boarding: boolean }, edgeLL?: LngLat) {
   const match = () => planned || platformWalk(key.slice(5), ref);
   const inJourney = !!match();
-  return kBtn(cls, inJourney ? 'Show the journey walk through ' + name : 'Show the 3D station layout of ' + name, (e) => {
+  return warmOnPress(kBtn(cls, inJourney ? 'Show the journey walk through ' + name : 'Show the 3D station layout of ' + name, (e) => {
     e.stopPropagation();
     const visit = match();
     sheet.s3Step = visit?.st ?? null;
@@ -95,13 +108,14 @@ function layoutButton(cls: string, key: string, name: string, ref: string, plann
     Station3D.open({ key, title: name, to: ref ? { stop: { uic: key.slice(5), ref } } : null,
       journeyWalk: loadWalk,
       firstPerson: SETTINGS.prefs().firstPerson, returnFocus: e.currentTarget as HTMLElement });
-  }, kIcon('cube', 16), inJourney ? '3D view' : '3D station layout');
+  }, kIcon('cube', 16), inJourney ? '3D view' : '3D station layout'), key);
 }
 
 export function activate(ctx: ExtensionContext): void {
   // a walk or change in a modelled station: "3D view" beside it
   ctx.contribute('journey.stepViews', (st) => {
-    if (s3Plan(st)) return kBtn('view3d', 'Show this walk in 3D, inside the station', (e) => openStep(st, e.currentTarget as HTMLElement), kIcon('cube', 16), '3D view');
+    const plan = s3Plan(st);
+    if (plan) return warmOnPress(kBtn('view3d', 'Show this walk in 3D, inside the station', (e) => openStep(st, e.currentTarget as HTMLElement), kIcon('cube', 16), '3D view'), plan.key);
     if (st.type !== 'walk' && st.type !== 'change') return null;
     const station = journeyEnds(st)[0];
     return station ? layoutButton('view3d', station.key, station.name, station.ref, { st, boarding: station.boarding }) : null;
@@ -117,9 +131,9 @@ export function activate(ctx: ExtensionContext): void {
     }
     const visit = platformWalk(uic, edge.ref);
     if (visit && s3Plan(visit.st)?.key === key) {
-      return kBtn('pf-3d', 'Show this journey walk in 3D', e => { e.stopPropagation(); openStep(visit.st, e.currentTarget as HTMLElement); }, kIcon('cube', 16), '3D route');
+      return warmOnPress(kBtn('pf-3d', 'Show this journey walk in 3D', e => { e.stopPropagation(); openStep(visit.st, e.currentTarget as HTMLElement); }, kIcon('cube', 16), '3D route'), key);
     }
-    const view3d = mk('button', 'pf-3d');
+    const view3d = warmOnPress(mk('button', 'pf-3d'), key);
     view3d.type = 'button';
     view3d.append(kIcon('cube', 16), '3D view');
     view3d.addEventListener('click', (e) => {

@@ -1837,6 +1837,34 @@ fn times_with_the_same_ways_closed_are_told_apart_by_them() {
 }
 
 #[test]
+fn a_search_meets_only_the_hours_of_ways_it_can_reach() {
+    // a path with hours 100 m on, and another 3 km on
+    let mut b = Gb::new();
+    let (a, n1, n2, m, n3, n4) = (b.node(-10.0, 0.0), b.node(0.0, 0.0), b.node(100.0, 0.0), b.node(3000.0, 0.0), b.node(3100.0, 0.0), b.node(3110.0, 0.0));
+    let start = b.edge(a, n1, EdgeKind::Footway);
+    let near = b.edge(n1, n2, EdgeKind::Footway);
+    b.hours(near, "oh:Mo-Su 06:00-22:00");
+    let end = b.edge(n2, m, EdgeKind::Footway);
+    let far = b.edge(m, n3, EdgeKind::Footway);
+    b.hours(far, "oh:Mo-Su 08:00-20:00");
+    let last = b.edge(n3, n4, EdgeKind::Footway);
+    let r = b.build();
+    let at = |minute: u16| Some(WalkTime { month: 11, mday: 24, wday: 1, minute });
+    // closed at 07:00: the far one; at 23:00: both
+    let (far_h, both) = (r.closed_ways(at(7 * 60)).to_vec(), r.closed_ways(at(23 * 60)).to_vec());
+    assert_eq!((far_h.len(), both.len()), (1, 2));
+    let near_h: Vec<u32> = both.iter().copied().filter(|h| !far_h.contains(h)).collect();
+    let s = on(start, 0.0, &r);
+    assert_eq!(r.hours_within(&[(s, 0.0, 0.0)], &[on(end, 0.1, &r)], &NORMAL, 120.0), near_h);
+    assert_eq!(r.hours_within(&[(s, 0.0, 0.0)], &[on(last, 1.0, &r)], &NORMAL, 6000.0), both, "the target's own way, and all on the way");
+    assert!(r.hours_within(&[(s, 0.0, 0.0)], &[], &NORMAL, 6000.0).is_empty(), "no targets: no search");
+    // and a search within 120 s is the same at 07:00 and 12:00, which differ only in the far way
+    let t = [on(end, 0.1, &r)];
+    let go = |minute: u16| r.many_to_many(&[(s, 0.0, 0.0)], &t, &WalkProfile { at: at(minute), ..NORMAL }, 120.0);
+    assert_eq!(format!("{:?}", go(7 * 60)), format!("{:?}", go(12 * 60)));
+}
+
+#[test]
 fn crossing_no_holds_even_where_a_crossing_way_is_drawn_through_the_node() {
     // the footways over the road at x = 0 drawn as a crossing way, the node tagged crossing=no
     let c = crossing_world(0, NA_CROSSING_NO);
