@@ -1,8 +1,7 @@
 // ---- Categories: what the empty search bar offers ("Restaurants", "Hotels", "Supermarkets", …) ----
 // A tap on one (or typing one and pressing Enter) lists the best places of that kind in the part of the map in view
-// (the place sheet: photo, name, rating, open state, distance) with their pins; the one picked is shown as a card.
-// "Best": Google's rating weighed by how many people rated it, with a Google key (config.js); otherwise how well
-// known the place is on OpenStreetMap and Wikidata (PlaceSearch.enrich). Being near counts a little.
+// (the place sheet: photo, name, open state, distance) with their pins; the one picked is shown as a card.
+// "Best": how well known the place is on OpenStreetMap and Wikidata (PlaceSearch.enrich). Being near counts a little.
 // With "New to Switzerland" on in Settings, categories for newcomers come first: town halls & migration offices, and
 // language courses (the community events) with the events add-on. Add-ons bring categories of their own
 // ('search.categories', src/extensions/slots.ts): such a category shows what the add-on has (`enter`), not places.
@@ -163,7 +162,6 @@ export function enterCategory(c: SearchCategory) {
   searchState.reqId++;
   setField('to', c.label);
   closeSearch();
-  PlaceSearch.endSession(); // a list, not a pick
   if (c.enter) {
     categoryLayer.open(); // Back: the category leaves the map (src/layers.ts; a list of places is the sheet's layer)
     c.enter();
@@ -182,12 +180,9 @@ export function exitCategory() {
   if (inputs.to.value === label) setField('to', '');
   refreshOverlays();
 }
-/** How good a place is, for ranking a category: Google's stars weighed by how many rated (a 5.0 from 3 people is not
- *  better than a 4.6 from 900), else how well known it is on OpenStreetMap; being near counts a little. */
-function placeScore(p: { rating?: number | null; ratingCount?: number; score?: number }, km: number, inView: boolean) {
-  const n = p.ratingCount || 0;
-  const quality = p.rating ? ((p.rating * n + 3.8 * 15) / (n + 15)) * 2 + Math.log10(n + 1) * 0.6 : (p.score || 0);
-  return quality - km * (p.rating ? 0.25 : 0.6) - (inView ? 0 : 3);
+/** How good a place is, for ranking a category: how well known it is on OpenStreetMap; being near counts a little. */
+function placeScore(p: { score?: number }, km: number, inView: boolean) {
+  return (p.score || 0) - km * 0.6 - (inView ? 0 : 3);
 }
 
 export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
@@ -202,17 +197,14 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const from = searchOrigin();
   // the 30 nearest: their details come in one request, so the best of them can be told apart
   const found = (online ? online.results : []).slice().sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0)).slice(0, 30);
-  // Google's Text Search (Pro fields) has no ratings: its own order (relevance) counts then, as a rating would
-  const googleOrder = new Map((online ? online.results : []).map((p, i) => [p, i]));
   const rank = (): SearchResult[] => {
     const ranked = found.map((p) => {
       const km = distKm(from, p.lngLat);
-      const relevance = p.source === 'google' && !p.rating ? 7.5 - (googleOrder.get(p) ?? 20) * 0.25 : 0;
       const result: SearchResult = { title: p.title, subtitle: p.subtitle, kind: p.kind, origin: 'place', lngLat: p.lngLat, distance: p.distance, source: p.source,
-        id: p.id, category: cuisineOr(p.category), address: p.address, rating: p.rating, ratingCount: p.ratingCount, priceLevel: p.priceLevel,
+        id: p.id, category: cuisineOr(p.category), address: p.address,
         openNow: p.openNow, openText: p.openText, photo: p.photo || undefined,
         info: { openingHours: p.hours || undefined, website: p.website || undefined, phone: p.phone || undefined } };
-      return { result, score: placeScore(p, km, view.contains(p.lngLat)) + relevance
+      return { result, score: placeScore(p, km, view.contains(p.lngLat))
         + (c.key === 'offices' && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0) }; // the office newcomers go to first
     });
     // our own places (map-places/) when nothing was found online
