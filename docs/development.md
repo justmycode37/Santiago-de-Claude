@@ -116,6 +116,12 @@ The add-ons (`src/extensions/`) start last: `startExtensions()`, once every part
 extension points it puts its buttons into ready. On a plain visit they wait for the first map view to draw
 (`firstView`, `app/map-view.ts`), as the platform data and the overlays do, unless the page is touched first. How they are made and what they may use: [extensions.md](extensions.md).
 
+The engine's client waits for the first map view too: `src/engine.ts` sends the meta's request as the page starts,
+but the client that reads it (`src/engine-rpc.ts`: Connect, protobuf's runtime and the schema's descriptors) loads
+then, or at the first call before it. So nothing the page starts with imports `@connectrpc/connect`,
+`@bufbuild/protobuf` or `src/gen/kante/v1/engine_pb.js` (the bundler would load all of it with the page): the enums
+come from `engine_api.js` through `src/kante-api.ts`, the status codes from `src/grpc-web.ts`.
+
 The page's own parts, `src/app/`, import from each other both ways (the sheet draws the journey, the journey redraws
 the sheet), so the order they load in follows their imports and is not fixed. That is why none of them does anything
 as it loads beyond making its own elements and objects: what each does when the page starts (listeners, the first
