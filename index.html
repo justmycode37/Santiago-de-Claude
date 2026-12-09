@@ -432,7 +432,15 @@
     .results li.hist .row-fill { margin: 0; }
     .results .row-fill:active { background: var(--pressed); }
     .results .row-fill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .results li.has-star .row-fill { width: 36px; }
+    /* beside the star: the two touch, each 44 px wide (the row's gap between them would only take from the name) */
+    .results li.has-star .row-fill { width: 44px; margin-left: -12px; }
+    /* A phone up to 400 px wide: with the kind's icon, a photo, the star and ↖, the name and address had a hundred
+       pixels, and of "Supermarket · Marktgasse 46" only "Supermarket · …" showed. The photo takes the icon's place there (the subtitle says the
+       kind); a photo that fails to load is removed (search-pins.ts), and the icon is back. */
+    @media (max-width: 400px) {
+      .results li:has(> .thumb) > .icon { display: none; }
+      .results li > .thumb { order: -1; }
+    }
     .results .row-star {
       flex: none; align-self: stretch; width: 44px; margin: -10px 0; display: grid; place-items: center; border: 0; padding: 0;
       background: none; color: var(--bar-secondary); cursor: pointer;
