@@ -230,8 +230,11 @@ and ranks the 30 nearest and the 30 nearest with a name: 97.7 % of the app's pla
 with the 40 nearest alone), 98.3 % of the ten it showed first (93.6 %), 97.0 % among the places the app ranks. Of the
 2 467 places both list, the share with a photo / opening hours / website is 7.8 / 35.3 / 36.9 % (7.7 / 35.3 / 37.0
 today). The engine's Wikidata cache lacked 128 of the 21 551 items its places name,
-so it does not list `search-pictures`, and the app asks Wikidata for the photo of a place without one; an engine
-whose cache is complete lists it, and the app then asks Wikidata nothing.
+so it did not list `search-pictures`, and the app asked Wikidata for the photo of a place without one. The cause was
+the fetch, not Wikidata's items: an id that is none (`Q0`, a leading zero) makes Wikidata refuse the whole request of
+50, and the script stopped there every run. Such ids are no longer wanted, and an id refused anyway is cached without
+a picture (as deleted items, redirects and items with neither P18 nor P154 already were), so the cache can be
+complete and the engine list `search-pictures`; the app then asks Wikidata nothing.
 
 The engine also lists places without a name (cash machines, toilets, car parks, charging points…), which Photon
 never found. For the utility kinds (86 pairs) they are 12 of a list and would be most of its five nearest; the app
@@ -258,6 +261,16 @@ house: in 34 the two are within 5 m of each other's distance, the engine's house
 and in 30 Photon gave only the street. The building register's outbuilding numbers ("Schürmattstrasse 21.1") are
 named as the house's number by the engine itself (the app strips them too, for an engine built before).
 
+
+## Guards: the engine never loses a feature silently
+
+The app's fallbacks above (OSRM foot, Photon and the OSM API, Wikidata, swisstopo search) are asked only while the
+engine does not list the feature that replaces them. Before they can be deleted, a feature must not go missing
+unnoticed: `deploy/deploy.sh` does not switch to a release whose `kante features` lacks one the running engine lists
+(the deploy fails with an error; [deploy/README.md](../deploy/README.md#features)), on the two-minute deploys and the
+nightly `refresh-data.sh` alike; on the host the maps of the countries around must be cut (`KANTE_REQUIRE_BORDER`, an
+error rather than a warning), and every build fetches the Wikidata items new in the map first, so a map refresh does
+not lose `search-pictures`.
 
 ## Order of work
 

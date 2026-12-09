@@ -1,15 +1,15 @@
 # The engine (kante/engine) and its API's schema (kante/proto): on pull requests and pushes to main that touch them,
 # the schema lints and breaks no client, the code generated from it (src/gen, kante/tools/pb: `npm run proto`) is
-# what the schema makes, the Python client (kante/tools/kante_client.py) passes its tests, the engine builds, its
-# tests pass and clippy runs. (The engine is deployed by its own server, deploy/deploy.sh, not from here.)
+# what the schema makes, the Python client (kante/tools/kante_client.py) and the deploy's guards (deploy/test_deploy.sh)
+# pass their tests, the engine builds, its tests pass and clippy runs. (The engine is deployed by its own server, deploy/deploy.sh, not from here.)
 name: Engine
 
 on:
   pull_request:
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/scripts/fetch-data.sh', 'deploy/**', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   push:
     branches: [main]
-    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
+    paths: ['kante/engine/**', 'kante/proto/**', 'src/gen/**', 'kante/tools/pb/**', 'kante/tools/*.py', 'kante/scripts/*.py', 'kante/scripts/fetch-data.sh', 'deploy/**', 'kante/tools/accuracy/forecast_error.py', 'package.json', 'package-lock.json', '.github/workflows/engine.yml']
   workflow_dispatch:
 
 permissions:
@@ -57,6 +57,8 @@ jobs:
         run: python3 -I kante/scripts/test_merge_gtfs.py
       - name: Wikidata's pictures for the search index (kante/scripts/test_wikidata_pictures.py)
         run: python3 -I kante/scripts/test_wikidata_pictures.py
+      - name: The deploy's guards (deploy/test_deploy.sh)
+        run: bash deploy/test_deploy.sh
 
   engine:
     runs-on: ubuntu-latest

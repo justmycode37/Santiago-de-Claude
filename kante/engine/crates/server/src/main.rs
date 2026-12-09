@@ -5,6 +5,7 @@
 //! kante clip --in REGION.osm.pbf --out OUT.osm.pbf [--data DIR] [--gtfs GTFS.zip] [--near-m 3000] [--far-m 600]
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
+//! kante features [--data DIR]
 //! kante wikidata-wanted [--data DIR] [--pbf FILE]
 //! ```
 
@@ -81,12 +82,23 @@ fn main() -> Result<()> {
         "clip" => clip::run(&args),
         "serve" => serve(&args),
         "probe" => probe::run(&args),
+        "features" => features(&args),
         "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante features [--data DIR]\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
             Ok(())
         }
     }
+}
+
+/// The features GetMeta would list for the data at `--data` (`api::features`), as `kante probe --meta` prints them
+/// (`features=a,b,…`), without serving: the data is loaded as `kante serve` loads it, the occupancy forecast too. What
+/// deploy/deploy.sh compares with the running engine's before it switches to a new release.
+fn features(args: &Args) -> Result<()> {
+    let app = state::App::load(&args.data_dir())?;
+    occupancy::load_now(&app);
+    println!("features={}", api::features(&app).join(","));
+    Ok(())
 }
 
 /// The Wikidata items whose photos and logos the search index of the extract (`--pbf`, else those of Switzerland and

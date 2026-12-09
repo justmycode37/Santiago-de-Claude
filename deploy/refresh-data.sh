@@ -66,7 +66,8 @@ want=$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-da
 if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]]; then
   log "fetching the timetable ($want, running: ${running:-unknown}) and the map"
   # (the running release's binary cuts the countries around, about once a month: fetch-data.sh border())
-  if KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante "$repo/kante/scripts/fetch-data.sh" --refresh; then
+  # (KANTE_REQUIRE_BORDER: here they must be cut, fetch-data.sh border(); a warning on a development machine)
+  if KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_REQUIRE_BORDER=1 "$repo/kante/scripts/fetch-data.sh" --refresh; then
     log "building a release with the new data"
     release || { failed=1; log "the release with the new data failed; the running engine is untouched"; }
   else
