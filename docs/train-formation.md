@@ -133,10 +133,11 @@ from it.
 
 The formation service needs a key, and a key cannot go into a public page. So the app asks the Kante engine,
 `GetFormation` with `evu: "SBBP"`, `date: "2026-11-24"`, `train: "1083"`, which holds it and passes the service's
-answer on as the API's `Formation` (`kante/engine/crates/server/src/formation.rs`): answers are kept three minutes (ten when there is none),
+answer on as the API's `Formation` (`kante/engine/crates/server/src/formation.rs`): answers are kept ten minutes (also when there is none),
 requests for the same train at once share one call, and no more than 30 calls a minute and 18,000 a day go out
 (the plan allows 50 a minute, 20,000 a day). A request over the minute's budget waits up to 4 s for a slot; one that
-still cannot be asked, or whose call fails, gets the last answer kept for that train if there is one. The service
+still cannot be asked, or whose call fails, gets the last answer kept for that train (up to 12 hours old) if
+there is one. A call runs to its end and is kept even when the app has given up waiting for it (after 8 s). The service
 answers some trains it has with nothing (seen for IC 616, IC 817, IR 2320 on 2026-12-09, which transport.opendata.ch
 had): the engine logs what it says to a 400, and the app then asks transport.opendata.ch by the trip's id.
 

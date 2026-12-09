@@ -7,8 +7,10 @@
 //! FAILED_PRECONDITION and the app shows the train from the timetable's sectors alone.
 //!
 //! The service has today and up to three days ahead. Its plan allows 50 calls a minute and 20,000 a day: answers
-//! are kept for three minutes (ten when there is none), requests for the same train at once share one call, and no
-//! more than `PER_MINUTE` calls go out in a minute and `PER_DAY` in a day.
+//! are kept for ten minutes (also when there is none), requests for the same train at once share one call, and no
+//! more than `PER_MINUTE` calls go out in a minute and `PER_DAY` in a day. A call over the minute's budget waits a
+//! little for a slot; one that still cannot be made, or fails, gets the last answer for the train (`STALE`). A call
+//! runs to its end and is kept even when the one who asked has given up waiting.
 
 use crate::state::App;
 use axum::http::StatusCode;
@@ -18,7 +20,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 const URL: &str = "https://api.opentransportdata.swiss/formation/v2/formations_full";
-const KEEP: Duration = Duration::from_secs(180);
+const KEEP: Duration = Duration::from_secs(600);
+/// How old an answer may be that stands in for one the service cannot be asked for now.
+const STALE: Duration = Duration::from_secs(12 * 3600);
 const KEEP_NONE: Duration = Duration::from_secs(600);
 const PER_MINUTE: usize = 30;
 /// A call over the minute's budget waits this long at most for a slot to free (the app gives up after 8 s).
@@ -49,7 +53,7 @@ enum Outcome {
 struct Cache {
     kept: HashMap<String, Kept>,
     /// Trains being asked for now: who asks for the same one meanwhile waits for that answer.
-    asking: HashMap<String, Arc<tokio::sync::OnceCell<Outcome>>>,
+    asking: HashMap<String, tokio::sync::watch::Receiver<Option<Outcome>>>,
     sent: VecDeque<Instant>,
     /// When the day's count began, and the calls since.
     day: Option<(Instant, usize)>,
@@ -123,7 +127,7 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
     let date = date.trim().to_string();
     let id = format!("{evu}/{date}/{train}");
     // kept, or already being asked for (one call to the service for all who ask at once)
-    let cell = {
+    let job = {
         let mut c = cache().lock();
         if let Some(k) = c.kept.get(&id) {
             let keep = if k.status == StatusCode::OK { KEEP } else { KEEP_NONE };
@@ -131,34 +135,63 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
                 return Ok(k.clone());
             }
         }
-        c.asking.entry(id.clone()).or_insert_with(|| Arc::new(tokio::sync::OnceCell::new())).clone()
+        match c.asking.get(&id) {
+            Some(job) => job.clone(),
+            None => {
+                // a task of its own: the call goes on and its answer is kept when the one who asked has gone (the
+                // app gives up after 8 s, a call may take 20); the lock is held until it is listed
+                let (evu, train, key) = (evu.to_string(), train.to_string(), id.clone());
+                let (tx, rx) = tokio::sync::watch::channel(None);
+                tokio::spawn(async move {
+                    let got = ask(app, evu, date, train).await;
+                    let mut c = cache().lock();
+                    c.asking.remove(&key);
+                    if let Outcome::Kept(k) = &got {
+                        if c.kept.len() >= MAX_KEPT {
+                            evict(&mut c.kept);
+                        }
+                        c.kept.insert(key, k.clone());
+                    }
+                    tx.send_replace(Some(got));
+                });
+                c.asking.insert(id.clone(), rx.clone());
+                rx
+            }
+        }
     };
-    let (evu, train) = (evu.to_string(), train.to_string());
-    let got = cell.get_or_init(|| ask(app, evu, date, train)).await.clone();
-    let mut c = cache().lock();
-    // the service could not be asked now (out of requests, no answer): the last answer for the train, if there is
-    // one, rather than nothing (a formation seldom changes within minutes)
-    if let Outcome::Failed(..) = &got {
-        if let Some(k) = c.kept.get(&id).filter(|k| k.status == StatusCode::OK) {
-            let k = k.clone();
-            if c.asking.get(&id).is_some_and(|x| Arc::ptr_eq(x, &cell)) {
+    let mut waiting = job.clone();
+    let answer = waiting.wait_for(Option::is_some).await.map(|v| v.clone());
+    let got = match answer {
+        Ok(v) => v,
+        Err(_) => {
+            // its task ended without an answer (a panic): not listed any more, so the next one asks anew
+            let mut c = cache().lock();
+            if c.asking.get(&id).is_some_and(|x| x.same_channel(&job)) {
                 c.asking.remove(&id);
             }
-            return Ok(k);
+            None
         }
-    }
-    if c.asking.get(&id).is_some_and(|x| Arc::ptr_eq(x, &cell)) {
-        c.asking.remove(&id);
-        if let Outcome::Kept(k) = &got {
-            if c.kept.len() >= MAX_KEPT {
-                c.kept.retain(|_, k| k.at.elapsed() < KEEP_NONE);
-            }
-            c.kept.insert(id, k.clone());
-        }
-    }
-    match got {
+    };
+    match got.unwrap_or(Outcome::Failed(StatusCode::INTERNAL_SERVER_ERROR, "the formation request failed")) {
         Outcome::Kept(k) => Ok(k),
-        Outcome::Failed(status, msg) => Err((status, msg)),
+        Outcome::Failed(status, msg) => {
+            // the service could not be asked now (out of requests, no answer): the last answer for the train, if
+            // there is one, rather than nothing (a formation seldom changes within minutes)
+            let c = cache().lock();
+            match c.kept.get(&id).filter(|k| k.status == StatusCode::OK && k.at.elapsed() < STALE) {
+                Some(k) => Ok(k.clone()),
+                None => Err((status, msg)),
+            }
+        }
+    }
+}
+
+/// Room in a full cache: answers too old to stand in for a new one go, then the oldest.
+fn evict(kept: &mut HashMap<String, Kept>) {
+    kept.retain(|_, k| k.at.elapsed() < if k.status == StatusCode::OK { STALE } else { KEEP_NONE });
+    while kept.len() >= MAX_KEPT {
+        let Some(oldest) = kept.iter().min_by_key(|(_, k)| k.at).map(|(id, _)| id.clone()) else { break };
+        kept.remove(&oldest);
     }
 }
 
