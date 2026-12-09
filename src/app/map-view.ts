@@ -8,7 +8,7 @@ import { THEME_KEY, currentTheme, onThemeChange, root, setTheme, themeMeta, type
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
 import { showToast } from '../toast.ts';
-import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms } from './platforms.ts';
+import { EMPTY_FC, PLATFORM_FC, PLATFORM_MIN_ZOOM, platformLayers, platformsOnMap, startPlatforms, startPlatformsIfKept } from './platforms.ts';
 import { ROUTE_FC, routeLayers } from './journey-map.ts';
 import { restoreOverlays } from './overlays.ts';
 import { SLOTS } from '../extensions/slots.ts';
@@ -154,6 +154,9 @@ export function start() {
   });
   first.then(() => {
     applyMapTheme(false);
+    // A later visit: when the service worker has the platforms' file on the device, it is read (in its worker) while the
+    // first view draws, as nothing has to be downloaded for it (src/app/platforms.ts)
+    startPlatformsIfKept();
     // Read the platforms' data (~470 kB; its download may have started from the <head>: src/inline/early.ts) once the
     // first map view has drawn, not while it is still loading
     // and the events and places back on if they were on last time (not before: their data would compete with the map's)
