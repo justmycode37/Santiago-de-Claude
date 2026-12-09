@@ -1022,6 +1022,46 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'olten': {
+        'name': 'Olten',
+        'origin': (7.9078, 47.3522),
+        'bbox': (47.3485, 7.9010, 47.3560, 7.9145),
+        'extent': (-170, -240, 140, 280),
+        # The station between the Aare and the town east of it: the platforms 1-12 (no 5 and 6; OSM draws them up to
+        # 450 m long, north to south), the station building with the bus station (Olten, Bahnhof A-F) on the west
+        # side, on Bahnhofquai above the river, and the two underpasses under the tracks to Tannwaldstrasse in the
+        # east (the south one with ramps to every platform and lifts at both ends and on platform 4/7). Left out:
+        # Postplatz and Amthausquai (stops of their own across the river).
+        'uics': ['8500218', '8572352'],
+        # Level 0 is the surface of the platforms, about 397.2 m above sea level (swisstopo terrain, swissALTI3D,
+        # height service of api3.geo.admin.ch, 9.12.2026: 396.3-397.0 on the track bed, 396.4-397.9 on the streets on
+        # both sides). Below the bus station the bank falls to the Aare (388.5-392 m); the Ländiweg along the river is
+        # at the level of the underpasses.
+        #   -1  -4.2  the underpasses: 24-30 steps on their stairs (median 25: 4.2 m at 17 cm a step). The three long
+        #             ramps of the south underpass (33-35 m in OSM) climb 12.5 % with this, as SBB builds them; the
+        #             short one to platform 1 (26 m) 16 %.
+        'levels': {
+            -1: (-4.2, 'Underpasses'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'entrances': [
+            ['Bahnhofplatz (bus station)', -75, 20, 0],
+            ['Tannwaldstrasse (east side)', 68, 23, 0],
+            ['Tannwaldstrasse (south underpass, lift)', 47, -78, 0],
+        ],
+        'area_names': [[0, 27, -1, 'North underpass'], [0, -70, -1, 'South underpass']],
+        # The pavement of Bahnhofquai in front of the bus station (way 1545533467, no level) runs at street level
+        # (swisstopo terrain 396.4-396.6 m all along it), but one of its nodes is a corner of the outline of the
+        # underpass below (way 382216204, level -1): the builder took it down to -1 and back, a 29 % dip, and the
+        # lift of the bus station could not be reached step-free. Same way, level 0:
+        'osm_edits': [
+            ['drop', 1545533467],
+            ['way', [4351597415, 7238642096, 3854087345, 3854077180, 7238642097, 3854076454, 7238642098, 7238642099],
+             {'highway': 'footway', 'level': '0', 'bicycle': 'yes'}],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -122,3 +122,9 @@ heights.
 Made by `tools/station3d_sbb_layers.py oerlikon` (2026-12-09), as for Zürich HB: 39 sector signs and 30 sector centres
 on tracks 1-8, 45 clocks and 11 ticket machines, all in one SBB section (no `sbb_sections`). No `spans.json`, no
 `platform_edges.geojson`, no measured heights.
+
+## Olten (`olten/`)
+
+Made by `tools/station3d_sbb_layers.py olten` (2026-12-09), as for Zürich HB: 51 sector signs and 35 sector centres on
+tracks 1-4 and 7-12, 23 clocks and 7 ticket machines, all in one SBB section. Solothurn's cadastral survey is not
+fetched (`tools/station3d_av.py` has the cantons whose terms were checked), so there is no `av_objects.geojson`.
