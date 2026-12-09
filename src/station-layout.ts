@@ -19,19 +19,23 @@ interface RailLayout {
 
 export const isRailLayout = (key: string) => /^rail-85\d{5}$/.test(key);
 interface LayoutPack { built: string; stations: Record<string, RailLayout> }
+/** By station: <the folder>/<uic>.json, a pack with only that station. The build makes them from the packs by the first
+ *  five digits (stations3d/layouts/), in a folder named by their content (scripts/build.mts, NAMED_DIRS). */
+declare const __STATION_LAYOUTS__: string | undefined;
+const LAYOUTS = typeof __STATION_LAYOUTS__ === 'string' ? __STATION_LAYOUTS__ : 'stations3d/layouts';
 const packs = new Map<string, Promise<LayoutPack>>();
 
 export async function loadRailLayout(key: string) {
   if (!isRailLayout(key)) throw new Error('Invalid station layout key');
   if (window.STATION3D?.[key] && window.STATION3D_SOLID?.[key]) return;
-  const uic = key.slice(5), prefix = uic.slice(0, 5);
-  let request = packs.get(prefix);
+  const uic = key.slice(5);
+  let request = packs.get(uic);
   if (!request) {
-    request = fetch('stations3d/layouts/' + prefix + '.json').then(async (r) => {
+    request = fetch(`${LAYOUTS}/${uic}.json`).then(async (r) => {
       if (!r.ok) throw new Error('Could not load the station layout');
       return await r.json() as LayoutPack;
-    }).catch((e) => { packs.delete(prefix); throw e; });
-    packs.set(prefix, request);
+    }).catch((e) => { packs.delete(uic); throw e; });
+    packs.set(uic, request);
   }
   const pack = await request;
   const data = pack.stations[uic];
