@@ -2,7 +2,7 @@
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_pinch_twist.mts
-import { TWIST_DEG, ZOOM_LOCK, turnDeg, twistStarts, type FingerVector, type Twist } from '../src/pinch-twist.ts';
+import { TWIST_DEG, ZOOM_LOCK, needDeg, turnDeg, twistStarts, type FingerVector, type Twist } from '../src/pinch-twist.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: unknown, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -32,6 +32,15 @@ check(run(v(300, 0), path(300, 310, 60)) >= 0, 'a 60° twist at the same spread 
 check(run(v(300, 0), path(300, 310, 60)) === Math.ceil(TWIST_DEG / 3) - 1, `starting at ${TWIST_DEG}°`);
 check(run(v(120, 0), path(120, 130, -45)) >= 0, 'fingers close together, a 45° twist the other way');
 check(run(v(300, 0), [v(330, 5), v(345, 22)]) === 1, 'a twist with a little zoom (below the lock) still turns');
+
+console.log('fingers close together need more turning (25 px along their circle, as MapLibre)');
+check(Math.abs(needDeg(60) - 47.75) < 0.01, '48° for fingers 60 px apart');
+check(needDeg(300) === TWIST_DEG, `${TWIST_DEG}° for fingers 300 px apart`);
+check(run(v(60, 0), [{ x: 68, y: 26 }]) === -1, 'a zoom-in starting 60 px apart that wobbles 21°: no turn');
+check(run(v(60, 0), path(60, 64, 55)) >= 0, 'a real twist 60 px apart (55°) turns');
+
+console.log('a slow twist whose fingers drift apart');
+check(run(v(100, 0), [v(114, 10), v(128, 19), v(128, 40), v(128, 60)]) === 2, 'spreading 28 % while already turning 19°: turns at 40°');
 
 console.log('a pinch that zoomed, then twists');
 const t: Twist = { start: v(200, 0), zoomed: false };

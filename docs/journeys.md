@@ -386,9 +386,11 @@ springs back): the camera follows on that way, still turned the way you go, and 
 test in `src/app/map.ts`). MapLibre turns the map once the fingers have moved some 25 px along their circle (about
 10° for fingers 300 px apart), and a pinch to zoom always turns a little, so the map turned (and a followed vehicle or
 the follow camera let go) while you only meant to zoom. Now a turn starts once the line between the fingers has
-turned 20° since they touched, and a gesture that has zoomed 0.35 levels before that (the fingers 27 % further
-apart or 22 % closer) only zooms until the fingers lift. Settings › Map and display › "Turn the map with two
-fingers" switches turning off altogether; the compass, the follow camera and the north button still turn it.
+turned 20° since they touched, or more for fingers close together: never less than MapLibre's 25 px along their
+circle (48° for fingers 60 px apart, where a zoom-in starts). A gesture that has zoomed 0.35 levels (the fingers 27 %
+further apart or 22 % closer) while turning under 10° only zooms until the fingers lift; a twist already under way
+when the fingers drift that far apart still turns. Settings › Map and display › "Turn the map with two fingers"
+switches turning off altogether; the compass, the follow camera and the north button still turn it.
 
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 
