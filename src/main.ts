@@ -112,12 +112,14 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
 // A shortcut on the app's icon ('#go=home', '#go=work': saved-places-ui.ts), or a place another app shared
 // ('#go=share&…', or an installed app's share target '?title=…&text=…&url=…': shared-place-ui.ts): the trip there
 // once the map is there. (An address can be read twice in a moment, as the layers start and settle: one shortcut is
-// one trip.) A share target's query is taken out of the address, so a reload does not share it again.
+// one trip.) A share target's query is taken out of the address, so a reload does not share it again: also when a
+// shortcut or a '#go=share&…' is read instead of it.
 let shortcutAt = 0;
 LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
   const shared = role ? null : sharedIn(url.hash, url.search);
-  if (shared && !url.hash.startsWith('#go=share')) history.replaceState(history.state, '', url.pathname + withoutShare(url.search) + url.hash);
+  const search = withoutShare(url.search);
+  if (search !== url.search) history.replaceState(history.state, '', url.pathname + search + url.hash);
   if ((role || shared) && Date.now() - shortcutAt > 1500) {
     shortcutAt = Date.now();
     void mapView.firstView.then(() => (role ? savedPlaces.openShortcut(role) : sharedPlaceUi.openShared(shared!)));
