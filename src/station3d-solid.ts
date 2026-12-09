@@ -176,7 +176,8 @@ const wasLost = new WeakSet<THREE.WebGLRenderer>();
 function takeRenderer(): Kept {
   const k = spare;
   spare = null;
-  if (k && !wasLost.has(k.renderer)) return k;
+  // (lost without its event yet: the event comes in a later task, isContextLost() at once)
+  if (k && !wasLost.has(k.renderer) && !k.renderer.getContext().isContextLost()) return k;
   if (k) letGo(k);
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.domElement.addEventListener('webglcontextlost', () => wasLost.add(renderer));
@@ -188,13 +189,15 @@ function letGo({ renderer, mats }: Kept) {
   if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
 }
 function giveBack(k: Kept) {
-  if (spare || wasLost.has(k.renderer)) { letGo(k); return; }
+  // (a geometry or texture the view left on the GPU would stay with a kept renderer for the page's life: not kept then)
+  const { geometries, textures } = k.renderer.info.memory;
+  if (spare || wasLost.has(k.renderer) || geometries || textures) { letGo(k); return; }
   k.renderer.setSize(1, 1, false);
   spare = k;
 }
 /** Frees what is left in a closed view's scene, keeping its materials (in `mats`) without their textures, and without
  *  the view's own functions (a shader's onBeforeCompile would keep all of the closed view in memory). */
-function freeScene(scene: THREE.Scene, mats: Set<THREE.Material>) {
+function freeScene(scene: THREE.Scene, mats: Set<THREE.Material>, renderer: THREE.WebGLRenderer) {
   scene.traverse((o) => {
     const d = o as SolidDrawn;
     if (o instanceof THREE.InstancedMesh) o.dispose();
@@ -204,7 +207,10 @@ function freeScene(scene: THREE.Scene, mats: Set<THREE.Material>) {
   for (const m of mats) {
     const props = m as unknown as Record<string, unknown>;
     for (const k of Object.keys(props)) if (props[k] instanceof THREE.Texture) { (props[k] as THREE.Texture).dispose(); props[k] = null; }
-    if (m instanceof THREE.ShaderMaterial) for (const u of Object.values(m.uniforms)) if (u && u.value instanceof THREE.Texture) u.value.dispose();
+    if (m instanceof THREE.ShaderMaterial) for (const u of Object.values(m.uniforms)) if (u && u.value instanceof THREE.Texture) { u.value.dispose(); u.value = null; }
+    // three's own copy of a material's uniforms holds its textures (and their canvases) too, until it is disposed
+    const own = (renderer.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms;
+    if (own) for (const u of Object.values(own)) if (u && u.value instanceof THREE.Texture) u.value = null;
     m.onBeforeCompile = noCompile;
     m.customProgramCacheKey = noKey;
     m.userData = {};
@@ -3259,7 +3265,7 @@ export async function open(opts: SolidOptions) {
     reset: () => { halt(); if (pov && route) povJump(Math.max(0, stepIdx)); else if (stepIdx >= 0) step(stepIdx); else whole(); },
     dispose: () => { disposed = true; playing = false; closing = kept.mats; warmMats.forEach((m) => closing!.add(m)); if (warmGeo) warmGeo.dispose(); clearTimeout(occTimer); wallIndex.clear(); if (stepper) clearInterval(stepper); cancelAnimationFrame(raf); clearTimeout(glowTimer);
       for (const g of [activeGroup, you, walker]) if (g) freeGroup(g); document.removeEventListener('visibilitychange', onVisible); if (world) freeGroup(world); if (routeGroup) freeGroup(routeGroup); dropTrain(); dropAmbient();
-      textures.chevron.dispose(); textures.stripe.dispose(); freeSurfaces(); if (car) freeGroup(car); if (carShow) carShow.tex.dispose(); ro.disconnect(); mq.removeEventListener('change', onScheme); controls.dispose(); freeScene(scene, closing); mount.removeChild(renderer.domElement); mount.removeChild(labelsEl); mount.removeChild(liftEl);
+      textures.chevron.dispose(); textures.stripe.dispose(); freeSurfaces(); if (car) freeGroup(car); if (carShow) carShow.tex.dispose(); ro.disconnect(); mq.removeEventListener('change', onScheme); controls.dispose(); freeScene(scene, closing, renderer); mount.removeChild(renderer.domElement); mount.removeChild(labelsEl); mount.removeChild(liftEl);
       giveBack(kept); },
     /** Tests: the camera on (x, y) of a level, from dist metres at elev degrees, from the compass bearing yaw. */
     _look: (x: number, y: number, level: number, dist = 40, elev = 35, yaw = 30) => {
