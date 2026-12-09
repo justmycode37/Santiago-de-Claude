@@ -30,7 +30,24 @@ build_release() { # build_release <commit> <release dir>
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
+  wikidata "$rel"
   "$rel/kante" build --data "$rel/data"
+}
+
+# Wikidata's photos and logos for the search index (raw/wikidata/pictures.tsv): an optional input added after the host
+# was set up. Fetched when there is none yet, with this release's engine listing the items, for at most
+# KANTE_WIKIDATA_MAX_SECONDS (10 minutes unless said): what is not fetched then comes with the weekly refresh
+# (refresh-data.sh). KANTE_WIKIDATA_UA in config.env (a User-Agent with a contact) lets it ask faster
+# (kante/scripts/wikidata-pictures.py). Never a reason to stop the build.
+wikidata() { # wikidata <release dir>
+  [[ -s $ROOT/raw/wikidata/pictures.tsv ]] && return 0
+  # a checkout whose fetch-data.sh knows no Wikidata (one from before it): nothing to do
+  grep -q -- '--wikidata' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} \
+    KANTE_WIKIDATA_MAX_SECONDS=${KANTE_WIKIDATA_MAX_SECONDS:-600} timeout 900 kante/scripts/fetch-data.sh --wikidata || true
+  if [[ -s $ROOT/raw/wikidata/pictures.tsv ]]; then log "fetched Wikidata's pictures"
+  else log "warning: no Wikidata pictures: the search index has OpenStreetMap's photos only"; fi
+  return 0
 }
 
 # The building address register (the doors of most buildings): an input added after the host was set up. Without a

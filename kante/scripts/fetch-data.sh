@@ -5,6 +5,8 @@
 #   scripts/fetch-data.sh [--refresh]
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
 #   scripts/fetch-data.sh --elevation  only the terrain model (10 GB), if it is not there yet
+#   scripts/fetch-data.sh --wikidata   only Wikidata's photos and logos for the search index: those not fetched yet or
+#                                      a month old (needs the engine built: KANTE_BIN, else engine/target/release/kante)
 #
 # Sources (all open, no key needed):
 #   - National GTFS timetable   opentransportdata.swiss (updated Mon + Thu; the
@@ -16,6 +18,8 @@
 #   - Terrain model              data.geo.admin.ch (swisstopo swissALTIRegio, 10 m, yearly; optional,
 #                                --elevation only: the hills walks climb. Without it walks are timed as
 #                                if flat. Never fetched again once there, not even with --refresh)
+#   - Wikidata pictures          www.wikidata.org (optional, --wikidata only: the photos and brand logos the
+#                                search index shows; raw/wikidata/pictures.tsv, see scripts/wikidata-pictures.py)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,6 +29,8 @@ only_register=0
 [[ "${1:-}" == "--register" ]] && only_register=1
 only_elevation=0
 [[ "${1:-}" == "--elevation" ]] && only_elevation=1
+only_wikidata=0
+[[ "${1:-}" == "--wikidata" ]] && only_wikidata=1
 
 OTD=https://data.opentransportdata.swiss
 RAW=${KANTE_RAW:-data/raw}
@@ -94,6 +100,34 @@ register() {
 }
 if (( only_register )); then
   register
+  exit 0
+fi
+
+# Wikidata's photos (P18) and brand logos (P154) for the places of the search index, fetched here and read by
+# `kante build`, never by the running engine. The engine lists the items its extract's places name
+# (`kante wikidata-wanted`); scripts/wikidata-pictures.py asks Wikidata for those not cached or a month old, politely,
+# and may stop after KANTE_WIKIDATA_MAX_SECONDS (what it fetched is kept; the rest next time). Optional: without it the
+# places have the photos OpenStreetMap gives them, and a failure keeps the cache there is.
+if (( only_wikidata )); then
+  bin=${KANTE_BIN:-engine/target/release/kante}
+  [[ -x $bin || ! -x $bin.exe ]] || bin=$bin.exe
+  pbf=$RAW/osm/switzerland-latest.osm.pbf
+  if [[ ! -x $bin ]]; then
+    echo "warning: no engine at $bin to list the Wikidata items (cargo build --release, or KANTE_BIN): no pictures fetched" >&2
+    exit 0
+  fi
+  if [[ ! -s $pbf ]]; then
+    echo "warning: no $pbf: no Wikidata items to fetch" >&2
+    exit 0
+  fi
+  list=$(mktemp)
+  trap 'rm -f "$list"' EXIT
+  if ! "$bin" wikidata-wanted --pbf "$pbf" > "$list"; then
+    echo "warning: $bin could not list the Wikidata items: no pictures fetched" >&2
+    exit 0
+  fi
+  echo "fetch $RAW/wikidata/pictures.tsv"
+  python3 -I scripts/wikidata-pictures.py --cache "$RAW/wikidata/pictures.tsv" --qids "$list" ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} || echo "warning: some Wikidata pictures could not be fetched; trying again next time" >&2
   exit 0
 fi
 

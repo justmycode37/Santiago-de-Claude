@@ -11,6 +11,8 @@
 # - The terrain model (swisstopo swissALTIRegio, 10 GB: the hills walks climb): fetched once when it is missing (a
 #   download cut short goes on the next day), and a release is built with it whenever the running engine has no
 #   slopes while the model is there (the first night after it was added, or after a deploy that could not read it).
+# - Wikidata's photos and logos for the search index (an optional input): on Mondays, before the timetable, the items
+#   not fetched yet and those a month old, so that Monday's release is built with them.
 # - Learned travel and dwell times (kante/engine/crates/server/src/profiles.rs): rebuilt on Mondays from
 #   the last 15 days of the open "Ist-Daten" archive (about 0.7 GB a day; days already reduced are kept in
 #   ~/kante-host/ist-daten, so a weekly run downloads about 7 of them). The engine picks the new files up
@@ -41,6 +43,16 @@ release() {
   fi
   return "$rc"
 }
+
+# --- Wikidata's photos and logos (the running release's engine lists the items; one from before it lists none, and
+# nothing is fetched)
+if (( now )) || [[ $dow == 1 ]]; then
+  if grep -q -- '--wikidata' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null && [[ -x $ROOT/current/kante ]]; then
+    log "fetching Wikidata's pictures"
+    KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} KANTE_WIKIDATA_MAX_SECONDS=1800 \
+      timeout 2400 "$repo/kante/scripts/fetch-data.sh" --wikidata || log "Wikidata's pictures could not be fetched; keeping the ones there are"
+  fi
+fi
 
 # --- timetable, stop registry, map
 # Compared with the timetable of the release that is running, not with the last download, so a
