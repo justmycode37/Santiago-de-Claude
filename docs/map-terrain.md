@@ -54,7 +54,9 @@ end, flat or tilted.
   MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
   draws the terrain at near (one coarser than the map), and one zoom lower the tiles under those and two tiles
   further the way the map faces. The service worker keeps them (`src/sw/sw.ts`, for 30 days), so a tilt draws its
-  land from the device. The base map's tiles are left to the tilt (mostly those the flat view has). Measured
+  land from the device. The base map's tiles are left to the tilt (mostly those the flat view has); so, unlike
+  before, its tiles one and two zooms below a place where the map settled are not kept by the service worker, and
+  zooming out there without a connection shows only what the flat map had loaded. Measured
   (`tools/perf/tilt-load.mjs`, 9 Mbit/s, CPU 4× slower, four places): 0.9–1.9 MB fetched ahead instead of
   2.3–4.1 MB when the base map's tiles of three zoom levels were fetched too, a tilt as fast (0.5–0.7 s either way,
   and about as fast with nothing fetched ahead), and it then fetches at most some 0.45 MB. Nothing is fetched ahead
