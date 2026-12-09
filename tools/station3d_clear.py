@@ -184,6 +184,10 @@ def one_pass(key, model, solid):
         q = shapely.ops.nearest_points(L.clear, p)[0]
         nodes[i] = [round(q.x, 2), round(q.y, 2), n[2]]
         moved += 1
+        # a stop or an entrance shown at this node goes with it (its xy is its node's)
+        for thing in (model.get('stops') or []) + (model.get('entrances') or []):
+            if thing.get('node') == i:
+                thing['xy'] = nodes[i][:2]
     if moved:
         for e in edges:
             if e['kind'] == 'walk':
