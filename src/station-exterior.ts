@@ -15,22 +15,30 @@ async function read<T>(name: string, init?: RequestInit): Promise<T> {
 let index: Promise<Map<string, string>> | undefined;
 const pending = new Map<string, Promise<Record<string, Exterior>>>();
 
+/** The index, read once (and again only after loadStationExterior() drops it). A read that fails forgets only itself,
+ *  not a newer one another station asked for meanwhile. */
 function loadIndex(init?: RequestInit): Promise<Map<string, string>> {
-  index ??= read<ExteriorIndex>('index', init).then(({ keys, packs }) => {
-    const files = new Map(keys.map((k) => [k, k]));
-    for (const [name, members] of Object.entries(packs ?? {})) for (const k of members) files.set(k, name);
-    return files;
-  }).catch((error: unknown) => { index = undefined; throw error; });
+  if (!index) {
+    const reading: Promise<Map<string, string>> = read<ExteriorIndex>('index', init).then(({ keys, packs }) => {
+      const files = new Map(keys.map((k) => [k, k]));
+      for (const [name, members] of Object.entries(packs ?? {})) for (const k of members) files.set(k, name);
+      return files;
+    }).catch((error: unknown) => { if (index === reading) index = undefined; throw error; });
+    index = reading;
+  }
   return index;
 }
 
-function loadPack(file: string, key: string): Promise<Record<string, Exterior>> {
-  let pack = pending.get(file);
+/** A pack, read once for all the stations in it that are asked for at the same time. `fresh` reads it past the
+ *  browser's cache (a pack's name stays when a new build changes what is in it). */
+function loadPack(file: string, key: string, fresh: boolean): Promise<Record<string, Exterior>> {
+  const id = fresh ? file + ' (fresh)' : file;
+  let pack = pending.get(id);
   if (!pack) {
-    pack = read<Exterior | { stations: Record<string, Exterior> }>(file)
+    pack = read<Exterior | { stations: Record<string, Exterior> }>(file, fresh ? { cache: 'no-cache' } : undefined)
       .then((data) => 'stations' in data ? data.stations : { [key]: data })
-      .finally(() => pending.delete(file));
-    pending.set(file, pack);
+      .finally(() => pending.delete(id));
+    pending.set(id, pack);
   }
   return pack;
 }
@@ -40,15 +48,16 @@ function loadPack(file: string, key: string): Promise<Record<string, Exterior>> 
  *  published again while the page was open: its index is asked once more (past the browser's cache), and the station
  *  looked for where that one says. */
 export async function loadStationExterior(key: string, again = true): Promise<StationShellMesh[] | undefined> {
+  const used = loadIndex(again ? undefined : { cache: 'no-cache' });
   try {
-    const file = (await loadIndex(again ? undefined : { cache: 'no-cache' })).get(key);
+    const file = (await used).get(key);
     if (!file) return [];
-    const station = (await loadPack(file, key))[key];
+    const station = (await loadPack(file, key, !again))[key];
     if (station) return station.meshes.map((m) => ({ ...m, positions: m.positions.map((v) => v * (station.scale ?? 1)) }));
   } catch (error) {
     if (!(error instanceof Gone)) return undefined;
   }
   if (!again) return undefined;
-  index = undefined;
+  if (index === used) index = undefined; // (another station that found the same may have asked for it again already)
   return loadStationExterior(key, false);
 }
