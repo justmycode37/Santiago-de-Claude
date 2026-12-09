@@ -5,12 +5,13 @@
 // ---- stop-images/ (tools/build_stop_images.py): photo fingerprints and timetable lines of stops ----
 
 /** Where a photo was found. */
-type StopImagesSource = 'commons' | 'sbb' | 'panoramax' | 'mapillary';
-/** What ties a photo to the stop: SBB's own picture, Wikidata, OpenStreetMap, a Commons category (identity), or
+type StopImagesSource = 'commons' | 'panoramax' | 'mapillary';
+/** What ties a photo to the stop: Wikidata, OpenStreetMap, a Commons category (identity), or
  *  only the place it was taken at: Mapillary, Panoramax, Commons by coordinates. */
-type StopImagesProvenance = 'sbb' | 'wd' | 'osm' | 'cat' | 'mly' | 'pnx' | 'geo';
+type StopImagesProvenance = 'wd' | 'osm' | 'cat' | 'mly' | 'pnx' | 'geo';
 /** One reference photo. edge: index into the stop's edges; heading: compass degrees; ref: 'c:…' Commons,
- *  'p:…' Panoramax, 'm:…' Mapillary, else an address; fingerprint: base64 of 128 int8 values. */
+ *  'p:…' Panoramax, 'm:…' Mapillary, 'u:…' another address, or 't:<hash>:' before one of these: the site's own copy,
+ *  stop-images/thumbs/<hash>.webp (tools/stop_thumbs.py); fingerprint: base64 of 128 int8 values. */
 type StopImagesPhoto = [src: StopImagesSource, prov: StopImagesProvenance, edge: number | null, heading: number | null,
   ref: string, credit: string, licence: string, fingerprint: string];
 /** The timetable of one edge (null = the stop as a whole): line numbers separated by spaces, destinations by '|'. */

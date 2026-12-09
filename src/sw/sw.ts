@@ -16,7 +16,8 @@
 // against their SHA-256 (src/util.ts modelBytes()), and a second copy here would only take room. The same for the data the build names by its content
 // (platforms-<hash>.bin, shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and
 // stations3d/layouts-<hash>/: NAMED_DATA and NAMED_DIRS in scripts/build.mts), in caches of their own (the large
-// files in a small one).
+// files in a small one). And Scan's reference-photo thumbnails (stop-images/thumbs/<hash>.webp, ~2 kB, named by their
+// content: tools/stop_thumbs.py), as Scan shows them, one at a time: nothing is fetched ahead.
 // The page (index.html): always from the server, as without a service worker. Its last copy is kept, with every file
 // it starts with, and answered only when the server cannot be reached at all (no connection): then the app starts
 // with its own build, as it was on the last visit (offlinePage()). Not when the server is only slow: the page would
@@ -47,15 +48,18 @@ const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Inf
 /** The data named by its content, a file a station (station-ghosts-<hash>/, stations3d/layouts-<hash>/): never fetched
  *  again either; small files, a few dozen a build. */
 const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 2000, maxAgeMs: Infinity };
+/** Scan's reference-photo thumbnails (stop-images/thumbs/<hash>.webp, ~2 kB each), as it shows them: never fetched
+ *  again, the name is the content. */
+const THUMBS: Store = { name: `${PREFIX}thumbs-v${VERSION}`, max: 300, maxAgeMs: Infinity };
 /** The libraries the pages load only when they need them (LIBRARY), as they are asked for: some 10 files a version. */
 const LIBS: Store = { name: `${PREFIX}libs-v${VERSION}`, max: 24, maxAgeMs: Infinity };
 /** The large data named by its content (platforms-<hash>.bin, ~0.5 MB; shelter-<hash>.js): a few builds' worth. */
 const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 6, maxAgeMs: Infinity };
 /** The last copy of the page, for a start without a connection (keepPage(), offlinePage()). */
 const PAGE: Store = { name: `${PREFIX}page-v${VERSION}`, max: 1, maxAgeMs: 0 };
-const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, LIBS, DATA, BIG_DATA, PAGE];
+const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE];
 /** The stores whose files never change: a name is only ever that content. */
-const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA]);
+const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]);
 
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
@@ -68,6 +72,8 @@ const LIBRARY = /\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
 /** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
  *  (station-ghosts-<hash>/bern.json). */
 const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
+/** A thumbnail of Scan's reference photos, named by its content (16 hex digits: tools/stop_thumbs.py). */
+const STOP_THUMB = /\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/;
 /** The type a file of the app's code or data is served as, by its ending: anything else (a page in its place) is not kept. */
 const TYPES: [RegExp, RegExp][] = [
   [/\.m?js$/, /^(text|application)\/(x-)?javascript\b/i],
@@ -75,6 +81,7 @@ const TYPES: [RegExp, RegExp][] = [
   [/\.json$/, /^application\/json\b/i],
   [/\.bin$/, /^application\/octet-stream\b/i],
   [/\.wasm$/, /^application\/wasm\b/i],
+  [/\.webp$/, /^image\/webp\b/i],
 ];
 
 /** Which cache a request belongs in, or null to leave it alone. */
@@ -86,6 +93,7 @@ function storeFor(url: URL): Store | null {
     if (url.search) return null;
     if (HASHED.test(url.pathname)) return CODE;
     if (LIBRARY.test(url.pathname)) return LIBS;
+    if (STOP_THUMB.test(url.pathname)) return THUMBS;
     return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
   }
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(url.hostname)) {
