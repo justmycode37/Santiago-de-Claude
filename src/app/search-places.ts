@@ -9,7 +9,7 @@ import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } fr
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
-import { PlaceSearch, splitOpenNow, wikidataImages, type PlaceBbox, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
+import { PlaceSearch, nearKey, picturesInEngine, splitOpenNow, wikidataImages, type PlaceBbox, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
@@ -172,15 +172,19 @@ const isKept = (key: string) => { const k = answers.get(key); return !!k && Date
  *  nothing, so it need not wait for a pause in typing (trip-ends.ts). */
 export function searchKept(text: string) {
   const remote = remoteOf(text);
-  return isKept(swisstopoUrl(remote)) && (!KANTE.available() || kanteAsks(remote).every(isKept));
+  return (swisstopoInEngine() || isKept(swisstopoUrl(remote))) && (!KANTE.available() || kanteAsks(remote).every(isKept));
 }
+/** The engine's search has what swisstopo's has (its index read the building address register, the directory of
+ *  localities and postcodes, and swissNAMES3D: GetMeta's "search-register" and "search-names"), so swisstopo is only
+ *  asked when the engine does not answer. */
+const swisstopoInEngine = () => KANTE.available() && KANTE.has('search-register') && KANTE.has('search-names');
 const swisstopoAnswer = (url: string) => kept(url, async (): Promise<SwisstopoSearchAnswer> => {
   const res = await fetch(url);
   if (!res.ok) answers.delete(url); // (read as before, but not kept)
   return res.json();
 });
 
-// Addresses, towns, postcodes, mountains, lakes: swisstopo
+// Addresses, towns, postcodes, mountains, lakes: swisstopo, for an engine without them (swisstopoInEngine())
 const swisstopoUrl = (text: string) => 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
     searchText: text,
     type: 'locations',
@@ -311,15 +315,18 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     const dish = (info.cuisine || '').split(', ')[0] || (info.diet === 'Vegan' || info.diet === 'Vegetarian' ? info.diet : '');
     const serves = fold(dish) === fold(what) ? '' : dish;
     const open = openState(info.openingHours);
-    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || undefined,
+    // its photo, else its brand's logo (the engine's pictures from Wikidata; for an engine without them: fillPhotos())
+    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
       category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '), openNow: open ? open.open : null, openText: open ? open.text : '',
       subtitle: [what, serves, dist, where.join(' · ')].filter(Boolean).join(' · ') };
   })];
 }
 
 // Photos for the engine's places that OpenStreetMap only links to Wikidata: the place's own photo, else its brand's
-// logo (a Migros, a Coop). Fills `photo` in place; true when it found any.
+// logo (a Migros, a Coop). Fills `photo` in place; true when it found any. Not for an engine that looked them up
+// when its data was built (picturesInEngine()): what it has not is not on Wikidata either.
 async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
+  if (picturesInEngine()) return false;
   const want = (results || []).filter((r) => !r.photo && r.info && (r.info.wikidata || r.info.brandWikidata)).slice(0, 12);
   if (!want.length) return false;
   const pics = await wikidataImages(want.flatMap((r): [string, 'P18' | 'P154'][] =>
@@ -357,6 +364,12 @@ const sameAs = (a: SearchResult, b: SearchResult) => (fold(a.title) === fold(b.t
 // "toilet"), where the nearest of that kind lead; what another source has as well is left out of the others.
 export function combineResults(text: string, swiss: SearchResult[] | null, online: PlaceSearchAnswer | null, local: PlaceMatches,
   kante: SearchResult[] | null = null): SearchResult[] {
+  // A kind of place guessed from the start of its word ("Chur" → Churches; meant for "restau" while typing) was not
+  // asked for when the engine's first row has exactly that name (the town of Chur): its places are listed as names
+  const q = splitOpenNow(remoteOf(text))[0];
+  if (online && online.category && kante && kante.length && fold(kante[0].title) === fold(q) && !PlaceSearch.matchCategory(q, true)) {
+    online = { ...online, category: null };
+  }
   const rest = combineOthers(text, swiss, online, local);
   if (!kante || !kante.length) return rest;
   const kindAsked = local.kinds.length > 0 || !!searchState.placeCategory;
@@ -366,8 +379,7 @@ export function combineResults(text: string, swiss: SearchResult[] | null, onlin
     const kept = rest.filter((r) => !(r.source && kante.some((k) => sameAs(k, r))));
     const fresh = kante.filter((k) => !kept.some((r) => sameAs(k, r)));
     const isPlace = (r: SearchResult) => isPlaceResult(r) && r.distance != null;
-    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)]
-      .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
+    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)].sort((a, b) => nearKey(a) - nearKey(b));
     return [...near, ...kept.filter((r) => r.origin !== 'place'), ...fresh.filter((k) => !isPlace(k))];
   }
   return [...kante, ...rest.filter((r) => !kante.some((k) => sameAs(k, r)))];
@@ -387,7 +399,7 @@ function combineOthers(text: string, swiss: SearchResult[] | null, online: Place
   const byDistance = local.toilets && !!online && online.category === 'Toilets' && found.every((p) => p.distance != null);
   // A name ("Coop", "Migros"): ours and those found online are the same kind of match, so all of them nearest first
   const namesByDistance = !kinds.length && names.length > 0 && found.every((p) => p.distance != null);
-  const places: SearchResult[] = byDistance ? [...[...kinds, ...found].sort((a, b) => a.distance! - b.distance!), ...names]
+  const places: SearchResult[] = byDistance ? [...[...kinds, ...found].sort((a, b) => nearKey(a) - nearKey(b)), ...names]
     : namesByDistance ? [...found, ...names].sort((a, b) => a.distance! - b.distance!)
     : [...kinds, ...found, ...names];
   // a place swisstopo also knows keeps the place (it has the category and the distance)
@@ -439,8 +451,15 @@ export async function search(text: string) {
   const placesReq = Promise.all([ensurePlacesNear(origin, 10), loadPlaces()]).catch(() => false).then(() => { placesReady = true; });
   let swiss: SearchResult[] | null = null;
   let swissDone = false;
-  const swissReq = searchSwisstopo(remoteText).catch(() => null).then((v) => { swiss = v; swissDone = true; });
+  const askSwisstopo = () => searchSwisstopo(remoteText).catch(() => null).then((v) => { swiss = v; swissDone = true; });
+  // (swisstopo: at once, unless the engine has its addresses and names; then only if the engine does not answer)
+  const engineNames = swisstopoInEngine();
+  let swissReq = engineNames ? null : askSwisstopo();
   const kante = await searchKante(remoteText).catch(() => null);
+  if (engineNames) {
+    if (kante) { swiss = []; swissDone = true; }
+    swissReq = kante ? Promise.resolve() : askSwisstopo();
+  }
   if (!placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
   if (id !== searchState.reqId) return; // a newer query is in flight
   let local = searchPlaces(text);

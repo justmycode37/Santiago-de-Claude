@@ -384,6 +384,10 @@ const places: PlacesModule = await import(new URL('places.ts', SRC).href);
 const state: { searchState: { field: string; results: PageResult[] } } = await import(new URL('state.ts', APP).href);
 // the search field, which says what is typed (search() lists nothing for a text the field no longer shows)
 const fields: { inputs: Record<string, { value?: string }> } = await import(new URL('search.ts', APP).href);
+// The engine's meta in before the first case, as it is on a page that has been open a moment: what the page asks
+// where depends on its features (src/places.ts, src/app/search-places.ts)
+const { KANTE: pageEngine }: { KANTE: { ready(): Promise<unknown> } } = await import(new URL('engine.ts', SRC).href);
+await pageEngine.ready();
 
 // ---- the systems scored: the page's search, and the engine's Search on its own ----
 type SystemName = 'site' | 'kante';
@@ -422,7 +426,9 @@ process.on('SIGINT', () => { saveAnswers(); process.exit(130); });
 // asked, the live engine's only when it was the one asked
 function prune() {
   if (!RECORD || GROUP || SHARD) return;
-  for (const k of Object.keys(store.data)) {
+  // (another engine: what the page asks of the web depends on the engine's features, so the web's answers the live
+  // engine's run needs stay)
+  if (IS_LIVE) for (const k of Object.keys(store.data)) {
     if (used.has(k) || (!PHOTON && k.startsWith('https://photon.komoot.io/')) || (!IS_LIVE && k.startsWith(`${LIVE}/`))) continue;
     delete store.data[k];
     store.dirty = true;

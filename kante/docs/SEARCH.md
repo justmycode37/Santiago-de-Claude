@@ -108,9 +108,11 @@ a hotel star and 0.1 a tag (at most 25), so a tenth of it ranks a list as that s
 400 px, or a direct `https` link to a `.jpg`/`.png`/`.webp`. Links to pages that only show a picture (Flickr,
 Mapillary, a Commons category) are left out. When OpenStreetMap has no picture, `image` is the photo (P18) of the
 place's `wikidata` item, and `logo` the logo (P154) of its `brand_wikidata` item, both from Wikidata as it was when
-the index was built (`raw/wikidata/pictures.tsv`, below). The running engine never calls Wikidata. The app looks up
-the `wikidata` photo, or else the `brand_wikidata` (`brandWikidata` in TypeScript) logo, for what is still missing
-(`fillPhotos` in `src/app/search-places.ts`).
+the index was built (`raw/wikidata/pictures.tsv`, below). The running engine never calls Wikidata, and nor does the
+app when GetMeta lists `search-tags`: it shows `image`, else `logo`, as they are. On an engine without it the app
+looks up the `wikidata` photo, or else the `brand_wikidata` (`brandWikidata` in TypeScript) logo, for what is missing
+(`fillPhotos` in `src/app/search-places.ts`). No feature says that every picture was fetched: a first build without
+`KANTE_WIKIDATA_UA` fetches only some of them.
 
 ### Icon keys
 
