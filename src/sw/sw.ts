@@ -1,16 +1,24 @@
-// The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map and the app's code on this
-// device. Only these go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and the styles, fonts and
-// icons that come with them, the tilted map's terrain tiles (Mapterhorn), and the app's own files named by their
-// content (main-<hash>.js, chunks/…-<hash>.js, the data named so: see "Files and deploys" in docs/development.md).
-// Every other request, the pages and the data that keeps its name above all, is left to the browser as if there were
-// no service worker, so a new version of the site is never held back by it: a page names the files of its own build,
-// and a name is only ever that content.
+// The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map, the app's code and a copy
+// of the page on this device. Only these go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and
+// the styles, fonts and icons that come with them, the tilted map's terrain tiles (Mapterhorn), the app's own files
+// named by their content (main-<hash>.js, chunks/…-<hash>.js, the data named so: see "Files and deploys" in
+// docs/development.md) and the page itself, which still comes from the server whenever it can be reached. Every other
+// request, the data that keeps its name above all, is left to the browser as if there were no service worker (but for
+// a tab started offline: markOffline()), so a new version of the site is never held back by it: a page names the files
+// of its own build, and a name is only ever that content.
 //
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
-// once its ten minutes are up), else fetched and kept. A file of an older build is no longer asked for and goes
-// first as the cache fills (touch()). The same for the data the build names by its content (platforms-<hash>.bin,
-// shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and stations3d/layouts-<hash>/: NAMED_DATA
-// and NAMED_DIRS in scripts/build.mts), in caches of their own (the large files in a small one).
+// once its ten minutes are up), else fetched and kept; with it the versions of MapLibre (and three.js) from unpkg,
+// whose addresses name their version. A file of an older build is no longer asked for and goes first as the cache
+// fills (touch()), but never one the kept page needs. The same for the data the build names by its content
+// (platforms-<hash>.bin, shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and
+// stations3d/layouts-<hash>/: NAMED_DATA and NAMED_DIRS in scripts/build.mts), in caches of their own (the large
+// files in a small one).
+// The page (index.html): always from the server, as without a service worker. Its last copy is kept, with every file
+// it starts with, and answered only when the server cannot be reached at all (no connection): then the app starts
+// with its own build, as it was on the last visit (offlinePage()). Not when the server is only slow: the page would
+// then fetch the files that keep their names (config.js, the stations' index, the add-ons' data) from the server,
+// of a newer build than itself.
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -38,7 +46,9 @@ const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Inf
 const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 2000, maxAgeMs: Infinity };
 /** The large data named by its content (platforms-<hash>.bin, ~0.5 MB; shelter-<hash>.js): a few builds' worth. */
 const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 6, maxAgeMs: Infinity };
-const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, DATA, BIG_DATA];
+/** The last copy of the page, for a start without a connection (keepPage(), offlinePage()). */
+const PAGE: Store = { name: `${PREFIX}page-v${VERSION}`, max: 1, maxAgeMs: 0 };
+const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, DATA, BIG_DATA, PAGE];
 /** The stores whose files never change: a name is only ever that content. */
 const FIXED = new Set([CODE, DATA, BIG_DATA]);
 
@@ -55,6 +65,9 @@ const TYPES: [RegExp, RegExp][] = [
   [/\.bin$/, /^application\/octet-stream\b/i],
 ];
 
+/** A package of unpkg at an exact version (maplibre-gl@6.19.0/…): that address is only ever that file. */
+const VERSIONED = /^\/(@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+(-[\w.]+)?\//;
+
 /** Which cache a request belongs in, or null to leave it alone. */
 function storeFor(url: URL): Store | null {
   if (url.origin === self.location.origin) {
@@ -62,6 +75,7 @@ function storeFor(url: URL): Store | null {
     if (HASHED.test(url.pathname)) return CODE;
     return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
   }
+  if (url.hostname === 'unpkg.com') return VERSIONED.test(url.pathname) && /\.(m?js|css)$/.test(url.pathname) ? CODE : null;
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(url.hostname)) {
     if (/^\/tiles\/[^/]+\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname)) return VECTOR;
     if (/^\/(styles|fonts|tiles)\//.test(url.pathname)) return STATIC;
@@ -83,14 +97,60 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+/** The page itself: index.html at the worker's scope (with or without its name and a query). */
+function isPageUrl(url: URL): boolean {
+  const root = new URL(self.registration.scope).pathname;
+  return url.origin === self.location.origin && (url.pathname === root || url.pathname === root + 'index.html');
+}
+const isPage = (req: Request, url: URL) => req.mode === 'navigate' && isPageUrl(url);
+
+// A page the worker did not answer (the first visit: it starts after the page) says so once the worker is there
+// (src/main.ts): its copy, as the browser's cache has it (only from there: the page this tab runs, not one the server
+// may have now), is kept like one the worker answered.
+self.addEventListener('message', (event) => {
+  const tab = event.source;
+  if (!(tab instanceof WindowClient) || !event.data) return;
+  // a tab started from the kept copy (markCopy())
+  const data = event.data as { offlineTab?: string; keepPage?: { url?: string; build?: string } };
+  if (data.offlineTab) { event.waitUntil(markOffline(tab.id, data.offlineTab).catch(() => {})); return; }
+  if (!data.keepPage) return;
+  const { url, build } = data.keepPage;
+  event.waitUntil(keepTabPage(String(url), String(build)).catch(() => {}));
+});
+/**
+ * Keeps the page a tab runs: the one it was loaded from (`href`, its navigation's address: the tab's own may have
+ * changed since, history.pushState), from the browser's cache, and only if it is of the tab's `build`. Else no copy at
+ * all: the one kept so far is not the page last run.
+ */
+async function keepTabPage(href: string, build: string): Promise<void> {
+  let url: URL | null = null;
+  try { url = new URL(href); url.hash = ''; } catch (e) { /* none */ }
+  const res = url && isPageUrl(url) ? await fetch(new Request(url.href, { cache: 'only-if-cached', mode: 'same-origin' })).catch(() => null) : null;
+  const html = res && res.ok ? await res.clone().text() : null;
+  if (res && html !== null && build && buildOf(html) === build) { await keepPage(res); return; }
+  await (await caches.open(PAGE.name)).delete(self.registration.scope);
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || req.headers.has('range')) return;
   let url: URL;
   try { url = new URL(req.url); } catch (e) { return; }
+  if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
+  if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
+    url.searchParams.delete(OFFLINE_MARK);
+    const tab = event.clientId || null;
+    event.respondWith(offlineTabIds().then(async (tabs) => forOfflineTab(url.href, tab, (tab && tabs.get(tab)?.build) || await keptBuild())));
+    return;
+  }
   const store = storeFor(url);
-  if (!store) return; // not ours: the browser handles it as without a service worker
-  event.respondWith(respond(event, req, store, cacheKey(url)));
+  if (store) { event.respondWith(respond(event, req, store, cacheKey(url))); return; }
+  // not ours: the browser handles it as without a service worker, unless a tab started from the kept copy asks for a
+  // file of the site (see markOffline())
+  // (until the list is read, as the worker starts, such a request goes through the worker unchanged: fetch(req))
+  const id = event.clientId;
+  if (url.origin !== self.location.origin || !id || (offlineTabsRead && !offlineTabsRead.has(id))) return;
+  event.respondWith(offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!.build) : fetch(req))));
 });
 
 /** Request cache modes that ask for the server's answer, not a stored one (src/lazy.ts checks a part's files so). */
@@ -116,6 +176,196 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
   const res = await fetch(req);
   if (cache && storable(res, store)) event.waitUntil(put(cache, store, key, res.clone()).catch(() => {}));
   return res;
+}
+
+/** How long the page's request waits before it is tried a second time (a connection that changed or was reset), and
+ *  how soon the first must have failed for that (a slow failure, a connection timing out, is not waited for twice). */
+const RETRY_MS = 500, RETRY_IF_FAILED_WITHIN_MS = 1500;
+
+/** The page: the server's answer, and a good one kept (keepPage()). Without a connection, the kept copy if it is whole. */
+async function page(event: FetchEvent, req: Request): Promise<Response> {
+  let res: Response;
+  try {
+    // (not when the browser knows it has no connection, nor after a slow failure: no reason to wait then)
+    const asked = Date.now();
+    res = await fetch(req).catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
+      : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
+  } catch (e) {
+    // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
+    const copy = await offlinePage().catch(() => null);
+    if (!copy) throw e;
+    const html = await copy.clone().text();
+    if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId, buildOf(html)).catch(() => {}));
+    return markCopy(copy);
+  }
+  event.waitUntil(keepPage(res.clone(), KEEP_AFTER_MS).catch(() => {}));
+  return res;
+}
+
+// A tab started from the kept copy is of that copy's build. Should the connection come back while it runs, the files
+// that keep their names (config.js, the stations' index, the add-ons' data) must not come from the server, which may
+// have a newer build: for such a tab they come only from the browser's cache (as the copy's last visit left it), or
+// not at all. Its tabs are kept with the copy (the worker is stopped and started again meanwhile).
+const OFFLINE_TABS = 'offline-tabs';
+/** The tabs started from the kept copy: the build each runs (buildOf()), and whether it was told of a newer one. */
+interface Tab { build: string; told?: boolean }
+type Tabs = Map<string, Tab>;
+let offlineTabs: Promise<Tabs> | null = null;
+/** The same, once read (null until then): most requests are then left alone at once, without waiting for it. */
+let offlineTabsRead: Tabs | null = null;
+const tabsKey = () => self.registration.scope + OFFLINE_TABS;
+function offlineTabIds(): Promise<Tabs> {
+  offlineTabs ||= caches.open(PAGE.name).then((c) => c.match(tabsKey())).then((r) => (r ? r.json() : []))
+    .then((tabs: [string, Tab][]) => new Map(tabs), () => new Map<string, Tab>()).then((tabs) => (offlineTabsRead = tabs));
+  return offlineTabs;
+}
+void offlineTabIds(); // (read as the worker starts)
+/** A page's build: the name of its script (main-<hash>.js), which differs from one build to the next. */
+const buildOf = (html: string) => /\bmain-[A-Z2-7]{8}\.js\b/.exec(html)?.[0] ?? '';
+/** Remembers a tab started from the kept copy, of `build` (and forgets those that are closed). */
+async function markOffline(id: string, build: string): Promise<void> {
+  offlineTabsRead?.set(id, { build }); // at once: the tab's first requests follow the page
+  const tabs = await offlineTabIds();
+  if (tabs.get(id)?.build !== build) tabs.set(id, { build });
+  const open = new Set((await self.clients.matchAll({ includeUncontrolled: true })).map((c) => c.id));
+  for (const t of tabs.keys()) if (t !== id && !open.has(t)) tabs.delete(t);
+  await saveTabs(tabs);
+}
+async function saveTabs(tabs: Tabs): Promise<void> {
+  await (await caches.open(PAGE.name)).put(tabsKey(), new Response(JSON.stringify([...tabs]), { headers: { 'content-type': 'application/json' } }));
+}
+
+/** Whether the server's page is still of `build`, asked at most every SERVER_CHECK_MS. */
+const SERVER_CHECK_MS = 30000;
+let serverCheck: { at: number; build: Promise<string | null> } | null = null;
+function serverBuild(): Promise<string | null> {
+  if (!serverCheck || Date.now() - serverCheck.at > SERVER_CHECK_MS) {
+    const check: { at: number; build: Promise<string | null> } = { at: Date.now(), build: fetch(self.registration.scope, { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.text() : null)).then((h) => (h ? buildOf(h) : null), () => null) };
+    // (an answer is kept for a while, not a failure: without a connection, the next file asks again)
+    void check.build.then((b) => { if (!b && serverCheck === check) serverCheck = null; });
+    serverCheck = check;
+  }
+  return serverCheck.build;
+}
+/**
+ * A file of the site that keeps its name, asked for by a tab started from the kept copy (`tab`, of `build`): from the
+ * browser's cache. If it has none, the server's, when the server still has the tab's build (the tab is then left to
+ * the network as any other); else none, and the tab is told once that a newer version is there (src/main.ts).
+ */
+async function forOfflineTab(url: string, tab: string | null, build: string): Promise<Response> {
+  const hit = await fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' })).catch(() => null);
+  if (hit && hit.ok) return hit;
+  const now = await serverBuild();
+  if (now && build && now === build) {
+    if (tab) {
+      offlineTabsRead?.delete(tab);
+      const tabs = await offlineTabIds();
+      if (tabs.delete(tab)) await saveTabs(tabs).catch(() => {});
+    }
+    return fetch(url);
+  }
+  // (told once: kept with the tab, as the worker is stopped and started again meanwhile)
+  const tabs = tab ? await offlineTabIds() : null, known = tab ? tabs?.get(tab) : undefined;
+  if (now && tab && known && !known.told) {
+    known.told = true;
+    await saveTabs(tabs!).catch(() => {});
+    (await self.clients.get(tab))?.postMessage({ newerVersion: true });
+  }
+  return hit ?? Response.error();
+}
+/** The build of the kept copy (what a tab not yet known as started from it runs). */
+async function keptBuild(): Promise<string> {
+  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
+  return copy ? buildOf(await copy.text()) : '';
+}
+
+// The kept copy as it is answered names its own plain scripts and stylesheets (config.js, the stations' index) with
+// OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
+// page runs a line, and Safari before 16 does not say which tab a page's request starts (resultingClientId). The
+// copy also tells the worker it runs (data-offline-copy: src/inline/updated.ts posts { offlineTab: its build }), for
+// what it fetches later.
+const OFFLINE_MARK = 'sw-offline';
+async function markCopy(copy: Response): Promise<Response> {
+  const text = await copy.text();
+  const html = text
+    .replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"`)
+    .replace(/(<script\b[^>]*\ssrc="|<link\b[^>]*\srel="stylesheet"[^>]*\shref=")(?![a-z]+:|\/\/)([^"?#]+)"/g,
+      (tag: string, start: string, file: string) => (HASHED.test('/' + file) ? tag : `${start}${file}?${OFFLINE_MARK}"`));
+  return new Response(html, { status: 200, headers: copy.headers });
+}
+
+/** The files of the app's code a page starts with (its scripts, module preloads and stylesheets that are kept). */
+function startFiles(html: string, base: string): string[] {
+  const files = new Set<string>();
+  for (const [, tag] of html.matchAll(/<(?:script|link)\b([^>]*)>/g)) {
+    const ref = /\b(?:src|href)="([^"]+)"/.exec(tag);
+    if (!ref || (/^\s*rel=|\srel=/.test(tag) && !/\srel="(?:modulepreload|preload|stylesheet)"/.test(tag))) continue;
+    let url: URL;
+    try { url = new URL(ref[1].replace(/&amp;/g, '&'), base); } catch (e) { continue; }
+    if (storeFor(url) === CODE) files.add(cacheKey(url));
+  }
+  return [...files];
+}
+
+/**
+ * Keeps the page `res` (the server's, whole) for a start without a connection: first every file it starts with in the
+ * code's cache (fetched if missing, from the browser's cache mostly), then the page itself. So the kept copy is never
+ * without one of its files (a page of an older build stays until this one is whole).
+ */
+async function keepPage(res: Response, wait = 0): Promise<void> {
+  if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
+  const mine = ++keepsStarted;
+  const html = await res.text();
+  const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
+  const kept = await pages.match(self.registration.scope);
+  if (kept && await kept.text() === html) return; // the same page: kept already (not written again on every visit)
+  // another page: the one kept so far is no longer the page last run, from now on (not only once this one is whole)
+  if (kept) await pages.delete(self.registration.scope);
+  const files = startFiles(html, res.url);
+  // (a page just answered fetches its files itself: those then come into the cache through respond(), not twice)
+  if (wait) await new Promise((r) => setTimeout(r, wait));
+  for (const f of files) keeping.set(f, (keeping.get(f) ?? 0) + 1); // trimming spares them meanwhile, as the kept page's
+  try {
+    for (const file of files) {
+      if (await code.match(file)) continue;
+      const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
+      // not whole: no copy at all (the files that keep their names in the browser's cache may be of this one's
+      // build: forOfflineTab())
+      if (!got || !storable(got, CODE)) return;
+      await put(code, CODE, file, got);
+    }
+  } finally {
+    for (const f of files) { const n = keeping.get(f)! - 1; if (n) keeping.set(f, n); else keeping.delete(f); }
+  }
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  headers.set(STORED_AT, String(Date.now()));
+  if (mine !== keepsStarted) return; // a later page is being kept: it is the one last run
+  await pages.put(self.registration.scope, new Response(html, { status: 200, headers }));
+}
+/** How many keeps of a page have started: only the latest writes its copy (keepPage()). */
+let keepsStarted = 0;
+/** How long a page the worker answered is given to fetch its files itself before keepPage() fetches the missing ones. */
+const KEEP_AFTER_MS = 10000;
+/** The files of the pages being kept (keepPage(); two at once may share files), with how many name each: trimming
+ *  the code's cache leaves them, as the kept page's. */
+const keeping = new Map<string, number>();
+
+/** The kept page, if every file it starts with is in the code's cache (else none: the browser shows it is offline). */
+async function offlinePage(): Promise<Response | null> {
+  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
+  if (!copy) return null;
+  const code = await caches.open(CODE.name);
+  for (const file of startFiles(await copy.clone().text(), self.registration.scope)) if (!(await code.match(file))) return null;
+  return copy;
+}
+
+/** The files the kept page starts with, and those of a page being kept: trimming the code's cache leaves them. */
+async function pageFiles(): Promise<Set<string>> {
+  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
+  return new Set([...(copy ? startFiles(await copy.text(), self.registration.scope) : []), ...keeping.keys()]);
 }
 
 /** Fetches a file again in the background (without the map's signal: nobody waits for it). */
@@ -166,7 +416,10 @@ async function put(cache: Cache, store: Store, key: string, res: Response): Prom
   }
   const n = sinceTrim.get(store.name) ?? TRIM_EVERY - 1;
   sinceTrim.set(store.name, n + 1);
-  if (n + 1 >= TRIM_EVERY) { sinceTrim.set(store.name, 0); await trim(cache, store.max).catch(() => {}); }
+  if (n + 1 >= TRIM_EVERY) {
+    sinceTrim.set(store.name, 0);
+    await trim(cache, store.max, store === CODE ? await pageFiles().catch(() => new Set<string>()) : undefined).catch(() => {});
+  }
 }
 /**
  * The app's code in use goes to the end of its cache, so that trimming takes the files no longer asked for (those of
@@ -192,12 +445,12 @@ async function touch(cache: Cache, key: string, hit: Response): Promise<void> {
   await cache.delete(key);
   await cache.put(key, moved);
 }
-/** Storage is full: the oldest half of this cache goes. */
+/** Storage is full: the oldest half of this cache goes (not the files the kept page needs). */
 async function halve(cache: Cache): Promise<void> {
-  await trim(cache, Math.floor((await cache.keys()).length / 2));
+  await trim(cache, Math.floor((await cache.keys()).length / 2), await pageFiles().catch(() => new Set<string>()));
 }
-/** Deletes the oldest files (keys come back in the order they were stored) down to `keep`. */
-async function trim(cache: Cache, keep: number): Promise<void> {
-  const keys = await cache.keys();
+/** Deletes the oldest files (keys come back in the order they were stored) down to `keep`, but none of `spare`. */
+async function trim(cache: Cache, keep: number, spare?: Set<string>): Promise<void> {
+  const keys = (await cache.keys()).filter((k) => !spare?.has(k.url));
   for (const k of keys.slice(0, Math.max(0, keys.length - keep))) await cache.delete(k);
 }
