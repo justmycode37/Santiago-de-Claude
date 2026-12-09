@@ -68,16 +68,22 @@ export async function get(url: string, as = "json"): Promise<unknown> {
 }
 
 const RAW = "data/raw"; // downloads, not committed (.gitignore)
-/** data/raw/<file>: an ATLAS "actual date" export, downloaded when missing. The resource ids change when the data is
- *  republished, so the current URL is looked up in the opendata.swiss catalogue. */
+/** The current address of a file of an opentransportdata.swiss dataset: the resource ids change when the data is
+ *  republished, so it is read from the dataset's page (as kante/scripts/fetch-data.sh atlas_url). */
+export async function otdFileUrl(dataset: string, file: string): Promise<string> {
+  const page = await (await fetch(`https://data.opentransportdata.swiss/dataset/${dataset}`, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+  const url = page.match(new RegExp(`https://[^"'\\s]*/download/${file.replace(/\./g, "\\.")}(?=["'\\s])`))?.[0];
+  assert.ok(url, `opentransportdata.swiss ${dataset}: no ${file} on the dataset's page`);
+  return url;
+}
+
+/** data/raw/<file>: an ATLAS "actual date" export, downloaded when missing (otdFileUrl()). */
 export async function atlasCsv(file: "service-point.csv" | "actual-date-toilet.csv") {
   const path = `${RAW}/${file}`;
   if (fs.existsSync(path)) return path;
   const [pkg, suffix] = file === "service-point.csv" ? ["service-point-v2", "actual-date-swiss-service-point.csv"] : ["toilet-v2", file];
   const ua = { headers: { "User-Agent": "Mozilla/5.0" } }; // opentransportdata.swiss answers 403 without one
-  const meta = await (await fetch(`https://ckan.opendata.swiss/api/3/action/package_show?id=${pkg}`, ua)).json() as { result: { resources: { download_url?: string; url: string }[] } };
-  const url = meta.result.resources.map((r) => r.download_url || r.url).find((u) => u.endsWith(suffix));
-  assert.ok(url, `${pkg}: no ${suffix} in the catalogue`);
+  const url = await otdFileUrl(pkg, suffix);
   const res = await fetch(url, ua);
   assert.ok(res.ok, `${url}: HTTP ${res.status}`);
   fs.mkdirSync(RAW, { recursive: true });

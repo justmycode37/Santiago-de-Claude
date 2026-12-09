@@ -63,7 +63,8 @@ calls, and are out of scope.
 | swisstopo: directory of localities and postcodes, swissNAMES3D | search: postcodes, villages, hamlets, peaks, lakes | **Added** (optional build inputs, so swisstopo search can go) |
 | geodienste.ch (cadastral survey) | 3D station walls | **Keep** |
 | ~20 cantonal/city open-data portals, data.sbb.ch, BAZL, BABS, Velospot | official toilets, fountains, AEDs, hospitals | **Keep** (snapshots). Note `bs.brunnen` is `by_ask`: commercial use needs Basel's permission |
-| ~100 operator websites (`tools/line-colors-official.json`) | line colours | **Keep**: no open dataset has them |
+| ~100 operator websites (`tools/line-colors-official.json`) | line colours | **Not a dependency**: the colours were read by hand once and are kept in the file with where each was read; no tool fetches those sites |
+| opendata.swiss catalogue `ckan.opendata.swiss` | finding the current address of an ATLAS file (`tools/lib.mts`, `build_platforms.py`, `build-line-colors.mts`) | **Removed** (December 2026): read from the dataset's page on `data.opentransportdata.swiss` (`otdFileUrl()` in `tools/lib.mts`), as `kante/scripts/fetch-data.sh` already did |
 | Mapillary, Panoramax, Commons, Wikidata SPARQL, data.sbb.ch | Scan's reference photos | **Keep** (build only) |
 | Wikidata API `www.wikidata.org` (`wbgetentities`) | photos and brand logos of the engine's places (`kante/scripts/wikidata-pictures.py`, `raw/wikidata/pictures.tsv`) | **Keep** (build only): 21 423 items for Switzerland, 50 a request; Wikimedia allows 10 requests a minute without a contact in the User-Agent (about 50 minutes for all; `KANTE_WIKIDATA_UA`) |
 

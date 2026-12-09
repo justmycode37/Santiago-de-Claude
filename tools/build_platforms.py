@@ -41,7 +41,7 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'platforms.js')
-CKAN = 'https://ckan.opendata.swiss/api/3/action/package_show?id='
+OTD = 'https://data.opentransportdata.swiss/dataset/'
 UA = 'Mozilla/5.0 (platforms.js builder)'
 
 
@@ -52,12 +52,11 @@ def get(url):
 
 
 def actual_date_csv(package, suffix):
-    meta = json.loads(get(CKAN + package))
-    for res in meta['result']['resources']:
-        url = res.get('download_url') or res.get('url') or ''
-        if url.endswith(suffix):
-            print('downloading', url.rsplit('/', 1)[-1], file=sys.stderr)
-            return get(url).decode('utf-8-sig')
+    # the resource ids change when the data is republished: the current link is read from the dataset's page
+    m = re.search(r'https://[^"\'\s]*/download/' + re.escape(suffix) + r'(?=["\'\s])', get(OTD + package).decode('utf-8'))
+    if m:
+        print('downloading', suffix, file=sys.stderr)
+        return get(m.group(0)).decode('utf-8-sig')
     raise SystemExit(f'{suffix} not found in {package}')
 
 

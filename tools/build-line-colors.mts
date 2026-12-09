@@ -25,11 +25,11 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { otdFileUrl } from './lib.mts';
 
 const OUT = new URL('../src/line-color-data.ts', import.meta.url);
 const OFFICIAL = new URL('./line-colors-official.json', import.meta.url);
 const UA = 'Mozilla/5.0 (line colours builder)'; // opentransportdata.swiss turns away clients without a browser's
-const CKAN = 'https://ckan.opendata.swiss/api/3/action/package_show?id=';
 const OTD = 'https://data.opentransportdata.swiss';
 // The Swiss server last: it has no relations beyond the border (the lines of Annemasse or Lörrach that the timetable has)
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.osm.ch/api/interpreter'];
@@ -106,9 +106,7 @@ function csv(text: string, sep: string): Record<string, string>[] {
 
 /** ATLAS: the business organisations in force today. */
 async function organisations() {
-  const meta = await (await get(CKAN + 'business-organisation-v2')).json() as { result: { resources: { download_url?: string; url?: string }[] } };
-  const url = meta.result.resources.map((r) => r.download_url || r.url || '').find((u) => u.endsWith('actual-date-business-organisation.csv'));
-  if (!url) throw new Error('ATLAS: no actual-date-business-organisation.csv');
+  const url = await otdFileUrl('business-organisation-v2', 'actual-date-business-organisation.csv');
   return csv(await (await get(url)).text(), ';');
 }
 
