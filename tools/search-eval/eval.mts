@@ -265,7 +265,9 @@ const PLATFORMS = new Map(Object.entries(pf.window.PLATFORM_DATA!.stops).map(([i
 fake('platforms.ts', { PLATFORMS, platformKey });
 Object.assign(globalThis, {
   window: globalThis, APP_CONFIG: {}, fetch: replayFetch, location: { search: '' }, // the engine's client (src/engine.ts) reads the page's address
-  document: { getElementById: element, createElement: element, head: element() },
+  // (lazy.ts reads the bundle's files from the page: none here, the modules are imported as they are)
+  document: { getElementById: (id: string) => (id === 'bundle-files' ? null : element()), createElement: element, head: element(),
+    querySelectorAll: () => [], baseURI: 'http://localhost/' },
 });
 // the map library, which the modules import (src/app/search.ts: its markers)
 const maplibre = { Marker: class { setLngLat() { return this; } addTo() { return this; } remove() { return this; } } };
