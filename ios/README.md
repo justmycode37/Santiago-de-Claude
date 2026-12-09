@@ -13,10 +13,11 @@ synced, so new files in `Santiago/` need no project change.
 | `Santiago/Core`, `Design` | Settings, location, places, the colour palette |
 | `Santiago/Map`, `Search`, `Journey`, `Live`, `Addons`, `Settings`, `Onboarding`, `Station3D`, `AR` | The features |
 | `SantiagoTests` | Unit tests |
-| `docs` | Notes on single features ([AR camera](docs/ar.md)) |
+| `docs` | One page per feature: [search](docs/search.md), [journeys](docs/journeys.md), [live tracking](docs/live.md), [settings & add-ons](docs/settings-addons.md), [3D stations](docs/station3d.md), [AR camera](docs/ar.md) |
 
-Details of settings, add-ons, events, places, fares and language: [docs/settings-addons.md](docs/settings-addons.md). Live vehicles and
-following a journey: [docs/live.md](docs/live.md).
+Checks without the iOS Simulator: `scripts/typecheck.sh` compiles the app for it, and `scripts/test-logic.sh`,
+`scripts/test-logic-settings-addons.sh` and `scripts/test-ar-core.sh` run the unit tests on the Mac. With the
+simulator installed: `xcodebuild -scheme Santiago test`.
 
 Regenerate the engine's Swift code after a change to `kante/proto/kante/v1/engine.proto`:
 
