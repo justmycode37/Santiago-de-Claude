@@ -16,7 +16,8 @@ import fs from 'node:fs';
 import { DrawnLines, railPortals, rideTunnelParts } from '../src/live-lines.ts';
 import { mock } from 'node:test';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { CoverKind, WalkKind, WalkSchema, WalkStepKind, coord, ll, lls, pathOf, type Walk as ApiWalk, type WalkStepSchema } from '../src/kante-api.ts';
+import { CoverKind, WalkKind, WalkStepKind, coord, ll, lls, pathOf, type Walk as ApiWalk, type WalkStepSchema } from '../src/kante-api.ts';
+import { WalkSchema } from '../src/gen/kante/v1/engine_pb.js';
 import { isDeepStrictEqual } from 'node:util';
 
 let passed = 0, failed = 0;

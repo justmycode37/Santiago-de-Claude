@@ -6,9 +6,11 @@
 import { mock } from 'node:test';
 import { create } from '@bufbuild/protobuf';
 import {
-  AlertKind, AlertSeverity, JourneySchema, LegSchema, LineSchema, LiveState, Mode, PlanResponseSchema, QuayAccess, QuayNoun, QuayPrecision, QuaySchema,
-  RideLegSchema, StopCallSchema, WalkKind, WalkSchema, coord, pathOf, type Journey, type JourneyAlert, type Leg, type Line, type PlanResponse, type RideLeg, type StopCall, type Walk,
+  AlertKind, AlertSeverity, LiveState, Mode, QuayAccess, QuayNoun, QuayPrecision, WalkKind, coord, pathOf, type Journey, type JourneyAlert, type Leg, type Line, type PlanResponse, type RideLeg, type StopCall, type Walk,
 } from '../src/kante-api.ts';
+import {
+  JourneySchema, LegSchema, LineSchema, PlanResponseSchema, QuaySchema, RideLegSchema, StopCallSchema, WalkSchema,
+} from '../src/gen/kante/v1/engine_pb.js';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };

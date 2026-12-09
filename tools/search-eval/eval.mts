@@ -29,7 +29,8 @@ import { createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { EvalCase } from './build-cases.mts';
 import { rowsOfTile, tileFileName } from '../../src/map-places-file.ts';
-import { Engine, MetaSchema, PlaceKind, SearchRequestSchema, SearchResponseSchema, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
+import { PlaceKind, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
+import { Engine, MetaSchema, SearchRequestSchema, SearchResponseSchema } from '../../src/gen/kante/v1/engine_pb.js';
 
 const HERE = new URL('./', import.meta.url);
 const ROOT = new URL('../../', import.meta.url);

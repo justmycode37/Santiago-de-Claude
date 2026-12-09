@@ -1,11 +1,16 @@
-// The Kante engine's API as the app reads it: the messages and enums of its schema (kante/proto/kante/v1/engine.proto,
-// made into src/gen/ by `npm run proto`), and the few helpers that turn them into what the rest of the app uses
+// The Kante engine's API as the app reads it: the messages' types and the enums of its schema
+// (kante/proto/kante/v1/engine.proto, made into src/gen/ by `npm run proto`), and the few helpers that turn them into what the rest of the app uses
 // (MapLibre's [longitude, latitude], the words of the CSS classes and the line colours). No side effects: the tests
 // and the workers import it too. src/engine.ts is the client that asks the engine.
-import { Mode, type Coord, type PoiInfo } from './gen/kante/v1/engine_pb.js';
+import type { Coord, PoiInfo } from './gen/kante/v1/engine_pb.js';
+import { Mode } from './gen/kante/v1/engine_api.js';
 import { decodePath, encodePath } from './polyline.ts';
 
-export * from './gen/kante/v1/engine_pb.js';
+// The enums from engine_api.js (plain objects), the rest as types only: engine_pb.js builds the schema's descriptors
+// as it loads, which only the client needs (src/engine-rpc.ts, loaded later). Code that needs a message's schema
+// (create(), toBinary(): the tests) imports it from engine_pb.js itself.
+export * from './gen/kante/v1/engine_api.js';
+export type * from './gen/kante/v1/engine_pb.js';
 
 /** A position as MapLibre takes it, [longitude, latitude] (the API's are in 10⁷ of a degree); [NaN, NaN] when there is none. */
 export const ll = (c: Coord | null | undefined): LngLat => (c ? [c.lonE7 / 1e7, c.latE7 / 1e7] : [NaN, NaN]);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
-import { Mode, SharedJourneySchema } from '../src/kante-api.ts';
+import { Mode } from '../src/kante-api.ts';
+import { SharedJourneySchema } from '../src/gen/kante/v1/engine_pb.js';
 
 const { makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
   await import(new URL('../src/shared-journey.ts', import.meta.url).href);

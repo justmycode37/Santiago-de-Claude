@@ -10,7 +10,7 @@ The engine serves it over gRPC and gRPC-Web (for browsers) on its one port, besi
 | Language | Where | How it is made |
 |---|---|---|
 | Rust (the engine) | built with the engine, not checked in | `kante/engine/crates/server/build.rs`, at every `cargo build` (protox: no `protoc` needed) |
-| TypeScript (the app, the tools) | `src/gen/`, checked in | `npm run proto:ts`: protobuf-es through `buf generate` ([`buf.gen.yaml`](buf.gen.yaml)) |
+| TypeScript (the app, the tools) | `src/gen/`, checked in | `npm run proto:ts`: protobuf-es through `buf generate` ([`buf.gen.yaml`](buf.gen.yaml)), then `engine_api.js` ([`scripts/proto-enums.mts`](../../scripts/proto-enums.mts)): the enums as plain objects, so the page can load them without the schema's descriptors (`src/kante-api.ts` gives the page these and the types; code that needs a message's schema imports `engine_pb.js`) |
 | Python (the scripts) | `kante/tools/pb/`, checked in | `npm run proto:py`: protoc 21 (grpcio-tools 1.51, through [uv](https://docs.astral.sh/uv/)), so that the code runs on Debian's python3-protobuf (3.21) as well as on newer ones |
 
 `npm run proto` makes both checked-in sets. Change the schema, run it, and commit what it changed: CI

@@ -3,5 +3,5 @@
   // The few that import a module of the page that uses the DOM are checked with tsconfig.page.json.
   "extends": "../scripts/tsconfig.json",
   "include": [".", "../src/types/data.d.ts", "../src/types/events.d.ts", "../src/types/station-model.d.ts", "../src/types/station-solid.d.ts", "../src/types/kante.d.ts"],
-  "exclude": ["test_walkrefine.mts", "test_tilejson.mts", "sim_indoorloc.cts"]
+  "exclude": ["test_walkrefine.mts", "test_tilejson.mts", "sim_indoorloc.cts", "test_coach_plan.mts", "test_train_formation.mts"]
 }

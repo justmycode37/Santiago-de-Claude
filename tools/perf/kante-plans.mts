@@ -6,7 +6,8 @@
 import { create, toBinary } from '@bufbuild/protobuf';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { kanteClient } from '../kante-client.mts';
-import { coord, Hills, PlanResponseSchema, Stairs, type PlanResponse } from '../../src/kante-api.ts';
+import { coord, Hills, Stairs, type PlanResponse } from '../../src/kante-api.ts';
+import { PlanResponseSchema } from '../../src/gen/kante/v1/engine_pb.js';
 
 const [url = 'http://127.0.0.1:8080', out = 'kante-plans', at = '2026-12-14T08:00:00+01:00'] = process.argv.slice(2);
 const k = kanteClient(url);
