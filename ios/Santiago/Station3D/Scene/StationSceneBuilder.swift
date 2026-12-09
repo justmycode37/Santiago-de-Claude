@@ -187,7 +187,7 @@ nonisolated enum StationSceneBuilder {
         guard c.pts.count >= 2 else { return }
         let w = max(1.0, c.width)
         let rise = abs((c.pts.last?.z ?? 0) - (c.pts.first?.z ?? 0))
-        let total = max(1, min(c.steps ?? Int((min(rise, 500) / 0.17).rounded()), 5000))
+        let total = max(1, min(c.steps ?? Int(((rise.isFinite ? min(rise, 500) : 0) / 0.17).rounded()), 5000))
         var lens: [Double] = []
         for i in 1..<c.pts.count { lens.append(hypot(c.pts[i].x - c.pts[i - 1].x, c.pts[i].y - c.pts[i - 1].y)) }
         let sum = max(lens.reduce(0, +), 0.01)
