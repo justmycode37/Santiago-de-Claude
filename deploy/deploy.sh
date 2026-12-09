@@ -30,7 +30,18 @@ build_release() { # build_release <commit> <release dir>
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
+  border_maps "$rel/kante"
   "$rel/kante" build --data "$rel/data"
+}
+
+# The maps of Liechtenstein and the countries around (walks at the stops abroad and across the border): inputs added
+# after the host was set up, and optional. Those missing or a month old are fetched, the countries around cut by this
+# release's own binary (fetch-data.sh --border, which keeps what there is on any failure); never a reason to stop.
+border_maps() { # border_maps <the release's kante>
+  # a checkout whose fetch-data.sh knows no such maps (one from before them): nothing to do
+  grep -q '^border()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 timeout 3600 kante/scripts/fetch-data.sh --border || log "warning: the maps of the countries around could not all be fetched; building with those there are"
+  return 0
 }
 
 # The building address register (the doors of most buildings): an input added after the host was set up. Without a

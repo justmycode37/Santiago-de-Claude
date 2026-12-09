@@ -5,12 +5,17 @@
 #   scripts/fetch-data.sh [--refresh]
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
 #   scripts/fetch-data.sh --elevation  only the terrain model (10 GB), if it is not there yet
+#   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
 #
 # Sources (all open, no key needed):
 #   - National GTFS timetable   opentransportdata.swiss (updated Mon + Thu; the
 #                               timetable year in force today, see timetable_year)
 #   - atlas boarding points      opentransportdata.swiss (daily)
 #   - OpenStreetMap Switzerland  download.geofabrik.de   (daily)
+#   - OpenStreetMap Liechtenstein and the countries around (Geofabrik; optional: walks at the stops abroad
+#                                and across the border). Each region of the countries around is fetched about
+#                                once a month and cut by `kante clip` to discs round the timetable's stops; only
+#                                the cut is kept, in raw/osm/border/ (kante/docs/CROSS-BORDER.md)
 #   - Building address register  data.geo.admin.ch (swisstopo, weekly; optional: the doors of
 #                                buildings OpenStreetMap maps without one)
 #   - Terrain model              data.geo.admin.ch (swisstopo swissALTIRegio, 10 m, yearly; optional,
@@ -25,6 +30,8 @@ only_register=0
 [[ "${1:-}" == "--register" ]] && only_register=1
 only_elevation=0
 [[ "${1:-}" == "--elevation" ]] && only_elevation=1
+only_border=0
+[[ "${1:-}" == "--border" ]] && only_border=1
 
 OTD=https://data.opentransportdata.swiss
 RAW=${KANTE_RAW:-data/raw}
@@ -94,6 +101,84 @@ register() {
 }
 if (( only_register )); then
   register
+  exit 0
+fi
+
+# Liechtenstein's map, whole (3 MB, fetched with Switzerland's: its stops, walks, doors and places), and the
+# countries around: the Geofabrik regions that hold the timetable's stops abroad at which a journey can walk (in the
+# app's map, where a walk can start at a dropped pin or where you are, or with a change to another stop), as measured
+# in December 2026 (kante/docs/CROSS-BORDER.md). Each is downloaded (50–800 MB) and cut by `kante clip` to discs
+# round the timetable's stops; only the cut (a few MB to tens of MB) is kept. A cut younger than a month is kept, also
+# with --refresh; one that cannot be made keeps the cut there is. Optional: without them, walks there have no ways.
+# The cut needs the engine: $KANTE_BIN, else `kante` on the PATH, else engine/target/release/kante.
+BORDER_REGIONS=(
+  austria                                     # Vorarlberg: Feldkirch, Bregenz, Bludenz
+  france/rhone-alpes                          # Geneva's French side: Annemasse, Saint-Julien, Évian, Thonon
+  germany/baden-wuerttemberg/freiburg-regbez  # Basel's and Schaffhausen's German side: Lörrach, Weil, Konstanz
+  france/alsace                               # Basel's French side: Saint-Louis, Mulhouse
+  germany/baden-wuerttemberg/tuebingen-regbez # Lake Constance: Friedrichshafen, Ulm
+  italy/nord-ovest                            # Ticino's Italian side: Como, Varese, Domodossola; Milano, Tirano
+  france/franche-comte                        # the Jura's French side: Pontarlier, Morteau, Belfort
+  germany/bayern/schwaben                     # Lindau
+  italy/nord-est                              # Val Müstair's Italian side: Mals, Meran
+  france/lorraine                             # the rest: changes at stations farther away (Metz, Karlsruhe,
+  germany/baden-wuerttemberg/karlsruhe-regbez # Luxembourg, Stuttgart, Troyes, Massy, …)
+  luxembourg
+  germany/baden-wuerttemberg/stuttgart-regbez
+  france/champagne-ardenne
+  france/bourgogne
+  france/auvergne
+  france/ile-de-france
+  france/centre
+  germany/saarland
+)
+liechtenstein() {
+  if ! fetch "https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf" "$RAW"/osm/liechtenstein-latest.osm.pbf; then
+    if [[ -s "$RAW"/osm/liechtenstein-latest.osm.pbf ]]; then echo "keep  $RAW/osm/liechtenstein-latest.osm.pbf (could not fetch a new one)"
+    else echo "warning: no map of Liechtenstein" >&2; fi
+  fi
+  return 0
+}
+border() {
+  local bin=${KANTE_BIN:-} tmp r name out
+  [[ -n $bin ]] || bin=$(command -v kante || true)
+  [[ -n $bin ]] || bin=engine/target/release/kante
+  if [[ ! -x $bin ]]; then
+    echo "warning: no kante binary ($bin) to cut the countries around with: walks abroad have no ways" >&2
+    return 0
+  fi
+  if [[ ! -s "$RAW"/gtfs/gtfs.zip ]]; then
+    echo "warning: no timetable to cut the countries around by" >&2
+    return 0
+  fi
+  # downloads and cuts are made beside the folder the build reads, and moved in once whole
+  tmp=$RAW/osm/.border-tmp
+  rm -rf "$tmp"
+  mkdir -p "$tmp" "$RAW"/osm/border
+  for r in "${BORDER_REGIONS[@]}"; do
+    name=${r##*/}
+    out=$RAW/osm/border/$name.osm.pbf
+    if [[ -s $out && -n $(find "$out" -mtime -30 2>/dev/null) ]]; then
+      echo "have  $out"
+      continue
+    fi
+    echo "fetch $out (europe/$r)"
+    if curl -fSL --retry 3 -A "$UA" -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
+      "$bin" clip --gtfs "$RAW"/gtfs/gtfs.zip --in "$tmp/$name.osm.pbf" --out "$tmp/$name.cut.osm.pbf" && [[ -s $tmp/$name.cut.osm.pbf ]]; then
+      mv "$tmp/$name.cut.osm.pbf" "$out"
+    elif [[ -s $out ]]; then
+      echo "keep  $out (could not fetch or cut a new one)"
+    else
+      echo "warning: could not fetch or cut europe/$r: walks there have no ways" >&2
+    fi
+    rm -f "$tmp/$name.osm.pbf" "$tmp/$name.cut.osm.pbf"
+  done
+  rm -rf "$tmp"
+  return 0
+}
+if (( only_border )); then
+  liechtenstein
+  border
   exit 0
 fi
 
@@ -244,6 +329,8 @@ if ! fetch "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf" "$R
   [[ -s "$RAW"/osm/switzerland-latest.osm.pbf ]] || exit 1
   echo "keep  $RAW/osm/switzerland-latest.osm.pbf (could not fetch a new one)"
 fi
+liechtenstein
+border
 
 register
 
