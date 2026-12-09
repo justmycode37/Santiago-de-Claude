@@ -446,6 +446,10 @@ description). Links from before (`#journey=`) still open.
 | Scan | the same for departures, with **Try again** (it also asks again by itself every 15 s); rows already shown stay, marked "Not updated since …" |
 | Live data, live vehicles, `Due` | nothing: the journey keeps its last times, the map shows no vehicles |
 
+With no connection at all (the phone offline: a tunnel, airplane mode), the journey sheet and the platform card say
+"No connection. Journeys load once you're back online." (departures alike), and ask again by themselves as the
+connection comes back (the page's `online` event); **Try again** is still there.
+
 ## The fare
 
 The fare in the journey's footer comes from transport.opendata.ch's fare service (`POST /v1/fare`,
