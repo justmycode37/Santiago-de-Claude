@@ -1,7 +1,8 @@
 // ---- Reminders on the phone that come with its screen off or the app out of sight (the Android app's Remind plugin:
 //      an alarm, then a notification). A browser cannot wake a page at a set time, so there none is offered.
 //      - Leave: the bell beside "Leave in 12 min" in the journey's head. A notification a minute before it is time to
-//        go, moved as the live times move the trip while the app is open; gone with the journey.
+//        go, moved as the live times move the trip while the app is open; gone with the journey, or once you press
+//        Start.
 //      - Your stop: while you follow a trip with "Vibrate before your stop" on (Settings), and the app goes out of
 //        sight (the screen off, another app), a notification two minutes before each ride reaches your stop. In
 //        sight, the app buzzes itself as the stop comes next (alight-buzz.ts), so these are taken back. ----
@@ -104,10 +105,14 @@ function scheduleStops() {
   });
 }
 
+/** Start pressed: you are on your way, so the bell's reminder goes. */
+export function cancelLeave() {
+  if (leave) { leave = null; void plugin()?.cancel({ id: LEAVE_ID }).catch(() => {}); }
+}
 /** The journey closed, or no longer followed: its reminders go. */
 export function cancelReminders(alsoLeave = true) {
   cancelStops();
-  if (alsoLeave && leave) { leave = null; void plugin()?.cancel({ id: LEAVE_ID }).catch(() => {}); }
+  if (alsoLeave) cancelLeave();
 }
 
 export function start() {
