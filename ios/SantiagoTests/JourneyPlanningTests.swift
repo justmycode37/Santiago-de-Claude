@@ -143,6 +143,13 @@ final class JourneyPlanningTests: XCTestCase {
         XCTAssertEqual(o.walk?.walks.first?.arr, Fx.at(100))
     }
 
+    func testAWalkLongerThanTheTimeArrivedByStartsAtZero() {
+        let walk = Fx.journey("walk", [Fx.walk(.direct, dep: Fx.at(0), arr: Fx.at(20), metres: 1500)])
+        let o = JourneyPlanning.offers(response([Fx.direct("r", dep: 10)], walk: walk), arriveBy: true, time: 60)
+        XCTAssertEqual(o.walk?.dep, 0)
+        XCTAssertEqual(o.walk?.arr, 60)
+    }
+
     func testAJourneyAnotherBeatsOutrightIsPruned() {
         let early = Fx.direct("early", dep: 10, mins: 50)   // 10 → 60
         let slower = Fx.direct("slower", dep: 8, mins: 56)  // 8 → 64: leaves earlier but arrives later than early does

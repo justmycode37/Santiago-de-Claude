@@ -152,7 +152,11 @@ nonisolated enum OutsideModel {
         let pts = Polyline.decode(w.geometry)
         if w.approximate || pts.count < 2 { return [OutsideSpan(t0: t0, t1: t1, cover: .open)] }
         var kind: [Int: Kante_V1_CoverKind] = [:]
-        for c in w.covered where c.to > c.from { for i in Int(c.from)..<Int(c.to) { kind[i] = c.kind } }
+        // (only the stretches the walk has: a `to` far past its end would be counted through one by one)
+        let stretches = pts.count - 1
+        for c in w.covered where c.to > c.from && Int(c.from) < stretches {
+            for i in Int(c.from)..<min(Int(c.to), stretches) { kind[i] = c.kind }
+        }
         func level(_ i: Int) -> Double { i < w.levels.count && w.levels[i].hasLevel ? Double(w.levels[i].level) : 0 }
         var seg: [(m: Double, cover: Cover)] = []
         for i in 0..<(pts.count - 1) {
