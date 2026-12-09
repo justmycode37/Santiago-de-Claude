@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 /// How many of the busiest stations are searched ahead, without `KANTE_WARM_STATIONS`.
 const STATIONS: usize = 40;
+/// At most this many stations (some 6 MB, a minute's searches).
+const MOST: usize = 500;
 /// How often the searches are checked against the ways closed now.
 const EVERY: Duration = Duration::from_secs(10 * 60);
 
@@ -86,13 +88,24 @@ pub fn start(app: Arc<App>) {
         },
         Err(_) => STATIONS,
     };
+    if n > MOST {
+        eprintln!("warm: KANTE_WARM_STATIONS={n} is more than {MOST}; {MOST} stations");
+    }
+    let n = n.min(MOST);
     if n == 0 || app.walk.is_none() {
         return;
     }
     let stations = busiest(&app, n);
     let spawned = std::thread::Builder::new().name("warm".into()).spawn(move || loop {
         let t0 = Instant::now();
-        let searched = warm(&app, &stations, Moment::now());
+        // (a search that panics is told, and the next round goes on)
+        let searched = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| warm(&app, &stations, Moment::now()))) {
+            Ok(n) => n,
+            Err(_) => {
+                eprintln!("warm: a search panicked; again in {} minutes", EVERY.as_secs() / 60);
+                0
+            }
+        };
         if searched > 0 {
             let (kept, bytes) = app.reaches.lock().warm_size();
             eprintln!("warm: {searched} stop searches of {} stations in {:.1} s ({kept} kept, about {} kB)", stations.len(), t0.elapsed().as_secs_f64(), bytes / 1024);

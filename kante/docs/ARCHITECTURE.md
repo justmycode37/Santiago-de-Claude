@@ -447,7 +447,7 @@ beside the first search of each place and walker) are few, while the ways closed
 ahead the stop searches of the 40 busiest stations for the app's default walker, to and from each, within the
 longest walk and twice as far (`warm.rs`: some 5 s in a thread of its own, about 2 MB, kept apart so they stay;
 searched again every 10 minutes when the ways with opening hours they can meet have opened or closed).
-`KANTE_WARM_STATIONS` sets how many stations (0: none). `tools/perf/kante-latency.mts` times each call the app makes, and `tools/perf/kante-plans.mts` plans
+`KANTE_WARM_STATIONS` sets how many stations (0: none; at most 500). `tools/perf/kante-latency.mts` times each call the app makes, and `tools/perf/kante-plans.mts` plans
 ten trips across the country the app's way and keeps every answer, to compare two builds byte for byte.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
