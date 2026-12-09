@@ -108,8 +108,16 @@ export function kBtn(cls: string, label: string | null, onClick: (e: MouseEvent)
 // "+4 min" after a time, in the alarm colour; nothing when on time
 export function kDelay(min: number) {
   if (!min) return null;
-  const e = h('span', 'delay ' + (min > 0 ? 'late' : 'early'), `${min > 0 ? '+' : '−'}${Math.abs(min)} min`);
-  e.setAttribute('aria-label', `${Math.abs(min)} ${Math.abs(min) === 1 ? 'minute' : 'minutes'} ${min > 0 ? 'late' : 'early'}`);
+  // (a screen reader hears the words: an aria-label on a span is not read)
+  return h('span', 'delay ' + (min > 0 ? 'late' : 'early'), kSeen(`${min > 0 ? '+' : '−'}${Math.abs(min)} min`),
+    kSaid(` ${Math.abs(min)} ${Math.abs(min) === 1 ? 'minute' : 'minutes'} ${min > 0 ? 'late' : 'early'}`));
+}
+/** Words a screen reader says in place of what is drawn (.sr-only: not shown). */
+export const kSaid = (text: string) => h('span', 'sr-only', text);
+/** Words drawn for the eye only (a screen reader is told kSaid()'s instead). */
+export function kSeen(...kids: HChild[]) {
+  const e = h('span', null, ...kids);
+  e.setAttribute('aria-hidden', 'true');
   return e;
 }
 // Line badge: a plain rounded rectangle in the line's colour ("IC 8", "S3"; a bare number gets its mode icon)
@@ -139,9 +147,12 @@ export function quayOf(r: QuayRide, end: 'dep' | 'arr'): Quay {
 // The boarding point in its fixed slot: right-aligned, bold ("Pl. 7", "Bay C"); nothing for an unsigned stop
 export function kPlat(q: Quay | null | undefined, long?: boolean) {
   if (!q || !q.label) return null;
-  const e = h('span', 'plat' + (q.planned ? ' changed' : ''), h('span', 'plat-noun', long ? q.word : q.short), h('b', null, q.label));
-  e.setAttribute('aria-label', `${q.word} ${q.label}${q.planned ? `, changed from ${q.planned}` : ''}`);
-  return e;
+  // "Pl. 7" for the eye, "Platform 7" for a screen reader, as one piece (an aria-label on a span is not read)
+  const noun = h('span', 'plat-noun', long ? q.word : q.short), label = h('b', null, q.label);
+  noun.setAttribute('aria-hidden', 'true');
+  label.setAttribute('aria-hidden', 'true');
+  return h('span', 'plat' + (q.planned ? ' changed' : ''), noun, label,
+    kSaid(`${q.word} ${q.label}${q.planned ? `, changed from ${q.planned}` : ''}`));
 }
 
 // ---- Sheet: low (fitted to its header), middle (half the screen), expanded (stopping below the top bar) ----

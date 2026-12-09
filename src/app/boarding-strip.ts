@@ -9,12 +9,17 @@ function coachCell(c: TrainCoach) {
   const kind = { coach: 'Coach', loco: 'Loco', restaurant: 'Dining', sleeper: 'Sleeper', luggage: 'Luggage', other: 'Unit' }[c.kind];
   const cls = c.cls === 12 ? '1/2' : c.cls ? String(c.cls) : '';
   const label = c.kind === 'coach' && cls ? cls : [kind, cls].filter(Boolean).join(' ');
-  const cell = h('div', 'coach-cell', h('small', null, c.sectors.join('·') || '—'),
-    h('b', c.cls === 1 || c.cls === 12 ? 'first' : null, label),
+  const sector = h('small', null, c.sectors.join('·') || '—');
+  const big = h('b', c.cls === 1 || c.cls === 12 ? 'first' : null, label);
+  sector.setAttribute('aria-hidden', 'true'); // (a screen reader hears the whole coach in words, below)
+  big.setAttribute('aria-hidden', 'true');
+  const cell = h('div', 'coach-cell', sector, big,
     c.business ? h('small', null, 'Business') : null,
     c.closed || c.declassed ? h('small', null, c.closed ? 'Closed' : 'Open to all') : null);
+  // (its name for a screen reader too: a coach of the list)
   cell.title = [c.number ? `Coach ${c.number}` : kind, cls && `Class ${cls}`,
-    c.sectors.length ? 'Sector ' + c.sectors.join(', ') : 'Sector unknown'].filter(Boolean).join(' · ');
+    c.sectors.length ? 'Sector ' + c.sectors.join(', ') : 'Sector unknown'].filter(Boolean).join(', ');
+  cell.setAttribute('role', 'listitem');
   return cell;
 }
 
@@ -38,8 +43,8 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
   const heading = data.coaches ? 'Platform sector · Coach class' : 'Coach order · Sectors unknown';
   const order = coaches ? h('div', 'coach-order', coaches.map(coachCell)) : null;
   if (order) {
-    order.tabIndex = 0;
-    order.setAttribute('role', 'group');
+    order.tabIndex = 0; // (scrolled with the keyboard)
+    order.setAttribute('role', 'list');
     order.setAttribute('aria-label', heading);
   }
   const crowd = data.crowd;

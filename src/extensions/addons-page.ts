@@ -69,13 +69,15 @@ function card(x: ExtensionInfo): HTMLElement {
     get.dataset.key = 'get';
     get.disabled = x.status === 'downloading' || x.status === 'unsupported';
     get.classList.toggle('busy', x.status === 'downloading');
-    get.setAttribute('aria-label', `Get ${m.name}`);
+    get.setAttribute('aria-label', x.status === 'downloading' ? `Downloading ${m.name}` : `Get ${m.name}`); // (not "…")
     get.addEventListener('click', () => act(EXTENSIONS.install(m.id), `${m.name} could not be downloaded. Check your connection, then try again.`));
     top.append(get);
   }
   box.append(top);
   const details = mk('details', 'addon-about');
-  details.append(mk('summary', undefined, 'About this add-on'), mk('p', undefined, m.description));
+  const about = mk('summary', undefined, 'About this add-on');
+  about.setAttribute('aria-describedby', title.id); // (which add-on, for a screen reader: five of them say the same)
+  details.append(about, mk('p', undefined, m.description));
   box.append(details);
   // what it uses of the Kante engine, and whether this page's engine has it
   const uses = [...(m.kante?.needs || []).map((u) => ({ ...u, needed: true })), ...(m.kante?.uses || []).map((u) => ({ ...u, needed: false }))];

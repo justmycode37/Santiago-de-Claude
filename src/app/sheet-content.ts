@@ -20,7 +20,7 @@ import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
-import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, openWays, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
+import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { copyFor, type JourneyCopy } from './journey-copy.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
@@ -36,6 +36,7 @@ import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
+import { announce, focusOn } from '../announce.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -235,18 +236,34 @@ function firstAction(now: number) {
   return { text, gone: s < -45, state: !forecast ? 'plain' : late > 0 ? 'late' : 'ok', delay: late, quay: ride && quayOf(ride, 'dep') };
 }
 
+// The journey's chain (walk 4 › tram 7 › S44), as a screen reader hears it: "Walk 4 min, Tram 7, S44"
+function chainWalk(m: number, cls = 'chain-walk') {
+  const e = h('span', cls, kIcon('walk', 14), String(m));
+  e.setAttribute('role', 'img');
+  e.setAttribute('aria-label', `Walk ${m} min`);
+  return e;
+}
+// (the comma out of the flow: the chain's gaps stay as they were)
+const chainSep = () => [kIcon('right', 12, 'chain-sep'), kSaid(', ')];
+function chainMore(n: number) {
+  const e = h('span', 'chain-more', `+${n}`);
+  e.setAttribute('role', 'img');
+  e.setAttribute('aria-label', `and ${n} more`);
+  return e;
+}
 function legChain() {
   const rides = journey.steps.some((st) => st.type === 'ride'); // a walk-only journey keeps its walk
   const items = journey.steps.filter((st) => st.type === 'ride' || ((st.type === 'walk' || st.type === 'change') && (!rides || walkMinOf(st) > 3)));
   const max = 7, cut = items.length > max ? items.slice(0, max - 1) : items;
+  // the opened journey's heading: its rides and walks, what a screen reader skims the sheet by
   const chain = h('span', 'chain');
-  chain.setAttribute('aria-hidden', 'true');
+  chain.setAttribute('role', 'heading');
+  chain.setAttribute('aria-level', '2');
   cut.forEach((st, i) => {
-    if (i) chain.append(kIcon('right', 12, 'chain-sep'));
-    chain.append(st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line))
-      : h('span', 'chain-walk', kIcon('walk', 14), String(walkMinOf(st))));
+    if (i) chain.append(...chainSep());
+    chain.append(st.type === 'ride' ? kBadge(st.s.line, null, chainIcon(st.s.line)) : chainWalk(walkMinOf(st)));
   });
-  if (cut.length < items.length) chain.append(h('span', 'chain-more', `+${items.length - cut.length}`));
+  if (cut.length < items.length) chain.append(chainMore(items.length - cut.length));
   return chain;
 }
 // The sheet's handle moves it between the map and the list; this closes the journey
@@ -258,7 +275,7 @@ function stepNav(): HTMLDivElement {
   const st = journey.steps[sheet.focus!.step], dirs = st ? walkDirections(st) : [], k = sheet.focus!.dir, d = dirs[k];
   if (!d) { sheet.focus = null; return buildHead(); }
   const text = h('div', 'stepnav-text', h('small', null, `${k + 1} of ${dirs.length}`), h('strong', 'trunc2', d.text));
-  text.setAttribute('aria-live', 'polite');
+  // (said by renderHead() as it changes: a live region here would be made anew with every direction)
   const prev = kBtn('round-btn', 'Previous direction', () => focusDir(sheet.focus!.step, k - 1), kIcon('back', 18));
   const next = kBtn('round-btn', 'Next direction', () => focusDir(sheet.focus!.step, k + 1), kIcon('go', 18));
   prev.disabled = k === 0;
@@ -279,14 +296,13 @@ function optionRow(conn: Journey, now: number) {
   const rides = conn.parts.filter(isRide), first = rides[0];
   const t0 = connStart(conn), t1 = Math.max(connEnd(conn), t0 + 60000);
   // line 1: every vehicle's badge, with the walks between them, and how long it all takes
-  const chain = h('span', 'chain');
-  chain.setAttribute('aria-hidden', 'true');
+  const chain = h('span', 'chain'); // (read as part of the row: "Walk 4 min, Tram 7, S44")
   let walkS = 0, over = false;
   const long = KanteJourney.longWalks(conn); // a walk longer than the maximum walk of Settings stands out
-  const add = (node: HTMLElement) => { if (chain.childNodes.length) chain.append(kIcon('right', 12, 'chain-sep')); chain.append(node); };
+  const add = (node: HTMLElement) => { if (chain.childNodes.length) chain.append(...chainSep()); chain.append(node); };
   const addWalk = () => {
     const m = Math.round(walkS / 60);
-    if (m > 3) add(h('span', 'chain-walk' + (over ? ' over' : ''), kIcon('walk', 14), String(m)));
+    if (m > 3) add(chainWalk(m, 'chain-walk' + (over ? ' over' : '')));
     walkS = 0; over = false;
   };
   conn.parts.forEach((s) => {
@@ -336,7 +352,8 @@ function optionRow(conn: Journey, now: number) {
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
-  const mins = `· ${gaps.length === 1 ? '' : '≥ '}${Math.min(...gaps)} min`;
+  // "· ≥ 4 min" for the eye; "at least 4 min to change" for a screen reader
+  const mins = h('span', null, kSeen(`· ${gaps.length === 1 ? '' : '≥ '}`), kSaid(gaps.length === 1 ? ', ' : ', at least '), `${Math.min(...gaps)} min`, kSaid(' to change'));
   const changes = !rides.length ? ['On foot'] : !gaps.length ? ['Direct']
     : [notes.flag === 'tight' ? 'Tight' : notes.flag === 'missed' ? 'Missed' : '',
       `${notes.flag ? '· ' : ''}${gaps.length} ${gaps.length === 1 ? 'change' : 'changes'}`, notes.flag === 'missed' ? '' : mins];
@@ -345,10 +362,10 @@ function optionRow(conn: Journey, now: number) {
     : text ? h('span', 'jrow-act ' + (gone ? 'gone' : !forecast ? 'plain' : late > 0 ? 'late' : 'ok'), text, gone ? null : kDelay(late)) : null;
   const row = kBtn('jrow' + (gone || (notes.cancelled && !aboard) ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openOption(conn),
     h('span', 'jrow-l1', chain, h('b', 'jrow-dur', kDur((t1 - t0) / 1000))),
-    h('span', 'jrow-l2', h('b', 'jrow-time', fmtTime(conn.t0)), bar, h('b', 'jrow-time end', fmtTime(conn.t1))),
+    h('span', 'jrow-l2', h('b', 'jrow-time', fmtTime(conn.t0)), kSaid(' to '), bar, h('b', 'jrow-time end', fmtTime(conn.t1))),
     h('span', 'jrow-l3', h('span', 'jrow-plat', first ? kPlat(quayOf({ s: first }, 'dep')) : null),
       h('span', 'jrow-mid', act,
-        h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => h('span', null, t))))),
+        h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => (typeof t === 'string' ? h('span', null, t) : t))))),
     notes.alert ? h('span', 'jrow-alert ' + notes.alert.severity, kIcon('alert', 15), h('span', 'trunc', notes.alert.text)) : null,
     out ? h('span', 'jrow-out', kIcon('temp', 15), `${Math.round(out.secs / 60)} min outside`) : null);
   if (conn === journey.conn) row.setAttribute('aria-current', 'true'); // the one drawn on the map
@@ -362,12 +379,20 @@ function walkCard(conn: Journey) {
     h('span', 'walkcard-cta', 'Walking directions', kIcon('right', 16)));
 }
 // ---- "Already on board?": at the top of the journeys, the journey from the vehicle you are on ----
+// What a screen reader is told as the card changes (said once each: the list is drawn again every few seconds, and a
+// live region in the card would be made anew each time)
+let onboardSaid = '';
+function sayOnboard(text: string) {
+  if (text && text !== onboardSaid) announce(text);
+  onboardSaid = text;
+}
 function onboardCard(): HTMLElement | null {
   const st = onboardState();
-  if (!canOnboard() && st.kind !== 'chosen') return null;
+  if (!canOnboard() && st.kind !== 'chosen') { sayOnboard(''); return null; }
   const card = h('div', 'obcard');
-  card.setAttribute('aria-live', 'polite');
   const icon = () => h('span', 'ob-ic', kIcon('tram', 20));
+  if (st.kind !== 'fail') sayOnboard(st.kind === 'busy' ? (st.what === 'find' ? 'Finding your vehicle…' : 'Planning from on board…')
+    : st.kind === 'pick' ? (st.picks.length ? 'Which one are you on?' : 'No vehicle found around you') : '');
   if (st.kind === 'idle') {
     card.append(kBtn('ob-ask', null, findOnboard, icon(),
       h('span', 'ob-text', h('b', null, 'Already on board?'), h('small', null, 'Find your vehicle and where to get off')), kIcon('right', 16, 'ob-go')));
@@ -386,6 +411,7 @@ function onboardCard(): HTMLElement | null {
   } else if (st.kind === 'fail') {
     const msg = st.why === 'gps' ? 'Waiting for your location' : st.why === 'down' ? (developerMode() ? 'The Kante engine isn’t answering' : 'Live vehicles unavailable right now')
       : `No way on from ${st.line ? lineLabel(KANTE_LIVE.journeyLike(st.line)) : 'that vehicle'}`;
+    sayOnboard(msg);
     card.append(h('div', 'ob-q', h('span', null, msg),
       h('span', 'ob-acts', kBtn('pill-btn small', null, findOnboard, kIcon('refresh', 16), 'Try again'), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))),
       ...(st.why !== 'noroute' ? [h('ul', 'ob-picks', walkRow())] : []));
@@ -583,12 +609,40 @@ function buildHead(): HTMLDivElement {
   if (act.childNodes.length) head.append(act);
   return head;
 }
+// What the sheet is now about, for the focus: the journeys to choose from, one journey, one under way, why there are
+// none ('msg'), or still on its way ('wait': nothing to read yet)
+let headKind = '', stepSaid = '';
 export function renderHead(force?: boolean) {
   const node = buildHead();
   const key = node.outerHTML;
   if (!force && key === sheet.headKey) return; // unchanged: leave it alone (and its buttons pressable)
   sheet.headKey = key;
+  // a button of the header pressed (Next direction, the bell): the focus on the same button drawn anew
+  const was = document.activeElement instanceof HTMLElement && jHead.contains(document.activeElement) ? document.activeElement : null;
+  const wasLabel = was && (was.getAttribute('aria-label') || was.textContent), wasCls = was && was.className;
   jHead.replaceChildren(node);
+  if (was && !was.isConnected) {
+    if (was.classList.contains('sr-focus')) focusOn(node.querySelector<HTMLElement>('h1, h2, [role="heading"]')); // (the heading)
+    else {
+      const same = [...node.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled);
+      (same.find((b) => (b.getAttribute('aria-label') || b.textContent) === wasLabel) || same.find((b) => b.className === wasCls))?.focus({ preventScroll: true });
+    }
+  }
+  // a walking direction stepped to: said
+  const dir = node.querySelector('.stepnav-text');
+  const dirText = dir ? `${dir.querySelector('small')?.textContent}. ${dir.querySelector('strong')?.textContent}` : '';
+  if (dirText && dirText !== stepSaid) announce(dirText);
+  stepSaid = dirText;
+  const kind = !journey.dest ? '' : journey.list && journey.options ? 'list' : sheet.focus ? 'step'
+    : !journey.conn ? (sheet.msg ? 'msg' : 'wait') : document.body.classList.contains('following') ? 'follow' : 'open';
+  if (kind === headKind) return;
+  headKind = kind;
+  // a screen reader goes on at the sheet's heading (the row or the button pressed is gone), and hears why there is
+  // no journey ("No connection…")
+  if (kind === 'msg') announce(sheet.msg);
+  if (kind && kind !== 'wait' && kind !== 'step') {
+    focusOn(node.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], h1, h2, [role="heading"]'), [jHead.closest('section'), jFoot]);
+  }
 }
 
 function placeRow(t: number | null | undefined, name: string, kind: 'from' | 'to') {
@@ -841,9 +895,13 @@ function rideBlock(st: JourneyRideStep, i: number) {
     const count = b - a + (n < shown.length || !(before || after) ? 1 : 0);
     const from = n ? liveMs(list[shown[n - 1].k], 'dep') : t0, to = n < shown.length ? liveMs(list[shown[n].k], 'arr') : t1;
     const dur = kDur(Math.max(0, ((to || 0) - (from || 0)) / 1000));
-    const sum = b > a ? kBtn('expander', null, () => { if (open) openStops.delete(key); else openStops.add(key); renderBody(); },
-      kIcon(open ? 'up' : 'down', 16), `${count} ${count === 1 ? 'stop' : 'stops'} · ${dur}`)
+    const sum = b > a ? kBtn('expander', null, () => {
+      if (open) openStops.delete(key); else openStops.add(key);
+      renderBody();
+      jBody.querySelector<HTMLElement>(`.expander[data-stops="${key}"]`)?.focus({ preventScroll: true }); // (drawn anew)
+    }, kIcon(open ? 'up' : 'down', 16), `${count} ${count === 1 ? 'stop' : 'stops'} · ${dur}`)
       : h('span', 'quiet-line', count ? `Non-stop · ${dur}` : dur);
+    if (sum instanceof HTMLButtonElement) { sum.setAttribute('aria-expanded', String(open)); sum.dataset.stops = String(key); }
     const rows = open ? list.slice(a, b).map((stop, m) => asLine(h('div', 'tl-row mid',
       h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
       h('span', 'tl-rail ride', h('i', 'tl-stopdot')),
