@@ -4,7 +4,7 @@
 //   node tools/perf/platforms-pass-bench.mts [passes]
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { packPlatforms, unpackPlatforms, type PlatformPack } from '../../src/platform-pack.ts';
+import { packPlatforms, stopMode, stopName, unpackPlatforms, type PlatformPack } from '../../src/platform-pack.ts';
 import { PlatformIndex, type PlatformEdge, type PlatformStop } from '../../src/platform-index.ts';
 import { platformKey } from '../../src/util.ts';
 
@@ -25,7 +25,7 @@ function mapOf(pack: PlatformPack) {
       const ref = pack.refNames[pack.ref[e]];
       edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
     }
-    out.set(String(pack.uic[s]), { name: pack.names[s], mode: MODES[pack.modes[s]] || 'bus', edges });
+    out.set(String(pack.uic[s]), { name: stopName(pack, s), mode: MODES[stopMode(pack, s)] || 'bus', edges });
   }
   return out;
 }
