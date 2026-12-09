@@ -381,6 +381,8 @@ springs back): the camera follows on that way, still turned the way you go, and 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.
+A stop's board loaded in the last minute (`KANTE_BOARD.recent()`) is shown at once when the same stop is tapped
+again, or another of its edges, while it is asked afresh; the rows change only if the new answer differs.
 
 ## Sharing a journey: `src/shared-journey.ts`
 
