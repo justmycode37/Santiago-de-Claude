@@ -36,7 +36,6 @@ A working note for picking up again after a limit or a restart. Remove it before
   - It registers the Home and Work shortcuts.
   - A link that arrives while the app is open loads without a reload.
   - The service worker runs in the APK, so a map seen before draws offline.
-  - The last APK in Drive is `santiago-t3-qol-android-20261209-2002-9d467412.apk`.
 
 ## Under way
 
