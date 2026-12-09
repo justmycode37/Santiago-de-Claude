@@ -158,10 +158,17 @@ export function createHost(deps: HostDeps) {
     set(m.id, 'starting');
     const abort = new AbortController(), dispose: (() => void)[] = [];
     live.set(m.id, { abort, dispose });
+    // the add-on's code and its assets (data scripts, styles) come together, not one after the other: the assets are
+    // only data and looks, read when the add-on is activated, and are taken off again if the code does not come or it
+    // was switched off meanwhile (data scripts stay run, as after switching off)
+    const assets = deps.attachAssets(m, abort.signal);
+    assets.catch(() => {}); // (its failure counts only once the code has come, as before)
+    const takeOff = () => { assets.then((detach) => detach(), () => {}); };
     try {
-      const mod: ExtensionModule = await m.load();
-      if (abort.signal.aborted) return;
-      const detach = await deps.attachAssets(m, abort.signal);
+      let mod: ExtensionModule;
+      try { mod = await m.load(); } catch (e) { takeOff(); throw e; }
+      if (abort.signal.aborted) { takeOff(); return; }
+      const detach = await assets;
       if (abort.signal.aborted) { detach(); return; }
       dispose.push(detach);
       await mod.activate(context(m, abort, dispose));
