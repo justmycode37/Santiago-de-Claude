@@ -144,21 +144,19 @@ function loadRenderer() {
   preloadThree();
   rendererP = load(import.meta.url, () => import('./station3d-solid.ts')).catch(() => { rendererP = null; });
 }
-// three.js and the two addons station3d-solid.ts imports, from the page's import map: as <link rel="modulepreload">,
-// so they download while the renderer's own files do (the browser keeps the modules for the import)
+// three.js and the two addons station3d-solid.ts imports, from the page's import map, downloaded into the browser's
+// cache while the renderer's own files download, for the import to take from there. With fetch(), not
+// <link rel="modulepreload">: the browser would remember a failed modulepreload (no connection underground) until the
+// page is reloaded, and the 3D view could not open once the connection is back (lazy.ts).
 function preloadThree() {
+  if (!navigator.onLine) return;
   let im: Record<string, string> | undefined;
   try { im = JSON.parse(document.querySelector('script[type="importmap"]')?.textContent || '{}').imports; } catch { return; }
   if (!im || !im.three) return;
   const files = [im.three];
   if (im['three/addons/']) files.push(im['three/addons/'] + 'controls/OrbitControls.js', im['three/addons/'] + 'utils/BufferGeometryUtils.js');
-  for (const href of files) {
-    const l = document.createElement('link');
-    l.rel = 'modulepreload';
-    l.href = href;
-    l.onload = l.onerror = () => l.remove();
-    document.head.appendChild(l);
-  }
+  // (as a module script asks for it: the same entry in the cache)
+  for (const href of files) fetch(href, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
 }
 function failed(opts: Station3DOpenOptions, err: Station3DEventMap['error'] = { code: 'three', message: 'Check your connection, then try again.' }) {
   if (wanted !== opts) return;   // closed or replaced meanwhile: nobody is waiting for this one
