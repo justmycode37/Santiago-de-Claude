@@ -162,7 +162,8 @@ addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
 
 // Dragging the top of the sheet between its three heights (phones)
 (function drag() {
-  let startY = 0, startH = 0, dragging = false;
+  // (its heights are measured once a drag begins, not on every move: they read the layout, and each move changes it)
+  let startY = 0, startH = 0, dragging = false, hs = { peek: 0, mid: 0, full: 0 };
   top.addEventListener('touchstart', (e) => {
     if (wide() || e.touches.length !== 1) return;
     startY = e.touches[0].clientY;
@@ -173,16 +174,16 @@ addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
     if (wide() || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - startY;
     if (!dragging && Math.abs(dy) < 6) return;
+    if (!dragging) { hs = heights(); sheetEl.style.transition = 'none'; }
     dragging = true;
     if (e.cancelable) e.preventDefault();
-    const hs = heights();
-    sheetEl.style.transition = 'none';
     sheetEl.style.height = `${Math.max(hs.peek - 40, Math.min(hs.full, startH - dy))}px`;
   }, { passive: false });
   top.addEventListener('touchend', () => {
     if (!dragging) return;
     dragging = false;
-    const h = sheetEl.getBoundingClientRect().height, hs = heights();
+    const h = sheetEl.getBoundingClientRect().height;
+    hs = heights();
     const best = (['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(hs[b] - h) < Math.abs(hs[a] - h) ? b : a));
     setDetent(best);
   });
