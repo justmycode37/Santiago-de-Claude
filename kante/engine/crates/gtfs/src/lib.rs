@@ -84,3 +84,20 @@ pub fn import(opts: &ImportOptions) -> anyhow::Result<kante_core::Timetable> {
 pub fn import_with_report(opts: &ImportOptions) -> anyhow::Result<(kante_core::Timetable, ImportReport)> {
     import::run(opts)
 }
+
+/// Where the feed's stops are (every row of `stops.txt` with a coordinate), without importing the rest: what
+/// `kante clip` cuts the map of the countries around round.
+pub fn stop_positions(gtfs_zip: &std::path::Path) -> anyhow::Result<Vec<kante_core::LatLon>> {
+    let buf = zipio::read_path(gtfs_zip, "stops.txt")?;
+    let mut t = csv::Table::new("stops.txt", &buf, b',')?;
+    let (lat, lon) = (t.col("stop_lat")?, t.col("stop_lon")?);
+    let mut out = Vec::new();
+    while t.next() {
+        if let (Some(a), Some(o)) = (csv::parse_f64(t.get(lat)), csv::parse_f64(t.get(lon))) {
+            if (-90.0..=90.0).contains(&a) && (-180.0..=180.0).contains(&o) && (a, o) != (0.0, 0.0) {
+                out.push(kante_core::LatLon::from_deg(a, o));
+            }
+        }
+    }
+    Ok(out)
+}

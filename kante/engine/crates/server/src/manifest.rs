@@ -41,6 +41,11 @@ pub const SEARCH: &str = "search.bin";
 pub const GTFS: &str = "raw/gtfs/gtfs.zip";
 pub const ATLAS: &str = "raw/atlas";
 pub const PBF: &str = "raw/osm/switzerland-latest.osm.pbf";
+/// Liechtenstein's extract, whole (optional): its stops, walks, doors and places.
+pub const LI_PBF: &str = "raw/osm/liechtenstein-latest.osm.pbf";
+/// The countries around, cut by `kante clip` to the parts round the timetable's stops (optional): a folder of
+/// `*.osm.pbf` files, one per region.
+pub const BORDER: &str = "raw/osm/border";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
 pub const WALK_BBOX: &str = "--walk-bbox";
@@ -82,12 +87,12 @@ pub const STEPS: &[Step] = &[
     Step { name: "timetable", inputs: &[Raw(GTFS), Raw(ATLAS)], outputs: &[(TIMETABLE, TIMETABLE_SCHEMA)] },
     Step {
         name: "osm",
-        inputs: &[Raw(PBF), Opt(WALK_BBOX)],
+        inputs: &[Raw(PBF), Raw(LI_PBF), Raw(BORDER), Opt(WALK_BBOX)],
         outputs: &[(WALKGRAPH, WALKGRAPH_SCHEMA), (EXTRACT, EXTRACT_SCHEMA), (WALKATTR, WALKATTR_SCHEMA)],
     },
     Step {
         name: "doors",
-        inputs: &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)],
+        inputs: &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(LI_PBF), Raw(BORDER), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)],
         outputs: &[(DOORS, DOORS_SCHEMA)],
     },
     Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },
@@ -96,8 +101,8 @@ pub const STEPS: &[Step] = &[
         inputs: &[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)],
         outputs: &[(LINKS, LINKS_SCHEMA)],
     },
-    Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
-    Step { name: "search", inputs: &[Cache(TIMETABLE), Raw(PBF)], outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)] },
+    Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(BORDER)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
+    Step { name: "search", inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF)], outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)] },
 ];
 
 pub fn step(name: &str) -> &'static Step {

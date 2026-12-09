@@ -5,12 +5,12 @@
 //! | step        | input                                   | output                              |
 //! |-------------|-----------------------------------------|-------------------------------------|
 //! | `timetable` | `raw/gtfs/gtfs.zip`, `raw/atlas/`       | `timetable.bin`                     |
-//! | `osm`       | `raw/osm/switzerland-latest.osm.pbf`, `--walk-bbox` | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
-//! | `doors`     | the PBF, the three files above, `raw/register/adr.csv.zip`, `--walk-bbox`, `--without-register` | `doors.bin` |
+//! | `osm`       | the map's extracts (below), `--walk-bbox` | `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin` |
+//! | `doors`     | the extracts, the three files above, `raw/register/adr.csv.zip`, `--walk-bbox`, `--without-register` | `doors.bin` |
 //! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
 //! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
-//! | `shapes`    | `timetable.bin`, the PBF                | `shapes.bin`: each pattern's way on rails and roads |
-//! | `search`    | `timetable.bin`, the PBF                | `search.bin`                        |
+//! | `shapes`    | `timetable.bin`, the extracts           | `shapes.bin`: each pattern's way on rails and roads |
+//! | `search`    | `timetable.bin`, the extracts of Switzerland and Liechtenstein | `search.bin`  |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -18,6 +18,11 @@
 //! another format, or made from inputs that have changed or been built again since. Each step that runs records its
 //! outputs there, so the steps after it see them as new inputs: a new timetable makes the links, shapes and search
 //! index again, a new walk graph the doors, slopes and links.
+//!
+//! The map's extracts are read as one: `raw/osm/switzerland-latest.osm.pbf`, and where they are there
+//! `raw/osm/liechtenstein-latest.osm.pbf` (whole) and the pieces of the countries around in `raw/osm/border/` that
+//! `kante clip` cut round the timetable's stops (`kante_osm::clip`), so that walks at the stops abroad and across the
+//! border have their ways. An object in two of them is read once.
 //!
 //! Without the terrain model (`scripts/fetch-data.sh --elevation`) there is no `slopes.bin` and walks are timed
 //! as if the country were flat.
@@ -31,7 +36,7 @@ use crate::Args;
 use anyhow::{bail, Context, Result};
 use kante_core::geo::BBox;
 use kante_core::*;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -62,6 +67,21 @@ fn parse_bbox(s: &str) -> Result<BBox> {
         bail!("--walk-bbox takes south,west,north,east");
     }
     Ok(BBox::from_deg(v[0], v[1], v[2], v[3]))
+}
+
+/// The extracts the map is read from (see the module docs), those that are there: Switzerland's, Liechtenstein's and,
+/// with `abroad`, the pieces of the countries around (the walks and the rides' shapes; the search keeps to the two
+/// countries).
+fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = [manifest::PBF, manifest::LI_PBF].iter().map(|p| data.join(p)).filter(|p| p.exists()).collect();
+    if abroad {
+        let mut border: Vec<PathBuf> = std::fs::read_dir(data.join(manifest::BORDER))
+            .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with(".osm.pbf")).collect())
+            .unwrap_or_default();
+        border.sort();
+        out.extend(border);
+    }
+    out
 }
 
 /// The steps' bookkeeping: which to run, and what each that ran wrote.
@@ -133,7 +153,8 @@ pub fn run(args: &Args) -> Result<()> {
     let doors_path = built.join(manifest::DOORS);
     let slopes_path = built.join(manifest::SLOPES);
     let dem_path = data.join(manifest::DEM);
-    let pbf = data.join(manifest::PBF);
+    let pbfs = extracts(&data, true);
+    let names = |v: &[PathBuf]| v.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ");
 
     if b.wanted("timetable") {
         b.run("timetable", |_| {
@@ -156,7 +177,8 @@ pub fn run(args: &Args) -> Result<()> {
     let doors_wanted = osm_wanted || b.wanted("doors");
     if osm_wanted || doors_wanted {
         timed("buildings", || {
-            let b = kante_osm::buildings::import_buildings(&pbf, bbox.as_ref())?;
+            eprintln!("   extracts: {}", names(&pbfs));
+            let b = kante_osm::buildings::import_buildings(&pbfs, bbox.as_ref())?;
             eprintln!("   {} buildings, {} mapped entrances", b.len(), b.entrances.len());
             buildings = Some(b);
             Ok(())
@@ -164,9 +186,9 @@ pub fn run(args: &Args) -> Result<()> {
     }
     if osm_wanted {
         b.run("osm", |_| {
-            let (graph, extract, _) = kante_osm::import_full(&kante_osm::OsmOptions { pbf: pbf.clone(), bbox }, buildings.as_ref())?;
+            let (graph, extract, _) = kante_osm::import_full(&kante_osm::OsmOptions { pbfs: pbfs.clone(), bbox }, buildings.as_ref())?;
             eprintln!("   {} nodes, {} edges, {} platforms", graph.nodes.len(), graph.edges.len(), extract.platforms.len());
-            let (attrs, st) = kante_osm::attrs::import_attrs(&pbf, &graph, bbox.as_ref())?;
+            let (attrs, st) = kante_osm::attrs::import_attrs(&pbfs, &graph, bbox.as_ref())?;
             eprintln!(
                 "   {} edges ({:.0} km) of roads whose sidewalks are drawn apart, {} car-only, {} away from traffic, {} with hours ({} by an area's; {} of {} hours readable), {} crossing=no nodes",
                 st.separate_edges,
@@ -298,7 +320,7 @@ pub fn run(args: &Args) -> Result<()> {
             let input = kante_shapes::Input::of(&io::load::<Timetable>(&tt_path, TIMETABLE_SCHEMA)?);
             // each search holds arrays over the whole network: a few at once keep the build's memory down
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
-            let (shapes, st) = kante_shapes::build_input(input, &pbf, threads)?;
+            let (shapes, st) = kante_shapes::build_input(input, &pbfs, threads)?;
             eprintln!(
                 "   {} of {} patterns laid out as {} shapes ({} along their line's route relation); hops: {} on the network, {} along the relation, {} straight ({} at a stop off the map, {} others; {:.1} % of the length); {} distinct hops, {} points; boarding point to track or road: median {:.1} m, p95 {:.1} m",
                 st.laid_out,
@@ -329,7 +351,9 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("search") {
         b.run("search", |_| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-            let idx = kante_search::build(&tt, pbf.exists().then_some(pbf.as_path()), None)?;
+            let pbfs = extracts(&data, false);
+            eprintln!("   extracts: {}", names(&pbfs));
+            let idx = kante_search::build(&tt, &pbfs, None)?;
             io::save(&search_path, kante_search::SEARCH_SCHEMA, &idx)
         })?;
     }
