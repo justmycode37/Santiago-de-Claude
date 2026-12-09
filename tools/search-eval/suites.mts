@@ -1,17 +1,17 @@
-// The suites besides the search bar's (eval.mts --suite kinds | reverse), each against what the app shows today:
-// - kinds: a kind of place around a town (cases-kinds.json). The reference is a category's list as the app makes it
-//   now (src/places.ts: Photon's reverse search by OpenStreetMap tag, the circle widened when it finds few; then
+// The suites besides the search bar's (eval.mts --suite kinds | reverse), each the app on the engine against the app
+// before it asked the engine (src/places.ts with `via: 'photon'`):
+// - kinds: a kind of place around a town (cases-kinds.json). The reference is a category's list as the app made it
+//   (src/places.ts: Photon's reverse search by OpenStreetMap tag, the circle widened when it finds few; then
 //   src/app/categories.ts: the 30 nearest, their details from OpenStreetMap and Wikidata, ranked by how well known
-//   and how near). The candidate is the engine's Search by tag (SearchRequest.tags, radius_m, near), asked the way
-//   photonNearby() asks Photon.
-// - reverse: a dropped pin's label (cases-reverse.json). The reference is PlaceSearch.reverse() (Photon's reverse:
-//   a named place within 30 m first, "Near …" beyond 80 m); the candidate is the engine's Reverse with the same rule
-//   applied to its answer and dist_m.
+//   and how near). The candidate is the same list as the app now makes it from the engine's Search by tag
+//   (SearchRequest.tags, radius_m, near; src/places.ts engineNearby()), ranked alike.
+// - reverse: a dropped pin's label (cases-reverse.json). The reference is PlaceSearch.reverse() on Photon (a named
+//   place within 30 m first, "Near …" beyond 80 m); the candidate is PlaceSearch.reverse() on the engine's Reverse
+//   (src/places.ts engineLabel()), or, for an engine without "reverse-poi", its Reverse with the same rule.
 // eval.mts replays the answers and gives the engine's; see tools/search-eval/README.md.
 import fs from 'node:fs';
-import { create } from '@bufbuild/protobuf';
-import { PlaceKind, coord, ll, type Place, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
-import { SearchRequestSchema, type Meta } from '../../src/gen/kante/v1/engine_pb.js';
+import { PlaceKind, ll, type Place, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
+import type { Meta } from '../../src/gen/kante/v1/engine_pb.js';
 
 /** A kind of place asked for around a town (make-suites.mts). */
 export interface KindCase {
@@ -41,15 +41,19 @@ export interface PinCase {
 
 interface Bounds { contains(ll: LngLat): boolean }
 /** What the suites use of src/places.ts (imported by eval.mts with the page's globals stubbed; its types need the page's). */
-export interface PlaceSearchResult { id: string; title: string; lngLat: LngLat; distance: number | null; score?: number; photo?: string; hours?: string; website?: string }
+export interface PlaceSearchResult { id: string; title: string; lngLat: LngLat; distance: number | null; score?: number; photo?: string; hours?: string; website?: string; unnamed?: boolean }
+/** Where src/places.ts asks: the engine when it can (the app now), or Photon (the app before; the reference). */
+type Via = { via?: 'engine' | 'photon' };
 export interface PlacesModule {
   CATEGORIES: { label: string; words: string[]; tags: string[]; names?: RegExp }[];
   PlaceSearch: {
-    search(text: string, o: { center: LngLat; origin: LngLat; radiusKm: number; google: boolean }): Promise<{ category: string | null; results: PlaceSearchResult[] }>;
+    search(text: string, o: { center: LngLat; origin: LngLat; radiusKm: number } & Via): Promise<{ category: string | null; results: PlaceSearchResult[] }>;
     enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]>;
-    reverse(ll: LngLat): Promise<{ title: string } | null>;
+    reverse(ll: LngLat, o?: Via): Promise<{ title: string } | null>;
     matchCategory(text: string): string | null;
   };
+  /** The list's order (nearest first, a place without a name a little farther), as src/app/categories.ts takes it */
+  nearestFirst<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat): T[];
 }
 export interface SuiteContext {
   here: URL;
@@ -110,7 +114,7 @@ export async function run(suite: 'kinds' | 'reverse', ctx: SuiteContext): Promis
  *  page), for OpenStreetMap's places (no Google rating). */
 const placeScore = (score: number, km: number, inView: boolean) => score - km * 0.6 - (inView ? 0 : 3);
 /** A place of either list, as the scores need it. */
-interface Item { id: string; name: string; ll: LngLat; photo: boolean; hours: boolean; website: boolean }
+interface Item { id: string; name: string; ll: LngLat; photo: boolean; hours: boolean; website: boolean; unnamed: boolean }
 interface KindScore {
   /** the reference's places (all it found, at most 40), and the ten it shows first */
   ref: number;
@@ -121,9 +125,19 @@ interface KindScore {
   /** of the reference's places, the share in the candidate's 40; of the ten shown, the share in them */
   recall: number | null;
   recallShown: number | null;
-  /** of the reference's five nearest, the share among the candidate's five nearest */
+  /** of the reference's five nearest, the share among the candidate's five listed first, and among its five nearest
+   *  with a name */
   near5: number | null;
+  near5named: number | null;
+  /** the candidate's places without a name, and among its five listed first */
   unnamed: number | null;
+  unnamed5: number | null;
+  /** metres from the town to the first place each lists */
+  firstRef: number | null;
+  firstCand: number | null;
+  /** of the reference's 30 nearest (those enrich() looked up) that the candidate lists too: photo, hours, website in
+   *  each, and how many */
+  both: [ref: Info, cand: Info] | null;
 }
 /** 'N123' from the app's 'osm:N123', or from an engine's 'poi:<code>' (code = OpenStreetMap id << 2 | 0 node, 1 way,
  *  2 relation: engines with "search-tags"; before, the code was an index of the engine's own). */
@@ -152,9 +166,9 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
   await each(ctx, cases, async (c) => {
     const cat = cats.get(c.label);
     if (!cat) throw new Error(`${c.id}: no category ${c.label} in src/places.ts`);
-    // the reference: the category's list as the app makes it (categories.ts loadCategory(): the map there, no GPS)
-    // (Photon failing: the app lists nothing found online)
-    const answer = await places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, google: false }).catch(() => ({ category: c.label, results: [] }));
+    // the reference: the category's list as the app made it before the engine could (categories.ts loadCategory():
+    // the map there, no GPS) (Photon failing: the app lists nothing found online)
+    const answer = await places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via: 'photon' }).catch(() => ({ category: c.label, results: [] }));
     if (answer.category !== c.label) throw new Error(`${c.id}: "${c.query}" is ${answer.category}, not ${c.label}`);
     const found: PlaceSearchResult[] = answer.results.slice().sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0)).slice(0, 30);
     await places.PlaceSearch.enrich(found).catch(() => found);
@@ -163,27 +177,20 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
     const shown = found.map((p) => ({ p, s: placeScore(p.score || 0, distM(c.at, p.lngLat) / 1000, view.contains(p.lngLat))
       + (cat.label.startsWith('Town halls') && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0) }))
       .sort((a, b) => b.s - a.s).slice(0, 15).map((x) => x.p);
-    const item = (p: PlaceSearchResult): Item => ({ id: p.id, name: p.title, ll: p.lngLat, photo: !!p.photo, hours: !!p.hours, website: !!p.website });
+    const item = (p: PlaceSearchResult): Item => ({ id: p.id, name: p.title, ll: p.lngLat, photo: !!p.photo, hours: !!p.hours, website: !!p.website, unnamed: !!p.unnamed });
     const ref = answer.results.map(item), refShown = shown.slice(0, 10).map(item), refNear = found.slice(0, 5).map(item);
     let cand: Item[] | null = null, candShown: Item[] = [];
     if (canTags) {
-      // as photonNearby() asks Photon: 1.5 km, then 6 km when that finds fewer than six; the names filter of town halls
-      const ask = async (radiusM: number) => {
-        const res = await ctx.engineSearch(create(SearchRequestSchema, { q: '', near: coord(c.at), tags: cat.tags, radiusM, limit: 40 }));
-        return res && res.results.filter((p) => !cat.names || p.tag === 'amenity:townhall' || cat.names.test(p.name));
-      };
-      let res = await ask(1500);
-      if (res && res.length < 6) res = await ask(6000);
-      if (res) {
-        const dist = (p: Place) => p.distM ?? distM(c.at, ll(p.pos));
-        const sorted = res.slice().sort((a, b) => dist(a) - dist(b));
-        cand = sorted.map((p) => ({ id: p.id, name: p.name, ll: ll(p.pos), photo: !!p.info?.image, hours: !!p.info?.openingHours, website: !!p.info?.website }));
-        // the ten the app would show first: ranked as categories.ts ranks OpenStreetMap's, by prominence (0…100, as
-        // enrich()'s score of about 0…10) where the engine gives it, else by the details it has
-        const known = (p: Place) => p.prominence != null ? p.prominence / 10
-          : (p.info?.wikidata ? 3 : 0) + (p.info?.image ? 2 : 0) + (p.info?.website ? 1.5 : 0) + (p.info?.openingHours ? 1 : 0) + (+(p.info?.stars || 0) || 0) * 0.4;
-        candShown = sorted.map((p, k) => ({ x: cand![k], s: placeScore(known(p), dist(p) / 1000, view.contains(ll(p.pos))) }))
-          .sort((a, b) => b.s - a.s).slice(0, 10).map((x) => x.x);
+      // the candidate: the same list as the app now makes it, from the engine's Search by tag (src/places.ts
+      // engineNearby(): asked as Photon was, 1.5 km, then 6 km when that finds fewer than six; the town halls' names
+      // filter; the details and prominence / 10 as enrich()'s score), ranked as categories.ts ranks it
+      const mine = await places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via: 'engine' }).catch(() => null);
+      if (mine) {
+        cand = mine.results.map(item);
+        const nearest = places.nearestFirst(mine.results, c.at).slice(0, 30);
+        candShown = nearest.map((p) => ({ p, s: placeScore(p.score || 0, distM(c.at, p.lngLat) / 1000, view.contains(p.lngLat))
+          + (cat.label.startsWith('Town halls') && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0) }))
+          .sort((a, b) => b.s - a.s).slice(0, 10).map((x) => item(x.p));
       }
     }
     const recallOf = (xs: Item[], pool: Item[]) => (xs.length ? xs.filter((x) => pool.some((y) => same(x, y, distM))).length / xs.length : null);
@@ -193,7 +200,15 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
       recall: cand ? recallOf(ref, cand.slice(0, 40)) : null,
       recallShown: cand ? recallOf(shown.slice(0, 10).map(item), cand.slice(0, 40)) : null,
       near5: cand ? recallOf(refNear, cand.slice(0, 5)) : null,
-      unnamed: cand ? cand.filter((x) => !x.name).length : null,
+      near5named: cand ? recallOf(refNear, cand.filter((x) => !x.unnamed).slice(0, 5)) : null,
+      unnamed: cand ? cand.filter((x) => x.unnamed).length : null,
+      unnamed5: cand ? cand.slice(0, 5).filter((x) => x.unnamed).length : null,
+      both: cand ? (() => {
+        const pairs = found.map(item).map((x) => [x, cand!.find((y) => same(x, y, distM))] as const).filter((p): p is readonly [Item, Item] => !!p[1]);
+        return [infoOf(pairs.map((p) => p[0])), infoOf(pairs.map((p) => p[1]))] as [Info, Info];
+      })() : null,
+      firstRef: ref.length ? distM(c.at, ref[0].ll) : null,
+      firstCand: cand && cand.length ? distM(c.at, cand[0].ll) : null,
     };
   });
   await ctx.done();
@@ -215,7 +230,7 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
       : '   not available here';
     return `${name.slice(0, 22).padEnd(22)}${String(list.length).padStart(4)} │ ${ref} │ ${cand}`;
   };
-  console.log(`\n${''.padEnd(26)} │ the app today (Photon)               │ the engine's Search by tag`);
+  console.log(`\n${''.padEnd(26)} │ the app before (Photon)              │ the app on the engine's Search by tag`);
   console.log(`${'group'.padEnd(22)}   n │ empty  mean  photo hours   web │ rec40 rec10 near5 empty  mean  photo hours   web`);
   console.log('─'.repeat(110));
   const byGroup = [...new Set(cases.map((c) => c.group))];
@@ -226,10 +241,26 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
   console.log(line('all', cases));
   console.log(`\nempty: no place found; mean: places found (the app: at most 40, named only). photo, hours, web: share of the first ten shown`);
   console.log(`(ranked as categories.ts ranks) that have one. rec40: share of the app's places among the engine's 40 nearest; rec10: of`);
-  console.log(`the ten the app shows first; near5: of the app's five nearest, among the engine's five nearest. Same place: the`);
-  console.log(`same OpenStreetMap object, or the same name within 50 m.`);
-  const unnamed = mean(cases.map((c) => scores[c.id].unnamed));
-  if (canTags && unnamed != null) console.log(`The engine's lists also hold ${unnamed.toFixed(1)} places without a name per pair (the app's have none).`);
+  console.log(`the ten the app shows first; near5: of the app's five nearest, among the five the engine's list shows first. Same`);
+  console.log(`place: the same OpenStreetMap object, or the same name within 50 m.`);
+  if (canTags) {
+    const sum = (xs: Info[]) => xs.reduce<Info>((a, x) => [a[0] + x[0], a[1] + x[1], a[2] + x[2], a[3] + x[3]], [0, 0, 0, 0]);
+    const bothRef = sum(cases.map((c) => scores[c.id].both?.[0]).filter((x): x is Info => !!x));
+    const bothCand = sum(cases.map((c) => scores[c.id].both?.[1]).filter((x): x is Info => !!x));
+    const sh = (x: Info) => [0, 1, 2].map((j) => pct(x[3] ? x[j] / x[3] : null)).join(' / ');
+    console.log(`
+Of the ${bothRef[3]} places both list (the app's 30 nearest that enrich() looked up), photo / hours / website: before ${sh(bothRef)}, now ${sh(bothCand)}`);
+    // places without a name (a cash machine, a toilet: the engine has them, Photon had not), per group of kinds
+    const UTILITY = /^(Cash machines|Toilets|Drinking water|Parking|Charging stations|Bike rental|Petrol stations)$/;
+    const med = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+    console.log(`\nPlaces without a name, and the named ones alone (near5 named: of the app's five nearest, among the engine's five nearest`);
+    console.log(`with a name). first: median metres from the town to the first place listed (pairs where both list one).`);
+    console.log(`${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  first before  first now`);
+    for (const [name, list] of [['utility kinds', cases.filter((c) => UTILITY.test(c.label))], ['other kinds', cases.filter((c) => !UTILITY.test(c.label))], ['all', cases]] as const) {
+      const xs = list.map((c) => scores[c.id]), both = xs.filter((x) => x.firstRef != null && x.firstCand != null);
+      console.log(`${name.padEnd(22)}${String(list.length).padStart(4)}  ${(mean(xs.map((x) => x.unnamed)) ?? 0).toFixed(1).padStart(7)} ${(mean(xs.map((x) => x.unnamed5)) ?? 0).toFixed(1).padStart(9)} ${pct(mean(xs.map((x) => x.near5)))} ${pct(mean(xs.map((x) => x.near5named))).padStart(10)} ${String(Math.round(med(both.map((x) => x.firstRef)) ?? 0)).padStart(12)} ${String(Math.round(med(both.map((x) => x.firstCand)) ?? 0)).padStart(10)}`);
+    }
+  }
   return gate(ctx, 'kinds', cases.map((c) => c.id), scores, canTags ? 'recall' : null, missing, (s) => (s as KindScore).recall);
 }
 
@@ -251,8 +282,11 @@ async function reverse(cases: PinCase[], ctx: SuiteContext, features: string[] |
   const { places, distM } = ctx;
   const scores: Record<string, PinScore> = {};
   await each(ctx, cases, async (c) => {
-    const ref = await places.PlaceSearch.reverse(c.at).catch(() => null); // (the app then shows no label)
-    const cand = engineLabel(await ctx.engineReverse(c.at), c.at, distM);
+    const ref = await places.PlaceSearch.reverse(c.at, { via: 'photon' }).catch(() => null); // (the app then shows no label)
+    // the app now: its label of the engine's Reverse (src/places.ts engineLabel()); an engine without "reverse-poi",
+    // which the app does not ask, labelled by the same rule
+    const cand = features?.includes('reverse-poi') ? (await places.PlaceSearch.reverse(c.at, { via: 'engine' }).catch(() => null))?.title ?? null
+      : engineLabel(await ctx.engineReverse(c.at), c.at, distM);
     const r = ref ? ref.title : null;
     const names = (l: string | null) => (c.poi && l ? core(l) === fold(c.poi.name) : null);
     scores[c.id] = { ref: r, cand, exact: !!r && r === cand, same: !!r && !!cand && (core(r) === core(cand) || streetOf(r) === streetOf(cand)),
