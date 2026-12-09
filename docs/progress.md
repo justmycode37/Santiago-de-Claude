@@ -23,6 +23,14 @@ A working note for picking up again after a limit or a restart. Remove it before
   - **A buzz before your stop** while you follow a trip (switch "Vibrate before your stop").
   - **Home and Work shortcuts** on the app's icon (`#go=home`, `#go=work`). Tested in the APK, from a cold start and
     while the app is open.
+  - **Six more detailed stations**: Winterthur, Oerlikon, Olten, Aarau, Chur and Zollikofen.
+  - **Share a place with the app** (Android's share sheet, `geo:` links, the web app's `share_target`): the trip there.
+    Tested in Chrome and the APK.
+  - **Reminders with the screen off** (APK only: a native `Remind` plugin with exact alarms): a bell to be told when
+    to leave, and your stop while the app is out of sight. Tested on the emulator.
+  - **Translation**: place names and addresses in the place sheet stay as written and are not sent to Google.
+- Fixed from the two building reviews: the redraw loop that kept the map from resting, the crash after a lost WebGL
+  context, GL leaks, the cache count, a worker or tileset that fails. Checked on the emulator.
 - The APK wrapper is at `../Santiago-de-Claude-apk`, a local git repo with no remote. Build it with
   `node build-apk.mjs [ref] [--no-drive]`.
   - It registers the Home and Work shortcuts.
@@ -32,13 +40,15 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- Two reviews of the buildings, one by Gemini and one by Claude: correctness, and the cost on an Android phone.
-- More detailed indoor station models (Winterthur and Zürich Oerlikon done so far). An agent is doing it on branch
-  `add-detailed-station-models`.
+- `buildings-3d-fixes` (agent): the rest of the review findings. These cover the data used while following a ride,
+  Lausanne's older dataset, buildings floating on slopes, the outer cells vanishing during gestures, frame spikes, and
+  the failure paths.
+- `zurich-stations-3d` (agent): the outsides for the six new stations, then Stadelhofen, Altstetten, Flughafen,
+  Hardbrücke, Enge, Wiedikon, Wipkingen, Tiefenbrunnen and Stettbach.
 
 ## Next
 
-1. Fix what the building reviews find. Merge the station models, test them on the emulator and have them reviewed.
-2. Build a fresh APK into Drive, and check that the update keeps your data.
-3. Give the rest of Zürich's stations indoor models (Stadelhofen, Hardbrücke, Altstetten, Enge, Wiedikon and others).
-4. Keep improving Android: performance of the tilted map, the follow mode, offline use.
+1. Merge both branches, test them on the emulator, have them reviewed, and fix what the reviews find.
+2. Build a fresh APK into Drive, and check that the update keeps your data. The last one is
+   `santiago-t3-zurich-3d-20261209-2108-51910fce.apk`; it has neither sharing nor reminders.
+3. Keep improving Android: performance of the tilted map, the follow mode, offline use.
