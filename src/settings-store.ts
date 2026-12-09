@@ -48,6 +48,8 @@ export interface Settings {
   stations3dMap: boolean;
   /** The 3D station view offers the first-person walk-through (👁); off: the model, its steps and the play-through only. */
   firstPerson: boolean;
+  /** Two fingers twisted on the map turn it (on purpose only: src/pinch-twist.ts); off: two fingers only zoom. */
+  twoFingerTurn: boolean;
   // Events: show the ones for…
   newcomer: boolean;
   lowVision: boolean;
@@ -95,6 +97,8 @@ export const DEFAULTS: Settings = {
   stations3dMap: true,
   // 3D station view: the first-person walk-through is offered only when switched on
   firstPerson: false,
+  // the map: two fingers twisted on purpose turn it
+  twoFingerTurn: true,
   // Events
   newcomer: false,
   lowVision: false,

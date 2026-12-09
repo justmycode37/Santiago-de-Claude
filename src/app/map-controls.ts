@@ -1,5 +1,6 @@
 // ---- Map controls: "Show my location"; the simulated clock's chip on the map and its controls in developer mode ----
-import { map } from './map.ts';
+import { map, setTwoFingerTurn } from './map.ts';
+import { SETTINGS } from '../settings.ts';
 import { onPosition, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
@@ -80,6 +81,9 @@ function showDevClock() {
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
 export function start() {
+  // Settings › "Turn the map with two fingers" (map.ts)
+  setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn);
+  SETTINGS.onChange((patch) => { if ('twoFingerTurn' in patch) setTwoFingerTurn(SETTINGS.prefs().twoFingerTurn); });
   locateBtn.addEventListener('click', () => { void locate(); });
   map.on('movestart', (e) => { if (e.originalEvent) locateBtn.classList.remove('on'); });
   document.addEventListener('click', (e) => { if ((e.target as Element).closest?.('.clock-chip')) CLOCK.stop(); }); // (the place sheet's copy comes later)

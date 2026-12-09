@@ -3,7 +3,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { Mode } from '../src/kante-api.ts';
 import { SharedJourneySchema } from '../src/gen/kante/v1/engine_pb.js';
 
-const { makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
+const { linkPage, makesRides, readSharedJourney, ridesKey, sameRides, shareId, shareRecord, sharedFromRecord, sharedJourneyUrl, sharedQuery, shortShareUrl } =
   await import(new URL('../src/shared-journey.ts', import.meta.url).href);
 const day = new Date(Date.UTC(2026, 11, 2, 22, 59, 40)); // 23:59:40 in Zurich (the times below are Swiss, in any zone)
 const rides = '1.TA.91-8-B-j26-1.1.H|2026-12-02|3|5 1.TA.31-6-j26-1.12.R|2026-12-02|14|22';
@@ -24,6 +24,12 @@ assert.equal(shortShareUrl('https://justmycode37.github.io/Santiago-de-Claude/?x
   'https://kante.omniroute.app', 'Ab3dE6fG9h'), 'https://kante.omniroute.app/s/Ab3dE6fG9h');
 assert.equal(shortShareUrl('http://localhost:8000/?kante=http://127.0.0.1:8080', 'https://justmycode37.github.io/Santiago-de-Claude/',
   'http://127.0.0.1:8080', 'Ab3dE6fG9h'), 'http://localhost:8000/?kante=http://127.0.0.1:8080#s=Ab3dE6fG9h', 'a copy the engine\'s page does not lead to points at itself');
+// A packaged app (https://localhost) shares as the published app (config.js appUrl), whose link the engine's page leads to
+const PAGES = 'https://justmycode37.github.io/Santiago-de-Claude/';
+assert.equal(shortShareUrl(linkPage('https://localhost/', PAGES), PAGES, 'https://kante.omniroute.app', 'Ab3dE6fG9h'), 'https://kante.omniroute.app/s/Ab3dE6fG9h');
+assert.equal(linkPage('http://localhost:8000/?dev', undefined), 'http://localhost:8000/?dev', 'no appUrl: the page itself');
+for (const bad of ['', 'javascript:alert(1)', 'not a url', 42]) assert.equal(linkPage('https://localhost/', bad), 'https://localhost/', `appUrl ${bad}`);
+assert.ok(sharedJourneyUrl(linkPage('https://localhost/', PAGES), full).startsWith(PAGES + '#'), 'a link without the engine starts with the published app too');
 assert.equal(shareId('#s=Ab3dE6fG9h'), 'Ab3dE6fG9h');
 for (const h of ['#s=', '#s=Ab3dE6fG9', '#s=Ab3dE6fG9h1', '#s=Ab3dE6fG9/', '#r=Ab3dE6fG9h']) assert.equal(shareId(h), null, h);
 // What is sent is what comes back: nothing is lost, nothing else goes

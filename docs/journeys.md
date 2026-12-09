@@ -382,6 +382,17 @@ north up. Two fingers dragged down lay the map flat, dragged up tilt it again (a
 springs back): the camera follows on that way, still turned the way you go, and the choice is kept on the device
 (`followFlat`) for later trips. Leaving the trip puts the map back north up and flat.
 
+**Two fingers** zoom the map and, twisted on purpose, turn it (`src/pinch-twist.ts`, put in place of MapLibre's own
+test in `src/app/map.ts`). MapLibre turns the map once the fingers have moved some 25 px along their circle (about
+10° for fingers 300 px apart), and a pinch to zoom always turns a little, so the map turned (and a followed vehicle or
+the follow camera let go) while you only meant to zoom. Now a turn starts once the line between the fingers has
+turned 20° since they touched, or more while the fingers are close together: never less than MapLibre's 25 px along
+their circle at the spread they have now (48° for fingers 60 px apart, where a zoom-in starts; at most 90°), so
+fingers that touched close together and spread into a twist need only what that spread needs. A gesture that has
+zoomed 0.35 levels (the fingers 27 % further apart or 22 % closer) without ever turning 10° only zooms until the
+fingers lift; a twist already under way (10° once) still turns, even when it swings back past where it started. Settings › Map and display › "Turn the map with two fingers"
+switches turning off altogether; the compass, the follow camera and the north button still turn it.
+
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop

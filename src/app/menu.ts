@@ -11,11 +11,14 @@ import { LAYERS } from '../layers.ts';
 export const menu = document.getElementById('menu')!;
 export const menuBtn = document.getElementById('menuBtn')!;
 const menuItems = () => [...menu.querySelectorAll<HTMLElement>('.menu-item')];
+// Closed, its buttons are only faded out (they fly back in): inert takes them out of what a screen reader reads too.
+// TalkBack's swipe goes to every button there is, also one out of the tab order, and would read four buttons no one
+// can see after the menu button.
 export function setMenu(open: boolean) {
   if (open) menuLayer.open(); else menuLayer.closed();
   menu.classList.toggle('open', open);
   menuBtn.setAttribute('aria-expanded', String(open));
-  menuItems().forEach((b) => (b.tabIndex = open && !b.hidden ? 0 : -1));
+  menuItems().forEach((b) => { b.tabIndex = open && !b.hidden ? 0 : -1; b.inert = !open; });
   if (!open) setViewPick(false);
 }
 // The menu is a layer of the Back stack (src/layers.ts): Back closes it
@@ -25,6 +28,7 @@ function setViewPick(open: boolean) {
   menu.classList.toggle('views-open', open);
   viewsBtn.setAttribute('aria-expanded', String(open));
   viewOptions.forEach((b) => (b.tabIndex = open ? 0 : -1));
+  viewPick.inert = !open; // (as the menu's buttons, above)
 }
 export const eventsBtn = document.getElementById('eventsBtn')!;
 export const viewsBtn = document.getElementById('viewsBtn')!;
@@ -43,6 +47,8 @@ export function layoutMenu() {
 
 export function start() {
   layoutMenu();
+  menuItems().forEach((b) => (b.inert = true)); // closed (setMenu())
+  viewPick.inert = true;
   menuBtn.addEventListener('click', () => setMenu(!menu.classList.contains('open')));
   document.getElementById('settingsBtn')!.addEventListener('click', () => {
     setMenu(false);

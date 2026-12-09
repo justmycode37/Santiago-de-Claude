@@ -50,7 +50,7 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
   ```
 - **Station exteriors (`stations3d/exterior/`)** from swisstopo swissBUILDINGS3D, for the tilted map (see [docs/map-terrain.md](docs/map-terrain.md)):
   ```bash
-  python3 tools/build_station_exteriors.py --detailed --layouts 15
+  python3 tools/build_station_exteriors.py --detailed --layouts 0
   ```
 - **Places & amenities (`map-places/`)** from `data/` (see [docs/places-data.md](docs/places-data.md)):
   ```bash

@@ -113,6 +113,12 @@
       color-scheme: dark;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    /* A long press on a button or on a marker on the map (a stop's or a place's name) selects no text: on Android it
+       would select the word and open the copy bar, over the map's own long press (a trip from or to there). The text
+       of the sheets and the popups can still be selected. manipulation: no wait for a second tap of a double tap
+       on a button, also when the zoom is forced on in Chrome's accessibility settings. */
+    button, .maplibregl-marker { -webkit-user-select: none; user-select: none; }
+    button { touch-action: manipulation; }
     html, body {
       margin: 0;
       height: 100%;
@@ -407,7 +413,7 @@
     .results .hist-del:active { background: var(--pressed); }
     .results .hist-del svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
     .results li.hist-head {
-      justify-content: space-between; padding: 8px 16px 2px; cursor: default; font-size: 12px; font-weight: 600;
+      justify-content: space-between; padding: 10px 16px 6px; overflow: hidden; cursor: default; font-size: 12px; font-weight: 600;
       letter-spacing: .02em; text-transform: uppercase; color: var(--bar-secondary);
     }
     .results li.hist-head:active { background: none; }
@@ -415,6 +421,9 @@
       border: 0; background: none; padding: 4px 0 4px 12px; font: inherit; font-size: 13px; font-weight: 600; text-transform: none;
       letter-spacing: 0; color: var(--accent-ink); cursor: pointer;
     }
+    .results .hist-clear { position: relative; }
+    /* 41 px to tap: as tall as its row (which clips it), so the first row below keeps all of its own */
+    .results .hist-clear::after { content: ""; position: absolute; inset: -10px -8px; }
     .results .hist-clear.armed { color: var(--pin-red); }
     /* Your saved places (saved-places-ui.ts): one row of chips when nothing is typed, a star beside each result */
     .results li.saved-row { display: block; padding: 8px 0 4px; cursor: default; }
@@ -424,7 +433,31 @@
     .saved-chip { flex: none; max-width: 60vw; }
     .saved-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cat-chip.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--pressed); color: var(--bar-secondary); }
-    .results li.has-star { padding-right: 4px; }
+    .results li.has-star, .results li.has-fill { padding-right: 4px; }
+    /* ↖ beside a suggestion: its name into the search box, to type on (search-pins.ts fillButton()) */
+    .results .row-fill {
+      flex: none; align-self: stretch; width: 40px; margin: -10px 0; display: grid; place-items: center; border: 0; padding: 0;
+      background: none; color: var(--bar-secondary); cursor: pointer;
+    }
+    .results li.hist .row-fill { width: 44px; margin: 0; }
+    .results .row-fill:active { background: var(--pressed); }
+    .results .row-fill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    /* beside the star: the two touch, each 44 px wide (the row's gap between them would only take from the name) */
+    .results li.has-star .row-fill { width: 44px; margin-left: -12px; }
+    /* A finger just beside the buttons must not pick the row under them: the gap before them and the row's padding
+       after them are theirs to tap (an invisible ::after), and pressing one does not light up the whole row. */
+    .results .row-fill, .results .row-star { position: relative; }
+    .results li.has-fill .row-fill::after { content: ""; position: absolute; inset: 0 -4px 0 0; }
+    .results li.has-star .row-star::after, .results li.has-fill:not(.has-star) .row-fill::after { content: ""; position: absolute; inset: 0 0 0 -12px; }
+    .results li.has-fill:not(.has-star) .row-fill::after { right: -4px; }
+    .results li:has(> .row-fill:active, > .row-star:active):active { background: none; }
+    /* A phone up to 400 px wide: with the kind's icon, a photo, the star and ↖, the name and address had a hundred
+       pixels, and of "Supermarket · Marktgasse 46" only "Supermarket · …" showed. The photo takes the icon's place there (the subtitle says the
+       kind); a photo that fails to load is removed (search-pins.ts), and the icon is back. */
+    @media (max-width: 400px) {
+      .results li:has(> .thumb) > .icon { display: none; }
+      .results li > .thumb { order: -1; }
+    }
     .results .row-star {
       flex: none; align-self: stretch; width: 44px; margin: -10px 0; display: grid; place-items: center; border: 0; padding: 0;
       background: none; color: var(--bar-secondary); cursor: pointer;
@@ -507,12 +540,15 @@
       place-items: center;
       cursor: pointer;
     }
+    .trip-btn::after { content: ""; position: absolute; inset: -4px; } /* 44 px to tap */
     .trip-btn:active { background: var(--pressed); }
     .trip-btn svg { grid-area: 1 / 1; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .trip-btn .ic-swap, body.plan-open .trip-btn .ic-plan { display: none; }
     body.plan-open .trip-btn .ic-swap { display: block; }
     body.plan-open .trip-btn { background: var(--pressed); }
-    .trip-chips { display: none; align-items: center; gap: 6px; padding: 7px 8px 8px; border-top: 1px solid var(--hair); }
+    /* (wrapping: "Arrive by 23:45 Tomorrow" and "Less outside" are wider than the card on a 360 px phone; the card's
+       ResizeObserver (trip-ends.ts) moves what is below it) */
+    .trip-chips { display: none; flex-wrap: wrap; align-items: center; gap: 14px 6px; padding: 7px 8px 8px; border-top: 1px solid var(--hair); }
     body.plan-open:not(.searching) .trip-chips { display: flex; }
     .chip {
       height: 30px;
@@ -529,7 +565,11 @@
       gap: 5px;
       cursor: pointer;
       white-space: nowrap;
+      position: relative;
     }
+    /* 44 px to tap: as far as the card's padding above and below, and half the gap to the chip beside it (or, once
+       they wrap, to the row below: so that gap is 14 px) */
+    .chip::after { content: ""; position: absolute; inset: -7px -3px; }
     .chip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .chip:active { opacity: .7; }
     .chip[hidden] { display: none; }
@@ -560,6 +600,9 @@
     .float-chip:active { background: var(--pressed); }
     .float-chip.hint { color: var(--bar-text); cursor: default; padding-right: 6px; }
     .float-chip.hint button, .vh-pop .vh-follow { height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--pressed); color: var(--bar-secondary); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    /* (44 px tall to tap: the chip's height and a little beyond it, as the popup's padding leaves room for) */
+    .float-chip.hint button, .vh-pop .vh-follow { position: relative; }
+    .float-chip.hint button::after, .vh-pop .vh-follow::after { content: ""; position: absolute; inset: -9px -6px; }
     /* A pin on its way from the card to the map: lifted above the finger, with a shadow where its tip will land */
     .pin-ghost { position: fixed; left: 0; top: 0; z-index: 60; width: 0; height: 0; pointer-events: none; }
     .pin-ghost svg { position: absolute; left: -19px; bottom: -3px; width: 38px; height: 48px; overflow: visible; filter: drop-shadow(0 9px 7px rgba(0,0,0,.3)); animation: ghost-in .2s var(--bounce) both; transform-origin: 50% 100%; }
@@ -1347,6 +1390,8 @@
       cursor: pointer;
     }
     .clear.show { display: grid; }
+    .clear { position: relative; }
+    .clear::after { content: ""; position: absolute; inset: -4px 0; } /* 44 px tall to tap (not wider: the swap button is beside it) */
     .clear span {
       width: 18px;
       height: 18px;
@@ -1395,6 +1440,7 @@
     .ev-body.no-photo { display: block; height: auto; }
     .ev-body.no-photo img { display: none; }
     .ev-body img { display: block; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+    .ev-body img.logo { object-fit: contain; padding: 14px 18px; background: #fff; }
     .ev-caption { display: block; min-height: 0; padding: 6px 9px; overflow: hidden; }
     .ev-caption strong, .ev-caption small {
       display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
@@ -1448,6 +1494,8 @@
     .kj .ps-title small { display: block; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .kj .ps-btn { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--tonal); }
     .kj .ps-btn[hidden] { display: none; }
+    .kj .ps-btn { position: relative; }
+    .kj .ps-btn::after { content: ""; position: absolute; inset: -4px; } /* 44 px to tap */
     .kj .ps-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
     .kj .ps-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     .kj .ps-body::-webkit-scrollbar { display: none; }
@@ -1484,6 +1532,8 @@
       flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px;
       background: var(--tonal); color: var(--accent-ink); font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer;
     }
+    .kj .ps-action { position: relative; }
+    .kj .ps-action::after { content: ""; position: absolute; inset: -4px; } /* 44 px to tap (within the row's padding: it scrolls) */
     .kj .ps-action.primary { background: var(--user-blue); color: #fff; }
     .kj .ps-save.on:not(:disabled) svg { fill: var(--sun); stroke: var(--sun); }
     .kj .ps-action svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -2146,6 +2196,11 @@
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18 12 13l9 5M5 17V8l7-4 7 4v9M12 4v9" /></svg></span>
           <span class="set-text"><b id="setStations3dT">3D stations when tilted</b><small id="setStations3dD">Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="stations3dMap" aria-labelledby="setStations3dT" aria-describedby="setStations3dD" />
+        </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5" /></svg></span>
+          <span class="set-text"><b id="setTurnT">Turn the map with two fingers</b><small id="setTurnD">Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="twoFingerTurn" aria-labelledby="setTurnT" aria-describedby="setTurnD" />
         </label>
       </div>
 

@@ -154,7 +154,12 @@ function sheetPositions(): SheetPositions {
   const mid = Math.min(low, Math.max(full, Math.round(hgt * 0.5)));
   return { full, mid, low, h: hgt };
 }
+// While a finger drags the sheet, placing it waits: the drag places it as it ends (placing it now would jump it away
+// from under the finger), and measures the detents again on its next move (the header or footer may have changed:
+// a live update, a fare).
+let dragging = false, remeasure = false;
 export function placeSheet(d: SheetDetent, animate: boolean) {
+  if (dragging) { remeasure = true; return; }
   const pos = sheetPositions();
   sheetDetent = d;
   sheet.y = pos[d];
@@ -166,6 +171,7 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
 }
 // the camera refits its subject into the free part of the map once the sheet has settled
 export function setDetent(d: SheetDetent, refit?: boolean) {
+  if (dragging) { remeasure = true; return; }
   const changed = d !== sheetDetent;
   placeSheet(d, true);
   if (!changed) return;
@@ -190,7 +196,10 @@ export function start() {
   (function sheetDrag() {
     const el = journeyEl;
     let startY = 0, startX = 0, base = 0, mode = '', samples: { t: number; y: number }[] = [];
-    const begin = (cx: number, cy: number) => { startX = cx; startY = cy; base = sheet.y; mode = ''; samples = [{ t: performance.now(), y: cy }]; };
+    // the detents, measured once as a drag begins: measuring them reads the layout (the card's and the menu's
+    // places), which on every move of the finger costs a slow phone frames while the sheet follows it
+    let pos: SheetPositions = { full: 0, mid: 0, low: 0, h: 0 };
+    const begin = (cx: number, cy: number) => { startX = cx; startY = cy; base = sheet.y; mode = ''; dragging = false; samples = [{ t: performance.now(), y: cy }]; };
     const move = (cx: number, cy: number, target: EventTarget | null, ev: TouchEvent | PointerEvent) => {
       const dy = cy - startY;
       if (mode === '') {
@@ -199,11 +208,11 @@ export function start() {
         if (Math.abs(dx) > Math.abs(dy)) mode = 'native';
         else if (sheetDetent === 'full' && target && jBody.contains(target as Node)) mode = jBody.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
         else mode = 'drag';
-        if (mode === 'drag') el.style.transition = 'none';
+        if (mode === 'drag') { el.style.transition = 'none'; pos = sheetPositions(); dragging = true; remeasure = false; }
       }
       if (mode !== 'drag') return;
+      if (remeasure) { remeasure = false; pos = sheetPositions(); }
       if (ev.cancelable) ev.preventDefault();
-      const pos = sheetPositions();
       let ny = base + dy;
       if (ny < pos.full) ny = pos.full - Math.sqrt(pos.full - ny) * 2; // rubber band above the top
       if (ny > pos.low) ny = pos.low + (ny - pos.low) * 0.35;
@@ -216,6 +225,7 @@ export function start() {
     const end = () => {
       if (mode !== 'drag') { mode = ''; return; }
       mode = '';
+      dragging = false;
       const a = samples[0], b = samples[samples.length - 1];
       const v = b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0; // px per ms
       const pos = sheetPositions(), order: SheetDetent[] = ['full', 'mid', 'low'];

@@ -153,11 +153,11 @@ const placeLayer = LAYERS.kind('place', {
 closeBtn.addEventListener('click', () => placesLayer.close());
 backBtn.addEventListener('click', () => { if (listState) renderList(true); });
 handle.addEventListener('click', () => setDetent(detent === 'full' ? 'mid' : detent === 'mid' ? 'full' : 'mid'));
-addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
 
 // Dragging the top of the sheet between its three heights (phones)
 (function drag() {
-  let startY = 0, startH = 0, dragging = false;
+  // (its heights are measured once a drag begins, not on every move: they read the layout, and each move changes it)
+  let startY = 0, startH = 0, dragging = false, hs = { peek: 0, mid: 0, full: 0 };
   top.addEventListener('touchstart', (e) => {
     if (wide() || e.touches.length !== 1) return;
     startY = e.touches[0].clientY;
@@ -168,18 +168,27 @@ addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
     if (wide() || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - startY;
     if (!dragging && Math.abs(dy) < 6) return;
+    if (!dragging) { hs = heights(); sheetEl.style.transition = 'none'; }
     dragging = true;
     if (e.cancelable) e.preventDefault();
-    const hs = heights();
-    sheetEl.style.transition = 'none';
     sheetEl.style.height = `${Math.max(hs.peek - 40, Math.min(hs.full, startH - dy))}px`;
   }, { passive: false });
-  top.addEventListener('touchend', () => {
+  const end = () => {
     if (!dragging) return;
     dragging = false;
-    const h = sheetEl.getBoundingClientRect().height, hs = heights();
+    const h = sheetEl.getBoundingClientRect().height;
+    hs = heights();
     const best = (['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(hs[b] - h) < Math.abs(hs[a] - h) ? b : a));
     setDetent(best);
+  };
+  top.addEventListener('touchend', end);
+  top.addEventListener('touchcancel', end); // (the system took the touch: the nearest height, not one in between)
+  // A new size of the window (Android's address bar going away) during a drag: new heights for the drag, which places
+  // the sheet as it ends; otherwise the sheet keeps its height
+  addEventListener('resize', () => {
+    if (!isOpen) return;
+    if (dragging) hs = heights();
+    else setDetent(detent, false);
   });
 })();
 
@@ -330,6 +339,7 @@ function mapCard(r: SearchResult) {
   const photo = document.createElement('img');
   photo.alt = '';
   photo.referrerPolicy = 'no-referrer';
+  if (r.photoIsLogo) photo.className = 'logo'; // a brand's logo whole, not cut to fill the card ("GR" of MIGROS)
   photo.addEventListener('error', () => b.classList.add('no-photo'));
   const caption = mk('span', 'ev-caption');
   caption.append(mk('strong', null, r.title));

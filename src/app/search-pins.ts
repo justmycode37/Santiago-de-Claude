@@ -25,6 +25,7 @@ import { renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
 import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
+import { fillText } from './search-fill.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -278,6 +279,60 @@ function pick(r: SearchResult) {
     loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
   } else choose(r);
 }
+// ↖ beside a suggestion: its name into the search box, to type on from there (search-fill.ts). Beside the row, not in
+// it (a tap on it must not also pick the result), and worked from the search box as the rows are: the box keeps the
+// focus and the keyboard stays up, and the search runs again for the new text. Its label names no place: the page's
+// translation sends labels to Google Translate (translate.ts), and a place's name is neither translated nor sent.
+const FILL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17L7.5 7.5M7 15V7h8"/></svg>';
+// A word the keyboard is still composing (Gboard's underlined word) can be committed after ↖ has filled the box, and
+// would land after the name ("Kramgasse kra"). So when the composition ends soon after ↖ (REFILL_MS), commits that very
+// word and added just it, the filled text is put back. A word typed afterwards takes longer than that to start.
+const REFILL_MS = 600;
+const composed = new WeakMap<HTMLInputElement, string>(); // the word being composed, while one is
+const refill = new WeakMap<HTMLInputElement, { text: string; word: string; until: number }>();
+for (const input of Object.values(inputs)) {
+  if (!input) continue; // (a test without the page)
+  input.addEventListener('compositionstart', () => composed.set(input, ''));
+  input.addEventListener('compositionupdate', (e) => composed.set(input, e.data || ''));
+  input.addEventListener('compositionend', (e) => {
+    composed.delete(input);
+    const r = refill.get(input);
+    refill.delete(input);
+    if (!r || performance.now() > r.until || (e.data || '').trim() !== r.word.trim()) return;
+    // (after the browser has put the committed word in: the next task)
+    setTimeout(() => {
+      const added = input.value.startsWith(r.text) ? input.value.slice(r.text.length).trim() : null;
+      if (added && added === r.word.trim()) fill(input, r.text);
+    });
+  });
+}
+function fill(input: HTMLInputElement, text: string) {
+  input.value = text;
+  if (document.activeElement !== input) input.focus();
+  try { input.setSelectionRange(text.length, text.length); } catch { /* (a type without a caret) */ }
+  input.scrollLeft = input.scrollWidth; // the end of a long name in view, where you type on
+  input.dispatchEvent(new Event('input', { bubbles: true })); // searched as if typed (trip-ends.ts)
+}
+export function fillButton(title: string, kind: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'row-fill';
+  b.tabIndex = -1;
+  b.setAttribute('aria-label', 'Fill in the search box');
+  b.innerHTML = FILL_SVG;
+  for (const ev of ['touchstart', 'touchend', 'click']) b.addEventListener(ev, (e) => e.stopPropagation());
+  onTap(b, () => {
+    const input = inputs[searchState.field];
+    const text = fillText(title, kind, input.value);
+    const word = composed.get(input);
+    if (word) refill.set(input, { text, word, until: performance.now() + REFILL_MS });
+    else refill.delete(input);
+    fill(input, text);
+    composed.delete(input); // (a composition the fill ended without telling: a later one sets it again)
+  });
+  return b;
+}
+
 function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string) {
   const li = document.createElement('li');
   li.setAttribute('role', 'option');
@@ -361,6 +416,7 @@ export function render(emptyText = 'No results') {
     }
     const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
+    if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind)); }
     onTap(li, () => pick(r));
     list.appendChild(li);
   });
