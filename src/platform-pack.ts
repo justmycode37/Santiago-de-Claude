@@ -41,10 +41,15 @@ interface PackHead {
 /** platforms.bin, unzipped and read: per stop and per edge, in columns. */
 export interface PlatformPack {
   date: string;
-  /** Per stop: its UIC number (8507000; ascending), name and mode. */
+  /** Per stop: its UIC number (8507000; ascending), and its mode as its place in MODES (stopMode()); its name:
+   *  stopName(). */
   uic: Float64Array;
-  names: string[];
-  modes: PlatformModeCode[];
+  modes: Uint8Array;
+  /** The stops' names, a line break between two (as in the file), and where each starts in that text: one more entry
+   *  than stops, the last is the text's length + 1. One string and a column move to the page from a worker at once;
+   *  27,000 strings would take it longer than reading the file. */
+  names: string;
+  nameAt: Uint32Array;
   /** Where each stop's edges start among all edges; one more entry than stops, the last is the number of edges. */
   first: Uint32Array;
   /** Per edge: longitude and latitude × 100 000, its name (a place in refNames), the bearing (-1: none), and its floor
@@ -116,15 +121,17 @@ function unpack(bytes: Uint8Array): PlatformPack | null {
   const col: Partial<Record<(typeof COLUMNS)[number], Uint8Array>> = {};
   let at = 8 + headLength;
   COLUMNS.forEach((name, i) => { col[name] = bytes.subarray(at, at + head.sizes[i]); at += head.sizes[i]; });
-  const names = text.decode(col.names).split('\n');
-  const n = names.length;
-  const uic = new Float64Array(n), modes: PlatformModeCode[] = new Array(n), first = new Uint32Array(n + 1);
+  const names = text.decode(col.names);
+  const starts = [0];
+  for (let i = names.indexOf('\n'); i >= 0; i = names.indexOf('\n', i + 1)) starts.push(i + 1);
+  starts.push(names.length + 1);
+  const nameAt = Uint32Array.from(starts), n = starts.length - 1;
+  const uic = new Float64Array(n), first = new Uint32Array(n + 1);
   const idCol = new Varints(col.ids!), countCol = new Varints(col.counts!), modeCol = col.modes!;
   let id = 0;
   for (let s = 0; s < n; s++) {
     id += idCol.next();
     uic[s] = id;
-    modes[s] = MODES[modeCol[s]];
     first[s + 1] = first[s] + countCol.next();
   }
   const edges = first[n];
@@ -142,10 +149,15 @@ function unpack(bytes: Uint8Array): PlatformPack | null {
   }
   // every column read to its end, and the columns to the end of the file: else it is not what the head says
   if (at !== bytes.length || modeCol.length !== n || refCol.length !== edges || ![idCol, countCol, xyCol, bearingCol].every((c) => c.finished())
-    || modes.some((m) => !m) || refCol.some((r) => r >= head.refs.length)) return null;
-  return { date: head.date, uic, names, modes, first, x, y, ref: refCol.slice(), refNames: head.refs, bearing, level: new Map(head.levels),
+    || modeCol.some((m) => m >= MODES.length) || refCol.some((r) => r >= head.refs.length)) return null;
+  return { date: head.date, uic, names, nameAt, modes: modeCol.slice(), first, x, y, ref: refCol.slice(), refNames: head.refs, bearing, level: new Map(head.levels),
     sectors: head.sectors, tramMarks: head.tramMarks };
 }
+
+/** The mode of the stop at s (its place in the data). */
+export const stopMode = (pack: PlatformPack, s: number): PlatformModeCode => MODES[pack.modes[s]];
+/** The name of the stop at s. */
+export const stopName = (pack: PlatformPack, s: number): string => pack.names.slice(pack.nameAt[s], pack.nameAt[s + 1] - 1);
 
 const zigzag = (v: number) => (v < 0 ? -2 * v - 1 : 2 * v);
 const unzigzag = (v: number) => (v % 2 ? -(v + 1) / 2 : v / 2);
