@@ -5,6 +5,7 @@
 //    settings page builds itself, the introduction opens on a first visit…), so the order matters: each of them
 //    imports only modules above it, or modules that do nothing as they load (toast.ts, theme.ts, map-style.ts).
 import { watchTextScale } from './dom.ts';
+import * as resume from './app/resume.ts';
 import './map-layers.ts';
 import './pricing-history.ts';
 import './settings.ts';
@@ -129,8 +130,9 @@ LAYERS.readAddress(10, (url) => {
   return [];
 });
 // Back from here on (src/layers.ts): what the address asks for (a shared journey, #settings…), or after a reload
-// what this tab's history entry had open
-LAYERS.start();
+// what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
+LAYERS.start(resume.resumed());
+resume.start();
 
 // Keeps the results above the on-screen keyboard: the list may be as tall as what the keyboard leaves of the screen
 // (.search-wrap's max-height)

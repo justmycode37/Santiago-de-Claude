@@ -332,8 +332,9 @@ export const LAYERS = {
   /** Called whenever the history has caught up with the layers. */
   onChange: (fn: () => void) => { listeners.push(fn); },
   /** Reads the address, opens what it asks for (or what this tab's entry had open before a reload), and from then
-   *  on follows Back and Forward. */
-  start() {
+   *  on follows Back and Forward. `resume`: the layers of a page that was ended and started again without its history
+   *  (the Android app: src/app/resume.ts), opened in place of the address's. */
+  start(resume?: LayerEntry[] | null) {
     if (started) return;
     started = true;
     addEventListener('popstate', onPop);
@@ -348,7 +349,7 @@ export const LAYERS = {
     } else {
       // a new visit: the map first, then each layer the address names gets an entry of its own, so Back closes them
       // one at a time down to the map (Chrome lets Back skip these entries until the first tap on the page)
-      const want = fromAddress(new URL(location.href));
+      const want = resume ?? fromAddress(new URL(location.href));
       write('replace', { pos: 0, floor: 0, layers: [] });
       reopen(want);
     }
