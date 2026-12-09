@@ -24,7 +24,8 @@ import { pictureTime } from '../../pictime.ts';
 import { developerMode } from '../../dom.ts';
 import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../app/tracking.ts';
 import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
-import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
+import type { OcrRuntime } from '../../ppocr.ts';
+import type { OcrReader } from '../../ppocr-reader.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import { nowMs, toNow } from '../../now.ts';
@@ -129,8 +130,8 @@ function scanHooks(): StopVisionHooks {
     toast: (t) => showToast(t),
     board: KANTE_BOARD,
     signs: () => indoor.sign,
-    // Scan reads signs with the display reader's models (one copy of them, one reading at a time)
-    reader: () => arDisplayReader().then((r) => (r ? r.m : null)),
+    // Scan reads signs with the display reader (one copy of the models, in one worker, one reading at a time)
+    reader: () => arDisplayReader(),
     onClose: () => menuBtn.focus(),
     // What is about to stop at a place, from the Kante engine (Due, kante/docs/LIVE-API.md); null without it
     due: (params) => (KANTE && KANTE.base
@@ -391,32 +392,28 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
   return arModel;
 }
 
-// The display reader: PP-OCRv5 det + rec in onnxruntime-web (ppocr.ts), loaded on first use. A failed load (no network,
-// or onnxruntime cannot open the models on this phone) is not retried for a minute, then for twice as long each time
-// (at most 30 min); it keeps the models it downloaded (Cache Storage, only copies whose SHA-256 matched).
-type ArReader = { m: OcrModels; read: typeof import('../../ppocr.ts').readRegion };
-let arReader: Promise<ArReader | null> | null = null;
-/** The display reader's models being opened now (InferenceSession.create, on the page's thread), and how many have
- *  been: a detection that overlaps an opening is not timed for the detector's speed. */
+// The display reader: PP-OCRv5 det + rec in onnxruntime-web (ppocr.ts), in a worker of its own (src/ppocr-reader.ts:
+// the page's thread draws the camera view and runs the vehicle detector meanwhile), loaded on first use. A failed load
+// (no network, or onnxruntime cannot open the models on this phone) is not retried for a minute, then for twice as
+// long each time (at most 30 min); it keeps the models it downloaded (Cache Storage, only copies whose SHA-256
+// matched). A reader whose worker broke is opened again.
+let arReader: Promise<OcrReader | null> | null = null, arReaderNow: OcrReader | null = null;
+/** The display reader's models being opened now (in its worker, or on the page's thread when there is none), and how
+ *  many have been: a detection that overlaps an opening is not timed for the detector's speed. */
 let readerOpening = 0, readerOpened = 0;
 let arReaderRetry = 0, arReaderWait = 60_000;
-function arDisplayReader(): Promise<ArReader | null> {
+function arDisplayReader(): Promise<OcrReader | null> {
+  if (arReaderNow && arReaderNow.broken) { arReaderNow.release(); arReaderNow = null; arReader = null; }
   if (!arReader && Date.now() >= arReaderRetry) {
     arReader = (async () => {
-      const [rt, mod] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../ppocr.ts'))]);
-      // the 13 MB kept in Cache Storage, checked (a copy kept under Hugging Face's address by a page before moves over)
-      let cache: Cache | null = null;
-      try { cache = await caches.open(mod.PPOCR_CACHE); } catch (e) { /* no Cache Storage */ }
+      const mod = await load(import.meta.url, () => import('../../ppocr-reader.ts'));
       // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first
       // vehicle box waited for all of them; the reader reads displays mostly in those boxes
       await Promise.race([detFetched, new Promise((r) => setTimeout(r, 15_000))]);
-      const counted: OcrRuntime = { Tensor: rt.Tensor, InferenceSession: { create: async (model, options) => {
-        readerOpening++;
-        try { return await rt.InferenceSession.create(model, options); } finally { readerOpening--; readerOpened++; }
-      } } };
-      const m = await mod.loadModels(counted, undefined, cache);
+      // the 13 MB kept in Cache Storage, checked (a copy kept under Hugging Face's address by a page before moves over)
+      const r = await mod.openOcrReader(arOrt, (on) => { if (on) readerOpening++; else { readerOpening--; readerOpened++; } });
       arReaderWait = 60_000;
-      return { m, read: mod.readRegion };
+      return arReaderNow = r;
     })().catch((e) => {
       console.warn('AR: no display reader', e);
       arReaderRetry = Date.now() + arReaderWait; arReaderWait = Math.min(arReaderWait * 2, 30 * 60_000);
@@ -654,7 +651,7 @@ function arLayer(mine: number) {
       ctx.drawImage(video, x0, y0, w, hh, 0, 0, w, hh);
       const px = ctx.getImageData(0, 0, w, hh);
       const t0 = performance.now();
-      const words = await reader.read(reader.m, { data: px.data, width: w, height: hh }, { width: vw, height: vh, x: x0, y: y0 });
+      const words = await reader.read({ data: px.data, width: w, height: hh }, { width: vw, height: vh, x: x0, y: y0 });
       const ms = performance.now() - t0;
       ocrMs.push(ms); if (ocrMs.length > 20) ocrMs.shift();
       ocrNext = Date.now() + Math.max(200, ms); // as much rest as the read took: the detector and Scan need the CPU too

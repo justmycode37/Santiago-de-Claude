@@ -1,7 +1,8 @@
 import { pictureTime } from './pictime.ts';
 import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
 import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist } from './util.ts';
-import { PPOCR_CACHE, loadModels, readRegion, type OcrLimits, type OcrModels, type OcrRuntime, type OcrWord } from './ppocr.ts';
+import type { OcrLimits, OcrRuntime, OcrWord } from './ppocr.ts';
+import { openOcrReader, type OcrReader } from './ppocr-reader.ts';
 import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
@@ -9,7 +10,7 @@ import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 //   1. Where you are and where the camera points (GPS + compass) against the exact position of every stop edge
 //      (platforms.js). This finds the stops around you and which of them are in front of the camera, but on its
 //      own it only says "nearby", never "recognised".
-//   2. Reading signs (PP-OCR, ppocr.ts: the AR camera's display reader): the stop name on the pole, and also a
+//   2. Reading signs (PP-OCR, ppocr.ts, in a worker: the AR camera's display reader): the stop name on the pole, and also a
 //      Kante / Gleis / Quai letter or number, line numbers and destinations, which are compared with the stop's
 //      live departures to tell the edges of a stop apart. A clearly read name is the strongest evidence.
 //   3. Comparing the camera picture with reference photos of the stops around you (stop-images/, built by
@@ -59,9 +60,9 @@ export interface StopVisionHooks {
   ar?: boolean;
   /** Ask for the camera again (after it stopped, or was refused and you tap to retry); default: the back camera. */
   camera?(): Promise<MediaStream>;
-  /** The page's PP-OCR models (the AR camera's display reader), shared rather than opened twice; null: not available
-   *  now. Without the hook Scan opens its own. */
-  reader?(): Promise<OcrModels | null>;
+  /** The page's PP-OCR reader (the AR camera's display reader, src/ppocr-reader.ts), shared rather than opened twice;
+   *  null: not available now. Without the hook Scan opens its own. */
+  reader?(): Promise<OcrReader | null>;
 }
 export interface StopVisionRoute {
   uic: string;
@@ -221,6 +222,8 @@ export interface StopVisionBenchResult {
   modelLoadMs: number;
   /** Where the image model ran: in a worker or on the page. */
   engine: '-' | 'worker' | 'page';
+  /** Where the sign reader ran (src/ppocr-reader.ts). */
+  ocrEngine: '-' | 'worker' | 'page';
   /** The text read last; missing with 0 runs. */
   text?: string;
   photoMs: { p50: number; p95: number };
@@ -280,7 +283,7 @@ interface PendingEmbed { resolve: (m: EmbedReply) => void; reject: (e: Error) =>
 interface PhotoMatch { c: StopVisionCandidate; sim: number; ref: StopVisionPhoto }
 interface ScanStats {
   frames: number[]; ocr: number[]; photo: number[]; engine: StopVisionBenchResult['engine'];
-  modelLoadMs: number; ocrLoadMs: number; longFrames: number;
+  modelLoadMs: number; ocrLoadMs: number; ocrWhere: OcrReader['where'] | '-'; longFrames: number;
 }
 
 let app: StopVisionHooks | null = null;          // hooks from index.html
@@ -297,7 +300,7 @@ let conflict: ScanConflict | null = null;   // a clearly read stop name that is 
 const evidence = new Map<string, StopVisionEvidence>(); // uic → { ocr, ocrAt, ocrWhat, edgeOcr, vis, visRef, visStreak, departures }
 const tiles = new Map<string, StopVisionTile>();    // photo tiles loaded: key → { uic: refs }
 let modelState: LoadState = 'idle';
-let ocr: OcrModels | null = null, ocrOwn = false, ocrState: LoadState = 'idle', ocrFailedAt = 0;
+let ocr: OcrReader | null = null, ocrOwn = false, ocrState: LoadState = 'idle', ocrFailedAt = 0;
 let lastOcr = 0, lastVis = 0;
 let tapRead: { x: number; y: number } | null = null;      // { x, y } in video pixels: read the sign there next
 
@@ -631,31 +634,34 @@ function score() {
 }
 
 // ---------------------------------------------------------------- reading signs
-// The sign reader: the AR camera's PP-OCR models when the page gives them (app.reader), else Scan opens the same ones
-// itself (scan-bench.html), kept in the same Cache Storage. A failed load is tried again after 30 s.
+// The sign reader: the AR camera's PP-OCR reader when the page gives it (app.reader), else Scan opens one itself
+// (scan-bench.html), with the models kept in the same Cache Storage. Either reads in a worker (src/ppocr-reader.ts),
+// so the camera view keeps moving while a picture is read. A failed load is tried again after 30 s; a reader that broke
+// (its worker crashed) is replaced.
+/** Scan's readings in the shared reader: given up on when Scan closes (the AR camera's carry on). */
+let ocrAbort = new AbortController();
+const scanOrt = async () => {
+  if (!window.ort) await loadScript(ortDist() + 'ort.wasm.min.js');
+  window.ort!.env.wasm.wasmPaths = ortDist();
+  return window.ort as unknown as OcrRuntime;
+};
 async function ensureOcr() {
+  if (ocr && ocr.broken) { if (ocrOwn) ocr.release(); ocr = null; ocrOwn = false; ocrState = 'idle'; }
   if (ocr) return ocr;
   if (ocrState === 'loading' || (ocrState === 'failed' && Date.now() - ocrFailedAt < 30000)) return null;
   ocrState = 'loading';
   const t0 = performance.now();
   const mine = session;
   try {
-    let m: OcrModels | null, own = false;
+    let m: OcrReader | null, own = false;
     if (app && app.reader) m = await app.reader();
-    else {
-      if (!window.ort) await loadScript(ortDist() + 'ort.wasm.min.js');
-      const rt = window.ort!;
-      rt.env.wasm.wasmPaths = ortDist();
-      let cache: Cache | null = null;
-      try { cache = await caches.open(PPOCR_CACHE); } catch (e) { /* no Cache Storage */ }
-      m = await loadModels(rt as unknown as OcrRuntime, undefined, cache);
-      own = true;
-    }
+    else { m = await openOcrReader(scanOrt); own = true; }
     if (!m) throw new Error('no reader');
-    if (mine !== session || !running) { if (own) releaseOcr(m); ocrState = 'idle'; return null; } // closed meanwhile
+    if (mine !== session || !running) { if (own) m.release(); ocrState = 'idle'; return null; } // closed meanwhile
     ocr = m; ocrOwn = own;
     ocrState = 'ready';
     stats.ocrLoadMs = Math.round(performance.now() - t0);
+    stats.ocrWhere = m.where;
     return ocr;
   } catch (err) {
     ocrState = 'failed';
@@ -663,9 +669,6 @@ async function ensureOcr() {
     console.warn('Scan: OCR unavailable', err);
     return null;
   }
-}
-function releaseOcr(m: OcrModels) {
-  for (const s of [m.det, m.rec] as Array<{ release?: () => Promise<void> }>) if (s.release) s.release().catch(() => {});
 }
 
 // Sharpness of a grey frame (variance of the Laplacian): skip blurred frames
@@ -728,7 +731,10 @@ async function readSigns() {
   const shot = ocrImage(region);
   const shotHeading = headingOk() ? heading : null;
   const t0 = performance.now();
-  const lines = await readRegion(reader, shot.img, undefined, SIGN_LIMITS); // (waits while the AR camera reads a display)
+  const signal = ocrAbort.signal;
+  const lines = await reader.read(shot.img, undefined, SIGN_LIMITS, signal) // (waits while the AR camera reads a display)
+    .catch((e) => { if (signal.aborted) return null; throw e; }); // Scan closed
+  if (!lines) return;
   stats.ocr.push(performance.now() - t0);
   if (!running || mine !== session || gen !== sourceGen) return; // Scan closed, or another picture by now
   if (tap && tapRead === tap) { tapRead = null; ui.ring.classList.remove('on'); }
@@ -1319,7 +1325,7 @@ async function comparePhotos() {
 }
 
 // ---------------------------------------------------------------- diagnostics
-const stats: ScanStats = { frames: [], ocr: [], photo: [], engine: '-', modelLoadMs: 0, ocrLoadMs: 0, longFrames: 0 };
+const stats: ScanStats = { frames: [], ocr: [], photo: [], engine: '-', modelLoadMs: 0, ocrLoadMs: 0, ocrWhere: '-', longFrames: 0 };
 const pctl = (a: number[], p: number) => { if (!a.length) return 0; const s = a.slice(-30).sort((x, y) => x - y); return Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))]); };
 function diagnostics() {
   const f = stats.frames.slice(-60);
@@ -1328,7 +1334,7 @@ function diagnostics() {
   const pos = position();
   return [
     `${fps} fps · frames >50 ms: ${stats.longFrames}`,
-    `signs: ${pctl(stats.ocr, 0.5)} ms (p95 ${pctl(stats.ocr, 0.95)}) · loaded in ${stats.ocrLoadMs} ms · PP-OCR${ocr ? (ocrOwn ? '' : ' (shared)') : ' -'}`,
+    `signs: ${pctl(stats.ocr, 0.5)} ms (p95 ${pctl(stats.ocr, 0.95)}) · loaded in ${stats.ocrLoadMs} ms · PP-OCR${ocr ? ` (${ocr.where}${ocrOwn ? '' : ', shared'})` : ' -'}`,
     `photos: ${pctl(stats.photo, 0.5)} ms (p95 ${pctl(stats.photo, 0.95)}) · ${stats.engine} · loaded in ${stats.modelLoadMs} ms`,
     `tiles: ${tiles.size} (${Math.round(kb)} KB) · stops near: ${candidates.length}`,
     `GPS ±${pos ? Math.round(pos.acc) : '-'} m · compass ${headingOk() ? Math.round(heading!) + '° ±' + Math.round(headingAcc) : 'off'}`,
@@ -1888,7 +1894,8 @@ function closeScan() {
   tapRead = null;
   // free the memory: both engines (the model stays in the browser cache), photo tiles, decoded fingerprints
   releaseModel();
-  if (ocr && ocrOwn) releaseOcr(ocr); // the AR camera's models stay theirs
+  ocrAbort.abort(); ocrAbort = new AbortController(); // Scan's readings still waiting are skipped
+  if (ocr && ocrOwn) ocr.release(); // the worker ends; the AR camera's reader stays theirs
   ocr = null; ocrOwn = false; ocrState = 'idle';
   tiles.clear(); tileBytes.clear(); nameIndex = null;
   highlight = null; conflict = null; routeLive = null;
@@ -1905,13 +1912,13 @@ async function bench(img: HTMLImageElement, runs = 8, log: (text: string, sofar?
   stillImage = 'bench'; running = true; app = app || { position: () => null, PLATFORMS: new Map(), toast() {} } as Partial<StopVisionHooks> as StopVisionHooks;
   const out = {} as StopVisionBenchResult;
   let t = performance.now();
-  await ensureOcr(); out.ocrLoadMs = Math.round(performance.now() - t); log('sign reader ready', out);
+  await ensureOcr(); out.ocrLoadMs = Math.round(performance.now() - t); out.ocrEngine = stats.ocrWhere; log('sign reader ready', out);
   t = performance.now();
   await ensureModel(); out.modelLoadMs = Math.round(performance.now() - t); out.engine = stats.engine; log('image model ready', out);
   for (let i = 0; i < runs; i++) { await embedFrame(); log(`photo ${i + 1}/${runs}`); }
   for (let i = 0; i < Math.min(3, runs); i++) {
     const t0 = performance.now(), shot = ocrImage(null);
-    const lines = await readRegion(ocr!, shot.img, undefined, SIGN_LIMITS); stats.ocr.push(performance.now() - t0);
+    const lines = await ocr!.read(shot.img, undefined, SIGN_LIMITS); stats.ocr.push(performance.now() - t0);
     out.text = layoutOf(lines, shot.r).text.replace(/\s+/g, ' ').trim().slice(0, 80); log(`signs ${i + 1}/3`);
   }
   out.photoMs = { p50: pctl(stats.photo, 0.5), p95: pctl(stats.photo, 0.95) };

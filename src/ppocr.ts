@@ -4,8 +4,9 @@
 // tools/display-bench/ocr_frames.py, so what the bench measures is what the web runs.
 //
 // The work is plain functions on RGBA pixels (no DOM), so Node runs them with onnxruntime-web too
-// (tools/check_ppocr.mts, tools/scan-ocr-bench/); src/extensions/ar/index.ts draws the crops and calls readRegion(), and
-// Scan (src/stopvision.ts) reads whole camera pictures with the same models and its own limits (SIGN_LIMITS there).
+// (tools/check_ppocr.mts, tools/scan-ocr-bench/). On the page they run in a worker (src/ppocr-worker.ts, opened by
+// src/ppocr-reader.ts): src/extensions/ar/index.ts draws the crops of vehicle displays, and Scan (src/stopvision.ts)
+// reads whole camera pictures with the same models and its own limits (SIGN_LIMITS there).
 //
 // Models: Apache-2.0, of Hugging Face at a fixed revision, published with the site (scripts/models.mts downloads them
 // when it is built) and checked against their SHA-256 before use.
@@ -218,16 +219,23 @@ async function readOne(m: OcrModels, img: OcrImage, frame: { width: number; heig
 
 /** The Cache Storage that keeps the downloaded models (the AR camera and Scan share it). */
 export const PPOCR_CACHE = 'ar-models-v1';
-/** Fetch both models (through `cache` when given), check their SHA-256, and open them. Rejects on a network error or a
+/** Fetch both models' bytes (through `cache` when given) and check their SHA-256. Rejects on a network error or a
  *  different file. `base`: the site's address (the page's), against which the models' files are fetched; without one
  *  (Node), `fetchBytes` is asked for each by its path in the site (hfFile()). */
+export async function fetchModels(fetchBytes?: (url: string) => Promise<ArrayBuffer>, cache: ModelCache | null = null,
+  base: string | undefined = pageBase()): Promise<{ det: ArrayBuffer; rec: ArrayBuffer }> {
+  const get = (m: HfModel) => modelBytes({ url: base ? new URL(hfFile(m), base).href : hfFile(m), sha256: m.sha256, old: hfOldKey(m) }, cache, fetchBytes);
+  const [det, rec] = await Promise.all([get(PPOCR_MODELS.det), get(PPOCR_MODELS.rec)]);
+  return { det, rec };
+}
+/** Open the two models from their bytes (fetchModels()): src/ppocr-worker.ts does this with the bytes the page sends. */
+export async function openModels(rt: OcrRuntime, bytes: { det: ArrayBuffer; rec: ArrayBuffer }): Promise<OcrModels> {
+  const open = (b: ArrayBuffer) => rt.InferenceSession.create(new Uint8Array(b), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  const [det, rec] = await Promise.all([open(bytes.det), open(bytes.rec)]);
+  return { rt, det, rec };
+}
+/** fetchModels() and openModels() in one (Node's tools, and the page when it has no worker). */
 export async function loadModels(rt: OcrRuntime, fetchBytes?: (url: string) => Promise<ArrayBuffer>,
   cache: ModelCache | null = null, base: string | undefined = pageBase()): Promise<OcrModels> {
-  const open = async (m: HfModel) => {
-    const url = base ? new URL(hfFile(m), base).href : hfFile(m);
-    const bytes = await modelBytes({ url, sha256: m.sha256, old: hfOldKey(m) }, cache, fetchBytes);
-    return rt.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-  };
-  const [det, rec] = await Promise.all([open(PPOCR_MODELS.det), open(PPOCR_MODELS.rec)]);
-  return { rt, det, rec };
+  return openModels(rt, await fetchModels(fetchBytes, cache, base));
 }

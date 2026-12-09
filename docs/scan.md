@@ -40,6 +40,12 @@ the compass, the edge positions in `platforms.js`, the per-edge timetable and `D
   through the `reader` hook) reads the whole picture, or the part around a tap. Scan's limits (`SIGN_LIMITS`): the
   detector sees the picture at 1280 px on its long side, up to 30 lines are read, each as the detector boxed it.
   One model reads one picture at a time, so a sign reading and a display reading wait for each other.
+- The models run in a worker (`ppocr-reader.ts` starts `ppocr-worker.ts`, a classic worker with single-threaded
+  WebAssembly, as the photo model's): the page only shrinks the picture to 1920 px and hands its pixels over, so the
+  camera view keeps moving while a picture is read. The page fetches the models (Cache Storage, SHA-256 checked) and
+  hands their bytes to the worker. Scan's own reader (`scan-bench.html`, no AR camera) ends with its worker when Scan
+  closes; with the AR camera's reader, Scan's readings still waiting are skipped. Without a worker the models open
+  on the page, with the same results.
 - `layoutOf()` turns PP-OCR's lines into words: each line split at its spaces, a word's box the share of the line
   its characters take, its confidence the line's score × 100. The stop name is the biggest text on a sign;
   destinations under it are smaller. All words count for matching names; the typical text size uses confident
@@ -61,8 +67,12 @@ scenes, small angled signs) stay "Nearby".
 On 162 Commons photos of Swiss stop signs (`tools/scan-ocr-bench/`), with GPS at the stop: the right stop recognised
 from 106 with PP-OCR, 77 with Tesseract.js (which Scan used before), each of de/fr/it better; no wrong stop with
 either; about the same time per photo on a desktop (Node, one thread). None of the 10 platform letters was taken
-from a sign (bare letters, see above). Not measured: speed on phones, where PP-OCR runs on the page's thread, and
-live video.
+from a sign (bare letters, see above). Not measured: speed on phones, and live video.
+
+The page's thread during sign readings (`scan-bench.html`, built site, headless Chromium on a desktop, three bench
+photos, three readings each): on the page, each reading was one task as long as the reading itself (0.6–1.0 s; 2.6–4.2 s
+with the CPU slowed 4×, about a phone's), the three of a photo one task of 1.8–3.0 s; in the worker, no task over
+50 ms, and the same text read. Same 106 stops on `tools/scan-ocr-bench/`.
 
 ## Reusable by other features
 

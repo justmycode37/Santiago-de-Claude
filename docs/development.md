@@ -92,7 +92,7 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   does not say). A file not in that cache: once the server is reached, of the tab's build still, the tab is left to
   the network; of a newer build, the file is not fetched and the tab is told "A newer version of the app is there.
   Reload the page to use it." The start files are what the page names (MapLibre's worker among them, by its preload);
-  the app's own workers (`lines-worker-<hash>.js`, `ghost-worker-<hash>.js`) and the parts loaded later (the 3D view,
+  the app's own workers (`lines-worker-<hash>.js`, `ghost-worker-<hash>.js`, `ppocr-worker-<hash>.js`) and the parts loaded later (the 3D view,
   Scan) work offline only if an earlier visit used them, and the worker kept them then. Someone who used the app
   before this worker came has a copy from the second visit after it (the first is still answered by the worker before);
   a first visit has one once the worker has started. The build stops when `index.html` names a plain script or

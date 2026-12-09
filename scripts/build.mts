@@ -63,6 +63,9 @@ const GHOST_WORKER = 'src/app/ghost-worker.ts';
 /** The platform data's worker (src/app/platforms.ts starts it): dist/platforms-worker-<hash>.js, made the same way;
  *  the modules know its name (__PLATFORMS_WORKER__). It unzips and reads platforms.bin off the page's thread. */
 const PLATFORMS_WORKER = 'src/app/platforms-worker.ts';
+/** The PP-OCR reader's worker (src/ppocr-reader.ts starts it): dist/ppocr-worker-<hash>.js, made the same way, with
+ *  ppocr.ts written into it; the modules know its name (__PPOCR_WORKER__). Scan and the AR camera read text there. */
+const PPOCR_WORKER = 'src/ppocr-worker.ts';
 /** The service worker (src/main.ts registers it): dist/sw.js, under a name that stays the same. */
 const SERVICE_WORKER = 'src/sw/sw.ts';
 /**
@@ -177,12 +180,12 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(release: boolean, built: Built, workers: { lines: string; ghosts: string; platforms: string }, data: Record<string, string>, maplibreDir: string, addons: Set<string>): Made[] {
+function bundle(release: boolean, built: Built, workers: { lines: string; ghosts: string; platforms: string; ppocr: string }, data: Record<string, string>, maplibreDir: string, addons: Set<string>): Made[] {
   const result = buildSync({
     ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
     external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __CHECK_STYLES__: JSON.stringify(!release), __LINES_WORKER__: JSON.stringify(workers.lines), __GHOST_WORKER__: JSON.stringify(workers.ghosts),
-      __PLATFORMS_WORKER__: JSON.stringify(workers.platforms), ...data },
+      __PLATFORMS_WORKER__: JSON.stringify(workers.platforms), __PPOCR_WORKER__: JSON.stringify(workers.ppocr), ...data },
   });
   const meta = result.metafile.outputs;
   // three.js's addons the modules import (published with three.js: LIBRARIES)
@@ -538,6 +541,7 @@ export function buildScripts(release = false): void {
 function makeScripts(release: boolean): Made[] {
   const built: Built = new Map();
   const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER), platforms = scriptFile(release, PLATFORMS_WORKER);
+  const ppocr = scriptFile(release, PPOCR_WORKER);
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
   const data = namedData(), addons = new Set<string>();
@@ -547,10 +551,10 @@ function makeScripts(release: boolean): Made[] {
   const library = (l: (typeof LIBRARIES)[number]) => { const { dir, made } = libraryFiles(l.name, l.files(addons)); dirs[l.name] = dir; libs.push(...made); };
   for (const l of LIBRARIES) if (l.name !== 'three') library(l);
   const define = { ...data.define, ...Object.fromEntries(LIBRARIES.filter((l) => l.define).map((l) => [l.define!, JSON.stringify(dirs[l.name] + '/')])) };
-  const scripts = bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file }, define, dirs.maplibre, addons);
+  const scripts = bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file, ppocr: ppocr.file }, define, dirs.maplibre, addons);
   library(LIBRARIES.find((l) => l.name === 'three')!);
   const made = [...scripts, ...libs, ...data.made,
-    ...lines.made, ...ghosts.made, ...platforms.made, ...classicScripts(release, built), ...sw.made,
+    ...lines.made, ...ghosts.made, ...platforms.made, ...ppocr.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
     ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }, dirs))];
   checkNoCdn(made);
