@@ -69,8 +69,9 @@
 // StationRoute.platformKey(ref) → the comparable form of a platform / stop edge name (the reference copy; see below)
 // Extras: StationRoute.resolve(model, endpoint, date?) → candidates (debugging), StationRoute.levelName(model, level),
 //   StationRoute.TIME (the numbers below).
-// The graph is indexed once per model object (WeakMap); closures are applied per date at search time (cached per
-// model and date), so the same model works for any day. Treat a model as read-only after its first route.
+// The graph is indexed once per model object (WeakMap), with a table of its arcs and, per walking pace, their costs;
+// closures are applied per date at search time (cached per model and date), so the same model works for any day.
+// Treat a model as read-only after its first route.
 //
 // Endpoints. { stop }: refs compare by platformKey; all stops of that stop id with that ref are candidates and the
 // route picks the best (open ones first). A numeric ref matches exactly ("11" never means platform 1); letter refs also
