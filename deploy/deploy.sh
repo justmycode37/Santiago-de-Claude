@@ -4,8 +4,9 @@
 #   deploy/deploy.sh           what the timer runs: does nothing unless main moved and kante/engine or the API schema changed
 #   deploy/deploy.sh --force   build and switch even if nothing changed
 #
-# Exit status: 0 done (or nothing to do), 1 a build or the release failed (the engine that ran before still runs),
-# 3 done, but an enabled service needs a Python module the host has not got (missing_python; the log says which).
+# Exit status: 0 done (or nothing to do), 1 a build or the release failed, or the new release would lose a feature the
+# running engine lists (features_kept; the engine that ran before still runs), 3 done, but an enabled service needs a
+# Python module the host has not got (missing_python; the log says which).
 #
 # Each release has its own folder with the binary and the data caches that binary built, so a bad
 # release cannot damage the running one, and going back is one symlink.
@@ -24,13 +25,68 @@ build_release() { # build_release <commit> <release dir>
   echo "$commit" > "$rel/COMMIT"
   ln -s "$ROOT/raw" "$rel/data/raw"
   ln -s "$ROOT/secrets" "$rel/data/secrets"
-  mkdir -p "$ROOT/profiles" "$ROOT/shares"
+  mkdir -p "$ROOT/profiles" "$ROOT/shares" "$ROOT/occupancy"
   ln -s "$ROOT/profiles" "$rel/data/profiles"
+  ln -s "$ROOT/occupancy" "$rel/data/occupancy" # the occupancy forecast (occupancy.rs), refreshed daily outside releases
   ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
+  occupancy
+  search_data
+  border_maps "$rel/kante"
+  wikidata "$rel"
   "$rel/kante" build --data "$rel/data"
+}
+
+# The occupancy forecast (how full trains are expected to be): an input added after the host was set up, read by the
+# running engine (not the build). Fetched when it is missing; refresh-data.sh fetches it again every day. Without one
+# the engine has no forecast, and the app asks transport.opendata.ch as before.
+occupancy() {
+  [[ -s $ROOT/occupancy/occupancy.zip ]] && return 0
+  # a checkout whose fetch-data.sh cannot fetch it (one from before it): nothing to do
+  grep -q -- '--occupancy' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 kante/scripts/fetch-data.sh --occupancy || log "warning: no occupancy forecast, and none could be fetched"
+}
+
+# The maps of Liechtenstein and the countries around (walks at the stops abroad and across the border): inputs added
+# after the host was set up. Those missing or a month old are fetched, the countries around cut by this release's own
+# binary (fetch-data.sh --border, which keeps what there is when a download fails). At most 20 minutes here (what is
+# left comes with refresh-data.sh): an engine without them does not list "walks-abroad", and the app asks OSRM's foot
+# profile for the walks it has no path for. A download that fails or runs out of time is not a reason to stop (the
+# cuts there are stay); the cut being impossible (no binary, no timetable: KANTE_REQUIRE_BORDER) or any other failure
+# of the script is: the build fails, and the running engine keeps its maps.
+border_maps() { # border_maps <the release's kante>
+  local rc=0
+  # a checkout whose fetch-data.sh knows no such maps (one from before them): nothing to do
+  grep -q '^border()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 KANTE_REQUIRE_BORDER=1 KANTE_BORDER_MAX_SECONDS=${KANTE_BORDER_MAX_SECONDS:-1200} timeout 1800 kante/scripts/fetch-data.sh --border || rc=$?
+  if (( rc == 124 )); then
+    log "warning: the maps of the countries around could not all be fetched in time; building with those there are"
+  elif (( rc )); then
+    log "error: the maps of the countries around could not be cut (fetch-data.sh --border: exit status $rc); not building without them"
+    return 1
+  fi
+  return 0
+}
+
+# Wikidata's photos and logos for the search index (raw/wikidata/pictures.tsv): an optional input added after the host
+# was set up. The items this release's engine lists that are not cached yet (all of them when there is no file; those
+# of places new in the map after its refresh), for at most KANTE_WIKIDATA_MAX_SECONDS (10 minutes unless said): what
+# is not fetched then comes with the weekly refresh (refresh-data.sh), which also fetches those a month old again.
+# The engine lists "search-pictures" only when none is missing, so a new map's few new items are fetched here, before
+# the build, or the release would lose it (features_kept). KANTE_WIKIDATA_UA in config.env (a User-Agent with a
+# contact) lets it ask faster (kante/scripts/wikidata-pictures.py). Never a reason to stop the build.
+wikidata() { # wikidata <release dir>
+  local had=0
+  # a checkout whose fetch-data.sh knows no Wikidata (one from before it): nothing to do
+  grep -q -- '--wikidata' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  [[ -s $ROOT/raw/wikidata/pictures.tsv ]] && had=1
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1/kante KANTE_WIKIDATA_UA=${KANTE_WIKIDATA_UA:-} KANTE_WIKIDATA_NEW_ONLY=1 \
+    KANTE_WIKIDATA_MAX_SECONDS=${KANTE_WIKIDATA_MAX_SECONDS:-600} timeout 900 kante/scripts/fetch-data.sh --wikidata || true
+  if [[ -s $ROOT/raw/wikidata/pictures.tsv ]]; then (( had )) || log "fetched Wikidata's pictures"
+  else log "warning: no Wikidata pictures: the search index has OpenStreetMap's photos only"; fi
+  return 0
 }
 
 # The building address register (the doors of most buildings): an input added after the host was set up. Without a
@@ -58,11 +114,78 @@ register() {
   return 0
 }
 
+# The search's place directories (localities and postcodes, swissNAMES3D): inputs added after the host was set up,
+# fetched when missing (fetch-data.sh checks each before it replaces the file there is). Optional: the build goes on
+# without them.
+search_data() {
+  # a checkout whose fetch-data.sh knows none (one from before them): nothing to do
+  grep -q -- '--search' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  [[ -s $ROOT/raw/localities/plz.csv.zip && -s $ROOT/raw/names/swissnames3d.csv.zip ]] && return 0
+  KANTE_RAW=$ROOT/raw timeout 1200 kante/scripts/fetch-data.sh --search || log "warning: could not fetch the search's place directories"
+  return 0
+}
+
 # What the running engine says about itself (GetMeta, kante/proto), as key=value lines (engine.sh: by the release's own
 # `kante probe`, or by the JSON API of a release from before it). `meta_field KEY` picks one from them on stdin.
 # shellcheck source=deploy/engine.sh
 . "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
 meta() { engine_meta; }
+
+# The features in list $1 (GetMeta's, comma- or space-separated) that list $2 lacks, one a line, but for those named
+# in $3 (KANTE_ALLOW_LOST_FEATURES).
+lost_features() {
+  local f
+  LC_ALL=C comm -23 <(tr ', ' '\n\n' <<<"$1" | sed '/^$/d' | LC_ALL=C sort -u) <(tr ', ' '\n\n' <<<"$2" | sed '/^$/d' | LC_ALL=C sort -u) |
+    while read -r f; do
+      [[ " $(tr ',' ' ' <<<"${3:-}") " == *" $f "* ]] || echo "$f"
+    done
+}
+
+# A new release never silently loses a feature the running engine lists (GetMeta's `features`,
+# kante/engine/crates/server/src/api.rs). The app falls back to outside services for a feature the engine does not
+# list (OSRM for walks, Photon, Wikidata, swisstopo: docs/external-services.md), so a release built without one (the
+# maps of the countries around, a directory, Wikidata's pictures that did not come with this build) would quietly
+# bring them back. The new release's features are what `kante features` finds in its data, loaded as `kante serve`
+# loads it (for a minute or two, the memory of a second engine, while the running one serves); the running engine's
+# are asked with the new release's probe. One that would lose a feature is not switched to (status 1, an error in the
+# log and in $ROOT/state/lost-features, which status.sh shows), unless
+# - the running engine's timetable ends tomorrow or before: a release that knows the trips matters more; switched to,
+#   with the error all the same;
+# - KANTE_ALLOW_LOST_FEATURES (config.env, or the command line) names it: a feature given up on purpose.
+# A running engine that does not answer has nothing to lose. The state file goes once a release keeps them all.
+features_kept() { # features_kept <release dir> <commit>
+  local rel=$1 commit=${2:0:7} m have new lost valid_to err
+  m=$(engine_meta "$rel/kante" || true)
+  have=$(meta_field features <<<"$m")
+  if [[ -z $have ]]; then
+    log "the running engine does not answer or lists no features: none to keep"
+    return 0
+  fi
+  err=$(mktemp)
+  if ! new=$("$rel/kante" features --data "$rel/data" 2>"$err" | meta_field features) || [[ -z $new ]]; then
+    log "error: ${commit}'s data does not load (kante features):"
+    tail -n 20 "$err" | sed 's/^/  /'
+    rm -f "$err"
+    return 1
+  fi
+  rm -f "$err"
+  lost=$(lost_features "$have" "$new" "${KANTE_ALLOW_LOST_FEATURES:-}" | tr '\n' ' ')
+  lost=${lost% }
+  if [[ -z $lost ]]; then
+    rm -f "$ROOT/state/lost-features"
+    log "${commit} lists every feature the running engine does (${new//,/ })"
+    return 0
+  fi
+  valid_to=$(meta_field valid_to <<<"$m")
+  if [[ -n $valid_to && ! $valid_to > $(date -d tomorrow +%F) ]]; then
+    log "ERROR: ${commit} lacks features the running engine lists: ${lost}. Switching to it all the same: the running engine's timetable ends ${valid_to}"
+    echo "$(date '+%F %T') ${commit} switched to without ${lost} (the timetable of the engine before ended ${valid_to})" > "$ROOT/state/lost-features"
+    return 0
+  fi
+  log "ERROR: ${commit} lacks features the running engine lists: ${lost}. Not switching to it; the running engine stays (see deploy/README.md, \"Features\")"
+  echo "$(date '+%F %T') ${commit} not switched to: it lacks ${lost}" > "$ROOT/state/lost-features"
+  return 1
+}
 
 healthy() { # the engine answers, has a timetable that is valid today, and a search index
   local i m trips valid_to results
@@ -216,6 +339,7 @@ main() {
   sync_units
   restart_changed
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/profiles ]] && mkdir -p "$ROOT/profiles" && ln -s "$ROOT/profiles" "$ROOT/current/data/profiles"
+  [[ -d $ROOT/current/data && ! -e $ROOT/current/data/occupancy ]] && mkdir -p "$ROOT/occupancy" && ln -s "$ROOT/occupancy" "$ROOT/current/data/occupancy"
   link_shares
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
   local new seen tree cur built
@@ -250,6 +374,10 @@ main() {
   set -e
   if (( rc )); then
     log "build of ${new:0:7} failed; the running engine is untouched"
+    rm -rf "$rel"
+    exit 1
+  fi
+  if ! features_kept "$rel" "$new"; then
     rm -rf "$rel"
     exit 1
   fi

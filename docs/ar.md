@@ -36,8 +36,8 @@ arrow while GPS and compass are good; and a two-line card at the bottom (what to
 | Part | How | Status |
 | --- | --- | --- |
 | Stop and boarding edge | Scan's sign OCR + GPS + compass. It outlines the sign and says where the next ride leaves from ([scan.md](scan.md)). | Live |
-| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `src/yolox.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened one of its models are not timed: that holds up the page's thread), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](../archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |
-| Display reading | PP-OCRv5 (mobile detector + latin recogniser, `src/ppocr.ts`, onnxruntime-web) reads one vehicle's display band at a time at full camera resolution, and a band across the road every fourth turn. Vehicles whose display is not known yet go first; a known one is read again every 1.5 s (`readTarget`). Scan's Tesseract sweeps the whole picture. The models come from Hugging Face at fixed revisions, SHA-256 checked; only a matching copy is kept in Cache Storage (and only a mismatching cached copy is dropped). A failed load waits 1 min before trying again, doubling up to 30 min. | Live; reads rendered LED displays near and far (`tools/check_ppocr.mts`); real displays and phone speed not measured |
+| Vehicle outline | YOLOX-tiny with 8-bit weights (Megvii, Apache-2.0, `src/yolox.ts`, served from `models/yolox/`, 5 MB) in onnxruntime-web finds buses, trams and trains about 3× a second, from a 1080p camera (`?arres=max`: 4K). If it averages over 220 ms a picture on the phone (detections during which the display reader opened its models are not timed), YOLOX-nano (3.7 MB, half the time) takes over; `?ardet=nano` or `?ardet=tiny` fixes one. Tiny finds more far vehicles than nano and merges fewer side-by-side ones into one box ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)); both replaced COCO-SSD ([ar-reading-range.md](../archive/docs/ar-reading-range.md)). | Live; speed on phones not measured |
+| Display reading | PP-OCRv5 (mobile detector + latin recogniser, `src/ppocr.ts`, onnxruntime-web) reads one vehicle's display band at a time at full camera resolution, and a band across the road every fourth turn. Vehicles whose display is not known yet go first; a known one is read again every 1.5 s (`readTarget`). Scan reads signs with the same models (opened once, one reading at a time) on the whole picture. The models run in a worker of their own (`src/ppocr-reader.ts`, `src/ppocr-worker.ts`; on the page only where no worker can run them), so the page's thread is free for the camera view and the vehicle detector; that worker has its own copy of onnxruntime's runtime besides the page's (YOLOX): about 18 MB more in Chromium with both models and a Scan reading (235 → 253 MB), the models themselves in memory once. The models are Hugging Face's at fixed revisions, published with the site (`scripts/models.mts` downloads them at build time from the repository's release `models`) and SHA-256 checked; only a matching copy is kept in Cache Storage (and only a mismatching cached copy is dropped). A failed load waits 1 min before trying again, doubling up to 30 min. The reader's worker (onnxruntime's working memory, about 200 MB, and the models) is let go 2 min after the camera closes; opened again within that time, AR finds it ready. | Live; reads rendered LED displays near and far (`tools/check_ppocr.mts`); real displays and phone speed not measured |
 | Which vehicle | Every detected vehicle is a track (`src/artrack.ts`). Every read, stamped with the moment its picture was taken, goes to the track whose box held it then, through `ARCORE.read` → `ARCORE.decide` (`src/arcore.ts`, RightSide's display matcher) against the ride and the Kante `Due` board. Green, red or the display text only, by the rules below. | Live |
 | Banner | Your run, found on the board by its `tripId` and `serviceDate`: when it comes, and the boarding point when it changed. Times go stale 40 s after the last good poll. | Live |
 | The way | A direction arrow toward the boarding edge plus the distance. Drawn only with a fresh compass heading and GPS accuracy of 30 m or better. | Live; a direction only, not anchored to the floor |
@@ -54,7 +54,7 @@ The rules come from [ar-recognition-plan.md](../archive/docs/ar-recognition-plan
   only when it names something: another departure on the board, a stop of your route before yours (a short turn),
   or out of service. A contradiction that names nothing listed ("7 Detrina" for "7 Ostring") is how correlated
   misreads of the right display look on the bench, so it gets no label. Reads of pictures taken within 0.12 s
-  (Tesseract and PP-OCR on the same picture) are one frame.
+  (Scan's sign reading and a display reading of the same picture) are one frame.
 - **Not yours, whichever it is:** when a clear read fits up to three other departures about equally and clearly
   not the rider's display (a clean "Wabern" while a 9 and a 19 both go to Wabern, Tram-Endstation), it counts for red
   naming all of them ("Not yours: 9/19 → Wabern, Tram-Endstation"). The board's live times only order the names
@@ -84,8 +84,7 @@ pace ([ar-labels-bench.md](../archive/docs/ar-labels-bench.md)). In Developer mo
 capture goes into `tools/ar-replays/` and is replayed there too.
 
 `tools/perf/ar-bench.mjs` times a tap on AR to the first picture each reader has processed, with Chromium's fake
-camera showing a vehicle display and nothing cached; the CDNs' files are replayed from recordings, so a slow CDN does
-not decide it. The downloads decide it on a phone's connection: on 9 Mbit/s (`--throttle`) the detector's model, the
+camera showing a vehicle display and nothing cached; the libraries and models come from the site it is pointed at. The downloads decide it on a phone's connection: on 9 Mbit/s (`--throttle`) the detector's model, the
 two PP-OCR models and onnxruntime's runtime are 20 MB. So the detector goes first: its model and onnxruntime's
 runtime (fetched with its script, not after the first model; the model's download stops if onnxruntime cannot load)
 download before the display reader's models start (15 s at most): the detector's first picture comes after about
@@ -97,7 +96,7 @@ the camera made all of them later (they share the connection), so it waits for t
 `src/arcore.ts` is DOM-free and shared with Node (`tools/test_arcore.mts`, part of `npm test`). On the display
 bench (`tools/display-bench`) it reproduces the numbers of the archived iOS app's Swift matcher exactly. Dev set:
 72/111 right vehicles accepted. Held-out set: 26/35. No wrong vehicle accepted in either. Those numbers come from
-PP-OCR text on recorded video, not from the web's Tesseract on a phone.
+PP-OCR text on recorded video, not from the web's PP-OCR on a phone.
 
 ## Not done yet
 

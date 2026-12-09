@@ -25,6 +25,12 @@ pub const OFF_GROUND_M: f32 = 40.0;
 
 /// A straight line onto the network longer than this is a guess across open ground.
 pub const GUESS_M: f32 = 20.0;
+/// An end with no way onto the network (nothing within the snap's 250 m: a pin in a field or a lake), or whose ways are
+/// all on islands ([`kante_walk::ISLAND_M`]: a park's paths, a track nobody mapped a link to the streets for), also
+/// takes the nearest ways of the rest of the network within this many metres ([`End::off_islands`]).
+pub const MAINLAND_M: f32 = 1000.0;
+/// ... at most this many, each another way.
+const MAINLAND_WAYS: usize = 2;
 /// At most this many ways onto the network at one end (the cheapest).
 const MAX_JOINS: usize = 256;
 
@@ -119,6 +125,20 @@ fn off_floor_from(g: &WalkGraph, s: &Snap, up: bool) -> bool {
     if up { s.dist_m > 3.0 } else { off_floor(g, s) }
 }
 
+/// A straight line from `pos` onto the network at `s`, tested and weighed: through a building or across a railway
+/// track on the ground, a guess, four times its length plus 200 m; onto a main road, four times; onto another floor,
+/// a guess.
+fn line_join(router: &WalkRouter, doors: Option<&DoorIndex>, pos: LatLon, s: Snap, profile: &WalkProfile) -> Join {
+    let g = router.graph();
+    let speed = profile.speed_mps.max(0.05);
+    let covered = g.edges[s.edge as usize].flags & EF_COVERED != 0;
+    let wall = doors.is_some_and(|ix| ix.through(pos, s.pos, if covered { 5.0 } else { 0.0 }));
+    let track = doors.is_some_and(|ix| ix.crosses_track(pos, s.pos));
+    let doubt = doubt_of(wall || track || off_floor(g, &s), s.dist_m);
+    let crosses = crosses_carriageway(router, pos, s.pos, s.edge);
+    Join { snap: s, extra_m: s.dist_m, pen_s: line_pen(g, s.edge, s.dist_m, wall || track, crosses, speed), door: None, inside_m: 0.0, wall, unsure: doubt > 0, doubt }
+}
+
 /// Snap a free position (an address, a pin, the user) onto the walking network, on the ground: not in an
 /// underpass or the corridor below it, nor on a bridge (covered or not) above, unless the point is right on such a
 /// way (3 m) and no way on the ground is within 10 m. Main roads only when nothing else is within 60 m.
@@ -206,20 +226,40 @@ impl End {
     /// A station entered at street level ([`station_candidates`]): each line tested and weighed like a place's
     /// (through a building: a guess, four times its length plus 200 m; onto a main road: four times).
     pub fn station(router: &WalkRouter, doors: Option<&DoorIndex>, pos: LatLon, profile: &WalkProfile) -> End {
+        let joins = station_candidates(router, pos, profile).into_iter().map(|s| line_join(router, doors, pos, s, profile)).collect();
+        End { pos, joins, ..Default::default() }.off_islands(router, doors, profile)
+    }
+
+    /// An end with no way onto the network takes the straight line to the nearest way within [`MAINLAND_M`]. When
+    /// every way onto the network it has is then on an island of it ([`kante_walk::ISLAND_M`]), the straight lines to
+    /// the nearest ways of the rest within [`MAINLAND_M`] too (up to [`MAINLAND_WAYS`], each another way). Each is
+    /// weighed as any line from a point. Being longer than [`GUESS_M`] as a rule, such a line is taken only where no
+    /// way from the island reaches (`reach_costs`, `walk_within`), and drawn as a guess.
+    pub fn off_islands(mut self, router: &WalkRouter, doors: Option<&DoorIndex>, profile: &WalkProfile) -> End {
+        let opts = SnapOptions { max_dist_m: MAINLAND_M, level: None, profile: Some(*profile), exclude_kinds: NO_STEP };
+        if self.joins.is_empty() {
+            match router.snap(self.pos, &opts) {
+                Some(s) => self.joins.push(line_join(router, doors, self.pos, s, profile)),
+                None => return self,
+            }
+        }
+        if self.joins.iter().any(|j| !router.on_island(j.snap.edge)) {
+            return self;
+        }
         let g = router.graph();
-        let speed = profile.speed_mps.max(0.05);
-        let joins = station_candidates(router, pos, profile)
-            .into_iter()
-            .map(|s| {
-                let covered = g.edges[s.edge as usize].flags & EF_COVERED != 0;
-                let wall = doors.is_some_and(|ix| ix.through(pos, s.pos, if covered { 5.0 } else { 0.0 }));
-                let track = doors.is_some_and(|ix| ix.crosses_track(pos, s.pos));
-                let doubt = doubt_of(wall || track || off_floor(g, &s), s.dist_m);
-                let crosses = crosses_carriageway(router, pos, s.pos, s.edge);
-                Join { snap: s, extra_m: s.dist_m, pen_s: line_pen(g, s.edge, s.dist_m, wall || track, crosses, speed), door: None, inside_m: 0.0, wall, unsure: doubt > 0, doubt }
-            })
-            .collect();
-        End { pos, joins, ..Default::default() }
+        let mut ways: Vec<i64> = Vec::new();
+        for s in router.snap_mainland(self.pos, &opts, 16) {
+            let way = g.edge_way.get(s.edge as usize).copied().unwrap_or(0);
+            if way != 0 && ways.contains(&way) {
+                continue;
+            }
+            ways.push(way);
+            self.joins.push(line_join(router, doors, self.pos, s, profile));
+            if ways.len() == MAINLAND_WAYS {
+                break;
+            }
+        }
+        self
     }
 
     /// A point taken as it is (a station's centre, where a station model's own paths begin): straight onto `snap`.
@@ -241,7 +281,14 @@ impl End {
             j.doubt = doubt_of(wall || track, j.snap.dist_m);
             j.unsure = j.doubt > 0;
         }
-        end
+        // (a stop the linker found no way for, or one linked onto an island: a profile only to choose the ways for
+        // it, any way a walker could take)
+        end.off_islands(router, doors, &WalkProfile::normal(DEFAULT_SPEED_MPS))
+    }
+
+    /// [`End::exact`] onto the way `main` snaps the point to ([`snap_main`]), and off an island ([`End::off_islands`]).
+    pub fn free(router: &WalkRouter, doors: Option<&DoorIndex>, pos: LatLon, profile: &WalkProfile) -> End {
+        End::exact(pos, snap_main(router, pos, profile)).off_islands(router, doors, profile)
     }
 
     /// A place (an address, a pin, the user): the point itself, by each of its straight lines onto the network
@@ -269,7 +316,7 @@ impl End {
             let crosses = crosses_carriageway(router, pos, s.pos, s.edge);
             end.joins.push(Join { snap: s, extra_m: s.dist_m, pen_s: line_pen(g, s.edge, s.dist_m, wall || track, crosses, speed) + off, door: None, inside_m: 0.0, wall, unsure: doubt > 0, doubt });
         }
-        let Some(ix) = doors else { return end };
+        let Some(ix) = doors else { return end.off_islands(router, doors, profile) };
         let d = &ix.doors;
         let strict = profile.wheelchair || profile.is_step_free();
         let (mut barred, mut open) = (0, 0);
@@ -321,7 +368,8 @@ impl End {
             end.joins[own..].sort_by(|x, y| cost(x).total_cmp(&cost(y)));
             end.joins.truncate(MAX_JOINS.max(own));
         }
-        end
+        // (the doors' ways count: a building on an island whose door is on a street needs no line off it)
+        end.off_islands(router, doors, profile)
     }
 
     /// The levels of [`Join::doubt`] this end has, from the least.

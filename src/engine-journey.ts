@@ -258,7 +258,7 @@ function keepOrder(ride: JourneyRide) {
 // The way the ride's vehicle takes on the rails and roads, as the engine laid each trip onto them, and each stop's
 // vertex in it: from the trip's last answer of GetTrip where there is one (a platform changed since the plan moves
 // the way onto the new track), else as planned (the legs' `path`). null when a leg has none (an engine without its
-// shapes): the line is then drawn through the stops, and routed by the street and rail routers (routing.ts).
+// shapes): the line is then drawn through the stops.
 /** The way the ride's vehicle takes, from the engine, and each stop's vertex in it; null when not known. */
 function ridePath(ride: JourneyRide): { path: LngLat[]; idx: number[] } | null {
   const path: LngLat[] = [], idx: (number | null)[] = ride.stops.map(() => null);

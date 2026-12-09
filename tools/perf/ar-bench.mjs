@@ -1,10 +1,8 @@
 // Time from a tap on AR (a planned trip's footer) to the first picture each of its readers has processed: the sign
-// reader (Tesseract, Scan's 'scan:words' event), the vehicle detector (YOLOX) and the display reader (PP-OCR) in
+// reader (Scan's PP-OCR, its 'scan:words' event), the vehicle detector (YOLOX) and the display reader (PP-OCR) in
 // onnxruntime-web. The camera is Chromium's fake one, fed with a vehicle display (tools/fixtures/ppocr-display-near.png
-// on a grey frame, made with ffmpeg). Needs the live Kante engine (the trip) and the CDNs (tesseract.js, onnxruntime,
-// Hugging Face). The CDNs' files are recorded on first use and replayed from then on (REPLAY_DIR, default
-// ~/perf-bench/replay/, shared with the other benches) from a local server, so a slow CDN does not decide the result;
-// Tesseract's worker still fetches its own files live.
+// on a grey frame, made with ffmpeg). Needs the live Kante engine (the trip). The libraries (onnxruntime)
+// and the models come from the site served (scripts/build.mts publishes them), as on the phone.
 //   node ~/perf-bench/serve.mjs dist 8150 &
 //   node tools/perf/ar-bench.mjs http://127.0.0.1:8150/ [runs] [--throttle] [--camera-ms 600]
 // --camera-ms: the camera answers that much later (a phone's camera takes a moment to start; the fake one does not).
@@ -17,9 +15,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import http from 'node:http';
-import crypto from 'node:crypto';
-import zlib from 'node:zlib';
 const require = createRequire((process.env.PW || process.env.HOME + '/perf-bench/node_modules') + '/');
 const { chromium } = require('playwright-core');
 
@@ -36,47 +31,10 @@ const cam = path.join(os.tmpdir(), 'ar-bench-cam.mjpeg');
 if (!fs.existsSync(cam)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-loop', '1', '-i', path.join(ROOT, 'tools/fixtures/ppocr-display-near.png'),
   '-vf', 'pad=1280:720:100:225:0x303030,format=yuv420p', '-t', '4', '-r', '15', cam]);
 
-const CACHE = process.env.REPLAY_DIR || process.env.HOME + '/perf-bench/replay/';
-fs.mkdirSync(CACHE, { recursive: true });
-const REPLAYED = /^https:\/\/(cdn\.jsdelivr\.net|unpkg\.com|huggingface\.co)\//;
-const hashOf = (u) => crypto.createHash('sha1').update(u).digest('hex');
-async function record(u) {
-  const k = CACHE + hashOf(u);
-  if (fs.existsSync(k + '.json')) return true;
-  const r = await fetch(u);   // (Hugging Face: through its redirect)
-  if (!r.ok) return false;
-  fs.writeFileSync(k + '.bin', Buffer.from(await r.arrayBuffer()));
-  fs.writeFileSync(k + '.json', JSON.stringify({ url: u, status: 200, headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream' } }));
-  return true;
-}
-// served as the CDNs do: cross-origin, cached for good, text and wasm compressed (once, off the server's thread)
-const gzipped = new Map();
-const squeeze = (k) => {
-  if (!gzipped.has(k)) gzipped.set(k, new Promise((ok, fail) => zlib.gzip(fs.readFileSync(k + '.bin'), { level: 6 }, (e, b) => (e ? fail(e) : ok(b)))));
-  return gzipped.get(k);
-};
-const isText = (type) => /text|javascript|json|css|wasm/.test(type);
-// (compressed before the browser starts, not while a run waits for them)
-await Promise.all(fs.readdirSync(CACHE).filter((f) => f.endsWith('.json')).map((f) => [CACHE + f.slice(0, -5), JSON.parse(fs.readFileSync(CACHE + f))])
-  .filter(([, m]) => REPLAYED.test(m.url || '') && isText(m.headers['content-type'] || '')).map(([k]) => squeeze(k)));
-const replay = http.createServer(async (req, res) => {
-  const k = CACHE + req.url.slice(1).replace(/[^0-9a-f]/g, '');
-  if (!fs.existsSync(k + '.json')) { res.writeHead(404); return res.end(); }
-  const type = JSON.parse(fs.readFileSync(k + '.json')).headers['content-type'];
-  let body = fs.readFileSync(k + '.bin');
-  const text = isText(type);
-  if (text) body = await squeeze(k);
-  res.writeHead(200, { 'Content-Type': type, ...(text ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': body.length,
-    'Cache-Control': 'public, max-age=31536000, immutable', 'Access-Control-Allow-Origin': '*' });
-  res.end(body);
-}).listen(0, '127.0.0.1');
-await new Promise((r) => replay.once('listening', r));
-const LOCAL = 'http://127.0.0.1:' + replay.address().port + '/';
-
 async function once() {
   const browser = await chromium.launch({ executablePath: EXE, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist',
     '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + cam] });
-  const killer = setTimeout(() => browser.close(), 240000);   // a run that hangs (the live engine, a CDN) fails
+  const killer = setTimeout(() => browser.close(), 240000);   // a run that hangs (the live engine) fails
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block',
     permissions: ['camera'] });
   await ctx.addInitScript(([cameraMs]) => {
@@ -123,18 +81,6 @@ async function once() {
   }, [cameraMs]);
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
-  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
-  cdp.on('Fetch.requestPaused', async (e) => {
-    try {
-      if (e.request.method === 'GET' && REPLAYED.test(e.request.url) && await record(e.request.url)) {
-        await cdp.send('Fetch.continueRequest', { requestId: e.requestId, url: LOCAL + hashOf(e.request.url) });
-      } else await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
-    } catch (err) {
-      // (a request left paused would never end: failed, and said)
-      console.error('replay:', e.request.url.slice(0, 100), String(err).slice(0, 120));
-      cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'Failed' }).catch(() => {});
-    }
-  });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
   page.on('console', (m) => { if (/^AR|ort\.|wasm/.test(m.text()) && !/CleanUnused/.test(m.text()) && m.type() !== 'log') log('console', m.type(), m.text().slice(0, 300)); });
@@ -176,7 +122,6 @@ const all = [];
 for (let i = 0; i < runs; i++) {
   try { const r = await once(); all.push(r); console.log(JSON.stringify(r)); } catch (e) { console.log('FAILED', e.message.split('\n')[0]); }
 }
-replay.close();
 const med = (v) => { v = v.filter((x) => x != null).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
 const keys = [...new Set(all.flatMap((r) => Object.keys(r)))].filter((k) => k !== 'errors');
 console.log('MEDIAN', Object.fromEntries(keys.map((k) => [k, med(all.map((r) => r[k]))])));

@@ -73,7 +73,7 @@ line the timetable does not have, a number the operator has for several lines wi
 
 | Source | What it gives |
 | --- | --- |
-| OpenStreetMap (Overpass), relations `type=route` / `route_master` with `colour` in and around Switzerland | the colour, the line's number (`ref`), its operator (`operator`: mostly the abbreviation, "VBZ", "TPG", "BOS/wimo") |
+| OpenStreetMap (Geofabrik's extracts of Switzerland, Liechtenstein and the regions around the border), relations `type=route` / `route_master` with `colour` in and around Switzerland | the colour, the line's number (`ref`), its operator (`operator`: mostly the abbreviation, "VBZ", "TPG", "BOS/wimo") |
 | ATLAS business organisations (opentransportdata.swiss) | the operators' abbreviations and the number the timetable knows each by |
 | The national GTFS timetable: `agency.txt`, `routes.txt`, `trips.txt` and `stops.txt` (read by range requests: 56 MB of the archive's 290) | the operators' names as the Kante engine gives them, the lines each has, and where each line's trips go |
 
@@ -108,14 +108,29 @@ without are regional buses whose network draws them all alike (the ZVV's, Ticino
 border that no plan of their network shows.
 
 ```bash
-node tools/build-line-colors.mts                       # downloads everything, a minute or two; prints what matched
-node tools/build-line-colors.mts --osm FILE.json       # with an Overpass answer already on disk
+node tools/build-line-colors.mts                       # downloads what is missing, a few minutes; prints what matched
+node tools/build-line-colors.mts --osm FILE.json       # with the relations already read (osm_pbf.py's answer to its query)
+node tools/build-line-colors.mts --pbf FILE            # with this extract of Switzerland (see below)
 node tools/build-line-colors.mts --timetable FILE.zip  # with a timetable archive already on disk
 node tools/build-line-colors.mts --conflicts           # also lists what was left out, and why
 ```
 
 Run it again when the timetable year changes (the operators' names and lines are that year's, and a network's new
 edition may begin) and commit the result. The table is part of the app's script: about 40 KB, 15 KB compressed.
+
+### The Geofabrik extracts
+
+The relations are read from Geofabrik's extracts by `tools/osm_pbf.py --around`: Switzerland, Liechtenstein and the
+whole regions around the border (the list of `kante/scripts/fetch-data.sh`; not the engine's own copies, which are cut
+to the land round its stops and keep no route whole). They are downloaded once to `~/.cache/osm-extracts/` (about
+5 GB, again when a month old) and read in about two minutes. No server, no rate limit, the same answer every time.
+
+Before December 2026 the build asked Overpass. Compared on the extracts' date (8 December 2026, Overpass asked for that
+moment with `[date:…]`): the same 11,318 relations with the same tags, the same centre for all but 30 (trains to
+Berlin or Hamburg and long cycle routes, which reach beyond the regions read; they change no line), and
+`src/line-color-data.ts` byte for byte the same, 1,842 lines of 126 operators. The Swiss extract alone gives 8 lines
+fewer: Südbadenbus 7302, 7307, 7309 (Rheinfelden to Schopfheim), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil
+N1, N4, networks wholly beyond the border that the timetable lists nevertheless.
 
 ## Lines without a colour
 

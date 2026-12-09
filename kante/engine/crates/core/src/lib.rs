@@ -11,6 +11,7 @@ pub mod hours;
 pub mod io;
 pub mod live;
 pub mod slope;
+pub mod swiss;
 pub mod text;
 pub mod time;
 pub mod timetable;

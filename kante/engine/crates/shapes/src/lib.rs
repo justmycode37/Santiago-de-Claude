@@ -14,7 +14,7 @@ use kante_core::geo::{BBox, LatLon};
 use kante_core::{PatternIdx, StopIdx, Timetable};
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub const SHAPES_SCHEMA: &str = "shapes-v1";
@@ -296,15 +296,15 @@ impl Input {
     }
 }
 
-/// Lays every pattern of `tt` onto the network read from `pbf`, with `threads` searches at once.
-pub fn build(tt: &Timetable, pbf: &Path, threads: usize) -> Result<(Shapes, BuildStats)> {
-    build_input(Input::of(tt), pbf, threads)
+/// Lays every pattern of `tt` onto the network read from the extracts `pbfs`, with `threads` searches at once.
+pub fn build(tt: &Timetable, pbfs: &[PathBuf], threads: usize) -> Result<(Shapes, BuildStats)> {
+    build_input(Input::of(tt), pbfs, threads)
 }
 
 /// [`build`] from what it needs of the timetable.
-pub fn build_input(input: Input, pbf: &Path, threads: usize) -> Result<(Shapes, BuildStats)> {
+pub fn build_input(input: Input, pbfs: &[PathBuf], threads: usize) -> Result<(Shapes, BuildStats)> {
     let t0 = std::time::Instant::now();
-    let net = net::load(pbf)?;
+    let net = net::load(pbfs)?;
     let Input { timetable, stops, group_of, groups } = input;
     eprintln!("   {} patterns, {} to lay out", group_of.len(), groups.len());
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads.max(1)).build()?;

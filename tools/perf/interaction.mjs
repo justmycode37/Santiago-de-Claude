@@ -118,7 +118,7 @@ async function newPage(browser) {
   const errors = [];
   // the search requests, by service: when each was sent and when its answer was in (wall clock, ms)
   page.__reqs = [];
-  const service = (u) => (/Engine\/Search$/.test(u) ? 'engine' : /SearchServer/.test(u) ? 'swisstopo' : /photon/.test(u) ? 'photon' : /places\.googleapis/.test(u) ? 'google' : null);
+  const service = (u) => (/Engine\/Search$/.test(u) ? 'engine' : /SearchServer/.test(u) ? 'swisstopo' : /photon/.test(u) ? 'photon' : null);
   page.on('request', (r) => { const sv = service(r.url()); if (sv) page.__reqs.push({ r, sv, t0: Date.now(), body: r.postDataBuffer() }); });
   const done = (r) => { const x = page.__reqs.find((q) => q.r === r); if (x) x.t1 = Date.now(); };
   page.on('requestfinished', done); page.on('requestfailed', done);

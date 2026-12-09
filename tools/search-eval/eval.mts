@@ -1,23 +1,35 @@
 // The search evaluation: every case of cases.json (build-cases.mts) through the page's own search (search() in
 // src/app/search-places.ts, with swisstopo and our own places (map-places/) as the page has them; Photon only with --photon) and
 // through the Kante engine's Search on its own, scored by where the first right answer is in the list.
-// The sources' answers are replayed from answers.json.gz, so a run is offline and gives the same numbers every
+// Other suites (--suite): li (Liechtenstein's cases, made like the main ones), kinds (a kind of place around a town:
+// the engine's Search by tag against the category list the app shows today) and reverse (a dropped pin's label: the
+// engine's Reverse against the app's label today); make-suites.mts makes their cases, suites.mts scores them.
+// The sources' answers are replayed from answers*.json.gz, so a run is offline and gives the same numbers every
 // time; --record asks the sources for the answers that are missing (a few minutes for swisstopo and Kante) and adds
 // them.
 //
 //   node --experimental-test-module-mocks tools/search-eval/eval.mts [options]
+//     --suite <s>         main (the default), li, kinds or reverse
+//     --kante <url>       the engine to ask (default the live one, https://kante.omniroute.app): its answers are kept
+//                         in answers[-suite].<host>.json.gz, the live engine's in answers[-suite].json.gz
+//     --fresh             ask the engine again for every answer this run needs (an engine being worked on)
 //     --record            ask the sources for answers not recorded yet
 //     --shard k/n         only every n-th case from the k-th; with --record, n such runs record side by side
 //     --photon            the page's search with Photon too (its public server shuts out a client asking more than
-//                         about once a second: recording all of it takes hours)
-//     --pace <ms>         with --record --photon: the time between two requests to Photon (3000)
-//     --group <g>         only the cases of group g (stop, address, …)
+//                         about once a second: recording all of it takes hours); kinds and reverse always ask it
+//     --pace <ms>         with --record: the time between two requests to Photon (3000; at least 1500)
+//     --parallel <n>      kinds, reverse: cases asked at once (default 6 with --record, else 1); each server is still
+//                         asked at most as often as above
+//     --group <g,…>       only the cases of these groups (stop, address, …; kinds: a kind's label, or city, town,
+//                         village, li)
 //     --style <s>         with --show: only cases typed in style s (typo, descriptive, …)
 //     --show <n>          list n cases the page gets wrong (first right answer not in the 3 rows shown)
 //     --system <s>        with --show: 'site' (the default) or 'kante'
 //     --judge-out <file>  write the result lists not judged yet (judged.jsonl) for the judges to grade (JSONL)
-//     --update-baseline   write these ranks to baseline.json, which later runs are compared with
-//     --check             exit 1 when the page's top-3 score falls below the baseline's
+//     --update-baseline   write these results to the suite's baseline (baseline[-suite][-photon].json), which later
+//                         runs are compared with (with --group: only those cases' entries are replaced)
+//     --check             exit 1 when the score falls below the baseline's, or the baseline or an answer needed is
+//                         missing
 // See tools/search-eval/README.md.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -25,60 +37,110 @@ import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { mock } from 'node:test';
 import { create, fromBinary, fromJson, toBinary, toJson, type DescMessage, type JsonValue } from '@bufbuild/protobuf';
-import { createClient } from '@connectrpc/connect';
+import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { EvalCase } from './build-cases.mts';
+import type { PlacesModule } from './suites.mts';
 import { rowsOfTile, tileFileName } from '../../src/map-places-file.ts';
-import { PlaceKind, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
-import { Engine, MetaSchema, SearchRequestSchema, SearchResponseSchema } from '../../src/gen/kante/v1/engine_pb.js';
+import { PlaceKind, coord, ll, modeOf, modeWord, type Place, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
+import { BBoxSchema, Engine, MetaSchema, PlaceSchema, ReverseRequestSchema, SearchRequestSchema, SearchResponseSchema, type Meta } from '../../src/gen/kante/v1/engine_pb.js';
 
 const HERE = new URL('./', import.meta.url);
 const ROOT = new URL('../../', import.meta.url);
 const SRC = new URL('src/', ROOT);
-const ANSWERS = new URL('answers.json.gz', HERE);
-const BASELINE = new URL('baseline.json', HERE);
 const JUDGED = new URL('judged.jsonl', HERE);
-const KANTE = 'https://kante.omniroute.app';
+/** The live engine, which the page asks (src/engine.ts) */
+const LIVE = 'https://kante.omniroute.app';
 
 const args = process.argv.slice(2);
 const opt = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const SUITE = opt('--suite') || 'main';
+if (!['main', 'li', 'kinds', 'reverse'].includes(SUITE)) { console.error(`no suite ${SUITE}: main, li, kinds or reverse`); process.exit(2); }
+/** The engine asked: the page's requests to the live engine go to it too. */
+const KANTE = (opt('--kante') || LIVE).replace(/\/+$/, '');
+const IS_LIVE = KANTE === LIVE;
+const FRESH = args.includes('--fresh');
 const RECORD = args.includes('--record');
-const PHOTON = args.includes('--photon');
+// kinds and reverse measure against the app as it is today, which asks Photon
+const PHOTON = args.includes('--photon') || SUITE === 'kinds' || SUITE === 'reverse';
 const GROUP = opt('--group');
 const STYLE = opt('--style');
 const SHOW = Number(opt('--show') || 0);
 const SHOW_SYSTEM = (opt('--system') || 'site') as SystemName;
+const CHECK = args.includes('--check');
+const PAGE_SUITE = SUITE === 'main' || SUITE === 'li';
+const BASELINE = new URL(`baseline${SUITE === 'main' ? '' : `-${SUITE}`}${PAGE_SUITE && PHOTON ? '-photon' : ''}.json`, HERE);
 
 // ---- the sources' answers: recorded, or (--record) asked for and recorded ----
 interface Answer { s: number; b: unknown }
-// --shard k/n: only every n-th case from the k-th (0 … n-1), its new answers in answers.k.json.gz: n of these
-// record side by side, and the next run without --shard adds their files to answers.json.gz
+// --shard k/n: only every n-th case from the k-th (0 … n-1), its new answers in answers….k.json.gz: n of these
+// record side by side, and the next run without --shard adds their files to the suite's answers….json.gz
 const SHARD = opt('--shard') ? opt('--shard')!.split('/').map(Number) : null;
 const readAnswers = (file: URL): Record<string, Answer> => (fs.existsSync(file) ? JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString()) : {});
-const shardFiles = fs.readdirSync(HERE).filter((f) => /^answers\.\d+\.json\.gz$/.test(f)).map((f) => new URL(f, HERE));
-const store: Record<string, Answer> = readAnswers(ANSWERS);
-let missing = 0, asked = 0, dirty = false;
-if (SHARD) for (const f of shardFiles.filter((f) => f.pathname.endsWith(`answers.${SHARD[0]}.json.gz`))) Object.assign(store, readAnswers(f));
-else if (shardFiles.length) { for (const f of shardFiles) Object.assign(store, readAnswers(f)); dirty = true; }
-function saveAnswers() {
-  if (!dirty) return;
-  const sorted = Object.fromEntries(Object.keys(store).sort().map((k) => [k, store[k]]));
-  fs.writeFileSync(SHARD ? new URL(`answers.${SHARD[0]}.json.gz`, HERE) : ANSWERS, zlib.gzipSync(JSON.stringify(sorted), { level: 9 }));
-  if (!SHARD) for (const f of shardFiles) fs.rmSync(f, { force: true });
+/** One file of answers (and the shards' files of it). */
+class Store {
+  data: Record<string, Answer> = {};
   dirty = false;
+  readonly file: URL;
+  private shards: URL[];
+  constructor(file: URL) {
+    this.file = file;
+    const name = decodeURIComponent(file.pathname.split('/').pop()!).replace(/\.json\.gz$/, '');
+    const re = new RegExp(`^${name.replace(/[.]/g, '\\.')}\\.\\d+\\.json\\.gz$`);
+    this.shards = fs.readdirSync(HERE).filter((f) => re.test(f)).map((f) => new URL(f, HERE));
+    this.data = readAnswers(file);
+    if (SHARD) for (const f of this.shards.filter((f) => f.pathname.endsWith(`.${SHARD[0]}.json.gz`))) Object.assign(this.data, readAnswers(f));
+    else if (this.shards.length) { for (const f of this.shards) Object.assign(this.data, readAnswers(f)); this.dirty = true; }
+  }
+  save() {
+    if (!this.dirty) return;
+    const sorted = Object.fromEntries(Object.keys(this.data).sort().map((k) => [k, this.data[k]]));
+    fs.writeFileSync(SHARD ? new URL(this.file.href.replace(/\.json\.gz$/, `.${SHARD[0]}.json.gz`)) : this.file, zlib.gzipSync(JSON.stringify(sorted), { level: 9 }));
+    if (!SHARD) for (const f of this.shards) fs.rmSync(f, { force: true });
+    this.dirty = false;
+  }
 }
+const STEM = SUITE === 'main' ? 'answers' : `answers-${SUITE}`;
+/** The web's answers (swisstopo, Photon, OpenStreetMap, Wikidata), and the live engine's */
+const store = new Store(new URL(`${STEM}.json.gz`, HERE));
+/** The engine's answers: another engine's in a file of its own */
+const engineStore = IS_LIVE ? store : new Store(new URL(`${STEM}.${new URL(KANTE).host.replace(/[^\w.-]/g, '_')}.json.gz`, HERE));
+const saveAnswers = () => { store.save(); engineStore.save(); };
+let missing = 0, asked = 0;
+/** The first answers needed and not recorded, which --check names */
+const lacking: string[] = [];
+const lack = (key: string) => { missing++; if (lacking.length < 10) lacking.push(key); };
 // Only the fields the page reads are kept (the file stays small)
 const pickKeys = <T extends object>(o: T, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, (o as Record<string, unknown>)[k]]));
 const PHOTON_KEYS = ['osm_type', 'osm_id', 'osm_key', 'osm_value', 'name', 'countrycode', 'street', 'housenumber', 'city', 'town', 'village', 'locality', 'district'];
+// What enrich() (src/places.ts) reads of OpenStreetMap's elements and Wikidata's items
+const OSM_TAGS = ['website', 'contact:website', 'opening_hours', 'phone', 'contact:phone', 'wheelchair', 'image', 'wikimedia_commons', 'wikidata', 'cuisine', 'stars'];
 function trim(url: string, body: unknown): unknown {
   const b = body as { results?: { attrs: object }[]; features?: { geometry: { coordinates: unknown }; properties?: object }[] };
   if (url.includes('api3.geo.admin.ch')) return { results: (b.results || []).map((r) => ({ attrs: pickKeys(r.attrs, ['label', 'origin', 'lon', 'lat', 'objectclass']) })) };
   if (url.includes('photon.komoot.io')) return { features: (b.features || []).map((f) => ({ geometry: { coordinates: f.geometry.coordinates }, properties: pickKeys(f.properties || {}, PHOTON_KEYS) })) };
+  if (url.includes('api.openstreetmap.org') || url.includes('overpass-api.de')) {
+    // enrich() counts the tags (up to 25) for its score: the others are kept as their number
+    const e = body as { elements?: { type: string; id: number; tags?: Record<string, string> }[] };
+    return { elements: (e.elements || []).map((x) => {
+      const tags = x.tags || {}, kept = pickKeys(tags, OSM_TAGS) as Record<string, string>;
+      Object.keys(tags).filter((k) => !(k in kept)).slice(0, 25).forEach((_, i) => { kept[`_${i}`] = ''; });
+      return { type: x.type, id: x.id, tags: kept };
+    }) };
+  }
+  if (url.includes('www.wikidata.org')) {
+    const w = body as { entities?: Record<string, { claims?: Record<string, unknown> }> };
+    return { entities: Object.fromEntries(Object.entries(w.entities || {}).map(([q, e]) => [q, { claims: pickKeys(e.claims || {}, ['P18', 'P154']) }])) };
+  }
   return body;
 }
 // One request at a time per server, this far apart (ms)
-// (--pace <ms> for Photon's public server, which shuts out a client that asks too often: 3000 is safe)
-const GAP: Record<string, number> = { 'photon.komoot.io': Number(opt('--pace') || 3000), 'api3.geo.admin.ch': 120, 'kante.omniroute.app': 120 };
+// (--pace <ms> for Photon's public server, which shuts out a client that asks too often: 3000 is safe; at least 1500)
+const GAP: Record<string, number> = { 'photon.komoot.io': Math.max(1500, Number(opt('--pace') || 3000)), 'api3.geo.admin.ch': 120,
+  [new URL(KANTE).host]: /^(localhost|127\.|\[::1\])/.test(new URL(KANTE).host) ? 5 : 120,
+  // Wikimedia allows a client without a contact in its User-Agent 10 requests a minute (per address: other tools
+  // on the same machine count too)
+  'api.openstreetmap.org': 1000, 'overpass-api.de': 3000, 'www.wikidata.org': 6500 };
 const nextAt = new Map<string, Promise<void>>();
 function paced(host: string) {
   const prev = nextAt.get(host) || Promise.resolve();
@@ -87,14 +149,16 @@ function paced(host: string) {
   return prev;
 }
 const netFetch = globalThis.fetch; // the page's fetch is replaced below by replayFetch
+const UA = 'santiago-de-claude-search-eval/1.0';
 async function ask(url: string, init?: RequestInit): Promise<Answer> {
   const host = new URL(url).host;
   for (let attempt = 0; ; attempt++) {
     await paced(host);
     asked++;
     try {
-      const headers = { ...(init?.headers as Record<string, string> | undefined), 'User-Agent': 'santiago-de-claude-search-eval/1.0' };
-      const res = await netFetch(url, { ...init, headers, signal: AbortSignal.timeout(20000) });
+      const headers = { ...(init?.headers as Record<string, string> | undefined), 'User-Agent': UA };
+      // (Photon's public server takes 20 s and more to answer at busy times)
+      const res = await netFetch(url, { ...init, headers, signal: AbortSignal.timeout(host === 'photon.komoot.io' ? 60000 : 20000) });
       if ((res.status === 429 || res.status >= 500) && attempt < 2) throw new Error(`HTTP ${res.status}`);
       return { s: res.status, b: res.ok ? trim(url, await res.json()) : null };
     } catch (e) {
@@ -107,36 +171,49 @@ async function ask(url: string, init?: RequestInit): Promise<Answer> {
 const failures = new Map<string, number>();
 /** The answers this run asked for: a full --record keeps only those. */
 const used = new Set<string>();
+/** Requests to the web not answered yet: a recording waits for them before it saves */
+const inFlight = new Set<Promise<Answer>>();
+/** A recording's end: the page's own timers run out (the last case's online search starts late), its requests are answered */
+async function settle() {
+  if (!RECORD) return;
+  await new Promise((ok) => setTimeout(ok, 5000));
+  while (inFlight.size) await Promise.allSettled([...inFlight]);
+}
 const respond = (a: Answer) => ({ ok: a.s >= 200 && a.s < 300, status: a.s, json: async () => structuredClone(a.b) });
 async function replayFetch(input: string | URL, init?: RequestInit) {
   const url = String(input);
-  if (url.startsWith(`${KANTE}/kante.v1.Engine/`)) return engineFetch(url, init);
+  if (url.startsWith(`${LIVE}/kante.v1.Engine/`)) return engineFetch(url, init);
   if (!PHOTON && url.startsWith('https://photon.komoot.io/')) return respond({ s: 599, b: null }); // as if Photon were down
   const key = init && init.body ? `${url} ${init.body}` : url;
   used.add(key);
-  if (!store[key]) {
-    if (!RECORD) { missing++; return respond({ s: 599, b: null }); }
+  if (!store.data[key]) {
+    if (!RECORD) { lack(key); return respond({ s: 599, b: null }); }
     const host = new URL(url).host;
     // No answer at all is not kept: the next --record asks again. A server that has not answered 5 times in a row
     // is down: it is not asked again in this run.
-    if ((failures.get(host) || 0) >= 5) { missing++; return respond({ s: 599, b: null }); }
-    const a = await ask(url, init);
-    if (a.s === 599) {
+    if ((failures.get(host) || 0) >= 5) { lack(key); return respond({ s: 599, b: null }); }
+    // (kept in `inFlight`: the page stops waiting for a slow answer after a while, the recording does not)
+    const asking = ask(url, init);
+    inFlight.add(asking);
+    const a = await asking.finally(() => inFlight.delete(asking));
+    // (turned away or failing: not kept, asked again by the next --record)
+    if (a.s === 599 || a.s === 429 || a.s >= 500) {
       failures.set(host, (failures.get(host) || 0) + 1);
       if (failures.get(host) === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run (run --record again later)`);
-      missing++;
+      lack(key);
       return respond(a);
     }
     failures.set(host, 0);
-    store[key] = a;
-    dirty = true;
+    store.data[key] = a;
+    store.dirty = true;
   }
-  return respond(store[key]);
+  return respond(store.data[key]);
 }
 
 // ---- the Kante engine's answers (gRPC-Web, src/engine.ts): kept under the keys of its JSON API's day (`${KANTE}/api/meta`,
-// `${KANTE}/api/search?q=…&lat=…&lon=…&limit=…`), so the answers recorded then are replayed too. A recorded answer is
-// either such a JSON answer (made into the message here) or the message itself as protobuf JSON ({ pb: … }).
+// `${KANTE}/api/search?q=…&lat=…&lon=…&limit=…`, then any other field of the request that is set), so the answers
+// recorded then are replayed too. A recorded answer is either such a JSON answer (made into the message here) or the
+// message itself as protobuf JSON ({ pb: … }); an error the engine gave as its answer is { s: 400, b: { code, message } }.
 const SEARCH_JSON_KINDS: Record<string, PlaceKind> = { station: PlaceKind.STATION, address: PlaceKind.ADDRESS, poi: PlaceKind.POI, coord: PlaceKind.COORD };
 type LegacyPlace = { id?: string; kind?: string; name?: string; detail?: string; lat?: number; lon?: number; modes?: string[]; distM?: number; icon?: string; category?: string; info?: Record<string, string> };
 function searchOf(b: unknown): SearchResponse {
@@ -148,50 +225,76 @@ function searchOf(b: unknown): SearchResponse {
     icon: p.icon, category: p.category, info: p.info,
   })) });
 }
-const searchKey = (q: SearchRequest, digits: number) => `${KANTE}/api/search?` + new URLSearchParams({ q: q.q,
-  lat: (q.near ? ll(q.near)[1] : 0).toFixed(digits), lon: (q.near ? ll(q.near)[0] : 0).toFixed(digits), limit: String(q.limit ?? 10) });
-// The live engine, for --record
-const live = createClient(Engine, createGrpcWebTransport({ baseUrl: KANTE, useBinaryFormat: true,
-  fetch: (i, init) => netFetch(i, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'User-Agent': 'santiago-de-claude-search-eval/1.0' } }) }));
-/** The engine's answer to `key` (recorded, or with --record asked), as `schema`; null when there is none. */
+/** The key of a search: every field of the request (q, near and limit as on the JSON API's day; the rest when set). */
+function searchKey(q: SearchRequest, digits: number) {
+  const p = new URLSearchParams({ q: q.q, lat: (q.near ? ll(q.near)[1] : 0).toFixed(digits), lon: (q.near ? ll(q.near)[0] : 0).toFixed(digits), limit: String(q.limit ?? 10) });
+  if (q.tags.length) p.set('tags', q.tags.join(','));
+  if (q.within) p.set('within', JSON.stringify(toJson(BBoxSchema, q.within)));
+  if (q.radiusM != null) p.set('radius_m', String(q.radiusM));
+  return `${KANTE}/api/search?${p}`;
+}
+const reverseKey = (pos: LngLat) => `${KANTE}/api/reverse?lat=${pos[1].toFixed(6)}&lon=${pos[0].toFixed(6)}`;
+// The engine asked, for --record
+const engine = createClient(Engine, createGrpcWebTransport({ baseUrl: KANTE, useBinaryFormat: true,
+  fetch: (i, init) => netFetch(i, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), 'User-Agent': UA } }) }));
+/** Errors that say nothing about the request (the engine down, busy, too slow): not kept, asked again next time */
+const PASSING = new Set([Code.Unavailable, Code.DeadlineExceeded, Code.ResourceExhausted, Code.Aborted, Code.Unknown, Code.Canceled]);
+/** Asked again in this run (--fresh) */
+const freshened = new Set<string>();
+/** The engine's answer to `key` (recorded, or with --record or --fresh asked), as `schema`; null when there is none. */
 async function engineAnswer<S extends DescMessage>(key: string, schema: S, of: (b: unknown) => unknown, askLive: () => Promise<unknown>) {
   used.add(key);
-  if (!store[key]) {
+  const st = engineStore.data;
+  if (!st[key] || (FRESH && !freshened.has(key))) {
     const host = new URL(KANTE).host;
-    if (!RECORD || (failures.get(host) || 0) >= 5) { missing++; return null; }
+    if (!(RECORD || FRESH) || (failures.get(host) || 0) >= 5) { if (!st[key]) lack(key); return st[key]?.s === 200 ? of(st[key].b) : null; }
     await paced(host);
     asked++;
     try {
       const m = await askLive();
-      store[key] = { s: 200, b: { pb: toJson(schema, m as never) } };
-      dirty = true;
+      st[key] = { s: 200, b: { pb: toJson(schema, m as never) } };
       failures.set(host, 0);
     } catch (e) {
-      failures.set(host, (failures.get(host) || 0) + 1);
-      missing++;
-      return null;
+      const err = ConnectError.from(e);
+      if (PASSING.has(err.code)) {
+        failures.set(host, (failures.get(host) || 0) + 1);
+        if (failures.get(host) === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run`);
+        lack(key);
+        return null;
+      }
+      st[key] = { s: 400, b: { code: Code[err.code], message: err.rawMessage } };
     }
+    freshened.add(key);
+    engineStore.dirty = true;
   }
-  return store[key].s === 200 ? of(store[key].b) : null;
+  return st[key].s === 200 ? of(st[key].b) : null;
 }
 /** The Kante engine's search, as the scorer asks it (5 decimals) and the page does (4: src/app/search-places.ts). */
 const engineSearch = (q: SearchRequest, digits: number) =>
-  engineAnswer(searchKey(q, digits), SearchResponseSchema, searchOf, () => live.search(q)) as Promise<SearchResponse | null>;
+  engineAnswer(searchKey(q, digits), SearchResponseSchema, searchOf, () => engine.search(q)) as Promise<SearchResponse | null>;
+/** What the engine says is at a point (Reverse); null when it has no answer. */
+const engineReverse = (pos: LngLat) => engineAnswer(reverseKey(pos), PlaceSchema, (b) => fromJson(PlaceSchema, (b as { pb: JsonValue }).pb),
+  () => engine.reverse(create(ReverseRequestSchema, { pos: coord(pos) }))) as Promise<Place | null>;
+const engineMeta = () => engineAnswer(`${KANTE}/api/meta`, MetaSchema, (b) => {
+  const x = b as { pb?: JsonValue; features?: string[] };
+  return x.pb ? fromJson(MetaSchema, x.pb) : create(MetaSchema, { features: x.features || [] });
+}, () => engine.getMeta({})) as Promise<Meta | null>;
 // gRPC-Web on the wire: one message, then the trailers
 const frame = (flag: number, body: Uint8Array) => { const out = new Uint8Array(5 + body.length); out[0] = flag; new DataView(out.buffer).setUint32(1, body.length); out.set(body, 5); return out; };
 async function engineFetch(url: string, init?: RequestInit) {
-  const method = url.slice(`${KANTE}/kante.v1.Engine/`.length);
+  const method = url.slice(`${LIVE}/kante.v1.Engine/`.length);
   const body = new Uint8Array(init?.body as ArrayBuffer | Uint8Array).subarray(5);
   let answer: { schema: DescMessage; m: unknown } | null = null;
   if (method === 'GetMeta') {
-    const m = await engineAnswer(`${KANTE}/api/meta`, MetaSchema, (b) => {
-      const x = b as { pb?: JsonValue; features?: string[] };
-      return x.pb ? fromJson(MetaSchema, x.pb) : create(MetaSchema, { features: x.features || [] });
-    }, () => live.getMeta({}));
+    const m = await engineMeta();
     if (m) answer = { schema: MetaSchema, m };
   } else if (method === 'Search') {
     const m = await engineSearch(fromBinary(SearchRequestSchema, body), 4);
     if (m) answer = { schema: SearchResponseSchema, m };
+  } else if (method === 'Reverse') {
+    const q = fromBinary(ReverseRequestSchema, body);
+    const m = q.pos ? await engineReverse(ll(q.pos)) : null;
+    if (m) answer = { schema: PlaceSchema, m };
   }
   const headers = { 'content-type': 'application/grpc-web+proto' };
   if (!answer) return new Response(null, { status: 200, headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'not recorded' } });
@@ -276,9 +379,15 @@ mock.module('maplibre-gl', (hasExports ? { exports: maplibre } : { namedExports:
 interface Row { title: string; subtitle: string; kind: string; ll: LngLat }
 interface PageResult { title: string; subtitle: string; kind: string; lngLat: LngLat }
 const page: { search(text: string): Promise<void> } = await import(new URL('search-places.ts', APP).href);
+// (after the page's modules: the same instance of it as theirs)
+const places: PlacesModule = await import(new URL('places.ts', SRC).href);
 const state: { searchState: { field: string; results: PageResult[] } } = await import(new URL('state.ts', APP).href);
 // the search field, which says what is typed (search() lists nothing for a text the field no longer shows)
 const fields: { inputs: Record<string, { value?: string }> } = await import(new URL('search.ts', APP).href);
+// The engine's meta in before the first case, as it is on a page that has been open a moment: what the page asks
+// where depends on its features (src/places.ts, src/app/search-places.ts)
+const { KANTE: pageEngine }: { KANTE: { ready(): Promise<unknown> } } = await import(new URL('engine.ts', SRC).href);
+await pageEngine.ready();
 
 // ---- the systems scored: the page's search, and the engine's Search on its own ----
 type SystemName = 'site' | 'kante';
@@ -289,6 +398,14 @@ const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
     state.searchState.field = 'to';
     fields.inputs.to.value = c.q;
     await page.search(c.q);
+    // Recording: what the page asks depends on how fast the answers come (a replay has them all at once). Once its
+    // requests are answered, the case runs again, until it asks for nothing new
+    for (let again = 0; RECORD && again < 3; again++) {
+      const before = asked;
+      while (inFlight.size) await Promise.allSettled([...inFlight]);
+      await page.search(c.q);
+      if (asked === before && !inFlight.size) break;
+    }
     return state.searchState.results.map((r) => ({ title: r.title, subtitle: r.subtitle, kind: r.kind, ll: r.lngLat }));
   },
   async kante(c) {
@@ -304,15 +421,46 @@ const isRight = (c: EvalCase, r: Row) => c.ll.some((p) => distM(p, r.ll) <= c.m)
 /** Where the first right answer is (1 = the top row), within the first ten; null when none of them is. */
 const rankOf = (c: EvalCase, rows: Row[]) => { const i = rows.slice(0, 10).findIndex((r) => isRight(c, r)); return i < 0 ? null : i + 1; };
 
-// ---- run ----
-const all: EvalCase[] = JSON.parse(fs.readFileSync(new URL('cases.json', HERE), 'utf8'));
-const cases = all.filter((c, i) => (!GROUP || c.group === GROUP) && (!SHARD || i % SHARD[1] === SHARD[0]));
-if (!cases.length) { console.error(`no cases${GROUP ? ` in group ${GROUP}` : ''}`); process.exit(2); }
 process.on('SIGINT', () => { saveAnswers(); process.exit(130); });
+// A full recording keeps only the answers its cases ask for (old cases' answers go); Photon's only when it was
+// asked, the live engine's only when it was the one asked
+function prune() {
+  if (!RECORD || GROUP || SHARD) return;
+  // (another engine: what the page asks of the web depends on the engine's features, so the web's answers the live
+  // engine's run needs stay)
+  if (IS_LIVE) for (const k of Object.keys(store.data)) {
+    if (used.has(k) || (!PHOTON && k.startsWith('https://photon.komoot.io/')) || (!IS_LIVE && k.startsWith(`${LIVE}/`))) continue;
+    delete store.data[k];
+    store.dirty = true;
+  }
+  if (engineStore !== store) for (const k of Object.keys(engineStore.data)) if (!used.has(k)) { delete engineStore.data[k]; engineStore.dirty = true; }
+}
+
+const t0 = Date.now();
+// ---- the other suites: kinds of place, and a dropped pin's label (suites.mts) ----
+if (!PAGE_SUITE) {
+  const suites = await import('./suites.mts');
+  const code = await suites.run(SUITE as 'kinds' | 'reverse', {
+    here: HERE, kante: KANTE, parallel: Math.max(1, Number(opt('--parallel') || (RECORD || FRESH ? 6 : 1))), isLive: IS_LIVE, group: GROUP, shard: SHARD, record: RECORD, check: CHECK, args, opt, baselineFile: BASELINE,
+    places, engineSearch: (q) => engineSearch(q, 5), engineReverse, engineMeta, missing: () => missing, lacking: () => lacking,
+    view: (at, km) => { view.at = at; view.km = km; }, bounds, distM: (a, b) => distKm(a, b) * 1000,
+    progress: (i, n) => {
+      if ((!RECORD && !FRESH) || (i + 1) % 25) return;
+      saveAnswers();
+      console.log(`  ${i + 1}/${n} cases, ${asked} requests, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+    },
+    done: async () => { await settle(); prune(); saveAnswers(); },
+  });
+  process.exit(code);
+}
+
+// ---- run ----
+const all: EvalCase[] = JSON.parse(fs.readFileSync(new URL(SUITE === 'li' ? 'cases-li.json' : 'cases.json', HERE), 'utf8'));
+const cases = all.filter((c, i) => (!GROUP || GROUP.split(',').includes(c.group)) && (!SHARD || i % SHARD[1] === SHARD[0]));
+if (!cases.length) { console.error(`no cases${GROUP ? ` in group ${GROUP}` : ''}`); process.exit(2); }
 const ranks: Record<SystemName, Record<string, number | null>> = { site: {}, kante: {} };
 const empty: Record<SystemName, Record<string, boolean>> = { site: {}, kante: {} };
 const rows: Record<SystemName, Record<string, Row[]>> = { site: {}, kante: {} };
-const t0 = Date.now();
 for (const [i, c] of cases.entries()) {
   // side by side: the two share nothing (the page's own search runs one case at a time: its state is global)
   await Promise.all((Object.keys(SYSTEMS) as SystemName[]).map(async (s) => {
@@ -327,8 +475,8 @@ for (const [i, c] of cases.entries()) {
     console.log(`  ${i + 1}/${cases.length} cases, ${asked} requests, ${min.toFixed(1)} min (about ${((min / (i + 1)) * (cases.length - i - 1)).toFixed(0)} min to go)`);
   }
 }
-// A full recording keeps only the answers its cases ask for (old cases' answers go)
-if (RECORD && !GROUP && !SHARD) for (const k of Object.keys(store)) if (!used.has(k) && (PHOTON || !k.startsWith('https://photon.komoot.io/'))) { delete store[k]; dirty = true; }
+await settle();
+prune();
 saveAnswers();
 
 // ---- report ----
@@ -341,7 +489,7 @@ function score(s: SystemName, list: EvalCase[]): Score {
 }
 const groups = [...new Set(cases.map((c) => c.group))];
 const pct = (x: number) => (x * 100).toFixed(1).padStart(5);
-interface Baseline { photon?: boolean; systems: Record<SystemName, Record<string, number | null>> }
+interface Baseline { photon?: boolean; kante?: string; systems: Record<SystemName, Record<string, number | null>> }
 const saved: Baseline | null = fs.existsSync(BASELINE) ? JSON.parse(fs.readFileSync(BASELINE, 'utf8')) : null;
 // compared only with a baseline made the same way (with or without Photon)
 const base = saved && !!saved.photon === PHOTON ? saved : null;
@@ -356,7 +504,7 @@ const line = (name: string, list: EvalCase[]) => {
   const a = score('site', list), k = score('kante', list);
   return `${name.padEnd(14)}${String(a.n).padStart(5)} │ ${pct(a.top1)} ${pct(a.top3)} ${delta('site', list).padStart(5)} ${pct(a.top10)} ${a.mrr.toFixed(3)} ${pct(a.empty)} │ ${pct(k.top1)} ${pct(k.top3)} ${pct(k.top10)} ${k.mrr.toFixed(3)}`;
 };
-console.log(`\n${cases.length} cases${missing ? `, ${missing} answers not recorded (run with --record)` : ''}\n`);
+console.log(`\n${cases.length} cases${missing ? `, ${missing} answers not recorded (run with --record)` : ''}${IS_LIVE ? '' : `, engine ${KANTE}`}\n`);
 console.log(`${''.padEnd(14)}      │ the page's search (%)                    │ Kante Search alone (%)`);
 console.log(`${'group'.padEnd(14)}${'n'.padStart(5)} │  top1  top3     Δ top10   MRR  empty │  top1  top3 top10   MRR`);
 console.log('─'.repeat(97));
@@ -425,13 +573,24 @@ if (SHOW) {
   }
 }
 
+const baseName = decodeURIComponent(BASELINE.pathname.split('/').pop()!);
 if (args.includes('--update-baseline')) {
-  if (GROUP || SHARD || missing) { console.error('\n--update-baseline needs all the cases, all recorded (no --group, --shard)'); process.exit(2); }
-  const out: Baseline & { note: string } = { note: 'Ranks of the first right answer per case (null: not in the first 10), written by eval.mts --update-baseline.', photon: PHOTON, systems: ranks };
+  // the baseline is the page as people get it: the live engine's answers
+  if (SHARD || missing || !IS_LIVE) { console.error('\n--update-baseline needs the cases all recorded, with the live engine (no --shard, --kante)'); process.exit(2); }
+  // with --group: those cases' ranks replace theirs, the others' stay
+  const keep = GROUP && saved && !!saved.photon === PHOTON ? saved.systems : { site: {}, kante: {} };
+  const systems = Object.fromEntries((['site', 'kante'] as SystemName[]).map((s) => [s, { ...keep[s], ...ranks[s] }])) as Baseline['systems'];
+  const out: Baseline & { note: string } = { note: `Ranks of the first right answer per case (null: not in the first 10), written by eval.mts --update-baseline${PHOTON ? ' --photon' : ''}.`,
+    photon: PHOTON, kante: KANTE, systems };
   fs.writeFileSync(BASELINE, JSON.stringify(out) + '\n');
-  console.log(`\nbaseline.json written`);
+  console.log(`\n${baseName} written`);
 }
-if (args.includes('--check') && base) {
+if (CHECK) {
+  // a gate that cannot compare fails: no baseline for these options, a case it has no rank for, an answer not recorded
+  if (missing) { console.error(`\n${missing} answers needed are not recorded (--record), such as\n${lacking.map((k) => `  ${k.slice(0, 160)}`).join('\n')}`); process.exit(1); }
+  if (!base) { console.error(`\nNo baseline for these options (${baseName}): --update-baseline first`); process.exit(1); }
+  const unranked = cases.filter((c) => !(c.id in base.systems.site)).length;
+  if (unranked) { console.error(`\n${baseName} has no rank for ${unranked} of these cases`); process.exit(1); }
   const was = cases.filter((c) => { const x = base.systems.site[c.id]; return x != null && x <= 3; }).length / cases.length;
   if (score('site', cases).top3 < was - 1e-9) { console.error(`\nThe page's top3 fell from ${pct(was)} % to ${pct(score('site', cases).top3)} %`); process.exit(1); }
 }

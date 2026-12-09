@@ -9,7 +9,7 @@ import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } fr
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
-import { PlaceSearch, splitOpenNow, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
+import { PlaceSearch, nearKey, picturesInEngine, splitOpenNow, wikidataImages, type PlaceBbox, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
@@ -172,15 +172,19 @@ const isKept = (key: string) => { const k = answers.get(key); return !!k && Date
  *  nothing, so it need not wait for a pause in typing (trip-ends.ts). */
 export function searchKept(text: string) {
   const remote = remoteOf(text);
-  return isKept(swisstopoUrl(remote)) && (!KANTE.available() || kanteAsks(remote).every(isKept));
+  return (swisstopoInEngine() || isKept(swisstopoUrl(remote))) && (!KANTE.available() || kanteAsks(remote).every(isKept));
 }
+/** The engine's search has what swisstopo's has (its index read the building address register, the directory of
+ *  localities and postcodes, and swissNAMES3D: GetMeta's "search-register" and "search-names"), so swisstopo is only
+ *  asked when the engine does not answer. */
+const swisstopoInEngine = () => KANTE.available() && KANTE.has('search-register') && KANTE.has('search-names');
 const swisstopoAnswer = (url: string) => kept(url, async (): Promise<SwisstopoSearchAnswer> => {
   const res = await fetch(url);
   if (!res.ok) answers.delete(url); // (read as before, but not kept)
   return res.json();
 });
 
-// Addresses, towns, postcodes, mountains, lakes: swisstopo
+// Addresses, towns, postcodes, mountains, lakes: swisstopo, for an engine without them (swisstopoInEngine())
 const swisstopoUrl = (text: string) => 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
     searchText: text,
     type: 'locations',
@@ -303,6 +307,8 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     // a place: "Restaurant · Spitalgasse 4, Bern" → "Restaurant · Italian · 120 m · Spitalgasse 4, Bern", with the
     // icon of its kind and the photo OpenStreetMap links (or, later, Wikidata's: fillPhotos)
     const [what, ...where] = (p.detail || '').split(' · ');
+    // a postcode (the directory of localities, "3011 · Bern"): a postcode, as swisstopo's are, not a place to go to
+    if (p.category === 'Postcode' || what === 'Postcode') return { ...base, kind: 'postcode', subtitle: [`Postcode ${p.name}`, ...where].join(' · ') };
     const known = engineIcon(p.icon);
     const kind = known.kind || (POI_KIND.find(([re]) => re.test(what)) || [null, 'other'])[1];
     const info: PlaceInfo = placeInfo(p.info) || {};
@@ -311,15 +317,18 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     const dish = (info.cuisine || '').split(', ')[0] || (info.diet === 'Vegan' || info.diet === 'Vegetarian' ? info.diet : '');
     const serves = fold(dish) === fold(what) ? '' : dish;
     const open = openState(info.openingHours);
-    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || undefined,
+    // its photo, else its brand's logo (the engine's pictures from Wikidata; for an engine without them: fillPhotos())
+    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
       category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '), openNow: open ? open.open : null, openText: open ? open.text : '',
       subtitle: [what, serves, dist, where.join(' · ')].filter(Boolean).join(' · ') };
   })];
 }
 
 // Photos for the engine's places that OpenStreetMap only links to Wikidata: the place's own photo, else its brand's
-// logo (a Migros, a Coop). Fills `photo` in place; true when it found any.
+// logo (a Migros, a Coop). Fills `photo` in place; true when it found any. Not for an engine that looked them all up
+// when its data was built ("search-pictures": picturesInEngine()): what it has not is not on Wikidata either.
 async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
+  if (picturesInEngine()) return false;
   const want = (results || []).filter((r) => !r.photo && r.info && (r.info.wikidata || r.info.brandWikidata)).slice(0, 12);
   if (!want.length) return false;
   const pics = await wikidataImages(want.flatMap((r): [string, 'P18' | 'P154'][] =>
@@ -333,39 +342,17 @@ async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
   return any;
 }
 
-// Restaurants, shops, cafés, … anything with a name, all over Switzerland (places.ts: OpenStreetMap, or Google
-// with a key): around the part of the map in view, with distances from you (or from the middle of the map once it
-// shows somewhere else). bbox [west, south, east, north]: only places inside it ("Search this area").
-// google: false asks OpenStreetMap only, even with a Google key (typing: Google's predictions are cheaper, suggest()).
-export function searchPlacesOnline(text: string, bbox?: PlaceBbox, google = true): Promise<PlaceSearchAnswer | null> {
+// Restaurants, shops, cafés, … anything with a name, all over Switzerland (places.ts: OpenStreetMap): around the
+// part of the map in view, with distances from you (or from the middle of the map once it shows somewhere else).
+// bbox [west, south, east, north]: only places inside it ("Search this area").
+export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<PlaceSearchAnswer | null> {
   if (!PlaceSearch) return Promise.resolve(null);
   const center = map.getCenter().toArray();
   const corner = map.getBounds().getNorthEast().toArray();
   const viewKm = Math.hypot((corner[0] - center[0]) * 76, (corner[1] - center[1]) * 111); // km at Swiss latitudes
   const radiusKm = Math.min(Math.max(viewKm, 1), 10);
   const timeout = new Promise<never>((_, fail) => setTimeout(() => fail(new Error('timeout')), 4000));
-  return Promise.race([PlaceSearch.search(text, { center, origin: searchOrigin(), radiusKm, bbox, google }), timeout]);
-}
-
-// Google's predictions while typing: one that is a row of the list already (the same name, about as far away) gives
-// that row its Google id (its card then shows Google's details); the others are listed after the rows.
-function attachPredictions(results: SearchResult[], predictions: PlacePrediction[]): PlacePrediction[] {
-  const rest: PlacePrediction[] = [];
-  for (const p of predictions) {
-    const t = fold(p.title);
-    const twins = results.filter((r) => {
-      if (!isPlaceResult(r) || (r.googleId && r.googleId !== p.placeId)) return false;
-      const n = fold(r.title);
-      return (n === t || (Math.min(n.length, t.length) >= 4 && (n.startsWith(t) || t.startsWith(n))))
-        && p.distance != null && r.distance != null && Math.abs(p.distance - r.distance) < 100;
-    });
-    // only when it can be no other row: two branches of the same name about as far away are not told apart
-    // (the card then checks that Google's point is the row's: place-sheet.ts)
-    const sameName = results.filter((r) => isPlaceResult(r) && fold(r.title) === fold(twins[0] ? twins[0].title : '')).length;
-    if (twins.length === 1 && sameName <= 1) twins[0].googleId = p.placeId;
-    else rest.push(p);
-  }
-  return rest.slice(0, 5);
+  return Promise.race([PlaceSearch.search(text, { center, origin: searchOrigin(), radiusKm, bbox }), timeout]);
 }
 
 const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => distM(a, b) < m;
@@ -379,23 +366,22 @@ const sameAs = (a: SearchResult, b: SearchResult) => (fold(a.title) === fold(b.t
 // "toilet"), where the nearest of that kind lead; what another source has as well is left out of the others.
 export function combineResults(text: string, swiss: SearchResult[] | null, online: PlaceSearchAnswer | null, local: PlaceMatches,
   kante: SearchResult[] | null = null): SearchResult[] {
+  // A kind of place guessed from the start of its word ("Chur" → Churches; meant for "restau" while typing) was not
+  // asked for when the engine's first row has exactly that name (the town of Chur): its places are listed as names
+  const q = splitOpenNow(remoteOf(text))[0];
+  if (online && online.category && kante && kante.length && fold(kante[0].title) === fold(q) && !PlaceSearch.matchCategory(q, true)) {
+    online = { ...online, category: null };
+  }
   const rest = combineOthers(text, swiss, online, local);
   if (!kante || !kante.length) return rest;
-  // a Google place the engine has too: the engine's row is kept, with Google's id (its card shows Google's details)
-  for (const r of rest) {
-    if (r.source !== 'google' || !r.id) continue;
-    const twin = kante.find((k) => sameAs(k, r));
-    if (twin && !twin.googleId) twin.googleId = r.id.slice(7);
-  }
   const kindAsked = local.kinds.length > 0 || !!searchState.placeCategory;
   if (kindAsked) {
-    // the places of that kind from all sources, nearest first; then the rest. A place found online (Photon,
-    // Google) that the engine has too keeps the engine's row, which has its cuisine, icon and photo.
+    // the places of that kind from all sources, nearest first; then the rest. A place found online (Photon) that
+    // the engine has too keeps the engine's row, which has its cuisine, icon and photo.
     const kept = rest.filter((r) => !(r.source && kante.some((k) => sameAs(k, r))));
     const fresh = kante.filter((k) => !kept.some((r) => sameAs(k, r)));
     const isPlace = (r: SearchResult) => isPlaceResult(r) && r.distance != null;
-    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)]
-      .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
+    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)].sort((a, b) => nearKey(a) - nearKey(b));
     return [...near, ...kept.filter((r) => r.origin !== 'place'), ...fresh.filter((k) => !isPlace(k))];
   }
   return [...kante, ...rest.filter((r) => !kante.some((k) => sameAs(k, r)))];
@@ -415,7 +401,7 @@ function combineOthers(text: string, swiss: SearchResult[] | null, online: Place
   const byDistance = local.toilets && !!online && online.category === 'Toilets' && found.every((p) => p.distance != null);
   // A name ("Coop", "Migros"): ours and those found online are the same kind of match, so all of them nearest first
   const namesByDistance = !kinds.length && names.length > 0 && found.every((p) => p.distance != null);
-  const places: SearchResult[] = byDistance ? [...[...kinds, ...found].sort((a, b) => a.distance! - b.distance!), ...names]
+  const places: SearchResult[] = byDistance ? [...[...kinds, ...found].sort((a, b) => nearKey(a) - nearKey(b)), ...names]
     : namesByDistance ? [...found, ...names].sort((a, b) => a.distance! - b.distance!)
     : [...kinds, ...found, ...names];
   // a place swisstopo also knows keeps the place (it has the category and the distance)
@@ -435,14 +421,13 @@ function combineOthers(text: string, swiss: SearchResult[] | null, online: Place
   return placesFirst ? [...places, ...s] : [...s, ...places];
 }
 
-// How long each source of places online took to answer for the last search, ms: OpenStreetMap (Photon) and
-// Google's predictions, each on its own (a failure: as long as it took to fail; an answer to a search a newer one has
-// replaced does not count). The list waits up to ONLINE_WAIT for them before it opens, so that they are in it from
-// the start, but only for a source whose last answer came within that: a slower one would most likely not come in
-// time either, and its places join the list when they come, as they do after the wait. One quick answer, and it is
-// waited for again.
+// How long the places online (OpenStreetMap through Photon) took to answer for the last search, ms (a failure: as
+// long as it took to fail; an answer to a search a newer one has replaced does not count). The list waits up to
+// ONLINE_WAIT for them before it opens, so that they are in it from the start, but only when the last answer came
+// within that: a slower one would most likely not come in time either, and its places join the list when they come,
+// as they do after the wait. One quick answer, and it is waited for again.
 const ONLINE_WAIT = 250;
-const onlineMs = { osm: 0, google: 0 };
+const onlineMs = { osm: 0 };
 function timeOnline<T>(source: keyof typeof onlineMs, req: Promise<T>, id: number): Promise<T> {
   const t0 = performance.now();
   const note = () => { if (id === searchState.reqId) onlineMs[source] = performance.now() - t0; };
@@ -457,13 +442,8 @@ export async function search(text: string) {
   const remoteText = remoteOf(text);
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;
-  // while typing, places online come from OpenStreetMap (free); with a Google key, Google's predictions join them
-  const onlineReq = timeOnline('osm', searchPlacesOnline(remoteText, undefined, false), id).catch(() => null).then((v) => { online = v; onlineDone = true; });
-  const google = !!PlaceSearch && PlaceSearch.source === 'google';
-  let predictions: PlacePrediction[] = [];
-  let predictionsDone = !google;
-  const predictionsReq = google ? timeOnline('google', PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() }), id)
-    .catch(() => []).then((v) => { predictions = v; predictionsDone = true; }) : Promise.resolve();
+  // places online: OpenStreetMap (free)
+  const onlineReq = timeOnline('osm', searchPlacesOnline(remoteText), id).catch(() => null).then((v) => { online = v; onlineDone = true; });
   // the places around where it measures from (usually loaded already): they join the list when they are there, so a
   // slow tile never holds up the stops and addresses. All asked for at once, the nearest first (they join the list
   // first): those within 10 km and those in view (up to 15 km from its middle: a name is found however far away it is).
@@ -473,8 +453,15 @@ export async function search(text: string) {
   const placesReq = Promise.all([ensurePlacesNear(origin, 10), loadPlaces()]).catch(() => false).then(() => { placesReady = true; });
   let swiss: SearchResult[] | null = null;
   let swissDone = false;
-  const swissReq = searchSwisstopo(remoteText).catch(() => null).then((v) => { swiss = v; swissDone = true; });
+  const askSwisstopo = () => searchSwisstopo(remoteText).catch(() => null).then((v) => { swiss = v; swissDone = true; });
+  // (swisstopo: at once, unless the engine has its addresses and names; then only if the engine does not answer)
+  const engineNames = swisstopoInEngine();
+  let swissReq = engineNames ? null : askSwisstopo();
   const kante = await searchKante(remoteText).catch(() => null);
+  if (engineNames) {
+    if (kante) { swiss = []; swissDone = true; }
+    swissReq = kante ? Promise.resolve() : askSwisstopo();
+  }
   if (!placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
   if (id !== searchState.reqId) return; // a newer query is in flight
   let local = searchPlaces(text);
@@ -503,29 +490,22 @@ export async function search(text: string) {
       // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
       searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
     }
-    searchState.predictions = attachPredictions(searchState.results, predictions);
     // a list closed meanwhile (Back, Escape, a tap on the map: the field lost the focus; another app came to the front;
     // the field went back to the place it stands for) is not opened again. The results still update, so Enter and
     // the field focused again have them.
     if (!draw || document.activeElement !== input || !document.hasFocus()) return;
     // (our own places still on their way: not "No results" yet)
-    render(!final || !placesReady ? 'Searching…' : swiss || online || kante || predictions.length ? 'No results' : 'Search unavailable');
+    render(!final || !placesReady ? 'Searching…' : swiss || online || kante ? 'No results' : 'Search unavailable');
     listFor = { field, text, full: true };
   };
-  const allIn = () => onlineDone && predictionsDone && swissDone;
+  const allIn = () => onlineDone && swissDone;
   // Addresses and our own places at once; places from the web join the list when they arrive, so a slow
   // answer from one source never holds up the others
-  const web = Promise.all([onlineReq, predictionsReq]);
-  const waitFor = [!onlineDone && onlineMs.osm <= ONLINE_WAIT ? onlineReq : null, !predictionsDone && onlineMs.google <= ONLINE_WAIT ? predictionsReq : null]
-    .filter((p) => p != null);
-  if (waitFor.length) {
-    const inTime = await Promise.race([Promise.all(waitFor).then(() => true), new Promise<false>((ok) => setTimeout(() => ok(false), ONLINE_WAIT))]);
+  if (!onlineDone && onlineMs.osm <= ONLINE_WAIT) {
+    const inTime = await Promise.race([onlineReq.then(() => true), new Promise<false>((ok) => setTimeout(() => ok(false), ONLINE_WAIT))]);
     if (id !== searchState.reqId) return;
     // (still on its way: slower than the wait, whenever it comes)
-    if (!inTime) {
-      if (!onlineDone) onlineMs.osm = Math.max(onlineMs.osm, ONLINE_WAIT + 1);
-      if (!predictionsDone) onlineMs.google = Math.max(onlineMs.google, ONLINE_WAIT + 1);
-    }
+    if (!inTime && !onlineDone) onlineMs.osm = Math.max(onlineMs.osm, ONLINE_WAIT + 1);
   }
   if (id !== searchState.reqId) return;
   searchState.expanded = false;
@@ -552,7 +532,7 @@ export async function search(text: string) {
     show(allIn(), list.classList.contains('open'));
   });
   // swisstopo and the places online, each into the list when it comes
-  const more = [swissDone ? null : swissReq, onlineDone && predictionsDone ? null : web].filter((p) => p != null).map((p) => p.then(() => {
+  const more = [swissDone ? null : swissReq, onlineDone ? null : onlineReq].filter((p) => p != null).map((p) => p.then(() => {
     if (id === searchState.reqId && (!late || placesReady)) show(allIn());
   }));
   await Promise.all(more);
@@ -605,7 +585,6 @@ export function typeAhead(text: string, field: TripField) {
       fitting = searchState.results.filter((r) => fits(r, words)).length;
       if (fitting) {
         searchState.results = searchState.results.filter(stays);
-        searchState.predictions = searchState.predictions.filter(stays);
         listFor = { field, text, full: false };
         render();
       }
@@ -651,7 +630,6 @@ async function askAhead() {
   if ((PlaceSearch && PlaceSearch.matchCategory(splitOpenNow(remoteOf(text))[0])) || asksKind(text)) return;
   searchState.placeCategory = null;
   searchState.results = nudgeNearYou(text, rows, false, gpsOn() ? userLngLat : null);
-  searchState.predictions = searchState.predictions.filter((p) => fits(p, wordsOf(text)));
   searchState.expanded = false;
   listFor = { field, text, full: false };
   render();

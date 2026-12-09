@@ -19,7 +19,7 @@ interface SolidPageElements {
 /** A journey of the menu: its label, its two ends and its preferences (comma-separated), as in the page's address. */
 type SolidPreset = [label: string, from: string, to: string, prefs: string];
 const $ = <K extends keyof SolidPageElements>(id: K) => document.getElementById(id) as SolidPageElements[K];
-// something it cannot do without (the station's data, three.js from its CDN, WebGL): say so instead of an empty view
+// something it cannot do without (the station's data, three.js, WebGL): say so instead of an empty view
 const fail = (title: string, text: string, e: unknown): never => {
   $('fail').querySelector('h2')!.textContent = title;
   $('fail').querySelector('p')!.textContent = text;

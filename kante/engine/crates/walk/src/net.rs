@@ -1450,6 +1450,25 @@ impl Net {
             .collect()
     }
 
+    /// Per edge: is it on an island of the network — a piece that a walker without restrictions cannot leave, with
+    /// less than [`crate::ISLAND_M`] of ways (`anchors` `None`), or with none of the edges `anchors` lists?
+    pub fn islands(&self, g: &WalkGraph, anchors: Option<&[u32]>) -> Vec<bool> {
+        let comp = self.components(g, &WalkProfile::normal(DEFAULT_SPEED_MPS));
+        let mut keep: FxHashMap<u32, f32> = FxHashMap::default();
+        match anchors {
+            None => {
+                for (e, ed) in g.edges.iter().enumerate() {
+                    if comp[e] != u32::MAX {
+                        *keep.entry(comp[e]).or_default() += ed.len_m();
+                    }
+                }
+                keep.retain(|_, m| *m >= crate::ISLAND_M);
+            }
+            Some(a) => keep.extend(a.iter().filter_map(|&e| comp.get(e as usize)).filter(|&&c| c != u32::MAX).map(|&c| (c, 0.0))),
+        }
+        comp.iter().map(|&c| c != u32::MAX && !keep.contains_key(&c)).collect()
+    }
+
     pub fn heap_bytes(&self) -> usize {
         self.arcs.len() * std::mem::size_of::<Arc>()
             + self.arc_off.len() * 4

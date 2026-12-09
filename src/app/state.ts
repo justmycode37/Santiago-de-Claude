@@ -6,7 +6,6 @@ import type { SearchCategory } from './categories.ts';
 import type { Journey, JourneyOptions } from '../engine-journey.ts';
 import type { MapGroupKey } from '../map-layers.ts';
 import type { JourneyStep } from './journey-steps.ts';
-import type { PlacePrediction } from '../places.ts';
 import type { FieldSearch, SearchResult, TripField } from './search.ts';
 import type { JourneyFocus } from './sheet.ts';
 import type { JourneyQuery } from './time-picker.ts';
@@ -133,8 +132,6 @@ export const searchState = {
   last: null as FieldSearch | null,
   /** The category picked in the search (categories.ts): its events are the cards on the map, its places the list. */
   category: null as SearchCategory | null,
-  /** Google's predictions for what was typed that no row of the list already is (places.ts suggest()). */
-  predictions: [] as PlacePrediction[],
 };
 
 /** The place sheet (place-sheet.ts, loaded the first time a list of places or a place card opens): what the rest of

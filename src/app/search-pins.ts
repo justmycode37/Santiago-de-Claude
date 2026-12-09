@@ -3,7 +3,7 @@
 // bar shows while you type; nothing typed, it shows renderEmptyQuery().
 
 import { form, inputs, COLLAPSED_COUNT, KIND, isPlaceResult, list, type FieldSearch, type SearchResult, type TripField } from './search.ts';
-import { closeSearch, blurSearch, choose, setField } from './trip-ends.ts';
+import { closeSearch, blurSearch, choose } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
@@ -21,11 +21,10 @@ import { combineResults, searchKante, searchPlaces, searchPlacesOnline, typeAhea
 import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
-import { renderShortcuts, saveAs, settingRole, starButton } from './saved-places-ui.ts';
-import { PlaceSearch, splitOpenNow, type PlaceBbox, type PlacePrediction } from '../places.ts';
+import { renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
+import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
-import { distM } from '../geo.ts';
 import { fillText } from './search-fill.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
@@ -185,8 +184,8 @@ export function drawPlacePins(places: SearchResult[], text: string, field: TripF
   return els;
 }
 
-// "See results": the places for what was typed as a list (the sheet) and pins. With Google, its Text Search (one
-// request, Pro fields) gives the list; otherwise the places the search bar found, with OpenStreetMap's details.
+// "See results": the places for what was typed as a list (the sheet) and pins: the places the search bar found, with
+// OpenStreetMap's details.
 export async function showPlacesOnMap() {
   const field = searchState.field;
   const text = inputs[field].value.trim();
@@ -195,7 +194,6 @@ export async function showPlacesOnMap() {
   const id = ++searchState.reqId; // a newer search or pick (or a trip chosen) drops this one
   list.classList.remove('open');
   blurSearch();
-  PlaceSearch.endSession(); // a list, not a pick: the typing session ends here
   if (field === 'from') { // a start: the pins only, a tap picks it
     if (!typed.length) return;
     drawPlacePins(typed, text, field, (r) => choose(r, 'from'));
@@ -204,22 +202,9 @@ export async function showPlacesOnMap() {
   }
   const mod = await loadPlaceSheet();
   if (!mod || id !== searchState.reqId) return;
-  const online = PlaceSearch.source === 'google' ? await searchPlacesOnline(text).catch(() => null) : null;
-  if (id !== searchState.reqId) return;
-  const google = online && online.results.some((r) => r.source === 'google');
-  const places = google ? withOwnDetails(online!.results, typed) : typed;
-  const title = searchState.placeCategory || (online && online.category) || `“${text}”`;
-  enrichList(places, mod, mod.showResults({ title, text, field: text, places, openNow: !!(online && online.openNow) || splitOpenNow(text)[1] }));
-}
-// Google's list (Pro fields: no hours, no photos) takes what the free sources know of the same places
-function withOwnDetails(google: SearchResult[], own: SearchResult[]): SearchResult[] {
-  const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const near = (a: LngLat, b: LngLat) => distM(a, b) < 150;
-  return google.map((g) => {
-    const o = own.find((r) => fold(r.title) === fold(g.title) && near(r.lngLat, g.lngLat));
-    return o ? { ...g, photo: g.photo || o.photo, photoIsLogo: g.photo ? false : o.photoIsLogo, info: o.info,
-      openNow: g.openNow ?? o.openNow, openText: g.openText || o.openText } : g;
-  });
+  const places = typed;
+  const title = searchState.placeCategory || `“${text}”`;
+  enrichList(places, mod, mod.showResults({ title, text, field: text, places, openNow: splitOpenNow(text)[1] }));
 }
 // OpenStreetMap's places: their photos, hours and websites join the rows when they arrive (one request per type)
 async function enrichList(places: SearchResult[], mod: NonNullable<Awaited<ReturnType<typeof loadPlaceSheet>>>, list: object) {
@@ -294,27 +279,6 @@ function pick(r: SearchResult) {
     loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
   } else choose(r);
 }
-// One of Google's predictions: its card (destination), or its point as the start
-function pickPrediction(p: PlacePrediction) {
-  clearTimeout(searchState.debounce);
-  typeAheadOff();
-  const id = ++searchState.reqId;
-  const saving = settingRole(); // Home or Work being set: its point is saved (the search box loses the focus first)
-  list.classList.remove('open');
-  if (saving) setField(searchState.field, '');
-  blurSearch();
-  if (searchState.field === 'from' || saving) {
-    PlaceSearch.resolve(p.placeId).then((ll) => {
-      if (id !== searchState.reqId) return;
-      const r: SearchResult = { title: p.title, subtitle: p.subtitle, kind: p.kind, origin: 'place', lngLat: ll!, googleId: p.placeId };
-      if (ll) { if (saving) saveAs(saving, r); else choose(r, 'from'); }
-      else showToast('This place could not be found.');
-    });
-    return;
-  }
-  loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPrediction(p); });
-}
-
 // ↖ beside a suggestion: its name into the search box, to type on from there (search-fill.ts). Beside the row, not in
 // it (a tap on it must not also pick the result), and worked from the search box as the rows are: the box keeps the
 // focus and the keyboard stays up, and the search runs again for the new text.
@@ -339,10 +303,9 @@ export function fillButton(title: string, kind: string): HTMLButtonElement {
   return b;
 }
 
-function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string, cls?: string) {
+function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string) {
   const li = document.createElement('li');
   li.setAttribute('role', 'option');
-  if (cls) li.className = cls;
   const i = document.createElement('div');
   i.className = 'icon';
   i.style.background = icon.color;
@@ -382,9 +345,8 @@ export function render(emptyText = 'No results') {
   const history = renderTypedHistory(); // searches of yours the text matches (search-history-ui.ts)
   const lines = lineRows(); // "Tram 9": the lines of that name nearby (above)
   list.append(...lines);
-  const predictions = searchState.predictions;
   // (one letter is not searched for: no "No results" under your own searches)
-  if (!searchState.results.length && !predictions.length && !lines.length && !(history && inputs[searchState.field].value.trim().length < 2)) {
+  if (!searchState.results.length && !lines.length && !(history && inputs[searchState.field].value.trim().length < 2)) {
     const li = document.createElement('li');
     li.className = 'empty';
     li.textContent = emptyText;
@@ -392,9 +354,8 @@ export function render(emptyText = 'No results') {
   }
   const placeCount = searchState.results.filter(isPlaceResult).length;
   let onMapLast: HTMLElement | null = null;
-  const google = PlaceSearch.source === 'google';
   const enough = settingRole() ? false // one place to pick, not a list (saved-places-ui.ts)
-    : searchState.field === 'from' ? placeCount >= 2 : placeCount >= 2 || (google && placeCount + predictions.length >= 2);
+    : placeCount >= 2;
   if (enough && (isPlaceResult(searchState.results[0] || {} as SearchResult) || !searchState.results.length)
     && !(typedCategory && searchState.field === 'to')) {
     const onMap = document.createElement('li');
@@ -403,7 +364,6 @@ export function render(emptyText = 'No results') {
     onMap.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20"/></svg>';
     const text = inputs[searchState.field].value.trim();
     onMap.append(searchState.field === 'from' ? `Show ${placeCount} places on the map`
-      : google ? `See results for “${text}”`
       : searchState.placeCategory ? `See ${placeCount} ${searchState.placeCategory.toLowerCase()} on the map` : `See ${placeCount} places on the map`);
     onTap(onMap, showPlacesOnMap);
     // a kind of place ("restaurant"): all of them on the map comes first; a name ("Migros"): its matches come first
@@ -430,26 +390,18 @@ export function render(emptyText = 'No results') {
     onTap(li, () => pick(r));
     list.appendChild(li);
   });
-  // Google's predictions that are none of the rows above: name, distance and where; no point until picked
-  for (const p of searchState.expanded ? predictions : predictions.slice(0, 3)) {
-    const li = row(KIND[p.kind] || KIND.other, p.title, [p.distance != null ? PlaceSearch.formatDistance(p.distance) : '', p.subtitle].filter(Boolean).join(' · '), 'prediction has-fill');
-    li.append(fillButton(p.title, p.kind));
-    onTap(li, () => pickPrediction(p));
-    list.appendChild(li);
-  }
   if (onMapLast) list.appendChild(onMapLast);
-  if (!searchState.expanded && (searchState.results.length > visible.length || predictions.length > 3)) {
+  if (!searchState.expanded && searchState.results.length > visible.length) {
     const more = document.createElement('li');
     more.className = 'more';
     more.textContent = 'Show more…';
     onTap(more, () => { searchState.expanded = true; render(); });
     list.appendChild(more);
   }
-  const fromOsm = visible.some((r) => r.source === 'osm'), fromGoogle = predictions.length > 0 || visible.some((r) => r.source === 'google');
-  if (fromOsm || fromGoogle) { // places from places.ts: credit their source
+  if (visible.some((r) => r.source === 'osm')) { // places from places.ts: credit their source
     const attr = document.createElement('li');
     attr.className = 'attr';
-    attr.textContent = [fromGoogle ? 'Google Maps' : '', fromOsm ? 'Places © OpenStreetMap contributors' : ''].filter(Boolean).join(' · ');
+    attr.textContent = PlaceSearch.attribution;
     list.appendChild(attr);
   }
   list.classList.add('open');

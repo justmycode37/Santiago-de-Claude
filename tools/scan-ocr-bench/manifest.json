@@ -1,0 +1,3245 @@
+{
+ "about": "Stop-sign photos from Wikimedia Commons with what the sign says; see README.md",
+ "photos": [
+  {
+   "id": "001",
+   "commons": "d/d9/Tram15-arr%C3%AAtUni-Mail-provisoire-1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Tram15-arrêtUni-Mail-provisoire-1.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592915",
+   "stop": "Genève, Uni-Mail",
+   "sign": "Uni-Mail",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.140988,
+    46.195274
+   ],
+   "note": "tpg pole sign, line 15",
+   "sha256": "9bfe8259283f08eb689bbc8598257a893b6d7e4859018b8d301c1d53161ffe24"
+  },
+  {
+   "id": "002",
+   "commons": "6/64/Arr%C3%AAt_TPG_11_72_Charmilles.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Arrêt_TPG_11_72_Charmilles.jpg",
+   "author": "Marc Mongenet",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592802",
+   "stop": "Genève, Charmilles",
+   "sign": "Charmilles",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.127928,
+    46.208544
+   ],
+   "note": "tpg sign next to ticket machine, small name",
+   "sha256": "958a5aea67b0b44d9890a6059ccf620042f14ca6cf416523e9714580207446b7"
+  },
+  {
+   "id": "003",
+   "commons": "a/ae/Place_du_Molard_%28Geneva%29-arr%C3%AAt_TPG.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Place_du_Molard_(Geneva)-arrêt_TPG.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592862",
+   "stop": "Genève, Molard",
+   "sign": "Molard",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.148588,
+    46.204044
+   ],
+   "note": "tpg pole left, name small",
+   "sha256": "b6236a673148973f55bd55a73491f05404a3f2623aa42823330107d93c732664"
+  },
+  {
+   "id": "004",
+   "commons": "4/47/Arret-bus-tl-bessieres3.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Arret-bus-tl-bessieres3.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8589523",
+   "stop": "Lausanne, Bessières",
+   "sign": "Bessières",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.636699,
+    46.521334
+   ],
+   "note": "vertical metro/tl pole sign, name rotated",
+   "sha256": "268ba35c3117ff29f618769e7aac90fc085a7a0c7a3eac78fff19d9aaf43c52e"
+  },
+  {
+   "id": "005",
+   "commons": "2/23/Bellevue_-_Quaibr%C3%BCcke_2012-07-30_13-24-35.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Bellevue_-_Quaibrücke_2012-07-30_13-24-35.JPG",
+   "author": "Roland zh",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8576193",
+   "stop": "Zürich, Bellevue",
+   "sign": "Bellevue",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.54601,
+    47.366854
+   ],
+   "note": "pole sign top left; tram 11",
+   "sha256": "233f78ce0f0477cfa0266296fa764b113a9e357ad9f494ec1263123377434485"
+  },
+  {
+   "id": "006",
+   "commons": "9/94/Hardbruecke_schild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Hardbruecke_schild.jpg",
+   "author": "Florian Imbach ( Ibmflorian at de.wikipedia )",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8503020",
+   "stop": "Zürich Hardbrücke",
+   "sign": "Zürich Hardbrücke",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.51726,
+    47.385384
+   ],
+   "note": "station name board on concrete wall",
+   "sha256": "be2c9ff62578b3a88b24500763e4fa0755da40f44ce476e0d61490c5fbdf9f80"
+  },
+  {
+   "id": "007",
+   "commons": "3/3e/Wallisellen_Neugut_Haltestellenschild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Wallisellen_Neugut_Haltestellenschild.jpg",
+   "author": "J-u-l-i",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8590578",
+   "stop": "Wallisellen, Neugut",
+   "sign": "Neugut",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.60459,
+    47.404744
+   ],
+   "note": "snowy pole sign, line 12 below",
+   "sha256": "5f7895a9785055027923dfe23d6839cf83b9ee37990f6cfa2aa7fcbb6b5f3c68"
+  },
+  {
+   "id": "008",
+   "commons": "5/5e/Bushaltestelle_Berneggstrasse_mit_Aufdrahtstelle.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bushaltestelle_Berneggstrasse_mit_Aufdrahtstelle.jpg",
+   "author": "EtschPat",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8589559",
+   "stop": "St. Gallen, Berneggstrasse",
+   "sign": "Berneggstrasse",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.37434,
+    47.419894
+   ],
+   "note": "white on red header, angled, portrait image",
+   "sha256": "92a51c5b251ffc6fa1a7f9c8ddea6251cece8df3104d3d827002d8d31bca5405"
+  },
+  {
+   "id": "009",
+   "commons": "d/d5/Unterriet_tram_stop%2C_Zurich_%2827980241840%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Unterriet_tram_stop,_Zurich_(27980241840).jpg",
+   "author": "Ed Webster",
+   "licence": "CC BY 2.0",
+   "uic": "8573244",
+   "stop": "Glattbrugg, Unterriet",
+   "sign": "Unterriet",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.56072,
+    47.437594
+   ],
+   "note": "overhead sign, lines 10 and 12",
+   "sha256": "d1243f9a4a7af2a3deb46ee405ac758001d48ab9b3ae5d731d4be3548a3f9b5d"
+  },
+  {
+   "id": "010",
+   "commons": "c/c8/Unterriet_tram_stop%2C_Zurich_%2827980247660%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Unterriet_tram_stop,_Zurich_(27980247660).jpg",
+   "author": "Ed Webster",
+   "licence": "CC BY 2.0",
+   "uic": "8573244",
+   "stop": "Glattbrugg, Unterriet",
+   "sign": "Unterriet",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.56072,
+    47.437594
+   ],
+   "note": "vertical lettering on dark shelter",
+   "sha256": "f748660428b2838b926beafb2cf6fa0aca4b5bf8b1fb8e8fb539e1b093aac555"
+  },
+  {
+   "id": "011",
+   "commons": "1/13/Winterthur_-_Lokomotivfabrik_mit_Arbeitersiedlung%2C_Z%C3%BCrcherstrasse_41_2011-09-09_13-26-30.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Winterthur_-_Lokomotivfabrik_mit_Arbeitersiedlung,_Zürcherstrasse_41_2011-09-09_13-26-30.JPG",
+   "author": "Roland zh",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8576180",
+   "stop": "Winterthur, Loki",
+   "sign": "Loki",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.71369,
+    47.496024
+   ],
+   "note": "blue pole sign, lines 1 5 7 11 660",
+   "sha256": "dd1bd630c74728199d58bf1f7dcffd1e35263044d2060d8b40d6dc09b72e21a2"
+  },
+  {
+   "id": "012",
+   "commons": "4/4d/Bahnhof_Winterthur_Gr%C3%BCze_Perrondach_Hans_Hilfiker.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Winterthur_Grüze_Perrondach_Hans_Hilfiker.jpg",
+   "author": "Urs Schönholzer",
+   "licence": "CC BY 4.0",
+   "uic": "8506001",
+   "stop": "Winterthur Grüze",
+   "sign": "Winterthur Grüze",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.75092,
+    47.498994
+   ],
+   "note": "name board small centre; big roundel 2, B/5 sector signs",
+   "sha256": "9b611eb13680aa8393abffed13547aac568d92d67fc5fcafd41016fb27d27dd0"
+  },
+  {
+   "id": "013",
+   "commons": "a/a4/Winterthur_-_Bushaltestelle_Obertor.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Winterthur_-_Bushaltestelle_Obertor.jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8573656",
+   "stop": "Winterthur, Obertor",
+   "sign": "Obertor",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.73335,
+    47.500774
+   ],
+   "note": "snowy shelter, sign on pole",
+   "sha256": "5535a6be0854a322d03bd87b9bd829d3821c794911b9a19ef988f6f6670cf70a"
+  },
+  {
+   "id": "014",
+   "commons": "7/7b/Rychenbergstrasse_-_Bushaltestelle_Musikschule.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Rychenbergstrasse_-_Bushaltestelle_Musikschule.jpg",
+   "author": "fundriver",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8590972",
+   "stop": "Winterthur, Musikschule",
+   "sign": "Musikschule",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.73409,
+    47.506474
+   ],
+   "note": "blue sign on pole right, small",
+   "sha256": "edafbdc53977d8840c8a1ae76549941f26c44b5dc1f6647970e7883e450178be"
+  },
+  {
+   "id": "015",
+   "commons": "5/55/Bahnhof_Schaffhausen%2C_Gleisseite.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Schaffhausen,_Gleisseite.jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8503424",
+   "stop": "Schaffhausen",
+   "sign": "Schaffhausen",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.63171,
+    47.697024
+   ],
+   "note": "two name boards far under canopy",
+   "sha256": "54582b4333ed6aaf0f6ccbfbb706c00e3e1589e9af47fba48d3c2d65086b5d49"
+  },
+  {
+   "id": "016",
+   "commons": "2/22/Mendrisio_S_Martino_cartello.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Mendrisio_S_Martino_cartello.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8518475",
+   "stop": "Mendrisio S. Martino",
+   "sign": "Mendrisio S. Martino",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.983218,
+    45.877274
+   ],
+   "note": "station name board; Mendrisio small, S. Martino large",
+   "sha256": "b89c8c3f767ab11d5e500857649ea063b5fac12ee97f80b5ebef03362ea7391d"
+  },
+  {
+   "id": "017",
+   "commons": "4/49/Capolago-Riva_San_Vitale_railway_station_03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Capolago-Riva_San_Vitale_railway_station_03.jpg",
+   "author": "Chris j wood",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505304",
+   "stop": "Capolago-Riva S. Vitale",
+   "sign": "Capolago-Riva S. Vitale",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": "1",
+   "gps": [
+    8.978938,
+    45.902644
+   ],
+   "note": "station board; stop filed as Capolago, Stazione; platform 1 sign below",
+   "sha256": "60a75699014ed10f57b0c78146711ca9180961a3f8c91f647c9b06f248a77ded"
+  },
+  {
+   "id": "018",
+   "commons": "0/0d/Melide_staz_ferr_lato_strada.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Melide_staz_ferr_lato_strada.JPG",
+   "author": "Arbalete",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505302",
+   "stop": "Melide",
+   "sign": "Melide",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.948618,
+    45.955854
+   ],
+   "note": "small SBB sign on station facade",
+   "sha256": "77da4e1c88cadaf7be71efe7b92cf5307f8045ef98615fefd3e20e1c785c2bcc"
+  },
+  {
+   "id": "019",
+   "commons": "8/88/Agno_railway_station_06.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Agno_railway_station_06.jpg",
+   "author": "Chris j wood",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505395",
+   "stop": "Agno",
+   "sign": "Agno",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.901378,
+    45.996334
+   ],
+   "note": "small SBB-style sign on building wall",
+   "sha256": "626aca26a4e5878a677d6f88cafa049dea820805a0595486cd4e80b1f9ff3322"
+  },
+  {
+   "id": "020",
+   "commons": "7/7f/Agno_railway_station_04.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Agno_railway_station_04.jpg",
+   "author": "Chris j wood",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505395",
+   "stop": "Agno",
+   "sign": "FLP AGNO",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.901378,
+    45.996334
+   ],
+   "note": "lettering on building facade, not a pole sign",
+   "sha256": "eb57c169c348b566ad3894b37660e16ba3a184cd1e607660ce0b085874c414b5"
+  },
+  {
+   "id": "021",
+   "commons": "d/db/Cappella_Agnuzzo_pensilina_primo_binario_20241227.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Cappella_Agnuzzo_pensilina_primo_binario_20241227.jpg",
+   "author": "Moliva",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8505393",
+   "stop": "Cappella-Agnuzzo",
+   "sign": "Cappella Agnuzzo",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.923908,
+    45.993294
+   ],
+   "note": "small blue sign on shelter, P2 logo",
+   "sha256": "702593838f8ce1a40baa853328ffdb44151b5fd87fec7da0ec23683ecfb7149b"
+  },
+  {
+   "id": "022",
+   "commons": "2/21/Lugano-Paradiso_railway_station_06.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Lugano-Paradiso_railway_station_06.jpg",
+   "author": "Chris j wood",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505301",
+   "stop": "Paradiso",
+   "sign": "LUGANO Paradiso",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": "2",
+   "gps": [
+    8.946978,
+    45.989394
+   ],
+   "note": "blue sign on shelter, platform 2 sign on pillar",
+   "sha256": "c8503fd1f9ed583d28271d7fcf6deedd65efcafdbf6d2e6855129fd699379e3e"
+  },
+  {
+   "id": "023",
+   "commons": "2/2c/Bioggio_FLP.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Bioggio_FLP.JPG",
+   "author": "Benedikt von Stauffenberg",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8505394",
+   "stop": "Bioggio",
+   "sign": "Bioggio",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.909108,
+    46.012224
+   ],
+   "note": "small blue sign on station building",
+   "sha256": "5ffaefee82142832bb472c7171ac462df713245d68078cbe81e0810cb279f464"
+  },
+  {
+   "id": "024",
+   "commons": "e/e2/Abri-gare-la-plaine.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-la-plaine.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501001",
+   "stop": "La Plaine",
+   "sign": "La Plaine",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.000128,
+    46.178744
+   ],
+   "note": "SBB sign on shelter edge, small",
+   "sha256": "2c99a05111df8d8d7ff0db76dae45ebdc88b4df17c69fb35b2f5a6aa61ad4a6e"
+  },
+  {
+   "id": "025",
+   "commons": "5/5b/Bahnhoefe-schweiz-locarno-stazione-am-921932.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhoefe-schweiz-locarno-stazione-am-921932.jpg",
+   "author": "Kurt Rasmussen",
+   "licence": "Attribution",
+   "uic": "8505400",
+   "stop": "Locarno",
+   "sign": "Locarno",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.802888,
+    46.172384
+   ],
+   "note": "platform sign with sector D, platforms 2/3",
+   "sha256": "894a0d1d53fead7b4ac9a66f6874b55134252e6811c7402f2061c2e4ba61383e"
+  },
+  {
+   "id": "026",
+   "commons": "b/b7/2011-03-27-Tichino_%28Foto_Dietrich_Michael_Weidmann%29_019.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:2011-03-27-Tichino_(Foto_Dietrich_Michael_Weidmann)_019.JPG",
+   "author": "Dietrich Michael Weidmann",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505214",
+   "stop": "Giubiasco",
+   "sign": "Giubiasco",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.002438,
+    46.173184
+   ],
+   "note": "blurred shot through train window, sign at right",
+   "sha256": "858dd52cfd19e9e03a9f6127574c2036b369bf55874e550be8195b86661e8793"
+  },
+  {
+   "id": "027",
+   "commons": "a/a6/Tram_stop_Blandonnet-01.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Tram_stop_Blandonnet-01.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8587924",
+   "stop": "Vernier, Blandonnet",
+   "sign": "Blandonnet",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": "A",
+   "gps": [
+    6.097538,
+    46.221974
+   ],
+   "note": "tpg pole, Quai A",
+   "sha256": "cfe15e843353c6db8af781df02c3699cc8f4c8e279dd5a234ec4b3e85863a372"
+  },
+  {
+   "id": "028",
+   "commons": "9/91/Tram_stop_Blandonnet-02.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Tram_stop_Blandonnet-02.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8587924",
+   "stop": "Vernier, Blandonnet",
+   "sign": "Blandonnet",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": "A",
+   "gps": [
+    6.097538,
+    46.221974
+   ],
+   "note": "tpg pole, Quai A, lift behind",
+   "sha256": "5c24487557d75e5cfbdde42a105952ff244489c15f872e3e8a72f401dde1960c"
+  },
+  {
+   "id": "029",
+   "commons": "d/db/Vernier_Blandonnet-08-quai-tram_14-18.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Vernier_Blandonnet-08-quai-tram_14-18.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8587924",
+   "stop": "Vernier, Blandonnet",
+   "sign": "Vernier, Blandonnet",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": "B",
+   "gps": [
+    6.097028,
+    46.222174
+   ],
+   "note": "tpg pole with line 14 and 18",
+   "sha256": "e0fa305baac714f525ff10ca7de67a338100a19d05892657c576269fa0e05c94"
+  },
+  {
+   "id": "030",
+   "commons": "5/51/Abri-gare-veytaux-chillon-1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-veytaux-chillon-1.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501302",
+   "stop": "Veytaux-Chillon",
+   "sign": "Veytaux-Chillon",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.927888,
+    46.417604
+   ],
+   "note": "name small on left pole",
+   "sha256": "39ac99e445dbef73837588a09a88a32e0727a38ab1a57da8aa9ef38c948f1a1c"
+  },
+  {
+   "id": "031",
+   "commons": "3/3a/Abri-gare-veytaux-chillon-2.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-veytaux-chillon-2.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501302",
+   "stop": "Veytaux-Chillon",
+   "sign": "Veytaux-Chillon",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.927888,
+    46.417604
+   ],
+   "note": "name tiny on pole, shelter behind",
+   "sha256": "5f9fd95136938a0c297b607e7b9533ea196f24d492bf27500b4cd6a700c63d89"
+  },
+  {
+   "id": "032",
+   "commons": "4/47/Acces-quai-direction-lausanne-territet.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Acces-quai-direction-lausanne-territet.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501301",
+   "stop": "Territet",
+   "sign": "Territet",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.922618,
+    46.427024
+   ],
+   "note": "name board on pole",
+   "sha256": "97ea4e9a35c01f84d8438987974fa7078eceb43ff68bf023eeab2f0fe5a7975f"
+  },
+  {
+   "id": "033",
+   "commons": "5/51/Abri-gare-vevey-funi.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-vevey-funi.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504015",
+   "stop": "Vevey-Funi",
+   "sign": "Vevey-Funi",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.835678,
+    46.468214
+   ],
+   "note": "name on shelter glass",
+   "sha256": "f50362801aa64ef820d1891f290390936550a37d3e6e4297d0d8db29d1c0f9a3"
+  },
+  {
+   "id": "034",
+   "commons": "0/0d/Quai-vevey-funi.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Quai-vevey-funi.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504015",
+   "stop": "Vevey-Funi",
+   "sign": "Vevey-Funi",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.835678,
+    46.468214
+   ],
+   "note": "angled blue sign on pole",
+   "sha256": "cff50f716072adcb773b2dfeb4ff02040285abe8973d1421fbbdd0c95b6028d8"
+  },
+  {
+   "id": "035",
+   "commons": "4/40/Quai-vevey-funi-abri.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Quai-vevey-funi-abri.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504015",
+   "stop": "Vevey-Funi",
+   "sign": "Vevey-Funi",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.835678,
+    46.468214
+   ],
+   "note": "name on shelter glass, partly reflected",
+   "sha256": "b80d1572499c4dbaf4a3bc1d03e894a8a8ab47d056172003959b02dac46b719a"
+  },
+  {
+   "id": "036",
+   "commons": "5/51/Abri-gare-vevey-funi2.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-vevey-funi2.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504015",
+   "stop": "Vevey-Funi",
+   "sign": "Vevey-Funi",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.835678,
+    46.468214
+   ],
+   "note": "name small on shelter, dark",
+   "sha256": "85608fc078664fe605390a789ba96558801e95c10e0da6a639701829fe7cc08c"
+  },
+  {
+   "id": "037",
+   "commons": "d/d0/Abri-gare-pully-nord-vue-rapprochee.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-pully-nord-vue-rapprochee.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504000",
+   "stop": "Pully-Nord",
+   "sign": "Pully-Nord",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.658109,
+    46.514764
+   ],
+   "note": "station board on canopy with SBB logo",
+   "sha256": "5c5fffb7f5854d458082aace974f205c3239a4fcd31a59a4c67e24c43a40148f"
+  },
+  {
+   "id": "038",
+   "commons": "a/af/Halte_de_Lonay-Pr%C3%A9vergences_B%C3%A2timent_voyageur_voie_2.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Halte_de_Lonay-Prévergences_Bâtiment_voyageur_voie_2.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8501048",
+   "stop": "Lonay-Préverenges",
+   "sign": "Lonay-Préverenges",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.519429,
+    46.523014
+   ],
+   "note": "name on shelter fascia",
+   "sha256": "f947678f576fbb56cca23df7f432445a6f7c267a9c02af316e93d649b3d20257"
+  },
+  {
+   "id": "039",
+   "commons": "3/37/Aubette_Lonay-Pr%C3%A9verenges_voie_1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Aubette_Lonay-Préverenges_voie_1.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8501048",
+   "stop": "Lonay-Préverenges",
+   "sign": "Lonay-Préverenges",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.519429,
+    46.523014
+   ],
+   "note": "name on shelter fascia",
+   "sha256": "fb811b0bebca8804a76d0a48db99e6369879231470521200934cec75145c487e"
+  },
+  {
+   "id": "040",
+   "commons": "0/02/Bussigny_railway_station.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bussigny_railway_station.jpg",
+   "author": "the data cyclist",
+   "licence": "CC0",
+   "uic": "8501117",
+   "stop": "Bussigny",
+   "sign": "Bussigny",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.551719,
+    46.547694
+   ],
+   "note": "SBB board on building",
+   "sha256": "4a078726117ed11ba137fc97aa15d6aa9c147d4ac7ca8cc778088436f540fe1a"
+  },
+  {
+   "id": "041",
+   "commons": "f/f2/G%C3%BCmligen_Siloah_Tramhaltestelle.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Gümligen_Siloah_Tramhaltestelle.JPG",
+   "author": "Aliman5040",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8507053",
+   "stop": "Gümligen, Siloah",
+   "sign": "Siloah",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.516459,
+    46.932664
+   ],
+   "note": "board on shelter",
+   "sha256": "583f2caba1ea4014126773a6146a7aa9fabb5c298e2189329c9d1deb60b2a220"
+  },
+  {
+   "id": "042",
+   "commons": "4/4d/Fr%C3%A4km%C3%BCntegg_sign%2C_Kriens%2C_Switzerland.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Fräkmüntegg_sign,_Kriens,_Switzerland.JPG",
+   "author": "Eluveitie",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8508455",
+   "stop": "Fräkmüntegg",
+   "sign": "Fräkmüntegg",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.251319,
+    46.990724
+   ],
+   "note": "close-up, angled; altitude text",
+   "sha256": "9c4ee579752f2f6f4a1b877bc4f55f3dfaf40f756d0a94edfa7dd545e5e9dab5"
+  },
+  {
+   "id": "043",
+   "commons": "f/fa/Seelisberg_Postauto-Haltestelle_Bahnhof.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Seelisberg_Postauto-Haltestelle_Bahnhof.jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8572959",
+   "stop": "Seelisberg, Bahnhof",
+   "sign": "Bahnhof Seelisberg",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.587089,
+    46.978454
+   ],
+   "note": "Postauto sign, line 311",
+   "sha256": "ded1f133bd181fce8713f1e76a75c921fc2b9a78c9e258f6f0d362e756742dbc"
+  },
+  {
+   "id": "044",
+   "commons": "1/15/Emmenbr%C3%BCcke_Gersag_sala_attesa_primo_binario_20250715.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Emmenbrücke_Gersag_sala_attesa_primo_binario_20250715.jpg",
+   "author": "Moliva",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8590388",
+   "stop": "Emmenbrücke, Ober Gersag",
+   "sign": "Gersag",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.277349,
+    47.081704
+   ],
+   "note": "blue sign top-left, 'Gemeinde Emmen' small above",
+   "sha256": "f4cce801d37f11b7f7777c1e36058a9b95c26b75c5ed9150215a22960716617c"
+  },
+  {
+   "id": "045",
+   "commons": "5/5c/L%C3%A4ngmatt_G%C3%BCnsberg_Haltestelle.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Längmatt_Günsberg_Haltestelle.jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8572383",
+   "stop": "Günsberg, Längmatt",
+   "sign": "Längmatt Günsberg",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.55144,
+    47.263724
+   ],
+   "note": "sign with line 12, hiking signs below",
+   "sha256": "8a8405aba37895e99c6bcdde00f3c431f431da194296fbe70d0fb630f20222bb"
+  },
+  {
+   "id": "046",
+   "commons": "b/b3/Beschilderung_Au_ZH_Bahn_neu.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Beschilderung_Au_ZH_Bahn_neu.jpg",
+   "author": "Schlatter",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8503205",
+   "stop": "Au ZH",
+   "sign": "Au ZH",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.6432,
+    47.247074
+   ],
+   "note": "close-up SBB board",
+   "sha256": "3e74cb2a5883664f824b60bb7d2ea6c2beb018b880565a200548b1e8de846345"
+  },
+  {
+   "id": "047",
+   "commons": "8/83/Beschilderung_Au_ZH_Bahn_alt.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Beschilderung_Au_ZH_Bahn_alt.jpg",
+   "author": "Schlatter",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8503205",
+   "stop": "Au ZH",
+   "sign": "Au (ZH)",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.6432,
+    47.247074
+   ],
+   "note": "hanging board under canopy",
+   "sha256": "ef80e98fd2611063c3aa9ceb73119ec1069fd29c7c6d8a38791344f94e33b562"
+  },
+  {
+   "id": "048",
+   "commons": "a/aa/BahnhofsschildBaselBad_6750.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:BahnhofsschildBaselBad_6750.jpg",
+   "author": "Túrelio",
+   "licence": "CC BY-SA 3.0 de",
+   "uic": "8500090",
+   "stop": "Basel Bad Bf",
+   "sign": "Basel Bad Bf",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.60836,
+    47.568274
+   ],
+   "note": "platform board",
+   "sha256": "f50072c7611d985dcd7f955f6d9f0190143778b27c16cd93dfca5a920b9a1710"
+  },
+  {
+   "id": "049",
+   "commons": "4/4c/Bahnhof_-_Haltestelle_Felben-Wellhausen.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_-_Haltestelle_Felben-Wellhausen.jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8506101",
+   "stop": "Felben-Wellhausen",
+   "sign": "Felben-Wellhausen",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.9438,
+    47.577214
+   ],
+   "note": "SBB board on canopy",
+   "sha256": "aeafe385cb8995108804b6afc9ad430f36ff507ed7dff074754256b23c6a159c"
+  },
+  {
+   "id": "050",
+   "commons": "a/a7/Bushaltestelle_%22Brunegg%22_in_Kreuzlingen_TG.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bushaltestelle_\"Brunegg\"_in_Kreuzlingen_TG.jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8594582",
+   "stop": "Kreuzlingen, Brunegg",
+   "sign": "Brunegg",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.15479,
+    47.646824
+   ],
+   "note": "pole sign with departures",
+   "sha256": "b1917166ff3f82e8e8721c16d554a29ecb3030f8046b527d5d41cc3d2ce9e958"
+  },
+  {
+   "id": "051",
+   "commons": "3/37/Bahnhof_-_Haltestelle_Kurzrickenbach-Seepark.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_-_Haltestelle_Kurzrickenbach-Seepark.jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8506119",
+   "stop": "Kurzrickenbach Seepark",
+   "sign": "Kurzrickenbach Seepark",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.19618,
+    47.643164
+   ],
+   "note": "station name board",
+   "sha256": "d89b4f1cb9076219c9b0b855dcbf2b732bcbec7124b2e2f3fd7ef5f1aa361bee"
+  },
+  {
+   "id": "052",
+   "commons": "6/63/HpBeringerfeld_NoerdlicherPerron_MitStationsschild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:HpBeringerfeld_NoerdlicherPerron_MitStationsschild.jpg",
+   "author": "Fideli",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8518243",
+   "stop": "Beringerfeld",
+   "sign": "Beringerfeld",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.59273,
+    47.695414
+   ],
+   "note": "small blue sign on pole left; second sign right",
+   "sha256": "f494c3432696d3219875922734e0247550b48428e277e134a95956047773ceb5"
+  },
+  {
+   "id": "053",
+   "commons": "4/4c/Ponte_Tresa_railway_station_04.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Ponte_Tresa_railway_station_04.jpg",
+   "author": "Chris j wood",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505398",
+   "stop": "Ponte Tresa",
+   "sign": "Ponte Tresa",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.860428,
+    45.970024
+   ],
+   "note": "small blue wall sign beside tracks, name small",
+   "sha256": "92b528a9a72d18c0f8c02d783748f8f1dabdef6374beb87fe62d2d3c149b5fbe"
+  },
+  {
+   "id": "054",
+   "commons": "2/2c/Switzerland_-_Ronco_sopra_Ascona_%28TI%29._Via_Livurcio%2C_fermata_autobus_Cimitero_comunale_S.Annuciata%2C_verso_Locarno.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Switzerland_-_Ronco_sopra_Ascona_(TI)._Via_Livurcio,_fermata_autobus_Cimitero_comunale_S.Annuciata,_verso_Locarno.JPG",
+   "author": "Walta",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8578933",
+   "stop": "Ronco sopra Ascona, cimitero",
+   "sign": "Cimitero",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.729688,
+    46.148194
+   ],
+   "note": "sign reads only Cimitero; lines 314",
+   "sha256": "f8bdcc206c639d0a744b562db4495b02e3d765d8e6edc06b995cef4227486c0f"
+  },
+  {
+   "id": "055",
+   "commons": "3/3d/Fermata_autobus_%22Ascona%2C_Parco_dei_Poeti%22.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Fermata_autobus_\"Ascona,_Parco_dei_Poeti\".jpg",
+   "author": "Astrometallico",
+   "licence": "CC0",
+   "uic": "8591527",
+   "stop": "Ascona, Parco dei Poeti",
+   "sign": "Parco dei Poeti",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.773598,
+    46.156994
+   ],
+   "note": "FART sign, line 1 Losone",
+   "sha256": "058b468f9e4bc51026cd318abe9ad68995faf48bae9e8be961350510d7d23b85"
+  },
+  {
+   "id": "056",
+   "commons": "f/f5/Cadenazzo_020213_crepuscolo.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Cadenazzo_020213_crepuscolo.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8505404",
+   "stop": "Cadenazzo",
+   "sign": "Cadenazzo",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.941698,
+    46.152734
+   ],
+   "note": "dusk, board over platform, name small",
+   "sha256": "2730ca585d7eb077dba9df280d98a4c0f79dd218ab8112fc501b34dd5596ae99"
+  },
+  {
+   "id": "057",
+   "commons": "2/21/Cadenazzo_020213_crepuscolo_1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Cadenazzo_020213_crepuscolo_1.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8505404",
+   "stop": "Cadenazzo",
+   "sign": "Cadenazzo",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.941698,
+    46.152734
+   ],
+   "note": "night, board in distance, very small",
+   "sha256": "2913cc53b89e31680a6da2b1914e3437a8f6f2f4170407c4f6794649c317ca9e"
+  },
+  {
+   "id": "058",
+   "commons": "a/a3/Corcapolo_020514_sign.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Corcapolo_020514_sign.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505495",
+   "stop": "Corcapolo",
+   "sign": "CORCAPOLO",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.675888,
+    46.168764
+   ],
+   "note": "platform name board",
+   "sha256": "016fbb6578d81bc43104175f380c655e6b03e6fbd306729475d30c8cd8ba7126"
+  },
+  {
+   "id": "059",
+   "commons": "a/a8/Golino_Ponte_bus_stop_100515.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Golino_Ponte_bus_stop_100515.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8576971",
+   "stop": "Golino, Ponte",
+   "sign": "Ponte Golino",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.705648,
+    46.178234
+   ],
+   "note": "Postauto sign reads Ponte, Golino below; also Golino village sign",
+   "sha256": "2ddc13dd9e09b2b2ecc6ea41f9426b7b16e9f4fca7a81174e6a5b500af1f484a"
+  },
+  {
+   "id": "060",
+   "commons": "7/71/2011-03-27-Tichino_%28Foto_Dietrich_Michael_Weidmann%29_001.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:2011-03-27-Tichino_(Foto_Dietrich_Michael_Weidmann)_001.JPG",
+   "author": "Dietrich Michael Weidmann",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505212",
+   "stop": "Castione-Arbedo",
+   "sign": "Castione-Arbedo",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.041658,
+    46.223024
+   ],
+   "note": "name board mid-frame; big '2 C' sector sign right (not given edge)",
+   "sha256": "a011417ff679bd3188b78d261768406e9812808d327fe3e98dbdf6539216cadd"
+  },
+  {
+   "id": "061",
+   "commons": "b/b6/Castione-Arbedo_191214_1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Castione-Arbedo_191214_1.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8505212",
+   "stop": "Castione-Arbedo",
+   "sign": "Castione-Arbedo",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.041658,
+    46.223024
+   ],
+   "note": "three small name boards along platform",
+   "sha256": "4829ca6878d3728517b3a91d311d64e39bee1b0a2c22c1042bb7b90b41d1b9da"
+  },
+  {
+   "id": "062",
+   "commons": "c/c5/Quai-les-tuileries.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Quai-les-tuileries.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501011",
+   "stop": "Les Tuileries",
+   "sign": "Les Tuileries",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.147378,
+    46.250184
+   ],
+   "note": "angled blue sign under shelter roof",
+   "sha256": "78b52ccfa76804300319842a3baf44c011d52b55743fcf20a576f5605715ba07"
+  },
+  {
+   "id": "063",
+   "commons": "0/03/Voies-quai-les-tuileries-dir-geneve.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Voies-quai-les-tuileries-dir-geneve.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501011",
+   "stop": "Les Tuileries",
+   "sign": "Les Tuileries",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.147378,
+    46.250184
+   ],
+   "note": "small board on left wall, name small",
+   "sha256": "9f892500cf6e38447f6cc0c94454c78b2a1b188d8f785f2966a6def40335c901"
+  },
+  {
+   "id": "064",
+   "commons": "1/13/Abri-gare-genthod-bellevue3.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-genthod-bellevue3.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501021",
+   "stop": "Genthod-Bellevue",
+   "sign": "Genthod-Bellevue",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.153908,
+    46.256784
+   ],
+   "note": "name board on canopy",
+   "sha256": "3224b8ad41191bdd5540fd82aeb8c68db8eada098c00bc5907e4c42ec8126a30"
+  },
+  {
+   "id": "065",
+   "commons": "7/71/Panneau-nom-pont-ceard.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Panneau-nom-pont-ceard.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501013",
+   "stop": "Pont-Céard",
+   "sign": "Pont-Céard",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.162818,
+    46.286884
+   ],
+   "note": "blue name board under canopy",
+   "sha256": "c96eeba797f928413d572484c564bc1f6be7b78ae4957434fa5c58729b169ed9"
+  },
+  {
+   "id": "066",
+   "commons": "f/fd/Voies-gare-roche-vd2.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Voies-gare-roche-vd2.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501304",
+   "stop": "Roche VD",
+   "sign": "Roche (VD)",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.927018,
+    46.358854
+   ],
+   "note": "small blue board on gantry far",
+   "sha256": "e633af4ce791290ce3d7256157290b2ce24142bfaad4c485355d8b96df104097"
+  },
+  {
+   "id": "067",
+   "commons": "a/a6/Abri-gare-roche-vd.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Abri-gare-roche-vd.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501304",
+   "stop": "Roche VD",
+   "sign": "Roche",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.927018,
+    46.358854
+   ],
+   "note": "small blue sign on shelter",
+   "sha256": "16abcae14ec77687d6df503600466923122698750703c0dcda9e8d270f7a27b8"
+  },
+  {
+   "id": "068",
+   "commons": "6/6e/Voies-gare-roche-vd3.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Voies-gare-roche-vd3.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501304",
+   "stop": "Roche VD",
+   "sign": "Roche",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.927018,
+    46.358854
+   ],
+   "note": "small board under canopy",
+   "sha256": "77f0bd52baf3d044c0b243b37079e8f8e5c47200c0185d220978b45b0e078a75"
+  },
+  {
+   "id": "069",
+   "commons": "2/2c/Panneau-nom-gare-villeneuve-quai-central-voies2-3.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Panneau-nom-gare-villeneuve-quai-central-voies2-3.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501303",
+   "stop": "Villeneuve VD",
+   "sign": "Villeneuve",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.927118,
+    46.399064
+   ],
+   "note": "pole with platform 2 and 3 signs, name below",
+   "sha256": "d239dc265c242ef5a8481d6e8d4b8abdc5c80898f6be420b5107d7f6e0c6d260"
+  },
+  {
+   "id": "070",
+   "commons": "f/ff/Gare_de_Cully_-_voie_de_garage.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Gare_de_Cully_-_voie_de_garage.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501124",
+   "stop": "Cully",
+   "sign": "Cully",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.726999,
+    46.488514
+   ],
+   "note": "blue board on pole",
+   "sha256": "cdae71932bb1468fc1264fe2fe8342870f500b9f4e0f715603d57bbc963ba9d5"
+  },
+  {
+   "id": "071",
+   "commons": "f/fd/Voies-gare-puidoux-3.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Voies-gare-puidoux-3.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504012",
+   "stop": "Puidoux",
+   "sign": "Puidoux",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.765609,
+    46.493594
+   ],
+   "note": "name board under canopy",
+   "sha256": "dc69ac9ada49e61158a9350739a570e82ab8c3cd707c104de7c21214089d6905"
+  },
+  {
+   "id": "072",
+   "commons": "5/50/Gare_de_L%27Isle_quai_principal.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Gare_de_L'Isle_quai_principal.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501099",
+   "stop": "L'Isle",
+   "sign": "L'Isle-Mont-la-Ville",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.411169,
+    46.617314
+   ],
+   "note": "blue board on wall",
+   "sha256": "b42d911af634f30846442b484026d53d6995b4a1f0ccfd585c94ad8905b9d690"
+  },
+  {
+   "id": "073",
+   "commons": "8/8f/Panneau_gare_Cossonay-Penthalaz.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Panneau_gare_Cossonay-Penthalaz.jpg",
+   "author": "Mathoche Speurif",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501115",
+   "stop": "Cossonay-Penthalaz",
+   "sign": "Cossonay Penthalaz",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.523729,
+    46.606404
+   ],
+   "note": "SBB name board",
+   "sha256": "04a2110c4ec281502c1ce151772c2f2452fe94ad18ab2910845a60f03c3adb5f"
+  },
+  {
+   "id": "074",
+   "commons": "b/b1/Panneau_nom_halte_vue_sud_Vernand-Camar%C3%A8s.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Panneau_nom_halte_vue_sud_Vernand-Camarès.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8501168",
+   "stop": "Vernand-Camarès",
+   "sign": "Vernand-Camarès",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.604939,
+    46.570294
+   ],
+   "note": "LEB sign on shelter roof",
+   "sha256": "0edfef367aefe98b2ec2471987dae18e498de2c8835e4dc05ea250a31f17dd17"
+  },
+  {
+   "id": "075",
+   "commons": "2/28/Panneau_nom_halte_arri%C3%A8re_Vernand-Camar%C3%A8s.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Panneau_nom_halte_arrière_Vernand-Camarès.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8501168",
+   "stop": "Vernand-Camarès",
+   "sign": "Vernand-Camarès",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.604939,
+    46.570294
+   ],
+   "note": "sign on shelter",
+   "sha256": "b279dfee8d6d73162336963d952fb8a9d2aec6b97d16c0b7a5cc0c6aa13d7285"
+  },
+  {
+   "id": "076",
+   "commons": "e/ef/Quai-gare-gruy%C3%A8res.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Quai-gare-gruyères.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504077",
+   "stop": "Gruyères",
+   "sign": "Gruyeres",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.073239,
+    46.582984
+   ],
+   "note": "board under canopy",
+   "sha256": "c331ec12f4c4efb2fd0e4e9d92132aabc8e271919f7f9919725d31bc7b16085e"
+  },
+  {
+   "id": "077",
+   "commons": "c/c4/Broc-Chocolaterie_Broc-Fabrique.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Broc-Chocolaterie_Broc-Fabrique.jpg",
+   "author": "Mathoche Speurif",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504089",
+   "stop": "Broc-Chocolaterie",
+   "sign": "Broc-Chocolaterie",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": "1",
+   "gps": [
+    7.109409,
+    46.605834
+   ],
+   "note": "Voie 1 sign above",
+   "sha256": "301b17f7db73f9e0787684818e44e7c01c68202d230fefc262f08e78fe94820b"
+  },
+  {
+   "id": "078",
+   "commons": "9/97/Gare_de_Bavois_Voie_2_27.05.2012.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Gare_de_Bavois_Voie_2_27.05.2012.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8501113",
+   "stop": "Bavois",
+   "sign": "Bavois",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": "2",
+   "gps": [
+    6.559589,
+    46.687784
+   ],
+   "note": "name board and platform 2 sign",
+   "sha256": "ec77af98a5660e929822cb6c464a7f1c7d70b725707f9ee458447568755a0a89"
+  },
+  {
+   "id": "079",
+   "commons": "d/d0/BfDavosFrauenkirchGleise.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:BfDavosFrauenkirchGleise.jpg",
+   "author": "Global Fish",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8509075",
+   "stop": "Davos Frauenkirch",
+   "sign": "Davos-Frauenkirch",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.799439,
+    46.766704
+   ],
+   "note": "lettering on building",
+   "sha256": "ad49d35c6c4310c794eef18435a57f63540372b8ebb84efc3f963b7036e75f0f"
+  },
+  {
+   "id": "080",
+   "commons": "5/57/Centre_Loewenberg_Haltestelle.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Centre_Loewenberg_Haltestelle.jpg",
+   "author": "TimotheusB",
+   "licence": "CC BY 4.0",
+   "uic": "8504140",
+   "stop": "Muntelier-Löwenberg",
+   "sign": "Muntelier-Löwenberg",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.133279,
+    46.938094
+   ],
+   "note": "name board on shelter",
+   "sha256": "6262c3c8f8b866743571f3ec5dbc3155369da3979a4aad554ae565bf3afb8149"
+  },
+  {
+   "id": "081",
+   "commons": "e/e1/3_Signau_010817.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:3_Signau_010817.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8508205",
+   "stop": "Signau",
+   "sign": "Signau",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    7.726189,
+    46.920074
+   ],
+   "note": "small sign on platform in distance, from train",
+   "sha256": "a6094cf4b918d396ab97088afd4de4497021905ed1eb106092e31bc1c99170fc"
+  },
+  {
+   "id": "082",
+   "commons": "f/fa/Rigi_W%C3%B6lfertschen-First_railway_station_sign%2C_Switzerland%2C_30_September_2026.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Rigi_Wölfertschen-First_railway_station_sign,_Switzerland,_30_September_2026.jpg",
+   "author": "Ddayzzz",
+   "licence": "CC BY 4.0",
+   "uic": "8505067",
+   "stop": "Rigi Wölfertschen-First",
+   "sign": "RIGI WÖLFERTSCHEN-FIRST",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.476459,
+    47.047384
+   ],
+   "note": "green sign with altitude",
+   "sha256": "7812f8a6ebc1f96bb565f865ad2cf736001604bad54d39f10de1810bd1401934"
+  },
+  {
+   "id": "083",
+   "commons": "c/cb/Bahnhof_Rigi_W%C3%B6lfertschen-First_%E2%80%A2_Bahnhofsschild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Rigi_Wölfertschen-First_•_Bahnhofsschild.jpg",
+   "author": "Geogast",
+   "licence": "CC BY 4.0",
+   "uic": "8505067",
+   "stop": "Rigi Wölfertschen-First",
+   "sign": "RIGI WÖLFERTSCHEN-FIRST",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.476459,
+    47.047384
+   ],
+   "note": "small teal sign on pole",
+   "sha256": "0fcd056cc385f64eef1b82aa5f0ade16f82f32b019b63518f602a83377548733"
+  },
+  {
+   "id": "084",
+   "commons": "4/4e/Bahnhof_Rigi_Kl%C3%B6sterli_%E2%80%A2_Bahnhofsschild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Rigi_Klösterli_•_Bahnhofsschild.jpg",
+   "author": "Geogast",
+   "licence": "CC BY 4.0",
+   "uic": "8505066",
+   "stop": "Rigi Klösterli",
+   "sign": "RIGI KLÖSTERLI",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.487129,
+    47.042684
+   ],
+   "note": "teal sign over door",
+   "sha256": "b08315549e9b38e7225bf12127ab67c5877f6b9c5b5259a193e4fbaa4c892dab"
+  },
+  {
+   "id": "085",
+   "commons": "c/c5/Bahnhof_Kr%C3%A4bel_%E2%80%A2_Arth-Rigi-Bahn_%E2%80%A2_Bahnhofsschild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Kräbel_•_Arth-Rigi-Bahn_•_Bahnhofsschild.jpg",
+   "author": "Geogast",
+   "licence": "CC BY 4.0",
+   "uic": "8505064",
+   "stop": "Kräbel",
+   "sign": "KRÄBEL",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": "2",
+   "gps": [
+    8.530409,
+    47.040214
+   ],
+   "note": "platform sign 2 above, partly cut",
+   "sha256": "4105b082f2bb3da17146f7d723d3e45ff1421f6d3a7c3c717383c297a0471b8c"
+  },
+  {
+   "id": "086",
+   "commons": "3/3f/Panneau_de_la_gare_des_Hauts-Geneveys.jpeg",
+   "source": "https://commons.wikimedia.org/wiki/File:Panneau_de_la_gare_des_Hauts-Geneveys.jpeg",
+   "author": "Alphanet",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504237",
+   "stop": "Les Hauts-Geneveys",
+   "sign": "Les Hauts-Geneveys",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.874769,
+    47.047314
+   ],
+   "note": "blue board with clock",
+   "sha256": "2b96ea750c30daf04ea5f7f31f8d08f22642286b0f500cacbdcb9b59f7b3f6f6"
+  },
+  {
+   "id": "087",
+   "commons": "0/0b/Postauto-Haltestelle_H%C3%B6ll_%28B%C3%BChl%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Postauto-Haltestelle_Höll_(Bühl).jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8571214",
+   "stop": "Bühl bei Aarberg, Höll",
+   "sign": "Höll",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.244859,
+    47.068664
+   ],
+   "note": "Postauto sign close-up",
+   "sha256": "9d4d3055017eb9e87bf8febcc1438bc10f77b7fe67dda23689a93f4382ec1949"
+  },
+  {
+   "id": "088",
+   "commons": "c/c2/Nieder-_und_Oberurnen%2C_sign_in_2002.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Nieder-_und_Oberurnen,_sign_in_2002.jpg",
+   "author": "Hans-Rudolf Berner",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8503226",
+   "stop": "Nieder- und Oberurnen",
+   "sign": "Nieder-und Oberurnen",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.062589,
+    47.122744
+   ],
+   "note": "old-looking colour photo, blurry",
+   "sha256": "cd2c499c9e5c83d273cee0a392c9d4f4a0ecd753668119e12d411ae5667be335"
+  },
+  {
+   "id": "089",
+   "commons": "e/ee/Altb%C3%BCrerstrasse_Haltestelle_Sonnhaldenhof.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Altbürerstrasse_Haltestelle_Sonnhaldenhof.jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8581594",
+   "stop": "St. Urban, Sonnhaldenhof",
+   "sign": "Sonnhaldenhof",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    7.84694,
+    47.218584
+   ],
+   "note": "Postauto yellow sign top left, name small",
+   "sha256": "e772ab2adcd914e366bb9403c9c788ba97fbcd3aa8bf4af1c037a2806fe176f0"
+  },
+  {
+   "id": "090",
+   "commons": "4/40/Lenzburg_Haltestelle_Autobahnviadukt_Schild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Lenzburg_Haltestelle_Autobahnviadukt_Schild.jpg",
+   "author": "Ark001",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8578696",
+   "stop": "Lenzburg, Autobahn-Viadukt",
+   "sign": "Autobahnviadukt",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.18009,
+    47.396164
+   ],
+   "note": "angled low shot under viaduct",
+   "sha256": "a68d50064cac648e73fd5d5bb36290b98c0aaa9438cb80f356dfc1d91aaa8855"
+  },
+  {
+   "id": "091",
+   "commons": "a/aa/CHE_%E2%80%94_AI_%E2%80%94_Bezirk_Oberegg_AI_%E2%80%94_Gde._Oberegg_%E2%80%94_St._Anton_%E2%80%94_St._Antonstrasse_%28Schild_an_Bushaltestelle%29_Mattes_2022-07-31.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:CHE_—_AI_—_Bezirk_Oberegg_AI_—_Gde._Oberegg_—_St._Anton_—_St._Antonstrasse_(Schild_an_Bushaltestelle)_Mattes_2022-07-31.jpg",
+   "author": "User:Mattes",
+   "licence": "CC BY 3.0 de",
+   "uic": "8506860",
+   "stop": "Oberegg AI, St. Anton Kapelle",
+   "sign": "Oberegg AI, St. Anton Kapelle",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.53532,
+    47.410034
+   ],
+   "note": "Postauto sign close up",
+   "sha256": "35ea39526c723fc3dada150698d6a8112280dc64a48bbe0e8845a98d0e98a0fb"
+  },
+  {
+   "id": "092",
+   "commons": "7/79/Haltestelle_Breitmis_auf_der_Saalhofstrasse.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Haltestelle_Breitmis_auf_der_Saalhofstrasse.jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8578653",
+   "stop": "Erlinsbach, Breitmis",
+   "sign": "Breitmis",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    7.99027,
+    47.412024
+   ],
+   "note": "small blue sign top left",
+   "sha256": "1439aefe3e841d48d0461a06d232e3fa03c77d2151bca1a10fbc1ae5293810c2"
+  },
+  {
+   "id": "093",
+   "commons": "8/8e/Guntershausen_Railway_stop_05.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Guntershausen_Railway_stop_05.jpg",
+   "author": "SchmalspurDVZO",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8506012",
+   "stop": "Guntershausen",
+   "sign": "Guntershausen",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.91701,
+    47.474264
+   ],
+   "note": "platform signs 1 and 2 beside name",
+   "sha256": "b556b021a7eb3e8527f49562ea84de6062a6c937c50dd05e8ab403cadd24111f"
+  },
+  {
+   "id": "094",
+   "commons": "8/8a/R%C3%B6sslibr%C3%BCcke_Bushaltestelle_in_Oberfrick.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Rösslibrücke_Bushaltestelle_in_Oberfrick.jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8572411",
+   "stop": "Gipf-Oberfrick, Rösslibrücke",
+   "sign": "Rösslibrücke",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.99928,
+    47.493964
+   ],
+   "note": "Postauto sign on shelter",
+   "sha256": "d5161ad78ccf68ee7479fbec43c9ffa7f7a11fe4baf90fd3cb28e566f288f3c6"
+  },
+  {
+   "id": "095",
+   "commons": "6/68/Glattfelden_Bahnhofsschild.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Glattfelden_Bahnhofsschild.JPG",
+   "author": "Yannick Rechsteiner",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8503401",
+   "stop": "Glattfelden",
+   "sign": "Glattfelden",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.52398,
+    47.548954
+   ],
+   "note": "station board close up",
+   "sha256": "4809dd78de6a2e1909e65c31352db1e2564e7a97b8763da28fb73719f446bf18"
+  },
+  {
+   "id": "096",
+   "commons": "2/24/Bahnhof_B%C3%BCrglen_TG_-_Gleisseite_%282021%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Bürglen_TG_-_Gleisseite_(2021).jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8506106",
+   "stop": "Bürglen TG",
+   "sign": "Bürglen",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": "2",
+   "gps": [
+    9.15023,
+    47.548914
+   ],
+   "note": "small sign on pole, 2 sign beside",
+   "sha256": "c613c59d8ea547d6ce2b0dc389481298779d0b2a1203629fa8c499bf07675d28"
+  },
+  {
+   "id": "097",
+   "commons": "3/3d/Bahnhof-Haltestelle_Triboltingen.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof-Haltestelle_Triboltingen.jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8506118",
+   "stop": "Triboltingen",
+   "sign": "Triboltingen",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.10926,
+    47.663064
+   ],
+   "note": "SBB board with logo",
+   "sha256": "a7c427d1160e07893da6a860614fb5ae2f017893e68c321db4c15b9a5e53abbb"
+  },
+  {
+   "id": "098",
+   "commons": "7/70/Postauto-Haltestelle_L%C3%B6hningen_Dorf.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Postauto-Haltestelle_Löhningen_Dorf.jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8503484",
+   "stop": "Löhningen, Dorf",
+   "sign": "Löhningen Dorf",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.55205,
+    47.701264
+   ],
+   "note": "yellow sign on pole by shelter",
+   "sha256": "8848e88de470787a728eb623562d5db2dced2045c1c202862e642ac12b571fb2"
+  },
+  {
+   "id": "099",
+   "commons": "b/be/Bushaltestelle_L%C3%B6hningen_Dorf_%282018%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bushaltestelle_Löhningen_Dorf_(2018).jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8503484",
+   "stop": "Löhningen, Dorf",
+   "sign": "Löhningen Dorf",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.55205,
+    47.701264
+   ],
+   "note": "large yellow sign",
+   "sha256": "f3564374a949e16ce899f79ae01fd2dfe62e73dd4f84ab486b2203be50f80be4"
+  },
+  {
+   "id": "100",
+   "commons": "8/82/10_Iselle_di_Trasquera_cartello_081217.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:10_Iselle_di_Trasquera_cartello_081217.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501952",
+   "stop": "Iselle di Trasquera",
+   "sign": "ISELLE DI TRASQUERA",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.207088,
+    46.207064
+   ],
+   "note": "blue station sign on wall, angled",
+   "sha256": "04d7de8825c456625755ecdb61d4340398ce8f17930a58006fba7ef6628fa51a"
+  },
+  {
+   "id": "101",
+   "commons": "b/bb/2007_10_Berninabahn_042095.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2007_10_Berninabahn_042095.jpg",
+   "author": "Lord Koxinga",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8509368",
+   "stop": "Campocologno",
+   "sign": "Campocologno",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.141938,
+    46.233464
+   ],
+   "note": "board on station building",
+   "sha256": "e31e8999a3b4ae78c648029e7cdc624204460491445aec1297354a280de0a1f2"
+  },
+  {
+   "id": "102",
+   "commons": "2/21/2007_10_Berninabahn_042100.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2007_10_Berninabahn_042100.jpg",
+   "author": "Lord Koxinga",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8509368",
+   "stop": "Campocologno",
+   "sign": "Campocologno",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.141938,
+    46.233464
+   ],
+   "note": "name board on station building",
+   "sha256": "5b679dea4fe3d3e4264e6d95577b0e78bf59c9cb0bec367a30e110ffb7dfbfa3"
+  },
+  {
+   "id": "103",
+   "commons": "c/cb/Campocologno_railway_station-02.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Campocologno_railway_station-02.jpg",
+   "author": "Asurnipal",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8509368",
+   "stop": "Campocologno",
+   "sign": "Campocologno",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.141938,
+    46.233464
+   ],
+   "note": "name board on building",
+   "sha256": "dccea9eb98fc562d0d8a363e83ee8ce08e964bd72ca30e8ced126da0a2149a13"
+  },
+  {
+   "id": "104",
+   "commons": "4/48/Campocologno_railway_station-03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Campocologno_railway_station-03.jpg",
+   "author": "Asurnipal",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8509368",
+   "stop": "Campocologno",
+   "sign": "Campocologno",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.141938,
+    46.233464
+   ],
+   "note": "small name board on building, portrait",
+   "sha256": "b521129b50f2c0dc853bd2730b49799027f6b7d9988efb8e44a3e1380f7298b8"
+  },
+  {
+   "id": "105",
+   "commons": "5/51/Quai-gare-evouettes.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Quai-gare-evouettes.jpg",
+   "author": "Remontees",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8501425",
+   "stop": "Les Evouettes",
+   "sign": "Les Evouettes",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.879408,
+    46.363524
+   ],
+   "note": "sign small at left edge under canopy",
+   "sha256": "5b3518ee9a80282d031e40041d98f474edb48f3af021954e3304d697bffa2615"
+  },
+  {
+   "id": "106",
+   "commons": "6/68/Lodano_090214.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Lodano_090214.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505479",
+   "stop": "Lodano",
+   "sign": "Lodano",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.690548,
+    46.260984
+   ],
+   "note": "name on building",
+   "sha256": "c0eed209f33e2274b1285c324ad333b023f0ff236c51951c0dcdff10c074b5ec"
+  },
+  {
+   "id": "107",
+   "commons": "c/c4/Lodano_090214_1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Lodano_090214_1.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505479",
+   "stop": "Lodano",
+   "sign": "Lodano",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.690548,
+    46.260984
+   ],
+   "note": "name on building",
+   "sha256": "26491064fed8e429ee87b1fef0d097213cb62157fdc0371427caa30b851ef0c3"
+  },
+  {
+   "id": "108",
+   "commons": "6/67/Fermata_autobus_Gerra_Verzasca.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Fermata_autobus_Gerra_Verzasca.jpg",
+   "author": "Astrometallico",
+   "licence": "CC0",
+   "uic": "8575514",
+   "stop": "Gerra (Verzasca), Predell",
+   "sign": "Predell",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.798798,
+    46.311334
+   ],
+   "note": "small sign on pole",
+   "sha256": "26417a1090fe2608581c902f2bf81b5b3a050c84247b9d1368080c59196eb014"
+  },
+  {
+   "id": "109",
+   "commons": "f/f0/Fermata_autobus_%22prato_maggiore%22_Gerra_Verzasca.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Fermata_autobus_\"prato_maggiore\"_Gerra_Verzasca.jpg",
+   "author": "Astrometallico",
+   "licence": "CC0",
+   "uic": "8505637",
+   "stop": "Gerra(Verzasca),Prato Maggiore",
+   "sign": "Prato Maggiore",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.802078,
+    46.314504
+   ],
+   "note": "Postauto sign on wall",
+   "sha256": "c827b95951286d0bbb4566081b8ecbf6920b8845f160ba4af9e98f2a110d3c74"
+  },
+  {
+   "id": "110",
+   "commons": "7/70/Fermata_autobus_%22Al_ponte%22_Gerra_verzasca.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Fermata_autobus_\"Al_ponte\"_Gerra_verzasca.jpg",
+   "author": "Astrometallico",
+   "licence": "CC0",
+   "uic": "8575515",
+   "stop": "Gerra (Verzasca), Al Ponte",
+   "sign": "Al Ponte",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.802938,
+    46.318994
+   ],
+   "note": "small sign upper right",
+   "sha256": "0f6f1725cd4fd047b4bd3b4779735cbe99a69207d117e215d776af2857aeef97"
+  },
+  {
+   "id": "111",
+   "commons": "2/2a/12_Biasca_railway_station_02.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:12_Biasca_railway_station_02.jpg",
+   "author": "Chris j wood",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505209",
+   "stop": "Biasca",
+   "sign": "Biasca",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.974158,
+    46.352654
+   ],
+   "note": "name board on canopy",
+   "sha256": "cf651e3cb9aff49f2733852c9476f1af403bc35de50df9d924559af8d6df0d8b"
+  },
+  {
+   "id": "112",
+   "commons": "8/85/2007_10_Berninabahn_041840.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2007_10_Berninabahn_041840.jpg",
+   "author": "Lord Koxinga",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8509364",
+   "stop": "Le Prese",
+   "sign": "Le Prese",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    10.078228,
+    46.291174
+   ],
+   "note": "pole sign close up",
+   "sha256": "79e864c591cfb4c30d64b792d149fc8ec6e93b1d548c6e58b59ea9eb7beccaac"
+  },
+  {
+   "id": "113",
+   "commons": "0/02/Berninabahn_Poschiavo_02.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Berninabahn_Poschiavo_02.jpg",
+   "author": "Herbert Ortner , Vienna, Austria",
+   "licence": "CC BY 2.5",
+   "uic": "8509361",
+   "stop": "Poschiavo",
+   "sign": "Poschiavo",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    10.054438,
+    46.324624
+   ],
+   "note": "RhB sign; platform sign 2 B at left",
+   "sha256": "465e7f2000eef5d2e433b0c6c7643a886c7ee9e4d43aea18d608c2ce9a005a1e"
+  },
+  {
+   "id": "114",
+   "commons": "d/d0/Poschiavo_railway_station.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Poschiavo_railway_station.jpg",
+   "author": "Jensens",
+   "licence": "Public domain",
+   "uic": "8509361",
+   "stop": "Poschiavo",
+   "sign": "Poschiavo",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.054438,
+    46.324624
+   ],
+   "note": "RhB sign on building; platform sign 2 B at left",
+   "sha256": "8b630d732599bdc3b75487a21a164cccf9afe465fe57a6b48a4dbb81abc7f27f"
+  },
+  {
+   "id": "115",
+   "commons": "f/f7/MiralagoExpress.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:MiralagoExpress.jpg",
+   "author": "Mtrain",
+   "licence": "Public domain",
+   "uic": "8509365",
+   "stop": "Miralago",
+   "sign": "Miralago",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    10.099768,
+    46.273204
+   ],
+   "note": "through train window",
+   "sha256": "35510f74749ab7ff448d425c2816d9c566c440fcb2ad5e86b72dfea450cd159d"
+  },
+  {
+   "id": "116",
+   "commons": "4/4a/Miralago_250707.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Miralago_250707.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8509365",
+   "stop": "Miralago",
+   "sign": "Miralago",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.099768,
+    46.273204
+   ],
+   "note": "sign on pole at left",
+   "sha256": "d101bc5eda76b40c38bd3c763764b1f8a5c80430ecdbaf1341c5dc10b0161183"
+  },
+  {
+   "id": "117",
+   "commons": "3/3f/Trem_Bernina_Express_-_Lago_di_Poschiavo_-_Estacao_Miralago_-_Suica_%288746322744%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Trem_Bernina_Express_-_Lago_di_Poschiavo_-_Estacao_Miralago_-_Suica_(8746322744).jpg",
+   "author": "Cesar I. Martins from Jundiai, Brazil",
+   "licence": "CC BY 2.0",
+   "uic": "8509365",
+   "stop": "Miralago",
+   "sign": "Miralago",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.099768,
+    46.273204
+   ],
+   "note": "small sign on pole, snow",
+   "sha256": "f6e5838894ee900dcdcc658813223735f93506184b47fd205a6b3e0efc732594"
+  },
+  {
+   "id": "118",
+   "commons": "8/82/Saint-Cergue_gare_panneau.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Saint-Cergue_gare_panneau.jpg",
+   "author": "Pymouss",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8501062",
+   "stop": "St-Cergue",
+   "sign": "St. Cergue",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.160378,
+    46.448574
+   ],
+   "note": "station board close up angled",
+   "sha256": "ccafabf48a2f791c52b71f7c3136249857e0f80f3dd227553080b27a1f19c747"
+  },
+  {
+   "id": "119",
+   "commons": "7/76/Plaun_da_Lej_bus_stop.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Plaun_da_Lej_bus_stop.jpg",
+   "author": "Tiia Monto",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8574958",
+   "stop": "Plaun da Lej",
+   "sign": "Plaun da Lej",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.726308,
+    46.422024
+   ],
+   "note": "name tiny on sign and timetable",
+   "sha256": "b97235764ec4ee8b2f8331d1c07b1dfe1f8eadde0bb743751f2b7aa98209db4e"
+  },
+  {
+   "id": "120",
+   "commons": "e/e3/Bahnhof_Morteratsch_%E2%80%A2_Bahnhofsschild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Morteratsch_•_Bahnhofsschild.jpg",
+   "author": "Geogast",
+   "licence": "CC BY 4.0",
+   "uic": "8509353",
+   "stop": "Morteratsch",
+   "sign": "Morteratsch",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.940068,
+    46.450714
+   ],
+   "note": "RhB hanging board",
+   "sha256": "405c71fe1a21fb974bd481edebec22e6b93ecb1517288ac8660c49b72753bad2"
+  },
+  {
+   "id": "121",
+   "commons": "5/5b/2011-08-02_16-32-36_Switzerland_Berninah%C3%A4user.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2011-08-02_16-32-36_Switzerland_Berninahäuser.jpg",
+   "author": "Hansueli Krapf This file was uploaded with Commonist .",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8509354",
+   "stop": "Bernina Suot",
+   "sign": "Bernina Suot",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.969168,
+    46.445114
+   ],
+   "note": "small blue sign on station building",
+   "sha256": "f5777076cf752d3686d1dbe171215adad1f2492b77af54cafc20002cf4651199"
+  },
+  {
+   "id": "122",
+   "commons": "5/5b/2011-08-02_16-35-04_Switzerland_Berninah%C3%A4user.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:2011-08-02_16-35-04_Switzerland_Berninahäuser.jpg",
+   "author": "Hansueli Krapf This file was uploaded with Commonist .",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8509354",
+   "stop": "Bernina Suot",
+   "sign": "Bernina Suot",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.969168,
+    46.445114
+   ],
+   "note": "small blue sign on building, far",
+   "sha256": "4bc14eae50df62fda576a889ee73ebdf99518cd065f5e3a774404d21f097db54"
+  },
+  {
+   "id": "123",
+   "commons": "9/94/2012-08-19_12-27-21_Switzerland_Kanton_Graub%C3%BCnden_Berninah%C3%A4user.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:2012-08-19_12-27-21_Switzerland_Kanton_Graubünden_Berninahäuser.JPG",
+   "author": "Hansueli Krapf This file was uploaded with Commonist .",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8509354",
+   "stop": "Bernina Suot",
+   "sign": "Bernina Suot",
+   "region": "it",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.969168,
+    46.445114
+   ],
+   "note": "two signs on station building",
+   "sha256": "b75e20ee269c9ff7e3627b6d9bec4fc23c6ebde64e5b49eb8f6a228d55f524b5"
+  },
+  {
+   "id": "124",
+   "commons": "a/a1/Solliat-Golisse_sign_081213.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Solliat-Golisse_sign_081213.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8501156",
+   "stop": "Le Solliat-La Golisse",
+   "sign": "SOLLIAT-GOLISSE",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.239099,
+    46.614464
+   ],
+   "note": "travys board, name slightly different from list",
+   "sha256": "594957eb7fe428e390c09e89ae4011aca3010c3d479b9e0a4f6bbbaf592dddce"
+  },
+  {
+   "id": "125",
+   "commons": "8/84/Steinbachbr%C3%BCcke%2C_Sangernboden%2C_PostAuto%2C_bus_stop_at_bridge_sign%2C_2021.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Steinbachbrücke,_Sangernboden,_PostAuto,_bus_stop_at_bridge_sign,_2021.jpg",
+   "author": "Jag9889",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8577881",
+   "stop": "Sangernboden, Steinbachbrücke",
+   "sign": "Steinbachbrücke",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.366749,
+    46.712984
+   ],
+   "note": "Postauto sign, narrow tall image",
+   "sha256": "bd989de0563171864447b1e8728de25a80edff582d1d1e31059a6d87633fea64"
+  },
+  {
+   "id": "126",
+   "commons": "c/c0/Bahnhof_G%C3%B6schenen_MGB_Gleise_11_%26_12_nach_Andermatt_%282014%29.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bahnhof_Göschenen_MGB_Gleise_11_&_12_nach_Andermatt_(2014).jpg",
+   "author": "JoachimKohler-HB",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8505119",
+   "stop": "Göschenen",
+   "sign": "Göschenen",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.588909,
+    46.665644
+   ],
+   "note": "sign on station wall; platform number signs far",
+   "sha256": "725378f4eb45c4c45559fcf19382257c12db7cbaa939364b5387f3947ce2bdb1"
+  },
+  {
+   "id": "127",
+   "commons": "0/09/MGB_-_Station_Acla_da_Fontauna_%2832234980645%29_%E2%80%A2_Bahnhofsschild.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:MGB_-_Station_Acla_da_Fontauna_(32234980645)_•_Bahnhofsschild.jpg",
+   "author": "Kecko from Rural area, Eastern Switzerland",
+   "licence": "CC BY 2.0",
+   "uic": "8505180",
+   "stop": "Acla da Fontauna",
+   "sign": "Acla da Fontauna",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.845889,
+    46.697264
+   ],
+   "note": "RhB board on wooden building",
+   "sha256": "bb417aa9accec3114d599c160103f7a4b66f2b60481e34f83738df793eda629e"
+  },
+  {
+   "id": "128",
+   "commons": "f/fb/Haltestelle_Mura_an_der_Kantonsstrasse_mit_B%C3%A4renhorn_%282%27929%29_und_Piz_Tom%C3%BCl_%282%27946%29_-_panoramio.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Haltestelle_Mura_an_der_Kantonsstrasse_mit_Bärenhorn_(2'929)_und_Piz_Tomül_(2'946)_-_panoramio.jpg",
+   "author": "Paul Dober",
+   "licence": "CC BY 3.0",
+   "uic": "8574603",
+   "stop": "Thalkirch, Mura",
+   "sign": "Mura",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    9.294719,
+    46.665284
+   ],
+   "note": "sign top right, snow",
+   "sha256": "7287a31829fdddd66d74c5155030921ddd561558ab42663f675edffafa06804f"
+  },
+  {
+   "id": "129",
+   "commons": "0/0f/BfLaPuntChamuesCh_Gleisseite.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:BfLaPuntChamuesCh_Gleisseite.jpg",
+   "author": "Global Fish",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8509256",
+   "stop": "La Punt Chamues-ch",
+   "sign": "La Punt Chamues-ch",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.924039,
+    46.579014
+   ],
+   "note": "lettering on gable, partly shaded",
+   "sha256": "dd118b1c636d20322d73299709fa6b20e999cff425e8a37473b435ba4491eaba"
+  },
+  {
+   "id": "130",
+   "commons": "1/1f/BfCinous-Chel-Brail_Gleisseite.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:BfCinous-Chel-Brail_Gleisseite.jpg",
+   "author": "Global Fish",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8509260",
+   "stop": "Cinuos-chel-Brail",
+   "sign": "Cinuos-chel-Brail",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    10.021819,
+    46.637844
+   ],
+   "note": "lettering on building facade",
+   "sha256": "a15e68f9f11ceb21a20d02067b6d9d52a634b001a22645bb86fd45b7d08fbca5"
+  },
+  {
+   "id": "131",
+   "commons": "b/be/BfZernezGleisseite.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:BfZernezGleisseite.jpg",
+   "author": "Global Fish",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8509262",
+   "stop": "Zernez",
+   "sign": "Zernez",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    10.090009,
+    46.698194
+   ],
+   "note": "small lettering on facade; platform sign 1A separate",
+   "sha256": "9d95bc538f7219f8a3a6494eb3ae2be3b9f1cb6c5907d24d5f787d73e91d2db1"
+  },
+  {
+   "id": "132",
+   "commons": "3/37/Haltestelle_Rothachen_Heimenschwand.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Haltestelle_Rothachen_Heimenschwand.jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8576569",
+   "stop": "Heimenschwand, Rothachen",
+   "sign": "Rothachen",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.687139,
+    46.803294
+   ],
+   "note": "yellow bus sign on pole",
+   "sha256": "fd6549f239803fe577744e905da85aa5ccf76a225a8e70c6167488743a6d95f5"
+  },
+  {
+   "id": "133",
+   "commons": "4/4a/La_Br%C3%A9vine_-_Chobert_-_Abri-bus.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:La_Brévine_-_Chobert_-_Abri-bus.jpg",
+   "author": "GenGavi",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8583697",
+   "stop": "La Brévine, bif. Chobert",
+   "sign": "Bif. Chobert",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.608629,
+    46.984934
+   ],
+   "note": "yellow sign on gondola cabin, small text",
+   "sha256": "9f5bb87bcb2b6c4213ee75783445e1254be122e7c60e63da90c3b62bde01024b"
+  },
+  {
+   "id": "134",
+   "commons": "0/0a/Haltestelle_%28Ortsteil_von_Gondiswil%29_mit_Bahn%C3%BCbergang_und_%C2%ABWirtschaft_zum_Bahnhof%C2%BB.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Haltestelle_(Ortsteil_von_Gondiswil)_mit_Bahnübergang_und_«Wirtschaft_zum_Bahnhof».jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8571564",
+   "stop": "Gondiswil, Haltestelle",
+   "sign": "Haltestelle Gemeinde Gondiswil BE",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.884079,
+    47.128234
+   ],
+   "note": "blue municipal haltestelle sign under road signs",
+   "sha256": "66bba02cc4430804c107100d8062aef80c977d39d7058a06029c064477da00f0"
+  },
+  {
+   "id": "135",
+   "commons": "b/b3/Regio_231_-_gare_de_Saignel%C3%A9gier_voie_2.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Regio_231_-_gare_de_Saignelégier_voie_2.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8500191",
+   "stop": "Saignelégier",
+   "sign": "Saignelégier",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.99426,
+    47.254684
+   ],
+   "note": "blue board at left behind train",
+   "sha256": "9611842c4665e2e1f16c4fa11bb65ec3760f1c851f3b0f116e9228eeb4f32ad8"
+  },
+  {
+   "id": "136",
+   "commons": "3/3c/Court%C3%A9telle_Train_Station_Sign.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Courtételle_Train_Station_Sign.jpg",
+   "author": "zwantzig",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8500120",
+   "stop": "Courtételle",
+   "sign": "COURTETELLE",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.31847,
+    47.342934
+   ],
+   "note": "blue enamel station sign; Voie is altitude",
+   "sha256": "b167f6554f26764ef228f2beb42e76e4809c3a3ffa4a8701c8a1efaf2f168740"
+  },
+  {
+   "id": "137",
+   "commons": "c/c4/Challh%C3%B6chi_Haltestelle_Postauto.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Challhöchi_Haltestelle_Postauto.jpg",
+   "author": "Arkelin",
+   "licence": "CC BY 4.0",
+   "uic": "8572159",
+   "stop": "Challhöchi",
+   "sign": "Challhöchi",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.45871,
+    47.450784
+   ],
+   "note": "PostAuto sign, subtitle Metzerlen",
+   "sha256": "749129ab384a5653feddd0c11434bf70bbfa9249b52cd21fa4b14ff87e04fea6"
+  },
+  {
+   "id": "138",
+   "commons": "1/16/Klingnau_Bahnhaltestelle.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Klingnau_Bahnhaltestelle.JPG",
+   "author": "MichaelFrey",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8516176",
+   "stop": "Klingnau",
+   "sign": "Klingnau",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.24917,
+    47.582064
+   ],
+   "note": "SBB-style sign on shelter roof",
+   "sha256": "ac47b40fb5e49e53278783f4054fffbd3f49baf57035eff3e039f7857359c820"
+  },
+  {
+   "id": "139",
+   "commons": "4/4c/ABe_4-6_55_Camedo_07.02.09.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:ABe_4-6_55_Camedo_07.02.09.JPG",
+   "author": "NAC",
+   "licence": "Public domain",
+   "uic": "8505499",
+   "stop": "Camedo",
+   "sign": "CAMEDO",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.610818,
+    46.154734
+   ],
+   "note": "white plate on station building, snow",
+   "sha256": "1289251ba1135950d9581daba83e04f50ac9332e0d044814927459b4eff9d0ce"
+  },
+  {
+   "id": "140",
+   "commons": "d/d3/Camedo_stazione.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Camedo_stazione.jpg",
+   "author": "Vasile Cotovanu",
+   "licence": "CC BY 2.0",
+   "uic": "8505499",
+   "stop": "Camedo",
+   "sign": "CAMEDO",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.610818,
+    46.154734
+   ],
+   "note": "plate on building",
+   "sha256": "4bebe15d608c1228097c4d1da83eb5695ce883d7cb8edced488b41f389dc9f83"
+  },
+  {
+   "id": "141",
+   "commons": "0/07/Camedo_staz.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Camedo_staz.jpg",
+   "author": "Thomas Wenger",
+   "licence": "CC BY-SA 2.0",
+   "uic": "8505499",
+   "stop": "Camedo",
+   "sign": "CAMEDO",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.610818,
+    46.154734
+   ],
+   "note": "small plate, angled",
+   "sha256": "524e30c112391b69c8b4d327d5529128e5e9f50b5b67981dce8f8e6292b27fa3"
+  },
+  {
+   "id": "142",
+   "commons": "b/b5/Fermata_Palagnedra_290609.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Fermata_Palagnedra_290609.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505497",
+   "stop": "Palagnedra",
+   "sign": "PALAGNEDRA",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.631078,
+    46.161194
+   ],
+   "note": "small plate on building, from above",
+   "sha256": "75679d35bfbafdab8013b13bae99303fb82e8a2e99def5805c81545f44b1db35"
+  },
+  {
+   "id": "143",
+   "commons": "8/82/Stazione_Palagnedra_290609.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Stazione_Palagnedra_290609.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8505497",
+   "stop": "Palagnedra",
+   "sign": "PALAGNEDRA",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    8.631078,
+    46.161194
+   ],
+   "note": "plate on building",
+   "sha256": "7def95b912f0d2cc37ec2b74a8d4b193f239938197f892b1b92484695723c461"
+  },
+  {
+   "id": "144",
+   "commons": "d/dc/D%C3%BCrrboden_bus_stop.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Dürrboden_bus_stop.jpg",
+   "author": "Tiia Monto",
+   "licence": "CC BY-SA 3.0",
+   "uic": "8587442",
+   "stop": "Davos Dischma, Dürrboden",
+   "sign": "Dürrboden",
+   "region": "de",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.921819,
+    46.721164
+   ],
+   "note": "VBD sign plus timetable case",
+   "sha256": "3a13186df3c2c58b126fad5416799bcba790f6c026879f401ab30a1569c6df6a"
+  },
+  {
+   "id": "145",
+   "commons": "2/2f/Gare_des_Brenets_b%C3%A2timent_et_quai.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Gare_des_Brenets_bâtiment_et_quai.jpg",
+   "author": "Abaddon1337",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8504392",
+   "stop": "Les Brenets",
+   "sign": "Les Brenets",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.707469,
+    47.067234
+   ],
+   "note": "red sign on station building",
+   "sha256": "6757a88fab80dfc774f945bd766dd63adc924af0630ba5ede34ae375a4e9f086"
+  },
+  {
+   "id": "146",
+   "commons": "e/ee/Cerentino_Paese_fermata_autopostale_080314.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Cerentino_Paese_fermata_autopostale_080314.jpg",
+   "author": "NAC",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8575895",
+   "stop": "Cerentino, Paese",
+   "sign": "Paese",
+   "region": "it",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    8.546968,
+    46.305124
+   ],
+   "note": "Postauto sign top left, name small; other direction signs",
+   "sha256": "4257784a08b11c12d4f585c9b2c8d756e3b206a24f46bfd67f0f133e92d60e6f"
+  },
+  {
+   "id": "147",
+   "commons": "b/bb/Bushaltestelle_Appia_Genf.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Bushaltestelle_Appia_Genf.JPG",
+   "author": "Reinhard Dietrich",
+   "licence": "CC BY 3.0",
+   "uic": "8588196",
+   "stop": "Genève, Appia",
+   "sign": "Appia",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.136928,
+    46.226654
+   ],
+   "note": "tpg sign with lines 8, 28, F",
+   "sha256": "c3de74c822f9298b082a0f586b3a36fb743bca5e80d8700eea021cb7fd2934a9"
+  },
+  {
+   "id": "148",
+   "commons": "7/7d/BusStopSign-LeRenfort-S%C3%A9zegnin.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:BusStopSign-LeRenfort-Sézegnin.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592636",
+   "stop": "Sézegnin, Le Renfort",
+   "sign": "Le Renfort",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.009398,
+    46.144394
+   ],
+   "note": "tpg sign, angled, line L",
+   "sha256": "dbd1e08303fffd80269592ce39fdbaeac59c26ad05d62e6e46194fdfa5d4ba7f"
+  },
+  {
+   "id": "149",
+   "commons": "b/ba/TPG-7Mai08-20-0.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG-7Mai08-20-0.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592975",
+   "stop": "Petit-Lancy, Bossons",
+   "sign": "Bossons",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.112328,
+    46.190324
+   ],
+   "note": "coloured tpg pole, Arrêt sur demande, lines 20-23",
+   "sha256": "4d016fdbb9e652b852e412db7cf39130cb318d123f53128e854d0c3430583fad"
+  },
+  {
+   "id": "150",
+   "commons": "f/f1/TPG-7Mai08-20-1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG-7Mai08-20-1.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592975",
+   "stop": "Petit-Lancy, Bossons",
+   "sign": "Bossons",
+   "region": "fr",
+   "polarity": "light-on-dark",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.112328,
+    46.190324
+   ],
+   "note": "close-up of coloured sign, lines 20-23",
+   "sha256": "d083519f75f769914e88d18af73ca5d4390eb7a94ae3d34c6b5398ed6907c066"
+  },
+  {
+   "id": "151",
+   "commons": "7/79/TPG-29Jan2009-20-2.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG-29Jan2009-20-2.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592975",
+   "stop": "Petit-Lancy, Bossons",
+   "sign": "Bossons",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.112328,
+    46.190324
+   ],
+   "note": "white tpg pole sign, name small",
+   "sha256": "c863c98742a76b1be1bb5ca6d63cf50255c1c6adc1263744a035138529fd10eb"
+  },
+  {
+   "id": "152",
+   "commons": "c/c1/TPG-29Jan2009-20-3.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG-29Jan2009-20-3.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592975",
+   "stop": "Petit-Lancy, Bossons",
+   "sign": "Bossons",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.112328,
+    46.190324
+   ],
+   "note": "white tpg pole sign, lines 20-23",
+   "sha256": "0c5e6bee28b6d74ffb3942d8881fbb1a988f906c00f268c989de1dc329f1f016"
+  },
+  {
+   "id": "153",
+   "commons": "e/ef/TPG-29Jan2009-20-4.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG-29Jan2009-20-4.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592975",
+   "stop": "Petit-Lancy, Bossons",
+   "sign": "Bossons",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.112328,
+    46.190324
+   ],
+   "note": "white tpg pole sign, lines 20-23",
+   "sha256": "1727423235d5f6b3bb5077f7088f3739ec47e0b12511d0c934ff7471e9040aa9"
+  },
+  {
+   "id": "154",
+   "commons": "b/be/Bushaltestelle_Buchs%2C_Bahnhofstrasse_Ost.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Bushaltestelle_Buchs,_Bahnhofstrasse_Ost.jpg",
+   "author": "Plutowiki",
+   "licence": "CC0",
+   "uic": "8591466",
+   "stop": "Buchs SG, Bahnhofstrasse Ost",
+   "sign": "Buchs SG, Bahnhofstr. Ost",
+   "region": "de",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    9.47719,
+    47.166964
+   ],
+   "note": "RTB Rheintal Bus sign",
+   "sha256": "03711c6676e44226f5ce74bfd51d518e6314869048031fc63b12651e2f653eb7"
+  },
+  {
+   "id": "155",
+   "commons": "9/92/Street_sign_bus_stop_Niquille_in_Bourguillon_Fribourg_01.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Street_sign_bus_stop_Niquille_in_Bourguillon_Fribourg_01.jpg",
+   "author": "Martin Thurnherr",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8587794",
+   "stop": "Bourguillon, Niquille",
+   "sign": "Bourguillon Niquille",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    7.178009,
+    46.798854
+   ],
+   "note": "tpf sign in hedge",
+   "sha256": "485ecc8076992b36427493eff4ce471adaa54bb5df112d2f44b6632c7f824d88"
+  },
+  {
+   "id": "156",
+   "commons": "4/48/Tramway_14%2C_Palladium%2C_Gen%C3%A8ve.JPG",
+   "source": "https://commons.wikimedia.org/wiki/File:Tramway_14,_Palladium,_Genève.JPG",
+   "author": "Babsy",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592874",
+   "stop": "Genève, Palladium",
+   "sign": "Palladium",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.133208,
+    46.203014
+   ],
+   "note": "tpg sign with line badges 4,14,D,NJ",
+   "sha256": "5c221f669588cb5b2ec74491c5754b40c345457bc4f79fe735a4ce69ff6546f1"
+  },
+  {
+   "id": "157",
+   "commons": "c/cd/Tram15-arr%C3%AAtUni-Mail-provisoire-2.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Tram15-arrêtUni-Mail-provisoire-2.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592915",
+   "stop": "Genève, Uni-Mail",
+   "sign": "Uni-Mail",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.140988,
+    46.195274
+   ],
+   "note": "tpg sign, portrait, line 15",
+   "sha256": "ac1e7df26af912280765ed66b7719b8e2956b4e2387893a4cb668012cbab420b"
+  },
+  {
+   "id": "158",
+   "commons": "4/48/TPG_PetitLancy%2C_Quidort-03.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG_PetitLancy,_Quidort-03.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592995",
+   "stop": "Petit-Lancy, Quidort",
+   "sign": "Quidort",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.123668,
+    46.193644
+   ],
+   "note": "tpg sign close, angled",
+   "sha256": "62fe972dda04308a387a4e0f544a02a94c203cde4966bb2ef853f7854b6bdcee"
+  },
+  {
+   "id": "159",
+   "commons": "8/86/TPG_PetitLancy%2C_place-09.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG_PetitLancy,_place-09.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8587082",
+   "stop": "Petit-Lancy, place",
+   "sign": "Petit-Lancy-Place",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": "T",
+   "gps": [
+    6.119698,
+    46.190614
+   ],
+   "note": "Quai T on same sign",
+   "sha256": "b7da038f22784943de192618649fafc6a43b559508ac3bdfd4a14409b4127f21"
+  },
+  {
+   "id": "160",
+   "commons": "d/d6/Passerelle_Tivoli-Surville-TPG-Petit-Lancy-Place-1.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:Passerelle_Tivoli-Surville-TPG-Petit-Lancy-Place-1.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8587082",
+   "stop": "Petit-Lancy, place",
+   "sign": "Petit-Lancy-Place",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.120888,
+    46.189924
+   ],
+   "note": "sign small left, notice at right",
+   "sha256": "6eb38a92580a6a546d05bb561c4056c3e1764b0c8e98592dcc50cba73cc41ea2"
+  },
+  {
+   "id": "161",
+   "commons": "7/70/TPG-tram15-extension_2023_ZIPLO-3-Cur%C3%A9_Baud.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG-tram15-extension_2023_ZIPLO-3-Curé_Baud.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592982",
+   "stop": "Grand-Lancy, Curé-Baud",
+   "sign": "Curé-Baud",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "far",
+   "edge": null,
+   "gps": [
+    6.116248,
+    46.175254
+   ],
+   "note": "small sign, text Grand-Lancy Curé-Baud",
+   "sha256": "b976e27b7c49d3837559fdeb4e21311239387ebca6c580fc948f72052b7c14e8"
+  },
+  {
+   "id": "162",
+   "commons": "7/71/TPG-tram15-extension_2023_ZIPLO-4-Le_Rolliet.jpg",
+   "source": "https://commons.wikimedia.org/wiki/File:TPG-tram15-extension_2023_ZIPLO-4-Le_Rolliet.jpg",
+   "author": "MHM55",
+   "licence": "CC BY-SA 4.0",
+   "uic": "8592984",
+   "stop": "Plan-les-Ouates, Le Rolliet",
+   "sign": "Le Rolliet",
+   "region": "fr",
+   "polarity": "dark-on-light",
+   "distance": "near",
+   "edge": null,
+   "gps": [
+    6.108518,
+    46.171594
+   ],
+   "note": "tpg sign, small line above Plan-les-Ouates, display beside",
+   "sha256": "a93870445eee31ec5266c526aa842e420eef7bb27477a30950ca3440821a1ef0"
+  }
+ ]
+}

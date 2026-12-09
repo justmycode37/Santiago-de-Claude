@@ -7,7 +7,7 @@
 // PC, the same text the Swift saw) through read() → decide(), frame by frame with a sliding 2 s window, exactly as
 // its Swift runner (archived with the iOS app) did for "strategy C" (board matching + confidence ranking). The
 // expected numbers below are the Swift's on the same data (run-eval.sh), frozen with the app. This measures that the logic is the same, not how well the web's own OCR
-// (tesseract.js on a phone) reads a display: that only a real phone at a real stop can tell.
+// (PP-OCR in onnxruntime-web on a phone) reads a display: that only a real phone at a real stop can tell.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

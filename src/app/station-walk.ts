@@ -62,13 +62,20 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   const leg = role === 'board' ? first : last, call = role === 'board' ? bc : ac;
   return {
     id: [first.tripId, first.serviceDate, board.uic].join('|'), mode, role, board, alight, through: legs.length === 1,
-    number: leg.number || '', operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
+    number: leg.number || '', trip: leg.tripId || undefined, tripDate: leg.serviceDate || undefined, operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
     headsign: first.headsign || '', date: first.serviceDate, dep: bc.aimedDep ?? bc.dep ?? null,
     delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null,
     uic: stopUic(call), ref: call.quay?.label || '', sectors: call.quay?.sectors || '',
     // where you get off: the end of its first trip (you stay seated on any after it, in the same coaches)
     toUic: first.to ? stopUic(first.to) : '', toName: first.to ? stopName(first.to) : '',
+    occupancy: crowdOfCall(bc),
   };
+}
+// The engine's forecast from the boarding call on (OccupancyLevel 1–3 are TrainCrowd's own levels; 0: not known)
+function crowdOfCall(c: StopCall): Station3DTrain['occupancy'] {
+  const o = c.occupancy, lv = (n: number | undefined) => (n === 1 || n === 2 || n === 3 ? n : null);
+  const first = lv(o?.first), second = lv(o?.second);
+  return first || second ? { first, second } : null;
 }
 // Add the station walks and connecting rides used to choose a coach in the station view.
 function s3Ride(ride: JourneyRideStep | null | undefined, role: 'board' | 'alight', inChain = false): Station3DTrain | null {

@@ -718,6 +718,7 @@ name = "kante-osm"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "kante-core",
  "osmpbf",
  "rayon",
@@ -757,6 +758,7 @@ dependencies = [
  "rayon",
  "rustc-hash",
  "serde",
+ "zip",
 ]
 
 [[package]]
@@ -796,6 +798,7 @@ dependencies = [
  "tower",
  "tower-http",
  "ureq",
+ "zip",
 ]
 
 [[package]]

@@ -95,6 +95,10 @@ OBSERVED_KIND_ARR: ObservedKind
 OBSERVED_KIND_ARR_AND_DEP: ObservedKind
 OBSERVED_KIND_DEP: ObservedKind
 OBSERVED_KIND_UNSPECIFIED: ObservedKind
+OCCUPANCY_LEVEL_HIGH: OccupancyLevel
+OCCUPANCY_LEVEL_LOW: OccupancyLevel
+OCCUPANCY_LEVEL_MEDIUM: OccupancyLevel
+OCCUPANCY_LEVEL_UNSPECIFIED: OccupancyLevel
 PLACE_KIND_ADDRESS: PlaceKind
 PLACE_KIND_COORD: PlaceKind
 PLACE_KIND_POI: PlaceKind
@@ -455,7 +459,7 @@ class FormationStop(_message.Message):
     def __init__(self, uic: _Optional[str] = ..., goals: _Optional[_Iterable[_Union[FormationGoal, _Mapping]]] = ...) -> None: ...
 
 class FormationVehicle(_message.Message):
-    __slots__ = ["beds", "bike", "bike_hooks", "bike_platform", "business", "closed", "evn", "family", "from_uic", "length_m", "low_floor", "number", "position", "restaurant_places", "seats_first", "seats_second", "status", "stops", "stroller", "to_uic", "type_code", "wheelchair", "wheelchair_spaces"]
+    __slots__ = ["beds", "bike", "bike_hooks", "bike_platform", "business", "closed", "evn", "family", "from_uic", "length_m", "low_floor", "number", "position", "restaurant_places", "seats_first", "seats_second", "short_kind", "status", "stops", "stroller", "to_uic", "type_code", "wheelchair", "wheelchair_spaces"]
     BEDS_FIELD_NUMBER: _ClassVar[int]
     BIKE_FIELD_NUMBER: _ClassVar[int]
     BIKE_HOOKS_FIELD_NUMBER: _ClassVar[int]
@@ -472,6 +476,7 @@ class FormationVehicle(_message.Message):
     RESTAURANT_PLACES_FIELD_NUMBER: _ClassVar[int]
     SEATS_FIRST_FIELD_NUMBER: _ClassVar[int]
     SEATS_SECOND_FIELD_NUMBER: _ClassVar[int]
+    SHORT_KIND_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     STOPS_FIELD_NUMBER: _ClassVar[int]
     STROLLER_FIELD_NUMBER: _ClassVar[int]
@@ -495,6 +500,7 @@ class FormationVehicle(_message.Message):
     restaurant_places: int
     seats_first: int
     seats_second: int
+    short_kind: str
     status: str
     stops: _containers.RepeatedCompositeFieldContainer[FormationVehicleAt]
     stroller: bool
@@ -502,7 +508,7 @@ class FormationVehicle(_message.Message):
     type_code: str
     wheelchair: bool
     wheelchair_spaces: int
-    def __init__(self, position: _Optional[int] = ..., number: _Optional[int] = ..., type_code: _Optional[str] = ..., evn: _Optional[str] = ..., stops: _Optional[_Iterable[_Union[FormationVehicleAt, _Mapping]]] = ..., from_uic: _Optional[str] = ..., to_uic: _Optional[str] = ..., length_m: _Optional[float] = ..., seats_first: _Optional[int] = ..., seats_second: _Optional[int] = ..., restaurant_places: _Optional[int] = ..., beds: _Optional[int] = ..., bike_platform: bool = ..., bike_hooks: _Optional[int] = ..., low_floor: bool = ..., closed: bool = ..., status: _Optional[str] = ..., wheelchair_spaces: _Optional[int] = ..., wheelchair: bool = ..., bike: bool = ..., stroller: bool = ..., family: bool = ..., business: bool = ...) -> None: ...
+    def __init__(self, position: _Optional[int] = ..., number: _Optional[int] = ..., type_code: _Optional[str] = ..., evn: _Optional[str] = ..., stops: _Optional[_Iterable[_Union[FormationVehicleAt, _Mapping]]] = ..., from_uic: _Optional[str] = ..., to_uic: _Optional[str] = ..., length_m: _Optional[float] = ..., seats_first: _Optional[int] = ..., seats_second: _Optional[int] = ..., restaurant_places: _Optional[int] = ..., beds: _Optional[int] = ..., bike_platform: bool = ..., bike_hooks: _Optional[int] = ..., low_floor: bool = ..., closed: bool = ..., status: _Optional[str] = ..., wheelchair_spaces: _Optional[int] = ..., wheelchair: bool = ..., bike: bool = ..., stroller: bool = ..., family: bool = ..., business: bool = ..., short_kind: _Optional[str] = ...) -> None: ...
 
 class FormationVehicleAt(_message.Message):
     __slots__ = ["sectors", "uic"]
@@ -763,6 +769,14 @@ class Motion(_message.Message):
     len_m: float
     def __init__(self, accel: _Optional[float] = ..., brake: _Optional[float] = ..., cruise: _Optional[float] = ..., len_m: _Optional[float] = ...) -> None: ...
 
+class Occupancy(_message.Message):
+    __slots__ = ["first", "second"]
+    FIRST_FIELD_NUMBER: _ClassVar[int]
+    SECOND_FIELD_NUMBER: _ClassVar[int]
+    first: OccupancyLevel
+    second: OccupancyLevel
+    def __init__(self, first: _Optional[_Union[OccupancyLevel, str]] = ..., second: _Optional[_Union[OccupancyLevel, str]] = ...) -> None: ...
+
 class OnboardRef(_message.Message):
     __slots__ = ["next_seq", "service_date", "trip_id"]
     NEXT_SEQ_FIELD_NUMBER: _ClassVar[int]
@@ -838,7 +852,7 @@ class OtherWay(_message.Message):
     def __init__(self, ride: _Optional[_Union[OtherRide, _Mapping]] = ..., stay: _Optional[_Union[OtherStay, _Mapping]] = ..., walk: _Optional[_Union[OtherWalk, _Mapping]] = ..., walk_s: _Optional[int] = ..., dep: _Optional[int] = ..., arr: _Optional[int] = ...) -> None: ...
 
 class Place(_message.Message):
-    __slots__ = ["category", "detail", "dist_m", "icon", "id", "info", "kind", "modes", "name", "pos"]
+    __slots__ = ["category", "detail", "dist_m", "icon", "id", "info", "kind", "modes", "name", "pos", "prominence", "tag"]
     CATEGORY_FIELD_NUMBER: _ClassVar[int]
     DETAIL_FIELD_NUMBER: _ClassVar[int]
     DIST_M_FIELD_NUMBER: _ClassVar[int]
@@ -849,6 +863,8 @@ class Place(_message.Message):
     MODES_FIELD_NUMBER: _ClassVar[int]
     NAME_FIELD_NUMBER: _ClassVar[int]
     POS_FIELD_NUMBER: _ClassVar[int]
+    PROMINENCE_FIELD_NUMBER: _ClassVar[int]
+    TAG_FIELD_NUMBER: _ClassVar[int]
     category: str
     detail: str
     dist_m: int
@@ -859,7 +875,9 @@ class Place(_message.Message):
     modes: _containers.RepeatedScalarFieldContainer[Mode]
     name: str
     pos: Coord
-    def __init__(self, id: _Optional[str] = ..., kind: _Optional[_Union[PlaceKind, str]] = ..., name: _Optional[str] = ..., detail: _Optional[str] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ..., dist_m: _Optional[int] = ..., icon: _Optional[str] = ..., category: _Optional[str] = ..., info: _Optional[_Union[PoiInfo, _Mapping]] = ...) -> None: ...
+    prominence: int
+    tag: str
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[_Union[PlaceKind, str]] = ..., name: _Optional[str] = ..., detail: _Optional[str] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ..., dist_m: _Optional[int] = ..., icon: _Optional[str] = ..., category: _Optional[str] = ..., info: _Optional[_Union[PoiInfo, _Mapping]] = ..., prominence: _Optional[int] = ..., tag: _Optional[str] = ...) -> None: ...
 
 class PlaceRef(_message.Message):
     __slots__ = ["exact", "heading", "id", "name", "pos", "quay"]
@@ -938,26 +956,30 @@ class PlanResponse(_message.Message):
     def __init__(self, to: _Optional[_Union[Place, _Mapping]] = ..., journeys: _Optional[_Iterable[_Union[Journey, _Mapping]]] = ..., walk_only: _Optional[_Union[Journey, _Mapping]] = ..., earlier: _Optional[str] = ..., later: _Optional[str] = ..., took_ms: _Optional[float] = ..., realtime: bool = ..., **kwargs) -> None: ...
 
 class PoiInfo(_message.Message):
-    __slots__ = ["brand_wikidata", "cuisine", "diet", "image", "opening_hours", "phone", "stars", "website", "wikidata"]
+    __slots__ = ["brand_wikidata", "cuisine", "diet", "image", "logo", "opening_hours", "phone", "stars", "website", "wheelchair", "wikidata"]
     BRAND_WIKIDATA_FIELD_NUMBER: _ClassVar[int]
     CUISINE_FIELD_NUMBER: _ClassVar[int]
     DIET_FIELD_NUMBER: _ClassVar[int]
     IMAGE_FIELD_NUMBER: _ClassVar[int]
+    LOGO_FIELD_NUMBER: _ClassVar[int]
     OPENING_HOURS_FIELD_NUMBER: _ClassVar[int]
     PHONE_FIELD_NUMBER: _ClassVar[int]
     STARS_FIELD_NUMBER: _ClassVar[int]
     WEBSITE_FIELD_NUMBER: _ClassVar[int]
+    WHEELCHAIR_FIELD_NUMBER: _ClassVar[int]
     WIKIDATA_FIELD_NUMBER: _ClassVar[int]
     brand_wikidata: str
     cuisine: str
     diet: str
     image: str
+    logo: str
     opening_hours: str
     phone: str
     stars: str
     website: str
+    wheelchair: str
     wikidata: str
-    def __init__(self, cuisine: _Optional[str] = ..., diet: _Optional[str] = ..., opening_hours: _Optional[str] = ..., website: _Optional[str] = ..., phone: _Optional[str] = ..., image: _Optional[str] = ..., wikidata: _Optional[str] = ..., brand_wikidata: _Optional[str] = ..., stars: _Optional[str] = ...) -> None: ...
+    def __init__(self, cuisine: _Optional[str] = ..., diet: _Optional[str] = ..., opening_hours: _Optional[str] = ..., website: _Optional[str] = ..., phone: _Optional[str] = ..., image: _Optional[str] = ..., wikidata: _Optional[str] = ..., brand_wikidata: _Optional[str] = ..., stars: _Optional[str] = ..., wheelchair: _Optional[str] = ..., logo: _Optional[str] = ...) -> None: ...
 
 class Position(_message.Message):
     __slots__ = ["arr", "basis", "dep", "frac", "heading", "next_seq", "point", "seq", "state", "t", "to", "way"]
@@ -1146,14 +1168,22 @@ class SaveShareResponse(_message.Message):
     def __init__(self, id: _Optional[str] = ..., app: _Optional[str] = ...) -> None: ...
 
 class SearchRequest(_message.Message):
-    __slots__ = ["limit", "near", "q"]
+    __slots__ = ["limit", "named", "near", "q", "radius_m", "tags", "within"]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    NAMED_FIELD_NUMBER: _ClassVar[int]
     NEAR_FIELD_NUMBER: _ClassVar[int]
     Q_FIELD_NUMBER: _ClassVar[int]
+    RADIUS_M_FIELD_NUMBER: _ClassVar[int]
+    TAGS_FIELD_NUMBER: _ClassVar[int]
+    WITHIN_FIELD_NUMBER: _ClassVar[int]
     limit: int
+    named: int
     near: Coord
     q: str
-    def __init__(self, q: _Optional[str] = ..., near: _Optional[_Union[Coord, _Mapping]] = ..., limit: _Optional[int] = ...) -> None: ...
+    radius_m: int
+    tags: _containers.RepeatedScalarFieldContainer[str]
+    within: BBox
+    def __init__(self, q: _Optional[str] = ..., near: _Optional[_Union[Coord, _Mapping]] = ..., limit: _Optional[int] = ..., tags: _Optional[_Iterable[str]] = ..., within: _Optional[_Union[BBox, _Mapping]] = ..., radius_m: _Optional[int] = ..., named: _Optional[int] = ...) -> None: ...
 
 class SearchResponse(_message.Message):
     __slots__ = ["results"]
@@ -1201,12 +1231,13 @@ class Span(_message.Message):
     def __init__(self, start: _Optional[float] = ..., end: _Optional[float] = ...) -> None: ...
 
 class StopCall(_message.Message):
-    __slots__ = ["aimed_arr", "aimed_dep", "arr", "dep", "live", "on_request", "planned_label", "quay", "seq", "skipped"]
+    __slots__ = ["aimed_arr", "aimed_dep", "arr", "dep", "live", "occupancy", "on_request", "planned_label", "quay", "seq", "skipped"]
     AIMED_ARR_FIELD_NUMBER: _ClassVar[int]
     AIMED_DEP_FIELD_NUMBER: _ClassVar[int]
     ARR_FIELD_NUMBER: _ClassVar[int]
     DEP_FIELD_NUMBER: _ClassVar[int]
     LIVE_FIELD_NUMBER: _ClassVar[int]
+    OCCUPANCY_FIELD_NUMBER: _ClassVar[int]
     ON_REQUEST_FIELD_NUMBER: _ClassVar[int]
     PLANNED_LABEL_FIELD_NUMBER: _ClassVar[int]
     QUAY_FIELD_NUMBER: _ClassVar[int]
@@ -1217,12 +1248,13 @@ class StopCall(_message.Message):
     arr: int
     dep: int
     live: bool
+    occupancy: Occupancy
     on_request: bool
     planned_label: str
     quay: Quay
     seq: int
     skipped: bool
-    def __init__(self, seq: _Optional[int] = ..., quay: _Optional[_Union[Quay, _Mapping]] = ..., arr: _Optional[int] = ..., dep: _Optional[int] = ..., aimed_arr: _Optional[int] = ..., aimed_dep: _Optional[int] = ..., planned_label: _Optional[str] = ..., skipped: bool = ..., on_request: bool = ..., live: bool = ...) -> None: ...
+    def __init__(self, seq: _Optional[int] = ..., quay: _Optional[_Union[Quay, _Mapping]] = ..., arr: _Optional[int] = ..., dep: _Optional[int] = ..., aimed_arr: _Optional[int] = ..., aimed_dep: _Optional[int] = ..., planned_label: _Optional[str] = ..., skipped: bool = ..., on_request: bool = ..., live: bool = ..., occupancy: _Optional[_Union[Occupancy, _Mapping]] = ...) -> None: ...
 
 class StreamVehiclesRequest(_message.Message):
     __slots__ = ["bbox"]
@@ -1473,6 +1505,9 @@ class QuayPrecision(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
 
 class QuayAccess(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = []
+
+class OccupancyLevel(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = []
 
 class LiveState(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):

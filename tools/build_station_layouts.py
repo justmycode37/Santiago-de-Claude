@@ -6,7 +6,6 @@ import json
 import math
 import re
 import sys
-import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
@@ -402,30 +401,33 @@ def layout(uic, station, candidates, lengths, corrections=()):
                 **({'officialSlabs': official_slabs, 'outlineSources': credits} if official_slabs else {}))
 
 
-def supplement(uic, bounds, folder):
-    # Some Swiss timetable IDs lie across the national PBF boundary. Cache a bounded OSM extract.
+def map_box(bounds):
+    """A station's box as the OSM API's /map?bbox= was asked for it (six decimals)."""
+    return tuple(float(f'{v:.6f}') for v in bounds)
+
+
+def fetch_supplements(wanted, folder, pbf):
+    """Some Swiss timetable IDs lie across the national PBF boundary, and some stops have sparse platform mapping:
+    for those, everything around the stop from the extracts of Switzerland and the regions around it
+    (tools/osm_pbf.py), cached as <uic>.osm, what the OSM API's /map?bbox= gives (with all the ways through it)."""
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / (uic + '.osm')
-    if not path.exists():
-        url = 'https://api.openstreetmap.org/api/0.6/map?bbox=' + ','.join(f'{v:.6f}' for v in bounds)
-        req = urllib.request.Request(url, headers={'User-Agent': 'SwissStationLayouts/1.0'})
-        from time import sleep
-        for attempt in range(3):
-            try:
-                with urllib.request.urlopen(req, timeout=90) as response:
-                    content = response.read()
-                break
-            except OSError:
-                if attempt == 2:
-                    raise
-                sleep(3 * (attempt + 1))
-        tmp = path.with_suffix('.tmp')
-        tmp.write_bytes(content)
-        tmp.replace(path)
-    return read_features(path, STRtree([box(*bounds)]), trackside=True)
+    todo = {uic: map_box(bounds) for uic, bounds in wanted.items() if not (folder / (uic + '.osm')).exists()}
+    if todo:
+        sys.path.insert(0, str(ROOT / 'tools'))
+        import osm_pbf
+        print('Reading the extracts around', len(todo), 'stations', flush=True)
+        osm_pbf.api_map(todo, str(folder), pbf, around=True)
 
 
-def build(stations, cache, kerbs, border_cache, traffic, baseline_output=None):
+def supplement(uic, bounds, folder):
+    return read_features(folder / (uic + '.osm'), STRtree([box(*bounds)]), trackside=True)
+
+
+def needs_supplement(result):
+    return 'track' not in result['evidence'] or result['evidence'] == ['track']
+
+
+def build(stations, cache, kerbs, border_cache, traffic, baseline_output=None, pbf=None):
     lengths = atlas_lengths(traffic)
     date, raw = json.loads(cache.read_text(encoding='utf8'))
     features = [(tags, shapely.from_wkb(wkb)) for tags, wkb in raw]
@@ -444,14 +446,18 @@ def build(stations, cache, kerbs, border_cache, traffic, baseline_output=None):
             props = f['properties']
             corrections[props['uic']].append((props, shape(f['geometry'])))
     buckets = defaultdict(dict)
+    first = {}
     for uic, st in stations.items():
         points = MultiPoint([(e[0]/1e5, e[1]/1e5) for e in st[2]])
         a, b, c, d = points.bounds
         indices = tree.query(box(a-.004, b-.003, c+.004, d+.003))
         local = [features[i] for i in sorted(indices) if features[i][0].get('uic') in (None, uic) and features[i][0].get('uic_ref', uic) == uic]
-        result = layout(uic, st, local, lengths[uic], corrections[uic])
-        if 'track' not in result['evidence'] or result['evidence'] == ['track']:
-            sources = list(supplement(uic, (a-.004, b-.003, c+.004, d+.003), border_cache))
+        first[uic] = (layout(uic, st, local, lengths[uic], corrections[uic]), local, (a-.004, b-.003, c+.004, d+.003))
+    fetch_supplements({uic: f[2] for uic, f in first.items() if needs_supplement(f[0])}, border_cache, pbf)
+    for uic, st in stations.items():
+        result, local, around = first.pop(uic)
+        if needs_supplement(result):
+            sources = list(supplement(uic, around, border_cache))
             sources.extend((t, g) for t, g in local if 'survey' in t)
             extra = layout(uic, st, sources, lengths[uic], corrections[uic])
             if ('track' in extra['evidence'] and set(result['evidence']) <= set(extra['evidence'])) or (
@@ -493,4 +499,4 @@ if __name__ == '__main__':
     stations = catalogue(assigned(ROOT / 'stations3d/index.js'))
     if not args.cache.exists():
         extract(args.pbf, stations, args.cache)
-    build(stations, args.cache, args.kerbs, args.border_cache, args.traffic, args.baseline_output)
+    build(stations, args.cache, args.kerbs, args.border_cache, args.traffic, args.baseline_output, str(args.pbf))

@@ -22,7 +22,7 @@ $('go').addEventListener('click', async () => {
     if (!img.complete || !img.naturalWidth) await new Promise((r, j) => { img.onload = r; img.onerror = () => j(new Error('sample image did not load')); });
     const r = await STOPVISION.bench($('img') as HTMLImageElement, 8, (t) => log(t));
     on = false;
-    row('Sign reader load', r.ocrLoadMs + ' ms');
+    row('Sign reader load', r.ocrLoadMs + ' ms (' + r.ocrEngine + ')');
     row('Image model load', r.modelLoadMs + ' ms (' + r.engine + ')');
     row('Photo fingerprint', `${r.photoMs.p50} ms (p95 ${r.photoMs.p95})`, r.photoMs.p50 < 1200 ? 'ok' : 'bad');
     row('Sign reading', `${r.ocrMs.p50} ms (p95 ${r.ocrMs.p95})`, r.ocrMs.p50 < 2500 ? 'ok' : 'bad');

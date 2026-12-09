@@ -82,7 +82,12 @@ pub struct App {
     pub streams: std::sync::atomic::AtomicUsize,
     /// Learned travel and dwell times per pair of stops.
     pub profiles: crate::profiles::Shared,
+    /// The occupancy forecast (empty until it is loaded, and without the file).
+    pub occupancy: crate::occupancy::Shared,
     pub walk_bbox: BBox,
+    /// The walking network was built with maps of the countries around (`raw/osm/border`): walks abroad and across
+    /// the border have ways (GetMeta "walks-abroad").
+    pub walks_abroad: bool,
     pub data_dir: PathBuf,
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
     pub doors: Option<kante_link::doors::DoorIndex>,
@@ -384,7 +389,7 @@ impl App {
                         (graph, links)
                     },
                     || {
-                        let r = search_ok.then(|| timed("search index", || io::load::<SearchIndex>(&built.join(manifest::SEARCH), kante_search::SEARCH_SCHEMA)))?;
+                        let r = search_ok.then(|| timed("search index", || kante_search::load(&built.join(manifest::SEARCH))))?;
                         match r {
                             Ok(s) => Some(s),
                             Err(e) => {
@@ -409,7 +414,7 @@ impl App {
 
         let mut walk_bbox = BBox::empty();
         let slopes_path = built.join(manifest::SLOPES);
-        let walk = graph.map(|mut g| {
+        let mut walk = graph.map(|mut g| {
             for n in g.nodes.iter().step_by(64) {
                 walk_bbox.extend(n);
             }
@@ -483,6 +488,14 @@ impl App {
                 (None, fp.clone(), fp)
             }
         };
+        // a piece of the walking network no boarding point is on is an island: an end of a walk only there also takes
+        // a line to the nearest way of the rest (kante_walk::ISLAND_M, kante_link::ends)
+        if let (Some(w), Some(l)) = (walk.as_mut(), stop_links.as_ref()) {
+            let t = Instant::now();
+            let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
+            w.set_stops(&edges);
+            eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
+        }
         // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
         // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
         // for a whole station and every walker, sometimes more than this walk and sometimes less.
@@ -548,6 +561,7 @@ impl App {
             if search.is_some() { "full" } else { "stations only" },
         );
 
+        let walks_abroad = walk.is_some() && m.built_with(manifest::WALKGRAPH, manifest::BORDER, ".osm.pbf");
         Ok(App {
             tt,
             router,
@@ -571,7 +585,9 @@ impl App {
             plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
+            occupancy: Default::default(),
             walk_bbox,
+            walks_abroad,
             data_dir: data_dir.to_path_buf(),
             doors,
             shapes,
@@ -606,7 +622,9 @@ impl App {
             plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
+            occupancy: Default::default(),
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
+            walks_abroad: false,
             data_dir: PathBuf::new(),
             doors: None,
             shapes: None,
@@ -773,13 +791,23 @@ impl App {
             (Some(a), Some(b)) => (a, b),
             _ => return Err("place needs an id or lat/lon".into()),
         };
+        self.pinned(lat, lon, r.name.clone()).map(|(end, _)| end)
+    }
+
+    /// A point as a journey's end, named by what is there (`reverse`) unless `name` says, and how far that is from
+    /// the point in metres (none when nothing is known there).
+    pub fn pinned(&self, lat: f64, lon: f64, name: Option<String>) -> Result<(Endpoint, Option<u32>), String> {
         if !(40.0..=52.0).contains(&lat) || !(0.0..=20.0).contains(&lon) {
             return Err("coordinate outside the supported area".into());
         }
         let pos = LatLon::from_deg(lat, lon);
         let rev = self.search.as_ref().and_then(|s| s.reverse(pos));
-        let name = r.name.clone().filter(|n| !n.is_empty()).or_else(|| rev.as_ref().map(|h| h.name.clone())).unwrap_or_else(|| "Pinned location".into());
-        Ok(Endpoint {
+        // (`Hit::score` is the distance for a reverse hit)
+        let dist = rev.as_ref().map(|h| h.score.max(0.0).round() as u32);
+        let name = name.filter(|n| !n.is_empty()).or_else(|| rev.as_ref().map(|h| h.name.clone())).unwrap_or_else(|| "Pinned location".into());
+        // (a place under the pin: its kind, as in a search)
+        let tag = rev.as_ref().map(|h| h.tag.clone()).filter(|t| !t.is_empty());
+        let end = Endpoint {
             place: model::Place {
                 id: format!("coord:{lat:.6},{lon:.6}"),
                 kind: "coord",
@@ -789,11 +817,13 @@ impl App {
                 lon,
                 modes: None,
                 dist_m: None,
+                tag,
                 ..Default::default()
             },
             pos,
             station: None,
-        })
+        };
+        Ok((end, dist))
     }
 
     pub fn hit_place(&self, hit: &kante_search::Hit, near: Option<LatLon>) -> model::Place {
@@ -819,14 +849,9 @@ impl App {
             icon: Some(hit.icon.clone()),
             category: (!hit.category.is_empty()).then(|| hit.category.clone()),
             info: hit.info.as_deref().cloned(),
+            prominence: hit.prominence.map(u32::from),
+            tag: (!hit.tag.is_empty()).then(|| hit.tag.clone()),
         }
-    }
-
-    /// Snap a point taken as it is (a station's centre when nothing better is found, where a station model's own
-    /// paths begin) onto the walking network, as `main` has always done ([`ends::snap_main`]). A place has several
-    /// candidates instead ([`App::place_end`]).
-    pub fn snap_free(&self, pos: LatLon, profile: &WalkProfile) -> Option<Snap> {
-        ends::snap_main(self.walk.as_ref()?, pos, profile)
     }
 
     /// A place's ways onto the network: the point itself, and the doors of the building it is in.

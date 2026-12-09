@@ -159,6 +159,8 @@ impl From<kante_search::PoiInfo> for pb::PoiInfo {
             wikidata: i.wikidata,
             brand_wikidata: i.brand_wikidata,
             stars: i.stars,
+            wheelchair: i.wheelchair,
+            logo: i.logo,
         }
     }
 }
@@ -183,6 +185,8 @@ impl From<model::Place> for pb::Place {
             icon: p.icon,
             category: p.category,
             info: p.info.map(Into::into),
+            prominence: p.prominence,
+            tag: p.tag,
         }
     }
 }
@@ -267,6 +271,7 @@ impl From<model::StopCall> for pb::StopCall {
             skipped: c.skipped,
             on_request: c.on_request,
             live: c.live,
+            occupancy: c.occupancy.map(|(first, second)| pb::Occupancy { first: first.into(), second: second.into() }),
         }
     }
 }
@@ -1089,10 +1094,12 @@ mod tests {
             access: None,
             modes: vec!["tram"],
         };
-        let c = model::StopCall { seq: 3, quay, arr: Some(1000), dep: Some(1060), arr_delay_s: Some(120), dep_delay_s: None, planned_label: None, skipped: false, on_request: false, live: true };
+        let c = model::StopCall { seq: 3, quay, arr: Some(1000), dep: Some(1060), arr_delay_s: Some(120), dep_delay_s: None, planned_label: None, skipped: false, on_request: false, live: true, occupancy: Some((1, 3)) };
         let p = pb::StopCall::from(c);
         // (a live time without a delay: an extra journey's, the feed gave no timetable time for it)
         assert_eq!((p.arr, p.aimed_arr, p.dep, p.aimed_dep), (Some(1120), Some(1000), Some(1060), None));
+        let o = p.occupancy.unwrap();
+        assert_eq!((o.first(), o.second()), (pb::OccupancyLevel::Low, pb::OccupancyLevel::High));
         let q = p.quay.unwrap();
         assert_eq!((q.pos.unwrap().lat(), q.noun(), q.modes().collect::<Vec<_>>()), (46.9, pb::QuayNoun::Edge, vec![pb::Mode::Tram]));
     }

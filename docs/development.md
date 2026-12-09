@@ -92,11 +92,34 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   does not say). A file not in that cache: once the server is reached, of the tab's build still, the tab is left to
   the network; of a newer build, the file is not fetched and the tab is told "A newer version of the app is there.
   Reload the page to use it." The start files are what the page names (MapLibre's worker among them, by its preload);
-  the app's own workers (`lines-worker-<hash>.js`, `ghost-worker-<hash>.js`) and the parts loaded later (the 3D view,
+  the app's own workers (`lines-worker-<hash>.js`, `ghost-worker-<hash>.js`, `ppocr-worker-<hash>.js`) and the parts loaded later (the 3D view,
   Scan) work offline only if an earlier visit used them, and the worker kept them then. Someone who used the app
   before this worker came has a copy from the second visit after it (the first is still answered by the worker before);
   a first visit has one once the worker has started. The build stops when `index.html` names a plain script or
   stylesheet of the site in another shape than the copy can mark (`checkOfflineMarks()`).
+
+### Libraries and models
+
+The pages ask no CDN for anything: the libraries they load and the image models are published with the site.
+
+- **Libraries** (`LIBRARIES` in `scripts/build.mts`): MapLibre ("The map" below), three.js and onnxruntime-web, of
+  the versions in `package.json`, are copied from `node_modules` into folders named by their content
+  (`maplibre-<hash>/`, `three-<hash>/`, `ort-<hash>/`). Only the files used: three.js's module and the addons a module
+  imports (with what they import); onnxruntime's WebAssembly runtime (`ort.wasm.min.js` and the `.mjs` and `.wasm` it
+  loads). The pages' import maps name unpkg's addresses of three.js, which the build checks against the installed
+  version and writes as `./three-<hash>/…`; the modules know onnxruntime's folder through esbuild's `define`
+  (`__ORT_DIST__`) and resolve it against the page's address (the workers made from a `blob:` need full addresses).
+  The build stops when a script or page it made still names unpkg, jsDelivr or Hugging Face (`checkNoCdn()`).
+- **Models**: PP-OCRv5's detector and recogniser (`PPOCR_MODELS` in `src/ppocr.ts`) and Scan's DINOv2
+  (`stop-images/index.js` `model`) are Hugging Face's at a fixed revision, each with its SHA-256. The repository's
+  release `models` holds those files, each named `<sha256>.onnx`; `scripts/models.mts` downloads them from there
+  when the site is built and checks them (a new model: `gh release upload models <sha256>.onnx`), keeps them in
+  `node_modules/.cache/hf-models/` (the deploy keeps that folder between runs, keyed by the SHA-256s), and the build
+  publishes them as `models/hf/<repo>/<rev>/<file>`. The page fetches them from there, checks the SHA-256 again and
+  keeps them in Cache Storage (`modelBytes()` in `src/util.ts`); a copy a page before kept under Hugging Face's
+  address moves over instead of being downloaded again. YOLOX is in the repository (`models/yolox/`).
+- The service worker keeps three.js's and onnxruntime's code once a page has used it, in a small cache of its own; not
+  the models (the pages keep them).
 
 ### Installing the app
 
@@ -303,8 +326,8 @@ with `stationFrame()`, never with `localFrame()`.
 - `map` and `showDestinationJourney`, which the screen recordings in `demo/pitch-video/capture/` call.
 
 `src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
-into `src/gen/`): the generated data's format, the libraries the pages load (maplibre, published with the site; three.js,
-tesseract.js and onnxruntime from a CDN) and
+into `src/gen/`): the generated data's format, the libraries the pages load (all published with the site: see "Libraries
+and models") and
 what the browser's own types lack (`browser.d.ts`).
 
 A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.

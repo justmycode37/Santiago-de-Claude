@@ -1,8 +1,10 @@
-//! The three passes over the PBF file: relations, then ways, then nodes.
+//! The three passes over the PBF files: relations, then ways, then nodes.
 //!
 //! Each pass decodes blobs in parallel (rayon over `osmpbf::BlobReader`) and
 //! returns per-blob chunks that are merged in id order, so the result does not
-//! depend on thread scheduling.
+//! depend on thread scheduling. The files are read one after the other, as one:
+//! an object in two of them (a way across the border is in both countries'
+//! extracts) is kept once.
 
 use crate::tags::*;
 use anyhow::{Context, Result};
@@ -14,19 +16,26 @@ use rustc_hash::FxHashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub(crate) fn for_each_block<T: Send>(pbf: &Path, f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<Vec<T>> {
-    let reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
-    let res: Result<Vec<Option<T>>> = reader
-        .par_bridge()
-        .map(|blob| -> Result<Option<T>> {
-            let blob = blob?;
-            match blob.decode()? {
-                BlobDecode::OsmData(block) => Ok(f(&block)),
-                _ => Ok(None),
-            }
-        })
-        .collect();
-    Ok(res?.into_iter().flatten().collect())
+/// `f` on every data block of the files `pbfs`, in parallel. An object in several of the files is seen in each:
+/// the callers merge by OSM id.
+pub(crate) fn for_each_block<T: Send, P: AsRef<Path>>(pbfs: &[P], f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<Vec<T>> {
+    let mut out = Vec::new();
+    for pbf in pbfs {
+        let pbf = pbf.as_ref();
+        let reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
+        let res: Result<Vec<Option<T>>> = reader
+            .par_bridge()
+            .map(|blob| -> Result<Option<T>> {
+                let blob = blob.with_context(|| format!("read {}", pbf.display()))?;
+                match blob.decode()? {
+                    BlobDecode::OsmData(block) => Ok(f(&block)),
+                    _ => Ok(None),
+                }
+            })
+            .collect();
+        out.extend(res?.into_iter().flatten());
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- relations
@@ -75,8 +84,8 @@ struct RelChunk {
     n: u64,
 }
 
-pub fn read_relations(pbf: &Path) -> Result<Relations> {
-    let chunks = for_each_block(pbf, |block| {
+pub fn read_relations<P: AsRef<Path>>(pbfs: &[P]) -> Result<Relations> {
+    let chunks = for_each_block(pbfs, |block| {
         let mut ch = RelChunk { areas: Vec::new(), stop_areas: Vec::new(), route_modes: Vec::new(), n: 0 };
         for g in block.groups() {
             for r in g.relations() {
@@ -148,8 +157,11 @@ pub fn read_relations(pbf: &Path) -> Result<Relations> {
             *out.route_modes.entry(k).or_insert(0) |= m;
         }
     }
+    // (an object in two of the files once)
     out.areas.sort_by_key(|r| r.id);
+    out.areas.dedup_by_key(|r| r.id);
     stop_areas.sort_by_key(|r| r.0);
+    stop_areas.dedup_by_key(|r| r.0);
     out.stop_areas = stop_areas.into_iter().map(|r| r.1).collect();
     for (i, r) in out.areas.iter().enumerate() {
         for w in r.outers.iter().chain(r.inners.iter()) {
@@ -212,8 +224,8 @@ struct WayChunk {
     n: u64,
 }
 
-pub fn read_ways(pbf: &Path, rels: &Relations) -> Result<Ways> {
-    let mut chunks = for_each_block(pbf, |block| {
+pub fn read_ways<P: AsRef<Path>>(pbfs: &[P], rels: &Relations) -> Result<Ways> {
+    let mut chunks = for_each_block(pbfs, |block| {
         let mut ch = WayChunk {
             first_id: i64::MAX,
             recs: Vec::new(),
@@ -356,6 +368,8 @@ pub fn read_ways(pbf: &Path, rels: &Relations) -> Result<Ways> {
         }
     }
     out.recs.sort_by_key(|r| r.id);
+    // a way in two of the files once (its node references in the second stay unused)
+    out.recs.dedup_by_key(|r| r.id);
 
     let mut ids = refs64.clone();
     ids.par_sort_unstable();
@@ -479,9 +493,9 @@ fn one_node<'a>(
     }
 }
 
-pub fn read_nodes(pbf: &Path, node_ids: &[i64], bbox: Option<&BBox>) -> Result<Nodes> {
+pub fn read_nodes<P: AsRef<Path>>(pbfs: &[P], node_ids: &[i64], bbox: Option<&BBox>) -> Result<Nodes> {
     let coords: Vec<AtomicU64> = (0..node_ids.len()).into_par_iter().map(|_| AtomicU64::new(UNSET)).collect();
-    let chunks = for_each_block(pbf, |block| {
+    let chunks = for_each_block(pbfs, |block| {
         let mut ch = NodeChunk { tags: Vec::new(), stops: Vec::new(), n: 0 };
         let mut lk = Lookup { ids: node_ids, cur: usize::MAX, last: i64::MIN };
         for g in block.groups() {

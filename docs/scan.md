@@ -34,29 +34,64 @@ street-level photos look along the road, like a dashcam, so both sides of a stop
 21 % of edges (Bern and Zürich) have a photo looking across the road at their own kerb. Edges come from the sign,
 the compass, the edge positions in `platforms.js`, the per-edge timetable and `Due`.
 
+### The photo shown with a result
+
+The sheet shows the closest reference photo as a 56 × 42 px picture with its credit and licence; the credit links
+to the photo's own page (Commons, Panoramax, Mapillary). Commons photos load from upload.wikimedia.org's
+thumbnails. Every other photo (Panoramax, from four instances) is a copy the site publishes itself,
+`stop-images/thumbs/<hash>.webp`: 112 × 84 px WebP (2× the shown size, cut to 4:3 as shown), about 2 kB, named by
+its content. `tools/stop_thumbs.py` makes them when `tools/build_stop_images.py` writes the tiles (or alone:
+`--thumbs`), only for photos under a licence that allows a copy with credit (all are CC BY-SA 4.0 today); the tile's
+ref is then `t:<hash>:<the photo's ref>`. December 2026: 2,064 copies for 2,080 refs, 3.8 MB in all. Nothing is
+loaded ahead: the page asks for one picture when it shows a result (`loading="lazy"`), and the service worker keeps
+the last 300 it was asked for (`THUMBS` in `src/sw/sw.ts`). SBB's station photos (data.sbb.ch) are no longer a
+source: their 20 stations all have 8-9 Commons photos.
+
 ## How the sign is read
 
-- tesseract.js returns words with their boxes. The stop name is the biggest text on a sign; destinations under it
-  are smaller. Big lettering often reads with a low confidence, so all words count for matching names; the
-  typical text size uses confident words only.
-- Reading passes take turns between Tesseract's sparse-text and page modes and between the upper part and the
-  whole frame: each reads signs the others miss.
-- Every reading is sent to the app as a `scan:text` event (`{ text, tap }`); platform/bay words are parsed with
-  `SIGNLOC.parse` (signloc.ts) when it is loaded.
+- PP-OCRv5 (`ppocr.ts`, onnxruntime-web; the same models as the AR camera's display reader, opened once and shared
+  through the `reader` hook) reads the whole picture, or the part around a tap. Scan's limits (`SIGN_LIMITS`): the
+  detector sees the picture at 1280 px on its long side, up to 30 lines are read, each as the detector boxed it.
+  One model reads one picture at a time, so a sign reading and a display reading wait for each other.
+- The models run in a worker (`ppocr-reader.ts` starts `ppocr-worker.ts`, a classic worker with single-threaded
+  WebAssembly, as the photo model's): the page only shrinks the picture to 1920 px and hands its pixels over, so the
+  camera view keeps moving while a picture is read. The page fetches the models (Cache Storage, SHA-256 checked) and
+  hands their bytes to the worker. Scan's own reader (`scan-bench.html`, no AR camera) ends with its worker when Scan
+  closes; with the AR camera's reader, Scan's readings still waiting are skipped. Without a worker the models open
+  on the page, with the same results.
+- `layoutOf()` turns PP-OCR's lines into words: each line split at its spaces, a word's box the share of the line
+  its characters take, its confidence the line's score × 100. The stop name is the biggest text on a sign;
+  destinations under it are smaller. All words count for matching names; the typical text size uses confident
+  words only.
+- One latin recogniser reads German, French and Italian signs, light-on-dark and dark-on-light alike, so there is
+  no language to pick and no inverted second reading. A photo is read once.
+- Every reading is sent to the app as a `scan:text` event (`{ text, tap }`, lines in reading order);
+  platform/bay words are parsed with `SIGNLOC.parse` (signloc.ts) when it is loaded. A bay letter counts only
+  next to a word like Kante, Gleis or Voie, so a bare "A" on a pole does not.
 
 ## Tested
 
 With real Swiss stop-sign photos as the camera feed and simulated GPS/compass (headless Chromium, phone size):
 sign + GPS recognised (Simmirank, Aspholz, Buchs Rathaus); no GPS: the big name wins over destinations (Aspholz);
 wrong GPS: "Check location"; side of the road correct from both sides of Zürich Aspholz, "not clear" at ±15 m,
-no verdict at the Aarau bus station (several bays close together). Missed: signs Tesseract cannot read (busy
+no verdict at the Aarau bus station (several bays close together). Missed: signs the reader cannot read (busy
 scenes, small angled signs) stay "Nearby".
+
+On 162 Commons photos of Swiss stop signs (`tools/scan-ocr-bench/`), with GPS at the stop: the right stop recognised
+from 106 with PP-OCR, 77 with Tesseract.js (which Scan used before), each of de/fr/it better; no wrong stop with
+either; about the same time per photo on a desktop (Node, one thread). None of the 10 platform letters was taken
+from a sign (bare letters, see above). Not measured: speed on phones, and live video.
+
+The page's thread during sign readings (`scan-bench.html`, built site, headless Chromium on a desktop, three bench
+photos, three readings each): on the page, each reading was one task as long as the reading itself (0.6–1.0 s; 2.6–4.2 s
+with the CPU slowed 4×, about a phone's), the three of a photo one task of 1.8–3.0 s; in the worker, no task over
+50 ms, and the same text read. Same 106 stops on `tools/scan-ocr-bench/`.
 
 ## Reusable by other features
 
 | Piece | Where | What it does |
 | --- | --- | --- |
-| Sign layout | `layoutOf()`, `locateName()`, `signRegion()` in `stopvision.ts` | OCR words with picture-pixel boxes; where a name is written; the sign plate around it |
+| Sign layout | `layoutOf()`, `locateName()`, `signRegion()` in `stopvision.ts` | PP-OCR lines → words with picture-pixel boxes; where a name is written; the sign plate around it |
 | Highlight overlay | `drawHighlight()` | Outline + dim + label for any box in picture pixels on a `object-fit: cover` video or image |
 | Side of the road | `sideOf()`, `standing()` | Which of two facing edges you are at, from GPS + accuracy (abstains when unclear) |
 | Edge names | `edgeName()`, `towards()` | "Bay A (towards …)" / "the stop towards …" from platforms.js + GTFS lines |

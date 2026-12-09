@@ -25,9 +25,13 @@ if [[ -n $meta ]]; then
   fi
   echo "engine:   up, timetable $(field valid_from) to $(field valid_to), $(field trips) trips"
   echo "live:     $live"
+  # (a release from before `features=` in `kante probe --meta` prints none)
+  [[ -n $(field features) ]] && echo "features: $(field features | tr ',' ' ')"
 else
   echo "engine:   not answering on port $PORT"
 fi
+# a release deploy.sh would not switch to, as it lacked a feature the running engine lists (features_kept)
+[[ -s $ROOT/state/lost-features ]] && echo "ERROR:    $(cat "$ROOT/state/lost-features")"
 
 if [[ -f $ROOT/cloudflared.yml ]]; then
   echo "address:  https://$(awk '/hostname:/ {print $NF; exit}' "$ROOT/cloudflared.yml")"

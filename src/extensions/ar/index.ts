@@ -10,7 +10,7 @@ import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
 import { lineLabel, liveMs, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep, type LineMode } from '../../app/journey-steps.ts';
 import { badge, platformOf } from '../../app/live-vehicles.ts';
-import { ORT_DIST } from '../../util.ts';
+import { ortDist } from '../../util.ts';
 import { distKm } from '../../geo.ts';
 import { journey, tracking } from '../../app/state.ts';
 import { pauseFollowCam } from '../../app/follow-cam.ts';
@@ -24,7 +24,8 @@ import { pictureTime } from '../../pictime.ts';
 import { developerMode } from '../../dom.ts';
 import { journeyProgress, stopKms, vehicleState, type TimedPlace } from '../../app/tracking.ts';
 import { createArSession, boardOf, type ArBox, type ArDet, type ArRide, type ArSession, type ArShift, type ArText } from '../../artrack.ts';
-import type { OcrModels, OcrRuntime } from '../../ppocr.ts';
+import type { OcrRuntime } from '../../ppocr.ts';
+import type { OcrReader } from '../../ppocr-reader.ts';
 import type { ExtensionContext } from '../api.ts';
 import type { Layer } from '../../layers.ts';
 import { nowMs, toNow } from '../../now.ts';
@@ -41,7 +42,8 @@ import { askSensor, cameraNow } from '../../compass.ts';
 //        as its route, so it outlines the sign it read and says where your ride leaves from.
 //      - Vehicles: buses, trams and trains outlined by an in-browser detector (YOLOX-nano in onnxruntime-web), each one a
 //        track of its own (artrack.ts). PP-OCR (ppocr.ts) reads each vehicle's display band at the camera's full
-//        resolution in turn, and a band across the road every third turn; Scan's Tesseract sweeps the whole picture.
+//        resolution in turn, and a band across the road every third turn; Scan's sign reading (the same models) sweeps
+//        the whole picture.
 //        What they read goes to the vehicle whose box held it when the picture was taken, through arcore.ts (RightSide's display matcher) against your ride and everything due at the stop (Kante
 //        Due). Green ("Your bus 10 → …") and red ("Not yours: …") follow the rules of
 //        archive/docs/ar-recognition-plan.md; otherwise a vehicle shows only what its display says, or nothing.
@@ -128,6 +130,8 @@ function scanHooks(): StopVisionHooks {
     toast: (t) => showToast(t),
     board: KANTE_BOARD,
     signs: () => indoor.sign,
+    // Scan reads signs with the display reader (one copy of the models, in one worker, one reading at a time)
+    reader: () => arDisplayReader(),
     onClose: () => menuBtn.focus(),
     // What is about to stop at a place, from the Kante engine (Due, kante/docs/LIVE-API.md); null without it
     due: (params) => (KANTE && KANTE.base
@@ -280,6 +284,7 @@ export function closeAr(): void {
   arSession++; // its loops stop at their next turn
   closeScan();
   document.body.classList.remove('ar-open');
+  releaseReaderLater();
 }
 
 // ---------------------------------------------------------------- the live view
@@ -295,14 +300,15 @@ function arOrt(): Promise<OcrRuntime> {
     arOrtLoad = (async () => {
       // onnxruntime's own runtime (its .mjs and the 2.5 MB .wasm) it fetches only when the first model is opened, after
       // that model's download: fetched now, with the script, into the browser's cache, for it to take from there
+      const dist = ortDist();
       if (!window.ort) {
         for (const f of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
-          fetch(ORT_DIST + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
+          fetch(dist + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
         }
-        await loadScript(ORT_DIST + 'ort.wasm.min.js');
+        await loadScript(dist + 'ort.wasm.min.js');
       }
       const rt = window.ort!;
-      rt.env.wasm.wasmPaths = ORT_DIST;
+      rt.env.wasm.wasmPaths = dist;
       rt.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
       return rt as unknown as OcrRuntime;
     })().catch((e) => { arOrtLoad = null; throw e; });
@@ -387,33 +393,46 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
   return arModel;
 }
 
-// The display reader: PP-OCRv5 det + rec in onnxruntime-web (ppocr.ts), loaded on first use. A failed load (no network,
-// or onnxruntime cannot open the models on this phone) is not retried for a minute, then for twice as long each time
-// (at most 30 min); it keeps the models it downloaded (Cache Storage, only copies whose SHA-256 matched).
-type ArReader = { m: OcrModels; read: typeof import('../../ppocr.ts').readRegion };
-let arReader: Promise<ArReader | null> | null = null;
-/** The display reader's models being opened now (InferenceSession.create, on the page's thread), and how many have
- *  been: a detection that overlaps an opening is not timed for the detector's speed. */
+// The display reader: PP-OCRv5 det + rec in onnxruntime-web (ppocr.ts), in a worker of its own (src/ppocr-reader.ts:
+// the page's thread draws the camera view and runs the vehicle detector meanwhile), loaded on first use. A failed load
+// (no network, or onnxruntime cannot open the models on this phone) is not retried for a minute, then for twice as
+// long each time (at most 30 min); it keeps the models it downloaded (Cache Storage, only copies whose SHA-256
+// matched). A reader whose worker broke is opened again.
+let arReader: Promise<OcrReader | null> | null = null, arReaderNow: OcrReader | null = null;
+/** The display reader's models being opened now (in its worker, or on the page's thread when there is none), and how
+ *  many have been: a detection that overlaps an opening is not timed for the detector's speed. */
 let readerOpening = 0, readerOpened = 0;
 let arReaderRetry = 0, arReaderWait = 60_000;
-function arDisplayReader(): Promise<ArReader | null> {
+// Its worker (onnxruntime's working memory, about 200 MB, and the models) is let go a while after the camera closes, so
+// that a phone does not keep it for the rest of the visit; AR opened again within that while finds it ready.
+const READER_IDLE_MS = 2 * 60_000;
+let readerIdle: ReturnType<typeof setTimeout> | null = null, readerGen = 0;
+function releaseReaderLater(): void {
+  if (readerIdle) clearTimeout(readerIdle);
+  readerIdle = setTimeout(() => {
+    readerIdle = null;
+    if (document.querySelector('.sv')) return; // open again meanwhile
+    readerGen++; // (one still opening is let go when it is ready)
+    const r = arReaderNow;
+    arReaderNow = null; arReader = null;
+    if (r) r.release();
+  }, READER_IDLE_MS);
+}
+function arDisplayReader(): Promise<OcrReader | null> {
+  if (readerIdle) { clearTimeout(readerIdle); readerIdle = null; }
+  if (arReaderNow && arReaderNow.broken) { arReaderNow.release(); arReaderNow = null; arReader = null; }
   if (!arReader && Date.now() >= arReaderRetry) {
+    const gen = readerGen;
     arReader = (async () => {
-      const [rt, mod] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../ppocr.ts'))]);
-      // Hugging Face redirects to a signed address that changes every time, so the browser's own cache would fetch the
-      // 13 MB again for every AR session: Cache Storage, under the fixed-revision address
-      let cache: Cache | null = null;
-      try { cache = await caches.open('ar-models-v1'); } catch (e) { /* no Cache Storage */ }
+      const mod = await load(import.meta.url, () => import('../../ppocr-reader.ts'));
       // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first
       // vehicle box waited for all of them; the reader reads displays mostly in those boxes
       await Promise.race([detFetched, new Promise((r) => setTimeout(r, 15_000))]);
-      const counted: OcrRuntime = { Tensor: rt.Tensor, InferenceSession: { create: async (model, options) => {
-        readerOpening++;
-        try { return await rt.InferenceSession.create(model, options); } finally { readerOpening--; readerOpened++; }
-      } } };
-      const m = await mod.loadModels(counted, undefined, cache);
+      // the 13 MB kept in Cache Storage, checked (a copy kept under Hugging Face's address by a page before moves over)
+      const r = await mod.openOcrReader(arOrt, (on) => { if (on) readerOpening++; else { readerOpening--; readerOpened++; } });
       arReaderWait = 60_000;
-      return { m, read: mod.readRegion };
+      if (gen !== readerGen) { r.release(); return null; } // let go while it opened (the camera closed a while ago)
+      return arReaderNow = r;
     })().catch((e) => {
       console.warn('AR: no display reader', e);
       arReaderRetry = Date.now() + arReaderWait; arReaderWait = Math.min(arReaderWait * 2, 30 * 60_000);
@@ -451,7 +470,7 @@ function arOpen() {
   hooks.route = () => (arNow && arNow.kind === 'board' ? scanRouteOf(arNow.ride) : null);
   // the camera gets the whole screen: the journey sheet and its bar step aside until AR closes (CSS: body.ar-open)
   document.body.classList.add('ar-open');
-  const done = () => { document.body.classList.remove('ar-open'); if (arSession === mine) arSession++; };
+  const done = () => { document.body.classList.remove('ar-open'); if (arSession === mine) arSession++; releaseReaderLater(); };
   // and come back whenever the camera screen is gone: closed, or never opened (Scan failed to load)
   let seen = false, waited = 0;
   const watch = setInterval(() => {
@@ -547,7 +566,7 @@ function arLayer(mine: number) {
     if (!at || at < phaseAt) return; // without the capture time a read cannot be put on the right vehicle
     const texts: ArText[] = d.words.filter((w) => w.text && w.text.trim()).map((w) => ({ text: w.text,
       box: [w.box.x0 / d.width, w.box.y0 / d.height, (w.box.x1 - w.box.x0) / d.width, (w.box.y1 - w.box.y0) / d.height] as ArBox,
-      // Tesseract gives big lettering a low confidence, so a sure-enough word counts at least 0.5; a word it was not
+      // Scan's words carry their line's PP-OCR score × 100: a sure-enough word counts at least 0.5; a word it was not
       // even 30 % sure of is left out (it would otherwise pass the matcher's own 0.3 floor as noise)
       score: Math.max(0.5, Math.min(1, w.conf / 100)), conf: w.conf })).filter((w) => w.conf >= 30)
       .map(({ conf: _c, ...w }) => w);
@@ -651,7 +670,7 @@ function arLayer(mine: number) {
       ctx.drawImage(video, x0, y0, w, hh, 0, 0, w, hh);
       const px = ctx.getImageData(0, 0, w, hh);
       const t0 = performance.now();
-      const words = await reader.read(reader.m, { data: px.data, width: w, height: hh }, { width: vw, height: vh, x: x0, y: y0 });
+      const words = await reader.read({ data: px.data, width: w, height: hh }, { width: vw, height: vh, x: x0, y: y0 });
       const ms = performance.now() - t0;
       ocrMs.push(ms); if (ocrMs.length > 20) ocrMs.shift();
       ocrNext = Date.now() + Math.max(200, ms); // as much rest as the read took: the detector and Scan need the CPU too
@@ -705,7 +724,7 @@ function arLayer(mine: number) {
     if (dbgText) {
       const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
       const ls = ses ? ses.labels(now) : [];
-      dbgText.textContent = `${ph ? ph.kind : 'none'} · video ${video.videoWidth}×${video.videoHeight} · detect ${detName} ${Math.round(avg(detectMs))} ms · Tesseract age ${avg(ocrAge).toFixed(1)} s`
+      dbgText.textContent = `${ph ? ph.kind : 'none'} · video ${video.videoWidth}×${video.videoHeight} · detect ${detName} ${Math.round(avg(detectMs))} ms · signs age ${avg(ocrAge).toFixed(1)} s`
         + ` · PP-OCR ${ocrState}${ocrMs.length ? ' ' + Math.round(avg(ocrMs)) + ' ms' : ''}`
         + ` · motion ${arMotion}${!ses || ses.derotation().on ? '' : ' (gyro shift off)'}${fresh ? '' : ' · compass not ready'}\n`
         + (ls.length ? ls.map((l) => `#${l.track} ${l.kind} ${l.reason}`).join(' · ') : 'no vehicles');

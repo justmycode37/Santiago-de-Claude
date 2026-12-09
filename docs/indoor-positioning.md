@@ -138,8 +138,9 @@ filters with pedestrian dead reckoning reach ~1–3 m in the literature (Ai 2025
 
 **Camera.** Signs are the strongest cheap cue in stations, which repeat themselves (TextInPlace, 2025; Zimmerman et
 al., room numbers in a particle filter). SBB signage is pictogram-heavy; the reliably readable text is platform
-numbers, sector letters, exits and named places, which is what `signloc.ts` uses. PaddleOCR.js (PP-OCRv5 mobile,
-~12 MB) should read scene text much better than tesseract.js and is worth benchmarking. Full camera pose (≈ 1 m / 5°
+numbers, sector letters, exits and named places, which is what `signloc.ts` uses. Scan reads them with PP-OCRv5
+mobile (`ppocr.ts`), which on 162 stop-sign photos found the stop on 106 where tesseract.js found 77
+(`tools/scan-ocr-bench/`). Full camera pose (≈ 1 m / 5°
 for ~70 % of queries in Seoul's Gangnam station, NAVER LABS dataset) needs a reference map of each station: walk it
 with a phone video, reconstruct with COLMAP/GLOMAP or ACE0 (hloc pipeline), georeference with the sector signs, and
 match on the device (LightGlue/XFeat ONNX). No such map of a Swiss station is public. Immersal's VPS for Web is the
