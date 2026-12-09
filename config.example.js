@@ -21,6 +21,10 @@
 // formationKey: an opentransportdata.swiss key for the Train Formation Service, only for a test on your own machine:
 // the 3D station view then asks the service itself for a train's coaches, instead of the engine (which keeps its
 // key on the server). Never on a public site: the page sends it from the browser. docs/train-formation.md
+//
+// appUrl: the address this copy of the app is published at, used for the links it shares (a shared journey). Only
+// for a copy whose own address no one else can open, such as an app package that serves the page at
+// https://localhost: set it to 'https://justmycode37.github.io/Santiago-de-Claude/'. Left out: the page's own address.
 window.APP_CONFIG = {
   googlePlacesKey: '',
   // googlePlacesMode: 'embed',
