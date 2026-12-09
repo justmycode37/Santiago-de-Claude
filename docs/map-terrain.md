@@ -41,7 +41,8 @@ end, flat or tilted.
 - **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
   on tilt and draws from those tiles immediately.
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
-  `setSourceTileLodParams`); the far ones come a zoom level coarser.
+  `setSourceTileLodParams`, for every source of a new style and for a source an add-on's overlay adds in place);
+  the far ones come a zoom level coarser.
 - **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
@@ -101,8 +102,10 @@ map in pale blue light.
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
      station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
      larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
-     (`shellMesh`). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
-     it:
+     (`shellMesh`). Those, and which of a modelled station's floors are its own, come in a small file a station the
+     build makes from the models (`station-ghosts-<hash>/<key>.json`: Bern's 23 kB zipped, the others 0.2–3.5 kB),
+     not with the whole model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes
+     the building is drawn, as the architecture has it:
      - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
      - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
 

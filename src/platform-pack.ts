@@ -41,16 +41,18 @@ interface PackHead {
 /** platforms.bin, unzipped and read: per stop and per edge, in columns. */
 export interface PlatformPack {
   date: string;
-  /** Per stop: its UIC number, name and mode. */
-  ids: string[];
+  /** Per stop: its UIC number (8507000; ascending), name and mode. */
+  uic: Float64Array;
   names: string[];
   modes: PlatformModeCode[];
   /** Where each stop's edges start among all edges; one more entry than stops, the last is the number of edges. */
   first: Uint32Array;
-  /** Per edge: longitude and latitude × 100 000, its name, the bearing (-1: none), and its floor (null: street level). */
+  /** Per edge: longitude and latitude × 100 000, its name (a place in refNames), the bearing (-1: none), and its floor
+   *  (null: street level). */
   x: Int32Array;
   y: Int32Array;
-  refs: string[];
+  ref: Uint8Array;
+  refNames: string[];
   bearing: Int16Array;
   level: Map<number, number>;
   sectors?: PlatformData['sectors'];
@@ -116,33 +118,33 @@ function unpack(bytes: Uint8Array): PlatformPack | null {
   COLUMNS.forEach((name, i) => { col[name] = bytes.subarray(at, at + head.sizes[i]); at += head.sizes[i]; });
   const names = text.decode(col.names).split('\n');
   const n = names.length;
-  const ids: string[] = new Array(n), modes: PlatformModeCode[] = new Array(n), first = new Uint32Array(n + 1);
+  const uic = new Float64Array(n), modes: PlatformModeCode[] = new Array(n), first = new Uint32Array(n + 1);
   const idCol = new Varints(col.ids!), countCol = new Varints(col.counts!), modeCol = col.modes!;
   let id = 0;
   for (let s = 0; s < n; s++) {
     id += idCol.next();
-    ids[s] = String(id);
+    uic[s] = id;
     modes[s] = MODES[modeCol[s]];
     first[s + 1] = first[s] + countCol.next();
   }
   const edges = first[n];
   const x = new Int32Array(edges), y = new Int32Array(edges), bearing = new Int16Array(edges);
-  const refs: string[] = new Array(edges), refCol = col.refs!, xyCol = new Varints(col.xy!), bearingCol = new Varints(col.bearings!);
+  const refCol = col.refs!, xyCol = new Varints(col.xy!), bearingCol = new Varints(col.bearings!);
   let lastX = 0, lastY = 0;
   for (let s = 0; s < n; s++) {
     for (let e = first[s]; e < first[s + 1]; e++) {
       const fromX = e === first[s] ? lastX : x[e - 1], fromY = e === first[s] ? lastY : y[e - 1];
       x[e] = fromX + unzigzag(xyCol.next());
       y[e] = fromY + unzigzag(xyCol.next());
-      refs[e] = head.refs[refCol[e]];
       bearing[e] = bearingCol.next() - 1;
     }
     lastX = x[first[s]]; lastY = y[first[s]];
   }
   // every column read to its end, and the columns to the end of the file: else it is not what the head says
   if (at !== bytes.length || modeCol.length !== n || refCol.length !== edges || ![idCol, countCol, xyCol, bearingCol].every((c) => c.finished())
-    || modes.some((m) => !m) || refs.some((r) => r == null)) return null;
-  return { date: head.date, ids, names, modes, first, x, y, refs, bearing, level: new Map(head.levels), sectors: head.sectors, tramMarks: head.tramMarks };
+    || modes.some((m) => !m) || refCol.some((r) => r >= head.refs.length)) return null;
+  return { date: head.date, uic, names, modes, first, x, y, ref: refCol.slice(), refNames: head.refs, bearing, level: new Map(head.levels),
+    sectors: head.sectors, tramMarks: head.tramMarks };
 }
 
 const zigzag = (v: number) => (v < 0 ? -2 * v - 1 : 2 * v);

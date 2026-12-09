@@ -181,8 +181,9 @@ function leanPainter() {
   };
 }
 
-/** Fewer tiles in a tilted view, for every source of the map's style (a new style has new sources). */
-function fewerTiles() {
+/** Fewer tiles in a tilted view, for every source of the map's style (a new style has new sources; one added to the
+ *  style in place, app/map-view.ts, too). */
+export function fewerTiles(): void {
   try { map.setSourceTileLodParams(9.314, TILT_TILES); } catch (e) { /* no style yet */ }
 }
 
