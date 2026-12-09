@@ -20,7 +20,7 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | Mapterhorn `tiles.mapterhorn.com` | terrain for the tilted map | `src/app/terrain.ts` | **Keep**: swisstopo has no terrain tile set to switch to (its style has no DEM source; `ch.swisstopo.terrain.3d` answers 404) |
 | Google Translate `translate.googleapis.com` (`client=gtx`) | UI in 249 languages | `src/translate.ts` | **Keep**, but it is an undocumented endpoint with no guarantee |
 | Wikimedia Commons | place photos, scan photo credits | `src/places.ts`, `src/stopvision.ts` | **Keep** (it hosts the images) |
-| transport.opendata.ch | ticket price (`/v1/connections` + `/v1/fare`); train occupancy (`/v1/stationboard`) | `src/app/journey-actions.ts`, `src/train-formation.ts` | **Consolidate** occupancy into the engine; keep for fares until there is a replacement |
+| transport.opendata.ch | ticket price (`/v1/connections` + `/v1/fare`); train occupancy (`/v1/stationboard`) for trains the engine has no forecast for | `src/app/journey-actions.ts`, `src/train-formation.ts` | **Keep**, smaller: occupancy now comes from the engine where it has one (see "Measurement: occupancy" below); the station board only fills in the rest, which today is TPF's trains. Fares: no replacement usable today (see "Fares" below) |
 | swisstopo search `api3.geo.admin.ch` | addresses, towns, postcodes, mountains, lakes | `src/app/search-places.ts` | **Consolidate** into engine search (measured below) |
 | Photon `photon.komoot.io` | places by name and by kind | `src/places.ts` | **Consolidate** into engine search |
 | OSM API `api.openstreetmap.org` | hours/website/phone/photo of Photon's results | `src/places.ts` `enrich()` | **Consolidate**: goes with Photon |
@@ -44,6 +44,7 @@ calls, and are out of scope.
 |---|---|---|
 | opentransportdata.swiss SIRI-ET + GTFS-RT | delays, platforms, cancellations | **Keep both**: same provider; SIRI-ET is richer, GTFS-RT fresher (32 s vs 60 s) |
 | opentransportdata.swiss Train Formation | coaches, sectors | **Keep** (key stays on the server) |
+| opentransportdata.swiss Occupancy Forecast (daily JSON ZIP, no key) | how full trains are expected to be, per class, on `StopCall.occupancy` | **Done**: fetched daily by `deploy/refresh-data.sh`, read by the running engine (`kante/engine/crates/server/src/occupancy.rs`) |
 | Cloudflare tunnel | public HTTPS for the engine | **Keep** |
 
 ## Build data
@@ -77,6 +78,41 @@ the official postcode directory to the search index should close the gap. Remove
 no drop. Photon is left out of the recorded eval (it shuts out clients asking more than about once a second, which
 is also why it is the weakest link in production); measure it with `--photon` before and after.
 
+## Measurement: occupancy
+
+The engine's `StopCall.occupancy` (GetTrip, at the boarding stop) against transport.opendata.ch's station board
+(`capacity1st` / `capacity2nd`) for the same train and stop, 2026-12-09 (dataset of that day): 22 stations served by
+SBB, BLS, SOB, Thurbo, zb, RhB, TPF, BOB, RBS, AB and others, today and 1–3 days ahead, three times of day; 8,669
+train-stops (6,903 trains) found in both.
+
+| | train-stops | station board has a figure | engine has one | both | the same (both classes) |
+|---|---:|---:|---:|---:|---:|
+| all | 8,669 | 7,756 (89.5%) | 7,599 (87.7%) | 7,599 | 7,599 (100%) |
+| SBB / Thurbo / BLS / zb / SOB | 4,721 / 1,024 / 853 / 531 / 477 | 100% / 100% / 99.5% / 99.4% / 100% | the same | | 100% |
+| TPF | 157 | 157 (100%) | 0 | 0 | |
+| RhB, BOB, RBS, AB, others | 906 | 0 | 0 | | |
+
+Where both have one they never differ, and the engine has one for every train of the five operators the open dataset
+covers (operators 11, 33, 65, 82, 86; the SIRI variant has the same five). The gap is TPF: the station board gives
+its trains a figure the open dataset has not. That figure is "low, low" every time (409 of 409 TPF departures with
+one in a further sample at Fribourg, Romont and Bulle, rush hours included), so it looks like a default rather than a
+forecast, but it is a figure the app showed, so the gate (engine coverage at least the station board's) is not met.
+The app therefore takes the engine's forecast where it has one and asks the station board only for the other trains;
+dropping the station board for occupancy would lose TPF's "low" and nothing else.
+
+## Fares
+
+No official source the engine could use today. opentransportdata.swiss's OJP 2.0 `TripRequest` does not return prices
+(`IncludeFare` "not supported at the moment",
+[cookbook](https://opentransportdata.swiss/cookbook/ojptriprequest-2-0/)). Prices come from a separate, NOVA-based
+[OJPFare](https://opentransportdata.swiss/cookbook/open-journey-planner-ojp-landing-page/ojp-fare/) service
+(`api.opentransportdata.swiss/ojpfare/`, free key, 50 requests a minute and 20,000 a day per key,
+[limits](https://opentransportdata.swiss/limits-and-costs/)), but it is a beta on the integration system ("first
+test system" with integration data, [dataset](https://data.opentransportdata.swiss/dataset/ojpfare)), not binding,
+half-fare (HTA) the only reduction, and fed by OJP tariff codes the engine does not have. transport.opendata.ch's
+`/v1/fare` is itself built on OJPFare ([docs](https://transport.opendata.ch/docs.html)). No key for OJPFare is set
+up on the machine this was checked on, so it could not be tried or compared; fares stay with transport.opendata.ch.
+
 ## Order of work
 
 1. **Deletions, no quality change**: BRouter + OSRM car; the Overpass fallback; the browser formation path; Google
@@ -87,7 +123,8 @@ is also why it is the weakest link in production); measure it with `--photon` be
    build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon`.
 4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval`.
 5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
-   occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
+   occupancy from opentransportdata.swiss into the engine (done; transport.opendata.ch's station board stays for
+   TPF's trains, see "Measurement: occupancy"); the
    walk network with a border buffer (removes OSRM foot).
 6. **Build tools**: Overpass and the OSM API replaced by the Geofabrik extract.
 
