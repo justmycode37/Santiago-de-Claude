@@ -111,6 +111,23 @@ the light page's `#fcfcfc`; the page's `theme-color` follows the theme from ther
 `icons/icon.svg` is the drawing; `scripts/gen-icons.sh` renders the PNGs from it with `rsvg-convert` (librsvg).
 Run it after changing the SVG and commit the PNGs.
 
+### On a phone
+
+The page is made for a phone first (Chrome and the Android WebView, 360–412 px wide; Safari on iOS):
+
+- **44 px to tap.** A button drawn smaller (a chip, the clear ×, a round button in a sheet) gets an invisible
+  `::after` around it, as far as the space beside it allows. Search results with a photo, the star and ↖ show the
+  photo in place of the kind's icon below 401 px, so the name and address keep half the row.
+- **No text selection by a long press** on buttons and on the map's markers (`user-select: none`): on Android it
+  would open the copy bar over the map's own long press. Buttons have `touch-action: manipulation`, no wait for a
+  double tap even where the zoom is forced on.
+- **TalkBack** reads only what can be seen: the menu's buttons are `inert` while it is closed (they are only faded
+  out), the time sheet is `aria-hidden` while down.
+- **The keyboard** covers the page in Chrome (it does not resize it); the results list stops above it (`--vvh`,
+  `keepResultsAboveKeyboard()` in `src/main.ts`).
+- **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`src/app/sheet.ts`,
+  `src/app/place-sheet.ts`).
+
 ## Modules
 
 - A module imports what it uses from the module that has it, with the file's extension
