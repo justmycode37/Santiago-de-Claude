@@ -17,7 +17,7 @@ import { distKm } from '../geo.ts';
 import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
 import { journey, searchState } from './state.ts';
-import { PlaceSearch, type PlaceBbox } from '../places.ts';
+import { PlaceSearch, nearestFirst, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
@@ -196,14 +196,15 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   if (id !== categoryReq || searchState.category !== c || !mod) { toast.classList.remove('show'); return; }
   const from = searchOrigin();
   // the 30 nearest: their details come in one request, so the best of them can be told apart
-  const found = (online ? online.results : []).slice().sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0)).slice(0, 30);
+  // (nearest first; a place without a name, which only the engine lists, a little farther: places.ts nearestFirst())
+  const found = nearestFirst(online ? online.results : [], from).slice(0, 30);
   const rank = (): SearchResult[] => {
     const ranked = found.map((p) => {
       const km = distKm(from, p.lngLat);
       const result: SearchResult = { title: p.title, subtitle: p.subtitle, kind: p.kind, origin: 'place', lngLat: p.lngLat, distance: p.distance, source: p.source,
         id: p.id, category: cuisineOr(p.category), address: p.address,
         openNow: p.openNow, openText: p.openText, photo: p.photo || undefined,
-        info: { openingHours: p.hours || undefined, website: p.website || undefined, phone: p.phone || undefined } };
+        info: { ...p.info, openingHours: p.hours || undefined, website: p.website || undefined, phone: p.phone || undefined } };
       return { result, score: placeScore(p, km, view.contains(p.lngLat))
         + (c.key === 'offices' && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0) }; // the office newcomers go to first
     });

@@ -376,7 +376,7 @@ export async function showPlace(r: SearchResult, fromList = false) {
 const refOf = (r: SearchResult): PlaceRef => ({
   title: r.title, category: r.category || r.subtitle.split(' · ')[0] || '', address: r.address || '', lngLat: r.lngLat,
   id: r.id,
-  info: r.info ? { openingHours: r.info.openingHours, website: r.info.website, phone: r.info.phone, image: r.info.image, wikidata: r.info.wikidata, cuisine: r.info.cuisine } : undefined,
+  info: r.info ? { ...r.info } : undefined,
   photo: r.photo, photoIsLogo: r.photoIsLogo,
 });
 

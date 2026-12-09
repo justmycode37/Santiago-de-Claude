@@ -30,8 +30,8 @@
 import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
-  BBox, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, Formation, Meta, PlanRequestSchema,
-  PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
+  BBox, Coord, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, Formation, Meta, Place,
+  PlanRequestSchema, PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
 import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
@@ -370,6 +370,9 @@ export const KANTE = {
    *  failure does not mark the engine down (a request made ahead, while you type: search-places.ts typeAhead()). */
   search: (req: KanteAsk<typeof SearchRequestSchema>, { quiet = false } = {}): Promise<SearchResponse> =>
     call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),
+  /** What is at a point, for a dropped pin: with the "reverse-poi" feature, a named place within 30 m first, and
+   *  `distM` from the point to it (src/places.ts reverse()). */
+  reverse: (pos: Coord): Promise<Place> => call((rpc, o) => rpc.reverse({ pos }, o), { timeout: 3000 }),
   /** A station's or a boarding point's departures (`at`), from `time` (default now). */
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>): Promise<DeparturesResponse> =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),

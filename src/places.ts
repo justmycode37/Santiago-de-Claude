@@ -1,10 +1,11 @@
 // Place search for the search bar: restaurants, cafés, shops, pharmacies, toilets, museums, … anything with a
 // name on the map. The page then plans the trip there with its own journey planner.
 //
-// The source is OpenStreetMap through Photon (photon.komoot.io): free, no key. Category words ("restaurant",
-// "Apotheke", "toilet", …) list the nearest places of that kind; anything else is searched by name ("Migros",
-// "Einstein Kaffee", "Zentrum Paul Klee"), nearest first. Details (website, hours, phone, a photo) come from
-// OpenStreetMap's API and Wikidata (enrich(), details()).
+// The source is OpenStreetMap, through the Kante engine's search (src/engine.ts) when its GetMeta features list
+// "search-tags" (places by kind, with their details and Wikidata's pictures resolved when the engine was built) and
+// "reverse-poi" (a pin's label), else through Photon (photon.komoot.io), with the details from OpenStreetMap's API and
+// Wikidata (enrich(), details()). Category words ("restaurant", "Apotheke", "toilet", …) list the nearest places of
+// that kind; anything else is searched by name ("Migros", "Einstein Kaffee", "Zentrum Paul Klee"), nearest first.
 //
 // PlaceSearch.search(text, { center, origin, radiusKm, bbox }) → Promise<{ category, openNow, results }>;
 //   `center` biases the search (the map view), `origin` is where distances are measured from (you), both [lng, lat].
@@ -13,6 +14,8 @@
 // PlaceSearch.reverse([lng, lat]) → Promise<{ title } | null>: what stands there ("Kramgasse 12"), for a dropped pin.
 import { distKm } from './geo.ts';
 import { openState, weekLines, type OpenState } from './opening-hours.ts';
+import { KANTE } from './engine.ts';
+import { PlaceKind as EngineKind, coord, ll, placeInfo, type Place, type PlaceInfo } from './kante-api.ts';
 
 /** Which icon a place gets in the list and on the map. */
 export type PlaceKind = 'food' | 'cafe' | 'bar' | 'shop' | 'health' | 'money' | 'toilet' | 'drink' | 'sport' | 'bed'
@@ -28,6 +31,8 @@ interface PlaceSearchOptions {
   radiusKm?: number;
   /** Only places inside it ("Search this area"). */
   bbox?: PlaceBbox | null;
+  /** Where from: the engine when it can (the default), or Photon as before it could (tools/search-eval's reference). */
+  via?: 'engine' | 'photon';
 }
 export interface PlaceSearchResult {
   title: string;
@@ -40,7 +45,7 @@ export interface PlaceSearchResult {
   lngLat: LngLat;
   origin: 'place';
   source: 'osm';
-  /** 'osm:N123456' */
+  /** 'osm:N123456' (Photon's), or the engine's 'poi:…' */
   id: string;
   /** Metres from `origin`, or null when no origin was given. */
   distance: number | null;
@@ -61,8 +66,12 @@ export interface PlaceSearchResult {
   wheelchair?: string;
   /** OpenStreetMap after enrich(): how well known it is, the stand-in for a rating. */
   score?: number;
-  /** Website, photo and score have been looked up (enrich()). */
+  /** Website, photo and score have been looked up (enrich()), or came with it (the engine's). */
   details?: boolean;
+  /** The engine's: what it knows of it (the place card shows it as it is: details()). */
+  info?: PlaceInfo;
+  /** The engine's: a place without a name, called by its kind ("Cash machine", "Toilets (SBB)"). */
+  unnamed?: boolean;
 }
 export interface PlaceSearchAnswer {
   /** The kind of place the text asked for ('Restaurants' for "restaurant near me"), or null for a name. */
@@ -105,7 +114,7 @@ export interface PlaceRef {
   /** 'osm:N123' (its OpenStreetMap tags are fetched) */
   id?: string;
   /** What the row already knows (the engine's places, our own places): used as it is, without a request. */
-  info?: { openingHours?: string; website?: string; phone?: string; image?: string; wikidata?: string; cuisine?: string; wheelchair?: string };
+  info?: PlaceInfo;
   photo?: string;
   photoIsLogo?: boolean;
 }
@@ -190,12 +199,12 @@ const NEARBY = /\s*\b(near me|nearby|near by|around me|close by|close to me|in d
 
 // each category's words folded, once (matchCategory() runs on every key typed)
 const FOLDED = CATEGORIES.map((c) => c.words.map((w) => [w, fold(w)] as const));
-function matchCategory(text: string) {
+function matchCategory(text: string, whole = false) {
   const q = fold(text).replace(NEARBY, '').replace(/^(the |a |an |some )/, '').replace(/^(closest|nearest|next|nachste[rsn]?|naechste[rsn]?) /, '');
   if (!q) return null;
   let i = FOLDED.findIndex((ws) => ws.some(([, f]) => f === q));
   // while typing: "restau" → Restaurants (a word long enough not to be the start of a name by chance)
-  if (i < 0 && q.length >= 4) i = FOLDED.findIndex((ws) => ws.some(([w, f]) => w.length > q.length && f.startsWith(q)));
+  if (i < 0 && q.length >= 4 && !whole) i = FOLDED.findIndex((ws) => ws.some(([w, f]) => w.length > q.length && f.startsWith(q)));
   return i < 0 ? null : CATEGORIES[i];
 }
 
@@ -319,6 +328,105 @@ async function photonByName(text: string, center: LngLat, origin: Origin, bbox: 
     .sort((a, b) => a.score - b.score).map((x) => x.r);
 }
 
+// ---- The engine's places (GetMeta "search-tags"): the same lists from the engine's index, details included ----
+/** The engine has this optional part, by its meta (waited for up to 1.5 s when it is not known yet). An engine that
+ *  is down does not count: Photon is asked then. */
+async function engineHas(feature: string): Promise<boolean> {
+  if (!KANTE.available()) return false;
+  if (!KANTE.ok()) await Promise.race([KANTE.ready().catch(() => null), new Promise((ok) => setTimeout(ok, 1500))]);
+  return KANTE.has(feature);
+}
+/** The engine's places carry their photos and brand logos, looked up on Wikidata when its data was built: Wikidata
+ *  is not asked for them (engines with "search-tags", kante/docs/SEARCH.md). */
+export const picturesInEngine = (): boolean => KANTE.has('search-tags');
+
+type EngineAsk = Parameters<typeof KANTE.search>[0];
+async function engineSearch(req: EngineAsk) {
+  const key = `kante ${JSON.stringify(req)}`;
+  if (cache.has(key)) return cache.get(key) as Awaited<ReturnType<typeof KANTE.search>>;
+  const data = await KANTE.search(req);
+  if (cache.size > 200) cache.delete(cache.keys().next().value!);
+  cache.set(key, data);
+  return data;
+}
+const bboxOf = (b: PlaceBbox) => ({ southWest: coord([b[0], b[1]]), northEast: coord([b[2], b[3]]) });
+const withScheme = (u: string | undefined) => (!u ? '' : /^https?:\/\//.test(u) ? u : 'https://' + u);
+
+/** One of the engine's places as Photon's are after enrich(): its details, and prominence / 10 as enrich()'s score. */
+function fromEngine(p: Place, origin: Origin): Found | null {
+  if (p.kind !== EngineKind.POI || !p.name) return null;
+  const lngLat = ll(p.pos);
+  const [key = '', value = ''] = (p.tag || '').split(':');
+  // detail: 'Cash machine · Bundesplatz 4, Bern'
+  const [what, ...where] = (p.detail || '').split(' · ');
+  const kind = p.category || what || humanize(value);
+  const info = placeInfo(p.info) || {};
+  const hours = info.openingHours || '';
+  const open = openState(hours);
+  // what it serves, or its stars, after its kind (as enrich() adds them)
+  const extra = info.cuisine ? info.cuisine.split(', ')[0] : info.stars ? `${info.stars}★ hotel` : '';
+  const category = key === 'building' ? '' : extra && !kind.toLowerCase().includes(extra.toLowerCase()) ? (kind ? `${kind}, ${extra}` : extra) : kind;
+  return {
+    title: p.name,
+    category,
+    address: where.join(' · '),
+    kind: kindFor(value, p.icon),
+    lngLat,
+    origin: 'place',
+    source: 'osm',
+    id: p.id,
+    building: key === 'building',
+    distance: origin ? distance(origin, lngLat) : null,
+    website: withScheme(info.website),
+    hours,
+    phone: info.phone || '',
+    wheelchair: info.wheelchair || '',
+    photo: info.image || '',
+    openNow: open ? open.open : null,
+    openText: open ? open.text : '',
+    score: (p.prominence ?? 0) / 10,
+    details: true,
+    info,
+    // (the engine calls a place without a name by its kind, with its operator when mapped: 'Cash machine (UBS)')
+    unnamed: !!p.category && (p.name === p.category || p.name.startsWith(`${p.category} (`)),
+  };
+}
+
+// A list of the nearest places of a kind: a place without a name (only the engine has them: a cash machine, a toilet
+// is what a traveller looks for, named or not) as if it were UNNAMED_M farther, so that a named one little farther
+// comes first, and one much farther does not. tools/search-eval --suite kinds: with 250 m the first place of a list of
+// cash machines, toilets, car parks and the like is a median 229 m away (211 m by distance alone, 1 357 m named ones
+// first, 1 970 m before the engine), and the first five hold 2.9 places without a name (3.2 by distance alone).
+const UNNAMED_M = 250;
+/** How far a place counts for a list of the nearest (metres; a place without a name a little farther). */
+export const nearKey = (r: { distance?: number | null; unnamed?: boolean }): number => (r.distance ?? Infinity) + (r.unnamed ? UNNAMED_M : 0);
+/** Nearest to `from` first, as nearKey() counts. */
+export function nearestFirst<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat): T[] {
+  const d = (r: T) => nearKey({ distance: distance(from, r.lngLat), unnamed: r.unnamed });
+  return list.slice().sort((a, b) => d(a) - d(b));
+}
+
+// Nearest places of one kind (their OpenStreetMap tags), widening the circle when there are few, as photonNearby()
+async function engineNearby(cat: (typeof CATEGORIES)[number], center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox) {
+  const near = coord([+round(center[0]), +round(center[1])]);
+  let found: Found[] = [];
+  for (const r of bbox ? [radiusKm] : [radiusKm, Math.max(radiusKm * 4, 5)]) { // an area asked for is not widened
+    const area = bbox ? { within: bboxOf(bbox) } : { radiusM: Math.round(Math.min(r, 25) * 1000) };
+    const data = await engineSearch({ q: '', near, tags: cat.tags, limit: 40, ...area });
+    found = dedupe(data.results.filter((p) => !cat.names || p.tag === 'amenity:townhall' || cat.names.test(p.name))
+      .map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
+    if (found.length >= 6 || r >= 25) break;
+  }
+  return nearestFirst(found, origin || center);
+}
+
+// Places by name: the engine's own ranking (how well the name matches, how well known, how near)
+async function engineByName(text: string, center: LngLat, origin: Origin, bbox: Bbox) {
+  const near = coord([+round(center[0]), +round(center[1])]);
+  const data = await engineSearch({ q: text, near, limit: 30, ...(bbox ? { within: bboxOf(bbox) } : {}) });
+  return dedupe(data.results.map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
+}
+
 // ---- What a place card shows ----
 // OpenStreetMap: what the row knows (the engine's places, ours), else its tags fetched by id (Photon's places)
 async function details(r: PlaceRef): Promise<PlaceDetails> {
@@ -335,11 +443,12 @@ async function details(r: PlaceRef): Promise<PlaceDetails> {
       info.wheelchair ||= found.wheelchair;
       if (!photo && found.photo) photo = found.photo;
     }
-  } else if (!photo && info.wikidata) {
+  } else if (!photo && info.wikidata && !picturesInEngine()) {
     const pics = await wikidataImages([[info.wikidata, 'P18']]);
     photo = pics.get(`${info.wikidata}:P18`) || '';
     logo = false;
   }
+  if (!photo && info.logo) { photo = info.logo; logo = true; } // (the engine's: its brand's logo)
   const week = weekLines(info.openingHours);
   const WHEEL: Record<string, string> = { yes: 'Wheelchair accessible', limited: 'Partly wheelchair accessible', no: 'Not wheelchair accessible' };
   return {
@@ -373,11 +482,14 @@ export function openFirst<T extends { openNow?: boolean | null }>(list: T[]): T[
   return [...list.filter((r) => r.openNow === true), ...list.filter((r) => r.openNow == null)];
 }
 
-async function search(text: string, { center, origin, radiusKm = 1.5, bbox }: PlaceSearchOptions = {}): Promise<PlaceSearchAnswer> {
+async function search(text: string, { center, origin, radiusKm = 1.5, bbox, via }: PlaceSearchOptions = {}): Promise<PlaceSearchAnswer> {
   const [q, openNow] = splitOpenNow(text.trim());
   if (q.length < 2 || !center) return { category: null, openNow, results: [] };
   const cat = matchCategory(q);
-  const list = cat ? await photonNearby(cat, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
+  // the engine when it has places by kind; Photon when it has not, or does not answer
+  let list = via !== 'photon' && await engineHas('search-tags')
+    ? await (cat ? engineNearby(cat, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null) : null;
+  list ||= cat ? await photonNearby(cat, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
   for (const r of list) r.subtitle = subtitle(r);
   return { category: cat ? cat.label : null, openNow, results: list as PlaceSearchResult[] };
 }
@@ -427,17 +539,11 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
   const types = (Object.keys(OSM_TYPES) as (keyof typeof OSM_TYPES)[]).filter((t) => ids[t].length);
   const tagsById = new Map<string, OsmTags>();
   const keep = (data: Elements) => { for (const e of data.elements || []) tagsById.set(`osm:${e.type[0].toUpperCase()}${e.id}`, e.tags || {}); };
-  try {
-    // OpenStreetMap's own API: fast, one request per type (nodes, ways, relations)
-    const answers = await Promise.all(types.map((t) => getJSON<Elements>(
-      `https://api.openstreetmap.org/api/0.6/${OSM_TYPES[t]}s.json?${OSM_TYPES[t]}s=${ids[t].join(',')}`, { signal: AbortSignal.timeout(5000) })));
-    answers.forEach(keep);
-  } catch (e) {
-    // one of them deleted since Photon's copy (the API then answers nothing at all): Overpass skips those
-    const query = encodeURIComponent(`[out:json][timeout:8];(${types.map((t) => `${OSM_TYPES[t]}(id:${ids[t].join(',')});`).join('')});out tags;`);
-    try { keep(await getJSON<Elements>(`https://overpass-api.de/api/interpreter?data=${query}`, { signal: AbortSignal.timeout(6000) })); }
-    catch (err) { console.warn('No details for the places found', err); }
-  }
+  // OpenStreetMap's own API: fast, one request per type (nodes, ways, relations). A type whose request fails (one of
+  // them deleted since Photon's copy: the API then answers nothing for all of them) has no details this time.
+  await Promise.all(types.map((t) => getJSON<Elements>(
+    `https://api.openstreetmap.org/api/0.6/${OSM_TYPES[t]}s.json?${OSM_TYPES[t]}s=${ids[t].join(',')}`, { signal: AbortSignal.timeout(5000) })
+    .then(keep, (e) => console.warn('No details for the places found', e))));
   const wikidata: Record<string, PlaceSearchResult[]> = {};
   for (const r of osm) {
     const t = tagsById.get(r.id) || {};
@@ -465,8 +571,12 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
 }
 
 // What stands at a point, for a pin dropped on the map: the place it is on, else the nearest address
-// ("Kramgasse 12"), "Near …" when that is some way off
-async function reverse(lngLat: LngLat) {
+// ("Kramgasse 12"), "Near …" when that is some way off. The engine's Reverse when it has "reverse-poi", else Photon's.
+async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = {}) {
+  if (via !== 'photon' && await engineHas('reverse-poi')) {
+    const p = await KANTE.reverse(coord(lngLat)).catch(() => null);
+    if (p) return engineLabel(p, lngLat);
+  }
   const params = new URLSearchParams({ lat: lngLat[1].toFixed(5), lon: lngLat[0].toFixed(5), lang: (window.APP_LANG?.pick(['de', 'fr', 'en']) ?? 'en') });
   const data = await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`);
   const f = (data.features || [])[0];
@@ -480,6 +590,15 @@ async function reverse(lngLat: LngLat) {
   return label ? { title: far > 80 ? `Near ${label}` : label } : null;
 }
 
+/** The label of the engine's Reverse: its name, "Near …" beyond 80 m. The building address register numbers a house's
+ *  outbuildings after it ("Erlenring 11.1", a garage of number 11): such a pin is labelled as the house. */
+function engineLabel(p: Place, at: LngLat): { title: string } | null {
+  if (!p.name) return null;
+  const name = p.kind === EngineKind.POI ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
+  const far = p.distM ?? (p.kind === EngineKind.COORD ? 0 : distance(at, ll(p.pos)));
+  return { title: far > 80 ? `Near ${name}` : name };
+}
+
 export const PlaceSearch = {
   /** Places for what was typed: the nearest of a kind for a category word, else places with that name. */
   search,
@@ -489,8 +608,9 @@ export const PlaceSearch = {
   reverse,
   /** OpenStreetMap places: adds website, opening hours, a photo and a score from OpenStreetMap and Wikidata (in place). */
   enrich,
-  /** The kind of place a text asks for ('Pharmacies' for "apotheke"), or null. */
-  matchCategory: (t: string): string | null => { const c = matchCategory(t); return c ? c.label : null; },
+  /** The kind of place a text asks for ('Pharmacies' for "apotheke"), or null. whole: only by a whole word of it, not
+   *  by its start ("restau", "Chur" → Churches). */
+  matchCategory: (t: string, whole = false): string | null => { const c = matchCategory(t, whole); return c ? c.label : null; },
   /** The credit line to show with results. */
   attribution: 'Places © OpenStreetMap contributors',
   /** Metres in words: '120 m', '1.4 km', '12 km'. */

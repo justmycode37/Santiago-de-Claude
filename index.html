@@ -32,10 +32,9 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" />
   <!-- build: src/inline/theme.ts -->
   <!-- build: src/inline/first-visit.ts -->
-  <!-- Open the connections the app needs while the page is still loading (map tiles, search, timetable) -->
+  <!-- Open the connections the app needs while the page is still loading (map tiles; search and timetable: the engine.
+       swisstopo's search and Photon are only asked when the engine lacks their parts: src/places.ts) -->
   <link rel="preconnect" href="https://vectortiles.geo.admin.ch" crossorigin />
-  <link rel="preconnect" href="https://api3.geo.admin.ch" crossorigin />
-  <link rel="preconnect" href="https://photon.komoot.io" crossorigin />
   <link rel="preconnect" href="https://kante.omniroute.app" crossorigin />
   <!-- build: src/inline/early.ts -->
   <!-- build: src/inline/updated.ts -->

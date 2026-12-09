@@ -41,8 +41,11 @@ export interface SearchResult {
   /** The engine's places: what OpenStreetMap knows about them (cuisine, hours, website, Wikidata). Our own places
    *  carry their hours, phone and website here too. */
   info?: PlaceInfo;
-  /** Places found online (places.ts): 'osm:N123'. */
+  /** Places found online (places.ts): 'osm:N123', or the engine's 'poi:…'. */
   id?: string;
+  /** Places found online from the engine: one without a name, called by its kind ('Cash machine (UBS)'), which a list
+   *  of the nearest ranks a little farther than it is (places.ts nearKey()). */
+  unnamed?: boolean;
   /** Places: their kind in words ('Café') and their address, for the place card. */
   category?: string;
   address?: string;

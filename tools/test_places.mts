@@ -1,6 +1,7 @@
 // The place search's data layer (src/places.ts) and the opening hours it reads (src/opening-hours.ts), offline.
-// Photon and OpenStreetMap's API are answered by fixtures in their documented shapes; what is checked is what the
-// page asks of them and what a place card shows. Exit code 1 on any failure.
+// Photon, OpenStreetMap's API and the Kante engine (gRPC-Web, its messages from src/gen) are answered by fixtures in
+// their documented shapes; what is checked is what the page asks of them, which of them it asks (the engine only for
+// the features its meta lists), and what a place card shows. Exit code 1 on any failure.
 //
 //   node tools/test_places.mts
 
@@ -81,22 +82,72 @@ check(parseOpeningHours('') === null, 'empty: null');
 check(weekLines(shop)[0] === 'Monday: 08:00–18:30' && weekLines(shop)[6] === 'Sunday: Closed', 'the week written out');
 
 // ---- the page around places.ts ----
+import { create, fromBinary, toBinary, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
+import { CoordSchema, MetaSchema, PlaceSchema, ReverseRequestSchema, SearchRequestSchema, SearchResponseSchema, type SearchRequest } from '../src/gen/kante/v1/engine_pb.js';
+import { PlaceKind } from '../src/gen/kante/v1/engine_api.js';
 const store = new Map<string, string>();
 interface Call { url: string; method: string }
 let calls: Call[] = [];
 const g = globalThis as unknown as Record<string, unknown>;
 g.window = globalThis;
+g.location = { search: '' }; // (src/engine.ts reads the page's address: the hosted engine)
 g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v); }, removeItem: (k: string) => { store.delete(k); } };
 
 // Fixtures in the documented shapes (Photon's GeoJSON, the OSM API's elements)
 const PHOTON = { features: [
   { geometry: { coordinates: [7.447, 46.948] }, properties: { osm_type: 'N', osm_id: 1, osm_key: 'amenity', osm_value: 'pharmacy', name: 'Apotheke Zytglogge', countrycode: 'CH', street: 'Kramgasse', housenumber: '1', city: 'Bern' } },
 ] };
+// The engine: its features (GetMeta), the places it answers by tag or name, the place under a pin; every request kept
+let features: string[] = [];
+let engineDown = false;
+const searches: SearchRequest[] = [];
+const ll7 = (lng: number, lat: number) => create(CoordSchema, { lonE7: Math.round(lng * 1e7), latE7: Math.round(lat * 1e7) });
+const pharmacy = (id: number, name: string, lng: number, extra: MessageInitShape<typeof PlaceSchema> = {}) => create(PlaceSchema, {
+  id: `poi:${id}`, kind: PlaceKind.POI, name, detail: 'Pharmacy · Marktgasse 2, Bern', pos: ll7(lng, 46.948), icon: 'pharmacy', category: 'Pharmacy',
+  tag: 'amenity:pharmacy', prominence: 30, ...extra });
+// at 46.948: 0.001° of longitude ≈ 76 m. center [7.4474, 46.948]
+let byTag = [
+  pharmacy(4, 'Pharmacy', 7.4484, { prominence: 2 }), // unnamed, 76 m
+  pharmacy(8, 'Apotheke Bubenberg', 7.4494, { info: { openingHours: 'Mo-Su 08:00-20:00', website: 'bubenberg.ch', image: 'https://commons.wikimedia.org/x.jpg',
+    phone: '+41 31 000 00 00', wheelchair: 'yes', wikidata: 'Q1' }, prominence: 54 }), // 152 m
+  pharmacy(12, 'Pharmacy (Amavita)', 7.4479, { prominence: 5 }), // unnamed, 38 m
+  pharmacy(16, 'Apotheke Weit', 7.4534), // 457 m
+];
+function engineAnswer(method: string, body: Uint8Array): [DescMessage, object] | null {
+  const msg = body.subarray(5);
+  if (method === 'GetMeta') return [MetaSchema, create(MetaSchema, { features })];
+  if (method === 'Search') {
+    const q = fromBinary(SearchRequestSchema, msg);
+    searches.push(q);
+    if (q.tags.length) return [SearchResponseSchema, create(SearchResponseSchema, { results: byTag })];
+    return [SearchResponseSchema, create(SearchResponseSchema, { results: [
+      create(PlaceSchema, { id: 'st:1', kind: PlaceKind.STATION, name: 'Bern', pos: ll7(7.439, 46.949) }),
+      pharmacy(20, 'Apotheke Zytglogge', 7.447, { detail: 'Pharmacy · Kramgasse 1, Bern', info: { cuisine: '' } }),
+    ] })];
+  }
+  if (method === 'Reverse') {
+    const pos = fromBinary(ReverseRequestSchema, msg).pos!;
+    // a pin on Kramgasse: an outbuilding of number 12 ("12.1"), 20 m off; elsewhere a place 120 m off
+    return [PlaceSchema, pos.lonE7 === 74474000 ? create(PlaceSchema, { id: 'coord:1', kind: PlaceKind.COORD, name: 'Kramgasse 12.1', distM: 20, pos })
+      : create(PlaceSchema, { id: 'poi:9', kind: PlaceKind.POI, name: 'Bärenpark', distM: 120, pos })];
+  }
+  return null;
+}
+const frame = (flag: number, b: Uint8Array) => { const out = new Uint8Array(5 + b.length); out[0] = flag; new DataView(out.buffer).setUint32(1, b.length); out.set(b, 5); return out; };
 g.fetch = async (input: string, init: RequestInit = {}) => {
   const url = String(input);
   calls.push({ url, method: init.method || 'GET' });
   const answer = (data: unknown) => ({ ok: true, status: 200, json: async () => data });
+  const rpc = /\/kante\.v1\.Engine\/(\w+)$/.exec(url);
+  if (rpc) {
+    const headers = { 'content-type': 'application/grpc-web+proto' };
+    const a = engineDown ? null : engineAnswer(rpc[1], new Uint8Array(init.body as ArrayBuffer));
+    if (!a) return new Response(null, { status: 200, headers: { ...headers, 'grpc-status': '14', 'grpc-message': 'down' } });
+    const trailer = new TextEncoder().encode('grpc-status: 0\r\n');
+    return new Response(new Uint8Array([...frame(0, toBinary(a[0], a[1] as never)), ...frame(0x80, trailer)]), { status: 200, headers });
+  }
   if (url.includes('photon.komoot.io')) return answer(PHOTON);
+  if (url.includes('api.openstreetmap.org/api/0.6/ways')) return { ok: false, status: 404, json: async () => null };
   if (url.includes('api.openstreetmap.org')) return answer({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } }] });
   if (url.includes('wikidata.org')) return answer({ entities: {} });
   return answer({});
@@ -105,11 +156,14 @@ g.fetch = async (input: string, init: RequestInit = {}) => {
 const center: LngLat = [7.4474, 46.948];
 const origin: LngLat = [7.44, 46.95];
 const { PlaceSearch, splitOpenNow, openFirst } = await import(new URL('places.ts', SRC).href);
+const { KANTE } = await import(new URL('engine.ts', SRC).href);
+await KANTE.ready();
+const engineCalls = () => calls.filter((c) => c.url.includes('/kante.v1.Engine/') && !c.url.endsWith('/GetMeta'));
 
-console.log('search: OpenStreetMap through Photon');
+console.log('search: OpenStreetMap through Photon (an engine without "search-tags")');
 calls = [];
 let a = await PlaceSearch.search('apotheke', { center, origin });
-check(calls.length > 0 && calls.every((c) => c.url.includes('photon.komoot.io')), 'Photon only');
+check(calls.length > 0 && calls.every((c) => c.url.includes('photon.komoot.io')), 'Photon only, not the engine');
 check(a.category === 'Pharmacies' && a.results[0]?.id === 'osm:N1' && a.results[0].source === 'osm' && a.results[0].kind === 'health', 'a category word: its places, mapped');
 calls = [];
 a = await PlaceSearch.search('Zytglogge', { center, origin });
@@ -128,6 +182,61 @@ check(row.weekHours.length === 0 && row.hoursText === 'Mo-Su 17:00-sunset' && ro
   'hours it cannot read: shown as mapped, not as open or closed');
 const pic = await PlaceSearch.details({ title: 'Kiosk', info: {}, photo: 'https://example.org/logo.png', photoIsLogo: true });
 check(pic.photos.length === 1 && pic.photos[0].url === 'https://example.org/logo.png' && pic.photos[0].logo, "the row's photo (or logo) as it is");
+
+calls = [];
+await PlaceSearch.enrich([{ title: 'Bahnhof', subtitle: '', category: '', address: '', kind: 'other', lngLat: [7.44, 46.95], origin: 'place', source: 'osm', id: 'osm:W5', distance: null }]);
+check(calls.some((c) => c.url.includes('api.openstreetmap.org')) && !calls.some((c) => c.url.includes('overpass')), "OpenStreetMap's API failing: no details, Overpass not asked");
+calls = [];
+check((await PlaceSearch.reverse([7.4474, 46.948]))?.title !== undefined && calls.every((c) => c.url.includes('photon.komoot.io')), 'a pin: Photon');
+
+console.log('search: the engine (its meta lists "search-tags" and "reverse-poi")');
+features = ['search-tags', 'reverse-poi'];
+await KANTE.ready(true);
+calls = [];
+searches.length = 0;
+a = await PlaceSearch.search('apotheke', { center, origin: center });
+let q = searches[0];
+check(!calls.some((c) => /photon|openstreetmap|wikidata/.test(c.url)) && engineCalls().length === 2, 'the engine only: no Photon, OpenStreetMap API or Wikidata');
+check(JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]' && q.radiusM === 1500 && q.limit === 40 && q.q === '' && !q.within,
+  "the category's OpenStreetMap tags, within 1.5 km, 40 places");
+const best = a.results.find((r: { title: string }) => r.title === 'Apotheke Bubenberg');
+check(a.category === 'Pharmacies' && best?.id === 'poi:8' && best.kind === 'health' && best.address === 'Marktgasse 2, Bern' && best.category === 'Pharmacy',
+  "a place mapped: the engine's id, icon kind, kind and address");
+check(best?.hours === 'Mo-Su 08:00-20:00' && best.website === 'https://bubenberg.ch' && best.photo === 'https://commons.wikimedia.org/x.jpg' && best.phone === '+41 31 000 00 00'
+  && best.wheelchair === 'yes' && best.score === 5.4 && best.details === true && best.openNow != null, "its details as enrich() would add them, prominence / 10 as the score");
+check(JSON.stringify(a.results.map((r: { id: string }) => r.id)) === '["poi:8","poi:12","poi:4","poi:16"]'
+  && a.results[1].unnamed && a.results[2].unnamed && !a.results[0].unnamed,
+  'nearest first, a place without a name ("Pharmacy (Amavita)") as if 250 m farther: the named one at 152 m before them');
+check(searches.length === 2 && searches[1].radiusM === 6000 && searches[1].tags.length === 2, 'fewer than six (four): asked again within 6 km, as Photon was');
+byTag = [...byTag, ...[30, 31, 32].map((i) => pharmacy(i, `Apotheke ${i}`, 7.45))];
+searches.length = 0;
+await PlaceSearch.search('pharmacy', { center: [7.46, 46.95], origin: center });
+check(searches.length === 1, 'six or more: not widened');
+calls = [];
+await PlaceSearch.search('apotheke', { center: [7.46, 46.95], origin: center });
+check(!engineCalls().length, 'the same search again: its answer kept');
+searches.length = 0;
+await PlaceSearch.search('apotheke', { center, origin: center, bbox: [7.44, 46.94, 7.46, 46.96] });
+q = searches[0];
+check(searches.length === 1 && !!q.within && q.radiusM == null && Math.abs(q.within.southWest!.lonE7 - 74400000) < 2, '"Search this area": inside the box, not widened');
+searches.length = 0;
+a = await PlaceSearch.search('Zytglogge', { center, origin: center });
+q = searches[0];
+check(q?.q === 'Zytglogge' && q.limit === 30 && !q.tags.length && a.category === null, 'a name: the engine searched by it');
+check(a.results.length === 1 && a.results[0].id === 'poi:20', "only its places (its stations are the search bar's own)");
+calls = [];
+const card = await PlaceSearch.details({ title: 'Migros', id: 'poi:30', info: { wikidata: 'Q2', brandWikidata: 'Q3', logo: 'https://commons.wikimedia.org/logo.svg' } });
+check(!calls.length && card.photos.length === 1 && card.photos[0].logo && card.photos[0].url.endsWith('logo.svg'),
+  "a card of the engine's: its brand's logo, Wikidata not asked (the engine looked its pictures up)");
+calls = [];
+check((await PlaceSearch.reverse([7.4474, 46.948]))?.title === 'Kramgasse 12', "a pin: the engine's Reverse, an outbuilding's number (12.1) as its house's");
+check((await PlaceSearch.reverse([7.45, 46.95]))?.title === 'Near Bärenpark' && !calls.some((c) => c.url.includes('photon')), '"Near …" beyond 80 m; Photon not asked');
+check((await PlaceSearch.reverse([7.45, 46.95], { via: 'photon' }))?.title !== undefined && calls.some((c) => c.url.includes('photon')), "via: 'photon' asks Photon (search-eval's reference)");
+engineDown = true;
+calls = [];
+a = await PlaceSearch.search('apotheke', { center: [7.4, 46.9], origin: center });
+check(a.results[0]?.id === 'osm:N1' && calls.some((c) => c.url.includes('photon.komoot.io')), 'the engine failing: Photon');
+engineDown = false;
 
 console.log('"open now"');
 check(JSON.stringify(splitOpenNow('Apotheke jetzt geöffnet')) === '["apotheke",true]', 'German');
