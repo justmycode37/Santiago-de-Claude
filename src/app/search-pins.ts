@@ -205,16 +205,22 @@ export async function showPlacesOnMap() {
   const title = searchState.placeCategory || `“${text}”`;
   enrichList(places, mod, mod.showResults({ title, text, field: text, places, openNow: splitOpenNow(text)[1] }));
 }
-// OpenStreetMap's places: their photos, hours and websites join the rows when they arrive (one request per type)
+// OpenStreetMap's places: their photos, hours and websites join the rows when they arrive (one request per type); the
+// engine's places come with their details, and their Wikidata photo joins them when the engine has none ("search-pictures")
 async function enrichList(places: SearchResult[], mod: NonNullable<Awaited<ReturnType<typeof loadPlaceSheet>>>, list: object) {
   const osm = places.filter((r) => r.id && /^osm:[NWR]\d+$/.test(r.id));
-  if (!osm.length) return;
-  const asResults = osm.map((r) => ({ ...r, id: r.id!, category: r.category || '', address: r.address || '', source: 'osm' as const, origin: 'place' as const,
-    kind: r.kind === 'place' || r.kind === 'address' || r.kind === 'city' || r.kind === 'postcode' || r.kind === 'water' ? 'other' as const : r.kind, distance: r.distance ?? null }));
+  const engine = places.filter((r) => r.id && r.id.startsWith('poi:') && !r.photo && r.info?.wikidata);
+  if (!osm.length && !engine.length) return;
+  const asResult = (r: SearchResult, own: boolean) => ({ ...r, id: r.id!, category: r.category || '', address: r.address || '', source: 'osm' as const, origin: 'place' as const,
+    kind: r.kind === 'place' || r.kind === 'address' || r.kind === 'city' || r.kind === 'postcode' || r.kind === 'water' ? 'other' as const : r.kind, distance: r.distance ?? null,
+    ...(own ? { details: true } : {}) });
+  const asResults = [...osm.map((r) => asResult(r, false)), ...engine.map((r) => asResult(r, true))];
+  if (!PlaceSearch.wantsDetails(asResults)) return;
   const done = await PlaceSearch.enrich(asResults).catch(() => null);
   if (!done) return;
-  done.forEach((e, i) => Object.assign(osm[i], { photo: osm[i].photo || e.photo || undefined, openNow: e.openNow ?? osm[i].openNow, openText: e.openText || osm[i].openText,
+  done.slice(0, osm.length).forEach((e, i) => Object.assign(osm[i], { photo: osm[i].photo || e.photo || undefined, openNow: e.openNow ?? osm[i].openNow, openText: e.openText || osm[i].openText,
     info: { ...(osm[i].info || {}), openingHours: e.hours || undefined, website: e.website || undefined, phone: e.phone || undefined } }));
+  done.slice(osm.length).forEach((e, i) => { if (e.photo && !engine[i].photo) engine[i].photo = e.photo; });
   mod.updateResults(list, places); // only if that list is still the one shown
 }
 

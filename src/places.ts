@@ -497,13 +497,16 @@ export function openFirst<T extends { openNow?: boolean | null }>(list: T[]): T[
   return [...list.filter((r) => r.openNow === true), ...list.filter((r) => r.openNow == null)];
 }
 
+const ENGINE_WAIT_MS = 2500;
 async function search(text: string, { center, origin, radiusKm = 1.5, bbox, via }: PlaceSearchOptions = {}): Promise<PlaceSearchAnswer> {
   const [q, openNow] = splitOpenNow(text.trim());
   if (q.length < 2 || !center) return { category: null, openNow, results: [] };
   const cat = matchCategory(q);
-  // the engine when it has places by kind; Photon when it has not, or does not answer
+  // the engine when it has places by kind; Photon when it has not, or does not answer within 2.5 s (the search bar
+  // waits 4 s in all: Photon is left the time to answer)
   let list = via !== 'photon' && await engineHas('search-tags')
-    ? await (cat ? engineNearby(cat, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null) : null;
+    ? await Promise.race([(cat ? engineNearby(cat, center, origin, radiusKm, bbox) : engineByName(q, center, origin, bbox)).catch(() => null),
+      new Promise<null>((ok) => setTimeout(() => ok(null), ENGINE_WAIT_MS))]) : null;
   list ||= cat ? await photonNearby(cat, center, origin, radiusKm, bbox) : await photonByName(q, center, origin, bbox);
   for (const r of list) r.subtitle = subtitle(r);
   return { category: cat ? cat.label : null, openNow, results: list as PlaceSearchResult[] };

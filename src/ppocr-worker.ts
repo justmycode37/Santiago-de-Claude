@@ -22,7 +22,7 @@ export type PpocrAnswer =
   | { type: 'skipped'; id: number }
   | { type: 'error'; id: number | null; message: string };
 
-type OrtInWorker = OcrRuntime & { env: { wasm: { wasmPaths?: string; numThreads?: number } } };
+type OrtInWorker = OcrRuntime & { env: { logLevel?: string; wasm: { wasmPaths?: string; numThreads?: number } } };
 declare function importScripts(...urls: string[]): void;
 const scope = self as unknown as { ort?: OrtInWorker; postMessage(a: PpocrAnswer): void; onmessage: ((e: MessageEvent<PpocrAsk>) => void) | null };
 
@@ -51,6 +51,7 @@ scope.onmessage = async (e) => {
     const rt = scope.ort!;
     rt.env.wasm.wasmPaths = m.ortDist;
     rt.env.wasm.numThreads = m.threads;
+    rt.env.logLevel = 'error'; // not the dozens of "Removing initializer" warnings PP-OCR's models give as they open
     models = await openModels(rt, { det: m.det, rec: m.rec });
     scope.postMessage({ type: 'ready' });
   } catch (err) {

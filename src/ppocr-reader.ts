@@ -86,10 +86,12 @@ function workerReader(bytes: { det: ArrayBuffer; rec: ArrayBuffer }): Promise<Oc
     },
   };
   return new Promise<OcrReader>((resolve, reject) => {
+    // a worker that never says it is ready (onnxruntime or a model hanging as it opens): ended, and the page reads
+    const starting = setTimeout(() => { const err = new Error('PP-OCR worker did not start'); fail(err); reject(err); }, STUCK_MS);
     worker.onmessage = (e: MessageEvent<PpocrAnswer>) => {
       const a = e.data;
-      if (a.type === 'ready') { resolve(reader); return; }
-      if (a.type === 'error' && a.id == null) { worker.terminate(); reject(new Error(a.message)); return; }
+      if (a.type === 'ready') { clearTimeout(starting); resolve(reader); return; }
+      if (a.type === 'error' && a.id == null) { clearTimeout(starting); worker.terminate(); reject(new Error(a.message)); return; }
       if (a.id == null) return;
       const p = waiting.get(a.id);
       if (!p) return; // given up on meanwhile
@@ -99,7 +101,7 @@ function workerReader(bytes: { det: ArrayBuffer; rec: ArrayBuffer }): Promise<Oc
       else p.reject(new Error(a.message));
     };
     // before it is ready: no worker (a blocked script, no WebAssembly in workers); after: it crashed
-    worker.onerror = (e) => { e.preventDefault(); const err = new Error(e.message || 'PP-OCR worker failed'); fail(err); reject(err); };
+    worker.onerror = (e) => { e.preventDefault(); clearTimeout(starting); const err = new Error(e.message || 'PP-OCR worker failed'); fail(err); reject(err); };
     const threads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
     ask({ type: 'init', ortDist: ortDist(), threads, det: bytes.det, rec: bytes.rec }, [bytes.det, bytes.rec]);
   });

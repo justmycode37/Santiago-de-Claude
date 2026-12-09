@@ -522,7 +522,12 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<Train
     });
     cache.set(id, p);
     // what failed (or is not published yet) is asked again at the next opening; a good answer is kept three minutes
-    p.then((s) => { if (s.retry) cache.delete(id); else setTimeout(() => cache.delete(id), 180e3); });
+    // (one not published yet only until it is to be: asked again then, it is not this answer again)
+    p.then((s) => {
+      if (s.retry) { cache.delete(id); return; }
+      const from = s.missing === 'pending' && s.availableFrom ? Date.parse(s.availableFrom) - Date.now() : NaN;
+      setTimeout(() => { if (cache.get(id) === p) cache.delete(id); }, from > 0 ? Math.min(180e3, from) : 180e3);
+    });
   }
   return cache.get(id)!.then(data => ({ ...data, train: t }));
 }
