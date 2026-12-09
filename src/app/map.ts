@@ -23,6 +23,8 @@ const IS_WEBKIT_MOBILE = /iP(hone|ad|od)/.test(navigator.userAgent)
 const IS_SAFARI = IS_WEBKIT_MOBILE || /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent);
 if (IS_SAFARI) maplibregl.setWorkerCount(3);
 
+/** true in a build that is not a release (scripts/build.mts). */
+declare const __CHECK_STYLES__: boolean | undefined;
 export const map = new maplibregl.Map({
   container: 'map',
   // iPhones have 3× screens: drawing the map at 2× is about half the pixels per frame and looks the same
@@ -45,7 +47,7 @@ export const map = new maplibregl.Map({
   // The styles are swisstopo's with the app's own layers put in (app/map-view.ts), the same at every load: checking
   // each one against the style spec costs ~80 ms of the first view at 4x CPU slowdown and again at every theme switch.
   // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.) Still
-  // checked on the dev server (localhost), so a mistake in a layer shows up as a style error while working on it.
-  validateStyle: location.hostname === 'localhost' || location.hostname === '127.0.0.1',
+  // checked in a build that is not a release (npm run dev), so a mistake in a layer shows while working on it.
+  validateStyle: typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__,
 });
 map.keyboard.disableRotation();
