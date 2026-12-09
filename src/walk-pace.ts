@@ -424,8 +424,11 @@ export const WALK_PACE = {
     svgLine = svg.appendChild(document.createElementNS(NS, 'polyline'));
     svgDots = svg.appendChild(document.createElementNS(NS, 'g'));
     h.map.getCanvasContainer().appendChild(svg);
-    h.map.on('move', drawPath);
-    h.map.on('resize', drawPath);
+    // the path's points follow the map as it moves (nothing to move while there are none: the panel's text and
+    // buttons only change with the path, which draws itself when it does)
+    const follow = () => { if (pts.length) drawPath(); };
+    h.map.on('move', follow);
+    h.map.on('resize', follow);
     h.map.on('click', (e) => {
       if (!drawOpen) return;
       pts.push([e.lngLat.lng, e.lngLat.lat]);
