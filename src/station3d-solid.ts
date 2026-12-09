@@ -3146,8 +3146,22 @@ export async function open(opts: SolidOptions) {
   // The shader programs of what was built, compiled before the first frame: in parallel and without holding the page
   // where the browser can (KHR_parallel_shader_compile), not one after the other inside the first render, where
   // waiting for them was the longest part of an opening (tools/perf/station3d-bench.mjs). The frames asked for
-  // meanwhile are drawn once they are made. (Nobody can dispose the view before open() has returned it.)
-  await renderer.compileAsync(scene, camera);
+  // meanwhile are drawn once they are made. (Nobody can dispose the view before open() has returned it.) Waited for
+  // 2 s at most, and not on a lost context, where they never report ready (three's compileAsync would wait forever):
+  // the first frame makes what is left.
+  renderer.compile(scene, camera);
+  const gl = renderer.getContext();
+  if (gl.getExtension('KHR_parallel_shader_compile')) {
+    const programs = (renderer.info.programs || []) as unknown as { isReady(): boolean }[];
+    const until = performance.now() + 2000;
+    await new Promise<void>((done) => {
+      const check = () => {
+        if (gl.isContextLost() || performance.now() > until || programs.every((p) => p.isReady())) done();
+        else setTimeout(check, 10);
+      };
+      check();
+    });
+  }
   compiling = false;
   request();
   prewarmSoon();
