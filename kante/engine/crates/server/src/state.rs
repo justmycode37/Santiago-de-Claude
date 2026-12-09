@@ -82,6 +82,8 @@ pub struct App {
     pub streams: std::sync::atomic::AtomicUsize,
     /// Learned travel and dwell times per pair of stops.
     pub profiles: crate::profiles::Shared,
+    /// The occupancy forecast (empty until it is loaded, and without the file).
+    pub occupancy: crate::occupancy::Shared,
     pub walk_bbox: BBox,
     pub data_dir: PathBuf,
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
@@ -409,7 +411,7 @@ impl App {
 
         let mut walk_bbox = BBox::empty();
         let slopes_path = built.join(manifest::SLOPES);
-        let walk = graph.map(|mut g| {
+        let mut walk = graph.map(|mut g| {
             for n in g.nodes.iter().step_by(64) {
                 walk_bbox.extend(n);
             }
@@ -483,6 +485,14 @@ impl App {
                 (None, fp.clone(), fp)
             }
         };
+        // a piece of the walking network no boarding point is on is an island: an end of a walk only there also takes
+        // a line to the nearest way of the rest (kante_walk::ISLAND_M, kante_link::ends)
+        if let (Some(w), Some(l)) = (walk.as_mut(), stop_links.as_ref()) {
+            let t = Instant::now();
+            let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
+            w.set_stops(&edges);
+            eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
+        }
         // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
         // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
         // for a whole station and every walker, sometimes more than this walk and sometimes less.
@@ -571,6 +581,7 @@ impl App {
             plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
+            occupancy: Default::default(),
             walk_bbox,
             data_dir: data_dir.to_path_buf(),
             doors,
@@ -606,6 +617,7 @@ impl App {
             plan_slots: per_core(),
             streams: Default::default(),
             profiles: Default::default(),
+            occupancy: Default::default(),
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
             data_dir: PathBuf::new(),
             doors: None,
@@ -820,13 +832,6 @@ impl App {
             category: (!hit.category.is_empty()).then(|| hit.category.clone()),
             info: hit.info.as_deref().cloned(),
         }
-    }
-
-    /// Snap a point taken as it is (a station's centre when nothing better is found, where a station model's own
-    /// paths begin) onto the walking network, as `main` has always done ([`ends::snap_main`]). A place has several
-    /// candidates instead ([`App::place_end`]).
-    pub fn snap_free(&self, pos: LatLon, profile: &WalkProfile) -> Option<Snap> {
-        ends::snap_main(self.walk.as_ref()?, pos, profile)
     }
 
     /// A place's ways onto the network: the point itself, and the doors of the building it is in.

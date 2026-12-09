@@ -204,6 +204,22 @@ export declare type Place = Message<"kante.v1.Place"> & {
    * @generated from field: kante.v1.PoiInfo info = 10;
    */
   info?: PoiInfo | undefined;
+
+  /**
+   * Search, places: how well known it is, 0…100 (a Wikidata item, a photo, a website, opening hours, how much of it
+   * is mapped). A category's list ranks by it ("the best restaurants here"), where distance alone would not.
+   *
+   * @generated from field: optional uint32 prominence = 11;
+   */
+  prominence?: number | undefined;
+
+  /**
+   * Search and Reverse, places: the OpenStreetMap tag that makes it this kind of place, "amenity:pharmacy" (the
+   * same key:value form as SearchRequest.tags).
+   *
+   * @generated from field: optional string tag = 12;
+   */
+  tag?: string | undefined;
 };
 
 /**
@@ -276,6 +292,21 @@ export declare type PoiInfo = Message<"kante.v1.PoiInfo"> & {
    * @generated from field: string stars = 9;
    */
   stars: string;
+
+  /**
+   * OpenStreetMap's wheelchair tag: "yes", "limited" or "no"; empty when not mapped.
+   *
+   * @generated from field: string wheelchair = 10;
+   */
+  wheelchair: string;
+
+  /**
+   * The brand's logo: an https URL of an image (Wikidata P154 of `brand_wikidata`, looked up when the engine's data
+   * is built). `image` is also filled from the item's Wikidata photo (P18) when OpenStreetMap has none.
+   *
+   * @generated from field: string logo = 11;
+   */
+  logo: string;
 };
 
 /**
@@ -301,11 +332,34 @@ export declare type SearchRequest = Message<"kante.v1.SearchRequest"> & {
   near?: Coord | undefined;
 
   /**
-   * 1…30; default 10.
+   * 1…30; default 10. With `tags`: 1…40.
    *
    * @generated from field: optional uint32 limit = 3;
    */
   limit?: number | undefined;
+
+  /**
+   * Places of a kind, nearest to `near` first: only places with one of these OpenStreetMap tags ("amenity:pharmacy",
+   * "shop:chemist"; key:value), places without a name included (a cash machine, a toilet). `q` may then be empty
+   * (every place of that kind) or a name to narrow them by. Needs `near`. Engines with the "search-tags" feature.
+   *
+   * @generated from field: repeated string tags = 4;
+   */
+  tags: string[];
+
+  /**
+   * Only results inside this box. Without it, with `tags`: within `radius_m` of `near`.
+   *
+   * @generated from field: kante.v1.BBox within = 5;
+   */
+  within?: BBox | undefined;
+
+  /**
+   * With `tags` and no `within`: how far from `near` to look, metres (default 1500, at most 25000).
+   *
+   * @generated from field: optional uint32 radius_m = 6;
+   */
+  radiusM?: number | undefined;
 };
 
 /**
@@ -331,6 +385,10 @@ export declare type SearchResponse = Message<"kante.v1.SearchResponse"> & {
 export declare const SearchResponseSchema: GenMessage<SearchResponse>;
 
 /**
+ * What is at a point, for a pin dropped on the map. Engines with the "reverse-poi" feature answer a named place
+ * under the pin (within 30 m) before the house or street, and set `dist_m` (metres from `pos` to the answer), so that
+ * the app can say "Near …" when it is some way off.
+ *
  * @generated from message kante.v1.ReverseRequest
  */
 export declare type ReverseRequest = Message<"kante.v1.ReverseRequest"> & {
@@ -530,6 +588,14 @@ export declare type StopCall = Message<"kante.v1.StopCall"> & {
    * @generated from field: bool live = 10;
    */
   live: boolean;
+
+  /**
+   * Trains: how full it is expected to be from this stop on, per class (opentransportdata.swiss's occupancy
+   * forecast). Absent when not known. Engines with the "occupancy" feature.
+   *
+   * @generated from field: optional kante.v1.Occupancy occupancy = 11;
+   */
+  occupancy?: Occupancy | undefined;
 };
 
 /**
@@ -537,6 +603,29 @@ export declare type StopCall = Message<"kante.v1.StopCall"> & {
  * Use `create(StopCallSchema)` to create a new message.
  */
 export declare const StopCallSchema: GenMessage<StopCall>;
+
+/**
+ * An occupancy forecast, per class.
+ *
+ * @generated from message kante.v1.Occupancy
+ */
+export declare type Occupancy = Message<"kante.v1.Occupancy"> & {
+  /**
+   * @generated from field: kante.v1.OccupancyLevel first = 1;
+   */
+  first: OccupancyLevel;
+
+  /**
+   * @generated from field: kante.v1.OccupancyLevel second = 2;
+   */
+  second: OccupancyLevel;
+};
+
+/**
+ * Describes the message kante.v1.Occupancy.
+ * Use `create(OccupancySchema)` to create a new message.
+ */
+export declare const OccupancySchema: GenMessage<Occupancy>;
 
 /**
  * How sure a trip's times are (kante/docs/LIVE-API.md).
@@ -3562,7 +3651,9 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
 
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-   * "hills", "formation", "departures-top-up"): names, as add-ons ask for them (src/extensions/api.ts).
+   * "hills", "formation", "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
+   * "search-register", "search-names", "occupancy", "fare"): names, as add-ons and the app ask for them
+   * (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
    */
@@ -4179,6 +4270,42 @@ export enum QuayAccess {
  * Describes the enum kante.v1.QuayAccess.
  */
 export declare const QuayAccessSchema: GenEnum<QuayAccess>;
+
+/**
+ * @generated from enum kante.v1.OccupancyLevel
+ */
+export enum OccupancyLevel {
+  /**
+   * @generated from enum value: OCCUPANCY_LEVEL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Seats are likely to be free.
+   *
+   * @generated from enum value: OCCUPANCY_LEVEL_LOW = 1;
+   */
+  LOW = 1,
+
+  /**
+   * Some seats are likely to be taken.
+   *
+   * @generated from enum value: OCCUPANCY_LEVEL_MEDIUM = 2;
+   */
+  MEDIUM = 2,
+
+  /**
+   * Few seats are likely to be free.
+   *
+   * @generated from enum value: OCCUPANCY_LEVEL_HIGH = 3;
+   */
+  HIGH = 3,
+}
+
+/**
+ * Describes the enum kante.v1.OccupancyLevel.
+ */
+export declare const OccupancyLevelSchema: GenEnum<OccupancyLevel>;
 
 /**
  * @generated from enum kante.v1.LiveState

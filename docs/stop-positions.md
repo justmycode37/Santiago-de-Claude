@@ -4,10 +4,11 @@ Built by `tools/build_platforms.py` from the ATLAS export plus the OpenStreetMap
 via `tools/extract_osm_stops.py`. The figures below are of the 1 Dec 2026 build.
 
 ```sh
-pip install osmium
+pip install osmium shapely
 curl -LO https://download.geofabrik.de/europe/switzerland-latest.osm.pbf
 python3 tools/extract_osm_stops.py switzerland-latest.osm.pbf data/raw/traffic-point.csv data/raw/osm-stops.json
-python3 tools/build_platforms.py   # with no arguments it downloads ATLAS and uses data/raw/osm-stops.json when it is there
+python3 tools/build_platforms.py   # with no arguments it downloads ATLAS and uses data/raw/osm-stops.json when it is there;
+                                   # without that file the floor levels are read from the extract (OSM_PBF=FILE or data/raw/osm/)
 ```
 
 `data/raw/traffic-point.csv` is ATLAS's traffic-point export, "actual date" (opentransportdata.swiss, dataset

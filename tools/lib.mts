@@ -1,7 +1,10 @@
-// What the place builders of tools/ share (docs/places-data.md): downloads with retries, Overpass, opendata.swiss raw
+// What the place builders of tools/ share (docs/places-data.md): downloads with retries, OSM from the Geofabrik extract, opendata.swiss raw
 // files, Swiss coordinates, zip and GeoPackage reading, the official address register, gzip-aware JSON, and how an
 // OpenStreetMap object is sorted into a category (one source of truth for every OSM build, Bern and Switzerland).
 import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -14,7 +17,7 @@ export interface LatLon { lat: number; lon: number }
 /** The box of the Bern builds: City of Bern plus edges of Köniz, Muri, Ostermundigen, Ittigen. */
 export const BERN = { S: 46.9, W: 7.34, N: 46.99, E: 7.5 };
 export const BERN_BBOX = "46.9,7.34,46.99,7.5"; // S,W,N,E
-/** The Switzerland-wide builds ask Overpass one canton at a time: the area drops Büsingen/Campione/Liechtenstein and names the canton. */
+/** The Switzerland-wide builds ask for one canton at a time: the area drops Büsingen/Campione/Liechtenstein and names the canton. */
 export const CANTONS = ["AG", "AI", "AR", "BE", "BL", "BS", "FR", "GE", "GL", "GR", "JU", "LU", "NE", "NW", "OW", "SG", "SH", "SO", "SZ", "TG", "TI", "UR", "VD", "VS", "ZG", "ZH"];
 export const inBox = (p: LatLon, b: { S: number; W: number; N: number; E: number }) => p.lat >= b.S && p.lat <= b.N && p.lon >= b.W && p.lon <= b.E;
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -82,7 +85,7 @@ export async function atlasCsv(file: "service-point.csv" | "actual-date-toilet.c
   return path;
 }
 
-// ---- Overpass (the Swiss instance: overpass-api.de times out from here) ----
+// ---- OpenStreetMap, from the Geofabrik extract (tools/osm_pbf.py answers Overpass-style queries) ----
 
 export type OsmTags = Record<string, string>;
 /** An element of an Overpass answer (`out center tags`): a node has its own position, a way or relation its center. */
@@ -92,35 +95,33 @@ export type Located = OverpassElement & { canton: string };
 export const ORDER = { node: 0, way: 1, relation: 2 }; // nodes first, so a node wins over the way of the same thing
 
 /** The query for `statements` ("nwr[amenity=toilets]"), in the Bern box or (canton given) one canton's area. */
-const overpassQuery = (statements: string[], canton: string | null, nonce: string) => canton
-  ? `[out:json][timeout:600];\n// nonce ${nonce}\narea["ISO3166-2"="CH-${canton}"][admin_level=4]->.a;\n(\n${statements.map((s) => `  ${s}(area.a);`).join("\n")}\n);\nout center tags;`
-  : `[out:json][timeout:180][bbox:${BERN_BBOX}];\n// nonce ${nonce}\n(\n${statements.map((s) => `  ${s};`).join("\n")}\n);\nout center tags;`;
+export const overpassQuery = (statements: string[], canton: string | null) => canton
+  ? `[out:json];\narea["ISO3166-2"="CH-${canton}"][admin_level=4]->.a;\n(\n${statements.map((s) => `  ${s}(area.a);`).join("\n")}\n);\nout center tags;`
+  : `[out:json][bbox:${BERN_BBOX}];\n(\n${statements.map((s) => `  ${s};`).join("\n")}\n);\nout center tags;`;
 
-/** Runs a query (six tries, backoff 20 s × try). Overload errors come back as HTTP 200 with an XHTML page, and a
- *  `remark` means a timeout or out-of-memory, so a partial answer: both are failures. `cache` keeps the answer gzipped. */
-export async function overpass(statements: string[], canton: string | null, label: string, cache?: string | null): Promise<OverpassElement[]> {
-  if (cache && fs.existsSync(cache)) return readJson<OverpassElement[]>(cache);
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const res = await fetch("https://overpass.osm.ch/api/interpreter", {
-        method: "POST",
-        headers: { "User-Agent": "bern-access-hackathon/1.0 (AI for Access demo)", "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ data: overpassQuery(statements, canton, `${Date.now()}-${attempt}`) }),
-        signal: AbortSignal.timeout(660_000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = await res.text();
-      if (body.startsWith("<")) throw new Error(body.match(/<strong[^>]*>Error<\/strong>:([^<]*)/)?.[1]?.trim() ?? "non-JSON response");
-      const json = JSON.parse(body) as { elements: OverpassElement[]; remark?: string };
-      if (!Array.isArray(json.elements)) throw new Error("no elements");
-      if (json.remark) throw new Error(`remark: ${json.remark}`);
-      if (cache) { fs.mkdirSync(cache.replace(/\/[^/]*$/, ""), { recursive: true }); writeJson(cache, json.elements); }
-      return json.elements;
-    } catch (e) {
-      console.error(`${label} attempt ${attempt} failed: ${(e as Error).message}`);
-      if (attempt === 6) throw e;
-      await sleep(20_000 * attempt);
+/** A query to ask of the extract: `id` names its answer, `canton` null is the Bern box. */
+export interface OsmJob { id: string; statements: string[]; canton: string | null }
+
+/**
+ * Answers the jobs from the Geofabrik extract of Switzerland, all in one reading of the file (about 2 minutes for the
+ * 26 cantons). With `cache`, each answer is kept there as `<id>.json.gz` and a job whose file exists is not asked
+ * again. Same rules as the Overpass server this replaced: a way crossing a canton's border is in both cantons.
+ */
+export async function osmQueries(jobs: OsmJob[], cache?: string | null): Promise<Map<string, OverpassElement[]>> {
+  const dir = cache ?? fs.mkdtempSync(join(tmpdir(), "osm-"));
+  const file = (id: string) => join(dir, `${id}.json.gz`);
+  const todo = jobs.filter((j) => !fs.existsSync(file(j.id)));
+  try {
+    if (todo.length) {
+      const python = process.env.PYTHON ?? (process.platform === "win32" ? "python" : "python3");
+      const child = spawn(python, [fileURLToPath(new URL("./osm_pbf.py", import.meta.url)), "--out-dir", dir], { stdio: ["pipe", "inherit", "inherit"] });
+      child.stdin.end(JSON.stringify(Object.fromEntries(todo.map((j) => [j.id, overpassQuery(j.statements, j.canton)]))));
+      const [code] = await once(child, "exit");
+      assert.equal(code, 0, "tools/osm_pbf.py failed (needs `pip install osmium shapely` and the Geofabrik extract, see its header)");
     }
+    return new Map(jobs.map((j) => [j.id, readJson<OverpassElement[]>(file(j.id))]));
+  } finally {
+    if (!cache) fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

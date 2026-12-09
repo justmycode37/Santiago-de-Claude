@@ -166,9 +166,10 @@ pub fn assemble(mut pieces: Vec<Piece>, pos: impl Fn(i64) -> LatLon, entrances: 
     out
 }
 
-pub fn import_buildings(pbf: &Path, bbox: Option<&BBox>) -> Result<BuildingsRaw> {
+/// The buildings of the extracts `pbfs` (an object in two of them is kept once: [`assemble`] merges the pieces by id).
+pub fn import_buildings<P: AsRef<Path>>(pbfs: &[P], bbox: Option<&BBox>) -> Result<BuildingsRaw> {
     // ---- relations: the member ways of multipolygon buildings, (way, relation, inner)
-    let rel_chunks = for_each_block(pbf, |block| {
+    let rel_chunks = for_each_block(pbfs, |block| {
         let mut out: Vec<(i64, i64, bool)> = Vec::new();
         for g in block.groups() {
             for r in g.relations() {
@@ -199,7 +200,7 @@ pub fn import_buildings(pbf: &Path, bbox: Option<&BBox>) -> Result<BuildingsRaw>
     }
 
     // ---- ways: closed building ways and the members of building relations
-    let way_chunks = for_each_block(pbf, |block| {
+    let way_chunks = for_each_block(pbfs, |block| {
         let mut out: Vec<Piece> = Vec::new();
         for g in block.groups() {
             for w in g.ways() {
@@ -230,7 +231,7 @@ pub fn import_buildings(pbf: &Path, bbox: Option<&BBox>) -> Result<BuildingsRaw>
 
     // ---- nodes: coordinates of the outlines, and the entrances on them
     let coords: Vec<AtomicU64> = (0..ids.len()).map(|_| AtomicU64::new(u64::MAX)).collect();
-    let node_chunks = for_each_block(pbf, |block| {
+    let node_chunks = for_each_block(pbfs, |block| {
         let mut ents: Vec<EntranceNode> = Vec::new();
         let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
             let Ok(i) = ids.binary_search(&id) else { return }; // an entrance on no building outline is no use here

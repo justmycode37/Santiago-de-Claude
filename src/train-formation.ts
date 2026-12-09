@@ -5,7 +5,6 @@
 //     crowd null). engine: the Kante client (KANTE in engine.ts; passed in so this module loads anywhere, the tests too)
 //   parseFormation(formation, uic, toUic?) → TrainCoach[] | null     (pure: the tests feed it made-up answers)
 //   parseTripFormation(stops, uic, toUic?) → TrainCoach[] | null      the same from transport.opendata.ch's /v1/formation
-//   fromService(json) → Formation (formation-service.ts)  the service's own answer as the engine passes it on
 //   coachesFor(coaches, cls, wheelchair) → { picks, missing }  where to get on, or why nothing is recommended
 //   evuOf(operator) → 'SBBP' | 'BLSP' | … | null          the railway's code in the Train Formation Service
 //   sectorList("A-D") → ['A', 'B', 'C', 'D']
@@ -13,26 +12,25 @@
 // Sources, all open data:
 //   - the coaches: the Train Formation Service of opentransportdata.swiss (formation/v2/formations_full). It needs a
 //     key, so the app asks the Kante engine (GetFormation, which holds the key: kante/engine/crates/server/src/
-//     formation.rs), or the service itself when config.js has a `formationKey` (for a test on your own machine).
-//     When the engine has none for the train, or cannot ask now (out of requests, no answer): transport.opendata.ch's
-//     /v1/formation, which passes on the same service with a key of its own, by the trip's id (parseTripFormation).
-//   - how full: the occupancy forecast (SBB, BLS, SOB, Thurbo, zb) per class, as transport.opendata.ch passes it on
-//     (capacity1st / capacity2nd: 1 low, 2 medium, 3 high): at the boarding stop of the trip itself (/v1/trip by its
-//     id), else from the station board by train number. It is one figure per class for the train from this stop to
-//     the next, not per coach: no open source has coach-level occupancy.
+//     formation.rs). When the engine has none for the train (or none with this stop), or cannot ask now (out of
+//     requests, no answer): transport.opendata.ch's /v1/formation, which passes on the same service with a key of its
+//     own, by the trip's id (parseTripFormation).
+//   - how full: opentransportdata.swiss's occupancy forecast (SBB, BLS, SOB, Thurbo, zb) per class (1 low, 2 medium,
+//     3 high), from the engine with the plan (the boarding call's `occupancy`) when it lists "occupancy" and has one;
+//     else as transport.opendata.ch's station board passes it on (capacity1st / capacity2nd). It is one
+//     figure per class for the train from this stop to the next, not per coach: no open source has coach-level
+//     occupancy.
 //   - without a formation: the sectors the timetable gives the train at this platform ("7A-D"), so the view can at
 //     least show where it stops.
 
 import type { Code } from '@connectrpc/connect';
 import { CODE } from './grpc-web.ts';
 import type { StationRouteEndpoint } from './station-route.ts';
-import { load } from './lazy.ts';
 import type { Formation, FormationVehicle } from './gen/kante/v1/engine_pb.js';
-import type { FormationAnswer } from './formation-service.ts';
 
 /** What is needed of the engine's client (KANTE, engine.ts): its GetFormation, which throws a KanteError (`code`:
- *  the gRPC status) when it has no answer. */
-export interface TrainEngine { base: string; formation(evu: string, date: string, train: string): Promise<Formation> }
+ *  the gRPC status) when it has no answer; whether it has an optional part (its meta's features). */
+export interface TrainEngine { base: string; formation(evu: string, date: string, train: string): Promise<Formation>; has?(feature: string): boolean }
 
 /** One end of a ride: the stop, its platform, the station model it is in, and the walk that comes before (at the
  *  boarding end: where it starts) or after (at the alighting end: where it goes). */
@@ -51,9 +49,6 @@ export interface RideEnd {
   heading: number | null;
   /** The ride before (at the boarding end of a change) whose coach you get off: the walk starts at its door. */
   via?: Station3DTrain | null;
-  /** The national timetable's id of the trip boarded or left here, and its service day. */
-  trip?: string;
-  tripDate?: string;
 }
 /** A ride as the 3D view shows it: the vehicle at the end `role` (board: the walk leads to it; alight: the walk starts
  *  from it), with both ends so that the coach is chosen once for the whole ride (coach-plan.ts). */
@@ -95,6 +90,8 @@ export interface Station3DTrain {
   /** Where you get off (UIC, name): a train that splits on the way is boarded in the part that stops there. */
   toUic?: string;
   toName?: string;
+  /** The engine's occupancy forecast at the boarding stop (its plan's boarding call), null when it has none. */
+  occupancy?: TrainShown['crowd'];
 }
 /** The end of the ride the view shows. */
 export const endOf = (t: Station3DTrain): RideEnd => (t.role === 'board' ? t.board : t.alight);
@@ -138,6 +135,8 @@ export interface TrainShown {
   /** The platform's sectors the train stands in: from the formation, else the timetable's. */
   sectors: string[];
   crowd: { first: TrainCrowd | null; second: TrainCrowd | null } | null;
+  /** The forecast came by transport.opendata.ch's station board (an engine without "occupancy"), not the engine. */
+  crowdVia?: 'transport.opendata.ch';
   /** Why there are no coaches: 'nokey' (no source has a key), 'none' (no formation for this train), 'failed',
    *  'operator' (a railway the service does not have), 'unplaced' (listed, but not where they stop here), 'pending'
    *  (not published yet: from about three hours before the train starts). */
@@ -190,10 +189,6 @@ export function sectorList(s: string | null | undefined): string[] {
   }
   return [...new Set(out)].sort();
 }
-
-// The service's own answer to a formation (only with config.js's own key): read by formation-service.ts, loaded
-// then (it builds a message of the engine's schema, which needs the schema's descriptors)
-export type { FormationAnswer } from './formation-service.ts';
 
 const LOCO = /^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\s_\d]/i;
 function kindOf(v: FormationVehicle): TrainCoachKind {
@@ -336,22 +331,8 @@ async function getJson(url: string, headers?: Record<string, string>): Promise<{
     return { status: r.status, json };
   } finally { clearTimeout(t); }
 }
-const FORMATION_URL = 'https://api.opentransportdata.swiss/formation/v2/formations_full';
-/** The train's formation, by way of the engine (or the service itself, with config.js's own key). */
+/** The train's formation, by way of the engine (GetFormation: it holds the service's key). */
 async function formationOf(engine: TrainEngine, evu: string, date: string, number: string): Promise<FormationGot> {
-  const cfg = (globalThis as { APP_CONFIG?: { formationKey?: string } }).APP_CONFIG;
-  const key = cfg && cfg.formationKey;
-  if (key) {
-    const params = { evu, operationDate: date, trainNumber: number };
-    const r = await getJson(FORMATION_URL + '?' + new URLSearchParams(params), { Authorization: 'Bearer ' + key, Accept: 'application/json' });
-    if (r.status === 200 && r.json && typeof r.json === 'object') {
-      const m = await load(import.meta.url, () => import('./formation-service.ts')).catch(() => null);
-      return m ? { formation: m.fromService(r.json as FormationAnswer) } : { formation: null, missing: 'failed' };
-    }
-    if (r.status === 401 || r.status === 403) return { formation: null, missing: 'nokey' };
-    if (r.status === 404 || r.status === 204) return { formation: null, missing: 'none' };
-    return { formation: null, missing: 'failed' };
-  }
   if (!engine.base) return { formation: null, missing: 'nokey' };
   try {
     return { formation: await engine.formation(evu, date, number) };
@@ -381,7 +362,6 @@ async function tripFormationOf(trip: string, date: string): Promise<TripFormatio
 }
 
 interface BoardEntry { name?: string; number?: string; category?: string; stop?: { departure?: string; platform?: string | null; prognosis?: { capacity1st?: number | string | null; capacity2nd?: number | string | null } }; capacity1st?: number | string | null; capacity2nd?: number | string | null }
-interface TripPass { station?: { id?: string | null } | null; prognosis?: { capacity1st?: number | string | null; capacity2nd?: number | string | null } | null }
 const crowdOf = (v: unknown): TrainCrowd | null => { const n = Number(v); return n === 1 || n === 2 || n === 3 ? n : null; };
 const crowdPair = (a: unknown, b: unknown): TrainShown['crowd'] => {
   const first = crowdOf(a), second = crowdOf(b);
@@ -393,26 +373,16 @@ function swissMinute(unix: number) {
     .formatToParts(new Date(unix * 1000)).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
-/** The occupancy forecast at the boarding stop, per class, from transport.opendata.ch: the boarding trip's own stop
- *  (/v1/trip by its id), else the station board by train number. null: no forecast for this train; throws when
- *  neither could be asked (no answer). */
-async function crowdAt(t: Station3DTrain): Promise<TrainShown['crowd']> {
+/** The occupancy forecast at the boarding stop, per class: the engine's (with the plan), else transport.opendata.ch's
+ *  station board. The board stays for the trains the engine has none for: it gives TPF's trains a figure the open
+ *  dataset has not (docs/train-formation.md, "Where the data comes from"). null: no forecast for this train; throws
+ *  when the board could not be asked (no answer). */
+async function crowdAt(t: Station3DTrain, engine: TrainEngine): Promise<TrainShown['crowd']> {
   // at the boarding stop whichever end is shown (the forecast is for the train from there); the train number is the
   // boarding trip's only when you stay on one trip
   const b = t.board, dep = t.dep;
-  if (t.mode !== 'train' || !b.uic) return null;
-  let failed = false;
-  if (b.trip) {
-    const r = await getJson(TAPI + 'trip?' + new URLSearchParams({ id: b.trip, ...(b.tripDate ? { date: b.tripDate } : {}) })).catch(() => null);
-    const trips = r && r.status === 200 && r.json && typeof r.json === 'object' ? (r.json as { trips?: { passList?: TripPass[] }[] }).trips : null;
-    if (Array.isArray(trips)) {
-      const at = trips.length === 1 ? (trips[0].passList || []).find((p) => p.station && String(p.station.id) === String(b.uic)) : null;
-      // the trip's own stop: its forecast (without one there, the station board may still have one)
-      const got = at ? crowdPair(at.prognosis && at.prognosis.capacity1st, at.prognosis && at.prognosis.capacity2nd) : null;
-      if (got) return got;
-    } else failed = true;
-  }
-  if (dep == null) { if (failed) throw new Error('no forecast answer'); return null; }
+  if (t.mode !== 'train' || dep == null || !b.uic) return null;
+  if (t.occupancy && engine.has?.('occupancy')) return t.occupancy;
   t = { ...t, uic: b.uic, ref: b.ref, number: t.role === 'board' || t.through ? t.number : '' };
   const q = new URLSearchParams({ id: t.uic, datetime: swissMinute(dep - 60), limit: '40' });
   q.append('transportations[]', 'train');
@@ -501,8 +471,8 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<Train
     const formation = t.mode === 'train' ? formationFor(t, engine) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     let crowdFailed = false;
-    const crowdId = [t.board.trip, t.board.tripDate, t.board.uic, t.dep, t.role === 'board' || t.through ? t.number : '', t.line].join('|');
-    const crowd = memo(crowds, crowdId, () => crowdAt(t).then((c) => ({ c, failed: false }), () => ({ c: null, failed: true })), (v) => (v.failed ? 0 : 180e3))
+    const crowdId = [t.board.uic, t.dep, t.role === 'board' || t.through ? t.number : '', t.line, JSON.stringify(t.occupancy || null)].join('|');
+    const crowd = memo(crowds, crowdId, () => crowdAt(t, engine).then((c) => ({ c, failed: false }), () => ({ c: null, failed: true })), (v) => (v.failed ? 0 : 180e3))
       .then((v) => { crowdFailed = v.failed; return v.c; });
     const p = Promise.all([formation, crowd]).then(([f, crowd]) => {
       const placement = coachesAt(f, t);
@@ -511,7 +481,8 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<Train
       // a formation not published yet is asked again once it is to be (before then the answer stays the same)
       const due = placement.missing === 'pending' && !(placement.availableFrom && Date.parse(placement.availableFrom) > Date.now() + 60e3);
       const retry = (!coaches && !placement.unplacedCoaches && (placement.missing === 'failed' || due)) || crowdFailed;
-      return { ...placement, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd, ...(retry ? { retry } : {}), ...(crowdFailed ? { crowdFailed } : {}) };
+      const via = crowd && !(t.occupancy && engine.has?.('occupancy')) ? { crowdVia: 'transport.opendata.ch' as const } : {};
+      return { ...placement, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd, ...via, ...(retry ? { retry } : {}), ...(crowdFailed ? { crowdFailed } : {}) };
     });
     cache.set(id, p);
     // what failed (or is not published yet) is asked again at the next opening; a good answer is kept three minutes

@@ -1,0 +1,190 @@
+# External services and data sources (audit, 2026-12-09)
+
+Every outside service the app, the Kante engine and the data builds reach, and what to do with each. Goal: fewer
+outside dependencies without losing quality. "Runtime" means what a visitor's browser or the running engine calls;
+"build" means what the tools in `tools/`, `kante/scripts/` and `deploy/` download to make the data files.
+
+## Summary
+
+| | Today | After the plan below |
+|---|---:|---:|
+| Hosts a visitor's browser calls (default config, no Google key) | 16 | 5–6 |
+| Hosts the running engine calls | 1 (opentransportdata.swiss) | 1 |
+
+## Runtime, browser
+
+| Service | Used for | Where | Verdict |
+|---|---|---|---|
+| Kante engine `kante.omniroute.app` (ours, Cloudflare tunnel) | journeys, walks, live, departures, search, formation | `src/engine.ts` | **Keep**: the core |
+| swisstopo vector tiles `vectortiles.geo.admin.ch` | base map, satellite, road/rail lines for live vehicles | `src/map-style.ts`, `src/app/live-vehicles.ts` | **Keep** |
+| Mapterhorn `tiles.mapterhorn.com` | terrain for the tilted map | `src/app/terrain.ts` | **Keep**: swisstopo has no terrain tile set to switch to (its style has no DEM source; `ch.swisstopo.terrain.3d` answers 404) |
+| Google Translate `translate.googleapis.com` (`client=gtx`) | UI in 249 languages | `src/translate.ts` | **Keep**, but it is an undocumented endpoint with no guarantee |
+| Wikimedia Commons | place photos, scan photo credits | `src/places.ts`, `src/stopvision.ts` | **Keep** (it hosts the images) |
+| transport.opendata.ch | ticket price (`/v1/connections` + `/v1/fare`); train occupancy (`/v1/stationboard`) for trains the engine has no forecast for; a train's coaches (`/v1/formation`, by trip id) where the engine's formation request has none or cannot ask | `src/app/journey-actions.ts`, `src/train-formation.ts` | **Keep**, smaller: occupancy now comes from the engine where it has one (see "Measurement: occupancy" below); the station board only fills in the rest, which today is TPF's trains. Formations: the same Train Formation Service with transport.opendata.ch's own key; it had trains the engine's request answers "not found" (IC 616, IC 817, IR 2320 on 2026-12-09) and is not held to the engine's 30 calls a minute ([train-formation.md](train-formation.md#where-the-data-comes-from)). Fares: no replacement usable today (see "Fares" below) |
+| swisstopo search `api3.geo.admin.ch` | addresses, towns, postcodes, mountains, lakes | `src/app/search-places.ts` | **Consolidate** into engine search (measured below) |
+
+| transport.opendata.ch | ticket price (`/v1/connections` + `/v1/fare`); train occupancy (`/v1/stationboard`) | `src/app/journey-actions.ts`, `src/train-formation.ts` | **Consolidate** occupancy into the engine; keep for fares until there is a replacement |
+| swisstopo search `api3.geo.admin.ch` | addresses, towns, postcodes, mountains, lakes | `src/app/search-places.ts` | **Consolidate** into engine search. Engine side done (`search-register`, `search-names`, measured below); the app still calls it |
+| Photon `photon.komoot.io` | places by name and by kind | `src/places.ts` | **Consolidate** into engine search |
+| OSM API `api.openstreetmap.org` | hours/website/phone/photo of Photon's results | `src/places.ts` `enrich()` | **Consolidate**: goes with Photon |
+| Overpass `overpass-api.de` | fallback when the OSM API call fails | `src/places.ts` `enrich()` | **Remove** |
+| Wikidata `www.wikidata.org` | photo (P18) and brand logo (P154) | `src/places.ts` `wikidataImages()` | **Consolidate**: resolve at engine build time |
+| OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `src/app/routing.ts` `routeRide()` | **Removed** (December 2026): the deployed engine sends shapes for every ride (`kante/engine/crates/shapes`). Measured first on the live engine: 479 plans (random station pairs at seven times of day, and random points within ten cities), 2,597 journeys, 7,792 ride legs, none without its way. A ride sent without one is now drawn through its stops |
+| OSRM foot `routing.openstreetmap.de/routed-foot` | walks the engine has no path for | `src/app/routing.ts` `footWalk()` | **Removed** (December 2026): the engine's network covers Liechtenstein and the land round the stops abroad (`kante/docs/CROSS-BORDER.md`), and an end with no way within 250 m, or only on a piece of the network no stop is on, now walks to the nearest way within 1 km (`kante/docs/WALK-ENDS.md`, "Off an island"). Measured on 1 150 plans (400 between addresses in Switzerland, 300 from pins near stops abroad, 150 to stations abroad, 300 from pins in Swiss towns; about 30 000 walks): walks with no path 18 before, 0 after, so none that OSRM routes plausibly and the engine does not; every walk routed before unchanged (29 580), and PlanWalk on 100 walks unchanged. A walk still without a path is the straight line with the engine's time |
+| unpkg | three.js | `index.html`, `station3d-solid.html` import maps | **Self-hosted**: `three-<hash>/`, the import maps written by the build (as MapLibre) |
+| jsDelivr | onnxruntime-web; Tesseract.js and its language data | `src/util.ts`, `src/stopvision.ts` | **Self-hosted**: `ort-<hash>/`, `tesseract-<hash>/` (library, worker, core, deu/fra/ita data) |
+| Hugging Face | DINOv2 (24 MB, Scan), PP-OCRv5 det + rec (AR) | `stop-images/index.js`, `src/ppocr.ts` | **Self-hosted**: `models/hf/`, downloaded at build time (`scripts/models.mts`, SHA-256 checked, cached by the deploy) |
+| Tesseract.js (second OCR engine) | Scan: reading stop signs | `src/stopvision.ts` | **Consolidate** onto PP-OCR if a sign bench holds up (self-hosted meanwhile: no CDN) |
+| Google Places + Maps Embed | optional richer place search | `src/places.ts` | **Removed** (December 2026): it was off on the live site (no `config.js` is deployed) and a billing risk; the place search and cards are OpenStreetMap's, unchanged (search-eval the same before and after) |
+| opentransportdata.swiss formation, direct from the browser | dev-only path with `formationKey` in `config.js` | `src/train-formation.ts` `formationOf()` | **Removed** (December 2026): the engine's `GetFormation` is the only path; the tests' reader of the service's answer moved to `tools/formation-answer.mts` |
+
+Outbound links (sbb.ch ticket pages, organiser sites, Mapillary/Panoramax photo pages) are links only, not data
+calls, and are out of scope.
+
+## Runtime, engine
+
+| Service | Used for | Verdict |
+|---|---|---|
+| opentransportdata.swiss SIRI-ET + GTFS-RT | delays, platforms, cancellations | **Keep both**: same provider; SIRI-ET is richer, GTFS-RT fresher (32 s vs 60 s) |
+| opentransportdata.swiss Train Formation | coaches, sectors | **Keep** (key stays on the server) |
+| opentransportdata.swiss Occupancy Forecast (daily JSON ZIP, no key) | how full trains are expected to be, per class, on `StopCall.occupancy` | **Done**: fetched daily by `deploy/refresh-data.sh`, read by the running engine (`kante/engine/crates/server/src/occupancy.rs`) |
+| Cloudflare tunnel | public HTTPS for the engine | **Keep** |
+
+## Build data
+
+| Source | Used for | Verdict |
+|---|---|---|
+| opentransportdata.swiss: GTFS, ATLAS, Ist-Daten | timetable, platforms/stop edges, learned travel times | **Keep** |
+| Geofabrik Switzerland extract | walk network, search, shapes, `extract_osm_stops.py` | **Keep**, and make it the one way OSM comes in |
+| Overpass (`overpass-api.de`, `overpass.kumi.systems`, `overpass.osm.ch`, `overpass.private.coffee`), OSM API | `build_platforms.py`, `build_stop_images.py`, `tools/lib.mts` (amenities, places): **done**, now read the Geofabrik extract through `tools/osm_pbf.py` (same elements, measured). `build-line-colors.mts`: **kept on Overpass**, the Swiss extract lacks 8 of its 1,810 lines (foreign networks; `--pbf` is there for when Overpass is down). `build_station3d.py` (Overpass) and `build_station_layouts.py` (OSM API for cross-border stations): **out of scope**, unchanged | **Consolidate**, partly done: no rate limits, reproducible |
+| swisstopo: building address register, swissALTIRegio, swissBUILDINGS3D | doors, hills, station exteriors | **Keep** |
+
+| Overpass (`overpass-api.de`, `overpass.kumi.systems`, `overpass.osm.ch`, `overpass.private.coffee`), OSM API | `build_platforms.py`, `build_station3d.py`, `build-line-colors.mts`, `tools/lib.mts`, `build_station_layouts.py` | **Consolidate** onto the Geofabrik extract: same data, no rate limits, reproducible |
+| swisstopo: building address register, swissALTIRegio, swissBUILDINGS3D | doors, search addresses, hills, station exteriors | **Keep** |
+| swisstopo: directory of localities and postcodes, swissNAMES3D | search: postcodes, villages, hamlets, peaks, lakes | **Added** (optional build inputs, so swisstopo search can go) |
+| geodienste.ch (cadastral survey) | 3D station walls | **Keep** |
+| ~20 cantonal/city open-data portals, data.sbb.ch, BAZL, BABS, Velospot | official toilets, fountains, AEDs, hospitals | **Keep** (snapshots). Note `bs.brunnen` is `by_ask`: commercial use needs Basel's permission |
+| ~100 operator websites (`tools/line-colors-official.json`) | line colours | **Keep**: no open dataset has them |
+| Mapillary, Panoramax, Commons, Wikidata SPARQL, data.sbb.ch | Scan's reference photos | **Keep** (build only) |
+
+## Measurement: can swisstopo search go today?
+
+`npm run search-eval` (2,077 cases, recorded answers), once as is and once with swisstopo answering nothing:
+
+| Group | top-3 now | without swisstopo |
+|---|---:|---:|
+| address | 97.6 | 89.8 |
+| postcode | 56.0 | 46.0 |
+| town | 90.7 | 82.6 |
+| place | 87.6 | 81.6 |
+| stop | 89.1 | 86.3 |
+| **all** | **84.0** | **80.4** |
+
+So not yet. The engine already reads the building address register; adding swisstopo's gazetteer (swissNAMES3D) and
+the official postcode directory to the search index should close the gap. Remove the call once `search-eval` shows
+no drop. Photon is left out of the recorded eval (it shuts out clients asking more than about once a second, which
+is also why it is the weakest link in production); measure it with `--photon` before and after.
+
+## Measurement: occupancy
+
+The engine's `StopCall.occupancy` (GetTrip, at the boarding stop) against transport.opendata.ch's station board
+(`capacity1st` / `capacity2nd`) for the same train and stop, 2026-12-09 (dataset of that day): 22 stations served by
+SBB, BLS, SOB, Thurbo, zb, RhB, TPF, BOB, RBS, AB and others, today and 1–3 days ahead, three times of day; 8,669
+train-stops (6,903 trains) found in both.
+
+| | train-stops | station board has a figure | engine has one | both | the same (both classes) |
+|---|---:|---:|---:|---:|---:|
+| all | 8,669 | 7,756 (89.5%) | 7,599 (87.7%) | 7,599 | 7,599 (100%) |
+| SBB / Thurbo / BLS / zb / SOB | 4,721 / 1,024 / 853 / 531 / 477 | 100% / 100% / 99.5% / 99.4% / 100% | the same | | 100% |
+| TPF | 157 | 157 (100%) | 0 | 0 | |
+| RhB, BOB, RBS, AB, others | 906 | 0 | 0 | | |
+
+Where both have one they never differ, and the engine has one for every train of the five operators the open dataset
+covers (operators 11, 33, 65, 82, 86; the SIRI variant has the same five). The gap is TPF: the station board gives
+its trains a figure the open dataset has not. That figure is "low, low" every time (409 of 409 TPF departures with
+one in a further sample at Fribourg, Romont and Bulle, rush hours included), so it looks like a default rather than a
+forecast, but it is a figure the app showed, so the gate (engine coverage at least the station board's) is not met.
+The app therefore takes the engine's forecast where it has one and asks the station board only for the other trains;
+dropping the station board for occupancy would lose TPF's "low" and nothing else.
+
+## Fares
+
+No official source the engine could use today. opentransportdata.swiss's OJP 2.0 `TripRequest` does not return prices
+(`IncludeFare` "not supported at the moment",
+[cookbook](https://opentransportdata.swiss/cookbook/ojptriprequest-2-0/)). Prices come from a separate, NOVA-based
+[OJPFare](https://opentransportdata.swiss/cookbook/open-journey-planner-ojp-landing-page/ojp-fare/) service
+(`api.opentransportdata.swiss/ojpfare/`, free key, 50 requests a minute and 20,000 a day per key,
+[limits](https://opentransportdata.swiss/limits-and-costs/)), but it is a beta on the integration system ("first
+test system" with integration data, [dataset](https://data.opentransportdata.swiss/dataset/ojpfare)), not binding,
+half-fare (HTA) the only reduction, and fed by OJP tariff codes the engine does not have. transport.opendata.ch's
+`/v1/fare` is itself built on OJPFare ([docs](https://transport.opendata.ch/docs.html)). No key for OJPFare is set
+up on the machine this was checked on, so it could not be tried or compared; fares stay with transport.opendata.ch.
+
+## Measurement: can the data builds read the Geofabrik extract instead of Overpass?
+
+`tools/osm_pbf.py` answers the builds' Overpass queries from `switzerland-latest.osm.pbf` (pyosmium and shapely, one
+reading of the file for all of a build's queries). Each build was run both ways, the extract of 8 Dec 2026 21:21 UTC
+against Overpass (`overpass.osm.ch`, `overpass-api.de`) on 9 Dec 2026, about 14 hours later, compared element by element
+(type, id, tags, position):
+
+| Build | Overpass | Extract | Verdict |
+|---|---:|---:|---|
+| `build_platforms.py`: platforms off street level | 146 | 146 | **Switched.** Same ids, tags and bounds; `platforms.js` is byte-identical (277 edges with a level) |
+| `build_stop_images.py`: photo links on stops, Bern, Zürich, Geneva, Lugano | 1, 10, 20, 0 | 1, 10, 20, 0 | **Switched.** Identical. Over the whole country 771 against 672: the 99 others lie beyond the border, 2 of them tied to a Swiss stop number (Schaan Bahnhof, Annemasse), which only a `--bbox` across the border would ask for. `--all` never asked Overpass (it timed out) and now reads the extract |
+| `tools/lib.mts` (amenities, places), Bern box and the cantons ZG and BS, 22 queries | 31,686 | 31,675 | **Switched.** 11 answers (7 elements) only on Overpass, all edits after the extract (4 new parking ways, a capacity tag added to one, 2 new nodes); 1 relation across the border (Buchswald bei Grenzach, in BS) has its centre 856 m away because the German part is missing; 4 tag edits |
+| `tools/lib.mts` end to end, `--ch` | | | Amenities 94,351 against the committed 94,025 (21 Nov), places 352,037 against 352,487 (27 Nov): 0.2 % churn in the 11 to 18 days between |
+| `build-line-colors.mts`: relations with a colour | 11,318 | 5,863 | **Kept on Overpass.** 1,810 lines of 126 operators against 1,802: 8 lines lost, 0 changed. Südbadenbus 7302, 7307, 7309 (Germany), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil N1, N4, all networks wholly beyond the border. `--pbf` makes the build read the extract |
+
+Against `overpass.osm.ch` alone (8,193 line relations, it has no Annecy) the extract loses 5 of those lines, not 8.
+Overpass was also unavailable several times during the work (HTTP 502 and 500 from three of the four servers, a
+"permanently banned" answer from `overpass-api.de` to a plain `curl`), and `build_platforms.py` then built without
+levels, saying no more than "no OSM levels". `tools/test_osm_pbf.mts` checks the adapter's rules (box,
+area, crossing ways, `!=`, sets, regular expressions) on a small extract made on the spot.
+
+Still on Overpass or the OSM API, and out of this work: `build_station3d.py` (Overpass, `out geom` for a station's box)
+and `build_station_layouts.py` (the OSM API for cross-border stations). The extract can answer neither beyond the
+border.
+
+### After the engine took them in
+
+Same cases, scored against an engine whose index also reads the register's addresses, the directory of localities and
+postcodes, and swissNAMES3D. "Before" is the engine as it was, built from the same timetable and map:
+
+| Group | Engine search alone, before | Engine search alone, after | Page without swisstopo, after | Page today |
+|---|---:|---:|---:|---:|
+| address | 89.8 | 99.0 | 99.0 | 97.6 |
+| postcode | 44.0 | 90.0 | 90.0 | 56.0 |
+| town | 82.6 | 98.8 | 98.8 | 90.7 |
+| place | 81.3 | 95.7 | 95.7 | 87.6 |
+| stop | 72.5 | 94.2 | 94.8 | 89.1 |
+| station | 76.2 | 95.7 | 95.7 | 91.9 |
+| platform | 0.0 | 5.5 | 83.5 | 73.5 |
+| category | 26.4 | 31.6 | 54.8 | 54.8 |
+| **all** | **63.8** | **79.2** | **89.7** | **84.0** |
+
+No case ranks worse than before. The page without swisstopo is now at least as good as today's page in every group,
+so the call can go once the app uses the engine's answers when GetMeta lists `search-names` and `search-register`.
+
+## Order of work
+
+1. **Deletions, no quality change**: BRouter + OSRM car; the Overpass fallback; the browser formation path; Google
+   Places if nobody needs it.
+2. **Self-host the CDN files** (three.js, onnxruntime-web, Tesseract.js, DINOv2, PP-OCR) with the site, keeping the
+   SHA-256 checks. Removes unpkg, jsDelivr and Hugging Face. Done: `docs/development.md`, "Libraries and models";
+   the release grows by 62 MB (models 37, Tesseract 12, onnxruntime 12, three.js 0.8), each file fetched only when used.
+3. **Engine search takes over places**: a "kind near here, in this box" query, Wikidata photos/logos resolved at
+   build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon`.
+4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval`.
+5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; one OCR engine instead of two);
+   occupancy from opentransportdata.swiss into the engine (done; transport.opendata.ch's station board stays for
+   TPF's trains, see "Measurement: occupancy"); the
+
+4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index (done in the engine, measured
+   above). Left: the app stops calling swisstopo when GetMeta lists the features.
+5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
+   occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
+   walk network with a border buffer is done, and OSRM foot is removed (row above).
+6. **Build tools**: Overpass replaced by the Geofabrik extract in `build_platforms.py`, `build_stop_images.py` and `tools/lib.mts`; still on Overpass: `build-line-colors.mts` (8 border lines would be lost), `build_station3d.py`, and the OSM API in `build_station_layouts.py`.
+
+What stays: the engine, opentransportdata.swiss, swisstopo (tiles and downloads), Geofabrik, Mapterhorn, Google
+Translate, Wikimedia Commons, and transport.opendata.ch for fares until there is a replacement.

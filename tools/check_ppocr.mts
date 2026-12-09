@@ -1,9 +1,9 @@
 // Runs the web's PP-OCR front end (src/ppocr.ts) in Node with onnxruntime-web, the same runtime as the browser, on
 // rendered LED displays (tools/fixtures/ppocr-display-*.png: our own pictures, a near and a far one), and checks that
-// it reads them. Not part of `npm test`: it needs onnxruntime-web and the two models (about 13 MB).
+// it reads them. Not part of `npm test`: it needs the two models (about 13 MB).
 //
-//   npm i --no-save onnxruntime-web@1.20.1
-//   node tools/check_ppocr.mts                 # fetches the models from Hugging Face (SHA-256 checked)
+//   node tools/check_ppocr.mts                 # the models as the build keeps them (scripts/models.mts downloads
+//                                              # them first if they are not; SHA-256 checked)
 //   node tools/check_ppocr.mts --models DIR    # or det.onnx and rec.onnx from DIR (checked the same way)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { loadModels, readRegion } from '../src/ppocr.ts';
 import type { OcrImage, OcrRuntime } from '../src/ppocr.ts';
 import { ARCORE } from '../src/arcore.ts';
+import { MODELS_CACHE, fetchModels } from '../scripts/models.mts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // A small PNG reader (8-bit RGB or RGBA, not interlaced: what OpenCV and PIL write by default).
@@ -46,18 +47,16 @@ function readPng(file: string): OcrImage {
 const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 
 
-let ort: OcrRuntime & { env: { wasm: { numThreads: number } } };
-try { ort = await import('onnxruntime-web' as string) as typeof ort; } catch (e) {
-  console.log('onnxruntime-web is not installed: npm i --no-save onnxruntime-web@1.20.1');
-  process.exit(2);
-}
+const ort = await import('onnxruntime-web' as string) as OcrRuntime & { env: { wasm: { numThreads: number } } };
 ort.env.wasm.numThreads = 1;
 const dir = arg('--models');
+if (!dir) await fetchModels();
 const started = Date.now();
-const models = await loadModels(ort, dir ? async (u) => {
-  const b = fs.readFileSync(path.join(dir, u.includes('_det_') ? 'det.onnx' : 'rec.onnx'));
+// (Node: asked for by their path in the site, models/hf/<repo>/<rev>/<file>)
+const models = await loadModels(ort, async (u) => {
+  const b = fs.readFileSync(dir ? path.join(dir, u.includes('_det_') ? 'det.onnx' : 'rec.onnx') : path.join(MODELS_CACHE, u.slice('models/hf/'.length)));
   return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
-} : undefined);
+});
 console.log(`models ready in ${Date.now() - started} ms`);
 
 const board = [{ line: '10', destination: 'Ostermundigen, Rüti' }, { line: '10', destination: 'Köniz, Schliern' }, { line: '9', destination: 'Wabern, Tram-Endstation' }];

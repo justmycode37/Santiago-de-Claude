@@ -9,6 +9,7 @@
 //!   footpaths           sanity of the precomputed footpaths
 //!   standing            what kind of edge the stops of each mode stand on
 //!   find WORD...        station names containing all the words
+//!   stops               every boarding point as CSV (departures a day, on the network or not)
 //! ```
 //! With `KANTE_LINKS=<links.bin>` an existing file is checked instead of
 //! linking afresh.
@@ -90,7 +91,48 @@ fn unlinked(c: &Ctx) {
     println!("unlinked Swiss stops by mode: {by_mode:?}");
 }
 
-const SIDES: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+/// Every boarding point as CSV: its station's number, place, departures a day (over the timetable's days), whether
+/// it is on the walk network (and how far from it), and how many other stops a change can walk to. What the coverage
+/// of the network abroad is measured with (`kante/docs/CROSS-BORDER.md`).
+fn stops_csv(c: &Ctx) {
+    let tt = &c.tt;
+    let days = |svc: u32| -> u32 {
+        let w = tt.service_words as usize;
+        tt.service_bits[svc as usize * w..svc as usize * w + w].iter().map(|b| b.count_ones()).sum()
+    };
+    let mut deps = vec![0u64; tt.stops.len()];
+    for p in &tt.patterns {
+        let stops = &tt.pattern_stops[p.stops_off as usize..p.stops_off as usize + p.n_stops as usize];
+        let flags = &tt.pattern_flags[p.stops_off as usize..p.stops_off as usize + p.n_stops as usize];
+        let n: u64 = (p.trips_off..p.trips_off + p.n_trips).map(|t| days(tt.trips[t as usize].service) as u64).sum();
+        for (k, &s) in stops.iter().enumerate().take(stops.len().saturating_sub(1)) {
+            if flags[k] & FLAG_NO_PICKUP == 0 {
+                deps[s as usize] += n;
+            }
+        }
+    }
+    println!("stop,station_id,station,didok,lat,lon,deps_per_day,linked,snap_m,changes");
+    for (i, s) in tt.stops.iter().enumerate() {
+        let st = &tt.stations[s.station as usize];
+        let l = &c.data.links[i];
+        let changes = c.data.normal.from(i as StopIdx).filter(|&(t, _, _)| t as usize != i).count();
+        println!(
+            "{},{},\"{}\",{},{:.6},{:.6},{:.2},{},{:.1},{}",
+            s.gtfs_id,
+            st.gtfs_id,
+            st.name.replace('"', "'"),
+            st.didok,
+            s.pos.lat_deg(),
+            s.pos.lon_deg(),
+            deps[i] as f64 / tt.n_days.max(1) as f64,
+            (l.matched != LinkMatch::None) as u8,
+            l.snap.dist_m,
+            changes
+        );
+    }
+}
+
+const SIDES: [&str; 8] =["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
 fn platform_of<'a>(c: &'a Ctx, l: &StopLink) -> Option<&'a OsmPlatform> {
     if l.osm_id == 0 {
@@ -441,6 +483,7 @@ fn main() -> anyhow::Result<()> {
         "footpaths" => footpaths(&c),
         "sides" => sides(&c, a.get(4).and_then(|x| x.parse().ok()).unwrap_or(20)),
         "far" => far(&c, a.get(4).and_then(|x| x.parse().ok()).unwrap_or(40)),
+        "stops" => stops_csv(&c),
         other => anyhow::bail!("unknown command {other}"),
     }
     Ok(())

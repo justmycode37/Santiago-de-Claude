@@ -145,8 +145,9 @@ fn the_last_word_is_a_prefix_every_word_must_match() {
     assert_eq!(first(&ix, "geneve aer").name, "Genève-Aéroport");
     // A longer first word also works as a prefix…
     assert_eq!(first(&ix, "uni bern").name, "Universität Bern");
-    // …but nothing matches if a word matches nowhere.
-    assert!(ix.search("bern xylophon", None, 5).is_empty());
+    // …and a word that matches nowhere finds nothing; with others, it is left out (below anything that matched it all).
+    assert!(ix.search("xylophon", None, 5).is_empty());
+    assert_eq!(first(&ix, "bern xylophon").name, first(&ix, "bern").name);
     assert!(ix.search("", None, 5).is_empty());
     assert!(ix.search("  ,; ", None, 5).is_empty());
     assert!(ix.search("bern", None, 0).is_empty());
@@ -228,9 +229,10 @@ fn house_numbers() {
     let typing = ix.search("bundesgasse 3", None, 6);
     assert_eq!(names(&typing)[..2], ["Bundesgasse 3", "Bundesgasse 3a"]);
     assert!(typing[2..].iter().all(|h| h.name.starts_with("Bundesgasse 3") && h.name.len() == "Bundesgasse 30".len()), "{:?}", names(&typing));
-    // Not the last word: only the exact house and its letter variants.
+    // Not the last word: only the exact house and its letter variants (then at most the street itself).
     let done = ix.search("bundesgasse 3 bern", None, 6);
-    assert_eq!(names(&done), ["Bundesgasse 3", "Bundesgasse 3a"]);
+    assert_eq!(names(&done)[..2], ["Bundesgasse 3", "Bundesgasse 3a"]);
+    assert!(done[2..].iter().all(|h| h.name == "Bundesgasse"), "{:?}", names(&done));
     // A range is found by its first number.
     assert_eq!(first(&ix, "kornhausplatz 12").name, "Kornhausplatz 12-14");
     // An address query puts the address first even where a stop has the street's name.
@@ -244,7 +246,7 @@ fn house_numbers() {
     assert_eq!(first(&ix, "rue du 23 juin 5").name, "Rue du 23-Juin 5");
     assert_eq!(first(&ix, "rue du 23 juin").name, "Rue du 23-Juin");
     // The same house mapped twice is one result.
-    assert_eq!(ix.search("bundesgasse 7 bern", None, 5).len(), 1);
+    assert_eq!(ix.search("bundesgasse 7 bern", None, 5).iter().filter(|h| h.name.starts_with("Bundesgasse 7")).count(), 1);
 }
 
 #[test]
@@ -375,11 +377,11 @@ fn survives_the_cache_file() {
 #[test]
 fn stations_only_and_empty() {
     let tt = Timetable { stations: vec![station("1", "Bern", BERN.0, BERN.1, 5, true), station("2", "", 0.0, 0.0, 1, true)], ..Timetable::default() };
-    let ix = kante_search::build(&tt, None, None).unwrap();
+    let ix = kante_search::build(&tt, &[], None).unwrap();
     assert_eq!(names(&ix.search("ber", None, 5)), ["Bern"]);
     assert!(ix.reverse(ll(BERN.0, BERN.1)).is_none());
     assert!(ix.resolve("st:2").is_none());
-    let empty = kante_search::build(&Timetable::default(), None, None).unwrap();
+    let empty = kante_search::build(&Timetable::default(), &[], None).unwrap();
     assert!(empty.search("bern", None, 5).is_empty());
     assert!(empty.reverse(ll(BERN.0, BERN.1)).is_none());
     assert!(empty.resolve("st:1").is_none());

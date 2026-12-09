@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! kante build [--data DIR] [--walk-bbox S,W,N,E] [--only a,b] [--force] [--without-register]
+//! kante clip --in REGION.osm.pbf --out OUT.osm.pbf [--data DIR] [--gtfs GTFS.zip] [--near-m 3000] [--far-m 600]
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
 //! ```
@@ -9,6 +10,7 @@
 mod alternatives;
 mod api;
 mod build;
+mod clip;
 mod model;
 mod formation;
 mod grpc;
@@ -19,6 +21,7 @@ mod identify;
 mod liveapi;
 mod motion;
 mod pb;
+mod occupancy;
 mod profiles;
 mod plan;
 mod probe;
@@ -74,6 +77,7 @@ fn main() -> Result<()> {
     let args = Args::parse(rest)?;
     match cmd {
         "build" => build::run(&args),
+        "clip" => clip::run(&args),
         "serve" => serve(&args),
         "probe" => probe::run(&args),
         _ => {
@@ -88,6 +92,7 @@ fn serve(args: &Args) -> Result<()> {
     let app = Arc::new(state::App::load(&data)?);
     live::start(app.clone());
     profiles::start(app.clone());
+    occupancy::start(app.clone());
     warm::start(app.clone());
 
     let port: u16 = args.get("port").map(|p| p.parse()).transpose().context("--port")?.unwrap_or(8080);

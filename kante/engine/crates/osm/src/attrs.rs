@@ -195,11 +195,11 @@ struct Area {
     bbox: (i32, i32, i32, i32),
 }
 
-/// The attributes of graph `g`'s edges and nodes from the PBF file it was built from.
-pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(WalkAttrs, AttrStats)> {
+/// The attributes of graph `g`'s edges and nodes from the PBF files it was built from.
+pub fn import_attrs<P: AsRef<Path>>(pbfs: &[P], g: &WalkGraph, bbox: Option<&BBox>) -> Result<(WalkAttrs, AttrStats)> {
     let mut st = AttrStats::default();
     // ---- relations: multipolygon areas with hours, (member way, relation, inner)
-    let rel_chunks = for_each_block(pbf, |block| {
+    let rel_chunks = for_each_block(pbfs, |block| {
         let mut out: Vec<(i64, i64, bool, AreaKind, Option<String>)> = Vec::new();
         for grp in block.groups() {
             for r in grp.relations() {
@@ -223,6 +223,11 @@ pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(W
         member_of.entry(w).or_default().push((r, inner));
         rel_info.insert(r, (kind, hours));
     }
+    // a relation in two of the files once
+    for v in member_of.values_mut() {
+        v.sort_unstable();
+        v.dedup();
+    }
 
     // ---- ways: the walkable ways' own attributes; closed areas with hours, and the relations' member ways
     let ways_in_graph: FxHashSet<i64> = g.edge_way.iter().copied().filter(|&w| w != 0).collect();
@@ -233,7 +238,7 @@ pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(W
         // (way, relation (0: a closed way of its own), inner, refs, kind, hours)
         pieces: Vec<(i64, i64, bool, Vec<i64>, Option<(AreaKind, Option<String>)>)>,
     }
-    let way_chunks = for_each_block(pbf, |block| {
+    let way_chunks = for_each_block(pbfs, |block| {
         let mut out = WayOut { attrs: Vec::new(), kerb: Vec::new(), pieces: Vec::new() };
         for grp in block.groups() {
             for w in grp.ways() {
@@ -290,13 +295,16 @@ pub fn import_attrs(pbf: &Path, g: &WalkGraph, bbox: Option<&BBox>) -> Result<(W
         way_kerb_bits.extend(ch.kerb);
         pieces.extend(ch.pieces);
     }
+    // a way in two of the files once
+    pieces.sort_by_key(|p| (p.1, p.0, p.2));
+    pieces.dedup_by_key(|p| (p.1, p.0, p.2));
 
     // ---- nodes: the areas' outlines, and crossing=no
     let mut ids: Vec<i64> = pieces.iter().flat_map(|p| p.3.iter().copied()).collect();
     ids.sort_unstable();
     ids.dedup();
     let coords: Vec<AtomicU64> = (0..ids.len()).map(|_| AtomicU64::new(u64::MAX)).collect();
-    let no_cross = for_each_block(pbf, |block| {
+    let no_cross = for_each_block(pbfs, |block| {
         let mut out: Vec<LatLon> = Vec::new();
         let mut one = |id: i64, lat: i32, lon: i32, tags: &mut dyn Iterator<Item = (&str, &str)>| {
             if let Ok(i) = ids.binary_search(&id) {

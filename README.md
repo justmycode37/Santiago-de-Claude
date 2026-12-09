@@ -12,7 +12,7 @@ A Swiss community event map and public transport journey planner. Team project f
 - **Tilted map**: Double-tap to tilt: the land in 3D (hills, valleys, mountains), train stations as glass volumes with their halls, roofs and floors, the ground over their underground parts see-through, live vehicles in 3D on the land and trains and rides under it in tunnels, and an icon at each end of road tunnels ([details](docs/map-terrain.md)).
 - **Indoor position**: in the 3D station view, which floor you are on and where, from the phone's sensors, GPS and signs read by Scan ([details](docs/indoor-positioning.md)).
 - **Walking routes**: Walks to the stop, between platforms and to the door are the Kante engine's, on a pedestrian network from OpenStreetMap and swisstopo's address register: right door, arcades and passages, floors, hills, step-free settings ([details](docs/walking-routes.md)).
-- **Place & address search**: Search by category (e.g. "restaurant", "Apotheke", "toilet"), what a place serves ("pizza", "vegan"), place name, or Swiss address/stop (Kante engine, OpenStreetMap via Photon, swisstopo), with each place's icon and, where known, its photo, with draggable start/destination map pins. Home, Work and starred places are kept on the device and offered first, one tap to plan a trip ([details](docs/search-history.md#saved-places)). Results open as a list with pins, like Google Maps (photo, rating, open now, distance), and each place has a card with hours, phone, website, reviews where known and Directions. An empty search offers categories (Restaurants, Hotels, Supermarkets, …; language courses and migration offices with *New to Switzerland* on). Free OpenStreetMap data by default; optional Google Places within its free monthly caps ([details](docs/places-data.md#place-search-and-google-places)).
+- **Place & address search**: Search by category (e.g. "restaurant", "Apotheke", "toilet"), what a place serves ("pizza", "vegan"), place name, or Swiss address/stop (Kante engine, OpenStreetMap via Photon, swisstopo), with each place's icon and, where known, its photo, with draggable start/destination map pins. Home, Work and starred places are kept on the device and offered first, one tap to plan a trip ([details](docs/search-history.md#saved-places)). Results open as a list with pins (photo, open now, distance), and each place has a card with hours, phone, website and Directions. An empty search offers categories (Restaurants, Hotels, Supermarkets, …; language courses and migration offices with *New to Switzerland* on). Free OpenStreetMap data ([details](docs/places-data.md#place-search)).
 - **Add-ons**: 3D stations, the AR camera, community events, places on the map and the fare optimizer are add-ons: get them in Settings › Add-ons, switch them on or off, remove them ([details](docs/extensions.md)).
 - **Events & amenities** (add-ons): Shows community events alongside public toilets, amenities and local places (restaurants, shops, benches, …) across Switzerland ([details](docs/places-data.md#on-the-map)).
 - **AR camera** (add-on): one **AR** button per journey that travels with you: it finds the stop and vehicle of your next ride, says where to get off, and points the last walk to the door, using sign OCR, vehicle display reading, GPS and compass (requires HTTPS on phones). Details: [docs/ar.md](docs/ar.md), [docs/scan.md](docs/scan.md).
@@ -36,7 +36,7 @@ For testing on a phone, run `python3 tools/serve.py` next to it (serves `dist/` 
 
 ### Optional configuration
 
-Copy `config.example.js` to `config.js` (gitignored) to add Google Places to the place search ([setup and costs](docs/places-data.md#place-search-and-google-places)) or point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
+Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a local Kante engine instead of `https://kante.omniroute.app` (or pass `?kante=http://127.0.0.1:8080` / `?kante=off` in the URL).
 
 ## Rebuilding data
 
@@ -62,7 +62,7 @@ Copy `config.example.js` to `config.js` (gitignored) to add Google Places to the
   python3 tools/station3d_av.py all
   python3 tools/station3d_clear.py zurich   # per station: keeps the walking graph out of wells, lift shafts and walls
   ```
-- **Stop scan database (`stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy`; optional `MAPILLARY_TOKEN`):
+- **Stop scan database (`stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy osmium shapely`; optional `MAPILLARY_TOKEN`):
   ```bash
   python3 tools/build_stop_images.py --area bern     # or --all --fast --resume
   python3 tools/build_stop_images.py --gtfs GTFS.zip # lines & destinations per stop edge

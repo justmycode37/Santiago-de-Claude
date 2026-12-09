@@ -8,9 +8,13 @@
 // it: a page names the files of its own build, and a name is only ever that content.
 //
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
-// once its ten minutes are up), else fetched and kept; with it MapLibre's folder (maplibre-<hash>/) and the versions
-// of three.js from unpkg, whose addresses name their version. A file of an older build is no longer asked for and goes first as the cache
-// fills (touch()), but never one the kept page needs. The same for the data the build names by its content
+// once its ten minutes are up), else fetched and kept; with it MapLibre's folder (maplibre-<hash>/). A file of an
+// older build is no longer asked for and goes first as the cache fills (touch()), but never one the kept page needs.
+// The other libraries the site publishes in folders named by their content (three.js, onnxruntime-web, Tesseract.js:
+// three-<hash>/, ort-<hash>/, tesseract-<hash>/), the same way once a page has asked for them, in a small cache of
+// their own (onnxruntime's WebAssembly is 11 MB). Not Tesseract's language data (Tesseract keeps it in IndexedDB
+// itself), nor the image models (models/hf/…, up to 24 MB): the pages keep those in Cache Storage themselves, checked
+// against their SHA-256 (src/util.ts modelBytes()), and a second copy here would only take room. The same for the data the build names by its content
 // (platforms-<hash>.bin, shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and
 // stations3d/layouts-<hash>/: NAMED_DATA and NAMED_DIRS in scripts/build.mts), in caches of their own (the large
 // files in a small one).
@@ -44,19 +48,24 @@ const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Inf
 /** The data named by its content, a file a station (station-ghosts-<hash>/, stations3d/layouts-<hash>/): never fetched
  *  again either; small files, a few dozen a build. */
 const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 2000, maxAgeMs: Infinity };
+/** The libraries the pages load only when they need them (LIBRARY), as they are asked for: some 10 files a version. */
+const LIBS: Store = { name: `${PREFIX}libs-v${VERSION}`, max: 24, maxAgeMs: Infinity };
 /** The large data named by its content (platforms-<hash>.bin, ~0.5 MB; shelter-<hash>.js): a few builds' worth. */
 const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 6, maxAgeMs: Infinity };
 /** The last copy of the page, for a start without a connection (keepPage(), offlinePage()). */
 const PAGE: Store = { name: `${PREFIX}page-v${VERSION}`, max: 1, maxAgeMs: 0 };
-const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, DATA, BIG_DATA, PAGE];
+const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, LIBS, DATA, BIG_DATA, PAGE];
 /** The stores whose files never change: a name is only ever that content. */
-const FIXED = new Set([CODE, DATA, BIG_DATA]);
+const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA]);
 
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
 /** MapLibre's files in the folder the build names by their content (maplibre-<hash>/maplibre-gl.mjs, …; the hash's 10
  *  hex digits: maplibreFiles() in scripts/build.mts). */
 const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
+/** The code of the other libraries in their folders (three-<hash>/three.module.min.js, three-<hash>/addons/…,
+ *  ort-<hash>/ort-wasm-simd-threaded.wasm, tesseract-<hash>/core/…: LIBRARIES in scripts/build.mts). */
+const LIBRARY = /\/(?:three|ort|tesseract)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
 /** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
  *  (station-ghosts-<hash>/bern.json). */
 const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
@@ -66,10 +75,8 @@ const TYPES: [RegExp, RegExp][] = [
   [/\.css$/, /^text\/css\b/i],
   [/\.json$/, /^application\/json\b/i],
   [/\.bin$/, /^application\/octet-stream\b/i],
+  [/\.wasm$/, /^application\/wasm\b/i],
 ];
-
-/** A package of unpkg at an exact version (maplibre-gl@6.19.0/…): that address is only ever that file. */
-const VERSIONED = /^\/(@[\w.-]+\/)?[\w.-]+@\d+\.\d+\.\d+(-[\w.]+)?\//;
 
 /** Which cache a request belongs in, or null to leave it alone. */
 function storeFor(url: URL): Store | null {
@@ -79,9 +86,9 @@ function storeFor(url: URL): Store | null {
     if (MAPLIBRE.test(url.pathname)) return CODE;
     if (url.search) return null;
     if (HASHED.test(url.pathname)) return CODE;
+    if (LIBRARY.test(url.pathname)) return LIBS;
     return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
   }
-  if (url.hostname === 'unpkg.com') return VERSIONED.test(url.pathname) && /\.(m?js|css)$/.test(url.pathname) ? CODE : null;
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(url.hostname)) {
     if (/^\/tiles\/[^/]+\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname)) return VECTOR;
     if (/^\/(styles|fonts|tiles)\//.test(url.pathname)) return STATIC;

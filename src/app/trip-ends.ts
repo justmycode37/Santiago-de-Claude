@@ -17,7 +17,6 @@ import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
 import { journey, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
-import { PlaceSearch } from '../places.ts';
 import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer } from './journey-nav.ts';
@@ -187,12 +186,10 @@ export function start() {
       clears[f].classList.toggle('show', !!input.value);
       clearTimeout(searchState.debounce);
       clearPlacePins();
-      if (text.length < 2) { typeAheadOff(); searchState.reqId++; searchState.results = []; searchState.predictions = []; searchState.placeCategory = null; searchState.last = null; render(); return; }
-      // Google is counted per request: wait a little longer for a pause in typing. A text searched a moment ago
-      // asks swisstopo and the engine nothing (their answers are kept): a short pause then, which still makes one
-      // search of keys typed in quick succession (the places online are asked again); never with Google.
-      const google = !!PlaceSearch && PlaceSearch.source === 'google';
-      searchState.debounce = setTimeout(() => search(text), google ? 350 : searchKept(text) ? 60 : 200);
+      if (text.length < 2) { typeAheadOff(); searchState.reqId++; searchState.results = []; searchState.placeCategory = null; searchState.last = null; render(); return; }
+      // A text searched a moment ago asks swisstopo and the engine nothing (their answers are kept): a short pause
+      // then, which still makes one search of keys typed in quick succession (the places online are asked again).
+      searchState.debounce = setTimeout(() => search(text), searchKept(text) ? 60 : 200);
       // the engine meanwhile, as you type (search-places.ts); not while a word is still being put together (a
       // keyboard that composes: Chinese, Japanese), whose text is not yet what is typed
       if (!(e as InputEvent).isComposing) typeAhead(text, f);
@@ -205,7 +202,6 @@ export function start() {
       armPin(null);
       pinMenu.remove();
       loadPlaces(); // so places (toilets, pharmacies…) are ready to be searched
-      if (PlaceSearch) PlaceSearch.endSession(); // typing from here on is a new session (Google's predictions)
       const p = pointOf(f);
       // the place already chosen, or the category on the map: typing replaces it · your own unfinished search: its
       // results again · nothing typed: the categories
@@ -231,13 +227,11 @@ export function start() {
     clears[f].addEventListener('click', () => {
       searchState.field = f;
       searchState.results = [];
-      searchState.predictions = [];
       searchState.placeCategory = null;
       searchState.last = null;
       searchState.reqId++;
       clearTimeout(searchState.debounce);
       typeAheadOff();
-      if (PlaceSearch) PlaceSearch.endSession();
       clearPlacePins();
       if (settingRole()) { /* Home or Work being set: only the text goes, the trip on show stays */ }
       else if (f === 'to' && journey.dest) endJourney(true); // the card stays open for another destination
@@ -258,7 +252,7 @@ export function start() {
       if (searchState.field !== field || inputs[field].value.trim() !== text) return; // typed on meanwhile
     }
     // "restaurants" + Enter: the best restaurants here, as if the category had been tapped; "pizza", "Migros" + Enter:
-    // the list of them and their pins (with Google: its results); one place: its card; an address or a stop goes
+    // the list of them and their pins; one place: its card; an address or a stop goes
     // straight there
     // (setting Home or Work: no categories, no list, the first result is the one)
     const setting = !!settingRole();
@@ -267,10 +261,9 @@ export function start() {
     const typed = to ? categoryForText(inputs.to.value) : null;
     const first = searchState.results[0];
     const places = searchState.results.filter(isPlaceResult).length;
-    const google = !!PlaceSearch && PlaceSearch.source === 'google';
     if (typed) enterCategory(typed);
     else if (pickTypedHistory()) return; // a search of yours it matches, the row on top (search-history-ui.ts)
-    else if (to && (first ? isPlaceResult(first) : searchState.predictions.length > 0) && (places >= 2 || google)) showPlacesOnMap();
+    else if (to && first && isPlaceResult(first) && places >= 2) showPlacesOnMap();
     else if (!to && !setting && searchState.placeCategory && places >= 2) showPlacesOnMap();
     else if (to && first && isPlaceResult(first)) { closeSearch(); loadPlaceSheet().then((mod) => { if (mod) mod.showPlace(first); }); }
     else if (first) select(0);

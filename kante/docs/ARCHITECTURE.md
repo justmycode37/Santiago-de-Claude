@@ -10,9 +10,9 @@ Pilot area for detailed walking is Bern; timetable routing is national. Nothing
 in the design is Bern-specific: the walking area is a bounding box option.
 
 ```
- opentransportdata.swiss            OpenStreetMap (Geofabrik CH extract)
+ opentransportdata.swiss            OpenStreetMap (Geofabrik extracts)
  ┌───────────────────────┐          ┌──────────────────────────────┐
- │ GTFS static (national)│          │ switzerland-latest.osm.pbf   │
+ │ GTFS static (national)│          │ CH, LI, border/*.osm.pbf     │
  │ atlas boarding points │          └──────┬───────────────┬───────┘
  │ SIRI-ET / GTFS-RT     │                 │               │
  └───┬────────────┬──────┘                 ▼               ▼
@@ -48,7 +48,7 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `engine/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
 | `engine/crates/server` | `kante` binary: `kante build`, `kante serve` |
 | `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
-| `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `register/adr.csv.zip` (optional: building addresses, for doors), `dem/swissaltiregio.tif` (optional: the terrain model, for hills) |
+| `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `osm/liechtenstein-latest.osm.pbf` and `osm/border/*.osm.pbf` (optional: Liechtenstein, and the countries around cut to the parts round the stops, [CROSS-BORDER.md](CROSS-BORDER.md)), `register/adr.csv.zip` (optional: building addresses, for doors and the search), `localities/plz.csv.zip` and `names/swissnames3d.csv.zip` (optional: postcodes, localities and named places for the search, see `SEARCH.md`), `dem/swissaltiregio.tif` (optional: the terrain model, for hills) |
 | `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
 
 Prior research (data sources, formats, measured coverage, Bern test case) is in

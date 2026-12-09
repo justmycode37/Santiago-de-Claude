@@ -73,7 +73,7 @@ line the timetable does not have, a number the operator has for several lines wi
 
 | Source | What it gives |
 | --- | --- |
-| OpenStreetMap (Overpass), relations `type=route` / `route_master` with `colour` in and around Switzerland | the colour, the line's number (`ref`), its operator (`operator`: mostly the abbreviation, "VBZ", "TPG", "BOS/wimo") |
+| OpenStreetMap (Overpass; or the Geofabrik extract with `--pbf`), relations `type=route` / `route_master` with `colour` in and around Switzerland | the colour, the line's number (`ref`), its operator (`operator`: mostly the abbreviation, "VBZ", "TPG", "BOS/wimo") |
 | ATLAS business organisations (opentransportdata.swiss) | the operators' abbreviations and the number the timetable knows each by |
 | The national GTFS timetable: `agency.txt`, `routes.txt`, `trips.txt` and `stops.txt` (read by range requests: 56 MB of the archive's 290) | the operators' names as the Kante engine gives them, the lines each has, and where each line's trips go |
 
@@ -110,12 +110,22 @@ border that no plan of their network shows.
 ```bash
 node tools/build-line-colors.mts                       # downloads everything, a minute or two; prints what matched
 node tools/build-line-colors.mts --osm FILE.json       # with an Overpass answer already on disk
+node tools/build-line-colors.mts --pbf [FILE]          # asks the Geofabrik extract instead of Overpass (see below)
 node tools/build-line-colors.mts --timetable FILE.zip  # with a timetable archive already on disk
 node tools/build-line-colors.mts --conflicts           # also lists what was left out, and why
 ```
 
 Run it again when the timetable year changes (the operators' names and lines are that year's, and a network's new
 edition may begin) and commit the result. The table is part of the app's script: about 40 KB, 15 KB compressed.
+
+### Overpass or the Geofabrik extract
+
+The build asks Overpass (overpass-api.de first, then two others and `overpass.osm.ch`). `--pbf` asks the Swiss
+extract through `tools/osm_pbf.py` instead: the same relations, minus those beyond the border, so no server, no
+rate limit and the same answer every time. Compared on the same day (December 2026) it gave 1,802 of the 1,810 lines
+and no different colour. The 8 missing lines are of operators whose network lies wholly beyond the border and which the
+timetable lists nevertheless: Südbadenbus 7302, 7307, 7309 (Rheinfelden to Schopfheim), Sibra 4, 5, 11 (Annecy) and
+LIECHTENSTEINmobil N1, N4. Hence the default stays Overpass.
 
 ## Lines without a colour
 

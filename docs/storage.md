@@ -59,7 +59,6 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `search-history-v1` | `search-history.ts` | The search history (`storedList`) |
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |
-| `google-places-budget` | `places.ts` | Today's Google Places requests |
 | `stv-sheet`, `stv-class` | `station-view.ts` | The 3D station view's card size; the class you travel in |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |
 | `ext:<id>:<key>` | `extensions/host.ts` | An add-on's own (`ctx.storage`) |

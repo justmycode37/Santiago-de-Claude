@@ -1,4 +1,5 @@
-// Libraries the page loads at run time from a CDN. Only their types come from node_modules.
+// Libraries the page loads at run time, published with the site (scripts/build.mts), not bundled: only their types
+// come from here.
 /// <reference types="geojson" />
 import type * as MapLibre from 'maplibre-gl';
 import type * as Three from 'three';

@@ -19,7 +19,7 @@ cantons, SBB and the federal offices, and the toilets merged from all of them, f
 
 ## Rebuilding
 
-Node 24, no npm packages; `unzip` on PATH for the first address run. The shared code (Overpass, downloads, Swiss
+Node 24, no npm packages; `unzip` on PATH for the first address run; Python with `osmium` and `shapely` for OSM. The shared code (OSM queries, downloads, Swiss
 coordinates, the address register, the OSM categories) is `tools/lib.mts`. Downloads are cached in `data/raw/`
 (git-ignored): the ATLAS CSVs and the address register are fetched when missing; delete a file to fetch it again.
 
@@ -30,8 +30,8 @@ node tools/enrich-addresses.mts         # addresses for both, in place
 node tools/build-official.mts           # data/official-places.json       (~1 min)
 node tools/build-toilets.mts            # data/toilets.json               (needs the four above)
 
-node tools/build-amenities.mts --ch     # data/ch/osm-amenities.json.gz   (~10 min, one query per canton)
-node tools/build-places.mts --ch        # data/ch/osm-places.json.gz      (~10 min; --cache <dir> keeps each answer for a re-run)
+node tools/build-amenities.mts --ch     # data/ch/osm-amenities.json.gz   (~3 min, one query per canton)
+node tools/build-places.mts --ch        # data/ch/osm-places.json.gz      (~3 min; --cache <dir> keeps each answer for a re-run)
 node tools/build-official.mts --ch      # data/ch/official-ch.json        (~30 s)
 node tools/build-toilets.mts --ch       # data/ch/toilets-ch.json         (<1 s, needs data/toilets.json)
 node tools/enrich-addresses.mts --ch    # addresses for the three data/ch files above but the places, in place (~40 s)
@@ -63,17 +63,20 @@ Toilets are the exception: they cover all of Switzerland and come from `data/ch/
 - The card says Key needed (`access` key, centralkey), Permit needed, Wheelchair users only (`access=wheelchair` or `wheelchair=only`) or May be closed or locked. The last one is for toilets whose notes say they are locked or shut ("Der Schlüssel muss am Billettschalter abgeholt werden"), found with a short list of German and French phrases in `build-map-places.mts`, so it misses other wordings.
 - A search for the nearest toilet offers none of these restricted ones; "customer toilet" lists those for customers.
 
-The card shows `paid` as Free, Fee (with the price) or Partly free (`mixed`), with the city's own fee text where there is one, and "Free for customers" where OpenStreetMap says so. Online search results (Photon, Google) that lie within 50 m of one of our toilets are dropped as duplicates; other online toilets, for example in Liechtenstein, stay in the list.
+The card shows `paid` as Free, Fee (with the price) or Partly free (`mixed`), with the city's own fee text where there is one, and "Free for customers" where OpenStreetMap says so. Online search results (Photon) that lie within 50 m of one of our toilets are dropped as duplicates; other online toilets, for example in Liechtenstein, stay in the list.
 
 In the app, the icons are the **Places on the map** add-on's (`src/extensions/places/`, [extensions.md](extensions.md)) and the cards the **Community events** add-on's: the ••• menu's button shows them together, for the groups switched on under Settings › Events and places (community events, toilets and drinking water at first). `src/app/map-places.ts` loads the index (for the search too, with or without the add-ons) and the add-on, from zoom 12.5 while places are shown, the tiles in and around the view (a quarter of the view more on each side) each time the map settles; the map's source gets only the places of those tiles, in one update, and a view left before its tiles came is not drawn. Two seconds after the platform data, once the browser is idle and the map has no tiles on their way, the page loads the tiles a search needs (in view and within 10 km) ahead of it (`prefetchPlaces`), so the first view never shares the connection with them; on a connection that saves data or is slow (2g/3g) only the index (13 kB). The search, when its field is focused, loads the tiles within 10 km of the middle of the map and in view (`loadPlaces`), and a search those within 10 km of where it measures from (`ensurePlacesNear`) as well, those within 2 km (`PLACES_NEAR_KM`) asked for first, so the places close by join the list before the rest; "Search this area" loads those of the part of the map in view, and a category waits for them only when the online search finds nothing. Since the index and the tiles may come long after the page, they can be of a later deploy than it: a tile of another build than the index, or one no longer there, asks for a reload (a toast), and the index is read as the page knows it. Every row loaded stays, under the same index, for the page's life (the cards and the search refer to rows by it). The map keeps the same spacing between icons at every zoom: where they would crowd, higher ranks are shown first and the rest appear as you zoom in. Tap an icon for its details (opening hours, fee, wheelchair access, Eurokey, address, website) and directions.
 
 ## OpenStreetMap
 
-Source: `https://overpass.osm.ch/api/interpreter` (the Swiss instance; overpass-api.de times out from here). Each query
-carries a nonce comment and is tried six times with growing backoff on HTTP errors, XHTML error pages (overload,
-`duplicate_query`) and any `remark` (a timeout or out-of-memory: a partial answer). Bern asks once in its box; the
-Swiss builds ask once per canton (`area["ISO3166-2"="CH-XX"][admin_level=4]`), which drops Büsingen, Campione and
+Source: the Geofabrik extract of Switzerland (`switzerland-latest.osm.pbf`, the one the engine downloads), read by
+`tools/osm_pbf.py`, which answers the builds' Overpass queries from the file (header and rules: its docstring). All
+queries of a build are answered in one reading of the file (about two minutes). Bern asks once in its box; the Swiss
+builds ask once per canton (`area["ISO3166-2"="CH-XX"][admin_level=4]`), which drops Büsingen, Campione and
 Liechtenstein and gives every item its `canton`; a way crossing a canton border is kept with the first canton.
+The extract is found by `$OSM_PBF`, `data/raw/osm/switzerland-latest.osm.pbf` or `~/.cache/station3d/`. Needs
+`pip install osmium shapely`. The files say "Geofabrik extract" as their source; before December 2026 they were asked
+of `overpass.osm.ch`, which gave the same elements (see "Checks" in `docs/external-services.md`).
 
 **Categories** (`categorizeAmenity()`, `categorizePlace()` in `tools/lib.mts`, the same for Bern and Switzerland), first
 match wins, so a library with free wifi stays a library:
@@ -263,83 +266,32 @@ Run of 2026-11-21: Bern places 29 % → 89 % with an address, amenities 11 % →
 address; 40 street mismatches); Switzerland 20 % → 79 % over 113,155 items (OSM amenities 15 % → 77 %, official
 68 % → 93 %, toilets 8 % → 82 %; median 6–13 m).
 
-## Place search and Google Places
+## Place search
 
-The search bar works like Google Maps: type a name ("Einstein Kaffee") or what you want ("pizza", "pharmacy open
-now", "coffee"); Enter, "See results" or a category chip opens a list (photo, name, rating, price, open or closed
-until when, distance, address) with a pin per place, kept in step (`src/app/place-sheet.ts`, loaded on first use).
-A row or pin opens the place's card: photos, rating, hours for the week, address, phone, website, reviews where
-Google has them, **Directions** (the journey planner) and **Start here**. Parts the data lacks are left out.
+Type a name ("Einstein Kaffee") or what you want ("pizza", "pharmacy open now", "coffee"); Enter, "See results" or
+a category chip opens a list (photo, name, kind, open or closed until when, distance, address) with a pin per place,
+kept in step (`src/app/place-sheet.ts`, loaded on first use). A row or pin opens the place's card: a photo, hours
+for the week, address, phone, website, wheelchair access, **Directions** (the journey planner) and **Start here**.
+Parts the data lacks are left out.
 
-**Without a key (default, free):** places come from the Kante engine, swisstopo, `map-places/` and Photon
+Places come from the Kante engine, swisstopo, `map-places/` and Photon
 (OpenStreetMap); a card adds OpenStreetMap's tags (one OSM API request per type for a whole list) and a Wikidata
 photo. "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
 rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in every canton, nothing said
 on a day that is one in some cantons only, since a place does not say which canton it is in. Anything else such as
 months or `sunrise` is shown as mapped, never guessed; 91% of the places' hours are understood). No reviews or
-ratings: OSM has none.
+ratings: OSM has none. (Google Places and its Maps Embed card, once an option with a key in `config.js`, were
+removed in December 2026: the app asks no paid or keyed place service.)
 
-**While typing** (`search()` in `src/app/search-places.ts`): the sources are asked after a pause in typing (200 ms,
-350 ms with Google) and each joins the list when it answers. The list opens with the engine's rows, which lead it,
+**While typing** (`search()` in `src/app/search-places.ts`): the sources are asked after a pause in typing (200 ms)
+and each joins the list when it answers. The list opens with the engine's rows, which lead it,
 without waiting for swisstopo, and has only those until swisstopo has answered; the others then join below them.
 Without the engine's rows, or for a kind of place ("pharmacy"), it waits for swisstopo as well. It waits up to
-250 ms for the places online, but only for a source (Photon, Google's predictions) whose last answer came within
-that. The answers of swisstopo and the engine are kept for ten minutes: a text searched again (a letter deleted and
-typed again, the field opened again) asks them nothing and waits only 60 ms for a pause in typing (with Google, the
-usual 350 ms).
+250 ms for the places online (Photon), but only when its last answer came within that. The answers of swisstopo and the engine are kept for ten minutes: a text searched again (a letter deleted and
+typed again, the field opened again) asks them nothing and waits only 60 ms for a pause in typing.
 
 The engine is also asked as you type (`typeAhead()`): each key narrows the rows listed to those that still fit the
 longer text (a row found by a typo or another name stays), and the engine is asked at once when nothing is listed yet and after a short pause for the text typed
 last (a little longer than you take between two keys, 120–160 ms), one request at a time, at most two while you type
 on; its rows are listed as soon as they are in. Typing quickly, the engine is asked about twice as often as by
 `search()` alone. A request made ahead that fails or is too slow does not mark the engine down (`search()`'s own do).
-
-**With `googlePlacesKey` in `config.js`** (`src/places.ts`), Google is asked only for what each step needs, to
-stay inside the free monthly caps (since March 2025 per SKU: Essentials 10,000, Pro 5,000, Enterprise 1,000; a
-request is billed at the highest SKU of any field it asks for). The app's own limits are per device: only the
-project's daily quotas (below) make sure all visitors together stay inside the caps:
-
-| Step | Request | SKU (free/month) | Per device per day |
-| --- | --- | --- | --- |
-| Typing (from 3 letters, debounced 350 ms) | Autocomplete (New) with a session token; OSM keeps giving the rows with points | Autocomplete Requests, Essentials (10,000): free when the session ends in the Details of a place opened; a session without a pick, one ended by a place already opened on the page, or by a start (Essentials Details: its first 12) is billed per request | 300 |
-| Results list | Text Search, Pro fields only (`id, displayName, shortFormattedAddress, location, primaryType(DisplayName), types, businessStatus`) | Text Search Pro (5,000) | 150 |
-| Opening a place | Place Details with rating, price, hours, phones, website, photos, reviews, summary | Place Details Enterprise + Atmosphere (1,000) | 30 |
-| A prediction picked as the start | Place Details `id,location` | Place Details Essentials (10,000) | 300 |
-| Each Google photo shown | Photo media (first photo of a card; the others on tap) | Place Details Photos (1,000) | 30 |
-| Google's own card | Maps Embed API iframe, only on tap | free, no limit | — |
-
-- Ratings, price and hours are Enterprise fields, so the list does not ask for them; a place's rating shows in the
-  list once you have opened it. List thumbnails are only free photos (OSM, Wikimedia, the engine's).
-- Every Google answer is kept in memory for the page's life (the same text from about the same spot, ~1 km, or the
-  same place is never asked twice). Nothing of Google's content is stored on the device: Google's terms allow
-  storing place IDs (and coordinates for 30 days) only. `localStorage` holds just the day's request counts.
-- Over the per-device daily limit (`DAILY` in `places.ts`, about a 31st of each cap; `googleDailyLimits` in
-  `config.js` lowers it), or after Google answers 429 (quota) or 403, that kind of request switches to OSM for the
-  rest of the day, and a card offers Google's free Embed card instead of Google's details.
-- `googlePlacesMode: 'embed'` never calls the Places API: OSM everywhere, Google's Embed card on request. It costs
-  nothing at any volume and needs only the Maps Embed API.
-
-### Setting up the key so it can never cost anything
-
-1. Google Cloud console: a project with a **billing account attached** (Google requires one even when usage stays
-   within the free caps).
-2. APIs & Services → enable **Places API (New)** and **Maps Embed API**.
-3. Credentials → API key → restrict it to those two APIs and to the site's HTTP referrers
-   (`https://justmycode37.github.io/*`, `http://localhost:8000/*`). The page sends the key from the browser.
-4. APIs & Services → **Places API (New)** → **Quotas & System Limits**: set the per-day limits (Edit quota) of
-   `SearchText` to 160, `GetPlace` to 32 (it covers both Details SKUs, so this keeps the Enterprise + Atmosphere one
-   under 1,000 a month), `AutocompletePlaces` to 320 and `GetPhotoMedia` to 32. Where a method only offers a
-   per-minute limit, the Google path cannot be guaranteed free (the per-device limits do not add up across
-   visitors: two of them opening 30 places a day pass 1,000 a month): use `googlePlacesMode: 'embed'` instead.
-   Over a quota Google answers 429, which the app treats as "OSM for today". These quotas are the only hard stop
-   for all visitors together; the device limits spread them out.
-5. Billing → Budgets & alerts: a budget of 1 CHF with an alert, to hear of any charge at once (a budget alone does
-   not stop spending).
-
-Rough cost beyond the caps (USD per 1,000, first tier): Autocomplete 2.83, Text Search Pro 32, Place Details
-Enterprise + Atmosphere 25, Place Details Essentials 5, photos 7. With the quotas above none of it is reached.
-
-**Terms:** Google's Maps Platform terms restrict showing Places API content (names, ratings, reviews, photos) on or
-next to a non-Google map, which the MapLibre map is (`googlePlacesKey` has done this since the first Google
-search). Check the terms for your billing country before publishing with a key. The Maps Embed card (Google's own
-map) and the OSM data are not affected: `googlePlacesMode: 'embed'` is the safe choice for a public site.

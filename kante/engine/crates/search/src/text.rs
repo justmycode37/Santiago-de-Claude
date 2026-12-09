@@ -111,6 +111,21 @@ pub fn is_minor(tok: &str) -> bool {
     )
 }
 
+/// Words people add to say where or what kind, which names rarely have ("in", "Schweiz", "PLZ", "Gemeinde",
+/// "Hausnummer"): a query that finds next to nothing is tried without them (`query.rs`, `relax`). Canonical tokens.
+pub fn is_filler(tok: &str) -> bool {
+    matches!(
+        tok,
+        "in" | "im" | "bei" | "near" | "nahe" | "pres" | "vicino" | "at"
+            | "adresse" | "address" | "adr" | "indirizzo" | "hausnummer" | "hausnr" | "nr" | "no" | "numero" | "num"
+            | "plz" | "postleitzahl" | "npa" | "cap" | "postcode" | "zip" | "code" | "postal" | "postale"
+            | "ch" | "schweiz" | "suisse" | "svizzera" | "switzerland" | "svizra" | "swiss"
+            | "gemeinde" | "commune" | "comune" | "municipality" | "dorf" | "village" | "villaggio" | "ort" | "ortschaft"
+            | "localite" | "localita" | "stadt" | "ville" | "citta" | "city" | "town" | "quartier" | "quartiere" | "district"
+            | "kanton" | "canton" | "cantone"
+    )
+}
+
 /// Canonical tokens of `s` (index side, and query tokens that are complete).
 pub fn tokenize_into(s: &str, out: &mut Toks) {
     let n = normalize(&prep(s));

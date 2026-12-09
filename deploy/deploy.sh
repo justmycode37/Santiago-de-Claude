@@ -24,13 +24,37 @@ build_release() { # build_release <commit> <release dir>
   echo "$commit" > "$rel/COMMIT"
   ln -s "$ROOT/raw" "$rel/data/raw"
   ln -s "$ROOT/secrets" "$rel/data/secrets"
-  mkdir -p "$ROOT/profiles" "$ROOT/shares"
+  mkdir -p "$ROOT/profiles" "$ROOT/shares" "$ROOT/occupancy"
   ln -s "$ROOT/profiles" "$rel/data/profiles"
+  ln -s "$ROOT/occupancy" "$rel/data/occupancy" # the occupancy forecast (occupancy.rs), refreshed daily outside releases
   ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
+  occupancy
+  search_data
+  border_maps "$rel/kante"
   "$rel/kante" build --data "$rel/data"
+}
+
+# The occupancy forecast (how full trains are expected to be): an input added after the host was set up, read by the
+# running engine (not the build). Fetched when it is missing; refresh-data.sh fetches it again every day. Without one
+# the engine has no forecast, and the app asks transport.opendata.ch as before.
+occupancy() {
+  [[ -s $ROOT/occupancy/occupancy.zip ]] && return 0
+  # a checkout whose fetch-data.sh cannot fetch it (one from before it): nothing to do
+  grep -q -- '--occupancy' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 kante/scripts/fetch-data.sh --occupancy || log "warning: no occupancy forecast, and none could be fetched"
+}
+
+# The maps of Liechtenstein and the countries around (walks at the stops abroad and across the border): inputs added
+# after the host was set up, and optional. Those missing or a month old are fetched, the countries around cut by this
+# release's own binary (fetch-data.sh --border, which keeps what there is on any failure); never a reason to stop.
+border_maps() { # border_maps <the release's kante>
+  # a checkout whose fetch-data.sh knows no such maps (one from before them): nothing to do
+  grep -q '^border()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 timeout 3600 kante/scripts/fetch-data.sh --border || log "warning: the maps of the countries around could not all be fetched; building with those there are"
+  return 0
 }
 
 # The building address register (the doors of most buildings): an input added after the host was set up. Without a
@@ -55,6 +79,17 @@ register() {
     log "warning: no valid building address register in $ROOT/raw/register, and none could be fetched"
   fi
   rm -rf "$tmp" || true   # never a reason to stop the build
+  return 0
+}
+
+# The search's place directories (localities and postcodes, swissNAMES3D): inputs added after the host was set up,
+# fetched when missing (fetch-data.sh checks each before it replaces the file there is). Optional: the build goes on
+# without them.
+search_data() {
+  # a checkout whose fetch-data.sh knows none (one from before them): nothing to do
+  grep -q -- '--search' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  [[ -s $ROOT/raw/localities/plz.csv.zip && -s $ROOT/raw/names/swissnames3d.csv.zip ]] && return 0
+  KANTE_RAW=$ROOT/raw timeout 1200 kante/scripts/fetch-data.sh --search || log "warning: could not fetch the search's place directories"
   return 0
 }
 
@@ -216,6 +251,7 @@ main() {
   sync_units
   restart_changed
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/profiles ]] && mkdir -p "$ROOT/profiles" && ln -s "$ROOT/profiles" "$ROOT/current/data/profiles"
+  [[ -d $ROOT/current/data && ! -e $ROOT/current/data/occupancy ]] && mkdir -p "$ROOT/occupancy" && ln -s "$ROOT/occupancy" "$ROOT/current/data/occupancy"
   link_shares
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
   local new seen tree cur built

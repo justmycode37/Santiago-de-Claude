@@ -5,10 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { coachesFor, evuOf, parseFormation, parseTripFormation, sectorList } from '../src/train-formation.ts';
-import type { TripFormationStop } from '../src/train-formation.ts';
-import { fromService } from '../src/formation-service.ts';
-import type { FormationAnswer, TrainCoach } from '../src/train-formation.ts';
+import { coachesFor, evuOf, loadTrain, parseFormation, parseTripFormation, sectorList } from '../src/train-formation.ts';
+import { fromService, type FormationAnswer } from './formation-answer.mts';
+import type { RideEnd, Station3DTrain, TrainCoach, TrainEngine, TripFormationStop } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -245,5 +244,36 @@ test('layoutTrain: a platform without sectors in the model', () => {
   eq(layoutTrain(model, '999', { coaches: null, sectors: ['A'] }), null);
 });
 
+// ---------------------------------------------------------------- how full
+// The engine's forecast comes with the plan; where it has none (or no "occupancy"), transport.opendata.ch's board.
+{
+  const end = (uic: string): RideEnd => ({ uic, ref: '7', sectors: 'A-D', name: 'Bern', key: null, walk: null, ll: null, heading: null });
+  const train = (n: string, occupancy?: Station3DTrain['occupancy']): Station3DTrain => ({
+    id: 'trip-' + n, mode: 'train', role: 'board', board: end('8507000'), alight: end('8503000'), through: true, number: n,
+    operator: 'Unknown Railway', category: 'IC', line: 'IC8', headsign: 'Zürich HB', date: '2026-12-10', dep: 1_797_000_000,
+    uic: '8507000', ref: '7', sectors: 'A-D', ...(occupancy !== undefined ? { occupancy } : {}),
+  });
+  const engine = (has: string[]): TrainEngine => ({ base: '', formation: () => Promise.reject(new Error('none')), has: (f) => has.includes(f) });
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify({ stationboard: [{ name: '20900', stop: { departure: new Date(1_797_000_000e3).toISOString(), prognosis: { capacity1st: 1, capacity2nd: 3 } } }] }));
+  }) as typeof fetch;
+  const a = await loadTrain(train('900', { first: 2, second: null }), engine(['occupancy']));
+  test('crowd: the engine\'s forecast when it lists "occupancy", no station board asked', () => {
+    eq([a.crowd, a.crowdVia, asked.length], [{ first: 2, second: null }, undefined, 0]);
+  });
+  const b = await loadTrain(train('20900', null), engine([]));
+  test('crowd: from an engine without "occupancy", the station board', () => {
+    eq([b.crowd, b.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
+  });
+  const c = await loadTrain({ ...train('20900', null), id: 'trip-20900-tpf' }, engine(['occupancy']));
+  test("crowd: the engine has no forecast for this train (TPF's): the station board", () => {
+    // (the same train from the same stop at the same time: the board's answer is kept, not asked for again)
+    eq([c.crowd, c.crowdVia, asked.length], [{ first: 1, second: 3 }, 'transport.opendata.ch', 1]);
+  });
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
-if (failed) process.exit(1);
+// (exits: loadTrain keeps its answers for three minutes on a timer)
+process.exit(failed ? 1 : 0);

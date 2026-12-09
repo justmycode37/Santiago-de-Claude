@@ -108,10 +108,8 @@ interface AppPage {
   /** What the engine's Plan answers (KANTE.plan()), and GetTrip for each trip (KANTE.trip()). */
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
-  /** The URLs fetched (the routers on the web: OSRM's foot profile, the ride routers), and what OSRM's foot profile
-   *  answers for a walk between two points (null: no answer). */
+  /** The URLs fetched on the web (none: walks are the engine's alone; OSRM's foot profile is no longer asked). */
   fetched: string[];
-  foot: ((a: LngLat, b: LngLat) => object | null) | null;
 }
 /** What src/app/routing.ts exports, as far as these tests call it. */
 interface AppRouting {
@@ -186,13 +184,10 @@ fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.tes
   walk: (body: WalkReq) => { const d = defer<FakeEngineWalk>(); page.asked.push({ body, d }); return d.p.then((w) => pbWalk(w)); },
   plan: async () => page.planned, trip: async (tripId: string) => page.trips[tripId] || null } });
 fake('../live.ts', { KANTE_LIVE: { isLive: () => true, liveInfoOf: () => ({}) } });
-// (the rides' tracks and roads are asked of BRouter and OSRM: no answer here, so they stay the lines between the stops;
-// OSRM's foot profile answers what the test sets, page.foot)
+// (whatever is fetched on the web is kept, and not answered)
 const fetchStub = async (url: string) => {
   page.fetched.push(url);
-  const m = /routed-foot\/route\/v1\/foot\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)\?/.exec(url);
-  const answer = m && page.foot ? page.foot([+m[1], +m[2]], [+m[3], +m[4]]) : null;
-  return answer ? { ok: true, json: async () => answer } : { ok: false };
+  return { ok: false };
 };
 Object.assign(globalThis, { requestAnimationFrame: (f: () => void) => f(), document: { hidden: false }, fetch: fetchStub });
 // (a specifier TypeScript does not follow: the app's modules are checked with the app, not with the tools)
@@ -205,7 +200,7 @@ const JS: AppSteps = await load('journey-steps.ts');
 const LE: LiveEngine = await load('live-engine.ts');
 /** A fresh page for a test: nothing asked yet, and the state as when the page has just planned journey 1. */
 function app() {
-  page = { asked: [], station: [], plan: null, planned: null, trips: {}, fetched: [], foot: null };
+  page = { asked: [], station: [], plan: null, planned: null, trips: {}, fetched: [] };
   Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null, platKey: '' });
   S.tracking.geoVersion = 0;
   return page;
@@ -735,9 +730,9 @@ console.log('19. a walk of a few metres to a door stays in the trip (finding 6)'
 }
 
 // ---- the review's findings (round 3) ----
-console.log('20. a walk the engine has no path for at all: OSRM foot draws it, the times stay the engine\'s (review finding 2; round 4, B)');
+console.log('20. a walk the engine has no path for at all: the straight line with the engine\'s metres and time, nothing asked on the web (review finding 2; round 4, B; OSRM foot removed)');
 {
-  // near Weil am Rhein (Germany): the engine's map ends at the border, so its walks there are straight lines
+  // near Weil am Rhein (Germany): two walks the engine has no path for (a pin in a field, say)
   const c = app();
   const W1: LngLat = [7.5891, 47.6318], S1: LngLat = [7.5925, 47.6312], S2: LngLat = [7.6010, 47.6305], W2: LngLat = [7.6051, 47.6300];
   const s1 = quayAt('qw1', S1, 'A', 0, 'st:8014000'), s2 = quayAt('qw2', S2, 'B', 0, 'st:8014001');
@@ -745,14 +740,6 @@ console.log('20. a walk the engine has no path for at all: OSRM foot draws it, t
     walkLeg('access', point(W1), point(S1, s1), T(4), 240, { approximate: true, distanceM: 300, steps: [step('walk', 0, 1, 'Walk about 300 m to Weil')] }),
     rideLeg('t1', callAt(0, s1, undefined, T(8)), callAt(1, s2, T(14))),
     walkLeg('egress', point(S2, s2), point(W2), T(14), 300, { approximate: true, distanceM: 360, steps: [step('walk', 0, 1, 'Walk about 360 m to Kunsthaus')] })];
-  // OSRM's foot profile: a way along two streets, 420 m (for the walk from W1: 300 m)
-  c.foot = (a, b) => {
-    const mid: LngLat = [(a[0] + b[0]) / 2, a[1]], m = same(a, W1) ? 300 : 420;
-    return { code: 'Ok', routes: [{ geometry: { coordinates: [a, mid, b] }, distance: m, legs: [{ steps: [
-      { distance: m - 120, name: 'Hauptstrasse', maneuver: { type: 'depart' }, geometry: { coordinates: [a, mid] } },
-      { distance: 120, name: 'Schulstrasse', maneuver: { type: 'turn', modifier: 'left' }, geometry: { coordinates: [mid, b] } },
-      { distance: 0, name: '', maneuver: { type: 'arrive' } }] }] }] };
-  };
   // the journey's row in the list (connStart() and connEnd() in sheet-content.ts: the journey's t0 and t1) and the
   // journey opened (journeyStart() and journeyEnd(): the header, the pill, the timeline's first and last rows)
   const times = () => { const c = S.journey.conn as { t0: number; t1: number }; return { row: [c.t0, c.t1], opened: [JS.journeyStart(), JS.journeyEnd()] }; };
@@ -762,46 +749,33 @@ console.log('20. a walk the engine has no path for at all: OSRM foot draws it, t
   await settle(); await settle();
   const after = times();
   const first = steps[0], i = steps.findIndex((x) => x.type === 'walk' && x.final), last = steps[i];
-  const asked = c.fetched.filter((u) => u.includes('routed-foot'));
-  check(asked.length === 2 && c.asked.length === 0, `OSRM foot asked once for each walk without a path (${asked.length}), the engine not again`);
+  check(c.fetched.length === 0 && c.asked.length === 0, `nothing asked on the web (${c.fetched.length}), the engine not again (${c.asked.length})`);
   const w = last.walks && last.walks[0];
-  check(last.lines![0].length === 5 && same(last.lines![0][0], S2) && same(last.lines![0][4], W2), `the last walk drawn along OSRM's way, from the platform to the place (${last.lines![0].length} points)`);
-  check(!!w && w.dist === 420 && !w.approx && !walkLines(i)[0].properties.approx, `its metres (${w && w.dist}), drawn solid`);
-  const texts = (w && w.dirs || []).map((d) => d.text);
-  check(texts.join(' | ') === 'Walk 300 m along Hauptstrasse | Turn left and walk 120 m along Schulstrasse', `its directions, street by street (${JSON.stringify(texts)})`);
-  check(last.min === 5 && last.walkS === 300, `its time the engine's: ${last.walkS} s, ${last.min} min (not 323 s at the walking pace for OSRM's 420 m)`);
-  check(first.walkS === 240 && first.min === 4 && first.t0 === T(4) * 1000, `the first walk too: ${first.walkS} s, leave ${(T(8) * 1000 - first.t0!) / 1000} s before the train (not 231)`);
+  check(last.lines![0].length === 2 && same(last.lines![0][0], S2) && same(last.lines![0][1], W2), `the last walk the straight line from the platform to the place (${last.lines![0].length} points)`);
+  check(!!w && w.dist === 360 && w.approx === true && walkLines(i)[0].properties.approx === true, `the engine's metres (${w && w.dist}), drawn as the straight line it is`);
+  check(last.min === 5 && last.walkS === 300, `its time the engine's: ${last.walkS} s, ${last.min} min`);
+  check(first.walkS === 240 && first.min === 4 && first.t0 === T(4) * 1000, `the first walk too: ${first.walkS} s, leave ${(T(8) * 1000 - first.t0!) / 1000} s before the train`);
   const same2 = (x: number[], y: number[]) => x[0] === y[0] && x[1] === y[1];
-  check(same2(before.row, [T(4) * 1000, T(19) * 1000]) && same2(before.opened, before.row),
-    `before OSRM answers, the row and the journey opened: ${before.row.map(mins).join('–')}, ${before.opened.map(mins).join('–')}`);
-  check(same2(after.row, before.row) && same2(after.opened, before.row),
-    `after it answers, the same: the row ${after.row.map(mins).join('–')}, the journey opened ${after.opened.map(mins).join('–')}`);
-  // the engine answers PlanWalk without a path (a walk moved by a live update): OSRM foot again
-  const r = R.routeWalk(east(W1, 50), east(W2, -50));
+  check(same2(before.row, [T(4) * 1000, T(19) * 1000]) && same2(before.opened, before.row) && same2(after.row, before.row) && same2(after.opened, before.row),
+    `the row and the journey opened: ${before.row.map(mins).join('–')}, ${before.opened.map(mins).join('–')}; later the same: ${after.row.map(mins).join('–')}, ${after.opened.map(mins).join('–')}`);
+  // the engine answers PlanWalk without a path (a walk moved by a live update): its straight line, metres and time
+  const r = R.routeWalk(east(W1, 80), east(W2, -80));
   await settle();
-  c.asked[0].d.res({ kind: 'direct', durationS: 600, distanceM: 600, approximate: true, geometry: [east(W1, 50), east(W2, -50)], levels: [null, null], steps: [] });
+  c.asked[0].d.res({ kind: 'direct', durationS: 600, distanceM: 600, approximate: true, geometry: [east(W1, 80), east(W2, -80)], levels: [null, null], steps: [step('walk', 0, 1, 'Walk about 600 m')] });
   const rw = await r;
-  check(rw.dist === 420 && rw.coords.length === 5 && !!rw.dirs && rw.dirs.length === 2, `routeWalk(): the engine has no path, OSRM foot has (${rw.dist} m)`);
-  check(rw.walkS === 600, `…and its time is the engine's for the walk (${rw.walkS} s)`);
-  // OSRM has none either: the dashed line, as the engine had it
-  c.foot = () => null;
-  const r2 = R.routeWalk(east(W1, 80), east(W2, -80));
-  await settle();
-  c.asked[1].d.res({ kind: 'direct', durationS: 600, distanceM: 600, approximate: true, geometry: [east(W1, 80), east(W2, -80)], levels: [null, null], steps: [step('walk', 0, 1, 'Walk about 600 m')] });
-  const rw2 = await r2;
-  check(rw2.approx === true && rw2.dist === 600 && rw2.walkS === 600, `no answer from OSRM either: the engine's straight line, metres and time (${rw2.dist} m, ${rw2.walkS} s)`);
+  check(rw.approx === true && rw.dist === 600 && rw.walkS === 600 && rw.coords.length === 2 && c.fetched.length === 0,
+    `routeWalk(): the engine's straight line, metres and time (${rw.dist} m, ${rw.walkS} s), nothing asked on the web`);
 }
 {
-  // a walk the engine routed, and one with guessed ends: OSRM foot is not asked
+  // a walk the engine routed, and one with guessed ends: nothing asked on the web either
   const c = app();
-  c.foot = () => { throw new Error('not to be asked'); };
   const r = R.routeWalk(A, B);
   await settle();
   c.asked[0].d.res(walk([A, [7.435, 46.945], B], { approxStart: 1 }));
   const rw = await r;
   const steps = await show(toDoor(), PLACE);
   await settle();
-  check(rw.net === true && c.fetched.every((u) => !u.includes('routed-foot')) && steps.length > 0, `a routed walk (guessed ends too): OSRM foot not asked (${c.fetched.length} fetched)`);
+  check(rw.net === true && c.fetched.length === 0 && steps.length > 0, `a routed walk (guessed ends too): nothing asked on the web (${c.fetched.length} fetched)`);
 }
 
 console.log('21. a late answer for a platform the walk no longer goes to is dropped (review finding 3)');

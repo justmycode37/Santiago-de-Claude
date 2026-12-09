@@ -11,7 +11,7 @@ use kante_core::geo::{planar, LatLon};
 use osmpbf::{BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-use std::path::Path;
+use std::path::PathBuf;
 
 // Way classes.
 pub const MOTORWAY: u8 = 0;
@@ -256,19 +256,24 @@ impl Net {
 
 // ---------------------------------------------------------------- reading the PBF
 
-fn for_each_block<T: Send>(pbf: &Path, f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<Vec<T>> {
-    let reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
-    let res: Result<Vec<Option<T>>> = reader
-        .par_bridge()
-        .map(|blob| -> Result<Option<T>> {
-            let blob = blob?;
-            match blob.decode()? {
-                BlobDecode::OsmData(block) => Ok(f(&block)),
-                _ => Ok(None),
-            }
-        })
-        .collect();
-    Ok(res?.into_iter().flatten().collect())
+/// `f` on every data block of the files `pbfs`; an object in several of them is seen in each (merged by id below).
+fn for_each_block<T: Send>(pbfs: &[PathBuf], f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<Vec<T>> {
+    let mut out = Vec::new();
+    for pbf in pbfs {
+        let reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
+        let res: Result<Vec<Option<T>>> = reader
+            .par_bridge()
+            .map(|blob| -> Result<Option<T>> {
+                let blob = blob?;
+                match blob.decode()? {
+                    BlobDecode::OsmData(block) => Ok(f(&block)),
+                    _ => Ok(None),
+                }
+            })
+            .collect();
+        out.extend(res?.into_iter().flatten());
+    }
+    Ok(out)
 }
 
 struct RelRaw {
@@ -420,10 +425,11 @@ fn merge<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
     a
 }
 
-pub fn load(pbf: &Path) -> Result<Net> {
+/// The network of the extracts `pbfs`, read as one.
+pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     let t0 = std::time::Instant::now();
     // 1. route relations
-    let mut rels: Vec<RelRaw> = for_each_block(pbf, |block| {
+    let mut rels: Vec<RelRaw> = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
         for g in block.groups() {
             for r in g.relations() {
@@ -458,6 +464,7 @@ pub fn load(pbf: &Path) -> Result<Net> {
     .into_iter()
     .fold(Vec::new(), merge);
     rels.sort_by_key(|r| r.id);
+    rels.dedup_by_key(|r| r.id); // a relation in two of the files once
     // way id → kinds of the relations it is in
     let mut member_kinds: Vec<(i64, u8)> = rels.iter().flat_map(|r| r.ways.iter().map(move |&w| (w, r.kind))).collect();
     member_kinds.sort_unstable();
@@ -469,7 +476,7 @@ pub fn load(pbf: &Path) -> Result<Net> {
     eprintln!("   {} route relations ({:.1}s)", rels.len(), t0.elapsed().as_secs_f32());
 
     // 2. ways
-    let mut ways: Vec<WayRec> = for_each_block(pbf, |block| {
+    let mut ways: Vec<WayRec> = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
         for g in block.groups() {
             for w in g.ways() {
@@ -491,6 +498,7 @@ pub fn load(pbf: &Path) -> Result<Net> {
     .into_iter()
     .fold(Vec::new(), merge);
     ways.sort_by(|a, b| a.id.cmp(&b.id).then(a.class.cmp(&b.class)));
+    ways.dedup_by(|a, b| a.id == b.id && a.class == b.class);
     eprintln!("   {} way records ({:.1}s)", ways.len(), t0.elapsed().as_secs_f32());
 
     // 3. nodes
@@ -499,7 +507,7 @@ pub fn load(pbf: &Path) -> Result<Net> {
     ids.dedup();
     let n = ids.len();
     let ids_ref = &ids;
-    let found: Vec<(u32, [f32; 2])> = for_each_block(pbf, |block| {
+    let found: Vec<(u32, [f32; 2])> = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
         for g in block.groups() {
             for nd in g.dense_nodes() {

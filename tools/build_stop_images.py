@@ -31,7 +31,7 @@ Output (script files, so the app also works when opened as a file):
   key = "<floor(lat / 0.02)>_<floor(lon / 0.02)>" (0.02° tiles); packs: see PACK_BYTES
 
 Usage:
-  pip install onnxruntime pillow numpy
+  pip install onnxruntime pillow numpy osmium shapely     # the last two read the OSM extract (tools/osm_pbf.py)
   python3 tools/build_stop_images.py --area bern                 # one city (see AREAS)
   python3 tools/build_stop_images.py --bbox 7.38,46.92,7.50,46.98
   python3 tools/build_stop_images.py --all                       # all of Switzerland (hours; resumable)
@@ -59,6 +59,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import osm_pbf  # tools/osm_pbf.py: the OSM extract answering Overpass-style queries
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'stop-images')
 CACHE = os.path.join(os.path.expanduser('~'), '.cache', 'stopvision')
@@ -67,6 +69,8 @@ UA = 'santiago-de-claude-stop-images/1.0 (open-source transit app; https://githu
 MODEL_REPO = 'onnx-community/dinov2-small'
 MODEL_REV = '8b1f705a3a7f6f062f6bdd21986c1583d3ef105d'
 MODEL_FILE = 'onnx/model_quantized.onnx'
+# The model's SHA-256: the site publishes the model (scripts/models.mts) and the page checks it against this (index.js)
+MODEL_SHA256 = 'c179f8f7f592449c4c1bca4cd124a7538021428c5ffb89afde9503935b197efb'
 INPUT = 224
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
@@ -115,7 +119,7 @@ def polite(host, gap):
 
 
 GAPS = {'tiles.mapillary.com': 0.1, 'commons.wikimedia.org': 0.25, 'upload.wikimedia.org': 0.25, 'query.wikidata.org': 1.0, 'api.panoramax.xyz': 0.2,
-        'graph.mapillary.com': 0.02, 'overpass-api.de': 5.0, 'data.sbb.ch': 0.5}
+        'graph.mapillary.com': 0.02, 'data.sbb.ch': 0.5}
 
 
 def fetch(url, data=None, headers=None, cache=True, binary=False, tries=5):
@@ -357,12 +361,17 @@ def sbb_images():
 
 
 def osm_tagged(bbox):
-    """Stops in OSM that link a photo themselves: uic_ref / name → list of (kind, value, lon, lat)."""
+    """Stops in OSM that link a photo themselves: uic_ref / name → list of (kind, value, lon, lat).
+    Read from the Geofabrik extract (tools/osm_pbf.py), so an area of any size works."""
     q = f"""[out:json][timeout:180];
     nwr["public_transport"]({bbox[1]},{bbox[0]},{bbox[3]},{bbox[2]})->.s;
     (nwr.s["image"]; nwr.s["wikimedia_commons"]; nwr.s["panoramax"]; nwr.s["mapillary"];);
     out tags center;"""
-    d = try_fetch('https://overpass-api.de/api/interpreter', data=urllib.parse.urlencode({'data': q}).encode())
+    try:
+        d = osm_pbf.query(q)
+    except (Exception, SystemExit) as e:
+        log('  !', f'osm: no photo links ({e})')
+        d = None
     out = []
     for el in (d or {}).get('elements', []):
         t = el.get('tags', {})
@@ -675,6 +684,8 @@ class Embedder:
         if not os.path.exists(path):
             log('downloading', MODEL_REPO, MODEL_FILE)
             body = fetch(f'https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REV}/{MODEL_FILE}', binary=True, cache=False)
+            if hashlib.sha256(body).hexdigest() != MODEL_SHA256:
+                sys.exit(f'{MODEL_FILE}: SHA-256 {hashlib.sha256(body).hexdigest()}, expected {MODEL_SHA256}')
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, 'wb') as f:
                 f.write(body)
@@ -994,7 +1005,7 @@ def write_index(db, files):
                 counts[r[1]] = counts.get(r[1], 0) + 1
     size = sum(len(line.encode()) for lines in files.values() for _, line in lines)
     index.update({'v': 2, 'date': datetime.date.today().isoformat(), 'tile': TILE, 'tiles': tiles, 'packs': sorted(files),
-                  'model': {'repo': MODEL_REPO, 'rev': MODEL_REV, 'file': MODEL_FILE, 'input': INPUT,
+                  'model': {'repo': MODEL_REPO, 'rev': MODEL_REV, 'file': MODEL_FILE, 'sha256': MODEL_SHA256, 'input': INPUT,
                             'mean': MEAN, 'std': STD, 'desc': 'cls+meanpatch l2, /sqrt2, minus pca.mean, x pca.w*scale, l2'},
                   'pca': pca()[2] if pca() else None, 'photos': counts, 'stops': n_stops, 'stops_with_lines': n_lines,
                   'bytes': size})
@@ -1382,7 +1393,7 @@ def main():
         log(f'resuming: {len(done_before)} stops done before')
     log(f'{len(todo)} stops in the area')
     wd, sbb = wikidata(stops), sbb_images()
-    osm = osm_tagged(bbox) if not (a.all or a.fast) else []  # Overpass would time out on big areas
+    osm = osm_tagged(bbox) if not a.fast else []  # --fast asks per tile, not per stop
     embedder = Embedder()
     if a.fast:
         stops_global.update(stops)

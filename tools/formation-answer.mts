@@ -1,8 +1,9 @@
-// The Train Formation Service's own answer (formations_full, v2), as the Kante engine passes it on (GetFormation): for
-// a formation asked of the service itself, with config.js's own key. Apart from src/train-formation.ts because it
-// builds a message of the engine's schema, which needs the schema's descriptors: loaded only when such an answer comes.
+// For the tests (test_train_formation.mts, test_coach_plan.mts): a formation made up in the shape of the Train
+// Formation Service's own answer (formations_full, v2), turned into the engine's Formation as the engine passes it
+// on (GetFormation; kante/engine/crates/server/src/formation.rs parse(), which this follows field for field). The
+// page itself only ever gets the engine's Formation: the service needs a key, which stays on the server.
 import { create } from '@bufbuild/protobuf';
-import { FormationSchema, type Formation } from './gen/kante/v1/engine_pb.js';
+import { FormationSchema, type Formation } from '../src/gen/kante/v1/engine_pb.js';
 
 // The parts of formations_full (v2) read here (its OpenAPI description, openTdataCH/api-explorer).
 interface FStop { uic?: number | string; name?: string }
@@ -31,7 +32,7 @@ export interface FormationAnswer {
 }
 
 /** The service's answer as the engine passes it on (GetFormation; kante/engine/crates/server/src/formation.rs
- *  parse(), which this follows field for field): for a formation asked of the service itself. */
+ *  parse(), which this follows field for field). */
 export function fromService(json: FormationAnswer): Formation {
   const num = (v: unknown) => { const n = typeof v === 'string' ? Number(v.trim()) : typeof v === 'number' ? v : NaN; return Number.isFinite(n) ? n : 0; };
   const uint = (v: unknown) => Math.max(0, Math.floor(num(v)));

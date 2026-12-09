@@ -96,7 +96,7 @@ fn main() -> Result<()> {
         println!("loaded {} and {} in {:.1} s", gpath.display(), xpath.display(), t0.elapsed().as_secs_f32());
         (g, x)
     } else {
-        let (g, x, st) = import_with_stats(&OsmOptions { pbf: pbf.clone(), bbox })?;
+        let (g, x, st) = import_with_stats(&OsmOptions { pbfs: vec![pbf.clone()], bbox })?;
         println!("import of {} took {:.1} s (relations {:.1}, ways {:.1}, nodes {:.1}, build {:.1}); peak RSS {:.0} MB",
             pbf.display(), t0.elapsed().as_secs_f32(), st.secs_relations, st.secs_ways, st.secs_nodes, st.secs_build, peak_rss_mb());
         println!("{st:#?}");

@@ -4,18 +4,33 @@
 #
 #   scripts/fetch-data.sh [--refresh]
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
+#   scripts/fetch-data.sh --search     only the search's place directories, if they are missing or old
 #   scripts/fetch-data.sh --elevation  only the terrain model (10 GB), if it is not there yet
+#   scripts/fetch-data.sh --occupancy  only the occupancy forecast, always (it is published daily)
+#   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
 #
 # Sources (all open, no key needed):
 #   - National GTFS timetable   opentransportdata.swiss (updated Mon + Thu; the
 #                               timetable year in force today, see timetable_year)
 #   - atlas boarding points      opentransportdata.swiss (daily)
 #   - OpenStreetMap Switzerland  download.geofabrik.de   (daily)
+#   - OpenStreetMap Liechtenstein and the countries around (Geofabrik; optional: walks at the stops abroad
+#                                and across the border). Each region of the countries around is fetched about
+#                                once a month and cut by `kante clip` to discs round the timetable's stops; only
+#                                the cut is kept, in raw/osm/border/ (kante/docs/CROSS-BORDER.md)
 #   - Building address register  data.geo.admin.ch (swisstopo, weekly; optional: the doors of
 #                                buildings OpenStreetMap maps without one)
+#   - Localities and postcodes   data.geo.admin.ch (swisstopo Ortschaftenverzeichnis; optional: "3011",
+#                                "3011 Bern" and the villages OpenStreetMap has no place for, in the search)
+#   - swissNAMES3D               data.geo.admin.ch (swisstopo, yearly; optional: hamlets, hills, passes,
+#                                lakes and the like, ranked below stops and addresses, in the search)
 #   - Terrain model              data.geo.admin.ch (swisstopo swissALTIRegio, 10 m, yearly; optional,
 #                                --elevation only: the hills walks climb. Without it walks are timed as
 #                                if flat. Never fetched again once there, not even with --refresh)
+#   - Occupancy forecast         opentransportdata.swiss (daily; optional: how full trains are expected to be). Not an
+#                                input of `kante build`: the engine reads <data>/occupancy/occupancy.zip while it runs
+#                                (kante/engine/crates/server/src/occupancy.rs), so it goes to $KANTE_OCCUPANCY, else
+#                                to the folder beside $KANTE_RAW (data/occupancy)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,8 +38,14 @@ refresh=0
 [[ "${1:-}" == "--refresh" ]] && refresh=1
 only_register=0
 [[ "${1:-}" == "--register" ]] && only_register=1
+only_search=0
+[[ "${1:-}" == "--search" ]] && only_search=1
 only_elevation=0
 [[ "${1:-}" == "--elevation" ]] && only_elevation=1
+only_occupancy=0
+[[ "${1:-}" == "--occupancy" ]] && only_occupancy=1
+only_border=0
+[[ "${1:-}" == "--border" ]] && only_border=1
 
 OTD=https://data.opentransportdata.swiss
 RAW=${KANTE_RAW:-data/raw}
@@ -94,6 +115,185 @@ register() {
 }
 if (( only_register )); then
   register
+  exit 0
+fi
+
+# The occupancy forecast (~140 MB): a ZIP of YYYY-MM-DD/operator-NN.json, one file per operating day and operator
+# (SBB, BLS, Thurbo, SOB, zb), about three months ahead. Replaced only by a download that is one (fetch's .part, then
+# mv), so a failed one keeps the forecast there is.
+OCCUPANCY=${KANTE_OCCUPANCY:-$(dirname "$RAW")/occupancy}
+occupancy_ok() { # a day's file of the profile's shape: an operator, a day and trains with sections
+  python3 -I -c '
+import json, re, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = sorted(n for n in z.namelist() if re.fullmatch(r"\d{4}-\d{2}-\d{2}/operator-\d+\.json", n))
+if not names: sys.exit(1)
+d = json.loads(z.read(min(names, key=lambda n: z.getinfo(n).file_size)))
+t = d.get("trains") or []
+sys.exit(0 if d.get("operatorRef") and d.get("opDate") and t and "sections" in t[0] else 1)' "$1"
+}
+occupancy() {
+  if ! fetch "$OTD/en/dataset/occupancy-forecast-json-dataset/permalink" "$OCCUPANCY"/occupancy.zip occupancy_ok 900; then
+    if [[ -s "$OCCUPANCY"/occupancy.zip ]]; then echo "keep  $OCCUPANCY/occupancy.zip (could not fetch a new one)"
+    else echo "warning: no occupancy forecast; the engine will have none" >&2; fi
+    return 1
+  fi
+}
+if (( only_occupancy )); then
+  refresh=1
+  occupancy
+  exit
+fi
+
+# The search's place directories (kante-search's official.rs reads both; each is optional, and a failed download keeps
+# the file there is). Fetched when missing or old, whatever --refresh says: the directory of localities and postcodes
+# when older than a week; swissNAMES3D (a new edition a year, its URL named by the year) when older than a month, and
+# then only when swisstopo's catalogue names another edition.
+LOCALITIES_URL=https://data.geo.admin.ch/ch.swisstopo-vd.ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz_4326.csv.zip
+NAMES_STAC=https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissnames3d/items
+localities_ok() { # the columns official.rs reads, and over 3000 localities with a postcode
+  python3 -I -c '
+import io, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = [n for n in z.namelist() if n.lower().endswith(".csv")]
+if not names: sys.exit(1)
+f = io.TextIOWrapper(z.open(names[0]), encoding="utf-8-sig")
+head = f.readline().rstrip("\r\n").split(";")
+need = ["Ortschaftsname", "PLZ4", "Gemeindename", "E", "N"]
+if not set(need) <= set(head): sys.exit(1)
+pc = head.index("PLZ4")
+ok = 0
+for line in f:
+    r = line.rstrip("\r\n").split(";")
+    if len(r) == len(head) and len(r[pc]) == 4 and r[pc].isdigit(): ok += 1
+sys.exit(0 if ok >= 3000 else 1)' "$1"
+}
+names_ok() { # a point file with the columns official.rs reads, and over 100000 names in Switzerland
+  python3 -I -c '
+import io, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = [n for n in z.namelist() if n.upper().endswith("_PKT.CSV")]
+if not names: sys.exit(1)
+f = io.TextIOWrapper(z.open(names[0]), encoding="utf-8-sig")
+head = f.readline().rstrip("\r\n").split(";")
+need = ["UUID", "NAME", "OBJEKTART", "E", "N"]
+if not set(need) <= set(head): sys.exit(1)
+e, n = head.index("E"), head.index("N")
+ok = 0
+for line in f:
+    r = line.rstrip("\r\n").split(";")
+    if len(r) != len(head): continue
+    try: x, y = float(r[e]), float(r[n])
+    except ValueError: continue
+    if 2480000 <= x <= 2840000 and 1070000 <= y <= 1300000:
+        ok += 1
+        if ok >= 100000: sys.exit(0)
+sys.exit(1)' "$1"
+}
+young() { # young <file> <days>: there, and changed within that many days
+  [[ -s $1 && -n $(find "$1" -mtime "-$2" 2>/dev/null) ]]
+}
+search_inputs() {
+  local dest url refresh=1   # (fetch reads refresh: here the age decides)
+  dest=$RAW/localities/plz.csv.zip
+  if young "$dest" 7; then echo "have  $dest"
+  elif ! fetch "$LOCALITIES_URL" "$dest" localities_ok 300; then
+    if [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"
+    else echo "warning: no directory of localities and postcodes; the search knows OpenStreetMap's places only" >&2; fi
+  fi
+  dest=$RAW/names/swissnames3d.csv.zip
+  if young "$dest" 30; then echo "have  $dest"; return 0; fi
+  # the newest edition swisstopo's catalogue names (an item a year)
+  url=$(curl -fsSL --retry 3 --max-time 60 -A "$UA" "$NAMES_STAC" | grep -oE 'https://[^"]*/swissnames3d_[0-9]{4}_2056\.csv\.zip' | sort -u | tail -n 1) || true
+  if [[ -n $url && -s $dest && $(cat "$dest.url" 2>/dev/null) == "$url" ]]; then
+    touch "$dest"   # still the newest: looked at again in a month
+    echo "have  $dest (the newest edition)"
+  elif [[ -n $url ]] && fetch "$url" "$dest" names_ok 900; then
+    echo "$url" > "$dest.url"
+  elif [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"
+  else echo "warning: no swissNAMES3D; the search knows OpenStreetMap's places only" >&2; fi
+  return 0
+}
+if (( only_search )); then
+  search_inputs
+  exit 0
+fi
+
+# Liechtenstein's map, whole (3 MB, fetched with Switzerland's: its stops, walks, doors and places), and the
+# countries around: the Geofabrik regions that hold the timetable's stops abroad at which a journey can walk (in the
+# app's map, where a walk can start at a dropped pin or where you are, or with a change to another stop), as measured
+# in December 2026 (kante/docs/CROSS-BORDER.md). Each is downloaded (50–800 MB) and cut by `kante clip` to discs
+# round the timetable's stops; only the cut (a few MB to tens of MB) is kept. A cut younger than a month is kept, also
+# with --refresh; one that cannot be made keeps the cut there is. Optional: without them, walks there have no ways.
+# The cut needs the engine: $KANTE_BIN, else `kante` on the PATH, else engine/target/release/kante.
+BORDER_REGIONS=(
+  austria                                     # Vorarlberg: Feldkirch, Bregenz, Bludenz
+  france/rhone-alpes                          # Geneva's French side: Annemasse, Saint-Julien, Évian, Thonon
+  germany/baden-wuerttemberg/freiburg-regbez  # Basel's and Schaffhausen's German side: Lörrach, Weil, Konstanz
+  france/alsace                               # Basel's French side: Saint-Louis, Mulhouse
+  germany/baden-wuerttemberg/tuebingen-regbez # Lake Constance: Friedrichshafen, Ulm
+  italy/nord-ovest                            # Ticino's Italian side: Como, Varese, Domodossola; Milano, Tirano
+  france/franche-comte                        # the Jura's French side: Pontarlier, Morteau, Belfort
+  germany/bayern/schwaben                     # Lindau
+  italy/nord-est                              # Val Müstair's Italian side: Mals, Meran
+  france/lorraine                             # the rest: changes at stations farther away (Metz, Karlsruhe,
+  germany/baden-wuerttemberg/karlsruhe-regbez # Luxembourg, Stuttgart, Troyes, Massy, …)
+  luxembourg
+  germany/baden-wuerttemberg/stuttgart-regbez
+  france/champagne-ardenne
+  france/bourgogne
+  france/auvergne
+  france/ile-de-france
+  france/centre
+  germany/saarland
+)
+liechtenstein() {
+  if ! fetch "https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf" "$RAW"/osm/liechtenstein-latest.osm.pbf; then
+    if [[ -s "$RAW"/osm/liechtenstein-latest.osm.pbf ]]; then echo "keep  $RAW/osm/liechtenstein-latest.osm.pbf (could not fetch a new one)"
+    else echo "warning: no map of Liechtenstein" >&2; fi
+  fi
+  return 0
+}
+border() {
+  local bin=${KANTE_BIN:-} tmp r name out
+  [[ -n $bin ]] || bin=$(command -v kante || true)
+  [[ -n $bin ]] || bin=engine/target/release/kante
+  if [[ ! -x $bin ]]; then
+    echo "warning: no kante binary ($bin) to cut the countries around with: walks abroad have no ways" >&2
+    return 0
+  fi
+  if [[ ! -s "$RAW"/gtfs/gtfs.zip ]]; then
+    echo "warning: no timetable to cut the countries around by" >&2
+    return 0
+  fi
+  # downloads and cuts are made beside the folder the build reads, and moved in once whole
+  tmp=$RAW/osm/.border-tmp
+  rm -rf "$tmp"
+  mkdir -p "$tmp" "$RAW"/osm/border
+  for r in "${BORDER_REGIONS[@]}"; do
+    name=${r##*/}
+    out=$RAW/osm/border/$name.osm.pbf
+    if [[ -s $out && -n $(find "$out" -mtime -30 2>/dev/null) ]]; then
+      echo "have  $out"
+      continue
+    fi
+    echo "fetch $out (europe/$r)"
+    if curl -fSL --retry 3 -A "$UA" -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
+      "$bin" clip --gtfs "$RAW"/gtfs/gtfs.zip --in "$tmp/$name.osm.pbf" --out "$tmp/$name.cut.osm.pbf" && [[ -s $tmp/$name.cut.osm.pbf ]]; then
+      mv "$tmp/$name.cut.osm.pbf" "$out"
+    elif [[ -s $out ]]; then
+      echo "keep  $out (could not fetch or cut a new one)"
+    else
+      echo "warning: could not fetch or cut europe/$r: walks there have no ways" >&2
+    fi
+    rm -f "$tmp/$name.osm.pbf" "$tmp/$name.cut.osm.pbf"
+  done
+  rm -rf "$tmp"
+  return 0
+}
+if (( only_border )); then
+  liechtenstein
+  border
   exit 0
 fi
 
@@ -244,8 +444,12 @@ if ! fetch "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf" "$R
   [[ -s "$RAW"/osm/switzerland-latest.osm.pbf ]] || exit 1
   echo "keep  $RAW/osm/switzerland-latest.osm.pbf (could not fetch a new one)"
 fi
+liechtenstein
+border
 
 register
+occupancy || true
+search_inputs
 
 echo
 echo "Raw data ready in $RAW."
