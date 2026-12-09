@@ -28,8 +28,8 @@ jobs:
           cache: npm
       - run: npm ci
 
-      # The image models the site publishes (scripts/models.mts), as downloaded from Hugging Face by an earlier run: a
-      # deploy does not depend on Hugging Face once they are kept. After `npm ci`, which empties node_modules/.
+      # The image models the site publishes (scripts/models.mts), as downloaded from the repository's release "models" by
+      # an earlier run: a deploy downloads a model only once. After `npm ci`, which empties node_modules/.
       - name: Models' SHA-256
         id: models
         run: echo "key=$(node scripts/models.mts --key)" >> "$GITHUB_OUTPUT"

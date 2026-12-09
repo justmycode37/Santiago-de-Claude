@@ -111,8 +111,9 @@ The pages ask no CDN for anything: the libraries they load and the image models 
   (`__ORT_DIST__`) and resolve it against the page's address (the workers made from a `blob:` need full addresses).
   The build stops when a script or page it made still names unpkg, jsDelivr or Hugging Face (`checkNoCdn()`).
 - **Models**: PP-OCRv5's detector and recogniser (`PPOCR_MODELS` in `src/ppocr.ts`) and Scan's DINOv2
-  (`stop-images/index.js` `model`) are Hugging Face's at a fixed revision, each with its SHA-256.
-  `scripts/models.mts` downloads them when the site is built and checks them, keeps them in
+  (`stop-images/index.js` `model`) are Hugging Face's at a fixed revision, each with its SHA-256. The repository's
+  release `models` holds those files, each named `<sha256>.onnx`; `scripts/models.mts` downloads them from there
+  when the site is built and checks them (a new model: `gh release upload models <sha256>.onnx`), keeps them in
   `node_modules/.cache/hf-models/` (the deploy keeps that folder between runs, keyed by the SHA-256s), and the build
   publishes them as `models/hf/<repo>/<rev>/<file>`. The page fetches them from there, checks the SHA-256 again and
   keeps them in Cache Storage (`modelBytes()` in `src/util.ts`); a copy a page before kept under Hugging Face's

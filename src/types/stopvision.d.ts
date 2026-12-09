@@ -35,8 +35,8 @@ interface StopImagesIndex {
   tiles: Record<string, number>;
   /** The pack files, "<level>_<lat key >> level>_<lon key >> level>": each holds the tiles of its 2^level × 2^level block. */
   packs: string[];
-  /** The image model the fingerprints were made with, of huggingface.co at a fixed revision (the site publishes it:
-   *  scripts/models.mts), and its SHA-256. */
+  /** The image model the fingerprints were made with, Hugging Face's at a fixed revision (the site publishes it:
+   *  scripts/models.mts downloads it from the repository's release "models"), and its SHA-256. */
   model: { repo: string; rev: string; file: string; sha256: string; input: number; mean: number[]; std: number[]; desc: string };
   /** 768 model values → k fingerprint values. Base64: mean = 768 float32, w = 768 × k int8, scale = k float32. */
   pca?: { k: number; n: number; mean: string; w: string; scale: string } | null;

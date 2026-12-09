@@ -1,6 +1,6 @@
-// The image models the site publishes under models/hf/ (src/util.ts hfFile()), downloaded from Hugging Face when the
-// site is built, at the fixed revision the app names, and checked against their SHA-256: the page fetches them from the
-// site, never from Hugging Face. They are kept in node_modules/.cache/hf-models/ (the deploy keeps that folder between
+// The image models the site publishes under models/hf/ (src/util.ts hfFile()), downloaded when the site is built from
+// the repository's own release "models" (MODELS_RELEASE: Hugging Face's files at the revisions the app names, each
+// asset named by its SHA-256) and checked against it: the page fetches them from the site, never from GitHub. They are kept in node_modules/.cache/hf-models/ (the deploy keeps that folder between
 // runs: .github/workflows/pages.yml), so a build downloads a model only once.
 //
 //   node scripts/models.mts          downloads the models not kept yet (scripts/build.mts runs this)
@@ -37,6 +37,8 @@ export function models(): HfModel[] {
 /** A model as kept here. */
 export const cached = (m: HfModel) => path.join(MODELS_CACHE, hfFile(m).slice('models/hf/'.length));
 
+/** Where the build downloads the models: a new model is uploaded there as <sha256>.onnx (`gh release upload models`). */
+export const MODELS_RELEASE = 'https://github.com/justmycode37/Santiago-de-Claude/releases/download/models';
 const sha256 = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
 
 /** The models not kept yet (or kept with another SHA-256), downloaded and checked. Rejects when one cannot be had. */
@@ -44,7 +46,7 @@ export async function fetchModels(log: (s: string) => void = (s) => console.erro
   for (const m of models()) {
     const file = cached(m);
     if (fs.existsSync(file) && sha256(fs.readFileSync(file)) === m.sha256) continue;
-    const url = `https://huggingface.co/${m.repo}/resolve/${m.rev}/${m.file}`;
+    const url = `${MODELS_RELEASE}/${m.sha256}.onnx`;
     log(`downloading ${url}`);
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);

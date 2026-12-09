@@ -683,7 +683,8 @@ class Embedder:
         path = os.path.join(CACHE, 'model', MODEL_REV, os.path.basename(MODEL_FILE))
         if not os.path.exists(path):
             log('downloading', MODEL_REPO, MODEL_FILE)
-            body = fetch(f'https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REV}/{MODEL_FILE}', binary=True, cache=False)
+            # the repository's release of the site's models (scripts/models.mts MODELS_RELEASE), named by SHA-256
+            body = fetch(f'https://github.com/justmycode37/Santiago-de-Claude/releases/download/models/{MODEL_SHA256}.onnx', binary=True, cache=False)
             if hashlib.sha256(body).hexdigest() != MODEL_SHA256:
                 sys.exit(f'{MODEL_FILE}: SHA-256 {hashlib.sha256(body).hexdigest()}, expected {MODEL_SHA256}')
             os.makedirs(os.path.dirname(path), exist_ok=True)
