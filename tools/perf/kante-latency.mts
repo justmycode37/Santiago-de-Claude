@@ -34,16 +34,18 @@ const pct = (xs: number[], p: number) => xs.slice().sort((a, b) => a - b)[Math.m
 const only = process.argv[4] || '';
 for (const [name, fn] of calls.filter(([n]) => n.includes(only))) {
   const ms: number[] = [];
-  let took = '';
+  const took: number[] = [];
   try {
     await fn();
     for (let i = 0; i < runs; i++) {
       const t0 = performance.now();
       const r = await fn() as { tookMs?: number };
       ms.push(performance.now() - t0);
-      if (r && typeof r.tookMs === 'number') took = ` engine ${r.tookMs.toFixed(0)} ms`;
+      if (r && typeof r.tookMs === 'number') took.push(r.tookMs);
     }
-    console.log(`${name.padEnd(28)} median ${pct(ms, 0.5).toFixed(0).padStart(5)} ms  p90 ${pct(ms, 0.9).toFixed(0).padStart(5)} ms${took}`);
+    // (a plan says how long the engine took: the rest is the way there and back)
+    const engine = took.length ? `  engine median ${pct(took, 0.5).toFixed(0).padStart(4)} ms` : '';
+    console.log(`${name.padEnd(28)} median ${pct(ms, 0.5).toFixed(0).padStart(5)} ms  p90 ${pct(ms, 0.9).toFixed(0).padStart(5)} ms${engine}`);
   } catch (e) {
     console.log(`${name.padEnd(28)} failed: ${(e as Error).message}`);
   }
