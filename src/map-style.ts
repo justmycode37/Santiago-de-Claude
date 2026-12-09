@@ -98,5 +98,25 @@ export function makeDarkStyle(base: maplibregl.StyleSpecification): maplibregl.S
       paint[key] = remapColors(paint[key], f);
     }
   }
+  const plates = style.layers.find((l) => l.id === 'road_number') as maplibregl.SymbolLayerSpecification | undefined;
+  if (plates) { // swisstopo's road number plates are white rasters: drawn dark instead (roadNumberPlate)
+    plates.layout = { ...(plates.layout || {}), 'icon-image': 'rn|{ref_length}|dark' };
+    plates.paint = { ...(plates.paint || {}), 'text-color': '#D6DCEC' };
+  }
   return style;
+}
+// The widths of swisstopo's plates box_white_grey_casing_1…12 (1…12 characters), all 14 px high
+const PLATE_W = [12, 18, 22, 28, 34, 38, 44, 50, 54, 60, 66, 72];
+/** The dark map's road number plate for the image id "rn|<characters>|dark", as map.addImage() takes it; null for any other id. */
+export function roadNumberPlate(id: string): { data: ImageData; ratio: number } | null {
+  const w = PLATE_W[Number(/^rn\|(\d+)\|dark$/.exec(id)?.[1]) - 1], h = 14;
+  if (!w) return null;
+  const ratio = Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 1)));
+  const c = document.createElement('canvas');
+  c.width = w * ratio; c.height = h * ratio;
+  const ctx = c.getContext('2d')!;
+  ctx.scale(ratio, ratio);
+  ctx.fillStyle = '#262B38'; ctx.strokeStyle = '#5B6478'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(.5, .5, w - 1, h - 1, 2); ctx.fill(); ctx.stroke();
+  return { data: ctx.getImageData(0, 0, c.width, c.height), ratio };
 }

@@ -6,7 +6,7 @@
 import * as maplibregl from 'maplibre-gl';
 import { SETTINGS, type Settings } from './settings.ts';
 import { LAYERS } from './layers.ts';
-import { STYLES, STYLE_URL, makeDarkStyle } from './map-style.ts';
+import { STYLES, STYLE_URL, makeDarkStyle, roadNumberPlate } from './map-style.ts';
 import { textKey } from './store.ts';
 import { ONBOARDING } from './storage-names.ts';
 import { stationFrame } from './geo.ts';
@@ -229,6 +229,11 @@ function makeTrip(host: HTMLElement, clock: Clock): Trip {
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2), fadeDuration: 0, refreshExpiredTiles: false,
       });
       map.on('error', () => {});
+      // the dark style's road number plates, drawn when first needed (map-style.ts)
+      map.setMissingStyleImageResolver((id) => {
+        const s = !map || map.hasImage(id) ? null : roadNumberPlate(id);
+        if (s) map!.addImage(id, s.data, { pixelRatio: s.ratio });
+      });
       // a tile of the base map (not of the demo's own lines) has come: there is something to see
       map.on('sourcedata', (e) => {
         if (tiled || !(e as { tile?: unknown }).tile || String(e.sourceId).startsWith('ob-')) return;
