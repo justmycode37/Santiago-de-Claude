@@ -109,3 +109,10 @@ Made by `tools/station3d_sbb_layers.py lausanne` and `... geneve` (2026-11-21), 
   are level 2, and the sector signs and the furniture standing on a platform go on that level.
 - **Not available.** There is no `spans.json` and no `platform_edges.geojson`: data.sbb.ch no longer offers its
   platform-edge lines.
+
+## Winterthur (`winterthur/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur` (2026-12-09), as for Zürich HB: 65 sector signs and 59 sector
+centres on tracks 1-9 (3 moved onto their OSM platform by the builder), 40 clocks and 9 ticket machines. SBB lists
+them in one section, none underground: no `sbb_sections`. No `spans.json`, no `platform_edges.geojson`, no measured
+heights.

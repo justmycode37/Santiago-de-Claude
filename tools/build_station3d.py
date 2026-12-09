@@ -918,6 +918,45 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'winterthur': {
+        'name': 'Winterthur',
+        'origin': (8.7238, 47.5008),
+        'bbox': (47.4970, 8.7175, 47.5045, 8.7305),
+        'extent': (-180, -250, 190, 230),
+        # The station on the east side of the town centre: the platforms 1-9 (OSM draws them up to 400 m long, from
+        # south-west to north-east), the station building and Bahnhofplatz on the east side with the buses of
+        # Museumstrasse/HB (edges M-Q), the bus station (Bushof, Hauptbahnhof B-J) at the south end, the two
+        # underpasses under the tracks (north, and south with its ramps and escalators up to Rudolfstrasse and the
+        # buildings at the south end) and the car park over the middle of platforms 3-9. Left out: Archstrasse/HB
+        # (8594298, 260 m south of the platforms), a stop of its own.
+        'uics': ['8506000', '8506899', '8588552'],
+        # OSM counts the floors from the platforms: 0 = the platforms, the station building and the streets round it;
+        # -1 = the underpasses; 1, 2, 3 = the stair towers and lifts from platforms 3-9 up to the car park over them.
+        # Heights relative to the surface of the platforms (no measured heights; OSM step counts, 17 cm a step):
+        #   -1  -5.0  the south underpass: 27, 29, 30 and 30 steps on its stairs to the platforms (4.6-5.1 m); the
+        #             north underpass is deeper: 37 and 38 steps (6.3-6.5 m). One level has one height. The three ramps
+        #             of the south underpass (27 m in OSM) come out at 19 % here and do not count as step-free; the
+        #             lifts are the step-free way, as at the north underpass.
+        #    1  +3.1  the first landing of the stair towers on the platforms: 18 steps from 0
+        #    2  +6.1  the lower deck of the car park: 18 more steps
+        #    3  +12.2 the upper deck: two more flights of 18 steps (OSM level 2.5 between them)
+        'levels': {
+            -1: (-5.0, 'Underpasses'),
+            0: (0.0, 'Street level'),
+            1: (3.1, 'Level 1'),
+            2: (6.1, 'Car park'),
+            3: (12.2, 'Car park, upper deck'),
+        },
+        'level_height': 3.1,
+        'entrances': [
+            ['Bahnhofplatz (station building)', 47, -11, 0],
+            ['Rudolfstrasse (south underpass)', -114, -118, 0],
+            ['Rudolfstrasse (north underpass)', -34, 30, 0],
+            ['Bushof (Hauptbahnhof)', 5, -175, 0],
+        ],
+        'area_names': [[5, 25, -1, 'North underpass'], [-50, -100, -1, 'South underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

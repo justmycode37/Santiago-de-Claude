@@ -43,7 +43,7 @@ DATA_DIR = os.path.join(ROOT, 'tools', 'station3d_data')
 WFS = 'https://geodienste.ch/db/av_0/deu'
 # the canton of each station (whose survey and terms apply), and its credit
 CANTON = {'zurich': 'ZH', 'bern': 'BE', 'wankdorf': 'BE', 'europaplatz': 'BE', 'bruennen': 'BE', 'buempliz-nord': 'BE',
-          'basel': 'BS', 'geneve': 'GE'}
+          'basel': 'BS', 'geneve': 'GE', 'winterthur': 'ZH'}
 CREDIT = {'ZH': 'Amtliche Vermessung Kanton Zürich', 'BE': 'Amtliche Vermessung Kanton Bern',
           'BS': 'Amtliche Vermessung Kanton Basel-Stadt', 'GE': 'Mensuration officielle Canton de Genève'}
 MARGIN = 60          # m round the model's extent
