@@ -116,3 +116,9 @@ Made by `tools/station3d_sbb_layers.py winterthur` (2026-12-09), as for Zürich 
 centres on tracks 1-9 (3 moved onto their OSM platform by the builder), 40 clocks and 9 ticket machines. SBB lists
 them in one section, none underground: no `sbb_sections`. No `spans.json`, no `platform_edges.geojson`, no measured
 heights.
+
+## Zürich Oerlikon (`oerlikon/`)
+
+Made by `tools/station3d_sbb_layers.py oerlikon` (2026-12-09), as for Zürich HB: 39 sector signs and 30 sector centres
+on tracks 1-8, 45 clocks and 11 ticket machines, all in one SBB section (no `sbb_sections`). No `spans.json`, no
+`platform_edges.geojson`, no measured heights.

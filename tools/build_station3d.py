@@ -957,6 +957,71 @@ STATIONS = {
         'area_names': [[5, 25, -1, 'North underpass'], [-50, -100, -1, 'South underpass']],
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
     },
+    'oerlikon': {
+        'name': 'Zürich Oerlikon',
+        'origin': (8.5445, 47.4118),
+        'bbox': (47.4085, 8.5385, 47.4155, 8.5505),
+        'extent': (-230, -150, 210, 175),
+        'extent_cut': [(90, 150, 210, 175)],        # the tram and bus platforms of Bahnhof Ost on Schaffhauserstrasse
+        # The platforms 1-8 on a low embankment (OSM draws them up to 390 m long, west-south-west to east-north-east),
+        # the station building and the tram and bus stops on the south side (Zürich Oerlikon, Bahnhof), the buses of
+        # Bahnhof Nord on the north side, the west underpass (lifts to every platform) and the east passage (ramps to
+        # every platform), which comes out at the dip where Schaffhauserstrasse passes under the railway. Left out:
+        # Bahnhof Ost (8591063), a stop of its own 160-300 m north-east, and the edges of Zürich Oerlikon, Bahnhof that
+        # ATLAS has 230 m south (outside the extent).
+        'uics': ['8503006', '8580449', '8591062'],
+        # Level 0 is the surface of the platforms and the streets on both sides, about 442.0 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 441.5-441.8 on the
+        # track bed between the platforms and 441.4-442.3 on the streets and squares round the station.
+        #   -1  -5.3  the two underpasses: 30-33 steps on their stairs from the platforms and the streets (5.1-5.6 m
+        #             at 17 cm a step). The ramps of the east passage (26 m in OSM) come out at 20 % here and do not
+        #             count as step-free; the lifts of the west underpass are the step-free way.
+        # Schaffhauserstrasse and Ohmstrasse dip under the railway north-east of the platforms: terrain 435.2-437.4 m,
+        # 4.6-6.8 m below the platforms; the east passage comes out there at grade.
+        'levels': {
+            -1: (-5.3, 'Underpasses'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The mouths of the east passage on Schaffhauserstrasse: OSM has the last few metres as level=-1;0 ("two
+            # level values used to enable routing", note:level) where the floor of the passage simply goes on to the
+            # pavement of the street in the dip (terrain 435-437 m, see above). They made 90 % slopes. Level -1:
+            ['drop', 993021041],
+            ['way', [9174159581, 5708814619], {'highway': 'path', 'foot': 'designated', 'level': '-1'}],
+            ['drop', 1244283053],
+            ['way', [4512555711, 7484880581], {'highway': 'footway', 'level': '-1'}],
+            # The exit to Ohmstrasse at the east end of platform 1: 9 steps up from the passage to a landing, which
+            # opens onto Ohmstrasse (terrain 439.0, 3.0 m below the platforms), and 18 steps on up to the platform.
+            # OSM has the 9 steps on level -1 and the path from the landing to the street as level=0;-1 (the same
+            # note), which put the landing on the passage floor or the street on the platforms. Without levels, the
+            # landing comes from the step counts (-3.1 from the platform, -3.8 from the passage).
+            ['drop', 102831827],
+            ['way', [1187483633, 6483754066], {'highway': 'footway'}],
+            ['drop', 102831829],
+            ['way', [1187483550, 1187483633], {'highway': 'steps', 'incline': 'up', 'step_count': '9'}],
+            ['drop', 454724162],
+            ['way', [1187483633, 6483754074, 4512555694], {'highway': 'steps', 'incline': 'up', 'step_count': '18'}],
+        ],
+        # swisstopo terrain (as above) on the streets east of the platforms, relative to the platforms (442.0 m): level
+        # with them up to Ohmstrasse and the tram stops on Affolternstrasse, then down into the dip
+        'spots': [[117, 36, -4.6, 'ground'], [95, 29, -3.0, 'ground'], [150, 84, -6.7, 'ground'],
+                  [117, 133, -5.1, 'ground'], [113, 141, -5.4, 'ground'], [140, 120, -6.6, 'ground'],
+                  [180, 60, -6.3, 'ground'], [171, 36, -6.0, 'ground'], [150, 16, -5.3, 'ground'],
+                  [130, 0, -4.7, 'ground'], [130, -60, -1.6, 'ground'], [160, -100, -2.0, 'ground'],
+                  [100, -60, 0.8, 'ground'], [113, -128, 1.1, 'ground'], [87, -12, 0.4, 'ground'],
+                  [89, -20, 0.4, 'ground'], [85, 0, -0.1, 'ground'], [77, 9, -1.0, 'ground'],
+                  [61, 140, -0.6, 'ground'], [65, 116, -0.2, 'ground'], [62, 154, -0.9, 'ground']],
+        'entrances': [
+            ['Station building (south side)', -20, -50, 0],
+            ['Max-Frisch-Platz (north side)', -101, 43, 0],
+            ['Schaffhauserstrasse (east passage)', 134, 80, -1],
+            ['Wattstrasse (east passage)', 78, 117, -1],
+        ],
+        'area_names': [[-88, -6, -1, 'West underpass'], [-109, 1, -1, 'West underpass'], [70, 60, -1, 'East underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
