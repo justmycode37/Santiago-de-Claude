@@ -25,6 +25,7 @@ import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
 import { setPlanOpen, topUiBottom } from './trip-ends.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
+import { warmStations } from './station-walk.ts';
 import { refreshRouteHighlight, setRoute } from './journey-map.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
@@ -694,7 +695,9 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   const from = journey.origin.ll;
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)
-    let opts = await KanteJourney.plans(from, r, journey.query, shared && { rides: shared.rides, core: shared.core });
+    const planned = KanteJourney.plans(from, r, journey.query, shared && { rides: shared.rides, core: shared.core });
+    warmStations([from, r.lngLat], journey.query.date); // meanwhile: the station models at either end, ready for their walks
+    let opts = await planned;
     if (id !== journey.req) return;
     if (shared && !opts?.shared) {
       // Planned with the receiver's settings, a slower walk to the first stop leaves before the time shared (a faster
