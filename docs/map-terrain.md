@@ -124,7 +124,17 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   fade into the map's colour towards the edge of the radius. The glass stations, the vehicles and the names stay on top.
 - **The route through them:** the journey's route (rides not underground, walks) is drawn into a half-resolution mask
   before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
-  through frosted glass.
+  through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
+  stand, and the third of a radius the middle may move before it is worked out again), worked out off the frame (in
+  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. Its
+  heights are put in the scale of its origin's latitude. With Zürich–Lausanne (224 km) shown, tilted over Bern at
+  4× CPU slowdown, the mask's worst frame took 134–229 ms (the whole journey, again for every tile of the land); now
+  1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame.
+- **Feet off the frame:** the buildings' feet are worked out in the map's `render` handler for new cells only, and for
+  the others once the map is idle, at most 2 ms of work a call (the rest in the next frame, or a moment later); which
+  buildings stand under a glass station is found again only when the stations drawn change. The whole view used to
+  be done in one call (9–13 ms in the run above; 21.7 ms seen in a review). Now a call stays at 2–3 ms, except while
+  the code is still cold on the first tilt (up to 8 ms seen).
 - **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
   `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).

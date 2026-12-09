@@ -28,8 +28,8 @@ import { followCamOn } from './follow-cam.ts';
 import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
-import { inRing } from '../geom2d.ts';
-import { metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
+import { inRing, type XY } from '../geom2d.ts';
+import { distM, metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
 import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorLngLat, mercatorMetres,
   pickCells, tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
 import type { BuildingsAnswer, BuildingsAsk } from './ghost-worker.ts';
@@ -69,6 +69,12 @@ const RISE_MS = 450;
 const SKIRT = 6;
 /** The ground under a cell is sampled at most this far apart (m), and taken as plane between the samples. */
 const GROUND_STEP = 40;
+/** A call working out the buildings' feet takes this long at most (ms): what is left waits for the next frame, or a
+ *  moment (syncBases()). */
+const BASES_MS = 2;
+/** How far round the middle of the map the route is put into the mask, in loading radii: as far as buildings stand
+ *  (1.1), and the third of a radius the middle may move before it is worked out again. */
+const ROUTE_REACH = 1.1 + 1 / 3;
 /** How much of a building over the route is left out, at most (0–1). */
 const SEE_THROUGH = 0.7;
 /** The route's band in the mask (CSS px): wider than the route itself, so its edge shows too. */
@@ -87,8 +93,11 @@ interface Tile {
   centers: Float32Array[];
   lowest: Float32Array[];
   bases: Float32Array[];
-  /** What the bases were worked out for: the terrain and the glass stations (-1: not yet). */
+  /** What the bases were worked out for: the terrain and the glass stations ('': not yet). */
   basesFor: string;
+  /** Each part's buildings standing under a glass station (1), for the stations' version they were found for. */
+  glass?: Uint8Array[];
+  glassFor?: number;
   /** Its lowest and highest foot, and its tallest building (m). */
   low: number; high: number; top: number;
   triangles: number; bytes: number;
@@ -344,6 +353,7 @@ function pick() {
   evict();
   pump();
   syncShown();
+  if (wanted.length) syncRoute(at, r);
   stats.pickMs += performance.now() - t0;
 }
 
@@ -399,60 +409,144 @@ function placeBases(t: Tile, stations: ReturnType<typeof glassFootprints>): bool
     const i = Math.min(nx - 2, Math.floor(u)), j = Math.min(ny - 2, Math.floor(v)), fu = u - i, fv = v - j;
     return (g[j * nx + i] * (1 - fu) + g[j * nx + i + 1] * fu) * (1 - fv) + (g[(j + 1) * nx + i] * (1 - fu) + g[(j + 1) * nx + i + 1] * fu) * fv;
   };
-  // the glass stations near this cell, in their own metres
-  const near = stations.stations.map((s) => ({ frame: stationFrame(s.origin), rings: s.rings }))
-    .filter((s) => { const [x, y] = s.frame.toXY(c.center); return Math.hypot(x, y) < 1500; });
+  // the buildings under a glass station (found again only when the stations drawn change)
+  if (!t.glass || t.glassFor !== stations.version) {
+    const near = glassNear(stations, c);
+    t.glass = t.centers.map((centers) => {
+      const under = new Uint8Array(centers.length / 2);
+      if (near.length) for (let b = 0; b < under.length; b++) {
+        const ll = mercatorLngLat(c.center, centers[b * 2], centers[b * 2 + 1]);
+        under[b] = near.some((s) => {
+          const [x, y] = s.frame.toXY(ll);
+          return s.rings.some((r) => x >= r.box[0] && x <= r.box[2] && y >= r.box[1] && y <= r.box[3] && inRing(x, y, r.ring));
+        }) ? 1 : 0;
+      }
+      return under;
+    });
+    t.glassFor = stations.version;
+  }
   t.low = Infinity; t.high = -Infinity;
-  t.centers.forEach((centers, k) => {
-    const bases = t.bases[k], lowest = t.lowest[k];
-    for (let b = 0; b < centers.length / 2; b++) {
-      const ll = mercatorLngLat(c.center, centers[b * 2], centers[b * 2 + 1]);
-      const glass = near.some((s) => { const [sx, sy] = s.frame.toXY(ll); return s.rings.some((r) => inRing(sx, sy, r)); });
+  t.lowest.forEach((lowest, k) => {
+    const bases = t.bases[k], glass = t.glass![k];
+    for (let b = 0; b < glass.length; b++) {
       const base = ground(lowest[b * 2], lowest[b * 2 + 1]);
-      bases[b] = glass ? HIDDEN : base;
-      if (!glass) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
+      bases[b] = glass[b] ? HIDDEN : base;
+      if (!glass[b]) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
     }
   });
   if (t.low > t.high) t.low = t.high = g[Math.floor(ny / 2) * nx + Math.floor(nx / 2)];
   return true;
 }
-/** The bases of the cells wanted that are out of date (in a handler, not while a frame is drawn). */
-function syncBases() {
+/** The glass stations drawn, for the version they are of: each one's frame, how far its footprints reach from its
+ *  origin (m), and its footprints with their boxes (in its metres). */
+let glassFor = -1;
+let glassStations: { frame: ReturnType<typeof stationFrame>; reach: number; rings: { ring: XY[]; box: [number, number, number, number] }[] }[] = [];
+/** The glass stations whose footprints may reach over a cell (its buildings overhang it by 30 m at most). */
+function glassNear(stations: ReturnType<typeof glassFootprints>, c: Cell) {
+  if (glassFor !== stations.version) {
+    glassFor = stations.version;
+    glassStations = stations.stations.map((s) => {
+      let reach = 0;
+      const rings = s.rings.map((ring) => {
+        const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+        for (const [x, y] of ring) {
+          box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y);
+          reach = Math.max(reach, Math.hypot(x, y));
+        }
+        return { ring, box };
+      });
+      return { frame: stationFrame(s.origin), reach, rings };
+    });
+  }
+  return glassStations.filter((s) => { const [x, y] = s.frame.toXY(c.center); return Math.hypot(x, y) < s.reach + c.size * 0.75 + 30; });
+}
+let basesTimer = 0;
+/** Works out the feet of the cells wanted that have none (they are not drawn till then) and, with `all`, of those the
+ *  land or the glass stations have changed under: in a handler, not while a frame is drawn, and at most BASES_MS a
+ *  call (an sb2_0 cell's 171 samples of the land take 1.3 ms on a slow phone, and the whole view used to take 22 ms in
+ *  one frame). What is left: in the next frame (those without feet), or in a moment (the others). */
+function syncBases(all: boolean) {
   if (!map.terrain) return;
-  const stations = glassFootprints(), key = `${terrainVersion}/${stations.version}`;
-  let changed = false;
-  for (const t of wanted) if (t.state === 'ready' && t.basesFor !== key && placeBases(t, stations)) { t.basesFor = key; changed = true; }
-  if (changed) map.triggerRepaint();
+  const t0 = performance.now(), stations = glassFootprints(), key = `${terrainVersion}/${stations.version}`;
+  let changed = false, left = false;
+  for (const fresh of all ? [true, false] : [true]) {
+    for (const t of wanted) {
+      if (t.state !== 'ready' || t.basesFor === key || !!t.basesFor === fresh) continue;
+      if (performance.now() - t0 > BASES_MS) { left = true; break; }
+      if (placeBases(t, stations)) { t.basesFor = key; changed = true; }
+    }
+    if (left) break;
+  }
+  stats.basesMs = Math.max(stats.basesMs, performance.now() - t0);
+  if (changed || (left && !all)) map.triggerRepaint();
+  if (left && all && !basesTimer) basesTimer = window.setTimeout(() => { basesTimer = 0; syncBases(true); });
 }
 
 // ---- The route, for the mask ----
-interface RouteGpu { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number; origin: LngLat }
+/** The route's segments round the middle of the map (routeSegments()), and what they were worked out for. */
+interface RouteSegs { origin: LngLat; data: Float32Array; features: unknown; terrain: number; radius: number }
+let routeSegs: RouteSegs | null = null;
+interface RouteGpu { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number; origin: LngLat; of: RouteSegs }
 let route: RouteGpu | null = null;
-let routeFor: unknown = null, routeTerrain = -1;
-/** The route's lines on the ground (its rides and walks there, not under it), as segments in metres round its first
- *  point, at the land's height (a point every 30 m at least, so it lies on the land as the draped route does). */
-function routeSegments(): { origin: LngLat; data: Float32Array } | null {
+/** The route's lines on the ground (its rides and walks there, not under it) within `reach` m of `middle`, as segments
+ *  in metres round it, at the land's height (a point every 30 m at least, so it lies on the land as the draped route
+ *  does). Only round the middle of the map: a whole journey's (225 km from Zürich to Lausanne) took 130–230 ms in one
+ *  frame at a phone's speed, each time a tile of the land came. A height is in metres at its own latitude, which the
+ *  map's Mercator scales by 1 / cos(latitude): it is put in the origin's (61 m off at the end of a long trip north or
+ *  south, when the origin was the trip's start). */
+function routeSegments(middle: LngLat, reach: number): Float32Array {
   const lines = ROUTE_FC.features.filter((f) => f.geometry.type === 'LineString' && (f.properties.kind === 'ride' || f.properties.kind === 'walk') && !f.properties.under)
-    .map((f) => f.geometry.coordinates as LngLat[]);
-  if (!lines.length) return null;
-  const origin = lines[0][0], out: number[] = [];
-  const at = (p: LngLat) => { const [x, y] = mercatorMetres(origin, p); return [x, y, map.queryTerrainElevation(p) ?? 0]; };
+    .map((f) => f.geometry.coordinates as LngLat[]).filter((l) => l.length >= 2);
+  const out: number[] = [], cos0 = Math.cos(middle[1] * Math.PI / 180);
+  // (a box in degrees round the middle, a tenth wider: a stretch outside it is passed by before it is measured)
+  const dLng = reach * 1.1 / (111320 * cos0), dLat = reach * 1.1 / 110540;
+  const w = middle[0] - dLng, e = middle[0] + dLng, so = middle[1] - dLat, no = middle[1] + dLat;
+  const at = (p: LngLat) => {
+    const [x, y] = mercatorMetres(middle, p);
+    return [x, y, (map.queryTerrainElevation(p) ?? 0) * cos0 / Math.cos(p[1] * Math.PI / 180)];
+  };
   for (const line of lines) {
-    let prev: number[] | null = null;
-    for (let i = 0; i < line.length; i++) {
-      const p = line[i];
-      if (prev && i > 0) {
-        const q = line[i - 1], [x0, y0] = mercatorMetres(origin, q), [x1, y1] = mercatorMetres(origin, p);
-        const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 30));
-        for (let k = 1; k <= n; k++) {
-          const ll: LngLat = [q[0] + (p[0] - q[0]) * k / n, q[1] + (p[1] - q[1]) * k / n], b = at(ll);
-          out.push(...prev, ...b);
-          prev = b;
-        }
-      } else prev = at(p);
+    for (let i = 1; i < line.length; i++) {
+      const q = line[i - 1], p = line[i];
+      if ((q[0] < w && p[0] < w) || (q[0] > e && p[0] > e) || (q[1] < so && p[1] < so) || (q[1] > no && p[1] > no)) continue;
+      const [x0, y0] = mercatorMetres(middle, q), [x1, y1] = mercatorMetres(middle, p);
+      // (a stretch that does not come within reach is passed by: the nearest of its points to the middle)
+      const dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
+      const f = len2 ? Math.min(1, Math.max(0, -(x0 * dx + y0 * dy) / len2)) : 0;
+      if (Math.hypot(x0 + dx * f, y0 + dy * f) > reach) continue;
+      const n = Math.max(1, Math.ceil(Math.sqrt(len2) / 30));
+      let prev: number[] | null = null;
+      for (let k = 1; k <= n; k++) {
+        // (and of a long one, the pieces within reach)
+        if (Math.hypot(x0 + dx * (k - 0.5) / n, y0 + dy * (k - 0.5) / n) > reach + 30) { prev = null; continue; }
+        prev ??= at([q[0] + (p[0] - q[0]) * (k - 1) / n, q[1] + (p[1] - q[1]) * (k - 1) / n]);
+        const b = at([q[0] + (p[0] - q[0]) * k / n, q[1] + (p[1] - q[1]) * k / n]);
+        out.push(...prev, ...b);
+        prev = b;
+      }
     }
   }
-  return out.length ? { origin, data: new Float32Array(out) } : null;
+  return new Float32Array(out);
+}
+/** The route's segments for where the map is: worked out again (off the frame) when the route or the land has
+ *  changed, the middle of the map has moved a third of the radius, or the radius has grown. */
+function syncRoute(at: LngLat, r: number) {
+  const s = routeSegs;
+  if (s && s.features === ROUTE_FC.features && s.terrain === terrainVersion && r <= s.radius * 1.1 && distM(s.origin, at) < Math.min(r, s.radius) / 3) return;
+  const t0 = performance.now();
+  routeSegs = { origin: at, data: routeSegments(at, r * ROUTE_REACH), features: ROUTE_FC.features, terrain: terrainVersion, radius: r };
+  stats.routeMs = Math.max(stats.routeMs, performance.now() - t0);
+}
+let routeTimer = 0;
+/** A new route, seen by a frame: its segments worked out in a moment, then drawn. */
+function routeSoon() {
+  if (routeTimer) return;
+  routeTimer = window.setTimeout(() => {
+    routeTimer = 0;
+    const c = map.getCenter();
+    syncRoute([c.lng, c.lat], radius());
+    map.triggerRepaint();
+  });
 }
 
 // ---- Drawing ----
@@ -661,7 +755,6 @@ const layer: maplibregl.CustomLayerInterface = {
     corners = g.createBuffer();
     g.bindBuffer(g.ARRAY_BUFFER, corners);
     g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
-    routeFor = null;
     // the cells for the view picked again: after a lost context the layer comes back on a new style (MapLibre does
     // not keep custom layers), and those picked meanwhile were picked for a map that drew nothing
     setTimeout(pick);
@@ -688,11 +781,12 @@ const layer: maplibregl.CustomLayerInterface = {
 function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
   masked = false;
   if (!maskProg || !wanted.length || map.getPitch() <= FLAT) return;
-  if (routeFor !== ROUTE_FC.features || routeTerrain !== terrainVersion) {
-    routeFor = ROUTE_FC.features; routeTerrain = terrainVersion;
+  // (worked out off the frame: pick(), or in a moment for a new route)
+  if (!routeSegs || routeSegs.features !== ROUTE_FC.features) { routeSoon(); return; }
+  if (route?.of !== routeSegs) {
     if (route) { g.deleteVertexArray(route.vao); g.deleteBuffer(route.buffer); route = null; }
-    const segs = routeSegments();
-    if (segs) {
+    const segs = routeSegs;
+    if (segs.data.length) {
       const vao = g.createVertexArray()!, buffer = g.createBuffer()!;
       g.bindVertexArray(vao);
       g.bindBuffer(g.ARRAY_BUFFER, corners);
@@ -706,7 +800,7 @@ function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethod
         g.vertexAttribDivisor(loc, 1);
       }
       g.bindVertexArray(null);
-      route = { vao, buffer, count: segs.data.length / 6, origin: segs.origin };
+      route = { vao, buffer, count: segs.data.length / 6, origin: segs.origin, of: segs };
     }
   }
   if (!route) return;
@@ -803,6 +897,8 @@ export const stats = {
   triangles: 0,
   /** Time spent on the page's thread (ms, summed): drawing, the route's mask, picking the cells; frames drawn. */
   renderMs: 0, maskMs: 0, pickMs: 0, frames: 0,
+  /** The longest call (ms) working out the buildings' feet, and the route's segments. */
+  basesMs: 0, routeMs: 0,
   /** Set: a ride is followed (true) or not (false) whatever the follow camera does, as the measurements emulate one. */
   ride: null as boolean | null,
   cells: () => wanted.length,
@@ -876,8 +972,8 @@ export function start() {
   // before the land was there, as after a lost context, the nearest were found off the screen)
   map.on('sourcedata', (e) => { if (e.sourceId === 'terrain-dem' && e.tile) { terrainVersion++; schedule(); } });
   map.on('terrain', () => { terrainVersion++; schedule(); });
-  map.on('idle', syncBases);
-  map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && !t.basesFor)) syncBases(); });
+  map.on('idle', () => syncBases(true));
+  map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && !t.basesFor)) syncBases(false); });
   SETTINGS.onChange((patch) => { if ('buildings3d' in patch) { pick(); map.triggerRepaint(); } });
   pick();
 }
