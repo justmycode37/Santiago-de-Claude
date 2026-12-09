@@ -19,12 +19,20 @@ before and simply remembers nothing.
   the category the text names). Not a trip once you have picked a start: it would replace it. Enter opens the
   history row on top, the one drawn there; Enter works because the form has a hidden submit button (with two
   fields, HTML submits on Enter only through one).
-- **↖ beside a suggestion** (results, Google's predictions, and your typed history rows; `src/app/search-fill.ts`,
+- **↖ beside a suggestion** (the results, and the places among your typed history rows; `src/app/search-fill.ts`,
   `fillButton()` in `search-pins.ts`) puts its name into the box without picking it: the keyboard stays up and the
-  search runs again for the new text, so you can type on. An address goes in without its house number while no
-  number is typed yet ("Kramg" → "Kramgasse "), ready for the number you want; that is the point when setting Home or
-  Work, whose number is rarely the one suggested. Once a number is typed, or for anything else, the whole name goes
-  in, with a space after it.
+  search runs again for the new text, so you can type on. An address goes in without its house number ("12", "12a",
+  "12 bis", "7-9", "29,31", "12/14/16") while no number of your own is typed yet ("Kramg" → "Kramgasse "), ready for
+  the number you want; that is the point when setting Home or Work, whose number is rarely the one suggested. A
+  number in the street's own name ("Rue du 31-Décembre") stays, and typing it does not count as a house number. Once
+  a number is typed, or for anything else, the whole name goes in, with a space after it.
+  - ↖ is at the right edge of its row, and the gap and padding beside it are its own to tap, so a finger slightly off
+    never picks the row. Its label ("Fill in the search box") names no place, so the page's translation sends no
+    place name to Google Translate.
+  - A word the keyboard was still composing when ↖ was tapped (Gboard's underlined word) is taken out again if the
+    keyboard commits it after the fill.
+  - Without a mouse or touch it cannot be reached: the result rows themselves are not reached by Tab either (Enter
+    opens the top one).
 - **Settings › Search history**: "Remember searches" (on by default) and "Clear search history". Off: nothing new is
   kept and the search shows none of it; what is kept stays until it is cleared. Another open tab follows the
   switch.
@@ -101,9 +109,11 @@ be a surprise; it is under "Recent" instead).
   switch (`rememberWhen`). Tests: `tools/test_search_history.mts` (in `npm test`).
 - `src/saved-places.ts`: saved places, their storage and rules. Tests: `tools/test_saved_places.mts` (in `npm test`).
 - `src/app/saved-places-ui.ts`: the chips, setting Home or Work, the stars, the typed rows, Settings › Saved places.
-  Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` / `pickPrediction()` in
+  Its hooks elsewhere are one line each: `render()` / `renderEmptyQuery()` / `pick()` in
   `search-pins.ts`, `choose()`, the form's Enter and the field's blur in `trip-ends.ts`, `renderTypedHistory()` in
   `search-history-ui.ts`, `armMapPick()` in `pins.ts`, the card's actions in `place-sheet.ts`.
+- `src/app/search-fill.ts`: what ↖ puts in the box (`fillText()`); the button is `fillButton()` in
+  `search-pins.ts`. Tests: `tools/test_search_fill.mts` (in `npm test`).
 - `src/app/search-history-ui.ts`: the rows, and the `remember…` calls. Its hooks elsewhere are one line each:
   `render()` in `search-pins.ts` (empty and typed), `choose()`, `swapEnds()` and the form's Enter in
   `trip-ends.ts`, `enterCategory()` in `categories.ts`.

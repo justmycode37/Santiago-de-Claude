@@ -120,7 +120,8 @@ function row(e: HistoryEntry, field: TripField, icon = iconOf(e), typed = false)
   del.tabIndex = -1; // as the rows: worked from the search box (focus on it would close the list)
   del.innerHTML = X_SVG;
   onTap(del, () => { remove(e.id); render(); });
-  if (typed && e.k === 'p') li.append(main, fillButton(e.p.title, e.p.kind), del);
+  // ↖ at the row's right edge, where it is on every other row (search-pins.ts); × beside it
+  if (typed && e.k === 'p') li.append(main, del, fillButton(e.p.title, e.p.kind));
   else li.append(main, del);
   return li;
 }

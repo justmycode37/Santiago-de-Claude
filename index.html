@@ -443,6 +443,13 @@
     .results .row-fill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     /* beside the star: the two touch, each 44 px wide (the row's gap between them would only take from the name) */
     .results li.has-star .row-fill { width: 44px; margin-left: -12px; }
+    /* A finger just beside the buttons must not pick the row under them: the gap before them and the row's padding
+       after them are theirs to tap (an invisible ::after), and pressing one does not light up the whole row. */
+    .results .row-fill, .results .row-star { position: relative; }
+    .results li.has-fill .row-fill::after { content: ""; position: absolute; inset: 0 -4px 0 0; }
+    .results li.has-star .row-star::after, .results li.has-fill:not(.has-star) .row-fill::after { content: ""; position: absolute; inset: 0 0 0 -12px; }
+    .results li.has-fill:not(.has-star) .row-fill::after { right: -4px; }
+    .results li:has(> .row-fill:active, > .row-star:active):active { background: none; }
     /* A phone up to 400 px wide: with the kind's icon, a photo, the star and ↖, the name and address had a hundred
        pixels, and of "Supermarket · Marktgasse 46" only "Supermarket · …" showed. The photo takes the icon's place there (the subtitle says the
        kind); a photo that fails to load is removed (search-pins.ts), and the icon is back. */
@@ -2189,7 +2196,7 @@
         </label>
         <label class="set-row">
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5" /></svg></span>
-          <span class="set-text"><b id="setTurnT">Turn the map with two fingers</b><small id="setTurnD">Twist two fingers to turn the map; pinching only zooms. Off: the map turns only with the compass.</small></span>
+          <span class="set-text"><b id="setTurnT">Turn the map with two fingers</b><small id="setTurnD">Twist two fingers to turn the map; pinching only zooms. Off: two fingers never turn it.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="twoFingerTurn" aria-labelledby="setTurnT" aria-describedby="setTurnD" />
         </label>
       </div>

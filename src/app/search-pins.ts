@@ -281,24 +281,51 @@ function pick(r: SearchResult) {
 }
 // ↖ beside a suggestion: its name into the search box, to type on from there (search-fill.ts). Beside the row, not in
 // it (a tap on it must not also pick the result), and worked from the search box as the rows are: the box keeps the
-// focus and the keyboard stays up, and the search runs again for the new text.
+// focus and the keyboard stays up, and the search runs again for the new text. Its label names no place: the page's
+// translation sends labels to Google Translate (translate.ts), and a place's name is neither translated nor sent.
 const FILL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17L7.5 7.5M7 15V7h8"/></svg>';
+// A word the keyboard is still composing (Gboard's underlined word) can be committed after ↖ has filled the box, and
+// would land after the name ("Kramgasse kra"). So when the composition ends within a second of ↖ and added just that
+// word, the filled text is put back. A word typed afterwards is never touched.
+const composed = new WeakMap<HTMLInputElement, string>(); // the word being composed, while one is
+const refill = new WeakMap<HTMLInputElement, { text: string; word: string; until: number }>();
+for (const input of Object.values(inputs)) {
+  if (!input) continue; // (a test without the page)
+  input.addEventListener('compositionstart', () => composed.set(input, ''));
+  input.addEventListener('compositionupdate', (e) => composed.set(input, e.data || ''));
+  input.addEventListener('compositionend', () => {
+    composed.delete(input);
+    const r = refill.get(input);
+    refill.delete(input);
+    if (!r || performance.now() > r.until) return;
+    // (after the browser has put the committed word in: the next task)
+    setTimeout(() => {
+      const added = input.value.startsWith(r.text) ? input.value.slice(r.text.length).trim() : null;
+      if (added && added === r.word.trim()) fill(input, r.text);
+    });
+  });
+}
+function fill(input: HTMLInputElement, text: string) {
+  input.value = text;
+  if (document.activeElement !== input) input.focus();
+  try { input.setSelectionRange(text.length, text.length); } catch { /* (a type without a caret) */ }
+  input.scrollLeft = input.scrollWidth; // the end of a long name in view, where you type on
+  input.dispatchEvent(new Event('input', { bubbles: true })); // searched as if typed (trip-ends.ts)
+}
 export function fillButton(title: string, kind: string): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'row-fill';
   b.tabIndex = -1;
-  b.setAttribute('aria-label', `Fill in ${title}`);
+  b.setAttribute('aria-label', 'Fill in the search box');
   b.innerHTML = FILL_SVG;
   for (const ev of ['touchstart', 'touchend', 'click']) b.addEventListener(ev, (e) => e.stopPropagation());
   onTap(b, () => {
     const input = inputs[searchState.field];
     const text = fillText(title, kind, input.value);
-    input.value = text;
-    if (document.activeElement !== input) input.focus();
-    try { input.setSelectionRange(text.length, text.length); } catch { /* (a type without a caret) */ }
-    input.scrollLeft = input.scrollWidth; // the end of a long name in view, where you type on
-    input.dispatchEvent(new Event('input', { bubbles: true })); // searched as if typed (trip-ends.ts)
+    const word = composed.get(input);
+    if (word) refill.set(input, { text, word, until: performance.now() + 1000 });
+    fill(input, text);
   });
   return b;
 }
