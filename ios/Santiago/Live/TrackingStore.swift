@@ -133,6 +133,12 @@ final class TrackingStore {
         position = nil
         rerouted = [:]
         trips = [:]
+        // the map the traveller gets back is north-up and flat again (where it follows them, tilted and turned)
+        if following, let cam = app.camera.camera {
+            withAnimation(.easeInOut(duration: 0.8)) {
+                app.camera = .camera(MapCamera(centerCoordinate: cam.centerCoordinate, distance: cam.distance, heading: 0, pitch: 0))
+            }
+        }
         keepAwake(false)
         TrackNotifier.clear()
         app.location.onFix = nil
