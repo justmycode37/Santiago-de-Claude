@@ -204,8 +204,9 @@ What an opening waits for, and how it is kept short:
 - **A later opening.** A closed view's renderer, its WebGL context and its shader programs are kept for the next
   opening (one at most; a lost context is not reused). The closed view's geometry and textures are freed when it
   closes, and its drawing buffer shrunk to a pixel; its materials are kept, emptied, until the next view has made
-  its own, so the programs they share are not made again. Whether WebGL works is asked once, and the context made
-  to ask is let go at once (iOS Safari keeps only a few contexts alive).
+  its own, first person's too (made while the view is idle), so the programs they share are not made again. Whether
+  WebGL works is asked once, and the context made to ask is let go at once (iOS Safari keeps only a few contexts
+  alive); when three.js cannot make a context later, the view says WebGL is missing and asks again next time.
 
 `node tools/perf/station3d-bench.mjs <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
 card to the first frame of the model, for Bern, Zürich HB, Wankdorf and a generated layout (Gümligen), each in a
