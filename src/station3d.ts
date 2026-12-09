@@ -195,9 +195,9 @@ export const Station3D = {
     if (view) view.off(name, fn);
   },
   // ahead of an open: the station view with this station, and the indoor position alongside (not waited for), so
-  // it is ready when the view opens
-  preload: (key?: string | null): Promise<boolean> => {
-    loadIndoor();
+  // it is ready when the view opens. indoor false: not the indoor position (a finger on the button may be a scroll).
+  preload: (key?: string | null, indoor = true): Promise<boolean> => {
+    if (indoor) loadIndoor();
     loadRenderer();
     return loadView().then((sv) => sv.ready().then(() => (key && sv.has(key) ? sv.preload(key) : false))).catch(() => false);
   },

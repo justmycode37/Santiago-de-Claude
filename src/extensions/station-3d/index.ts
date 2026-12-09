@@ -31,9 +31,15 @@ const FIX_FRESH_MS = 60e3;
 const fed = new WeakSet<Fix>();
 
 // A finger on a "3D view" button: the view's code and the station start to download while it is still down (a tap
-// lasts about a tenth of a second before its click), and the click opens the view as before.
+// lasts about a tenth of a second before its click), and the click opens the view as before. Not the indoor position
+// (a scroll can start on the button), nor for a mouse's other buttons.
 function warmOnPress<T extends HTMLElement>(button: T, key: string): T {
-  button.addEventListener('pointerdown', () => { Station3D.preload(key); }, { once: true });
+  const warm = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    button.removeEventListener('pointerdown', warm);
+    Station3D.preload(key, false);
+  };
+  button.addEventListener('pointerdown', warm);
   return button;
 }
 
