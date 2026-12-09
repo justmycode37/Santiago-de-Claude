@@ -1159,15 +1159,17 @@ function describe(hs: Float32Array, dim: number, pca: ScanPca | null) {
   for (let j = 0; j < k; j++) y[j] *= pca.scale[j];
   return unit(y);
 }
-function toTensor(rgba: Uint8ClampedArray, n: number) {
+function toTensor(rgba: Uint8ClampedArray, n: number, mean: readonly number[], std: readonly number[]) {
   const x = new Float32Array(3 * n);
-  for (let i = 0; i < n; i++) for (let ch = 0; ch < 3; ch++) x[ch * n + i] = (rgba[i * 4 + ch] / 255 - MEAN[ch]) / STD[ch];
+  for (let i = 0; i < n; i++) for (let ch = 0; ch < 3; ch++) x[ch * n + i] = (rgba[i * 4 + ch] / 255 - mean[ch]) / std[ch];
   return x;
 }
+// The photo model's worker: describe() and toTensor() written into it as their text, under the names it calls them
+// by (a release renames them, and anything of this module they named: so they name nothing outside themselves).
 const WORKER_SRC = `
     const MEAN = ${JSON.stringify(MEAN)}, STD = ${JSON.stringify(STD)};
-    ${describe.toString()}
-    ${toTensor.toString()}
+    const describe = ${describe.toString()};
+    const toTensor = ${toTensor.toString()};
     let session = null, pca = null;
     onmessage = async (e) => {
       const m = e.data;
@@ -1181,7 +1183,7 @@ const WORKER_SRC = `
           postMessage({ type: 'ready' });
         } else if (m.type === 'embed') {
           const t0 = performance.now();
-          const size = m.size, x = toTensor(new Uint8ClampedArray(m.rgba), size * size);
+          const size = m.size, x = toTensor(new Uint8ClampedArray(m.rgba), size * size, MEAN, STD);
           const out = await session.run({ pixel_values: new ort.Tensor('float32', x, [1, 3, size, size]) });
           const v = describe(out.last_hidden_state.data, 384, pca);
           postMessage({ type: 'emb', id: m.id, v, ms: performance.now() - t0 }, [v.buffer]);
@@ -1287,7 +1289,7 @@ async function embedFrame() {
     return res.v;
   }
   const t0 = performance.now();
-  const out = await mainSession!.run({ pixel_values: new window.ort!.Tensor('float32', toTensor(rgba, INPUT * INPUT), [1, 3, INPUT, INPUT]) });
+  const out = await mainSession!.run({ pixel_values: new window.ort!.Tensor('float32', toTensor(rgba, INPUT * INPUT, MEAN, STD), [1, 3, INPUT, INPUT]) });
   const v = describe(out.last_hidden_state.data, 384, pcaData);
   stats.photo.push(performance.now() - t0);
   return v;
