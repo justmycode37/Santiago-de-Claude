@@ -7,7 +7,8 @@
 # - Timetable, stop registry and map: fetched again on Mondays and Thursdays (when the national timetable
 #   is updated) and whenever a new timetable year starts (second Sunday of December), then a new release
 #   is built from them with deploy.sh --force. Without this the engine would keep the timetable it was
-#   installed with, and stop knowing any trips when that timetable year ends.
+#   installed with, and stop knowing any trips when that timetable year ends. In the 30 days before the change,
+#   while the running engine does not have the next year joined, fetched every night until it does.
 # - The terrain model (swisstopo swissALTIRegio, 10 GB: the hills walks climb): fetched once when it is missing (a
 #   download cut short goes on the next day), and a release is built with it whenever the running engine has no
 #   slopes while the model is there (the first night after it was added, or after a deploy that could not read it).
@@ -42,16 +43,40 @@ release() {
   return "$rc"
 }
 
+# (the running engine's GetMeta: engine.sh, by the release's own `kante probe` or the JSON API of one from before it)
+# shellcheck source=deploy/engine.sh
+. "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
+
 # --- timetable, stop registry, map
 # Compared with the timetable of the release that is running, not with the last download, so a
 # failed download or build is tried again the next day (and the year change is not missed).
 running=$(cat "$ROOT/current/DATASET" 2>/dev/null || true)
 want=$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-data.sh"); echo "timetable-$(timetable_year)-gtfs2020")
-if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]]; then
-  log "fetching the timetable ($want, running: ${running:-unknown}) and the map"
+# The running engine's timetable ends within the days fetch-data.sh joins the next year ahead (the next year is not
+# joined yet: not published, or a download or build that failed): tried again every night, not only on Mondays and
+# Thursdays, so one failure in the last days before the timetable change does not leave trips after it unplannable.
+ends=$(engine_meta | meta_field valid_to || true)
+ahead=$(date -d "+${KANTE_GTFS_AHEAD_DAYS:-30} days" +%F)
+short=0
+[[ -n $ends && $ends < $ahead ]] && short=1
+# The last day of the timetable in raw/gtfs (feed_info.txt), as YYYY-MM-DD; nothing when it cannot be read.
+raw_ends() {
+  python3 -I -c '
+import csv, io, sys, zipfile
+r = next(csv.DictReader(io.TextIOWrapper(zipfile.ZipFile(sys.argv[1]).open("feed_info.txt"), encoding="utf-8-sig")))
+d = r["feed_end_date"]; print(f"{d[:4]}-{d[4:6]}-{d[6:]}")' "$ROOT/raw/gtfs/gtfs.zip" 2>/dev/null || true
+}
+if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]] || (( short )); then
+  log "fetching the timetable ($want, running: ${running:-unknown}, until ${ends:-unknown}) and the map"
   if KANTE_RAW=$ROOT/raw "$repo/kante/scripts/fetch-data.sh" --refresh; then
-    log "building a release with the new data"
-    release || { failed=1; log "the release with the new data failed; the running engine is untouched"; }
+    got=$(raw_ends)
+    if (( ! now )) && [[ $dow != 1 && $dow != 4 && $running == "$want" && ! ${got:-0} > $ends ]]; then
+      # only here for the next year, which could not be joined again: no release (and no restart) for nothing new
+      log "the timetable still ends ${got:-on a day that cannot be read} (the next year not joined); trying again tomorrow"
+    else
+      log "building a release with the new data (timetable until ${got:-unknown})"
+      release || { failed=1; log "the release with the new data failed; the running engine is untouched"; }
+    fi
   else
     log "download failed; keeping the data there is"
   fi
@@ -60,9 +85,6 @@ fi
 # --- terrain model (an optional input, so never a reason to stop, and after the timetable, which is not: without it
 # walks are timed as if flat)
 dem=$ROOT/raw/dem/swissaltiregio.tif
-# (the running engine's GetMeta: engine.sh, by the release's own `kante probe` or the JSON API of one from before it)
-# shellcheck source=deploy/engine.sh
-. "$(dirname "${BASH_SOURCE[0]}")/engine.sh"
 sloped() { engine_meta | meta_field sloped_edges | grep . || echo unknown; }
 if grep -q -- '--elevation' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
   # one the build could not read was removed: fetched again after a week (the marker's time), not every night
