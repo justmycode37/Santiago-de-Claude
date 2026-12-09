@@ -5,7 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <!-- black-translucent: an app added to the iPhone's Home Screen draws the map under the status bar (its text is
+       then always white). iOS keeps the style the icon was added with: remove and add the icon again to take it. -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#fcfcfc" />
   <meta name="apple-mobile-web-app-title" content="Santiago" />
   <title>Santiago</title>
@@ -119,6 +121,26 @@
       overscroll-behavior: none;
     }
     #map { position: fixed; inset: 0; }
+    /* Installed on an iPhone (iOS 26, WebKit bug 301108): with the map under the status bar the page is first made
+       shorter than the screen by the status bar's height, and the fixed map stops short of the bottom. A page as tall
+       as the screen gets the whole screen. min(): with an opaque status bar the inset is 0 and nothing changes. */
+    @media (display-mode: standalone), (display-mode: fullscreen) {
+      html { height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
+    }
+    /* Under the status bar (X's iOS app, measured from screenshots): the map blurred by 7px, the blur 90% there at the
+       top and fading out down to the status bar's lower edge. Nothing at the bottom: the map runs under the home
+       indicator. An app added to an iPhone's Home Screen has a white clock, so in light mode a faint shade behind it
+       keeps it readable (X's is dark and needs none). Above every page of the app (Settings, the station view, the
+       camera…), which all run under the status bar too. Android draws its own status bar (theme-color): the inset is
+       0 there and neither shows. */
+    .edge-top, .edge-shade { position: fixed; top: 0; left: 0; right: 0; z-index: 110; height: env(safe-area-inset-top, 0px); pointer-events: none; }
+    .edge-top {
+      -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px);
+      -webkit-mask-image: linear-gradient(rgba(0,0,0,.9) 29%, rgba(0,0,0,.57) 43%, rgba(0,0,0,.48) 55%, rgba(0,0,0,.36) 67%, rgba(0,0,0,.22) 78%, rgba(0,0,0,.13) 90%, transparent);
+      mask-image: linear-gradient(rgba(0,0,0,.9) 29%, rgba(0,0,0,.57) 43%, rgba(0,0,0,.48) 55%, rgba(0,0,0,.36) 67%, rgba(0,0,0,.22) 78%, rgba(0,0,0,.13) 90%, transparent);
+    }
+    .edge-shade { background: linear-gradient(rgba(0,0,0,.3), rgba(0,0,0,.24) 55%, rgba(0,0,0,0)); }
+    :root[data-theme="dark"] .edge-shade { display: none; }
     /* First visit: the map stays covered until the introduction is over (onboarding.js, onboarding.css) */
     :root[data-onboarding] body::before { content: ""; position: fixed; inset: 0; z-index: 79; background: var(--page-bg); }
     .maplibregl-control-container { display: none; }
@@ -1865,6 +1887,8 @@
 </head>
 <body>
   <div id="map"></div>
+  <div class="edge-top" aria-hidden="true"></div>
+  <div class="edge-shade" aria-hidden="true"></div>
 
   <div class="menu" id="menu">
     <button class="fab menu-main" id="menuBtn" type="button" aria-label="More" aria-expanded="false">
