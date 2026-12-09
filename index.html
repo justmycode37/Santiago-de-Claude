@@ -23,7 +23,8 @@
        package.json, which it checks) as its folder maplibre-<hash>/, and the page's script imports it from there
        (scripts/build.mts); fetched straight away, on the page's own connection. MapLibre starts its worker only once
        the map is made, from its address next to the library: preloaded here, it comes alongside the library instead
-       of after it, and the worker finds it in the browser's cache. -->
+       of after it, and the worker finds it in the browser's cache (Safari only once it has finished downloading,
+       which it has by then). -->
   <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs" crossorigin />
   <link rel="preload" as="fetch" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl-worker.mjs?v=6.19.0" crossorigin />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" />

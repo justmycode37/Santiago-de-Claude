@@ -479,7 +479,13 @@ function writeScripts(made: Made[]): void {
     fs.writeFileSync(out, content);
   }
   const now = new Set(made.map((m) => m.file));
-  for (const file of written) if (!now.has(file)) fs.rmSync(path.join(DIST, file), { force: true });
+  for (const file of written) {
+    if (now.has(file)) continue;
+    fs.rmSync(path.join(DIST, file), { force: true });
+    // a folder named by its content (maplibre-<hash>/, …-<hash>/) that is left empty goes too
+    const dir = path.dirname(path.join(DIST, file));
+    if (dir !== DIST && /-[0-9a-f]{10}$/.test(dir)) { try { fs.rmdirSync(dir); } catch { /* not empty */ } }
+  }
   written = now;
 }
 
