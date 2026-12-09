@@ -19,7 +19,8 @@
 //   - without a formation: the sectors the timetable gives the train at this platform ("7A-D"), so the view can at
 //     least show where it stops.
 
-import { Code } from '@connectrpc/connect';
+import type { Code } from '@connectrpc/connect';
+import { CODE } from './grpc-web.ts';
 import type { StationRouteEndpoint } from './station-route.ts';
 import { load } from './lazy.ts';
 import type { Formation, FormationVehicle } from './gen/kante/v1/engine_pb.js';
@@ -277,8 +278,8 @@ async function formationOf(engine: TrainEngine, evu: string, date: string, numbe
   } catch (e) {
     const code = (e as { code?: Code }).code;
     // no key on the engine (or one the service refused), or an engine without GetFormation: the same to us
-    if (code === Code.FailedPrecondition || code === Code.Unimplemented) return { formation: null, missing: 'nokey' };
-    if (code === Code.NotFound) return { formation: null, missing: 'none' };
+    if (code === CODE.FailedPrecondition || code === CODE.Unimplemented) return { formation: null, missing: 'nokey' };
+    if (code === CODE.NotFound) return { formation: null, missing: 'none' };
     return { formation: null, missing: 'failed' };
   }
 }

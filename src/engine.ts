@@ -9,10 +9,11 @@
 //     look and where you are going, so a link must not choose who gets it.
 //   - How it is asked: the engine's API is one protobuf schema (kante/proto/kante/v1/engine.proto), served over
 //     gRPC-Web; src/gen/ is the code made from it (`npm run proto`), and its messages are what every call returns.
-//     The client (src/engine-rpc.ts) is loaded when it is first needed: making it builds the whole schema, which a
-//     slow phone takes some 30 ms for, so the page does not wait for it before its first map (src/main.ts: load()).
-//     The meta is asked for at once all the same: its request is sent as the page starts, and the client's first
-//     GetMeta is given its answer (and the time it came, for the clock).
+//     The client (src/engine-rpc.ts) is loaded when it is first needed: it is Connect and protobuf's runtime, and
+//     making it builds the descriptors of the whole schema (together some 140 kB and 40 ms of a slow phone's start),
+//     so the page does not wait for it before its first map (src/main.ts: load()). The meta is asked for at once all
+//     the same: its request is sent as the page starts, and the client's first GetMeta is given its answer (and the
+//     time it came, for the clock).
 //   - Whether it is up: a failed request (no answer, too slow, a failure of the engine, too busy) marks it down; any
 //     answer marks it up again. Nothing is held back while it is down: every caller asks at its own pace (the live
 //     trips every 30 s, the vehicles every 15 s, the meta every RETRY_MS), so each attempt is a real request.
@@ -26,15 +27,15 @@
 // Every call returns the engine's answer, or throws a KanteError: off (no engine), down (the request failed) or
 // refused (the engine answered no: a gRPC status such as INVALID_ARGUMENT or NOT_FOUND, e.g. no route found or an
 // unknown station). The answers are described in kante/proto/kante/v1/engine.proto and kante/docs/LIVE-API.md.
-import { Code, ConnectError, type CallOptions as RpcOptions } from '@connectrpc/connect';
-import { requestHeader } from '@connectrpc/connect/protocol-grpc-web';
+import type { CallOptions as RpcOptions, Code } from '@connectrpc/connect';
 import type { DescMessage, MessageInitShape } from '@bufbuild/protobuf';
 import type {
   BBox, DeparturesRequestSchema, DeparturesResponse, DueRequestSchema, DueResponse, Formation, Meta, PlanRequestSchema,
   PlanResponse, SearchRequestSchema, SearchResponse, SharedJourney, SharedJourneySchema, Trip, VehiclesResponse, Walk,
   WalkRequestSchema,
 } from './gen/kante/v1/engine_pb.js';
-import type { EngineClient } from './engine-rpc.ts';
+import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
+import { CODE, REQUEST_HEADERS } from './grpc-web.ts';
 import { load } from './lazy.ts';
 import { CLOCK } from './now.ts';
 
@@ -113,7 +114,7 @@ let early: { res: Promise<Response>; ctl: AbortController } | null = null;
 if (BASE) {
   const ctl = new AbortController();
   const res = fetch(META_URL, {
-    redirect: 'error', method: 'POST', headers: requestHeader(true, undefined, undefined, false), body: new Uint8Array(5), signal: ctl.signal,
+    redirect: 'error', method: 'POST', headers: REQUEST_HEADERS, body: new Uint8Array(5), signal: ctl.signal,
   }).then((r) => { cameAt.set(r.headers, performance.now()); return r; });
   res.catch(() => {}); // (a failure is the call's)
   early = { res, ctl };
@@ -128,12 +129,12 @@ const send: typeof fetch = (input, init) => {
 };
 // The engine's API over gRPC-Web (binary): one client for every call, once it is wanted (now: client(), and every
 // call but the meta asked as the page starts; load() once the map has drawn; LOAD_ANYWAY_MS after the start)
-let rpcP: Promise<EngineClient> | null = null, want!: () => void;
+let rpcP: Promise<EngineRpc> | null = null, want!: () => void;
 const wanted = new Promise<void>((r) => { want = r; });
-function client(now = true): Promise<EngineClient> {
+function client(now = true): Promise<EngineRpc> {
   if (now) want();
   return rpcP ??= wanted.then(() => load(import.meta.url, () => import('./engine-rpc.ts'))).then(
-    (m) => m.engineClient(BASE || 'http://localhost', send),
+    (m) => m.engineRpc(BASE || 'http://localhost', send),
     (e) => { rpcP = null; throw e; }, // (asked again by the next call)
   );
 }
@@ -164,11 +165,11 @@ const fail = (reason: KanteFailure, message: string, code?: Code): KanteError =>
 // failed request: UNAVAILABLE, DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED (too busy), INTERNAL, UNKNOWN (no answer, or not
 // the API's), UNIMPLEMENTED (an engine without this call), and PERMISSION_DENIED / UNAUTHENTICATED, which Connect makes
 // of an HTTP 403 / 401 from something in between (a proxy, Cloudflare blocking the request), never of the engine
-const NO = new Set([Code.InvalidArgument, Code.NotFound, Code.FailedPrecondition, Code.OutOfRange]);
+const NO = new Set<Code>([CODE.InvalidArgument, CODE.NotFound, CODE.FailedPrecondition, CODE.OutOfRange]);
 // A request that could not be put into protobuf (a NaN where the schema has an integer: coord() of no position) never
 // left the page: refused as the engine would refuse it, not a sign that the engine is down
-const unsent = (err: ConnectError) => err.code === Code.Internal && err.rawMessage.startsWith('serialize binary');
-const notSent = (err: ConnectError) => fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, Code.InvalidArgument);
+const unsent = (err: RpcFailure) => err.code === CODE.Internal && err.rawMessage.startsWith('serialize binary');
+const notSent = (err: RpcFailure) => fail('refused', 'engine: the request could not be sent: ' + err.rawMessage, CODE.InvalidArgument);
 // The engine answered (a refusal included): it is up, and its features are asked for if they are not known yet
 function answered() {
   setDown(null);
@@ -187,17 +188,17 @@ const tOf = (a: object): number | undefined => ('t' in a && typeof a.t === 'numb
 /** Every call to the engine goes through here: `ask` makes it with the client, the signal and the header callback
  *  given. The timeout starts once the client is there; early: the meta asked as the page starts, which does not
  *  load the client (client(false)). */
-async function call<T extends object>(ask: (rpc: EngineClient, o: RpcOptions) => Promise<T>,
+async function call<T extends object>(ask: (rpc: EngineRpc['client'], o: RpcOptions) => Promise<T>,
   { timeout = 8000, pinned = false, quiet = false, early = false }: CallOptions = {}): Promise<T> {
   if (!BASE) throw fail('off', 'engine switched off');
   const giveBack = quiet ? () => {} : retrying(); // (a quiet call is not the retry: it says nothing about the engine)
   const era = CLOCK.era();
-  let rpc: EngineClient;
+  let rpc: EngineRpc;
   try {
     rpc = await client(!early);
   } catch (e) { // (its module could not be fetched: offline)
     if (!quiet) setDown(Date.now());
-    throw fail('down', 'engine: the client did not load', Code.Unavailable);
+    throw fail('down', 'engine: the client did not load', CODE.Unavailable);
   }
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
@@ -205,16 +206,16 @@ async function call<T extends object>(ask: (rpc: EngineClient, o: RpcOptions) =>
   try {
     let data: T;
     try {
-      data = await ask(rpc, {
+      data = await ask(rpc.client, {
         signal: ctl.signal,
         onHeader: (h) => { came = cameAt.get(h) ?? performance.now(); CLOCK.noteDate(h.get('date'), came, era); },
       });
     } catch (e) {
-      const err = ConnectError.from(e);
-      if (ctl.signal.aborted) throw fail('down', 'engine: too slow', Code.DeadlineExceeded);
+      const err = rpc.errorOf(e);
+      if (ctl.signal.aborted) throw fail('down', 'engine: too slow', CODE.DeadlineExceeded);
       if (unsent(err)) throw notSent(err);
       if (NO.has(err.code)) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
-      throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code); // offline, failed, too busy
+      throw fail('down', 'engine: ' + (err.rawMessage || err.codeName || 'no answer'), err.code); // offline, failed, too busy
     }
     if (!Number.isFinite(came)) came = performance.now();
     if (!pinned) CLOCK.noteT(tOf(data), came, era);
@@ -255,15 +256,15 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
   if (!BASE) throw fail('off', 'engine switched off');
   const giveBack = retrying();
   const era = CLOCK.era();
-  let rpc: EngineClient;
+  let rpc: EngineRpc;
   try {
     rpc = await client();
   } catch (e) {
     if (signal.aborted) { giveBack(); return; }
     setDown(Date.now());
-    throw fail('down', 'engine: the client did not load', Code.Unavailable);
+    throw fail('down', 'engine: the client did not load', CODE.Unavailable);
   }
-  const stream = rpc.streamVehicles({ bbox }, {
+  const stream = rpc.client.streamVehicles({ bbox }, {
     signal,
     onHeader: (h) => { CLOCK.noteDate(h.get('date'), performance.now(), era); },
   });
@@ -276,12 +277,12 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
     giveBack(); // (ended before any answer)
   } catch (e) {
     if (signal.aborted) { giveBack(); return; }
-    const err = ConnectError.from(e);
+    const err = rpc.errorOf(e);
     if (unsent(err)) { giveBack(); throw notSent(err); }
     // (too many streams open: the engine is up and says no to this one stream, as the old event stream's 503 did)
-    if (NO.has(err.code) || err.code === Code.ResourceExhausted) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
+    if (NO.has(err.code) || err.code === CODE.ResourceExhausted) { answered(); throw fail('refused', 'engine: ' + err.message, err.code); }
     setDown(Date.now());
-    throw fail('down', 'engine: ' + (err.rawMessage || Code[err.code] || 'no answer'), err.code);
+    throw fail('down', 'engine: ' + (err.rawMessage || err.codeName || 'no answer'), err.code);
   }
 }
 
