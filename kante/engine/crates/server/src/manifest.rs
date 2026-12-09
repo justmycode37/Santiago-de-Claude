@@ -36,6 +36,8 @@ pub const EXTRACT: &str = "osm-extract.bin";
 pub const WALKATTR: &str = "walkattr.bin";
 pub const DOORS: &str = "doors.bin";
 pub const SLOPES: &str = "slopes.bin";
+/// What the walk router derives from the graph, its attributes and slopes (kante_walk::WalkIndex), read in place.
+pub const WALKINDEX: &str = "walkindex.bin";
 pub const LINKS: &str = "links.bin";
 pub const SHAPES: &str = "shapes.bin";
 pub const SEARCH: &str = "search.bin";
@@ -103,6 +105,11 @@ pub const STEPS: &[Step] = &[
         outputs: &[(DOORS, DOORS_SCHEMA)],
     },
     Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },
+    Step {
+        name: "walkindex",
+        inputs: &[Cache(WALKGRAPH), Cache(WALKATTR), Cache(SLOPES)],
+        outputs: &[(WALKINDEX, kante_walk::WALKINDEX_SCHEMA)],
+    },
     Step {
         name: "links",
         inputs: &[Cache(TIMETABLE), Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Soft(SLOPES)],

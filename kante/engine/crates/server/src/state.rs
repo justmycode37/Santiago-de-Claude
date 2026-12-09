@@ -373,6 +373,7 @@ impl App {
         let attrs_ok = usable(&m, &built, manifest::WALKATTR, "sidewalks drawn apart, road sizes and opening hours unknown");
         let doors_ok = usable(&m, &built, manifest::DOORS, "no doors");
         let shapes_ok = usable(&m, &built, manifest::SHAPES, "vehicles move in straight lines");
+        let walkindex_ok = usable(&m, &built, manifest::WALKINDEX, "the walk index made at start");
 
         // The big caches are independent: load them side by side.
         let (tt, (walk_parts, search)) = join2(
@@ -442,7 +443,17 @@ impl App {
                 None => {}
             }
             let t = Instant::now();
-            let r = kante_core::mem::step("walk index", || WalkRouter::new(Arc::new(g)));
+            // the index `kante build` keeps (walkindex.bin, read in place) when it is of this graph, its slopes and
+            // attributes; else made here (and held in memory)
+            let g = Arc::new(g);
+            let kept = walkindex_ok
+                .then(|| io::load::<kante_walk::WalkIndex>(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA).ok())
+                .flatten()
+                .and_then(|ix| kante_core::mem::step("walk index (walkindex.bin)", || WalkRouter::with_index(g.clone(), ix)));
+            let r = match kept {
+                Some(r) => r,
+                None => kante_core::mem::step("walk index (made at start)", || WalkRouter::new(g)),
+            };
             let st = r.index_stats();
             eprintln!("  walk index: {:.2}s ({} junctions with turns or crossings, {} search states, {} MB)", t.elapsed().as_secs_f32(), st.junctions, st.search_states, st.net_bytes / 1_000_000);
             r

@@ -49,7 +49,7 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `engine/crates/server` | `kante` binary: `kante build`, `kante serve` |
 | `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
 | `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `osm/liechtenstein-latest.osm.pbf` and `osm/border/*.osm.pbf` (optional: Liechtenstein, and the countries around cut to the parts round the stops, [CROSS-BORDER.md](CROSS-BORDER.md)), `register/adr.csv.zip` (optional: building addresses, for doors and the search), `localities/plz.csv.zip` and `names/swissnames3d.csv.zip` (optional: postcodes, localities and named places for the search, see `SEARCH.md`), `dem/swissaltiregio.tif` (optional: the terrain model, for hills) |
-| `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
+| `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `walkindex.bin` (what the walk router derives from the graph, read in place), `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
 
 Prior research (data sources, formats, measured coverage, Bern test case) is in
 `/home/niknal/.t3/scratch/2026-11-20-i-want-you-to-look-59090bd5/reports/`

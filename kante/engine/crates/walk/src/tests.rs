@@ -1976,3 +1976,33 @@ fn which_way_a_bending_street_sets_out_is_where_it_goes_at_first() {
     assert_eq!(walk(Some(Heading { at: pt(0.0, 50.0), deg: 0.0 })), 170.0);
     assert_eq!(walk(Some(Heading { at: pt(0.0, 50.0), deg: 180.0 })), 115.0);
 }
+
+#[test]
+fn index_read_in_place_routes_as_built() {
+    // the index kept in a file (walkindex.bin) and read back in place routes every walk as the one built in memory
+    let r = random_city(7, 14, 10);
+    let g = r.graph().clone();
+    let dir = std::env::temp_dir().join(format!("kante-walkindex-test-{}", std::process::id()));
+    let p = dir.join("walkindex.bin");
+    kante_core::io::save(&p, crate::WALKINDEX_SCHEMA, &WalkRouter::index(&g)).unwrap();
+    let ix: crate::WalkIndex = kante_core::io::load(&p, crate::WALKINDEX_SCHEMA).unwrap();
+    let r2 = WalkRouter::with_index(g.clone(), ix).expect("same graph");
+    let mut rng = Rng(99);
+    let pick = |rng: &mut Rng| -> Snap {
+        let e = (rng.next() * g.edges.len() as f32) as u32 % g.edges.len() as u32;
+        Snap { edge: e, frac: rng.next(), pos: g.edge_geom(e)[0], dist_m: 0.0 }
+    };
+    let mut found = 0;
+    for round in 0..40 {
+        let prof = [NORMAL, STEP_FREE, avoid()][round % 3];
+        let (a, b) = (pick(&mut rng), pick(&mut rng));
+        let (x, y) = (r.route(&a, &b, &prof), r2.route(&a, &b, &prof));
+        assert_eq!(format!("{x:?}"), format!("{y:?}"));
+        found += x.is_some() as usize;
+        let p = g.edge_geom(a.edge)[0];
+        let opts = SnapOptions { max_dist_m: 200.0, level: None, profile: Some(prof), exclude_kinds: 0 };
+        assert_eq!(format!("{:?}", r.snap_candidates(p, &opts, 5)), format!("{:?}", r2.snap_candidates(p, &opts, 5)));
+    }
+    assert!(found > 20);
+    let _ = std::fs::remove_dir_all(&dir);
+}

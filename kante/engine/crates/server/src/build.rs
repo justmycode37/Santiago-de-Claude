@@ -342,6 +342,17 @@ pub fn run(args: &Args) -> Result<()> {
         })?;
     }
 
+    // what the walk router derives from the graph, its attributes and slopes: read in place by the server
+    if b.wanted("walkindex") {
+        b.run("walkindex", |m| {
+            let mut graph: WalkGraph = io::load(&graph_path, WALKGRAPH_SCHEMA)?;
+            graph.slopes = crate::state::load_slopes(m, &built, &graph).unwrap_or_default();
+            graph.attrs = crate::state::load_attrs(m, &built, &graph).unwrap_or_default();
+            let ix = kante_walk::WalkRouter::index(&graph);
+            io::save(&built.join(manifest::WALKINDEX), kante_walk::WALKINDEX_SCHEMA, &ix)
+        })?;
+    }
+
     // the links refer to the graph's edges and the timetable's stops, and their footpaths are timed with the slopes
     if b.wanted("links") {
         b.run("links", |m| {
