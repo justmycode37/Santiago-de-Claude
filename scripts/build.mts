@@ -200,7 +200,7 @@ function maplibreFiles(): { dir: string; made: Made[] } {
   const files = MAPLIBRE_FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/dist', f))] as const);
   const hash = crypto.createHash('sha256');
   for (const [name, content] of files) hash.update(name + '\0').update(content).update('\0');
-  const dir = `maplibre-${hash.digest('hex').slice(0, 10)}`;
+  const dir = `maplibre-${hash.digest('hex').slice(0, 10)}`; // (10 hex digits: src/sw/sw.ts MAPLIBRE knows the folder by them)
   return { dir, made: files.map(([name, content]) => ({ file: `${dir}/${name}`, content })) };
 }
 
@@ -452,10 +452,23 @@ function makeScripts(release: boolean): Made[] {
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
   const data = namedData(), maplibre = maplibreFiles();
-  return [...bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file }, data.define, maplibre.dir), ...maplibre.made, ...data.made,
+  const made = [...bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file }, data.define, maplibre.dir), ...maplibre.made, ...data.made,
     ...lines.made, ...ghosts.made, ...platforms.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
     ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, maplibre.dir))];
+  checkNoMapLibreCdn(made, maplibre.dir);
+  return made;
+}
+
+/** No script or page the build made may still name MapLibre on unpkg (an address written otherwise than the rewrite
+ *  takes: in single quotes, from a plain script): the page would load a second copy of it from there. */
+function checkNoMapLibreCdn(made: Made[], dir: string): void {
+  const cdn = MAPLIBRE_CDN.replace(/^https:/, ''); // (also //unpkg.com/…)
+  for (const { file, content } of made) {
+    if (file.startsWith(dir + '/') || !/\.(js|html)$/.test(file)) continue;
+    const text = typeof content === 'string' ? content : Buffer.from(content).toString('utf8');
+    if (text.includes(cdn)) throw new Error(`${file} still names MapLibre on unpkg (${MAPLIBRE_CDN}): the build writes only "${MAPLIBRE_URL}" in the bundle and unpkg's addresses in the pages as the published folder`);
+  }
 }
 
 /** Writes what makeScripts() made, and removes the files of the build before that are not among them. */

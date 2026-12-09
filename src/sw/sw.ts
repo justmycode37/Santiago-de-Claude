@@ -45,7 +45,8 @@ const FIXED = new Set([CODE, DATA, BIG_DATA]);
 
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
-/** MapLibre's files in the folder the build names by their content (maplibre-<hash>/maplibre-gl.mjs, …). */
+/** MapLibre's files in the folder the build names by their content (maplibre-<hash>/maplibre-gl.mjs, …; the hash's 10
+ *  hex digits: maplibreFiles() in scripts/build.mts). */
 const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 /** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
  *  (station-ghosts-<hash>/bern.json). */
