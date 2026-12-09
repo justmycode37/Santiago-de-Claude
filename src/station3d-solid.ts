@@ -2531,6 +2531,10 @@ export async function open(opts: SolidOptions) {
   // back from another tab or app: the shimmer goes on
   const onVisible = () => { if (document.visibilityState === 'visible') request(); };
   document.addEventListener('visibilitychange', onVisible);
+  // a lost WebGL context given back (three makes the buffers, textures and programs again at the next frame): drawn
+  // again, since nothing else asks for a frame while the view is still
+  const onRestored = () => request();
+  renderer.domElement.addEventListener('webglcontextrestored', onRestored);
   controls.addEventListener('change', request);
   // a drag or a pinch takes the camera: the play-through pauses, following stops, the step stays as it is
   controls.addEventListener('start', () => {
@@ -3266,7 +3270,7 @@ export async function open(opts: SolidOptions) {
       })),
     reset: () => { halt(); if (pov && route) povJump(Math.max(0, stepIdx)); else if (stepIdx >= 0) step(stepIdx); else whole(); },
     dispose: () => { disposed = true; playing = false; dropLast(); closing = kept.mats; warmMats.forEach((m) => closing!.add(m)); if (warmGeo) warmGeo.dispose(); clearTimeout(occTimer); wallIndex.clear(); if (stepper) clearInterval(stepper); cancelAnimationFrame(raf); clearTimeout(glowTimer);
-      for (const g of [activeGroup, you, walker]) if (g) freeGroup(g); document.removeEventListener('visibilitychange', onVisible); if (world) freeGroup(world); if (routeGroup) freeGroup(routeGroup); dropTrain(); dropAmbient();
+      for (const g of [activeGroup, you, walker]) if (g) freeGroup(g); document.removeEventListener('visibilitychange', onVisible); renderer.domElement.removeEventListener('webglcontextrestored', onRestored); if (world) freeGroup(world); if (routeGroup) freeGroup(routeGroup); dropTrain(); dropAmbient();
       textures.chevron.dispose(); textures.stripe.dispose(); freeSurfaces(); if (car) freeGroup(car); if (carShow) carShow.tex.dispose(); ro.disconnect(); mq.removeEventListener('change', onScheme); controls.dispose(); freeScene(scene, closing, renderer); mount.removeChild(renderer.domElement); mount.removeChild(labelsEl); mount.removeChild(liftEl);
       giveBack(kept); },
     /** Tests: the camera on (x, y) of a level, from dist metres at elev degrees, from the compass bearing yaw. */
