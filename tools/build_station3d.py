@@ -1062,6 +1062,76 @@ STATIONS = {
         ],
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
     },
+    'aarau': {
+        'name': 'Aarau',
+        'origin': (8.0517, 47.3911),
+        'bbox': (47.3875, 8.0450, 47.3950, 8.0590),
+        'extent': (-230, -120, 270, 170),
+        # The station with its hall on Bahnhofplatz: the SBB platforms 0/1-6 (OSM draws them up to 450 m long,
+        # west-south-west to east-north-east), the Wynental- und Suhrentalbahn on 12/13 (and 15) at the south side
+        # with the buses of Bahnhof Süd, the shopping level under the hall and Bahnhofplatz with the Einstein-Passage
+        # to the north, and the two underpasses under the tracks (west, and Bahnhofunterführung Ost), with ramps to
+        # the platforms. The buses of Aarau, Bahnhof (A-E, P) stand on Bahnhofplatz.
+        'uics': ['8502113', '8502996', '8511309'],
+        # Level 0 is the surface of the platforms and the streets round the station, all about 383.5 m above sea
+        # level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 382.6-384.3 on
+        # the track bed, Bahnhofplatz, Bahnhof Süd and the mouths of the underpasses.
+        #   -1  -4.3  the underpasses and the shopping level: 20-28 steps on their stairs (median 25: 4.3 m at 17 cm a
+        #             step). The long ramps to the platforms (32-38 m in OSM) climb 11-14 % with this; the short ones
+        #             from the streets (16-23 m) more than 18 % and do not count as step-free.
+        'levels': {
+            -1: (-4.3, 'Lower level'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        # The main hall (OSM: indoor footways without a level) and the escalators and stairs from it down to the
+        # shopping level (ways 382677790, 382677794, 382677798, level=-1 only): the hall's footways share nodes with
+        # the lower level, which tilted the hall. The hall is level 0; the escalators and stairs climb from -1 to 0.
+        # Of the two escalators side by side, way 382677790 is drawn from the hall down to the lower level with
+        # conveying=forward and incline=up: it runs down (its pair, way 382677794, runs up).
+        'osm_edits': [
+            ['drop', 251896878],
+            ['way', [2580539552, 3859092856, 3859092848, 2580539539, 2580539537],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['drop', 382652603],
+            ['way', [3859094167, 2580539552], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['drop', 382687280],
+            ['way', [3858998679, 3859094157, 3858998682], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['drop', 382687281],
+            ['way', [2580539552, 3859094163, 3859094157, 3858998684], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['drop', 382687282],
+            ['way', [3858998703, 3859094171, 3859094170, 3859094163, 3859092853, 3859094160, 3858998687],
+             {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['drop', 1224437248],
+            ['way', [11355558702, 3859094163], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['drop', 382677790],
+            ['way', [3858998684, 3858998678], {'highway': 'steps', 'conveying': 'forward', 'incline': 'down',
+                                               'indoor': 'yes', 'level': '0;-1'}],
+            ['drop', 382677794],
+            ['way', [3858998675, 3858998682], {'highway': 'steps', 'conveying': 'forward', 'incline': 'up',
+                                               'indoor': 'yes', 'level': '-1;0'}],
+            ['drop', 382677798],
+            ['way', [3858998672, 3858998679], {'highway': 'steps', 'incline': 'up', 'indoor': 'yes', 'level': '-1;0'}],
+            # Platform 6 is also the platform of the AVA's track 11 on its other side: OSM has the AVA stop position of
+            # track 11 (node 3333711417, local_ref 11) beside it and no platform of its own for 11. ATLAS has the edge
+            # of 11 there. Same outline, both numbers:
+            ['drop', 33789949],
+            ['way', [5209809457, 3858801186, 3858801188, 3858801189, 3858801184, 5209800877, 3858801183, 3858801199, 3876305754, 3858714584, 3858714586, 3858714587, 3858714582, 3858714581, 3858714580, 3858714576, 3858714578, 3858714574, 3858714573, 3858714572, 3876305753, 12626237952, 12626237951, 386898693, 386898696, 12626237954, 12626237953, 5209800872, 12626237986, 386898705, 12626237985, 386898659, 12626237978, 12626237979, 386898663, 386898665, 12626237981, 12626237980, 386898667, 12626237983, 12626237982, 386898668, 386898669, 8099242568, 8099242569, 8099242575, 8099242570, 8099242571, 8099242572, 8099242574, 8099242573, 5209800876, 3858801202, 5209800875, 3858801196, 3858801194, 5209809457],
+             {'area': 'yes', 'level': '0', 'public_transport': 'platform', 'railway': 'platform', 'ref': '6;11',
+              'shelter': 'yes', 'train': 'yes', 'wheelchair': 'yes'}],
+        ],
+        # ATLAS has an edge 15 of Aarau 37 m south of the tracks, where OSM has no track, stop position or platform
+        # of the AVA (its stop positions are 11, 12 and 13): left out, else a route to "track 15" ends on a pavement.
+        'skip_edges': [['8502113', -26, -95, 'an AVA edge 15 where OSM has no track or platform']],
+        'entrances': [
+            ['Bahnhofplatz (main hall)', -20, 70, 0],
+            ['Bahnhof Süd (east underpass)', 60, -14, 0],
+            ['Einstein-Passage (Bahnhofstrasse)', -38, 134, -1],
+            ['Hintere Bahnhofstrasse (west underpass)', -87, -59, 0],
+        ],
+        'area_names': [[-75, -5, -1, 'West underpass'], [40, 20, -1, 'East underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -128,3 +128,9 @@ on tracks 1-8, 45 clocks and 11 ticket machines, all in one SBB section (no `sbb
 Made by `tools/station3d_sbb_layers.py olten` (2026-12-09), as for Zürich HB: 51 sector signs and 35 sector centres on
 tracks 1-4 and 7-12, 23 clocks and 7 ticket machines, all in one SBB section. Solothurn's cadastral survey is not
 fetched (`tools/station3d_av.py` has the cantons whose terms were checked), so there is no `av_objects.geojson`.
+
+## Aarau (`aarau/`)
+
+Made by `tools/station3d_sbb_layers.py aarau` (2026-12-09), as for Zürich HB: 27 sector signs and 27 sector centres on
+tracks 1-6 (none on the AVA's 11-13), 17 clocks and 7 ticket machines, all in one SBB section. No cadastral survey
+(Aargau is not among the cantons `tools/station3d_av.py` fetches).
