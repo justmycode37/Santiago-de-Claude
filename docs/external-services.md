@@ -26,7 +26,7 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | OSM API `api.openstreetmap.org` | hours/website/phone/photo of Photon's results | `src/places.ts` `enrich()` | **Consolidate**: goes with Photon |
 | Overpass `overpass-api.de` | fallback when the OSM API call fails | `src/places.ts` `enrich()` | **Remove** |
 | Wikidata `www.wikidata.org` | photo (P18) and brand logo (P154) | `src/places.ts` `wikidataImages()` | **Consolidate**: resolve at engine build time |
-| OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `src/app/routing.ts` `routeRide()` | **Remove**: the deployed engine sends shapes for every ride (`kante/engine/crates/shapes`) |
+| OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `src/app/routing.ts` `routeRide()` | **Removed** (December 2026): the deployed engine sends shapes for every ride (`kante/engine/crates/shapes`). Measured first on the live engine: 479 plans (random station pairs at seven times of day, and random points within ten cities), 2,597 journeys, 7,792 ride legs, none without its way. A ride sent without one is now drawn through its stops |
 | OSRM foot `routing.openstreetmap.de/routed-foot` | walks outside the engine's map (abroad) | `src/app/routing.ts` `footWalk()` | **Consolidate**: build the engine's walk network with a border buffer |
 | unpkg | three.js | `index.html`, `station3d-solid.html` import maps | **Self-host** (as MapLibre already is) |
 | jsDelivr | onnxruntime-web; Tesseract.js and its language data | `src/util.ts`, `src/stopvision.ts` | **Self-host** ORT; Tesseract see below |
