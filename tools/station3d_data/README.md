@@ -186,3 +186,10 @@ Made by `tools/station3d_sbb_layers.py tiefenbrunnen` (2026-12-09), as for Züri
 centres on tracks 1-3, 7 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py tiefenbrunnen`
 (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform
 canopies.
+
+## Stettbach (`stettbach/`)
+
+Made by `tools/station3d_sbb_layers.py stettbach` (2026-12-09), as for Zürich HB: 12 sector signs and 12 sector centres
+on tracks 1 and 2, 4 clocks and 2 ticket machines. `av_objects.geojson` by `tools/station3d_av.py stettbach`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the tunnels and the canopies of the
+tram and bus stops.

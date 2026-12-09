@@ -1,0 +1,14 @@
+[
+{"ref":"1","xy":[-39.9,-145.57],"front":"A","back":"A","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558030"},
+{"ref":"1","xy":[-23.43,-85.71],"front":"A","back":"B","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558032"},
+{"ref":"1","xy":[-10.7,-42.18],"front":"B","back":"C","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558038"},
+{"ref":"1","xy":[5.27,9.71],"front":"C","back":"D","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558045"},
+{"ref":"1","xy":[18.22,47.9],"front":"D","back":"E","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558054"},
+{"ref":"1","xy":[34.87,99.35],"front":"E","back":"F","mounting":null,"hanging":false,"ref_from":"sbb","fid":"fid 352558064"},
+{"ref":"2","xy":[-41.38,-145.16],"front":"A","back":"A","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558031"},
+{"ref":"2","xy":[-26.46,-84.85],"front":"A","back":"B","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558034"},
+{"ref":"2","xy":[-14.9,-41.03],"front":"B","back":"C","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558043"},
+{"ref":"2","xy":[0.25,11.25],"front":"C","back":"D","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558049"},
+{"ref":"2","xy":[12.23,49.76],"front":"D","back":"E","mounting":"BA-Gebaeude","hanging":false,"ref_from":"sbb","fid":"fid 352558061"},
+{"ref":"2","xy":[30.51,100.89],"front":"E","back":"F","mounting":null,"hanging":false,"ref_from":"sbb","fid":"fid 352558067"}
+]

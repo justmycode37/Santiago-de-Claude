@@ -1712,6 +1712,65 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'stettbach': {
+        'name': 'Stettbach',
+        'origin': (8.59608, 47.39706),
+        'bbox': (47.3935, 8.5900, 47.4005, 8.6025),
+        'extent': (-125, -175, 115, 205),
+        # The S-Bahn station at the east end of the Zürichberg tunnel: the island platform 1/2 below ground (OSM
+        # draws it 350 m long, south-south-west to north-north-east; its north end lies in the open cutting past the
+        # tunnel portal), the escalators, stairs and lift up into the triangle of the Glattalbahn's tram loop with
+        # the tram and bus stops round it (Stettbach, Bahnhof), the covered stairs at the south end (Stettbach Süd),
+        # and the stairs and lift at the north end up to the footbridge over the cutting (open since 15.9.2026).
+        'uics': ['8503147', '8591065'],
+        # Level 0 is the streets and the tram and bus stops round the station, about 439.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 438.8-440.7 there and
+        # 440.0 at the top of the escalators.
+        #   -1  -8.2  the platform: terrain in the open cutting at its north end reads 431.3-432.1 (19 m escalators
+        #             and 17 m stairs from the street, 8 m between their landings)
+        'levels': {
+            -1: (-8.2, 'Platform'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        # ATLAS calls all of Stettbach, Bahnhof a tram stop: its edges A-E are the bus stops south-west of the tram
+        # loop (OSM: bus stop positions and platforms A-E, bus=yes); its edges without a letter are the tram stops.
+        # Two of these lie on the Auenweg 100 m west (a farm track and a path, no road, tram track or stop of any
+        # kind near them in OSM): left out, else a route "to the tram" ends in the fields.
+        'modes_from_osm': True,
+        'skip_edges': [['8591065', -102, -25, 'an edge on the Auenweg, a farm track with no road or stop near it'],
+                       ['8591065', -115, -23, 'an edge on the Auenweg, a farm track with no road or stop near it']],
+        'osm_edits': [
+            # The north end counts the floors from the platform: its part of the platform (way 1529727122) is
+            # level 0 there, the stairs and lift up from it 0;1 and the footbridge with its paths 1 (1:0 on the
+            # two paths down to Sagentobelbachweg). Terrain says the footbridge is at street level: its east end
+            # 440.9, Chästrägerweg beyond it 437.9, Sagentobelbachweg 438.4, while the cutting below reads 431.5.
+            ['tags', 'way', 1529727122, {'level': '-1'}],
+            ['tags', 'way', 1529727123, {'level': '-1;0'}],
+            ['tags', 'node', 13982269962, {'level': '-1;0'}],
+            ['tags', 'way', 1539354178, {'level': '0'}],
+            ['tags', 'way', 1529727127, {'level': '0'}],
+            ['tags', 'way', 1529727128, {'level': '0'}],
+            ['tags', 'way', 1529727125, {'level': '0'}],
+            ['tags', 'way', 1534489222, {'level': '0'}],
+            ['tags', 'way', 1534489223, {'level': '0'}],
+            ['tags', 'way', 1529727124, {'level': '0'}],
+            ['tags', 'way', 1539383119, {'level': '0'}],
+            # the path along the middle of the platform from the foot of the stairs at (13, 43) to its north end
+            # (way 1534489221, no level) shares three nodes with the tram loop and two footways on the street above
+            # the tunnel (ways 74441352, 390815823, 955226944): drawn again on the platform's level without them
+            ['drop', 1534489221],
+            ['way', [13943045482, [28.4, 84.7], [24.1, 72.6], [19.6, 60.2], 3906444468],
+             {'highway': 'footway', 'level': '-1'}],
+        ],
+        'entrances': [
+            ['Bahnhof Stettbach (tram and bus stops)', 2, 10, 0],
+            ['Stettbach Süd (south stairs)', -27, -92, 0],
+            ['Chästrägerweg (north footbridge)', 97, 162, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
