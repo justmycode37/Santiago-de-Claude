@@ -293,7 +293,14 @@ let arOrtLoad: Promise<OcrRuntime> | null = null;
 function arOrt(): Promise<OcrRuntime> {
   if (!arOrtLoad) {
     arOrtLoad = (async () => {
-      if (!window.ort) await loadScript(ORT_DIST + 'ort.wasm.min.js');
+      // onnxruntime's own runtime (its .mjs and the 2.5 MB .wasm) it fetches only when the first model is opened, after
+      // that model's download: fetched now, with the script, into the browser's cache, for it to take from there
+      if (!window.ort) {
+        for (const f of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+          fetch(ORT_DIST + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
+        }
+        await loadScript(ORT_DIST + 'ort.wasm.min.js');
+      }
       const rt = window.ort!;
       rt.env.wasm.wasmPaths = ORT_DIST;
       rt.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
@@ -320,15 +327,25 @@ const DET_SLOW_MS = 220, DET_PROBE = 8;
 // serves the models (models/yolox/), checked against their SHA-256.
 type ArDetector = { name: string; detect(video: HTMLVideoElement): Promise<{ box: ArBox; score: number; cls: string }[]> };
 let arModel: Promise<ArDetector | null> | null = null;
+/** Settles once the detector's model has downloaded (or failed to): the display reader's models wait for it. */
+let detFetched: Promise<void> = Promise.resolve();
 /** YOLOX-tiny is too slow here or failed to run (three detections in a row): nano from then on (unless ?ardet=tiny). */
 let detBroken = false;
 function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8' : AR_DET === 'nano' || detBroken ? 'nano' : 'tiny_int8'): Promise<ArDetector | null> {
   if (!arModel) {
+    let fetched = () => {};
+    detFetched = new Promise<void>((r) => { fetched = r; });
     arModel = (async () => {
-      const [rt, yx] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../yolox.ts'))]);
-      const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href);
+      const rtLoad = arOrt(), stop = new AbortController();
+      // (awaited below: the model downloads meanwhile, unless onnxruntime cannot load; it could not run it then)
+      rtLoad.catch(() => stop.abort());
+      const yx = await load(import.meta.url, () => import('../../yolox.ts'));
+      const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href, { signal: stop.signal });
       if (!r.ok) throw new Error(`yolox_${which}.onnx: HTTP ${r.status}`);
-      const session = await yx.loadYolox(rt, await r.arrayBuffer(), which);
+      const bytes = await r.arrayBuffer();
+      fetched();
+      const rt = await rtLoad;
+      const session = await yx.loadYolox(rt, bytes, which);
       const side = yx.YOLOX_SIDE, canvas = document.createElement('canvas');
       canvas.width = canvas.height = side;
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -337,15 +354,17 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
       return {
         name: which === 'nano' ? 'nano' : 'tiny',
         async detect(video: HTMLVideoElement) {
-          const t0 = performance.now();
+          const t0 = performance.now(), opening0 = readerOpening, opened0 = readerOpened;
           const vw = video.videoWidth, vh = video.videoHeight, s = Math.min(side / vw, side / vh);
           // the frame into the top-left corner of a grey 416 x 416 square, scaled by the browser
           ctx.fillStyle = 'rgb(114,114,114)'; ctx.fillRect(0, 0, side, side);
           ctx.drawImage(video, 0, 0, Math.round(vw * s), Math.round(vh * s));
           const px = ctx.getImageData(0, 0, side, side).data;
           const found = (await yx.yoloxDetectLetterboxed(rt, session, px, s, vw, vh, 0.3)).map((b) => ({ box: b.box as ArBox, score: b.score, cls: b.cls }));
-          // too slow on this phone (fewer than about 5 pictures a second): nano from the next detection on
-          if (which !== 'nano' && AR_DET === 'auto' && took.length < DET_PROBE) {
+          // too slow on this phone (fewer than about 5 pictures a second): nano from the next detection on. Not timed when
+          // the display reader opened a model meanwhile (that holds up the page's thread, not the detector)
+          const overlapped = opening0 > 0 || readerOpening > 0 || readerOpened !== opened0;
+          if (which !== 'nano' && AR_DET === 'auto' && took.length < DET_PROBE && !overlapped) {
             took.push(performance.now() - t0);
             if (took.length === DET_PROBE && took.slice(2).reduce((a, b) => a + b, 0) / (DET_PROBE - 2) > DET_SLOW_MS) {
               console.info('AR: YOLOX-tiny too slow here, switching to nano');
@@ -357,6 +376,7 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
         },
       };
     })().catch((e) => {
+      fetched();
       console.warn(`AR: no vehicle detector (${which})`, e);
       arModel = null;
       if (which === 'nano') return null;
@@ -372,6 +392,9 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
 // (at most 30 min); it keeps the models it downloaded (Cache Storage, only copies whose SHA-256 matched).
 type ArReader = { m: OcrModels; read: typeof import('../../ppocr.ts').readRegion };
 let arReader: Promise<ArReader | null> | null = null;
+/** The display reader's models being opened now (InferenceSession.create, on the page's thread), and how many have
+ *  been: a detection that overlaps an opening is not timed for the detector's speed. */
+let readerOpening = 0, readerOpened = 0;
 let arReaderRetry = 0, arReaderWait = 60_000;
 function arDisplayReader(): Promise<ArReader | null> {
   if (!arReader && Date.now() >= arReaderRetry) {
@@ -381,7 +404,14 @@ function arDisplayReader(): Promise<ArReader | null> {
       // 13 MB again for every AR session: Cache Storage, under the fixed-revision address
       let cache: Cache | null = null;
       try { cache = await caches.open('ar-models-v1'); } catch (e) { /* no Cache Storage */ }
-      const m = await mod.loadModels(rt, undefined, cache);
+      // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first
+      // vehicle box waited for all of them; the reader reads displays mostly in those boxes
+      await Promise.race([detFetched, new Promise((r) => setTimeout(r, 15_000))]);
+      const counted: OcrRuntime = { Tensor: rt.Tensor, InferenceSession: { create: async (model, options) => {
+        readerOpening++;
+        try { return await rt.InferenceSession.create(model, options); } finally { readerOpening--; readerOpened++; }
+      } } };
+      const m = await mod.loadModels(counted, undefined, cache);
       arReaderWait = 60_000;
       return { m, read: mod.readRegion };
     })().catch((e) => {
