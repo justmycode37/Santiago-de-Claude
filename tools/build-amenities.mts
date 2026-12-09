@@ -1,10 +1,10 @@
 // Usage: node tools/build-amenities.mts [--ch] [out]
-// Amenities from OpenStreetMap (overpass.osm.ch), docs/places-data.md. Data: (c) OpenStreetMap contributors, ODbL.
+// Amenities from OpenStreetMap (the Geofabrik extract, via tools/osm_pbf.py), docs/places-data.md. Data: (c) OpenStreetMap contributors, ODbL.
 //   Bern (default): every amenity category in the Bern box → data/amenities.json, with the raw tags.
 //   --ch: the basic needs (CH_BASIC) of all of Switzerland, one query per canton → data/ch/osm-amenities.json.gz, slim
 //         records with their canton, grouped by category. The other amenities are in data/ch/osm-places.json.gz.
 import assert from "node:assert/strict";
-import { BERN, CANTONS, CH_BASIC, ORDER, amenityDeduper, amenityStatements, categorizeAmenity, inBox, osmAddress, overpass, r6, sleep, writeJson } from "./lib.mts";
+import { BERN, CANTONS, CH_BASIC, ORDER, amenityDeduper, amenityStatements, categorizeAmenity, inBox, osmAddress, osmQueries, r6, writeJson } from "./lib.mts";
 import type { Located, OsmTags } from "./lib.mts";
 
 const ch = process.argv.includes("--ch");
@@ -87,10 +87,12 @@ assert.equal(paid({ charge: "CHF 0" }), "free");
 assert.equal(paid({ fee: "donation" }), null);
 
 const byId = new Map<string, Located>(); // ways crossing a canton border come back from both cantons: the first canton wins
-for (const canton of ch ? CANTONS : [null]) {
-  const els = await overpass(amenityStatements(ch), canton, canton ?? "Bern");
+const cantons = ch ? CANTONS : [null];
+const answers = await osmQueries(cantons.map((canton) => ({ id: canton ?? "Bern", statements: amenityStatements(ch), canton })));
+for (const canton of cantons) {
+  const els = answers.get(canton ?? "Bern")!;
   for (const el of els) if (!byId.has(`${el.type}/${el.id}`)) byId.set(`${el.type}/${el.id}`, { ...el, canton: canton ?? "" });
-  if (canton) { console.error(`${canton}: ${els.length} elements`); await sleep(3000); }
+  if (canton) console.error(`${canton}: ${els.length} elements`);
 }
 
 const keep = amenityDeduper();
@@ -137,7 +139,7 @@ for (const i of all) assert(inBox(i, ch ? CH : BERN), `${i.id} outside the box`)
 const generated = new Date().toISOString();
 if (!ch) {
   assert(items.length > 955, `only ${items.length} items, expected more than the first build`);
-  writeJson(OUT, { generated, source: "OpenStreetMap contributors (ODbL) via overpass.osm.ch", items });
+  writeJson(OUT, { generated, source: "OpenStreetMap contributors (ODbL), Geofabrik extract", items });
   const counts: Record<string, number> = {};
   for (const i of items) counts[i.category] = (counts[i.category] ?? 0) + 1;
   console.log(items.length, "items", counts);
@@ -147,7 +149,7 @@ if (!ch) {
   assert(bern > 100, `only ${bern} toilets in the Bern box`); // the Bern build has ~165
   const categories = Object.fromEntries(Object.entries(byCat).sort(([a], [b]) => (a < b ? -1 : 1)));
   const counts = Object.fromEntries(Object.entries(categories).map(([c, l]) => [c, l.length]));
-  const bytes = writeJson(OUT, { generated, source: "OpenStreetMap contributors via overpass.osm.ch", licence: "ODbL", counts, categories });
+  const bytes = writeJson(OUT, { generated, source: "OpenStreetMap contributors, Geofabrik extract", licence: "ODbL", counts, categories });
   const cost: Record<string, number> = {};
   for (const i of byCat.toilets) cost[String(i.paid)] = (cost[String(i.paid)] ?? 0) + 1;
   console.log(counts);

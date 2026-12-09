@@ -62,7 +62,7 @@ Copy `config.example.js` to `config.js` (gitignored) to point `kanteUrl` at a lo
   python3 tools/station3d_av.py all
   python3 tools/station3d_clear.py zurich   # per station: keeps the walking graph out of wells, lift shafts and walls
   ```
-- **Stop scan database (`stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy`; optional `MAPILLARY_TOKEN`):
+- **Stop scan database (`stop-images/`)** from GTFS + open photo sources (requires `pip install onnxruntime pillow numpy osmium shapely`; optional `MAPILLARY_TOKEN`):
   ```bash
   python3 tools/build_stop_images.py --area bern     # or --all --fast --resume
   python3 tools/build_stop_images.py --gtfs GTFS.zip # lines & destinations per stop edge

@@ -1,15 +1,15 @@
 // Usage: node tools/build-places.mts [--ch] [out] [--cache <dir>]
-// Google-Maps-style places from OpenStreetMap (overpass.osm.ch): food, shops, hotels, culture, sport, services, health,
+// Google-Maps-style places from OpenStreetMap (the Geofabrik extract, via tools/osm_pbf.py): food, shops, hotels, culture, sport, services, health,
 // worship (docs/places-data.md). Data: (c) OpenStreetMap contributors, ODbL.
 //   Bern (default): data/places.json, with the raw tags.
 //   --ch: all of Switzerland, one query per canton and group → data/ch/osm-places.json.gz: slim records (untagged
 //         fields left out) with their canton, by group, plus under "amenities" the amenity categories that
 //         data/ch/osm-amenities.json.gz leaves out (benches, post boxes, banks, bike parking, recycling, EV charging, …).
-// --cache keeps each Overpass answer, so a run that fails half-way picks up where it stopped.
+// --cache keeps each answer, so the next run (say, to change what is kept) skips reading the extract.
 import assert from "node:assert/strict";
 import {
   AMENITY_SAME, BERN, BERN_BBOX, CANTONS, CH_BASIC, CULTURE_AMENITY, FOOD_AMENITY, FOOD_SHOP, HEALTH_AMENITY, LEISURE, ORDER, SERVICE_AMENITY,
-  UNNAMED_OK, amenityDeduper, categorizeAmenity, categorizePlace, inBox, metres, osmAddress, overpass, prefixed, r6, readJson, rx, sleep, writeJson,
+  UNNAMED_OK, amenityDeduper, categorizeAmenity, categorizePlace, inBox, metres, osmAddress, osmQueries, prefixed, r6, readJson, rx, writeJson,
 } from "./lib.mts";
 import type { Located, OsmTags, PlaceGroup } from "./lib.mts";
 
@@ -63,7 +63,7 @@ type ChAmenity = Partial<Record<"name" | "address" | "opening_hours" | "fee" | "
 
 // The amenities of the Bern build that data/ch/osm-amenities.json.gz lacks: fetched unnamed too
 const EXTRA_AMENITY = [...AMENITY_SAME.filter((a) => !CH_BASIC.has(a) && a !== "bench"), "charging_station", "changing_table"];
-// One query per group so none times out. Named only where categorizePlace() would drop the unnamed anyway: every place
+// One query per group. Named only where categorizePlace() would drop the unnamed anyway: every place
 // but parking (with a name or a capacity), fuel and EV charging needs a name (UNNAMED_OK).
 const QUERIES: Record<string, string[]> = {
   food: [`nwr[amenity~${rx(FOOD_AMENITY)}][name]`, `nwr[shop~${rx(FOOD_SHOP)}][name]`],
@@ -78,21 +78,16 @@ const QUERIES: Record<string, string[]> = {
   } : {}),
 };
 
-// Two queries at a time (the Swiss instance takes that), 2 s between the starts of a worker's queries
-const jobs = (ch ? CANTONS : [null]).flatMap((canton) => Object.keys(QUERIES).map((key) => ({ canton, key })));
-const answers = new Map<string, Located[]>();
-let next = 0, done = 0;
+const jobs = (ch ? CANTONS : [null]).flatMap((canton) => Object.keys(QUERIES).map((key) => ({ canton, key, id: `${canton ?? "bern"}-${key}`, label: `${canton ?? "Bern"} ${key}` })));
 const started = Date.now();
-async function worker() {
-  while (next < jobs.length) {
-    const { canton, key } = jobs[next++], label = `${canton ?? "Bern"} ${key}`;
-    const els = await overpass(QUERIES[key], canton, label, CACHE && `${CACHE}/${canton ?? "bern"}-${key}.json.gz`);
-    answers.set(label, els.map((el) => ({ ...el, canton: canton ?? "" })));
-    console.error(`[${++done}/${jobs.length} ${((Date.now() - started) / 60000).toFixed(1)} min] ${label}: ${els.length}`);
-    await sleep(2000);
-  }
+const found = await osmQueries(jobs.map(({ id, canton, key }) => ({ id, canton, statements: QUERIES[key] })), CACHE);
+const answers = new Map<string, Located[]>();
+for (const { canton, id, label } of jobs) {
+  const els = found.get(id)!;
+  answers.set(label, els.map((el) => ({ ...el, canton: canton ?? "" })));
+  console.error(`${label}: ${els.length}`);
 }
-await Promise.all([worker(), worker()]);
+console.error(`${jobs.length} queries in ${((Date.now() - started) / 60000).toFixed(1)} min`);
 const byId = new Map<string, Located>(); // ways crossing a canton border: the first canton wins
 for (const { canton, key } of jobs) for (const el of answers.get(`${canton ?? "Bern"} ${key}`)!) if (!byId.has(`${el.type}/${el.id}`)) byId.set(`${el.type}/${el.id}`, el);
 
@@ -169,7 +164,7 @@ const groups = [...new Set(kept.map((p) => p.group))].sort();
 if (!ch) {
   assert.ok(kept.length > 1000, `suspiciously few items: ${kept.length}`);
   const byGroup = Object.fromEntries(groups.map((g) => [g, counts(kept.filter((p) => p.group === g))]));
-  const out = { generated, source: "OpenStreetMap contributors (ODbL) via overpass.osm.ch", bbox: BERN_BBOX, counts: byGroup, items: kept };
+  const out = { generated, source: "OpenStreetMap contributors (ODbL), Geofabrik extract", bbox: BERN_BBOX, counts: byGroup, items: kept };
   if (Buffer.byteLength(JSON.stringify(out)) > MAX_BYTES) { // big categories lose their raw tags
     const totals = counts(kept), big = Object.keys(totals).filter((c) => totals[c] > 1000);
     for (const i of kept) if (big.includes(i.category)) delete i.tags;
@@ -189,6 +184,6 @@ if (!ch) {
   }
   const all: Record<string, { counts: Record<string, number>; items: object[] }> = { amenities: { counts: counts(amenities), items: amenities } };
   for (const g of groups) { const items = kept.filter((p) => p.group === g); all[g] = { counts: counts(items), items }; }
-  const bytes = writeJson(OUT, { generated, source: "OpenStreetMap contributors via overpass.osm.ch", licence: "ODbL", groups: Object.fromEntries(Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1))) });
+  const bytes = writeJson(OUT, { generated, source: "OpenStreetMap contributors, Geofabrik extract", licence: "ODbL", groups: Object.fromEntries(Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1))) });
   console.log(`outside the box: ${outside}; places ${kept.length} (${dropped.size} node/way doubles dropped), amenities ${amenities.length}, ${(bytes / 1e6).toFixed(1)} MB:`, counts(amenities));
 }
