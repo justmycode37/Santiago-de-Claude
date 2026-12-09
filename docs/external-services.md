@@ -199,29 +199,34 @@ engine), with `tools/search-eval` on recorded answers (2026-12-09).
 **Text search** (top-3 %; `today` is the page with swisstopo and without Photon, as `baseline.json`; Photon's own
 baseline only has the place and category groups):
 
-| group | today | today with Photon | on the engine |
-|---|---:|---:|---:|
-| address | 97.6 | | 99.0 |
-| category | 54.8 | 59.2 | 59.2 |
-| place | 87.6 | 93.0 | 95.7 |
-| platform | 73.5 | | 83.5 |
-| postcode | 56.0 | | 90.0 |
-| station | 91.9 | | 95.7 |
-| stop | 89.1 | | 94.8 |
-| town | 90.7 | | 98.8 |
-| **all** | **84.0** | 85.3 | **90.3** |
-| `li` (Liechtenstein) | 81.4 | 95.7 | 97.1 |
+| group | today | today with Photon | on the engine (first build) | on the engine |
+|---|---:|---:|---:|---:|
+| address | 97.6 | | 99.0 | 99.0 |
+| category | 54.8 | 59.2 | 59.2 | 63.2 |
+| place | 87.6 | 93.0 | 95.7 | 96.3 |
+| platform | 73.5 | | 83.5 | 83.5 |
+| postcode | 56.0 | | 90.0 | 90.0 |
+| station | 91.9 | | 95.7 | 95.7 |
+| stop | 89.1 | | 94.8 | 95.6 |
+| town | 90.7 | | 98.8 | 98.8 |
+| **all** | **84.0** | 85.3 | 90.3 | **91.1** |
+| `li` (Liechtenstein) | 81.4 | 95.7 | 97.1 | **100** |
+| `li` villages | 91.7 | | 83.3 | **100** |
 
-Six main cases (two police posts, a library in Bern, Mörlialp three times) leave the top 3; they do so with the old
-app code on the same engine too. In `li` the villages score 83.3 against 91.7 today: "Eschen" typed in full ranks
-under places that begin with it nearer the map, and "planken/steg liechtenstein" is not understood. swisstopo does
-not rescue them (83.3 with it as well).
+The first build lost six main cases against today (two police posts, a library in Bern, Mörlialp three times) and
+four Liechtenstein villages. The engine now finds them all, and no case leaves the top 3 (kante/docs/SEARCH.md):
+"Polizeiposten" and English kind words ("library") are kind words; swissNAMES3D's cable car stations the timetable
+lacks are places ("Mörlialp (Talstation)"); a town typed in full ("Eschen", "Steg") ranks above places that only
+begin with it; and a country named after a place ("planken liechtenstein", "steg schweiz") says where it is.
 
 **Places by kind** (`--suite kinds`, 300 kind × place pairs): the engine's lists are empty for 11.0 % of the pairs
-(17.0 % today); 93.1 % of the app's places are among the engine's 40 nearest, 93.6 % of the ten it showed first.
-Of the 2 318 places both list, the share with a photo / opening hours / website is 6.4 / 36.6 / 38.8 % (6.9 / 36.7 /
-38.9 today); in Switzerland 6.8 / 36.9 / 40.1 (6.8 / 37.0 / 40.2). All the photos lost are Liechtenstein's, whose
-Wikidata items the measured engine's `pictures.tsv` did not yet hold.
+(17.0 % today). The app asks for the 40 nearest and, past them, the nearest with a name until 40 have one (`named`),
+and ranks the 30 nearest and the 30 nearest with a name: 97.7 % of the app's places are in the engine's answer (93.1 %
+with the 40 nearest alone), 98.3 % of the ten it showed first (93.6 %), 97.0 % among the places the app ranks. Of the
+2 467 places both list, the share with a photo / opening hours / website is 7.8 / 35.3 / 36.9 % (7.7 / 35.3 / 37.0
+today). The engine's Wikidata cache lacked 128 of the 21 551 items its places name,
+so it does not list `search-pictures`, and the app asks Wikidata for the photo of a place without one; an engine
+whose cache is complete lists it, and the app then asks Wikidata nothing.
 
 The engine also lists places without a name (cash machines, toilets, car parks, charging points…), which Photon
 never found. For the utility kinds (86 pairs) they are 12 of a list and would be most of its five nearest; the app
@@ -232,19 +237,21 @@ lists such a place as if it were 250 m further away:
 | today (Photon: named places only) | | 1 970 m |
 | none | 36.2 % | 211 m |
 | 100 m | 40.0 % | 211 m |
-| **250 m** (chosen) | 46.4 % (73.7 % of the first five named) | 229 m |
-| all named ones first | 73.7 % | 1 357 m |
+| **250 m** (chosen) | 46.4 % (89.6 % of the first five named; 73.7 % without `named`) | 229 m |
+| all named ones first | 73.7 % (without `named`) | 1 357 m |
 
 The nearest cash machine 229 m away rather than a named one 1.4 km away is what someone looking for one wants; the
-named ones still come first when they are about as near. The other kinds are unchanged: 98.9 % of the five nearest
-the same, the first place 597 m away (595 today).
+named ones still come first when they are about as near, and with `named` the ones today's list shows are still
+there further down (97.2 % of the utility kinds' places among those the app ranks; drinking water, mostly fountains
+with a name, is the shortest at 90.5 %). The other kinds are unchanged: 98.9 % of the five nearest the same, the
+first place 597 m away (595 today).
 
 **Pin labels** (`--suite reverse`, 500 pins): the same place or street as today's app for 84.8 % of the pins (the
 live engine 75.4 %): 83.8 % of 420 pins on buildings (88.6 %), 93.3 % of 30 in Liechtenstein (0 %), 88.0 % of 50 on
 a named place (10 %), which both name 80 % of the time. Of the house pins labelled differently, most are a neighbouring
 house: in 34 the two are within 5 m of each other's distance, the engine's house is nearer in 12 and Photon's in 19,
 and in 30 Photon gave only the street. The building register's outbuilding numbers ("Schürmattstrasse 21.1") are
-shown as the house's number.
+named as the house's number by the engine itself (the app strips them too, for an engine built before).
 
 
 ## Order of work

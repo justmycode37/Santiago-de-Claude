@@ -71,10 +71,12 @@ reported as not able to answer (`--check` then fails).
   kind's OpenStreetMap tags (1.5 km, 6 km when that finds fewer than six; the town halls' names filter), the 30
   nearest, their details from OpenStreetMap's API and Wikidata (`enrich()`), ranked as `src/app/categories.ts` ranks
   them (`PlaceSearch.search(…, { via: 'photon' })`). The candidate is the same call with `via: 'engine'`: the
-  engine's `Search` with `tags`, `near` and `radius_m`, its places listed by `nearestFirst` (one without a name as if
-  250 m further away), the first ten ranked alike (by `prominence`, else the details it carries). Scored: **rec40**,
-  the share of the app's places among the engine's 40 nearest (the same OpenStreetMap object when both say, else the
-  same name within 50 m); **rec10**, of the ten the app shows first; **near5**, of the app's five nearest among the
+  engine's `Search` with `tags`, `named`, `near` and `radius_m`, its places listed by `nearestFirst` (one without a
+  name as if 250 m further away), the 30 nearest and the 30 nearest with a name (`nearestPool`) ranked alike (by
+  `prominence`, else the details it carries; Wikidata's photo when the engine lacks `search-pictures`). Scored:
+  **rec40**, the share of the app's places among the engine's answer (the same OpenStreetMap object when both say,
+  else the same name within 50 m); **rec10**, of the ten the app shows first; **pool**, among the places
+  `categories.ts` ranks (`nearestPool`); **near5**, of the app's five nearest among the
   five the engine's list shows first (**near5 named**: among its first five with a name); **empty**; the share of the
   first ten with a **photo**, **opening hours**, a **website**, and the same for the places both list; how many have
   no name (**unnamed**, **unnamed/5**); and the median distance to the first place listed, for the utility kinds

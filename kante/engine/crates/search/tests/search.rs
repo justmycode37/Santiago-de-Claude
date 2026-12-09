@@ -653,3 +653,19 @@ fn places_by_kind_with_the_named_ones_a_little_farther() {
     assert_eq!(atm(7, 5).len(), 7);
     assert_eq!(ix.search_tags(&["amenity:atm"], "", bern, None, 1500.0, 3).len(), 3);
 }
+
+#[test]
+fn pictures_listed_as_a_source_only_when_the_cache_has_every_item() {
+    let tt = Timetable { feed_version: "test-feed".into(), stations: vec![station("8507000", "Bern", BERN.0, BERN.1, 10_000, true)], ..Timetable::default() };
+    let dir = std::env::temp_dir().join(format!("kante-search-pictures-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("pictures.tsv");
+    std::fs::write(&path, "qid\tp18\tp154\tfetched\nQ1\tZytglogge Bern.jpg\t\t2026-12-01\n").unwrap();
+    let off = kante_search::Official::default();
+    let build = |p: Option<&std::path::Path>| kante_search::build_with(&tt, &[], None, &off, p, &mut |_| {}).unwrap();
+    // no place names an item the cache lacks (here none at all): every picture is in, clients need not ask Wikidata
+    assert!(build(Some(&path)).sources().iter().any(|s| s == "pictures"));
+    // without the cache they must (a cache lacking an item a place names: `pictures::missing`)
+    assert!(!build(None).sources().iter().any(|s| s == "pictures"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
