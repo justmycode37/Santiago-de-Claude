@@ -91,8 +91,17 @@ self.addEventListener('message', (event) => {
   const url = new URL(tab.url);
   url.hash = '';
   if (!isPageUrl(url)) return;
-  event.waitUntil(fetch(new Request(url.href, { cache: 'only-if-cached', mode: 'same-origin' })).then((res) => keepPage(res)).catch(() => {}));
+  event.waitUntil(keepTabPage(url.href).catch(() => {}));
 });
+/** Keeps the page a tab runs, from the browser's cache (by the tab's address, else the scope's). If it is not there,
+ *  no copy at all: the one kept so far is not the page last run. */
+async function keepTabPage(href: string): Promise<void> {
+  for (const u of new Set([href, self.registration.scope])) {
+    const res = await fetch(new Request(u, { cache: 'only-if-cached', mode: 'same-origin' })).catch(() => null);
+    if (res && res.ok) { await keepPage(res); return; }
+  }
+  await (await caches.open(PAGE.name)).delete(self.registration.scope);
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -205,22 +214,24 @@ async function keepPage(res: Response): Promise<void> {
   if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
   const html = await res.text();
   const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
+  const kept = await pages.match(self.registration.scope);
+  if (kept && await kept.text() === html) return; // the same page: kept already (not written again on every visit)
+  // another page: the one kept so far is no longer the page last run, from now on (not only once this one is whole)
+  if (kept) await pages.delete(self.registration.scope);
   const files = startFiles(html, res.url);
   for (const f of files) keeping.add(f); // trimming spares them meanwhile, as it does the kept page's
   try {
     for (const file of files) {
       if (await code.match(file)) continue;
       const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
-      // not whole: no copy at all, as the one kept so far is no longer the page last run (the files that keep their
-      // names in the browser's cache may be of this one's build: fromCacheOnly())
-      if (!got || !storable(got, CODE)) { await pages.delete(self.registration.scope); return; }
+      // not whole: no copy at all (the files that keep their names in the browser's cache may be of this one's
+      // build: fromCacheOnly())
+      if (!got || !storable(got, CODE)) return;
       await put(code, CODE, file, got);
     }
   } finally {
     for (const f of files) keeping.delete(f);
   }
-  const kept = await pages.match(self.registration.scope);
-  if (kept && await kept.text() === html) return; // the same page: not written again on every visit
   const headers = new Headers(res.headers);
   headers.delete('content-length');
   headers.delete('content-encoding');
