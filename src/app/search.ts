@@ -32,7 +32,7 @@ export interface SearchResult {
   /** Our own places: their icon (the others get the one of their `kind`). */
   icon?: SearchIcon;
   /** Places found online (places.ts): who knows them. */
-  source?: 'osm' | 'google';
+  source?: 'osm';
   /** The Kante engine's id ('st:…' a station, 'poi:…', 'addr:…'): a station is planned to as the station. */
   kanteId?: string;
   /** A photo of the place (or, with photoIsLogo, its brand's logo), shown beside its row. */
@@ -41,17 +41,12 @@ export interface SearchResult {
   /** The engine's places: what OpenStreetMap knows about them (cuisine, hours, website, Wikidata). Our own places
    *  carry their hours, phone and website here too. */
   info?: PlaceInfo;
-  /** Places found online (places.ts): 'osm:N123', 'google:ChIJ…'. */
+  /** Places found online (places.ts): 'osm:N123'. */
   id?: string;
-  /** Google's id of the place, when known: a Google result, or a row a Google prediction turned out to be. */
-  googleId?: string;
   /** Places: their kind in words ('Café') and their address, for the place card. */
   category?: string;
   address?: string;
-  /** Places, when known (Google once opened, OpenStreetMap from its hours): what the list shows of them. */
-  rating?: number | null;
-  ratingCount?: number;
-  priceLevel?: number | null;
+  /** Places, when known (OpenStreetMap from its hours): what the list shows of them. */
   openNow?: boolean | null;
   openText?: string;
 }

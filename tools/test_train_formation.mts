@@ -6,8 +6,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { coachesFor, evuOf, parseFormation, sectorList } from '../src/train-formation.ts';
-import { fromService } from '../src/formation-service.ts';
-import type { FormationAnswer, TrainCoach } from '../src/train-formation.ts';
+import { fromService, type FormationAnswer } from './formation-answer.mts';
+import type { TrainCoach } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

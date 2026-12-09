@@ -108,7 +108,7 @@ interface AppPage {
   /** What the engine's Plan answers (KANTE.plan()), and GetTrip for each trip (KANTE.trip()). */
   planned: PlanResponse | null;
   trips: Record<string, Trip>;
-  /** The URLs fetched (the routers on the web: OSRM's foot profile, the ride routers), and what OSRM's foot profile
+  /** The URLs fetched (the router on the web: OSRM's foot profile), and what OSRM's foot profile
    *  answers for a walk between two points (null: no answer). */
   fetched: string[];
   foot: ((a: LngLat, b: LngLat) => object | null) | null;
@@ -186,8 +186,7 @@ fake('../engine.ts', { KANTE: { available: () => true, base: 'https://engine.tes
   walk: (body: WalkReq) => { const d = defer<FakeEngineWalk>(); page.asked.push({ body, d }); return d.p.then((w) => pbWalk(w)); },
   plan: async () => page.planned, trip: async (tripId: string) => page.trips[tripId] || null } });
 fake('../live.ts', { KANTE_LIVE: { isLive: () => true, liveInfoOf: () => ({}) } });
-// (the rides' tracks and roads are asked of BRouter and OSRM: no answer here, so they stay the lines between the stops;
-// OSRM's foot profile answers what the test sets, page.foot)
+// (OSRM's foot profile answers what the test sets, page.foot)
 const fetchStub = async (url: string) => {
   page.fetched.push(url);
   const m = /routed-foot\/route\/v1\/foot\/([-\d.]+),([-\d.]+);([-\d.]+),([-\d.]+)\?/.exec(url);

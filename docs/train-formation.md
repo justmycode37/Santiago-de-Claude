@@ -133,8 +133,9 @@ On the server: subscribe the key to **Train Formation Service** in the
 and the view lays the train over the timetable's sectors (coaches without classes) and leads the way to its
 **nearest door** instead of a coach of your class (below).
 
-To try it on your own machine without an engine that has a key, put the key in `config.js` as `formationKey`: the
-page then asks the service itself. Never on a public site.
+The engine is the only way the app gets a formation: to try it on your own machine, run an engine with the key
+(`kanteUrl` in `config.js`). (A `formationKey` in `config.js`, with which the page asked the service itself, was
+removed in December 2026.)
 
 The service has today and up to three days ahead.
 
@@ -143,14 +144,13 @@ The service has today and up to three days ahead.
 | File | Does |
 | --- | --- |
 | `src/train-formation.ts` | loads the formation and the forecast, reads the formation's answer, picks the coaches for your class |
-| `src/formation-service.ts` | reads the service's own answer (with config.js's own key) into the engine's `Formation`; loaded only then |
 | `src/coach-plan.ts` | the coach for the whole ride: the walks to and from its doors at both ends |
 | `src/station-route.ts` | `{ stop: { at } }`: the router's endpoint at a point of a platform (a coach door) |
 | `src/train-layout.ts` | lays the coaches along the platform's track of the station model; a tram or bus at its stop |
 | `src/station3d-solid.ts` | draws the hologram, the boarding zone and the labels (`setTrain`) |
 | `src/station-view.ts` | the card, your class, aims the walk at the sector |
 | `src/app/sheet-content.ts` | `s3Plan()` hands the vehicles of the rides before and after the walk to the view, with both ends of each ride |
-| `tools/test_train_formation.mts`, `tools/test_coach_plan.mts` | tests (made-up answers in the service's shape; real station models) |
+| `tools/test_train_formation.mts`, `tools/test_coach_plan.mts` | tests (made-up answers in the service's shape, read into the engine's `Formation` by `tools/formation-answer.mts` as `formation.rs` reads them; real station models) |
 
 `station3d-solid.html?key=bern&from=entrance:Bahnhofplatz%20(main%20hall)&to=stop:8507000:7&train=demo` shows a
 made-up IC 2000 at Bern platform 7 (`&train=sectors&sectors=A-C`: the timetable's sectors alone; `&step=last`: the
