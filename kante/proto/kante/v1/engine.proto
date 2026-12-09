@@ -400,7 +400,8 @@ message DeparturesRequest {
   optional uint32 limit = 4;
   // With `station`: each of its quays with fewer than this many departures in `departures` (not counting cancelled
   // ones) also gets its own next ones, as a request for that quay with this `limit` and the same `time` answers
-  // them (`DeparturesResponse.top_ups`). 1…40. An engine without the meta feature "departures-top-up" ignores it.
+  // them (`DeparturesResponse.top_ups`). 1…10 (the app asks for 6). An engine without the meta feature
+  // "departures-top-up" ignores it.
   optional uint32 top_up = 5;
 }
 

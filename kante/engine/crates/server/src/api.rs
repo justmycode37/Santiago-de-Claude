@@ -204,7 +204,7 @@ pub fn departures_of(app: &App, p: DepParams) -> Result<model::DeparturesRespons
     // each quay with few departures on the board: its own, as a request for it alone answers them (the app's board of
     // one platform, src/engine-departures.ts addOwn(), in the same answer)
     let mut top_ups = Vec::new();
-    if let (Some(n), Some(_)) = (p.top_up.map(|n| n.clamp(1, 40)), &p.station) {
+    if let (Some(n), Some(_)) = (p.top_up.map(|n| n.clamp(1, 10)), &p.station) {
         let key = |d: &model::Departure| (d.trip_id.clone(), d.service_date.clone(), d.seq);
         let have: std::collections::HashSet<_> = departures.iter().map(key).collect();
         for q in &quays {
