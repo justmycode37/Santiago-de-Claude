@@ -134,3 +134,9 @@ fetched (`tools/station3d_av.py` has the cantons whose terms were checked), so t
 Made by `tools/station3d_sbb_layers.py aarau` (2026-12-09), as for Zürich HB: 27 sector signs and 27 sector centres on
 tracks 1-6 (none on the AVA's 11-13), 17 clocks and 7 ticket machines, all in one SBB section. No cadastral survey
 (Aargau is not among the cantons `tools/station3d_av.py` fetches).
+
+## Chur (`chur/`)
+
+Made by `tools/station3d_sbb_layers.py chur` (2026-12-09), as for Zürich HB: 53 sector signs and 40 sector centres on
+tracks 1, 2, 4, 5 and 7-14, 28 clocks and 5 ticket machines. No cadastral survey (Graubünden is not among the cantons
+`tools/station3d_av.py` fetches).

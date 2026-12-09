@@ -120,6 +120,7 @@ OVERPASS = ['https://overpass-api.de/api/interpreter',
 #               ['node', name, x, y]               a new node, for the ways below
 #               ['way', [node id | name | [x, y], ...], {tags}]   a new way (a ring ends on its first point)
 #               ['drop', way id]                   a way that is wrong, or that the ways above replace
+#               ['tags', 'node' | 'way', id, {tags}]  tags of a node or way set (a value None removes the tag)
 #   skip_edges  [uic, x, y, why]: an ATLAS stop edge that is wrong (the edge of that stop id within 10 m of the
 #             point is left out), with the evidence in `why`
 #   stop_areas  [uic, ref or name, x, y, why]: the platform area at the point belongs to that stop too (its nodes
@@ -132,6 +133,9 @@ OVERPASS = ['https://overpass-api.de/api/interpreter',
 #   level_shift  boxes in which OSM counts the floors differently from the rest of the station (a shopping centre
 #             that calls its ground floor level 1): [minX, minY, maxX, maxY, shift]. The shift is added to every
 #             level=* of the things that lie in the box entirely.
+#   level_map  {OSM level: level}: level values renamed everywhere (after osm_edits, before level_shift), where
+#             OSM numbers a station's floors in a way the model cannot take, e.g. a landing as level 0.5 that a lift
+#             stops at (the model's floors and lift stops are whole levels).
 # ---------------------------------------------------------------------------------------------------------------------
 STATIONS = {
     'bern': {
@@ -1132,6 +1136,128 @@ STATIONS = {
         'area_names': [[-75, -5, -1, 'West underpass'], [40, 20, -1, 'East underpass']],
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
     },
+    'chur': {
+        'name': 'Chur',
+        'origin': (9.5293, 46.8538),
+        'bbox': (46.8505, 9.5235, 46.8570, 9.5355),
+        'extent': (-230, -200, 180, 120),
+        # The station of the SBB and the Rhätische Bahn: platforms 1 and 2 (with the Arosabahn) on the station
+        # building's side, 4/5 to 13/14 beyond, the underpass under all of them with ramps up to every platform, the
+        # buses of Bahnhofplatz (A-F) in front of the building and the Postautostation on its deck over the west end
+        # of the tracks (stands K-X), reached by lifts, stairs and escalators from the platforms and by the bridge of
+        # Gürtelstrasse.
+        'uics': ['8509000', '8581044', '8575112'],
+        # Level 0 is the surface of the platforms, Bahnhofplatz and the streets north of the tracks, all about 585 m
+        # above sea level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads
+        # 584.3-585.9 there. Gürtelstrasse west of the station climbs to about 590 m towards its bridge (spots below).
+        #   -2  -8.4  the car park under the north side, reached by its lifts and stairs only: no step count in OSM,
+        #             one storey (3.3 m) below the underpass.
+        #   -1  -5.1  the underpass: 30 steps on the stairs to platforms 1 and 2 (5.1 m at 17 cm a step). Its ramps
+        #             are drawn in two parts (a level -1 part with incline=up and a -1;0 part), 42-44 m together.
+        #   1   +4.6  the landing on the south stairs of the Postautostation (OSM level 0.5, which its lift stops at):
+        #             27 steps up from Bahnhofplatz. Gürtelstrasse and the Post south-west of the deck lie about as
+        #             high (589.1-590.2 m, spots below).
+        #   2   +8.2  the deck of the Postautostation: 48 steps on the stairs up from platform 9/10. OSM draws the
+        #             deck's footways, shelters and Gürtelstrasse's bridge on level 1 and its stands, its outline and the
+        #             corridor to the north lift on level 2, joined at the same nodes: one deck, level 2 (as in ATLAS).
+        'level_map': {'1': '2', '0.5': '1'},
+        'levels': {
+            -2: (-8.4, 'Car park'),
+            -1: (-5.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (4.6, 'Upper level'),
+            2: (8.2, 'Postautostation'),
+        },
+        'level_height': 3.3,
+        'spots': [[-150, -160, 5.2, 'ground'], [-190, -90, 5.0, 'ground'], [-196, -97, 5.0, 'ground'],
+                  [-145, -168, 4.9, 'ground'], [-120, -170, 4.4, 'ground'], [-100, -160, 4.0, 'ground'],
+                  [-196, -53, 3.0, 'ground'], [-189, -54, 3.0, 'ground'], [-175, -60, 4.6, 'ground'],
+                  [-160, -62, 4.6, 'ground'], [-191, -66, 4.4, 'ground'], [-230, -80, 2.8, 'ground'],
+                  [-215, -29, 1.9, 'ground'], [-144, -4, 1.7, 'ground'], [-60, -140, 0.3, 'ground'],
+                  [-99, -146, 4.2, 'ground'], [-146, -60, 4.3, 'ground'], [-230, -94, 2.6, 'ground'],
+                  [150, -27, 1.0, 'ground'], [160, -49, 1.6, 'ground'], [162, 35, 0.2, 'ground'],
+                  [174, -18, 0.4, 'ground'], [141, -4, 0.3, 'ground'], [114, -53, 0.8, 'ground'],
+                  [169, 120, -1.3, 'ground'], [-186, -56, 4.3, 'ground'], [-133, -162, 4.3, 'ground'],
+                  [-128, -167, 4.5, 'ground']],
+        # The ramps from the underpass up to the platforms are drawn in two parts: 13-15 m with level=-1 and
+        # incline=up (two side by side at each ramp, meeting where the long part starts), then 27-31 m with
+        # level=-1;0. That put the whole climb on the long part (16-19 %). One of the two short parts and the long
+        # part become one way with level=-1;0 (same nodes): the climb runs over the whole ramp (42-45 m, about 12 %).
+        # The other short part, 3 m beside it from the same corridor of the underpass, is left out. Where the parts
+        # meet, OSM uses one node for the ramp and for the edge of the opening in the platform above it (the inner
+        # ring of the platform), which tied the ramp to the platform's level there: the new way has its own node.
+        # The bridge of Gürtelstrasse with its footway (ways 24628872, 485085781: level=1) starts on the street at
+        # about +5 m on both sides and crosses the RhB tracks at the height of the deck; without the level it climbs
+        # from the street to the deck's stairs instead of starting at +8.2 m. The stairs from Gürtelstrasse up to the
+        # deck (way 1412157969, level=0;2) and from the street south of the deck up to the bridge's footway (way
+        # 1158517318, level=0;1) start on the street at +4-5 m, not at level 0: no level either.
+        # The stairs in the tower at the north end of the deck (ways 853333138, 853333139: level=0;1 and 1;2, 2-3 m
+        # long, from the platform 8 m up) are a sketch beside its lift (node 7959937129, level 0;2): left out, the lift
+        # stays.
+        'osm_edits': [
+            *[op for short, other, long, nodes in (
+                (853814450, 853814448, 244966418, [7963558424, 7963558420, [-40.62, 22.79], 2522336718]),
+                (853814429, 853814428, 244966427, [7963555281, 7963555280, [-31.4, 11.08], 2522336711]),
+                (853814421, 853814420, 244966425, [7963555266, 7963555265, [-21.48, -1.2], 2522336701]),
+                (853814413, 853814412, 244966407, [7963555251, 7963555250, [-11.55, -14.07], 2522336698]),
+                (853814405, 853814404, 244966431, [7963555235, 7963555234, 11886989212, 2522336692]))
+              for op in (['drop', short], ['drop', long],
+                         ['way', nodes, {'highway': 'footway', 'incline': 'up', 'indoor': 'yes', 'layer': '-1',
+                                         'level': '-1;0', 'wheelchair': 'yes'}],
+                         ['drop', other])],
+            *[['tags', 'way', w, {'level': None}] for w in (24628872, 485085781, 1412157969, 1158517318)],
+            ['drop', 853333138],
+            ['drop', 853333139],
+            # The stands of the Postautostation (K-Q and R-X, nodes with public_transport=platform on the deck) stand
+            # in two rows that OSM joins to no path; the deck's two walkways cross both rows, 1-4 m from stands R, K
+            # and O. Those three go into the walkways, and a path along each row joins its stands, so every stand is
+            # where OSM and ATLAS have it (else they were put on the nearest path, up to 30 m away, some on the bus
+            # ramp from Gürtelstrasse).
+            ['drop', 853333136],
+            ['way', [7962456268, 7962456269, 12977273941, 7959937100, 12977273928, 7962456261, 7959937102, 7962477005,
+                     9524542473, 7962477004, 7962477003, 7959937121, 7959937128],
+             {'covered': 'yes', 'highway': 'footway', 'layer': '2', 'level': '1', 'surface': 'concrete',
+              'wheelchair': 'yes'}],
+            ['drop', 1033853777],
+            ['way', [6051245155, 12977273932, 9524542473],
+             {'covered': 'yes', 'highway': 'footway', 'layer': '2', 'level': '1', 'surface': 'concrete',
+              'wheelchair': 'yes'}],
+            ['way', [12977273928, 12977273929, 12977273930, 12977273931, 12977273932, 12977273933, 12977273934],
+             {'highway': 'footway', 'layer': '2', 'level': '1'}],
+            ['way', [12977273941, 12977273940, 12977273939, 12977273938, 12977273937, 6051245155, 12977273936,
+                     12977273935],
+             {'highway': 'footway', 'layer': '2', 'level': '1'}],
+            # The covered ramp from the east end of the underpass up to Ottostrasse (way 1225923198, level=-1;0) is
+            # drawn from the underpass end with incline=down, so its top came out at the underpass; the street at
+            # its east end is at 585.9 m (swisstopo). It climbs eastwards. Its foot is 6 m from the end of the
+            # underpass's corridor (way 854138916) with no path between them, only a pavement (way 1418231663) that
+            # tied it to the street; that pavement's piece to the ramp is the corridor's last 6 m.
+            ['tags', 'way', 1225923198, {'incline': 'up'}],
+            ['drop', 1418231663],
+            ['way', [13033188017, 13033188018], {'footway': 'sidewalk', 'highway': 'footway'}],
+            ['way', [6167219578, 2338164228], {'highway': 'footway', 'indoor': 'yes', 'layer': '-1', 'level': '-1',
+                                               'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # The footway along the west side of the deck (way 1187687463, on the ground at about +4.3 m) ends on a
+            # corner of the outline of the Postautostation (way 422657319, level=2, on the deck 4 m above): that
+            # node tied the ground to the deck. Its last point is the same place, not the outline's node.
+            ['drop', 1187687463],
+            ['way', [11028421183, 13033941342, 11028421184, 11028421185, 11028421186, 11028421187, 11028421188,
+                     [-146.3, -60.4]], {'highway': 'footway', 'surface': 'asphalt'}],
+            # The corridor into the house west of Gürtelstrasse (way 1238154940, level=0) is that house's ground
+            # floor, on the street 2.8 m above the station's level 0: no level.
+            ['tags', 'way', 1238154940, {'level': None}],
+            # The door of the café Fresh Side (node 6191620546) is tagged entrance=yes: not a way into the station.
+            ['tags', 'node', 6191620546, {'entrance': None}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', -24, -51, 0],
+            ['Gürtelstrasse (north underpass)', -47, 67, 0],
+            ['Ottostrasse (east underpass)', 137, -33, 0],
+            ['Gürtelstrasse (Postautostation)', -191, -91, 1],
+        ],
+        'area_names': [[0, 0, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
@@ -1447,6 +1573,20 @@ class Builder:
         self.node_xy = {}
         dead = 0
         self.edit_osm()
+        renames = self.cfg.get('level_map') or {}
+        renamed = 0
+        if renames:   # (copies: the same download may be built twice in one run)
+            self.osm = dict(self.osm, elements=[dict(e) for e in self.osm['elements']])
+        for e in self.osm['elements'] if renames else []:
+            lv = (e.get('tags') or {}).get('level')
+            if lv is None:
+                continue
+            new = ';'.join(renames.get(p.strip(), p.strip()) for p in lv.split(';'))
+            if new != lv:
+                e['tags'] = dict(e['tags'], level=new)
+                renamed += 1
+        if renamed:
+            self.note('input', f'level=* of {renamed} things renamed (level_map)')
         shifts = [(box(*b[:4]), b[4]) for b in self.cfg.get('level_shift', [])]
         shifted = 0
         for e in self.osm['elements'] if shifts else []:
@@ -1550,6 +1690,13 @@ class Builder:
                         e.update(at[op[1]])
                     elif e['type'] == 'way' and e.get('geometry') and op[1] in (e.get('nodes') or ()):
                         e['geometry'] = [dict(at[n]) if n == op[1] else g for n, g in zip(e['nodes'], e['geometry'])]
+            elif kind == 'tags':
+                hit = [e for e in els if e['type'] == op[1] and e['id'] == op[2]]
+                if not hit:
+                    self.note('config', f'osm_edits tags {op[1]} {op[2]}: no such element in the download, not used')
+                    continue
+                for e in hit:
+                    e['tags'] = {k: v for k, v in {**(e.get('tags') or {}), **op[3]}.items() if v is not None}
             elif kind == 'drop':
                 kept = [e for e in els if not (e['type'] == 'way' and e['id'] == op[1])]
                 if len(kept) == len(els):
