@@ -502,12 +502,13 @@ export function renderBar() {
     drawBarArt(doneArt, geo);
     // line names, where they fit; faded once that ride is over
     const names: [SVGTextElement, number][] = [];
-    geo.segs.filter((s) => s.kind === 'ride').forEach((s) => {
+    geo.segs.forEach((s, i) => {
+      if (s.kind !== 'ride') return;
       const text = svgEl('text', { x: (s.x0 + s.x1) / 2, y: BAR.textY, 'text-anchor': 'middle', fill: 'currentColor' });
       text.textContent = s.label;
       svg.appendChild(text);
       if (text.getComputedTextLength() > s.x1 - s.x0 + 8) text.remove();
-      else names.push([text, s.b]);
+      else names.push([text, i]); // (its end read on every draw: a delay moves it without changing the key)
     });
     barDrawn = { key, svg, ahead, done, names, now: [] };
   }
@@ -517,7 +518,7 @@ export function renderBar() {
   set(d.ahead, 'width', Math.max(0, geo.W + 10 - nx));
   set(d.done, 'x', -10);
   set(d.done, 'width', Math.max(0, nx + 10));
-  for (const [text, b] of d.names) set(text, 'opacity', now >= b ? '.32' : '1');
+  for (const [text, i] of d.names) set(text, 'opacity', now >= geo.segs[i].b ? '.32' : '1');
   if (live && !d.now.length) {
     d.now = [svgEl('circle', { cy: BAR.lineY, r: 9, opacity: '.18', class: 'j-bar-halo' }), svgEl('circle', { cy: BAR.lineY, r: 5, class: 'j-bar-now', 'stroke-width': 2.5 })];
     d.svg.append(...d.now);
