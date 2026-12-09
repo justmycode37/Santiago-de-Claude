@@ -106,13 +106,16 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
 const stationOf = new Map<string, string | null>();
 
 // More departures of one edge than the stop's board holds (a bay served twice an hour at a busy station, or
-// only at night): the next ones of its own quays, within a day, added to `data`.
+// only at night): the next ones of its own quays, within a day, added to `data`. An engine with the feature
+// "departures-top-up" gave them in the board's answer (`topUps`: each quay with fewer than FEW departures on it, as
+// asked by itself); a quay it did not is asked by itself.
 async function addOwn(K: typeof KANTE, st: KanteBoardStop, data: DeparturesResponse, edge: number) {
   const own: string[] = [];
   for (const [id, on] of edgesOfQuays(st, data.quays || [])) if (on.includes(edge)) own.push(id);
   const have = new Set(data.departures.map((d) => d.tripId + '|' + d.serviceDate + '|' + d.seq));
   const until = nowS() + 86400;
-  const more = await Promise.all(own.slice(0, 4).map((quay) => K.departures({ at: { case: 'quay', value: quay }, limit: FEW }).catch(() => null)));
+  const given = new Map((data.topUps || []).map((t) => [t.quayId, t]));
+  const more = await Promise.all(own.slice(0, 4).map((quay) => given.get(quay) ?? K.departures({ at: { case: 'quay', value: quay }, limit: FEW }).catch(() => null)));
   for (const m of more) {
     for (const d of (m && m.departures) || []) {
       // asked by planned quay: one that now leaves from elsewhere is not ours
@@ -152,9 +155,11 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
   const id = K.stationIdOf(uic);
   if (!id || stationOf.get(id) === null) return [];
   let data: DeparturesResponse | null = null;
+  // an edge's board: its quays' own departures in the same answer, where the engine can (addOwn())
+  const topUp = edge != null && K.has('departures-top-up') ? { topUp: FEW } : {};
   for (const station of stationOf.has(id) ? [stationOf.get(id)!] : [id, id.replace('Parent', '')]) {
     try {
-      data = await K.departures({ at: { case: 'station', value: station }, limit: LIMIT });
+      data = await K.departures({ at: { case: 'station', value: station }, limit: LIMIT, ...topUp });
       stationOf.set(id, station);
       break;
     } catch (e) {
