@@ -103,8 +103,8 @@ map in pale blue light.
      larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
      (`shellMesh`). Those, and which of a modelled station's floors are its own, come for all the modelled stations in
      one small file the build makes from their models (`station-ghosts-<hash>.json`, 34 kB zipped), not with the whole
-     model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
-     it:
+     model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes
+     the building is drawn, as the architecture has it:
      - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
      - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
 
