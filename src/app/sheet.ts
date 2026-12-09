@@ -190,6 +190,9 @@ export function start() {
   (function sheetDrag() {
     const el = journeyEl;
     let startY = 0, startX = 0, base = 0, mode = '', samples: { t: number; y: number }[] = [];
+    // the detents, measured once as a drag begins: measuring them reads the layout (the card's and the menu's
+    // places), which on every move of the finger costs a slow phone frames while the sheet follows it
+    let pos: SheetPositions = { full: 0, mid: 0, low: 0, h: 0 };
     const begin = (cx: number, cy: number) => { startX = cx; startY = cy; base = sheet.y; mode = ''; samples = [{ t: performance.now(), y: cy }]; };
     const move = (cx: number, cy: number, target: EventTarget | null, ev: TouchEvent | PointerEvent) => {
       const dy = cy - startY;
@@ -199,11 +202,10 @@ export function start() {
         if (Math.abs(dx) > Math.abs(dy)) mode = 'native';
         else if (sheetDetent === 'full' && target && jBody.contains(target as Node)) mode = jBody.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
         else mode = 'drag';
-        if (mode === 'drag') el.style.transition = 'none';
+        if (mode === 'drag') { el.style.transition = 'none'; pos = sheetPositions(); }
       }
       if (mode !== 'drag') return;
       if (ev.cancelable) ev.preventDefault();
-      const pos = sheetPositions();
       let ny = base + dy;
       if (ny < pos.full) ny = pos.full - Math.sqrt(pos.full - ny) * 2; // rubber band above the top
       if (ny > pos.low) ny = pos.low + (ny - pos.low) * 0.35;
