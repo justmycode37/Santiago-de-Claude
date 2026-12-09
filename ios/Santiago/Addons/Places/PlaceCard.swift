@@ -113,13 +113,14 @@ struct MapPlaceFacts: View {
 /// Small rounded tags that wrap onto several lines.
 struct FlowTags: View {
     let tags: [String]
+    @Environment(\.locale) private var locale
 
     var body: some View {
         FlowLayout(spacing: 6) {
             ForEach(tags, id: \.self) { tag in
-                // (looked up in the string catalog, shown as written: a tag such as "Fee …" carries the data's own
-                // words, and as a LocalizedStringKey their Markdown would be drawn, links and all)
-                Text(verbatim: String(localized: String.LocalizationValue(tag)))
+                // (looked up in the string catalog in the app's language, shown as written: a tag such as "Fee …"
+                // carries the data's own words, and as a LocalizedStringKey their Markdown would be drawn, links and all)
+                Text(verbatim: String(localized: String.LocalizationValue(tag), bundle: AppLanguage.bundle(locale.language.languageCode?.identifier)))
                     .font(.caption.weight(.medium))
                     .padding(.horizontal, 9).padding(.vertical, 4)
                     .background(Palette.navy.opacity(0.14), in: Capsule())
