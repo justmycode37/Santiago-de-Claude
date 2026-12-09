@@ -1,0 +1,102 @@
+// Time from a tap on AR (a planned trip's footer) to the first picture each of its readers has processed: the sign
+// reader (Tesseract, Scan's 'scan:words' event), the vehicle detector (YOLOX) and the display reader (PP-OCR) in
+// onnxruntime-web. The camera is Chromium's fake one, fed with a vehicle display (tools/fixtures/ppocr-display-near.png
+// on a grey frame, made with ffmpeg). Needs the live Kante engine (the trip) and the CDNs (tesseract.js, onnxruntime,
+// Hugging Face), so it is noisier than station3d-bench.mjs.
+//   node ~/perf-bench/serve.mjs dist 8150 &
+//   node tools/perf/ar-bench.mjs http://127.0.0.1:8150/ [runs] [--throttle] [--camera-ms 600]
+// --camera-ms: the camera answers that much later (a phone's camera takes a moment to start; the fake one does not).
+// Each run is a fresh browser (nothing cached).
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const require = createRequire((process.env.PW || process.env.HOME + '/perf-bench/node_modules') + '/');
+const { chromium } = require('playwright-core');
+
+const EXE = process.env.CHROME || process.env.HOME + '/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+const args = process.argv.slice(2);
+const url = args[0] || 'http://127.0.0.1:8150/';
+const runs = Number(args[1]) || 3;
+const throttle = args.includes('--throttle');
+const cameraMs = args.includes('--camera-ms') ? Number(args[args.indexOf('--camera-ms') + 1]) : 0;
+const log = args.includes('-v') ? (...a) => console.error(new Date().toISOString().slice(14, 23), ...a) : () => {};
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const cam = path.join(os.tmpdir(), 'ar-bench-cam.mjpeg');
+if (!fs.existsSync(cam)) execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-loop', '1', '-i', path.join(ROOT, 'tools/fixtures/ppocr-display-near.png'),
+  '-vf', 'pad=1280:720:100:225:0x303030,format=yuv420p', '-t', '4', '-r', '15', cam]);
+
+async function once() {
+  const browser = await chromium.launch({ executablePath: EXE, args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist',
+    '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--use-file-for-fake-video-capture=' + cam] });
+  const killer = setTimeout(() => browser.close(), 240000);   // a run that hangs (the live engine, a CDN) fails
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block',
+    permissions: ['camera'] });
+  await ctx.addInitScript(([cameraMs]) => {
+    try {
+      localStorage.setItem('onboarding', 'done');
+      localStorage.setItem('app-extensions', JSON.stringify({ v: 1, on: { ar: true } }));
+    } catch {}
+    // the first time each reader has processed a picture (performance.now())
+    const t = window.__ar = { tap: 0, words: 0, runs: {} };
+    addEventListener('scan:words', () => { if (!t.words) t.words = performance.now(); });
+    const wrap = () => {
+      const S = window.ort && window.ort.InferenceSession;
+      if (!S || S.__wrapped) return;
+      S.__wrapped = true;
+      const create = S.create;
+      S.create = async function (...a) {
+        const s = await create.apply(this, a);
+        const run = s.run.bind(s), name = s.inputNames.join(',');
+        s.run = async (...b) => { const r = await run(...b); if (!t.runs[name]) t.runs[name] = performance.now(); return r; };
+        return s;
+      };
+    };
+    setInterval(wrap, 5);
+    if (cameraMs && navigator.mediaDevices) {
+      const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = (c) => new Promise((r) => setTimeout(r, cameraMs)).then(() => gum(c));
+    }
+  }, [cameraMs]);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
+  log('page');
+  await page.goto(url, { waitUntil: 'load', timeout: 120000 });
+  await page.waitForFunction(() => window.map && window.map.loaded && window.map.loaded(), null, { timeout: 120000 });
+  // a trip from beside Bern station to Thun, its first journey shown
+  await page.evaluate(() => { window.map.jumpTo({ center: [7.4372, 46.9483], zoom: 16 }); window.showDestinationJourney({ title: 'Thun', lngLat: [7.6297, 46.7548] }); });
+  for (let i = 0; i < 120 && !(await page.$('.ar-trip')); i++) {
+    const row = await page.$('.jrow');
+    if (row && i % 10 === 5) await row.click().catch(() => {});
+    await page.waitForTimeout(500);
+  }
+  log('trip');
+  await page.waitForSelector('.ar-trip', { timeout: 5000 });
+  log('AR button');
+  if (throttle) {
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 60, downloadThroughput: 9e6 / 8, uploadThroughput: 1.5e6 / 8 });
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  }
+  await page.evaluate(() => { window.__ar.tap = performance.now(); document.querySelector('.ar-trip').click(); });
+  log('tapped');
+  await page.waitForFunction(() => window.__ar.words && Object.keys(window.__ar.runs).length >= 2, null, { timeout: 120000, polling: 50 }).catch(() => log('not all readers within 2 min'));
+  const r = await page.evaluate(() => {
+    const t = window.__ar, ms = (x) => (x ? Math.round(x - t.tap) : null);
+    return { words: ms(t.words), ...Object.fromEntries(Object.entries(t.runs).map(([k, v]) => [k, ms(v)])) };
+  });
+  clearTimeout(killer);
+  await browser.close();
+  return { ...r, errors };
+}
+
+const all = [];
+for (let i = 0; i < runs; i++) {
+  try { const r = await once(); all.push(r); console.log(JSON.stringify(r)); } catch (e) { console.log('FAILED', e.message.split('\n')[0]); }
+}
+const med = (v) => { v = v.filter((x) => x != null).sort((a, b) => a - b); return v[Math.floor(v.length / 2)]; };
+const keys = [...new Set(all.flatMap((r) => Object.keys(r)))].filter((k) => k !== 'errors');
+console.log('MEDIAN', Object.fromEntries(keys.map((k) => [k, med(all.map((r) => r[k]))])));
