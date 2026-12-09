@@ -95,7 +95,7 @@ startExtensions(mapView.firstView);
 mapView.firstView.then(() => KANTE.load());
 // Swiss time's rules against the browser's time zone data, once the page has time (swiss-time.ts)
 mapView.firstView.then(() => {
-  const check = () => { checkSwissRules(Date.now()); };
+  const check = () => { try { checkSwissRules(Date.now()); } catch { /* no Zurich zone data: the rules stay */ } };
   if ('requestIdleCallback' in window) requestIdleCallback(check, { timeout: 5000 }); else setTimeout(check, 1000);
 });
 

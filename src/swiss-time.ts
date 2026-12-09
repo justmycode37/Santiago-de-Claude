@@ -30,7 +30,8 @@ function lastSunday(year: number, month: number): number {
 function offsetByRules(ms: number): number | null {
   if (!rulesHold || !Number.isFinite(ms)) return null;
   const year = new Date(ms).getUTCFullYear();
-  if (year < RULES_FROM || year > RULES_TO) return null;
+  // NaN year (beyond Date's range) also falls to Intl, which throws RangeError as before
+  if (!(year >= RULES_FROM && year <= RULES_TO)) return null;
   return ms >= lastSunday(year, 2) && ms < lastSunday(year, 9) ? 2 * H : H;
 }
 const pad = (n: number) => String(n).padStart(2, '0');
