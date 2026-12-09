@@ -197,14 +197,14 @@ took 0.7 ms (p95 1.0 ms) over gRPC-Web on localhost; type-ahead timings were wit
    SHA-256 checks. Removes unpkg, jsDelivr and Hugging Face. Done: `docs/development.md`, "Libraries and models";
    the release grows by 62 MB (models 37, Tesseract 12, onnxruntime 12, three.js 0.8), each file fetched only when used.
 3. **Engine search takes over places**: a "kind near here, in this box" query, Wikidata photos/logos resolved at
-   build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon`.
-4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval`.
-5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; one OCR engine instead of two);
-   occupancy from opentransportdata.swiss into the engine (done; transport.opendata.ch's station board stays for
-   TPF's trains, see "Measurement: occupancy"); the
-
-4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index (done in the engine, measured
-   above). Left: the app stops calling swisstopo when GetMeta lists the features.
+   build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon --group place,category`
+   (against `baseline-photon.json`), `--suite kinds` (category lists) and `--suite reverse` (pin labels), each with
+   `--kante <the new engine> --fresh --check`; the references were recorded on 2026-12-09
+   ([tools/search-eval](../tools/search-eval/README.md)).
+4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval` and
+   `search-eval --suite li`. Liechtenstein needs an input of its own: the engine's OpenStreetMap extract (Geofabrik's
+   Switzerland) holds only a strip of it along the Rhine (75 of its about 12,600 addresses, none of its villages),
+   and the building address register is Switzerland's.
 5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
    occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
    walk network with a border buffer is done, and OSRM foot is removed (row above).

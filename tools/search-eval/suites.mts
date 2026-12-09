@@ -69,8 +69,9 @@ export interface SuiteContext {
   engineSearch(q: SearchRequest): Promise<SearchResponse | null>;
   engineReverse(pos: LngLat): Promise<Place | null>;
   engineMeta(): Promise<Meta | null>;
-  /** Answers needed and not recorded, so far */
+  /** Answers needed and not recorded, so far, and the first of them */
   missing(): number;
+  lacking(): string[];
   /** Puts the map there (its middle, half its diagonal in km) */
   view(at: LngLat, km: number): void;
   bounds(): Bounds;
@@ -78,7 +79,7 @@ export interface SuiteContext {
   /** i cases of n are done */
   progress(i: number, n: number): void;
   /** Saves the answers (after a full --record, only those asked for) */
-  done(): void;
+  done(): Promise<void>;
 }
 
 const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -195,7 +196,7 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
       unnamed: cand ? cand.filter((x) => !x.name).length : null,
     };
   });
-  ctx.done();
+  await ctx.done();
 
   // ---- report ----
   const missing = ctx.missing();
@@ -257,7 +258,7 @@ async function reverse(cases: PinCase[], ctx: SuiteContext, features: string[] |
     scores[c.id] = { ref: r, cand, exact: !!r && r === cand, same: !!r && !!cand && (core(r) === core(cand) || streetOf(r) === streetOf(cand)),
       refPoi: names(r), candPoi: names(cand) };
   });
-  ctx.done();
+  await ctx.done();
   const missing = ctx.missing();
   console.log(`\n${cases.length} pins${missing ? `, ${missing} answers not recorded (run with --record)` : ''}, engine ${ctx.kante}`);
   console.log(`The engine ${features?.includes('reverse-poi') ? 'has' : 'lacks'} "reverse-poi" (a named place under the pin first, dist_m)${features ? '' : ' (no meta recorded)'}.`);
@@ -300,7 +301,7 @@ function gate(ctx: SuiteContext, suite: string, ids: string[], scores: Record<st
   }
   if (!ctx.check) return 0;
   if (!saved) { console.error(`\nNo baseline for this suite (${name}): --update-baseline first`); return 1; }
-  if (missing) { console.error(`\n${missing} answers needed are not recorded (--record)`); return 1; }
+  if (missing) { console.error(`\n${missing} answers needed are not recorded (--record), such as\n${ctx.lacking().map((k) => `  ${k.slice(0, 160)}`).join('\n')}`); return 1; }
   if (!metric) { console.error(`\nThe engine ${ctx.kante} cannot answer this suite`); return 1; }
   const lacking = ids.filter((id) => !(id in saved.scores));
   if (lacking.length) { console.error(`\n${name} has no score for ${lacking.length} of these cases`); return 1; }

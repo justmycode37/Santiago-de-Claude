@@ -107,6 +107,9 @@ const store = new Store(new URL(`${STEM}.json.gz`, HERE));
 const engineStore = IS_LIVE ? store : new Store(new URL(`${STEM}.${new URL(KANTE).host.replace(/[^\w.-]/g, '_')}.json.gz`, HERE));
 const saveAnswers = () => { store.save(); engineStore.save(); };
 let missing = 0, asked = 0;
+/** The first answers needed and not recorded, which --check names */
+const lacking: string[] = [];
+const lack = (key: string) => { missing++; if (lacking.length < 10) lacking.push(key); };
 // Only the fields the page reads are kept (the file stays small)
 const pickKeys = <T extends object>(o: T, keys: string[]) => Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, (o as Record<string, unknown>)[k]]));
 const PHOTON_KEYS = ['osm_type', 'osm_id', 'osm_key', 'osm_value', 'name', 'countrycode', 'street', 'housenumber', 'city', 'town', 'village', 'locality', 'district'];
@@ -168,6 +171,14 @@ async function ask(url: string, init?: RequestInit): Promise<Answer> {
 const failures = new Map<string, number>();
 /** The answers this run asked for: a full --record keeps only those. */
 const used = new Set<string>();
+/** Requests to the web not answered yet: a recording waits for them before it saves */
+const inFlight = new Set<Promise<Answer>>();
+/** A recording's end: the page's own timers run out (the last case's online search starts late), its requests are answered */
+async function settle() {
+  if (!RECORD) return;
+  await new Promise((ok) => setTimeout(ok, 5000));
+  while (inFlight.size) await Promise.allSettled([...inFlight]);
+}
 const respond = (a: Answer) => ({ ok: a.s >= 200 && a.s < 300, status: a.s, json: async () => structuredClone(a.b) });
 async function replayFetch(input: string | URL, init?: RequestInit) {
   const url = String(input);
@@ -176,17 +187,20 @@ async function replayFetch(input: string | URL, init?: RequestInit) {
   const key = init && init.body ? `${url} ${init.body}` : url;
   used.add(key);
   if (!store.data[key]) {
-    if (!RECORD) { missing++; return respond({ s: 599, b: null }); }
+    if (!RECORD) { lack(key); return respond({ s: 599, b: null }); }
     const host = new URL(url).host;
     // No answer at all is not kept: the next --record asks again. A server that has not answered 5 times in a row
     // is down: it is not asked again in this run.
-    if ((failures.get(host) || 0) >= 5) { missing++; return respond({ s: 599, b: null }); }
-    const a = await ask(url, init);
+    if ((failures.get(host) || 0) >= 5) { lack(key); return respond({ s: 599, b: null }); }
+    // (kept in `inFlight`: the page stops waiting for a slow answer after a while, the recording does not)
+    const asking = ask(url, init);
+    inFlight.add(asking);
+    const a = await asking.finally(() => inFlight.delete(asking));
     // (turned away or failing: not kept, asked again by the next --record)
     if (a.s === 599 || a.s === 429 || a.s >= 500) {
       failures.set(host, (failures.get(host) || 0) + 1);
       if (failures.get(host) === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run (run --record again later)`);
-      missing++;
+      lack(key);
       return respond(a);
     }
     failures.set(host, 0);
@@ -233,7 +247,7 @@ async function engineAnswer<S extends DescMessage>(key: string, schema: S, of: (
   const st = engineStore.data;
   if (!st[key] || (FRESH && !freshened.has(key))) {
     const host = new URL(KANTE).host;
-    if (!(RECORD || FRESH) || (failures.get(host) || 0) >= 5) { if (!st[key]) missing++; return st[key]?.s === 200 ? of(st[key].b) : null; }
+    if (!(RECORD || FRESH) || (failures.get(host) || 0) >= 5) { if (!st[key]) lack(key); return st[key]?.s === 200 ? of(st[key].b) : null; }
     await paced(host);
     asked++;
     try {
@@ -245,7 +259,7 @@ async function engineAnswer<S extends DescMessage>(key: string, schema: S, of: (
       if (PASSING.has(err.code)) {
         failures.set(host, (failures.get(host) || 0) + 1);
         if (failures.get(host) === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run`);
-        missing++;
+        lack(key);
         return null;
       }
       st[key] = { s: 400, b: { code: Code[err.code], message: err.rawMessage } };
@@ -380,6 +394,14 @@ const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
     state.searchState.field = 'to';
     fields.inputs.to.value = c.q;
     await page.search(c.q);
+    // Recording: what the page asks depends on how fast the answers come (a replay has them all at once). Once its
+    // requests are answered, the case runs again, until it asks for nothing new
+    for (let again = 0; RECORD && again < 3; again++) {
+      const before = asked;
+      while (inFlight.size) await Promise.allSettled([...inFlight]);
+      await page.search(c.q);
+      if (asked === before && !inFlight.size) break;
+    }
     return state.searchState.results.map((r) => ({ title: r.title, subtitle: r.subtitle, kind: r.kind, ll: r.lngLat }));
   },
   async kante(c) {
@@ -414,14 +436,14 @@ if (!PAGE_SUITE) {
   const suites = await import('./suites.mts');
   const code = await suites.run(SUITE as 'kinds' | 'reverse', {
     here: HERE, kante: KANTE, parallel: Math.max(1, Number(opt('--parallel') || (RECORD || FRESH ? 6 : 1))), isLive: IS_LIVE, group: GROUP, shard: SHARD, record: RECORD, check: CHECK, args, opt, baselineFile: BASELINE,
-    places, engineSearch: (q) => engineSearch(q, 5), engineReverse, engineMeta, missing: () => missing,
+    places, engineSearch: (q) => engineSearch(q, 5), engineReverse, engineMeta, missing: () => missing, lacking: () => lacking,
     view: (at, km) => { view.at = at; view.km = km; }, bounds, distM: (a, b) => distKm(a, b) * 1000,
     progress: (i, n) => {
       if ((!RECORD && !FRESH) || (i + 1) % 25) return;
       saveAnswers();
       console.log(`  ${i + 1}/${n} cases, ${asked} requests, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
     },
-    done: () => { prune(); saveAnswers(); },
+    done: async () => { await settle(); prune(); saveAnswers(); },
   });
   process.exit(code);
 }
@@ -447,6 +469,7 @@ for (const [i, c] of cases.entries()) {
     console.log(`  ${i + 1}/${cases.length} cases, ${asked} requests, ${min.toFixed(1)} min (about ${((min / (i + 1)) * (cases.length - i - 1)).toFixed(0)} min to go)`);
   }
 }
+await settle();
 prune();
 saveAnswers();
 
@@ -558,10 +581,10 @@ if (args.includes('--update-baseline')) {
 }
 if (CHECK) {
   // a gate that cannot compare fails: no baseline for these options, a case it has no rank for, an answer not recorded
+  if (missing) { console.error(`\n${missing} answers needed are not recorded (--record), such as\n${lacking.map((k) => `  ${k.slice(0, 160)}`).join('\n')}`); process.exit(1); }
   if (!base) { console.error(`\nNo baseline for these options (${baseName}): --update-baseline first`); process.exit(1); }
-  const lacking = cases.filter((c) => !(c.id in base.systems.site)).length;
-  if (lacking) { console.error(`\n${baseName} has no rank for ${lacking} of these cases`); process.exit(1); }
-  if (missing) { console.error(`\n${missing} answers needed are not recorded (--record)`); process.exit(1); }
+  const unranked = cases.filter((c) => !(c.id in base.systems.site)).length;
+  if (unranked) { console.error(`\n${baseName} has no rank for ${unranked} of these cases`); process.exit(1); }
   const was = cases.filter((c) => { const x = base.systems.site[c.id]; return x != null && x <= 3; }).length / cases.length;
   if (score('site', cases).top3 < was - 1e-9) { console.error(`\nThe page's top3 fell from ${pct(was)} % to ${pct(score('site', cases).top3)} %`); process.exit(1); }
 }
