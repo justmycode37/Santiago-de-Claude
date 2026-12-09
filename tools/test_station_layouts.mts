@@ -18,7 +18,8 @@ const reviewed = JSON.parse(await readFile(new URL('tools/station3d_data/platfor
 };
 const expected = rail.filter(id => !win.STATION3D_INDEX[id]);
 assert.deepEqual([...win.STATION_LAYOUT_IDS!].sort(), expected.sort());
-// a station's own file as the build makes it from its pack (scripts/build.mts)
+// a station's own file as the build makes it from its pack (scripts/build.mts; without the build's define, the page
+// asks for stations3d/layouts/<uic>.json)
 globalThis.fetch = async url => {
   const one = /^stations3d\/layouts\/(\d{7})\.json$/.exec(String(url));
   if (!one) return new Response(await readFile(new URL(String(url), root), 'utf8'));

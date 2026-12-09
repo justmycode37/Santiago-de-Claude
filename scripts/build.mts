@@ -24,6 +24,8 @@
 //                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
 //                        shelter-<hash>.js; the parts of the station models the tilted map draws, from
 //                        stations3d/<key>.js → station-ghosts-<hash>.json: src/station-ghost-parts.ts)
+//   NAMED_DIRS         → the same, a file a station in a folder named by the content of all: the station layouts
+//                        (stations3d/layouts/<5 digits>.json → stations3d/layouts-<hash>/<uic>.json)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
@@ -86,6 +88,15 @@ const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Bu
     make: stationGhosts },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
+/**
+ * Data the page loads a file at a time from a folder named by the content of all of them (<dir>-<hash>/<name>), made
+ * from files of the repository (`from`): the modules know the folder through esbuild's define, as for NAMED_DATA.
+ */
+const NAMED_DIRS: { dir: string; define: string; from: () => string[]; make: () => Map<string, string> }[] = [
+  // the station layouts, a file a station (src/station-layout.ts); the packs they come from are also published as
+  // they are (stations3d/layouts/), for a page of a deploy before
+  { dir: 'stations3d/layouts', define: '__STATION_LAYOUTS__', from: layoutPackFiles, make: stationLayoutFiles },
+];
 
 const web = (file: string) => file.split(path.sep).join('/');
 
@@ -297,22 +308,22 @@ export function copyStatic(release: boolean): void {
     else copy(path.join(ROOT, f), path.join(DIST, f));
   }
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
-  splitStationLayouts();
   fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
 }
 
-/**
- * The station layouts (stations3d/layouts/<first five digits>.json, packs of up to 60 stations) also one file a
- * station, stations3d/layouts/<uic>.json, in the same form with only that station: the page loads those it shows
- * (src/station-layout.ts). The packs stay, for a page of the deploy before.
- */
-function splitStationLayouts(): void {
-  const dir = path.join(ROOT, 'stations3d/layouts');
-  for (const f of fs.readdirSync(dir).filter((f) => /^\d{5}\.json$/.test(f))) {
-    const pack = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as { stations: Record<string, unknown> };
-    for (const uic of Object.keys(pack.stations)) fs.writeFileSync(path.join(DIST, 'stations3d/layouts', uic + '.json'), stationLayoutFile(pack, uic));
+/** The station layouts' packs (stations3d/layouts/<first five digits>.json, up to 60 stations each). */
+function layoutPackFiles(): string[] {
+  return fs.readdirSync(path.join(ROOT, 'stations3d/layouts')).filter((f) => /^\d{5}\.json$/.test(f)).sort().map((f) => `stations3d/layouts/${f}`);
+}
+/** The station layouts a file a station (<uic>.json), in the form of a pack with only that station. */
+function stationLayoutFiles(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of layoutPackFiles()) {
+    const pack = JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8')) as { stations: Record<string, unknown> };
+    for (const uic of Object.keys(pack.stations)) out.set(uic + '.json', stationLayoutFile(pack, uic));
   }
+  return out;
 }
 /** One station of a layout pack, as a pack of its own. */
 export function stationLayoutFile(pack: { stations: Record<string, unknown> }, uic: string): string {
@@ -337,7 +348,9 @@ export function platformsBin(): Buffer {
 
 /** NAMED_DATA's files as made last (by the times of their sources): `npm run dev` makes one again only when they change. */
 const namedMade = new Map<string, { sources: string; made: Made }>();
-/** NAMED_DATA as files named by their content, and their names for the modules (esbuild's define). */
+/** NAMED_DIRS' folders as made last, the same way. */
+const dirsMade = new Map<string, { sources: string; dir: string; made: Made[] }>();
+/** NAMED_DATA and NAMED_DIRS as files named by their content, and their names for the modules (esbuild's define). */
 function namedData(): { made: Made[]; define: Record<string, string> } {
   const made: Made[] = [], define: Record<string, string> = {};
   for (const d of NAMED_DATA) {
@@ -351,6 +364,20 @@ function namedData(): { made: Made[]; define: Record<string, string> } {
     }
     made.push(last.made);
     define[d.define] = JSON.stringify(last.made.file);
+  }
+  for (const d of NAMED_DIRS) {
+    const sources = d.from().map((f) => fs.statSync(path.join(ROOT, f)).mtimeMs).join();
+    let last = dirsMade.get(d.dir);
+    if (last?.sources !== sources) {
+      const files = [...d.make()].sort(([a], [b]) => (a < b ? -1 : 1));
+      const hash = crypto.createHash('sha256');
+      for (const [name, content] of files) hash.update(name + '\0' + content + '\0');
+      const dir = `${d.dir}-${hash.digest('hex').slice(0, 10)}`;
+      last = { sources, dir, made: files.map(([name, content]) => ({ file: `${dir}/${name}`, content })) };
+      dirsMade.set(d.dir, last);
+    }
+    made.push(...last.made);
+    define[d.define] = JSON.stringify(last.dir);
   }
   return { made, define };
 }

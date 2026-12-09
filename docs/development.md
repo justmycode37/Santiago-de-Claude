@@ -43,6 +43,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
 | `stations3d/<key>.js` (the hand-made station models) | `station-ghosts-<hash>.json` as well: the parts of all of them the tilted map's glass stations are drawn with, one small file (`src/station-ghost-parts.ts`, [map-terrain.md](map-terrain.md)) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/` | copied as they are |
+| `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-layout.ts`); the packs stay, for a page of the deploy before |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
 `scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
@@ -58,9 +59,9 @@ fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`shelter-<hash>.js`, `station-ghosts-<hash>.json`: the modules know their names through esbuild's `define`, `NAMED_DATA`
-in `scripts/build.mts`);
-only the pages and the other data keep their names:
+`shelter-<hash>.js`, `station-ghosts-<hash>.json`), and data a page loads a file at a time is in a folder named by the
+content of all of its files (`stations3d/layouts-<hash>/<uic>.json`): the modules know these names through esbuild's
+`define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names:
 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the
   files they import the same way. A page cached from before a deploy loads the old files or none, never a mix.
