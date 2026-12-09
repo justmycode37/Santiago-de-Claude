@@ -84,6 +84,7 @@ fn world() -> SearchIndex {
     raw.add_poi("McDonald's", "", "Fast food", 28, CLASS_POI, "3011", "Bern", ll(46.9487, 7.4403), 52);
     // No address tags: the locality comes from the nearest addresses.
     raw.add_poi("Bundeshaus", "", "Government office", 48, CLASS_POI, "", "", ll(46.9465, 7.4442), 56);
+    raw.add_poi_tags("office:government", 3);
     raw.add_poi("Gurten", "", "Peak", 36, CLASS_NATURE, "", "", ll(46.9173, 7.4438), 60);
     // Restaurants, found by what they serve as well as by name.
     raw.add_poi("Da Mario", "", "Restaurant", 33, CLASS_POI, "3011", "Bern", ll(46.9490, 7.4410), 64);
@@ -543,6 +544,32 @@ fn reverse_names_the_place_under_the_pin() {
     assert_eq!(h.name, "Bundesgasse 3");
 }
 
+
+#[test]
+fn a_pin_is_not_named_after_a_postcode_or_a_gazetteer_name() {
+    let tt = Timetable { feed_version: "test-feed".into(), ..Timetable::default() };
+    let mut raw = RawData::default();
+    // the directory's postcode and a swissNAMES3D name sit where most of the addresses are: on a house
+    let pc = ll(46.94816, 7.44848);
+    raw.add_addr("Kramgasse", "49", "3011", "Bern", ll(46.94818, 7.44850));
+    raw.add_poi("3011", "", "Postcode", 40, CLASS_POI, "3011", "Bern", pc, (2 << 60) | 3);
+    raw.add_poi("Altstadt", "", "Building", 30, CLASS_POI, "", "", ll(46.94817, 7.44849), (1 << 60) | 7);
+    // a shop 15 m away
+    raw.add_poi("Buchhandlung", "", "Books", 30, CLASS_POI, "3011", "Bern", ll(46.94830, 7.44848), 8);
+    raw.add_poi_tags("shop:books", 5);
+    // and, away from the houses, another postcode right beside a café 12 m away
+    let pc2 = ll(46.9600, 7.4600);
+    raw.add_poi("3014", "", "Postcode", 40, CLASS_POI, "3014", "Bern", pc2, (2 << 60) | 7);
+    raw.add_poi("Café Lorraine", "", "Café", 30, CLASS_POI, "3014", "Bern", ll(46.96011, 7.4600), 12);
+    raw.add_poi_tags("amenity:cafe", 5);
+    let ix = build_from_raw(&tt, &raw);
+    assert!(ix.has_tags());
+    let h = ix.reverse(pc).expect("house");
+    assert_eq!((h.name.as_str(), h.kind), ("Kramgasse 49", HitKind::Address));
+    let c = ix.reverse(pc2).expect("café");
+    assert_eq!(c.name, "Café Lorraine");
+    assert!(c.score > 8.0 && c.score < 16.0, "{}", c.score);
+}
 
 /// Liechtenstein and the north-east: towns typed in full, and a country's name after a place.
 fn east() -> SearchIndex {
