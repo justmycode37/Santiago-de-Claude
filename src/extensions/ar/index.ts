@@ -293,7 +293,14 @@ let arOrtLoad: Promise<OcrRuntime> | null = null;
 function arOrt(): Promise<OcrRuntime> {
   if (!arOrtLoad) {
     arOrtLoad = (async () => {
-      if (!window.ort) await loadScript(ORT_DIST + 'ort.wasm.min.js');
+      // onnxruntime's own runtime (its .mjs and the 2.5 MB .wasm) it fetches only when the first model is opened, after
+      // that model's download: fetched now, with the script, into the browser's cache, for it to take from there
+      if (!window.ort) {
+        for (const f of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+          fetch(ORT_DIST + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
+        }
+        await loadScript(ORT_DIST + 'ort.wasm.min.js');
+      }
       const rt = window.ort!;
       rt.env.wasm.wasmPaths = ORT_DIST;
       rt.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
@@ -325,10 +332,14 @@ let detBroken = false;
 function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8' : AR_DET === 'nano' || detBroken ? 'nano' : 'tiny_int8'): Promise<ArDetector | null> {
   if (!arModel) {
     arModel = (async () => {
-      const [rt, yx] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../yolox.ts'))]);
+      const rtLoad = arOrt();
+      rtLoad.catch(() => {}); // (awaited below: the model downloads meanwhile)
+      const yx = await load(import.meta.url, () => import('../../yolox.ts'));
       const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href);
       if (!r.ok) throw new Error(`yolox_${which}.onnx: HTTP ${r.status}`);
-      const session = await yx.loadYolox(rt, await r.arrayBuffer(), which);
+      const bytes = await r.arrayBuffer();
+      const rt = await rtLoad;
+      const session = await yx.loadYolox(rt, bytes, which);
       const side = yx.YOLOX_SIDE, canvas = document.createElement('canvas');
       canvas.width = canvas.height = side;
       const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
