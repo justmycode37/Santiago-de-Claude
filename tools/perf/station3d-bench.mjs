@@ -4,7 +4,8 @@
 // Needs playwright-core (PW=path of its node_modules, default ~/perf-bench/node_modules) and Chrome for Testing.
 // Each station gets a fresh browser context (cold HTTP cache). It taps a platform dot on the map, taps
 // "3D view" in its card, and measures until the view has drawn its first frame with the model (`open`), then closes
-// and opens it again (`again`: the same station, data and code in memory). --journey plans a trip from Bern and taps
+// and opens it again (`again`: the same station, data and code in memory). --press taps as a finger does: pointerdown,
+// then the click 100 ms later, timed from the pointerdown. --journey plans a trip from Bern and taps
 // "3D view" of its first walk, 4 s after the trip shows (`journey`: the trip's stations are preloaded in the background
 // 2.5 s after it shows) and at once (`journey-quick`).
 import { createRequire } from 'node:module';
@@ -114,7 +115,7 @@ async function slow(page, on) {
 async function open3d(page, sel) {
   await page.evaluate(() => { window.__lt.length = 0; });
   await slow(page, true);
-  const t = await page.evaluate((sel) => new Promise((resolve, reject) => {
+  const t = await page.evaluate(([sel, press]) => new Promise((resolve, reject) => {
     const b = document.querySelector(sel); if (!b) return reject(new Error('no button ' + sel));
     const t0 = performance.now();
     const done = () => requestAnimationFrame(() => requestAnimationFrame(() => resolve({ ms: performance.now() - t0, t0, title: document.querySelector('.stv-title')?.textContent })));
@@ -125,9 +126,10 @@ async function open3d(page, sel) {
       if (performance.now() - t0 > 90000) return reject(new Error('timeout')); setTimeout(tick, 5);
     };
     console.log('TAP 3D');
-    b.click();
+    // --press: a finger's tap, pointerdown and the click 100 ms later (timed from the pointerdown); else the click alone
+    if (press) { b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', isPrimary: true })); setTimeout(() => b.click(), 100); } else b.click();
     tick();
-  }), sel);
+  }), [sel, args.includes('--press')]);
   await slow(page, false);
   const lt = await page.evaluate((t0) => window.__lt.filter(([s]) => s >= t0 - 1), t.t0);
   return { title: t.title, ms: Math.round(t.ms), longest: Math.round(Math.max(0, ...lt.map((x) => x[1]))), longSum: Math.round(lt.reduce((s, x) => s + x[1], 0)) };
