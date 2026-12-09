@@ -41,13 +41,17 @@ export function start() {
 }
 
 /** The address asks for the page as it was ('?resume=1'): the layers kept, unless they are old; the address goes on
- *  without it. null: a new visit as any other. */
+ *  without it. null: a new visit as any other. With '&nofollow=1' ("Stop following" pressed on the trip's
+ *  notification meanwhile: trip-reminders.ts), the journey without following it. */
 export function resumed(): LayerEntry[] | null {
   const q = new URLSearchParams(location.search);
   if (!q.has('resume')) return null;
+  const nofollow = q.has('nofollow');
   q.delete('resume');
+  q.delete('nofollow');
   const search = q.toString();
   history.replaceState(history.state, '', location.pathname + (search ? '?' + search : '') + location.hash);
   const kept = KEPT.get();
-  return kept && Date.now() - kept.at < MAX_AGE ? kept.layers : null;
+  if (!kept || Date.now() - kept.at >= MAX_AGE) return null;
+  return nofollow ? kept.layers.filter((l) => l.k !== 'follow') : kept.layers;
 }

@@ -7,7 +7,8 @@
 //        sight (the screen off, another app), a notification two minutes before each ride reaches your stop. In
 //        sight, the app buzzes itself as the stop comes next (alight-buzz.ts), so these are taken back.
 //      - The trip under way: while you follow a trip with "Trip on the lock screen" on, a quiet notification that
-//        stays, with the journey's live line (its next step), changed in place as that changes. ----
+//        stays, with the journey's live line (its next step), changed in place as that changes. Its "Stop following"
+//        comes here as the event 'app:stop-following' on the window (main.ts: as Back from following). ----
 import { SETTINGS } from '../settings.ts';
 import { CLOCK, nowMs } from '../now.ts';
 import { jsonKey } from '../store.ts';
@@ -24,6 +25,9 @@ interface RemindPlugin {
   clearOngoing?(): Promise<unknown>;
   /** Capacitor's own, for the permissions a plugin declares. */
   requestPermissions?(o: { permissions: string[] }): Promise<unknown>;
+  /** Capacitor's own, for a plugin's events: 'stopFollowing', the trip's notification's "Stop following" (not in
+   *  the first Android apps that had the notification). */
+  addListener?(event: 'stopFollowing', fn: () => void): unknown;
 }
 const plugin = () => (window as unknown as { Capacitor?: { Plugins?: { Remind?: RemindPlugin } } }).Capacitor?.Plugins?.Remind;
 /** Whether this app can remind you (the Android app). */
@@ -236,6 +240,7 @@ export function start() {
   const row = document.getElementById('setNoticeRow');
   if (row && p.ongoing) row.hidden = false; // (a setting only this app has)
   SETTINGS.onChange((patch) => { if ('tripNotice' in patch && !patch.tripNotice) clearOngoing(); });
+  void p.addListener?.('stopFollowing', () => { ongoing = ''; dispatchEvent(new Event('app:stop-following')); }); // (gone already)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') scheduleStops();
     else cancelStops();

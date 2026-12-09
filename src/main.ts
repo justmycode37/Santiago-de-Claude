@@ -52,7 +52,7 @@ import { root } from './theme.ts';
 import { showToast } from './toast.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
 import * as journeyNav from './app/journey-nav.ts';
-import { linkInAddress } from './app/journey-nav.ts';
+import { followLayer, linkInAddress } from './app/journey-nav.ts';
 import { LAYERS } from './layers.ts';
 // 3. The add-ons (src/extensions/, docs/extensions.md): the host and the Add-ons page are here; each add-on's own code
 //    is a file of its own, loaded while it is installed and on once the first map view has drawn (or at once when the
@@ -85,6 +85,8 @@ liveVehicles.start();
 sheet.start();
 sheetContent.start();
 tripReminders.start();
+// the trip's notification's "Stop following" (the Android app: trip-reminders.ts): as Back from following
+addEventListener('app:stop-following', () => { if (followLayer.isOpen()) followLayer.close(); });
 pill.start();
 timePicker.start();
 keepResultsAboveKeyboard();
