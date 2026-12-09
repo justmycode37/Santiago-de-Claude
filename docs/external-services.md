@@ -84,8 +84,14 @@ is also why it is the weakest link in production); measure it with `--photon` be
 2. **Self-host the CDN files** (three.js, onnxruntime-web, DINOv2, PP-OCR) with the site, keeping the SHA-256 checks.
    Removes unpkg, jsDelivr (except Tesseract) and Hugging Face.
 3. **Engine search takes over places**: a "kind near here, in this box" query, Wikidata photos/logos resolved at
-   build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon`.
-4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval`.
+   build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon --group place,category`
+   (against `baseline-photon.json`), `--suite kinds` (category lists) and `--suite reverse` (pin labels), each with
+   `--kante <the new engine> --fresh --check`; the references were recorded on 2026-12-09
+   ([tools/search-eval](../tools/search-eval/README.md)).
+4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval` and
+   `search-eval --suite li`. Liechtenstein needs an input of its own: the engine's OpenStreetMap extract (Geofabrik's
+   Switzerland) holds only a strip of it along the Rhine (75 of its about 12,600 addresses, none of its villages),
+   and the building address register is Switzerland's.
 5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
    occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
    walk network with a border buffer (removes OSRM foot).
