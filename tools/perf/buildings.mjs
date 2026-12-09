@@ -2,6 +2,7 @@
 // cell of it stands, frame times while the map turns, triangles drawn, and a screenshot of each.
 //
 //   node tools/perf/buildings.mjs <url> [--out <folder>] [--fast] [--save-data] [--off] [--again] [--theme light|dark|both] [--zoom 16.5] [--place <name>]
+//                                       [--journey "Zürich HB|Lausanne"]
 //   node tools/perf/buildings.mjs <url> --ride [--fast] [--save-data] [--kmh 100]
 //
 // A phone's screen (390 × 844 CSS px at 2×), the CPU 4× slower and 9 Mbit/s with 60 ms (--fast: neither), the
@@ -9,10 +10,18 @@
 // at the zoom (a double tap's tilt is 45°: 60° sees further, the most a view loads); bytes counted are those from
 // 3d.geo.admin.ch and Draco's decoder, over the network. Then the map turns 40° over 3 s while each frame's time is
 // taken (requestAnimationFrame), with the triangles drawn in each (turnTriangles: the fewest and the median, against
-// those at rest: a gesture should not take the outer buildings away); the bytes fetched meanwhile are counted apart.
-// --place: that place only. --off: the same with the buildings
-// switched off in Settings (what the tilted map costs without them). --again: then the page is loaded a second time
-// and tilted there again: the bytes the buildings then fetch over the network (none, the service worker keeping them).
+// those at rest: a gesture should not take the outer buildings away); the bytes fetched meanwhile are counted apart,
+// and the longest call of the layer's prerender (the cells of the frame, the route's mask) and render, the frames
+// that drew the mask and the cells drawn see-through (the median of the turn's frames). Then, once every cell stands,
+// the map at rest: it must say `idle` within 2 s of a repaint and draw no frame in the 3 s after (idleOk; a layer
+// that asks for frames for ever keeps a phone's GPU awake). The longest call working out the buildings' feet, and the
+// route's segments, during the turn (worstCallMs.feet, .route) and during the tilt before it (.feetTilting,
+// .routeTilting: the code still cold). Lausanne's Cité is in sb2_0 (cells of 685 × 290 m).
+// --place: that place only. --journey: a journey planned first in the app (from|to, Zürich HB to Lausanne by
+// default), opened, so its route is drawn through the buildings (Zürich HB is on its way, Stadelhofen is not).
+// --off: the same with the buildings switched off in Settings (what the tilted map costs without them). --again: then
+// the page is loaded a second time and tilted there again: the bytes the buildings then fetch over the network (none,
+// the service worker keeping them).
 // --ride: the follow camera on a ride instead (follow-cam.ts: zoom 15.6, tilt 45, your dot low on the screen, a look
 // every 250 ms and a glide of 900 ms when the dot is 4 px off or the way turns 5°), at --kmh along RIDE through
 // central Zürich (5.4 km): the bytes the buildings fetch over the network a km, from where the ride starts (the
@@ -36,11 +45,14 @@ const opt = (f, d) => (has(f) ? args[args.indexOf(f) + 1] : d);
 const out = opt('--out', 'buildings-shots');
 const zoom = Number(opt('--zoom', 16.5));
 const themes = opt('--theme', 'both') === 'both' ? ['light', 'dark'] : [opt('--theme')];
+// (--journey may go without its from|to)
+const JOURNEY = (/^[^-]/.test(opt('--journey', '') ?? '') ? opt('--journey') : 'Zürich HB|Lausanne').split('|');
 const PLACES = [
   { name: 'zurich-hb', at: [8.5403, 47.3779], bearing: 20 },
   { name: 'stadelhofen', at: [8.5486, 47.3664], bearing: -30 },
   { name: 'oerlikon', at: [8.5446, 47.4115], bearing: 60 },
   { name: 'bellevue', at: [8.5452, 47.3672], bearing: 180 },
+  { name: 'lausanne-cite', at: [6.6355, 46.5235], bearing: 20 },
 ];
 /** The ride: Hardbrücke, Zürich HB, Stadelhofen, Tiefenbrunnen (straight between them, over the city). */
 const RIDE = [[8.5170, 47.3851], [8.5403, 47.3779], [8.5486, 47.3664], [8.5614, 47.3505]];
@@ -81,6 +93,24 @@ async function open(at, theme) {
   await page.waitForFunction(() => window.map && typeof map.isStyleLoaded === 'function' && map.isStyleLoaded() && map.loaded() && map.areTilesLoaded(), null, { timeout: 90000, polling: 100 });
   return s;
 }
+/** A journey planned and opened as you would (--journey "from|to"): its route is drawn through the buildings. */
+async function journey(page, [from, to]) {
+  const pick = async (sel, text) => {
+    await page.click(sel);
+    await page.fill(sel, '');
+    await page.keyboard.type(text, { delay: 60 });
+    await page.waitForTimeout(2500);
+    await page.locator('#results li[role=option]:not(.on-map)').first().tap();
+  };
+  await page.evaluate(() => { if (!document.body.classList.contains('plan-open')) document.getElementById('tripBtn').click(); });
+  await pick('#qFrom', from);
+  await page.waitForTimeout(800);
+  await pick('#q', to);
+  await page.waitForFunction(() => /\d/.test(document.getElementById('jDep')?.textContent || ''), null, { polling: 100, timeout: 45000 });
+  await page.waitForTimeout(1500);
+  await page.locator('ol.journeys li').first().tap();
+  await page.waitForTimeout(2500);
+}
 /** The phone's CPU and network (unless --fast). */
 async function throttle(cdp) {
   if (has('--fast')) return;
@@ -90,6 +120,7 @@ async function throttle(cdp) {
 
 async function run(place, theme) {
   const s = await open(place.at, theme), { ctx, page, cdp, got, errors } = s;
+  if (has('--journey')) await journey(page, JOURNEY);
   // (until the map is idle: every tile there; at most 30 s, a tile that does not come is not waited for)
   await page.evaluate(({ at, zoom, bearing }) => new Promise((done) => {
     map.once('idle', done);
@@ -114,24 +145,44 @@ async function run(place, theme) {
   await page.waitForTimeout(800);
   const gpu = await page.evaluate(() => { const g = map.getCanvas().getContext('webgl2'), x = g.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : '?'; });
   const drawn = await page.evaluate(() => ({ cells: buildings3d.cells(), ready: buildings3d.ready(), empty: buildings3d.empty(), triangles: buildings3d.triangles, gpuKB: Math.round(buildings3d.gpuBytes() / 1024) }));
-  // frame times while the map turns, and the buildings' own time on the page's thread meanwhile
+  // frame times while the map turns, and the buildings' own time on the page's thread meanwhile (the layer's calls
+  // timed from outside: a build from before has the same)
   s.counting = 'turn';
-  const own0 = await page.evaluate(() => ({ render: buildings3d.renderMs, mask: buildings3d.maskMs, pick: buildings3d.pickMs, frames: buildings3d.frames }));
-  const { frames, tris } = await page.evaluate(() => new Promise((done) => {
-    const times = [], tris = [];
+  const own0 = await page.evaluate(() => ({ render: buildings3d.renderMs, mask: buildings3d.maskMs, pick: buildings3d.pickMs, frames: buildings3d.frames, maskFrames: buildings3d.maskFrames ?? 0 }));
+  const tilted = await page.evaluate(() => {
+    const was = { feet: buildings3d.basesMs, route: buildings3d.routeMs };
+    buildings3d.basesMs = buildings3d.routeMs = 0;
+    return was;
+  });
+  await page.evaluate(() => {
+    const impl = map.getLayer('buildings')?.implementation;
+    window.worstCall = { prerender: 0, render: 0 };
+    if (!impl || impl.timed) return;
+    for (const k of ['prerender', 'render']) {
+      const f = impl[k];
+      impl[k] = function (...a) { const t = performance.now(); try { return f.apply(this, a); } finally { worstCall[k] = Math.max(worstCall[k], performance.now() - t); } };
+    }
+    impl.timed = true;
+  });
+  const { frames, tris, crossed } = await page.evaluate(() => new Promise((done) => {
+    const times = [], tris = [], crossed = [];
     let last = performance.now();
     const step = (t) => {
-      times.push(t - last); tris.push(buildings3d.triangles); last = t;
-      if (map.isMoving()) requestAnimationFrame(step); else done({ frames: times.slice(1), tris: tris.slice(1) });
+      times.push(t - last); tris.push(buildings3d.triangles); crossed.push(buildings3d.crossed ?? 0); last = t;
+      if (map.isMoving()) requestAnimationFrame(step); else done({ frames: times.slice(1), tris: tris.slice(1), crossed: crossed.slice(1) });
     };
     map.easeTo({ bearing: map.getBearing() + 40, duration: 3000, easing: (x) => x });
     requestAnimationFrame((t) => { last = t; requestAnimationFrame(step); });
   }));
   tris.sort((a, b) => a - b);
   const turnTriangles = { atRest: drawn.triangles, min: tris[0] ?? 0, median: tris[Math.floor(tris.length / 2)] ?? 0 };
-  const own1 = await page.evaluate(() => ({ render: buildings3d.renderMs, mask: buildings3d.maskMs, pick: buildings3d.pickMs, frames: buildings3d.frames }));
+  const own1 = await page.evaluate(() => ({ render: buildings3d.renderMs, mask: buildings3d.maskMs, pick: buildings3d.pickMs, frames: buildings3d.frames, maskFrames: buildings3d.maskFrames ?? 0 }));
   const per = (k) => Math.round((own1[k] - own0[k]) / Math.max(1, frames.length) * 100) / 100;
   const ownMs = { render: per('render'), mask: per('mask'), pick: per('pick') };
+  const ms = (x) => Math.round(x * 10) / 10;
+  const worstCall = await page.evaluate(() => ({ ...window.worstCall, feet: buildings3d.basesMs, route: buildings3d.routeMs }));
+  crossed.sort((a, b) => a - b);
+  const mask = { frames: `${own1.maskFrames - own0.maskFrames} of ${own1.frames - own0.frames}`, crossedMedian: crossed[Math.floor(crossed.length / 2)] ?? 0 };
   frames.sort((a, b) => a - b);
   const q = (p) => Math.round(frames[Math.min(frames.length - 1, Math.floor(frames.length * p))]);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
@@ -139,6 +190,21 @@ async function run(place, theme) {
   await page.waitForTimeout(1000);
   const shot = path.join(out, `${place.name}-${theme}.png`);
   await page.screenshot({ path: shot });
+  // at rest: idle soon after a frame, and no frames after it
+  const idle = await page.evaluate(() => new Promise((done) => {
+    const t0 = performance.now();
+    map.once('idle', () => {
+      const ms = Math.round(performance.now() - t0);
+      let renders = 0;
+      const count = () => renders++;
+      map.on('render', count);
+      setTimeout(() => { map.off('render', count); done({ ms, rendersAfter: renders }); }, 3000);
+    });
+    setTimeout(() => done({ ms: -1, rendersAfter: -1 }), 5000);
+    map.triggerRepaint();
+  }));
+  const idleOk = idle.ms >= 0 && idle.ms <= 2000 && idle.rendersAfter === 0;
+  const datasets = await page.evaluate(() => buildings3d.datasets?.());
   // a second visit: what comes over the network for the same tilt
   let againKB;
   if (has('--again')) {
@@ -158,7 +224,10 @@ async function run(place, theme) {
   }
   await ctx.close();
   return { place: place.name, theme, tiltMs: tilt.ms, KB: Math.round(got.bytes / 1024), cellKB: Math.round((got.bytes - got.draco - got.tilesets) / 1024), dracoKB: Math.round(got.draco / 1024),
-    cellsFetched: got.cells, emptyCells: got.empty, turnKB: Math.round(got.turn / 1024), turnTriangles, againKB, ...drawn, frames: frames.length, frameMs: { median: q(0.5), p90: q(0.9), max: Math.round(frames[frames.length - 1] ?? 0) }, ownMsPerFrame: ownMs, shot, gpu, errors };
+    cellsFetched: got.cells, emptyCells: got.empty, turnKB: Math.round(got.turn / 1024), turnTriangles, againKB, ...drawn, datasets, frames: frames.length,
+    frameMs: { median: q(0.5), p90: q(0.9), max: Math.round(frames[frames.length - 1] ?? 0) }, ownMsPerFrame: ownMs,
+    worstCallMs: { prerender: ms(worstCall.prerender), render: ms(worstCall.render), feet: ms(worstCall.feet ?? 0), route: ms(worstCall.route ?? 0), feetTilting: ms(tilted.feet ?? 0), routeTilting: ms(tilted.route ?? 0) },
+    mask, idle, idleOk, shot, gpu, errors };
 }
 
 /** The follow camera on a ride (--ride): the bytes a km. */

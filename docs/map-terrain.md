@@ -144,8 +144,8 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
 - **Feet off the frame:** the buildings' feet are worked out in the map's `render` handler for new cells only, and for
   the others once the map is idle, at most 2 ms of work a call (the rest in the next frame, or a moment later); which
   buildings stand under a glass station is found again only when the stations drawn change. The whole view used to
-  be done in one call (9–13 ms in the run above; 21.7 ms seen in a review). Now a call stays at 2–3 ms, except while
-  the code is still cold on the first tilt (up to 8 ms seen).
+  be done in one call (9–13 ms in the run above; 21.7 ms seen in a review). Now the longest call during a turn is
+  0.4–1.8 ms at 4× CPU slowdown; on the first tilt, the code still cold, 2–13 ms (a call does at least one cell).
 - **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
   `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
@@ -163,20 +163,28 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   with the whole view it was 3.1 MB a km. The setting's description says so.
 - **Switching it off:** Settings › Map and display › **Buildings in 3D** (`buildings3d`, on by default).
 
-Measured with `node tools/perf/buildings.mjs` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×, 9 Mbit/s;
-zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026:
+Measured with `node tools/perf/buildings.mjs --theme light` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×,
+9 Mbit/s; zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026, after the changes above:
 
 | View | Cells drawn | Triangles | Cells over the network | More while turning | Frame median (p90) |
 |---|---|---|---|---|---|
-| Zürich HB | 41 | 225,000 | 2.3 MB | 1.2 MB | 28–39 ms (33–122) |
-| Stadelhofen | 44 | 291,000 | 3.1 MB | 1.0 MB | as above |
-| Oerlikon | 46 | 110,000 | 1.3 MB | 0.4 MB | as above |
-| Bellevue | 30 (+17 empty, lake) | 157,000 | 1.7 MB | 0.3 MB | as above |
+| Zürich HB | 48 (+3 empty) | 285,000 | 2.9 MB | 1.6 MB | 28 ms (50) |
+| Stadelhofen | 50 | 308,000 | 3.4 MB | 1.2 MB | 39 ms (50) |
+| Oerlikon | 52 (+1 empty) | 114,000 | 1.3 MB | 0.5 MB | 11 ms (39) |
+| Bellevue | 33 (+18 empty, lake) | 160,000 | 1.7 MB | 0.3 MB | 17 ms (39) |
+| Lausanne, Cité (`sb2_0`) | 14 | 119,000 | 2.9 MB | 0.1 MB | 6 ms (33) |
 
-Plus 337 KB for the decoder, once. From the tilt to all cells standing: 1.8–3.1 s. The buildings' own main-thread work
-is 0.7–1.5 ms a frame; frame times with them off were 28–50 ms in the same run, so the difference is within the
-noise of the slowed CPU (the GPU was a desktop one: a phone's GPU cost is not measured). A second visit fetched
+Plus 337 KB for the decoder, once. From the tilt to all cells standing: 2.1–3.5 s. The buildings' own main-thread
+work is 0.9–3.0 ms a frame (drawing 0.7–1.5 ms, the frame's cells and the route's mask before it 0.1–0.6 ms, picking
+the cells 0.1–0.9 ms). Frame times are only a rough guide: the same view's median varied from 22 to 72 ms between
+runs of the day, and with the buildings off they were 28–50 ms in an earlier run, so the buildings' share is within
+the noise of the slowed CPU (the GPU was a desktop one: a phone's GPU cost is not measured). A second visit fetched
 0–7 KB. With the data saver: 12 cells round the middle of the map, 0.4–0.6 MB, 36,000–56,000 triangles.
+
+With a journey shown (`--journey`: Zürich HB to Lausanne, planned and opened in the app), over Zürich HB the route's
+mask was drawn in every frame of the turn and 10 cells (median) were drawn see-through; over Stadelhofen and
+Lausanne's Cité, in none. At rest every view said `idle` 2–49 ms after a repaint and drew no frame in the 3 s after
+(`idleOk`; so did the code before these changes): the layer asks for frames only while a cell rises or uploads.
 
 `node tools/test_building_tiles.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
 the transforms against the map's Mercator (within 5 mm), and decodes a real cell (`tools/fixtures/`).
