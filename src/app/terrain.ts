@@ -3,9 +3,9 @@
 // valleys and mountains from a terrain model. No building stands up except train stations, as
 // glass volumes (xray.ts).
 //
-// The elevation tiles, station code and nearby tiles warm up while the map is flat, once it has first settled (not
-// while its first tiles come). Only a pitched camera draws terrain, so the overhead view uses the vector map directly
-// on its first frame back.
+// The elevation tiles, station code, nearby tiles and shaders (terrain-shaders.ts) warm up while the map is flat, once
+// it has first settled (not while its first tiles come). Only a pitched camera draws terrain, so the overhead view uses
+// the vector map directly on its first frame back.
 //
 // Tilted, MapLibre draws the flat map into a texture per terrain tile and lays those over the land (its drape). Most
 // of a tilted frame's cost on a phone is that drawing, so it is kept small: one run of draped layers (oneDrapeRun),
@@ -15,6 +15,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { load } from '../lazy.ts';
 import { tileKey, tileOf } from '../geo.ts';
+import { warmShaders, watchShaders } from './terrain-shaders.ts';
 
 const DEM = 'terrain-dem';
 const SHADE = 'terrain-shade';
@@ -230,6 +231,8 @@ export function start() {
   map.on('pitch', syncTerrain);
   map.on('terrain', drapeLean); // (a new terrain: MapLibre's own drape and grid)
   leanPainter();
+  watchShaders();
+  map.on('webglcontextrestored', watchShaders);
   map.on('zoomend', meshDetail);
   map.on('style.load', () => { fewerTiles(); syncTerrain(); });
   // ready shortly after the map first settles with its real style
@@ -237,11 +240,12 @@ export function start() {
     if (!map.getSource(DEM)) return;
     map.off('idle', settle);
     fewerTiles();
-    // the tilted map's parts ready (its code, the stations near, the area's tiles); the terrain waits for a tilt.
+    // the tilted map's parts ready (its code, the stations near, the area's tiles, its shaders); the terrain waits for
+    // a tilt.
     // The area's tiles once the terrain tiles warmDem() has the map load are in: those the warm-up lists too are then
     // in the browser's cache, not fetched twice (Safari would, both at once)
     setTimeout(() => {
-      warmDem(); xray(); syncTerrain();
+      warmDem(); xray(); syncTerrain(); warmShaders();
       map.once('idle', startAreaCache);
       map.triggerRepaint(); // (an idle comes after a frame)
     }, WARM_AFTER);
