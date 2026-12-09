@@ -119,8 +119,10 @@ for (const el of [...byId.values()].sort((a, b) => ORDER[a.type] - ORDER[b.type]
   // toilets=yes, an adult venue, or an "alpine_hut" that is really a weather shelter (shelter_type=*) or an unstaffed bivouac (review of 2026-12-09)
   // Also a place whose toilets:* tags say it has one (toilets:wheelchair=yes on a restaurant); not toilets:wheelchair=no, which
   // mappers also set where there is no toilet at all. Not a shop but a mall (a Wheelmap tag on an electronics shop, review of 2026-12-09).
+  const siteHost = ["tourism", "amenity", "shop", "leisure", "highway", "aerialway", "railway", "office", "healthcare", "club", "craft", "building"].map((k) => t[k] && `${k}=${t[k]}`).find(Boolean) ?? null;
   const toiletTags = t.toilets !== "no" && (!t.shop || /^(mall|department_store)$/.test(t.shop)) && (/^(yes|designated|limited)$/.test(t["toilets:wheelchair"] ?? "") || !/^(no|private)?$/.test(t["toilets:access"] ?? ""));
   if (ch && lat != null && lon != null && inBox({ lat, lon }, CH) && t.type !== "route" && t.amenity !== "toilets" && !/^(brothel|stripclub|swingerclub|school|kindergarten|childcare|prison|place_of_worship)$/.test(t.amenity ?? "") && t.leisure !== "swimming_pool" && t.building !== "school"
+    && !(siteHost == null && Object.keys(t).some((k) => /^(disused|abandoned|was):/.test(k))) // a closed place (disused:amenity=restaurant)
     && (t.toilets === "yes" || toiletTags || (t.tourism === "alpine_hut" && t.toilets !== "no" && !t.shelter_type && !/bivouac|biwak|bivacc/i.test(t.name ?? "")))) {
     const a = osmAddress(t);
     (byCat.toilets_on_site ??= []).push({
@@ -129,13 +131,13 @@ for (const el of [...byId.values()].sort((a, b) => ORDER[a.type] - ORDER[b.type]
       wheelchair: t.wheelchair ?? null, toilets_wheelchair: t["toilets:wheelchair"] ?? null, changing_table: t.changing_table ?? null, unisex: null,
       operator: t.operator ?? null, phone: t.phone ?? t["contact:phone"] ?? null, website: t.website ?? t["contact:website"] ?? null,
       level: null, indoor: null, drinking_water: t.drinking_water ?? null, check_date: t.check_date ?? null,
-      host: ["tourism", "amenity", "shop", "leisure", "highway", "aerialway", "railway", "building"].map((k) => t[k] && `${k}=${t[k]}`).find(Boolean) ?? null,
+      host: siteHost,
       toilets_tagged: t.toilets === "yes" || toiletTags,
     });
   }
   // Drinking water and showers that are part of another place (drinking_water=yes on a hut, a spring or a well; shower=yes
   // on a campsite): added below where that category has nothing within 50 m
-  if (ch && lat != null && lon != null && inBox({ lat, lon }, CH)) {
+  if (ch && lat != null && lon != null && inBox({ lat, lon }, CH) && !/^(no|private|employees|military|closed)$/.test(t.access ?? "")) {
     const host = HOSTS.map((k) => t[k] && `${k}=${t[k]}`).find(Boolean) ?? "";
     if (category !== "drinking_water" && t.drinking_water === "yes" && WATER_HOST.test(host)) secondary.push(["drinking_water", el, host]);
     if (category !== "shower" && t.shower === "yes" && SHOWER_HOST.test(host)) secondary.push(["shower", el, host]);

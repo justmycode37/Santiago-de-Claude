@@ -394,14 +394,32 @@ function chWide() {
 
   // --- places with a WC but no toilet mapped on its own (OSM toilets=yes on a hut, restaurant, campsite), and staffed mountain
   // huts, which all have one for guests: added where no toilet (nor another such place) is within SITE_M. Who may use it: its
-  // toilets:access, else the place's access, else a business's customers; open to all at a public place or an unstaffed bivouac.
+  // toilets:access, else the place's access, else customers; open to all only at a public place or an unstaffed bivouac.
+  // An unknown place (no host, office=*, a hospital building) is a business: customers, never public (review of 2026-12-10).
   const SITE_M = 50;
-  const PUBLIC_HOST = /^(tourism=(wilderness_hut|picnic_site|viewpoint|information)|amenity=(parking|townhall|library|community_centre|shelter|public_bath|marketplace|bbq)|leisure=(bathing_place|park|beach_resort|playground|nature_reserve)|highway=rest_area|aerialway=.*|railway=.*|building=.*)$/;
-  const BIVOUAC = /bivouac|biwak|bivacc/i; // unstaffed: only with toilets=yes, and open to all
-  const siteAccess = (s: SiteToilet) => nn(s.access) ?? (s.host == null || PUBLIC_HOST.test(s.host) || BIVOUAC.test(s.name ?? "") ? null : "customers");
-  for (const [host, name, access] of [["tourism=alpine_hut", "Monte Rosa Hütte", "customers"], ["tourism=alpine_hut", "Bivouac du Dolent", null], ["shop=mall", null, "customers"],
-    ["amenity=parking", null, null], ["tourism=wilderness_hut", null, null], ["amenity=nightclub", null, "customers"], [null, "Rastplatz Grauholz", null]] as const)
-    assert.equal(siteAccess({ host, name, access: null } as SiteToilet), access, `${host} ${name}`);
+  const PUBLIC_HOST = /^(tourism=(wilderness_hut|picnic_site|viewpoint|information)|amenity=(parking|townhall|library|community_centre|shelter|public_bath|marketplace|bbq)|leisure=(bathing_place|park|beach_resort|playground|nature_reserve)|highway=rest_area|aerialway=.*|railway=.*|building=(toilets|train_station|transportation))$/;
+  const BIVOUAC = /bivouac|biwak|bivacc/i; // an unstaffed hut: only with toilets=yes, and open to all
+  // OSM access → ours: undefined = not stated or not understood (the host decides), null = anyone
+  const siteAccessTag = (v: string | null | undefined) => {
+    const a = v?.trim().toLowerCase();
+    if (!a || a === "unknown") return undefined;
+    if (/^(yes|public)$/.test(a)) return null;
+    if (/^(kunden?|clients?|guests)$/.test(a)) return "customers";
+    if (a === "restricted") return "permit";
+    if (a === "closed") return "no";
+    return /^(customers|private|permit|permissive|no|key|centralkey|wheelchair|employees|military)$/.test(a) ? a : undefined;
+  };
+  const siteAccess = (s: SiteToilet) => {
+    const a = siteAccessTag(s.access);
+    if (a !== undefined) return a;
+    return PUBLIC_HOST.test(s.host ?? "") || (/^tourism=(alpine_hut|wilderness_hut)$/.test(s.host ?? "") && BIVOUAC.test(s.name ?? "")) ? null : "customers";
+  };
+  for (const [host, name, access, want] of [["tourism=alpine_hut", "Monte Rosa Hütte", null, "customers"], ["tourism=alpine_hut", "Bivouac du Dolent", null, null],
+    ["shop=mall", null, null, "customers"], ["amenity=parking", null, null, null], ["tourism=wilderness_hut", null, null, null], ["amenity=nightclub", null, null, "customers"],
+    ["highway=rest_area", "Rastplatz Grauholz", null, null], [null, "UBS", null, "customers"], ["building=apartments", null, null, "customers"],
+    ["tourism=camp_site", "Camping le Bivouac", null, "customers"], ["tourism=alpine_hut", "Alpinhütte Bäregg", "restricted", "permit"],
+    ["amenity=restaurant", "Schafräti", "Kunde", "customers"], ["amenity=restaurant", null, "odd", "customers"], ["amenity=parking", null, "yes", null]] as const)
+    assert.equal(siteAccess({ host, name, access } as SiteToilet), want, `${host} ${name} ${access}`);
   const siteStats = { tagged: 0, huts: 0 };
   for (const s of sites) {
     if (items.some((i) => metres(i, s) <= SITE_M)) continue;

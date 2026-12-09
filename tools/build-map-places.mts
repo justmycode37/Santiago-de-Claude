@@ -45,7 +45,7 @@ interface OsmItem {
   phone: string | null;
   website: string | null;
   level: string | null;
-  /** Not in data/ch/osm-amenities.json.gz */
+  /** In data/ch/osm-amenities.json.gz only on drinking water and showers of another place ("Showers of this campsite.") */
   description?: string | null;
   /** The next three: not in places.json */
   fee?: string | null;
