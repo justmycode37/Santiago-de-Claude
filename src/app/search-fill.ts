@@ -3,18 +3,24 @@
 //      the house number you want. Most useful when setting Home, whose number is rarely the one suggested first.
 //      No imports: tools/test_search_fill.mts runs it in Node. ----
 
-// A house number at the end of an address: "12", "12a", "12bis", "12.1", "3/5", "7-9"
-const HOUSE_NUMBER = /^(.*?\D)\s+\d+\s*[a-z]{0,3}(?:\s*[./-]\s*\d+\s*[a-z]?)?$/iu;
+// A house number at the end of an address: "12", "12a", "12 bis", "12quater", "3.1", "3/5", "7-9", "29,31", "12a-c",
+// "12/14/16". Only a letter or bis/ter/quater may follow the digits, so a street whose name ends in a number and a
+// word ("Rue du 1 Mai", "Route 12 Sud", "Avenue du 1er") is not taken for one.
+const HOUSE_NUMBER = /^(.*\S)\s+(\d+(?:\s?(?:bis|ter|quater)|[a-z])?(?:\s*[./,-]\s*\d*[a-z]?)*)$/iu;
+const numbers = (s: string) => s.match(/\d+/g) ?? [];
 
 /** What ↖ puts in the box for a suggestion called `title` of `kind`, while `typed` is in the box. An address
- *  without its house number while no number has been typed yet (so the one you want can follow); else the whole
- *  name. Always with a space after it, ready for the next word. */
+ *  without its house number while no number of your own has been typed yet (so the one you want can follow); else
+ *  the whole name. A number that is part of the street's name ("Rue du 31-Décembre") is not one of your own. Always
+ *  with a space after it, ready for the next word. */
 export function fillText(title: string, kind: string, typed: string): string {
   const name = title.replace(/\s+/g, ' ').trim();
   if (!name) return typed;
-  if (kind === 'address' && !/\d/.test(typed)) {
-    const m = HOUSE_NUMBER.exec(name);
-    if (m && m[1].trim().length >= 2) return `${m[1].trim()} `;
+  const m = kind === 'address' ? HOUSE_NUMBER.exec(name) : null;
+  if (m && m[1].length >= 2 && /\p{L}/u.test(m[1])) {
+    const inStreet = numbers(m[1]);
+    const ownNumber = numbers(typed).some((n) => !inStreet.some((s) => s.startsWith(n)));
+    if (!ownNumber) return `${m[1]} `;
   }
   return `${name} `;
 }

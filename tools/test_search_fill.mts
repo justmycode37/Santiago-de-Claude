@@ -19,6 +19,16 @@ check(fillText('Bahnhofstrasse 7-9', 'address', 'bahnhofs'), 'Bahnhofstrasse ', 
 check(fillText('Bundesgasse 3.1', 'address', 'bundesg'), 'Bundesgasse ', 'a sub-number');
 check(fillText('Avenue du 24-Janvier 3', 'address', 'avenue du'), 'Avenue du 24-Janvier ', 'a number in the street name stays');
 check(fillText('  Kramgasse   12 ', 'address', 'k'), 'Kramgasse ', 'spaces as typed by no one');
+check(fillText('Seestrasse 12/14/16', 'address', 'sees'), 'Seestrasse ', 'three numbers');
+check(fillText('Dammweg 29,31', 'address', 'dammw'), 'Dammweg ', 'numbers with a comma');
+check(fillText('Bahnhofstrasse 12a-c', 'address', 'bahnh'), 'Bahnhofstrasse ', 'a range of letters');
+check(fillText('Seestrasse 12a/b', 'address', 'sees'), 'Seestrasse ', 'two letters');
+check(fillText('Rue de Lyon 12quater', 'address', 'rue de l'), 'Rue de Lyon ', 'quater');
+check(fillText('Rue de Lyon 12 bis', 'address', 'rue de l'), 'Rue de Lyon ', 'bis after a space');
+check(fillText('Via S. Gottardo 2b', 'address', 'via s'), 'Via S. Gottardo ', 'a dot in the street');
+check(fillText('D4 5', 'address', 'd4'), 'D4 ', 'a street ending in a digit');
+check(fillText('Rue du 31-Décembre 5', 'address', 'rue du 31'), 'Rue du 31-Décembre ', 'the street\'s own number typed');
+check(fillText('Rue du 31-Décembre 5', 'address', 'rue du 3'), 'Rue du 31-Décembre ', 'the start of the street\'s number typed');
 
 console.log('an address once a number is typed: all of it');
 check(fillText('Kramgasse 12', 'address', 'kramgasse 1'), 'Kramgasse 12 ', 'the number refined');
@@ -26,6 +36,9 @@ check(fillText('Kramgasse 12', 'address', '3011 kram'), 'Kramgasse 12 ', 'a post
 
 console.log('an address without a number: as it is');
 check(fillText('Kramgasse', 'address', 'kramg'), 'Kramgasse ', 'a street alone');
+check(fillText('Rue du 1 Mai', 'address', 'rue du'), 'Rue du 1 Mai ', 'a street ending in a number and a word');
+check(fillText('Route 12 Sud', 'address', 'route'), 'Route 12 Sud ', 'a road number and a word');
+check(fillText('Avenue du 1er', 'address', 'avenue'), 'Avenue du 1er ', 'an ordinal');
 check(fillText('12', 'address', ''), '12 ', 'nothing but a number');
 
 console.log('anything else: the whole name');
