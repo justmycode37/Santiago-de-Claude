@@ -45,6 +45,9 @@ import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as mapControls from './app/map-controls.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
 import * as sharedPlaceUi from './app/shared-place-ui.ts';
+import * as recentShortcuts from './app/recent-shortcuts.ts';
+import { recentOf } from './recent-shortcuts.ts';
+import { openRecent } from './app/search-history-ui.ts';
 import * as tripReminders from './app/trip-reminders.ts';
 import { sharedIn, withoutShare } from './shared-place.ts';
 import { map } from './app/map.ts';
@@ -99,6 +102,7 @@ journeyNav.start();
 searchPins.startLineSearch();
 mapControls.start();
 savedPlaces.start();
+recentShortcuts.start();
 addonsPage.start();
 startExtensions(mapView.firstView);
 // The engine's client (the API's schema) once the first map view has drawn, unless a call has loaded it before
@@ -114,7 +118,8 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
   tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
   showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
 }
-// A shortcut on the app's icon ('#go=home', '#go=work': saved-places-ui.ts), or a place another app shared
+// A shortcut on the app's icon ('#go=home', '#go=work': saved-places-ui.ts; '#go=recent&id=…', a recent place or
+// trip in the Android app: recent-shortcuts.ts), or a place another app shared
 // ('#go=share&…', or an installed app's share target '?title=…&text=…&url=…': shared-place-ui.ts): the trip there
 // once the map is there. (An address can be read twice in a moment, as the layers start and settle: one shortcut is
 // one trip.) A share target's query is taken out of the address, so a reload does not share it again: also when a
@@ -122,12 +127,17 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
 let shortcutAt = 0;
 LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
-  const shared = role ? null : sharedIn(url.hash, url.search);
+  const recentId = role ? null : recentOf(url.hash); // (a recent place or trip on the Android app's icon)
+  const shared = role || recentId ? null : sharedIn(url.hash, url.search);
   const search = withoutShare(url.search);
   if (search !== url.search) history.replaceState(history.state, '', url.pathname + search + url.hash);
-  if ((role || shared) && Date.now() - shortcutAt > 1500) {
+  if ((role || recentId || shared) && Date.now() - shortcutAt > 1500) {
     shortcutAt = Date.now();
-    void mapView.firstView.then(() => (role ? savedPlaces.openShortcut(role) : sharedPlaceUi.openShared(shared!)));
+    void mapView.firstView.then(() => {
+      if (role) savedPlaces.openShortcut(role);
+      else if (recentId) { if (!openRecent(recentId)) showToast('That trip is no longer in your search history.'); }
+      else sharedPlaceUi.openShared(shared!);
+    });
   }
   return [];
 });

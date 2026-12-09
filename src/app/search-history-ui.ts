@@ -201,3 +201,14 @@ export function pickTypedHistory(): boolean {
   typedTop.open();
   return true;
 }
+
+// ---- A recent place or trip on the Android app's icon (recent-shortcuts.ts): the trip there again, from where you
+//      are, as the Home shortcut plans it (not the place's card a row in "Recent" opens: the shortcut says where to). ----
+/** Opens the entry with this id; false when it is no longer kept (removed, cleared, or the history switched off). */
+export function openRecent(id: string): boolean {
+  const e = isOn() ? historyList().find((x) => x.id === id) : undefined;
+  if (!e || (e.k !== 'p' && e.k !== 'j')) return false;
+  if (e.k === 'p') choose(asResult(e.p), 'to');
+  else chooseTrip(asResult(e.from), asResult(e.to));
+  return true;
+}
