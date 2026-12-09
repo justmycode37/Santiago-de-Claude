@@ -153,3 +153,9 @@ Made by `tools/station3d_sbb_layers.py stadelhofen` (2026-12-09), as for Zürich
 centres on tracks 1-3 (4 moved onto their OSM platform by the builder), 10 clocks and 6 ticket machines, all in one
 SBB section. `av_objects.geojson` by `tools/station3d_av.py stadelhofen` (Amtliche Vermessung Kanton Zürich): the
 underground buildings and tunnels round the station and the platform canopies.
+
+## Zürich Hardbrücke (`hardbruecke/`)
+
+Made by `tools/station3d_sbb_layers.py hardbruecke` (2026-12-09), as for Zürich HB: 28 sector signs and 24 sector
+centres on tracks 1-4, 12 clocks and 8 ticket machines. `av_objects.geojson` by `tools/station3d_av.py hardbruecke`
+(Amtliche Vermessung Kanton Zürich): the underpasses, the platform canopies and the pillars of the bridge.

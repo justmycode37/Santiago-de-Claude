@@ -1374,6 +1374,125 @@ STATIONS = {
         'area_names': [[-20, 10, -1, 'Stadelhofen Passage']],
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
     },
+    'hardbruecke': {
+        'name': 'Zürich Hardbrücke',
+        'origin': (8.51727, 47.38518),
+        'bbox': (47.3815, 8.5110, 47.3890, 8.5235),
+        'extent': (-175, -80, 180, 100),
+        # The station under the Hardbrücke, the road bridge that crosses the tracks south-south-west to north-north-
+        # east: platform 1, the island platform 2/3 and platform 4 (OSM draws them up to 320 m long, west-north-west
+        # to east-south-east), the stairs and lifts from each of them up to the bridge, where the trams and buses stop
+        # (Zürich Hardbrücke, Bahnhof), the underpass below the bridge, the west underpass and the Gleisbogen path on
+        # the north side. Left out: the bridge beyond the tracks (the Geroldrampe, Hardplatz).
+        'uics': ['8503020', '8591060'],
+        # Level 0 is the surface of platforms 1 and 4 and the Gleisbogen north of the tracks, about 404.9 m above sea
+        # level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 404.7-405.0
+        # there and 403.9-404.8 on tracks 1 and 4. The island 2/3 lies 0.3-1.5 m higher (tracks 2 and 3: 404.7-404.9
+        # west of the bridge, 405.5-406.6 east of it), not a storey: one level with the other platforms here.
+        #   -1  -4.9  the underpasses: 29 steps on the stairs down from platform 1 (4.9 m at 17 cm a step), 22 + 5
+        #             on its west stairs, 24 from the Gleisbogen (404.4 m) to the west underpass
+        #    1 +11.0  the Hardbrücke: 31 steps from platforms 1 and 4 to the landings of their stairs, 33-34 more to
+        #             the bridge (10.9-11.1 m); the island's stairs climb it in one flight of 18-20 m
+        'levels': {
+            -1: (-4.9, 'Underpasses'),
+            0: (0.0, 'Street level'),
+            1: (11.0, 'Hardbrücke'),
+        },
+        'level_height': 4.0,
+        # OSM counts the bridge as level 2 and the landings halfway up the stairs of platforms 1 and 4 as level 1
+        # (no lift stops there): the bridge is level 1 here and the landings 0.5, between the platforms and the bridge.
+        'level_map': {'1': '0.5', '2': '1'},
+        'osm_edits': [
+            # The island platform 2/3 (way 47122091) and its tracks 2 and 3 are level=1 in OSM, the platforms 1 and
+            # 4 level=0, and level 1 is also the landings of the stairs of platforms 1 and 4, 5.3 m up. The island is
+            # not on them (terrain above): its stairs to the bridge (ways 107104805, 107104787) and its lifts were
+            # drawn from level 1 as well. The island, its tracks, stop positions, paths, stairs and lifts on level 0:
+            ['tags', 'way', 47122091, {'level': '0'}],
+            ['tags', 'way', 15460894, {'level': '0'}],
+            ['tags', 'way', 47122090, {'level': '0'}],
+            ['tags', 'way', 1372093264, {'level': '0'}],
+            ['tags', 'way', 1372093265, {'level': '0'}],
+            ['tags', 'node', 29542844, {'level': '0'}],
+            ['tags', 'node', 1231420433, {'level': '0'}],
+            ['tags', 'node', 1231420529, {'level': '0'}],
+            ['tags', 'node', 1231420440, {'level': '0'}],
+            ['tags', 'way', 107104786, {'level': '0'}],
+            ['tags', 'way', 107104796, {'level': '0'}],
+            ['tags', 'way', 107104798, {'level': '0'}],
+            ['tags', 'way', 107104804, {'level': '0'}],
+            ['tags', 'way', 292828495, {'level': '0'}],
+            ['tags', 'way', 292828496, {'level': '0'}],
+            ['tags', 'way', 715720642, {'level': '0'}],
+            ['tags', 'way', 292675095, {'level': '0'}],
+            ['tags', 'way', 292675096, {'level': '0'}],
+            ['tags', 'way', 107104805, {'level': '0;2'}],
+            ['tags', 'way', 107104787, {'level': '0;2'}],
+            ['tags', 'node', 2963891029, {'level': '-1;0;2'}],
+            ['tags', 'node', 2963891540, {'level': '0;2'}],
+            # The landings of the stairs of platforms 1 and 4 (ways 1245020611, 1245020616, 1245020621, 1245020624)
+            # are level=0;1 in OSM, which made them ramps between their two flights: they are on level 1 (0.5 here).
+            ['tags', 'way', 1245020611, {'level': '1'}],
+            ['tags', 'way', 1245020616, {'level': '1'}],
+            ['tags', 'way', 1245020621, {'level': '1'}],
+            ['tags', 'way', 1245020624, {'level': '1'}],
+            # The ticket machines of the tram and bus stop (ZVV 3029-1 and -2, the stop number of Bahnhof
+            # Hardbrücke) stand on the bridge at the tops of the lifts of platforms 1 and 4, not on a landing.
+            ['tags', 'node', 7732431358, {'level': '2'}],
+            ['tags', 'node', 7732431388, {'level': '2'}],
+            # The passage under the bridge between platform 4 and the island (ways 107104808, 1273810883,
+            # 1273810884) is level=-1 in OSM like the underpass, but its nodes carry level=-0.5: 10 steps come down
+            # from platform 4 to a landing (1.7 m) and 7 more to it (2.9 m in all), and 6 m of stairs (way
+            # 1273810881, level=-1) go on down to the underpass, 29 steps below platform 1 (4.9 m). The passage is
+            # at -2.9 m (level -0.6) and the landing at -1.7 m (level -0.35), with the island's two stairs down to it
+            # (1;-1 in OSM) and the stairs from platform 4 and their landing (0;-1) between them:
+            ['tags', 'way', 107104808, {'level': '-0.6'}],
+            ['tags', 'way', 1273810883, {'level': '-0.6'}],
+            ['tags', 'way', 1273810884, {'level': '-0.6'}],
+            ['tags', 'way', 1273810881, {'level': '-1;-0.6'}],
+            ['tags', 'way', 107104794, {'level': '-0.6;0'}],
+            ['tags', 'way', 107104801, {'level': '-0.6;0'}],
+            ['tags', 'way', 1273810890, {'level': '-0.6;-0.35'}],
+            ['tags', 'way', 1273810885, {'level': '-0.35'}],
+            ['tags', 'way', 1273810886, {'level': '-0.35'}],
+            ['tags', 'way', 30582600, {'level': '-0.35;0'}],
+            ['tags', 'way', 107104807, {'level': '-0.35;0'}],
+            # The west stairs of platform 1 come down 22 steps (way 1273810874) to a landing in the underpass and 5
+            # more (way 1273810880) to its floor; those of platform 4, across the underpass, the same way (ways
+            # 1273810873 and 1273810875, no count). OSM has the landings on level -1 with the floor, which made the
+            # 5 steps flat: they are 0.85 m up, at -4.0 m (level -0.8).
+            ['tags', 'way', 1273810874, {'level': '-0.8;0'}],
+            ['tags', 'way', 1273810879, {'level': '-0.8'}],
+            ['tags', 'way', 1273810880, {'level': '-1;-0.8'}],
+            ['tags', 'way', 1273810877, {'level': '-0.8'}],
+            ['tags', 'way', 1273810875, {'level': '-1;-0.8'}],
+            ['tags', 'way', 1273810873, {'level': '-0.8;0'}],
+            # The west end of the island: a lift (node 2963882031, -1;0;1 in OSM) and two flights of stairs (12 m
+            # and 7 m, ways 292827791 and 493863144) go down from the island to the west underpass, with a landing
+            # between them on level 0 in OSM. OSM runs that landing on as a path on level 0 across tracks 1-4 to
+            # platforms 1 and 4 (ways 493863146, 292675125, 292675118): with platforms 1 and 4 on level 0 that
+            # crosses the tracks at their height (terrain 404.7-404.8 m all across the west end), and SBB has every
+            # platform here reached without crossing tracks; the west underpass on level -1 runs under them. The
+            # crossing is left out; the landing lies halfway between the island and the underpass (level -0.5), and
+            # the lift stops at the two of them.
+            ['drop', 493863146],
+            ['drop', 292675125],
+            ['drop', 292675118],
+            ['drop', 292827936],
+            ['way', [4857319781, 12598615895, 2962159356], {'highway': 'footway', 'level': '-0.5', 'lit': 'yes',
+                                                             'surface': 'asphalt', 'tunnel': 'yes'}],
+            ['tags', 'way', 292827791, {'level': '-0.5;0'}],
+            ['tags', 'way', 493863144, {'level': '-1;-0.5'}],
+            ['tags', 'node', 2963882031, {'level': '-1;0'}],
+        ],
+        'entrances': [
+            ['Hardbrücke (tram and bus stops)', -8, 5, 1],
+            ['Gleisbogen (north side)', -2, 44, 0],
+            ['Gleisbogen (west underpass)', -71, 68, 0],
+        ],
+        'area_names': [[-10, 15, -1, 'Underpass'], [-84, 50, -1, 'West underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
