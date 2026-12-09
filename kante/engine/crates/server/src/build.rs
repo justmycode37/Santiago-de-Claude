@@ -10,7 +10,7 @@
 //! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
 //! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
 //! | `shapes`    | `timetable.bin`, the extracts           | `shapes.bin`: each pattern's way on rails and roads |
-//! | `search`    | `timetable.bin`, the extracts of Switzerland and Liechtenstein, `raw/register/adr.csv.zip`, `raw/localities/plz.csv.zip`, `raw/names/swissnames3d.csv.zip` | `search.bin` |
+//! | `search`    | `timetable.bin`, the extracts of Switzerland and Liechtenstein, `raw/register/adr.csv.zip`, `raw/localities/plz.csv.zip`, `raw/names/swissnames3d.csv.zip`, `raw/wikidata/pictures.tsv` (each optional) | `search.bin` |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -76,7 +76,7 @@ fn parse_bbox(s: &str) -> Result<BBox> {
 /// The extracts the map is read from (see the module docs), those that are there: Switzerland's, Liechtenstein's and,
 /// with `abroad`, the pieces of the countries around (the walks and the rides' shapes; the search keeps to the two
 /// countries).
-fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
+pub fn extracts(data: &Path, abroad: bool) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = [manifest::PBF, manifest::LI_PBF].iter().map(|p| data.join(p)).filter(|p| p.exists()).collect();
     if abroad {
         let mut border: Vec<PathBuf> = std::fs::read_dir(data.join(manifest::BORDER))
@@ -399,7 +399,10 @@ pub fn run(args: &Args) -> Result<()> {
             let off = official_inputs(&data);
             let pbfs = extracts(&data, false);
             eprintln!("   extracts: {}", names(&pbfs));
-            let idx = kante_search::build_with(&tt, &pbfs, None, &off, &mut |l| eprintln!("   {l}"))?;
+            // Wikidata's photos and logos, when fetched (kante/scripts/wikidata-pictures.py): optional
+            let pictures = data.join(manifest::WIKIDATA);
+            let pictures = pictures.exists().then_some(pictures.as_path());
+            let idx = kante_search::build_with(&tt, &pbfs, None, &off, pictures, &mut |l| eprintln!("   {l}"))?;
             drop(off);
             let st = idx.stats();
             eprintln!(
@@ -412,7 +415,7 @@ pub fn run(args: &Args) -> Result<()> {
                 st.heap_bytes >> 20,
                 if idx.sources().is_empty() { "OpenStreetMap only".to_string() } else { idx.sources().join(", ") }
             );
-            io::save(&search_path, kante_search::SEARCH_SCHEMA, &idx)
+            kante_search::save(&search_path, &idx)
         })?;
     }
     eprintln!("build complete: {}", built.display());

@@ -72,12 +72,18 @@ pub struct Tags<'a> {
     pub wikimedia_commons: &'a str,
     pub brand_wikidata: &'a str,
     pub stars: &'a str,
+    pub wheelchair: &'a str,
+    /// Tag-only places: what kind of car park (street-side ones are not destinations).
+    pub parking: &'a str,
+    /// How many tags the object has: how much of it is mapped ([`prominence`]).
+    pub n: u16,
 }
 
 impl<'a> Tags<'a> {
     pub fn collect(it: impl Iterator<Item = (&'a str, &'a str)>) -> Tags<'a> {
         let mut t = Tags::default();
         for (k, v) in it {
+            t.n = t.n.saturating_add(1);
             match k {
                 "name" => t.name = v,
                 "brand" => t.brand = v,
@@ -137,10 +143,36 @@ impl<'a> Tags<'a> {
                 "wikimedia_commons" => t.wikimedia_commons = v,
                 "brand:wikidata" => t.brand_wikidata = v,
                 "stars" => t.stars = v,
+                "wheelchair" => t.wheelchair = v,
+                "parking" => t.parking = v,
                 _ => {}
             }
         }
         t
+    }
+
+    /// The value of one of the keys a place is classified by ("amenity" → "restaurant"); "" for any other key.
+    pub fn value(&self, key: &str) -> &'a str {
+        match key {
+            "place" => self.place,
+            "aeroway" => self.aeroway,
+            "tourism" => self.tourism,
+            "amenity" => self.amenity,
+            "leisure" => self.leisure,
+            "shop" => self.shop,
+            "healthcare" => self.healthcare,
+            "historic" => self.historic,
+            "mountain_pass" => self.mountain_pass,
+            "natural" => self.natural,
+            "waterway" => self.waterway,
+            "office" => self.office,
+            "craft" => self.craft,
+            "man_made" => self.man_made,
+            "highway" => self.highway,
+            "landuse" => self.landuse,
+            "building" => self.building,
+            _ => "",
+        }
     }
 }
 
@@ -157,10 +189,12 @@ pub struct Class {
     pub label: Cow<'static, str>,
     pub score: u8,
     pub class: u8,
+    /// The key of the tag that made it this kind ("amenity"); its value is `Tags::value(key)`.
+    pub key: &'static str,
 }
 
 fn c(label: &'static str, score: u8) -> Option<Class> {
-    Some(Class { label: Cow::Borrowed(label), score, class: CLASS_POI })
+    Some(Class { label: Cow::Borrowed(label), score, class: CLASS_POI, key: "" })
 }
 
 /// "bicycle_rental" → "Bicycle rental".
@@ -184,7 +218,7 @@ fn generic(v: &str, suffix: &str, score: u8) -> Option<Class> {
     }
     let mut label = humanize(v);
     label.push_str(suffix);
-    Some(Class { label: Cow::Owned(label), score, class: CLASS_POI })
+    Some(Class { label: Cow::Owned(label), score, class: CLASS_POI, key: "" })
 }
 
 fn place(t: &Tags) -> Option<Class> {
@@ -216,7 +250,7 @@ fn place(t: &Tags) -> Option<Class> {
             score += (2.5 * (pop.max(1.0) / typical).log10()).clamp(-4.0, 4.0);
         }
     }
-    Some(Class { label: Cow::Borrowed(label), score: score.round() as u8, class })
+    Some(Class { label: Cow::Borrowed(label), score: score.round() as u8, class, key: "" })
 }
 
 fn amenity(t: &Tags) -> Option<Class> {
@@ -464,7 +498,7 @@ fn historic(t: &Tags) -> Option<Class> {
 }
 
 fn natural(t: &Tags) -> Option<Class> {
-    let n = |label, score| Some(Class { label: Cow::Borrowed(label), score, class: CLASS_NATURE });
+    let n = |label, score| Some(Class { label: Cow::Borrowed(label), score, class: CLASS_NATURE, key: "" });
     match t.natural {
         "peak" => n("Peak", 36),
         "volcano" => n("Peak", 36),
@@ -544,35 +578,42 @@ pub fn classify(t: &Tags) -> Option<Class> {
             return None;
         }
     }
-    let mut cls = place(t)
-        .or_else(|| match t.aeroway {
-            "aerodrome" => c("Airport", 52),
-            "terminal" => c("Airport terminal", 46),
-            "heliport" => c("Heliport", 24),
-            _ => None,
-        })
-        .or_else(|| tourism(t))
-        .or_else(|| amenity(t))
-        .or_else(|| leisure(t))
-        .or_else(|| shop(t))
-        .or_else(|| healthcare(t))
-        .or_else(|| historic(t))
+    // (each branch says which tag decided: `Class::key`)
+    let keyed = |key: &'static str, c: Option<Class>| c.map(|c| Class { key, ..c });
+    let mut cls = keyed("place", place(t))
         .or_else(|| {
-            if t.mountain_pass == "yes" {
-                Some(Class { label: Cow::Borrowed("Mountain pass"), score: 40, class: CLASS_NATURE })
+            keyed(
+                "aeroway",
+                match t.aeroway {
+                    "aerodrome" => c("Airport", 52),
+                    "terminal" => c("Airport terminal", 46),
+                    "heliport" => c("Heliport", 24),
+                    _ => None,
+                },
+            )
+        })
+        .or_else(|| keyed("tourism", tourism(t)))
+        .or_else(|| keyed("amenity", amenity(t)))
+        .or_else(|| keyed("leisure", leisure(t)))
+        .or_else(|| keyed("shop", shop(t)))
+        .or_else(|| keyed("healthcare", healthcare(t)))
+        .or_else(|| keyed("historic", historic(t)))
+        .or_else(|| {
+            keyed("mountain_pass", if t.mountain_pass == "yes" {
+                Some(Class { label: Cow::Borrowed("Mountain pass"), score: 40, class: CLASS_NATURE, key: "" })
             } else {
                 None
-            }
+            })
         })
-        .or_else(|| natural(t))
+        .or_else(|| keyed("natural", natural(t)))
         .or_else(|| {
-            if t.waterway == "waterfall" {
-                Some(Class { label: Cow::Borrowed("Waterfall"), score: 34, class: CLASS_NATURE })
+            keyed("waterway", if t.waterway == "waterfall" {
+                Some(Class { label: Cow::Borrowed("Waterfall"), score: 34, class: CLASS_NATURE, key: "" })
             } else {
                 None
-            }
+            })
         })
-        .or_else(|| match t.office {
+        .or_else(|| keyed("office", match t.office {
             "" | "no" | "vacant" => None,
             "government" | "administrative" => c("Government office", 34),
             "diplomatic" => c("Embassy", 34),
@@ -584,25 +625,35 @@ pub fn classify(t: &Tags) -> Option<Class> {
             "educational_institution" => c("Educational institution", 26),
             "employment_agency" => c("Employment agency", 22),
             _ => c("Office", 20),
-        })
-        .or_else(|| match t.craft {
+        }))
+        .or_else(|| keyed("craft", match t.craft {
             "" | "no" => None,
             "brewery" => c("Brewery", 28),
             "winery" => c("Winery", 28),
             v => generic(v, "", 18),
+        }))
+        .or_else(|| keyed("man_made", man_made(t)))
+        .or_else(|| {
+            keyed(
+                "highway",
+                match t.highway {
+                    "services" => c("Motorway services", 30),
+                    "rest_area" => c("Rest area", 26),
+                    _ => None,
+                },
+            )
         })
-        .or_else(|| man_made(t))
-        .or_else(|| match t.highway {
-            "services" => c("Motorway services", 30),
-            "rest_area" => c("Rest area", 26),
-            _ => None,
+        .or_else(|| {
+            keyed(
+                "landuse",
+                match t.landuse {
+                    "cemetery" => c("Cemetery", 28),
+                    "winter_sports" => c("Ski area", 36),
+                    _ => None,
+                },
+            )
         })
-        .or_else(|| match t.landuse {
-            "cemetery" => c("Cemetery", 28),
-            "winter_sports" => c("Ski area", 36),
-            _ => None,
-        })
-        .or_else(|| building(t))?;
+        .or_else(|| keyed("building", building(t)))?;
     // The one cheap "well-known" signal OSM has: somebody linked a Wikidata item.
     if cls.class == CLASS_POI || cls.class == CLASS_NATURE {
         if !t.wikidata.is_empty() {
@@ -620,6 +671,75 @@ pub fn classify(t: &Tags) -> Option<Class> {
         cls.score = cls.score.min(68);
     }
     Some(cls)
+}
+
+/// The OpenStreetMap tags a place is found by in a search by kind (`SearchRequest.tags`), as "key:value" words
+/// separated by spaces: first the one that made it its kind (`cls.key`), then its other kinds ("amenity:restaurant"
+/// on a hotel). A list of values ("cafe;bakery") counts as each of them. At most four.
+pub fn kind_tags(t: &Tags, key: &str) -> String {
+    const OTHER: [&str; 8] = ["amenity", "shop", "tourism", "leisure", "office", "healthcare", "craft", "historic"];
+    let mut out = String::new();
+    let mut n = 0;
+    for k in std::iter::once(key).chain(OTHER.iter().copied().filter(|k| *k != key)) {
+        for v in t.value(k).split(';').map(str::trim).take(3) {
+            // ("yes" says nothing of a place's other kinds; of its own, "mountain_pass:yes" is the kind)
+            let ok = !v.is_empty() && v.len() <= 40 && !matches!(v, "no" | "vacant") && (v != "yes" || k == key) && v.bytes().all(|b| b.is_ascii_graphic() && b != b':');
+            if ok && n < 4 {
+                out.push_str(k);
+                out.push(':');
+                out.push_str(v);
+                out.push(' ');
+                n += 1;
+            }
+        }
+    }
+    out.truncate(out.trim_end().len());
+    out
+}
+
+/// The kinds a traveller looks for nearby that are rarely named, and found only by kind (`SearchRequest.tags`),
+/// never by a name typed: a cash machine, a toilet, a car park without a name. Named ones of these kinds that
+/// [`classify`] leaves out (cash machines, toilets, drinking water) are found the same way, under their name.
+pub fn utility(t: &Tags) -> Option<Class> {
+    // (what is not open to the public is no help to a traveller)
+    if matches!(t.access, "private" | "no") {
+        return None;
+    }
+    let (label, key) = match t.amenity {
+        "atm" => ("Cash machine", "amenity"),
+        "toilets" if t.access == "customers" => return None,
+        "toilets" => ("Toilets", "amenity"),
+        "drinking_water" => ("Drinking water", "amenity"),
+        "fountain" => ("Fountain", "amenity"),
+        // a row of spaces along a street is not a car park one heads for
+        "parking" if matches!(t.parking, "street_side" | "lane" | "on_kerb" | "half_on_kerb" | "shoulder") => return None,
+        "parking" => ("Car park", "amenity"),
+        "charging_station" => ("Charging station", "amenity"),
+        "bicycle_rental" => ("Bike rental", "amenity"),
+        "fuel" => ("Petrol station", "amenity"),
+        _ => return None,
+    };
+    Some(Class { label: Cow::Borrowed(label), score: 0, class: CLASS_POI, key })
+}
+
+/// Cheap first look, before the tags are read in full: could [`utility`] take it?
+pub fn maybe_utility(amenity: &str) -> bool {
+    matches!(amenity, "atm" | "toilets" | "drinking_water" | "fountain" | "parking" | "charging_station" | "bicycle_rental" | "fuel")
+}
+
+/// How well known a place is, 0…100: a Wikidata item, a photo (its own or its Wikidata item's), a website, opening
+/// hours, a hotel's stars and how many tags it has (`n_tags`, up to 25). Ten times the score the app gave the places
+/// of a category from OpenStreetMap's API and Wikidata (`enrich` in src/places.ts: 3 + 2 + 1.5 + 1 + 0.4 × stars +
+/// tags / 10), so that a tenth of it ranks as that score did; at most 100 (a score of 10, rarely more).
+pub fn prominence(info: &crate::PoiInfo, n_tags: u32) -> u8 {
+    let stars = info.stars.trim().parse::<f32>().ok().filter(|s| s.is_finite()).unwrap_or(0.0).clamp(0.0, 7.0);
+    let score = 3.0 * !info.wikidata.is_empty() as u8 as f32
+        + 2.0 * !info.image.is_empty() as u8 as f32
+        + 1.5 * !info.website.is_empty() as u8 as f32
+        + !info.opening_hours.is_empty() as u8 as f32
+        + 0.4 * stars
+        + n_tags.min(25) as f32 / 10.0;
+    (score * 10.0).round().clamp(0.0, 100.0) as u8
 }
 
 /// What people type when they mean the category, in the four languages a
@@ -738,7 +858,7 @@ fn is_qid(v: &str) -> bool {
 }
 
 /// "Foo bar.jpg" → the file on Wikimedia Commons, 400 px wide.
-fn commons_file(name: &str) -> String {
+pub(crate) fn commons_file(name: &str) -> String {
     const HEX: &[u8; 16] = b"0123456789ABCDEF";
     let mut url = String::from("https://commons.wikimedia.org/wiki/Special:FilePath/");
     // A name copied out of a URL is already percent-encoded: its escapes ("%C3%BC") stay as they are.
@@ -837,6 +957,12 @@ pub fn details(t: &Tags) -> (crate::PoiInfo, String) {
         _ => {}
     }
     let stars = t.stars.trim();
+    let wheelchair = match t.wheelchair.trim() {
+        "yes" | "designated" => "yes",
+        "limited" => "limited",
+        "no" => "no",
+        _ => "",
+    };
     let info = crate::PoiInfo {
         cuisine: cuisine_label(t.cuisine),
         diet: diet.join(", "),
@@ -847,6 +973,9 @@ pub fn details(t: &Tags) -> (crate::PoiInfo, String) {
         wikidata: if is_qid(t.wikidata.trim()) { t.wikidata.trim().to_string() } else { String::new() },
         brand_wikidata: if is_qid(first(t.brand_wikidata)) { first(t.brand_wikidata).to_string() } else { String::new() },
         stars: if stars.len() <= 4 && stars.bytes().all(|b| b.is_ascii_alphanumeric()) { stars.to_string() } else { String::new() },
+        wheelchair: wheelchair.to_string(),
+        // (from Wikidata when the index is built: `pictures.rs`)
+        logo: String::new(),
     };
     let mut kw = String::new();
     cuisine_keywords(t.cuisine, t.diet_vegan, t.diet_vegetarian, &mut kw);
@@ -965,7 +1094,9 @@ pub fn icon(label: &str, class: u8) -> &'static str {
         "Town hall" | "Courthouse" | "Government office" | "Embassy" | "Public building" | "Community centre" | "Social facility" => "civic",
         "Police" | "Fire station" => "police",
         "Post office" => "post",
-        "Bank" | "Currency exchange" => "bank",
+        "Bank" | "Currency exchange" | "Cash machine" => "bank",
+        "Toilets" => "toilets",
+        "Drinking water" => "drinking_water",
         "Car park" | "Car park entrance" => "parking",
         "Petrol station" | "Charging station" | "Car rental" | "Car sharing" | "Car dealer" | "Car repair" | "Motorway services"
         | "Rest area" => "car",

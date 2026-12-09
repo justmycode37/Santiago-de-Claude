@@ -5,6 +5,7 @@
 //! kante clip --in REGION.osm.pbf --out OUT.osm.pbf [--data DIR] [--gtfs GTFS.zip] [--near-m 3000] [--far-m 600]
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
+//! kante wikidata-wanted [--data DIR] [--pbf FILE]
 //! ```
 
 mod alternatives;
@@ -80,11 +81,33 @@ fn main() -> Result<()> {
         "clip" => clip::run(&args),
         "serve" => serve(&args),
         "probe" => probe::run(&args),
+        "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
             Ok(())
         }
     }
+}
+
+/// The Wikidata items whose photos and logos the search index of the extract (`--pbf`, else those of Switzerland and
+/// Liechtenstein in `<data>/raw`) would show, one a line on stdout: what kante/scripts/wikidata-pictures.py fetches into `raw/wikidata/pictures.tsv`.
+fn wikidata_wanted(args: &Args) -> Result<()> {
+    use std::io::Write;
+    let pbfs = match args.get("pbf") {
+        Some(p) => vec![PathBuf::from(p)],
+        None => build::extracts(&args.data_dir(), false),
+    };
+    if pbfs.is_empty() || pbfs.iter().any(|p| !p.exists()) {
+        bail!("no OpenStreetMap extract ({})", pbfs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
+    }
+    let qids = kante_search::wikidata_wanted(&pbfs, &mut |l| eprintln!("  {l}"))?;
+    eprintln!("{} Wikidata items", qids.len());
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    for q in qids {
+        writeln!(out, "{q}")?;
+    }
+    out.flush()?;
+    Ok(())
 }
 
 fn serve(args: &Args) -> Result<()> {

@@ -131,6 +131,12 @@ The downloaded data is not refreshed by itself. To refresh it, run
   both years' trips (about 40% more). `refresh-data.sh` compares the timetable of the *running* release with the one in
   force, so a failed download or build is tried again the next night, and a release is only kept when its
   timetable is valid today (`deploy.sh` checks `validTo`).
+- **Wikidata's photos and logos** for the engine's search (`raw/wikidata/pictures.tsv`): on Mondays, for up to 30
+  minutes, the items not fetched yet or a month old; a deploy fetches for up to 10 minutes when the file is missing.
+  Wikimedia lets a client without a contact in its User-Agent ask 10 times a minute, so the first full fetch (some
+  430 requests for Switzerland) takes the deploy's run and two Mondays'; put
+  `KANTE_WIKIDATA_UA="name/version (https://… or e-mail)"` in `~/kante-host/config.env` to ask 20 times faster
+  ([kante/docs/SEARCH.md](../kante/docs/SEARCH.md#rebuilding)).
 - **Learned travel times.** On Mondays the last 15 days of the open "Ist-Daten" archive are reduced to how
   long each hop and each stop usually takes (`livemap/measure/ist_daten_hops.py`, about 0.5 MB each in
   `~/kante-host/profiles`). The engine reads them within ten minutes, no restart. Days already reduced stay in

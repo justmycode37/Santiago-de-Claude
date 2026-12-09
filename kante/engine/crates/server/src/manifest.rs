@@ -16,7 +16,9 @@
 //!   is as it was.
 //!
 //! The server applies the cache rules only: `raw/` may change under a running release (`deploy/refresh-data.sh`
-//! fetches into the shared folder) without making its caches wrong. Nothing is deserialised to decide.
+//! fetches into the shared folder) without making its caches wrong, and a raw input added to a step since leaves
+//! what it made usable. It also uses a cache of an older schema it still reads ([`READS_OLDER`]), which the build
+//! makes again. Nothing is deserialised to decide.
 
 use anyhow::{Context, Result};
 use kante_core::{DOORS_SCHEMA, EXTRACT_SCHEMA, LINKS_SCHEMA, SLOPES_SCHEMA, TIMETABLE_SCHEMA, WALKATTR_SCHEMA, WALKGRAPH_SCHEMA};
@@ -51,6 +53,8 @@ pub const DEM: &str = "raw/dem/swissaltiregio.tif";
 /// swisstopo's directory of localities and postcodes, and swissNAMES3D: the search's (optional, as the register is).
 pub const LOCALITIES: &str = "raw/localities/plz.csv.zip";
 pub const NAMES: &str = "raw/names/swissnames3d.csv.zip";
+/// Wikidata's photos and logos for the search index (kante/scripts/wikidata-pictures.py); optional.
+pub const WIKIDATA: &str = "raw/wikidata/pictures.tsv";
 pub const WALK_BBOX: &str = "--walk-bbox";
 pub const WITHOUT_REGISTER: &str = "--without-register";
 
@@ -107,10 +111,13 @@ pub const STEPS: &[Step] = &[
     Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(BORDER)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
     Step {
         name: "search",
-        inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES)],
+        inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(LI_PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES), Raw(WIKIDATA)],
         outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)],
     },
 ];
+
+/// Caches of an older schema the server still reads (without what the newer one adds); the build makes them again.
+pub const READS_OLDER: &[(&str, &str)] = &[];
 
 pub fn step(name: &str) -> &'static Step {
     STEPS.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no build step {name}"))
@@ -220,7 +227,8 @@ impl Manifest {
                     format!("{file} is missing")
                 });
             };
-            if e.schema != *schema {
+            let older_read = outside.is_none() && READS_OLDER.iter().any(|(f, s)| f == file && *s == e.schema);
+            if e.schema != *schema && !older_read {
                 return Check::Stale(format!("{file} was written as {}, not {schema}", e.schema));
             }
             let now = Stamp::of(&self.dir.join(file));
@@ -231,7 +239,10 @@ impl Manifest {
                     (None, _) => format!("{file} was not written by `kante build`"),
                 });
             }
-            if e.inputs.len() != step.inputs.len() || step.inputs.iter().any(|i| !e.inputs.contains_key(i.name())) {
+            // (the server compares the caches a file was made from, not the raw inputs: one added since is no reason
+            // not to use it)
+            let compared = |i: &&Input| outside.is_some() || matches!(i, Cache(_) | Soft(_));
+            if (outside.is_some() && e.inputs.len() != step.inputs.len()) || step.inputs.iter().filter(compared).any(|i| !e.inputs.contains_key(i.name())) {
                 return Check::Stale(format!("{file} was built from other inputs than this build reads"));
             }
             for i in step.inputs {
@@ -428,6 +439,7 @@ mod tests {
         }
         assert_eq!(m.check(step("timetable"), Some(&new_pbf)), Check::Fresh);
     }
+
 
     #[test]
     fn slopes_are_soft_for_the_links_and_may_be_no_file() {

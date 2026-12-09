@@ -55,6 +55,8 @@ jobs:
           done
       - name: Joining two timetable years (kante/scripts/test_merge_gtfs.py)
         run: python3 -I kante/scripts/test_merge_gtfs.py
+      - name: Wikidata's pictures for the search index (kante/scripts/test_wikidata_pictures.py)
+        run: python3 -I kante/scripts/test_wikidata_pictures.py
 
   engine:
     runs-on: ubuntu-latest

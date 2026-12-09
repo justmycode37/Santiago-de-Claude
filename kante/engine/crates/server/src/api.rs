@@ -37,11 +37,16 @@ fn release() -> Option<String> {
         .clone()
 }
 
-/// The optional parts this engine has (GetMeta's `features`): those that depend on data only while it is loaded.
-fn features(app: &App) -> Vec<&'static str> {
+/// The optional parts this engine has (`Meta.features`): those it always has, and those whose data loaded. An app
+/// uses one only when it is listed, and keeps its own source otherwise.
+pub fn features(app: &App) -> Vec<&'static str> {
     let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "departures-top-up"];
     if app.occupancy.read().loaded() {
         f.push("occupancy");
+    }
+    // a search index with places by kind, and a named place under a pin first (tags.rs)
+    if app.search.as_ref().is_some_and(|s| s.has_tags()) {
+        f.extend(["search-tags", "reverse-poi"]);
     }
     // the search index built with the official address register, and with swissNAMES3D (kante-search's official.rs)
     let sources = app.search.as_ref().map(|s| s.sources()).unwrap_or(&[]);
@@ -86,19 +91,74 @@ pub struct SearchParams {
     pub lat: Option<f64>,
     pub lon: Option<f64>,
     pub limit: Option<usize>,
+    /// Places of these kinds ("amenity:pharmacy"), nearest first (the "search-tags" feature).
+    pub tags: Vec<String>,
+    /// Only results inside this box.
+    pub within: Option<BBox>,
+    /// With `tags` and no `within`: how far from the position to look, metres.
+    pub radius_m: Option<u32>,
 }
 
-pub fn search_of(app: &App, p: SearchParams) -> model::SearchResponse {
+/// A search by kind: at most this many places (`SearchRequest.limit`, else the usual 10), within this far of `near`
+/// unless a box is given (default, most), and at most this many kinds.
+const TAG_LIMIT: usize = 40;
+const TAG_RADIUS_M: u32 = 1_500;
+const TAG_RADIUS_MAX_M: u32 = 25_000;
+const MAX_TAGS: usize = 24;
+
+pub fn search_of(app: &App, p: SearchParams) -> Result<model::SearchResponse, ApiError> {
     let near = match (p.lat, p.lon) {
-        (Some(a), Some(b)) => Some(LatLon::from_deg(a, b)),
+        (Some(a), Some(b)) if valid_lat(a) && b.is_finite() => Some(LatLon::from_deg(a, b)),
         _ => None,
     };
+    if !p.tags.is_empty() {
+        return search_tags(app, &p, near);
+    }
     let limit = p.limit.unwrap_or(10).clamp(1, 30);
-    let results = match &app.search {
-        Some(idx) => idx.search(&p.q, near, limit).iter().map(|h| app.hit_place(h, near)).collect(),
-        None => fallback_station_search(app, &p.q, near, limit),
+    let results = match (&app.search, p.within) {
+        // a box: the best matches inside it, ranked as if from its middle when no position is given
+        (Some(idx), Some(b)) => {
+            let from = near.unwrap_or_else(|| middle(&b));
+            idx.search(&p.q, Some(from), (limit * 5).min(150)).iter().filter(|h| b.contains(&h.pos)).take(limit).map(|h| app.hit_place(h, near)).collect()
+        }
+        (Some(idx), None) => idx.search(&p.q, near, limit).iter().map(|h| app.hit_place(h, near)).collect(),
+        (None, within) => {
+            let mut r = fallback_station_search(app, &p.q, near, if within.is_some() { 150 } else { limit });
+            if let Some(b) = within {
+                r.retain(|pl| b.contains(&LatLon::from_deg(pl.lat, pl.lon)));
+                r.truncate(limit);
+            }
+            r
+        }
     };
-    model::SearchResponse { results }
+    Ok(model::SearchResponse { results })
+}
+
+fn middle(b: &BBox) -> LatLon {
+    LatLon { lat: ((b.min.lat as i64 + b.max.lat as i64) / 2) as i32, lon: ((b.min.lon as i64 + b.max.lon as i64) / 2) as i32 }
+}
+
+/// Places of the kinds `p.tags`, nearest to the position (or the box's middle) first.
+fn search_tags(app: &App, p: &SearchParams, near: Option<LatLon>) -> Result<model::SearchResponse, ApiError> {
+    let Some(idx) = app.search.as_ref().filter(|s| s.has_tags()) else {
+        return Err(bad("this engine's search index has no places by kind (no \"search-tags\" in its features)"));
+    };
+    if p.tags.len() > MAX_TAGS {
+        return Err(bad(format!("at most {MAX_TAGS} tags")));
+    }
+    let tags: Vec<&str> = p.tags.iter().map(|t| t.trim()).collect();
+    if let Some(t) = tags.iter().find(|t| t.len() > 80 || t.split_once(':').is_none_or(|(k, v)| k.is_empty() || v.is_empty())) {
+        return Err(bad(format!("a tag is key:value (\"amenity:pharmacy\"), not {t:?}")));
+    }
+    let from = match (near, p.within) {
+        (Some(n), _) => n,
+        (None, Some(b)) => middle(&b),
+        (None, None) => return Err(bad("a search by tags needs near or within")),
+    };
+    let limit = p.limit.unwrap_or(10).clamp(1, TAG_LIMIT);
+    let radius = p.radius_m.unwrap_or(TAG_RADIUS_M).clamp(1, TAG_RADIUS_MAX_M) as f32;
+    let hits = idx.search_tags(&tags, &p.q, from, p.within, radius, limit);
+    Ok(model::SearchResponse { results: hits.iter().map(|h| app.hit_place(h, near)).collect() })
 }
 
 /// Station-only search used until the full index has been built.
@@ -137,9 +197,13 @@ fn fallback_station_search(app: &App, q: &str, near: Option<LatLon>, limit: usiz
         .collect()
 }
 
+/// What is at a point: its place (named by what is there), with `dist_m` the metres from the point to that.
 pub fn reverse_of(app: &App, lat: f64, lon: f64) -> Result<model::Place, ApiError> {
-    let r = model::PlaceRef { id: None, lat: Some(lat), lon: Some(lon), name: None, quay: None, exact: false, heading: None };
-    app.resolve(&r).map(|e| e.place).map_err(bad)
+    if !valid_lat(lat) || !lon.is_finite() {
+        return Err(bad("pos is not a coordinate"));
+    }
+    let (end, dist) = app.pinned(lat, lon, None).map_err(bad)?;
+    Ok(model::Place { dist_m: dist, ..end.place })
 }
 
 // ------------------------------------------------------------------ bounding boxes

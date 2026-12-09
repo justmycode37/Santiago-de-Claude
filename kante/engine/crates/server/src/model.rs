@@ -26,6 +26,10 @@ pub struct Place {
     pub category: Option<String>,
     /// `Search`, places: cuisine, opening hours, website, phone, photo, Wikidata items, when mapped.
     pub info: Option<kante_search::PoiInfo>,
+    /// `Search`, places: how well known, 0…100 (an index with places by kind).
+    pub prominence: Option<u32>,
+    /// `Search`, places: the OpenStreetMap tag that makes it this kind ("amenity:pharmacy").
+    pub tag: Option<String>,
 }
 
 pub struct SearchResponse {
