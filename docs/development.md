@@ -72,6 +72,12 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   does nothing.
 - A name without a hash would be served from the cache for those ten minutes next to a new page (or the reverse),
   and would mix two builds.
+- The service worker keeps these files (`src/sw/sw.ts`, "The map" below). A tab opened before a deploy may then go
+  on running its build, also the parts it loads later, as long as the worker has them: no "The app has been
+  updated…" for those. That is safe for the same reason: they are the files of that page's own build, never another
+  one's. A part it does not have is fetched from the server as before (gone: the message). A copy of the page's
+  script that fails to load is fetched again from the server, which replaces it, and the page reloads once
+  (`scriptFailed()`).
 
 ### Installing the app
 
@@ -176,8 +182,12 @@ that is not a release (`npm run dev`) still checks them (`__CHECK_STYLES__`), so
 swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
-after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It handles no other request, so
-the site's own files are always the browser's as without it. Raise `VERSION` in it to start with empty caches.
+after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
+keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
+above) and answers them from there without the network, not even the check the browser's cache makes once its ten
+minutes are up: a name is only ever that content, and a page names the files of its own build, so builds never mix.
+It handles no other request: the pages, the stylesheets and the data are always the browser's as without it, so a
+new version of the site is never held back. Raise `VERSION` in it to start with empty caches.
 
 ## Time
 
