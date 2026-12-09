@@ -183,7 +183,11 @@ the site's own files are always the browser's as without it. Raise `VERSION` in 
 
 Timetables are in Swiss time, so the app shows and takes every time and day in it (`src/swiss-time.ts`), whatever
 zone the phone is set to: "08:12", "Tomorrow" and the time picker's fields are Swiss for a visitor whose phone is
-still on New York time. Opening hours are read on the Swiss wall clock too.
+still on New York time. Opening hours are read on the Swiss wall clock too. The Swiss wall clock is worked out
+from the rules (CET, CEST from the last Sunday of March to the last Sunday of October), not with `Intl`: the
+browser loads its time zone and locale data at the page's first `Intl` formatter, ~40 ms of the start at 4x CPU
+slowdown. Once the first map view has drawn, `checkSwissRules()` compares the rules with `Intl`; should the zone's
+rules change, `Intl` answers from then on. `node tools/test_clock.mts` compares them from 1990 to 2110.
 
 Anything timed against the timetable (journeys, countdowns, where a vehicle is, departures) asks `src/now.ts` what
 time it is, not `Date.now()`. That clock (`src/clock.ts`) is the phone's, with two exceptions:

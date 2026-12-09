@@ -10,6 +10,7 @@ import './settings.ts';
 import './walk-pace.ts';
 import './onboarding.ts';
 import { KANTE } from './engine.ts';
+import { checkSwissRules } from './swiss-time.ts';
 import './engine-departures.ts';
 import './engine-journey.ts';
 import './live.ts';
@@ -92,6 +93,11 @@ addonsPage.start();
 startExtensions(mapView.firstView);
 // The engine's client (the API's schema) once the first map view has drawn, unless a call has loaded it before
 mapView.firstView.then(() => KANTE.load());
+// Swiss time's rules against the browser's time zone data, once the page has time (swiss-time.ts)
+mapView.firstView.then(() => {
+  const check = () => { checkSwissRules(Date.now()); };
+  if ('requestIdleCallback' in window) requestIdleCallback(check, { timeout: 5000 }); else setTimeout(check, 1000);
+});
 
 // A demonstration walk inside Zürich HB (?walk=zurich-hb), unless the address opens a shared journey
 if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {
