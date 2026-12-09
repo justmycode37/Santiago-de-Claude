@@ -26,6 +26,7 @@ import { PlaceSearch, splitOpenNow, type PlaceBbox, type PlacePrediction } from 
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
 import { distM } from '../geo.ts';
+import { fillText } from './search-fill.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -314,6 +315,30 @@ function pickPrediction(p: PlacePrediction) {
   loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPrediction(p); });
 }
 
+// ↖ beside a suggestion: its name into the search box, to type on from there (search-fill.ts). Beside the row, not in
+// it (a tap on it must not also pick the result), and worked from the search box as the rows are: the box keeps the
+// focus and the keyboard stays up, and the search runs again for the new text.
+const FILL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 17L7.5 7.5M7 15V7h8"/></svg>';
+export function fillButton(title: string, kind: string): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'row-fill';
+  b.tabIndex = -1;
+  b.setAttribute('aria-label', `Fill in ${title}`);
+  b.innerHTML = FILL_SVG;
+  for (const ev of ['touchstart', 'touchend', 'click']) b.addEventListener(ev, (e) => e.stopPropagation());
+  onTap(b, () => {
+    const input = inputs[searchState.field];
+    const text = fillText(title, kind, input.value);
+    input.value = text;
+    if (document.activeElement !== input) input.focus();
+    try { input.setSelectionRange(text.length, text.length); } catch { /* (a type without a caret) */ }
+    input.scrollLeft = input.scrollWidth; // the end of a long name in view, where you type on
+    input.dispatchEvent(new Event('input', { bubbles: true })); // searched as if typed (trip-ends.ts)
+  });
+  return b;
+}
+
 function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string, cls?: string) {
   const li = document.createElement('li');
   li.setAttribute('role', 'option');
@@ -401,12 +426,14 @@ export function render(emptyText = 'No results') {
     }
     const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
+    if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind)); }
     onTap(li, () => pick(r));
     list.appendChild(li);
   });
   // Google's predictions that are none of the rows above: name, distance and where; no point until picked
   for (const p of searchState.expanded ? predictions : predictions.slice(0, 3)) {
-    const li = row(KIND[p.kind] || KIND.other, p.title, [p.distance != null ? PlaceSearch.formatDistance(p.distance) : '', p.subtitle].filter(Boolean).join(' · '), 'prediction');
+    const li = row(KIND[p.kind] || KIND.other, p.title, [p.distance != null ? PlaceSearch.formatDistance(p.distance) : '', p.subtitle].filter(Boolean).join(' · '), 'prediction has-fill');
+    li.append(fillButton(p.title, p.kind));
     onTap(li, () => pickPrediction(p));
     list.appendChild(li);
   }

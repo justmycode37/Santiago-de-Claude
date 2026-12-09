@@ -423,7 +423,16 @@
     .saved-chip { flex: none; max-width: 60vw; }
     .saved-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cat-chip.ghost { background: none; box-shadow: inset 0 0 0 1.5px var(--pressed); color: var(--bar-secondary); }
-    .results li.has-star { padding-right: 4px; }
+    .results li.has-star, .results li.has-fill { padding-right: 4px; }
+    /* ↖ beside a suggestion: its name into the search box, to type on (search-pins.ts fillButton()) */
+    .results .row-fill {
+      flex: none; align-self: stretch; width: 40px; margin: -10px 0; display: grid; place-items: center; border: 0; padding: 0;
+      background: none; color: var(--bar-secondary); cursor: pointer;
+    }
+    .results li.hist .row-fill { margin: 0; }
+    .results .row-fill:active { background: var(--pressed); }
+    .results .row-fill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .results li.has-star .row-fill { width: 36px; }
     .results .row-star {
       flex: none; align-self: stretch; width: 44px; margin: -10px 0; display: grid; place-items: center; border: 0; padding: 0;
       background: none; color: var(--bar-secondary); cursor: pointer;
@@ -2173,6 +2182,11 @@
           <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 18 12 13l9 5M5 17V8l7-4 7 4v9M12 4v9" /></svg></span>
           <span class="set-text"><b id="setStations3dT">3D stations when tilted</b><small id="setStations3dD">Train stations as outlines, outside and in, and your walk at its floors. Off: the tilted map shows the route as the flat map does.</small></span>
           <input class="switch" type="checkbox" role="switch" data-setting="stations3dMap" aria-labelledby="setStations3dT" aria-describedby="setStations3dD" />
+        </label>
+        <label class="set-row">
+          <span class="set-ic" style="--c:var(--navy)" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v4.5h-4.5" /></svg></span>
+          <span class="set-text"><b id="setTurnT">Turn the map with two fingers</b><small id="setTurnD">Twist two fingers to turn the map; pinching only zooms. Off: the map turns only with the compass.</small></span>
+          <input class="switch" type="checkbox" role="switch" data-setting="twoFingerTurn" aria-labelledby="setTurnT" aria-describedby="setTurnD" />
         </label>
       </div>
 

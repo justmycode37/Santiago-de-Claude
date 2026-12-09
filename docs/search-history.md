@@ -19,6 +19,12 @@ before and simply remembers nothing.
   the category the text names). Not a trip once you have picked a start: it would replace it. Enter opens the
   history row on top, the one drawn there; Enter works because the form has a hidden submit button (with two
   fields, HTML submits on Enter only through one).
+- **↖ beside a suggestion** (results, Google's predictions, and your typed history rows; `src/app/search-fill.ts`,
+  `fillButton()` in `search-pins.ts`) puts its name into the box without picking it: the keyboard stays up and the
+  search runs again for the new text, so you can type on. An address goes in without its house number while no
+  number is typed yet ("Kramg" → "Kramgasse "), ready for the number you want; that is the point when setting Home or
+  Work, whose number is rarely the one suggested. Once a number is typed, or for anything else, the whole name goes
+  in, with a space after it.
 - **Settings › Search history**: "Remember searches" (on by default) and "Clear search history". Off: nothing new is
   kept and the search shows none of it; what is kept stays until it is cleared. Another open tab follows the
   switch.

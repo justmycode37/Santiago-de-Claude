@@ -3,7 +3,7 @@
 //      search-history.ts. search-pins.ts render() calls the two render functions; choosing a result, a category or
 //      a trip calls the remember functions. ----
 import { KIND, inputs, isPlaceResult, list, type SearchIcon, type SearchKind, type SearchOrigin, type SearchResult, type TripField } from './search.ts';
-import { loadPlaceSheet, onTap, render } from './search-pins.ts';
+import { fillButton, loadPlaceSheet, onTap, render } from './search-pins.ts';
 import { blurSearch, choose, chooseTrip } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
@@ -87,7 +87,8 @@ function iconOf(e: HistoryEntry): SearchIcon {
 }
 /** Words of the app's own (not a name): in a span of their own, so the page's translation reaches them. */
 const words = (s: string) => { const span = document.createElement('span'); span.textContent = s; return span; };
-function row(e: HistoryEntry, field: TripField, icon = iconOf(e)) {
+/** typed: drawn while typing, where a place's row also has ↖ to put its name in the box (search-pins.ts). */
+function row(e: HistoryEntry, field: TripField, icon = iconOf(e), typed = false) {
   const li = document.createElement('li');
   li.className = 'hist';
   li.setAttribute('role', 'none');
@@ -119,7 +120,8 @@ function row(e: HistoryEntry, field: TripField, icon = iconOf(e)) {
   del.tabIndex = -1; // as the rows: worked from the search box (focus on it would close the list)
   del.innerHTML = X_SVG;
   onTap(del, () => { remove(e.id); render(); });
-  li.append(main, del);
+  if (typed && e.k === 'p') li.append(main, fillButton(e.p.title, e.p.kind), del);
+  else li.append(main, del);
   return li;
 }
 function head(title: string, withClear: boolean) {
@@ -186,7 +188,7 @@ export function renderTypedHistory(): boolean {
     list.appendChild(s.li);
   }
   for (const e of typedEntries(field)) {
-    const li = row(e, field, CLOCK_ICON);
+    const li = row(e, field, CLOCK_ICON, true);
     typedTop ||= { open: () => open(e, field), field, li };
     list.appendChild(li);
   }
