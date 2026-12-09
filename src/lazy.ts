@@ -6,7 +6,8 @@
 // reloaded: a second import() of it fails at once, without asking the server. So before import() runs, the part's
 // files (its own and every file it imports: the build writes that list into the page, `bundle-files`) are
 // downloaded with fetch(), which the browser does not remember that way. Only when all of them have come does
-// import() run, and it takes them from the browser's cache. A part whose files did not all come (no connection,
+// import() run, and it takes them from the browser's cache (or the service worker's, which keeps the app's files:
+// src/sw/sw.ts; a tab then runs its own build's parts from there). A part whose files did not all come (no connection,
 // also in a background preload) is downloaded again at the next call. However many callers ask for a part at once,
 // it is loaded once.
 //
@@ -87,7 +88,8 @@ export function load<T>(base: string, part: () => Promise<T>): Promise<T> {
         return mod;
       } catch (e) {
         stuck.add(url);
-        await check(files, true); // gone (updated) or there (the download broke off)
+        // gone (updated) or there (the download broke off); no-store: from the server, also past the service worker
+        await check(files, true);
         throw new LoadError('Could not load ' + url, 'stuck');
       }
     })();

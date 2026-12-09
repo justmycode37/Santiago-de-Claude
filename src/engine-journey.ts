@@ -12,7 +12,7 @@
 // plans() gives every journey the engine offers for a trip (and walking all the way when that is near enough),
 // with the one to show first. It throws when the engine is off or cannot be reached, so the page can say so.
 import { routed, walkParts } from './engine-walk.ts';
-import { Code } from '@connectrpc/connect';
+import { CODE } from './grpc-web.ts';
 import { KANTE, type KanteAsk, type KanteError, type KanteTimeQuery } from './engine.ts';
 import {
   AlertKind, Hills, Mode, QuayPrecision, Stairs, WalkKind, coord, ll, lls, pathOf,
@@ -445,7 +445,7 @@ async function ask(body: KanteAsk<typeof PlanRequestSchema>) {
   }
 }
 /** The engine has no timetable for the day asked about (OUT_OF_RANGE): its meta's validFrom / validTo say which it has. */
-export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as KanteError).code === Code.OutOfRange;
+export const noTimetable = (e: unknown) => K.failure(e) === 'refused' && (e as KanteError).code === CODE.OutOfRange;
 // Every way to make the trip, for the list to choose from → { list: by departure, walk: walking all the way (or
 // null), best: the one to show first, earlier / later: whether more() has any, request: what more() asks with }
 /** Every journey the engine offers for the trip, and walking all the way when that is near enough. null: the engine

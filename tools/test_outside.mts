@@ -5,8 +5,11 @@
 //   node tools/test_outside.mts
 import { create } from '@bufbuild/protobuf';
 import {
-  CoverKind, FloorSchema, LineSchema, Mode, QuaySchema, RideLegSchema, StopCallSchema, WalkKind, WalkSchema, pathOf, type RideLeg, type Walk,
+  CoverKind, Mode, WalkKind, pathOf, type RideLeg, type Walk,
 } from '../src/kante-api.ts';
+import {
+  FloorSchema, LineSchema, QuaySchema, RideLegSchema, StopCallSchema, WalkSchema,
+} from '../src/gen/kante/v1/engine_pb.js';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { outsideOf, pickLessOutside, setShelter, shelterOf } from '../src/outside.ts';

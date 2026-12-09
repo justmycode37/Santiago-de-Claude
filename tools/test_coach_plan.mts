@@ -10,13 +10,11 @@ import { StationRoute as SR } from '../src/station-route.ts';
 import { doorsOf, pickCoach, planCoach, planNearestDoor } from '../src/coach-plan.ts';
 import { FILLER, layoutAtStop, layoutTrain } from '../src/train-layout.ts';
 import { Code } from '@connectrpc/connect';
-import { fromService, type FormationAnswer, type Station3DTrain, type TrainEngine } from '../src/train-formation.ts';
+import type { Station3DTrain, TrainEngine } from '../src/train-formation.ts';
+import { fromService, type FormationAnswer } from '../src/formation-service.ts';
 
-declare global {
-  var window: typeof globalThis;
-}
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-globalThis.window = globalThis;
+Object.assign(globalThis, { window: globalThis }); // (the station models load as window.STATION3D)
 const models: Record<string, StationModel> = {};
 const loadModel = (key: string) => {
   if (!models[key]) {

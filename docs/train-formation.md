@@ -143,6 +143,7 @@ The service has today and up to three days ahead.
 | File | Does |
 | --- | --- |
 | `src/train-formation.ts` | loads the formation and the forecast, reads the formation's answer, picks the coaches for your class |
+| `src/formation-service.ts` | reads the service's own answer (with config.js's own key) into the engine's `Formation`; loaded only then |
 | `src/coach-plan.ts` | the coach for the whole ride: the walks to and from its doors at both ends |
 | `src/station-route.ts` | `{ stop: { at } }`: the router's endpoint at a point of a platform (a coach door) |
 | `src/train-layout.ts` | lays the coaches along the platform's track of the station model; a tram or bus at its stop |

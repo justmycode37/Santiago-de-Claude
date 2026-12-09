@@ -14,10 +14,11 @@ import { mock } from 'node:test';
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
 import type { KanteFloorChange } from '../src/engine.ts';
 import {
-  CoverKind, DoorKind, LegSchema, LiveState, Mode, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, Stairs, StopCallSchema,
-  TripSchema, WalkKind, WalkSchema, WalkStepKind, coord, ll, pathOf,
-  type Coord, type Leg, type PlanResponse, type Quay, type StopCall, type Trip, type Walk, type WalkPointSchema, type WalkRequestSchema,
+  CoverKind, DoorKind, LiveState, Mode, QuayNoun, QuayPrecision, Stairs, WalkKind, WalkStepKind, coord, ll, pathOf, type Coord, type Leg, type PlanResponse, type Quay, type StopCall, type Trip, type Walk, type WalkPointSchema, type WalkRequestSchema,
 } from '../src/kante-api.ts';
+import {
+  LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, StopCallSchema, TripSchema, WalkSchema,
+} from '../src/gen/kante/v1/engine_pb.js';
 type WalkInit = MessageInitShape<typeof WalkRequestSchema>;
 /** What the app asks the engine's PlanWalk: always from somewhere to somewhere. */
 type WalkReq = WalkInit & { from: NonNullable<WalkInit['from']>; to: NonNullable<WalkInit['to']> };

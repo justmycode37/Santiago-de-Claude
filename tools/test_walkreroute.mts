@@ -11,9 +11,11 @@
 import { mock } from 'node:test';
 import { clone, create, type MessageInitShape } from '@bufbuild/protobuf';
 import {
-  LegSchema, LiveState, Mode, ObservedKind, PlanResponseSchema, QuayNoun, QuayPrecision, QuaySchema, RideLegSchema, WalkKind, WalkSchema, WalkStepKind, coord, ll, pathOf,
-  type Coord, type LiveInfo, type Leg, type Quay, type StopCall, type Walk, type WalkPointSchema, type WalkRequestSchema,
+  LiveState, Mode, ObservedKind, QuayNoun, QuayPrecision, WalkKind, WalkStepKind, coord, ll, pathOf, type Coord, type LiveInfo, type Leg, type Quay, type StopCall, type Walk, type WalkPointSchema, type WalkRequestSchema,
 } from '../src/kante-api.ts';
+import {
+  LegSchema, PlanResponseSchema, QuaySchema, RideLegSchema, WalkSchema,
+} from '../src/gen/kante/v1/engine_pb.js';
 type WalkReq = MessageInitShape<typeof WalkRequestSchema>;
 
 let passed = 0, failed = 0;
