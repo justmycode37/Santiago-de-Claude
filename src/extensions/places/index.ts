@@ -83,8 +83,8 @@ function updatePlaces() {
   const groups = placeGroupsShown();
   showPlacesIfNeeded();
   if (map.getLayer(LAYER)) {
+    map.setLayoutProperty(LAYER, 'visibility', groups.length ? 'visible' : 'none');
     // (checked only where the styles are, map.ts CHECK_STYLES: MapLibre copies the whole style to check a filter)
-    map.setLayoutProperty(LAYER, 'visibility', groups.length ? 'visible' : 'none', { validate: CHECK_STYLES });
     map.setFilter(LAYER, placeFilter(groups), { validate: CHECK_STYLES });
   }
   if (popup.place && !groups.includes(popup.place)) { popup.place = null; platformPopup.remove(); }
