@@ -7,7 +7,7 @@
 // and opens it again (`again`: the same station, data and code in memory). --press taps as a finger does: pointerdown,
 // then the click 100 ms later, timed from the pointerdown. --journey plans a trip from Bern and taps
 // "3D view" of its first walk, 4 s after the trip shows (`journey`: the trip's stations are preloaded in the background
-// 2.5 s after it shows) and at once (`journey-quick`).
+// 2.5 s after it shows) and at once (`journey-quick`). --reopen: A, A again and B in one page (see below).
 import { createRequire } from 'node:module';
 const require = createRequire((process.env.PW || process.env.HOME + '/perf-bench/node_modules') + '/');
 const { chromium } = require('playwright-core');
@@ -179,7 +179,27 @@ async function profiled(cdp, fn) {
 // Each station in a page of its own (code, three.js and data not yet loaded; the map at the station, which loads
 // its x-ray as it does for anyone who zooms in there)
 const all = [];
-for (let i = 0; i < runs; i++) {
+// --reopen: one page opens A, closes, opens A again, then B (default: Bern, then Zürich HB; --only a,b picks them):
+// what a later opening costs once the code is there (`a`, `aAgain`, `b`: B's data is new, the code is not)
+if (args.includes('--reopen')) {
+  const [A, B] = only ? STATIONS : [STATIONS[0], STATIONS[1]];
+  for (let i = 0; i < runs; i++) {
+    const ctx = await newCtx();
+    const { page, cdp, errors } = await page0(ctx);
+    try {
+      const sel = '.pf-pop .pf-3d:not(.pf-retry)';
+      await tapPlatform(page, A); const a = await open3d(page, sel); await close3d(page);
+      await tapPlatform(page, A); const aAgain = await profiled(cdp, () => open3d(page, sel)); await close3d(page);
+      await tapPlatform(page, B); const b = await profiled(cdp, () => open3d(page, sel)); await close3d(page);
+      const contexts = await page.evaluate(() => document.querySelectorAll('canvas').length);
+      const r = { run: i, station: A.name + '>' + B.name, a: a.ms, aAgain: aAgain.ms, aAgainLongest: aAgain.longest, b: b.ms, bLongest: b.longest, canvases: contexts };
+      all.push(r); console.log(JSON.stringify(r));
+    } catch (e) { console.log('reopen FAILED', e.message.split('\n')[0]); }
+    if (errors.length) console.log('page errors:', errors);
+    await ctx.close();
+  }
+}
+for (let i = 0; i < (args.includes('--reopen') ? 0 : runs); i++) {
   if (args.includes('--journey')) {
     for (const wait of [4000, 300]) { const ctx = await newCtx(); try { const r = await journeyRun(ctx, wait); all.push(r); console.log(JSON.stringify(r)); } catch (e) { console.log('journey FAILED', e.message.split('\n')[0]); } await ctx.close(); }
     continue;
@@ -206,7 +226,7 @@ for (let i = 0; i < runs; i++) {
 const med = (a) => { const v = [...a].sort((x, y) => x - y); return v[Math.floor(v.length / 2)]; };
 for (const s of [...new Set(all.map((r) => r.station))]) {
   const rs = all.filter((r) => r.station === s);
-  console.log('MEDIAN', s, Object.fromEntries(['open', 'longest', 'longSum', 'kb', 'again', 'againLongest', 'ms'].filter((k) => rs[0][k] != null).map((k) => [k, med(rs.map((r) => r[k]))])));
+  console.log('MEDIAN', s, Object.fromEntries(['open', 'longest', 'longSum', 'kb', 'again', 'againLongest', 'ms', 'a', 'aAgain', 'aAgainLongest', 'b', 'bLongest'].filter((k) => rs[0][k] != null).map((k) => [k, med(rs.map((r) => r[k]))])));
 }
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(all, null, 1));
 await browser.close();
