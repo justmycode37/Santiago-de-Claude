@@ -206,6 +206,9 @@ What an opening waits for, and how it is kept short:
   closes, and its drawing buffer shrunk to a pixel; its materials are kept, emptied, until the next view has made
   its own, so the programs they share are not made again. Whether WebGL works is asked once, and the context made
   to ask is let go at once (iOS Safari keeps only a few contexts alive).
+- **A lost WebGL context.** When the browser gives a lost context back (`webglcontextrestored`), the view draws
+  again at once; three makes its buffers, textures and programs again for that frame. Before, it stayed empty until
+  the next drag.
 
 `node tools/perf/station3d-bench.mjs <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
 card to the first frame of the model, for Bern, Zürich HB, Wankdorf and a generated layout (Gümligen), each in a
