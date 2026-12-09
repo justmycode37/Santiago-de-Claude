@@ -98,7 +98,7 @@ struct VehicleCardScreen: View {
                         .disabled(vehicle == nil || vehicles.cameraTaken)
                 }
                 // on it already: the journey from on board it, to the destination chosen
-                if app.to != nil, app.location.isAuthorized {
+                if onboard.available {
                     Button { Task { await onboard.choose(vehicle: key) } } label: { Label("I'm on this", systemImage: "figure.wave") }
                         .buttonStyle(.bordered)
                 }
