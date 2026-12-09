@@ -8,8 +8,11 @@
 #   scripts/fetch-data.sh --elevation  only the terrain model (10 GB), if it is not there yet
 #   scripts/fetch-data.sh --occupancy  only the occupancy forecast, always (it is published daily)
 #   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
+#                                      (KANTE_REQUIRE_BORDER=1, the engine's host: no binary or timetable to cut them
+#                                      with is an error, not a warning; also with --refresh and no option)
 #   scripts/fetch-data.sh --wikidata   only Wikidata's photos and logos for the search index: those not fetched yet or
-#                                      a month old (needs the engine built: KANTE_BIN, else engine/target/release/kante)
+#                                      a month old (needs the engine built: KANTE_BIN, else engine/target/release/kante;
+#                                      KANTE_WIKIDATA_NEW_ONLY=1: only those not fetched yet)
 #
 # Sources (all open, no key needed):
 #   - National GTFS timetable   opentransportdata.swiss (updated Mon + Thu; the
@@ -260,17 +263,28 @@ liechtenstein() {
   fi
   return 0
 }
+# Without a kante binary or a timetable the countries around cannot be cut: a development machine goes on without them
+# (a warning), the engine's host must not (KANTE_REQUIRE_BORDER=1, set by deploy/deploy.sh and deploy/refresh-data.sh:
+# an error and exit status 1), as an engine built without them does not list "walks-abroad" and the app asks OSRM.
+cannot_cut() {
+  if [[ -n ${KANTE_REQUIRE_BORDER:-} ]]; then
+    echo "error: $1: walks abroad would have no ways (KANTE_REQUIRE_BORDER)" >&2
+    return 1
+  fi
+  echo "warning: $1: walks abroad have no ways" >&2
+  return 0
+}
 border() {
   local bin=${KANTE_BIN:-} tmp r name out lockfd
   [[ -n $bin ]] || bin=$(command -v kante || true)
   [[ -n $bin ]] || bin=engine/target/release/kante
   if [[ ! -x $bin ]]; then
-    echo "warning: no kante binary ($bin) to cut the countries around with: walks abroad have no ways" >&2
-    return 0
+    cannot_cut "no kante binary ($bin) to cut the countries around with"
+    return
   fi
   if [[ ! -s "$RAW"/gtfs/gtfs.zip ]]; then
-    echo "warning: no timetable to cut the countries around by" >&2
-    return 0
+    cannot_cut "no timetable ($RAW/gtfs/gtfs.zip) to cut the countries around by"
+    return
   fi
   # one fetch of them at a time (deploy.sh and refresh-data.sh may both ask): the other waits, then finds them fetched
   # (where there is flock: the engine's host; a development machine without it fetches alone anyway)
@@ -351,7 +365,7 @@ if (( only_wikidata )); then
     exit 0
   fi
   echo "fetch $RAW/wikidata/pictures.tsv"
-  python3 -I scripts/wikidata-pictures.py --cache "$RAW/wikidata/pictures.tsv" --qids "$list" ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} || echo "warning: some Wikidata pictures could not be fetched; trying again next time" >&2
+  python3 -I scripts/wikidata-pictures.py --cache "$RAW/wikidata/pictures.tsv" --qids "$list" ${KANTE_WIKIDATA_MAX_SECONDS:+--max-seconds "$KANTE_WIKIDATA_MAX_SECONDS"} ${KANTE_WIKIDATA_NEW_ONLY:+--new-only} || echo "warning: some Wikidata pictures could not be fetched; trying again next time" >&2
   exit 0
 fi
 

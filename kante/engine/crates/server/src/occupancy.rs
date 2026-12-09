@@ -209,9 +209,43 @@ fn mtime(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
+fn path_of(app: &App) -> std::path::PathBuf {
+    app.data_dir.join("occupancy").join("occupancy.zip")
+}
+
+/// Read the forecast into `app`, from yesterday (a trip after midnight runs on yesterday's service day) to the
+/// timetable's end. One that cannot be read leaves the forecast loaded before.
+fn load(app: &App, path: &Path) {
+    let today = time::from_unix(crate::moment::now_unix()).0;
+    let t0 = std::time::Instant::now();
+    match read(path, today - 1, app.tt.end_date()) {
+        Ok(f) => {
+            let (a, b) = f.days.unwrap_or_default();
+            eprintln!(
+                "occupancy: {} trains, {} sections, {} to {} ({:.1} s)",
+                f.trains.len(),
+                f.calls.len(),
+                time::fmt_date(a),
+                time::fmt_date(b),
+                t0.elapsed().as_secs_f32()
+            );
+            *app.occupancy.write() = Arc::new(f);
+        }
+        Err(e) => eprintln!("occupancy: cannot read {}: {e}; keeping the forecast there is", path.display()),
+    }
+}
+
+/// Load the forecast once, now, as [`start`] does first (`kante features`: what GetMeta would list).
+pub fn load_now(app: &App) {
+    let path = path_of(app);
+    if path.exists() {
+        load(app, &path);
+    }
+}
+
 /// Load the forecast now, and again whenever the file changes.
 pub fn start(app: Arc<App>) {
-    let path = app.data_dir.join("occupancy").join("occupancy.zip");
+    let path = path_of(&app);
     std::thread::Builder::new()
         .name("occupancy".into())
         .spawn(move || {
@@ -221,24 +255,7 @@ pub fn start(app: Arc<App>) {
             loop {
                 if let Some(m) = mtime(&path).filter(|&m| read_at != Some(m)) {
                     read_at = Some(m);
-                    // from yesterday (a trip after midnight runs on yesterday's service day) to the timetable's end
-                    let today = time::from_unix(crate::moment::now_unix()).0;
-                    let t0 = std::time::Instant::now();
-                    match read(&path, today - 1, app.tt.end_date()) {
-                        Ok(f) => {
-                            let (a, b) = f.days.unwrap_or_default();
-                            eprintln!(
-                                "occupancy: {} trains, {} sections, {} to {} ({:.1} s)",
-                                f.trains.len(),
-                                f.calls.len(),
-                                time::fmt_date(a),
-                                time::fmt_date(b),
-                                t0.elapsed().as_secs_f32()
-                            );
-                            *app.occupancy.write() = Arc::new(f);
-                        }
-                        Err(e) => eprintln!("occupancy: cannot read {}: {e}; keeping the forecast there is", path.display()),
-                    }
+                    load(&app, &path);
                 }
                 std::thread::sleep(std::time::Duration::from_secs(600));
             }

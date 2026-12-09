@@ -267,6 +267,13 @@ check(!PlaceSearch.wantsDetails(rows) && (await PlaceSearch.enrich(rows))[0].pho
 calls = [];
 const card2 = await PlaceSearch.details({ title: 'Coop', id: 'poi:31', info: { wikidata: 'Q9', logo: 'https://commons.wikimedia.org/coop.svg' } });
 check(!calls.length && card2.photos[0]?.logo, "and a card of its: its brand's logo, Wikidata not asked");
+// an item Wikidata has no picture for (deleted, redirected to one without, neither P18 nor P154): the engine fetched it
+// when it was built, so a place naming it has no photo, and none is looked for
+calls = [];
+const card3 = await PlaceSearch.details({ title: 'Brunnen', id: 'poi:32', info: { wikidata: 'Q10', brandWikidata: 'Q11' } });
+rows = [engineRow('poi:44', 'Q10')];
+check(!calls.length && !card3.photos.length && !PlaceSearch.wantsDetails(rows) && (await PlaceSearch.enrich(rows))[0].photo === '' && !calls.length,
+  'and a place whose item has no picture: none shown, Wikidata not asked');
 const pool = nearestPool([
   ...Array.from({ length: 4 }, (_, i) => ({ id: `u${i}`, lngLat: [7.4474 + 0.0001 * i, 46.948] as LngLat, unnamed: true })),
   { id: 'n1', lngLat: [7.4527, 46.948] as LngLat }, { id: 'n2', lngLat: [7.4554, 46.948] as LngLat }], center, 3);

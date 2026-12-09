@@ -48,12 +48,33 @@ release's it does nothing. Otherwise it:
 2. builds the data caches with the new engine, in a new folder under `~/kante-host/releases/` (the building
    address register, the doors of most buildings, is fetched first if the host has no valid one; without one it
    warns and goes on),
-3. points `~/kante-host/current` at the new folder and restarts the engine,
-4. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
+3. checks that the new release keeps every feature the running engine lists (below); if not, it stops there,
+4. points `~/kante-host/current` at the new folder and restarts the engine,
+5. checks that the engine answers, has a timetable and can search. If not, it goes back to the release
    before.
 
 The scripts ask the running engine with its own `kante probe` (`engine.sh`), or, for a release from before the
 protobuf API (one gone back to), by its old JSON API.
+
+### Features
+
+`GetMeta` lists the engine's optional parts (`features`), and the app asks an outside service for each one it does
+not list ([docs/external-services.md](../docs/external-services.md)): OSRM without `walks-abroad`, Photon without
+`search-tags`, Wikidata without `search-pictures`, swisstopo without `search-names`. A release built without one of
+its inputs (the maps of the countries around, a directory, Wikidata's pictures) would bring that service back
+without a word, so before switching `deploy.sh` loads the new release's data as the engine would (`kante features`,
+for a minute or two the memory of a second engine) and compares its features with the running engine's. One that
+lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `refresh-data.sh` tries
+again with its next release), the log
+says `ERROR: … lacks features the running engine lists: …`, and `status.sh` shows it until a release keeps them all
+(`~/kante-host/state/lost-features`). Two exceptions: when the running engine's timetable ends tomorrow or before,
+the release is switched to all the same (with the error: trips matter more); and a feature given up on purpose is
+named in `KANTE_ALLOW_LOST_FEATURES` (in `config.env`, or on the command line of a `deploy.sh --force`).
+
+The maps of the countries around are cut with the release's own binary. Where they cannot be cut at all (no binary,
+no timetable), `fetch-data.sh` fails on the host (`KANTE_REQUIRE_BORDER=1`, set by `deploy.sh` and
+`refresh-data.sh`) instead of warning as it does on a development machine, and the build stops. `bash
+deploy/test_deploy.sh` checks both guards without a host.
 
 A commit is tried once. If its build fails, the running engine stays as it is and the next commit is
 tried. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
@@ -132,7 +153,8 @@ The downloaded data is not refreshed by itself. To refresh it, run
   force, so a failed download or build is tried again the next night, and a release is only kept when its
   timetable is valid today (`deploy.sh` checks `validTo`).
 - **Wikidata's photos and logos** for the engine's search (`raw/wikidata/pictures.tsv`): on Mondays, for up to 30
-  minutes, the items not fetched yet or a month old; a deploy fetches for up to 10 minutes when the file is missing.
+  minutes, the items not fetched yet or a month old; every build fetches the items not fetched yet (those of places
+  new in the map) for up to 10 minutes, as the engine lists `search-pictures` only when none is missing.
   Wikimedia lets a client without a contact in its User-Agent ask 10 times a minute, so the first full fetch (some
   430 requests for Switzerland) takes the deploy's run and two Mondays'; put
   `KANTE_WIKIDATA_UA="name/version (https://… or e-mail)"` in `~/kante-host/config.env` to ask 20 times faster

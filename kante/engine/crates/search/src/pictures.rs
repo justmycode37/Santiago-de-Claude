@@ -18,10 +18,6 @@ pub struct Pictures {
     items: FxHashMap<String, (String, String)>,
 }
 
-fn is_qid(v: &str) -> bool {
-    v.len() >= 2 && v.len() <= 12 && v.starts_with('Q') && v[1..].bytes().all(|b| b.is_ascii_digit())
-}
-
 /// A Commons file name as the cache has it: one that is not plausibly one is left out.
 fn file_name(v: &str) -> String {
     let v = v.trim();
@@ -43,7 +39,7 @@ impl Pictures {
         for line in text.lines() {
             let mut f = line.split('\t');
             let qid = f.next().unwrap_or("").trim();
-            if !is_qid(qid) {
+            if !cats::is_qid(qid) {
                 continue; // the header, a comment
             }
             let photo = file_name(f.next().unwrap_or(""));
@@ -147,9 +143,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("kante-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("pictures.tsv");
-        std::fs::write(&path, "qid\tp18\tp154\tfetched\nQ1\tZytglogge Bern.jpg\t\t2026-12-01\nQ2\t\tMigros logo.svg\t2026-12-01\nnot an item\n").unwrap();
+        std::fs::write(&path, "qid\tp18\tp154\tfetched\nQ1\tZytglogge Bern.jpg\t\t2026-12-01\nQ2\t\tMigros logo.svg\t2026-12-01\nQ4\t\t\t2026-12-01\nnot an item\nQ05\tx.jpg\t\t2026-12-01\n").unwrap();
         let pics = Pictures::read(&path).unwrap();
-        assert_eq!(pics.len(), 2);
+        // Q4 without a picture (Wikidata has none, or the item is deleted); Q05 is no item's id
+        assert_eq!(pics.len(), 3);
         assert!(Pictures::read(&dir.join("none.tsv")).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
 
@@ -165,7 +162,14 @@ mod tests {
         raw.add_poi("Bärengraben", "", "Attraction", 40, crate::CLASS_POI, "", "", ll, 12);
         raw.add_poi_info(&PoiInfo { wikidata: "Q3".into(), ..PoiInfo::default() }, "");
         assert_eq!(missing(&raw, &pics), (1, 3));
+        // an item fetched without a picture (deleted on Wikidata, or with neither P18 nor P154) is not missing: the
+        // place has no picture there either, and the index is complete without it ("pictures", GetMeta's
+        // "search-pictures")
+        raw.add_poi("Brunnen", "", "Fountain", 40, crate::CLASS_POI, "", "", ll, 16);
+        raw.add_poi_info(&PoiInfo { wikidata: "Q4".into(), ..PoiInfo::default() }, "");
+        assert_eq!(missing(&raw, &pics), (1, 4));
         assert_eq!(apply(&mut raw, &pics), (1, 1));
+        assert!(PoiInfo::decode(raw.s(raw.pois[3].info)).unwrap().image.is_empty());
         let a = PoiInfo::decode(raw.s(raw.pois[0].info)).unwrap();
         assert_eq!(a.image, "https://commons.wikimedia.org/wiki/Special:FilePath/Zytglogge_Bern.jpg?width=400");
         let b = PoiInfo::decode(raw.s(raw.pois[1].info)).unwrap();

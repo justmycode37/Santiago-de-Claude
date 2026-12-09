@@ -131,7 +131,8 @@ Mapillary, a Commons category) are left out. When OpenStreetMap has no picture, 
 place's `wikidata` item, and `logo` the logo (P154) of its `brand_wikidata` item, both from Wikidata as it was when
 the index was built (`raw/wikidata/pictures.tsv`, below). The running engine never calls Wikidata. GetMeta lists
 `search-pictures` when the file held every item the extract's places name (`kante wikidata-wanted`; items without a
-picture are recorded too), so that a place without `image` or `logo` has none on Wikidata either: the app then shows
+picture are recorded too: one with neither P18 nor P154, one deleted, one Wikidata refuses as no item; a redirected
+one with its target's pictures), so that a place without `image` or `logo` has none on Wikidata either: the app then shows
 them as they are and does not call Wikidata. On an engine without it (the file is missing some, as after a first
 build without `KANTE_WIKIDATA_UA`, or the build log's "… items wanted not in it") the app looks up the `wikidata`
 photo, or else the `brand_wikidata` (`brandWikidata` in TypeScript) logo, for what is missing (`fillPhotos` in
@@ -180,6 +181,9 @@ the extract's places name (those without a photo, and every brand: 21 423 for th
 and `scripts/wikidata-pictures.py` asks Wikidata for those not fetched yet or a month old, 50 at a time. Wikimedia
 allows a client 10 requests a minute unless its User-Agent names a contact, so the script waits 6.5 s between
 requests (about 50 minutes for all of them), or 1 s with `KANTE_WIKIDATA_UA` set to a User-Agent with a contact. A
-deploy fetches for up to 10 minutes when the file is missing (`deploy/deploy.sh`), the Monday refresh for up to 30
-(`deploy/refresh-data.sh`), each going on where the last stopped, and a change to the file rebuilds the index.
+deploy fetches the items not fetched yet for up to 10 minutes before each build (`deploy/deploy.sh`: all of them the
+first time, after that those of places new in the map), the Monday refresh those and the ones a month old for up to
+30 (`deploy/refresh-data.sh`), each going on where the last stopped, and a change to the file rebuilds the index. An
+id that is none (`Q0`, a leading zero) is not wanted: Wikidata refuses a whole request of 50 that names one, which
+once stopped every run at the same batch and left 128 items never fetched.
 Without it the index is built as before, with OpenStreetMap's photos only.

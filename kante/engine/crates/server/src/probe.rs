@@ -2,7 +2,7 @@
 //! as `key=value` lines a shell script can read (deploy/deploy.sh, status.sh, refresh-data.sh).
 //!
 //! ```text
-//! kante probe [--url http://127.0.0.1:8080] --meta          → valid_from=… valid_to=… trips=… doors=… …
+//! kante probe [--url http://127.0.0.1:8080] --meta          → valid_from=… valid_to=… trips=… doors=… … features=a,b,…
 //! kante probe [--url http://127.0.0.1:8080] --search Bern   → results=3
 //! ```
 //! Exits non-zero when the engine does not answer.
@@ -46,6 +46,8 @@ fn meta_lines(m: &pb::Meta) -> Vec<(&'static str, String)> {
         ("realtime_updated_at", r.updated_at.map(|t| t.to_string()).unwrap_or_default()),
         ("realtime_error", one_line(r.error.as_deref().unwrap_or(""))),
         ("commit", m.commit.clone().unwrap_or_default()),
+        // (deploy.sh: a new release must list every one of them, `kante features`)
+        ("features", m.features.join(",")),
     ]
 }
 
@@ -131,10 +133,12 @@ mod tests {
             valid_to: "2026-12-12".into(),
             counts: Some(pb::Counts { trips: 5, ..Default::default() }),
             realtime: Some(pb::RealtimeMeta { enabled: true, error: Some("a\nb".into()), ..Default::default() }),
+            features: vec!["match".into(), "walks-abroad".into()],
             ..Default::default()
         };
         let lines = meta_lines(&m);
         let get = |k: &str| lines.iter().find(|l| l.0 == k).map(|l| l.1.clone()).unwrap();
         assert_eq!((get("valid_to"), get("trips"), get("realtime_enabled"), get("realtime_error")), ("2026-12-12".into(), "5".into(), "1".into(), "a b".into()));
+        assert_eq!(get("features"), "match,walks-abroad");
     }
 }

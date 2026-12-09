@@ -853,8 +853,10 @@ fn capped(v: &str, max: usize) -> &str {
     }
 }
 
-fn is_qid(v: &str) -> bool {
-    v.len() >= 2 && v.len() <= 12 && v.starts_with('Q') && v[1..].bytes().all(|b| b.is_ascii_digit())
+/// A Wikidata item's id: "Q" and a number without leading zeros ("Q0" and "Q042" are none, and Wikidata refuses a
+/// whole request that names one).
+pub(crate) fn is_qid(v: &str) -> bool {
+    v.len() >= 2 && v.len() <= 12 && v.starts_with('Q') && !v[1..].starts_with('0') && v[1..].bytes().all(|b| b.is_ascii_digit())
 }
 
 /// "Foo bar.jpg" → the file on Wikimedia Commons, 400 px wide.
@@ -1196,6 +1198,13 @@ mod tests {
         for w in ["italian", "italienisch", "pizza", "pizzeria", "vegan"] {
             assert!(kw.split(' ').any(|k| k == w), "{w} in {kw:?}");
         }
+        // not an item's id: none at all ("Q0"), a leading zero, a list's first that is none
+        for (w, b) in [("Q0", "Q042;Q7"), ("Q01", "q7"), ("Q 1", "Q")] {
+            let (info, _) = details(&Tags { wikidata: w, brand_wikidata: b, ..Tags::default() });
+            assert_eq!((info.wikidata.as_str(), info.brand_wikidata.as_str()), ("", ""), "{w} {b}");
+        }
+        let (info, _) = details(&Tags { wikidata: " Q10 ", brand_wikidata: "Q7;Q8", ..Tags::default() });
+        assert_eq!((info.wikidata.as_str(), info.brand_wikidata.as_str()), ("Q10", "Q7"));
         assert!(details(&Tags::default()).0.is_empty());
         let site = |w: &'static str| details(&Tags { website: w, contact_website: "https://fallback.ch", ..Tags::default() }).0.website;
         assert_eq!(site("HTTPS://x.ch"), "https://x.ch");
