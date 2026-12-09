@@ -450,6 +450,12 @@ With no connection at all (the phone offline: a tunnel, airplane mode), the jour
 "No connection. Journeys load once you're back online." (departures alike), and ask again by themselves as the
 connection comes back (the page's `online` event); **Try again** is still there.
 
+A journey that is opened again and cannot be planned (Android started the app again after ending it, or a reload, with
+no connection or the engine down) shows under that message the copy kept of it as it was last seen: "Your journey as
+it was at 00:05", then each ride with its times, line, stops and platforms (`src/app/journey-copy.ts`). The copy is
+made as the page goes out of sight (the moment Android may end it) and is not shown for a journey that ended over half
+an hour ago or was seen over 12 hours ago. Once the journey is planned again, the live one replaces it.
+
 ## The fare
 
 The fare in the journey's footer comes from transport.opendata.ch's fare service (`POST /v1/fare`,

@@ -122,7 +122,8 @@ check('read at once, however it ends', () => {
     const t = performance.now();
     sharedPlace({ text });
     const ms = performance.now() - t;
-    assert(ms < 100, `${ms.toFixed(0)} ms for "${text.slice(0, 6)}…"`);
+    // (a pattern that backtracks takes seconds here; 500 ms leaves room for a machine busy with other tests)
+    assert(ms < 500, `${ms.toFixed(0)} ms for "${text.slice(0, 6)}…"`);
   }
 });
 

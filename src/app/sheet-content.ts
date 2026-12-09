@@ -22,6 +22,7 @@ import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, openDirs, openStops, openWays, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
+import { copyFor, type JourneyCopy } from './journey-copy.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney } from './routing.ts';
@@ -772,6 +773,14 @@ function nameSpan(name: string) {
   e.setAttribute('translate', 'no');
   return e;
 }
+// A journey opened again that could not be planned (no connection, after Android started the app again or a reload):
+// the copy kept of it as it was last seen (journey-copy.ts), until it is planned again
+function copyCard(c: JourneyCopy) {
+  const list = h('ol', 'jcopy-list', c.rides.map((r) => h('li', null,
+    h('span', null, h('b', null, r.dep), ' ', h('b', null, r.line), ' from ', nameSpan(r.from), r.fromAt ? `, ${r.fromAt}` : ''),
+    h('span', null, h('b', null, r.arr), ' at ', nameSpan(r.to), r.toAt ? `, ${r.toAt}` : ''))));
+  return h('div', 'jcopy', h('p', 'jcopy-head', `Your journey as it was at ${fmtTime(c.at)}`), list);
+}
 // Scheduled time; a delay follows as "+4 min" in the alarm colour
 function callTime(stop: StopCall, which: StopTime, strong?: boolean) {
   const t = planMs(stop, which) || planMs(stop, which === 'dep' ? 'arr' : 'dep');
@@ -907,6 +916,7 @@ function buildBody() {
       return frag;
     }
     if (sheet.msg === 'Finding a connection…') for (let k = 0; k < 4; k++) frag.append(h('div', 'skeleton'));
+    else if (journey.dest && sheet.retry) { const c = copyFor(journey.dest.title); if (c) frag.append(copyCard(c)); } // (planned again once it can be)
     else if (journey.dest && !sheet.retry) { const ob = onboardCard(); if (ob) frag.append(ob); } // none from here: maybe from on board
     return frag;
   }
