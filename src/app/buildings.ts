@@ -16,14 +16,16 @@
 // - left out where a glass station stands (station-ghost.ts glassFootprints), so a station is never inside an opaque
 //   copy of itself.
 //
-// Settings › Map and display › Buildings in 3D (buildings3d) switches them off. With the data saver on, or on a slow
-// connection, only the cells round the middle of the map are loaded.
+// Settings › Map and display › Buildings in 3D (buildings3d) switches them off. With the data saver on, on a slow
+// connection, or on a ride the follow camera follows, only the cells round the middle of the map are loaded.
 import * as maplibregl from 'maplibre-gl';
 import { CHECK_STYLES, map } from './map.ts';
 import { overDraped, ramp } from './terrain.ts';
 import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
 import { glassFootprints } from './station-ghost.ts';
 import { ROUTE_FC } from './journey-map.ts';
+import { followCamOn } from './follow-cam.ts';
+import { tripHere } from './tracking.ts';
 import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { inRing } from '../geom2d.ts';
@@ -48,7 +50,8 @@ const FLAT = 3, RISEN = 16;
 const RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500;
 /** Cells loaded and drawn for a view at most, and the smallest a cell may be on the screen (px across) to be. */
 const MAX_CELLS = 64, MIN_CELL_PX = 36;
-/** With the data saver on (or a slow connection): only round the middle of the map. */
+/** With the data saver on (or a slow connection, or on a ride the follow camera follows): only round the middle of
+ *  the map. */
 const SAVE_RADIUS = 300, SAVE_CELLS = 12;
 /** Triangles drawn a frame at most (the nearest cells first). */
 const MAX_TRIANGLES = 320_000;
@@ -196,6 +199,14 @@ function saving(): boolean {
   const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   return !!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? ''));
 }
+/** The follow camera follows a ride (follow-cam.ts): the map glides on with the train all the time, and the cells of
+ *  a whole view would come to some 3 MB a km in a city (300 MB an hour at 100 km/h). Whatever the connection: a
+ *  phone on a hotspot or on a train's Wi-Fi says Wi-Fi, and its data costs as much. */
+function riding(): boolean {
+  return stats.ride ?? (followCamOn() && !!tripHere()?.onRide);
+}
+/** Only the cells round the middle of the map: saving data, or on a ride. */
+const lean = () => saving() || riding();
 const on = () => SETTINGS.prefs().buildings3d;
 
 /** Where the camera is, in metres east and north of the map's middle and above the sea (as the map draws heights). */
@@ -208,7 +219,7 @@ function eye(): { east: number; north: number; up: number; focal: number } {
 }
 /** How far from the middle of the map cells are loaded now (m). */
 function radius(): number {
-  return saving() ? SAVE_RADIUS : Math.min(RADIUS_MAX, Math.max(RADIUS_MIN, RADIUS * 2 ** (16 - map.getZoom())));
+  return lean() ? SAVE_RADIUS : Math.min(RADIUS_MAX, Math.max(RADIUS_MIN, RADIUS * 2 ** (16 - map.getZoom())));
 }
 
 /** Picks the cells for where the map is now, and fetches those it does not have. */
@@ -224,14 +235,14 @@ function pick() {
   // while the map moves, only the nearer half: the cells on an animation's way are mostly not those at its end, and
   // the rest come where it stops (a follow camera's steps each end: jumpTo)
   const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius() * (map.isMoving() ? 0.55 : 1);
-  const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = saving();
+  const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = lean();
   const picked = pickCells(cellsAround(datasets, at, r), (cell) => {
     const [x, y] = mercatorMetres(at, cell.center);
     const ground = map.queryTerrainElevation(cell.center) ?? map.getCenterElevation();
     const eyeDist = Math.hypot(x - cam.east, y - cam.north, ground - cam.up);
     // on the screen, or within its own size of it (a cell is big near the camera)
     const p = map.project(cell.center), margin = cell.size * cam.focal / Math.max(1, eyeDist);
-    // (saving: those round the middle of the map, where you look, not those nearest the camera at the screen's foot)
+    // (lean: those round the middle of the map, where you look, not those nearest the camera at the screen's foot)
     return { eyeDist, rank: save ? Math.hypot(x, y) : eyeDist, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
   }, { focalPx: cam.focal, minPx: MIN_CELL_PX, maxCells: save ? SAVE_CELLS : MAX_CELLS });
   // (drawn and fetched the nearest to the camera first, whatever picked them)
@@ -697,6 +708,8 @@ export const stats = {
   triangles: 0,
   /** Time spent on the page's thread (ms, summed): drawing, the route's mask, picking the cells; frames drawn. */
   renderMs: 0, maskMs: 0, pickMs: 0, frames: 0,
+  /** Set: a ride is followed (true) or not (false) whatever the follow camera does, as the measurements emulate one. */
+  ride: null as boolean | null,
   cells: () => wanted.length,
   settled: () => wanted.every((t) => t.state === 'none' || t.state === 'failed' || (t.gpu && t.basesFor)),
   ready: () => wanted.filter((t) => t.gpu).length,

@@ -109,7 +109,11 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
 - **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
   `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
-- **Data saver:** with Save-Data or a 2G/3G connection, only the 12 cells round the middle of the map (within 300 m).
+- **Data saver, and rides:** with Save-Data or a 2G/3G connection, and while the follow camera follows a ride (whatever
+  the connection: a phone on a hotspot says Wi-Fi), only the 12 cells round the middle of the map (within 300 m; 55%
+  of that while the map moves, which on a ride it does all the time). On a ride through central Zürich at 100 km/h
+  (`buildings.mjs --ride`: the follow camera's zoom 15.6, tilt 45 and glides) that is 1.6 MB a km (158 MB an hour);
+  with the whole view it was 3.1 MB a km. The setting's description says so.
 - **Switching it off:** Settings › Map and display › **Buildings in 3D** (`buildings3d`, on by default).
 
 Measured with `node tools/perf/buildings.mjs` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×, 9 Mbit/s;
