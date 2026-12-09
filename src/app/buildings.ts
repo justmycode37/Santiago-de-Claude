@@ -58,6 +58,8 @@ const KEEP_CELLS = 140, KEEP_BYTES = 28e6;
 const PICK_MS = 300;
 /** Cells fetched at once, and put on the GPU in one frame at most (by their bytes). */
 const PARALLEL = 4, UPLOAD_BYTES = 400_000;
+/** How long (ms) a cell that could not be fetched (or a worker that did not load) waits to be tried again. */
+const RETRY_MS = 20000;
 /** How long (ms) a cell takes to rise when it comes. */
 const RISE_MS = 450;
 /** How deep (m) the foot of a wall is sunk into the ground. */
@@ -102,10 +104,13 @@ function loadDatasets(): void {
   if (datasets || datasetsP || Date.now() < datasetsRetry) return;
   datasetsP = (async () => {
     const root = await fetch(BUILDINGS_BASE + 'tileset.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+    // (all of them, or none for now: one missing would leave its part of the country without buildings all visit)
     const found = await Promise.all(datasetTilesets(root).map(async ({ name, url }) => {
-      try { return datasetOf(name, url, await fetch(url).then((r) => r.json())); } catch { return null; }
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`${name}: ${r.status}`);
+      return datasetOf(name, url, await r.json());
     }));
-    datasets = found.filter((d): d is Dataset => !!d);
+    datasets = found.filter((d): d is Dataset => !!d); // (one of a kind this code does not know is left out)
     pick();
   })().catch((e: unknown) => { datasetsRetry = Date.now() + 30000; console.warn('Buildings in 3D: no tilesets', e); })
     .finally(() => { datasetsP = null; });
@@ -115,15 +120,39 @@ function loadDatasets(): void {
 let worker: Worker | null | undefined;
 let nextId = 1;
 const waiting = new Map<number, (a: BuildingsAnswer) => void>();
+/** After a worker that could not load (offline, its file gone with a new release): when to try another. */
+let workerRetryAt = 0;
 function startWorker(): Worker | null {
   if (worker !== undefined) return worker;
+  if (Date.now() < workerRetryAt) return null;
   try {
     worker = typeof __GHOST_WORKER__ === 'string' && typeof __DRACO_JS__ === 'string' && window.Worker ? new Worker(new URL(__GHOST_WORKER__, document.baseURI)) : null;
   } catch { worker = null; }
-  if (worker) worker.onmessage = (e: MessageEvent<BuildingsAnswer>) => { waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); };
+  if (worker) {
+    const w = worker;
+    w.onmessage = (e: MessageEvent<BuildingsAnswer>) => { waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); };
+    // a worker that did not load answers nothing: its cells are let go (tried again later), and another worker is
+    // started on a later pick
+    w.onerror = (e) => {
+      e.preventDefault();
+      if (worker !== w) return;
+      w.terminate();
+      worker = undefined;
+      workerRetryAt = Date.now() + RETRY_MS;
+      const asked = [...waiting];
+      waiting.clear();
+      for (const [id, answer] of asked) answer({ id, error: 'the worker stopped' });
+    };
+  }
   return worker;
 }
 const draco = () => ({ js: new URL(__DRACO_JS__!, document.baseURI).href, wasm: new URL(__DRACO_WASM__!, document.baseURI).href });
+
+let retryTimer = 0;
+/** Tries the failed cells again when they may be, even if the map has not moved since. */
+function retryLater() {
+  if (!retryTimer) retryTimer = window.setTimeout(() => { retryTimer = 0; pump(); }, RETRY_MS + 100);
+}
 
 let loading = 0;
 /** Fetches the cells wanted that are not here yet, the nearest first, PARALLEL at a time. */
@@ -139,7 +168,7 @@ function pump() {
     const id = nextId++;
     waiting.set(id, (a) => {
       loading--;
-      if ('error' in a) { t.state = 'failed'; t.retryAt = Date.now() + 20000; console.warn('Buildings in 3D:', a.error); }
+      if ('error' in a) { t.state = 'failed'; t.retryAt = Date.now() + RETRY_MS; retryLater(); console.warn('Buildings in 3D:', a.error); }
       else if (!a.tile || !a.tile.parts.length) t.state = 'none';
       else ready(t, a.tile);
       pump();
@@ -225,11 +254,13 @@ function pick() {
 function evict() {
   const want = new Set(wanted);
   const kept = [...tiles.values()].filter((t) => !want.has(t)).sort((a, b) => b.used - a.used);
-  let n = wanted.length, bytes = wanted.reduce((s, t) => s + t.bytes, 0);
+  // (cells known to be empty are counted on their own: they hold nothing on the GPU)
+  let n = wanted.length, bytes = wanted.reduce((s, t) => s + t.bytes, 0), empty = 0;
   for (const t of kept) {
     if (t.state === 'loading') continue; // (its answer still comes, and is kept)
+    if (t.state === 'none') { if (++empty > KEEP_CELLS * 8) tiles.delete(t.cell.key); continue; }
+    if (t.state !== 'ready' || n + 1 > KEEP_CELLS || bytes + t.bytes > KEEP_BYTES) { free(t); tiles.delete(t.cell.key); continue; }
     n++; bytes += t.bytes;
-    if (t.state === 'none' ? n > KEEP_CELLS * 8 : n > KEEP_CELLS || bytes > KEEP_BYTES || t.state !== 'ready') { free(t); tiles.delete(t.cell.key); }
   }
 }
 function freeAll() {
@@ -422,6 +453,7 @@ function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: st
     g.attachShader(p, s);
   }
   g.linkProgram(p);
+  for (const s of g.getAttachedShaders(p) ?? []) { g.detachShader(p, s); g.deleteShader(s); } // (the program keeps what it needs)
   if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) || 'program');
   return { p, u: Object.fromEntries(uniforms.map((n) => [n, g.getUniformLocation(p, n)])) };
 }
@@ -493,30 +525,46 @@ const LOOKS = {
   dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16] },
 } as const;
 
+/** The cells' buffers freed, or gone with the context: a cell keeps no copy once it is on the GPU, so each is fetched
+ *  again (from the service worker's cache) and decoded anew. */
+function gpuGone() {
+  for (const t of tiles.values()) {
+    free(t);
+    if (t.state === 'ready' && !t.data) t.state = 'waiting';
+  }
+}
+/** The layer's own GL objects: its programs, the mask, the route and the corners. */
+function releaseOwn(g: WebGL2RenderingContext) {
+  for (const p of [prog, maskProg]) if (p) g.deleteProgram(p.p);
+  if (mask) { g.deleteFramebuffer(mask.fbo); g.deleteTexture(mask.tex); }
+  if (route) { g.deleteVertexArray(route.vao); g.deleteBuffer(route.buffer); }
+  if (corners) g.deleteBuffer(corners);
+  prog = maskProg = null; mask = null; route = null; corners = null;
+}
+
 const layer: maplibregl.CustomLayerInterface = {
   id: LAYER,
   type: 'custom',
   renderingMode: '3d',
   onAdd(_map, g) {
+    if (gl === g && !g.isContextLost()) releaseOwn(g); // (the same context again, a style rebuilt without onRemove: the cells stay)
+    else { gpuGone(); if (gl && !gl.isContextLost()) releaseOwn(gl); }
     gl = g;
     prog = program(g, VS, FS, ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see']);
     maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
     corners = g.createBuffer();
     g.bindBuffer(g.ARRAY_BUFFER, corners);
     g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
-    // (a new context: what was on the old one is gone, fetched again from the service worker's cache)
-    for (const t of tiles.values()) if (t.gpu) { t.gpu = undefined; t.state = 'waiting'; }
-    route = null; routeFor = null;
+    routeFor = null;
+    // the cells for the view picked again: after a lost context the layer comes back on a new style (MapLibre does
+    // not keep custom layers), and those picked meanwhile were picked for a map that drew nothing
+    setTimeout(pick);
   },
+  // (also as the context is lost: Android takes it from a page in the background)
   onRemove() {
-    for (const t of tiles.values()) free(t);
-    if (gl) {
-      for (const p of [prog, maskProg]) if (p) gl.deleteProgram(p.p);
-      if (mask) { gl.deleteFramebuffer(mask.fbo); gl.deleteTexture(mask.tex); }
-      if (route) { gl.deleteVertexArray(route.vao); gl.deleteBuffer(route.buffer); }
-      gl.deleteBuffer(corners);
-    }
-    gl = null; prog = maskProg = null; mask = null; route = null; corners = null;
+    gpuGone();
+    if (gl && !gl.isContextLost()) releaseOwn(gl);
+    gl = null;
   },
   // the route into the mask, before the frame: switching to another framebuffer in the middle of a frame costs a
   // phone's GPU a copy of the whole screen
@@ -586,6 +634,7 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
   let budget = UPLOAD_BYTES;
   for (const t of wanted) {
     if (t.state !== 'ready' || t.gpu || budget <= 0) continue;
+    if (!t.data) { t.state = 'waiting'; continue; } // (its buffers went with a context: fetched again)
     budget -= t.bytes;
     upload(g, t);
     t.born = now;
@@ -653,6 +702,12 @@ export const stats = {
   ready: () => wanted.filter((t) => t.gpu).length,
   empty: () => wanted.filter((t) => t.state === 'none').length,
   gpuBytes: () => [...tiles.values()].reduce((s, t) => s + (t.gpu ? t.bytes : 0), 0),
+  /** The cells of the view by what they are doing ("ready+gpu": drawn). */
+  states: () => wanted.reduce<Record<string, number>>((n, t) => {
+    const k = t.state + (t.gpu ? '+gpu' : '') + (t.state === 'ready' && !t.basesFor ? '-bases' : '');
+    n[k] = (n[k] ?? 0) + 1;
+    return n;
+  }, {}),
 };
 if (CHECK_STYLES) (window as unknown as { buildings3d?: typeof stats }).buildings3d = stats;
 
@@ -694,8 +749,9 @@ export function start() {
   map.on('move', schedule);
   map.on('moveend', schedule);
   map.on('pitch', syncShown);
-  // the land drawn changes as its tiles come: the buildings' feet follow
-  map.on('sourcedata', (e) => { if (e.sourceId === 'terrain-dem' && e.tile) terrainVersion++; });
+  // the land drawn changes as its tiles come: the buildings' feet follow, and the cells are picked again (picked
+  // before the land was there, as after a lost context, the nearest were found off the screen)
+  map.on('sourcedata', (e) => { if (e.sourceId === 'terrain-dem' && e.tile) { terrainVersion++; schedule(); } });
   map.on('terrain', () => { terrainVersion++; schedule(); });
   map.on('idle', syncBases);
   map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && !t.basesFor)) syncBases(); });
