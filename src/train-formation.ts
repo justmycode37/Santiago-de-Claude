@@ -191,7 +191,14 @@ export function sectorList(s: string | null | undefined): string[] {
 }
 
 const LOCO = /^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\s_\d]/i;
+/** A vehicle the engine read from the stop-based short string (`shortKind`): its kind and classes there, as
+ *  transport.opendata.ch reads the same string (a classless "K" has no seats to offer: 'other'). */
+const SHORT: Record<string, [TrainCoachKind, 1 | 2 | 12 | null]> = {
+  1: ['coach', 1], 2: ['coach', 2], 12: ['coach', 12], FA: ['coach', 2], K: ['other', null], CC: ['sleeper', 2], WL: ['sleeper', null],
+  WR: ['restaurant', null], W1: ['restaurant', 1], W2: ['restaurant', 2], LK: ['loco', null], D: ['luggage', null],
+};
 function kindOf(v: FormationVehicle): TrainCoachKind {
+  if (v.shortKind) return (SHORT[v.shortKind] || ['other'])[0];
   const seats = v.seatsFirst + v.seatsSecond;
   if (v.restaurantPlaces > 0 && v.restaurantPlaces >= seats) return 'restaurant';   // a dining car (some seats in it or not)
   if (v.beds > 0) return 'sleeper';
@@ -229,12 +236,14 @@ export function parseFormation(formation: Formation | null | undefined, uic: str
   const seen = new Set<string>(), out: TrainCoach[] = [];
   for (const { v, sectors } of leaving) {
     const pos = v.position;
-    const evn = v.evn;
+    // (a vehicle from the short string has no EVN: its number, as transport.opendata.ch's coaches are told apart)
+    const evn = v.evn || (v.shortKind && v.number ? 'no:' + v.number : '');
     const id = evn ? 'evn|' + evn : 'pos|' + pos;
     if (seen.has(id)) continue;
     seen.add(id);
     const kind = kindOf(v);
-    const c1 = v.seatsFirst > 0, c2 = v.seatsSecond > 0;
+    const short = v.shortKind ? (SHORT[v.shortKind] || ['other', null])[1] : undefined;
+    const c1 = short !== undefined ? short === 1 || short === 12 : v.seatsFirst > 0, c2 = short !== undefined ? short === 2 || short === 12 : v.seatsSecond > 0;
     const status = v.status || 'Normal';
     out.push({
       pos, number: v.number ? v.number : null, id: evn ? evn : 'pos:' + pos,

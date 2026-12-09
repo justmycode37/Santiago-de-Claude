@@ -9,6 +9,8 @@ import { coachesFor, evuOf, loadTrain, parseFormation, parseTripFormation, secto
 import { fromService, type FormationAnswer } from './formation-answer.mts';
 import type { RideEnd, Station3DTrain, TrainCoach, TrainEngine, TripFormationStop } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
+import { create } from '@bufbuild/protobuf';
+import { FormationSchema, type Formation } from '../src/gen/kante/v1/engine_pb.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 Object.assign(globalThis, { window: globalThis }); // (the station models load as window.STATION3D)
@@ -147,6 +149,41 @@ test('parseFormation: nothing for a stop it has not, or no answer', () => {
   eq(parseFormation(fromService(ANSWER), '8503000'), null);
   eq(parseFormation(null, '8507000'), null);
   eq(parseFormation(fromService({} as FormationAnswer), '8507000'), null);
+});
+// The engine's Formation for a train formations_full has nothing for, read from formations_stop_based's short strings
+// (kante/engine/crates/server/src/formation.rs, the test a_stop_based_answer_is_read_into_vehicles: the same answer,
+// these the vehicles it gives): Bern → Thun (turns) → Spiez (goes on shorter) → Interlaken Ost.
+const SHORT: Formation = create(FormationSchema, {
+  stops: [
+    { uic: '8507000', goals: [{ fromPosition: 1, toPosition: 2, destination: 'Spiez' }, { fromPosition: 3, toPosition: 4, destination: 'Interlaken Ost' }] },
+    { uic: '8507100', goals: [{ fromPosition: 3, toPosition: 4, destination: 'Interlaken Ost' }, { fromPosition: 1, toPosition: 2, destination: 'Spiez' }] },
+    { uic: '8507483' }, { uic: '8507492' },
+  ],
+  vehicles: [
+    { position: 1, shortKind: 'LK', fromUic: '8507000', toUic: '8507483', stops: [{ uic: '8507000', sectors: 'A' }, { uic: '8507100', sectors: 'E' }] },
+    { position: 2, number: 11, shortKind: '1', fromUic: '8507000', toUic: '8507483', stops: [{ uic: '8507000', sectors: 'A' }, { uic: '8507100', sectors: 'E' }] },
+    { position: 3, number: 12, shortKind: '2', fromUic: '8507000', toUic: '8507483', wheelchair: true, lowFloor: true, stops: [{ uic: '8507000', sectors: 'B' }, { uic: '8507100', sectors: 'D' }] },
+    { position: 4, number: 13, shortKind: '2', fromUic: '8507000', toUic: '8507483', stops: [{ uic: '8507000', sectors: 'B' }, { uic: '8507100', sectors: 'D' }] },
+    { position: 1, number: 13, shortKind: '2', fromUic: '8507483', toUic: '8507492', stops: [{ uic: '8507483', sectors: 'A' }] },
+    { position: 2, number: 12, shortKind: '2', fromUic: '8507483', toUic: '8507492', closed: true, wheelchair: true, lowFloor: true, stops: [{ uic: '8507483', sectors: 'A' }] },
+  ],
+});
+test('parseFormation: vehicles read from the stop-based short string (shortKind): kind, class, sector, the same coach by its number', () => {
+  const bern = parseFormation(SHORT, '8507000', '8507100')!;
+  eq(bern.map((c) => `${c.pos}${c.sectors.join('')}${c.cls ?? '-'}${c.kind[0]}`), ['1A-l', '2A1c', '3B2c', '4B2c']);
+  eq(bern.map((c) => c.id), ['pos:1', 'no:11', 'no:12', 'no:13']);
+  eq(bern.map((c) => c.goesTo), ['Spiez', 'Spiez', 'Interlaken Ost', 'Interlaken Ost']);
+  assert(bern[2].wheelchair && bern[2].lowFloor && bern[1].len === 26.5 && bern[0].len === 18.5);
+  eq(coachesFor(bern, 1, false), { picks: [1], missing: null });
+  // where the train turns, the same coaches the other way round (the ids hold, so the coach is chosen over both ends)
+  eq(parseFormation(SHORT, '8507100')!.map((c) => `${c.id}${c.sectors.join('')}`), ['pos:1E', 'no:11E', 'no:12D', 'no:13D']);
+  // from Spiez: the shorter train, the closed coach
+  const spiez = parseFormation(SHORT, '8507483')!;
+  eq(spiez.map((c) => `${c.id}${c.closed ? '-' : ''}`), ['no:13', 'no:12-']);
+  // every kind the short string writes
+  const kinds = ['12', 'FA', 'K', 'CC', 'WL', 'WR', 'W1', 'W2', 'D', '?'].map((k, i) => ({ position: i + 1, shortKind: k, stops: [{ uic: '1', sectors: 'A' }] }));
+  eq(parseFormation(create(FormationSchema, { vehicles: kinds }), '1')!.map((c) => `${c.kind}:${c.cls ?? '-'}`),
+    ['coach:12', 'coach:2', 'other:-', 'sleeper:2', 'sleeper:-', 'restaurant:-', 'restaurant:1', 'restaurant:2', 'luggage:-', 'other:-']);
 });
 // one train, split: positions 1–3 go to Olten, 4–6 to Basel; where each part stops is in the per-stop list
 const SPLIT: FormationAnswer = JSON.parse(JSON.stringify(ANSWER));

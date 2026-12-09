@@ -40,7 +40,7 @@ fn release() -> Option<String> {
 /// The optional parts this engine has (`Meta.features`): those it always has, and those whose data loaded. An app
 /// uses one only when it is listed, and keeps its own source otherwise.
 pub fn features(app: &App) -> Vec<&'static str> {
-    let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "departures-top-up"];
+    let mut f = vec!["match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid", "hills", "formation", "formation-stops", "departures-top-up"];
     if app.occupancy.read().loaded() {
         f.push("occupancy");
     }
