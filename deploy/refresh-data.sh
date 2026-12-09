@@ -15,6 +15,8 @@
 #   the last 15 days of the open "Ist-Daten" archive (about 0.7 GB a day; days already reduced are kept in
 #   ~/kante-host/ist-daten, so a weekly run downloads about 7 of them). The engine picks the new files up
 #   by itself within ten minutes; no restart.
+# - The occupancy forecast (kante/engine/crates/server/src/occupancy.rs): fetched every day into ~/kante-host/occupancy
+#   (a failed download keeps the one there is). The engine picks it up by itself within ten minutes; no restart.
 set -euo pipefail
 
 ROOT=$HOME/kante-host
@@ -106,5 +108,15 @@ if (( now )) || [[ $dow == 1 ]] || [[ ! -s $ROOT/profiles/hop.csv.gz ]]; then
     log "profiles updated"
   else
     log "profile build failed; keeping the ones there are"
+  fi
+fi
+
+# --- occupancy forecast (published daily; optional: the app asks transport.opendata.ch while the engine has none)
+if grep -q -- '--occupancy' "$repo/kante/scripts/fetch-data.sh" 2>/dev/null; then
+  mkdir -p "$ROOT/occupancy"
+  if KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 "$repo/kante/scripts/fetch-data.sh" --occupancy; then
+    log "occupancy forecast updated"
+  else
+    log "occupancy forecast download failed; keeping the one there is"
   fi
 fi
