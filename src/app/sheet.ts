@@ -64,6 +64,7 @@ const KICON = {
   dot: '<circle cx="12" cy="12" r="4" fill="currentColor"/>',
   right: '<path d="M9 5l7 7-7 7"/>',
   down: '<path d="M5 9l7 7 7-7"/>',
+  stay: '<path d="M12 4.5v15M6 13.5l6 6 6-6"/>',
   up: '<path d="M5 15l7-7 7 7"/>',
   map: '<path d="M9 4L3 6.2V20l6-2.2 6 2.2 6-2.2V4l-6 2.2L9 4zM9 4v13.8M15 6.2V20"/>',
   list: '<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" stroke-width="2.8"/>',
@@ -182,7 +183,7 @@ export function openSheet() {
 
 // ---- What the sheet says about the trip ----
 export const openDirs = new Set<number>();     // walks and changes whose directions you opened (all start closed)
-export const openStops = new Set<number>();    // rides with all their stops listed
+export const openStops = new Set<number | string>(); // rides with all their stops listed (a ride's later lines: "<step>.<n>")
 export const openWays = new Set<string>();     // rides and changes whose other ways you opened (leeway.ts)
 
 export function start() {

@@ -972,7 +972,7 @@ message RideLeg {
   // Other ways to do this ride that keep the rest of the journey as it is, soonest there first.
   repeated OtherWay other_ways = 20;
   // Where else the change from this ride to the next one works, in the order this ride gets there; the planned one
-  // among them. Empty unless it works at two.
+  // among them. Empty unless it works at two, or the planned change is at one boarding point.
   repeated ChangeStop change_stops = 21;
 }
 
