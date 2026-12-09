@@ -35,7 +35,9 @@ npm run search-eval -- --suite kinds                  # also: --suite reverse, -
   `Reverse`'s point).
 - **`--kante <url>`** asks another engine (the page's requests to the live one go to it too); its answers go to
   `answers.<host>.json.gz` (`answers-<suite>.<host>.json.gz`), so the live engine's stay. `--fresh` asks it again
-  for everything the run needs: an engine being worked on answers differently after each build.
+  for everything the run needs: an engine being worked on answers differently after each build. The page's engine
+  client is asked for GetMeta before the first case, so every case sees the engine's features. A full `--record`
+  against another engine prunes only that engine's store, never the web answers.
 - **Photon is left out** unless `--photon` is given: its public server shuts out a client that asks more than about
   once a second (for the whole machine: tell other tools when you record), so recording it takes hours; its answers
   are recorded for the place and category groups and the `li`, `kinds` and `reverse` suites. Without it the page's
@@ -68,15 +70,20 @@ reported as not able to answer (`--check` then fails).
   a kind's label). The reference is the category's list as the app makes it today: Photon's reverse search by the
   kind's OpenStreetMap tags (1.5 km, 6 km when that finds fewer than six; the town halls' names filter), the 30
   nearest, their details from OpenStreetMap's API and Wikidata (`enrich()`), ranked as `src/app/categories.ts` ranks
-  them. The candidate is the engine's `Search` with `tags`, `near` and `radius_m` asked the same way, its ten first
-  ranked alike (by `prominence`, else the details it carries). Scored: **rec40**, the share of the app's places among
-  the engine's 40 nearest (the same OpenStreetMap object when both say, else the same name within 50 m); **rec10**,
-  of the ten the app shows first; **near5**, of the app's five nearest among the engine's five nearest; **empty**;
-  and the share of the first ten with a **photo**, **opening hours**, a **website**.
+  them (`PlaceSearch.search(…, { via: 'photon' })`). The candidate is the same call with `via: 'engine'`: the
+  engine's `Search` with `tags`, `near` and `radius_m`, its places listed by `nearestFirst` (one without a name as if
+  250 m further away), the first ten ranked alike (by `prominence`, else the details it carries). Scored: **rec40**,
+  the share of the app's places among the engine's 40 nearest (the same OpenStreetMap object when both say, else the
+  same name within 50 m); **rec10**, of the ten the app shows first; **near5**, of the app's five nearest among the
+  five the engine's list shows first (**near5 named**: among its first five with a name); **empty**; the share of the
+  first ten with a **photo**, **opening hours**, a **website**, and the same for the places both list; how many have
+  no name (**unnamed**, **unnamed/5**); and the median distance to the first place listed, for the utility kinds
+  (cash machines, toilets, car parks, …) and the others apart.
 - **`reverse`**: about 500 dropped pins: 450 a few metres off an address (Switzerland, and 30 in Liechtenstein) and
   50 right on a named place. The reference is `PlaceSearch.reverse()` (Photon: a named place within 30 m, else the
-  house or street, "Near …" beyond 80 m); the candidate is the engine's `Reverse` with that rule applied to its
-  answer and `dist_m`. Scored: the share of the same label (**exact**) and of the same place or street ("Near" and
+  house or street, "Near …" beyond 80 m; `via: 'photon'`); the candidate is the same call with `via: 'engine'`, the
+  engine's `Reverse` with that rule applied to its answer and `dist_m` (an engine without `reverse-poi`: its address
+  search, as the app did). Scored: the share of the same label (**exact**) and of the same place or street ("Near" and
   house numbers aside), how often each **says nothing**, and on the named places how often each names it. `--show
   <n>` lists pins labelled differently.
 

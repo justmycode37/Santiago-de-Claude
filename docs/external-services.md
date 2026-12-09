@@ -21,11 +21,11 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | Google Translate `translate.googleapis.com` (`client=gtx`) | UI in 249 languages | `src/translate.ts` | **Keep**, but it is an undocumented endpoint with no guarantee |
 | Wikimedia Commons | place photos, scan photo credits | `src/places.ts`, `src/stopvision.ts` | **Keep** (it hosts the images) |
 | transport.opendata.ch | ticket price (`/v1/connections` + `/v1/fare`); train occupancy (`/v1/stationboard`) for trains the engine has no forecast for; a train's coaches (`/v1/formation`, by trip id) where the engine's formation request has none or cannot ask | `src/app/journey-actions.ts`, `src/train-formation.ts` | **Keep**, smaller: occupancy now comes from the engine where it has one (see "Measurement: occupancy" below); the station board only fills in the rest, which today is TPF's trains. Formations: the same Train Formation Service with transport.opendata.ch's own key; it had trains the engine's request answers "not found" (IC 616, IC 817, IR 2320 on 2026-12-09) and is not held to the engine's 30 calls a minute ([train-formation.md](train-formation.md#where-the-data-comes-from)). Fares: no replacement usable today (see "Fares" below) |
-| swisstopo search `api3.geo.admin.ch` | addresses, towns, postcodes, mountains, lakes | `src/app/search-places.ts` | **Consolidate** into engine search. Engine side done (`search-register`, `search-names`, measured below); the app still calls it |
-| Photon `photon.komoot.io` | places by name and by kind | `src/places.ts` | **Consolidate** into engine search. Engine side done ([below](#measurement-places-by-kind-and-pin-labels-on-the-engine)): `Search` by tag (`search-tags`) and the place under a pin (`reverse-poi`); the app still calls Photon until it uses them, and Liechtenstein until the engine's extract has it |
-| OSM API `api.openstreetmap.org` | hours/website/phone/photo of Photon's results | `src/places.ts` `enrich()` | **Consolidate**: goes with Photon. The engine's places carry the same details and enrich()'s score (`prominence`) |
-| Overpass `overpass-api.de` | fallback when the OSM API call fails | `src/places.ts` `enrich()` | **Remove** |
-| Wikidata `www.wikidata.org` | photo (P18) and brand logo (P154) | `src/places.ts` `wikidataImages()` | **Consolidate**: resolve at engine build time. Done in the engine (`image`, `logo`; build data below); the app still asks for engines without them |
+| swisstopo search `api3.geo.admin.ch` | addresses, towns, postcodes, mountains, lakes | `src/app/search-places.ts` | **Consolidated** into engine search (December 2026): when GetMeta lists `search-register` and `search-names` the app asks only the engine, and swisstopo only when the engine's search does not answer ([measured below](#measurement-the-app-on-the-engine)). Engines without them (the deployed one today) keep swisstopo |
+| Photon `photon.komoot.io` | places by name and by kind, a dropped pin's label | `src/places.ts` | **Consolidated** into engine search (December 2026): with `search-tags` a search by name or kind is the engine's `Search` (by tag, `near`, `radius_m` or `within`), with `reverse-poi` a pin's label its `Reverse` ([measured below](#measurement-the-app-on-the-engine)). Photon stays for engines without those features (the deployed one today) and when the engine's call fails |
+| OSM API `api.openstreetmap.org` | hours/website/phone/photo of Photon's results | `src/places.ts` `enrich()` | **Consolidated**: goes with Photon. The engine's places carry the same details and enrich()'s score (`prominence`), so a list from the engine asks it nothing; it is asked only for Photon's results |
+| Overpass `overpass-api.de` | fallback when the OSM API call fails | `src/places.ts` `enrich()` | **Removed** (December 2026): a type whose OSM API request fails is left without details, as for any other failed source |
+| Wikidata `www.wikidata.org` | photo (P18) and brand logo (P154) | `src/places.ts` `wikidataImages()`, `fillPhotos()` in `src/app/search-places.ts` | **Consolidated**: resolved at engine build time (`image`, `logo`). With `search-tags` the app takes the engine's pictures as they are and asks Wikidata nothing; engines without it keep the lookup |
 | OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `src/app/routing.ts` `routeRide()` | **Removed** (December 2026): the deployed engine sends shapes for every ride (`kante/engine/crates/shapes`). Measured first on the live engine: 479 plans (random station pairs at seven times of day, and random points within ten cities), 2,597 journeys, 7,792 ride legs, none without its way. A ride sent without one is now drawn through its stops |
 | OSRM foot `routing.openstreetmap.de/routed-foot` | walks the engine has no path for | `src/app/routing.ts` `footWalk()` | **Removed** (December 2026): the engine's network covers Liechtenstein and the land round the stops abroad (`kante/docs/CROSS-BORDER.md`), and an end with no way within 250 m, or only on a piece of the network no stop is on, now walks to the nearest way within 1 km (`kante/docs/WALK-ENDS.md`, "Off an island"). Measured on 1 150 plans (400 between addresses in Switzerland, 300 from pins near stops abroad, 150 to stations abroad, 300 from pins in Swiss towns; about 30 000 walks): walks with no path 18 before, 0 after, so none that OSRM routes plausibly and the engine does not; every walk routed before unchanged (29 580), and PlanWalk on 100 walks unchanged. A walk still without a path is the straight line with the engine's time |
 | unpkg | three.js | `index.html`, `station3d-solid.html` import maps | **Self-hosted**: `three-<hash>/`, the import maps written by the build (as MapLibre) |
@@ -189,6 +189,64 @@ all 2 077 answers of `search-eval` (Kante alone) are the same as before. On a de
 took 0.7 ms (p95 1.0 ms) over gRPC-Web on localhost; type-ahead timings were within the noise of two runs of
 `search-cli bench`; the index is 6 % larger (182 MB) and the search step's peak memory 2.31 GB (2.27 GB before).
 
+## Measurement: the app on the engine
+
+Steps 3 and 4 below, measured with the app's own code (`src/places.ts`, `src/app/search-places.ts`) on an engine
+with `search-tags`, `reverse-poi`, `search-register` and `search-names`, built from Geofabrik's Switzerland and
+Liechtenstein of December 2026, against the app today (Photon, the OSM API, Overpass, Wikidata, swisstopo, the live
+engine), with `tools/search-eval` on recorded answers (2026-12-09).
+
+**Text search** (top-3 %; `today` is the page with swisstopo and without Photon, as `baseline.json`; Photon's own
+baseline only has the place and category groups):
+
+| group | today | today with Photon | on the engine |
+|---|---:|---:|---:|
+| address | 97.6 | | 99.0 |
+| category | 54.8 | 59.2 | 59.2 |
+| place | 87.6 | 93.0 | 95.7 |
+| platform | 73.5 | | 83.5 |
+| postcode | 56.0 | | 90.0 |
+| station | 91.9 | | 95.7 |
+| stop | 89.1 | | 94.8 |
+| town | 90.7 | | 98.8 |
+| **all** | **84.0** | 85.3 | **90.3** |
+| `li` (Liechtenstein) | 81.4 | 95.7 | 97.1 |
+
+Six main cases (two police posts, a library in Bern, Mörlialp three times) leave the top 3; they do so with the old
+app code on the same engine too. In `li` the villages score 83.3 against 91.7 today: "Eschen" typed in full ranks
+under places that begin with it nearer the map, and "planken/steg liechtenstein" is not understood. swisstopo does
+not rescue them (83.3 with it as well).
+
+**Places by kind** (`--suite kinds`, 300 kind × place pairs): the engine's lists are empty for 11.0 % of the pairs
+(17.0 % today); 93.1 % of the app's places are among the engine's 40 nearest, 93.6 % of the ten it showed first.
+Of the 2 318 places both list, the share with a photo / opening hours / website is 6.4 / 36.6 / 38.8 % (6.9 / 36.7 /
+38.9 today); in Switzerland 6.8 / 36.9 / 40.1 (6.8 / 37.0 / 40.2). All the photos lost are Liechtenstein's, whose
+Wikidata items the measured engine's `pictures.tsv` did not yet hold.
+
+The engine also lists places without a name (cash machines, toilets, car parks, charging points…), which Photon
+never found. For the utility kinds (86 pairs) they are 12 of a list and would be most of its five nearest; the app
+lists such a place as if it were 250 m further away:
+
+| utility kinds: a penalty for no name | of the app's five nearest among the first five | first place listed (median) |
+|---|---:|---:|
+| today (Photon: named places only) | | 1 970 m |
+| none | 36.2 % | 211 m |
+| 100 m | 40.0 % | 211 m |
+| **250 m** (chosen) | 46.4 % (73.7 % of the first five named) | 229 m |
+| all named ones first | 73.7 % | 1 357 m |
+
+The nearest cash machine 229 m away rather than a named one 1.4 km away is what someone looking for one wants; the
+named ones still come first when they are about as near. The other kinds are unchanged: 98.9 % of the five nearest
+the same, the first place 597 m away (595 today).
+
+**Pin labels** (`--suite reverse`, 500 pins): the same place or street as today's app for 84.8 % of the pins (the
+live engine 75.4 %): 83.8 % of 420 pins on buildings (88.6 %), 93.3 % of 30 in Liechtenstein (0 %), 88.0 % of 50 on
+a named place (10 %), which both name 80 % of the time. Of the house pins labelled differently, most are a neighbouring
+house: in 34 the two are within 5 m of each other's distance, the engine's house is nearer in 12 and Photon's in 19,
+and in 30 Photon gave only the street. The building register's outbuilding numbers ("Schürmattstrasse 21.1") are
+shown as the house's number.
+
+
 ## Order of work
 
 1. **Deletions, no quality change**: BRouter + OSRM car; the Overpass fallback; the browser formation path; Google
@@ -200,11 +258,13 @@ took 0.7 ms (p95 1.0 ms) over gRPC-Web on localhost; type-ahead timings were wit
    build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon --group place,category`
    (against `baseline-photon.json`), `--suite kinds` (category lists) and `--suite reverse` (pin labels), each with
    `--kante <the new engine> --fresh --check`; the references were recorded on 2026-12-09
-   ([tools/search-eval](../tools/search-eval/README.md)).
+   ([tools/search-eval](../tools/search-eval/README.md)). Done in the app (December 2026), behind `search-tags` and
+   `reverse-poi`; the Overpass fallback is gone ([measured above](#measurement-the-app-on-the-engine)).
 4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval` and
    `search-eval --suite li`. Liechtenstein needs an input of its own: the engine's OpenStreetMap extract (Geofabrik's
    Switzerland) holds only a strip of it along the Rhine (75 of its about 12,600 addresses, none of its villages),
-   and the building address register is Switzerland's.
+   and the building address register is Switzerland's. Done in the app (December 2026), behind `search-register` and
+   `search-names`; an engine that reads Geofabrik's Liechtenstein as well scores the `li` suite above today's page.
 5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
    occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
    walk network with a border buffer is done, and OSRM foot is removed (row above).

@@ -274,9 +274,13 @@ kept in step (`src/app/place-sheet.ts`, loaded on first use). A row or pin opens
 for the week, address, phone, website, wheelchair access, **Directions** (the journey planner) and **Start here**.
 Parts the data lacks are left out.
 
-Places come from the Kante engine, swisstopo, `map-places/` and Photon
-(OpenStreetMap); a card adds OpenStreetMap's tags (one OSM API request per type for a whole list) and a Wikidata
-photo. "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
+Places come from the Kante engine and `map-places/`: names, kinds of place near the map (`Search` by tag), and
+each place's hours, website, phone and photo (resolved from Wikidata when the index was built). On an engine whose
+GetMeta lacks `search-tags`, `search-register` or `search-names`, or when its search fails, the app asks Photon
+(OpenStreetMap) and swisstopo as before, and a card then adds OpenStreetMap's tags (one OSM API request per type for a
+whole list) and a Wikidata photo. Places of a kind are listed nearest first, one without a name (a cash machine, a
+toilet) as if 250 m further away, so the nearest named ones are not pushed out of sight (`nearestFirst` in
+`src/places.ts`). "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
 rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in every canton, nothing said
 on a day that is one in some cantons only, since a place does not say which canton it is in. Anything else such as
 months or `sunrise` is shown as mapped, never guessed; 91% of the places' hours are understood). No reviews or
@@ -287,7 +291,9 @@ removed in December 2026: the app asks no paid or keyed place service.)
 and each joins the list when it answers. The list opens with the engine's rows, which lead it,
 without waiting for swisstopo, and has only those until swisstopo has answered; the others then join below them.
 Without the engine's rows, or for a kind of place ("pharmacy"), it waits for swisstopo as well. It waits up to
-250 ms for the places online (Photon), but only when its last answer came within that. The answers of swisstopo and the engine are kept for ten minutes: a text searched again (a letter deleted and
+250 ms for the places online (the engine's `Search` by tag, or Photon), but only when its last answer came within
+that. With an engine that has `search-register` and `search-names`, swisstopo is asked only when the engine's search
+does not answer. The answers of swisstopo and the engine are kept for ten minutes: a text searched again (a letter deleted and
 typed again, the field opened again) asks them nothing and waits only 60 ms for a pause in typing.
 
 The engine is also asked as you type (`typeAhead()`): each key narrows the rows listed to those that still fit the
