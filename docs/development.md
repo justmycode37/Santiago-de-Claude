@@ -152,15 +152,19 @@ page's script imports it) and the page's script itself; without that, the first 
 
 ## The map
 
-MapLibre GL JS 6 is an ES module from unpkg: the modules `import * as maplibregl from 'maplibre-gl'`, and the build
-writes the CDN address of the version in `package.json` into the bundle instead (`MAPLIBRE_URL` in
-`scripts/build.mts`; no import map, which Safari has only from 16.4). `index.html` preloads that file and loads its
-stylesheet; the build fails when their version is not the installed one. MapLibre 6 needs WebGL 2 (iOS 15 and
-later).
+MapLibre GL JS 6 is published with the site: the build copies its files of the version in `package.json`
+(`node_modules/maplibre-gl/dist/`: the library, its worker, the stylesheet, their source maps) into a folder named by
+their content, `maplibre-<hash>/`, so they come over the page's own connection, not a second one to a CDN that a phone
+would first have to open (some three round trips before the first byte). The modules
+`import * as maplibregl from 'maplibre-gl'`; the build writes the folder's address into each file of the bundle
+(`localMapLibre()` in `scripts/build.mts`: `./maplibre-<hash>/…` from `main-<hash>.js`, `../…` from `chunks/`; no
+import map, which Safari has only from 16.4). `index.html` names unpkg's addresses of that version for the preloads
+and the stylesheet, which the build checks against the installed one and writes as the folder. MapLibre 6 needs WebGL
+2 (iOS 15 and later).
 
 The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
-location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made, as
-a module that imports that address, which the browser's cache then has). Once MapLibre's own file is in (until then the
+location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made,
+from its address next to the library, which the browser's cache then has). Once MapLibre's own file is in (until then the
 connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
 fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-start.ts`), the icon
 sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are

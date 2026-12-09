@@ -57,11 +57,18 @@ const GHOST_WORKER = 'src/app/ghost-worker.ts';
 /** The service worker (src/main.ts registers it): dist/sw.js, under a name that stays the same. */
 const SERVICE_WORKER = 'src/sw/sw.ts';
 /**
- * MapLibre, the version installed (package.json), from the CDN. The modules import 'maplibre-gl'; the bundle names
- * its full address instead, so the page needs no import map for it (Safari has import maps only from 16.4).
+ * MapLibre, the version installed (package.json), published with the site: its files as they are in a folder named by
+ * their content (maplibre-<hash>/, maplibreFiles()), fetched on the site's own connection instead of a second one to
+ * a CDN. The modules import 'maplibre-gl'; esbuild leaves that as an import of MAPLIBRE_URL (a stand-in: unpkg's
+ * address of the same file), which each file of the bundle then names by its own way to the folder (localMapLibre()),
+ * so the page needs no import map for it (Safari has import maps only from 16.4). The pages name unpkg's addresses
+ * too (index.html: the preloads and the stylesheet), checked against the installed version and written as the folder.
  */
 const MAPLIBRE_VERSION = (JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/package.json'), 'utf8')) as { version: string }).version;
-const MAPLIBRE_URL = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.mjs`;
+const MAPLIBRE_CDN = `https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/`;
+const MAPLIBRE_URL = `${MAPLIBRE_CDN}maplibre-gl.mjs`;
+/** MapLibre's files published (with their source maps; the worker is found next to maplibre-gl.mjs, by its name). */
+const MAPLIBRE_FILES = ['maplibre-gl.mjs', 'maplibre-gl.mjs.map', 'maplibre-gl-worker.mjs', 'maplibre-gl-worker.mjs.map', 'maplibre-gl.css'];
 /** Loaded by the pages from the CDN, through their import map (three.js) or by their address (maplibre): left as imports. */
 const EXTERNAL = ['three', 'three/addons/*', MAPLIBRE_URL];
 const ALIAS = { 'maplibre-gl': MAPLIBRE_URL };
@@ -136,7 +143,7 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string, data: Record<string, string>): Made[] {
+function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string, data: Record<string, string>, maplibreDir: string): Made[] {
   const result = buildSync({
     ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
@@ -167,7 +174,30 @@ function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker
     }
   }
   checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)), release);
-  return outputs(result.outputFiles);
+  return outputs(result.outputFiles).map((m) => (m.file.endsWith('.js') ? { file: m.file, content: localMapLibre(m.file, m.content, maplibreDir) } : m));
+}
+
+/**
+ * A file of the bundle with its imports of MapLibre (MAPLIBRE_URL) naming the published folder instead, the way from
+ * where the file is (./maplibre-<hash>/… from main-<hash>.js, ../maplibre-<hash>/… from chunks/). The address is
+ * shorter: spaces after it keep every column of the line where it was, so the source maps stay right.
+ */
+function localMapLibre(file: string, content: string | Uint8Array, dir: string): string | Uint8Array {
+  const text = typeof content === 'string' ? content : Buffer.from(content).toString('utf8');
+  if (!text.includes(MAPLIBRE_URL)) return content;
+  let local = path.posix.relative(path.posix.dirname(file), `${dir}/maplibre-gl.mjs`);
+  if (!local.startsWith('.')) local = './' + local;
+  if (local.length > MAPLIBRE_URL.length) throw new Error(`${file}: MapLibre's address ${local} is longer than ${MAPLIBRE_URL}`);
+  return Buffer.from(text.split(`"${MAPLIBRE_URL}"`).join(`"${local}"${' '.repeat(MAPLIBRE_URL.length - local.length)}`), 'utf8');
+}
+
+/** MapLibre's files (MAPLIBRE_FILES) in a folder named by their content: maplibre-<hash>/. */
+function maplibreFiles(): { dir: string; made: Made[] } {
+  const files = MAPLIBRE_FILES.map((f) => [f, fs.readFileSync(path.join(ROOT, 'node_modules/maplibre-gl/dist', f))] as const);
+  const hash = crypto.createHash('sha256');
+  for (const [name, content] of files) hash.update(name + '\0').update(content).update('\0');
+  const dir = `maplibre-${hash.digest('hex').slice(0, 10)}`;
+  return { dir, made: files.map(([name, content]) => ({ file: `${dir}/${name}`, content })) };
 }
 
 /**
@@ -267,7 +297,7 @@ function inlineScript(release: boolean, source: string): string {
 }
 
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
-function buildPage(release: boolean, page: string, built: Built): Made {
+function buildPage(release: boolean, page: string, built: Built, maplibreDir: string): Made {
   let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
   // the stylesheet and the preloads of MapLibre and its worker must be of the version the bundle imports (the worker's
   // address as MapLibre asks for it: ?v=<version>)
@@ -275,6 +305,8 @@ function buildPage(release: boolean, page: string, built: Built): Made {
     if (v !== MAPLIBRE_VERSION) throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
     if (worker && w !== MAPLIBRE_VERSION) throw new Error(`${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`);
   }
+  // MapLibre's files as the site publishes them (maplibreFiles()), from the page
+  html = html.split(MAPLIBRE_CDN).join(`${'../'.repeat(page.split('/').length - 1)}${maplibreDir}/`);
   if (release) html = slimPage(html);
   return { file: page, content: html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
     const b = built.get(source);
@@ -415,10 +447,10 @@ function makeScripts(release: boolean): Made[] {
   const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER);
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
-  const data = namedData();
-  return [...bundle(release, built, lines.file, ghosts.file, data.define), ...data.made, ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
+  const data = namedData(), maplibre = maplibreFiles();
+  return [...bundle(release, built, lines.file, ghosts.file, data.define, maplibre.dir), ...maplibre.made, ...data.made, ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
-    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built))];
+    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, maplibre.dir))];
 }
 
 /** Writes what makeScripts() made, and removes the files of the build before that are not among them. */
