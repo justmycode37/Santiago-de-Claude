@@ -126,10 +126,16 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
     if (!worker || !answer) return readHere(res.body);
     const zipped = await res.arrayBuffer();
     worker.postMessage(zipped); // a copy: the file is kept for reading here should the worker not answer
-    const a = await answer;
-    if (!a) return readHere(new Response(zipped).body!);
+    // (a worker the browser stopped without an error event never answers: read here after 10 s)
+    let late = 0;
+    const a = await Promise.race([answer, new Promise<null>((r) => { late = window.setTimeout(() => r(null), 10000); })]);
+    clearTimeout(late);
+    // no answer, or the worker could not read it (a quirk or memory of its own): read here, from the copy kept
+    if (!a || 'error' in a) {
+      if (a) console.warn('platforms worker:', a.error);
+      return readHere(new Response(zipped).body!);
+    }
     performance.mark('platforms-data'); // what follows until 'platforms-ready' is the page's thread's work
-    if ('error' in a) throw new Error(a.error);
     return a.pack && withDetail(a.pack);
   } finally {
     worker?.terminate();
