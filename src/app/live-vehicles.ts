@@ -140,8 +140,9 @@ function linesCame() {
   KANTE_LIVE.linesCame();
   relayLater();
 }
+/** The base map's tile address (from its source: getStyle() would copy the whole style for it). */
 function tileUrl() {
-  const src = map.getStyle()?.sources?.[BASE_SOURCE] as maplibregl.VectorSourceSpecification | undefined;
+  const src = map.getSource(BASE_SOURCE) as maplibregl.VectorTileSource | undefined;
   return (src && src.tiles && src.tiles[0]) || BASE_TILES;
 }
 /** The tiles of the view (and a little round it), from zoom 15 where vehicles are drawn as themselves: asked for. */
