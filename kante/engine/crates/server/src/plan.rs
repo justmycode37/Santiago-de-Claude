@@ -1062,7 +1062,8 @@ impl App {
             // a place: from the point or its building's doors, as the stop search takes it; a station or a point
             // given exactly (where a station model's own paths begin): straight from it
             let end = match (p.station, r.exact, self.walk.as_ref()) {
-                (_, true, _) | (_, _, None) => End::exact(p.pos, self.snap_free(p.pos, &profile)),
+                (_, _, None) => End::exact(p.pos, None),
+                (_, true, Some(w)) => End::free(w, self.doors.as_ref(), p.pos, &profile),
                 (Some(_), false, Some(w)) => End::station(w, self.doors.as_ref(), p.pos, &profile),
                 (None, false, Some(_)) => self.place_end(p.pos, &profile, Some(p.place.name.as_str())),
             };

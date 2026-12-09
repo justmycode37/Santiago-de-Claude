@@ -774,3 +774,97 @@ fn a_road_too_narrow_for_its_edge_is_drawn_on_its_line_where_a_building_stands()
         assert!(!ix.through(d.geometry[k], d.geometry[k + 1], 0.0), "segment {k} through the house: {:?}", d.geometry);
     }
 }
+
+/// An island of footpaths (300 m, joined to nothing) round the point, and 60 m off a street network of 2 km.
+fn island_world() -> (WalkRouter, DoorIndex) {
+    let mut w = World::new();
+    w.way((-150.0, 5.0), (150.0, 5.0), 10, EdgeKind::Footway, 0);
+    w.way((-1000.0, -60.0), (1000.0, -60.0), 40, EdgeKind::Road, 0);
+    let (r, ix) = w.finish();
+    assert!(r.on_island(r.snap(pt(0.0, 5.0), &SnapOptions::default()).unwrap().edge));
+    assert!(!r.on_island(r.snap(pt(0.0, -60.0), &SnapOptions::default()).unwrap().edge));
+    (r, ix)
+}
+
+#[test]
+fn a_point_on_an_island_of_the_network_walks_off_it_by_a_guessed_line() {
+    let (r, ix) = island_world();
+    for p in [NORMAL, STEP_FREE] {
+        let here = place(&r, &ix, 0.0, 0.0, &p);
+        assert!(here.joins.iter().any(|j| !r.on_island(j.snap.edge) && j.unsure && j.doubt == 1), "{:?}", here.joins);
+        let to = stop(&r, 600.0, -60.0, &p);
+        let (c, w1, d) = reach_and_walk(&r, &ix, &here, &to, &p, 1200.0);
+        assert!(c.is_some(), "the stop is reached");
+        assert!(!r.on_island(w1.from.snap.edge) && (w1.from.line_m() - 60.0).abs() < 1.0, "{:?}", w1.from);
+        assert!(d.approx_start.is_some() && !d.step_free, "the line is a guess: {d:?}");
+    }
+}
+
+#[test]
+fn a_walk_on_an_island_stays_on_it() {
+    let (r, ix) = island_world();
+    let here = place(&r, &ix, -100.0, 0.0, &NORMAL);
+    let to = stop(&r, 100.0, 5.0, &NORMAL);
+    let w1 = walk(&r, &here, &to, &NORMAL).expect("a walk");
+    assert!(r.on_island(w1.from.snap.edge) && !w1.from.unsure && (w1.dist_m - 205.0).abs() < 2.0, "{w1:?}");
+}
+
+#[test]
+fn a_point_off_the_islands_takes_no_more_lines() {
+    let (r, ix) = island_world();
+    // (nearer the street than the footpaths: its own lines reach the street)
+    let here = place(&r, &ix, 0.0, -50.0, &NORMAL);
+    assert!(here.joins.iter().any(|j| !r.on_island(j.snap.edge)));
+    let n = point_candidates(&r, pt(0.0, -50.0), &NORMAL).len();
+    assert_eq!(here.joins.len(), n, "{:?}", here.joins);
+}
+
+#[test]
+fn a_boarding_point_linked_onto_an_island_and_a_point_taken_as_it_is_walk_off_it() {
+    let (r, ix) = island_world();
+    let at = End::stop(&r, Some(&ix), pt(0.0, 6.0), Some(snap(&r, 0.0, 5.0, &NORMAL)), false);
+    let exact = End::free(&r, Some(&ix), pt(10.0, 4.0), &NORMAL);
+    let to = stop(&r, 600.0, -60.0, &NORMAL);
+    for e in [at, exact] {
+        assert!(e.joins.len() == 2 && !r.on_island(e.joins[1].snap.edge), "{:?}", e.joins);
+        let w1 = walk(&r, &e, &to, &NORMAL).expect("a walk off the island");
+        assert!(w1.from.unsure && !r.on_island(w1.from.snap.edge));
+    }
+}
+
+#[test]
+fn a_point_farther_than_any_snap_from_a_way_walks_to_the_nearest_by_a_guessed_line() {
+    // a pin in a field (or a lake) 400 m from the street, 1 300 m from the footpaths' island
+    let (r, ix) = island_world();
+    let here = place(&r, &ix, 0.0, -460.0, &NORMAL);
+    assert!(here.joins.len() == 1 && here.joins[0].unsure && (here.joins[0].line_m() - 400.0).abs() < 1.0, "{:?}", here.joins);
+    let to = stop(&r, 600.0, -60.0, &NORMAL);
+    let (c, _, d) = reach_and_walk(&r, &ix, &here, &to, &NORMAL, 1200.0);
+    assert!(c.is_some() && d.approx_start.is_some());
+    // beyond MAINLAND_M: nothing, as before
+    assert!(place(&r, &ix, 0.0, -1100.0, &NORMAL).joins.is_empty());
+}
+
+#[test]
+fn told_the_stops_an_island_is_a_piece_no_boarding_point_is_on_whatever_its_size() {
+    // corridors of 1.5 km joined to nothing (an airport's dock), a pier's paths of 300 m with a stop, the streets
+    let mut w = World::new();
+    w.way((-750.0, 300.0), (750.0, 300.0), 30, EdgeKind::Corridor, EF_INDOOR);
+    w.way((-150.0, 5.0), (150.0, 5.0), 10, EdgeKind::Footway, 0);
+    w.way((-1000.0, -60.0), (1000.0, -60.0), 40, EdgeKind::Road, 0);
+    let (mut r, ix) = w.finish();
+    let pier = snap(&r, 100.0, 5.0, &NORMAL);
+    let street = snap(&r, 600.0, -60.0, &NORMAL);
+    let dock = snap(&r, 0.0, 300.0, &NORMAL);
+    assert!(!r.on_island(dock.edge) && r.on_island(pier.edge), "by size until told the stops");
+    r.set_stops(&[pier.edge, street.edge]);
+    assert!(r.on_island(dock.edge) && !r.on_island(pier.edge) && !r.on_island(street.edge));
+    // a point by the dock walks off it to the streets
+    let here = place(&r, &ix, 0.0, 290.0, &NORMAL);
+    let to = stop(&r, 600.0, -60.0, &NORMAL);
+    let (c, w1, _) = reach_and_walk(&r, &ix, &here, &to, &NORMAL, 1800.0);
+    assert!(c.is_some() && !r.on_island(w1.from.snap.edge), "{:?}", here.joins);
+    // a point on the pier's paths keeps to them: no line off them
+    let here = place(&r, &ix, -100.0, 0.0, &NORMAL);
+    assert!(here.joins.iter().all(|j| r.on_island(j.snap.edge) || j.snap.edge == pier.edge || r.graph().edge_way[j.snap.edge as usize] == r.graph().edge_way[pier.edge as usize]), "{:?}", here.joins);
+}

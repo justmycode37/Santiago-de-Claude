@@ -53,6 +53,19 @@ track). A walk with a guessed end (any doubt, a line longer than 20 m) is drawn 
 `approxEnd`) and is never step-free; in the step-free and wheelchair profiles a journey's walk with one (first,
 last, change, or the walk-only answer) carries an alert saying so.
 
+**Off an island** (`End::off_islands`, for every end: a place, a station, a boarding point, a point taken as it is).
+An island of the network is a piece nobody can walk off (no way of it touches a way of another piece, for a walker
+without restrictions) that no boarding point is linked onto (`kante_walk::ISLAND_M`, `WalkRouter::set_stops`): a
+footpath through a field, the 2.9 km of corridors of an airport's dock, a track nobody mapped a link to the streets
+for. No journey can go on from there. A piece with a stop (a lake's island with its pier, a mountain top with its
+cable car) is not one. An end with no way within the 250 m above takes the line to the nearest way within 1 km
+(`MAINLAND_M`); an end whose ways are then all on islands also takes the lines to the nearest two ways of the rest
+within 1 km. Such a line is a candidate like any other, longer than 20 m as a rule and so tried only for what the
+island does not reach, and drawn as a guess. In December 2026 this left no walk without a path in samples of 1 150
+plans (30 000 walks: between addresses in Switzerland, from pins near stops abroad, to stations abroad, from pins in
+Swiss towns), where 18 had none before (pins 260–700 m from any way, in a field, in Lake Constance, on Zurich
+airport's airfield); every walk the engine routed before is unchanged.
+
 **A journey's first and last walks are timed by the walk drawn**, in travel order (the stop search runs from the
 place outwards; a longer drawn walk first takes the 30 s wait at the stop); an arrive-by journey that then arrives
 after the time asked is dropped. Such a walk may differ from `PlanWalk` for the same ends: when the less doubtful
