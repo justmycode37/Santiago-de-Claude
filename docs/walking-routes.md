@@ -7,7 +7,9 @@ stretches before and after a station model). The engine routes on one pedestrian
 Switzerland, built from OpenStreetMap (`kante/engine/crates/osm`, `walk`, `link`; the doors in
 `kante/engine/crates/link/src/doors.rs`). Inside the ten stations with a 3D
 model the model's own router (`src/station-route.ts`) draws the part inside, so the map shows the way the 3D view
-does. When the engine answers that it has no path at all (`approximate`: the place is outside its map, which ends
+does. While the engine plans a trip, the models within 500 m of where it starts and ends are loaded and made ready
+for their first route once the page is idle (`warmStations()` in `src/app/station-walk.ts`, `StationRoute.warm()`),
+and such a walk is routed after the frame that draws the journeys. When the engine answers that it has no path at all (`approximate`: the place is outside its map, which ends
 at the border), the walk is asked of OSRM's foot profile (`routing.openstreetmap.de/routed-foot`, `footWalk()` in
 `src/app/routing.ts`), as the site asked it before the engine routed walks: its line, metres and street-by-street
 directions. Its times stay the engine's, so a journey opened keeps the times of its row. This is the one fallback; it is never asked for a walk the engine routed,
