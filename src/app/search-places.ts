@@ -610,6 +610,9 @@ export function typeAhead(text: string, field: TripField) {
       }
     }
   }
+  // a text whose answers are all kept (back to it by Backspace): search() lists the whole list after a short pause
+  // (trip-ends.ts), not the engine's rows before it
+  if (searchKept(text)) return;
   if (!KANTE.available() || aheadBusy) return; // (asked when the answer on its way is back)
   // (at once: a kept answer, which asks nothing; or nothing listed, while that leaves an ask for the pause)
   const now = kanteAsks(remoteOf(text)).every(isKept) || (!fitting && aheadAsks < AHEAD_ASKS - 1);
@@ -627,7 +630,7 @@ export function typeAheadOff() {
 }
 async function askAhead() {
   const text = aheadText, field = aheadField;
-  if (!current(field, text) || listedFull(field, text)) return;
+  if (!current(field, text) || listedFull(field, text) || searchKept(text)) return;
   const known = kanteAsks(remoteOf(text)).every(isKept);
   if (!known && aheadAsks >= AHEAD_ASKS) return; // search() asks it after its pause
   if (!known) aheadAsks++;
