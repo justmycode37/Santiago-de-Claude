@@ -510,6 +510,9 @@ const layer: maplibregl.CustomLayerInterface = {
   },
 };
 
+/** The layer of the buildings in 3D (buildings.ts), which lies just under this one. */
+const BUILDINGS_LAYER = 'buildings';
+
 /** The layer over the map and the route's lines, under the names. (Under the route's lines, it would split the layers
  *  the tilted map drapes over the land into two runs, each drawn on its own: terrain.ts oneDrapeRun.) */
 function addLayer() {
@@ -518,7 +521,7 @@ function addLayer() {
     // just over the last draped layer. A style rebuilt by a diff (theme, view) keeps the layer but not its place among
     // the new layers, so it is put back where it belongs each time
     const order = map.getLayersOrder();
-    const before = overDraped(LAYER);
+    const before = overDraped(LAYER, BUILDINGS_LAYER); // (the buildings in 3D go just under it: buildings.ts)
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
     else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
     syncShown();

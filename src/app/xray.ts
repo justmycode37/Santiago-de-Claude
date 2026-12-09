@@ -1,5 +1,5 @@
 // The extras of the tilted map (terrain.ts loads them, before the first tilt): the layer that draws the glass
-// stations, the stations, the road tunnels' icons, the journey's walk at its floors' heights, and its rides through
+// stations, the buildings in 3D (buildings.ts), the stations, the road tunnels' icons, the journey's walk at its floors' heights, and its rides through
 // tunnels at their depth (docs/map-terrain.md).
 
 import * as maplibregl from 'maplibre-gl';
@@ -16,6 +16,7 @@ import { journeyRailParts, lineColor } from './journey-steps.ts';
 import { tunnelLine } from '../tunnel-depth.ts';
 import { TILTED } from './vehicle-3d.ts';
 import * as stationGhost from './station-ghost.ts';
+import * as buildings from './buildings.ts';
 import { metresPerPixel } from '../geo.ts';
 
 // ---------- Where road tunnels begin and end: a tunnel icon (docs/map-terrain.md) ----------
@@ -387,6 +388,7 @@ function startRideDepth() {
 
 export function start() {
   ghostLayer.start();
+  buildings.start();
   stationGhost.start();
   startTunnelIcons();
   startWalkDepth();
