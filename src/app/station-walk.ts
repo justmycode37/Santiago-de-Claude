@@ -146,6 +146,9 @@ export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.jo
 export function warmStations(points: LngLat[], date?: string) {
   const index = window.STATION3D_INDEX;
   if (!index || !Station3D) return;
+  // the data saver on, or a slow connection (as the browser tells): nothing fetched ahead
+  const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || ''))) return;
   platformsReady.then(() => {
     const keys = new Set<string>();
     for (const [uic, key] of Object.entries(index)) {
@@ -156,7 +159,7 @@ export function warmStations(points: LngLat[], date?: string) {
     const prefs = { ...SETTINGS.journey(), date: date || undefined };
     const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 0));
     for (const key of keys) {
-      Station3D.loadData(key).then((model) => { if (model) idle(() => stationRouter()?.warm(model, prefs)); });
+      Station3D.loadData(key, true).then((model) => { if (model) idle(() => stationRouter()?.warm(model, prefs)); });
     }
   });
 }

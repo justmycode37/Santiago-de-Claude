@@ -1,9 +1,11 @@
 const scripts = new Map<string, Promise<void>>();
-export function loadScript(src: string): Promise<void> {
+/** Loads a script once (`low`: at low fetch priority, for one fetched ahead of need). */
+export function loadScript(src: string, low?: boolean): Promise<void> {
   if (!scripts.has(src)) scripts.set(src, new Promise<void>((resolve, reject) => {
     const s = document.createElement('script');
     s.src = src;
     s.async = true;
+    if (low) s.fetchPriority = 'low';
     s.onload = () => resolve();
     s.onerror = () => { scripts.delete(src); s.remove(); reject(new Error('Could not load ' + src)); };
     document.head.appendChild(s);
