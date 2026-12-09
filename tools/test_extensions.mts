@@ -79,7 +79,8 @@ const chips = (id: string) => SLOTS.list('search.categories').filter((c) => c.ke
 
 interface Kante { base: string; ok: boolean; features: string[] }
 /** A host, as a tab of the app opens it: what it keeps goes into `storage` (the same one for two tabs). */
-function host(catalog: ExtensionManifest[], o: { storage?: Storage; existing?: boolean; kante?: Kante; webgl?: boolean; download?: () => Promise<void> } = {}) {
+function host(catalog: ExtensionManifest[], o: { storage?: Storage; existing?: boolean; kante?: Kante; webgl?: boolean; download?: () => Promise<void>;
+  attach?: HostDeps['attachAssets'] } = {}) {
   const kante = o.kante || { base: 'https://engine.test', ok: true, features: [] };
   const meta = new Set<() => void>();
   useBackend(o.storage || new MemoryStorage());
@@ -90,7 +91,7 @@ function host(catalog: ExtensionManifest[], o: { storage?: Storage; existing?: b
     onKanteMeta: (fn) => { meta.add(fn); return () => meta.delete(fn); },
     device: { webgl: () => o.webgl !== false, camera: () => true, secureContext: () => true },
     downloadAssets: o.download || (() => Promise.resolve()),
-    attachAssets: () => Promise.resolve(() => {}),
+    attachAssets: o.attach || (() => Promise.resolve(() => {})),
   };
   return { h: createHost(deps), meta: () => meta.forEach((fn) => fn()), kante };
 }
@@ -379,6 +380,28 @@ console.log('when the add-ons start (start-time.ts)');
     'asked for: a hash, a query, a layer open before a reload');
   check(!askedFor('', '', null) && !askedFor('#', '?utm_source=x&fbclid=y', { layers: { pos: 0, layers: [] } }),
     'not asked for: a plain address, tracking parameters alone, an entry with nothing open');
+}
+
+console.log('the code and its assets come together; the assets go again when the code does not come');
+{
+  const order: string[] = [];
+  let attached = 0, fail = true, loaded!: () => void;
+  const attach: HostDeps['attachAssets'] = () => { order.push('assets asked'); attached++; return Promise.resolve(() => { attached--; }); };
+  const a = addon('p1', { load: () => { order.push('code asked'); return fail ? Promise.reject(new Error('no code')) : new Promise((r) => { loaded = () => r(a.mod); }); } });
+  const { h } = host([a.manifest], { existing: true, attach });
+  await h.start();
+  check(h.get('p1')!.status === 'failed' && h.get('p1')!.note === 'no code', 'the code failed: failed, with its own reason');
+  check(attached === 0, 'its assets taken off again');
+  fail = false;
+  order.length = 0;
+  const on = h.retry('p1');
+  await new Promise((r) => setTimeout(r, 0));
+  check(order.join(', ') === 'assets asked, code asked' && a.log.length === 0, 'both asked before either came, not yet activated');
+  loaded();
+  await on;
+  check(h.isOn('p1') && attached === 1 && a.log[0] === 'activate', 'both in: activated, its assets on');
+  await h.uninstall('p1');
+  check(attached === 0, 'removed: its assets off');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
