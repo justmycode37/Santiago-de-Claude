@@ -48,6 +48,12 @@ check(!twistStarts(t, v(200 * 2 ** ZOOM_LOCK + 1, 3)), 'zoomed past the lock');
 check(t.zoomed, '…which is remembered');
 check(!twistStarts(t, v(260, 90)), 'a 90° twist later in the same gesture: still no turn');
 
+console.log('fingers that touched close together and spread into a twist');
+check(run(v(50, 0), [v(55, 12), v(120, 20), v(200, 50)]) === 2, 'touching 50 px apart, spreading to 200 px: a 50° twist turns');
+check(Math.abs(needDeg(200) - TWIST_DEG) < 1e-9 && needDeg(10) === 90, 'what the spread now asks, never over 90°');
+console.log('a twist that swings back past where it started');
+check(run(v(200, 0), [v(220, 15), v(300, 12), v(300, 0), v(300, -60)]) === 3, 'turned 15°, spread, back through 0°, then 60° the other way: turns');
+
 console.log('nothing to measure');
 check(!twistStarts({ start: { x: 0, y: 0 }, zoomed: false }, v(100, 45)), 'fingers on the same spot at first');
 check(!twistStarts({ start: v(100, 0), zoomed: false }, { x: 0, y: 0 }), 'fingers on the same spot now');

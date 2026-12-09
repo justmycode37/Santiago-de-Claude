@@ -75,7 +75,7 @@ globalThis.fetch = async (url, init) => {
   return new Response(read(file));
 };
 assert.deepEqual(await loadStationExterior(first), a);
-assert.deepEqual(requests.splice(0), [name, 'index (fresh)', 'moved']);
+assert.deepEqual(requests.splice(0), [name, 'index (fresh)', 'moved (fresh)']);
 // Still gone after the fresh index: no exterior now, and no loop of requests.
 globalThis.fetch = async (url) => {
   requests.push(String(url).split('/').at(-1)!.slice(0, -5));
@@ -83,4 +83,22 @@ globalThis.fetch = async (url) => {
 };
 assert.equal(await loadStationExterior(second), undefined);
 assert(requests.length <= 3, requests.join());
+// Two stations whose packs went at the same time: one fresh index between them, and their new pack read once.
+const stationB = (JSON.parse(read(name)) as { stations: Record<string, Station> }).stations[second];
+const together = {
+  ...index,
+  packs: { ...Object.fromEntries(Object.entries(index.packs).map(([f, keys]) => [f, keys.filter((k) => k !== first && k !== second)])), together: [first, second] },
+};
+requests.length = 0;
+globalThis.fetch = async (url, init) => {
+  const file = String(url).split('/').at(-1)!.slice(0, -5), fresh = init?.cache === 'no-cache';
+  requests.push(file + (fresh ? ' (fresh)' : ''));
+  await new Promise((r) => setTimeout(r, file === 'index' && fresh ? 20 : 1));
+  if (file === 'index') return new Response(JSON.stringify(fresh ? together : newIndex));
+  if (file === 'together') return new Response(JSON.stringify({ stations: { [first]: station, [second]: stationB } }));
+  return new Response(null, { status: 404 });
+};
+const [c, d] = await Promise.all([loadStationExterior(first), loadStationExterior(second)]);
+assert(c?.length && d?.length);
+assert.deepEqual(requests.sort(), ['index', 'index (fresh)', 'moved', name, 'together (fresh)'].sort());
 console.log(`Checked ${files.size} station exteriors, pack sizes, selective loading and retry.`);

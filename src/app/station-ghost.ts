@@ -135,7 +135,17 @@ function update() {
   }
   const all = allStations();
   if (!all) return;
-  if (map.getZoom() < GHOST_ZOOM - 0.5) { forgetMissing(shown); return; }
+  if (map.getZoom() < GHOST_ZOOM - 0.5) {
+    // (drawn faded out here): one whose outside did not load leaves the map, so that coming back makes it again
+    shown = shown.filter((key) => {
+      const g = made.get(key);
+      if (!g || g instanceof Promise || !g.missingExterior) return true;
+      setDrawable('station:' + key, null); setDrawable('station-extras:' + key, null);
+      return false;
+    });
+    forgetMissing(shown);
+    return;
+  }
   const c = map.getCenter(), b = map.getBounds();
   const at: LngLat = [c.lng, c.lat];
   const reach = Math.min(REACH, distM([b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]) / 2);
