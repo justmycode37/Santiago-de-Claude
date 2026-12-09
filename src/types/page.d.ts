@@ -18,6 +18,9 @@ interface EarlyGeo {
 declare var EARLY_GEO: EarlyGeo;
 /** The page's script did not load: reloads once if its file is gone because the site was updated (src/inline/updated.ts). */
 declare var scriptFailed: (src: string) => void;
+/** The platforms' data, its download started from the <head> (src/inline/early.ts): called once, by src/app/platforms.ts,
+ *  which then takes the answer; undefined once taken. */
+declare var EARLY_PLATFORMS: (() => Promise<Response>) | undefined;
 /** The light base map style, fetched since the <head>. Rejects when it could not be loaded. */
 declare var EARLY_STYLE: Promise<maplibregl.StyleSpecification> | undefined;
 

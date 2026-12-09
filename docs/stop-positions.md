@@ -24,6 +24,10 @@ positions as the step from the point before; the whole is zipped by the build (g
 2.5 MB script for the browser to parse. Left out: `src` (where a point is not ATLAS's own), which the page does not use.
 `tools/test_platform_pack.mts` checks that every stop and edge comes back as it is in `platforms.js`.
 
+Its download starts from the `<head>` (`src/inline/early.ts`, `EARLY_PLATFORMS`), once the first map view's own files
+are in, while the page's script and the map start; `src/app/platforms.ts` takes that answer when it reads the data
+(after the first map view has drawn), so the dots are there about as soon as the map is, not a download later.
+
 `PLATFORMS` (`src/platform-index.ts`) reads like a Map of the stops by UIC number, but straight from the file's
 columns: a stop is found by a binary search of the numbers and made, with its edges, the first time it is asked for, so
 the page does not build 27,000 stops and 52,000 edges the moment the data arrives.

@@ -6,6 +6,9 @@ import { LAST_LOCATION } from '../storage-names.ts';
 import { hiddenInDark } from '../map-style.ts';
 import { askedFor } from '../extensions/start-time.ts';
 
+/** platforms.bin as the build publishes it, named by its content (platforms-<hash>.bin, scripts/build.mts). */
+declare const __PLATFORMS__: string | undefined;
+
 /** How long the map's first files wait for MapLibre's code at most (on a slow connection, they start meanwhile). */
 const MAPLIBRE_WAIT = 4000;
 
@@ -67,13 +70,22 @@ const MAPLIBRE_WAIT = 4000;
   const ua = navigator.userAgent, shared = !/AppleWebKit\//.test(ua) || /(Chrome|Chromium)\//.test(ua);
   // Not when the service worker answers the map's files (a later visit: src/sw/sw.ts): it has them on the device, and
   // each fetch of a font or the icons makes it fetch that file again in the background (measured: no faster with them)
-  if (!navigator.serviceWorker?.controller) Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+  const mapFiles = navigator.serviceWorker?.controller ? Promise.resolve() : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
     const view = firstView();
-    prefetch([
+    return prefetch([
       ...(view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : []),
       ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared }),
     ]);
-  }, () => {});
+  }).catch(() => mapLibreLoaded());
+
+  // The platforms' data (~470 kB, src/app/platforms.ts) is read once the first map view has drawn. Its download starts
+  // here, once the map's own files above are in, while the page's script and the map start (the phone's processor is
+  // busy then, the connection not), and the page takes the answer (EARLY_PLATFORMS: one request, also in Safari);
+  // reading it still waits for the first view. Not when the page's script asked for it first.
+  let platforms: Promise<Response> | null = null;
+  const platformsFile = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
+  window.EARLY_PLATFORMS = () => (platforms ||= fetch(platformsFile, { priority: 'low' } as RequestInit));
+  void mapFiles.then(() => { if (window.EARLY_PLATFORMS) void window.EARLY_PLATFORMS().catch(() => {}); });
 
   /** Resolves once MapLibre's code (index.html preloads it) has downloaded, or after MAPLIBRE_WAIT ms at most. */
   function mapLibreLoaded(): Promise<void> {

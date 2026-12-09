@@ -103,7 +103,11 @@ function indexPlatforms(pack: PlatformPack) {
 declare const __PLATFORMS__: string | undefined;
 /** platforms.bin (src/platform-pack.ts), unzipped and read; null when it is missing or of another format. */
 async function loadPlatforms(): Promise<PlatformPack | null> {
-  const res = await fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin');
+  const file = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
+  // the download the <head> started (src/inline/early.ts), else one of its own
+  const early = window.EARLY_PLATFORMS;
+  window.EARLY_PLATFORMS = undefined;
+  const res = await (early ? early().catch(() => fetch(file)) : fetch(file));
   if (!res.ok || !res.body) return null;
   const bytes = typeof DecompressionStream === 'function'
     ? new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
