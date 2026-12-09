@@ -332,8 +332,8 @@ function checkOfflineMarks(page: string, html: string): void {
     const script = /^<script/i.test(tag), sheet = /\srel=["']?stylesheet/i.test(tag);
     if (!script && !sheet) continue;
     const ref = /\s(?:src|href)=["']?([^"'\s>]+)/i.exec(tag)?.[1];
-    // another site's, or a file named by its content (never marked)
-    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref)) continue;
+    // another site's, or a file the worker keeps with the app's code (named by its content, MapLibre's folder): never marked
+    if (!ref || /^(?:[a-z]+:|\/\/)/i.test(ref) || /-[A-Z2-7]{8}\.js$/.test(ref) || /(^|\/)maplibre-[0-9a-f]{10}\//.test(ref)) continue;
     const marked = script ? /^<script\b[^>]*\ssrc="[^"?#]+"/.test(tag) : /^<link\b[^>]*\srel="stylesheet"[^>]*\shref="[^"?#]+"/.test(tag);
     if (!marked) {
       throw new Error(`${page}: ${tag} would not be marked in the service worker's offline copy (src/sw/sw.ts markCopy()): `

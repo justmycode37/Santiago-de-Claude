@@ -8,8 +8,8 @@
 // it: a page names the files of its own build, and a name is only ever that content.
 //
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
-// once its ten minutes are up), else fetched and kept; with it the versions of MapLibre (and three.js) from unpkg,
-// whose addresses name their version. A file of an older build is no longer asked for and goes first as the cache
+// once its ten minutes are up), else fetched and kept; with it MapLibre's folder (maplibre-<hash>/) and the versions
+// of three.js from unpkg, whose addresses name their version. A file of an older build is no longer asked for and goes first as the cache
 // fills (touch()), but never one the kept page needs. The same for the data the build names by its content
 // (platforms-<hash>.bin, shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and
 // stations3d/layouts-<hash>/: NAMED_DATA and NAMED_DIRS in scripts/build.mts), in caches of their own (the large
@@ -297,7 +297,8 @@ async function markCopy(copy: Response): Promise<Response> {
   const html = text
     .replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"`)
     .replace(/(<script\b[^>]*\ssrc="|<link\b[^>]*\srel="stylesheet"[^>]*\shref=")(?![a-z]+:|\/\/)([^"?#]+)"/g,
-      (tag: string, start: string, file: string) => (HASHED.test('/' + file) ? tag : `${start}${file}?${OFFLINE_MARK}"`));
+      // (not a file kept with the app's code, such as MapLibre's stylesheet: that one comes from the code's cache)
+      (tag: string, start: string, file: string) => (storeFor(new URL(file, self.registration.scope)) === CODE ? tag : `${start}${file}?${OFFLINE_MARK}"`));
   return new Response(html, { status: 200, headers: copy.headers });
 }
 

@@ -81,7 +81,7 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   (`scriptFailed()`).
 - Without a connection the worker answers the page with its last copy (`src/sw/sw.ts`). That copy is always the page
   last run online, or there is none: it is kept only together with every file it starts with (its scripts and module
-  preloads, and MapLibre's files from unpkg, whose addresses name their version), a different page replaces it at
+  preloads, MapLibre's files in `maplibre-<hash>/` and its stylesheet), a different page replaces it at
   once, and one that cannot be kept whole leaves no copy. The app then starts as on the last visit, with its own build.
   Only when the server cannot be reached at all (tried twice, half a second apart, unless the browser knows it is
   offline), never when it is slow: the copy would then fetch the files that keep their names (`config.js`, the
