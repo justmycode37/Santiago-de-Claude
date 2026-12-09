@@ -34,6 +34,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `src/main.ts` and what it imports | `main-<hash>.js` and `chunks/`: the page's script (`index.html` loads it with `<script type="module">`) |
 | `src/pages/scan-bench.ts`, `src/pages/station3d-solid.page.ts` | `pages/*-<hash>.js`: the scripts of `scan-bench.html` and `station3d-solid.html`, bundled the same way |
 | `src/translate.ts` | `translate-<hash>.js`, a plain script (it runs before maplibre has downloaded) |
+| `node_modules/maplibre-gl/dist/` (the version in `package.json`) | `maplibre-<hash>/`: MapLibre's library, worker, stylesheet and their source maps, named by their content ("The map" below) |
 | `src/sw/sw.ts` | `sw.js`, the service worker that keeps the base map on the device (see "The map" below) |
 | `src/inline/*.ts`, the other `src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map style; the demo pages) |
 | `src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
@@ -80,7 +81,7 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   (`scriptFailed()`).
 - Without a connection the worker answers the page with its last copy (`src/sw/sw.ts`). That copy is always the page
   last run online, or there is none: it is kept only together with every file it starts with (its scripts and module
-  preloads, and MapLibre's files from unpkg, whose addresses name their version), a different page replaces it at
+  preloads, MapLibre's files in `maplibre-<hash>/` and its stylesheet), a different page replaces it at
   once, and one that cannot be kept whole leaves no copy. The app then starts as on the last visit, with its own build.
   Only when the server cannot be reached at all (tried twice, half a second apart, unless the browser knows it is
   offline), never when it is slow: the copy would then fetch the files that keep their names (`config.js`, the
@@ -170,15 +171,19 @@ page's script imports it) and the page's script itself; without that, the first 
 
 ## The map
 
-MapLibre GL JS 6 is an ES module from unpkg: the modules `import * as maplibregl from 'maplibre-gl'`, and the build
-writes the CDN address of the version in `package.json` into the bundle instead (`MAPLIBRE_URL` in
-`scripts/build.mts`; no import map, which Safari has only from 16.4). `index.html` preloads that file and loads its
-stylesheet; the build fails when their version is not the installed one. MapLibre 6 needs WebGL 2 (iOS 15 and
-later).
+MapLibre GL JS 6 is published with the site: the build copies its files of the version in `package.json`
+(`node_modules/maplibre-gl/dist/`: the library, its worker, the stylesheet, their source maps) into a folder named by
+their content, `maplibre-<hash>/`, so they come over the page's own connection, not a second one to a CDN that a phone
+would first have to open (some three round trips before the first byte). The modules
+`import * as maplibregl from 'maplibre-gl'`; the build writes the folder's address into each file of the bundle
+(`localMapLibre()` in `scripts/build.mts`: `./maplibre-<hash>/…` from `main-<hash>.js`, `../…` from `chunks/`; no
+import map, which Safari has only from 16.4). `index.html` names unpkg's addresses of that version for the preloads
+and the stylesheet, which the build checks against the installed one and writes as the folder. MapLibre 6 needs WebGL
+2 (iOS 15 and later).
 
 The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
-location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made, as
-a module that imports that address, which the browser's cache then has). Once MapLibre's own file is in (until then the
+location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made,
+from its address next to the library, which the browser's cache then has). Once MapLibre's own file is in (until then the
 connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
 fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-start.ts`), the icon
 sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
@@ -204,8 +209,8 @@ swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
-keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
-above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
+keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers, MapLibre's
+`maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
 one, the stations' parts and layouts in their `…-<hash>/` folders in a larger one; the glass stations also need
 `stations3d/exterior/<key>.json`, which keeps its name and is not kept, so they still need the network), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
@@ -214,8 +219,9 @@ only as the type its name says (JavaScript, JSON, …), never a page a server se
 always comes from the server when it can be reached; the worker keeps its last copy for a start without a connection
 ("Files and deploys" above). It leaves every other request to the browser as without it (but the site's files a tab
 started from that copy asks for: only from the browser's cache; and just after the worker starts, until it has read
-which tabs those are, the site's requests go through it unchanged), so a new version of the site is never held back.
-Raise `VERSION` in it to start with empty caches.
+which tabs those are, the site's requests go through it unchanged): the site's own stylesheets and the data that keep
+their names stay the browser's, so a new version of the site is never held back. Raise `VERSION` in it to start with
+empty caches.
 
 ## Time
 
@@ -265,7 +271,8 @@ with `stationFrame()`, never with `localFrame()`.
 - `map` and `showDestinationJourney`, which the screen recordings in `demo/pitch-video/capture/` call.
 
 `src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
-into `src/gen/`): the generated data's format, the libraries the pages load from a CDN (maplibre, three.js, tesseract.js, onnxruntime) and
+into `src/gen/`): the generated data's format, the libraries the pages load (maplibre, published with the site; three.js,
+tesseract.js and onnxruntime from a CDN) and
 what the browser's own types lack (`browser.d.ts`).
 
 A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
