@@ -144,19 +144,26 @@ async function put(cache: Cache, store: Store, key: string, res: Response): Prom
 /**
  * The app's code in use goes to the end of its cache, so that trimming takes the files no longer asked for (those of
  * older builds) first, not the oldest stored: a file unchanged over many builds was stored early and is still in use.
- * Once for each file while the worker runs (the browser stops it often): a write for each file a page starts with.
+ * At most once a day for each file (USED_AT: when it was last moved), so a visit does not write again every file the
+ * page starts with; and once while the worker runs.
  */
+const USED_AT = 'x-used-at';
+const TOUCH_EVERY = 864e5;
 const touched = new Set<string>();
 async function touch(cache: Cache, key: string, hit: Response): Promise<void> {
   if (touched.has(key)) return;
   touched.add(key);
+  if (Date.now() - Number(hit.headers.get(USED_AT) || hit.headers.get(STORED_AT) || 0) < TOUCH_EVERY) return;
   // put again as it is now, unless it was replaced meanwhile (a request for the server's answer: respond()), which must
-  // not be undone. Deleted first: Chrome moves a key put again to the end, Safari keeps it in its place
+  // not be undone. The stored body as it is (not read here); deleted first: Chrome moves a key put again to the end,
+  // Safari keeps it in its place (both keep the body of a deleted entry readable)
   const now = await cache.match(key);
   if (!now || now.headers.get(STORED_AT) !== hit.headers.get(STORED_AT)) return;
-  const body = await now.arrayBuffer();
+  const headers = new Headers(now.headers);
+  headers.set(USED_AT, String(Date.now()));
+  const moved = new Response(now.body, { status: now.status, statusText: now.statusText, headers });
   await cache.delete(key);
-  await cache.put(key, new Response(body, { status: now.status, statusText: now.statusText, headers: now.headers }));
+  await cache.put(key, moved);
 }
 /** Storage is full: the oldest half of this cache goes. */
 async function halve(cache: Cache): Promise<void> {
