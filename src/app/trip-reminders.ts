@@ -114,14 +114,20 @@ function scheduleStops() {
 
 // ---- The trip under way ----
 let ongoing = '';
+/** What the line says, a space between its parts (a badge, a delay: "IC 6 in 2 min +1 min", not "IC 6in 2 min+1 min"). */
+function textOf(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return (node as Text).data;
+  if (!(node instanceof Element) || node.getAttribute('aria-hidden') === 'true') return '';
+  return ' ' + [...node.childNodes].map(textOf).join('') + ' ';
+}
 /** While you follow the trip: its live line in the notification, when it has changed. Cheap; called as the journey's
  *  head is drawn. */
-export function syncOngoing(line: string) {
+export function syncOngoing(line: Element) {
   const p = plugin();
   if (!p?.ongoing || !journey.conn) return;
   if (!SETTINGS.prefs().tripNotice) { clearOngoing(); return; }
   const end = journeyEnd(), title = `${journey.dest?.title ?? 'Your trip'} · ${fmtTime(end)}`;
-  const text = line.replace(/\s+/g, ' ').trim();
+  const text = textOf(line).replace(/\s+/g, ' ').replace(/\s+([,.])/g, '$1').replace(/\s*·\s*/g, ' · ').trim();
   if (!text || title + text === ongoing) return;
   ongoing = title + text;
   // (until: it goes by itself 10 minutes after the trip ends, should the app be closed before it is taken away)

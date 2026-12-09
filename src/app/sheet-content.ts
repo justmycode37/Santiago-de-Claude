@@ -570,7 +570,7 @@ function buildHead(): HTMLDivElement {
     ending(a.quay && kPlat(a.quay, true), bell); // (no platform at a stop without signed bays)
   }
   reminders.syncLeave();
-  if (following) reminders.syncOngoing(act.textContent ?? ''); // (the lock screen's notification: the same line)
+  if (following) reminders.syncOngoing(act); // (the lock screen's notification: the same line)
   if (act.childNodes.length) head.append(act);
   return head;
 }
