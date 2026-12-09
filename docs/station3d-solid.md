@@ -192,19 +192,22 @@ page of its own, for development. (An earlier viewer with floors pulled apart an
 What an opening waits for, and how it is kept short:
 
 - **The code.** At a tap the stand-in fetches the view, the renderer (`src/station3d-solid.ts`) and three.js (its
-  file and the two addons, as `<link rel="modulepreload">` from the import map) all at once, not one after the other
-  as each asks for the next. They start already when a finger goes down on a "3D view" button (`pointerdown`, about
-  a tenth of a second before the click). A journey through a modelled station gets them, and the station's model,
-  2.5 s after it shows (`Station3D.preload`); zooming the map in to a station loads its model for the x-ray anyway.
-- **The shaders.** The first frame needs a shader program for each kind of material. They are compiled before it, in parallel where the
-  browser can (`renderer.compileAsync`, KHR_parallel_shader_compile), while the loading card stays up: compiled
-  inside the first frame they held the page for most of the opening.
+  file and the two addons from the import map, with `fetch()` into the browser's cache: a failed modulepreload would
+  be remembered until a reload) all at once, not one after the other as each asks for the next. They start already
+  when a finger goes down on a "3D view" button (`pointerdown`, about a tenth of a second before the click). A
+  journey through a modelled station gets them, and the station's model, 2.5 s after it shows (`Station3D.preload`);
+  zooming the map in to a station loads its model for the x-ray anyway.
+- **The shaders.** The first frame needs a shader program for each kind of material. They are compiled before it,
+  in parallel where the browser can (KHR_parallel_shader_compile), while the loading card stays up: compiled inside
+  the first frame they held the page for most of the opening. The view waits for them 2 s at most, and not on a
+  lost WebGL context; the first frame makes what is left.
 
 `node tools/perf/station3d-bench.mjs <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
 card to the first frame of the model, for Bern, Zürich HB, Wankdorf and a generated layout (Gümligen), each in a
 fresh browser, and once more for the same station (`again`). `--throttle` slows the network to 9 Mbit/s with 60 ms
 and the processor 4×; `--press` taps as a finger does (the click 100 ms after the pointerdown); `--journey` taps
-"3D view" in a planned trip.
+"3D view" in a planned trip. It needs a perf harness outside the repo: playwright-core (`PW`), Chrome for Testing
+(`CHROME`) and recordings of the external requests (three.js, the base map) to replay (`REPLAY_DIR`).
 
 ## What the data does not have yet (Zürich HB)
 
