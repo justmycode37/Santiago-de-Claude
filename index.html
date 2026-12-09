@@ -957,7 +957,11 @@
     .kj .jhead-times b { font-size: 18px; line-height: 24px; font-variant-numeric: tabular-nums; }
     .kj .jhead-times span { font-size: 14px; color: var(--ink-2); }
     .kj .live-lead { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* "260 m ·" keeps to its badge */
-    .kj .jhead-act { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; }
+    .kj .jhead-act { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-top: 2px; }
+    /* what goes at the row's end (the time to spare, the platform, the bell) stays at the end: on a line of its own
+       when there is no room beside what to do (larger text) */
+    .kj .jhead-act > .jrow-act { flex: 1 1 11em; min-width: min-content; }
+    .kj .jhead-act > :not(:first-child) { margin-left: auto; }
     .kj .jhead-act .pill-btn { align-self: center; }
     /* the bell beside the platform: a reminder when it is time to leave (trip-reminders.ts) */
     .kj .jhead-end { display: flex; align-items: center; gap: 10px; }
@@ -965,7 +969,7 @@
     .kj .round-btn.bell.on { background: var(--accent-ink); color: var(--surface, #fff); }
     .kj .jhead-rest { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
     /* Walking to a ride with GPS: run or wait */
-    .kj .jhead-rest[class*="hurry-"] { flex: 0 1 auto; text-align: right; font-weight: 700; }
+    .kj .jhead-rest[class*="hurry-"] { flex: none; white-space: nowrap; font-weight: 700; }
     .kj .jhead-rest.hurry-late { color: var(--alarm); }
     .kj .jhead-rest.hurry-tight { color: var(--warn); }
     .kj .jhead-rest.hurry-ok { color: var(--ok); }
@@ -988,6 +992,9 @@
     /* with the fare beside it, the ticket button takes its short label at every width */
     .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-long { display: none; }
     .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { display: inline; }
+    /* larger text (dom.ts: .big-text): beside the fare, the ticket button is its icon (the word still its name) */
+    .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { position: relative; padding: 0 12px; }
     .kj a.pill-btn { text-decoration: none; }
     .kj .pill-btn.ticket .tk-short { display: none; }
     /* A longer label (another app language) shortens the ticket button */
