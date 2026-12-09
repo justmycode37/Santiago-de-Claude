@@ -8,6 +8,8 @@
 // swissBUILDINGS3D 3.0). A leaf is <dataset>/<level>/<x>/<y>.b3dm, x counted east and y north from the region's
 // south-west corner. Its address is therefore worked out from where it lies, without reading the nested tilesets
 // that list the leaves (5–11 MB of JSON each). A cell without buildings has no file (the server answers 403).
+// The datasets' regions overlap (Lausanne and Bern lie in both), but each place has its buildings in one of them only:
+// the other's cells there answer 403.
 //
 // A leaf is a b3dm: a feature table (RTC_CENTER, the tile's centre in ECEF), a batch table (each building's
 // attributes) and a glTF whose meshes are Draco compressed. The glTF's nodes place each mesh (y up, as glTF has it)
@@ -58,6 +60,9 @@ export interface Cell {
   url: string;
   /** The dataset's name and the cell (sb3_0/1329/1610): it names the cell in this app. */
   key: string;
+  /** Its dataset's name, and the level of its leaves (the higher, the smaller its cells). */
+  dataset: string;
+  level: number;
   x: number;
   y: number;
   /** Its box, degrees. */
@@ -83,10 +88,17 @@ export function cell(ds: Dataset, x: number, y: number): Cell {
   const west = (w + x * dx) / RAD, east = (w + (x + 1) * dx) / RAD, south = (s + y * dy) / RAD, north = (s + (y + 1) * dy) / RAD;
   const center: LngLat = [(west + east) / 2, (south + north) / 2];
   const size = Math.max((east - west) * RAD * 6378137 * Math.cos(center[1] * RAD), (north - south) * RAD * 6378137);
-  return { url: `${ds.base}${ds.level}/${x}/${y}.b3dm`, key: `${ds.name}/${x}/${y}`, x, y, west, south, east, north, center, size };
+  return { url: `${ds.base}${ds.level}/${x}/${y}.b3dm`, key: `${ds.name}/${x}/${y}`, dataset: ds.name, level: ds.level, x, y, west, south, east, north, center, size };
 }
 
-/** The cells of the datasets whose middle lies within `radius` metres of `at` (each dataset's that has it). */
+/** How far `at` is from a box (degrees) on the ground (m): 0 inside it, else to its nearest edge or corner. */
+export function boxDistance(box: { west: number; south: number; east: number; north: number }, at: LngLat): number {
+  const kx = 6378137 * RAD * Math.cos(at[1] * RAD), ky = 6378137 * RAD;
+  return Math.hypot(Math.max(box.west - at[0], 0, at[0] - box.east) * kx, Math.max(box.south - at[1], 0, at[1] - box.north) * ky);
+}
+
+/** The cells of the datasets whose box comes within `radius` metres of `at` (each dataset's that has it). By its box,
+ *  not its middle: an sb2_0 cell is 685 m wide, and the one under the middle of the map may have its middle 370 m off. */
 export function cellsAround(datasets: Dataset[], at: LngLat, radius: number): Cell[] {
   const out: Cell[] = [];
   const kx = 6378137 * RAD * Math.cos(at[1] * RAD), ky = 6378137 * RAD;
@@ -97,17 +109,70 @@ export function cellsAround(datasets: Dataset[], at: LngLat, radius: number): Ce
     const y0 = Math.floor((at[1] - radius / ky - s / RAD) / dyDeg), y1 = Math.floor((at[1] + radius / ky - s / RAD) / dyDeg);
     for (let x = Math.max(0, x0); x <= Math.min(cells - 1, x1); x++) {
       for (let y = Math.max(0, y0); y <= Math.min(cells - 1, y1); y++) {
-        const cx = w / RAD + (x + 0.5) * dxDeg, cy = s / RAD + (y + 0.5) * dyDeg;
-        if (Math.hypot((cx - at[0]) * kx, (cy - at[1]) * ky) <= radius) out.push(cell(ds, x, y));
+        const c = cell(ds, x, y);
+        if (boxDistance(c, at) <= radius) out.push(c);
       }
     }
   }
   return out;
 }
 
+/** The cells of the finer datasets under the buildings a cell answered with (`middles`: each part's buildings' middles,
+ *  m east and north of its middle, BuildingPart.centers), by key: a place has its buildings in one dataset only, so
+ *  those cells are empty and need not be asked for. Not the other way round: a coarse cell may reach over where the
+ *  datasets meet, and hold buildings on its other side. */
+export function cellsUnder(datasets: Dataset[], holder: Cell, middles: readonly ArrayLike<number>[]): Set<string> {
+  const out = new Set<string>();
+  for (const ds of datasets) {
+    if (ds.level <= holder.level || ds.name === holder.dataset) continue;
+    for (const m of middles) {
+      for (let i = 0; i + 1 < m.length; i += 2) {
+        const at = cellAt(ds, ...mercatorLngLat(holder.center, m[i], m[i + 1]));
+        if (at) out.add(`${ds.name}/${at[0]}/${at[1]}`);
+      }
+    }
+  }
+  return out;
+}
+
+/** The cells known to hold no building (their file answers 403), by address: a view leaves them out before it counts
+ *  its cells. Kept across visits (app/buildings.ts stores list() on the device): the service worker does not keep a
+ *  403. An address names its release (the dataset's folder), so those of an older one are left out on load(). At most
+ *  `max`, the latest learnt kept. */
+export class EmptyCells {
+  private urls = new Set<string>();
+  readonly max: number;
+  constructor(max = 10000) { this.max = max; }
+  get size() { return this.urls.size; }
+  has(url: string) { return this.urls.has(url); }
+  /** Learns a cell is empty; false if that was known. */
+  add(url: string): boolean {
+    if (this.urls.has(url)) return false;
+    this.urls.add(url);
+    if (this.urls.size > this.max) this.urls.delete(this.urls.values().next().value!);
+    return true;
+  }
+  /** Those kept from before, of the datasets now published. */
+  load(urls: readonly string[], datasets: readonly Dataset[]) {
+    for (const u of urls) if (datasets.some((d) => u.startsWith(d.base))) this.add(u);
+  }
+  list(): string[] { return [...this.urls]; }
+}
+
 /** How a cell is seen from the camera: whether it is on the screen, how far it is from the camera (m), and what puts
  *  it before others (the less the sooner; by default how far it is from the camera). */
 export interface Seen { onScreen: boolean; eyeDist: number; rank?: number }
+
+/** Whether a box on the land (metres east and north, at height z) is all behind a camera at `eye` (the same
+ *  metres) that looks along `look` (a unit vector): its four corners behind the plane across the view through the
+ *  camera. */
+export function behindEye(x0: number, y0: number, x1: number, y1: number, z: number, eye: readonly [number, number, number], look: readonly [number, number, number]): boolean {
+  for (let i = 0; i < 4; i++) {
+    const x = i & 1 ? x1 : x0, y = i & 2 ? y1 : y0;
+    if ((x - eye[0]) * look[0] + (y - eye[1]) * look[1] + (z - eye[2]) * look[2] > 0) return false;
+  }
+  return true;
+}
 
 /** The cells to draw: those on the screen that are big enough there (a cell `size` metres wide at `eyeDist` is
  *  size × focalPx / eyeDist pixels: at least minPx, the screen error a cell may have to be left out), the nearest
@@ -253,6 +318,11 @@ export function mercatorMetres(origin: LngLat, p: LngLat): [number, number] {
   const m = EQUATOR_M * Math.cos(origin[1] * RAD);
   return [(mercX(p[0]) - mercX(origin[0])) * m, -(mercY(p[1]) - mercY(origin[1])) * m];
 }
+/** The point `x`, `y` metres east and north of `origin` in the map's Mercator (mercatorMetres() undone). */
+export function mercatorLngLat(origin: LngLat, x: number, y: number): LngLat {
+  const m = EQUATOR_M * Math.cos(origin[1] * RAD), my = mercY(origin[1]) - y / m;
+  return [(mercX(origin[0]) + x / m) * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) / RAD];
+}
 
 // ---------------------------------------------------------------- what the map draws of a cell
 
@@ -272,17 +342,21 @@ export interface BuildingPart {
   positions: Int16Array;
   /** Three corners a triangle. */
   indices: Uint16Array;
-  /** Each building's middle (m from the cell's middle, x then y), for the ground under it and the glass stations. */
+  /** Each building's middle (m from the cell's middle, x then y), for the glass stations (and cellsUnder()). */
   centers: Float32Array;
+  /** Each building's lowest corner (m from the cell's middle, x then y): its foot is put on the ground there. On a
+   *  slope that is its downhill side; its other walls stand as much higher as the data has them (on a steep street
+   *  in Lausanne, one building in five has walls whose foot is 9–30 m over its lowest corner). */
+  lowest: Float32Array;
   /** Each building's height (m from its foot to its top). */
   heights: Float32Array;
 }
 /** What the map draws of a cell. */
 export interface BuildingTile { parts: BuildingPart[]; buildings: number; triangles: number; top: number }
 
-/** A building of a cell: its corners, its lowest and highest, and the sum of its corners' x and y (their mean is
- *  about its middle). */
-interface Building { ids: number[]; minH: number; maxH: number; x: number; y: number }
+/** A building of a cell: its corners, its lowest (and which corner that is) and highest, and the sum of its corners'
+ *  x and y (their mean is about its middle). */
+interface Building { ids: number[]; minH: number; low: number; maxH: number; x: number; y: number }
 
 /** The buildings of a cell, from its b3dm and its meshes decoded (`decoded`, in the order of dracoPrimitives()),
  *  in the cell's own frame round `origin` (Cell.center). */
@@ -311,10 +385,10 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   const buildings = new Map<number, Building>();
   for (let i = 0; i < count; i++) {
     let b = buildings.get(batchOf[i]);
-    if (!b) buildings.set(batchOf[i], b = { ids: [], minH: Infinity, maxH: -Infinity, x: 0, y: 0 });
+    if (!b) buildings.set(batchOf[i], b = { ids: [], minH: Infinity, low: i, maxH: -Infinity, x: 0, y: 0 });
     b.ids.push(i);
     b.x += xyz[i * 3]; b.y += xyz[i * 3 + 1];
-    b.minH = Math.min(b.minH, xyz[i * 3 + 2]);
+    if (xyz[i * 3 + 2] < b.minH) { b.minH = xyz[i * 3 + 2]; b.low = i; }
     b.maxH = Math.max(b.maxH, xyz[i * 3 + 2]);
   }
   const footOf = feet(tile.batch, buildings);
@@ -330,11 +404,13 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   }
   const parts: BuildingPart[] = [];
   let triangles = 0, top = 0;
-  let pos: number[] = [], idx: number[] = [], centers: number[] = [], heights: number[] = [];
+  let pos: number[] = [], idx: number[] = [], centers: number[] = [], lowest: number[] = [], heights: number[] = [];
   let weld = new Map<number, number>();
   const flush = () => {
-    if (idx.length) parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers), heights: new Float32Array(heights) });
-    pos = []; idx = []; centers = []; heights = []; weld = new Map();
+    if (idx.length) {
+      parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers), lowest: new Float32Array(lowest), heights: new Float32Array(heights) });
+    }
+    pos = []; idx = []; centers = []; lowest = []; heights = []; weld = new Map();
   };
   const q = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v * 10)));
   for (const id of order) {
@@ -349,6 +425,7 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
       h = Math.max(h, xyz[i * 3 + 2] - foot);
     }
     centers.push((x0 + x1) / 2, (y0 + y1) / 2);
+    lowest.push(xyz[b.low * 3], xyz[b.low * 3 + 1]);
     heights.push(h);
     top = Math.max(top, h);
     // the corners welded (the data gives each face its own, for its normals: the layer finds a face's own way)

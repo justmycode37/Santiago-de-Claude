@@ -9,8 +9,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import {
-  BUILDINGS_BASE, FOOT, PART_BUILDINGS, cell, cellAt, cellsAround, datasetOf, datasetTilesets, dracoPrimitives, enuFrame, mercatorMetres,
-  nodeMatrix, parseB3dm, pickCells, tileBytes, tileMesh, toEcef, type B3dm, type Dataset, type DecodedMesh, type DracoPrimitive,
+  BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, behindEye, boxDistance, cell, cellAt, cellsAround, cellsUnder, datasetOf, datasetTilesets, dracoPrimitives, enuFrame,
+  mercatorLngLat, mercatorMetres, nodeMatrix, parseB3dm, pickCells, tileBytes, tileMesh, toEcef, type B3dm, type Dataset, type DecodedMesh, type DracoPrimitive,
 } from '../src/building-tiles.ts';
 import { distM, offset, type LngLat } from '../src/geo.ts';
 
@@ -24,6 +24,8 @@ const ROOT = { asset: { version: '1.1' }, root: { boundingVolume: {}, children: 
   { content: { uri: '20261116/sb2_0/tileset.json' } }, { content: { uri: '20261116/sb3_0/tileset.json' } }, { content: { uri: 'elsewhere/sb9_9/tileset.json' } }, {},
 ] } };
 const SB3 = { root: { boundingVolume: { region: [0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662, 186.5, 3705.0] } } };
+// and of sb2_0, the older model, whose region overlaps sb3_0's (Lausanne and Bern lie in both)
+const SB2 = { root: { boundingVolume: { region: [0.1040118274090453, 0.8005554534866727, 0.1831240027021035, 0.8241716096914917, 277.6, 4563.2] } } };
 
 console.log('Datasets');
 const found = datasetTilesets(ROOT);
@@ -47,9 +49,57 @@ check(near(c.size, 119, 1.5), `about 120 m across (${c.size.toFixed(1)} m)`);
 check(cellAt(ds, 5.9, 46) === null && cellAt(ds, 8.5, 48.5) === null, 'outside the region: no cell');
 const around = cellsAround([ds], hb, 300);
 check(around.some((x) => x.key === c.key), 'the cells round a point include its own');
-check(around.every((x) => distM(x.center, hb) <= 300.5), 'and only those whose middle is within the radius');
-check(around.length > 15 && around.length < 30, `π × 300² m over 120 × 108 m cells: about 22 (${around.length})`);
+check(around.every((x) => boxDistance(x, hb) <= 300), 'and only those whose box comes within the radius');
+check(around.length > 25 && around.length < 40, `π × 300² m over 120 × 108 m cells, and those at the edge: about 32 (${around.length})`);
 check(new Set(around.map((x) => x.key)).size === around.length, 'each once');
+check(boxDistance(c, hb) === 0 && near(boxDistance(c, offset([c.east, hb[1]], 100, 0)), 100, 0.5), 'a box’s distance: 0 inside, else to its nearest edge');
+{
+  const [x, y] = mercatorMetres(hb, [8.5512, 47.3701]), back = mercatorLngLat(hb, x, y);
+  check(near(back[0], 8.5512, 1e-9) && near(back[1], 47.3701, 1e-9), 'mercatorLngLat() undoes mercatorMetres()');
+}
+
+console.log('Two datasets');
+const sb2 = datasetOf('sb2_0', found[0].url, SB2)!;
+// Lausanne, the Cité: sb2_0's cell 9/76/247 (685 × 290 m) has its buildings, sb3_0's 11/120/728 answers 403
+const cite: LngLat = [6.6355, 46.5235];
+const big = cell(sb2, ...cellAt(sb2, ...cite)!);
+check(big.key === 'sb2_0/76/247' && big.level === 9 && big.dataset === 'sb2_0' && near(big.size, 678, 10), `the Cité lies in sb2_0/76/247, ${big.size.toFixed(0)} m across`);
+check(cellAt(ds, ...cite) !== null, 'and in sb3_0’s region too');
+// from a point near the big cell's corner, its middle is further than the radius, its box is not
+const corner = offset([big.east, big.north], -20, -20);
+check(distM(big.center, corner) > 300, `a point by its corner is ${distM(big.center, corner).toFixed(0)} m from its middle`);
+check(cellsAround([sb2], corner, 300).some((x) => x.key === big.key), 'yet the cell under it is among those round it');
+check(cellsAround([sb2], corner, 0).map((x) => x.key).join() === big.key, 'even with no radius at all');
+// the big cell's buildings lie in sb3_0 cells, which are left out; it is not left out for sb3_0's
+const middles = [new Float32Array([0, 0, 150, 60, -300, -100])];
+const under = cellsUnder([ds, sb2], big, middles);
+const expect = [[0, 0], [150, 60], [-300, -100]].map(([x, y]) => `sb3_0/${cellAt(ds, ...mercatorLngLat(big.center, x, y))!.join('/')}`);
+check(under.size === 3 && expect.every((k) => under.has(k)), `the sb3_0 cells under the big cell's buildings (${[...under]})`);
+check(cellsUnder([ds, sb2], cell(ds, ...cellAt(ds, ...cite)!), middles).size === 0, 'a finer cell’s buildings leave no coarser one out');
+
+console.log('Behind the camera');
+{
+  // a camera 800 m south of the map's middle and 600 m up, tilted 60° and looking north
+  const pitch = 60 * Math.PI / 180, eye = [0, -800, 600] as const, look = [0, Math.sin(pitch), -Math.cos(pitch)] as const;
+  check(!behindEye(-60, -60, 60, 60, 0, eye, look), 'the cell under the middle of the map is in front');
+  check(behindEye(-60, -1400, 60, -1280, 0, eye, look), 'one 500 m behind it is behind');
+  check(!behindEye(-60, -1400, 60, -1280, -1000, eye, look), 'not if the land there lies 1 km lower (seen down the slope)');
+  check(!behindEye(-60, -900, 60, -700, 0, eye, look), 'nor one the camera stands over');
+  check(behindEye(-60, -1400, 60, -1280, 0, eye, [0, 0, -1]) === false, 'looking straight down, none on the land is behind');
+}
+
+console.log('Cells known to be empty');
+{
+  const e = new EmptyCells(3);
+  const urls = ['sb3_0/11/1/1', 'sb3_0/11/1/2', 'sb3_0/11/1/3', 'sb3_0/11/1/4'].map((k) => ds.base + k.slice(6) + '.b3dm');
+  check(e.add(urls[0]) && !e.add(urls[0]) && e.has(urls[0]), 'a cell is learnt once');
+  for (const u of urls.slice(1)) e.add(u);
+  check(e.size === 3 && !e.has(urls[0]) && e.has(urls[3]), 'at most max, the latest learnt kept');
+  const old = BUILDINGS_BASE + '20250101/sb3_0/11/9/9.b3dm';
+  const again = new EmptyCells();
+  again.load([...e.list(), old], [ds, sb2]);
+  check(again.size === 3 && !again.has(old), 'kept across visits, those of an older release left out');
+}
 
 console.log('Which cells a view draws');
 const cells = [
@@ -117,6 +167,7 @@ console.log('A cell made what the map draws: a box given on both its sides');
   check(Math.min(...zs) === 0 && Math.max(...zs) === 80, 'heights from its foot: 0 to 8 m');
   check(feet.filter(Boolean).length === 4 && feet.every((f, k) => f === (zs[k] === 0)), 'its four lowest corners are its foot (sunk into the ground)');
   check(near(part.centers[0], 0, 0.01) && near(part.centers[1], 0, 0.01) && near(part.heights[0], 8, 0.01) && near(mesh.top, 8, 0.01), 'its middle and its height');
+  check(near(Math.abs(part.lowest[0]), 5, 0.01) && near(Math.abs(part.lowest[1]), 5, 0.01), `its lowest corner, one of its foot's (${[...part.lowest]})`);
   check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
 }
 
@@ -176,6 +227,17 @@ console.log('A real cell (swissBUILDINGS3D 3.0, decoded with Draco)');
   // the open roof (a slab of 0.2 m, its top 467.13 m above the sea) has no ground point: the nearest house's (461.26 m,
   // 28 m away) puts its underside 5.67 m over the ground, not on it
   check(near(heights[0], 5.87, 0.15), `the open roof's top 5.9 m over the ground (${heights[0]} m)`);
+  // each house is put on the ground at its lowest corner: one of its corners at its foot, on the slope away from its
+  // middle (the ground there is metres lower than under its middle)
+  for (const b of [1, 2]) {
+    const lx = part.lowest[b * 2] * 10, ly = part.lowest[b * 2 + 1] * 10;
+    let at = false;
+    for (let i = 0; i < part.positions.length; i += 4) {
+      if (part.positions[i + 3] === b + FOOT && part.positions[i + 2] === 0 && Math.abs(part.positions[i] - lx) <= 1 && Math.abs(part.positions[i + 1] - ly) <= 1) at = true;
+    }
+    const off = Math.hypot(part.lowest[b * 2] - part.centers[b * 2], part.lowest[b * 2 + 1] - part.centers[b * 2 + 1]);
+    check(at && off > 2, `house ${b}: its lowest corner is a corner of its foot, ${off.toFixed(1)} m from its middle`);
+  }
   check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
   check(tileBytes(mesh) === part.positions.byteLength + part.indices.byteLength && tileBytes(mesh) < raw.length * 4, `${tileBytes(mesh)} bytes on the GPU`);
   check(PART_BUILDINGS % 4 === 0 && FOOT > PART_BUILDINGS, 'a part’s buildings fit the shader’s vec4s, under FOOT');

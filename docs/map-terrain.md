@@ -79,53 +79,112 @@ From zoom 15, tilted, every building stands up with its real walls and roof: swi
 streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped with the app.
 
 - **Source:** `3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json` names two datasets, `sb3_0` (most of
-  Switzerland, newer) and `sb2_0` (the rest, older); they do not overlap. Each dataset's own tileset.json (about 1 KB)
-  gives its region. Their nested tilesets are 5–11 MB of JSON, so they are never read: the leaves lie on a regular
-  quadtree (`sb3_0` at level 11, cells of about 120 × 110 m; `sb2_0` at level 9), so a cell's address
-  `<dataset>/<level>/<x>/<y>.b3dm` is computed from where it lies. A cell with no buildings answers 403; it is
-  remembered for the session and not asked again.
-- **Which cells (`pick()`, `pickCells()`):** those within a radius of the middle of the map (1,100 m at zoom 16,
-  halved per zoom level, 420–1,500 m; 55% of it while the map moves, so no cells are fetched for the views passed
-  through), on the screen, and at least 36 px wide there (the screen error a cell may have to be left out), the nearest
-  to the camera first, at most 64. At most 320,000 triangles are drawn; ready cells beyond that wait. Up to 140 cells
-  (28 MB) stay on the GPU for coming back.
+  Switzerland, newer) and `sb2_0` (the rest, older: Lausanne, Zermatt). Their regions overlap (Lausanne and Bern lie in
+  both), but each place has its buildings in one of them only; the other's cells there answer 403. Each dataset's own
+  tileset.json (about 1 KB) gives its region. Their nested tilesets are 5–11 MB of JSON, so they are never read: the
+  leaves lie on a regular quadtree (`sb3_0` at level 11, cells of about 120 × 110 m; `sb2_0` at level 9, about
+  685 × 290 m and 200–370 KB each in Lausanne), so a cell's address `<dataset>/<level>/<x>/<y>.b3dm` is computed from
+  where it lies.
+- **Empty cells:** a cell with no buildings answers 403. It is remembered on the device (IndexedDB
+  `santiago-buildings`, at most 10,000, for the release its address names; the service worker does not keep a 403) and
+  never counted towards a view's cells, so empty cells do not crowd out those with buildings. The coarser dataset's
+  cells are fetched first; once one answers with buildings, the finer dataset's cells under them are known to be empty
+  and not asked for (this visit only: a coarse cell may reach over where the datasets meet). Lausanne's Cité at zoom
+  16.5 used to pick 45 empty `sb3_0` cells and 6 `sb2_0` cells; now it draws 14 `sb2_0` cells (119,000 triangles,
+  3.0 MB) after 6 empty answers, and with the data saver 5 instead of 2. In Bern (`sb3_0`), the empty `sb2_0` cells
+  cost 15 answers of 403 on the first visit and none after.
+- **Which cells (`pick()`, `pickCells()`):** those whose box comes within a radius of the middle of the map (1,100 m
+  at zoom 16, halved per zoom level, 420–1,500 m; while the map moves, only those within 55% of it are fetched, so no
+  cells are fetched for the views passed through, but those further out that are here already stay drawn: during a
+  40° turn Zürich HB kept a median of 261,000 of its 285,000 triangles, where it used to keep 141,000), on the
+  screen, and at least 36 px wide there (the screen error a cell may have to be left out), the nearest to the camera
+  first (by the nearest point of their box), at most 64. By the box, not the middle: the corner of a 685 m `sb2_0`
+  cell is 372 m from its middle, and the one under the middle of the map would be left out. A cell all behind the
+  camera (`behindEye()`) is left out: `map.project()` put it on the screen mirrored, and at zoom 18.5 over Zürich HB 5
+  of 30 cells were behind it (now 25 cells, 0.8 MB instead of 1.2 MB, 69,000 triangles sent to the GPU instead of
+  112,000). A cell sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are
+  drawn, counted over the cells on the screen only (one off it used to take another's place); ready cells beyond that
+  wait. Up to 140 cells (28 MB) stay on the GPU for coming back.
 - **Fetching and decoding:** a second instance of the ghost worker (`ghost-worker.ts`, `buildings`) fetches a cell, 4 at
   a time, decodes its glTF's Draco meshes with Google's decoder (`draco3d`, its JS and 286 KB of WebAssembly, loaded
   by the worker the first time only), and builds the mesh in `tileMesh()`: the data has each face twice (both sides)
   and its own corners per face, so corners are welded and repeated faces dropped (about half the triangles go).
   Positions are 16-bit, in decimetres round the cell's centre, with each corner's building in the fourth value. Uploads
   to the GPU are spread over frames, at most 400 KB per frame.
-- **On the ground:** each building's foot is put on the land as the map draws it (sampled on a 3 × 3 grid over its
-  cell, again when the terrain's tiles change), and its walls go 6 m further down, so none floats on a slope. A
-  building whose lowest point stands clear of its ground (`DACH_MAX` minus its height above `GELAENDEPUNKT`: an open
-  roof, a canopy on pillars) keeps that clearance (`feet()`).
+- **On the ground:** each building's lowest corner (`BuildingPart.lowest`: on a slope its downhill side) is put on the
+  land as the map draws it there, and its walls go 6 m further down, so none floats on a slope; its other walls stand
+  as much higher as the data has them. The land is sampled at most 40 m apart over each cell (16 samples for an
+  `sb3_0` cell, 171 for an `sb2_0` one; again when the terrain's tiles change) and taken as plane between them; a
+  building reaching over the cell's edge is asked of the map itself. It used to be the land under each building's
+  middle, from a 3 × 3 grid (339 m apart in an `sb2_0` cell). Against the map's land at each lowest corner
+  (measured in the page with `buildings3d.feet()`, 9 Dec 2026): Lausanne's Cité, 2,743 buildings, median 3.7 m off
+  before, 0.6 m after, 90th percentile 20.7 m → 2.4 m, worst +121/−68 m → +11.8/−9.6 m, more than the 6 m sunk
+  979 → 28; by Lausanne's station 3.0 → 0.5 m (worst +39/−33 → +9.9/−7.1 m); on the Zürichberg 0.9 → 0.4 m (worst
+  +8.7/−5.2 → +6.7/−3.9 m). A building whose lowest point stands clear of its ground (`DACH_MAX` minus its height
+  above `GELAENDEPUNKT`: an open roof, a canopy on pillars) keeps that clearance (`feet()`).
 - **Look:** matte and quiet, in the map's own tones for light and dark; each pixel is lit by the way its face looks
-  (the normal from screen-space derivatives; the data's normals are not loaded), roofs a little darker than walls,
-  darker towards the foot. Buildings rise in with the tilt, the zoom and as each cell arrives (450 ms), and sink and
-  fade into the map's colour towards the edge of the radius. The glass stations, the vehicles and the names stay on top.
+  (the normal from screen-space derivatives, straight up for a face seen edge-on, which has none; the data's normals
+  are not loaded), roofs a little darker than walls, darker towards the foot. Buildings rise in with the tilt, the
+  zoom and as each cell arrives (450 ms), and sink and fade into the map's colour towards the edge of the radius. The
+  glass stations, the vehicles and the names stay on top.
 - **The route through them:** the journey's route (rides not underground, walks) is drawn into a half-resolution mask
   before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
-  through frosted glass.
+  through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
+  stand, and the third of a radius the middle may move before it is worked out again), worked out off the frame (in
+  `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. Its
+  heights are put in the scale of its origin's latitude. With Zürich–Lausanne (224 km) shown, tilted over Bern at
+  4× CPU slowdown, the mask's worst frame took 134–229 ms (the whole journey, again for every tile of the land); now
+  1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame. The mask is one byte a pixel (R8), and is
+  drawn only when the route's band crosses the box on the screen of a cell drawn in that frame (worked out before the
+  frame, in `prepare()`); only those cells are drawn with the program that may leave a pixel out (`SEE_THROUGH`:
+  `discard`, which keeps a phone's GPU from testing depth before it shades), all the others with one without it.
+  Over Bern on Zürich–Lausanne, 26 of 47 cells (median, during a turn) take the see-through program, where all of
+  them used to; over Stadelhofen, off the route, none, and the mask was drawn in none of 665 frames, where it used to
+  be every frame. The picture is the same (Prime Tower over the route at Hardbrücke: the same pixels).
+- **Feet off the frame:** the buildings' feet are worked out in the map's `render` handler for new cells only, and for
+  the others once the map is idle, at most 2 ms of work a call (the rest in the next frame, or a moment later); which
+  buildings stand under a glass station is found again only when the stations drawn change. The whole view used to
+  be done in one call (9–13 ms in the run above; 21.7 ms seen in a review). Now the longest call during a turn is
+  0.4–1.8 ms at 4× CPU slowdown; on the first tilt, the code still cold, 2–13 ms (a call does at least one cell).
 - **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
   `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
-- **Data saver:** with Save-Data or a 2G/3G connection, only the 12 cells round the middle of the map (within 300 m).
+- **When something fails:** the worker loads Draco's decoder before any cell is fetched (`buildings-decoder`); if it
+  does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop for the visit, as they do
+  when the layer's shaders do not build. With the decoder's file failing, a minute used to ask for it 39 times and
+  download 153 cells that could not be decoded; now twice, and none. A cell that has not come after 20 s is given up
+  (and tried again 20 s later), and one no longer wanted is given up at once (`buildings-abort`): with the first 4
+  requests stalled (a train in a tunnel), no cell stood after 45 s; now the view's 48 do. Switching the setting off
+  stops the worker, and Draco's 16 MB heap with it.
+- **Data saver, and rides:** with Save-Data or a 2G/3G connection, and while the follow camera follows a ride (whatever
+  the connection: a phone on a hotspot says Wi-Fi), only the 12 cells round the middle of the map (within 300 m; 55%
+  of that while the map moves, which on a ride it does all the time). On a ride through central Zürich at 100 km/h
+  (`buildings.mjs --ride`: the follow camera's zoom 15.6, tilt 45 and glides) that is 1.6 MB a km (158 MB an hour);
+  with the whole view it was 3.1 MB a km. The setting's description says so.
 - **Switching it off:** Settings › Map and display › **Buildings in 3D** (`buildings3d`, on by default).
 
-Measured with `node tools/perf/buildings.mjs` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×, 9 Mbit/s;
-zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026:
+Measured with `node tools/perf/buildings.mjs --theme light` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×,
+9 Mbit/s; zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026, after the changes above:
 
 | View | Cells drawn | Triangles | Cells over the network | More while turning | Frame median (p90) |
 |---|---|---|---|---|---|
-| Zürich HB | 41 | 225,000 | 2.3 MB | 1.2 MB | 28–39 ms (33–122) |
-| Stadelhofen | 44 | 291,000 | 3.1 MB | 1.0 MB | as above |
-| Oerlikon | 46 | 110,000 | 1.3 MB | 0.4 MB | as above |
-| Bellevue | 30 (+17 empty, lake) | 157,000 | 1.7 MB | 0.3 MB | as above |
+| Zürich HB | 48 (+3 empty) | 285,000 | 2.9 MB | 1.6 MB | 28 ms (50) |
+| Stadelhofen | 50 | 308,000 | 3.4 MB | 1.2 MB | 39 ms (50) |
+| Oerlikon | 52 (+1 empty) | 114,000 | 1.3 MB | 0.5 MB | 11 ms (39) |
+| Bellevue | 33 (+18 empty, lake) | 160,000 | 1.7 MB | 0.3 MB | 17 ms (39) |
+| Lausanne, Cité (`sb2_0`) | 14 | 119,000 | 2.9 MB | 0.1 MB | 6 ms (33) |
 
-Plus 337 KB for the decoder, once. From the tilt to all cells standing: 1.8–3.1 s. The buildings' own main-thread work
-is 0.7–1.5 ms a frame; frame times with them off were 28–50 ms in the same run, so the difference is within the
-noise of the slowed CPU (the GPU was a desktop one: a phone's GPU cost is not measured). A second visit fetched
+Plus 337 KB for the decoder, once. From the tilt to all cells standing: 2.1–3.5 s. The buildings' own main-thread
+work is 0.9–3.0 ms a frame (drawing 0.7–1.5 ms, the frame's cells and the route's mask before it 0.1–0.6 ms, picking
+the cells 0.1–0.9 ms). Frame times are only a rough guide: the same view's median varied from 22 to 72 ms between
+runs of the day, and with the buildings off they were 28–50 ms in an earlier run, so the buildings' share is within
+the noise of the slowed CPU (the GPU was a desktop one: a phone's GPU cost is not measured). A second visit fetched
 0–7 KB. With the data saver: 12 cells round the middle of the map, 0.4–0.6 MB, 36,000–56,000 triangles.
+
+With a journey shown (`--journey`: Zürich HB to Lausanne, planned and opened in the app), over Zürich HB the route's
+mask was drawn in every frame of the turn and 10 cells (median) were drawn see-through; over Stadelhofen and
+Lausanne's Cité, in none. At rest every view said `idle` 2–49 ms after a repaint and drew no frame in the 3 s after
+(`idleOk`; so did the code before these changes): the layer asks for frames only while a cell rises or uploads.
 
 `node tools/test_building_tiles.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
 the transforms against the map's Mercator (within 5 mm), and decodes a real cell (`tools/fixtures/`).

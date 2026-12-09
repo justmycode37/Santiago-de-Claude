@@ -4,7 +4,7 @@
 //      never holds up the map's frames. The meshes go back to the page without being copied (their buffers move). ----
 // A second one of it (app/buildings.ts starts it) fetches and decodes the cells of swisstopo's buildings in 3D
 // (building-tiles.ts): their meshes are Draco compressed, and Google's Draco decoder (WebAssembly, the draco3d package,
-// published by the build as draco-decoder-<hash>.js and .wasm) is loaded only there, with the first cell.
+// published by the build as draco-decoder-<hash>.js and .wasm) is loaded only there, before the first cell is fetched.
 import { stationExtras, stationGhost, type GhostMesh, type MapBuilding, type StationGhostOptions } from '../ghost-geometry.ts';
 import { dracoPrimitives, parseB3dm, tileMesh, type BuildingTile, type DecodedMesh } from '../building-tiles.ts';
 
@@ -16,11 +16,15 @@ export type StationAsk =
 export type StationAnswer =
   | { id: number; mesh: GhostMesh; floors?: XY[][]; outside?: XY[][] }
   | { id: number; error: string };
-/** What the page asks of a cell of the buildings in 3D (buildings.ts). */
+/** What the page asks of the buildings in 3D (buildings.ts): Draco's decoder loaded (before any cell), a cell, or to
+ *  give one up that it no longer wants. */
+export interface BuildingsDecoderAsk { type: 'buildings-decoder'; id: number; draco: { js: string; wasm: string } }
 export interface BuildingsAsk { type: 'buildings'; id: number; url: string; origin: [number, number]; draco: { js: string; wasm: string } }
-/** What it answers (`tile` null: there is no such cell, its place has no building). */
-export type BuildingsAnswer = { id: number; tile: BuildingTile | null; bytes: number } | { id: number; error: string };
-export type GhostAsk = StationAsk | BuildingsAsk;
+export interface BuildingsAbort { type: 'buildings-abort'; id: number }
+/** What it answers (`tile` null: there is no such cell, its place has no building, or the decoder has loaded;
+ *  `decoder`: Draco's decoder did not load, and the cell was not fetched). */
+export type BuildingsAnswer = { id: number; tile: BuildingTile | null; bytes: number } | { id: number; error: string; decoder?: boolean };
+export type GhostAsk = StationAsk | BuildingsDecoderAsk | BuildingsAsk | BuildingsAbort;
 type GhostAnswer = StationAnswer | BuildingsAnswer;
 
 const buffers = (m: GhostMesh) => [m.lines.buffer, m.fills.buffer, m.veil.buffer] as ArrayBuffer[];
@@ -28,9 +32,14 @@ const post = (a: GhostAnswer, transfer: Transferable[] = []) => (self as unknown
 
 self.onmessage = (e: MessageEvent<GhostAsk>) => {
   const ask = e.data;
+  if (ask.type === 'buildings-abort') { fetching.get(ask.id)?.abort(); return; }
+  if (ask.type === 'buildings-decoder') {
+    draco(ask.draco).then(() => post({ id: ask.id, tile: null, bytes: 0 }), (err: unknown) => post({ id: ask.id, error: String(err), decoder: true }));
+    return;
+  }
   if (ask.type === 'buildings') {
-    buildings(ask).then(({ tile, bytes }) => post({ id: ask.id, tile, bytes }, tile ? tile.parts.flatMap((p) => [p.positions.buffer, p.indices.buffer, p.centers.buffer, p.heights.buffer]) : []),
-      (err: unknown) => post({ id: ask.id, error: String(err) }));
+    buildings(ask).then(({ tile, bytes }) => post({ id: ask.id, tile, bytes }, tile ? tile.parts.flatMap((p) => [p.positions.buffer, p.indices.buffer, p.centers.buffer, p.lowest.buffer, p.heights.buffer]) : []),
+      (err: unknown) => post({ id: ask.id, error: String(err), ...(err instanceof DecoderError ? { decoder: true } : {}) }));
     return;
   }
   try {
@@ -93,13 +102,27 @@ function decode(d: Draco, data: Uint8Array, position: number, batch: number | un
   } finally { d.destroy(mesh); d.destroy(buffer); d.destroy(decoder); }
 }
 
+/** Draco's decoder did not load. */
+class DecoderError extends Error {}
+/** How long a cell may take to come (ms): a request stalled (a train in a tunnel) gives its place to another. */
+const CELL_TIMEOUT = 20000;
+/** The cells being fetched, by the page's ask: it may give one up (BuildingsAbort). */
+const fetching = new Map<number, AbortController>();
 /** A cell fetched (through the service worker, which keeps it), decoded and made what the map draws. No file (403,
- *  404: a cell without buildings): null. */
+ *  404: a cell without buildings): null. The decoder first: without it, the cell is not even fetched. */
 async function buildings(ask: BuildingsAsk): Promise<{ tile: BuildingTile | null; bytes: number }> {
-  const [res, d] = await Promise.all([fetch(ask.url, { credentials: 'omit' }), draco(ask.draco)]);
-  if (res.status === 403 || res.status === 404) return { tile: null, bytes: 0 };
-  if (!res.ok) throw new Error(`${ask.url}: ${res.status}`);
-  const data = await res.arrayBuffer();
-  const tile = parseB3dm(data), prims = dracoPrimitives(tile);
-  return { tile: tileMesh(tile, prims, prims.map((p) => decode(d, p.data, p.position, p.batchId)), ask.origin), bytes: data.byteLength };
+  const d = await draco(ask.draco).catch((e: unknown) => { throw new DecoderError(String(e)); });
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(new Error(`${ask.url}: no answer in ${CELL_TIMEOUT / 1000} s`)), CELL_TIMEOUT);
+  fetching.set(ask.id, stop);
+  try {
+    const res = await fetch(ask.url, { credentials: 'omit', signal: stop.signal });
+    if (res.status === 403 || res.status === 404) return { tile: null, bytes: 0 };
+    if (!res.ok) throw new Error(`${ask.url}: ${res.status}`);
+    const data = await res.arrayBuffer();
+    const tile = parseB3dm(data), prims = dracoPrimitives(tile);
+    return { tile: tileMesh(tile, prims, prims.map((p) => decode(d, p.data, p.position, p.batchId)), ask.origin), bytes: data.byteLength };
+  } finally {
+    clearTimeout(timer);
+    fetching.delete(ask.id);
+  }
 }
