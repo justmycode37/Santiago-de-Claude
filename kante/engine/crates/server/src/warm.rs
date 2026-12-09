@@ -1,13 +1,15 @@
 //! The stop searches of the busiest stations, searched ahead: a journey to or from Zürich HB or Bern asked first
 //! after a start waits some 130 ms less for its walk search (`App::reach`, up to 200 ms around a big station). For
 //! the app's default walker (its settings as it sends them), to and from each station, within the longest walk and
-//! twice as far: the searches a first plan of a journey from now on makes. Kept apart from the other answers, so
-//! they stay; searched again when the ways with opening hours they can meet open or close.
+//! twice as far: the searches a first plan of a journey from now on makes. And from the station's point as the
+//! search gives it: the app starts a journey from where it is, so one from a station picked as the start asks from
+//! that point, not the station (src/engine-journey.ts `request`). Kept apart from the other answers, so they stay;
+//! searched again when the ways with opening hours they can meet open or close.
 
 use crate::model;
 use crate::moment::Moment;
 use crate::plan::{far_reach, longest_walk, profile_from};
-use crate::state::App;
+use crate::state::{App, Endpoint};
 use kante_core::StationIdx;
 use kante_core::WalkProfile;
 use std::sync::Arc;
@@ -15,7 +17,7 @@ use std::time::{Duration, Instant};
 
 /// How many of the busiest stations are searched ahead, without `KANTE_WARM_STATIONS`.
 const STATIONS: usize = 40;
-/// At most this many stations (some 6 MB, a minute's searches).
+/// At most this many stations (some 9 MB, a minute and a half's searches).
 const MOST: usize = 500;
 /// How often the searches are checked against the ways closed now.
 const EVERY: Duration = Duration::from_secs(10 * 60);
@@ -53,15 +55,27 @@ pub fn warm(app: &App, stations: &[StationIdx], at: Moment) -> usize {
     let far = far_reach(false, &profile, reach, reach);
     let mut n = 0;
     for &st in stations {
-        for to_here in [true, false] {
+        let station = app.station_end(st);
+        let point = start_at(app, st);
+        let ends = [(Some(&station), true), (Some(&station), false), (point.as_ref(), false)];
+        for (ep, to_here) in ends {
+            let Some(ep) = ep else { continue };
             for max_s in [reach, far] {
                 // one of the plans' slots, so the plans asked meanwhile take turns with these
                 let Some(_slot) = slot(app) else { return n };
-                n += app.warm_station(st, &profile, max_s, to_here) as usize;
+                n += app.warm_end(ep, &profile, max_s, to_here) as usize;
             }
         }
     }
     n
+}
+
+/// The start of a journey from station `st` as the app asks it: the station's point as the search gives it, with no
+/// name (a point, not the station).
+fn start_at(app: &App, st: StationIdx) -> Option<Endpoint> {
+    let p = app.station_place(st);
+    let c = crate::wire::coord([p.lon, p.lat]);
+    app.resolve(&model::PlaceRef { lat: Some(c.lat()), lon: Some(c.lon()), ..Default::default() }).ok()
 }
 
 /// A slot of [`App::plan_slots`] once one is free (as a plan takes one: `liveapi::run_heavy`); none when they are
@@ -129,5 +143,27 @@ mod tests {
         assert!(p.escalators && !p.wheelchair && !p.is_step_free());
         let reach = longest_walk(&opt);
         assert_eq!((reach, far_reach(false, &p, reach, reach)), (1200, 2400));
+    }
+
+    #[test]
+    fn a_station_s_start_is_the_one_the_app_asks_from_the_search_s_answer() {
+        use crate::pb;
+        use kante_core::geo::LatLon;
+        use kante_core::*;
+        let pos = LatLon::from_deg(46.949_076_5, 7.439_123_4);
+        let tt = Timetable {
+            strings: vec![String::new()],
+            stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![], weight: 1, modes: 0 }],
+            stop_pattern_off: vec![0],
+            ..Timetable::default()
+        };
+        let app = App::bare(tt);
+        // the search's answer, and the plan the app asks from it (src/engine-journey.ts `request`)
+        let found: pb::Place = app.station_place(0).into();
+        let from: model::PlaceRef = pb::PlaceRef { pos: found.pos, ..Default::default() }.into();
+        let asked = app.resolve(&from).unwrap();
+        let warmed = start_at(&app, 0).unwrap();
+        assert_eq!((warmed.pos, warmed.station, &warmed.place.name), (asked.pos, asked.station, &asked.place.name));
+        assert!(warmed.pos == pos && warmed.station.is_none(), "the station's point, not the station");
     }
 }
