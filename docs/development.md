@@ -34,6 +34,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `src/main.ts` and what it imports | `main-<hash>.js` and `chunks/`: the page's script (`index.html` loads it with `<script type="module">`) |
 | `src/pages/scan-bench.ts`, `src/pages/station3d-solid.page.ts` | `pages/*-<hash>.js`: the scripts of `scan-bench.html` and `station3d-solid.html`, bundled the same way |
 | `src/translate.ts` | `translate-<hash>.js`, a plain script (it runs before maplibre has downloaded) |
+| `node_modules/maplibre-gl/dist/` (the version in `package.json`) | `maplibre-<hash>/`: MapLibre's library, worker, stylesheet and their source maps, named by their content ("The map" below) |
 | `src/sw/sw.ts` | `sw.js`, the service worker that keeps the base map on the device (see "The map" below) |
 | `src/inline/*.ts`, the other `src/pages/*.ts` | written into the pages as plain `<script>`s (theme, first visit, early location and map style; the demo pages) |
 | `src/types/*.d.ts` | nothing: the global types that belong to no module (see below) |
@@ -188,15 +189,15 @@ swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
-keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
-above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
+keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers, MapLibre's
+`maplibre-<hash>/` with its stylesheet: "Files and deploys" above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
 one, the stations' parts and layouts in their `…-<hash>/` folders in a larger one; the glass stations also need
 `stations3d/exterior/<key>.json`, which keeps its name and is not kept, so they still need the network), and
 answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
 up: a name is only ever that content, and a page names the files of its own build, so builds never mix. Each is kept
-only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. It handles no other request: the pages, the stylesheets and the data that keeps
-its name are always the browser's as without it, so a new version of the site is never held back. Raise `VERSION` in
-it to start with empty caches.
+only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. It handles no other
+request: the pages, the site's own stylesheets and the data that keeps its name are always the browser's as without
+it, so a new version of the site is never held back. Raise `VERSION` in it to start with empty caches.
 
 ## Time
 
@@ -246,7 +247,8 @@ with `stationFrame()`, never with `localFrame()`.
 - `map` and `showDestinationJourney`, which the screen recordings in `demo/pitch-video/capture/` call.
 
 `src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
-into `src/gen/`): the generated data's format, the libraries the pages load from a CDN (maplibre, three.js, tesseract.js, onnxruntime) and
+into `src/gen/`): the generated data's format, the libraries the pages load (maplibre, published with the site; three.js,
+tesseract.js and onnxruntime from a CDN) and
 what the browser's own types lack (`browser.d.ts`).
 
 A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
