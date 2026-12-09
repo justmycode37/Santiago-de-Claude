@@ -565,7 +565,7 @@ pub struct LinkData {
 
 // ---------------------------------------------------------------- doors
 
-pub const DOORS_SCHEMA: &str = "doors-v6";
+pub const DOORS_SCHEMA: &str = "doors-v7";
 
 /// What kind of way into a building a [`Door`] is: OSM `entrance=*` (or a bare
 /// `door=*`), or a point of the official building address register.

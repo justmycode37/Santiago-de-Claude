@@ -298,7 +298,7 @@ pub fn run(args: &Args) -> Result<()> {
             if st.register_doors < 1_000_000 && !without_register {
                 bail!("only {} doors from the building address register {}, fewer than a million: not building (--without-register builds without it)", st.register_doors, reg_path.display());
             }
-            io::save(&doors_path, DOORS_SCHEMA, &doors)
+            io::save(&doors_path, DOORS_SCHEMA, &kante_link::doors::DoorIndex::new(doors))
         })?;
     }
     // the slopes of the graph's edges, from the terrain model; without it, none (a slopes.bin left from one is

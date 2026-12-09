@@ -465,10 +465,10 @@ impl App {
         // stops by index): the manifest says they belong to the graph and timetable loaded.
         let doors_path = built.join(manifest::DOORS);
         let doors = match (&walk, doors_ok) {
-            (Some(_), true) => match timed("doors", || io::load::<Doors>(&doors_path, DOORS_SCHEMA)) {
-                Ok(d) => {
+            // the doors and their index, as `kante build` keeps them (read in place)
+            (Some(_), true) => match timed("doors", || io::load::<kante_link::doors::DoorIndex>(&doors_path, DOORS_SCHEMA)) {
+                Ok(ix) => {
                     let t = Instant::now();
-                    let ix = kante_core::mem::step("door index", || kante_link::doors::DoorIndex::new(d));
                     let m = ix.breakdown_mb();
                     eprintln!(
                         "  door index: {} buildings, {} doors, {} MB (outlines {:.0}, doors {:.0}, ways out {:.0}, addresses {:.0}, grid {:.0}), {:.2}s",

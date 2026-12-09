@@ -556,7 +556,8 @@ fn in_box(g: &FrozenGrid<u32>, x0: f32, y0: f32, x1: f32, y1: f32) -> Vec<u32> {
     out
 }
 
-/// All buildings and their doors by place, for queries.
+/// All buildings and their doors by place, for queries. Kept whole in `doors.bin` and read in place.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct DoorIndex {
     pub doors: Doors,
     grid: FrozenGrid<u32>,
