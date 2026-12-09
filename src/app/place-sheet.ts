@@ -331,6 +331,7 @@ function mapCard(r: SearchResult) {
   const photo = document.createElement('img');
   photo.alt = '';
   photo.referrerPolicy = 'no-referrer';
+  if (r.photoIsLogo) photo.className = 'logo'; // a brand's logo whole, not cut to fill the card ("GR" of MIGROS)
   photo.addEventListener('error', () => b.classList.add('no-photo'));
   const caption = mk('span', 'ev-caption');
   caption.append(mk('strong', null, r.title));
