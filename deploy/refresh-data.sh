@@ -8,6 +8,8 @@
 #   is updated) and whenever a new timetable year starts (second Sunday of December), then a new release
 #   is built from them with deploy.sh --force. Without this the engine would keep the timetable it was
 #   installed with, and stop knowing any trips when that timetable year ends.
+# - The search's place directories go with that run (fetch-data.sh decides by their age): the directory of localities
+#   and postcodes when over a week old, swissNAMES3D when over a month old and swisstopo names a new edition (yearly).
 # - The terrain model (swisstopo swissALTIRegio, 10 GB: the hills walks climb): fetched once when it is missing (a
 #   download cut short goes on the next day), and a release is built with it whenever the running engine has no
 #   slopes while the model is there (the first night after it was added, or after a deploy that could not read it).
