@@ -177,15 +177,17 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
   return res;
 }
 
-/** How long the page's request waits before it is tried a second time (a connection that changed or was reset). */
-const RETRY_MS = 500;
+/** How long the page's request waits before it is tried a second time (a connection that changed or was reset), and
+ *  how soon the first must have failed for that (a slow failure, a connection timing out, is not waited for twice). */
+const RETRY_MS = 500, RETRY_IF_FAILED_WITHIN_MS = 1500;
 
 /** The page: the server's answer, and a good one kept (keepPage()). Without a connection, the kept copy if it is whole. */
 async function page(event: FetchEvent, req: Request): Promise<Response> {
   let res: Response;
   try {
-    // (not when the browser knows it has no connection: no reason to wait then)
-    res = await fetch(req).catch((e: unknown) => (self.navigator.onLine === false ? Promise.reject(e)
+    // (not when the browser knows it has no connection, nor after a slow failure: no reason to wait then)
+    const asked = Date.now();
+    res = await fetch(req).catch((e: unknown) => (self.navigator.onLine === false || Date.now() - asked > RETRY_IF_FAILED_WITHIN_MS ? Promise.reject(e)
       : new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS))));
   } catch (e) {
     // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
