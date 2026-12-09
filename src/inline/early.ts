@@ -50,14 +50,13 @@ const MAPLIBRE_WAIT = 4000;
     saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null'));
   } catch (e) {}
   // The view the map draws first: where the phone's location puts it once a fix has come (src/app/location.ts centres
-  // the map on the first one, at zoom 15; none outside Switzerland), else where it opens (src/app/map.ts). None when
+  // the map on the first one in Switzerland, at zoom 15), else where it opens (src/app/map.ts). None when
   // the address (a link, ?walk=, a layer open before a reload: askedFor()) or the introduction moves it straight away.
   const firstView = () => {
     if (askedFor(location.hash, location.search, history.state) || html.dataset.onboarding) return null;
-    if (latest) {
-      const at = cleanLocation([latest.coords.longitude, latest.coords.latitude]);
-      return at && { center: at, zoom: SAVED_ZOOM };
-    }
+    // (a fix outside Switzerland does not move the map: src/app/location.ts onPosition())
+    const fix = latest && cleanLocation([latest.coords.longitude, latest.coords.latitude]);
+    if (fix) return { center: fix, zoom: SAVED_ZOOM };
     return saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
   };
   const pixelRatio = Math.min(window.devicePixelRatio || 1, 2), dark = html.dataset.theme === 'dark'; // (theme.ts, above)
