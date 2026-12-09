@@ -46,7 +46,9 @@ src/extensions/
   "failed" with Try again.
 - **"Get" downloads** the add-on's code (through `load()`, `src/lazy.ts`: every file of its chunk) and the files of its
   manifest's `assets`. While it is installed and on it starts at every start-up, after the page's own parts
-  (`startExtensions()` in `main.ts`): data `scripts` run once, `styles` are linked while it is on. On a plain visit
+  (`startExtensions()` in `main.ts`): data `scripts` run once, `styles` are linked while it is on. Its code and its
+  assets are asked for together, `activate()` runs once all are in, and the styles are taken off again when the code
+  does not come (`begin()` in `src/extensions/host.ts`). On a plain visit
   the add-ons start once the first map view has drawn and the page is idle, so they do not slow it down; they start
   at once when the address asks for more than the map (a link, a layer open before a reload) and on the first touch
   or key press, so what is opened next has their buttons.
