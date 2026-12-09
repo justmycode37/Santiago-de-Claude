@@ -169,8 +169,9 @@ does not join a download on its way but downloads the file again, so there only 
 asks for them long after they have come). Nothing is fetched ahead when the address opens the map elsewhere (a link,
 `?walk=`, a layer open before a reload), on the introduction, or when the service worker already answers the map's
 files (a later visit); only the tiles of sources a shown layer draws (the dark map hides the relief). Once those are
-in, it starts the platforms' download too, which the page takes over later (`EARLY_PLATFORMS`, see
-[stop-positions.md](stop-positions.md)). `tools/perf/map-load.mjs`
+in, and only when the first tiles were among them (not on an iPhone or in Safari, in the satellite view, from a link
+or the introduction, or with the service worker), it starts the platforms' download too, which the page takes over
+later (`EARLY_PLATFORMS`, see [stop-positions.md](stop-positions.md)). `tools/perf/map-load.mjs`
 measures how long the first map takes to be drawn (see its header).
 
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
