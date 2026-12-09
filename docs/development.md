@@ -111,6 +111,19 @@ the light page's `#fcfcfc`; the page's `theme-color` follows the theme from ther
 `icons/icon.svg` is the drawing; `scripts/gen-icons.sh` renders the PNGs from it with `rsvg-convert` (librsvg).
 Run it after changing the SVG and commit the PNGs.
 
+### Tested on Android only
+
+The quality-of-life changes of December 2026 were made with Android in mind and tested only there: Chrome and an
+Android app wrapper around the site, on an Android 16 emulator. They are ordinary web changes, not Android code, and
+should work elsewhere, but no iPhone or desktop browser has been tried. They are:
+
+- ↖ beside a search suggestion, which puts its name in the box to type on ([search-history.md](search-history.md)).
+- Two fingers: a pinch zooms without turning the map, a deliberate twist turns it, and Settings › Map and display ›
+  *Turn the map with two fingers* switches turning off ([journeys.md](journeys.md)).
+- `appUrl` in `config.js`, the address shared journeys point to when the page itself runs elsewhere (an app wrapper
+  at `https://localhost`).
+- Station exteriors for 1,229 stations instead of 286 ([map-terrain.md](map-terrain.md)).
+
 ## Modules
 
 - A module imports what it uses from the module that has it, with the file's extension
