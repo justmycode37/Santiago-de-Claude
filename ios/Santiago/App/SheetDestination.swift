@@ -16,6 +16,7 @@ struct SheetDestination: View {
         case .station3D(let id): Station3DScreen(stationID: id)
         case .station3DWalk(let request): Station3DScreen(request: request)
         case .addons: AddonsScreen()
+        case .vehicle(let key): VehicleCardScreen(key: key)
         }
     }
 }

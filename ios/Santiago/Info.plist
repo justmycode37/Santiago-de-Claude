@@ -25,6 +25,10 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Santiago uses your location to plan journeys from where you are, follow your route and show nearby stops.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>The AR camera reads stop signs and vehicle displays to guide you to the right ride.</string>
 	<key>NSMotionUsageDescription</key>

@@ -9,6 +9,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     private(set) var heading: CLLocationDirection?
     private(set) var authorization: CLAuthorizationStatus
     private let manager = CLLocationManager()
+    /// Every fix as it comes (the live tracking filters them all, not only the latest one a view sees).
+    @ObservationIgnored var onFix: ((CLLocation) -> Void)?
+    /// The fixes of the last two and a half minutes, oldest first: "Already on board?" tells which vehicle you are on from them.
+    @ObservationIgnored private(set) var recentFixes: [CLLocation] = []
 
     override init() {
         authorization = manager.authorizationStatus
@@ -28,6 +32,15 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
         if CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
     }
 
+    /// Following a trip: fixes keep coming with the screen off and the app in the background (the blue bar says so), at navigation
+    /// quality, and are not paused when you stand still. Off again when the trip is left.
+    func setTracking(_ on: Bool) {
+        manager.allowsBackgroundLocationUpdates = on
+        manager.pausesLocationUpdatesAutomatically = !on
+        manager.showsBackgroundLocationIndicator = on
+        manager.activityType = on ? .otherNavigation : .other
+    }
+
     func stop() {
         manager.stopUpdatingLocation()
         manager.stopUpdatingHeading()
@@ -35,7 +48,11 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let last = locations.last else { return }
-        Task { @MainActor in self.location = last }
+        Task { @MainActor in
+            self.location = last
+            self.recentFixes = (self.recentFixes + locations).filter { last.timestamp.timeIntervalSince($0.timestamp) <= 150 }
+            for l in locations { self.onFix?(l) }
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {

@@ -6,6 +6,8 @@ import SwiftUI
 struct MapScreen: View {
     @Environment(AppModel.self) private var app
     @Environment(SearchStore.self) private var search
+    @Environment(LiveVehiclesStore.self) private var live
+    @Environment(TrackingStore.self) private var tracking
 
     var body: some View {
         @Bindable var app = app
@@ -14,7 +16,8 @@ struct MapScreen: View {
             PlacesMapLayer()
             SearchPinsLayer(store: search)
             JourneyMapLayer(app: app)
-            LiveVehiclesLayer()
+            TrackingMapLayer(tracking: tracking)
+            LiveVehiclesLayer(app: app, store: live)
         }
         .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .excludingAll, showsTraffic: false))
         .mapControls {
@@ -25,6 +28,7 @@ struct MapScreen: View {
         }
         .onMapCameraChange(frequency: .onEnd) { context in
             app.visibleRegion = context.region
+            live.mapHeading = context.camera.heading
         }
         .searchGestures()
         .overlay(alignment: .topTrailing) {
