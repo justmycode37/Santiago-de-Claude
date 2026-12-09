@@ -10,7 +10,6 @@ Sources (provenance code → how the photo is tied to the stop):
   wd   Wikidata: the image (P18) of the item with this stop's UIC/IBNR number              identity link
   cat  Wikimedia Commons: in the stop's own category (Wikidata P373, or a "... (tram stop)" category found
        on photos near the stop whose name matches the stop)                                identity link
-  sbb  SBB open data "Images of train stations" (data.sbb.ch), by UIC number              identity link
   osm  OpenStreetMap: image= / wikimedia_commons= / panoramax= / mapillary= on the stop    identity link
   geo  Commons: photo taken within ~40 m whose title, description or categories name the stop or a
        transit word (tram, bus, Haltestelle, Bahnhof, gare, fermata, ...)                  candidate
@@ -18,6 +17,9 @@ Sources (provenance code → how the photo is tied to the stop):
   mly  Mapillary street-level photo taken 3–35 m away and facing the stop edge
        (only with a Mapillary client token: MAPILLARY_TOKEN env var or --mapillary-token-file)
 Photos are capped per stop and per edge so heavily photographed stations do not win by numbers.
+SBB's "Images of train stations" (data.sbb.ch) was a source until December 2026: its 20 stations all have 8-9
+Commons photos, and its licence is not one that clearly allows sharing copies; its photos are dropped when the tiles
+are read (DROPPED).
 
 Fingerprints: DINOv2-small (onnx-community/dinov2-small, int8 ONNX, pinned revision), the same model file the
 browser runs. Preprocessing (both sides): RGB, shortest edge → 224 px (bilinear), centre crop 224×224,
@@ -28,6 +30,8 @@ Output (script files, so the app also works when opened as a file):
   stop-images/index.js          window.STOP_IMAGES_INDEX = { v, date, model, tile, tiles: {key: count}, packs, pca, … }
   stop-images/p/<pack>.js       one line per tile: STOP_IMAGES_TILE("<key>", { s: {"<uic>": [[src, prov, edge, heading,
                                     ref, credit, licence, emb_b64], …]}, d: {"<uic>": [[edge, lines, dests], …]} })
+  stop-images/thumbs/<hash>.webp  a small copy of each photo not on Commons whose licence allows it (tools/stop_thumbs.py),
+                                    so the phone loads Scan's photo from the site, not from that photo's host
   key = "<floor(lat / 0.02)>_<floor(lon / 0.02)>" (0.02° tiles); packs: see PACK_BYTES
 
 Usage:
@@ -36,6 +40,7 @@ Usage:
   python3 tools/build_stop_images.py --bbox 7.38,46.92,7.50,46.98
   python3 tools/build_stop_images.py --all                       # all of Switzerland (hours; resumable)
   python3 tools/build_stop_images.py --area zurich --modes m,b   # only tram + bus stops
+  python3 tools/build_stop_images.py --thumbs                    # only (re)make stop-images/thumbs/ for the tiles there are
 Downloads and API answers are cached in ~/.cache/stopvision, so a run that stops can simply be started again.
 Areas built earlier are kept: each run merges into the existing tiles.
 """
@@ -60,6 +65,7 @@ import urllib.parse
 import urllib.request
 
 import osm_pbf  # tools/osm_pbf.py: the OSM extract answering Overpass-style queries
+import stop_thumbs  # tools/stop_thumbs.py: small copies of the photos not on Commons, published with the tiles
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, 'stop-images')
@@ -119,7 +125,7 @@ def polite(host, gap):
 
 
 GAPS = {'tiles.mapillary.com': 0.1, 'commons.wikimedia.org': 0.25, 'upload.wikimedia.org': 0.25, 'query.wikidata.org': 1.0, 'api.panoramax.xyz': 0.2,
-        'graph.mapillary.com': 0.02, 'data.sbb.ch': 0.5}
+        'graph.mapillary.com': 0.02}
 
 
 def fetch(url, data=None, headers=None, cache=True, binary=False, tries=5):
@@ -343,20 +349,6 @@ def wikidata(stops):
             e['cats'].add(b['cat']['value'])
         by_pos += 1
     log(f'wikidata: {len(out)} stops with an item ({by_pos} links by position + name)')
-    return out
-
-
-def sbb_images():
-    d = try_fetch('https://data.sbb.ch/api/explore/v2.1/catalog/datasets/bilder-von-bahnhofen/records?limit=100')
-    out = {}
-    for r in (d or {}).get('results', []):
-        f = r.get('file') or {}
-        if r.get('nummer') and f.get('url'):
-            out.setdefault(str(r['nummer']), []).append(
-                {'src': 'sbb', 'prov': 'sbb', 'edge': None, 'lon': None, 'lat': None, 'heading': None,
-                 'thumb': f['url'], 'page': 'https://data.sbb.ch/explore/dataset/bilder-von-bahnhofen/',
-                 'credit': 'SBB CFF FFS', 'licence': 'SBB open data', 'date': '', 'text': r.get('name', '')})
-    log(f'sbb: {len(out)} stations')
     return out
 
 
@@ -636,10 +628,9 @@ def commons_files(titles, prov):
 
 
 # ---------------------------------------------------------------- collection
-def collect(stop, wd, sbb, osm, token):
+def collect(stop, wd, osm, token):
     refs = []
     uic = stop['uic']
-    refs += sbb.get(uic, [])
     w = wd.get(uic)
     if w:
         refs += commons_files(w['images'], 'wd')
@@ -664,7 +655,7 @@ def collect(stop, wd, sbb, osm, token):
         street += got[:MAX_STREET_PER_EDGE]
     refs += street
     # de-duplicate (same file through several sources), identity links first
-    order = {'sbb': 0, 'wd': 1, 'osm': 2, 'cat': 3, 'mly': 4, 'pnx': 5, 'geo': 6}
+    order = {'wd': 1, 'osm': 2, 'cat': 3, 'mly': 4, 'pnx': 5, 'geo': 6}
     seen, out = set(), []
     for r in sorted(refs, key=lambda r: order[r['prov']]):
         k = r.get('cache_key') or r['thumb'].rsplit('/', 1)[-1]
@@ -872,6 +863,7 @@ def project(v):
 # Tile file: STOP_IMAGES_TILE("<key>", { s: { "<uic>": [[src, prov, edge, heading, ref, credit, licence, emb], …] },
 #                                       d: { "<uic>": [[edge, "lines", "destination|destination|…"], …] } })
 # ref: "c:<Commons thumb path>" | "p:<Panoramax picture URL>" | "m:<Mapillary id>" | "u:<other image URL>"
+#    | "t:<hash>:<one of those>": the photo has a copy of ours, stop-images/thumbs/<hash>.webp (tools/stop_thumbs.py)
 # key = "<floor(lat / 0.02)>_<floor(lon / 0.02)>" (0.02° tiles, ~2.2 × 1.5 km)
 def compact_ref(r):
     if r['src'] == 'commons' and '/commons/thumb/' in (r.get('thumb') or ''):
@@ -905,6 +897,9 @@ def tile_line(key, tile):
     return f'STOP_IMAGES_TILE({json.dumps(key)},{json.dumps(tile, ensure_ascii=False, separators=(",", ":"))});\n'
 
 
+DROPPED = {'sbb'}  # sources no longer used: their photos go when the tiles are read
+
+
 def load_db():
     """Every tile of the database: key → {s: photos by stop, d: lines by stop}."""
     db, pdir = {}, os.path.join(OUT, 'p')
@@ -913,7 +908,8 @@ def load_db():
             with open(os.path.join(pdir, name), encoding='utf-8') as f:
                 for key, data in _TILE_LINE.findall(f.read()):
                     d = json.loads(data)
-                    db[key] = {'s': d.get('s', {}), 'd': d.get('d', {})}
+                    db[key] = {'s': {uic: [r for r in refs if r[1] not in DROPPED] for uic, refs in d.get('s', {}).items()},
+                               'd': d.get('d', {})}
     return db
 
 
@@ -985,10 +981,11 @@ def write(refs_by_stop, stops, keep_srcs=(), lines_by_stop=None, keep_all=()):
                          compact_ref(r), r['credit'], r['licence'], project(r['v'])] for r in refs_by_stop[uic]]
                 refs_new = {x[4] for x in refs}
                 kept = [x for x in tile['s'].get(uic, [])
-                        if (uic in keep_all or x[0] in keep_srcs) and x[4] not in refs_new]
+                        if (uic in keep_all or x[0] in keep_srcs) and stop_thumbs.original(x[4]) not in refs_new]
                 tile['s'][uic] = refs + kept
             if lines_by_stop and uic in lines_by_stop:
                 tile['d'][uic] = lines_by_stop[uic]
+    stop_thumbs.localize(db, OUT, CACHE)
     save_db(db)
     log(f'wrote {len(by_tile)} tiles')
 
@@ -1119,7 +1116,7 @@ def mapillary_links(refs, token):
     return out
 
 
-def collect_tile(group, wd, sbb, token):
+def collect_tile(group, wd, token):
     """Photos for all stops of one tile → ({uic: refs}, complete)."""
     _stop_state.failed = False
     try:
@@ -1143,7 +1140,7 @@ def collect_tile(group, wd, sbb, token):
         mly_all, per_stop = [], {}
         for st in group:
             uic = st['uic']
-            refs = list(sbb.get(uic, []))
+            refs = []
             w = wd.get(uic)
             if w:
                 refs += [x for x in (commons_ref(pages[t], 'wd') for t in w['images'] if t in pages) if x]
@@ -1163,7 +1160,7 @@ def collect_tile(group, wd, sbb, token):
             per_stop[uic] = (refs, street)
         linked = {id(r) for r in mapillary_links(mly_all, token)} if mly_all else set()
         out = {}
-        order = {'sbb': 0, 'wd': 1, 'osm': 2, 'cat': 3, 'mly': 4, 'pnx': 5, 'geo': 6}
+        order = {'wd': 1, 'osm': 2, 'cat': 3, 'mly': 4, 'pnx': 5, 'geo': 6}
         for uic, (refs, street) in per_stop.items():
             for got, mly in street:
                 both = [r for r in mly if id(r) in linked] + got  # Mapillary first, then the nearest Panoramax
@@ -1181,7 +1178,7 @@ def collect_tile(group, wd, sbb, token):
         return {}, False
 
 
-def run_fast(todo, wd, sbb, token, embedder, ckpt, workers):
+def run_fast(todo, wd, token, embedder, ckpt, workers):
     groups = {}
     for st in todo:
         groups.setdefault(tile_key(*st['c']), []).append(st)
@@ -1214,7 +1211,7 @@ def run_fast(todo, wd, sbb, token, embedder, ckpt, workers):
         pending = None
         for i in range(0, len(keys), 64):
             part = [groups[k] for k in keys[i:i + 64]]
-            got = list(pool.map(lambda g: collect_tile(g, wd, sbb, token), part))
+            got = list(pool.map(lambda g: collect_tile(g, wd, token), part))
             if pending:
                 pending.result()
             pending = writer.submit(finish, part, got, i + len(part))
@@ -1361,7 +1358,13 @@ def main():
                     '(opentransportdata.swiss "Fahrplan GTFS"), for all stops')
     ap.add_argument('--resume', action='store_true',
                     help='skip stops finished by an earlier run with the same area/modes (checkpoint in ~/.cache/stopvision)')
+    ap.add_argument('--thumbs', action='store_true',
+                    help='only make the copies of the photos not on Commons (stop-images/thumbs/) for the tiles there are')
     a = ap.parse_args()
+    if a.thumbs:
+        db = load_db()
+        stop_thumbs.localize(db, OUT, CACHE)
+        return save_db(db)
     if a.calibrate:
         return calibrate(load_stops())
     if a.gtfs:
@@ -1393,19 +1396,19 @@ def main():
         todo = [s for s in todo if s['uic'] not in done_before]
         log(f'resuming: {len(done_before)} stops done before')
     log(f'{len(todo)} stops in the area')
-    wd, sbb = wikidata(stops), sbb_images()
+    wd = wikidata(stops)
     osm = osm_tagged(bbox) if not a.fast else []  # --fast asks per tile, not per stop
     embedder = Embedder()
     if a.fast:
         stops_global.update(stops)
-        return run_fast(todo, wd, sbb, token, embedder, ckpt, a.workers)
+        return run_fast(todo, wd, token, embedder, ckpt, a.workers)
 
     refs_by_stop, done = {}, 0
     batch = 200  # write results every 200 stops, so a long run can be stopped and continued
     for i in range(0, len(todo), batch):
         part = todo[i:i + batch]
         with cf.ThreadPoolExecutor(a.workers) as pool:
-            got = list(pool.map(lambda s: safe_collect(s, wd, sbb, osm, token), part))
+            got = list(pool.map(lambda s: safe_collect(s, wd, osm, token), part))
         # complete stops replace what they had (that is how wrong photos from earlier runs go away); incomplete ones
         # (a source did not answer, a photo did not download) only add, and are not checkpointed, so --resume retries
         chunk = {s['uic']: refs for s, (refs, _) in zip(part, got) if refs is not None}

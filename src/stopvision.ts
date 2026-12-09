@@ -254,7 +254,7 @@ const READ_MAX = 1920;
 const INPUT = 224;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
-const IDENTITY: Partial<Record<StopImagesProvenance, number>> = { wd: 1, cat: 1, sbb: 1, osm: 1 }; // photos tied to the stop by identity, not just by place
+const IDENTITY: Partial<Record<StopImagesProvenance, number>> = { wd: 1, cat: 1, osm: 1 }; // photos tied to the stop by identity, not just by place
 // Photo similarity (cosine of the stored fingerprints). Measured on 1,200 photos of 313 Bern + Zürich stops
 // (python3 tools/build_stop_images.py --calibrate): photos of the same stop have a median similarity of 0.48,
 // photos of other stops within 600 m 0.30; picking the stop by photo alone is right only ~50–55 % of the time,
@@ -1045,6 +1045,10 @@ function decodeEmb(b64: string) {
 // Compact photo reference → picture + page links (see build_stop_images.py compact_ref)
 function refLinks(ref: string): { thumb: string | null; page: string } {
   const kind = ref.slice(0, 2), rest = ref.slice(2);
+  // a photo not on Commons: the site's own small copy of it (tools/stop_thumbs.py, 112 × 84 WebP, named by its
+  // content), with the page of the photo itself
+  const own = /^t:([0-9a-f]{16}):/.exec(ref);
+  if (own) return { thumb: `stop-images/thumbs/${own[1]}.webp`, page: refLinks(ref.slice(own[0].length)).page };
   if (kind === 'c:') return { thumb: 'https://upload.wikimedia.org/wikipedia/commons/thumb/' + rest, page: 'https://commons.wikimedia.org/wiki/File:' + rest.split('/')[2] };
   if (kind === 'p:') {
     const m = /\/derivat\w*\/(\w\w)\/(\w\w)\/(\w\w)\/(\w\w)\/([\w-]+)\//.exec(rest);
