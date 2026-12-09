@@ -181,7 +181,7 @@ export function start() {
   layoutTop();
   for (const f of FIELDS) {
     const input = inputs[f];
-    input.addEventListener('input', () => {
+    input.addEventListener('input', (e) => {
       searchState.field = f;
       const text = input.value.trim();
       clears[f].classList.toggle('show', !!input.value);
@@ -193,7 +193,9 @@ export function start() {
       // search of keys typed in quick succession (the places online are asked again); never with Google.
       const google = !!PlaceSearch && PlaceSearch.source === 'google';
       searchState.debounce = setTimeout(() => search(text), google ? 350 : searchKept(text) ? 60 : 200);
-      typeAhead(text, f); // the engine meanwhile, as you type (search-places.ts)
+      // the engine meanwhile, as you type (search-places.ts); not while a word is still being put together (a
+      // keyboard that composes: Chinese, Japanese), whose text is not yet what is typed
+      if (!(e as InputEvent).isComposing) typeAhead(text, f);
     });
     input.addEventListener('focus', () => {
       searchLayer.open();
