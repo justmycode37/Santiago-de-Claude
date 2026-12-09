@@ -880,8 +880,12 @@ pub(crate) fn commons_file(name: &str) -> String {
     url
 }
 
+/// Hosts whose pictures no longer load: a phone would ask them for nothing. OpenStreetCam (KartaView's old storage):
+/// 0 of 70 sampled in December 2026 (`image=` of about 690 Swiss places).
+const DEAD_PHOTO_HOSTS: [&str; 1] = ["openstreetcam.org"];
+
 /// A photo from the `image` or `wikimedia_commons` tag: a Commons file, or a direct https link to a picture.
-/// Pages that only show one (Flickr, Mapillary, a Commons category) are left out.
+/// Pages that only show one (Flickr, Mapillary, a Commons category) are left out, and so are hosts that are gone.
 fn photo(t: &Tags) -> String {
     // "File:X.jpg", or the page of a file on Commons or a Wikipedia (".../wiki/Datei:X.jpg"), in any case: the file on
     // Commons, where nearly all of them are.
@@ -910,6 +914,10 @@ fn photo(t: &Tags) -> String {
         && !lower.contains("/wiki/")
         && !image.contains(|c: char| c.is_whitespace() || c.is_control())
         && [".jpg", ".jpeg", ".png", ".webp"].iter().any(|e| path.ends_with(e))
+        && !DEAD_PHOTO_HOSTS.iter().any(|d| {
+            let host = path["https://".len()..].split('/').next().unwrap_or("");
+            host == *d || host.ends_with(&format!(".{d}"))
+        })
     {
         return image.to_string();
     }
@@ -1162,6 +1170,10 @@ mod tests {
         assert_eq!(photo_of("https://example.com/a/b.JPG", ""), "https://example.com/a/b.JPG");
         // not pictures, or not over https: the Commons file instead, if any
         assert_eq!(photo_of("https://www.flickr.com/photos/1", ""), "");
+        // a host that is gone: the Commons file instead, if any
+        assert_eq!(photo_of("https://storage11.openstreetcam.org/files/photo/2019/1/1/proc/1_a.jpg", ""), "");
+        assert_eq!(photo_of("https://storage8.openstreetcam.org/x.jpg", "File:X.png"), format!("{fp}X.png?width=400"));
+        assert_eq!(photo_of("https://notopenstreetcam.org/x.jpg", ""), "https://notopenstreetcam.org/x.jpg");
         assert_eq!(photo_of("http://example.com/b.jpg", "File:X.png"), format!("{fp}X.png?width=400"));
         assert_eq!(photo_of("", "Category:Bern"), "");
         assert_eq!(photo_of("File:a&b?.jpg", ""), format!("{fp}a%26b?width=400"));
