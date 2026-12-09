@@ -259,7 +259,8 @@ function moduleTags(b: { file: string; imports: string[]; graph?: Record<string,
     ...b.imports.map((f) => `${indent}<link rel="modulepreload" href="${up}${f}" />`), `${indent}<script${attributes} src="${up}${b.file}"></script>`].join('\n');
 }
 
-/** A build marker's script written into the page (with the names of NAMED_DATA and NAMED_DIRS, as the modules have). */
+/** A build marker's script written into the page (with the names of NAMED_DATA and NAMED_DIRS and of the platforms'
+ *  worker, as the modules have them). */
 function inlineScript(release: boolean, source: string, define: Record<string, string>): string {
   const code = classicScript(release, source, undefined, define).outputFiles![0].text;
   const end = code.search(/<\/script/i);
@@ -423,7 +424,7 @@ function makeScripts(release: boolean): Made[] {
   return [...bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file }, data.define), ...data.made,
     ...lines.made, ...ghosts.made, ...platforms.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
-    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, data.define))];
+    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }))];
 }
 
 /** Writes what makeScripts() made, and removes the files of the build before that are not among them. */
