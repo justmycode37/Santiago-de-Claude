@@ -162,7 +162,8 @@ should work elsewhere, but no iPhone or desktop browser has been tried. They are
   *Turn the map with two fingers* switches turning off ([journeys.md](journeys.md)).
 - `appUrl` in `config.js`, the address shared journeys point to when the page itself runs elsewhere (an app wrapper
   at `https://localhost`).
-- Station exteriors for 1,229 stations instead of 286 ([map-terrain.md](map-terrain.md)).
+- Station exteriors for 1,229 stations instead of 286 ([map-terrain.md](map-terrain.md)): looked at on the Android
+  emulator; their loading times were measured in desktop Chromium.
 - The phone fixes in *On a phone* above: 44 px tap areas, no text selection by a long press, the closed menu
   hidden from TalkBack, the trip card's chips wrapping, sheets measured once a drag.
 
