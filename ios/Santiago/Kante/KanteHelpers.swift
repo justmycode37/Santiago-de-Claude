@@ -38,13 +38,15 @@ nonisolated enum Polyline {
                 i += 1
                 result |= (b & 0x1f) << shift
                 shift += 5
+                if b >= 0x20 && shift >= 65 { return nil } // no number goes on this long: not a polyline
             } while b >= 0x20
             return (result & 1) != 0 ? ~(result >> 1) : (result >> 1)
         }
         while i < bytes.count {
             guard let dlat = next(), let dlon = next() else { break }
-            lat += dlat
-            lon += dlon
+            // (wrapping: a path that is not one must not stop the app on an overflow)
+            lat &+= dlat
+            lon &+= dlon
             out.append(CLLocationCoordinate2D(latitude: Double(lat) / f, longitude: Double(lon) / f))
         }
         return out
