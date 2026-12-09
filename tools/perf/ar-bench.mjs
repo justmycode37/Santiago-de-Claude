@@ -129,7 +129,11 @@ async function once() {
       if (e.request.method === 'GET' && REPLAYED.test(e.request.url) && await record(e.request.url)) {
         await cdp.send('Fetch.continueRequest', { requestId: e.requestId, url: LOCAL + hashOf(e.request.url) });
       } else await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
-    } catch {}
+    } catch (err) {
+      // (a request left paused would never end: failed, and said)
+      console.error('replay:', e.request.url.slice(0, 100), String(err).slice(0, 120));
+      cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'Failed' }).catch(() => {});
+    }
   });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
