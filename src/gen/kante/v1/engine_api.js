@@ -16,6 +16,7 @@ export const LiveState = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "OBSERVED": 1, 
 export const MatchReason = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "UNIQUE": 1, "1": "UNIQUE", "AMBIGUOUS": 2, "2": "AMBIGUOUS", "NONE": 3, "3": "NONE" };
 export const Mode = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "RAIL": 1, "1": "RAIL", "TRAM": 2, "2": "TRAM", "BUS": 3, "3": "BUS", "METRO": 4, "4": "METRO", "BOAT": 5, "5": "BOAT", "FUNICULAR": 6, "6": "FUNICULAR", "CABLEWAY": 7, "7": "CABLEWAY", "RACK": 8, "8": "RACK", "LIFT": 9, "9": "LIFT", "ON_DEMAND": 10, "10": "ON_DEMAND", "OTHER": 11, "11": "OTHER" };
 export const ObservedKind = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "ARR": 1, "1": "ARR", "DEP": 2, "2": "DEP", "ARR_AND_DEP": 3, "3": "ARR_AND_DEP" };
+export const OccupancyLevel = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "LOW": 1, "1": "LOW", "MEDIUM": 2, "2": "MEDIUM", "HIGH": 3, "3": "HIGH" };
 export const PlaceKind = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "STATION": 1, "1": "STATION", "ADDRESS": 2, "2": "ADDRESS", "POI": 3, "3": "POI", "COORD": 4, "4": "COORD" };
 export const PositionState = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "BEFORE_START": 1, "1": "BEFORE_START", "AT": 2, "2": "AT", "BETWEEN": 3, "3": "BETWEEN", "ENDED": 4, "4": "ENDED" };
 export const QuayAccess = { "UNSPECIFIED": 0, "0": "UNSPECIFIED", "AUTONOMOUS": 1, "1": "AUTONOMOUS", "ASSISTED": 2, "2": "ASSISTED", "ASSISTED_ON_NOTICE": 3, "3": "ASSISTED_ON_NOTICE", "NOT_ACCESSIBLE": 4, "4": "NOT_ACCESSIBLE" };
