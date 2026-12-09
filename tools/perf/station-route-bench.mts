@@ -1,7 +1,8 @@
 // The station router (src/station-route.ts) on every station model, each from cold: the first route (the model's
 // preparation included), then routes between its stops, from stops to entrances and back (wheelchair too, and on a
 // day with closures), sector times and why(). Prints the times per model and a hash of all the answers, so a change
-// that should not change them can be checked against the code before it:
+// that should not change them can be checked against the code before it (and WARM=1: each model made ready with
+// StationRoute.warm() first, as the page does while the engine plans, which must not change them either):
 //
 //   node tools/perf/station-route-bench.mts [out.json]          (SRC=<path of another station-route.ts> to compare)
 import fs from 'node:fs';
@@ -27,6 +28,7 @@ for (const f of files) {
   const ents = (m.entrances || []).map((e) => e.name).filter((x) => x != null).slice(0, 6);
   const stop = (s: StationStop): StationRouteEndpoint => ({ stop: { uic: s.uic, ref: s.ref } });
   const answers: unknown[] = [], times: number[] = [];
+  if (process.env.WARM) SR.warm(m, { date: '2026-12-10' });
   const go = (a: StationRouteEndpoint, b: StationRouteEndpoint, prefs: Parameters<typeof SR.route>[3]) => {
     const t = performance.now();
     answers.push(SR.route(m, a, b, prefs));

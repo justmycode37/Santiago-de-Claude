@@ -71,7 +71,7 @@
 //   StationRoute.TIME (the numbers below).
 // The graph is indexed once per model object (WeakMap), with a table of its arcs and, per walking pace, their costs;
 // closures are applied per date at search time (cached per model and date), so the same model works for any day.
-// Treat a model as read-only after its first route.
+// Treat a model as read-only after its first route. warm() does that first part ahead of the first route.
 //
 // Endpoints. { stop }: refs compare by platformKey; all stops of that stop id with that ref are candidates and the
 // route picks the best (open ones first). A numeric ref matches exactly ("11" never means platform 1); letter refs also
@@ -1947,6 +1947,16 @@ function route(model: StationModel, from: Endpoint, to: Endpoint, prefs?: Prefs)
   return out;
 }
 
+/** The model made ready for its first route ahead of it (its preparation, its arcs, their costs at this walking pace,
+ *  what is closed on that day): what that route would otherwise do first. Changes nothing a route gives. */
+function warm(model: StationModel, prefs?: Prefs) {
+  if (!model || !model.graph) return;
+  const P = prepare(model), S = settings(prefs);
+  arcTable(P);
+  arcCosts(P, S);
+  closedFor(P, S.date);
+}
+
 /** null: route() gives a complete route. */
 function why(model: StationModel, from: Endpoint, to: Endpoint, prefs?: Prefs): StationRouteWhy | null {
   const pl = plan(model, from, to, prefs);
@@ -2123,4 +2133,4 @@ function pointAt(route: StationRoutePath, m: number): XYL | null {
   return [p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), p[2] + t * (q[2] - p[2])];
 }
 
-export const StationRoute = { toLocal, toLngLat, z, route, snap, pointAt, sectorTimes, why, isClosed, notices, resolve, platformKey, levelName, TIME };
+export const StationRoute = { toLocal, toLngLat, z, route, warm, snap, pointAt, sectorTimes, why, isClosed, notices, resolve, platformKey, levelName, TIME };
