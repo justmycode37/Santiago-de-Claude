@@ -5,7 +5,7 @@
 //
 //   node tools/test_clock.mts
 //   TZ=America/New_York node tools/test_clock.mts      (the same results in any zone)
-import { fromSwiss, nextDay, swissDate, swissDayLabel, swissHm, swissParts, swissWallDate } from '../src/swiss-time.ts';
+import { checkSwissRules, fromSwiss, nextDay, swissDate, swissDayLabel, swissHm, swissParts, swissWallDate } from '../src/swiss-time.ts';
 import { SKEW_MIN_MS, makeClock, parseClock } from '../src/clock.ts';
 import { useBackend } from '../src/store.ts';
 
@@ -33,6 +33,37 @@ console.log(`Swiss time (this process runs in ${Intl.DateTimeFormat().resolvedOp
     check(swissDate(ms) === d && swissHm(ms) === t, `round trip ${d} ${t}`);
   }
   check(nextDay('2026-12-31', 1) === '2027-01-01' && nextDay('2026-03-01', -1) === '2026-02-28', 'the day after and before');
+}
+
+console.log('The rules (CET/CEST, swiss-time.ts) give what Intl gives, 1990–2110');
+{
+  const intl = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short', hourCycle: 'h23' });
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const differs = (ms: number) => {
+    const p: Record<string, string> = {};
+    for (const x of intl.formatToParts(ms)) p[x.type] = x.value;
+    const a = swissParts(ms);
+    return a.date !== `${p.year}-${p.month}-${p.day}` || a.time !== `${p.hour}:${p.minute}` || a.year !== +p.year || a.month !== +p.month
+      || a.day !== +p.day || a.hour !== +p.hour || a.minute !== +p.minute || a.second !== +p.second || a.weekday !== WD.indexOf(p.weekday);
+  };
+  let n = 0;
+  const bad: number[] = [];
+  const at = (ms: number) => { n++; if (differs(ms) && bad.length < 5) bad.push(ms); };
+  for (let y = 1990; y <= 2110; y++) {
+    // every 6 hours of the year, and every minute (and the seconds next to the hour) round the clock changes and New Year
+    for (let ms = Date.UTC(y, 0, 1); ms < Date.UTC(y + 1, 0, 1); ms += 6 * H) at(ms);
+    const sundays = [2, 9].map((m) => { const last = Date.UTC(y, m, 31, 1); return last - new Date(last).getUTCDay() * 24 * H; });
+    for (const t of [...sundays, Date.UTC(y, 0, 1) - H, Date.UTC(y, 0, 1)]) {
+      for (let ms = t - 3 * H; ms <= t + 3 * H; ms += MIN) at(ms);
+      for (const d of [-1001, -1000, -1, 0, 1, 999, 1000, 0.5]) at(t + d);
+    }
+  }
+  check(!bad.length, `${n} moments the same as Intl's${bad.length ? `; not: ${bad.map((ms) => new Date(ms).toISOString()).join(', ')}` : ''}`);
+  check(checkSwissRules(Date.UTC(2026, 11, 9, 12)) && checkSwissRules(Date.UTC(2098, 5, 1)), 'checkSwissRules: the rules hold');
+  let threw = false;
+  try { swissParts(NaN); } catch (e) { threw = e instanceof RangeError; }
+  check(threw, 'not a moment: a RangeError, as Intl gives');
 }
 
 console.log('Today, Tomorrow, by the Swiss day');
