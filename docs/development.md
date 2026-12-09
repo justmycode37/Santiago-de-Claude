@@ -184,11 +184,12 @@ Storage: tiles are answered from there without the network (refreshed in the bac
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
 keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
-above), and in a cache of its own the data named so (`platforms-<hash>.bin`, `shelter-<hash>.js`, the stations'
-parts and layouts in their `…-<hash>/` folders), and answers them from there without the network, not even the check
-the browser's cache makes once its ten minutes are up: a name is only ever that content, and a page names the files
-of its own build, so builds never mix. Each is kept only as the type its name says (JavaScript, JSON, …), never a
-page a server sends in its place. It handles no other request: the pages, the stylesheets and the data that keeps
+above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
+one, the stations' parts and layouts in their `…-<hash>/` folders in a larger one; the glass stations also need
+`stations3d/exterior/<key>.json`, which keeps its name and is not kept, so they still need the network), and
+answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
+up: a name is only ever that content, and a page names the files of its own build, so builds never mix. Each is kept
+only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. It handles no other request: the pages, the stylesheets and the data that keeps
 its name are always the browser's as without it, so a new version of the site is never held back. Raise `VERSION` in
 it to start with empty caches.
 

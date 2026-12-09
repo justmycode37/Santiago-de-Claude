@@ -10,7 +10,7 @@
 // once its ten minutes are up), else fetched and kept. A file of an older build is no longer asked for and goes
 // first as the cache fills (touch()). The same for the data the build names by its content (platforms-<hash>.bin,
 // shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and stations3d/layouts-<hash>/: NAMED_DATA
-// and NAMED_DIRS in scripts/build.mts), in a cache of its own.
+// and NAMED_DIRS in scripts/build.mts), in caches of their own (the large files in a small one).
 // Tiles: from the cache when there (no network at all), fetched again in the background once a week old, so
 // that coming back to a place draws it at once, also offline. Styles, fonts and icons: from the cache, refreshed in
 // the background on every use. Each cache keeps a limited number of files; the oldest go first.
@@ -33,16 +33,20 @@ const TERRAIN: Store = { name: `${PREFIX}terrain-v${VERSION}`, max: 600, maxAgeM
 const STATIC: Store = { name: `${PREFIX}static-v${VERSION}`, max: 400, maxAgeMs: 0 };
 /** The app's own files named by their content: never fetched again (respond()). A build is some 60. */
 const CODE: Store = { name: `${PREFIX}code-v${VERSION}`, max: 300, maxAgeMs: Infinity };
-/** The data named by its content: never fetched again either. The platforms (~0.5 MB) and a file a station opened. */
-const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 400, maxAgeMs: Infinity };
-const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, DATA];
+/** The data named by its content, a file a station (station-ghosts-<hash>/, stations3d/layouts-<hash>/): never fetched
+ *  again either; small files, a few dozen a build. */
+const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 2000, maxAgeMs: Infinity };
+/** The large data named by its content (platforms-<hash>.bin, ~0.5 MB; shelter-<hash>.js): a few builds' worth. */
+const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 6, maxAgeMs: Infinity };
+const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, DATA, BIG_DATA];
 /** The stores whose files never change: a name is only ever that content. */
-const FIXED = new Set([CODE, DATA]);
+const FIXED = new Set([CODE, DATA, BIG_DATA]);
 
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
-/** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin) or a folder (station-ghosts-<hash>/x.json). */
-const NAMED = /-[0-9a-f]{10}(?:\.(?:bin|js)|\/[\w.%-]+\.json)$/;
+/** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
+ *  (station-ghosts-<hash>/bern.json). */
+const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
 /** The type a file of the app's code or data is served as, by its ending: anything else (a page in its place) is not kept. */
 const TYPES: [RegExp, RegExp][] = [
   [/\.m?js$/, /^(text|application)\/(x-)?javascript\b/i],
@@ -55,7 +59,8 @@ const TYPES: [RegExp, RegExp][] = [
 function storeFor(url: URL): Store | null {
   if (url.origin === self.location.origin) {
     if (!url.href.startsWith(self.registration.scope) || url.search) return null;
-    return HASHED.test(url.pathname) ? CODE : NAMED.test(url.pathname) ? DATA : null;
+    if (HASHED.test(url.pathname)) return CODE;
+    return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
   }
   if (/^vectortiles\d*\.geo\.admin\.ch$/.test(url.hostname)) {
     if (/^\/tiles\/[^/]+\/[^/]+\/\d+\/\d+\/\d+\.pbf$/.test(url.pathname)) return VECTOR;
