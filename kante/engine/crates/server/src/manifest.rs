@@ -43,6 +43,9 @@ pub const ATLAS: &str = "raw/atlas";
 pub const PBF: &str = "raw/osm/switzerland-latest.osm.pbf";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
+/// swisstopo's directory of localities and postcodes, and swissNAMES3D: the search's (optional, as the register is).
+pub const LOCALITIES: &str = "raw/localities/plz.csv.zip";
+pub const NAMES: &str = "raw/names/swissnames3d.csv.zip";
 pub const WALK_BBOX: &str = "--walk-bbox";
 pub const WITHOUT_REGISTER: &str = "--without-register";
 
@@ -97,7 +100,11 @@ pub const STEPS: &[Step] = &[
         outputs: &[(LINKS, LINKS_SCHEMA)],
     },
     Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
-    Step { name: "search", inputs: &[Cache(TIMETABLE), Raw(PBF)], outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)] },
+    Step {
+        name: "search",
+        inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(REGISTER), Raw(LOCALITIES), Raw(NAMES)],
+        outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)],
+    },
 ];
 
 pub fn step(name: &str) -> &'static Step {

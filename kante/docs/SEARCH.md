@@ -1,8 +1,8 @@
 # Search (`Search`)
 
 The engine's `Search` call (`q`, `near`, `limit`) searches one index (`kante-search`, built into `data/built/search.bin`)
-for stations and stops, streets and house numbers, and places from OpenStreetMap. A place can be a town, a
-restaurant, a shop, a museum, a mountain or something similar. `near` ranks nearer results first among equal matches; `limit` is 1–30
+for stations and stops, streets and house numbers, postcodes, and places from OpenStreetMap and swisstopo. A place
+can be a town, a restaurant, a shop, a museum, a mountain or something similar. `near` ranks nearer results first among equal matches; `limit` is 1–30
 (default 10). How matching and ranking work is described at the top of `engine/crates/search/src/lib.rs`.
 
 ## Finding places
@@ -18,6 +18,33 @@ restaurant, a shop, a museum, a mountain or something similar. `near` ranks near
   combine with a town: "pizza zürich", "apotheke thun".
 - A business that has a website, opening hours or a photo on OpenStreetMap ranks slightly above a bare name. A
   Wikidata link ranks it higher still. This stands in for ratings, which OpenStreetMap does not have.
+
+## Addresses, postcodes and named places
+
+Besides OpenStreetMap, the index reads three optional swisstopo inputs in `data/raw` (`scripts/fetch-data.sh`
+fetches them; `engine/crates/search/src/official.rs` reads them). The build works without any of them.
+
+| Input | File | Gives | GetMeta feature |
+|---|---|---|---|
+| Building address register | `register/adr.csv.zip` | Every Swiss building address: street, number, postcode, locality, municipality, canton | `search-register` |
+| Directory of localities and postcodes | `localities/plz.csv.zip` | "3011", "3011 Bern", and villages OpenStreetMap has no place for | `search-names` (with swissNAMES3D) |
+| swissNAMES3D | `names/swissnames3d.csv.zip` | Hamlets, quarters, peaks, passes, lakes, valleys, glaciers … | `search-names` |
+
+- **Addresses**: the register's addresses join OpenStreetMap's. An OSM address with the same street and house
+  number within 50 m of a register address is its twin and is left out, so a building with several entrances
+  mapped counts once. OSM addresses without a twin stay: Liechtenstein's, and the few the register lacks.
+- **Municipality and canton**: every address, street and place also answers to its municipality and canton ("Ittigen",
+  "BE", "Bern"). These narrow a search but cost a little, so a result in the town of that name ranks first.
+- **Postcodes**: one place per postcode and locality, listed as "Postcode" ("3011" → `3011` · Bern). A postcode
+  shared by two localities gives two.
+- **swissNAMES3D** names rank below OpenStreetMap's places, stops and addresses, so they fill gaps and never push
+  those out of the top three. A name OpenStreetMap already has close by is not added again.
+- **Typed words that find nothing**: when a query finds fewer than three results, words found nowhere and filler
+  words ("in", "plz", "gemeinde", "adresse") are left out, then any one other word, then any two. Each of these steps
+  ranks below the one before it.
+
+The engine lists `search-register` and `search-names` in GetMeta's `features` only when it built its index with that
+data, so an app can fall back to another geocoder until then.
 
 ## What a result carries
 
@@ -52,7 +79,7 @@ Mapillary, a Commons category) are left out. The engine does not call Wikidata. 
 
 ### Icon keys
 
-`station`, `address`, and for places:
+`station`, `address`, and for places (a postcode is `place`):
 
 | Key | For |
 |---|---|
@@ -71,8 +98,9 @@ New keys may be added; a client should draw an unknown key as `place`.
 
 ## Rebuilding
 
-The index format is `search-v2`. Station hits name the timetable's stations by index, so the index belongs to
-one timetable: `kante build` rebuilds `search.bin` whenever the timetable is built again, when the OSM extract
-changes, or when it finds an older format or one it did not write (`built/manifest.json`, see
-`docs/ARCHITECTURE.md`); a few seconds with the Swiss extract. The server does not use a `search.bin` built for
+The index format is `search-v3`. Station hits name the timetable's stations by index, so the index belongs to
+one timetable: `kante build` rebuilds `search.bin` whenever the timetable is built again, when the OSM extract or
+one of the swisstopo inputs above changes, or when it finds an older format or one it did not write
+(`built/manifest.json`, see `docs/ARCHITECTURE.md`). With the Swiss extract and all three inputs this takes about
+12 s and 2.4 GB of memory, and `search.bin` is about 220 MB. The server does not use a `search.bin` built for
 another timetable and answers from stations only until it is rebuilt.

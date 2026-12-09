@@ -4,6 +4,7 @@
 #
 #   scripts/fetch-data.sh [--refresh]
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
+#   scripts/fetch-data.sh --search     only the search's place directories, if they are missing or old
 #   scripts/fetch-data.sh --elevation  only the terrain model (10 GB), if it is not there yet
 #   scripts/fetch-data.sh --occupancy  only the occupancy forecast, always (it is published daily)
 #
@@ -14,6 +15,10 @@
 #   - OpenStreetMap Switzerland  download.geofabrik.de   (daily)
 #   - Building address register  data.geo.admin.ch (swisstopo, weekly; optional: the doors of
 #                                buildings OpenStreetMap maps without one)
+#   - Localities and postcodes   data.geo.admin.ch (swisstopo Ortschaftenverzeichnis; optional: "3011",
+#                                "3011 Bern" and the villages OpenStreetMap has no place for, in the search)
+#   - swissNAMES3D               data.geo.admin.ch (swisstopo, yearly; optional: hamlets, hills, passes,
+#                                lakes and the like, ranked below stops and addresses, in the search)
 #   - Terrain model              data.geo.admin.ch (swisstopo swissALTIRegio, 10 m, yearly; optional,
 #                                --elevation only: the hills walks climb. Without it walks are timed as
 #                                if flat. Never fetched again once there, not even with --refresh)
@@ -28,6 +33,8 @@ refresh=0
 [[ "${1:-}" == "--refresh" ]] && refresh=1
 only_register=0
 [[ "${1:-}" == "--register" ]] && only_register=1
+only_search=0
+[[ "${1:-}" == "--search" ]] && only_search=1
 only_elevation=0
 [[ "${1:-}" == "--elevation" ]] && only_elevation=1
 only_occupancy=0
@@ -129,6 +136,80 @@ if (( only_occupancy )); then
   refresh=1
   occupancy
   exit
+fi
+
+# The search's place directories (kante-search's official.rs reads both; each is optional, and a failed download keeps
+# the file there is). Fetched when missing or old, whatever --refresh says: the directory of localities and postcodes
+# when older than a week; swissNAMES3D (a new edition a year, its URL named by the year) when older than a month, and
+# then only when swisstopo's catalogue names another edition.
+LOCALITIES_URL=https://data.geo.admin.ch/ch.swisstopo-vd.ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz/ortschaftenverzeichnis_plz_4326.csv.zip
+NAMES_STAC=https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo.swissnames3d/items
+localities_ok() { # the columns official.rs reads, and over 3000 localities with a postcode
+  python3 -I -c '
+import io, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = [n for n in z.namelist() if n.lower().endswith(".csv")]
+if not names: sys.exit(1)
+f = io.TextIOWrapper(z.open(names[0]), encoding="utf-8-sig")
+head = f.readline().rstrip("\r\n").split(";")
+need = ["Ortschaftsname", "PLZ4", "Gemeindename", "E", "N"]
+if not set(need) <= set(head): sys.exit(1)
+pc = head.index("PLZ4")
+ok = 0
+for line in f:
+    r = line.rstrip("\r\n").split(";")
+    if len(r) == len(head) and len(r[pc]) == 4 and r[pc].isdigit(): ok += 1
+sys.exit(0 if ok >= 3000 else 1)' "$1"
+}
+names_ok() { # a point file with the columns official.rs reads, and over 100000 names in Switzerland
+  python3 -I -c '
+import io, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = [n for n in z.namelist() if n.upper().endswith("_PKT.CSV")]
+if not names: sys.exit(1)
+f = io.TextIOWrapper(z.open(names[0]), encoding="utf-8-sig")
+head = f.readline().rstrip("\r\n").split(";")
+need = ["UUID", "NAME", "OBJEKTART", "E", "N"]
+if not set(need) <= set(head): sys.exit(1)
+e, n = head.index("E"), head.index("N")
+ok = 0
+for line in f:
+    r = line.rstrip("\r\n").split(";")
+    if len(r) != len(head): continue
+    try: x, y = float(r[e]), float(r[n])
+    except ValueError: continue
+    if 2480000 <= x <= 2840000 and 1070000 <= y <= 1300000:
+        ok += 1
+        if ok >= 100000: sys.exit(0)
+sys.exit(1)' "$1"
+}
+young() { # young <file> <days>: there, and changed within that many days
+  [[ -s $1 && -n $(find "$1" -mtime "-$2" 2>/dev/null) ]]
+}
+search_inputs() {
+  local dest url refresh=1   # (fetch reads refresh: here the age decides)
+  dest=$RAW/localities/plz.csv.zip
+  if young "$dest" 7; then echo "have  $dest"
+  elif ! fetch "$LOCALITIES_URL" "$dest" localities_ok 300; then
+    if [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"
+    else echo "warning: no directory of localities and postcodes; the search knows OpenStreetMap's places only" >&2; fi
+  fi
+  dest=$RAW/names/swissnames3d.csv.zip
+  if young "$dest" 30; then echo "have  $dest"; return 0; fi
+  # the newest edition swisstopo's catalogue names (an item a year)
+  url=$(curl -fsSL --retry 3 --max-time 60 -A "$UA" "$NAMES_STAC" | grep -oE 'https://[^"]*/swissnames3d_[0-9]{4}_2056\.csv\.zip' | sort -u | tail -n 1) || true
+  if [[ -n $url && -s $dest && $(cat "$dest.url" 2>/dev/null) == "$url" ]]; then
+    touch "$dest"   # still the newest: looked at again in a month
+    echo "have  $dest (the newest edition)"
+  elif [[ -n $url ]] && fetch "$url" "$dest" names_ok 900; then
+    echo "$url" > "$dest.url"
+  elif [[ -s $dest ]]; then echo "keep  $dest (could not fetch a new one)"
+  else echo "warning: no swissNAMES3D; the search knows OpenStreetMap's places only" >&2; fi
+  return 0
+}
+if (( only_search )); then
+  search_inputs
+  exit 0
 fi
 
 # swisstopo's terrain model, swissALTIRegio (10 m, a cloud-optimised GeoTIFF of 10 GB): what kante build's
@@ -281,6 +362,7 @@ fi
 
 register
 occupancy || true
+search_inputs
 
 echo
 echo "Raw data ready in $RAW."

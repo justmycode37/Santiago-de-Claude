@@ -32,6 +32,7 @@ build_release() { # build_release <commit> <release dir>
   cp "$ROOT/raw/gtfs/DATASET" "$rel/DATASET" 2>/dev/null || true
   register
   occupancy
+  search_data
   "$rel/kante" build --data "$rel/data"
 }
 
@@ -68,6 +69,17 @@ register() {
     log "warning: no valid building address register in $ROOT/raw/register, and none could be fetched"
   fi
   rm -rf "$tmp" || true   # never a reason to stop the build
+  return 0
+}
+
+# The search's place directories (localities and postcodes, swissNAMES3D): inputs added after the host was set up,
+# fetched when missing (fetch-data.sh checks each before it replaces the file there is). Optional: the build goes on
+# without them.
+search_data() {
+  # a checkout whose fetch-data.sh knows none (one from before them): nothing to do
+  grep -q -- '--search' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  [[ -s $ROOT/raw/localities/plz.csv.zip && -s $ROOT/raw/names/swissnames3d.csv.zip ]] && return 0
+  KANTE_RAW=$ROOT/raw timeout 1200 kante/scripts/fetch-data.sh --search || log "warning: could not fetch the search's place directories"
   return 0
 }
 

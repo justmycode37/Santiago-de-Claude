@@ -10,7 +10,7 @@
 //! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
 //! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
 //! | `shapes`    | `timetable.bin`, the PBF                | `shapes.bin`: each pattern's way on rails and roads |
-//! | `search`    | `timetable.bin`, the PBF                | `search.bin`                        |
+//! | `search`    | `timetable.bin`, the PBF, `raw/register/adr.csv.zip`, `raw/localities/plz.csv.zip`, `raw/names/swissnames3d.csv.zip` | `search.bin` |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -25,6 +25,10 @@
 //! The building address register gives most buildings their doors: without it (missing, unreadable, or fewer than a
 //! million doors from it) the build fails, unless `--without-register` (a regional extract, a test) says to build
 //! with OpenStreetMap's doors only.
+//!
+//! The search reads the register too (every address with its postcode and locality), and swisstopo's directory of
+//! localities and postcodes and swissNAMES3D (`scripts/fetch-data.sh --search`): all three optional for it, each one
+//! missing or unreadable said and left out.
 
 use crate::manifest::{self, step, Check, Input, Manifest};
 use crate::Args;
@@ -100,6 +104,47 @@ impl Build<'_> {
         timed(name, || f(&self.m))?;
         self.m.record(s, inputs).context("built/manifest.json")
     }
+}
+
+/// The search's official inputs (kante-search's `official.rs`), national: each one that is missing or cannot be read
+/// is said and left out; the search then has OpenStreetMap's addresses or places only.
+fn official_inputs(data: &Path) -> kante_search::Official {
+    let mut off = kante_search::Official::default();
+    let reg = data.join(manifest::REGISTER);
+    if reg.exists() {
+        let read = kante_link::register::for_each(&reg, None, |r| off.add_address(r.street, r.number, r.postcode, r.locality, r.municipality, r.canton, r.pos));
+        match read {
+            Ok(_) => {
+                off.register_loaded();
+                eprintln!("   {} addresses from the building address register", off.address_count());
+            }
+            Err(e) => {
+                eprintln!("   warning: {e:#}: the search has OpenStreetMap's addresses only");
+                off = kante_search::Official::default();
+            }
+        }
+    } else {
+        eprintln!("   no {}: the search has OpenStreetMap's addresses only (scripts/fetch-data.sh --register)", reg.display());
+    }
+    let loc = data.join(manifest::LOCALITIES);
+    if loc.exists() {
+        match off.read_localities(&loc) {
+            Ok(n) => eprintln!("   {n} localities and postcodes from the directory"),
+            Err(e) => eprintln!("   warning: {e:#}: no postcodes from the directory"),
+        }
+    } else {
+        eprintln!("   no {}: no postcodes from the directory (scripts/fetch-data.sh --search)", loc.display());
+    }
+    let names = data.join(manifest::NAMES);
+    if names.exists() {
+        match off.read_names(&names, None) {
+            Ok(n) => eprintln!("   {n} names from swissNAMES3D"),
+            Err(e) => eprintln!("   warning: {e:#}: no names from swissNAMES3D"),
+        }
+    } else {
+        eprintln!("   no {}: no names from swissNAMES3D (scripts/fetch-data.sh --search)", names.display());
+    }
+    off
 }
 
 pub fn run(args: &Args) -> Result<()> {
@@ -329,7 +374,20 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("search") {
         b.run("search", |_| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-            let idx = kante_search::build(&tt, pbf.exists().then_some(pbf.as_path()), None)?;
+            let off = official_inputs(&data);
+            let idx = kante_search::build_with(&tt, pbf.exists().then_some(pbf.as_path()), None, &off, &mut |l| eprintln!("   {l}"))?;
+            drop(off);
+            let st = idx.stats();
+            eprintln!(
+                "   {} stations, {} places, {} streets, {} houses, {} tokens; {} MB; built with: {}",
+                st.stations,
+                st.places,
+                st.streets,
+                st.houses,
+                st.tokens,
+                st.heap_bytes >> 20,
+                if idx.sources().is_empty() { "OpenStreetMap only".to_string() } else { idx.sources().join(", ") }
+            );
             io::save(&search_path, kante_search::SEARCH_SCHEMA, &idx)
         })?;
     }

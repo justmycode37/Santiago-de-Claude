@@ -43,6 +43,14 @@ fn features(app: &App) -> Vec<&'static str> {
     if app.occupancy.read().loaded() {
         f.push("occupancy");
     }
+    // the search index built with the official address register, and with swissNAMES3D (kante-search's official.rs)
+    let sources = app.search.as_ref().map(|s| s.sources()).unwrap_or(&[]);
+    if sources.iter().any(|s| s == "register") {
+        f.push("search-register");
+    }
+    if sources.iter().any(|s| s == "names") {
+        f.push("search-names");
+    }
     f
 }
 
