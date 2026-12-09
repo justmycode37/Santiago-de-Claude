@@ -4,6 +4,7 @@
 // is off, and Settings can clear it then. PRICING_HISTORY.onChange tells of every change: the trips or the profile
 // (here or in another tab), or whether trips are kept.
 import { defineKey, jsonKey } from './store.ts';
+import { swissDate } from './swiss-time.ts';
 
 export interface TicketFare {
   fare?: number | null;
@@ -51,14 +52,8 @@ export function keepTripsWhen(on: (() => boolean | undefined) | null) {
   tracking = on || never;
   keepingChanged();
 }
-const swissDate = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit',
-});
-
-function dateKey(date: Date) {
-  const fields = Object.fromEntries(swissDate.formatToParts(date).map(({ type, value }) => [type, value]));
-  return `${fields.year}-${fields.month}-${fields.day}`;
-}
+/** The Swiss date of a moment, "2026-11-23" (not with an Intl formatter made as this loads: swiss-time.ts). */
+const dateKey = (date: Date) => swissDate(date.getTime());
 const fareValue = (value: number | null | undefined) => Number.isFinite(value) && value! >= 0 ? value! : null;
 
 function cleanProfile(value: PricingProfilePatch = {}) {

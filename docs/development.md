@@ -200,19 +200,26 @@ Storage: tiles are answered from there without the network (refreshed in the bac
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It also
 keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
-above) and answers them from there without the network, not even the check the browser's cache makes once its ten
-minutes are up: a name is only ever that content, and a page names the files of its own build, so builds never mix.
-The page itself always comes from the server when it can be reached; the worker keeps its last copy for a start
-without a connection ("Files and deploys" above). It handles no other request (but the site's files a tab started
-from that copy asks for: only from the browser's cache): the site's stylesheets and the data that keep their names
-are the browser's as without it, so a new version of the site is never held back. Raise `VERSION` in it to start
-with empty caches.
+above), and in caches of their own the data named so (`platforms-<hash>.bin` and `shelter-<hash>.js` in a small
+one, the stations' parts and layouts in their `…-<hash>/` folders in a larger one; the glass stations also need
+`stations3d/exterior/<key>.json`, which keeps its name and is not kept, so they still need the network), and
+answers them from there without the network, not even the check the browser's cache makes once its ten minutes are
+up: a name is only ever that content, and a page names the files of its own build, so builds never mix. Each is kept
+only as the type its name says (JavaScript, JSON, …), never a page a server sends in its place. The page itself
+always comes from the server when it can be reached; the worker keeps its last copy for a start without a connection
+("Files and deploys" above). It leaves every other request to the browser as without it (but the site's files a tab
+started from that copy asks for: only from the browser's cache), so a new version of the site is never held back.
+Raise `VERSION` in it to start with empty caches.
 
 ## Time
 
 Timetables are in Swiss time, so the app shows and takes every time and day in it (`src/swiss-time.ts`), whatever
 zone the phone is set to: "08:12", "Tomorrow" and the time picker's fields are Swiss for a visitor whose phone is
-still on New York time. Opening hours are read on the Swiss wall clock too.
+still on New York time. Opening hours are read on the Swiss wall clock too. The Swiss wall clock is worked out
+from the rules (CET, CEST from the last Sunday of March to the last Sunday of October), not with `Intl`: the
+browser loads its time zone and locale data at the page's first `Intl` formatter, ~40 ms of the start at 4x CPU
+slowdown. Once the first map view has drawn, `checkSwissRules()` compares the rules with `Intl`; should the zone's
+rules change, `Intl` answers from then on. `node tools/test_clock.mts` compares them from 1990 to 2110.
 
 Anything timed against the timetable (journeys, countdowns, where a vehicle is, departures) asks `src/now.ts` what
 time it is, not `Date.now()`. That clock (`src/clock.ts`) is the phone's, with two exceptions:
@@ -273,10 +280,13 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
   (`kante/docs/ARCHITECTURE.md`, API).
 - `node tools/perf/interaction.mjs <url> [runs]` times the page once it is open, in headless Chromium: keys typed
   into the search to its rows (and the requests each text made), a tap on a destination to its journey on the map,
-  and frame times while the map pans, zooms and tilts. The requests to other sites are recorded once with their
-  times and replayed after that with the same delay (`--fast`: none; `--live`: the real sites, nothing recorded).
-  `--only search,journey,map`, `--key <ms>` (between two keys, 90), `--throttle` (CPU 4× slower), `--prof` (where
-  the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
+  and frame times while the map pans, zooms and tilts; with `--only board,place,follow` also a tap on a platform
+  dot to its departures (`board`), the place sheet from a search, a pin and a row (`place`), and following a journey
+  (`follow`: Start, then a GPS fix every second along the way at 4× CPU slowdown, and 20 s without; the page's time,
+  redraws and changes to the page per second; it runs at a fixed time of day, `?clock=`). The requests to other
+  sites are recorded once with their times and replayed after that with the same delay (`--fast`: none; `--live`:
+  the real sites, nothing recorded). `--only search,journey,map` (the default), `--key <ms>` (between two keys,
+  90), `--throttle` (CPU 4× slower), `--prof` (where the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
   `node_modules` is, `~/perf-bench`), `CHROME` (the browser); `REPLAY_DIR` is where the recordings go, `QUERIES`
   (`Bern,Zürich HB`) replaces the texts typed, `DEBUG=1` shows the page's console.
 - `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`.

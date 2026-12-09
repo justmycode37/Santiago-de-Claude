@@ -457,6 +457,14 @@ impl WalkRouter {
         ways
     }
 
+    /// The ways with opening hours (indices, ascending, as [`WalkRouter::closed_ways`] has them) that
+    /// [`WalkRouter::many_to_many_raw`] from `froms` (or any of them) to `targets` (or any of them) within `max_time_s`
+    /// can meet, whatever the time: at two times when each of these is open at both or closed at both, the search
+    /// has the same answer. ([`WalkRouter::quickest_many`] goes by the time walked alone: hours do not count there.)
+    pub fn hours_within(&self, froms: &[(Snap, f32, f32)], targets: &[Snap], profile: &WalkProfile, max_time_s: f32) -> Vec<u32> {
+        search::hours_within(&self.graph, &self.net, froms, targets, profile, max_time_s)
+    }
+
     /// [`WalkRouter::many_to_many_raw`] by the time walked alone, as [`WalkRouter::quickest_between`]: per target
     /// within `max_time_s`, the source the quickest walk comes from and its cost. Whether a target can be walked to
     /// within a time does not depend on preferences.

@@ -717,13 +717,13 @@ impl App {
             Ok(p) => p.journeys.is_empty(),
             Err(e) => e == NO_STOP,
         };
-        let asked = (req.options.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs;
+        let asked = longest_walk(&req.options);
         let first = self.plan_within(req, asked);
         if !nothing(&first) {
             return first;
         }
         // (what the first search looked at: with the far stops, twice the longest walk already)
-        let mut tried = far_reach(req, &profile_from(&req.options), asked, asked);
+        let mut tried = far_reach(req.arrive_by, &profile_from(&req.options), asked, asked);
         for reach in [2 * asked, FARTHEST] {
             if reach > tried && reach <= FARTHEST {
                 tried = reach;
@@ -777,13 +777,13 @@ impl App {
         // for all, so that a walk is drawn the way the stop search timed it
         let profile = WalkProfile { at: Some(asked.walk_time()), ..profile_from(opt) };
         let margin = opt.transfer_margin_s.clamp(0, 1800);
-        let max_walk = (opt.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs;
+        let max_walk = longest_walk(opt);
         let live_arc = self.live_view();
         let live: Option<&dyn LiveView> = live_arc.as_deref();
 
         // the stops beyond the longest walk, up to twice as far, for a journey that is far better (see `plan`); not
         // beyond a walk that is already longer than the traveller's, taken because there was nothing within it
-        let far = far_reach(req, &profile, reach, max_walk);
+        let far = far_reach(req.arrive_by, &profile, reach, max_walk);
         let to_ep = self.resolve(&req.to)?;
         // door to door: the stops near the start are searched at the same time as those near the end (an error of the
         // start's is still told after one of the end's)
@@ -1103,12 +1103,17 @@ impl App {
     }
 }
 
+/// The traveller's longest walk, in seconds.
+pub(crate) fn longest_walk(o: &model::PlanOptions) -> Secs {
+    (o.max_walk_min.clamp(1.0, 90.0) * 60.0) as Secs
+}
+
 /// How far the stops beyond the walk `reach` are looked at, for a journey that is far better for a longer walk (see
 /// `App::plan`): twice as far. No farther than `reach` (none) when asked to arrive by a time, for a step-free walker
 /// or one in a wheelchair, and when `reach` is already more than the traveller's longest walk (taken because there
 /// was nothing within it).
-fn far_reach(req: &model::PlanRequest, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
-    match req.arrive_by || profile.wheelchair || profile.is_step_free() || reach > longest_walk {
+pub(crate) fn far_reach(arrive_by: bool, profile: &WalkProfile, reach: Secs, longest_walk: Secs) -> Secs {
+    match arrive_by || profile.wheelchair || profile.is_step_free() || reach > longest_walk {
         true => reach,
         false => (2 * reach).min(FARTHEST_REACH),
     }

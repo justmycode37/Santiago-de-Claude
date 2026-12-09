@@ -366,8 +366,10 @@ export const KANTE = {
   /** 8507000 → "st:Parentch:1:sloid:7000"; null for anything but a Swiss UIC number. */
   stationIdOf,
   meta: (): Promise<Meta> => call((rpc, o) => rpc.getMeta({}, o)),
-  /** The engine's type-ahead search: stations, addresses and places, nearest to `near` first among equals. */
-  search: (req: KanteAsk<typeof SearchRequestSchema>): Promise<SearchResponse> => call((rpc, o) => rpc.search(req, o), { timeout: 3000 }),
+  /** The engine's type-ahead search: stations, addresses and places, nearest to `near` first among equals. quiet: a
+   *  failure does not mark the engine down (a request made ahead, while you type: search-places.ts typeAhead()). */
+  search: (req: KanteAsk<typeof SearchRequestSchema>, { quiet = false } = {}): Promise<SearchResponse> =>
+    call((rpc, o) => rpc.search(req, o), { timeout: 3000, quiet }),
   /** A station's or a boarding point's departures (`at`), from `time` (default now). */
   departures: (req: KanteAsk<typeof DeparturesRequestSchema>): Promise<DeparturesResponse> =>
     call((rpc, o) => rpc.departures({ ...req, time: req.time ?? CLOCK.simS() }, o)),

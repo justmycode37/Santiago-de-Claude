@@ -13,7 +13,7 @@ import { mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf } from './live-vehicles.ts';
 import { popup } from './state.ts';
-import { KANTE_BOARD } from '../engine-departures.ts';
+import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
@@ -190,23 +190,41 @@ export async function openPlatform(f: PlatformTap) {
   box.append(...SLOTS.render('platform.views', (view) => view(views)));
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
+  let drawn = '';
+  const draw = (all: BoardDeparture[]) => {
+    const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!));
+    const rows = (here.length ? here : all).slice(0, 6);
+    const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
+    // (the same rows again, as the board asked afresh mostly is: left as they are)
+    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late].join(' ')).join('|');
+    if (sig === drawn) return;
+    drawn = sig;
+    note.textContent = text;
+    list.replaceChildren(...rows.map((d) => {
+      const li = mk('li');
+      li.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
+      if (d.late > 0) li.append(mk('span', 'j-delay', `+${d.late}′`));
+      return li;
+    }));
+  };
   const load = async () => {
-    note.textContent = 'Loading departures…';
-    list.replaceChildren();
     box.querySelector('.pf-retry')?.remove();
+    // the board of this stop as loaded in the last minute: at once, while it is asked afresh
+    const recent = KANTE_BOARD!.recent(f.properties.id, st!, f.properties.i);
+    drawn = '';
+    if (recent) { draw(recent); platformPopup.setLngLat(edge.ll); } // (re-fit to the taller card)
+    else {
+      note.textContent = 'Loading departures…';
+      list.replaceChildren();
+    }
     try {
       const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
       if (req !== popup.req) return;
-      const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!));
-      note.textContent = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
-      list.replaceChildren(...(here.length ? here : all).slice(0, 6).map((d) => {
-        const li = mk('li');
-        li.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
-        if (d.late > 0) li.append(mk('span', 'j-delay', `+${d.late}′`));
-        return li;
-      }));
+      draw(all);
     } catch (e) {
       if (req !== popup.req) return;
+      drawn = '';
+      list.replaceChildren();
       const why = engineFailure(e);
       note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
       if (why !== 'off') {

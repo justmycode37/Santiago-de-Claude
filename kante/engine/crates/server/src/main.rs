@@ -24,6 +24,7 @@ mod plan;
 mod probe;
 mod shares;
 mod state;
+mod warm;
 mod wire;
 
 use anyhow::{bail, Context, Result};
@@ -87,6 +88,7 @@ fn serve(args: &Args) -> Result<()> {
     let app = Arc::new(state::App::load(&data)?);
     live::start(app.clone());
     profiles::start(app.clone());
+    warm::start(app.clone());
 
     let port: u16 = args.get("port").map(|p| p.parse()).transpose().context("--port")?.unwrap_or(8080);
     let bind = args.get("bind").unwrap_or("0.0.0.0").to_string();
