@@ -89,8 +89,9 @@ self.addEventListener('message', (event) => {
   const tab = event.source;
   if (!(tab instanceof WindowClient) || !event.data) return;
   // a tab started from the kept copy (markCopy())
-  if ((event.data as { offlineTab?: boolean }).offlineTab) { event.waitUntil(markOffline(tab.id).catch(() => {})); return; }
-  if (!(event.data as { keepPage?: boolean }).keepPage) return;
+  const data = event.data as { offlineTab?: string; keepPage?: boolean };
+  if (data.offlineTab) { event.waitUntil(markOffline(tab.id, data.offlineTab).catch(() => {})); return; }
+  if (!data.keepPage) return;
   const url = new URL(tab.url);
   url.hash = '';
   if (!isPageUrl(url)) return;
@@ -114,7 +115,8 @@ self.addEventListener('fetch', (event) => {
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);
-    event.respondWith(fromCacheOnly(url.href));
+    const tab = event.clientId || null;
+    event.respondWith(offlineTabIds().then(async (tabs) => forOfflineTab(url.href, tab, (tab && tabs.get(tab)) || await keptBuild())));
     return;
   }
   const store = storeFor(url);
@@ -123,7 +125,7 @@ self.addEventListener('fetch', (event) => {
   // file of the site (see markOffline())
   const id = event.clientId;
   if (url.origin !== self.location.origin || !id || (offlineTabsRead && !offlineTabsRead.has(id))) return;
-  event.respondWith(offlineTabIds().then((ids) => (ids.has(id) ? fromCacheOnly(req.url) : fetch(req))));
+  event.respondWith(offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!) : fetch(req))));
 });
 
 /** Request cache modes that ask for the server's answer, not a stored one (src/lazy.ts checks a part's files so). */
@@ -163,7 +165,8 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
     // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
     const copy = await offlinePage().catch(() => null);
     if (!copy) throw e;
-    if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId).catch(() => {}));
+    const html = await copy.clone().text();
+    if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId, buildOf(html)).catch(() => {}));
     return markCopy(copy);
   }
   event.waitUntil(keepPage(res.clone()).catch(() => {}));
@@ -175,40 +178,87 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
 // have a newer build: for such a tab they come only from the browser's cache (as the copy's last visit left it), or
 // not at all. Its tabs are kept with the copy (the worker is stopped and started again meanwhile).
 const OFFLINE_TABS = 'offline-tabs';
-let offlineTabs: Promise<Set<string>> | null = null;
+/** The tabs started from the kept copy, with the build each runs (buildOf()). */
+type Tabs = Map<string, string>;
+let offlineTabs: Promise<Tabs> | null = null;
 /** The same, once read (null until then): most requests are then left alone at once, without waiting for it. */
-let offlineTabsRead: Set<string> | null = null;
+let offlineTabsRead: Tabs | null = null;
 const tabsKey = () => self.registration.scope + OFFLINE_TABS;
-function offlineTabIds(): Promise<Set<string>> {
+function offlineTabIds(): Promise<Tabs> {
   offlineTabs ||= caches.open(PAGE.name).then((c) => c.match(tabsKey())).then((r) => (r ? r.json() : []))
-    .then((ids: string[]) => new Set(ids), () => new Set<string>()).then((ids) => (offlineTabsRead = ids));
+    .then((tabs: [string, string][]) => new Map(tabs), () => new Map<string, string>()).then((tabs) => (offlineTabsRead = tabs));
   return offlineTabs;
 }
 void offlineTabIds(); // (read as the worker starts)
-/** Remembers a tab started from the kept copy (and forgets those that are closed). */
-async function markOffline(id: string): Promise<void> {
-  offlineTabsRead?.add(id); // at once: the tab's first requests follow the page
-  const ids = await offlineTabIds();
-  ids.add(id);
+/** A page's build: the name of its script (main-<hash>.js), which differs from one build to the next. */
+const buildOf = (html: string) => /\bmain-[A-Z2-7]{8}\.js\b/.exec(html)?.[0] ?? '';
+/** Remembers a tab started from the kept copy, of `build` (and forgets those that are closed). */
+async function markOffline(id: string, build: string): Promise<void> {
+  offlineTabsRead?.set(id, build); // at once: the tab's first requests follow the page
+  const tabs = await offlineTabIds();
+  tabs.set(id, build);
   const open = new Set((await self.clients.matchAll({ includeUncontrolled: true })).map((c) => c.id));
-  for (const t of ids) if (t !== id && !open.has(t)) ids.delete(t);
-  await (await caches.open(PAGE.name)).put(tabsKey(), new Response(JSON.stringify([...ids]), { headers: { 'content-type': 'application/json' } }));
+  for (const t of tabs.keys()) if (t !== id && !open.has(t)) tabs.delete(t);
+  await saveTabs(tabs);
 }
-/** A file of the site that keeps its name, asked for by a tab started from the kept copy: only from the browser's cache. */
-function fromCacheOnly(url: string): Promise<Response> {
-  return fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' }))
-    .catch(() => Response.error());
+async function saveTabs(tabs: Tabs): Promise<void> {
+  await (await caches.open(PAGE.name)).put(tabsKey(), new Response(JSON.stringify([...tabs]), { headers: { 'content-type': 'application/json' } }));
+}
+
+/** Whether the server's page is still of `build`, asked at most every SERVER_CHECK_MS. */
+const SERVER_CHECK_MS = 30000;
+let serverCheck: { at: number; build: Promise<string | null> } | null = null;
+function serverBuild(): Promise<string | null> {
+  if (!serverCheck || Date.now() - serverCheck.at > SERVER_CHECK_MS) {
+    const check: { at: number; build: Promise<string | null> } = { at: Date.now(), build: fetch(self.registration.scope, { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.text() : null)).then((h) => (h ? buildOf(h) : null), () => null) };
+    // (an answer is kept for a while, not a failure: without a connection, the next file asks again)
+    void check.build.then((b) => { if (!b && serverCheck === check) serverCheck = null; });
+    serverCheck = check;
+  }
+  return serverCheck.build;
+}
+const toldNewer = new Set<string>();
+
+/**
+ * A file of the site that keeps its name, asked for by a tab started from the kept copy (`tab`, of `build`): from the
+ * browser's cache. If it has none, the server's, when the server still has the tab's build (the tab is then left to
+ * the network as any other); else none, and the tab is told once that a newer version is there (src/main.ts).
+ */
+async function forOfflineTab(url: string, tab: string | null, build: string): Promise<Response> {
+  const hit = await fetch(new Request(url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' })).catch(() => null);
+  if (hit && hit.ok) return hit;
+  const now = await serverBuild();
+  if (now && build && now === build) {
+    if (tab) {
+      offlineTabsRead?.delete(tab);
+      const tabs = await offlineTabIds();
+      if (tabs.delete(tab)) await saveTabs(tabs).catch(() => {});
+    }
+    return fetch(url);
+  }
+  if (now && tab && !toldNewer.has(tab)) {
+    toldNewer.add(tab);
+    (await self.clients.get(tab))?.postMessage({ newerVersion: true });
+  }
+  return hit ?? Response.error();
+}
+/** The build of the kept copy (what a tab not yet known as started from it runs). */
+async function keptBuild(): Promise<string> {
+  const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
+  return copy ? buildOf(await copy.text()) : '';
 }
 
 // The kept copy as it is answered names its own plain scripts and stylesheets (config.js, the stations' index) with
 // OFFLINE_MARK, so they come only from the browser's cache whatever tab asks: a browser may fetch them before the
 // page runs a line, and Safari before 16 does not say which tab a page's request starts (resultingClientId). The
-// copy also tells the worker it runs (data-offline-copy: src/inline/updated.ts posts { offlineTab }), for what it
-// fetches later.
+// copy also tells the worker it runs (data-offline-copy: src/inline/updated.ts posts { offlineTab: its build }), for
+// what it fetches later.
 const OFFLINE_MARK = 'sw-offline';
 async function markCopy(copy: Response): Promise<Response> {
-  const html = (await copy.text())
-    .replace(/<html\b/, '<html data-offline-copy=""')
+  const text = await copy.text();
+  const html = text
+    .replace(/<html\b/, `<html data-offline-copy="${buildOf(text)}"`)
     .replace(/(<script\b[^>]*\ssrc="|<link\b[^>]*\srel="stylesheet"[^>]*\shref=")(?![a-z]+:|\/\/)([^"?#]+)"/g,
       (tag: string, start: string, file: string) => (HASHED.test('/' + file) ? tag : `${start}${file}?${OFFLINE_MARK}"`));
   return new Response(html, { status: 200, headers: copy.headers });
@@ -247,7 +297,7 @@ async function keepPage(res: Response): Promise<void> {
       if (await code.match(file)) continue;
       const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
       // not whole: no copy at all (the files that keep their names in the browser's cache may be of this one's
-      // build: fromCacheOnly())
+      // build: forOfflineTab())
       if (!got || !storable(got, CODE)) return;
       await put(code, CODE, file, got);
     }

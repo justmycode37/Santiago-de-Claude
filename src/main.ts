@@ -43,6 +43,7 @@ import * as mapControls from './app/map-controls.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
+import { showToast } from './toast.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
 import * as journeyNav from './app/journey-nav.ts';
 import { linkInAddress } from './app/journey-nav.ts';
@@ -119,6 +120,10 @@ function keepResultsAboveKeyboard() {
 function cacheMap() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
   const answered = !!navigator.serviceWorker.controller; // (the worker answered this page: it keeps it then)
+  // started without a connection from the worker's copy, and the server now has a newer version (src/sw/sw.ts)
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) showToast('A newer version of the app is there. Reload the page to use it.', 8000);
+  });
   const register = () => {
     // relative: on GitHub Pages the site is in a folder (/<repo>/), and the worker covers that folder.
     // updateViaCache 'none': a new sw.js is picked up on the next visit, not once the HTTP cache lets go of the old one.
