@@ -11,6 +11,10 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | Hosts a visitor's browser calls (default config, no Google key) | 16 | 5–6 |
 | Hosts the running engine calls | 1 (opentransportdata.swiss) | 1 |
 
+`tools/test_hosts.mts` (part of `npm test`) keeps the browser's list honest: every host the app's code names is
+either one it contacts, with the reason, or a link or credit, and a host on neither list fails the tests. Hosts that
+only data names (the map style's, Scan's photos) are listed in the table below by hand.
+
 ## Runtime, browser
 
 | Service | Used for | Where | Verdict |
