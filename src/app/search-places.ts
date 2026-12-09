@@ -633,6 +633,9 @@ async function askAhead() {
   if (!known) aheadAsks++;
   aheadBusy = true;
   const rows = await searchKante(remoteOf(text), true).catch(() => null);
+  // (a slow engine: searchKante() gives up after 1.5 s, the request runs on until its own timeout; one at a time
+  // means until it has settled)
+  await Promise.allSettled(kanteAsks(remoteOf(text)).map((k) => answers.get(k)?.answer));
   aheadBusy = false;
   // typed on meanwhile: the newer text, after what is left of its pause
   if (aheadText !== text || aheadField !== field) {
