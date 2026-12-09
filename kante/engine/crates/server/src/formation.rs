@@ -16,8 +16,12 @@
 //! The service has today and up to three days ahead (stop-based: today). Its plan allows 50 calls a minute and 20,000 a day: answers
 //! are kept for ten minutes (also when there is none), requests for the same train at once share one call, and no
 //! more than `PER_MINUTE` calls go out in a minute and `PER_DAY` in a day. A call over the minute's budget waits a
-//! little for a slot; one that still cannot be made, or fails, gets the last answer for the train (`STALE`). A call
-//! runs to its end and is kept even when the one who asked has given up waiting.
+//! little for a slot (each of a train's two calls on its own); one that still cannot be made, or fails, gets the last
+//! answer for the train (`STALE`). A train whose asking failed after it had spent a call is not asked for again for
+//! `KEEP_FAILED` (the failure, or the last answer, meanwhile), so a train the service keeps failing for does not spend
+//! a call on every request. The day's count is kept in `<data>/state/formation-calls` (`deploy/deploy.sh` links that
+//! folder to one outside the releases), so a restart or a deploy does not begin it again. A call runs to its end and
+//! is kept even when the one who asked has given up waiting.
 
 use crate::state::App;
 use axum::http::StatusCode;
@@ -35,6 +39,8 @@ const STALE: Duration = Duration::from_secs(2 * 3600);
 /// After a failed call for a train that has a stand-in, the stand-in is given without asking again for this long.
 const BACK_OFF: Duration = Duration::from_secs(30);
 const KEEP_NONE: Duration = Duration::from_secs(600);
+/// A train whose asking failed after a call was made for it is not asked for again for this long.
+const KEEP_FAILED: Duration = Duration::from_secs(180);
 /// Below the plan's 50, for the clock of the service's minute and ours not to agree to the second.
 const PER_MINUTE: usize = 45;
 /// A call over the minute's budget waits this long at most for a slot to free (the app gives up after 8 s).
@@ -66,11 +72,40 @@ struct Cache {
     kept: HashMap<String, Kept>,
     /// Trains being asked for now: who asks for the same one meanwhile waits for that answer.
     asking: HashMap<String, tokio::sync::watch::Receiver<Option<Outcome>>>,
-    /// When the last call for a train failed.
-    failed: HashMap<String, Instant>,
+    /// When the last asking for a train failed, and how.
+    failed: HashMap<String, Failed>,
     sent: VecDeque<Instant>,
-    /// When the day's count began, and the calls since.
-    day: Option<(Instant, usize)>,
+    /// When the day's count began (Unix seconds), and the calls since; read from `<data>/state/formation-calls` once.
+    day: Option<(u64, usize)>,
+}
+
+#[derive(Clone, Copy)]
+struct Failed {
+    at: Instant,
+    status: StatusCode,
+    msg: &'static str,
+    /// The asking spent a call (the service failed, or its second call found no slot): not asked again for
+    /// KEEP_FAILED. One that spent none (no slot for its first call) is asked again at the next request.
+    spent: bool,
+}
+
+/// What a request for the train gets without a call, from what is kept and how its last asking failed: the answer kept
+/// (fresh), the last answer standing in after a failure, or the failure itself for KEEP_FAILED. None: ask.
+fn without_a_call(kept: Option<&Kept>, failed: Option<&Failed>) -> Option<Result<Kept, (StatusCode, &'static str)>> {
+    if let Some(k) = kept {
+        let keep = if k.status == StatusCode::OK { KEEP } else { KEEP_NONE };
+        if k.at.elapsed() < keep {
+            return Some(Ok(k.clone()));
+        }
+    }
+    let f = failed?;
+    let stand_in = kept.filter(|k| k.status == StatusCode::OK && k.at.elapsed() < STALE);
+    // its last asking failed a moment ago (or spent a call and failed a little while ago): the stand-in, or that
+    // failure, rather than another call that would most likely fail as well
+    if (f.at.elapsed() < BACK_OFF && stand_in.is_some()) || (f.spent && f.at.elapsed() < KEEP_FAILED) {
+        return Some(stand_in.cloned().ok_or((f.status, f.msg)));
+    }
+    None
 }
 
 fn cache() -> &'static Mutex<Cache> {
@@ -143,15 +178,8 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
     // kept, or already being asked for (one call to the service for all who ask at once)
     let job = {
         let mut c = cache().lock();
-        if let Some(k) = c.kept.get(&id) {
-            let keep = if k.status == StatusCode::OK { KEEP } else { KEEP_NONE };
-            if k.at.elapsed() < keep {
-                return Ok(k.clone());
-            }
-            // its last call failed a moment ago: the stand-in, rather than another call that would fail as well
-            if k.status == StatusCode::OK && k.at.elapsed() < STALE && c.failed.get(&id).is_some_and(|t| t.elapsed() < BACK_OFF) {
-                return Ok(k.clone());
-            }
+        if let Some(r) = without_a_call(c.kept.get(&id), c.failed.get(&id)) {
+            return r;
         }
         match c.asking.get(&id) {
             Some(job) => job.clone(),
@@ -161,14 +189,14 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
                 let (evu, train, key) = (evu.to_string(), train.to_string(), id.clone());
                 let (tx, rx) = tokio::sync::watch::channel(None);
                 tokio::spawn(async move {
-                    let got = ask(app, evu, date, train).await;
+                    let (got, spent) = ask(app, evu, date, train).await;
                     let mut c = cache().lock();
                     c.asking.remove(&key);
-                    if matches!(got, Outcome::Failed(..)) {
+                    if let Outcome::Failed(status, msg) = got {
                         if c.failed.len() >= MAX_KEPT {
-                            c.failed.retain(|_, t| t.elapsed() < BACK_OFF);
+                            c.failed.retain(|_, f| f.at.elapsed() < BACK_OFF.max(KEEP_FAILED));
                         }
-                        c.failed.insert(key.clone(), Instant::now());
+                        c.failed.insert(key.clone(), Failed { at: Instant::now(), status, msg, spent });
                     } else {
                         c.failed.remove(&key);
                     }
@@ -300,18 +328,47 @@ pub fn parse(body: &[u8]) -> Option<crate::pb::Formation> {
     Some(pb::Formation { stops, vehicles })
 }
 
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The day's count kept in `path` ("<when it began, Unix seconds> <calls>"): None when there is none, it cannot be
+/// read, or its day is over (at `now`).
+fn read_day(path: &std::path::Path, now: u64) -> Option<(u64, usize)> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut it = text.split_whitespace();
+    let (start, n): (u64, usize) = (it.next()?.parse().ok()?, it.next()?.parse().ok()?);
+    (start <= now && now - start < 86_400).then_some((start, n))
+}
+
+/// The day's count into `path`, whole or not at all (a file of its own, renamed over it).
+fn write_day(path: &std::path::Path, (start, n): (u64, usize)) {
+    let tmp = path.with_extension("part");
+    let wrote = std::fs::create_dir_all(path.parent().unwrap_or(std::path::Path::new("."))).and_then(|_| std::fs::write(&tmp, format!("{start} {n}\n"))).and_then(|_| std::fs::rename(&tmp, path));
+    if let Err(e) = wrote {
+        // the count goes on in memory; only a restart would begin it again
+        eprintln!("formation: cannot keep the day's count in {}: {e}", path.display());
+    }
+}
+
 /// A slot in the minute's and the day's budget: a call over the minute's waits for one when it frees soon (by
-/// `started` + SLOT_WAIT), rather than failing.
-async fn slot(started: Instant) -> Result<(), Outcome> {
+/// `started` + SLOT_WAIT, `started` being when this call began waiting), rather than failing. `count` is the file the
+/// day's count is kept in.
+async fn slot(started: Instant, count: &std::path::Path) -> Result<(), Outcome> {
     loop {
         let wait = {
             let mut c = cache().lock();
             let now = Instant::now();
+            let unix = unix_now();
             while c.sent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
                 c.sent.pop_front();
             }
-            if c.day.is_none_or(|(start, _)| now.duration_since(start) > Duration::from_secs(86_400)) {
-                c.day = Some((now, 0));
+            if c.day.is_none() {
+                // the first call since the start: the count of the day so far, from before a restart
+                c.day = read_day(count, unix);
+            }
+            if c.day.is_none_or(|(start, _)| unix.saturating_sub(start) >= 86_400) {
+                c.day = Some((unix, 0));
             }
             if c.day.is_some_and(|(_, n)| n >= PER_DAY) {
                 return Err(Outcome::Failed(StatusCode::TOO_MANY_REQUESTS, "the formation requests of the day are used up"));
@@ -320,6 +377,10 @@ async fn slot(started: Instant) -> Result<(), Outcome> {
                 c.sent.push_back(now);
                 if let Some((_, n)) = c.day.as_mut() {
                     *n += 1;
+                }
+                // (a few bytes, at most PER_MINUTE times a minute; under the lock, so the counts are written in order)
+                if let Some(day) = c.day {
+                    write_day(count, day);
                 }
                 return Ok(());
             }
@@ -385,18 +446,23 @@ fn stops_day(day: i64) -> bool {
 }
 
 /// One train from the service, within the minute's and the day's budget: `formations_full`, and for a train it has
-/// nothing for, on its day, `formations_stop_based`.
-async fn ask(app: Arc<App>, evu: String, date: String, train: String) -> Outcome {
+/// nothing for, on its day, `formations_stop_based`. Also whether a call was made (spent from the budget).
+async fn ask(app: Arc<App>, evu: String, date: String, train: String) -> (Outcome, bool) {
     let Some(key) = crate::live::secret(&app, "KANTE_OTD_FORMATION_KEY", "formation") else {
-        return Outcome::Failed(StatusCode::SERVICE_UNAVAILABLE, "no key for the Train Formation Service on this server");
+        return (Outcome::Failed(StatusCode::SERVICE_UNAVAILABLE, "no key for the Train Formation Service on this server"), false);
     };
+    let count = app.data_dir.join("state").join("formation-calls");
+    if let Err(o) = slot(Instant::now(), &count).await {
+        return (o, false);
+    }
+    (ask_with(&key, &count, &evu, &date, &train).await, true)
+}
+
+/// `ask` once its first slot is had.
+async fn ask_with(key: &str, count: &std::path::Path, evu: &str, date: &str, train: &str) -> Outcome {
     let none = || Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, formation: None });
     let found = |f: crate::pb::Formation| Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::OK, formation: Some(Arc::new(f)) });
-    let started = Instant::now();
-    if let Err(o) = slot(started).await {
-        return o;
-    }
-    let (status, body) = match get(URL, &key, &evu, &date, &train).await {
+    let (status, body) = match get(URL, key, evu, date, train).await {
         Ok(x) => x,
         Err(o) => return o,
     };
@@ -413,14 +479,15 @@ async fn ask(app: Arc<App>, evu: String, date: String, train: String) -> Outcome
         200 | 204 | 400 | 404 => {}
         s => return failure(s),
     }
-    if !day_number(&date).is_some_and(stops_day) {
+    if !day_number(date).is_some_and(stops_day) {
         return none();
     }
-    // CUS alone: most trains formations_full has nothing for (400) are here
-    if let Err(o) = slot(started).await {
+    // CUS alone: most trains formations_full has nothing for (400) are here. Its own wait for a slot: the first
+    // call's (up to 20 s) is not counted against it
+    if let Err(o) = slot(Instant::now(), count).await {
         return o;
     }
-    let (status2, body2) = match get(URL_STOPS, &key, &evu, &date, &train).await {
+    let (status2, body2) = match get(URL_STOPS, key, evu, date, train).await {
         Ok(x) => x,
         Err(o) => return o,
     };
@@ -613,6 +680,44 @@ fn short_vehicles(stops: &mut [crate::pb::FormationStop], strings: &[Option<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The day's count outlives a restart within its day, and only within it.
+    #[test]
+    fn the_day_s_count_is_kept() {
+        let dir = std::env::temp_dir().join(format!("kante-formation-{}", std::process::id()));
+        let path = dir.join("state").join("formation-calls");
+        assert_eq!(read_day(&path, 1_000_000), None);
+        write_day(&path, (1_000_000, 17_321));
+        assert_eq!(read_day(&path, 1_000_000 + 3600), Some((1_000_000, 17_321)));
+        assert_eq!(read_day(&path, 1_000_000 + 86_400), None, "a new day begins at zero");
+        assert_eq!(read_day(&path, 999_000), None, "a count from the future (the clock went back) is not trusted");
+        std::fs::write(&path, "garbage").unwrap();
+        assert_eq!(read_day(&path, 1_000_000), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A train whose asking failed after spending a call is not asked for again for a while; one that spent none is.
+    #[test]
+    fn a_failed_train_is_not_asked_for_on_every_request() {
+        let ago = |s: u64| Instant::now().checked_sub(Duration::from_secs(s)).unwrap();
+        let failed = |s: u64, spent: bool| Failed { at: ago(s), status: StatusCode::TOO_MANY_REQUESTS, msg: "no slot", spent };
+        let ok = |s: u64| Kept { at: ago(s), status: StatusCode::OK, formation: None };
+        let asks = |k: Option<&Kept>, f: Option<&Failed>| without_a_call(k, f).is_none();
+        // nothing kept, never failed: asked
+        assert!(asks(None, None));
+        // a fresh answer: not asked
+        assert!(matches!(without_a_call(Some(&ok(60)), None), Some(Ok(_))));
+        // failed a minute ago after a call, nothing to stand in: the failure, not another call
+        assert!(matches!(without_a_call(None, Some(&failed(60, true))), Some(Err((StatusCode::TOO_MANY_REQUESTS, _)))));
+        // … with an old answer to stand in: that answer
+        assert!(matches!(without_a_call(Some(&ok(900)), Some(&failed(60, true))), Some(Ok(_))));
+        // failed long enough ago: asked again
+        assert!(asks(None, Some(&failed(KEEP_FAILED.as_secs() + 1, true))));
+        // no call was spent (no slot for the first): asked again at once when there is nothing to stand in
+        assert!(asks(None, Some(&failed(5, false))));
+        assert!(matches!(without_a_call(Some(&ok(900)), Some(&failed(5, false))), Some(Ok(_))));
+        assert!(asks(Some(&ok(900)), Some(&failed(60, false))));
+    }
 
     #[test]
     fn dates() {

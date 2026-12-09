@@ -398,7 +398,10 @@ unnoticed: `deploy/deploy.sh` does not switch to a release whose `kante features
 (the deploy fails with an error; [deploy/README.md](../deploy/README.md#features)), on the two-minute deploys and the
 nightly `refresh-data.sh` alike; on the host the maps of the countries around must be cut (`KANTE_REQUIRE_BORDER`, an
 error rather than a warning), and every build fetches the Wikidata items new in the map first, so a map refresh does
-not lose `search-pictures`.
+not lose `search-pictures`. Losing `search-pictures` alone is a warning, not a refusal: it depends on Wikidata
+answering at build time (an outage, or a refusal without `KANTE_WIKIDATA_UA`, would otherwise hold up every
+timetable release), and the app asks Wikidata for the pictures meanwhile, so before that fallback is deleted the
+release would need to keep the pictures it had.
 
 ## Order of work
 

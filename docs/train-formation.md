@@ -138,9 +138,14 @@ The formation service needs a key, and a key cannot go into a public page. So th
 `GetFormation` with `evu: "SBBP"`, `date: "2026-11-24"`, `train: "1083"`, which holds it and passes the service's
 answer on as the API's `Formation` (`kante/engine/crates/server/src/formation.rs`): answers are kept ten minutes (also when there is none),
 requests for the same train at once share one call, and no more than 45 calls a minute and 18,000 a day go out
-(the plan allows 50 a minute, 20,000 a day). A request over the minute's budget waits up to 4 s for a slot; one that
-still cannot be asked, or whose call fails, gets the last answer kept for that train (up to 2 hours old) if
-there is one, and for 30 s after a failed call it gets that answer without another call. A call runs to its end and is kept even when the app has given up waiting for it (after 8 s).
+(the plan allows 50 a minute, 20,000 a day). A request over the minute's budget waits up to 4 s for a slot (a
+train's second call, to the stop-based view, waits on its own); one that still cannot be asked, or whose call fails,
+gets the last answer kept for that train (up to 2 hours old) if there is one, and for 30 s after a failed call it
+gets that answer without another call. A train whose asking failed after it had spent a call is not asked for again
+for 3 minutes (the failure, or the last answer, meanwhile), so a train the service keeps failing for does not spend a
+call on every request. The day's count is kept in `<data>/state/formation-calls` (on the host a folder outside the
+releases, `~/kante-host/engine-state`), so a restart or a deploy does not begin it again. A call runs to its end and
+is kept even when the app has given up waiting for it (after 8 s).
 
 **Two views of the service.** `formations_full` answers only where both of the service's sources have the train
 and agree: SBB's formation service (FOS: the vehicles, their type, seats, length) and SKI's real-time system (CUS:

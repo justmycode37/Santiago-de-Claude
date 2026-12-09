@@ -132,7 +132,8 @@ function scanHooks(): StopVisionHooks {
     signs: () => indoor.sign,
     // Scan reads signs with the display reader (one copy of the models, in one worker, one reading at a time)
     reader: () => arDisplayReader(),
-    onClose: () => menuBtn.focus(),
+    // (Scan opened on its own lets the reader go too, after the same while: its 1280 px readings grew the worker)
+    onClose: () => { releaseReaderLater(); menuBtn.focus(); },
     // What is about to stop at a place, from the Kante engine (Due, kante/docs/LIVE-API.md); null without it
     due: (params) => (KANTE && KANTE.base
       ? KANTE.ready().then((m) => (m && KANTE!.has('due') ? KANTE!.due(params).catch(() => null) : null))
@@ -423,7 +424,7 @@ function arDisplayReader(): Promise<OcrReader | null> {
   if (arReaderNow && arReaderNow.broken) { arReaderNow.release(); arReaderNow = null; arReader = null; }
   if (!arReader && Date.now() >= arReaderRetry) {
     const gen = readerGen;
-    arReader = (async () => {
+    const opening: Promise<OcrReader | null> = arReader = (async () => {
       const mod = await load(import.meta.url, () => import('../../ppocr-reader.ts'));
       // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first
       // vehicle box waited for all of them; the reader reads displays mostly in those boxes
@@ -436,7 +437,8 @@ function arDisplayReader(): Promise<OcrReader | null> {
     })().catch((e) => {
       console.warn('AR: no display reader', e);
       arReaderRetry = Date.now() + arReaderWait; arReaderWait = Math.min(arReaderWait * 2, 30 * 60_000);
-      arReader = null; return null;
+      if (arReader === opening) arReader = null; // (not a newer one opened since this was let go)
+      return null;
     });
   }
   return arReader ?? Promise.resolve(null);

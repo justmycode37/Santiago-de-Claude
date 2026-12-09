@@ -86,8 +86,16 @@ with tempfile.TemporaryDirectory() as d:
     assert [len(c) for c in calls] == [50, 49, 50, 49], [len(c) for c in calls]
     # one refused without saying which: each asked alone
     calls.clear()
+    slept = []
     assert wp.fetch_batch(lambda ids: strict(ids) if len(ids) == 1 else (_ for _ in ()).throw(wp.NoSuchEntity("", "?")),
-                          ["Q350", "Q351"], log=quiet) == {"Q350": ("", ""), "Q351": ("", "")}
+                          ["Q350", "Q351"], log=quiet, pause=6.5, sleep=slept.append) == {"Q350": ("", ""), "Q351": ("", "")}
+    # each of those requests after the first waits the pause, as the batches do (10 a minute without a contact)
+    assert [len(c) for c in calls] == [1, 1] and slept == [6.5, 6.5], (calls, slept)
+    # and so does the request asked again without a refused id
+    calls.clear()
+    slept.clear()
+    assert len(wp.fetch_batch(strict, ["Q301", "Q302", "Q303"], log=quiet, pause=6.5, sleep=slept.append)) == 3
+    assert [len(c) for c in calls] == [3, 2] and slept == [6.5], (calls, slept)
     # a failure of the network is no answer: those items stay uncached, to be asked again
     calls.clear()
 
