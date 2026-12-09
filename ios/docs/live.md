@@ -34,8 +34,11 @@ fast; dimmed after 45 s without an answer, dropped after 120 s. A dot in the lin
   vehicle is (`TripVehicle`: the engine's position moved on to now, else the live stop times); this replaces re-planning every 30 s;
 - `TripStatus` says it: "120 m to Platform 7 · S1 in 4 min", "S1 Next stop: Bern · get off", "Off the route · 80 m away",
   "Missed S1? It left at 12:04", "Not enough time to change", "You have arrived", with the delay, a platform change and whether to
-  hurry. A buzz (haptic) once on getting off, a missed ride, off the route and arriving (the web has no notifications, so there are
-  no local ones);
+  hurry. Once each, on getting off (as the status line says: your stop is the next one), a missed ride, off the route and arriving:
+  a haptic buzz while the app is on screen, a local notification (`TrackNotifier`, permission asked when a trip is first followed)
+  when it is in the background, where a buzz does nothing. The web has no notifications; this is the native app's way of being
+  heard with the phone in a pocket. The notification asks for the time-sensitive level, which iOS honours only with the Time
+  Sensitive Notifications capability added to the app in Xcode; without it, it is an ordinary notification;
 - a walk the traveller has left is asked for again from where they are with `PlanWalk` (`WalkReroute`: the fixes off the way are
   made sure of, at the web's confirm counts; the heading of the GPS course goes with it; within the time until the ride leaves) and the
   new way replaces the step's line; it is drawn solid in sun over the planned one;

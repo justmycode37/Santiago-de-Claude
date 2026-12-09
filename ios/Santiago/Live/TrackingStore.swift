@@ -104,6 +104,7 @@ final class TrackingStore {
         lastCamera = nil
         live.stopFollowing() // (one thing follows at a time)
         live.cameraTaken = true
+        TrackNotifier.requestPermission()
         app.location.onFix = { [weak self] l in self?.noteFix(l) }
         app.location.start()
         loop = Task { [weak self] in
@@ -133,6 +134,7 @@ final class TrackingStore {
         rerouted = [:]
         trips = [:]
         keepAwake(false)
+        TrackNotifier.clear()
         app.location.onFix = nil
         live.watch(trips: nil)
         live.mineKey = nil
@@ -393,10 +395,10 @@ final class TrackingStore {
 
     // MARK: Prompts
 
-    /// A buzz, once, when you must get off (as the status line says), when a ride is missed or you are off the route, and on arriving.
+    /// A buzz (or, with the app in the background, a notification), once, when you must get off (as the status line says), when a ride is missed or you are off the route, and on arriving.
     private func alertIfNeeded() {
         guard let plan, let alert = TrackAlert.next(track: track, status: status, plan: plan), alerted.insert(alert.key).inserted else { return }
-        UINotificationFeedbackGenerator().notificationOccurred(alert.kind == .success ? .success : .warning)
+        TrackNotifier.deliver(alert)
     }
 
     // MARK: The map following
