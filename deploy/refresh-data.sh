@@ -5,7 +5,7 @@
 #   deploy/refresh-data.sh --now      refresh the timetable and rebuild now, whatever the day
 #
 # - Timetable, stop registry and map: fetched again on Mondays and Thursdays (when the national timetable
-#   is updated) and whenever a new timetable year starts (second Sunday of December), then a new release
+#   is updated; the countries around the map, cut to the parts round the stops, once a month) and whenever a new timetable year starts (second Sunday of December), then a new release
 #   is built from them with deploy.sh --force. Without this the engine would keep the timetable it was
 #   installed with, and stop knowing any trips when that timetable year ends.
 # - The search's place directories go with that run (fetch-data.sh decides by their age): the directory of localities
@@ -53,7 +53,8 @@ running=$(cat "$ROOT/current/DATASET" 2>/dev/null || true)
 want=$(source <(sed -n '/^timetable_year()/,/^}/p' "$repo/kante/scripts/fetch-data.sh"); echo "timetable-$(timetable_year)-gtfs2020")
 if (( now )) || [[ $dow == 1 || $dow == 4 || $running != "$want" ]]; then
   log "fetching the timetable ($want, running: ${running:-unknown}) and the map"
-  if KANTE_RAW=$ROOT/raw "$repo/kante/scripts/fetch-data.sh" --refresh; then
+  # (the running release's binary cuts the countries around, about once a month: fetch-data.sh border())
+  if KANTE_RAW=$ROOT/raw KANTE_BIN=$ROOT/current/kante "$repo/kante/scripts/fetch-data.sh" --refresh; then
     log "building a release with the new data"
     release || { failed=1; log "the release with the new data failed; the running engine is untouched"; }
   else

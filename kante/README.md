@@ -22,13 +22,14 @@ Vehicles are placed on their own line's tracks and roads, laid onto OpenStreetMa
 
 ## Running it
 
-Needs Rust, about 6 GB of disk (16 GB with the terrain model) and 4 GB of memory.
+Needs Rust, about 6 GB of disk (16 GB with the terrain model) and 5 GB of memory.
 
 ```sh
 cd kante
 scripts/fetch-data.sh                                   # → data/raw
 scripts/fetch-data.sh --elevation                       # optional: hills (without it walks are timed as if flat)
 (cd engine && cargo build --release -p kante-server)
+scripts/fetch-data.sh --border                          # optional: Liechtenstein and the countries around, cut by the binary (docs/CROSS-BORDER.md)
 engine/target/release/kante build --data data           # data/raw → data/built, under a minute
 engine/target/release/kante serve --data data --port 8080 --app none
 scripts/plan.py "Zürich HB" "Ostermundigen, Rüti" 2026-11-23T08:00 steps=1

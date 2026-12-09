@@ -377,11 +377,11 @@ fn survives_the_cache_file() {
 #[test]
 fn stations_only_and_empty() {
     let tt = Timetable { stations: vec![station("1", "Bern", BERN.0, BERN.1, 5, true), station("2", "", 0.0, 0.0, 1, true)], ..Timetable::default() };
-    let ix = kante_search::build(&tt, None, None).unwrap();
+    let ix = kante_search::build(&tt, &[], None).unwrap();
     assert_eq!(names(&ix.search("ber", None, 5)), ["Bern"]);
     assert!(ix.reverse(ll(BERN.0, BERN.1)).is_none());
     assert!(ix.resolve("st:2").is_none());
-    let empty = kante_search::build(&Timetable::default(), None, None).unwrap();
+    let empty = kante_search::build(&Timetable::default(), &[], None).unwrap();
     assert!(empty.search("bern", None, 5).is_empty());
     assert!(empty.reverse(ll(BERN.0, BERN.1)).is_none());
     assert!(empty.resolve("st:1").is_none());

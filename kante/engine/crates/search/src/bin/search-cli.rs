@@ -138,7 +138,7 @@ fn cmd_build(a: &Args) -> Result<()> {
     // Only the stations are needed; drop the rest before the big allocations.
     let tt = Timetable { feed_version: tt.feed_version, stations: tt.stations, ..Timetable::default() };
     let t = Instant::now();
-    let ix = kante_search::build_logged(&tt, pbf.exists().then_some(pbf.as_path()), bbox, &mut |l| eprintln!("  {l}"))?;
+    let ix = kante_search::build_logged(&tt, &[pbf].into_iter().filter(|p| p.exists()).collect::<Vec<_>>(), bbox, &mut |l| eprintln!("  {l}"))?;
     let build_s = t.elapsed().as_secs_f32();
     let (_, peak) = rss_mb();
     let t = Instant::now();

@@ -11,7 +11,7 @@ use kante_shapes::net;
 fn main() -> anyhow::Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let data = std::path::PathBuf::from(&a[1]);
-    let n = net::load(&data.join("raw/osm/switzerland-latest.osm.pbf"))?;
+    let n = net::load(&[data.join("raw/osm/switzerland-latest.osm.pbf")])?;
     let mode = Mode::ALL.into_iter().find(|m| m.as_str() == a[2]).expect("mode");
     let p = profile(mode).unwrap();
     let tt: Option<Timetable> = a[3].starts_with("pattern:").then(|| io::load(&data.join("built/timetable.bin"), TIMETABLE_SCHEMA)).transpose()?;

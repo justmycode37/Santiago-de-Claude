@@ -4,7 +4,8 @@ Every walk in a journey (to the stop, between platforms, to the destination's do
 Kante engine's: its path, metres, time, written directions and floor changes come with each walking leg of
 `Plan`, and from `PlanWalk` when a walk has to be asked for again (a live platform change, the
 stretches before and after a station model). The engine routes on one pedestrian network for the whole of
-Switzerland, built from OpenStreetMap (`kante/engine/crates/osm`, `walk`, `link`; the doors in
+Switzerland and Liechtenstein, and round the stops abroad and the land across the border
+([kante/docs/CROSS-BORDER.md](../kante/docs/CROSS-BORDER.md)), built from OpenStreetMap (`kante/engine/crates/osm`, `walk`, `link`; the doors in
 `kante/engine/crates/link/src/doors.rs`). Inside the ten stations with a 3D
 model the model's own router (`src/station-route.ts`) draws the part inside, so the map shows the way the 3D view
 does. While the engine plans a trip, the models within 500 m of where it starts and ends are loaded and made ready
@@ -15,8 +16,9 @@ it; when the model's route differs, the walk's time, and for a first walk the ti
 later. (Routing it at once instead, before that frame, made the longest task after the answer some 30 ms longer
 again at 4× CPU: about what warming saves.)
 
-When the engine answers that it has no path at all (`approximate`: the place is outside its map, which ends
-at the border), the walk is asked of OSRM's foot profile (`routing.openstreetmap.de/routed-foot`, `footWalk()` in
+When the engine answers that it has no path at all (`approximate`: now rare, an end whose ways are a piece of the
+network cut off from the streets in OpenStreetMap, or a stop with no way near it; 12 of 8 119 walks at pins near
+stops abroad and none of 10 396 in Switzerland in December 2026), the walk is asked of OSRM's foot profile (`routing.openstreetmap.de/routed-foot`, `footWalk()` in
 `src/app/routing.ts`), as the site asked it before the engine routed walks: its line, metres and street-by-street
 directions. Its times stay the engine's, so a journey opened keeps the times of its row. This is the one fallback; it is never asked for a walk the engine routed,
 guessed ends included. When OSRM has no way either, or the engine cannot be reached, the walk is a dashed straight

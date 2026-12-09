@@ -33,6 +33,7 @@ build_release() { # build_release <commit> <release dir>
   register
   occupancy
   search_data
+  border_maps "$rel/kante"
   "$rel/kante" build --data "$rel/data"
 }
 
@@ -44,6 +45,15 @@ occupancy() {
   # a checkout whose fetch-data.sh cannot fetch it (one from before it): nothing to do
   grep -q -- '--occupancy' kante/scripts/fetch-data.sh 2>/dev/null || return 0
   KANTE_OCCUPANCY=$ROOT/occupancy timeout 1200 kante/scripts/fetch-data.sh --occupancy || log "warning: no occupancy forecast, and none could be fetched"
+}
+
+# The maps of Liechtenstein and the countries around (walks at the stops abroad and across the border): inputs added
+# after the host was set up, and optional. Those missing or a month old are fetched, the countries around cut by this
+# release's own binary (fetch-data.sh --border, which keeps what there is on any failure); never a reason to stop.
+border_maps() { # border_maps <the release's kante>
+  # a checkout whose fetch-data.sh knows no such maps (one from before them): nothing to do
+  grep -q '^border()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 timeout 3600 kante/scripts/fetch-data.sh --border || log "warning: the maps of the countries around could not all be fetched; building with those there are"
   return 0
 }
 

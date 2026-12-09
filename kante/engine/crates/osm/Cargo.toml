@@ -9,4 +9,5 @@ anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 osmpbf.workspace = true
+flate2.workspace = true
 serde.workspace = true

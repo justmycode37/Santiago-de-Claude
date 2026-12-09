@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use kante_core::{BBox, LatLon};
 use osmpbf::{Blob, BlobDecode, BlobReader, PrimitiveBlock, RelMemberType};
 use rayon::prelude::*;
-use std::path::Path;
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Span {
@@ -490,41 +490,60 @@ fn resolve_chunk(ch: &mut Chunk, needed: &[i64], lat: &[i32], lon: &[i32]) {
     }
 }
 
-/// Read the extract. `log` receives progress lines.
-pub fn read_pbf(path: &Path, bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> Result<RawData> {
+/// Read the extracts (Switzerland's, Liechtenstein's: an object in two of them, along the border, is read from
+/// each). `log` receives progress lines.
+pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> Result<RawData> {
     let t0 = std::time::Instant::now();
-    let mut sorted = false;
-    let mut blobs: Vec<Blob> = Vec::new();
-    for b in BlobReader::from_path(path).with_context(|| format!("open {}", path.display()))? {
-        let b = b.with_context(|| format!("read {}", path.display()))?;
-        match b.get_type() {
-            osmpbf::BlobType::OsmHeader => {
-                if let Ok(h) = b.to_headerblock() {
-                    sorted = h.optional_features().iter().any(|f| f == "Sort.Type_then_ID");
+    // the blobs each phase reads, of every file: a file sorted by type then id has its nodes, ways and relations in
+    // three runs (a blob can end one and start the next), else every blob may hold any
+    let (mut node_blobs, mut way_blobs, mut rel_blobs): (Vec<Blob>, Vec<Blob>, Vec<Blob>) = Default::default();
+    for path in paths {
+        let mut sorted = false;
+        let mut blobs: Vec<Blob> = Vec::new();
+        for b in BlobReader::from_path(path).with_context(|| format!("open {}", path.display()))? {
+            let b = b.with_context(|| format!("read {}", path.display()))?;
+            match b.get_type() {
+                osmpbf::BlobType::OsmHeader => {
+                    if let Ok(h) = b.to_headerblock() {
+                        sorted = h.optional_features().iter().any(|f| f == "Sort.Type_then_ID");
+                    }
                 }
+                osmpbf::BlobType::OsmData => blobs.push(b),
+                _ => {}
             }
-            osmpbf::BlobType::OsmData => blobs.push(b),
-            _ => {}
+        }
+        let n = blobs.len();
+        let (first_way, first_rel) = if sorted {
+            let idx: Vec<usize> = (0..n).collect();
+            (idx.partition_point(|&i| block_kind(&blobs[i]) < 1), idx.partition_point(|&i| block_kind(&blobs[i]) < 2))
+        } else {
+            (0, 0)
+        };
+        let (node_r, way_r, rel_r) = if sorted { (0..(first_way + 1).min(n), first_way..(first_rel + 1).min(n), first_rel..n) } else { (0..n, 0..n, 0..n) };
+        log(format!("pbf: {} {n} blobs read in {:.1}s (sorted: {sorted}, ways from blob {first_way}, relations from {first_rel})", path.display(), t0.elapsed().as_secs_f32()));
+        for (i, b) in blobs.into_iter().enumerate() {
+            if node_r.contains(&i) {
+                node_blobs.push(b.clone());
+            }
+            if way_r.contains(&i) {
+                way_blobs.push(b.clone());
+            }
+            if rel_r.contains(&i) {
+                rel_blobs.push(b);
+            }
         }
     }
-    let n = blobs.len();
-    let (first_way, first_rel) = if sorted {
-        let idx: Vec<usize> = (0..n).collect();
-        (idx.partition_point(|&i| block_kind(&blobs[i]) < 1), idx.partition_point(|&i| block_kind(&blobs[i]) < 2))
-    } else {
-        (0, 0)
-    };
-    let (node_r, way_r, rel_r) = if sorted { (0..(first_way + 1).min(n), first_way..(first_rel + 1).min(n), first_rel..n) } else { (0..n, 0..n, 0..n) };
-    log(format!("pbf: {n} blobs read in {:.1}s (sorted: {sorted}, ways from blob {first_way}, relations from {first_rel})", t0.elapsed().as_secs_f32()));
 
     // Relations → which ways do we need a few nodes of?
-    let mut rel_chunks = relation_phase(&blobs[rel_r]);
+    let mut rel_chunks = relation_phase(&rel_blobs);
+    drop(rel_blobs);
     let mut rel_ways: Vec<i64> = rel_chunks.iter().flat_map(|c| c.refs.iter().copied()).collect();
     rel_ways.par_sort_unstable();
     rel_ways.dedup();
 
     // Ways.
-    let mut way_chunks = way_phase(&blobs[way_r], &rel_ways);
+    let mut way_chunks = way_phase(&way_blobs, &rel_ways);
+    drop(way_blobs);
     let mut sampled: Vec<(i64, [i64; 8], u8)> = way_chunks.iter_mut().flat_map(|c| std::mem::take(&mut c.rel_ways)).collect();
     sampled.par_sort_unstable_by_key(|s| s.0);
     // Relations now point at node ids like ways do.
@@ -553,8 +572,8 @@ pub fn read_pbf(path: &Path, bbox: Option<BBox>, log: &mut dyn FnMut(String)) ->
     }
 
     // Nodes: tagged ones become items, referenced ones give coordinates.
-    let mut node_chunks = node_phase(&blobs[node_r], &needed, bbox.as_ref());
-    drop(blobs);
+    let mut node_chunks = node_phase(&node_blobs, &needed, bbox.as_ref());
+    drop(node_blobs);
     let mut lat = vec![i32::MIN; needed.len()];
     let mut lon = vec![i32::MIN; needed.len()];
     for ch in &mut node_chunks {
