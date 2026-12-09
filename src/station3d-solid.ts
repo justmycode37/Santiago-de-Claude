@@ -3157,9 +3157,13 @@ export async function open(opts: SolidOptions) {
   // first-person material, under first person's lights and fog. three.js keeps a program while a material uses it, so
   // these materials live as long as the view; the build then finds its programs made.
   let warmMats: THREE.Material[] = [], warmGeo: THREE.BufferGeometry | null = null, warmTimer = 0;
+  /** The last view's materials (kept with the renderer): freed once this view has made its programs, first person's
+   *  too (prewarm), so the programs they share are not made again. */
+  function dropLast() { kept.mats.forEach((m) => m.dispose()); kept.mats.clear(); }
   function prewarm() {
     warmTimer = 0;
-    if (warmMats.length || disposed || !route || route.same) return;
+    if (disposed) return;
+    if (warmMats.length || !route || route.same) { dropLast(); return; }
     const P = pal(), S2 = surfaces(), sc = new THREE.Scene();
     sc.fog = new THREE.Fog(P.bg, 16, FOG_FAR);
     sc.add(new THREE.HemisphereLight(0xffffff, 0xd6d0c6, 2.3), new THREE.DirectionalLight(0xffffff, 0.55));
@@ -3186,6 +3190,7 @@ export async function open(opts: SolidOptions) {
     pins.setColorAt(0, new THREE.Color(1, 1, 1));
     sc.add(arrows, pins);
     renderer.compile(sc, camera);
+    dropLast();
   }
   /** Once the view is still (or after 2 s), first person's shaders. */
   function prewarmSoon() {
@@ -3220,9 +3225,6 @@ export async function open(opts: SolidOptions) {
     });
   }
   compiling = false;
-  // the last view's materials: the programs this one shares with them are its own now
-  kept.mats.forEach((m) => m.dispose());
-  kept.mats.clear();
   request();
   prewarmSoon();
 
@@ -3263,7 +3265,7 @@ export async function open(opts: SolidOptions) {
         return [n, r && !r.incomplete && r.toSectors && r.toSectors.length ? r.seconds : Infinity];
       })),
     reset: () => { halt(); if (pov && route) povJump(Math.max(0, stepIdx)); else if (stepIdx >= 0) step(stepIdx); else whole(); },
-    dispose: () => { disposed = true; playing = false; closing = kept.mats; warmMats.forEach((m) => closing!.add(m)); if (warmGeo) warmGeo.dispose(); clearTimeout(occTimer); wallIndex.clear(); if (stepper) clearInterval(stepper); cancelAnimationFrame(raf); clearTimeout(glowTimer);
+    dispose: () => { disposed = true; playing = false; dropLast(); closing = kept.mats; warmMats.forEach((m) => closing!.add(m)); if (warmGeo) warmGeo.dispose(); clearTimeout(occTimer); wallIndex.clear(); if (stepper) clearInterval(stepper); cancelAnimationFrame(raf); clearTimeout(glowTimer);
       for (const g of [activeGroup, you, walker]) if (g) freeGroup(g); document.removeEventListener('visibilitychange', onVisible); if (world) freeGroup(world); if (routeGroup) freeGroup(routeGroup); dropTrain(); dropAmbient();
       textures.chevron.dispose(); textures.stripe.dispose(); freeSurfaces(); if (car) freeGroup(car); if (carShow) carShow.tex.dispose(); ro.disconnect(); mq.removeEventListener('change', onScheme); controls.dispose(); freeScene(scene, closing, renderer); mount.removeChild(renderer.domElement); mount.removeChild(labelsEl); mount.removeChild(liftEl);
       giveBack(kept); },
