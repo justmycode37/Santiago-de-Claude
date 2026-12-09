@@ -728,9 +728,9 @@ pub fn maybe_utility(amenity: &str) -> bool {
 }
 
 /// How well known a place is, 0…100: a Wikidata item, a photo (its own or its Wikidata item's), a website, opening
-/// hours, a hotel's stars and how many tags it has (`n_tags`, up to 25). The score the app gave the places of a
-/// category from OpenStreetMap's API and Wikidata (`enrich` in src/places.ts: 3 + 2 + 1.5 + 1 + 0.4 × stars +
-/// tags / 10, at most 12), as a share of its most.
+/// hours, a hotel's stars and how many tags it has (`n_tags`, up to 25). Ten times the score the app gave the places
+/// of a category from OpenStreetMap's API and Wikidata (`enrich` in src/places.ts: 3 + 2 + 1.5 + 1 + 0.4 × stars +
+/// tags / 10), so that a tenth of it ranks as that score did; at most 100 (a score of 10, rarely more).
 pub fn prominence(info: &crate::PoiInfo, n_tags: u32) -> u8 {
     let stars = info.stars.trim().parse::<f32>().ok().filter(|s| s.is_finite()).unwrap_or(0.0).clamp(0.0, 7.0);
     let score = 3.0 * !info.wikidata.is_empty() as u8 as f32
@@ -739,7 +739,7 @@ pub fn prominence(info: &crate::PoiInfo, n_tags: u32) -> u8 {
         + !info.opening_hours.is_empty() as u8 as f32
         + 0.4 * stars
         + n_tags.min(25) as f32 / 10.0;
-    (score * 100.0 / 12.0).round().clamp(0.0, 100.0) as u8
+    (score * 10.0).round().clamp(0.0, 100.0) as u8
 }
 
 /// What people type when they mean the category, in the four languages a

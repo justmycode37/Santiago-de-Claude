@@ -516,10 +516,10 @@ fn places_without_a_name_are_found_by_kind_only() {
 fn places_carry_prominence_and_tag() {
     let ix = world();
     let m = first(&ix, "da mario");
-    // website 1.5 + hours 1 + 12 tags 1.2 = 3.7 of 12
-    assert_eq!((m.prominence, m.tag.as_str()), (Some(31), "amenity:restaurant"));
-    // Wikidata 3 + a photo 2 + 8 tags 0.8 = 5.8 of 12
-    assert_eq!(first(&ix, "sakura").prominence, Some(48));
+    // website 1.5 + hours 1 + 12 tags 1.2 = 3.7, the app's score
+    assert_eq!((m.prominence, m.tag.as_str()), (Some(37), "amenity:restaurant"));
+    // Wikidata 3 + a photo 2 + 8 tags 0.8 = 5.8
+    assert_eq!(first(&ix, "sakura").prominence, Some(58));
     assert_eq!(first(&ix, "zytglogge").prominence, Some(0));
     assert_eq!(first(&ix, "zytglogge").tag, "");
     assert_eq!((first(&ix, "bern hb").prominence, first(&ix, "bundesgasse 3").prominence), (None, None));
