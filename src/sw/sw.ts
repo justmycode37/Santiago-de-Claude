@@ -219,7 +219,7 @@ async function keepPage(res: Response): Promise<void> {
   // another page: the one kept so far is no longer the page last run, from now on (not only once this one is whole)
   if (kept) await pages.delete(self.registration.scope);
   const files = startFiles(html, res.url);
-  for (const f of files) keeping.add(f); // trimming spares them meanwhile, as it does the kept page's
+  for (const f of files) keeping.set(f, (keeping.get(f) ?? 0) + 1); // trimming spares them meanwhile, as the kept page's
   try {
     for (const file of files) {
       if (await code.match(file)) continue;
@@ -230,7 +230,7 @@ async function keepPage(res: Response): Promise<void> {
       await put(code, CODE, file, got);
     }
   } finally {
-    for (const f of files) keeping.delete(f);
+    for (const f of files) { const n = keeping.get(f)! - 1; if (n) keeping.set(f, n); else keeping.delete(f); }
   }
   const headers = new Headers(res.headers);
   headers.delete('content-length');
@@ -238,8 +238,9 @@ async function keepPage(res: Response): Promise<void> {
   headers.set(STORED_AT, String(Date.now()));
   await pages.put(self.registration.scope, new Response(html, { status: 200, headers }));
 }
-/** The files of a page being kept (keepPage()): trimming the code's cache leaves them, as the kept page's. */
-const keeping = new Set<string>();
+/** The files of the pages being kept (keepPage(); two at once may share files), with how many name each: trimming
+ *  the code's cache leaves them, as the kept page's. */
+const keeping = new Map<string, number>();
 
 /** The kept page, if every file it starts with is in the code's cache (else none: the browser shows it is offline). */
 async function offlinePage(): Promise<Response | null> {
@@ -253,7 +254,7 @@ async function offlinePage(): Promise<Response | null> {
 /** The files the kept page starts with, and those of a page being kept: trimming the code's cache leaves them. */
 async function pageFiles(): Promise<Set<string>> {
   const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
-  return new Set([...(copy ? startFiles(await copy.text(), self.registration.scope) : []), ...keeping]);
+  return new Set([...(copy ? startFiles(await copy.text(), self.registration.scope) : []), ...keeping.keys()]);
 }
 
 /** Fetches a file again in the background (without the map's signal: nobody waits for it). */
