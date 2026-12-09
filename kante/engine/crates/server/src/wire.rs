@@ -159,9 +159,8 @@ impl From<kante_search::PoiInfo> for pb::PoiInfo {
             wikidata: i.wikidata,
             brand_wikidata: i.brand_wikidata,
             stars: i.stars,
-            // (filled by the engines whose search index has them: the "search-tags" step)
-            wheelchair: String::new(),
-            logo: String::new(),
+            wheelchair: i.wheelchair,
+            logo: i.logo,
         }
     }
 }
@@ -186,8 +185,8 @@ impl From<model::Place> for pb::Place {
             icon: p.icon,
             category: p.category,
             info: p.info.map(Into::into),
-            prominence: None,
-            tag: None,
+            prominence: p.prominence,
+            tag: p.tag,
         }
     }
 }

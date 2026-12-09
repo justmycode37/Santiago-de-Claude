@@ -1,7 +1,7 @@
 //! Developer tool for the geocoder.
 //!
 //! ```text
-//! search-cli build   [--pbf P] [--tt P] [--out P] [--bbox minlat,minlon,maxlat,maxlon]
+//! search-cli build   [--pbf P] [--tt P] [--pictures P] [--out P] [--bbox minlat,minlon,maxlat,maxlon]
 //! search-cli query   [--index P] [--near lat,lon] [--limit N] words…
 //! search-cli repl    [--index P]          lines: `text`, `@lat,lon text`, `r lat,lon`, `id st:…`
 //! search-cli samples [--index P]          the reference queries with timings
@@ -13,7 +13,7 @@
 
 use anyhow::{bail, Context, Result};
 use kante_core::{io, BBox, LatLon, Timetable, TIMETABLE_SCHEMA};
-use kante_search::{Hit, SearchIndex, SEARCH_SCHEMA};
+use kante_search::{Hit, SearchIndex};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -72,7 +72,7 @@ fn load(a: &Args) -> Result<SearchIndex> {
     let p = a.path("index", "data/built/search.bin");
     let (before, _) = rss_mb();
     let t = Instant::now();
-    let ix: SearchIndex = io::load(&p, SEARCH_SCHEMA)?;
+    let ix = kante_search::load(&p)?;
     let (after, _) = rss_mb();
     eprintln!("loaded {} in {:.2}s, +{:.0} MB resident", p.display(), t.elapsed().as_secs_f32(), after - before);
     Ok(ix)
@@ -138,11 +138,13 @@ fn cmd_build(a: &Args) -> Result<()> {
     // Only the stations are needed; drop the rest before the big allocations.
     let tt = Timetable { feed_version: tt.feed_version, stations: tt.stations, ..Timetable::default() };
     let t = Instant::now();
-    let ix = kante_search::build_logged(&tt, pbf.exists().then_some(pbf.as_path()), bbox, &mut |l| eprintln!("  {l}"))?;
+    // Wikidata's photos and logos, when fetched (kante/scripts/wikidata-pictures.py)
+    let pictures = a.path("pictures", "data/raw/wikidata/pictures.tsv");
+    let ix = kante_search::build_with(&tt, pbf.exists().then_some(pbf.as_path()), bbox, pictures.exists().then_some(pictures.as_path()), &mut |l| eprintln!("  {l}"))?;
     let build_s = t.elapsed().as_secs_f32();
     let (_, peak) = rss_mb();
     let t = Instant::now();
-    io::save(&out, SEARCH_SCHEMA, &ix)?;
+    kante_search::save(&out, &ix)?;
     let size = std::fs::metadata(&out)?.len();
     println!("index build {:.1}s (peak process memory {:.0} MB), saved {} ({:.1} MB) in {:.1}s", build_s, peak, out.display(), size as f64 / 1e6, t.elapsed().as_secs_f32());
     println!("{:#?}", ix.stats());

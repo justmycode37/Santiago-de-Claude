@@ -384,7 +384,8 @@ impl App {
                         (graph, links)
                     },
                     || {
-                        let r = search_ok.then(|| timed("search index", || io::load::<SearchIndex>(&built.join(manifest::SEARCH), kante_search::SEARCH_SCHEMA)))?;
+                        // (one of the older layout too, without places by kind: `SearchIndex::has_tags`)
+                        let r = search_ok.then(|| timed("search index", || kante_search::load(&built.join(manifest::SEARCH))))?;
                         match r {
                             Ok(s) => Some(s),
                             Err(e) => {
@@ -773,13 +774,23 @@ impl App {
             (Some(a), Some(b)) => (a, b),
             _ => return Err("place needs an id or lat/lon".into()),
         };
+        self.pinned(lat, lon, r.name.clone()).map(|(end, _)| end)
+    }
+
+    /// A point as a journey's end, named by what is there (`reverse`) unless `name` says, and how far that is from
+    /// the point in metres (none when nothing is known there).
+    pub fn pinned(&self, lat: f64, lon: f64, name: Option<String>) -> Result<(Endpoint, Option<u32>), String> {
         if !(40.0..=52.0).contains(&lat) || !(0.0..=20.0).contains(&lon) {
             return Err("coordinate outside the supported area".into());
         }
         let pos = LatLon::from_deg(lat, lon);
         let rev = self.search.as_ref().and_then(|s| s.reverse(pos));
-        let name = r.name.clone().filter(|n| !n.is_empty()).or_else(|| rev.as_ref().map(|h| h.name.clone())).unwrap_or_else(|| "Pinned location".into());
-        Ok(Endpoint {
+        // (`Hit::score` is the distance for a reverse hit)
+        let dist = rev.as_ref().map(|h| h.score.max(0.0).round() as u32);
+        let name = name.filter(|n| !n.is_empty()).or_else(|| rev.as_ref().map(|h| h.name.clone())).unwrap_or_else(|| "Pinned location".into());
+        // (a place under the pin: its kind, as in a search)
+        let tag = rev.as_ref().map(|h| h.tag.clone()).filter(|t| !t.is_empty());
+        let end = Endpoint {
             place: model::Place {
                 id: format!("coord:{lat:.6},{lon:.6}"),
                 kind: "coord",
@@ -789,11 +800,13 @@ impl App {
                 lon,
                 modes: None,
                 dist_m: None,
+                tag,
                 ..Default::default()
             },
             pos,
             station: None,
-        })
+        };
+        Ok((end, dist))
     }
 
     pub fn hit_place(&self, hit: &kante_search::Hit, near: Option<LatLon>) -> model::Place {
@@ -819,6 +832,8 @@ impl App {
             icon: Some(hit.icon.clone()),
             category: (!hit.category.is_empty()).then(|| hit.category.clone()),
             info: hit.info.as_deref().cloned(),
+            prominence: hit.prominence.map(u32::from),
+            tag: (!hit.tag.is_empty()).then(|| hit.tag.clone()),
         }
     }
 

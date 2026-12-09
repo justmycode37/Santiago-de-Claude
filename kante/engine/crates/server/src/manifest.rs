@@ -16,7 +16,9 @@
 //!   is as it was.
 //!
 //! The server applies the cache rules only: `raw/` may change under a running release (`deploy/refresh-data.sh`
-//! fetches into the shared folder) without making its caches wrong. Nothing is deserialised to decide.
+//! fetches into the shared folder) without making its caches wrong, and a raw input added to a step since leaves
+//! what it made usable. It also uses a cache of an older schema it still reads ([`READS_OLDER`]), which the build
+//! makes again. Nothing is deserialised to decide.
 
 use anyhow::{Context, Result};
 use kante_core::{DOORS_SCHEMA, EXTRACT_SCHEMA, LINKS_SCHEMA, SLOPES_SCHEMA, TIMETABLE_SCHEMA, WALKATTR_SCHEMA, WALKGRAPH_SCHEMA};
@@ -43,6 +45,8 @@ pub const ATLAS: &str = "raw/atlas";
 pub const PBF: &str = "raw/osm/switzerland-latest.osm.pbf";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
+/// Wikidata's photos and logos for the search index (kante/scripts/wikidata-pictures.py); optional.
+pub const WIKIDATA: &str = "raw/wikidata/pictures.tsv";
 pub const WALK_BBOX: &str = "--walk-bbox";
 pub const WITHOUT_REGISTER: &str = "--without-register";
 
@@ -97,8 +101,11 @@ pub const STEPS: &[Step] = &[
         outputs: &[(LINKS, LINKS_SCHEMA)],
     },
     Step { name: "shapes", inputs: &[Cache(TIMETABLE), Raw(PBF)], outputs: &[(SHAPES, kante_shapes::SHAPES_SCHEMA)] },
-    Step { name: "search", inputs: &[Cache(TIMETABLE), Raw(PBF)], outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)] },
+    Step { name: "search", inputs: &[Cache(TIMETABLE), Raw(PBF), Raw(WIKIDATA)], outputs: &[(SEARCH, kante_search::SEARCH_SCHEMA)] },
 ];
+
+/// Caches of an older schema the server still reads (without what the newer one adds); the build makes them again.
+pub const READS_OLDER: &[(&str, &str)] = &[(SEARCH, kante_search::SEARCH_SCHEMA_V2)];
 
 pub fn step(name: &str) -> &'static Step {
     STEPS.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no build step {name}"))
@@ -208,7 +215,8 @@ impl Manifest {
                     format!("{file} is missing")
                 });
             };
-            if e.schema != *schema {
+            let older_read = outside.is_none() && READS_OLDER.iter().any(|(f, s)| f == file && *s == e.schema);
+            if e.schema != *schema && !older_read {
                 return Check::Stale(format!("{file} was written as {}, not {schema}", e.schema));
             }
             let now = Stamp::of(&self.dir.join(file));
@@ -219,7 +227,10 @@ impl Manifest {
                     (None, _) => format!("{file} was not written by `kante build`"),
                 });
             }
-            if e.inputs.len() != step.inputs.len() || step.inputs.iter().any(|i| !e.inputs.contains_key(i.name())) {
+            // (the server compares the caches a file was made from, not the raw inputs: one added since is no reason
+            // not to use it)
+            let compared = |i: &&Input| outside.is_some() || matches!(i, Cache(_) | Soft(_));
+            if (outside.is_some() && e.inputs.len() != step.inputs.len()) || step.inputs.iter().filter(compared).any(|i| !e.inputs.contains_key(i.name())) {
                 return Check::Stale(format!("{file} was built from other inputs than this build reads"));
             }
             for i in step.inputs {
@@ -415,6 +426,29 @@ mod tests {
             assert_eq!(m.check(step(name), None), Check::Fresh, "the server keeps {name}");
         }
         assert_eq!(m.check(step("timetable"), Some(&new_pbf)), Check::Fresh);
+    }
+
+    #[test]
+    fn the_server_still_reads_a_search_index_of_the_older_layout() {
+        let d = dir("older");
+        let raw = |_: &Input| "same".to_string();
+        let mut m = Manifest::read(&d.0);
+        for s in STEPS {
+            build(&mut m, s.name, "x", &raw);
+        }
+        // as an engine before search-v3 recorded it: its schema, and no Wikidata input
+        let e = m.doc.outputs.get_mut(SEARCH).unwrap();
+        e.schema = kante_search::SEARCH_SCHEMA_V2.into();
+        e.inputs.remove(WIKIDATA);
+        assert!(m.check(step("search"), None).usable(), "the server reads it");
+        assert!(stale(m.check(step("search"), Some(&raw))).contains(kante_search::SEARCH_SCHEMA_V2), "the build makes it again");
+        // a schema it cannot read is not used
+        m.doc.outputs.get_mut(SEARCH).unwrap().schema = "search-v1".into();
+        assert!(!m.check(step("search"), None).usable());
+        // nor one built from a cache since made again
+        m.doc.outputs.get_mut(SEARCH).unwrap().schema = kante_search::SEARCH_SCHEMA_V2.into();
+        build(&mut m, "timetable", "xy", &raw);
+        assert!(!m.check(step("search"), None).usable());
     }
 
     #[test]

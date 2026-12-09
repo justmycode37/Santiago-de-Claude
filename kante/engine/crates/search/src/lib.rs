@@ -19,6 +19,11 @@
 //!   centre of its houses (or the way vertex nearest to the way's centre).
 //! - **Houses**: every `addr:housenumber`; reached through their street, so
 //!   they cost no tokens.
+//! - **Places by kind** (`tags.rs`): every place's OpenStreetMap tags
+//!   ("amenity:pharmacy") and how well known it is, and the places a traveller
+//!   looks for by kind only (a cash machine, a toilet, a car park without a
+//!   name), which a name typed never finds. Wikidata's photos and brand logos
+//!   are filled in when the index is built (`pictures.rs`).
 //!
 //! # Shape of the index
 //! Stations, places and streets are *documents*, numbered by descending
@@ -61,7 +66,9 @@
 mod build;
 mod cats;
 mod osm;
+mod pictures;
 mod query;
+mod tags;
 mod text;
 
 use kante_core::{BBox, LatLon, StationIdx, Timetable};
@@ -70,9 +77,13 @@ use std::path::Path;
 
 pub use cats::{icon, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI};
 pub use osm::RawData;
+pub use pictures::Pictures;
 
-/// Schema tag for `kante_core::io::save` / `load`.
-pub const SEARCH_SCHEMA: &str = "search-v2";
+/// Schema tag of the index file ([`save`], [`load`]): the `search-v2` layout, then what `search-v3` adds (places by
+/// kind, prominence, tags).
+pub const SEARCH_SCHEMA: &str = "search-v3";
+/// The layout before: still read ([`load`]), without what `search-v3` adds ([`SearchIndex::has_tags`] is false).
+pub const SEARCH_SCHEMA_V2: &str = "search-v2";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HitKind {
@@ -104,6 +115,13 @@ pub struct Hit {
     /// Places: what OpenStreetMap knows about them beyond the name, when it knows anything.
     #[serde(default)]
     pub info: Option<Box<PoiInfo>>,
+    /// Places: how well known, 0…100 (`cats::prominence`); None for anything else, and from an index without it.
+    #[serde(default)]
+    pub prominence: Option<u8>,
+    /// Places: the OpenStreetMap tag that makes it this kind ("amenity:pharmacy"); in a search by kind, the one
+    /// asked for that it has. Empty when not known.
+    #[serde(default)]
+    pub tag: String,
 }
 
 /// What a map shows about a place besides its name and category. Every field is optional (empty = unknown).
@@ -136,13 +154,31 @@ pub struct PoiInfo {
     /// Hotels: their stars ("4", "3S").
     #[serde(skip_serializing_if = "String::is_empty", default)]
     pub stars: String,
+    /// OpenStreetMap's `wheelchair`: "yes", "limited" or "no".
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub wheelchair: String,
+    /// Its brand's logo (Wikidata P154 of `brand_wikidata`, looked up when the index is built): an https URL.
+    #[serde(skip_serializing_if = "String::is_empty", default)]
+    pub logo: String,
 }
 
 impl PoiInfo {
-    const FIELDS: usize = 9;
+    const FIELDS: usize = 11;
 
     fn fields(&self) -> [&str; Self::FIELDS] {
-        [&self.cuisine, &self.diet, &self.opening_hours, &self.website, &self.phone, &self.image, &self.wikidata, &self.brand_wikidata, &self.stars]
+        [
+            &self.cuisine,
+            &self.diet,
+            &self.opening_hours,
+            &self.website,
+            &self.phone,
+            &self.image,
+            &self.wikidata,
+            &self.brand_wikidata,
+            &self.stars,
+            &self.wheelchair,
+            &self.logo,
+        ]
     }
 
     pub fn is_empty(&self) -> bool {
@@ -164,6 +200,7 @@ impl PoiInfo {
         s
     }
 
+    /// (One from an index of the older layout has the first nine fields: the others are empty.)
     pub(crate) fn decode(s: &str) -> Option<PoiInfo> {
         if s.is_empty() {
             return None;
@@ -180,6 +217,8 @@ impl PoiInfo {
             wikidata: next(),
             brand_wikidata: next(),
             stars: next(),
+            wheelchair: next(),
+            logo: next(),
         })
     }
 }
@@ -391,6 +430,25 @@ pub struct SearchIndex {
     pub(crate) sp_street: Vec<u32>,
     /// 500 m cells over documents, each cell in prominence order.
     pub(crate) dgrid: Grid,
+
+    /// What `search-v3` adds. Not part of the `search-v2` layout: [`save`] writes it after it.
+    #[serde(skip)]
+    pub(crate) more: tags::More,
+}
+
+/// Write `ix` to `path` (`search-v3`).
+pub fn save(path: &Path, ix: &SearchIndex) -> anyhow::Result<()> {
+    kante_core::io::save(path, SEARCH_SCHEMA, &(ix, &ix.more))
+}
+
+/// Read an index [`save`] wrote, or one of the `search-v2` layout (then without places by kind, prominence and tags).
+pub fn load(path: &Path) -> anyhow::Result<SearchIndex> {
+    if kante_core::io::schema_of(path).as_deref() == Some(SEARCH_SCHEMA_V2) {
+        return kante_core::io::load(path, SEARCH_SCHEMA_V2);
+    }
+    let (mut ix, more): (SearchIndex, tags::More) = kante_core::io::load(path, SEARCH_SCHEMA)?;
+    ix.more = more;
+    Ok(ix)
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -415,16 +473,43 @@ pub fn build(tt: &Timetable, pbf: Option<&Path>, bbox: Option<BBox>) -> anyhow::
 
 /// [`build`] with progress lines handed to `log`.
 pub fn build_logged(tt: &Timetable, pbf: Option<&Path>, bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> anyhow::Result<SearchIndex> {
-    let raw = match pbf {
+    build_with(tt, pbf, bbox, None, log)
+}
+
+/// [`build_logged`], with the photos and logos of Wikidata's cache at `pictures` (`raw/wikidata/pictures.tsv`,
+/// `pictures.rs`). Without the cache, or one that cannot be read, the places have no pictures from Wikidata.
+pub fn build_with(tt: &Timetable, pbf: Option<&Path>, bbox: Option<BBox>, pictures: Option<&Path>, log: &mut dyn FnMut(String)) -> anyhow::Result<SearchIndex> {
+    let mut raw = match pbf {
         Some(p) => osm::read_pbf(p, bbox, log)?,
         None => RawData::default(),
     };
-    Ok(build::assemble(tt, &raw, log))
+    if let Some(path) = pictures {
+        match Pictures::read(path) {
+            Ok(pics) => {
+                let (photos, logos) = pictures::apply(&mut raw, &pics);
+                log(format!("pictures: {photos} photos and {logos} logos from Wikidata ({} items in {})", pics.len(), path.display()));
+            }
+            Err(e) => log(format!("pictures: none from Wikidata: {e:#}")),
+        }
+    }
+    Ok(assemble(tt, &raw, log))
+}
+
+fn assemble(tt: &Timetable, raw: &RawData, log: &mut dyn FnMut(String)) -> SearchIndex {
+    let mut ix = build::assemble(tt, raw, log);
+    tags::attach(&mut ix, raw, log);
+    ix
 }
 
 /// Build from already extracted OSM items (tests, other importers).
 pub fn build_from_raw(tt: &Timetable, raw: &RawData) -> SearchIndex {
-    build::assemble(tt, raw, &mut |_| {})
+    assemble(tt, raw, &mut |_| {})
+}
+
+/// The Wikidata items whose pictures an index of this extract would show (`pictures.rs`): what
+/// `kante/scripts/wikidata-pictures.py` fetches. Sorted, each once.
+pub fn wikidata_wanted(pbf: &Path, log: &mut dyn FnMut(String)) -> anyhow::Result<Vec<String>> {
+    Ok(pictures::wanted(&osm::read_pbf(pbf, None, log)?))
 }
 
 impl SearchIndex {
@@ -470,7 +555,8 @@ impl SearchIndex {
             + i4(&self.sp_lat)
             + i4(&self.sp_lon)
             + v4(&self.sp_street)
-            + self.dgrid.heap();
+            + self.dgrid.heap()
+            + self.more.heap();
         Stats {
             stations: self.kind.iter().filter(|&&k| k == KIND_STATION).count(),
             places: self.poi_code.len(),

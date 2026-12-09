@@ -10,7 +10,7 @@
 //! | `elevation` | `walkgraph.bin`, `raw/dem/swissaltiregio.tif` | `slopes.bin` (none without the terrain model) |
 //! | `links`     | `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin` | `links.bin` |
 //! | `shapes`    | `timetable.bin`, the PBF                | `shapes.bin`: each pattern's way on rails and roads |
-//! | `search`    | `timetable.bin`, the PBF                | `search.bin`                        |
+//! | `search`    | `timetable.bin`, the PBF, `raw/wikidata/pictures.tsv` (optional) | `search.bin`           |
 //!
 //! A step runs when it is named in `--only` (then only those named run, except that `osm` also runs `doors`, which
 //! refer to the graph's edges), with `--force`, or when the manifest
@@ -329,8 +329,11 @@ pub fn run(args: &Args) -> Result<()> {
     if b.wanted("search") {
         b.run("search", |_| {
             let tt: Timetable = io::load(&tt_path, TIMETABLE_SCHEMA)?;
-            let idx = kante_search::build(&tt, pbf.exists().then_some(pbf.as_path()), None)?;
-            io::save(&search_path, kante_search::SEARCH_SCHEMA, &idx)
+            // Wikidata's photos and logos, when fetched (kante/scripts/wikidata-pictures.py): optional
+            let pictures = data.join(manifest::WIKIDATA);
+            let pictures = pictures.exists().then_some(pictures.as_path());
+            let idx = kante_search::build_with(&tt, pbf.exists().then_some(pbf.as_path()), None, pictures, &mut |l| eprintln!("   {l}"))?;
+            kante_search::save(&search_path, &idx)
         })?;
     }
     eprintln!("build complete: {}", built.display());

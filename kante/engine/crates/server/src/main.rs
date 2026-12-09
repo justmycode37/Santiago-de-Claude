@@ -4,6 +4,7 @@
 //! kante build [--data DIR] [--walk-bbox S,W,N,E] [--only a,b] [--force] [--without-register]
 //! kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]
 //! kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY
+//! kante wikidata-wanted [--data DIR] [--pbf FILE]
 //! ```
 
 mod alternatives;
@@ -76,11 +77,30 @@ fn main() -> Result<()> {
         "build" => build::run(&args),
         "serve" => serve(&args),
         "probe" => probe::run(&args),
+        "wikidata-wanted" => wikidata_wanted(&args),
         _ => {
-            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY");
+            eprintln!("usage:\n  kante build [--data DIR] [--walk-bbox S,W,N,E] [--only timetable,osm,doors,elevation,links,shapes,search] [--force] [--without-register]\n  kante serve [--data DIR] [--port 8080] [--bind 0.0.0.0] [--app DIR] [--shares DIR] [--share-app URL]\n  kante probe [--url http://127.0.0.1:8080] --meta | --search QUERY\n  kante wikidata-wanted [--data DIR] [--pbf FILE]");
             Ok(())
         }
     }
+}
+
+/// The Wikidata items whose photos and logos the search index of the extract (`--pbf`, else the one in `<data>/raw`)
+/// would show, one a line on stdout: what kante/scripts/wikidata-pictures.py fetches into `raw/wikidata/pictures.tsv`.
+fn wikidata_wanted(args: &Args) -> Result<()> {
+    use std::io::Write;
+    let pbf = args.get("pbf").map(PathBuf::from).unwrap_or_else(|| args.data_dir().join(manifest::PBF));
+    if !pbf.exists() {
+        bail!("no OpenStreetMap extract at {}", pbf.display());
+    }
+    let qids = kante_search::wikidata_wanted(&pbf, &mut |l| eprintln!("  {l}"))?;
+    eprintln!("{} Wikidata items", qids.len());
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    for q in qids {
+        writeln!(out, "{q}")?;
+    }
+    out.flush()?;
+    Ok(())
 }
 
 fn serve(args: &Args) -> Result<()> {

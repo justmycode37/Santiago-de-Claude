@@ -822,7 +822,7 @@ impl SearchIndex {
     // Results
     // -----------------------------------------------------------------------
 
-    fn loc_parts(&self, loc: u32) -> (&str, &str) {
+    pub(crate) fn loc_parts(&self, loc: u32) -> (&str, &str) {
         if loc == NONE || loc as usize >= self.locs.len() {
             return ("", "");
         }
@@ -844,7 +844,7 @@ impl SearchIndex {
         LatLon { lat: self.lat[d], lon: self.lon[d] }
     }
 
-    fn doc_hit(&self, d: u32, score: f32) -> Hit {
+    pub(crate) fn doc_hit(&self, d: u32, score: f32) -> Hit {
         let di = d as usize;
         let full = self.strs.str(di);
         let (name, sub) = full.split_once('\x1f').unwrap_or((full, ""));
@@ -863,6 +863,8 @@ impl SearchIndex {
                     icon: "station".into(),
                     category: String::new(),
                     info: None,
+                    prominence: None,
+                    tag: String::new(),
                 }
             }
             KIND_POI => {
@@ -902,6 +904,7 @@ impl SearchIndex {
                 let rank = self.ext[di] as usize;
                 let code = self.poi_code.get(rank).copied().unwrap_or(0);
                 let info = if rank < self.poi_info.len() { PoiInfo::decode(self.poi_info.str(rank)).map(Box::new) } else { None };
+                let (prominence, tag) = self.place_extras(rank);
                 Hit {
                     kind: HitKind::Poi,
                     id: format!("poi:{code}"),
@@ -913,6 +916,8 @@ impl SearchIndex {
                     icon: crate::cats::icon(label, class).into(),
                     category: label.to_string(),
                     info,
+                    prominence,
+                    tag,
                 }
             }
             _ => {
@@ -929,6 +934,8 @@ impl SearchIndex {
                     icon: "address".into(),
                     category: String::new(),
                     info: None,
+                    prominence: None,
+                    tag: String::new(),
                 }
             }
         }
@@ -951,6 +958,8 @@ impl SearchIndex {
             icon: "address".into(),
             category: String::new(),
             info: None,
+            prominence: None,
+            tag: String::new(),
         }
     }
 
@@ -963,7 +972,10 @@ impl SearchIndex {
         }
         if let Some(n) = id.strip_prefix("poi:") {
             let code: u64 = n.parse().ok()?;
-            let i = self.poi_code.binary_search(&code).ok()?;
+            let Ok(i) = self.poi_code.binary_search(&code) else {
+                // a place found only by kind (a cash machine)
+                return self.resolve_extra(code);
+            };
             let d = self.poi_doc[i];
             return Some(self.doc_hit(d, self.stat[d as usize] as f32 * 0.5));
         }
@@ -982,12 +994,16 @@ impl SearchIndex {
     }
 
     /// Nearest address / place name for a coordinate ("Bundesgasse 3", "3003 Bern"):
-    /// the nearest house within 60 m, else the nearest named street within
-    /// 150 m, else the nearest place within a few kilometres. `Hit::score` is
-    /// the distance in metres.
+    /// a named place one goes to within 30 m (a shop, a museum; with an index
+    /// that has places by kind, `has_tags`), else the nearest house within 60 m,
+    /// else the nearest named street within 150 m, else the nearest place within
+    /// a few kilometres. `Hit::score` is the distance in metres.
     pub fn reverse(&self, pos: LatLon) -> Option<Hit> {
         if pos.is_none() {
             return None;
+        }
+        if let Some((d, dist)) = self.place_at(pos, 30.0) {
+            return Some(self.doc_hit(d, dist));
         }
         let nr = Near::new(pos);
         let n_houses = self.h_lat.len() as u32;
