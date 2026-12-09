@@ -76,7 +76,10 @@ the whole site. So the files of the bundle and the plain scripts are named by th
   version): the app then starts as on the last visit, with its own build. Only when the server cannot be reached at
   all, never when it is slow: that copy would then fetch the files that keep their names (`config.js`, the stations'
   index, the add-ons' data) from the server, of a newer build than itself. Offline those come only from the
-  browser's cache, as within the ten minutes above.
+  browser's cache, as within the ten minutes above, and a tab started from the copy keeps getting them only from
+  there once the connection is back. The start files are what the page names (MapLibre's worker among them, by its
+  preload); the app's own workers (`lines-worker-<hash>.js`, `ghost-worker-<hash>.js`) and the parts loaded later
+  (the 3D view, Scan) work offline only if an earlier visit used them, and the worker kept them then.
 
 ### Installing the app
 
