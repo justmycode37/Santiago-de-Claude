@@ -13,7 +13,7 @@ cantons, SBB and the federal offices, and the toilets merged from all of them, f
 | `data/toilets.json` | 176 | Bern: OSM + ATLAS station toilets + the Nette Toilette restaurants | `build-toilets.mts` |
 | `data/ch/osm-amenities.json.gz` | 94,025 | CH: OSM basic needs in 30 categories, with canton | `build-amenities.mts --ch` |
 | `data/ch/osm-places.json.gz` | 190,124 + 162,363 | CH: OSM places of the eight groups, and the amenities the file above leaves out | `build-places.mts --ch` |
-| `data/ch/official-ch.json` | 11,991 | CH: 29 official sources (city toilets and fountains, AED registers, hospitals, BABS meeting points, SBB) | `build-official.mts --ch` |
+| `data/ch/official-ch.json` | 7,890 | CH: 19 official sources (city toilets and fountains, AED registers, pharmacies and post offices of BL and GE, SBB) | `build-official.mts --ch` |
 | `data/ch/toilets-ch.json` | 7,139 | CH: OSM merged with station toilets, six cities' lists and the Nette Toilette restaurants | `build-toilets.mts --ch` |
 | `data/street-slopes.geojson` | 4,569 | Stadt Bern's street slopes, the reference the walking network's grades are checked against ([walking-routes.md](walking-routes.md)) | once, by `archive/tools/build-streets.mts` |
 
@@ -52,7 +52,7 @@ both systems (worst error 2.6 m), file sizes.
 - all of Switzerland: `data/ch/osm-amenities.json.gz` and `data/ch/osm-places.json.gz` (OSM). An OSM object Bern's files have too keeps Bern's record, which gets the fields it lacks;
 - the same named place mapped twice in OSM (a point and a building) within 60 m is kept once;
 - toilets from `data/ch/toilets-ch.json` (below);
-- official items: `data/official-places.json` (Bern) and, from `data/ch/official-ch.json`, drinking water, defibrillators, SBB ticket machines, waiting rooms and Wi-Fi, pharmacies, post offices and libraries (its toilets are in `toilets-ch.json` already; fountains whose water may not be drinkable, hospitals listed per department, helipads and emergency meeting points are left out). An official item is dropped when OSM has the same kind of thing within 25 m (75 m for pharmacies, post offices and libraries), filling in OSM's missing details from it; a Swiss one also when an official item of Bern's has it (the canton's defibrillators are in both lists under other ids).
+- official items: `data/official-places.json` (Bern) and, from `data/ch/official-ch.json`, drinking water, defibrillators, SBB ticket machines, waiting rooms and Wi-Fi, pharmacies, post offices and libraries (its toilets are in `toilets-ch.json` already; fountains whose water may not be drinkable are left out. Hospital lists, helipads, emergency meeting points and Basel's fountains were dropped from the build in December 2026 because nothing read them). An official item is dropped when OSM has the same kind of thing within 25 m (75 m for pharmacies, post offices and libraries), filling in OSM's missing details from it; a Swiss one also when an official item of Bern's has it (the canton's defibrillators are in both lists under other ids).
 
 **Tiles.** `map-places/index.json` has the tables every row points into (`cats`: group, glyph, rank, label; `sources`), a `version` naming those tables, and the tiles: `[file name, west, south, east, north, places]`. A tile is a cell of a 1/8° grid (about 9.5 × 14 km) cut into four, again and again down to 1/128°, while it has more than 5,000 places, so a city centre comes in several small files (the biggest 0.31 MB) and the countryside in a few. Its rows are `[lon, lat, category, name or 0, details?]` (`MapPlaceRow` in `src/types/data.d.ts`), in a stable order (category, latitude, longitude), so a rebuild from the same data gives the same files. Its file (`map-places/<level>-<column>-<row>.c.json`, e.g. `5-273-1516.c.json` = west 273/32°, south 1516/32°) has them in columns, which zip about a fifth smaller than the rows (`src/map-places-file.ts`, `MapPlaceTileFile`): `{ v: version, x, y, c, n, d }`, the positions in millionths of a degree, each less the row before (`x`, `y`), the categories as runs (`c`: category, how many rows, …), the names (`n`), and per detail field the rows that have it and its values (`d`). The page reads a tile only when its `v` is the index's, and turns it back into rows. A page of the builds before asks for `<key>.json`, which is gone: its places fail to load as on any missing file, rather than being read wrongly.
 
@@ -178,22 +178,16 @@ Licences: **open** = [opendata.swiss terms_open](https://opendata.swiss/terms-of
 | sg.wc | Stadt St.Gallen POI "Öffentliche WC" | by | 33 | names only; ids are row numbers and can shift |
 | zg.stadtmobiliar | Stadt Zug WC-Anlagen (37) and water points (90) | by | 127 | category and inventory number only; water points are `fountain` |
 | zh.brunnen | Stadt Zürich fountains (WFS `wvz_brunnen`) | open | 1030 | private ones dropped; Züriwasser/Quellwasser drinkable; `abgestellt=ja` → `opening_hours`; `foto` (intranet) dropped |
-| bs.brunnen | Basel fountains ([100008](https://data.bs.ch/explore/dataset/100008/)) | **by_ask** | 305 | drinking, decorative and paddling pools mixed, all `fountain`; ids are row numbers |
 | sg.brunnen | St.Gallen Brunnenkataster | by | 110 | `trinkwasse=Ja` → drinkable |
 | biel.brunnen | Biel/Bienne fountains (LV95 GeoJSON) | open | 222 | `potable=1` → drinkable; `gourde` kept |
 | kantonbern.aed | Kanton Bern AED (GPKG), whole canton | open | 1906 | `telefon` dropped |
 | bs.aed | Basel-Stadt defibrillators ([100019](https://data.bs.ch/explore/dataset/100019/)) | by | 235 | |
 | ge.aed | Geneva public defibrillators (SITG) | open | 570 | unlock codes and phones dropped; `H24=OUI` → 24/7 |
-| so.spitalstandorte | hospital and clinic sites of all cantons (Kanton Solothurn, Nov 2023) | open | 447 | the best national list found; no emergency flag |
-| bazl.spitallandeplaetze | BAZL hospital helipads | geo.admin | 125 | `hospital_helipad`, a proxy for emergency capability; the point is the helipad |
-| kantonbern.spital | Kanton Bern hospitals and clinics | open | 72 | acute/birth/psychiatric/rehab flags in `props.types` |
-| zh.spital, zh.spitalnotaufnahme | Stadt Zürich hospital POIs, emergency departments | open | 148, 5 | one row per department |
-| bs.spital | Basel-Stadt hospitals (STAC, zip64) | by | 13 | `props.emergency_department` |
-| ge.hopitaux | Geneva hospitals and clinics (SITG) | open | 40 | |
-| babs.notfalltreffpunkte | BABS emergency meeting points | geo.admin | 2944 | LV95; FL and DE dropped |
 | sbb.wifistation, sbb.billetautomat, sbb.haltestelle-wartehallen | SBB Wifi@Station, ticket machines, waiting rooms | data.sbb.ch | 73, 1347, 938 | rows without position skipped; repeated ids get `#n` |
 | bl.apotheken, ge.pharmacies | pharmacies of Basel-Landschaft; Geneva's that vaccinate | by; open | 48, 132 | the pharmacist's name dropped |
-| ge.poste, lu.bibliothek | Geneva post offices; Luzern libraries | open | 70, 2 | |
+| ge.poste | Geneva post offices | open | 70 | |
+
+Dropped in December 2026 (nothing read them: the map shows no hospital lists, helipads, meeting points or non-drinkable fountains, and Luzern's two libraries are OSM's too): `bs.brunnen` (305, by_ask), `so.spitalstandorte` (447), `bazl.spitallandeplaetze` (125), `kantonbern.spital` (72), `zh.spital` (148), `zh.spitalnotaufnahme` (5), `bs.spital` (13), `ge.hopitaux` (40), `babs.notfalltreffpunkte` (2,944), `lu.bibliothek` (2). The builds' code is in the history before this change.
 
 Checked and not used: the Zentralschweiz AED layer and the Schwyz AED WFS (OSM exports, ODbL); First Responder and Swiss
 AED registries (not open); the BAG hospital list (HTTP 500, no coordinates, by_ask); Swiss Post (portal closed);
