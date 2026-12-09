@@ -1,14 +1,16 @@
 // The buildings in 3D (src/app/buildings.ts) at a few places: bytes fetched for a tilted view, how long until every
 // cell of it stands, frame times while the map turns, triangles drawn, and a screenshot of each.
 //
-//   node tools/perf/buildings.mjs <url> [--out <folder>] [--fast] [--save-data] [--off] [--again] [--theme light|dark|both] [--zoom 16.5]
+//   node tools/perf/buildings.mjs <url> [--out <folder>] [--fast] [--save-data] [--off] [--again] [--theme light|dark|both] [--zoom 16.5] [--place <name>]
 //   node tools/perf/buildings.mjs <url> --ride [--fast] [--save-data] [--kmh 100]
 //
 // A phone's screen (390 × 844 CSS px at 2×), the CPU 4× slower and 9 Mbit/s with 60 ms (--fast: neither), the
 // service worker on, as on a phone. For each place: the map is put there flat and left to load, then tilted to 60°
 // at the zoom (a double tap's tilt is 45°: 60° sees further, the most a view loads); bytes counted are those from
 // 3d.geo.admin.ch and Draco's decoder, over the network. Then the map turns 40° over 3 s while each frame's time is
-// taken (requestAnimationFrame); the bytes fetched meanwhile are counted apart. --off: the same with the buildings
+// taken (requestAnimationFrame), with the triangles drawn in each (turnTriangles: the fewest and the median, against
+// those at rest: a gesture should not take the outer buildings away); the bytes fetched meanwhile are counted apart.
+// --place: that place only. --off: the same with the buildings
 // switched off in Settings (what the tilted map costs without them). --again: then the page is loaded a second time
 // and tilted there again: the bytes the buildings then fetch over the network (none, the service worker keeping them).
 // --ride: the follow camera on a ride instead (follow-cam.ts: zoom 15.6, tilt 45, your dot low on the screen, a look
@@ -87,7 +89,7 @@ async function throttle(cdp) {
 }
 
 async function run(place, theme) {
-  const s = await open(place.at, theme), { ctx, page, cdp, got } = s;
+  const s = await open(place.at, theme), { ctx, page, cdp, got, errors } = s;
   // (until the map is idle: every tile there; at most 30 s, a tile that does not come is not waited for)
   await page.evaluate(({ at, zoom, bearing }) => new Promise((done) => {
     map.once('idle', done);
@@ -115,13 +117,18 @@ async function run(place, theme) {
   // frame times while the map turns, and the buildings' own time on the page's thread meanwhile
   s.counting = 'turn';
   const own0 = await page.evaluate(() => ({ render: buildings3d.renderMs, mask: buildings3d.maskMs, pick: buildings3d.pickMs, frames: buildings3d.frames }));
-  const frames = await page.evaluate(() => new Promise((done) => {
-    const times = [];
+  const { frames, tris } = await page.evaluate(() => new Promise((done) => {
+    const times = [], tris = [];
     let last = performance.now();
-    const step = (t) => { times.push(t - last); last = t; if (map.isMoving()) requestAnimationFrame(step); else done(times.slice(1)); };
+    const step = (t) => {
+      times.push(t - last); tris.push(buildings3d.triangles); last = t;
+      if (map.isMoving()) requestAnimationFrame(step); else done({ frames: times.slice(1), tris: tris.slice(1) });
+    };
     map.easeTo({ bearing: map.getBearing() + 40, duration: 3000, easing: (x) => x });
     requestAnimationFrame((t) => { last = t; requestAnimationFrame(step); });
   }));
+  tris.sort((a, b) => a - b);
+  const turnTriangles = { atRest: drawn.triangles, min: tris[0] ?? 0, median: tris[Math.floor(tris.length / 2)] ?? 0 };
   const own1 = await page.evaluate(() => ({ render: buildings3d.renderMs, mask: buildings3d.maskMs, pick: buildings3d.pickMs, frames: buildings3d.frames }));
   const per = (k) => Math.round((own1[k] - own0[k]) / Math.max(1, frames.length) * 100) / 100;
   const ownMs = { render: per('render'), mask: per('mask'), pick: per('pick') };
@@ -151,7 +158,7 @@ async function run(place, theme) {
   }
   await ctx.close();
   return { place: place.name, theme, tiltMs: tilt.ms, KB: Math.round(got.bytes / 1024), cellKB: Math.round((got.bytes - got.draco - got.tilesets) / 1024), dracoKB: Math.round(got.draco / 1024),
-    cellsFetched: got.cells, emptyCells: got.empty, turnKB: Math.round(got.turn / 1024), againKB, ...drawn, frames: frames.length, frameMs: { median: q(0.5), p90: q(0.9), max: Math.round(frames[frames.length - 1] ?? 0) }, ownMsPerFrame: ownMs, shot, gpu, errors };
+    cellsFetched: got.cells, emptyCells: got.empty, turnKB: Math.round(got.turn / 1024), turnTriangles, againKB, ...drawn, frames: frames.length, frameMs: { median: q(0.5), p90: q(0.9), max: Math.round(frames[frames.length - 1] ?? 0) }, ownMsPerFrame: ownMs, shot, gpu, errors };
 }
 
 /** The follow camera on a ride (--ride): the bytes a km. */
@@ -220,5 +227,5 @@ async function ride(theme) {
 }
 
 if (has('--ride')) for (const theme of themes.slice(0, 1)) console.log(JSON.stringify(await ride(theme)));
-else for (const theme of themes) for (const place of PLACES) console.log(JSON.stringify(await run(place, theme)));
+else for (const theme of themes) for (const place of PLACES.filter((p) => !has('--place') || p.name === opt('--place'))) console.log(JSON.stringify(await run(place, theme)));
 await browser.close();

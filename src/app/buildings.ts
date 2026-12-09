@@ -311,13 +311,15 @@ function pick() {
   loadDatasets();
   if (!datasets) return;
   const t0 = performance.now();
-  // while the map moves, only the nearer half: the cells on an animation's way are mostly not those at its end, and
-  // the rest come where it stops (a follow camera's steps each end: jumpTo)
-  const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius() * (map.isMoving() ? 0.55 : 1);
+  // while the map moves, only the nearer half is fetched: the cells on an animation's way are mostly not those at its
+  // end, and the rest come where it stops (on a ride the follow camera glides on all the time: only those). Those
+  // further out that are here already stay, so the outer buildings do not go with every gesture.
+  const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius(), fetchR = r * (map.isMoving() ? 0.55 : 1);
   const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = lean();
   // (those known to be empty are not counted: they would crowd out the cells with buildings)
-  const around = cellsAround(datasets, at, r), maybe = around.filter((cell) => !isEmpty(cell));
-  emptyInView = around.length - maybe.length;
+  const around = cellsAround(datasets, at, r), maybe = around.filter((cell) => !isEmpty(cell)
+    && (fetchR === r || tiles.get(cell.key)?.state === 'ready' || boxDistance(cell, at) <= fetchR));
+  emptyInView = around.filter(isEmpty).length;
   const picked = pickCells(maybe, (cell) => {
     // how far from the nearest point of its box (an sb2_0 cell is 685 m wide): from the camera, and from the middle
     const [x0, y0] = mercatorMetres(at, [cell.west, cell.south]), [x1, y1] = mercatorMetres(at, [cell.east, cell.north]);
@@ -860,8 +862,7 @@ function addLayer() {
 export function start() {
   map.on('styledata', addLayer);
   addLayer();
-  // the cells picked at most every PICK_MS while the map moves, and where it comes to rest (a follow camera's steps
-  // each come to rest: jumpTo)
+  // the cells picked at most every PICK_MS while the map moves, and where it comes to rest
   let last = 0, timer = 0;
   const schedule = () => {
     const wait = last + PICK_MS - Date.now();

@@ -94,8 +94,9 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   3.0 MB) after 6 empty answers, and with the data saver 5 instead of 2. In Bern (`sb3_0`), the empty `sb2_0` cells
   cost 15 answers of 403 on the first visit and none after.
 - **Which cells (`pick()`, `pickCells()`):** those whose box comes within a radius of the middle of the map (1,100 m
-  at zoom 16, halved per zoom level, 420–1,500 m; 55% of it while the map moves, so no cells are fetched for the views
-  passed through), on the screen, and at least 36 px wide there (the screen error a cell may have to be left out), the
+  at zoom 16, halved per zoom level, 420–1,500 m; while the map moves, only those within 55% of it are fetched, so no
+  cells are fetched for the views passed through, but those further out that are here already stay drawn: during a
+  40° turn Zürich HB kept a median of 261,000 of its 285,000 triangles, where it used to keep 141,000), on the screen, and at least 36 px wide there (the screen error a cell may have to be left out), the
   nearest to the camera first (by the nearest point of their box), at most 64. By the box, not the middle: the corner
   of a 685 m `sb2_0` cell is 372 m from its middle, and the one under the middle of the map would be left out. A cell
   sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are drawn; ready cells beyond that wait. Up to 140 cells
