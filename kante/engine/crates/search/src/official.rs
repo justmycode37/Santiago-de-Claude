@@ -5,8 +5,9 @@
 //! - the **directory of localities and postcodes** (Amtliches Ortschaftenverzeichnis, [`Official::read_localities`]):
 //!   every postcode with its locality, municipality and canton, and a point in it;
 //! - **swissNAMES3D**, the names of the national map ([`Official::read_names`]): peaks, passes, lakes, glaciers,
-//!   valleys, rivers, hamlets, quarters, areas. Only the kinds in [`NAME_KINDS`] are read: the field names (a quarter
-//!   of a million meadows and woods) and what the index has from elsewhere (stops, motorway exits) are not.
+//!   valleys, rivers, hamlets, quarters, areas, and the stations of cable cars and chair lifts. Only the kinds in
+//!   [`NAME_KINDS`] are read: the field names (a quarter of a million meadows and woods) and what the index has from
+//!   elsewhere (bus, train and boat stops, motorway exits) are not.
 //!
 //! The places of the last two join OpenStreetMap's places ([`add_places`]) unless OpenStreetMap has the same name
 //! close by: they add what it lacks and never a second entry for what it has.
@@ -156,7 +157,15 @@ pub(crate) const NAME_KINDS: &[NameKind] = &[
     k("Fliessgewaesser", b'L', "River", CLASS_NATURE, 20.0, 20000.0),
     k("Rodelbahn", b'L', "Toboggan run", CLASS_POI, 12.0, 1000.0),
     k("Skisprungschanze", b'L', "Ski jump", CLASS_POI, 12.0, 1000.0),
+    // the stations of cable cars, chair lifts and funiculars: those the timetable does not have (a seasonal one, one
+    // with no timetable: "Mörlialp (Talstation)"), as swisstopo's search had them ([`add_places`])
+    k(CABLEWAY_STATION, b'P', "Cable car station", CLASS_POI, 18.0, 300.0),
 ];
+
+/// swissNAMES3D's stations of cable cars and other railways ("Uebrige Bahnen"): left out where the timetable has a
+/// stop within [`STOP_SAME_M`].
+const CABLEWAY_STATION: &str = "Uebrige Bahnen";
+const STOP_SAME_M: f32 = 150.0;
 
 /// The cantons: code and names in the national languages, as people type them after a place ("Wil SG", "Brienz BE",
 /// "Riehen Basel-Stadt").
@@ -437,8 +446,9 @@ pub struct PlaceStats {
 }
 
 /// The official directory's postcodes and localities, and swissNAMES3D's names, as places of `raw`: every postcode;
-/// a locality or a name only when OpenStreetMap has no place of that name near it.
-pub(crate) fn add_places(raw: &mut RawData, off: &Official) -> PlaceStats {
+/// a locality or a name only when OpenStreetMap has no place of that name near it; a cable car's station only when
+/// none of the timetable's `stops` is near it.
+pub(crate) fn add_places(raw: &mut RawData, off: &Official, stops: &[LatLon]) -> PlaceStats {
     let mut st = PlaceStats::default();
     // Where OpenStreetMap's places of each name are (only names the official data has).
     let mut wanted: FxHashMap<String, Vec<(LatLon, u8)>> = FxHashMap::default();
@@ -516,7 +526,8 @@ pub(crate) fn add_places(raw: &mut RawData, off: &Official) -> PlaceStats {
         let kind = &NAME_KINDS[n.kind as usize];
         let name = off.s(n.name);
         let key = match_key(name);
-        if known(&wanted, &key, n.pos, kind.same_m, false) || added.get(&key).is_some_and(|v| v.iter().any(|q| q.dist_m(&n.pos) < kind.same_m)) {
+        let a_stop = kind.objektart == CABLEWAY_STATION && stops.iter().any(|s| s.dist_m(&n.pos) < STOP_SAME_M);
+        if a_stop || known(&wanted, &key, n.pos, kind.same_m, false) || added.get(&key).is_some_and(|v| v.iter().any(|q| q.dist_m(&n.pos) < kind.same_m)) {
             st.names_known += 1;
             continue;
         }
@@ -543,6 +554,23 @@ mod tests {
         assert!(is_gazetteer_code(c));
         assert!(!is_gazetteer_code(official_code(NS_POSTCODE, 3011)));
         assert!(!is_gazetteer_code(1234 * 4 + 1));
+    }
+
+    #[test]
+    fn cable_car_stations_the_timetable_lacks() {
+        let mut off = Official::default();
+        let kind = NAME_KINDS.iter().position(|k| k.objektart == CABLEWAY_STATION).unwrap() as u8;
+        let talstation = LatLon::from_deg(46.82545, 8.10920);
+        let served = LatLon::from_deg(46.0200, 8.8500);
+        for (i, (name, pos)) in [("Mörlialp (Talstation)", talstation), ("Monte Lema", served)].into_iter().enumerate() {
+            let name = off.put(name);
+            off.names.push(OffName { name, alt: 0, kind, pop: 0, pos, uuid: i as u64 });
+        }
+        let mut raw = RawData::default();
+        // the timetable has a stop at Monte Lema's station (under another name), none at Mörlialp's
+        let st = add_places(&mut raw, &off, &[LatLon::from_deg(46.0203, 8.8502), LatLon::from_deg(46.8290, 8.1130)]);
+        assert_eq!((st.names, st.names_known), (1, 1));
+        assert_eq!(raw.s(raw.pois[0].name), "Mörlialp (Talstation)");
     }
 
     #[test]

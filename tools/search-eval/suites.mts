@@ -4,7 +4,8 @@
 //   (src/places.ts: Photon's reverse search by OpenStreetMap tag, the circle widened when it finds few; then
 //   src/app/categories.ts: the 30 nearest, their details from OpenStreetMap and Wikidata, ranked by how well known
 //   and how near). The candidate is the same list as the app now makes it from the engine's Search by tag
-//   (SearchRequest.tags, radius_m, near; src/places.ts engineNearby()), ranked alike.
+//   (SearchRequest.tags, radius_m, near, named; src/places.ts engineNearby()), ranked alike (categories.ts: the
+//   places.ts nearestPool(), and Wikidata's photos for the engine's places when it lacks "search-pictures").
 // - reverse: a dropped pin's label (cases-reverse.json). The reference is PlaceSearch.reverse() on Photon (a named
 //   place within 30 m first, "Near …" beyond 80 m); the candidate is PlaceSearch.reverse() on the engine's Reverse
 //   (src/places.ts engineLabel()), or, for an engine without "reverse-poi", its Reverse with the same rule.
@@ -49,11 +50,14 @@ export interface PlacesModule {
   PlaceSearch: {
     search(text: string, o: { center: LngLat; origin: LngLat; radiusKm: number } & Via): Promise<{ category: string | null; results: PlaceSearchResult[] }>;
     enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]>;
+    wantsDetails(list: PlaceSearchResult[]): boolean;
     reverse(ll: LngLat, o?: Via): Promise<{ title: string } | null>;
     matchCategory(text: string): string | null;
   };
   /** The list's order (nearest first, a place without a name a little farther), as src/app/categories.ts takes it */
   nearestFirst<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat): T[];
+  /** The places categories.ts ranks: the n nearest, and the n nearest with a name */
+  nearestPool<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat, n?: number): T[];
 }
 export interface SuiteContext {
   here: URL;
@@ -125,6 +129,8 @@ interface KindScore {
   /** of the reference's places, the share in the candidate's 40; of the ten shown, the share in them */
   recall: number | null;
   recallShown: number | null;
+  /** of the reference's places, the share among those the candidate's list ranks (categories.ts: nearestPool()) */
+  pool: number | null;
   /** of the reference's five nearest, the share among the candidate's five listed first, and among its five nearest
    *  with a name */
   near5: number | null;
@@ -179,15 +185,18 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
       .sort((a, b) => b.s - a.s).slice(0, 15).map((x) => x.p);
     const item = (p: PlaceSearchResult): Item => ({ id: p.id, name: p.title, ll: p.lngLat, photo: !!p.photo, hours: !!p.hours, website: !!p.website, unnamed: !!p.unnamed });
     const ref = answer.results.map(item), refShown = shown.slice(0, 10).map(item), refNear = found.slice(0, 5).map(item);
-    let cand: Item[] | null = null, candShown: Item[] = [];
+    let cand: Item[] | null = null, candShown: Item[] = [], candPool: Item[] = [];
     if (canTags) {
       // the candidate: the same list as the app now makes it, from the engine's Search by tag (src/places.ts
       // engineNearby(): asked as Photon was, 1.5 km, then 6 km when that finds fewer than six; the town halls' names
       // filter; the details and prominence / 10 as enrich()'s score), ranked as categories.ts ranks it
       const mine = await places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, via: 'engine' }).catch(() => null);
       if (mine) {
+        // the places ranked, and their photos from Wikidata when the engine may lack them, as categories.ts
+        const nearest = places.nearestPool(mine.results, c.at, 30);
+        if (places.PlaceSearch.wantsDetails(nearest)) await places.PlaceSearch.enrich(nearest).catch(() => nearest);
         cand = mine.results.map(item);
-        const nearest = places.nearestFirst(mine.results, c.at).slice(0, 30);
+        candPool = nearest.map(item);
         candShown = nearest.map((p) => ({ p, s: placeScore(p.score || 0, distM(c.at, p.lngLat) / 1000, view.contains(p.lngLat))
           + (cat.label.startsWith('Town halls') && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0) }))
           .sort((a, b) => b.s - a.s).slice(0, 10).map((x) => item(x.p));
@@ -199,6 +208,7 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
       cand: cand ? cand.length : null, candInfo: cand ? infoOf(candShown) : null,
       recall: cand ? recallOf(ref, cand.slice(0, 40)) : null,
       recallShown: cand ? recallOf(shown.slice(0, 10).map(item), cand.slice(0, 40)) : null,
+      pool: cand ? recallOf(ref, candPool) : null,
       near5: cand ? recallOf(refNear, cand.slice(0, 5)) : null,
       near5named: cand ? recallOf(refNear, cand.filter((x) => !x.unnamed).slice(0, 5)) : null,
       unnamed: cand ? cand.filter((x) => x.unnamed).length : null,
@@ -226,22 +236,23 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
   const line = (name: string, list: KindCase[]) => {
     const xs = list.map((c) => scores[c.id]);
     const ref = `${pct(share(xs, (x) => !x.ref))} ${(mean(xs.map((x) => x.ref)) ?? 0).toFixed(1).padStart(5)}  ${info(xs, 'refInfo')}`;
-    const cand = canTags ? `${pct(mean(xs.map((x) => x.recall)))} ${pct(mean(xs.map((x) => x.recallShown)))} ${pct(mean(xs.map((x) => x.near5)))} ${pct(share(xs, (x) => !x.cand))} ${(mean(xs.map((x) => x.cand)) ?? 0).toFixed(1).padStart(5)}  ${info(xs, 'candInfo')}`
+    const cand = canTags ? `${pct(mean(xs.map((x) => x.recall)))} ${pct(mean(xs.map((x) => x.recallShown)))} ${pct(mean(xs.map((x) => x.pool)))} ${pct(mean(xs.map((x) => x.near5)))} ${pct(share(xs, (x) => !x.cand))} ${(mean(xs.map((x) => x.cand)) ?? 0).toFixed(1).padStart(5)}  ${info(xs, 'candInfo')}`
       : '   not available here';
     return `${name.slice(0, 22).padEnd(22)}${String(list.length).padStart(4)} │ ${ref} │ ${cand}`;
   };
   console.log(`\n${''.padEnd(26)} │ the app before (Photon)              │ the app on the engine's Search by tag`);
-  console.log(`${'group'.padEnd(22)}   n │ empty  mean  photo hours   web │ rec40 rec10 near5 empty  mean  photo hours   web`);
-  console.log('─'.repeat(110));
+  console.log(`${'group'.padEnd(22)}   n │ empty  mean  photo hours   web │ rec40 rec10  pool near5 empty  mean  photo hours   web`);
+  console.log('─'.repeat(116));
   const byGroup = [...new Set(cases.map((c) => c.group))];
   for (const g of byGroup) console.log(line(g, cases.filter((c) => c.group === g)));
-  console.log('─'.repeat(110));
+  console.log('─'.repeat(116));
   for (const l of [...new Set(cases.map((c) => c.label))].sort()) console.log(line(`  ${l}`, cases.filter((c) => c.label === l)));
-  console.log('─'.repeat(110));
+  console.log('─'.repeat(116));
   console.log(line('all', cases));
   console.log(`\nempty: no place found; mean: places found (the app: at most 40, named only). photo, hours, web: share of the first ten shown`);
   console.log(`(ranked as categories.ts ranks) that have one. rec40: share of the app's places among the engine's 40 nearest; rec10: of`);
-  console.log(`the ten the app shows first; near5: of the app's five nearest, among the five the engine's list shows first. Same`);
+  console.log(`the ten the app shows first; pool: of those categories.ts ranks (nearestPool(): the 30 nearest and the 30 nearest`);
+  console.log(`with a name); near5: of the app's five nearest, among the five the engine's list shows first. Same`);
   console.log(`place: the same OpenStreetMap object, or the same name within 50 m.`);
   if (canTags) {
     const sum = (xs: Info[]) => xs.reduce<Info>((a, x) => [a[0] + x[0], a[1] + x[1], a[2] + x[2], a[3] + x[3]], [0, 0, 0, 0]);
@@ -255,10 +266,10 @@ Of the ${bothRef[3]} places both list (the app's 30 nearest that enrich() looked
     const med = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
     console.log(`\nPlaces without a name, and the named ones alone (near5 named: of the app's five nearest, among the engine's five nearest`);
     console.log(`with a name). first: median metres from the town to the first place listed (pairs where both list one).`);
-    console.log(`${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  first before  first now`);
+    console.log(`${''.padEnd(26)}  unnamed unnamed/5 near5 near5named  pool  first before  first now`);
     for (const [name, list] of [['utility kinds', cases.filter((c) => UTILITY.test(c.label))], ['other kinds', cases.filter((c) => !UTILITY.test(c.label))], ['all', cases]] as const) {
       const xs = list.map((c) => scores[c.id]), both = xs.filter((x) => x.firstRef != null && x.firstCand != null);
-      console.log(`${name.padEnd(22)}${String(list.length).padStart(4)}  ${(mean(xs.map((x) => x.unnamed)) ?? 0).toFixed(1).padStart(7)} ${(mean(xs.map((x) => x.unnamed5)) ?? 0).toFixed(1).padStart(9)} ${pct(mean(xs.map((x) => x.near5)))} ${pct(mean(xs.map((x) => x.near5named))).padStart(10)} ${String(Math.round(med(both.map((x) => x.firstRef)) ?? 0)).padStart(12)} ${String(Math.round(med(both.map((x) => x.firstCand)) ?? 0)).padStart(10)}`);
+      console.log(`${name.padEnd(22)}${String(list.length).padStart(4)}  ${(mean(xs.map((x) => x.unnamed)) ?? 0).toFixed(1).padStart(7)} ${(mean(xs.map((x) => x.unnamed5)) ?? 0).toFixed(1).padStart(9)} ${pct(mean(xs.map((x) => x.near5)))} ${pct(mean(xs.map((x) => x.near5named))).padStart(10)} ${pct(mean(xs.map((x) => x.pool)))} ${String(Math.round(med(both.map((x) => x.firstRef)) ?? 0)).padStart(12)} ${String(Math.round(med(both.map((x) => x.firstCand)) ?? 0)).padStart(10)}`);
     }
   }
   return gate(ctx, 'kinds', cases.map((c) => c.id), scores, canTags ? 'recall' : null, missing, (s) => (s as KindScore).recall);

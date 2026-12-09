@@ -38,6 +38,10 @@ impl Toks {
     pub fn iter(&self) -> impl Iterator<Item = &str> {
         (0..self.len()).map(move |i| self.get(i))
     }
+    /// Append a token as it is.
+    pub fn push(&mut self, t: &str) {
+        self.push_with(|buf| buf.push_str(t));
+    }
     fn push_with(&mut self, f: impl FnOnce(&mut String)) {
         let a = self.buf.len() as u32;
         f(&mut self.buf);
@@ -279,6 +283,21 @@ pub fn is_house_number(t: &str) -> bool {
     digits <= 4 && b.len() - digits <= 3 && b[digits..].iter().all(|c| c.is_ascii_lowercase())
 }
 
+/// The house number an outbuilding's number belongs to: the building address register numbers a house's
+/// outbuildings after it ("21.1", "4a.2": a garage of number 21, of 4a); any other number as it is.
+pub fn outbuilding_of(hn: &str) -> &str {
+    let Some((house, n)) = hn.rsplit_once('.') else { return hn };
+    let b = house.as_bytes();
+    let digits = b.iter().take_while(|c| c.is_ascii_digit()).count();
+    let tail = house[digits..].trim_start();
+    let plain = digits > 0 && tail.len() <= 1 && tail.bytes().all(|c| c.is_ascii_alphabetic());
+    if plain && !n.is_empty() && n.len() <= 3 && n.bytes().all(|c| c.is_ascii_digit()) {
+        house
+    } else {
+        hn
+    }
+}
+
 /// Leading integer of a house-number key ("12a" → 12); `u32::MAX` if none.
 pub fn leading_int(s: &str) -> u32 {
     let d = s.bytes().take_while(|c| c.is_ascii_digit()).count();
@@ -345,5 +364,13 @@ mod tests {
         assert!(!is_house_number("80010"));
         assert_eq!(leading_int("12a"), 12);
         assert_eq!(leading_int("a"), u32::MAX);
+        assert_eq!(outbuilding_of("21.1"), "21");
+        assert_eq!(outbuilding_of("4a.2"), "4a");
+        assert_eq!(outbuilding_of("4 a.12"), "4 a");
+        assert_eq!(outbuilding_of("21"), "21");
+        assert_eq!(outbuilding_of("12-14"), "12-14");
+        assert_eq!(outbuilding_of("1.5.3"), "1.5.3");
+        assert_eq!(outbuilding_of("A.1"), "A.1");
+        assert_eq!(outbuilding_of("3."), "3.");
     }
 }

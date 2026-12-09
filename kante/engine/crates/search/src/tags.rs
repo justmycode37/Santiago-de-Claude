@@ -335,6 +335,14 @@ impl SearchIndex {
     /// toilet). `q`, when not empty, keeps those whose name (or other names, or what they serve) has its words.
     /// `Hit::score` is the distance from `near` in metres; `Hit::tag` the tag asked for that the place has.
     pub fn search_tags(&self, tags: &[&str], q: &str, near: LatLon, within: Option<BBox>, radius_m: f32, limit: usize) -> Vec<Hit> {
+        self.search_tags_named(tags, q, near, within, radius_m, limit, 0)
+    }
+
+    /// [`Self::search_tags`], and then the nearest places with a name until `named` of the results have one (at
+    /// most `limit + named` results, nearest first): a list of cash machines or toilets is mostly places without a
+    /// name, and the named ones a little farther stay within reach.
+    #[allow(clippy::too_many_arguments)]
+    pub fn search_tags_named(&self, tags: &[&str], q: &str, near: LatLon, within: Option<BBox>, radius_m: f32, limit: usize, named: usize) -> Vec<Hit> {
         let m = &self.more;
         if !m.present || limit == 0 || near.is_none() {
             return Vec::new();
@@ -373,7 +381,13 @@ impl SearchIndex {
         text::tokenize_query(q, &mut words);
         let mut seen: FxHashSet<u32> = FxHashSet::default();
         let mut hits: Vec<Hit> = Vec::with_capacity(limit);
+        let mut with_name = 0;
         for &(d, r, t) in &cand {
+            let unnamed = r & TAG_ONLY != 0 && m.u_strs.get((r & !TAG_ONLY) as usize).first() == Some(&0x1f);
+            // past the `limit` nearest: only places with a name, until `named` of them
+            if hits.len() >= limit && unnamed {
+                continue;
+            }
             if !seen.insert(r) {
                 continue;
             }
@@ -393,13 +407,13 @@ impl SearchIndex {
             h.tag = self.tag_name(t).to_string();
             // The same place mapped twice (a node and its building) shows once; two car parks side by side, both
             // called "Car park", stay two.
-            let unnamed = r & TAG_ONLY != 0 && m.u_strs.get((r & !TAG_ONLY) as usize).first() == Some(&0x1f);
             let apart = if unnamed { 25.0 } else { 80.0 };
             if hits.iter().any(|o| o.name == h.name && o.category == h.category && o.pos.dist_m(&h.pos) < apart) {
                 continue;
             }
             hits.push(h);
-            if hits.len() == limit {
+            with_name += !unnamed as usize;
+            if hits.len() >= limit && with_name >= named {
                 break;
             }
         }

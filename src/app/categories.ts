@@ -17,7 +17,7 @@ import { distKm } from '../geo.ts';
 import { endJourney } from './routing.ts';
 import { rememberCategory } from './search-history-ui.ts';
 import { journey, searchState } from './state.ts';
-import { PlaceSearch, nearestFirst, type PlaceBbox } from '../places.ts';
+import { PlaceSearch, nearestPool, type PlaceBbox } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { LAYERS } from '../layers.ts';
@@ -195,9 +195,10 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   if (!online || !online.results.length) await placesReq;
   if (id !== categoryReq || searchState.category !== c || !mod) { toast.classList.remove('show'); return; }
   const from = searchOrigin();
-  // the 30 nearest: their details come in one request, so the best of them can be told apart
-  // (nearest first; a place without a name, which only the engine lists, a little farther: places.ts nearestFirst())
-  const found = nearestFirst(online ? online.results : [], from).slice(0, 30);
+  // the 30 nearest: their details come in one request, so the best of them can be told apart (nearest first; a place
+  // without a name, which only the engine lists, a little farther; and the 30 nearest with a name wherever they are
+  // among those without: places.ts nearestPool())
+  const found = nearestPool(online ? online.results : [], from, 30);
   const rank = (): SearchResult[] => {
     const ranked = found.map((p) => {
       const km = distKm(from, p.lngLat);
@@ -217,7 +218,7 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   toast.classList.remove('show');
   if (!places.length) { showToast(`No ${c.label.toLowerCase()} found here.`); return; }
   const shown = mod.showResults({ title: c.label, text: c.query!, field: c.label, places, openNow: !!(online && online.openNow) }, !areaOnly);
-  if (!found.some((p) => !p.details)) return;
+  if (!PlaceSearch.wantsDetails(found)) return; // (the engine's places come with theirs, their photos too with "search-pictures")
   await PlaceSearch.enrich(found).catch(() => found);
   if (id !== categoryReq || searchState.category !== c) return;
   places = rank();

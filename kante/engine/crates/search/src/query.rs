@@ -16,6 +16,7 @@
 //! houses inside them.
 
 use crate::cats::{CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR};
+use crate::country;
 use crate::text::{self, Toks};
 use crate::*;
 use kante_core::LocalFrame;
@@ -88,6 +89,15 @@ const P_FILLER: f32 = 3.0;
 const P_NO_MATCH: f32 = 6.0;
 const P_DROP: f32 = 10.0;
 const P_DROP_RANK: f32 = 15.0;
+/// A country named among the words ("steg liechtenstein"): a result outside it ranks as if far away.
+const P_OTHER_COUNTRY: f32 = 40.0;
+/// A town (city, town, village: not a hamlet or a quarter) whose whole name is the query ranks above every result
+/// that matches only part of its name, however near ([`lift_towns`]).
+const FULL_NAME: u8 = 1;
+const FULL_TOWN: u8 = 2;
+/// The query is the town part of a stop's name ("Bern" of "Bern, Bahnhof"): one of the town's stops, which rank
+/// among its name as before (a town is rarely where one wants to go: its stations are).
+const TOWN_STOP: u8 = 3;
 
 #[derive(Clone, Copy)]
 struct Rng {
@@ -134,6 +144,21 @@ struct Res {
     /// Only the locality matched (or a minor word of the name besides it, "la" of "Val la Bova"): not a reason to
     /// stop looking further (typos, `relax`).
     weak: bool,
+    /// The query is the whole name, word for word: [`FULL_NAME`], [`FULL_TOWN`] for a town's; else 0.
+    full: u8,
+}
+
+/// An exact town name before what matches only part of a name: "Eschen" (typed in full) is the village of Eschen
+/// before the Eschenberg and Eschenz nearer the map, as it was with Photon. Other whole names (the station "Steg")
+/// and the town's own stops ("Eschen, Dorfplatz") keep their place; the towns keep their order among themselves.
+fn lift_towns(res: &mut [Res]) {
+    let floor = res.iter().filter(|r| !r.weak && r.full == 0).map(|r| r.score).fold(f32::NEG_INFINITY, f32::max);
+    if !floor.is_finite() {
+        return;
+    }
+    for r in res.iter_mut().filter(|r| r.full == FULL_TOWN) {
+        r.score = r.score.max(floor + 0.5 + r.score * 1e-3);
+    }
 }
 
 #[derive(Default)]
@@ -217,35 +242,38 @@ impl SearchIndex {
             return Vec::new();
         }
         let near = near.filter(|p| !p.is_none()).map(Near::new);
-        while specs.len() < n {
-            specs.push(Spec::default());
-        }
-        for (i, spec) in specs.iter_mut().enumerate().take(n) {
-            self.make_spec(toks.get(i), i + 1 == n, spec);
-        }
         res.clear();
-        self.run_all(toks, &specs[..n], near.as_ref(), cand, streets, res);
-
-        // Typo fallback: only when the plain search found next to nothing.
-        let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
-        if strong(res) < 3 {
-            let empty: Vec<bool> = specs[..n].iter().map(|s| s.ranges.is_empty()).collect();
-            let any_empty = empty.iter().any(|&e| e);
-            let mut changed = false;
-            for i in 0..n {
-                let t = toks.get(i);
-                if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !empty[i]) {
-                    continue;
+        // A country named among other words says where ("steg liechtenstein", "bern schweiz"): the query is read as
+        // typed (a name with the word in it: "Kunstmuseum Liechtenstein", "Hotel Schweiz"; not relaxed: the second
+        // reading is that), and without it, what is outside that country ranked as if far away.
+        let last = |i: usize| i + 1 == toks.len();
+        let country = if n >= 2 { (0..n).find_map(|i| country::named(toks.get(i), last(i))) } else { None };
+        match country {
+            None => self.read(toks, specs, near.as_ref(), cand, streets, tmp, true, res),
+            Some(c) => {
+                self.read(toks, specs, near.as_ref(), cand, streets, tmp, false, res);
+                let mut rest = Toks::default();
+                for i in 0..n {
+                    if country::named(toks.get(i), last(i)).is_none() {
+                        rest.push(toks.get(i));
+                    }
                 }
-                changed |= self.add_fuzzy(t, i + 1 == n, &mut specs[i], tmp);
+                if rest.len() > 0 {
+                    let mut more = Vec::new();
+                    self.read(&rest, specs, near.as_ref(), cand, streets, tmp, true, &mut more);
+                    for r in &mut more {
+                        let i = r.id as usize;
+                        let pos = if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) };
+                        r.score -= if country::of(pos) == c { P_FILLER } else { P_OTHER_COUNTRY };
+                    }
+                    // the whole name typed, the country's name in it ("Hotel Schweiz"), still comes first
+                    let floor = more.iter().filter(|r| !r.weak).map(|r| r.score).fold(f32::NEG_INFINITY, f32::max);
+                    for r in res.iter_mut().filter(|r| r.full != 0 && floor.is_finite()) {
+                        r.score = r.score.max(floor + 0.5 + r.score * 1e-3);
+                    }
+                    res.extend(more);
+                }
             }
-            if changed {
-                self.run_all(toks, &specs[..n], near.as_ref(), cand, streets, res);
-            }
-        }
-        // Still next to nothing: read without the words that stop it from matching.
-        if strong(res) < 3 && n >= 2 {
-            self.relax(toks, &specs[..n], near.as_ref(), cand, streets, res);
         }
 
         // Best `limit`, without sorting everything.
@@ -270,6 +298,43 @@ impl SearchIndex {
             }
         }
         hits
+    }
+
+    /// The results for the words `toks` into `res` (empty): as typed, then with typos allowed when that finds next to
+    /// nothing, then (`relax`) without the words that stop it from matching.
+    #[allow(clippy::too_many_arguments)]
+    fn read(&self, toks: &Toks, specs: &mut Vec<Spec>, near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, tmp: &mut Vec<u32>, relax: bool, res: &mut Vec<Res>) {
+        let n = toks.len().min(MAX_Q);
+        while specs.len() < n {
+            specs.push(Spec::default());
+        }
+        for (i, spec) in specs.iter_mut().enumerate().take(n) {
+            self.make_spec(toks.get(i), i + 1 == n, spec);
+        }
+        self.run_all(toks, &specs[..n], near, cand, streets, res);
+
+        // Typo fallback: only when the plain search found next to nothing.
+        let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
+        if strong(res) < 3 {
+            let empty: Vec<bool> = specs[..n].iter().map(|s| s.ranges.is_empty()).collect();
+            let any_empty = empty.iter().any(|&e| e);
+            let mut changed = false;
+            for i in 0..n {
+                let t = toks.get(i);
+                if t.len() < 5 || t.as_bytes()[0].is_ascii_digit() || (any_empty && !empty[i]) {
+                    continue;
+                }
+                changed |= self.add_fuzzy(t, i + 1 == n, &mut specs[i], tmp);
+            }
+            if changed {
+                self.run_all(toks, &specs[..n], near, cand, streets, res);
+            }
+        }
+        // Still next to nothing: read without the words that stop it from matching.
+        if relax && strong(res) < 3 && n >= 2 {
+            self.relax(toks, &specs[..n], near, cand, streets, res);
+        }
+        lift_towns(res);
     }
 
     /// Every reading of the query: all words as text, and each number as a house number.
@@ -348,6 +413,7 @@ impl SearchIndex {
                 self.run_kept(toks, specs, keep, near, cand, streets, res);
                 for r in &mut res[a..] {
                     r.score -= penalty;
+                    r.full = 0;
                 }
             }
             for r in &mut res[at..] {
@@ -600,8 +666,8 @@ impl SearchIndex {
             if streets_only && self.kind[d as usize] != KIND_STREET {
                 continue;
             }
-            if let Some((score, weak)) = self.score_doc(d, specs, sel, near, need_name) {
-                out.push(Res { score, id: d, house: false, weak });
+            if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name) {
+                out.push(Res { score, id: d, house: false, weak, full });
             }
         }
 
@@ -620,8 +686,8 @@ impl SearchIndex {
                         if cand.binary_search(&d).is_ok() {
                             continue;
                         }
-                        if let Some((score, weak)) = self.score_doc(d, specs, sel, near, need_name) {
-                            out.push(Res { score, id: d, house: false, weak });
+                        if let Some((score, weak, full)) = self.score_doc(d, specs, sel, near, need_name) {
+                            out.push(Res { score, id: d, house: false, weak, full });
                             found += 1;
                         }
                     }
@@ -655,7 +721,7 @@ impl SearchIndex {
     }
 
     /// Does document `d` match all tokens, and how well?
-    fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool) -> Option<(f32, bool)> {
+    fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool) -> Option<(f32, bool, u8)> {
         let di = d as usize;
         let f = &self.fwd[self.fwd_off[di] as usize..self.fwd_off[di + 1] as usize];
         let n_name = f.iter().take_while(|&&e| e >> CLS_SHIFT == CLS_NAME).count();
@@ -843,7 +909,23 @@ impl SearchIndex {
         if let Some(nr) = near {
             s += nr.boost(self.lat[di], self.lon[di]);
         }
-        Some((s, minor_only || in_name + in_alt == 0))
+        let whole = !minor_only && !shared && in_name == m && covered == n_name && name_exact;
+        let town_stop = sub > 0 && !shared && in_name == m && name_exact && used == (1u32 << sub) - 1;
+        let full = if town_stop {
+            TOWN_STOP
+        } else if !whole {
+            0
+        } else if locality && self.is_town(di) {
+            FULL_TOWN
+        } else {
+            FULL_NAME
+        };
+        Some((s, minor_only || in_name + in_alt == 0, full))
+    }
+
+    /// Is place document `di` a city, town or village (not a hamlet, quarter or farm)?
+    fn is_town(&self, di: usize) -> bool {
+        self.cats.get((self.cat[di] & 0xfff) as usize).is_some_and(|l| matches!(l.as_str(), "City" | "Town" | "Village"))
     }
 
     /// House numbers inside the matched `streets`.
@@ -870,7 +952,7 @@ impl SearchIndex {
             let base = st.score - near.map_or(0.0, |n| n.boost(self.lat[di], self.lon[di]));
             let mut push = |h: usize, bonus: f32| {
                 let prox = near.map_or(0.0, |n| n.boost(self.h_lat[h], self.h_lon[h]));
-                out.push(Res { score: base + bonus + prox, id: h as u32, house: true, weak: false });
+                out.push(Res { score: base + bonus + prox, id: h as u32, house: true, weak: false, full: 0 });
             };
             let mut exact = false;
             let mut extra = 0.0f32;
@@ -916,7 +998,7 @@ impl SearchIndex {
         // the "number" has four digits and is far more likely a postcode.
         if !any_exact && num.len() < 4 {
             for st in streets.iter().filter(|s| !s.house) {
-                out.push(Res { score: st.score - 6.0, id: st.id, house: false, weak: st.weak });
+                out.push(Res { score: st.score - 6.0, id: st.id, house: false, weak: st.weak, full: 0 });
             }
         }
     }
@@ -1049,7 +1131,8 @@ impl SearchIndex {
         let street = self.house_off.partition_point(|&o| o <= h) - 1;
         let d = self.street_doc.get(street).copied().unwrap_or(NONE);
         let sname = if d == NONE { "" } else { self.doc_name(d as usize) };
-        let hn = self.hn_raw.str(self.h_hn[hi] as usize);
+        // the building address register's outbuilding of a house ("21.1", a garage of number 21) is named as the house
+        let hn = text::outbuilding_of(self.hn_raw.str(self.h_hn[hi] as usize));
         Hit {
             kind: HitKind::Address,
             id: format!("addr:{}", h as u64 * 2),

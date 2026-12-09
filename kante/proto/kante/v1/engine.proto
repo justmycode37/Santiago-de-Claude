@@ -187,6 +187,11 @@ message SearchRequest {
   BBox within = 5;
   // With `tags` and no `within`: how far from `near` to look, metres (default 1500, at most 25000).
   optional uint32 radius_m = 6;
+  // With `tags`: after the `limit` nearest, the nearest places that have a name, until this many of the results have
+  // one (at most 40; the results are then up to `limit` + `named`, nearest first). A list of cash machines or toilets
+  // is mostly places without a name: this keeps the named ones a little farther within reach. (An engine from before
+  // this field answers the `limit` nearest.)
+  optional uint32 named = 7;
 }
 
 message SearchResponse {
@@ -1283,8 +1288,8 @@ message Meta {
   RealtimeMeta realtime = 5;
   // The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
   // "hills", "formation", "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-  // "search-register", "search-names", "occupancy", "fare"): names, as add-ons and the app ask for them
-  // (src/extensions/api.ts).
+  // "search-register", "search-names", "search-pictures", "occupancy", "fare"): names, as add-ons and the app ask
+  // for them (src/extensions/api.ts).
   repeated string features = 6;
   Counts counts = 7;
   repeated string attribution = 8;

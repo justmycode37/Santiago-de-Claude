@@ -149,7 +149,8 @@ g.fetch = async (input: string, init: RequestInit = {}) => {
   if (url.includes('photon.komoot.io')) return answer(PHOTON);
   if (url.includes('api.openstreetmap.org/api/0.6/ways')) return { ok: false, status: 404, json: async () => null };
   if (url.includes('api.openstreetmap.org')) return answer({ elements: [{ type: 'node', id: 1, tags: { opening_hours: 'Mo-Su 08:00-20:00', phone: '+41 31 311 11 11', wheelchair: 'yes' } }] });
-  if (url.includes('wikidata.org')) return answer({ entities: {} });
+  // Wikidata: Q5 has a photo (P18), the others none
+  if (url.includes('wikidata.org')) return answer({ entities: { Q5: { claims: { P18: [{ mainsnak: { datavalue: { value: 'Apotheke Weit.jpg' } } }] } } } });
   return answer({});
 };
 
@@ -197,8 +198,8 @@ searches.length = 0;
 a = await PlaceSearch.search('apotheke', { center, origin: center });
 let q = searches[0];
 check(!calls.some((c) => /photon|openstreetmap|wikidata/.test(c.url)) && engineCalls().length === 2, 'the engine only: no Photon, OpenStreetMap API or Wikidata');
-check(JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]' && q.radiusM === 1500 && q.limit === 40 && q.q === '' && !q.within,
-  "the category's OpenStreetMap tags, within 1.5 km, 40 places");
+check(JSON.stringify(q?.tags) === '["amenity:pharmacy","shop:chemist"]' && q.radiusM === 1500 && q.limit === 40 && q.named === 40 && q.q === '' && !q.within,
+  "the category's OpenStreetMap tags, within 1.5 km, 40 places and the nearest 40 with a name");
 const best = a.results.find((r: { title: string }) => r.title === 'Apotheke Bubenberg');
 check(a.category === 'Pharmacies' && best?.id === 'poi:8' && best.kind === 'health' && best.address === 'Marktgasse 2, Bern' && best.category === 'Pharmacy',
   "a place mapped: the engine's id, icon kind, kind and address");
@@ -211,7 +212,11 @@ check(searches.length === 2 && searches[1].radiusM === 6000 && searches[1].tags.
 byTag = [...byTag, ...[30, 31, 32].map((i) => pharmacy(i, `Apotheke ${i}`, 7.45))];
 searches.length = 0;
 await PlaceSearch.search('pharmacy', { center: [7.46, 46.95], origin: center });
-check(searches.length === 1, 'six or more: not widened');
+check(searches.length === 2, 'seven, five of them with a name: widened (those without one are not what Photon counted)');
+byTag = [...byTag, pharmacy(33, 'Apotheke 33', 7.45)];
+searches.length = 0;
+await PlaceSearch.search('pharmacy', { center: [7.48, 46.95], origin: center });
+check(searches.length === 1, 'six or more with a name: not widened');
 calls = [];
 await PlaceSearch.search('apotheke', { center: [7.46, 46.95], origin: center });
 check(!engineCalls().length, 'the same search again: its answer kept');
@@ -226,12 +231,42 @@ check(q?.q === 'Zytglogge' && q.limit === 30 && !q.tags.length && a.category ===
 check(a.results.length === 1 && a.results[0].id === 'poi:20', "only its places (its stations are the search bar's own)");
 calls = [];
 const card = await PlaceSearch.details({ title: 'Migros', id: 'poi:30', info: { wikidata: 'Q2', brandWikidata: 'Q3', logo: 'https://commons.wikimedia.org/logo.svg' } });
-check(!calls.length && card.photos.length === 1 && card.photos[0].logo && card.photos[0].url.endsWith('logo.svg'),
-  "a card of the engine's: its brand's logo, Wikidata not asked (the engine looked its pictures up)");
+check(calls.length === 1 && calls[0].url.includes('wikidata.org') && card.photos.length === 1 && card.photos[0].logo && card.photos[0].url.endsWith('logo.svg'),
+  "a card of the engine's without a photo: Wikidata asked for one (the engine lacks \"search-pictures\"), none there: its brand's logo");
 calls = [];
 check((await PlaceSearch.reverse([7.4474, 46.948]))?.title === 'Kramgasse 12', "a pin: the engine's Reverse, an outbuilding's number (12.1) as its house's");
 check((await PlaceSearch.reverse([7.45, 46.95]))?.title === 'Near Bärenpark' && !calls.some((c) => c.url.includes('photon')), '"Near …" beyond 80 m; Photon not asked');
 check((await PlaceSearch.reverse([7.45, 46.95], { via: 'photon' }))?.title !== undefined && calls.some((c) => c.url.includes('photon')), "via: 'photon' asks Photon (search-eval's reference)");
+
+console.log("photos: Wikidata for the engine's places it may lack them for");
+const { nearestPool } = await import(new URL('places.ts', SRC).href);
+const engineRow = (id: string, wikidata: string, photo = '') => ({ title: id, subtitle: '', category: 'Pharmacy', address: '', kind: 'health', lngLat: center,
+  origin: 'place', source: 'osm', id, distance: null, details: true, photo, score: 1, info: { wikidata } });
+let rows = [engineRow('poi:40', 'Q5'), engineRow('poi:41', 'Q6', 'https://commons.wikimedia.org/y.jpg'), engineRow('poi:42', 'Q7')];
+check(PlaceSearch.wantsDetails(rows), 'an engine without "search-pictures": its places with a Wikidata item and no photo want one');
+calls = [];
+await PlaceSearch.enrich(rows);
+const asked = calls.filter((c) => c.url.includes('wikidata.org'));
+check(asked.length === 1 && asked[0].url.endsWith('ids=Q5|Q7') && !calls.some((c) => c.url.includes('openstreetmap')),
+  'Wikidata asked once, for those two (not the one with a photo); not OpenStreetMap: the engine gave their details');
+check(rows[0].photo.includes('Apotheke%20Weit.jpg') && rows[0].score === 3 && rows[2].photo === '' && rows[1].photo.endsWith('y.jpg'),
+  "Q5's photo (+2 to its score); Q7 has none; the photo it had kept");
+features = ['search-tags', 'reverse-poi', 'search-pictures'];
+await KANTE.ready(true);
+rows = [engineRow('poi:43', 'Q8')];
+calls = [];
+check(!PlaceSearch.wantsDetails(rows) && (await PlaceSearch.enrich(rows))[0].photo === '' && !calls.length,
+  'an engine with "search-pictures" (every picture its places have): Wikidata not asked');
+calls = [];
+const card2 = await PlaceSearch.details({ title: 'Coop', id: 'poi:31', info: { wikidata: 'Q9', logo: 'https://commons.wikimedia.org/coop.svg' } });
+check(!calls.length && card2.photos[0]?.logo, "and a card of its: its brand's logo, Wikidata not asked");
+const pool = nearestPool([
+  ...Array.from({ length: 4 }, (_, i) => ({ id: `u${i}`, lngLat: [7.4474 + 0.0001 * i, 46.948] as LngLat, unnamed: true })),
+  { id: 'n1', lngLat: [7.4527, 46.948] as LngLat }, { id: 'n2', lngLat: [7.4554, 46.948] as LngLat }], center, 3);
+check(JSON.stringify(pool.map((r: { id: string }) => r.id)) === '["u0","u1","u2","n1","n2"]',
+  "the pool categories.ts ranks: the 3 nearest (a place without a name counts 250 m farther), and the 3 nearest with a name");
+check(PlaceSearch.matchCategory('polizeiposten') === 'Police' && PlaceSearch.matchCategory('gendarmerie') === 'Police', 'a police post: the police');
+
 engineDown = true;
 calls = [];
 a = await PlaceSearch.search('apotheke', { center: [7.4, 46.9], origin: center });

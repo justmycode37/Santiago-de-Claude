@@ -222,6 +222,7 @@ impl Engine for Service {
             tags: r.tags,
             within,
             radius_m: r.radius_m,
+            named: r.named,
         };
         let res = api::search_of(&self.app, p).map_err(refused)?;
         ok(pb::SearchResponse { results: res.results.into_iter().map(Into::into).collect() })

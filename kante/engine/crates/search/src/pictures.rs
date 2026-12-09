@@ -61,6 +61,11 @@ impl Pictures {
         self.items.is_empty()
     }
 
+    /// Was item `qid` fetched (with or without a picture)?
+    pub fn has(&self, qid: &str) -> bool {
+        self.items.contains_key(qid)
+    }
+
     /// Fill in `image` (when empty) and `logo` from the cache. Whether anything changed.
     fn fill(&self, info: &mut PoiInfo) -> (bool, bool) {
         let (mut photo, mut logo) = (false, false);
@@ -108,6 +113,13 @@ pub fn apply(raw: &mut RawData, pics: &Pictures) -> (usize, usize) {
     (photos, logos)
 }
 
+/// Of the items [`wanted`], how many the cache does not have, and how many there are: with none missing, what the
+/// places have not is not on Wikidata either.
+pub fn missing(raw: &RawData, pics: &Pictures) -> (usize, usize) {
+    let w = wanted(raw);
+    (w.iter().filter(|q| !pics.has(q)).count(), w.len())
+}
+
 /// The Wikidata items the index would take a picture from: the item of every place without a photo of its own,
 /// and every brand's. Sorted, each once.
 pub fn wanted(raw: &RawData) -> Vec<String> {
@@ -148,6 +160,11 @@ mod tests {
         raw.add_poi("Migros", "", "Supermarket", 34, crate::CLASS_POI, "", "", ll, 8);
         raw.add_poi_info(&PoiInfo { brand_wikidata: "Q2".into(), wikidata: "Q1".into(), image: "https://x.ch/a.jpg".into(), ..PoiInfo::default() }, "");
         assert_eq!(wanted(&raw), vec!["Q1".to_string(), "Q2".to_string()]);
+        assert!(pics.has("Q1") && pics.has("Q2") && !pics.has("Q3"));
+        assert_eq!(missing(&raw, &pics), (0, 2));
+        raw.add_poi("Bärengraben", "", "Attraction", 40, crate::CLASS_POI, "", "", ll, 12);
+        raw.add_poi_info(&PoiInfo { wikidata: "Q3".into(), ..PoiInfo::default() }, "");
+        assert_eq!(missing(&raw, &pics), (1, 3));
         assert_eq!(apply(&mut raw, &pics), (1, 1));
         let a = PoiInfo::decode(raw.s(raw.pois[0].info)).unwrap();
         assert_eq!(a.image, "https://commons.wikimedia.org/wiki/Special:FilePath/Zytglogge_Bern.jpg?width=400");

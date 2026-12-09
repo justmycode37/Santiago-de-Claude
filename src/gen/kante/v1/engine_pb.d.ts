@@ -360,6 +360,16 @@ export declare type SearchRequest = Message<"kante.v1.SearchRequest"> & {
    * @generated from field: optional uint32 radius_m = 6;
    */
   radiusM?: number | undefined;
+
+  /**
+   * With `tags`: after the `limit` nearest, the nearest places that have a name, until this many of the results have
+   * one (at most 40; the results are then up to `limit` + `named`, nearest first). A list of cash machines or toilets
+   * is mostly places without a name: this keeps the named ones a little farther within reach. (An engine from before
+   * this field answers the `limit` nearest.)
+   *
+   * @generated from field: optional uint32 named = 7;
+   */
+  named?: number | undefined;
 };
 
 /**
@@ -3652,8 +3662,8 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
    * "hills", "formation", "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-   * "search-register", "search-names", "occupancy", "fare"): names, as add-ons and the app ask for them
-   * (src/extensions/api.ts).
+   * "search-register", "search-names", "search-pictures", "occupancy", "fare"): names, as add-ons and the app ask
+   * for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;
    */

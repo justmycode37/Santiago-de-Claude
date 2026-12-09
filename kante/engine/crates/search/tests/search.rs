@@ -543,3 +543,113 @@ fn reverse_names_the_place_under_the_pin() {
     assert_eq!(h.name, "Bundesgasse 3");
 }
 
+
+/// Liechtenstein and the north-east: towns typed in full, and a country's name after a place.
+fn east() -> SearchIndex {
+    let tt = Timetable {
+        feed_version: "test-feed".into(),
+        stations: vec![
+            station("8506131", "Eschenz", 47.6454, 8.8766, 1_500, true),
+            station("8502022", "Eschenbach LU", 47.1324, 8.3228, 1_400, true),
+            station("8509613", "Eschen, Dorfplatz", 47.2123, 9.5239, 300, false),
+            station("8503135", "Steg", 47.3539, 8.9324, 2_500, true),
+            station("8501603", "Gampel-Steg", 46.3065, 7.7476, 2_200, true),
+            station("8509627", "Steg FL, Tunnel", 47.1138, 9.5717, 100, false),
+            station("8574362", "Planken, Schulhaus", 47.1857, 9.5458, 100, false),
+        ],
+        ..Timetable::default()
+    };
+    let mut raw = RawData::default();
+    raw.add_poi("Eschen", "", "Village", 52, CLASS_PLACE_MINOR, "9492", "Eschen", ll(47.2126, 9.5233), 4);
+    raw.add_poi("Eschenberg", "", "Peak", 55, CLASS_NATURE, "", "Winterthur", ll(47.4813, 8.7353), 8);
+    raw.add_poi("Eschenbergturm", "", "Viewpoint", 52, CLASS_POI, "", "Winterthur", ll(47.4811, 8.7349), 12);
+    raw.add_poi("Steg", "", "Village", 52, CLASS_PLACE_MINOR, "9497", "Triesenberg", ll(47.1126, 9.5767), 16);
+    raw.add_poi("Steg", "", "Hamlet", 40, CLASS_PLACE_MINOR, "3616", "Schwarzenegg", ll(46.7881, 7.7238), 20);
+    raw.add_poi("Planken", "", "Village", 52, CLASS_PLACE_MINOR, "9498", "Planken", ll(47.1859, 9.5452), 24);
+    raw.add_poi("Liechtensteinisches Landesspital", "", "Hospital", 60, CLASS_POI, "9490", "Vaduz", ll(47.1347, 9.5227), 28);
+    raw.add_poi("Kunstmuseum Liechtenstein", "", "Museum", 60, CLASS_POI, "9490", "Vaduz", ll(47.1395, 9.5221), 32);
+    raw.add_poi("Kunst Museum Winterthur", "", "Museum", 60, CLASS_POI, "8400", "Winterthur", ll(47.5016, 8.7304), 36);
+    // the building address register numbers a house's outbuildings after it: 11.1 is a garage of number 11
+    raw.add_addr("Erlenring", "11", "8400", "Winterthur", ll(47.5000, 8.7400));
+    raw.add_addr("Erlenring", "11.1", "8400", "Winterthur", ll(47.5000, 8.7403));
+    raw.add_addr("Erlenring", "13", "8400", "Winterthur", ll(47.5000, 8.7410));
+    build_from_raw(&tt, &raw)
+}
+const WINTERTHUR: (f64, f64) = (47.4977, 8.7394);
+
+#[test]
+fn a_town_typed_in_full_before_what_only_begins_with_it() {
+    let ix = east();
+    let w = Some(ll(WINTERTHUR.0, WINTERTHUR.1));
+    // the village of Eschen before the Eschenberg next to the map, and its stop after it
+    let eschen = ix.search("Eschen", w, 5);
+    assert_eq!((eschen[0].name.as_str(), eschen[0].detail.as_str()), ("Eschen", "Village · 9492"), "{:?}", names(&eschen));
+    assert!(names(&eschen).contains(&"Eschenberg"));
+    // a station of that very name stays first; the village before the rest, the hamlet of that name not
+    let steg = ix.search("steg", w, 4);
+    assert_eq!(names(&steg)[..2], ["Steg", "Steg"], "{steg:?}");
+    assert_eq!((steg[0].kind, steg[1].detail.as_str()), (HitKind::Station, "Village · 9497 Triesenberg"));
+    assert_ne!(steg[2].detail, "Hamlet · 3616 Schwarzenegg");
+    // not while typing on: "esch" is not a whole name
+    assert_eq!(first(&ix, "esch").name, "Eschenz");
+}
+
+#[test]
+fn a_country_named_after_a_place_says_where() {
+    let ix = east();
+    let w = Some(ll(WINTERTHUR.0, WINTERTHUR.1));
+    let top = |q: &str| ix.search(q, w, 3).into_iter().next().map(|h| (h.name, h.detail)).unwrap_or_default();
+    assert_eq!(top("steg liechtenstein"), ("Steg".to_string(), "Village · 9497 Triesenberg".to_string()));
+    assert_eq!(top("Steg, Liechtenstein").0, "Steg");
+    // Planken and its stop (which rank among it as a town's stops do), as for "planken" alone
+    let planken = |q: &str| names(&ix.search(q, w, 2)).iter().map(|n| n.to_string()).collect::<Vec<_>>();
+    assert_eq!(planken("planken liechtenstein"), planken("planken"));
+    assert_eq!(planken("planken liechtens"), planken("planken"));
+    assert!(planken("planken").contains(&"Planken".to_string()));
+    assert_eq!(top("eschen fürstentum liechtenstein").0, "Eschen");
+    // a name with the country's in it is still found by it
+    assert_eq!(top("kunstmuseum liechtenstein").0, "Kunstmuseum Liechtenstein");
+    assert_eq!(top("liechtensteinisches landesspital").0, "Liechtensteinisches Landesspital");
+    // and Switzerland's: what is in Liechtenstein ranks as if far away
+    let steg = ix.search("steg schweiz", w, 3);
+    assert_eq!((steg[0].name.as_str(), steg[0].kind), ("Steg", HitKind::Station));
+    assert_eq!(names(&steg)[1..], ["Gampel-Steg", "Steg"], "{steg:?}"); // (Liechtenstein's last)
+    // the country alone is a name like any other
+    assert_eq!(top("liechtenstein").0, "Liechtensteinisches Landesspital");
+}
+
+#[test]
+fn an_outbuilding_is_named_as_its_house() {
+    let ix = east();
+    let garage = ix.reverse(ll(47.5000, 8.74032)).unwrap();
+    assert_eq!((garage.name.as_str(), garage.detail.as_str()), ("Erlenring 11", "8400 Winterthur"));
+    // its own position all the same, and found once when the number is typed
+    assert!(garage.pos.dist_m(&ll(47.5000, 8.7403)) < 1.0);
+    let found = ix.search("erlenring 11", None, 5);
+    assert_eq!(names(&found).iter().filter(|n| **n == "Erlenring 11").count(), 1, "{:?}", names(&found));
+    assert_eq!(first(&ix, "erlenring 11").pos, ll(47.5000, 8.7400));
+}
+
+#[test]
+fn places_by_kind_with_the_named_ones_a_little_farther() {
+    let tt = Timetable { feed_version: "test-feed".into(), ..Timetable::default() };
+    let mut raw = RawData::default();
+    let bern = ll(BERN.0, BERN.1);
+    // five cash machines without a name next to the station, a bank's 600 m away, another's 900 m
+    for i in 0..5u64 {
+        raw.add_tag_only("", "", "Cash machine", "amenity:atm", "", "", ll(BERN.0 + 0.0004 * i as f64, BERN.1), 100 + 4 * i, &PoiInfo::default());
+    }
+    raw.add_tag_only("Bancomat BCBE", "", "Cash machine", "amenity:atm", "", "", ll(BERN.0 + 0.0054, BERN.1), 200, &PoiInfo::default());
+    raw.add_tag_only("Postomat", "", "Cash machine", "amenity:atm", "", "", ll(BERN.0 + 0.0081, BERN.1), 204, &PoiInfo::default());
+    let ix = build_from_raw(&tt, &raw);
+    let atm = |limit, named| ix.search_tags_named(&["amenity:atm"], "", bern, None, 1500.0, limit, named);
+    assert_eq!(atm(3, 0).len(), 3);
+    assert!(atm(3, 0).iter().all(|h| h.name == "Cash machine"));
+    // the three nearest, then the nearest with a name until one has one
+    assert_eq!(names(&atm(3, 1)), ["Cash machine", "Cash machine", "Cash machine", "Bancomat BCBE"]);
+    assert_eq!(names(&atm(3, 2))[3..], ["Bancomat BCBE", "Postomat"]);
+    // named ones among the nearest count
+    assert_eq!(atm(7, 2).len(), 7);
+    assert_eq!(atm(7, 5).len(), 7);
+    assert_eq!(ix.search_tags(&["amenity:atm"], "", bern, None, 1500.0, 3).len(), 3);
+}

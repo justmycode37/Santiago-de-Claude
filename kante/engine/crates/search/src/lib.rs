@@ -73,6 +73,16 @@
 //! costs more to leave out than a rare one). Each stage ranks below the
 //! results of the stages before it.
 //!
+//! A town, city or village whose whole name was typed ranks above every
+//! result that does not match its whole name (those that only begin with the
+//! words or hold them among others), however near or prominent; its own
+//! stations and stops ("Bern, Bahnhof") are not lifted over. A country's name
+//! after a place ("steg schweiz", `country.rs`) is read both as typed and as a
+//! place to search without it: results inside that country (Liechtenstein's
+//! border, else Switzerland) rank first, those outside 40 lower, and a place
+//! typed by its whole name with the word in it ("Kunstmuseum Liechtenstein")
+//! above both.
+//!
 //! # Missing localities
 //! 11 % of the address points in the Swiss extract have no `addr:city` or
 //! `addr:postcode` (254 000 of 2.24 million; 8 000 stay incomplete). They
@@ -91,6 +101,7 @@
 
 mod build;
 mod cats;
+mod country;
 mod official;
 mod osm;
 mod pictures;
@@ -392,7 +403,8 @@ pub struct SearchIndex {
     /// `Timetable::feed_version` and station count the station part was built from.
     pub(crate) feed_version: String,
     pub(crate) n_stations: u32,
-    /// The official inputs it was built with: "register", "localities", "names" (`Official::sources`).
+    /// The official inputs it was built with: "register", "localities", "names" (`Official::sources`); and
+    /// "pictures" when Wikidata's cache had every item its places could take a picture from ([`build_with`]).
     pub(crate) sources: Vec<String>,
 
     // ---- documents, ordered by descending prominence ----
@@ -515,16 +527,31 @@ pub fn build_with(
     log: &mut dyn FnMut(String),
 ) -> anyhow::Result<SearchIndex> {
     let mut raw = if pbfs.is_empty() { RawData::default() } else { osm::read_pbf(pbfs, bbox, log)? };
+    // every picture the places could have from Wikidata is in (a client need not ask Wikidata: "pictures")
+    let mut complete = false;
     if let Some(path) = pictures {
         match Pictures::read(path) {
             Ok(pics) => {
+                let (missing, wanted) = pictures::missing(&raw, &pics);
+                complete = missing == 0;
                 let (photos, logos) = pictures::apply(&mut raw, &pics);
-                log(format!("pictures: {photos} photos and {logos} logos from Wikidata ({} items in {})", pics.len(), path.display()));
+                log(format!(
+                    "pictures: {photos} photos and {logos} logos from Wikidata ({} items in {}; {} of the {} items wanted not in it{})",
+                    pics.len(),
+                    path.display(),
+                    missing,
+                    wanted,
+                    if complete { "" } else { ": clients look those up on Wikidata" }
+                ));
             }
             Err(e) => log(format!("pictures: none from Wikidata: {e:#}")),
         }
     }
-    Ok(build_from_raw_with(tt, raw, off, log))
+    let mut ix = build_from_raw_with(tt, raw, off, log);
+    if complete {
+        ix.sources.push("pictures".into());
+    }
+    Ok(ix)
 }
 
 fn assemble(tt: &Timetable, raw: &RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
@@ -541,7 +568,8 @@ pub fn build_from_raw(tt: &Timetable, raw: &RawData) -> SearchIndex {
 /// [`build_from_raw`] with the official data.
 pub fn build_from_raw_with(tt: &Timetable, mut raw: RawData, off: &Official, log: &mut dyn FnMut(String)) -> SearchIndex {
     if !off.localities.is_empty() || !off.names.is_empty() {
-        let st = official::add_places(&mut raw, off);
+        let stops: Vec<LatLon> = tt.stations.iter().map(|s| s.pos).collect();
+        let st = official::add_places(&mut raw, off, &stops);
         log(format!(
             "official places: {} postcodes; {} localities ({} OpenStreetMap has); {} names ({} OpenStreetMap or the directory has)",
             st.postcodes, st.localities, st.localities_known, st.names, st.names_known
@@ -621,7 +649,9 @@ impl SearchIndex {
     }
 
     /// The official inputs it was built with: "register" (every address of the building address register),
-    /// "localities" (the directory of localities and postcodes), "names" (swissNAMES3D).
+    /// "localities" (the directory of localities and postcodes), "names" (swissNAMES3D); and "pictures": Wikidata's
+    /// cache (`raw/wikidata/pictures.tsv`) held every item whose photo or logo its places could show, so what they
+    /// have not is not on Wikidata either.
     pub fn sources(&self) -> &[String] {
         &self.sources
     }

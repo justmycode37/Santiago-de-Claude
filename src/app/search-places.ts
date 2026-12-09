@@ -323,8 +323,8 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
 }
 
 // Photos for the engine's places that OpenStreetMap only links to Wikidata: the place's own photo, else its brand's
-// logo (a Migros, a Coop). Fills `photo` in place; true when it found any. Not for an engine that looked them up
-// when its data was built (picturesInEngine()): what it has not is not on Wikidata either.
+// logo (a Migros, a Coop). Fills `photo` in place; true when it found any. Not for an engine that looked them all up
+// when its data was built ("search-pictures": picturesInEngine()): what it has not is not on Wikidata either.
 async function fillPhotos(results: SearchResult[] | null): Promise<boolean> {
   if (picturesInEngine()) return false;
   const want = (results || []).filter((r) => !r.photo && r.info && (r.info.wikidata || r.info.brandWikidata)).slice(0, 12);

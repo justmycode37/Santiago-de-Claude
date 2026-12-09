@@ -2,9 +2,9 @@
 // name on the map. The page then plans the trip there with its own journey planner.
 //
 // The source is OpenStreetMap, through the Kante engine's search (src/engine.ts) when its GetMeta features list
-// "search-tags" (places by kind, with their details and Wikidata's pictures resolved when the engine was built) and
-// "reverse-poi" (a pin's label), else through Photon (photon.komoot.io), with the details from OpenStreetMap's API and
-// Wikidata (enrich(), details()). Category words ("restaurant", "Apotheke", "toilet", …) list the nearest places of
+// "search-tags" (places by kind, with their details and the Wikidata pictures it had when it was built: all of them
+// with "search-pictures", else Wikidata is asked for the rest) and "reverse-poi" (a pin's label), else through Photon
+// (photon.komoot.io), with the details from OpenStreetMap's API and Wikidata (enrich(), details()). Category words ("restaurant", "Apotheke", "toilet", …) list the nearest places of
 // that kind; anything else is searched by name ("Migros", "Einstein Kaffee", "Zentrum Paul Klee"), nearest first.
 //
 // PlaceSearch.search(text, { center, origin, radiusKm, bbox }) → Promise<{ category, openNow, results }>;
@@ -172,7 +172,8 @@ export const CATEGORIES = [
     'municipio', 'integration office'], tags: ['amenity:townhall', 'office:government'],
     // office:government is any office: keep the ones newcomers deal with
     names: /migra|einwohner|bev[oö]lkerung|population|integration|gemeinde|stadtverwaltung|commune|ausl[aä]nder|zivilstand|etat civil|state secretariat|sem\b/i },
-  { label: 'Police', words: ['police', 'polizei', 'polizia'], tags: ['amenity:police'] },
+  { label: 'Police', words: ['police', 'polizei', 'polizia', 'police station', 'polizeiposten', 'polizeiwache', 'polizeistation',
+    'poste de police', 'gendarmerie', 'commissariat'], tags: ['amenity:police'] },
   { label: 'Hotels', words: ['hotel', 'hotels', 'hostel', 'hostels', 'accommodation', 'unterkunft', 'albergo', 'b&b', 'guest house'], tags: ['tourism:hotel', 'tourism:hostel', 'tourism:guest_house', 'tourism:motel'] },
   { label: 'Museums', words: ['museum', 'museums', 'musee', 'museo', 'gallery', 'galerie'], tags: ['tourism:museum', 'tourism:gallery'] },
   { label: 'Sights', words: ['sights', 'attraction', 'attractions', 'sightseeing', 'sehenswurdigkeit', 'viewpoint', 'aussicht'], tags: ['tourism:attraction', 'tourism:viewpoint'] },
@@ -336,9 +337,10 @@ async function engineHas(feature: string): Promise<boolean> {
   if (!KANTE.ok()) await Promise.race([KANTE.ready().catch(() => null), new Promise((ok) => setTimeout(ok, 1500))]);
   return KANTE.has(feature);
 }
-/** The engine's places carry their photos and brand logos, looked up on Wikidata when its data was built: Wikidata
- *  is not asked for them (engines with "search-tags", kante/docs/SEARCH.md). */
-export const picturesInEngine = (): boolean => KANTE.has('search-tags');
+/** The engine's places carry every photo and brand logo Wikidata has for them, looked up when its data was built:
+ *  Wikidata is not asked for them ("search-pictures", kante/docs/SEARCH.md). An engine without it may lack some (its
+ *  build could not fetch them all): a place of its without a photo is looked up on Wikidata, as before the engine. */
+export const picturesInEngine = (): boolean => KANTE.has('search-pictures');
 
 type EngineAsk = Parameters<typeof KANTE.search>[0];
 async function engineSearch(req: EngineAsk) {
@@ -406,16 +408,26 @@ export function nearestFirst<T extends { lngLat: LngLat; unnamed?: boolean }>(li
   return list.slice().sort((a, b) => d(a) - d(b));
 }
 
-// Nearest places of one kind (their OpenStreetMap tags), widening the circle when there are few, as photonNearby()
+/** The places of a list to rank (categories.ts): the `n` nearest as nearKey() counts, and the `n` nearest with a name
+ *  (those Photon's list had) wherever they are among the places without one, nearest first. */
+export function nearestPool<T extends { lngLat: LngLat; unnamed?: boolean }>(list: T[], from: LngLat, n = 30): T[] {
+  const all = nearestFirst(list, from), near = all.slice(0, n);
+  const named = all.filter((r) => !r.unnamed).slice(0, n).filter((r) => !near.includes(r));
+  return [...near, ...named];
+}
+
+// Nearest places of one kind (their OpenStreetMap tags), widening the circle when there are few, as photonNearby().
+// The 40 nearest, and the nearest with a name until 40 have one (`named`): the places without a name (only the engine
+// has them) do not crowd out those Photon's list had. (An engine before `named` answers the 40 nearest.)
 async function engineNearby(cat: (typeof CATEGORIES)[number], center: LngLat, origin: Origin, radiusKm: number, bbox: Bbox) {
   const near = coord([+round(center[0]), +round(center[1])]);
   let found: Found[] = [];
   for (const r of bbox ? [radiusKm] : [radiusKm, Math.max(radiusKm * 4, 5)]) { // an area asked for is not widened
     const area = bbox ? { within: bboxOf(bbox) } : { radiusM: Math.round(Math.min(r, 25) * 1000) };
-    const data = await engineSearch({ q: '', near, tags: cat.tags, limit: 40, ...area });
+    const data = await engineSearch({ q: '', near, tags: cat.tags, limit: 40, named: 40, ...area });
     found = dedupe(data.results.filter((p) => !cat.names || p.tag === 'amenity:townhall' || cat.names.test(p.name))
       .map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
-    if (found.length >= 6 || r >= 25) break;
+    if (found.filter((f) => !f.unnamed).length >= 6 || r >= 25) break; // (fewer than six named: farther, as Photon was asked)
   }
   return nearestFirst(found, origin || center);
 }
@@ -496,7 +508,8 @@ async function search(text: string, { center, origin, radiusKm = 1.5, bbox, via 
 
 // ---- Details for the best places of a category (OpenStreetMap has no ratings or photos of its own) ----
 // OpenStreetMap's API gives the tags of the places found (website, opening hours, a photo on Wikimedia Commons,
-// a Wikidata entry); a second one asks Wikidata for the photo of those that only have an entry there.
+// a Wikidata entry); a second one asks Wikidata for the photo of those that only have an entry there. The engine's
+// places come with their details: only their photo may be missing (photoWanted()).
 // How well known a place is stands in for its rating: it ranks the places of a category.
 interface OsmTags { [k: string]: string | undefined }
 type WikidataClaim = { mainsnak?: { datavalue?: { value?: string } } }[];
@@ -530,11 +543,19 @@ export async function wikidataImages(wanted: [qid: string, prop: 'P18' | 'P154']
   return found;
 }
 const OSM_TYPES = { N: 'node', W: 'way', R: 'relation' } as const;
+/** One of the engine's places whose photo Wikidata may have and the engine has not: from an engine without
+ *  "search-pictures" (picturesInEngine()), a place with a Wikidata item and no photo. */
+const photoWanted = (r: PlaceSearchResult) => !!r.details && !r.photo && !!r.info?.wikidata && !picturesInEngine();
+/** enrich() has something to look up for this list. */
+const wantsDetails = (list: PlaceSearchResult[]) => list.some((r) => (!r.details && /^osm:[NWR]\d+$/.test(r.id)) || photoWanted(r));
 async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
   const osm = list.filter((r) => r.source === 'osm' && /^osm:[NWR]\d+$/.test(r.id) && !r.details);
-  if (!osm.length) return list;
+  const engine = list.filter(photoWanted);
+  if (!osm.length && !engine.length) return list;
   const ids: Record<keyof typeof OSM_TYPES, string[]> = { N: [], W: [], R: [] };
   for (const r of osm) ids[r.id[4] as keyof typeof OSM_TYPES].push(r.id.slice(5));
+  const wikidata: Record<string, PlaceSearchResult[]> = {};
+  for (const r of engine) (wikidata[r.info!.wikidata!] ||= []).push(r);
   type Elements = { elements?: { type: string; id: number; tags?: OsmTags }[] };
   const types = (Object.keys(OSM_TYPES) as (keyof typeof OSM_TYPES)[]).filter((t) => ids[t].length);
   const tagsById = new Map<string, OsmTags>();
@@ -544,7 +565,6 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
   await Promise.all(types.map((t) => getJSON<Elements>(
     `https://api.openstreetmap.org/api/0.6/${OSM_TYPES[t]}s.json?${OSM_TYPES[t]}s=${ids[t].join(',')}`, { signal: AbortSignal.timeout(5000) })
     .then(keep, (e) => console.warn('No details for the places found', e))));
-  const wikidata: Record<string, PlaceSearchResult[]> = {};
   for (const r of osm) {
     const t = tagsById.get(r.id) || {};
     const site = t.website || t['contact:website'] || '';
@@ -591,7 +611,8 @@ async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = 
 }
 
 /** The label of the engine's Reverse: its name, "Near …" beyond 80 m. The building address register numbers a house's
- *  outbuildings after it ("Erlenring 11.1", a garage of number 11): such a pin is labelled as the house. */
+ *  outbuildings after it ("Erlenring 11.1", a garage of number 11): such a pin is labelled as the house. (Engines
+ *  since December 2026 name it so themselves; this is for one built before.) */
 function engineLabel(p: Place, at: LngLat): { title: string } | null {
   if (!p.name) return null;
   const name = p.kind === EngineKind.POI ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
@@ -606,8 +627,11 @@ export const PlaceSearch = {
   details,
   /** What stands at a point ('Kramgasse 12', 'Near Bärenpark'), or null when nothing is known there. */
   reverse,
-  /** OpenStreetMap places: adds website, opening hours, a photo and a score from OpenStreetMap and Wikidata (in place). */
+  /** OpenStreetMap places: adds website, opening hours, a photo and a score from OpenStreetMap and Wikidata (in place);
+   *  the engine's: Wikidata's photo, when its engine may lack it. */
   enrich,
+  /** enrich() would add something to this list. */
+  wantsDetails,
   /** The kind of place a text asks for ('Pharmacies' for "apotheke"), or null. whole: only by a whole word of it, not
    *  by its start ("restau", "Chur" → Churches). */
   matchCategory: (t: string, whole = false): string | null => { const c = matchCategory(t, whole); return c ? c.label : null; },

@@ -1166,20 +1166,22 @@ class SaveShareResponse(_message.Message):
     def __init__(self, id: _Optional[str] = ..., app: _Optional[str] = ...) -> None: ...
 
 class SearchRequest(_message.Message):
-    __slots__ = ["limit", "near", "q", "radius_m", "tags", "within"]
+    __slots__ = ["limit", "named", "near", "q", "radius_m", "tags", "within"]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
+    NAMED_FIELD_NUMBER: _ClassVar[int]
     NEAR_FIELD_NUMBER: _ClassVar[int]
     Q_FIELD_NUMBER: _ClassVar[int]
     RADIUS_M_FIELD_NUMBER: _ClassVar[int]
     TAGS_FIELD_NUMBER: _ClassVar[int]
     WITHIN_FIELD_NUMBER: _ClassVar[int]
     limit: int
+    named: int
     near: Coord
     q: str
     radius_m: int
     tags: _containers.RepeatedScalarFieldContainer[str]
     within: BBox
-    def __init__(self, q: _Optional[str] = ..., near: _Optional[_Union[Coord, _Mapping]] = ..., limit: _Optional[int] = ..., tags: _Optional[_Iterable[str]] = ..., within: _Optional[_Union[BBox, _Mapping]] = ..., radius_m: _Optional[int] = ...) -> None: ...
+    def __init__(self, q: _Optional[str] = ..., near: _Optional[_Union[Coord, _Mapping]] = ..., limit: _Optional[int] = ..., tags: _Optional[_Iterable[str]] = ..., within: _Optional[_Union[BBox, _Mapping]] = ..., radius_m: _Optional[int] = ..., named: _Optional[int] = ...) -> None: ...
 
 class SearchResponse(_message.Message):
     __slots__ = ["results"]

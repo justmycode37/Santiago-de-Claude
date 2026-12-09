@@ -56,6 +56,10 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if sources.iter().any(|s| s == "names") {
         f.push("search-names");
     }
+    // every place's photo and logo from Wikidata that it has is in the index (kante-search's pictures.rs)
+    if sources.iter().any(|s| s == "pictures") {
+        f.push("search-pictures");
+    }
     f
 }
 
@@ -97,6 +101,8 @@ pub struct SearchParams {
     pub within: Option<BBox>,
     /// With `tags` and no `within`: how far from the position to look, metres.
     pub radius_m: Option<u32>,
+    /// With `tags`: after the `limit` nearest, the nearest with a name until this many have one.
+    pub named: Option<u32>,
 }
 
 /// A search by kind: at most this many places (`SearchRequest.limit`, else the usual 10), within this far of `near`
@@ -157,7 +163,8 @@ fn search_tags(app: &App, p: &SearchParams, near: Option<LatLon>) -> Result<mode
     };
     let limit = p.limit.unwrap_or(10).clamp(1, TAG_LIMIT);
     let radius = p.radius_m.unwrap_or(TAG_RADIUS_M).clamp(1, TAG_RADIUS_MAX_M) as f32;
-    let hits = idx.search_tags(&tags, &p.q, from, p.within, radius, limit);
+    let named = p.named.unwrap_or(0).min(TAG_LIMIT as u32) as usize;
+    let hits = idx.search_tags_named(&tags, &p.q, from, p.within, radius, limit, named);
     Ok(model::SearchResponse { results: hits.iter().map(|h| app.hit_place(h, near)).collect() })
 }
 
