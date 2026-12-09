@@ -29,6 +29,7 @@ check(fillText('Via S. Gottardo 2b', 'address', 'via s'), 'Via S. Gottardo ', 'a
 check(fillText('D4 5', 'address', 'd4'), 'D4 ', 'a street ending in a digit');
 check(fillText('Rue du 31-Décembre 5', 'address', 'rue du 31'), 'Rue du 31-Décembre ', 'the street\'s own number typed');
 check(fillText('Rue du 31-Décembre 5', 'address', 'rue du 3'), 'Rue du 31-Décembre ', 'the start of the street\'s number typed');
+check(fillText('Rue du 31-Décembre 5', 'address', 'rue du 31-décembre 3'), 'Rue du 31-Décembre 5 ', 'a house number typed after the street\'s own: kept as yours');
 
 console.log('an address once a number is typed: all of it');
 check(fillText('Kramgasse 12', 'address', 'kramgasse 1'), 'Kramgasse 12 ', 'the number refined');

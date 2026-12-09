@@ -18,8 +18,10 @@ export function fillText(title: string, kind: string, typed: string): string {
   if (!name) return typed;
   const m = kind === 'address' ? HOUSE_NUMBER.exec(name) : null;
   if (m && m[1].length >= 2 && /\p{L}/u.test(m[1])) {
-    const inStreet = numbers(m[1]);
-    const ownNumber = numbers(typed).some((n) => !inStreet.some((s) => s.startsWith(n)));
+    // the numbers typed are the street's own while they are, in order, (the start of) the street's numbers; one
+    // more, or another, is a house number of your own
+    const inStreet = numbers(m[1]), mine = numbers(typed);
+    const ownNumber = mine.length > inStreet.length || mine.some((n, i) => !inStreet[i].startsWith(n));
     if (!ownNumber) return `${m[1]} `;
   }
   return `${name} `;
