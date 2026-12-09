@@ -36,6 +36,10 @@ answer (and hands it to the worker) when it reads the data (after the first map 
 about as soon as the map is, not a download later. Only when the first view's tiles were fetched ahead: on an iPhone or
 in Safari, in the satellite view, from a link or the introduction, and on a later visit with the service worker, the
 data is fetched after the first view as before. A visit that ends before the first view has drawn now downloads it too.
+On a later visit whose service worker has the file on the device (`startPlatformsIfKept()`), the data is read (in its
+worker) as soon as the map has its style, while the first view draws: nothing has to be downloaded for it, so nothing
+competes with the map's files, and the dots are there before the map has finished (measured: ready at 0.68 s instead of
+1.36 s, the map as before). After a deploy that changed the file, it waits for the first view as on a first visit.
 
 `PLATFORMS` (`src/platform-index.ts`) reads like a Map of the stops by UIC number, but straight from the file's
 columns: a stop is found by a binary search of the numbers and made, with its edges, the first time it is asked for, so

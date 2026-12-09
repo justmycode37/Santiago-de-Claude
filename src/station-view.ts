@@ -114,8 +114,16 @@ function loadStation(key: string): Promise<void> {
     if (!(window.STATION3D && window.STATION3D[key]) || !(window.STATION3D_SOLID && window.STATION3D_SOLID[key])) throw new Error('No 3D model for ' + key);
   });
 }
+// asked once it is yes (a no is asked again: a browser can refuse a context while it has too many); the context made to
+// ask is let go at once, not left for the garbage collector (browsers cap live contexts, iOS Safari drops the oldest)
+let canDraw = false;
 function webgl(): boolean {
-  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; }
+  if (canDraw) return true;
+  try {
+    const c = document.createElement('canvas'), gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return canDraw = !!gl;
+  } catch (e) { return false; }
 }
 
 // ------------------------------------------------------------------ events

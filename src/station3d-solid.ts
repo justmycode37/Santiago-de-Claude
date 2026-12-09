@@ -163,6 +163,61 @@ function edgesOf(geometry: THREE.BufferGeometry, thresholdAngle = 1): THREE.Buff
 /** Text for a label's innerHTML (names from the timetable go into it). */
 const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
 
+// ------------------------------------------------------------------ one renderer for the openings
+// A closed view's WebGL renderer (its context) is kept for the next opening: a new context and its shader programs
+// were a third of a later opening (tools/perf/station3d-bench.mjs --reopen). The closed view's materials are kept with
+// it, unused, so their programs stay made (three frees a program with the last material that uses it); the next view
+// frees them once its own are made, and the programs it shares stay. Everything else of the closed view (geometry,
+// textures) is freed when it closes, and the drawing buffer shrunk. One renderer is kept at most: another (an opening
+// while one is still on its way) loses its context at once, as does one whose context was ever lost.
+type Kept = { renderer: THREE.WebGLRenderer; mats: Set<THREE.Material> };
+let spare: Kept | null = null;
+const wasLost = new WeakSet<THREE.WebGLRenderer>();
+function takeRenderer(): Kept {
+  const k = spare;
+  spare = null;
+  // (lost without its event yet: the event comes in a later task, isContextLost() at once)
+  if (k && !wasLost.has(k.renderer) && !k.renderer.getContext().isContextLost()) return k;
+  if (k) letGo(k);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.domElement.addEventListener('webglcontextlost', () => wasLost.add(renderer));
+  return { renderer, mats: new Set() };
+}
+function letGo({ renderer, mats }: Kept) {
+  mats.forEach((m) => m.dispose());
+  renderer.dispose();
+  if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
+}
+function giveBack(k: Kept) {
+  // (a geometry or texture the view left on the GPU would stay with a kept renderer for the page's life: not kept then)
+  const { geometries, textures } = k.renderer.info.memory;
+  if (spare || wasLost.has(k.renderer) || geometries || textures) { letGo(k); return; }
+  k.renderer.setSize(1, 1, false);
+  spare = k;
+}
+/** Frees what is left in a closed view's scene, keeping its materials (in `mats`) without their textures, and without
+ *  the view's own functions (a shader's onBeforeCompile would keep all of the closed view in memory). */
+function freeScene(scene: THREE.Scene, mats: Set<THREE.Material>, renderer: THREE.WebGLRenderer) {
+  scene.traverse((o) => {
+    const d = o as SolidDrawn;
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    if (d.geometry) d.geometry.dispose();
+    if (d.material) (Array.isArray(d.material) ? d.material : [d.material]).forEach((m) => mats.add(m));
+  });
+  for (const m of mats) {
+    const props = m as unknown as Record<string, unknown>;
+    for (const k of Object.keys(props)) if (props[k] instanceof THREE.Texture) { (props[k] as THREE.Texture).dispose(); props[k] = null; }
+    if (m instanceof THREE.ShaderMaterial) for (const u of Object.values(m.uniforms)) if (u && u.value instanceof THREE.Texture) { u.value.dispose(); u.value = null; }
+    // three's own copy of a material's uniforms holds its textures (and their canvases) too, until it is disposed
+    const own = (renderer.properties.get(m) as { uniforms?: Record<string, { value: unknown }> }).uniforms;
+    if (own) for (const u of Object.values(own)) if (u && u.value instanceof THREE.Texture) u.value = null;
+    m.onBeforeCompile = noCompile;
+    m.customProgramCacheKey = noKey;
+    m.userData = {};
+  }
+}
+const noCompile = () => {}, noKey = () => '';
+
 export async function open(opts: SolidOptions) {
   const { mount, key } = opts;
   const model = window.STATION3D && window.STATION3D[key];
@@ -183,7 +238,7 @@ export async function open(opts: SolidOptions) {
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x - cx, z * S, -(y - cy));
 
   // ------------------------------------------------------------------ three.js
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const kept = takeRenderer(), renderer = kept.renderer;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   mount.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
@@ -1179,8 +1234,10 @@ export async function open(opts: SolidOptions) {
   function freeGroup(g: THREE.Object3D) {
     const mats = new Set<THREE.Material>();
     g.traverse((o: SolidDrawn) => { if (o instanceof THREE.InstancedMesh) o.dispose(); if (o.geometry) o.geometry.dispose(); if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => mats.add(m)); });
-    mats.forEach((m) => m.dispose());
+    mats.forEach((m) => (closing ? closing.add(m) : m.dispose()));
   }
+  /** While the view closes: its materials, kept with the renderer (see takeRenderer). */
+  let closing: Set<THREE.Material> | null = null;
   // merge and free the pieces
   const merged = (gs: THREE.BufferGeometry[]) => { const g = mergeGeometries(gs, false); gs.forEach((x) => x.dispose()); return g; };
 
@@ -3163,6 +3220,9 @@ export async function open(opts: SolidOptions) {
     });
   }
   compiling = false;
+  // the last view's materials: the programs this one shares with them are its own now
+  kept.mats.forEach((m) => m.dispose());
+  kept.mats.clear();
   request();
   prewarmSoon();
 
@@ -3203,9 +3263,10 @@ export async function open(opts: SolidOptions) {
         return [n, r && !r.incomplete && r.toSectors && r.toSectors.length ? r.seconds : Infinity];
       })),
     reset: () => { halt(); if (pov && route) povJump(Math.max(0, stepIdx)); else if (stepIdx >= 0) step(stepIdx); else whole(); },
-    dispose: () => { disposed = true; playing = false; warmMats.forEach((m) => m.dispose()); if (warmGeo) warmGeo.dispose(); clearTimeout(occTimer); wallIndex.clear(); if (stepper) clearInterval(stepper); cancelAnimationFrame(raf); clearTimeout(glowTimer);
+    dispose: () => { disposed = true; playing = false; closing = kept.mats; warmMats.forEach((m) => closing!.add(m)); if (warmGeo) warmGeo.dispose(); clearTimeout(occTimer); wallIndex.clear(); if (stepper) clearInterval(stepper); cancelAnimationFrame(raf); clearTimeout(glowTimer);
       for (const g of [activeGroup, you, walker]) if (g) freeGroup(g); document.removeEventListener('visibilitychange', onVisible); if (world) freeGroup(world); if (routeGroup) freeGroup(routeGroup); dropTrain(); dropAmbient();
-      textures.chevron.dispose(); textures.stripe.dispose(); freeSurfaces(); if (car) freeGroup(car); if (carShow) carShow.tex.dispose(); ro.disconnect(); mq.removeEventListener('change', onScheme); controls.dispose(); renderer.dispose(); mount.removeChild(renderer.domElement); mount.removeChild(labelsEl); mount.removeChild(liftEl); },
+      textures.chevron.dispose(); textures.stripe.dispose(); freeSurfaces(); if (car) freeGroup(car); if (carShow) carShow.tex.dispose(); ro.disconnect(); mq.removeEventListener('change', onScheme); controls.dispose(); freeScene(scene, closing, renderer); mount.removeChild(renderer.domElement); mount.removeChild(labelsEl); mount.removeChild(liftEl);
+      giveBack(kept); },
     /** Tests: the camera on (x, y) of a level, from dist metres at elev degrees, from the compass bearing yaw. */
     _look: (x: number, y: number, level: number, dist = 40, elev = 35, yaw = 30) => {
       const t = V(x, y, zOf(level)), e = elev * Math.PI / 180, a = yaw * Math.PI / 180;

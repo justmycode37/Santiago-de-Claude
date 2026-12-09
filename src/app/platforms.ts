@@ -166,7 +166,15 @@ async function readHere(body: NonNullable<Response['body']>): Promise<PlatformPa
 }
 
 // Loaded after the first map view (~470 kB). startPlatforms() runs on the first map idle, when a journey needs it,
-// or after 8 s at the latest.
+// or after 8 s at the latest; on a later visit whose service worker has the file on the device, while the first view
+// draws (startPlatformsIfKept()).
+/** Starts the platforms' data now when the file is on the device (the service worker's cache, src/sw/sw.ts): nothing
+ *  to download, so its worker reads it while the first view draws instead of after it. Else it waits as above. */
+export function startPlatformsIfKept(): void {
+  if (!navigator.serviceWorker?.controller || typeof caches === 'undefined') return;
+  const file = new URL(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', document.baseURI).href;
+  caches.match(file).then((kept) => { if (kept) startPlatforms(); }, () => {});
+}
 export let startPlatforms!: () => void;
 export const platformsReady = new Promise<void>((resolve) => {
   let started = false;
