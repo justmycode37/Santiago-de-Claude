@@ -427,7 +427,14 @@ interface Prepared {
   stopNodeCache?: Map<StationStop, number[]>;
   stationNames?: Set<string>;
   platNodes?: Map<string, string[]>;
+  /** The graph's arcs (2e, 2e + 1) as every search reads them (arcTable()). */
+  arcs?: ArcTable;
+  /** Each arc's cost and seconds, by the settings edgeCost() reads (walking pace, fewer stairs). */
+  costs?: Map<string, { cost: Float64Array; time: Float64Array }>;
 }
+/** Per arc of the graph: its edge, direction (1: a → b), ends, kind, the run it belongs to (a landing between
+ *  flights is part of the staircase), tmask, and heading (NaN: too short to have one). */
+interface ArcTable { edge: Int32Array; fwd: Uint8Array; to: Int32Array; from: Int32Array; kind: Uint8Array; run: Uint8Array; tmask: Uint8Array; head: Float64Array }
 
 // ---------- Coordinates ----------
 // (stations3d/SCHEMA.md: the model's own frame, geo.ts stationFrame())
@@ -1079,8 +1086,30 @@ interface Query {
   wantedPoint?: XYL;
   wanted?: End;
 }
-function makeQuery(P: Prepared, S: SearchSettings, closed: Uint8Array | null, src: End[], dst: End[]): Query {
-  const E = P.E, B = 2 * E, SN = P.N, TN = P.N + 1;
+function arcTable(P: Prepared): ArcTable {
+  if (P.arcs) return P.arcs;
+  const B = 2 * P.E;
+  const t: ArcTable = { edge: new Int32Array(B), fwd: new Uint8Array(B), to: new Int32Array(B), from: new Int32Array(B), kind: new Uint8Array(B),
+    run: new Uint8Array(B), tmask: new Uint8Array(B), head: new Float64Array(B) };
+  for (let id = 0; id < B; id++) {
+    const e = id >> 1, fwd = (id & 1) === 0, k = P.kind[e], tm = P.tmask[e];
+    t.edge[id] = e;
+    t.fwd[id] = fwd ? 1 : 0;
+    t.to[id] = id & 1 ? P.EA[e] : P.EB[e];
+    t.from[id] = id & 1 ? P.EB[e] : P.EA[e];
+    t.kind[id] = k;
+    t.tmask[id] = tm;
+    t.run[id] = k === WALK && (tm & V_STAIRS) ? STAIRS : k;
+    t.head[id] = P.L[e] < 0.3 ? NaN : fwd ? P.hd[e] : P.hd[e] + Math.PI;
+  }
+  return P.arcs = t;
+}
+function arcCosts(P: Prepared, S: SearchSettings) {
+  const key = `${S.v}|${S.scale}|${S.fewer}`; // what edgeCost() reads of the settings
+  const costs = P.costs ||= new Map();
+  let c = costs.get(key);
+  if (c) return c;
+  const E = P.E, B = 2 * E;
   const bCost = new Float64Array(B), bTime = new Float64Array(B);
   for (let e = 0; e < E; e++) {
     if (!P.ok[e]) continue;
@@ -1088,6 +1117,13 @@ function makeQuery(P: Prepared, S: SearchSettings, closed: Uint8Array | null, sr
     bTime[2 * e] = f[0]; bCost[2 * e] = f[0] + f[1];
     bTime[2 * e + 1] = r[0]; bCost[2 * e + 1] = r[0] + r[1];
   }
+  if (costs.size > 8) costs.clear();
+  costs.set(key, c = { cost: bCost, time: bTime });
+  return c;
+}
+function makeQuery(P: Prepared, S: SearchSettings, closed: Uint8Array | null, src: End[], dst: End[]): Query {
+  const E = P.E, B = 2 * E, SN = P.N, TN = P.N + 1;
+  const { cost: bCost, time: bTime } = arcCosts(P, S); // (read only)
   // vCs / vCd: index of the start / end candidate an arc belongs to
   const vF: number[] = [], vT: number[] = [], vE: number[] = [], vS0: number[] = [], vS1: number[] = [], vCs: number[] = [], vCd: number[] = [];
   const extraOut = new Map<number, number[]>(), extraIn = new Map<number, number[]>(), sOut: number[] = [], tIn: number[] = [];
@@ -1120,41 +1156,54 @@ function makeQuery(P: Prepared, S: SearchSettings, closed: Uint8Array | null, sr
     if (b.s >= a.s || !P.oneway[a.edge]) addV(SN, TN, a.edge, a.s, b.s, ai, bi);
   }));
   const Q = { P, S, closed, src, dst, B, SN, TN, vF, vT, vE, vS0, vS1, vCs, vCd, extraOut, extraIn, sOut, tIn } as Query;
-  Q.nA = B + vF.length;
-  Q.edge = (id) => (id < B ? id >> 1 : vE[id - B]);
-  Q.fwd = (id) => (id < B ? (id & 1) === 0 : vS1[id - B] >= vS0[id - B]);
-  Q.frac = (id) => (id < B ? 1 : Math.abs(vS1[id - B] - vS0[id - B]));
-  Q.to = (id) => (id < B ? (id & 1 ? P.EA[id >> 1] : P.EB[id >> 1]) : vT[id - B]);
-  Q.from = (id) => (id < B ? (id & 1 ? P.EB[id >> 1] : P.EA[id >> 1]) : vF[id - B]);
-  Q.kind = (id) => { const e = Q.edge(id); return e < 0 ? NONE : P.kind[e]; };
-  Q.usable = (id) => { const e = Q.edge(id); return !(e >= 0 && closed && closed[e]); };
-  Q.cost = (id) => {
-    if (id < B) return bCost[id];
-    const e = vE[id - B];
-    return e < 0 ? 0 : Q.frac(id) * bCost[2 * e + (Q.fwd(id) ? 0 : 1)];
-  };
-  Q.time = (id) => {
-    if (id < B) return bTime[id];
-    const e = vE[id - B];
-    return e < 0 ? 0 : Q.frac(id) * bTime[2 * e + (Q.fwd(id) ? 0 : 1)];
-  };
-  const head = (id: number) => {
-    const e = Q.edge(id);
-    if (e < 0 || P.L[e] * Q.frac(id) < 0.3) return NaN;
-    return Q.fwd(id) ? P.hd[e] : P.hd[e] + Math.PI;
-  };
-  Q.mask = (id) => { const e = Q.edge(id); return e < 0 ? 0 : P.vmask[e]; };
-  const tmask = (id: number) => { const e = Q.edge(id); return e < 0 ? 0 : P.tmask[e]; };
+  const nA = Q.nA = B + vF.length;
+  const fwdOf = (id: number) => (id < B ? (id & 1) === 0 : vS1[id - B] >= vS0[id - B]);
+  const fracOf = (id: number) => (id < B ? 1 : Math.abs(vS1[id - B] - vS0[id - B]));
+  // Per arc, what the search reads at every step, worked out once (the same values the expressions give each time):
+  // its edge (-1: none), direction, ends, kind, the run of stairs it belongs to, mask, cost, heading, and whether a
+  // closure takes it out. The graph's arcs come from the model's table (arcTable(), arcCosts()), the virtual ones here.
+  const T = arcTable(P);
+  const aEdge = new Int32Array(nA), aFwd = new Uint8Array(nA), aTo = new Int32Array(nA), aFrom = new Int32Array(nA);
+  const aKind = new Uint8Array(nA), aRun = new Uint8Array(nA), aTmask = new Uint8Array(nA), aUsable = new Uint8Array(nA);
+  const aCost = new Float64Array(nA), aTime = new Float64Array(nA), aHead = new Float64Array(nA);
+  aEdge.set(T.edge); aFwd.set(T.fwd); aTo.set(T.to); aFrom.set(T.from); aKind.set(T.kind); aRun.set(T.run); aTmask.set(T.tmask); aHead.set(T.head);
+  aCost.set(bCost); aTime.set(bTime);
+  if (closed) for (let id = 0; id < B; id++) aUsable[id] = closed[id >> 1] ? 0 : 1;
+  else aUsable.fill(1, 0, B);
+  // the virtual arcs, out of S and into T
+  for (let id = B; id < nA; id++) {
+    const e = vE[id - B], fwd = fwdOf(id);
+    aEdge[id] = e;
+    aFwd[id] = fwd ? 1 : 0;
+    aTo[id] = vT[id - B];
+    aFrom[id] = vF[id - B];
+    const k = e < 0 ? NONE : P.kind[e], tm = e < 0 ? 0 : P.tmask[e];
+    aKind[id] = k;
+    aTmask[id] = tm;
+    aRun[id] = k === WALK && (tm & V_STAIRS) ? STAIRS : k;
+    aUsable[id] = e >= 0 && closed && closed[e] ? 0 : 1;
+    aCost[id] = e < 0 ? 0 : fracOf(id) * bCost[2 * e + (fwd ? 0 : 1)];
+    aTime[id] = e < 0 ? 0 : fracOf(id) * bTime[2 * e + (fwd ? 0 : 1)];
+    aHead[id] = e < 0 || P.L[e] * fracOf(id) < 0.3 ? NaN : fwd ? P.hd[e] : P.hd[e] + Math.PI;
+  }
+  Q.edge = (id) => aEdge[id];
+  Q.fwd = (id) => aFwd[id] === 1;
+  Q.frac = fracOf;
+  Q.to = (id) => aTo[id];
+  Q.from = (id) => aFrom[id];
+  Q.kind = (id) => aKind[id];
+  Q.usable = (id) => aUsable[id] === 1;
+  Q.cost = (id) => aCost[id];
+  Q.time = (id) => aTime[id];
+  Q.mask = (id) => { const e = aEdge[id]; return e < 0 ? 0 : P.vmask[e]; };
   const W = TIME.violation;
   // Cost (or, with real = true, only the real seconds) of going on from arc i (-1: start) into arc o
-  // a landing between flights counts as part of the staircase (one entry, one level change)
-  const runKind = (id: number) => { const k = Q.kind(id); return k === WALK && (tmask(id) & V_STAIRS) ? STAIRS : k; };
   Q.trans = (i, o, real) => {
-    const ki = i < 0 ? NONE : Q.kind(i), ko = Q.kind(o);
+    const ki = i < 0 ? NONE : aKind[i], ko = aKind[o];
     if (ko === NONE) return 0;
     let t = 0, c = 0;
-    const eo = Q.edge(o);
-    const ro = runKind(o), ri = i < 0 ? NONE : runKind(i);
+    const eo = aEdge[o];
+    const ro = aRun[o], ri = i < 0 ? NONE : aRun[i];
     if (ro !== ri && ro !== WALK) {
       if (ro === ESC) t += TIME.escalatorBoard;
       if (ro === LIFT) t += TIME.liftWait;
@@ -1162,7 +1211,7 @@ function makeQuery(P: Prepared, S: SearchSettings, closed: Uint8Array | null, sr
       if (ro === STAIRS && S.fewer) c += TIME.fewerStairsEntry;
     }
     if (real) return t;
-    const nm = tmask(o) & ~(i < 0 ? 0 : tmask(i)) & S.active;
+    const nm = aTmask[o] & ~(i < 0 ? 0 : aTmask[i]) & S.active;
     if (nm) {
       if (nm & V_STAIRS) c += W.stairs;
       if (nm & V_ESC) c += W.escalator;
@@ -1170,17 +1219,17 @@ function makeQuery(P: Prepared, S: SearchSettings, closed: Uint8Array | null, sr
       if (nm & V_STEEP) c += W.steep;
     }
     if (i >= 0 && ki !== LIFT && ko !== LIFT) {
-      const h1 = head(i), h2 = head(o);
+      const h1 = aHead[i], h2 = aHead[o];
       if (h1 === h1 && h2 === h2) {
         const a = Math.abs(angleDiff(h1, h2)) * DEG;
         if (a > TIME.turnFrom) c += TIME.turnMax * (a - TIME.turnFrom) / (180 - TIME.turnFrom);
       }
-      const ei = Q.edge(i);
+      const ei = aEdge[i];
       if (ki === WALK && ko === WALK && P.outdoor[ei] !== P.outdoor[eo]) c += TIME.outdoorSwitch;
     }
     return c + t;
   };
-  Q.uturn = (a, b) => { const ea = Q.edge(a), eb = Q.edge(b); return eb >= 0 && eb === ea && Q.fwd(b) !== Q.fwd(a); };
+  Q.uturn = (a, b) => { const ea = aEdge[a], eb = aEdge[b]; return eb >= 0 && eb === ea && aFwd[b] !== aFwd[a]; };
   Q.outsOf = (v) => [v < P.N ? P.outs[v] : null, extraOut.get(v)];
   Q.insOf = (v) => [v < P.N ? P.ins[v] : null, extraIn.get(v)];
   return Q;
