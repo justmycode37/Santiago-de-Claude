@@ -59,6 +59,16 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **The app survives its WebView's renderer ending** (Android taking its memory, or a crash): the screen is made
   again and opens what was open; twice in a minute, the bare map. Tested with CDP `Page.crash`.
 - **A reminder tapped after the app was swiped away** opens its journey (`?resume=1`), not the bare map.
+- **A journey reopened with no connection** shows the copy kept of it ("Your journey as it was at 00:41": each ride's
+  times, line, stops, platforms). Tested in the APK: airplane mode, the process killed, opened from Recents; back
+  online, the live journey replaced it.
+- **Live times out of sight while you follow** (they stopped while hidden before), and **a notification with sound
+  for a cancelled ride or a changed platform** since you last looked. Tested: 3 engine calls in 75 s with the screen
+  off (`?clock=` to make the trip live); the alerts in `tools/test_trip_changes.mts` (no real change can be made).
+- **Screen reader**: merged `a11y-screen-reader` (an audit of Chromium's accessibility tree: search first, rows
+  named, focus to each sheet's heading, journeys name their lines, platforms in words, live changes said once, the
+  time sheet inert while down). Then TalkBack on the emulator: the dimmed area, the map's dots and the trip pins
+  no longer read; "CHF 20.80, Full fare".
 - The APK wrapper is at `../Santiago-de-Claude-apk`, a local git repo with no remote. Build it with
   `node build-apk.mjs [ref] [--no-drive]`.
   - It registers the Home and Work shortcuts.
@@ -70,21 +80,13 @@ A working note for picking up again after a limit or a restart. Remove it before
 - Claude agent, branch `buildings-3d-fixes-2` (its own worktree): fixes for Gemini's third buildings review (3 high:
   the see-through mask after a lost WebGL context, buildings off for good after a loss while loading, buildings on
   a slope placed on their uphill corner; 4 medium; minor ones).
-- Claude agent, branch `a11y-screen-reader` (its own worktree): a screen-reader audit in Chromium's accessibility
-  tree, and its fixes. TalkBack on the emulator found more: the scratchpad's `tb-findings.md` list is folded into
-  "Next" below.
+- Claude agent, branch `zurich-stations-3d-2`: 3D models for Zürich Altstetten and Flughafen, with SBB and cadastral
+  data for what OSM lacks (or a note of what is missing).
+- Gemini: a review of tonight's features (shortcuts, the journey copy, the alerts, the screen reader, the wrapper).
 
 ## Next
 
 1. Merge both agents' branches, check them, and build a fresh APK into Drive. The last one in Drive is
    `santiago-t3-zurich-3d-20261209-2305-5102544b.apk`; it has everything up to the search with no connection.
-2. TalkBack, from the emulator (fix what the audit agent did not):
-   - `#tDim` (the full-screen dimmer) is read, and clickable, while invisible;
-   - the map's user dot, and an empty node, are clickable with no name;
-   - TalkBack reaches the search box last, after the map's buttons and the credits;
-   - a result's name includes its buttons ("… Save this place Fill in the search box"); "Show more…" is no button;
-   - a journey row has no line (its chain is aria-hidden) and no "to" between the times;
-   - platforms read twice ("Platform 49", "Pl.", "49"); the coach formation letter by letter; "CHF 20.80Full fare";
-   - while following, the top bar is read though collapsed; nothing is announced (delay, platform, your stop).
-3. Offline: a journey reopened with no connection (after Android ended the app) shows only "No connection"; keep a
-   text copy of the open journey to show then.
+2. Fix what the Gemini review finds.
+3. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
