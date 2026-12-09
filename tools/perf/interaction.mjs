@@ -34,7 +34,7 @@ for (const f of fs.readdirSync(CACHE)) if (f.endsWith('.json')) {
   const m = JSON.parse(fs.readFileSync(CACHE + f)); if (!m.body64) continue;
   const list = index.get(m.url) || []; list.push({ key: f.slice(0, -5), body: Buffer.from(m.body64, 'base64') }); index.set(m.url, list);
 }
-const TIMED = /\/(Plan|PlanWalk|Vehicles|Due|Departures|GetTrip)$/;
+const TIMED = /\/(Plan|PlanWalk|Vehicles|Due|GetTrip)$/; // (a board's Departures carries no time: matched exactly)
 function nearest(u, body) {
   let best = null, bestD = Infinity;
   for (const c of index.get(u) || []) {
@@ -108,7 +108,9 @@ const QUERIES = process.env.QUERIES ? process.env.QUERIES.split(',') : ['Bern', 
 const JOURNEYS = [['Bern', 'Zürich HB'], ['Bern Bahnhof', 'Bern Wankdorf'], ['Bern Zytglogge', 'Bern Brunnadern'], ['Bern', 'Lausanne']];
 
 async function newPage(browser) {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  // (following a journey needs your position: given, at its start, only when that phase runs)
+  const geo = only.includes('follow') ? { geolocation: { latitude: FOLLOW_FROM[1], longitude: FOLLOW_FROM[0], accuracy: 8 }, permissions: ['geolocation'] } : {};
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block', ...geo });
   if (!live) await ctx.route((u) => !u.href.startsWith('http://127.0.0.1'), replay);
   await ctx.addInitScript(() => { try { localStorage.setItem('onboarding', 'done'); } catch {} });
   await ctx.addInitScript(probe);
@@ -125,7 +127,10 @@ async function newPage(browser) {
   const cdp = await ctx.newCDPSession(page);
   page.__cdp = cdp;
   if (throttle) await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-  await page.goto(url, { waitUntil: 'load', timeout: 120000 });
+  // (following a journey: at a fixed time of day, the page's simulated clock, so it runs by day at any hour and the
+  // recordings fit every run)
+  const at = only.includes('follow') ? (url.includes('?') ? '&' : '?') + 'clock=' + FOLLOW_CLOCK : '';
+  await page.goto(url + at, { waitUntil: 'load', timeout: 120000 });
   await page.waitForFunction(() => window.map && window.map.loaded && window.map.isStyleLoaded(), null, { timeout: 120000, polling: 100 });
   await page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout: 60000, polling: 100 }).catch(() => {});
   await page.waitForTimeout(1500);
@@ -257,6 +262,189 @@ async function mapPhase(page) {
   return out;
 }
 
+// ---- a stop's departures: tap a platform / stop edge dot (zoom 18) → its card, and its rows
+const BOARDS = [['Bern Bahnhof', [7.4391, 46.9490]], ['Bern Bahnhof bus', [7.4383, 46.9474]], ['Bern Zytglogge', [7.4475, 46.9479]], ['Bern Wankdorf Bahnhof', [7.4660, 46.9677]]];
+// where the page's time went between two moments (CDP Performance metrics, ms)
+const METRICS = ['ScriptDuration', 'TaskDuration', 'LayoutDuration', 'RecalcStyleDuration'];
+async function metrics(page) {
+  const { metrics: m } = await page.__cdp.send('Performance.getMetrics');
+  return Object.fromEntries(m.filter((x) => METRICS.includes(x.name)).map((x) => [x.name, x.value * 1000]));
+}
+const since = (a, b) => Object.fromEntries(METRICS.map((k) => [k.replace('Duration', ''), b[k] - a[k]]));
+// tap a point of the map (page coordinates of the map's own)
+async function tapMap(page, x, y) {
+  const box = await page.evaluate(() => { const r = window.map.getContainer().getBoundingClientRect(); return [r.left, r.top]; });
+  await page.touchscreen.tap(box[0] + x, box[1] + y);
+}
+async function boardPhase(page) {
+  const out = [];
+  await page.__cdp.send('Performance.enable');
+  for (const [name, center] of BOARDS) {
+    await page.evaluate((c) => window.map.jumpTo({ center: c, zoom: 18.2, pitch: 0, bearing: 0 }), center);
+    await page.waitForFunction(() => window.map.getLayer('platform-dot') && window.map.queryRenderedFeatures({ layers: ['platform-dot'] }).length > 0, null, { timeout: 30000, polling: 100 });
+    await page.waitForFunction(() => window.map.areTilesLoaded(), null, { timeout: 30000, polling: 100 }).catch(() => {});
+    await page.waitForTimeout(500);
+    // the dot nearest the middle of the map, and the next nearest of the same stop (another platform or edge)
+    const [dot, other] = await page.evaluate(() => {
+      const m = window.map, c = m.getContainer(), mid = [c.clientWidth / 2, c.clientHeight / 2];
+      const dots = m.queryRenderedFeatures({ layers: ['platform-dot'] }).map((f) => {
+        const p = m.project(f.geometry.coordinates);
+        return { x: p.x, y: p.y, d: Math.hypot(p.x - mid[0], p.y - mid[1]), id: f.properties.id, i: f.properties.i, ref: f.properties.ref };
+      }).filter((p) => p.x > 30 && p.x < c.clientWidth - 30 && p.y > 200 && p.y < c.clientHeight - 60).sort((a, b) => a.d - b.d);
+      const first = dots[0];
+      // (below it: the card of the first stands above its dot)
+      return [first, dots.find((p) => p.id === first.id && p.i !== first.i && p.y > first.y + 30) || null];
+    });
+    // the first tap, the same dot again (its card is drawn anew), and another edge of the same stop
+    for (const [pass, at] of [['', dot], [' (again)', dot], [` → ${other && other.ref}`, other]]) {
+      if (!at) continue;
+      const t0 = await page.evaluate(() => { const P = window.__perf; P.popAt = P.rowsAt = 0; return performance.now(); });
+      const m0 = await metrics(page);
+      await tapMap(page, at.x, at.y);
+      await page.waitForFunction(() => {
+        const P = window.__perf, pop = document.querySelector('.pf-pop');
+        if (!pop) return false;
+        if (!P.popAt) P.popAt = performance.now();
+        const note = pop.querySelector('.pf-note');
+        if (note && !/Loading/.test(note.textContent)) { P.rowsAt = performance.now(); return true; }
+        return false;
+      }, null, { polling: 'raf', timeout: 20000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const m1 = await metrics(page);
+      const r = await page.evaluate((t0) => {
+        const P = window.__perf, tap = P.tap > t0 ? P.tap : t0;
+        const dep = performance.getEntriesByType('resource').filter((e) => /Engine\/Departures$/.test(e.name) && e.startTime >= tap);
+        return { card: P.popAt ? P.popAt - tap : null, rows: P.rowsAt ? P.rowsAt - tap : null, n: document.querySelectorAll('.pf-pop .pf-list li').length,
+          asks: dep.length, answer: dep.length ? Math.max(...dep.map((e) => e.responseEnd)) - tap : null,
+          long: P.long.filter(([t]) => t >= tap).map(([, d]) => d), maxEvent: P.events.filter(([t]) => t >= tap - 5).reduce((m, [, d]) => Math.max(m, d), 0) };
+      }, t0);
+      out.push({ stop: `${name} ${dot.ref || ''}`.trim() + pass, ...r, ...since(m0, m1) });
+    }
+  }
+  return out;
+}
+
+// ---- following a journey: Start, then a GPS fix every second along the way (60 fixes), at 4× CPU slowdown; then
+// 20 s without fixes (the live updates only). What each costs the page's thread, and what it redraws.
+const FOLLOW_FROM = [7.4475, 46.9479], FOLLOW_TO = 'Bern Brunnadern', FIXES = 60, FIX_M = 8, FOLLOW_CLOCK = '2026-12-08T17:30';
+async function followPhase(page) {
+  const ctx = page.context();
+  await page.__cdp.send('Performance.enable');
+  await page.evaluate((c) => window.map.jumpTo({ center: c, zoom: 15 }), FOLLOW_FROM);
+  await page.evaluate(() => { if (!document.body.classList.contains('plan-open')) document.getElementById('tripBtn').click(); });
+  await typeSearch(page, 'to', FOLLOW_TO);
+  await page.evaluate(() => {
+    const P = window.__perf; P.sets = {}; P.eases = 0;
+    const m = window.map;
+    for (const id of Object.keys(m.getStyle().sources)) {
+      const src = m.getSource(id);
+      if (src && src.setData && !src.__wrapped) { const set = src.setData.bind(src); src.setData = (d, ...a) => { P.sets[id] = (P.sets[id] || 0) + 1; if (id === 'route') P.routeData = d; return set(d, ...a); }; src.__wrapped = true; }
+    }
+    const ease = m.easeTo.bind(m); m.easeTo = (...a) => { P.eases++; return ease(...a); };
+    P.domMut = 0;
+    // (by the element changed: its id, or its class, and the nearest parent with an id)
+    P.domBy = {};
+    const name = (el) => { if (!el || !el.closest) el = el && el.parentElement; if (!el) return '?'; const up = el.closest('[id]'); return (el.id ? '#' + el.id : '.' + String(el.className && el.className.baseVal != null ? el.className.baseVal : el.className).split(' ')[0]) + (up && up !== el ? ' in #' + up.id : ''); };
+    new MutationObserver((l) => { P.domMut += l.length; for (const m of l) { const k = name(m.target); P.domBy[k] = (P.domBy[k] || 0) + 1; } }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await pickFirst(page);
+  await page.waitForFunction(() => /\d/.test(document.getElementById('jDep').textContent || ''), null, { polling: 50, timeout: 30000 });
+  await page.waitForTimeout(3000);
+  // (several ways to go: the first of the list)
+  if (!(await page.locator('.pill-btn.start').count())) { await page.locator('ol.journeys li').first().tap(); await page.waitForTimeout(2000); }
+  if (process.env.DEBUG) console.log('before Start', await page.evaluate(() => [document.getElementById('jDep').textContent, document.querySelectorAll('.pill-btn.start').length, [...document.querySelectorAll('.pill-btn')].map((b) => b.className + ':' + b.textContent.trim() + ':' + JSON.stringify(b.getBoundingClientRect())).join(' | '), document.body.className]));
+  await page.locator('.pill-btn.start').first().tap();
+  await page.waitForTimeout(3000);
+  // the way, as drawn: the walks and rides in the order of their steps
+  const path = await page.evaluate(() => {
+    const fc = window.__perf.routeData;
+    const lines = (fc ? fc.features : []).filter((f) => f.geometry.type === 'LineString' && (f.properties.kind === 'walk' || f.properties.kind === 'ride') && !f.properties.done)
+      .sort((a, b) => a.properties.step - b.properties.step);
+    return lines.flatMap((f) => f.geometry.coordinates);
+  });
+  // points FIX_M apart along it
+  const R = 6371000, rad = Math.PI / 180;
+  const dist = (a, b) => R * Math.hypot((b[0] - a[0]) * rad * Math.cos(a[1] * rad), (b[1] - a[1]) * rad);
+  const fixes = [];
+  for (let k = 0, at = 0, next = 0; k < path.length - 1 && fixes.length < FIXES; k++) {
+    const d = dist(path[k], path[k + 1]);
+    while (next <= at + d && fixes.length < FIXES) { const f = d ? (next - at) / d : 0; fixes.push([path[k][0] + (path[k + 1][0] - path[k][0]) * f, path[k][1] + (path[k + 1][1] - path[k][1]) * f]); next += FIX_M; }
+    at += d;
+  }
+  await page.__cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const out = {};
+  for (const [name, run] of [
+    ['fixes', async () => { for (const [lng, lat] of fixes) { await ctx.setGeolocation({ latitude: lat, longitude: lng, accuracy: 6 }); await page.waitForTimeout(1000); } }],
+    ['no fixes', async () => { await page.waitForTimeout(20000); }],
+  ]) {
+    const t0 = await page.evaluate(() => { const P = window.__perf; P.sets = {}; P.eases = 0; P.domMut = 0; P.domBy = {}; P.frames = []; P.framing = true; return performance.now(); });
+    // --prof: this part on its own
+    if (prof) { await page.__cdp.send('Profiler.stop'); await page.__cdp.send('Profiler.start'); }
+    const m0 = await metrics(page);
+    await run();
+    const m1 = await metrics(page);
+    if (prof) { report('follow-' + name.replace(' ', '-'), (await page.__cdp.send('Profiler.stop')).profile); await page.__cdp.send('Profiler.start'); }
+    const r = await page.evaluate((t0) => {
+      const P = window.__perf; P.framing = false;
+      const long = P.long.filter(([t]) => t >= t0).map(([, d]) => d);
+      return { ms: performance.now() - t0, long, sets: { ...P.sets }, eases: P.eases, dom: P.domMut, domBy: Object.entries(P.domBy).sort((a, b) => b[1] - a[1]).slice(0, 12), frames: P.frames.slice() };
+    }, t0);
+    const n = name === 'fixes' ? fixes.length : 20;
+    const per = since(m0, m1);
+    out[name] = { n, ...Object.fromEntries(Object.entries(per).map(([k, v]) => [k + '/s', v / (r.ms / 1000)])), long: r.long, maxLong: Math.max(0, ...r.long),
+      sets: r.sets, eases: r.eases, dom: r.dom, domBy: r.domBy, p95frame: pct(r.frames, 0.95), jank: r.frames.filter((x) => x > 33).length, fps: r.frames.length / (r.ms / 1000) };
+  }
+  await page.__cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle ? 4 : 1 });
+  out.state = await page.evaluate(() => document.getElementById('jPill')?.textContent.replace(/\s+/g, ' ').slice(0, 120));
+  return out;
+}
+
+// ---- the place sheet: "Migros" + Enter → its list; a pin of it → its card; a place + Enter → its card
+const PLACE_ONE = 'Einstein-Haus';
+async function placePhase(page) {
+  const out = [];
+  await page.__cdp.send('Performance.enable');
+  await page.evaluate(() => window.map.jumpTo({ center: [7.4475, 46.9479], zoom: 15 }));
+  const time = async (label, act, done) => {
+    const t0 = await page.evaluate(() => { window.__perf.tap = 0; return performance.now(); });
+    const m0 = await metrics(page);
+    await act();
+    const at = await page.waitForFunction(done, null, { polling: 'raf', timeout: 20000 }).then(() => page.evaluate(() => performance.now())).catch(() => null);
+    await page.waitForTimeout(500);
+    const m1 = await metrics(page);
+    const r = await page.evaluate(([t0, at]) => {
+      const P = window.__perf, from = P.tap > t0 ? P.tap : t0;
+      return { shown: at == null ? null : at - from, long: P.long.filter(([t]) => t >= from).map(([, d]) => d), maxEvent: P.events.filter(([t]) => t >= from - 5).reduce((m, [, d]) => Math.max(m, d), 0) };
+    }, [t0, at]);
+    out.push({ what: label, ...r, ...since(m0, m1) });
+    if (process.env.DEBUG) console.log(label, await page.evaluate(() => [document.querySelector('.psheet')?.className, document.querySelectorAll('.psheet .ps-row').length, document.querySelectorAll('.place-pin').length, document.querySelector('.psheet')?.textContent.slice(0, 120), document.getElementById('q').value]));
+  };
+  await typeSearch(page, 'to', 'Migros');
+  await time('list (Migros + Enter)', () => page.keyboard.press('Enter'), () => document.querySelectorAll('.psheet.open .ps-row').length > 0);
+  await page.waitForTimeout(1500);
+  // a pin in the part of the map the sheet and the search card leave free
+  const pin = await page.evaluate(() => {
+    const sheet = document.querySelector('.psheet').getBoundingClientRect().top, form = document.getElementById('q').getBoundingClientRect().bottom;
+    const rs = [...document.querySelectorAll('.place-pin')].map((el) => el.getBoundingClientRect()).filter((r) => r.width && r.top > form + 10 && r.bottom < sheet - 10 && r.left > 0 && r.right < innerWidth);
+    return rs.length ? { x: rs[0].left + rs[0].width / 2, y: rs[0].top + rs[0].height / 2 } : null;
+  });
+  await time('card (a pin of the list)', () => page.touchscreen.tap(pin.x, pin.y), () => { const s = document.querySelector('.psheet.open.card'); return s && !s.querySelector('.ps-loading'); });
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => document.querySelector('.psheet button[aria-label="Back to the list"]').click());
+  await page.waitForFunction(() => !document.querySelector('.psheet.card') && document.querySelectorAll('.psheet .ps-row').length > 1, null, { timeout: 10000 });
+  await page.waitForTimeout(600);
+  await time('card (a row of the list)', () => page.locator('.psheet .ps-row-btn').nth(1).tap(),
+    () => { const s = document.querySelector('.psheet.open.card'); return s && !s.querySelector('.ps-loading'); });
+  await page.waitForTimeout(1500);
+  // a place found by its name: its row in the search list
+  await page.evaluate(() => document.querySelector('.psheet button[aria-label="Close"]').click());
+  await page.waitForTimeout(600);
+  await typeSearch(page, 'to', PLACE_ONE);
+  await time(`card (${PLACE_ONE}: its search row)`, () => page.locator('#results li[role=option]:not(.on-map)').first().tap(),
+    () => { const s = document.querySelector('.psheet.open.card'); return s && !s.querySelector('.ps-loading'); });
+  return out;
+}
+
 // --prof: the functions that took the most time (self, and with what they call) in each phase
 const prof = args.includes('--prof');
 function report(name, profile) {
@@ -282,7 +470,7 @@ for (let i = 0; i < runs; i++) {
   const { ctx, page, errors } = await newPage(browser);
   const res = { run: i };
   try {
-    for (const [name, fn] of [['search', searchPhase], ['journey', journeyPhase], ['map', mapPhase]]) {
+    for (const [name, fn] of [['search', searchPhase], ['journey', journeyPhase], ['map', mapPhase], ['board', boardPhase], ['place', placePhase], ['follow', followPhase]]) {
       if (!only.includes(name)) continue;
       if (prof) { await page.__cdp.send('Profiler.enable'); await page.__cdp.send('Profiler.setSamplingInterval', { interval: 500 }); await page.__cdp.send('Profiler.start'); }
       res[name] = await fn(page);
@@ -326,6 +514,32 @@ if (only.includes('map')) {
     const m = (f) => med(xs.map((x) => x[f]));
     console.log('  ' + k.padEnd(16), String(m('p50')).padStart(6), String(m('p95')).padStart(6), String(m('max')).padStart(6), String(m('jank')).padStart(8), String(m('fps')).padStart(5), String(m('long')).padStart(5), String(m('tbt')).padStart(5));
   }
+}
+if (only.includes('board')) {
+  console.log('BOARD (ms after the tap)                card   rows  n  asks  answer  long  maxEvent  script  layout+style');
+  for (const k of all[0].board?.map((b) => b.stop) || []) {
+    const xs = all.map((r) => r.board?.find((b) => b.stop === k)).filter(Boolean), m = (f) => r0(med(xs.map(f)));
+    console.log('  ' + k.padEnd(36), String(m((x) => x.card)).padStart(6), String(m((x) => x.rows)).padStart(6), String(m((x) => x.n)).padStart(2), String(m((x) => x.asks)).padStart(5),
+      String(m((x) => x.answer)).padStart(7), String(m((x) => x.long.length)).padStart(5), String(m((x) => x.maxEvent)).padStart(9), String(m((x) => x.Script)).padStart(7), String(m((x) => x.Layout + x.RecalcStyle)).padStart(13));
+  }
+}
+if (only.includes('place')) {
+  console.log('PLACE SHEET (ms after the tap / Enter)          shown  long  maxEvent  script  layout+style');
+  for (const k of all[0].place?.map((b) => b.what) || []) {
+    const xs = all.map((r) => r.place?.find((b) => b.what === k)).filter(Boolean), m = (f) => r0(med(xs.map(f)));
+    console.log('  ' + k.padEnd(44), String(m((x) => x.shown)).padStart(6), String(m((x) => x.long.length)).padStart(5), String(m((x) => x.maxEvent)).padStart(9), String(m((x) => x.Script)).padStart(7), String(m((x) => x.Layout + x.RecalcStyle)).padStart(13));
+  }
+}
+if (only.includes('follow')) {
+  console.log('FOLLOW (4x CPU; per second)   script  task  layout+style  long  maxLong  easeTo  setData  dom  p95frame  jank  fps');
+  for (const k of ['fixes', 'no fixes']) {
+    const xs = all.map((r) => r.follow?.[k]).filter(Boolean), m = (f) => r0(med(xs.map(f)));
+    const sets = xs[0] ? Object.keys(xs[0].sets).map((id) => `${id}:${med(xs.map((x) => x.sets[id] || 0))}`).join(' ') : '';
+    console.log('  ' + `${k} (${xs[0]?.n})`.padEnd(28), String(m((x) => x['Script/s'])).padStart(6), String(m((x) => x['Task/s'])).padStart(5), String(m((x) => x['Layout/s'] + x['RecalcStyle/s'])).padStart(13),
+      String(m((x) => x.long.length)).padStart(5), String(m((x) => x.maxLong)).padStart(8), String(m((x) => x.eases)).padStart(7), ('  ' + sets).padEnd(9), String(m((x) => x.dom)).padStart(5),
+      String(m((x) => x.p95frame)).padStart(9), String(m((x) => x.jank)).padStart(5), String(m((x) => x.fps)).padStart(4));
+  }
+  console.log('  pill:', all.map((r) => r.follow?.state).join(' | '));
 }
 console.log('errors:', [...new Set(all.flatMap((r) => r.errors))].slice(0, 10));
 if (jsonOut) fs.writeFileSync(jsonOut, JSON.stringify(all, null, 1));

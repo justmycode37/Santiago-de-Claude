@@ -263,10 +263,13 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
   (`kante/docs/ARCHITECTURE.md`, API).
 - `node tools/perf/interaction.mjs <url> [runs]` times the page once it is open, in headless Chromium: keys typed
   into the search to its rows (and the requests each text made), a tap on a destination to its journey on the map,
-  and frame times while the map pans, zooms and tilts. The requests to other sites are recorded once with their
-  times and replayed after that with the same delay (`--fast`: none; `--live`: the real sites, nothing recorded).
-  `--only search,journey,map`, `--key <ms>` (between two keys, 90), `--throttle` (CPU 4× slower), `--prof` (where
-  the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
+  and frame times while the map pans, zooms and tilts; with `--only board,place,follow` also a tap on a platform
+  dot to its departures (`board`), the place sheet from a search, a pin and a row (`place`), and following a journey
+  (`follow`: Start, then a GPS fix every second along the way at 4× CPU slowdown, and 20 s without; the page's time,
+  redraws and changes to the page per second; it runs at a fixed time of day, `?clock=`). The requests to other
+  sites are recorded once with their times and replayed after that with the same delay (`--fast`: none; `--live`:
+  the real sites, nothing recorded). `--only search,journey,map` (the default), `--key <ms>` (between two keys,
+  90), `--throttle` (CPU 4× slower), `--prof` (where the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
   `node_modules` is, `~/perf-bench`), `CHROME` (the browser); `REPLAY_DIR` is where the recordings go, `QUERIES`
   (`Bern,Zürich HB`) replaces the texts typed, `DEBUG=1` shows the page's console.
 - `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`.
