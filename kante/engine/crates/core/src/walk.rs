@@ -20,6 +20,7 @@
 //! Hills add to `var_m`: the extra metres their slopes cost ([`crate::slope`]), which depend on the
 //! direction walked, so a footpath up a hill takes longer than the same one down.
 
+use crate::flat::{Arr, Strs, Text};
 use crate::geo::LatLon;
 use crate::timetable::StopIdx;
 use serde::{Deserialize, Serialize};
@@ -122,6 +123,7 @@ pub const NF_CROSSING: u8 = 1 << 4;
 pub const NF_DOOR: u8 = 1 << 5;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct WalkEdge {
     pub a: u32,
     pub b: u32,
@@ -161,25 +163,25 @@ impl WalkEdge {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct WalkGraph {
     /// Junction nodes (way ends, intersections, tagged nodes).
-    pub nodes: Vec<LatLon>,
-    pub node_flags: Vec<u8>,
+    pub nodes: Arr<LatLon>,
+    pub node_flags: Arr<u8>,
     /// CSR adjacency: edges incident to node `n` are
     /// `adj[adj_off[n] .. adj_off[n+1]]` (edge indices; direction follows from
     /// comparing `n` with the edge's `a`/`b`).
-    pub adj_off: Vec<u32>,
-    pub adj: Vec<u32>,
-    pub edges: Vec<WalkEdge>,
+    pub adj_off: Arr<u32>,
+    pub adj: Arr<u32>,
+    pub edges: Arr<WalkEdge>,
     /// OSM way id per edge (0 for synthetic edges); for debugging and for
     /// linking back to the map.
-    pub edge_way: Vec<i64>,
-    pub geom: Vec<LatLon>,
+    pub edge_way: Arr<i64>,
+    pub geom: Arr<LatLon>,
     /// `names[0]` is the empty string.
-    pub names: Vec<String>,
+    pub names: Strs,
     /// One per edge, or empty when no terrain model is loaded (every edge flat). Not part of
     /// `walkgraph.bin`: `kante build` writes them to `slopes.bin` ([`crate::Slopes`]) and the server
     /// puts them here before it builds the router.
     #[serde(skip)]
-    pub slopes: Vec<crate::slope::EdgeSlope>,
+    pub slopes: Arr<crate::slope::EdgeSlope>,
     /// What OpenStreetMap says about the edges and nodes beyond their kind and flags (sidewalks drawn apart, the
     /// size of a road, car-only service roads, opening hours, `crossing=no`), for route choice only. Not part of
     /// `walkgraph.bin`: `kante build` writes it to `walkattr.bin` ([`WalkAttrs`]); empty when there is none (every
@@ -256,16 +258,16 @@ pub struct WalkAttrs {
     /// [`graph_fingerprint`] of the graph it was made for.
     pub graph: u64,
     /// `EA_*`, one per edge.
-    pub edge: Vec<u8>,
+    pub edge: Arr<u8>,
     /// `NA_*`, one per node.
-    pub node: Vec<u8>,
+    pub node: Arr<u8>,
     /// The hours read: `oh:<opening_hours>` (open while it holds) or `no:<condition>` (closed while it holds).
     pub hours: Vec<String>,
     /// (edge, index into `hours`), ascending by edge, for the edges with `EA_HOURS`.
     pub edge_hours: Vec<(u32, u32)>,
     /// `KB_*`, one per edge: where a carriageway's sidewalks are and how wide it is, for drawing a walk along the
     /// road at its edge rather than down its middle. Not read by route choice.
-    pub kerb: Vec<u8>,
+    pub kerb: Arr<u8>,
 }
 
 impl WalkAttrs {
@@ -511,12 +513,12 @@ pub struct StopLink {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Footpaths {
     /// `to/var_m/fix_s[off[s] .. off[s+1]]` are the footpaths leaving stop `s`.
-    pub off: Vec<u32>,
-    pub to: Vec<StopIdx>,
+    pub off: Arr<u32>,
+    pub to: Arr<StopIdx>,
     /// Speed-dependent metres (see module docs), saturating at 65 535.
-    pub var_m: Vec<u16>,
+    pub var_m: Arr<u16>,
     /// Speed-independent seconds.
-    pub fix_s: Vec<u16>,
+    pub fix_s: Arr<u16>,
     /// What a router derives from these footpaths (see [`crate::DerivedSlot`]);
     /// not part of the data, and empty in a clone. It is filled by the first
     /// query that uses the set and not checked against later changes: after
@@ -631,6 +633,7 @@ pub const DOOR_WC_LIMITED: u8 = 3;
 /// ground; one that runs through a building is marked (`through`), one that walks over a carriageway on the ground
 /// to reach another way (the sidewalk across the street) too (`crosses`, `crosses_busy`). Stored in 8 bytes.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct DoorAttach {
     pub edge: u32,
     /// Fraction of the edge × 65 535.
@@ -685,22 +688,25 @@ pub const DOOR_FACES_OWN: u8 = 1;
 pub const DOOR_FACES_OTHER: u8 = 2;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Door {
     pub pos: LatLon,
+    /// The door's address ("Bundesgasse 3", "Bahnhofstrasse 12, 12a"):
+    /// `Doors::addr[addr_off .. addr_off + addr_len]`, empty if none.
+    pub addr_off: u32,
+    /// `Doors::attach[attach_off .. attach_off + attach_len]`, best first;
+    /// empty when no walkable way is within reach (the door is then not used,
+    /// but its building still counts as one: a walk into it is a guess).
+    pub attach_off: u32,
+    pub addr_len: u16,
     pub kind: DoorKind,
     /// `DOOR_WC_*`.
     pub wheelchair: u8,
     /// `DOOR_FACES_*`: whether the street the door looks onto is its address's.
     pub faces: u8,
-    /// The door's address ("Bundesgasse 3", "Bahnhofstrasse 12, 12a"):
-    /// `Doors::addr[addr_off .. addr_off + addr_len]`, empty if none.
-    pub addr_off: u32,
-    pub addr_len: u16,
-    /// `Doors::attach[attach_off .. attach_off + attach_len]`, best first;
-    /// empty when no walkable way is within reach (the door is then not used,
-    /// but its building still counts as one: a walk into it is a guess).
-    pub attach_off: u32,
     pub attach_len: u8,
+    /// Zero (the record read in place has no padding: `kante_core::flat`).
+    pub pad: [u8; 2],
 }
 
 /// A building of OpenStreetMap, with its doors if it has any. Its outline (an
@@ -709,6 +715,7 @@ pub struct Door {
 /// ring_len]` as offsets from `origin` in 1e-6 degrees (about 10 cm; a
 /// building is never 3 km across), the rings separated by [`RING_BREAK`].
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct DoorBuilding {
     pub origin: LatLon,
     pub ring_off: u32,
@@ -723,16 +730,23 @@ pub struct DoorBuilding {
 /// `kante/docs/WALK-ENDS.md`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Doors {
-    pub buildings: Vec<DoorBuilding>,
-    pub ring: Vec<[i16; 2]>,
-    pub doors: Vec<Door>,
-    pub attach: Vec<DoorAttach>,
-    pub addr: String,
+    pub buildings: Arr<DoorBuilding>,
+    pub ring: Arr<[i16; 2]>,
+    pub doors: Arr<Door>,
+    pub attach: Arr<DoorAttach>,
+    pub addr: Text,
     /// [`graph_fingerprint`] of the graph the attachments refer to.
     pub graph: u64,
     /// Railway tracks on the ground, segment by segment: a straight line onto the network across one is a guess.
-    pub rails: Vec<[LatLon; 2]>,
+    pub rails: Arr<[LatLon; 2]>,
 }
+
+crate::flat_struct!(WalkEdge: u32, u32, u32, u16, EdgeKind, Level2, Level2, u8, u16, u32, u32);
+crate::flat_enum!(EdgeKind: u8);
+crate::flat_enum!(DoorKind: u8);
+crate::flat_struct!(DoorAttach: u32, u16, u16);
+crate::flat_struct!(Door: LatLon, u32, u32, u16, DoorKind, u8, u8, u8, [u8; 2]);
+crate::flat_struct!(DoorBuilding: LatLon, u32, u16, u16, u32);
 
 /// Between two rings of a building in `Doors::ring`.
 pub const RING_BREAK: [i16; 2] = [i16::MIN, i16::MIN];
@@ -795,7 +809,7 @@ impl Doors {
     #[inline]
     pub fn addr_of(&self, d: u32) -> &str {
         let d = &self.doors[d as usize];
-        &self.addr[d.addr_off as usize..d.addr_off as usize + d.addr_len as usize]
+        self.addr.slice(d.addr_off as usize, d.addr_off as usize + d.addr_len as usize)
     }
     #[inline]
     pub fn attach_of(&self, d: u32) -> &[DoorAttach] {

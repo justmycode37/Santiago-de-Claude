@@ -70,7 +70,8 @@ impl Gb {
         e
     }
     pub fn name(&mut self, e: u32, s: &str) -> u32 {
-        let i = match self.g.names.iter().position(|n| n == s) {
+        let found = self.g.names.iter().position(|n| n == s);
+        let i = match found {
             Some(i) => i,
             None => {
                 self.g.names.push(s.to_string());
@@ -132,8 +133,8 @@ impl Gb {
                 cur[ed.b as usize] += 1;
             }
         }
-        self.g.adj_off = off;
-        self.g.adj = adj;
+        self.g.adj_off = off.into();
+        self.g.adj = adj.into();
         WalkRouter::new(Arc::new(self.g))
     }
 }
@@ -1494,7 +1495,7 @@ fn hill_world(up: EdgeSlope, detour: f32) -> (WalkRouter, u32, u32, [u32; 2]) {
     slopes[h1 as usize] = up;
     // down the other side: the mirror of the way up
     slopes[h2 as usize] = EdgeSlope { up_dm: up.down_dm, down_dm: up.up_dm, time_dm: [up.time_dm[1], up.time_dm[0]], effort_dm: [up.effort_dm[1], up.effort_dm[0]], steep_dm: [up.steep_dm[1], up.steep_dm[0]] };
-    b.g.slopes = slopes;
+    b.g.slopes = slopes.into();
     (b.build(), start, end, [h1, h2])
 }
 
@@ -1575,7 +1576,7 @@ fn a_search_back_from_the_end_times_the_walk_as_walked() {
     let (up, flat) = (b.edge(n0, n1, EdgeKind::Footway), b.edge(n1, n2, EdgeKind::Footway));
     let mut slopes = vec![EdgeSlope::default(); 2];
     slopes[up as usize] = EdgeSlope { up_dm: 120, down_dm: 0, time_dm: [100, 20], effort_dm: [400, 0], steep_dm: [0, 0] };
-    b.g.slopes = slopes;
+    b.g.slopes = slopes.into();
     let r = b.build();
     let (a, z) = (on(up, 0.0, &r), on(flat, 1.0, &r));
     let ignore = WalkProfile { hills: HillsPref::Ignore, ..NORMAL };

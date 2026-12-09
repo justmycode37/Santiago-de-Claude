@@ -48,7 +48,13 @@ unsafe impl<T: Flat, const N: usize> Flat for [T; N] {}
 macro_rules! flat_struct {
     ($t:ty : $($ft:ty),+ $(,)?) => {
         const _: () = assert!(std::mem::size_of::<$t>() == 0 $(+ std::mem::size_of::<$ft>())+, concat!("padding in ", stringify!($t)));
-        const _: () = { fn f<T: $crate::flat::Flat>() {} fn g() { $( f::<$ft>(); )+ } };
+        #[allow(dead_code)]
+        const _: () = {
+            fn f<T: $crate::flat::Flat>() {}
+            fn g() {
+                $( f::<$ft>(); )+
+            }
+        };
         // SAFETY: no padding (checked above), every field is Flat.
         unsafe impl $crate::flat::Flat for $t {}
     };
@@ -420,11 +426,11 @@ impl Strs {
     pub fn new() -> Strs {
         Strs::default()
     }
-    pub fn push(&mut self, s: &str) {
+    pub fn push(&mut self, s: impl AsRef<str>) {
         if self.off.is_empty() {
             self.off.push(0);
         }
-        self.bytes.extend_from_slice(s.as_bytes());
+        self.bytes.extend_from_slice(s.as_ref().as_bytes());
         let end = u32::try_from(self.bytes.len()).expect("strings over 4 GB");
         self.off.push(end);
     }
@@ -447,6 +453,10 @@ impl Strs {
     }
     pub fn heap_bytes(&self) -> usize {
         self.off.heap_bytes() + self.bytes.heap_bytes()
+    }
+    /// The first string (as `Vec<String>::first`).
+    pub fn first(&self) -> Option<&str> {
+        self.get(0)
     }
     /// The last string (as `Vec<String>::last`).
     pub fn last(&self) -> Option<&str> {

@@ -103,8 +103,8 @@ impl World {
                 cur[node as usize] += 1;
             }
         }
-        self.g.adj_off = off;
-        self.g.adj = adj;
+        self.g.adj_off = off.into();
+        self.g.adj = adj.into();
         (WalkRouter::new(Arc::new(self.g)), self.x, self.b)
     }
     pub fn finish(self) -> (WalkRouter, DoorIndex) {

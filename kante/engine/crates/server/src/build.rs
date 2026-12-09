@@ -338,7 +338,7 @@ pub fn run(args: &Args) -> Result<()> {
             if st.no_height * 2 > graph.nodes.len() {
                 return flat(format!("the terrain model {} has no height for {} of {} nodes", dem_path.display(), st.no_height, graph.nodes.len()));
             }
-            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes { graph: graph_fingerprint(&graph), source: id, edges })
+            io::save(&slopes_path, SLOPES_SCHEMA, &Slopes { graph: graph_fingerprint(&graph), source: id, edges: edges.into() })
         })?;
     }
 

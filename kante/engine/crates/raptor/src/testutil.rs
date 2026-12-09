@@ -175,7 +175,7 @@ impl Builder {
 pub fn footpaths(n_stops: usize, list: &[(StopIdx, StopIdx, u16, u16)]) -> Footpaths {
     let mut l = list.to_vec();
     l.sort();
-    let mut fp = Footpaths { off: vec![0; n_stops + 1], ..Default::default() };
+    let mut fp = Footpaths { off: vec![0; n_stops + 1].into(), ..Default::default() };
     for &(from, to, v, f) in &l {
         fp.off[from as usize + 1] += 1;
         fp.to.push(to);

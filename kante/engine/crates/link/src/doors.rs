@@ -531,6 +531,7 @@ pub fn build(raw: &BuildingsRaw, register: &[Address], router: &WalkRouter, extr
                 addr_len: addr.len() as u16,
                 attach_off: out.attach.len() as u32,
                 attach_len: a.len() as u8,
+                pad: [0; 2],
             });
             out.addr.push_str(addr);
             out.attach.extend_from_slice(a);

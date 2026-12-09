@@ -280,7 +280,7 @@ fn round7(v: f64) -> f64 {
 /// the step-free walk wherever it costs at most ~35 % + 40 s more.
 fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
     let n = normal.off.len().saturating_sub(1);
-    let mut out = Footpaths { off: Vec::with_capacity(n + 1), ..Default::default() };
+    let mut out = Footpaths { off: Vec::with_capacity(n + 1).into(), ..Default::default() };
     let t = |v: u16, f: u16| walk_secs(v as f32, f as f32, DEFAULT_SPEED_MPS);
     for s in 0..n as u32 {
         out.off.push(out.to.len() as u32);
@@ -304,7 +304,7 @@ fn merge_few(normal: &Footpaths, step_free: &Footpaths) -> Footpaths {
 
 /// The slopes in `slopes.bin` when the manifest says they belong to the walk graph in `walkgraph.bin`, which `g` is
 /// (none when there are none, or they are stale: walks then timed as if flat).
-pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<Vec<EdgeSlope>> {
+pub fn load_slopes(m: &Manifest, built: &Path, g: &WalkGraph) -> Option<kante_core::flat::Arr<EdgeSlope>> {
     m.id_of(manifest::SLOPES)?;
     let s = io::load::<Slopes>(&built.join(manifest::SLOPES), SLOPES_SCHEMA).ok()?;
     (s.edges.len() == g.edges.len()).then_some(s.edges)
