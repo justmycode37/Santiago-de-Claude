@@ -850,7 +850,7 @@ mod tests {
         tt.continuations = vec![
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
-        ];
+        ].into();
         let mk = |trip: TripIdx, arr: Vec<i32>, dep: Vec<i32>| MatchedTrip {
             date: fri,
             trip,
@@ -901,7 +901,7 @@ mod tests {
         tt.continuations = vec![
             kante_core::Continuation { from: ids.bus, to: ids.bus + 1, service: NONE },
             kante_core::Continuation { from: ids.bus + 1, to: ids.bus + 2, service: NONE },
-        ];
+        ].into();
         let mk = |trip: TripIdx, delay: i32, skipped: Vec<bool>, observed_pos: i16| MatchedTrip {
             date: fri,
             trip,

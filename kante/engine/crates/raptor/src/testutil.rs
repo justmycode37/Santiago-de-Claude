@@ -153,7 +153,7 @@ impl Builder {
                 tt.strings.push(format!("trip{}", t.id));
                 tt.strings.push(format!("ch:1:sjyid:{}", t.id / 2));
                 let n = tt.strings.len() as u32;
-                tt.trips.push(Trip { pattern: p as PatternIdx, service: t.service, headsign: 0, short_name: 0, gtfs_id: n - 2, sjyid: n - 1, flags: 0, headway_s: 0 });
+                tt.trips.push(Trip { pattern: p as PatternIdx, service: t.service, headsign: 0, short_name: 0, gtfs_id: n - 2, sjyid: n - 1, flags: 0, headway_s: 0, pad: 0 });
                 tt.times.extend(&t.times);
             }
         }

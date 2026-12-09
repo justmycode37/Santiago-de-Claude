@@ -13,6 +13,7 @@
 //!
 //! All times are service-day seconds (see [`crate::time`]).
 
+use crate::flat::{Arr, Strs};
 use crate::geo::LatLon;
 use crate::time::{Date, Secs};
 use serde::{Deserialize, Serialize};
@@ -188,6 +189,7 @@ pub const FLAG_DROPOFF_ON_REQUEST: u8 = 8;
 pub const TRIP_FREQUENCY: u8 = 1;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Trip {
     pub pattern: PatternIdx,
     pub service: ServiceIdx,
@@ -198,13 +200,16 @@ pub struct Trip {
     /// Swiss journey id (`original_trip_id`, `ch:1:sjyid:…`); join key to real time
     /// together with the operating day. Empty string if absent.
     pub sjyid: StrIdx,
-    pub flags: u8,
     /// Real headway in seconds for `TRIP_FREQUENCY` trips, else 0.
     pub headway_s: u16,
+    pub flags: u8,
+    /// Zero (the record read in place has no padding: `kante_core::flat`).
+    pub pad: u8,
 }
 
 /// "Stay seated": `from` ends where `to` starts and the vehicle runs through.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Continuation {
     pub from: TripIdx,
     pub to: TripIdx,
@@ -234,28 +239,28 @@ pub struct Timetable {
     pub stops: Vec<Stop>,
 
     pub patterns: Vec<Pattern>,
-    pub pattern_stops: Vec<StopIdx>,
-    pub pattern_flags: Vec<u8>,
+    pub pattern_stops: Arr<StopIdx>,
+    pub pattern_flags: Arr<u8>,
 
-    pub trips: Vec<Trip>,
+    pub trips: Arr<Trip>,
     /// For each trip, `2 * n_stops` values: arr₀, dep₀, arr₁, dep₁, …
-    pub times: Vec<Secs>,
+    pub times: Arr<Secs>,
 
     /// String pool for trip attributes; index 0 is the empty string.
-    pub strings: Vec<String>,
+    pub strings: Strs,
 
     /// Service calendars as bitsets, `service_words` u64 per service; bit `d`
     /// is set when the service runs on `start_date + d`.
     pub service_words: u32,
-    pub service_bits: Vec<u64>,
+    pub service_bits: Arr<u64>,
 
     /// CSR: for stop `s`, `stop_patterns[stop_pattern_off[s] .. stop_pattern_off[s+1]]`
     /// lists every (pattern, position) that calls at `s`.
-    pub stop_pattern_off: Vec<u32>,
+    pub stop_pattern_off: Arr<u32>,
     pub stop_patterns: Vec<(PatternIdx, u16)>,
 
     /// Sorted by `from`.
-    pub continuations: Vec<Continuation>,
+    pub continuations: Arr<Continuation>,
     /// Sorted by `(from, to)`.
     pub official_transfers: Vec<OfficialTransfer>,
 }
@@ -398,3 +403,6 @@ impl Timetable {
         self.str(self.trips[t as usize].gtfs_id)
     }
 }
+
+crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
+crate::flat_struct!(Continuation: u32, u32, u32);

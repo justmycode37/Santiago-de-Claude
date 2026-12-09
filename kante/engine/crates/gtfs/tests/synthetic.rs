@@ -275,7 +275,7 @@ fn imports_synthetic_feed() {
     let tr4 = &tt.trips[t4 as usize];
     assert_eq!(tt.str(tr4.headsign), "Gamma \"Nord\"");
     assert_eq!((tr4.short_name, tr4.sjyid), (0, tr1.sjyid)); // empty → index 0; shared sjyid interned once
-    assert_eq!(tt.strings[0], "");
+    assert_eq!(&tt.strings[0], "");
 
     // flags and overnight times
     let p5 = tt.trips[t5 as usize].pattern;

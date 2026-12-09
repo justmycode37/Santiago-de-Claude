@@ -362,7 +362,7 @@ mod tests {
             start_date: today - 1,
             n_days: 3,
             service_words: 1,
-            strings: vec![String::new()],
+            strings: [""].into_iter().collect(),
             stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
             stops: vec![Stop {
                 gtfs_id: "q".into(),
@@ -376,7 +376,7 @@ mod tests {
                 access: QuayAccess::Unknown,
                 modes: 0,
             }],
-            stop_pattern_off: vec![0, 0],
+            stop_pattern_off: vec![0, 0].into(),
             ..Timetable::default()
         };
         edit(&mut tt);
@@ -480,9 +480,9 @@ mod tests {
     async fn an_onboard_plan_needs_a_date_in_range_on_which_its_trip_runs() {
         // the trip `t1`, running today only (its pattern is never looked at: no plan gets that far)
         let s = svc_of(|tt| {
-            tt.strings.push("t1".into());
-            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0 }];
-            tt.service_bits = vec![0b010];
+            tt.strings.push("t1");
+            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into();
+            tt.service_bits = vec![0b010].into();
         });
         let today: Date = time::from_unix(now_unix()).0;
         let (day, ymd) = (time::fmt_date(today), time::fmt_date(today).replace('-', ""));

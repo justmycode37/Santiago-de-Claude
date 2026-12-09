@@ -1121,7 +1121,7 @@ pub(crate) mod testkit {
             self.tt.service_bits.len() as u32 - 1
         }
         fn intern(&mut self, s: &str) -> StrIdx {
-            self.tt.strings.push(s.into());
+            self.tt.strings.push(s);
             self.tt.strings.len() as u32 - 1
         }
         /// One pattern with its trips: `(gtfs id, sjyid, service, "arr dep" per stop)`.
@@ -1146,7 +1146,7 @@ pub(crate) mod testkit {
             for (gtfs_id, sjyid, service, times) in trips {
                 assert_eq!(times.len(), stops.len());
                 let (g, s) = (self.intern(gtfs_id), self.intern(sjyid));
-                self.tt.trips.push(Trip { pattern: pat, service: *service, headsign: 0, short_name: 0, gtfs_id: g, sjyid: s, flags: 0, headway_s: 0 });
+                self.tt.trips.push(Trip { pattern: pat, service: *service, headsign: 0, short_name: 0, gtfs_id: g, sjyid: s, flags: 0, headway_s: 0, pad: 0 });
                 for t in times.iter() {
                     let (a, d) = t.split_once(' ').unwrap_or((t, t));
                     self.tt.times.push(parse_hms(&format!("{a}:00")).unwrap());

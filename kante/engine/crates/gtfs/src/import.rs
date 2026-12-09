@@ -1097,6 +1097,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                     sjyid: pool.intern(tr.sjyid),
                     flags: if inst.freq { TRIP_FREQUENCY } else { 0 },
                     headway_s: inst.headway,
+                    pad: 0,
                 });
             }
         }
@@ -1301,16 +1302,16 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             stations,
             stops,
             patterns: pats,
-            pattern_stops,
-            pattern_flags,
-            trips,
-            times,
-            strings,
+            pattern_stops: pattern_stops.into(),
+            pattern_flags: pattern_flags.into(),
+            trips: trips.into(),
+            times: times.into(),
+            strings: strings.into(),
             service_words: cal.words as u32,
-            service_bits: cal.bits,
-            stop_pattern_off,
+            service_bits: cal.bits.into(),
+            stop_pattern_off: stop_pattern_off.into(),
             stop_patterns,
-            continuations,
+            continuations: continuations.into(),
             official_transfers: official,
         })
     })?;
