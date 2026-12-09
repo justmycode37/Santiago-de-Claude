@@ -36,7 +36,7 @@ import type {
 } from './gen/kante/v1/engine_pb.js';
 import type { EngineRpc, RpcFailure } from './engine-rpc.ts';
 import { CODE, REQUEST_HEADERS } from './grpc-web.ts';
-import { load } from './lazy.ts';
+import { LoadError, load, reloadNote } from './lazy.ts';
 import { CLOCK } from './now.ts';
 
 /** One written direction of a walk, as walkDirections() (src/app/sheet-content.ts) lists them. */
@@ -70,6 +70,9 @@ const DEFAULT_URL = 'https://kante.omniroute.app';
 const RETRY_MS = 30000;
 // ms after the page starts when the client is loaded if nothing has asked for it (a page without the map)
 const LOAD_ANYWAY_MS = 4000;
+// ms a call waits for the client's module beyond its own timeout (a slow download: the call fails, the engine is not
+// marked down, and the module goes on loading for the next call)
+const LOAD_MS = 5000;
 
 // A URL's origin (scheme, host, port), or null when it is not an http(s) URL
 function originOf(u: string | null | undefined) {
@@ -139,6 +142,42 @@ function client(now = true): Promise<EngineRpc> {
   );
 }
 if (BASE) setTimeout(() => client().catch(() => {}), LOAD_ANYWAY_MS);
+/** The client, or why a call has none: offline (its module could not be fetched), slow (not there within `ms`),
+ *  gone (the site has been updated since the page loaded, or the browser keeps a failed download: src/lazy.ts),
+ *  aborted (`signal`). now = false: the meta asked as the page starts, which waits until the client is wanted. */
+type Got = { rpc: EngineRpc } | { failure: 'offline' | 'slow' | 'gone' | 'aborted'; error?: unknown };
+async function clientWithin(now: boolean, ms: number, signal?: AbortSignal): Promise<Got> {
+  if (!now) await wanted;
+  let timer: ReturnType<typeof setTimeout> | undefined, onAbort = () => {};
+  try {
+    return await new Promise<Got>((done) => {
+      timer = setTimeout(() => done({ failure: 'slow' }), ms);
+      onAbort = () => done({ failure: 'aborted' });
+      if (signal?.aborted) onAbort();
+      signal?.addEventListener('abort', onAbort, { once: true });
+      client().then((rpc) => done({ rpc }),
+        (error) => done({ failure: error instanceof LoadError && error.failure === 'offline' ? 'offline' : 'gone', error }));
+    });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+}
+/** A call that has no client: only offline marks the engine down (`mark`), as a request that cannot reach it does;
+ *  otherwise the retry is given back. Gone: only a reload helps, which scriptFailed (src/inline/updated.ts) makes
+ *  once if the site has been updated. */
+let updateChecked = false;
+function noClient(got: Exclude<Got, { rpc: EngineRpc }>, mark: boolean, giveBack: () => void): KanteError {
+  if (got.failure === 'offline' && mark) setDown(Date.now());
+  else giveBack();
+  if (got.failure === 'gone' && !updateChecked && typeof scriptFailed === 'function') {
+    updateChecked = true;
+    scriptFailed(import.meta.url);
+  }
+  const why = got.failure === 'slow' ? 'its client is still loading'
+    : got.failure === 'gone' ? reloadNote(got.error, 'to reach the engine') || 'its client could not be loaded' : 'its client did not load';
+  return fail('down', 'engine: ' + why, CODE.Unavailable);
+}
 // when the last request failed (null: it did not); downGen counts the changes to it
 let downAt: number | null = null, downGen = 0;
 const setDown = (at: number | null) => { downAt = at; downGen++; };
@@ -186,20 +225,16 @@ const tOf = (a: object): number | undefined => ('t' in a && typeof a.t === 'numb
   : 'position' in a && a.position && typeof a.position === 'object' && 't' in a.position && typeof a.position.t === 'number' ? a.position.t : undefined);
 
 /** Every call to the engine goes through here: `ask` makes it with the client, the signal and the header callback
- *  given. The timeout starts once the client is there; early: the meta asked as the page starts, which does not
- *  load the client (client(false)). */
+ *  given. The timeout starts once the client is there, which is waited for LOAD_MS longer at most; early: the meta
+ *  asked as the page starts, which does not load the client (it waits until something else wants it). */
 async function call<T extends object>(ask: (rpc: EngineRpc['client'], o: RpcOptions) => Promise<T>,
   { timeout = 8000, pinned = false, quiet = false, early = false }: CallOptions = {}): Promise<T> {
   if (!BASE) throw fail('off', 'engine switched off');
   const giveBack = quiet ? () => {} : retrying(); // (a quiet call is not the retry: it says nothing about the engine)
   const era = CLOCK.era();
-  let rpc: EngineRpc;
-  try {
-    rpc = await client(!early);
-  } catch (e) { // (its module could not be fetched: offline)
-    if (!quiet) setDown(Date.now());
-    throw fail('down', 'engine: the client did not load', CODE.Unavailable);
-  }
+  const got = await clientWithin(!early, timeout + LOAD_MS);
+  if (!('rpc' in got)) throw noClient(got, !quiet, giveBack);
+  const { rpc } = got;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeout);
   let came = NaN;
@@ -256,14 +291,12 @@ async function* streamVehicles(bbox: BBox, signal: AbortSignal): AsyncGenerator<
   if (!BASE) throw fail('off', 'engine switched off');
   const giveBack = retrying();
   const era = CLOCK.era();
-  let rpc: EngineRpc;
-  try {
-    rpc = await client();
-  } catch (e) {
-    if (signal.aborted) { giveBack(); return; }
-    setDown(Date.now());
-    throw fail('down', 'engine: the client did not load', CODE.Unavailable);
+  const got = await clientWithin(true, 8000 + LOAD_MS, signal);
+  if (!('rpc' in got)) {
+    if (got.failure === 'aborted') { giveBack(); return; }
+    throw noClient(got, true, giveBack);
   }
+  const { rpc } = got;
   const stream = rpc.client.streamVehicles({ bbox }, {
     signal,
     onHeader: (h) => { CLOCK.noteDate(h.get('date'), performance.now(), era); },

@@ -1,9 +1,11 @@
 // src/engine.ts's call(), with the network stubbed: the meta is asked for as the page starts, and its answer read
 // once the client has loaded; a request that cannot be put into protobuf (a NaN position) is refused without leaving
-// the page and does not mark the engine down; a request that reaches no engine does.
+// the page and does not mark the engine down; a request that reaches no engine does; a client's module that cannot
+// be fetched, is gone (the site updated) or slow to come (src/lazy.ts stubbed).
 // Offline; exit code 1 on any failure.
 //
 //   node tools/test_engine_call.mts
+import { mock } from 'node:test';
 import { requestHeader } from '@connectrpc/connect/protocol-grpc-web';
 
 let passed = 0, failed = 0;
@@ -27,7 +29,23 @@ Object.assign(globalThis, {
     return new Response(answer, { headers: { 'content-type': 'application/grpc-web+proto' } });
   },
 });
-// (by its URL: engine.ts is the page's, typed against the DOM, which the tools' type check has not got)
+// src/lazy.ts, which loads the client's module: as it is (Node imports the module at once), or failing as it fails
+// in a page (`loading`), or held back (a slow download) until `held` lets it come
+class LoadError extends Error {
+  failure: string;
+  constructor(message: string, failure: string) { super(message); this.failure = failure; }
+}
+let loading: 'ok' | 'offline' | 'updated' | 'slow' = 'ok';
+const held: (() => void)[] = [];
+mock.module(new URL('../src/lazy.ts', import.meta.url).href, { exports: {
+  LoadError,
+  load: (_base: string, part: () => Promise<unknown>) => (loading === 'ok' ? part() : loading === 'slow' ? new Promise((ok) => held.push(() => ok(part())))
+    : Promise.reject(new LoadError('Could not load engine-rpc', loading))),
+  reloadNote: (e: unknown, action: string) => (e instanceof LoadError && e.failure !== 'offline' ? `Reload the page ${action}.` : null),
+} });
+// (by its URL: engine.ts is the page's, typed against the DOM, which the tools' type check has not got; `fresh`:
+// another copy of it, as a page that has just started)
+const fresh = async (tag: string) => (await import(new URL('../src/engine.ts?' + tag, import.meta.url).href)).KANTE;
 const { KANTE } = await import(new URL('../src/engine.ts', import.meta.url).href);
 const { coord } = await import('../src/kante-api.ts');
 console.log('The meta, as the page starts');
@@ -116,5 +134,62 @@ console.log('Down, then the network comes back (search asks only while available
   }
 }
 
+up = true;
+console.log('The client\'s module cannot be fetched (offline), then can');
+{
+  const K = await fresh('offline');
+  loading = 'offline';
+  const r = await reason(K.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+  check(r.startsWith('down ') && !K.available(), `down, as a request that reaches no engine: ${r}`);
+  loading = 'ok';
+  const r2 = await reason(K.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+  check(r2 === 'answered' && K.available(), `the next call loads it: ${r2}`);
+}
+console.log('The site has been updated since the page loaded (the module is gone)');
+{
+  const K = await fresh('updated');
+  const reloads: string[] = [];
+  Object.assign(globalThis, { scriptFailed: (src: string) => reloads.push(src) });
+  loading = 'updated';
+  const r = await reason(K.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+  check(r.startsWith('down ') && r.includes('Reload the page'), `fails, saying a reload helps: ${r}`);
+  check(K.available(), 'the engine is not marked down');
+  check(reloads.length === 1 && reloads[0].includes('engine.ts'), `scriptFailed checks for an update (and reloads once): ${reloads}`);
+  delete (globalThis as { scriptFailed?: unknown }).scriptFailed;
+  loading = 'ok';
+}
+console.log('The client\'s module is slow to come');
+{
+  const K = await fresh('slow');
+  loading = 'slow';
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const p = reason(K.search({ q: 'Bern', near: coord([7.44, 46.95]) }));
+    mock.timers.tick(3000 + 4999);
+    let settled = false;
+    p.then(() => { settled = true; });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    check(!settled, 'a call waits for it its timeout and LOAD_MS');
+    mock.timers.tick(1);
+    const r = await p;
+    check(r.startsWith('down ') && r.includes('still loading') && K.available(), `then fails, not marking the engine down: ${r}`);
+    const ac = new AbortController(), st = K.streamVehicles({ $typeName: 'kante.v1.BBox', southWest: coord([7.4, 46.9]), northEast: coord([7.5, 47]) }, ac.signal);
+    const sp = st.next();
+    ac.abort();
+    const sr = await sp.then((x: IteratorResult<unknown>) => (x.done ? 'ended' : 'answered'), () => 'threw');
+    check(sr === 'ended' && K.available(), `a stream aborted while it waits ends quietly: ${sr}`);
+    // the meta asked as the page started waits for the client too, and does not stay busy
+    K.load();
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    mock.timers.tick(4000 + 5000);
+    check(await K.ready() === null && !K.ok(), 'the meta asked as the page started gives up');
+  } finally {
+    mock.timers.reset();
+  }
+  loading = 'ok';
+  const before = sent;
+  for (const done of held.splice(0)) done(); // (the download comes)
+  check(await K.ready(true) && K.ok() && sent === before, 'and is asked again by the next caller (with the answer that came)');
+}
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
