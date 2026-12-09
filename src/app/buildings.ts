@@ -32,7 +32,7 @@ import { inRing, type XY } from '../geom2d.ts';
 import { distM, metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
 import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorLngLat, mercatorMetres,
   pickCells, tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
-import type { BuildingsAnswer, BuildingsAsk } from './ghost-worker.ts';
+import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './ghost-worker.ts';
 
 declare const __GHOST_WORKER__: string | undefined;
 declare const __DRACO_JS__: string | undefined;
@@ -63,6 +63,8 @@ const PICK_MS = 300;
 const PARALLEL = 4, UPLOAD_BYTES = 400_000;
 /** How long (ms) a cell that could not be fetched (or a worker that did not load) waits to be tried again. */
 const RETRY_MS = 20000;
+/** Times Draco's decoder may fail to load (waiting RETRY_MS, then twice that) before the buildings stop for the visit. */
+const DECODER_TRIES = 3;
 /** How long (ms) a cell takes to rise when it comes. */
 const RISE_MS = 450;
 /** How deep (m) the foot of a wall is sunk into the ground. */
@@ -105,6 +107,9 @@ interface Tile {
   born: number; used: number;
   eyeDist: number;
   retryAt?: number;
+  /** While it is fetched: the worker's ask, and whether it has been given up (no longer wanted). */
+  ask?: number;
+  aborted?: boolean;
 }
 const tiles = new Map<string, Tile>();
 /** The cells of this view, the nearest first. */
@@ -187,6 +192,8 @@ function repickSoon() {
 }
 
 // ---- The worker that fetches and decodes them (a second one of ghost-worker.ts) ----
+/** Why the buildings stopped for this visit (Draco's decoder did not load, or the layer's shader did not build). */
+let broken: string | null = null;
 let worker: Worker | null | undefined;
 let nextId = 1;
 const waiting = new Map<number, (a: BuildingsAnswer) => void>();
@@ -212,11 +219,55 @@ function startWorker(): Worker | null {
       const asked = [...waiting];
       waiting.clear();
       for (const [id, answer] of asked) answer({ id, error: 'the worker stopped' });
+      decoderOk = decoderAsked = false; // (the next worker loads it again)
     };
   }
   return worker;
 }
 const draco = () => ({ js: new URL(__DRACO_JS__!, document.baseURI).href, wasm: new URL(__DRACO_WASM__!, document.baseURI).href });
+/** The worker stopped (the setting off, or the buildings given up): Draco's heap (16 MB) goes with it, and the cells it
+ *  was fetching are let go. */
+function stopWorker() {
+  if (worker) { worker.terminate(); worker = undefined; }
+  waiting.clear();
+  loading = 0;
+  decoderOk = decoderAsked = false;
+  for (const t of tiles.values()) if (t.state === 'loading') t.state = 'waiting';
+}
+/** Stops the buildings for this visit. */
+function giveUp(why: string) {
+  broken = why;
+  console.warn('Buildings in 3D: off for this visit:', why);
+  stopWorker();
+  freeAll();
+  wanted = [];
+  syncShown();
+}
+
+// ---- Draco's decoder: loaded (by the worker) before any cell is fetched ----
+/** It has loaded (in this worker), or is being loaded. */
+let decoderOk = false, decoderAsked = false;
+let decoderFails = 0, decoderRetryAt = 0;
+/** Asks the worker to load the decoder; the cells are fetched once it has. */
+function loadDecoder(w: Worker) {
+  if (decoderAsked) return;
+  decoderAsked = true;
+  const id = nextId++;
+  waiting.set(id, (a) => {
+    decoderAsked = false;
+    if ('error' in a) { decoderFailed(a.error); return; }
+    decoderOk = true;
+    pump();
+  });
+  w.postMessage({ type: 'buildings-decoder', id, draco: draco() } satisfies BuildingsDecoderAsk);
+}
+/** The decoder did not load: tried again after RETRY_MS, then twice that; the third time, the buildings stop for this
+ *  visit (they used to fetch every cell all the same, and ask for the decoder again with each: 39 times a minute). */
+function decoderFailed(why: string) {
+  if (++decoderFails >= DECODER_TRIES) { giveUp(`Draco's decoder: ${why}`); return; }
+  decoderRetryAt = Date.now() + RETRY_MS * 2 ** (decoderFails - 1);
+  window.setTimeout(pump, decoderRetryAt - Date.now() + 100);
+}
 
 let retryTimer = 0;
 /** Tries the failed cells again when they may be, even if the map has not moved since. */
@@ -229,8 +280,10 @@ let loading = 0;
  *  first: where it has the buildings, the finer one's cells under them are then known to be empty before they are
  *  asked for (ready()); where it has none, its few big cells answer 403 at once, and are remembered. */
 function pump() {
+  if (broken || Date.now() < decoderRetryAt) return;
   const w = startWorker();
   if (!w) return;
+  if (!decoderOk) { if (wanted.length) loadDecoder(w); return; }
   for (const t of [...wanted].sort((a, b) => a.cell.level - b.cell.level)) {
     if (loading >= PARALLEL) break;
     if (t.state === 'failed' && Date.now() >= (t.retryAt ?? 0)) t.state = 'waiting';
@@ -238,9 +291,15 @@ function pump() {
     t.state = 'loading';
     loading++;
     const id = nextId++;
+    t.ask = id;
+    t.aborted = false;
     waiting.set(id, (a) => {
       loading--;
-      if ('error' in a) { t.state = 'failed'; t.retryAt = Date.now() + RETRY_MS; retryLater(); console.warn('Buildings in 3D:', a.error); }
+      const aborted = t.aborted;
+      t.ask = undefined; t.aborted = false;
+      if ('error' in a && a.decoder) { t.state = 'waiting'; decoderOk = false; decoderFailed(a.error); return; }
+      if ('error' in a && aborted) t.state = 'waiting'; // (given up: no longer wanted)
+      else if ('error' in a) { t.state = 'failed'; t.retryAt = Date.now() + RETRY_MS; retryLater(); console.warn('Buildings in 3D:', a.error); }
       else if (!a.tile || !a.tile.parts.length) {
         t.state = 'none';
         if (empty.add(t.cell.url)) saveEmpty();
@@ -312,9 +371,9 @@ function radius(): number {
 
 /** Picks the cells for where the map is now, and fetches those it does not have. */
 function pick() {
-  if (!on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5) {
+  if (broken || !on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5) {
     if (wanted.length) { wanted = []; syncShown(); }
-    if (!on()) freeAll();
+    if (!on()) { stopWorker(); freeAll(); }
     return;
   }
   loadDatasets();
@@ -326,8 +385,10 @@ function pick() {
   const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius(), fetchR = r * (map.isMoving() ? 0.55 : 1);
   const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = lean();
   // (those known to be empty are not counted: they would crowd out the cells with buildings)
-  const around = cellsAround(datasets, at, r), maybe = around.filter((cell) => !isEmpty(cell)
-    && (fetchR === r || tiles.get(cell.key)?.state === 'ready' || boxDistance(cell, at) <= fetchR));
+  const around = cellsAround(datasets, at, r), maybe = around.filter((cell) => {
+    const state = tiles.get(cell.key)?.state;
+    return !isEmpty(cell) && (fetchR === r || state === 'ready' || state === 'loading' || boxDistance(cell, at) <= fetchR);
+  });
   emptyInView = around.filter(isEmpty).length;
   const picked = pickCells(maybe, (cell) => {
     // how far from the nearest point of its box (an sb2_0 cell is 685 m wide): from the camera, and from the middle
@@ -350,6 +411,14 @@ function pick() {
     t.eyeDist = cell.eyeDist;
     return t;
   });
+  // the cells on their way that are no longer wanted are given up: their places are for those of this view (a request
+  // stalled in a tunnel held one for good)
+  const want = new Set(wanted);
+  for (const t of tiles.values()) {
+    if (t.state !== 'loading' || want.has(t) || t.ask === undefined || t.aborted) continue;
+    t.aborted = true;
+    worker?.postMessage({ type: 'buildings-abort', id: t.ask } satisfies BuildingsAbort);
+  }
   evict();
   pump();
   syncShown();
@@ -750,8 +819,15 @@ const layer: maplibregl.CustomLayerInterface = {
     if (gl === g && !g.isContextLost()) releaseOwn(g); // (the same context again, a style rebuilt without onRemove: the cells stay)
     else { gpuGone(); if (gl && !gl.isContextLost()) releaseOwn(gl); }
     gl = g;
-    prog = program(g, VS, FS, ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see']);
-    maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
+    try {
+      prog = program(g, VS, FS, ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see']);
+      maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
+    } catch (e) {
+      // (a GPU whose driver does not build them: nothing is fetched for what could not be drawn)
+      releaseOwn(g);
+      giveUp(`the shader: ${String(e)}`);
+      return;
+    }
     corners = g.createBuffer();
     g.bindBuffer(g.ARRAY_BUFFER, corners);
     g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
@@ -902,6 +978,10 @@ export const stats = {
   /** Set: a ride is followed (true) or not (false) whatever the follow camera does, as the measurements emulate one. */
   ride: null as boolean | null,
   cells: () => wanted.length,
+  /** Whether the worker is running, the cells it is fetching, and why the buildings stopped for the visit (null). */
+  worker: () => !!worker,
+  loading: () => loading,
+  broken: () => broken,
   settled: () => wanted.every((t) => t.state === 'none' || t.state === 'failed' || (t.gpu && t.basesFor)),
   ready: () => wanted.filter((t) => t.gpu).length,
   /** The cells round the middle of the map left out of the view as empty. */

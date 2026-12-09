@@ -138,6 +138,13 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
 - **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
   `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
+- **When something fails:** the worker loads Draco's decoder before any cell is fetched (`buildings-decoder`); if it
+  does not load, it is tried again after 20 s and 40 s, and the third time the buildings stop for the visit, as they do
+  when the layer's shaders do not build. With the decoder's file failing, a minute used to ask for it 39 times and
+  download 153 cells that could not be decoded; now twice, and none. A cell that has not come after 20 s is given up
+  (and tried again 20 s later), and one no longer wanted is given up at once (`buildings-abort`): with the first 4
+  requests stalled (a train in a tunnel), no cell stood after 45 s; now the view's 48 do. Switching the setting off
+  stops the worker, and Draco's 16 MB heap with it.
 - **Data saver, and rides:** with Save-Data or a 2G/3G connection, and while the follow camera follows a ride (whatever
   the connection: a phone on a hotspot says Wi-Fi), only the 12 cells round the middle of the map (within 300 m; 55%
   of that while the map moves, which on a ride it does all the time). On a ride through central Zürich at 100 km/h
