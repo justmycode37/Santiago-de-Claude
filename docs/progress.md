@@ -11,21 +11,34 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Done
 
-- PR #228 is open. CI passes and it merges cleanly. Codex and Gemini reviewed it, and their findings are fixed.
-- The APK wrapper is at `../Santiago-de-Claude-apk`, built with `node build-apk.mjs [ref] [--no-drive]`. The last APK is in
-  Drive: `santiago-t3-qol-android-20261209-2002-9d467412.apk`.
+- PR #228 is open. CI passes and it merges cleanly. Codex and Gemini reviewed it twice, and their findings are fixed:
+  - station exteriors are tried again after zooming out;
+  - tap areas no longer reach into the next row;
+  - ↖ no longer takes back a word you typed;
+  - a twist that starts with the fingers close together can turn the map;
+  - a live update no longer snaps a sheet you are dragging.
+- Merged here:
+  - **Every building in Switzerland in 3D** on the tilted map (swissBUILDINGS3D from swisstopo, switch "Buildings in 3D").
+    Seen in the APK on the emulator at Zürich HB.
+  - **A buzz before your stop** while you follow a trip (switch "Vibrate before your stop").
+  - **Home and Work shortcuts** on the app's icon (`#go=home`, `#go=work`). Tested in the APK, from a cold start and
+    while the app is open.
+- The APK wrapper is at `../Santiago-de-Claude-apk`, a local git repo with no remote. Build it with
+  `node build-apk.mjs [ref] [--no-drive]`.
+  - It registers the Home and Work shortcuts.
+  - A link that arrives while the app is open loads without a reload.
+  - The service worker runs in the APK, so a map seen before draws offline.
+  - The last APK in Drive is `santiago-t3-qol-android-20261209-2002-9d467412.apk`.
 
 ## Under way
 
-- Every building in Zürich in 3D on the tilted map, streamed from swisstopo's swissBUILDINGS3D, with a "Buildings in 3D"
-  switch. An agent is doing it on branch `zurich-buildings-3d`.
+- Two reviews of the buildings, one by Gemini and one by Claude: correctness, and the cost on an Android phone.
 - More detailed indoor station models (Winterthur and Zürich Oerlikon done so far). An agent is doing it on branch
   `add-detailed-station-models`.
-- A review of the audit commits and the review fixes in PR #228.
 
 ## Next
 
-1. Merge the Zürich buildings and the station models into this branch. Then test them on the emulator (Chrome and the
-   APK), have several agents review them, and fix what they find.
-2. Give the rest of Zürich's stations indoor models (Stadelhofen, Hardbrücke, Altstetten, Enge, Wiedikon and others).
-3. Keep improving Android: performance of the tilted map, the follow mode, offline use.
+1. Fix what the building reviews find. Merge the station models, test them on the emulator and have them reviewed.
+2. Build a fresh APK into Drive, and check that the update keeps your data.
+3. Give the rest of Zürich's stations indoor models (Stadelhofen, Hardbrücke, Altstetten, Enge, Wiedikon and others).
+4. Keep improving Android: performance of the tilted map, the follow mode, offline use.
