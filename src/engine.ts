@@ -110,22 +110,28 @@ const BASE = url || '';
 if (ignored) console.warn('Kante engine: ?kante= only accepts an engine on this machine; ignored', ignored);
 
 // The meta's request, sent as the page starts (as the client sends it: src/engine-rpc.ts), and the client's fetch,
-// which gives its answer to the first GetMeta (that call's signal aborts it)
+// which gives its answer to the first GetMeta (that call's signal aborts it). A request that fails is not given, nor
+// one sent RETRY_MS ago or more: that GetMeta is sent again (the page may have started offline).
 const META_URL = BASE + '/kante.v1.Engine/GetMeta';
 const cameAt = new WeakMap<Headers, number>(); // (when it came: performance.now())
-let early: { res: Promise<Response>; ctl: AbortController } | null = null;
+let early: { res: Promise<Response>; ctl: AbortController; at: number } | null = null;
 if (BASE) {
   const ctl = new AbortController();
   const res = fetch(META_URL, {
     redirect: 'error', method: 'POST', headers: REQUEST_HEADERS, body: new Uint8Array(5), signal: ctl.signal,
-  }).then((r) => { cameAt.set(r.headers, performance.now()); return r; });
-  res.catch(() => {}); // (a failure is the call's)
-  early = { res, ctl };
+  }).then((r) => { cameAt.set(r.headers, performance.now()); return r; }, (e) => {
+    if (early?.res === res) early = null;
+    throw e;
+  });
+  res.catch(() => {}); // (a failure after it is given is the call's)
+  early = { res, ctl, at: Date.now() };
 }
 const send: typeof fetch = (input, init) => {
   if (!early || String(input) !== META_URL) return fetch(input, init);
-  const { res, ctl } = early, signal = init?.signal;
+  const { res, ctl, at } = early, signal = init?.signal;
   early = null;
+  const age = Date.now() - at;
+  if (age < 0 || age >= RETRY_MS) { ctl.abort(); return fetch(input, init); }
   if (signal?.aborted) ctl.abort(signal.reason);
   else signal?.addEventListener('abort', () => ctl.abort(signal.reason), { once: true });
   return res;

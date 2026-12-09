@@ -191,5 +191,30 @@ console.log('The client\'s module is slow to come');
   for (const done of held.splice(0)) done(); // (the download comes)
   check(await K.ready(true) && K.ok() && sent === before, 'and is asked again by the next caller (with the answer that came)');
 }
+console.log('The meta asked as the page started is old when the client comes');
+{
+  const K = await fresh('old');
+  const now = Date.now;
+  Date.now = () => now() + 30000;
+  try {
+    const before = sent;
+    K.load();
+    check(await K.ready() && K.ok() && sent === before + 1, 'it is asked again');
+  } finally {
+    Date.now = now;
+  }
+}
+console.log('The page started offline (the meta asked then failed)');
+{
+  up = false;
+  const before = sent;
+  const K = await fresh('started-offline');
+  await new Promise((ok) => setTimeout(ok, 10));
+  up = true;
+  K.load();
+  check(await K.ready() && K.ok(), 'the meta is asked again once the client is there');
+  check(sent === before + 2, 'with a request of its own, not the failed one');
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
