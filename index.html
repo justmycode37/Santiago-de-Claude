@@ -112,6 +112,12 @@
       color-scheme: dark;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    /* A long press on a button or on a marker on the map (a stop's or a place's name) selects no text: on Android it
+       would select the word and open the copy bar, over the map's own long press (a trip from or to there). The text
+       of the sheets and the popups can still be selected. manipulation: no wait for a second tap of a double tap
+       on a button, also when the zoom is forced on in Chrome's accessibility settings. */
+    button, .maplibregl-marker { -webkit-user-select: none; user-select: none; }
+    button { touch-action: manipulation; }
     html, body {
       margin: 0;
       height: 100%;
