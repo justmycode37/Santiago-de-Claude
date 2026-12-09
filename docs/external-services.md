@@ -29,9 +29,9 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `src/app/routing.ts` `routeRide()` | **Remove**: the deployed engine sends shapes for every ride (`kante/engine/crates/shapes`) |
 | OSRM foot `routing.openstreetmap.de/routed-foot` | walks outside the engine's map (abroad) | `src/app/routing.ts` `footWalk()` | **Consolidate**: build the engine's walk network with a border buffer |
 | unpkg | three.js | `index.html`, `station3d-solid.html` import maps | **Self-host** (as MapLibre already is) |
-| jsDelivr | onnxruntime-web; Tesseract.js and its language data | `src/util.ts`, `src/stopvision.ts` | **Self-host** ORT; Tesseract see below |
+| jsDelivr | onnxruntime-web | `src/util.ts` | **Self-host** ORT (Tesseract.js and its language data no longer: see below) |
 | Hugging Face | DINOv2 (24 MB, Scan), PP-OCRv5 det + rec (AR) | `stop-images/index.js`, `src/ppocr.ts` | **Self-host** (as YOLOX already is under `models/`) |
-| Tesseract.js (second OCR engine) | Scan: reading stop signs | `src/stopvision.ts` | **Consolidate** onto PP-OCR if a sign bench holds up |
+| Tesseract.js (second OCR engine) | Scan: reading stop signs | (removed) | **Done**: consolidated onto PP-OCR. On 162 stop-sign photos (`tools/scan-ocr-bench/`) Scan found the stop on 106 with PP-OCR against 77 with Tesseract, in each of de/fr/it, no wrong stop with either, in about the same time |
 | Google Places + Maps Embed | optional richer place search | `src/places.ts` | **Remove** unless someone plans to turn it on: off on the live site (no `config.js` is deployed), and a billing risk |
 | opentransportdata.swiss formation, direct from the browser | dev-only path with `formationKey` in `config.js` | `src/train-formation.ts` `formationOf()` | **Remove**: duplicate of the engine's `GetFormation` |
 
@@ -82,11 +82,11 @@ is also why it is the weakest link in production); measure it with `--photon` be
 1. **Deletions, no quality change**: BRouter + OSRM car; the Overpass fallback; the browser formation path; Google
    Places if nobody needs it.
 2. **Self-host the CDN files** (three.js, onnxruntime-web, DINOv2, PP-OCR) with the site, keeping the SHA-256 checks.
-   Removes unpkg, jsDelivr (except Tesseract) and Hugging Face.
+   Removes unpkg, jsDelivr and Hugging Face.
 3. **Engine search takes over places**: a "kind near here, in this box" query, Wikidata photos/logos resolved at
    build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon`.
 4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval`.
-5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
+5. **Measured swaps**: PP-OCR for stop signs (done: `tools/scan-ocr-bench/`; Tesseract.js is gone);
    occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
    walk network with a border buffer (removes OSRM foot).
 6. **Build tools**: Overpass and the OSM API replaced by the Geofabrik extract.

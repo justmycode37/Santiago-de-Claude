@@ -272,7 +272,7 @@ with `stationFrame()`, never with `localFrame()`.
 
 `src/types/` holds the types of those globals and the ones no module owns (the engine's are generated from its schema
 into `src/gen/`): the generated data's format, the libraries the pages load (maplibre, published with the site; three.js,
-tesseract.js and onnxruntime from a CDN) and
+onnxruntime from a CDN) and
 what the browser's own types lack (`browser.d.ts`).
 
 A type error never blocks a build or a deploy; `npm run check` and the workflow's check job report it.
