@@ -78,6 +78,11 @@ them; each of those says so.
   starred; a tap takes it away. Your Home or Work shows its own icon there instead.
 - **Settings › Saved places**: all of them. Home and Work: Change, Remove (then "Not set" and Set). Starred places:
   Rename (in place; Enter or leaving the field keeps it, Escape does not, empty gives back its own name), Remove.
+- **On the app's icon**: a long press on the installed app's icon offers "Home" and "Work" (`shortcuts` in
+  `manifest.webmanifest`; the Android app has its own). They open the address `#go=home` / `#go=work`: the trip there
+  from where you are, once the map has drawn, or the search for that place while it is not set. `main.ts` reads the
+  address as the layers do (`LAYERS.readAddress`), as the page starts and when it changes while the app is open; it
+  opens no layer, so the address is written without it and a reload or Back does not plan it again.
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
   typed match already among the results is not repeated (its row's star is filled).
 

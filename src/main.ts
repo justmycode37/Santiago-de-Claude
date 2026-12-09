@@ -105,6 +105,17 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
   tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
   showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
 }
+// A shortcut on the app's icon ('#go=home', '#go=work': saved-places-ui.ts): the trip there once the map is there.
+// (An address can be read twice in a moment, as the layers start and settle: one shortcut is one trip.)
+let shortcutAt = 0;
+LAYERS.readAddress(10, (url) => {
+  const role = savedPlaces.shortcutOf(url.hash);
+  if (role && Date.now() - shortcutAt > 1500) {
+    shortcutAt = Date.now();
+    void mapView.firstView.then(() => savedPlaces.openShortcut(role));
+  }
+  return [];
+});
 // Back from here on (src/layers.ts): what the address asks for (a shared journey, #settings…), or after a reload
 // what this tab's history entry had open
 LAYERS.start();

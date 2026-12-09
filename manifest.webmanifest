@@ -9,6 +9,12 @@
   "theme_color": "#fcfcfc",
   "lang": "en",
   "categories": ["travel", "navigation"],
+  "shortcuts": [
+    { "name": "Trip home", "short_name": "Home", "description": "The trip home from where you are", "url": "./#go=home",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Trip to work", "short_name": "Work", "description": "The trip to work from where you are", "url": "./#go=work",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ],
   "icons": [
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

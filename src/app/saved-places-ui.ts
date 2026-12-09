@@ -337,6 +337,25 @@ export function renderSettings() {
 }
 
 /** What this part of the page does when it starts (main.ts calls it, in the order the parts start). */
+// ---- A shortcut on the app's icon (a long press on it: "Home", "Work"; manifest.webmanifest, and the Android app's
+//      own): the address '#go=home' or '#go=work'. The trip there from where you are, as the chip in the search
+//      plans it; or, while that place is not set, the search for it ("Set home"). main.ts reads it as the layers
+//      read an address (src/layers.ts): as the page starts, and when the address changes while it is open (the app
+//      already open when the shortcut is pressed). It opens no layer, so the address is written without it. ----
+/** The role a shortcut's address names, or null. */
+export function shortcutOf(hash: string): Role | null {
+  const m = /^#go=(home|work)$/.exec(hash);
+  return m ? (m[1] as Role) : null;
+}
+/** What the shortcut for `role` opens, once the map is there. */
+export function openShortcut(role: Role) {
+  const e = SAVED_PLACES.get(role);
+  if (e) { use(e, 'to'); return; }
+  setField('to', '');
+  startSetting(role, 'to');
+  inputs.to.focus(); // its focus handler draws the list, which is now the one for setting it
+}
+
 export function start() {
   renderSettings();
   // "Set" or "Change" in Settings: once the page has closed, the search for it
