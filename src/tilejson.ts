@@ -80,10 +80,11 @@ export function styleFiles(style: maplibregl.StyleSpecification, { from, to, pix
 }
 
 /** Fetches files ahead of MapLibre (styleFiles(), firstTiles()): the same request as its own (fetch(), the same address,
- *  mode and credentials), so its own is answered by the browser's cache, or waits for this one while on its way. */
-export function prefetch(urls: string[]): void {
-  // read to the end, so the browser's cache keeps them
-  for (const u of urls) fetch(u).then((r) => r.arrayBuffer()).catch(() => {});
+ *  mode and credentials), so its own is answered by the browser's cache, or waits for this one while on its way.
+ *  Resolves once all of them are in (or failed). */
+export function prefetch(urls: string[]): Promise<unknown> {
+  // read to the end, so the browser's cache keeps them; resolves when all are in (or failed)
+  return Promise.all(urls.map((u) => fetch(u).then((r) => r.arrayBuffer()).catch(() => {})));
 }
 
 /** The font stacks a text-font value can name (as MapLibre asks for them: the fonts joined by commas): a list of
