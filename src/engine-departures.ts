@@ -9,7 +9,7 @@ import { platformKey } from './util.ts';
 import { distM } from './geo.ts';
 import { KANTE } from './engine.ts';
 import type { ShownLine } from './engine-journey.ts';
-import { nowS } from './now.ts';
+import { nowMs, nowS } from './now.ts';
 import { Mode, QuayPrecision, ll, type Departure, type DeparturesResponse, type Quay } from './kante-api.ts';
 
 // ---------------------------------------------------------------- KANTE_BOARD (src/engine-departures.ts): departure boards
@@ -136,9 +136,11 @@ function recent(uic: string | number, st: KanteBoardStop, edge?: number | null):
   if (!id) return null;
   const fresh = <T extends { at: number }>(k: T | undefined) => (k && Date.now() - k.at < RECENT_MS ? k : null);
   const own = fresh(recentBoards.get(boardKey(id, edge)));
-  if (own) return own.board;
-  const stop = fresh(recentStops.get(id));
-  return stop ? toBoard(st, stop.data) : null;
+  const stop = own ? null : fresh(recentStops.get(id));
+  const board = own ? own.board : stop ? toBoard(st, stop.data) : null;
+  // (not the departures gone meanwhile; none left: "Loading…" rather than an empty board)
+  const left = board?.filter((d) => d.time >= nowMs());
+  return left?.length ? left : null;
 }
 
 /** The next departures of a stop, soonest first ([] when the engine has none for it). uic: the stop's UIC number;
