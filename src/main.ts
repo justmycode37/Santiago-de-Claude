@@ -44,6 +44,7 @@ import * as mapControls from './app/map-controls.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
+import { showToast } from './toast.ts';
 import { showDestinationJourney } from './app/trip-ends.ts';
 import * as journeyNav from './app/journey-nav.ts';
 import { linkInAddress } from './app/journey-nav.ts';
@@ -124,10 +125,22 @@ function keepResultsAboveKeyboard() {
 // back, also in a later visit. Registered after the page has loaded, so it never competes with the first map view.
 function cacheMap() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  const answered = !!navigator.serviceWorker.controller; // (the worker answered this page: it keeps it then)
+  // started without a connection from the worker's copy, and the server now has a newer version (src/sw/sw.ts)
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if ((e.data as { newerVersion?: boolean } | null)?.newerVersion) showToast('A newer version of the app is there. Reload the page to use it.', 8000);
+  });
   const register = () => {
     // relative: on GitHub Pages the site is in a folder (/<repo>/), and the worker covers that folder.
     // updateViaCache 'none': a new sw.js is picked up on the next visit, not once the HTTP cache lets go of the old one.
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+    // the first visit: the worker keeps this page for a start without a connection once it is there (src/sw/sw.ts)
+    // (the address it was loaded from, and its build: the worker keeps that page only if it is still this one)
+    if (!answered) {
+      const url = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.name ?? window.location.href;
+      const build = document.querySelector('script[type="module"][src]')?.getAttribute('src')?.replace(/^.*\//, '') ?? '';
+      void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: { url, build } })).catch(() => {});
+    }
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
