@@ -203,13 +203,19 @@ async function keepPage(res: Response): Promise<void> {
   if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
   const html = await res.text();
   const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
-  for (const file of startFiles(html, res.url)) {
-    if (await code.match(file)) continue;
-    const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
-    // not whole: no copy at all, as the one kept so far is no longer the page last run (the files that keep their
-    // names in the browser's cache may be of this one's build: fromCacheOnly())
-    if (!got || !storable(got, CODE)) { await pages.delete(self.registration.scope); return; }
-    await put(code, CODE, file, got);
+  const files = startFiles(html, res.url);
+  for (const f of files) keeping.add(f); // trimming spares them meanwhile, as it does the kept page's
+  try {
+    for (const file of files) {
+      if (await code.match(file)) continue;
+      const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
+      // not whole: no copy at all, as the one kept so far is no longer the page last run (the files that keep their
+      // names in the browser's cache may be of this one's build: fromCacheOnly())
+      if (!got || !storable(got, CODE)) { await pages.delete(self.registration.scope); return; }
+      await put(code, CODE, file, got);
+    }
+  } finally {
+    for (const f of files) keeping.delete(f);
   }
   const headers = new Headers(res.headers);
   headers.delete('content-length');
@@ -217,6 +223,8 @@ async function keepPage(res: Response): Promise<void> {
   headers.set(STORED_AT, String(Date.now()));
   await pages.put(self.registration.scope, new Response(html, { status: 200, headers }));
 }
+/** The files of a page being kept (keepPage()): trimming the code's cache leaves them, as the kept page's. */
+const keeping = new Set<string>();
 
 /** The kept page, if every file it starts with is in the code's cache (else none: the browser shows it is offline). */
 async function offlinePage(): Promise<Response | null> {
@@ -227,10 +235,10 @@ async function offlinePage(): Promise<Response | null> {
   return copy;
 }
 
-/** The files the kept page starts with: trimming the code's cache leaves them. */
+/** The files the kept page starts with, and those of a page being kept: trimming the code's cache leaves them. */
 async function pageFiles(): Promise<Set<string>> {
   const copy = await (await caches.open(PAGE.name)).match(self.registration.scope);
-  return new Set(copy ? startFiles(await copy.text(), self.registration.scope) : []);
+  return new Set([...(copy ? startFiles(await copy.text(), self.registration.scope) : []), ...keeping]);
 }
 
 /** Fetches a file again in the background (without the map's signal: nobody waits for it). */
