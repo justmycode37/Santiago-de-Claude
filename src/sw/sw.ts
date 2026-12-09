@@ -70,8 +70,6 @@ self.addEventListener('activate', (event) => {
     const keep = new Set(STORES.map((s) => s.name));
     for (const name of await caches.keys()) if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
     await self.clients.claim();
-    // the page and what it starts with, kept from the first visit on (from the browser's cache, which has them)
-    await fetch(self.registration.scope).then((res) => keepPage(res)).catch(() => {});
   })());
 });
 
@@ -191,18 +189,20 @@ function startFiles(html: string, base: string): string[] {
 async function keepPage(res: Response): Promise<void> {
   if (res.status !== 200 || res.type !== 'basic' || res.redirected || !/^text\/html/i.test(res.headers.get('content-type') || '')) return;
   const html = await res.text();
-  const code = await caches.open(CODE.name);
+  const code = await caches.open(CODE.name), pages = await caches.open(PAGE.name);
   for (const file of startFiles(html, res.url)) {
     if (await code.match(file)) continue;
-    const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' });
-    if (!storable(got, CODE)) return; // not whole: the copy kept so far stays
+    const got = await fetch(file, { mode: 'cors', credentials: 'same-origin' }).catch(() => null);
+    // not whole: no copy at all, as the one kept so far is no longer the page last run (the files that keep their
+    // names in the browser's cache may be of this one's build: fromCacheOnly())
+    if (!got || !storable(got, CODE)) { await pages.delete(self.registration.scope); return; }
     await put(code, CODE, file, got);
   }
   const headers = new Headers(res.headers);
   headers.delete('content-length');
   headers.delete('content-encoding');
   headers.set(STORED_AT, String(Date.now()));
-  await (await caches.open(PAGE.name)).put(self.registration.scope, new Response(html, { status: 200, headers }));
+  await pages.put(self.registration.scope, new Response(html, { status: 200, headers }));
 }
 
 /** The kept page, if every file it starts with is in the code's cache (else none: the browser shows it is offline). */
