@@ -57,12 +57,12 @@ export function trainAtRide(ride: JourneyRideStep, role: 'board' | 'alight'): St
   const end = (c: StopCall, ll: LngLat | null, heading: number | null): RideEnd => ({
     uic: stopUic(c), ref: c.quay?.label || '', sectors: c.quay?.sectors || '', name: stopName(c), key: null, walk: null, ll, heading,
   });
-  const board = end(bc, ride.depLL, first.bearing ?? bearingOf(g0[0], g0[1]));
-  const alight = end(ac, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1]));
+  const board = { ...end(bc, ride.depLL, first.bearing ?? bearingOf(g0[0], g0[1])), trip: first.tripId, tripDate: first.serviceDate };
+  const alight = { ...end(ac, ride.arrLL, bearingOf(g1[g1.length - 2], g1[g1.length - 1])), trip: last.tripId, tripDate: last.serviceDate };
   const leg = role === 'board' ? first : last, call = role === 'board' ? bc : ac;
   return {
     id: [first.tripId, first.serviceDate, board.uic].join('|'), mode, role, board, alight, through: legs.length === 1,
-    number: leg.number || '', operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
+    number: leg.number || '', trip: leg.tripId || undefined, tripDate: leg.serviceDate || undefined, operator: leg.line?.operator || '', category: leg.line?.category || '', line: leg.line?.name || '',
     headsign: first.headsign || '', date: first.serviceDate, dep: bc.aimedDep ?? bc.dep ?? null,
     delayS: bc.live && bc.dep != null && bc.aimedDep != null ? bc.dep - bc.aimedDep : null,
     uic: stopUic(call), ref: call.quay?.label || '', sectors: call.quay?.sectors || '',

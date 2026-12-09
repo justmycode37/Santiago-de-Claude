@@ -1,5 +1,4 @@
 import { KANTE } from '../engine.ts';
-import { makeOf } from '../live-layout.ts';
 import { loadTrain, type TrainCoach, type TrainCrowd, type TrainShown } from '../train-formation.ts';
 import type { JourneyRideStep } from './journey-steps.ts';
 import { h } from './sheet.ts';
@@ -26,7 +25,15 @@ function crowdLevel(cls: string, level: TrainCrowd | null) {
   return h('span', 'crowd-level', bars, cls + ' ' + ['', 'low', 'moderate', 'high'][level]);
 }
 
-function showTrain(el: HTMLElement, data: TrainShown) {
+// When an answer failed (no answer, the engine out of requests) or the formation is about to be published: asked
+// again after these waits (ms), while the strip is on screen; then a tap asks again.
+const RETRY_MS = [2000, 6000, 15000, 40000];
+const hhmm = (iso: string | null | undefined) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(+d) ? d.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : '';
+};
+
+function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: () => void) {
   const coaches = data.coaches || data.unplacedCoaches;
   const heading = data.coaches ? 'Platform sector · Coach class' : 'Coach order · Sectors unknown';
   const order = coaches ? h('div', 'coach-order', coaches.map(coachCell)) : null;
@@ -36,39 +43,66 @@ function showTrain(el: HTMLElement, data: TrainShown) {
     order.setAttribute('aria-label', heading);
   }
   const crowd = data.crowd;
-  el.replaceChildren(h('div', 'coach-caption', coaches ? heading : 'Coach order unavailable'));
+  const failed = data.missing === 'failed';
+  const button = () => {
+    const b = h('button', 'coach-retry', 'Try again');
+    b.type = 'button';
+    b.onclick = (e) => { e.stopPropagation(); again(); };
+    return b;
+  };
+  // the railway publishes neither (a railway the formation service does not have: RBS, MGB, …): one line
+  if (!coaches && !crowd && !data.retry && (data.missing === 'operator' || data.missing === 'none' || data.missing === 'nokey')) {
+    el.replaceChildren(h('div', 'coach-caption', 'No coach order or crowding forecast is published for this train'));
+    return;
+  }
+  const status = coaches ? heading
+    : data.missing === 'pending' ? `Coach order is published about 3 hours before the train starts${hhmm(data.availableFrom) ? ` (from ${hhmm(data.availableFrom)})` : ''}`
+      : failed ? (retrying ? 'Loading coach order…' : 'Coach order couldn’t be loaded')
+        : 'No coach order is published for this train';
+  el.replaceChildren(h('div', 'coach-caption', status, failed && !retrying ? button() : null));
   if (order) el.append(order);
   el.append(crowd ? h('div', 'coach-caption crowd-forecast', 'Expected crowding', crowdLevel('1st', crowd.first), crowdLevel('2nd', crowd.second))
-    : h('div', 'coach-caption', 'Crowding unavailable'));
+    : data.retry && !failed && data.missing !== 'pending' ? h('div', 'coach-caption', retrying ? 'Loading crowding…' : 'Crowding couldn’t be loaded', retrying ? null : button())
+      : h('div', 'coach-caption', 'No crowding forecast for this train'));
 }
 
 // The timeline is rebuilt as live times change. Reuse its strip (including its scroll position)
 // unless the departure or boarding platform changed. Late answers only update their original node.
-const strips = new WeakMap<JourneyRideStep, { key: string; el: HTMLElement; expires: number }>();
+interface Strip { key: string; el: HTMLElement; expires: number; resume: (() => void) | null }
+const strips = new WeakMap<JourneyRideStep, Strip>();
 export function boardingStrip(st: JourneyRideStep) {
   const leg = st.s.legs[0];
-  if (!leg || !leg.line || (leg.line.mode !== Mode.RAIL && leg.line.mode !== Mode.TRAM)) return null;
-  const line = leg.line;
+  if (!leg || !leg.line || leg.line.mode !== Mode.RAIL) return null;
   const stop = st.s.from;
   const key = [leg.tripId, leg.serviceDate, stop.aimedDep ?? stop.dep, stop.quay?.label, stop.quay?.sectors].join('|');
   const cached = strips.get(st);
-  if (cached?.key === key && cached.expires > Date.now()) return cached.el;
-  const el = h('div', 'boarding-strip');
-  strips.set(st, { key, el, expires: Date.now() + 180000 });
-  if (line.mode === Mode.TRAM) {
-    const parts = makeOf(line).parts;
-    const profile = h('span', 'tram-profile', parts.map(length => {
-      const section = h('i');
-      section.style.flexGrow = String(length);
-      return section;
-    }));
-    profile.setAttribute('aria-hidden', 'true');
-    el.append(profile, h('div', 'coach-caption', 'Typical tram · Class and crowding unavailable'));
-  } else {
-    const train = trainAtRide(st, 'board');
-    if (!train) return null;
-    el.append(h('div', 'coach-caption', 'Loading coach order…'));
-    void loadTrain(train, KANTE).then(data => showTrain(el, data));
+  if (cached?.key === key && cached.expires > Date.now()) {
+    // a retry that waited while the strip was off screen goes on now
+    const resume = cached.resume;
+    cached.resume = null;
+    if (resume) setTimeout(resume, 0);
+    return cached.el;
   }
+  const train = trainAtRide(st, 'board');
+  if (!train) return null;
+  const el = h('div', 'boarding-strip');
+  const strip: Strip = { key, el, expires: Date.now() + 180000, resume: null };
+  strips.set(st, strip);
+  el.append(h('div', 'coach-caption', 'Loading coach order…'));
+  // asked again while something failed, as long as this strip is the one shown (a rebuilt timeline makes another)
+  const current = () => strips.get(st) === strip;
+  const ask = (n: number) => void loadTrain(train, KANTE).then((data) => {
+    if (!current()) return;
+    const retrying = !!data.retry && n < RETRY_MS.length;
+    showTrain(el, data, retrying, () => { el.replaceChildren(h('div', 'coach-caption', 'Loading coach order…')); ask(0); });
+    if (retrying) {
+      setTimeout(() => {
+        if (!current()) return;
+        if (el.isConnected) ask(n + 1);
+        else strip.resume = () => ask(n + 1);
+      }, RETRY_MS[n]);
+    }
+  });
+  ask(0);
   return el;
 }

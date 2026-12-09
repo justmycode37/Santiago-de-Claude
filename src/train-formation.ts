@@ -4,6 +4,7 @@
 //   loadTrain(train, engine) → Promise<TrainShown>: never rejects; what could not be had is left out (coaches null,
 //     crowd null). engine: the Kante client (KANTE in engine.ts; passed in so this module loads anywhere, the tests too)
 //   parseFormation(formation, uic, toUic?) → TrainCoach[] | null     (pure: the tests feed it made-up answers)
+//   parseTripFormation(stops, uic, toUic?) → TrainCoach[] | null      the same from transport.opendata.ch's /v1/formation
 //   fromService(json) → Formation (formation-service.ts)  the service's own answer as the engine passes it on
 //   coachesFor(coaches, cls, wheelchair) → { picks, missing }  where to get on, or why nothing is recommended
 //   evuOf(operator) → 'SBBP' | 'BLSP' | … | null          the railway's code in the Train Formation Service
@@ -13,9 +14,12 @@
 //   - the coaches: the Train Formation Service of opentransportdata.swiss (formation/v2/formations_full). It needs a
 //     key, so the app asks the Kante engine (GetFormation, which holds the key: kante/engine/crates/server/src/
 //     formation.rs), or the service itself when config.js has a `formationKey` (for a test on your own machine).
-//   - how full: the occupancy forecast (SBB, BLS, SOB, Thurbo, zb) per class, as transport.opendata.ch's station board
-//     passes it on (capacity1st / capacity2nd: 1 low, 2 medium, 3 high). It is one figure per class for the train
-//     from this stop to the next, not per coach: no open source has coach-level occupancy.
+//     When the engine has none for the train, or cannot ask now (out of requests, no answer): transport.opendata.ch's
+//     /v1/formation, which passes on the same service with a key of its own, by the trip's id (parseTripFormation).
+//   - how full: the occupancy forecast (SBB, BLS, SOB, Thurbo, zb) per class, as transport.opendata.ch passes it on
+//     (capacity1st / capacity2nd: 1 low, 2 medium, 3 high): at the boarding stop of the trip itself (/v1/trip by its
+//     id), else from the station board by train number. It is one figure per class for the train from this stop to
+//     the next, not per coach: no open source has coach-level occupancy.
 //   - without a formation: the sectors the timetable gives the train at this platform ("7A-D"), so the view can at
 //     least show where it stops.
 
@@ -47,6 +51,9 @@ export interface RideEnd {
   heading: number | null;
   /** The ride before (at the boarding end of a change) whose coach you get off: the walk starts at its door. */
   via?: Station3DTrain | null;
+  /** The national timetable's id of the trip boarded or left here, and its service day. */
+  trip?: string;
+  tripDate?: string;
 }
 /** A ride as the 3D view shows it: the vehicle at the end `role` (board: the walk leads to it; alight: the walk starts
  *  from it), with both ends so that the coach is chosen once for the whole ride (coach-plan.ts). */
@@ -65,6 +72,10 @@ export interface Station3DTrain {
   chain?: Station3DTrain[] | null;
   /** The train number at the end shown, "1083". */
   number: string;
+  /** The national timetable's trip id at the end shown (".ojp-91-1-D.1.TA.994.j26") and its service day: that very
+   *  trip's formation and forecast from transport.opendata.ch. */
+  trip?: string;
+  tripDate?: string;
   /** "Schweizerische Bundesbahnen SBB", "BLS AG (bls)" (the timetable's operator name). */
   operator: string;
   /** "IC", "S". */
@@ -128,13 +139,22 @@ export interface TrainShown {
   sectors: string[];
   crowd: { first: TrainCrowd | null; second: TrainCrowd | null } | null;
   /** Why there are no coaches: 'nokey' (no source has a key), 'none' (no formation for this train), 'failed',
-   *  'operator' (a railway the service does not have), 'unplaced' (listed, but not where they stop here). */
-  missing?: 'nokey' | 'none' | 'failed' | 'operator' | 'unplaced';
+   *  'operator' (a railway the service does not have), 'unplaced' (listed, but not where they stop here), 'pending'
+   *  (not published yet: from about three hours before the train starts). */
+  missing?: 'nokey' | 'none' | 'failed' | 'operator' | 'unplaced' | 'pending';
+  /** With 'pending': when the formation is expected (ISO time), if known. */
+  availableFrom?: string | null;
+  /** Something failed that may work when asked again (no answer, too many requests): the formation ('failed', or
+   *  'pending' within hours) or the forecast. */
+  retry?: boolean;
 }
 
 // ------------------------------------------------------------------ the railway
 const EVU: [RegExp, string][] = [
-  [/[ÖO]BB\b|sterreichische Bundesbahnen/i, 'OeBB'],   // before SBB: "Bundesbahnen" is in both names
+  // the service's OeBB is the Oensingen-Balsthal-Bahn, its VDBB the Verein Dampfbahn Bern; Austria's ÖBB is not in it
+  // (before SBB: "Bundesbahnen" is in both names)
+  [/Oensingen|\bOeBB\b/, 'OeBB'],
+  [/[ÖO]BB\b|sterreichische Bundesbahnen/i, ''],
   [/\bSBB\b|Schweizerische Bundesbahnen|\bCFF\b|\bFFS\b/i, 'SBBP'],
   [/\bBLS\b/i, 'BLSP'],
   [/S[üu]dostbahn|\bSOB\b/i, 'SOB'],
@@ -145,10 +165,10 @@ const EVU: [RegExp, string][] = [
   [/\bTRN\b|transN/i, 'TRN'],
   [/\bMBC\b|Morges-Bi[èe]re/i, 'MBC'],
   [/\bSZU\b|Sihltal/i, 'SZU'],
-  [/\bVDBB\b|Dolderbahn/i, 'VDBB'],
+  [/\bVDBB\b|Dampfbahn Bern/i, 'VDBB'],
 ];
 export const evuOf = (operator: string | null | undefined): string | null => {
-  for (const [re, code] of EVU) if (re.test(operator || '')) return code;
+  for (const [re, code] of EVU) if (re.test(operator || '')) return code || null;
   return null;
 };
 
@@ -244,6 +264,58 @@ export function parseFormation(formation: Formation | null | undefined, uic: str
   return out.sort((a, b) => a.pos - b.pos);
 }
 
+// ------------------------------------------------------------------ transport.opendata.ch's /v1/formation
+/** A stop of transport.opendata.ch's /v1/formation answer (the parts read here): the coaches there, the front first
+ *  in the direction the train leaves in, and how far each part of the train runs. */
+export interface TripFormationStop {
+  station?: { id?: string | null } | null;
+  coaches?: {
+    position?: number; sector?: string | null; number?: string | number | null; type?: string; classes?: number[];
+    offers?: string[]; closed?: boolean;
+  }[];
+  destinations?: { id?: string | null; name?: string | null; fromPosition?: number; toPosition?: number }[];
+}
+export interface TripFormationAnswer { status?: string; availableFrom?: string | null; stops?: TripFormationStop[] }
+const TRIP_KIND: Record<string, TrainCoachKind> = {
+  coach: 'coach', family: 'coach', restaurant: 'restaurant', couchette: 'sleeper', sleeper: 'sleeper', baggage: 'luggage', locomotive: 'loco',
+};
+/** The coaches standing at stop `uic` in transport.opendata.ch's /v1/formation answer (as parseFormation reads the
+ *  service's own): null when the answer does not have this stop. A coach is the same at every stop by its number
+ *  (positions can be counted anew where the train turns); one without a number by its place at this stop. */
+export function parseTripFormation(stops: TripFormationStop[] | null | undefined, uic: string | number, toUic?: string | number | null): TrainCoach[] | null {
+  if (!stops) return null;
+  const at = (u: string | number) => stops.find((s) => s.station && String(s.station.id) === String(u));
+  const here = at(uic);
+  if (!here || !here.coaches || !here.coaches.length) return null;
+  const there = toUic != null ? at(toUic) : undefined;
+  const idOf = (c: NonNullable<TripFormationStop['coaches']>[number]) => (c.number != null && String(c.number) !== '' ? 'no:' + c.number : 'pos:' + c.position);
+  const thereIds = there && there.coaches ? new Set(there.coaches.filter((c) => c.type !== 'parked').map(idOf)) : null;
+  const goals = here.destinations || [];
+  const out: TrainCoach[] = [];
+  for (const c of here.coaches) {
+    const pos = Number(c.position) || out.length + 1;
+    const offers = new Set(c.offers || []);
+    const classes = new Set(c.classes || []);
+    const kind = TRIP_KIND[c.type || ''] || 'other';
+    const goal = goals.length > 1 ? goals.find((g) => (g.fromPosition ?? 0) <= pos && pos <= (g.toPosition ?? 0)) : null;
+    const n = Number(c.number);
+    out.push({
+      pos, number: Number.isFinite(n) && n > 0 ? n : null, id: idOf(c),
+      sectors: sectorList(c.sector),
+      cls: classes.has(1) && classes.has(2) ? 12 : classes.has(1) ? 1 : classes.has(2) ? 2 : null,
+      kind, len: kind === 'loco' ? 18.5 : 26.5,
+      closed: !!c.closed || c.type === 'parked', declassed: false,
+      wheelchair: offers.has('wheelchair'), bike: offers.has('bicycle') || offers.has('bicycleReservation'),
+      stroller: offers.has('stroller'), family: c.type === 'family' || offers.has('family'), business: offers.has('business'),
+      lowFloor: offers.has('lowFloor'),
+      goesTo: (goal && goal.name) || null,
+      reaches: thereIds ? thereIds.has(idOf(c)) : null,
+    });
+  }
+  if (toUic != null && !out.some((c) => c.reaches)) out.forEach((c) => { c.reaches = null; });
+  return out.sort((a, b) => a.pos - b.pos);
+}
+
 // ------------------------------------------------------------------ fetching
 const TIMEOUT_MS = 8000;
 async function getJson(url: string, headers?: Record<string, string>): Promise<{ status: number; json: unknown }> {
@@ -284,26 +356,59 @@ async function formationOf(engine: TrainEngine, evu: string, date: string, numbe
   }
 }
 
+const TAPI = 'https://transport.opendata.ch/v1/';
+type TripFormationGot = { stops?: TripFormationStop[]; missing?: 'none' | 'operator' | 'pending' | 'failed'; availableFrom?: string | null };
+/** That very trip's formation from transport.opendata.ch's /v1/formation (the same service, asked with its own key). */
+async function tripFormationOf(trip: string, date: string): Promise<TripFormationGot> {
+  const r = await getJson(TAPI + 'formation?' + new URLSearchParams({ id: trip, date }));
+  const a = r.status === 200 && r.json && typeof r.json === 'object' ? r.json as TripFormationAnswer : null;
+  if (!a) return { missing: r.status === 404 ? 'none' : 'failed' };
+  if (a.status === 'available' && Array.isArray(a.stops) && a.stops.length) return { stops: a.stops };
+  if (a.status === 'pending') return { missing: 'pending', availableFrom: a.availableFrom || null };
+  if (a.status === 'unsupported') return { missing: 'operator' };
+  if (a.status === 'none' || a.status === 'unknown' || a.status === 'available') return { missing: 'none' };
+  return { missing: 'failed' };
+}
+
 interface BoardEntry { name?: string; number?: string; category?: string; stop?: { departure?: string; platform?: string | null; prognosis?: { capacity1st?: number | string | null; capacity2nd?: number | string | null } }; capacity1st?: number | string | null; capacity2nd?: number | string | null }
+interface TripPass { station?: { id?: string | null } | null; prognosis?: { capacity1st?: number | string | null; capacity2nd?: number | string | null } | null }
 const crowdOf = (v: unknown): TrainCrowd | null => { const n = Number(v); return n === 1 || n === 2 || n === 3 ? n : null; };
+const crowdPair = (a: unknown, b: unknown): TrainShown['crowd'] => {
+  const first = crowdOf(a), second = crowdOf(b);
+  return first || second ? { first, second } : null;
+};
 /** "2026-11-24 14:31" in Swiss time. */
 function swissMinute(unix: number) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(new Date(unix * 1000)).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
-/** The occupancy forecast at the boarding stop, per class, from transport.opendata.ch's station board. */
+/** The occupancy forecast at the boarding stop, per class, from transport.opendata.ch: the boarding trip's own stop
+ *  (/v1/trip by its id), else the station board by train number. null: no forecast for this train; throws when
+ *  neither could be asked (no answer). */
 async function crowdAt(t: Station3DTrain): Promise<TrainShown['crowd']> {
   // at the boarding stop whichever end is shown (the forecast is for the train from there); the train number is the
   // boarding trip's only when you stay on one trip
   const b = t.board, dep = t.dep;
-  if (t.mode !== 'train' || dep == null || !b.uic) return null;
+  if (t.mode !== 'train' || !b.uic) return null;
+  let failed = false;
+  if (b.trip) {
+    const r = await getJson(TAPI + 'trip?' + new URLSearchParams({ id: b.trip, ...(b.tripDate ? { date: b.tripDate } : {}) })).catch(() => null);
+    const trips = r && r.status === 200 && r.json && typeof r.json === 'object' ? (r.json as { trips?: { passList?: TripPass[] }[] }).trips : null;
+    if (Array.isArray(trips)) {
+      const at = trips.length === 1 ? (trips[0].passList || []).find((p) => p.station && String(p.station.id) === String(b.uic)) : null;
+      // the trip is there and so is its stop: what it says is the answer, a forecast or none
+      if (at) return crowdPair(at.prognosis && at.prognosis.capacity1st, at.prognosis && at.prognosis.capacity2nd);
+    } else failed = true;
+  }
+  if (dep == null) { if (failed) throw new Error('no forecast answer'); return null; }
   t = { ...t, uic: b.uic, ref: b.ref, number: t.role === 'board' || t.through ? t.number : '' };
   const q = new URLSearchParams({ id: t.uic, datetime: swissMinute(dep - 60), limit: '40' });
   q.append('transportations[]', 'train');
-  const r = await getJson('https://transport.opendata.ch/v1/stationboard?' + q);
+  const r = await getJson(TAPI + 'stationboard?' + q);
   const sb = r.json && typeof r.json === 'object' ? (r.json as { stationboard?: BoardEntry[] }).stationboard : null;
-  const board: BoardEntry[] = Array.isArray(sb) ? sb : [];
+  if (r.status !== 200 || !Array.isArray(sb)) throw new Error('no station board: HTTP ' + r.status);
+  const board: BoardEntry[] = sb;
   const num = Number(t.number);
   // by its number; without one, the same line at the same minute from the same platform (not one the other way)
   const plat = (j: BoardEntry) => String((j.stop && j.stop.platform) || '').replace(/[^0-9].*$/, '');
@@ -312,49 +417,72 @@ async function crowdAt(t: Station3DTrain): Promise<TrainShown['crowd']> {
       && `${j.category}${j.number}` === t.line && plat(j) !== '' && plat(j) === t.ref.replace(/[^0-9].*$/, '')) : undefined);
   if (!hit) return null;
   const pr = (hit.stop && hit.stop.prognosis) || {};
-  const first = crowdOf(pr.capacity1st ?? hit.capacity1st), second = crowdOf(pr.capacity2nd ?? hit.capacity2nd);
-  return first || second ? { first, second } : null;
+  return crowdPair(pr.capacity1st ?? hit.capacity1st, pr.capacity2nd ?? hit.capacity2nd);
 }
 
-/** The train's formation (once per train and day; a failure is asked again next time). */
-type FormationGot = { formation: Formation | null; missing?: TrainShown['missing'] };
+/** The train's formation: the service's answer by way of the engine (formation), else that of transport.opendata.ch
+ *  for the trip (tripStops), else why there is none. */
+type FormationGot = { formation: Formation | null; tripStops?: TripFormationStop[]; missing?: TrainShown['missing']; availableFrom?: string | null };
 const formations = new Map<string, Promise<FormationGot>>();
-export function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'date'>, engine: TrainEngine): Promise<FormationGot> {
+/** Once per train and day: kept three minutes; a failure, or a formation not published yet, is asked again sooner. */
+export function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'date' | 'trip' | 'tripDate'>, engine: TrainEngine): Promise<FormationGot> {
   const evu = evuOf(t.operator);
-  if (!evu || !t.number) return Promise.resolve({ formation: null, missing: 'operator' });
-  const id = [evu, t.date, Number(t.number) || t.number].join('|');
+  const num = String(Number(t.number) || t.number || '');
+  if (!(evu && num) && !t.trip) return Promise.resolve({ formation: null, missing: 'operator' });
+  const id = [evu, t.date, num, t.trip].join('|');
   if (!formations.has(id)) {
-    const p = formationOf(engine, evu, t.date, String(Number(t.number) || t.number)).catch(() => ({ formation: null, missing: 'failed' as const }));
+    const p = formationGot(engine, evu && num ? { evu, num } : null, t).catch((): FormationGot => ({ formation: null, missing: 'failed' }));
     formations.set(id, p);
-    p.then((f) => { if (f.missing === 'failed') formations.delete(id); else setTimeout(() => formations.delete(id), 180e3); });
+    p.then((f) => {
+      if (f.missing === 'failed') formations.delete(id);
+      else setTimeout(() => formations.delete(id), f.missing === 'pending' ? 20e3 : 180e3);
+    });
   }
   return formations.get(id)!;
 }
+async function formationGot(engine: TrainEngine, ask: { evu: string; num: string } | null, t: Pick<Station3DTrain, 'date' | 'trip' | 'tripDate'>): Promise<FormationGot> {
+  const got: FormationGot = ask ? await formationOf(engine, ask.evu, t.date, ask.num).catch((): FormationGot => ({ formation: null, missing: 'failed' }))
+    : { formation: null, missing: 'operator' };
+  if (got.formation || !t.trip) return got;
+  // the engine has none for it, or cannot ask now (out of requests, no answer, no key): the trip's own from
+  // transport.opendata.ch, which has had formations the engine's request did not find
+  const alt = await tripFormationOf(t.trip, t.tripDate || t.date).catch((): TripFormationGot => ({ missing: 'failed' }));
+  if (alt.stops) return { formation: null, tripStops: alt.stops };
+  if (alt.missing === 'pending') return { formation: null, missing: 'pending', availableFrom: alt.availableFrom };
+  if (alt.missing === 'none') return { formation: null, missing: 'none' };
+  if (alt.missing === 'failed') return { formation: null, missing: got.missing === 'none' || got.missing === 'failed' || got.missing === 'nokey' ? 'failed' : got.missing };
+  // a railway transport.opendata.ch does not have formations of
+  return { formation: null, missing: got.missing === 'failed' || got.missing === 'none' ? got.missing : 'operator' };
+}
 /** The coaches standing at the end shown, as the view uses them: null when the formation does not place them there. */
-export function coachesAt(f: FormationGot, t: Station3DTrain): Pick<TrainShown, 'coaches' | 'unplacedCoaches' | 'missing'> {
+export function coachesAt(f: FormationGot, t: Station3DTrain): Pick<TrainShown, 'coaches' | 'unplacedCoaches' | 'missing' | 'availableFrom'> {
   // at the boarding end, which coaches stop where you get off; at the alighting end, just the coaches there
-  let coaches = parseFormation(f.formation, t.uic, t.role === 'board' ? t.toUic : null, t.role === 'alight');
+  const toUic = t.role === 'board' ? t.toUic : null;
+  const coaches = f.tripStops ? parseTripFormation(f.tripStops, t.uic, toUic) : parseFormation(f.formation, t.uic, toUic, t.role === 'alight');
   if (coaches && !coaches.some((c) => c.sectors.length)) return { coaches: null, unplacedCoaches: coaches, missing: 'unplaced' };
-  return coaches ? { coaches } : { coaches: null, missing: f.formation ? 'none' : f.missing || 'none' };
+  if (coaches) return { coaches };
+  return { coaches: null, missing: f.formation || f.tripStops ? 'none' : f.missing || 'none', availableFrom: f.availableFrom };
 }
 
 const cache = new Map<string, Promise<Omit<TrainShown, 'train'>>>();
 /** The train's coaches at the end shown and how full it is; what fails is left out (the promise never rejects). */
 export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<TrainShown> {
-  const id = [t.id, t.role, t.operator, t.line, t.number, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
+  const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
   if (!cache.has(id)) {
     const formation = t.mode === 'train' ? formationFor(t, engine) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
-    const p = Promise.all([formation, crowdAt(t).catch(() => null)]).then(([f, crowd]) => {
+    let crowdFailed = false;
+    const crowd = crowdAt(t).catch(() => { crowdFailed = true; return null; });
+    const p = Promise.all([formation, crowd]).then(([f, crowd]) => {
       const placement = coachesAt(f, t);
       const { coaches } = placement;
       const fromCoaches = coaches ? [...new Set(coaches.flatMap((c) => c.sectors))].sort() : [];
-      const shown = { ...placement, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd };
-      return shown;
+      const retry = (!coaches && !placement.unplacedCoaches && (placement.missing === 'failed' || placement.missing === 'pending')) || crowdFailed;
+      return { ...placement, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd, ...(retry ? { retry } : {}) };
     });
     cache.set(id, p);
-    // a failed answer is asked again at the next opening; a good one is kept for the page's life (three minutes)
-    p.then((s) => { if (!s.coaches && s.missing === 'failed') cache.delete(id); else setTimeout(() => cache.delete(id), 180e3); });
+    // what failed (or is not published yet) is asked again at the next opening; a good answer is kept three minutes
+    p.then((s) => { if (s.retry) cache.delete(id); else setTimeout(() => cache.delete(id), 180e3); });
   }
   return cache.get(id)!.then(data => ({ ...data, train: t }));
 }

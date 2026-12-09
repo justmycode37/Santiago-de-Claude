@@ -976,6 +976,7 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
     lines.push(el('b', null, `${board ? 'Stops' : 'Arrives'} in ${r}`), '. ' + (s.missing === 'nokey' ? 'The order of its coaches isn’t available right now.'
       : s.missing === 'failed' ? 'The order of its coaches could not be loaded.'
         : s.missing === 'unplaced' ? 'Its coaches are listed, but not where they stop at this platform.'
+          : s.missing === 'pending' ? 'The order of its coaches is published about three hours before it starts.'
           : !board && s.coaches ? 'Which coach you are in is known only for a ride on one train from where you got on.' : 'No order of its coaches is published for this train.'));
   } else if (!cars.length) lines.push('Where on the platform it stops is not known.');
   if (lines.length) {

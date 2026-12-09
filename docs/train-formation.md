@@ -42,6 +42,15 @@ of your class apart. A rule such as "coaches near the stairs fill first" would s
 need, without any observation behind it. So the card shows the forecast per class as it is ("expected from here,
 for the whole train"), and the coach is chosen by the walk alone.
 
+## In the journey sheet
+
+Under each **train** ride the journey sheet shows the coaches where you board, in a row as they stand (sector and
+class of each, 1st class marked), and the forecast how full each class is (`src/app/boarding-strip.ts`). Trams and
+buses get no strip: no source has a class or crowding for them. When something could not be loaded (no answer, the
+engine out of requests) the strip asks again after 2, 6, 15 and 40 s while it is on screen, then offers *Try again*.
+A railway that publishes neither (RBS, MGB, AB, …: not in the formation service nor the forecast) gets one line
+saying so; a formation not yet published (it comes about three hours before the train starts) says when.
+
 ## Trams and buses
 
 The live map draws a typical vehicle for the operator and line. In Bern, line 6 gets the 42.5 m Tramlink, the
@@ -104,8 +113,9 @@ confirm one of these, the card says which, and the walk leads to the platform as
 
 | What | Source | Key |
 | --- | --- | --- |
-| The coaches, their order, the sectors each stands in at each stop, classes, wheelchair / bike / family spaces, closed coaches, where the train splits | [Train Formation Service](https://opentransportdata.swiss/de/cookbook/formationsdaten/) of opentransportdata.swiss, `formation/v2/formations_full` (SBB, BLS, SOB, Thurbo, RhB, zb, TPF, transN, MBC, Ã–BB, SZU) | yes |
-| How full, per class | the occupancy forecast (SBB, BLS, SOB, Thurbo, zb), as [transport.opendata.ch](https://transport.opendata.ch/docs.html)'s station board passes it on (`capacity1st` / `capacity2nd`) | no |
+| The coaches, their order, the sectors each stands in at each stop, classes, wheelchair / bike / family spaces, closed coaches, where the train splits | [Train Formation Service](https://opentransportdata.swiss/de/cookbook/formationsdaten/) of opentransportdata.swiss, `formation/v2/formations_full` (SBB, BLS, SOB, Thurbo, RhB, zb, TPF, transN, MBC, OeBB (Oensingen-Balsthal), VDBB, SZU), by way of the engine | yes |
+| The same, where the engine has none or cannot ask now | [transport.opendata.ch](https://transport.opendata.ch/docs.html#formation)'s `/v1/formation`, the same service asked with its own key, by the trip's id (`parseTripFormation`); no coach lengths, one sector per coach | no |
+| How full, per class | the occupancy forecast (SBB, BLS, SOB, Thurbo, zb), as transport.opendata.ch passes it on (`capacity1st` / `capacity2nd`): the trip's own stop from `/v1/trip` by its id, else the station board by train number | no |
 | Where it stops, without the formation | the sectors the timetable gives the train's platform ("7A-D") | no |
 | The platform's sectors in 3D | the station model (`sectorSpans`, else `sectors`; SBB open data) | â€” |
 
@@ -125,7 +135,10 @@ The formation service needs a key, and a key cannot go into a public page. So th
 `GetFormation` with `evu: "SBBP"`, `date: "2026-11-24"`, `train: "1083"`, which holds it and passes the service's
 answer on as the API's `Formation` (`kante/engine/crates/server/src/formation.rs`): answers are kept three minutes (ten when there is none),
 requests for the same train at once share one call, and no more than 30 calls a minute and 18,000 a day go out
-(the plan allows 50 a minute, 20,000 a day).
+(the plan allows 50 a minute, 20,000 a day). A request over the minute's budget waits up to 4 s for a slot; one that
+still cannot be asked, or whose call fails, gets the last answer kept for that train if there is one. The service
+answers some trains it has with nothing (seen for IC 616, IC 817, IR 2320 on 2026-12-09, which transport.opendata.ch
+had): the engine logs what it says to a 400, and the app then asks transport.opendata.ch by the trip's id.
 
 On the server: subscribe the key to **Train Formation Service** in the
 [API manager](https://api-manager.opentransportdata.swiss/) and add it to `secrets/otd.json` as `"formation"`

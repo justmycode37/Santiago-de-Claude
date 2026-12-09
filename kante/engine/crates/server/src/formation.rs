@@ -21,6 +21,8 @@ const URL: &str = "https://api.opentransportdata.swiss/formation/v2/formations_f
 const KEEP: Duration = Duration::from_secs(180);
 const KEEP_NONE: Duration = Duration::from_secs(600);
 const PER_MINUTE: usize = 30;
+/// A call over the minute's budget waits this long at most for a slot to free (the app gives up after 8 s).
+const SLOT_WAIT: Duration = Duration::from_secs(4);
 /// Below the plan's 20,000 a day, with room for the odd retry.
 const PER_DAY: usize = 18_000;
 const MAX_KEPT: usize = 4000;
@@ -134,6 +136,17 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
     let (evu, train) = (evu.to_string(), train.to_string());
     let got = cell.get_or_init(|| ask(app, evu, date, train)).await.clone();
     let mut c = cache().lock();
+    // the service could not be asked now (out of requests, no answer): the last answer for the train, if there is
+    // one, rather than nothing (a formation seldom changes within minutes)
+    if let Outcome::Failed(..) = &got {
+        if let Some(k) = c.kept.get(&id).filter(|k| k.status == StatusCode::OK) {
+            let k = k.clone();
+            if c.asking.get(&id).is_some_and(|x| Arc::ptr_eq(x, &cell)) {
+                c.asking.remove(&id);
+            }
+            return Ok(k);
+        }
+    }
     if c.asking.get(&id).is_some_and(|x| Arc::ptr_eq(x, &cell)) {
         c.asking.remove(&id);
         if let Outcome::Kept(k) = &got {
@@ -223,26 +236,37 @@ async fn ask(app: Arc<App>, evu: String, date: String, train: String) -> Outcome
     let Some(key) = crate::live::secret(&app, "KANTE_OTD_FORMATION_KEY", "formation") else {
         return Outcome::Failed(StatusCode::SERVICE_UNAVAILABLE, "no key for the Train Formation Service on this server");
     };
-    {
-        let mut c = cache().lock();
-        let now = Instant::now();
-        while c.sent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
-            c.sent.pop_front();
-        }
-        if c.day.is_none_or(|(start, _)| now.duration_since(start) > Duration::from_secs(86_400)) {
-            c.day = Some((now, 0));
-        }
-        if c.sent.len() >= PER_MINUTE {
-            return Outcome::Failed(StatusCode::TOO_MANY_REQUESTS, "too many formation requests this minute");
-        }
-        if c.day.is_some_and(|(_, n)| n >= PER_DAY) {
-            return Outcome::Failed(StatusCode::TOO_MANY_REQUESTS, "the formation requests of the day are used up");
-        }
-        c.sent.push_back(now);
-        if let Some((_, n)) = c.day.as_mut() {
-            *n += 1;
+    // within the minute's budget: a call over it waits for a slot when one frees soon, rather than failing
+    let started = Instant::now();
+    loop {
+        let wait = {
+            let mut c = cache().lock();
+            let now = Instant::now();
+            while c.sent.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+                c.sent.pop_front();
+            }
+            if c.day.is_none_or(|(start, _)| now.duration_since(start) > Duration::from_secs(86_400)) {
+                c.day = Some((now, 0));
+            }
+            if c.day.is_some_and(|(_, n)| n >= PER_DAY) {
+                return Outcome::Failed(StatusCode::TOO_MANY_REQUESTS, "the formation requests of the day are used up");
+            }
+            if c.sent.len() < PER_MINUTE {
+                c.sent.push_back(now);
+                if let Some((_, n)) = c.day.as_mut() {
+                    *n += 1;
+                }
+                break;
+            }
+            // when the oldest call of the minute leaves it
+            c.sent.front().map(|t| (*t + Duration::from_secs(60)).saturating_duration_since(now) + Duration::from_millis(20))
+        };
+        match wait {
+            Some(w) if started.elapsed() + w <= SLOT_WAIT => tokio::time::sleep(w).await,
+            _ => return Outcome::Failed(StatusCode::TOO_MANY_REQUESTS, "too many formation requests this minute"),
         }
     }
+    let (evu_, date_, train_) = (evu.clone(), date.clone(), train.clone());
     let got = tokio::task::spawn_blocking(move || -> Result<(u16, Vec<u8>), String> {
         let resp = agent()
             .get(URL)
@@ -267,9 +291,19 @@ async fn ask(app: Arc<App>, evu: String, date: String, train: String) -> Outcome
         Err(_) => return Outcome::Failed(StatusCode::INTERNAL_SERVER_ERROR, "the formation request failed"),
     };
     match status {
-        200 if !body.is_empty() => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::OK, formation: parse(&body).map(Arc::new) }),
+        200 if !body.is_empty() => match parse(&body) {
+            Some(f) => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::OK, formation: Some(Arc::new(f)) }),
+            // not kept: asked again next time
+            None => Outcome::Failed(StatusCode::BAD_GATEWAY, "the Train Formation Service's answer is not JSON"),
+        },
         // no formation for this train (not one of the railway's, not in the days the service has, or not planned yet)
-        200 | 204 | 400 | 404 => Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, formation: None }),
+        200 | 204 | 400 | 404 => {
+            if status == 400 {
+                // (what the service objects to: some trains it has are answered so; the app then asks elsewhere)
+                eprintln!("formation: HTTP 400 for {evu_}/{date_}/{train_}: {}", String::from_utf8_lossy(&body[..body.len().min(300)]));
+            }
+            Outcome::Kept(Kept { at: Instant::now(), status: StatusCode::NOT_FOUND, formation: None })
+        }
         401 | 403 => {
             eprintln!("formation: HTTP {status}: the key was refused (is it subscribed to the Train Formation Service?)");
             Outcome::Failed(StatusCode::SERVICE_UNAVAILABLE, "the server's key for the Train Formation Service was refused")

@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { coachesFor, evuOf, parseFormation, sectorList } from '../src/train-formation.ts';
+import { coachesFor, evuOf, parseFormation, parseTripFormation, sectorList } from '../src/train-formation.ts';
+import type { TripFormationStop } from '../src/train-formation.ts';
 import { fromService } from '../src/formation-service.ts';
 import type { FormationAnswer, TrainCoach } from '../src/train-formation.ts';
 import { layoutTrain, FILLER } from '../src/train-layout.ts';
@@ -100,11 +101,42 @@ test('parseFormation: where the train turns or leaves coaches, the coaches leavi
   const arr = parseFormation(fromService(turn), 8507000, null, true)!;
   eq(arr.map((c) => c.pos + c.sectors.join('')), ['1A', '2B', '3C']);
 });
-test('evuOf: ÖBB is not SBB; sectorList: reversed and unsorted', () => {
-  eq(evuOf('Österreichische Bundesbahnen'), 'OeBB');
-  eq(evuOf('ÖBB'), 'OeBB');
+test('evuOf: ÖBB is neither SBB nor the OeBB of the service; sectorList: reversed and unsorted', () => {
+  eq(evuOf('Österreichische Bundesbahnen'), null);
+  eq(evuOf('ÖBB'), null);
+  eq(evuOf('Oensingen-Balsthal-Bahn'), 'OeBB');
+  eq(evuOf('Regionalverkehr Bern-Solothurn'), null);
   eq(sectorList('D-A'), ['A', 'B', 'C', 'D']);
   eq(sectorList('BA'), ['A', 'B']);
+});
+// transport.opendata.ch's /v1/formation (the shape of IC61 616 on 2026-12-09, shortened): the train turns in Bern
+// and its coaches are counted anew there; a part leaves for Brig at Spiez
+const tcoach = (position: number, sector: string, number: string | null, type: string, classes: number[], offers: string[] = []) =>
+  ({ position, sector, number, type, classes, offers, closed: false });
+const TRIP: TripFormationStop[] = [
+  { station: { id: '8507493' }, coaches: [tcoach(1, 'A', null, 'locomotive', []), tcoach(2, 'B', '1', 'coach', [1], ['wheelchair', 'business']),
+    tcoach(3, 'C', '2', 'coach', [2]), tcoach(4, 'D', '3', 'family', [2])], destinations: [{ id: '8500010', name: 'Basel SBB', fromPosition: 1, toPosition: 4 }] },
+  { station: { id: '8507000' }, coaches: [tcoach(1, 'A', '3', 'family', [2]), tcoach(2, 'B', '2', 'coach', [2]), tcoach(3, 'C', '1', 'coach', [1], ['wheelchair']),
+    tcoach(4, 'D', null, 'locomotive', []), tcoach(5, 'E', '9', 'parked', [])],
+    destinations: [{ id: '8500010', name: 'Basel SBB', fromPosition: 1, toPosition: 3 }, { id: '8501609', name: 'Brig', fromPosition: 4, toPosition: 5 }] },
+  { station: { id: '8500010' }, coaches: [tcoach(1, 'D', '3', 'family', [2]), tcoach(2, 'C', '2', 'coach', [2]), tcoach(3, 'B', '1', 'coach', [1])] },
+];
+test('parseTripFormation: the coaches at the stop, their class and sector; the same coach by its number after a turn', () => {
+  const at = parseTripFormation(TRIP, '8507493', '8500010')!;
+  eq(at.map((c) => `${c.pos}${c.sectors.join('')}${c.cls ?? '-'}${c.kind[0]}`), ['1A-l', '2B1c', '3C2c', '4D2c']);
+  eq(at.map((c) => c.reaches), [false, true, true, true]);
+  assert(at[1].wheelchair && at[1].business && at[3].family && at[0].len === 18.5 && at[1].len === 26.5);
+  const bern = parseTripFormation(TRIP, 8507000, 8500010)!;
+  eq(bern.map((c) => c.id), ['no:3', 'no:2', 'no:1', 'pos:4', 'no:9']);
+  eq(bern.map((c) => c.goesTo), ['Basel SBB', 'Basel SBB', 'Basel SBB', 'Brig', 'Brig']);
+  assert(bern[4].closed && bern[4].kind === 'other', 'a parked coach is closed');
+  eq(coachesFor(bern, 1, false), { picks: [2], missing: null });
+  eq(parseTripFormation(TRIP, '8503000'), null);
+  eq(parseTripFormation(null, '8507000'), null);
+});
+test('parseTripFormation: no detail where you get off is not known, not "no coach stops there"', () => {
+  const at = parseTripFormation(TRIP, '8507000', '8509000')!;
+  eq(at.map((c) => c.reaches), [null, null, null, null, null]);
 });
 test('parseFormation: nothing for a stop it has not, or no answer', () => {
   eq(parseFormation(fromService(ANSWER), '8503000'), null);
