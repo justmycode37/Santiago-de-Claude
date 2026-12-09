@@ -66,7 +66,7 @@ mod text;
 
 use kante_core::{BBox, LatLon, StationIdx, Timetable};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::PathBuf;
 
 pub use cats::{icon, CLASS_NATURE, CLASS_PLACE_MAJOR, CLASS_PLACE_MINOR, CLASS_POI};
 pub use osm::RawData;
@@ -407,18 +407,15 @@ pub struct Stats {
     pub heap_bytes: usize,
 }
 
-/// Build the index. `pbf = None` gives a stations-only index; `bbox` limits
+/// Build the index from the OSM extracts `pbfs` (none gives a stations-only index); `bbox` limits
 /// the OSM part to an area (stations are always national).
-pub fn build(tt: &Timetable, pbf: Option<&Path>, bbox: Option<BBox>) -> anyhow::Result<SearchIndex> {
-    build_logged(tt, pbf, bbox, &mut |_| {})
+pub fn build(tt: &Timetable, pbfs: &[PathBuf], bbox: Option<BBox>) -> anyhow::Result<SearchIndex> {
+    build_logged(tt, pbfs, bbox, &mut |_| {})
 }
 
 /// [`build`] with progress lines handed to `log`.
-pub fn build_logged(tt: &Timetable, pbf: Option<&Path>, bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> anyhow::Result<SearchIndex> {
-    let raw = match pbf {
-        Some(p) => osm::read_pbf(p, bbox, log)?,
-        None => RawData::default(),
-    };
+pub fn build_logged(tt: &Timetable, pbfs: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(String)) -> anyhow::Result<SearchIndex> {
+    let raw = if pbfs.is_empty() { RawData::default() } else { osm::read_pbf(pbfs, bbox, log)? };
     Ok(build::assemble(tt, &raw, log))
 }
 
