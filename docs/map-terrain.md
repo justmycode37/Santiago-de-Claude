@@ -90,8 +90,8 @@ What keeps it fast:
   are not drawn at all. Further out, lines are thinner.
 - **Out of the flat map's frames.** While the map is tilted no more than 3° (where no kind has begun to fade in) and
   every station is on the GPU, the layer is hidden (`visibility: none`, `syncShown()`). MapLibre then leaves it out of
-  the frame: a custom layer costs a frame MapLibre's setting up and resetting of the GL state for it even when it draws
-  nothing (~25 ms a pan at 4x CPU slowdown).
+  the frame. MapLibre sets up and resets the GL state for a custom layer every frame, even when it draws nothing
+  (~25 ms a pan at 4x CPU slowdown).
 - **The glass buffer** is half the screen's size (the glass is soft), and it is cleared and laid over the map only
   within the box the stations cover on the screen.
 - **Nothing is allocated per frame**, and the matrix is computed in double precision from the map's mercator matrix

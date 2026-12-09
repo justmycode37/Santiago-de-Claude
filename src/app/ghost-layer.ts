@@ -40,9 +40,9 @@ export function setDrawable(id: string, d: Drawable | null) {
 /** Up to this tilt (degrees) no kind shows yet (FADE_IN's earliest start). */
 const FLAT = 3;
 /** The layer is hidden while it has nothing to do: the map no more tilted than FLAT and everything on the GPU already
- *  (its render() puts there what comes, also while the map is flat). MapLibre then leaves it out of the frame: drawn,
- *  a custom layer costs a frame MapLibre's setting up and resetting of the GL state for it even when it draws
- *  nothing (~25 ms a pan at 4x CPU slowdown, docs/map-terrain.md). */
+ *  (its render() puts there what comes, also while the map is flat). MapLibre then leaves it out of the frame:
+ *  MapLibre sets up and resets the GL state for a custom layer every frame, even when it draws nothing (~25 ms a
+ *  pan at 4x CPU slowdown, docs/map-terrain.md). */
 function syncShown() {
   try {
     if (!map.getLayer(LAYER)) return;
