@@ -33,7 +33,7 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | Hugging Face | DINOv2 (24 MB, Scan), PP-OCRv5 det + rec (AR) | `stop-images/index.js`, `src/ppocr.ts` | **Self-host** (as YOLOX already is under `models/`) |
 | Tesseract.js (second OCR engine) | Scan: reading stop signs | `src/stopvision.ts` | **Consolidate** onto PP-OCR if a sign bench holds up |
 | Google Places + Maps Embed | optional richer place search | `src/places.ts` | **Removed** (December 2026): it was off on the live site (no `config.js` is deployed) and a billing risk; the place search and cards are OpenStreetMap's, unchanged (search-eval the same before and after) |
-| opentransportdata.swiss formation, direct from the browser | dev-only path with `formationKey` in `config.js` | `src/train-formation.ts` `formationOf()` | **Remove**: duplicate of the engine's `GetFormation` |
+| opentransportdata.swiss formation, direct from the browser | dev-only path with `formationKey` in `config.js` | `src/train-formation.ts` `formationOf()` | **Removed** (December 2026): the engine's `GetFormation` is the only path; the tests' reader of the service's answer moved to `tools/formation-answer.mts` |
 
 Outbound links (sbb.ch ticket pages, organiser sites, Mapillary/Panoramax photo pages) are links only, not data
 calls, and are out of scope.

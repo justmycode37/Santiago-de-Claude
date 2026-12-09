@@ -4,7 +4,6 @@
 //   loadTrain(train, engine) → Promise<TrainShown>: never rejects; what could not be had is left out (coaches null,
 //     crowd null). engine: the Kante client (KANTE in engine.ts; passed in so this module loads anywhere, the tests too)
 //   parseFormation(formation, uic, toUic?) → TrainCoach[] | null     (pure: the tests feed it made-up answers)
-//   fromService(json) → Formation (formation-service.ts)  the service's own answer as the engine passes it on
 //   coachesFor(coaches, cls, wheelchair) → { picks, missing }  where to get on, or why nothing is recommended
 //   evuOf(operator) → 'SBBP' | 'BLSP' | … | null          the railway's code in the Train Formation Service
 //   sectorList("A-D") → ['A', 'B', 'C', 'D']
@@ -12,7 +11,7 @@
 // Sources, all open data:
 //   - the coaches: the Train Formation Service of opentransportdata.swiss (formation/v2/formations_full). It needs a
 //     key, so the app asks the Kante engine (GetFormation, which holds the key: kante/engine/crates/server/src/
-//     formation.rs), or the service itself when config.js has a `formationKey` (for a test on your own machine).
+//     formation.rs).
 //   - how full: the occupancy forecast (SBB, BLS, SOB, Thurbo, zb) per class, as transport.opendata.ch's station board
 //     passes it on (capacity1st / capacity2nd: 1 low, 2 medium, 3 high). It is one figure per class for the train
 //     from this stop to the next, not per coach: no open source has coach-level occupancy.
@@ -22,9 +21,7 @@
 import type { Code } from '@connectrpc/connect';
 import { CODE } from './grpc-web.ts';
 import type { StationRouteEndpoint } from './station-route.ts';
-import { load } from './lazy.ts';
 import type { Formation, FormationVehicle } from './gen/kante/v1/engine_pb.js';
-import type { FormationAnswer } from './formation-service.ts';
 
 /** What is needed of the engine's client (KANTE, engine.ts): its GetFormation, which throws a KanteError (`code`:
  *  the gRPC status) when it has no answer. */
@@ -169,10 +166,6 @@ export function sectorList(s: string | null | undefined): string[] {
   return [...new Set(out)].sort();
 }
 
-// The service's own answer to a formation (only with config.js's own key): read by formation-service.ts, loaded
-// then (it builds a message of the engine's schema, which needs the schema's descriptors)
-export type { FormationAnswer } from './formation-service.ts';
-
 const LOCO = /^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\s_\d]/i;
 function kindOf(v: FormationVehicle): TrainCoachKind {
   const seats = v.seatsFirst + v.seatsSecond;
@@ -256,22 +249,8 @@ async function getJson(url: string, headers?: Record<string, string>): Promise<{
     return { status: r.status, json };
   } finally { clearTimeout(t); }
 }
-const FORMATION_URL = 'https://api.opentransportdata.swiss/formation/v2/formations_full';
-/** The train's formation, by way of the engine (or the service itself, with config.js's own key). */
+/** The train's formation, by way of the engine (GetFormation: it holds the service's key). */
 async function formationOf(engine: TrainEngine, evu: string, date: string, number: string): Promise<FormationGot> {
-  const cfg = (globalThis as { APP_CONFIG?: { formationKey?: string } }).APP_CONFIG;
-  const key = cfg && cfg.formationKey;
-  if (key) {
-    const params = { evu, operationDate: date, trainNumber: number };
-    const r = await getJson(FORMATION_URL + '?' + new URLSearchParams(params), { Authorization: 'Bearer ' + key, Accept: 'application/json' });
-    if (r.status === 200 && r.json && typeof r.json === 'object') {
-      const m = await load(import.meta.url, () => import('./formation-service.ts')).catch(() => null);
-      return m ? { formation: m.fromService(r.json as FormationAnswer) } : { formation: null, missing: 'failed' };
-    }
-    if (r.status === 401 || r.status === 403) return { formation: null, missing: 'nokey' };
-    if (r.status === 404 || r.status === 204) return { formation: null, missing: 'none' };
-    return { formation: null, missing: 'failed' };
-  }
   if (!engine.base) return { formation: null, missing: 'nokey' };
   try {
     return { formation: await engine.formation(evu, date, number) };
