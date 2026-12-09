@@ -1,7 +1,8 @@
 // The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map and the app's code on this
 // device. Only these go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and the styles, fonts and
 // icons that come with them, the tilted map's terrain tiles (Mapterhorn), and the app's own files named by their
-// content (main-<hash>.js, chunks/…-<hash>.js, the data named so: see "Files and deploys" in docs/development.md).
+// content (main-<hash>.js, chunks/…-<hash>.js, MapLibre's maplibre-<hash>/, the data named so: see "Files and deploys"
+// in docs/development.md).
 // Every other request, the pages and the data that keeps its name above all, is left to the browser as if there were
 // no service worker, so a new version of the site is never held back by it: a page names the files of its own build,
 // and a name is only ever that content.
@@ -44,6 +45,8 @@ const FIXED = new Set([CODE, DATA, BIG_DATA]);
 
 /** A file name the build gives by content (esbuild's hash: 8 of A–Z and 2–7): main-<hash>.js, chunk-<hash>.js, … */
 const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
+/** MapLibre's files in the folder the build names by their content (maplibre-<hash>/maplibre-gl.mjs, …). */
+const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 /** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
  *  (station-ghosts-<hash>/bern.json). */
 const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
@@ -58,7 +61,10 @@ const TYPES: [RegExp, RegExp][] = [
 /** Which cache a request belongs in, or null to leave it alone. */
 function storeFor(url: URL): Store | null {
   if (url.origin === self.location.origin) {
-    if (!url.href.startsWith(self.registration.scope) || url.search) return null;
+    if (!url.href.startsWith(self.registration.scope)) return null;
+    // MapLibre, published in a folder named by its content (scripts/build.mts; its worker asked for with ?v=<version>)
+    if (MAPLIBRE.test(url.pathname)) return CODE;
+    if (url.search) return null;
     if (HASHED.test(url.pathname)) return CODE;
     return NAMED_DIR_FILE.test(url.pathname) ? DATA : NAMED_FILE.test(url.pathname) ? BIG_DATA : null;
   }
