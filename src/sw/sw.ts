@@ -74,10 +74,23 @@ self.addEventListener('activate', (event) => {
 });
 
 /** The page itself: index.html at the worker's scope (with or without its name and a query). */
-function isPage(req: Request, url: URL): boolean {
+function isPageUrl(url: URL): boolean {
   const root = new URL(self.registration.scope).pathname;
-  return req.mode === 'navigate' && url.origin === self.location.origin && (url.pathname === root || url.pathname === root + 'index.html');
+  return url.origin === self.location.origin && (url.pathname === root || url.pathname === root + 'index.html');
 }
+const isPage = (req: Request, url: URL) => req.mode === 'navigate' && isPageUrl(url);
+
+// A page the worker did not answer (the first visit: it starts after the page) says so once the worker is there
+// (src/main.ts): its copy, as the browser's cache has it (only from there: the page this tab runs, not one the server
+// may have now), is kept like one the worker answered.
+self.addEventListener('message', (event) => {
+  const tab = event.source;
+  if (!(event.data && (event.data as { keepPage?: boolean }).keepPage) || !(tab instanceof WindowClient)) return;
+  const url = new URL(tab.url);
+  url.hash = '';
+  if (!isPageUrl(url)) return;
+  event.waitUntil(fetch(new Request(url.href, { cache: 'only-if-cached', mode: 'same-origin' })).then((res) => keepPage(res)).catch(() => {}));
+});
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;

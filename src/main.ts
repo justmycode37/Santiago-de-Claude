@@ -116,10 +116,13 @@ function keepResultsAboveKeyboard() {
 // back, also in a later visit. Registered after the page has loaded, so it never competes with the first map view.
 function cacheMap() {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  const answered = !!navigator.serviceWorker.controller; // (the worker answered this page: it keeps it then)
   const register = () => {
     // relative: on GitHub Pages the site is in a folder (/<repo>/), and the worker covers that folder.
     // updateViaCache 'none': a new sw.js is picked up on the next visit, not once the HTTP cache lets go of the old one.
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+    // the first visit: the worker keeps this page for a start without a connection once it is there (src/sw/sw.ts)
+    if (!answered) void navigator.serviceWorker.ready.then((reg) => reg.active?.postMessage({ keepPage: true })).catch(() => {});
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
