@@ -80,6 +80,14 @@ const PROX_HALF_M: f32 = 2_000.0;
 const B_HOUSE: f32 = 45.0;
 const B_HOUSE_PARTIAL: f32 = 28.0;
 const B_HOUSE_PREFIX: f32 = 12.0;
+/// A word matched only the municipality or canton of the locality ("sg" in "wil sg").
+const P_REGION: f32 = 10.0;
+/// The query read without some of its words (`relax`): a word that only says where or what kind ("in",
+/// "Schweiz", "PLZ"), one that matches nothing at all, any other word (more for a rarer one).
+const P_FILLER: f32 = 3.0;
+const P_NO_MATCH: f32 = 6.0;
+const P_DROP: f32 = 10.0;
+const P_DROP_RANK: f32 = 15.0;
 
 #[derive(Clone, Copy)]
 struct Rng {
@@ -123,6 +131,9 @@ struct Res {
     score: f32,
     id: u32,
     house: bool,
+    /// Only the locality matched (or a minor word of the name besides it, "la" of "Val la Bova"): not a reason to
+    /// stop looking further (typos, `relax`).
+    weak: bool,
 }
 
 #[derive(Default)]
@@ -216,7 +227,8 @@ impl SearchIndex {
         self.run_all(toks, &specs[..n], near.as_ref(), cand, streets, res);
 
         // Typo fallback: only when the plain search found next to nothing.
-        if res.len() < 3 {
+        let strong = |res: &[Res]| res.iter().filter(|r| !r.weak).count();
+        if strong(res) < 3 {
             let empty: Vec<bool> = specs[..n].iter().map(|s| s.ranges.is_empty()).collect();
             let any_empty = empty.iter().any(|&e| e);
             let mut changed = false;
@@ -230,6 +242,10 @@ impl SearchIndex {
             if changed {
                 self.run_all(toks, &specs[..n], near.as_ref(), cand, streets, res);
             }
+        }
+        // Still next to nothing: read without the words that stop it from matching.
+        if strong(res) < 3 && n >= 2 {
+            self.relax(toks, &specs[..n], near.as_ref(), cand, streets, res);
         }
 
         // Best `limit`, without sorting everything.
@@ -258,31 +274,106 @@ impl SearchIndex {
 
     /// Every reading of the query: all words as text, and each number as a house number.
     fn run_all(&self, toks: &Toks, specs: &[Spec], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
-        let n = specs.len();
-        let mut sel = [0u8; MAX_Q];
-        for (i, s) in sel.iter_mut().enumerate().take(n) {
-            *s = i as u8;
-        }
-        self.run(specs, &sel[..n], false, near, cand, res);
+        let all: Vec<u8> = (0..specs.len() as u8).collect();
+        self.run_kept(toks, specs, &all, near, cand, streets, res);
+    }
+
+    /// [`Self::run_all`] with only the words `keep` (indices into `specs`, in order).
+    #[allow(clippy::too_many_arguments)]
+    fn run_kept(&self, toks: &Toks, specs: &[Spec], keep: &[u8], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
+        let n = keep.len();
+        self.run(specs, keep, false, near, cand, res);
         if n < 2 {
             return;
         }
+        let mut sel = [0u8; MAX_Q];
         let mut tried = 0;
         for k in (0..n).rev() {
-            if !text::is_house_number(toks.get(k)) {
+            let tk = keep[k] as usize;
+            if !text::is_house_number(toks.get(tk)) {
                 continue;
             }
             let mut m = 0;
-            for i in (0..n).filter(|&i| i != k) {
-                sel[m] = i as u8;
+            for &i in keep.iter().filter(|&&i| i as usize != tk) {
+                sel[m] = i;
                 m += 1;
             }
             streets.clear();
             self.run(specs, &sel[..m], true, near, cand, streets);
-            self.houses(toks.get(k), k + 1 == n, near, streets, res);
+            // still being typed only when it is the query's last word (not the last one left by `relax`)
+            self.houses(toks.get(tk), tk + 1 == specs.len(), near, streets, res);
             tried += 1;
             if tried == 3 {
                 break;
+            }
+        }
+    }
+
+    /// The query without the words that keep it from matching, for when all of them found fewer than three
+    /// results ("goldgasse 13 in balsthal", "plz 3011", "mörlialp talstation"): first without the words that only
+    /// say where or what kind (`text::is_filler`) and those that match nothing at all, then without any one more
+    /// word, then any two. Of the others, the more common a word, the less it said: leaving it out costs least
+    /// ("talstation" before "mörlialp"). Each step ranks below everything found before it.
+    fn relax(&self, toks: &Toks, specs: &[Spec], near: Option<&Near>, cand: &mut Vec<u32>, streets: &mut Vec<Res>, res: &mut Vec<Res>) {
+        let n = specs.len();
+        let mut base: Vec<(usize, u8)> = Vec::with_capacity(n);
+        let mut base_cost = 0.0;
+        for (i, sp) in specs.iter().enumerate() {
+            let (nn, l) = self.counts(sp);
+            let t = toks.get(i);
+            // (a house number has no postings of its own: it is looked for in the streets the other words find)
+            if nn + l == 0 && !text::is_house_number(t) {
+                base_cost += P_NO_MATCH;
+            } else if text::is_filler(t) {
+                base_cost += P_FILLER;
+            } else {
+                base.push((nn + l, i as u8));
+            }
+        }
+        // the cost of leaving out each word: least for the most common
+        let mut cost = [0f32; MAX_Q];
+        let mut by_count: Vec<(usize, u8)> = base.clone();
+        by_count.sort_by_key(|&(c, i)| (std::cmp::Reverse(c), i));
+        for (r, &(_, i)) in by_count.iter().enumerate() {
+            cost[i as usize] = P_DROP + P_DROP_RANK * r as f32;
+        }
+        let base: Vec<u8> = base.iter().map(|&(_, i)| i).collect();
+        let mut floor = res.iter().filter(|r| !r.weak).map(|r| r.score).fold(f32::INFINITY, f32::min);
+        let mut found = res.iter().filter(|r| !r.weak).count();
+        // one step: its readings, ranked below what was found before
+        let mut step = |readings: &[(Vec<u8>, f32)], res: &mut Vec<Res>, floor: &mut f32| {
+            let at = res.len();
+            for (keep, penalty) in readings {
+                let a = res.len();
+                self.run_kept(toks, specs, keep, near, cand, streets, res);
+                for r in &mut res[a..] {
+                    r.score -= penalty;
+                }
+            }
+            for r in &mut res[at..] {
+                if floor.is_finite() {
+                    r.score = r.score.min(*floor - 0.5);
+                }
+            }
+            *floor = res[at..].iter().filter(|r| !r.weak).map(|r| r.score).fold(*floor, f32::min);
+            res[at..].iter().filter(|r| !r.weak).count()
+        };
+        if base.len() < n && !base.is_empty() {
+            found += step(&[(base.clone(), base_cost)], res, &mut floor);
+        }
+        if found < 3 && base.len() >= 2 {
+            let one: Vec<(Vec<u8>, f32)> =
+                (0..base.len()).map(|skip| (base.iter().enumerate().filter(|&(j, _)| j != skip).map(|(_, &k)| k).collect(), base_cost + cost[base[skip] as usize])).collect();
+            found += step(&one, res, &mut floor);
+            if found < 3 && base.len() >= 3 {
+                let mut two = Vec::new();
+                for a in 0..base.len() {
+                    for b in a + 1..base.len() {
+                        let keep = base.iter().enumerate().filter(|&(j, _)| j != a && j != b).map(|(_, &k)| k).collect();
+                        two.push((keep, base_cost + cost[base[a] as usize] + cost[base[b] as usize]));
+                    }
+                }
+                step(&two, res, &mut floor);
             }
         }
     }
@@ -509,8 +600,8 @@ impl SearchIndex {
             if streets_only && self.kind[d as usize] != KIND_STREET {
                 continue;
             }
-            if let Some(score) = self.score_doc(d, specs, sel, near, need_name) {
-                out.push(Res { score, id: d, house: false });
+            if let Some((score, weak)) = self.score_doc(d, specs, sel, near, need_name) {
+                out.push(Res { score, id: d, house: false, weak });
             }
         }
 
@@ -529,8 +620,8 @@ impl SearchIndex {
                         if cand.binary_search(&d).is_ok() {
                             continue;
                         }
-                        if let Some(score) = self.score_doc(d, specs, sel, near, need_name) {
-                            out.push(Res { score, id: d, house: false });
+                        if let Some((score, weak)) = self.score_doc(d, specs, sel, near, need_name) {
+                            out.push(Res { score, id: d, house: false, weak });
                             found += 1;
                         }
                     }
@@ -564,7 +655,7 @@ impl SearchIndex {
     }
 
     /// Does document `d` match all tokens, and how well?
-    fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool) -> Option<f32> {
+    fn score_doc(&self, d: u32, specs: &[Spec], sel: &[u8], near: Option<&Near>, need_name: bool) -> Option<(f32, bool)> {
         let di = d as usize;
         let f = &self.fwd[self.fwd_off[di] as usize..self.fwd_off[di + 1] as usize];
         let n_name = f.iter().take_while(|&&e| e >> CLS_SHIFT == CLS_NAME).count();
@@ -580,6 +671,7 @@ impl SearchIndex {
         let mut at = [0u8; MAX_Q];
         let mut shared = false;
         let mut plain_alt = false;
+        let mut n_region = 0usize;
         for (i, &si) in sel.iter().enumerate() {
             let sp = &specs[si as usize];
             let (mut bq, mut bj) = (0u8, 0usize);
@@ -620,12 +712,19 @@ impl SearchIndex {
                 plain_alt |= bj == 1;
                 continue;
             }
+            // (a word of the municipality or canton only, marked minor, counts for less)
+            let mut region = false;
             for &e in loc {
-                bq = bq.max(sp.quality(e & ID_MASK));
+                let q = sp.quality(e & ID_MASK);
+                if q > bq || (q == bq && q > 0 && region && e & MINOR == 0) {
+                    bq = q;
+                    region = e & MINOR != 0;
+                }
             }
             if bq > 0 {
                 qual[i] = bq;
                 wher[i] = 3;
+                n_region += region as usize;
                 continue;
             }
             // Last resort: share a name token another query token already took.
@@ -648,6 +747,8 @@ impl SearchIndex {
         let in_name = wher[..m].iter().filter(|&&w| w == 1).count();
         let in_alt = wher[..m].iter().filter(|&&w| w == 2).count();
         let in_loc = m - in_name - in_alt;
+        // the name matched by minor words only ("la"), the rest by the locality: as good as the locality alone
+        let minor_only = in_name > 0 && in_alt == 0 && in_loc > 0 && (0..m).all(|i| wher[i] != 1 || name[at[i] as usize] & MINOR != 0);
         if need_name && in_name + in_alt == 0 {
             return None;
         }
@@ -666,7 +767,9 @@ impl SearchIndex {
             }
         }
 
-        let bonus = if shared {
+        let bonus = if minor_only {
+            B_LOC_ONLY
+        } else if shared {
             B_IN_NAME - P_SHARED
         } else if in_name == m {
             if covered == n_name && name_exact {
@@ -723,7 +826,7 @@ impl SearchIndex {
             B_LOC_ONLY
         };
 
-        let mut s = self.stat[di] as f32 * 0.5 + bonus;
+        let mut s = self.stat[di] as f32 * 0.5 + bonus - P_REGION * n_region as f32;
         if in_name > 0 {
             s -= (P_UNCOVERED * (sig - sig_cov.min(sig)) as f32).min(6.0);
         }
@@ -740,7 +843,7 @@ impl SearchIndex {
         if let Some(nr) = near {
             s += nr.boost(self.lat[di], self.lon[di]);
         }
-        Some(s)
+        Some((s, minor_only || in_name + in_alt == 0))
     }
 
     /// House numbers inside the matched `streets`.
@@ -767,7 +870,7 @@ impl SearchIndex {
             let base = st.score - near.map_or(0.0, |n| n.boost(self.lat[di], self.lon[di]));
             let mut push = |h: usize, bonus: f32| {
                 let prox = near.map_or(0.0, |n| n.boost(self.h_lat[h], self.h_lon[h]));
-                out.push(Res { score: base + bonus + prox, id: h as u32, house: true });
+                out.push(Res { score: base + bonus + prox, id: h as u32, house: true, weak: false });
             };
             let mut exact = false;
             let mut extra = 0.0f32;
@@ -813,7 +916,7 @@ impl SearchIndex {
         // the "number" has four digits and is far more likely a postcode.
         if !any_exact && num.len() < 4 {
             for st in streets.iter().filter(|s| !s.house) {
-                out.push(Res { score: st.score - 6.0, id: st.id, house: false });
+                out.push(Res { score: st.score - 6.0, id: st.id, house: false, weak: st.weak });
             }
         }
     }
