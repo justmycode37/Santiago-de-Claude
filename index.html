@@ -588,6 +588,9 @@
     .float-chip:active { background: var(--pressed); }
     .float-chip.hint { color: var(--bar-text); cursor: default; padding-right: 6px; }
     .float-chip.hint button, .vh-pop .vh-follow { height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--pressed); color: var(--bar-secondary); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    /* (44 px tall to tap: the chip's height and a little beyond it, as the popup's padding leaves room for) */
+    .float-chip.hint button, .vh-pop .vh-follow { position: relative; }
+    .float-chip.hint button::after, .vh-pop .vh-follow::after { content: ""; position: absolute; inset: -9px -6px; }
     /* A pin on its way from the card to the map: lifted above the finger, with a shadow where its tip will land */
     .pin-ghost { position: fixed; left: 0; top: 0; z-index: 60; width: 0; height: 0; pointer-events: none; }
     .pin-ghost svg { position: absolute; left: -19px; bottom: -3px; width: 38px; height: 48px; overflow: visible; filter: drop-shadow(0 9px 7px rgba(0,0,0,.3)); animation: ghost-in .2s var(--bounce) both; transform-origin: 50% 100%; }
