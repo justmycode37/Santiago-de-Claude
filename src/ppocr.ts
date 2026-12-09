@@ -6,18 +6,17 @@
 // The work is plain functions on RGBA pixels (no DOM), so Node runs them with onnxruntime-web too
 // (tools/check_ppocr.mts); src/extensions/ar/index.ts draws the crops and calls readRegion().
 //
-// Models: Apache-2.0, fetched from Hugging Face at a fixed revision and checked against their SHA-256 before use.
+// Models: Apache-2.0, of Hugging Face at a fixed revision, published with the site (scripts/models.mts downloads them
+// when it is built) and checked against their SHA-256 before use.
 import { PPOCR_LATIN_CHARS } from './ppocr-chars.ts';
+import { hfFile, hfOldKey, modelBytes, pageBase, type HfModel, type ModelCache } from './util.ts';
+export { modelBytes, type ModelCache } from './util.ts';
 
-export const PPOCR_MODELS = {
-  det: {
-    url: 'https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx/resolve/e6f4fa85f00e168c862bc462aebca69eef9b3d3d/inference.onnx',
-    sha256: 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d',
-  },
-  rec: {
-    url: 'https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx/resolve/89d3a50e2c27e2e7cceeab0e944c25c807d5db4f/inference.onnx',
-    sha256: '7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498',
-  },
+export const PPOCR_MODELS: { det: HfModel; rec: HfModel } = {
+  det: { repo: 'PaddlePaddle/PP-OCRv5_mobile_det_onnx', rev: 'e6f4fa85f00e168c862bc462aebca69eef9b3d3d', file: 'inference.onnx',
+    sha256: 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d' },
+  rec: { repo: 'PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx', rev: '89d3a50e2c27e2e7cceeab0e944c25c807d5db4f', file: 'inference.onnx',
+    sha256: '7888113072263cb471b93f66dd5e2ad70548dc526fa1ace760d0d973dd121498' },
 };
 
 /** RGBA pixels, row by row. */
@@ -206,37 +205,14 @@ export async function readRegion(m: OcrModels, img: OcrImage, frame: { width: nu
   return words;
 }
 
-const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
-const fetchModel = (u: string) => fetch(u).then((r) => {
-  if (!r.ok) throw new Error(`${u}: HTTP ${r.status}`);
-  return r.arrayBuffer();
-});
-/** Where downloaded models are kept: the part of the browser's Cache Storage used here. */
-export interface ModelCache {
-  match(url: string): Promise<Response | undefined>;
-  put(url: string, r: Response): Promise<void>;
-  delete(url: string): Promise<boolean>;
-}
-/** A model's bytes, from `cache` when it holds a copy with the right SHA-256, else from `fetchBytes`. Only a download
- *  whose SHA-256 matches is kept, and only a cached copy whose SHA-256 is wrong is dropped. Rejects on a different file. */
-export async function modelBytes(spec: { url: string; sha256: string }, cache: ModelCache | null,
-  fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel): Promise<ArrayBuffer> {
-  const sum = async (b: ArrayBuffer) => hex(await crypto.subtle.digest('SHA-256', b));
-  try {
-    const hit = cache && await cache.match(spec.url);
-    if (hit) { const b = await hit.arrayBuffer(); if (await sum(b) === spec.sha256) return b; await cache!.delete(spec.url); }
-  } catch (e) { /* no usable cache: the network */ }
-  const bytes = await fetchBytes(spec.url), got = await sum(bytes);
-  if (got !== spec.sha256) throw new Error(`${spec.url}: SHA-256 ${got}, expected ${spec.sha256}`);
-  if (cache) cache.put(spec.url, new Response(bytes.slice(0), { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => {});
-  return bytes;
-}
 /** Fetch both models (through `cache` when given), check their SHA-256, and open them. Rejects on a network error or a
- *  different file. */
-export async function loadModels(rt: OcrRuntime, fetchBytes: (url: string) => Promise<ArrayBuffer> = fetchModel,
-  cache: ModelCache | null = null): Promise<OcrModels> {
-  const open = async (spec: { url: string; sha256: string }) => {
-    const bytes = await modelBytes(spec, cache, fetchBytes);
+ *  different file. `base`: the site's address (the page's), against which the models' files are fetched; without one
+ *  (Node), `fetchBytes` is asked for each by its path in the site (hfFile()). */
+export async function loadModels(rt: OcrRuntime, fetchBytes?: (url: string) => Promise<ArrayBuffer>,
+  cache: ModelCache | null = null, base: string | undefined = pageBase()): Promise<OcrModels> {
+  const open = async (m: HfModel) => {
+    const url = base ? new URL(hfFile(m), base).href : hfFile(m);
+    const bytes = await modelBytes({ url, sha256: m.sha256, old: hfOldKey(m) }, cache, fetchBytes);
     return rt.InferenceSession.create(new Uint8Array(bytes), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
   };
   const [det, rec] = await Promise.all([open(PPOCR_MODELS.det), open(PPOCR_MODELS.rec)]);

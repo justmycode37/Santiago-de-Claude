@@ -28,10 +28,10 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 | Wikidata `www.wikidata.org` | photo (P18) and brand logo (P154) | `src/places.ts` `wikidataImages()` | **Consolidate**: resolve at engine build time |
 | OSRM car `routing.openstreetmap.de/routed-car` + BRouter `brouter.de` | road/rail shape of a ride the engine sent without one | `src/app/routing.ts` `routeRide()` | **Removed** (December 2026): the deployed engine sends shapes for every ride (`kante/engine/crates/shapes`). Measured first on the live engine: 479 plans (random station pairs at seven times of day, and random points within ten cities), 2,597 journeys, 7,792 ride legs, none without its way. A ride sent without one is now drawn through its stops |
 | OSRM foot `routing.openstreetmap.de/routed-foot` | walks outside the engine's map (abroad) | `src/app/routing.ts` `footWalk()` | **Consolidate**: build the engine's walk network with a border buffer |
-| unpkg | three.js | `index.html`, `station3d-solid.html` import maps | **Self-host** (as MapLibre already is) |
-| jsDelivr | onnxruntime-web; Tesseract.js and its language data | `src/util.ts`, `src/stopvision.ts` | **Self-host** ORT; Tesseract see below |
-| Hugging Face | DINOv2 (24 MB, Scan), PP-OCRv5 det + rec (AR) | `stop-images/index.js`, `src/ppocr.ts` | **Self-host** (as YOLOX already is under `models/`) |
-| Tesseract.js (second OCR engine) | Scan: reading stop signs | `src/stopvision.ts` | **Consolidate** onto PP-OCR if a sign bench holds up |
+| unpkg | three.js | `index.html`, `station3d-solid.html` import maps | **Self-hosted**: `three-<hash>/`, the import maps written by the build (as MapLibre) |
+| jsDelivr | onnxruntime-web; Tesseract.js and its language data | `src/util.ts`, `src/stopvision.ts` | **Self-hosted**: `ort-<hash>/`, `tesseract-<hash>/` (library, worker, core, deu/fra/ita data) |
+| Hugging Face | DINOv2 (24 MB, Scan), PP-OCRv5 det + rec (AR) | `stop-images/index.js`, `src/ppocr.ts` | **Self-hosted**: `models/hf/`, downloaded at build time (`scripts/models.mts`, SHA-256 checked, cached by the deploy) |
+| Tesseract.js (second OCR engine) | Scan: reading stop signs | `src/stopvision.ts` | **Consolidate** onto PP-OCR if a sign bench holds up (self-hosted meanwhile: no CDN) |
 | Google Places + Maps Embed | optional richer place search | `src/places.ts` | **Removed** (December 2026): it was off on the live site (no `config.js` is deployed) and a billing risk; the place search and cards are OpenStreetMap's, unchanged (search-eval the same before and after) |
 | opentransportdata.swiss formation, direct from the browser | dev-only path with `formationKey` in `config.js` | `src/train-formation.ts` `formationOf()` | **Removed** (December 2026): the engine's `GetFormation` is the only path; the tests' reader of the service's answer moved to `tools/formation-answer.mts` |
 
@@ -81,12 +81,13 @@ is also why it is the weakest link in production); measure it with `--photon` be
 
 1. **Deletions, no quality change**: BRouter + OSRM car; the Overpass fallback; the browser formation path; Google
    Places if nobody needs it.
-2. **Self-host the CDN files** (three.js, onnxruntime-web, DINOv2, PP-OCR) with the site, keeping the SHA-256 checks.
-   Removes unpkg, jsDelivr (except Tesseract) and Hugging Face.
+2. **Self-host the CDN files** (three.js, onnxruntime-web, Tesseract.js, DINOv2, PP-OCR) with the site, keeping the
+   SHA-256 checks. Removes unpkg, jsDelivr and Hugging Face. Done: `docs/development.md`, "Libraries and models";
+   the release grows by 62 MB (models 37, Tesseract 12, onnxruntime 12, three.js 0.8), each file fetched only when used.
 3. **Engine search takes over places**: a "kind near here, in this box" query, Wikidata photos/logos resolved at
    build time. Removes Photon, the OSM API and Wikidata. Gate on `search-eval --photon`.
 4. **Engine search takes over swisstopo**: gazetteer and postcodes in the index. Gate on `search-eval`.
-5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
+5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; one OCR engine instead of two);
    occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
    walk network with a border buffer (removes OSRM foot).
 6. **Build tools**: Overpass and the OSM API replaced by the Geofabrik extract.

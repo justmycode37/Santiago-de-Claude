@@ -67,6 +67,8 @@ UA = 'santiago-de-claude-stop-images/1.0 (open-source transit app; https://githu
 MODEL_REPO = 'onnx-community/dinov2-small'
 MODEL_REV = '8b1f705a3a7f6f062f6bdd21986c1583d3ef105d'
 MODEL_FILE = 'onnx/model_quantized.onnx'
+# The model's SHA-256: the site publishes the model (scripts/models.mts) and the page checks it against this (index.js)
+MODEL_SHA256 = 'c179f8f7f592449c4c1bca4cd124a7538021428c5ffb89afde9503935b197efb'
 INPUT = 224
 MEAN = (0.485, 0.456, 0.406)
 STD = (0.229, 0.224, 0.225)
@@ -675,6 +677,8 @@ class Embedder:
         if not os.path.exists(path):
             log('downloading', MODEL_REPO, MODEL_FILE)
             body = fetch(f'https://huggingface.co/{MODEL_REPO}/resolve/{MODEL_REV}/{MODEL_FILE}', binary=True, cache=False)
+            if hashlib.sha256(body).hexdigest() != MODEL_SHA256:
+                sys.exit(f'{MODEL_FILE}: SHA-256 {hashlib.sha256(body).hexdigest()}, expected {MODEL_SHA256}')
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, 'wb') as f:
                 f.write(body)
@@ -994,7 +998,7 @@ def write_index(db, files):
                 counts[r[1]] = counts.get(r[1], 0) + 1
     size = sum(len(line.encode()) for lines in files.values() for _, line in lines)
     index.update({'v': 2, 'date': datetime.date.today().isoformat(), 'tile': TILE, 'tiles': tiles, 'packs': sorted(files),
-                  'model': {'repo': MODEL_REPO, 'rev': MODEL_REV, 'file': MODEL_FILE, 'input': INPUT,
+                  'model': {'repo': MODEL_REPO, 'rev': MODEL_REV, 'file': MODEL_FILE, 'sha256': MODEL_SHA256, 'input': INPUT,
                             'mean': MEAN, 'std': STD, 'desc': 'cls+meanpatch l2, /sqrt2, minus pca.mean, x pca.w*scale, l2'},
                   'pca': pca()[2] if pca() else None, 'photos': counts, 'stops': n_stops, 'stops_with_lines': n_lines,
                   'bytes': size})

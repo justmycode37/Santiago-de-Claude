@@ -1,5 +1,5 @@
 // What Scan (src/stopvision.ts) reads besides the page: the photo database (stop-images/, written by
-// tools/build_stop_images.py) and the two libraries it loads from a CDN.
+// tools/build_stop_images.py) and the two libraries it loads (published with the site: scripts/build.mts).
 
 // ---- stop-images/ (tools/build_stop_images.py): photo fingerprints and timetable lines of stops ----
 
@@ -34,8 +34,9 @@ interface StopImagesIndex {
   tiles: Record<string, number>;
   /** The pack files, "<level>_<lat key >> level>_<lon key >> level>": each holds the tiles of its 2^level × 2^level block. */
   packs: string[];
-  /** The image model the fingerprints were made with, on huggingface.co. */
-  model: { repo: string; rev: string; file: string; input: number; mean: number[]; std: number[]; desc: string };
+  /** The image model the fingerprints were made with, of huggingface.co at a fixed revision (the site publishes it:
+   *  scripts/models.mts), and its SHA-256. */
+  model: { repo: string; rev: string; file: string; sha256: string; input: number; mean: number[]; std: number[]; desc: string };
   /** 768 model values → k fingerprint values. Base64: mean = 768 float32, w = 768 × k int8, scale = k float32. */
   pca?: { k: number; n: number; mean: string; w: string; scale: string } | null;
   /** Photos per provenance. */
@@ -47,7 +48,7 @@ interface StopImagesIndex {
 /** Loaded on demand by src/stopvision.ts. */
 declare var STOP_IMAGES_INDEX: StopImagesIndex | undefined;
 
-// ---- tesseract.js 6 and onnxruntime-web 1.20, loaded from jsDelivr: the parts Scan uses ----
+// ---- tesseract.js 6 and onnxruntime-web 1.20, loaded as plain scripts: the parts Scan uses ----
 
 interface TesseractBBox { x0: number; y0: number; x1: number; y1: number }
 interface TesseractWord { text: string; confidence: number; bbox: TesseractBBox }
@@ -61,7 +62,7 @@ interface TesseractWorker {
 }
 interface TesseractGlobal {
   /** oem 1 = the LSTM engine. */
-  createWorker(langs: string | string[], oem?: number): Promise<TesseractWorker>;
+  createWorker(langs: string | string[], oem?: number, options?: { workerPath?: string; corePath?: string; langPath?: string }): Promise<TesseractWorker>;
 }
 declare var Tesseract: TesseractGlobal | undefined;
 
