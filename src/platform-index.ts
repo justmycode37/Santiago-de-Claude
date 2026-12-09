@@ -2,7 +2,7 @@
 // src/app/platforms.ts loads platforms.bin (src/platform-pack.ts) and hands it to PLATFORMS, which the page reads like a
 // Map. Here, without the page around it, so the tests can check it against platforms.js.
 import { platformKey } from './util.ts';
-import type { PlatformPack } from './platform-pack.ts';
+import { stopMode, stopName, type PlatformPack } from './platform-pack.ts';
 
 /** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
 export type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
@@ -30,7 +30,7 @@ function stopOf(pack: PlatformPack, s: number): PlatformStop {
     const ref = pack.refNames[pack.ref[e]];
     edges.push({ ref, key: keyOf(ref), bearing: pack.bearing[e] < 0 ? null : pack.bearing[e], level: pack.level.get(e) ?? null, ll: [pack.x[e] / 1e5, pack.y[e] / 1e5] });
   }
-  return { name: pack.names[s], mode: PLATFORM_MODES[pack.modes[s]] || 'bus', edges };
+  return { name: stopName(pack, s), mode: PLATFORM_MODES[stopMode(pack, s)] || 'bus', edges };
 }
 /**
  * Every stop by UIC number ("8507000"), read as a Map is (get, has, size, for…of in the order of the numbers), straight

@@ -24,6 +24,12 @@ positions as the step from the point before; the whole is zipped by the build (g
 2.5 MB script for the browser to parse. Left out: `src` (where a point is not ATLAS's own), which the page does not use.
 `tools/test_platform_pack.mts` checks that every stop and edge comes back as it is in `platforms.js`.
 
+The file is unzipped and read in a worker (`src/app/platforms-worker.ts`, built as `dist/platforms-worker-<hash>.js`),
+which starts while the file downloads. What comes back to the page is cheap to take in: the columns move without being
+copied, the names come as one text with where each starts, the modes as one byte per stop, and the sectors and tram
+marks as their JSON, which the page reads when it first needs them or once it is idle. Without a worker (or when it
+cannot load) the page reads the file itself, as before.
+
 `PLATFORMS` (`src/platform-index.ts`) reads like a Map of the stops by UIC number, but straight from the file's
 columns: a stop is found by a binary search of the numbers and made, with its edges, the first time it is asked for, so
 the page does not build 27,000 stops and 52,000 edges the moment the data arrives.
