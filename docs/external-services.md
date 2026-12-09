@@ -6,10 +6,16 @@ outside dependencies without losing quality. "Runtime" means what a visitor's br
 
 ## Summary
 
-| | Today | After the plan below |
-|---|---:|---:|
-| Hosts a visitor's browser calls (default config, no Google key) | 16 | 5–6 |
-| Hosts the running engine calls | 1 (opentransportdata.swiss) | 1 |
+| | At the audit's start | Now (this branch) | When the live engine lists every feature |
+|---|---:|---:|---:|
+| Fixed hosts a visitor's browser calls, besides the engine | 35 (16 in the code, 6 in Scan's photos, 13 in the event cards) | 12 | 6 (swisstopo's two, Mapterhorn, Commons' two, Google Translate) |
+| Hosts in OpenStreetMap's `image=` links passed on | about 270 | about 140 that still load (OpenStreetCam dropped) | the same: dropping them would lose about 300 photos |
+| Hosts the running engine calls | 1 (opentransportdata.swiss) | 1 | 1 |
+| Hosts the data builds call besides opentransportdata.swiss, Geofabrik and swisstopo | Overpass (4), OSM API, Hugging Face, ckan.opendata.swiss, 29 official sources, Scan's photo sources | official sources 19, Scan's photo sources (Commons, Wikidata, Mapillary, Panoramax) | the same |
+
+The six that go last are the app's fallbacks for an engine without a feature (OSRM foot, Photon, OSM API, Wikidata,
+swisstopo search) and transport.opendata.ch, which goes when fares come from the engine and its formations match
+(see "Order of work"). The engine side is in place; each fallback is deleted once the deployed engine lists its feature.
 
 `tools/test_hosts.mts` (part of `npm test`) keeps the browser's list honest: every host the app's code names is
 either one it contacts, with the reason, or a link or credit, and a host on neither list fails the tests. Hosts that
