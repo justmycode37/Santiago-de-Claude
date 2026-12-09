@@ -746,7 +746,7 @@ impl App {
     }
 
     /// A station as a journey's end, as `st:…` is asked.
-    fn station_end(&self, st: StationIdx) -> Endpoint {
+    pub(crate) fn station_end(&self, st: StationIdx) -> Endpoint {
         Endpoint { place: self.station_place(st), pos: self.tt.stations[st as usize].pos, station: Some(st) }
     }
 
@@ -871,12 +871,11 @@ impl App {
         r
     }
 
-    /// Searches ahead [`App::reach`] of station `st` at `profile`'s time, unless an answer searched ahead holds then
-    /// (the ways its search can meet open and closed as they are). Was it searched?
-    pub fn warm_station(&self, st: StationIdx, profile: &WalkProfile, max_s: Secs, to_here: bool) -> bool {
+    /// Searches ahead [`App::reach`] of `ep` at `profile`'s time, unless an answer searched ahead holds then (the
+    /// ways its search can meet open and closed as they are). Was it searched?
+    pub fn warm_end(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> bool {
         let Some(walk) = self.walk.as_ref() else { return false };
-        let ep = self.station_end(st);
-        let key = reach_key(&ep, profile, max_s, to_here);
+        let key = reach_key(ep, profile, max_s, to_here);
         let closed = walk.closed_ways(profile.at);
         let deps = {
             let c = self.reaches.lock();
@@ -885,8 +884,8 @@ impl App {
             }
             c.deps(&key)
         };
-        let deps = deps.unwrap_or_else(|| self.reach_hours(&ep, profile, max_s, to_here).into());
-        let r = Arc::new(self.reach_now(&ep, profile, max_s, to_here));
+        let deps = deps.unwrap_or_else(|| self.reach_hours(ep, profile, max_s, to_here).into());
+        let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
         self.reaches.lock().put_warm(key, closed, deps, r);
         true
     }
