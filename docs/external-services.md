@@ -52,7 +52,7 @@ calls, and are out of scope.
 |---|---|---|
 | opentransportdata.swiss: GTFS, ATLAS, Ist-Daten | timetable, platforms/stop edges, learned travel times | **Keep** |
 | Geofabrik Switzerland extract | walk network, search, shapes, `extract_osm_stops.py` | **Keep**, and make it the one way OSM comes in |
-| Overpass (`overpass-api.de`, `overpass.kumi.systems`, `overpass.osm.ch`, `overpass.private.coffee`), OSM API | `build_platforms.py`, `build_station3d.py`, `build-line-colors.mts`, `tools/lib.mts`, `build_station_layouts.py` | **Consolidate** onto the Geofabrik extract: same data, no rate limits, reproducible |
+| Overpass (`overpass-api.de`, `overpass.kumi.systems`, `overpass.osm.ch`, `overpass.private.coffee`), OSM API | `build_platforms.py`, `build_stop_images.py`, `tools/lib.mts` (amenities, places): **done**, now read the Geofabrik extract through `tools/osm_pbf.py` (same elements, measured). `build-line-colors.mts`: **kept on Overpass**, the Swiss extract lacks 8 of its 1,810 lines (foreign networks; `--pbf` is there for when Overpass is down). `build_station3d.py` (Overpass) and `build_station_layouts.py` (OSM API for cross-border stations): **out of scope**, unchanged | **Consolidate**, partly done: no rate limits, reproducible |
 | swisstopo: building address register, swissALTIRegio, swissBUILDINGS3D | doors, hills, station exteriors | **Keep** |
 | geodienste.ch (cadastral survey) | 3D station walls | **Keep** |
 | ~20 cantonal/city open-data portals, data.sbb.ch, BAZL, BABS, Velospot | official toilets, fountains, AEDs, hospitals | **Keep** (snapshots). Note `bs.brunnen` is `by_ask`: commercial use needs Basel's permission |
@@ -77,6 +77,31 @@ the official postcode directory to the search index should close the gap. Remove
 no drop. Photon is left out of the recorded eval (it shuts out clients asking more than about once a second, which
 is also why it is the weakest link in production); measure it with `--photon` before and after.
 
+## Measurement: can the data builds read the Geofabrik extract instead of Overpass?
+
+`tools/osm_pbf.py` answers the builds' Overpass queries from `switzerland-latest.osm.pbf` (pyosmium and shapely, one
+reading of the file for all of a build's queries). Each build was run both ways, the extract of 8 Dec 2026 21:21 UTC
+against Overpass (`overpass.osm.ch`, `overpass-api.de`) on 9 Dec 2026, about 14 hours later, compared element by element
+(type, id, tags, position):
+
+| Build | Overpass | Extract | Verdict |
+|---|---:|---:|---|
+| `build_platforms.py`: platforms off street level | 146 | 146 | **Switched.** Same ids, tags and bounds; `platforms.js` is byte-identical (277 edges with a level) |
+| `build_stop_images.py`: photo links on stops, Bern, Zürich, Geneva, Lugano | 1, 10, 20, 0 | 1, 10, 20, 0 | **Switched.** Identical. Over the whole country 771 against 672: the 99 others lie beyond the border, 2 of them tied to a Swiss stop number (Schaan Bahnhof, Annemasse), which only a `--bbox` across the border would ask for. `--all` never asked Overpass (it timed out) and now reads the extract |
+| `tools/lib.mts` (amenities, places), Bern box and the cantons ZG and BS, 22 queries | 31,686 | 31,675 | **Switched.** 11 answers (7 elements) only on Overpass, all edits after the extract (4 new parking ways, a capacity tag added to one, 2 new nodes); 1 relation across the border (Buchswald bei Grenzach, in BS) has its centre 856 m away because the German part is missing; 4 tag edits |
+| `tools/lib.mts` end to end, `--ch` | | | Amenities 94,351 against the committed 94,025 (21 Nov), places 352,037 against 352,487 (27 Nov): 0.2 % churn in the 11 to 18 days between |
+| `build-line-colors.mts`: relations with a colour | 11,318 | 5,863 | **Kept on Overpass.** 1,810 lines of 126 operators against 1,802: 8 lines lost, 0 changed. Südbadenbus 7302, 7307, 7309 (Germany), Sibra 4, 5, 11 (Annecy) and LIECHTENSTEINmobil N1, N4, all networks wholly beyond the border. `--pbf` makes the build read the extract |
+
+Against `overpass.osm.ch` alone (8,193 line relations, it has no Annecy) the extract loses 5 of those lines, not 8.
+Overpass was also unavailable several times during the work (HTTP 502 and 500 from three of the four servers, a
+"permanently banned" answer from `overpass-api.de` to a plain `curl`), and `build_platforms.py` then built without
+levels, saying no more than "no OSM levels". `tools/test_osm_pbf.mts` checks the adapter's rules (box,
+area, crossing ways, `!=`, sets, regular expressions) on a small extract made on the spot.
+
+Still on Overpass or the OSM API, and out of this work: `build_station3d.py` (Overpass, `out geom` for a station's box)
+and `build_station_layouts.py` (the OSM API for cross-border stations). The extract can answer neither beyond the
+border.
+
 ## Order of work
 
 1. **Deletions, no quality change**: BRouter + OSRM car; the Overpass fallback; the browser formation path; Google
@@ -89,7 +114,7 @@ is also why it is the weakest link in production); measure it with `--photon` be
 5. **Measured swaps**: PP-OCR for stop signs (bench on sign photos against Tesseract; removes jsDelivr entirely);
    occupancy from opentransportdata.swiss into the engine (removes one of transport.opendata.ch's two uses); the
    walk network with a border buffer (removes OSRM foot).
-6. **Build tools**: Overpass and the OSM API replaced by the Geofabrik extract.
+6. **Build tools**: Overpass replaced by the Geofabrik extract in `build_platforms.py`, `build_stop_images.py` and `tools/lib.mts`; still on Overpass: `build-line-colors.mts` (8 border lines would be lost), `build_station3d.py`, and the OSM API in `build_station_layouts.py`.
 
 What stays: the engine, opentransportdata.swiss, swisstopo (tiles and downloads), Geofabrik, Mapterhorn, Google
 Translate, Wikimedia Commons, and transport.opendata.ch for fares until there is a replacement.

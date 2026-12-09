@@ -3,13 +3,15 @@
 //
 //   node tools/build-line-colors.mts                       # download everything (a minute or two)
 //   node tools/build-line-colors.mts --osm FILE.json       # use an Overpass answer already on disk
+//   node tools/build-line-colors.mts --pbf [FILE.osm.pbf]  # ask the Geofabrik extract (tools/osm_pbf.py) instead of Overpass
 //   node tools/build-line-colors.mts --timetable FILE.zip  # use a timetable archive already on disk
 //   node tools/build-line-colors.mts --conflicts           # also list what was left out, and why
 //
 // Sources (see docs/line-colours.md):
 //   - tools/line-colors-official.json: colours read from the operators' own network plans, line icons and
 //     stylesheets, with where each was read. They count before OpenStreetMap's.
-//   - OpenStreetMap: the `colour` of public transport route relations in and around Switzerland (Overpass)
+//   - OpenStreetMap: the `colour` of public transport route relations in and around Switzerland (Overpass; --pbf reads
+//     the Swiss extract, which lacks the relations beyond the border: 8 of 1,810 lines in December 2026, docs/line-colours.md)
 //   - opentransportdata.swiss ATLAS business organisations: the operators' abbreviations, which is how
 //     OpenStreetMap names them ("VBZ", "TPG", "BOS/wimo"), with the number the timetable knows them by
 //   - the national GTFS timetable: the operators' names as the Kante engine gives them, their lines, and where
@@ -19,7 +21,9 @@
 // The app is only told a line's operator and number, and an operator may have several lines under one number (SBB's
 // S3 of Zürich, of Basel and of Luzern; PostAuto's 2 in four towns). Those are told apart by where they go: the
 // table lists each with the destinations of its trips, and the app knows where a ride goes (its headsign).
+import { execFileSync } from 'node:child_process';
 import { closeSync, fstatSync, openSync, readFileSync, readSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
 const OUT = new URL('../src/line-color-data.ts', import.meta.url);
@@ -195,8 +199,15 @@ async function timetable(file: string | undefined) {
 }
 
 interface Relation { tags: Record<string, string>; center?: { lat: number; lon: number } }
-async function relations(file: string | undefined): Promise<Relation[]> {
+async function relations(file: string | undefined, pbf: boolean): Promise<Relation[]> {
   if (file) return (JSON.parse(readFileSync(file, 'utf8')) as { elements: Relation[] }).elements;
+  if (pbf) {
+    // the same query, answered from the extract (about a minute)
+    const next = process.argv[process.argv.indexOf('--pbf') + 1];
+    const args = [fileURLToPath(new URL('./osm_pbf.py', import.meta.url)), ...(next && !next.startsWith('--') ? ['--pbf', next] : [])];
+    const out = execFileSync(process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3'), args, { input: QUERY, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] });
+    return (JSON.parse(out.toString('utf8')) as { elements: Relation[] }).elements;
+  }
   // the public servers are often full: each in turn, a few rounds
   for (let round = 0; round < 4; round++) for (const api of OVERPASS) {
     try {
@@ -213,7 +224,7 @@ async function relations(file: string | undefined): Promise<Relation[]> {
 
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 console.error('reading the operators, the timetable and the routes…');
-const [orgs, tt, rels] = await Promise.all([organisations(), timetable(arg('--timetable')), relations(arg('--osm'))]);
+const [orgs, tt, rels] = await Promise.all([organisations(), timetable(arg('--timetable')), relations(arg('--osm'), process.argv.includes('--pbf'))]);
 
 const agencyName = new Map(tt.agencies.map((a) => [a.agency_id, a.agency_name.trim()]));
 /** agency id → line number → the kinds of line it has under that number. */

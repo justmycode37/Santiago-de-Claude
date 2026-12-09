@@ -19,7 +19,7 @@ cantons, SBB and the federal offices, and the toilets merged from all of them, f
 
 ## Rebuilding
 
-Node 24, no npm packages; `unzip` on PATH for the first address run. The shared code (Overpass, downloads, Swiss
+Node 24, no npm packages; `unzip` on PATH for the first address run; Python with `osmium` and `shapely` for OSM. The shared code (OSM queries, downloads, Swiss
 coordinates, the address register, the OSM categories) is `tools/lib.mts`. Downloads are cached in `data/raw/`
 (git-ignored): the ATLAS CSVs and the address register are fetched when missing; delete a file to fetch it again.
 
@@ -30,8 +30,8 @@ node tools/enrich-addresses.mts         # addresses for both, in place
 node tools/build-official.mts           # data/official-places.json       (~1 min)
 node tools/build-toilets.mts            # data/toilets.json               (needs the four above)
 
-node tools/build-amenities.mts --ch     # data/ch/osm-amenities.json.gz   (~10 min, one query per canton)
-node tools/build-places.mts --ch        # data/ch/osm-places.json.gz      (~10 min; --cache <dir> keeps each answer for a re-run)
+node tools/build-amenities.mts --ch     # data/ch/osm-amenities.json.gz   (~3 min, one query per canton)
+node tools/build-places.mts --ch        # data/ch/osm-places.json.gz      (~3 min; --cache <dir> keeps each answer for a re-run)
 node tools/build-official.mts --ch      # data/ch/official-ch.json        (~30 s)
 node tools/build-toilets.mts --ch       # data/ch/toilets-ch.json         (<1 s, needs data/toilets.json)
 node tools/enrich-addresses.mts --ch    # addresses for the three data/ch files above but the places, in place (~40 s)
@@ -69,11 +69,14 @@ In the app, the icons are the **Places on the map** add-on's (`src/extensions/pl
 
 ## OpenStreetMap
 
-Source: `https://overpass.osm.ch/api/interpreter` (the Swiss instance; overpass-api.de times out from here). Each query
-carries a nonce comment and is tried six times with growing backoff on HTTP errors, XHTML error pages (overload,
-`duplicate_query`) and any `remark` (a timeout or out-of-memory: a partial answer). Bern asks once in its box; the
-Swiss builds ask once per canton (`area["ISO3166-2"="CH-XX"][admin_level=4]`), which drops Büsingen, Campione and
+Source: the Geofabrik extract of Switzerland (`switzerland-latest.osm.pbf`, the one the engine downloads), read by
+`tools/osm_pbf.py`, which answers the builds' Overpass queries from the file (header and rules: its docstring). All
+queries of a build are answered in one reading of the file (about two minutes). Bern asks once in its box; the Swiss
+builds ask once per canton (`area["ISO3166-2"="CH-XX"][admin_level=4]`), which drops Büsingen, Campione and
 Liechtenstein and gives every item its `canton`; a way crossing a canton border is kept with the first canton.
+The extract is found by `$OSM_PBF`, `data/raw/osm/switzerland-latest.osm.pbf` or `~/.cache/station3d/`. Needs
+`pip install osmium shapely`. The files say "Geofabrik extract" as their source; before December 2026 they were asked
+of `overpass.osm.ch`, which gave the same elements (see "Checks" in `docs/external-services.md`).
 
 **Categories** (`categorizeAmenity()`, `categorizePlace()` in `tools/lib.mts`, the same for Bern and Switzerland), first
 match wins, so a library with free wifi stays a library:
