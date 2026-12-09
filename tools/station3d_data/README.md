@@ -146,3 +146,10 @@ tracks 1, 2, 4, 5 and 7-14, 28 clocks and 5 ticket machines. No cadastral survey
 Made by `tools/station3d_sbb_layers.py zollikofen` (2026-12-09): no sector signs (SBB lists none here), 8 clocks and
 4 ticket machines. `av_objects.geojson` by `tools/station3d_av.py zollikofen` (Amtliche Vermessung Kanton Bern):
 canopies and pillars of the platforms.
+
+## Zürich Stadelhofen (`stadelhofen/`)
+
+Made by `tools/station3d_sbb_layers.py stadelhofen` (2026-12-09), as for Zürich HB: 15 sector signs and 9 sector
+centres on tracks 1-3 (4 moved onto their OSM platform by the builder), 10 clocks and 6 ticket machines, all in one
+SBB section. `av_objects.geojson` by `tools/station3d_av.py stadelhofen` (Amtliche Vermessung Kanton Zürich): the
+underground buildings and tunnels round the station and the platform canopies.

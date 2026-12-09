@@ -271,11 +271,11 @@ with 59 layout packs. With the same revised matching rules, the cost of lowering
 Zero also tests layouts with a mapped station building or roof and no above-ground slab. Those last nine matches
 cost 27,636 bytes. Two single-station packs exceed the usual cap at 88,006 and 99,643 bytes.
 
-**Models added since.** A station that gets a detailed model later has its exterior built on its own (`--keys`),
-which writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Chur and Zollikofen (74 kB).
-The index now lists 1,235 stations in 5.27 MB. Their layouts' entries stay in the packs, unused, until the next full
-build leaves them out (it re-splits every pack after them). A detailed model's exterior matches against its own
-floors, platforms and entrances, so it can hold fewer structures than its layout's entry did (Oerlikon: its six
+**Models added since.** A station that gets a detailed model later has its exterior built on its own (`--keys`), which
+writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Chur, Zollikofen and Zürich Stadelhofen
+(96 kB). The index now lists 1,236 stations in 5.29 MB. Their layouts' entries stay in the packs, unused, until the
+next full build leaves them out (it re-splits every pack after them). A detailed model's exterior matches against its
+own floors, platforms and entrances, so it can hold fewer structures than its layout's entry did (Oerlikon: its six
 platform roofs, against eleven structures).
 
 For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file

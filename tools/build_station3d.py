@@ -1294,6 +1294,86 @@ STATIONS = {
         ],
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
     },
+    'stadelhofen': {
+        'name': 'Zürich Stadelhofen',
+        'origin': (8.5487, 47.36672),
+        'bbox': (47.3632, 8.5425, 47.3702, 8.5550),
+        'extent': (-140, -120, 120, 82),
+        # The station in its cutting below the Hohe Promenade: the side platform 1 on the station building's side,
+        # the island platform 2/3 under the Promenade (Calatrava's deck over it and track 3), the Stadelhofen Passage
+        # under the tracks with its shops, and the tram stops on Stadelhoferplatz (Zürich Stadelhofen, Bahnhof A-D).
+        # Left out: the streets climbing the hill north-east of the Promenade (up to 30 m above the platforms) and
+        # Opernhaus (8576195), a stop of its own south of the square.
+        'extent_cut': [(-20, 45, 120, 82), (22, -15, 120, 45), (65, -45, 120, -15)],
+        'uics': ['8503003', '8503059'],
+        # Level 0 is the surface of the platforms, about 409.5 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 9.12.2026) reads 409.5 at the stop positions of tracks 1 and 2 and
+        # 408.5-410.7 on Stadelhoferplatz and the streets south of the station.
+        #   -1  -5.9  the Stadelhofen Passage: 34-36 steps on its stairs from both platforms and Stadelhoferplatz
+        #             (5.8-6.1 m at 17 cm a step)
+        #    1  +8.2  the Promenade over platform 2/3 and track 3: 45-48 steps on its stairs up from the platform
+        #             (7.7-8.2 m); the terrain on it reads 417.6-417.9 from end to end
+        'levels': {
+            -1: (-5.9, 'Stadelhofen Passage'),
+            0: (0.0, 'Street level'),
+            1: (8.2, 'Promenade'),
+        },
+        'level_height': 4.0,
+        # ATLAS calls Zürich Stadelhofen, Bahnhof a train stop (the Forchbahn starts there); it is the tram stop on the
+        # square: OSM has its four platforms A-D with tram=yes, and its three edges without a letter stand 1-4 m from
+        # the tram tracks of Stadelhoferstrasse and Kreuzbühlstrasse.
+        'modes': {'8503059': 'tram'},
+        'modes_from_osm': True,
+        'stop_names': [
+            [5, -54, 'Zürich Stadelhofen, Bahnhof (Kreuzbühlstrasse)', 'tram'],
+            [-52, -25, 'Zürich Stadelhofen, Bahnhof (Stadelhoferstrasse, west)', 'tram'],
+            [-27, -37, 'Zürich Stadelhofen, Bahnhof (Stadelhoferstrasse)', 'tram'],
+        ],
+        # swisstopo terrain (as above) relative to the platforms (409.5 m): Schanzengasse climbs from Stadelhoferplatz
+        # to its bridge over the tracks (+4.5 at its west end, the Promenade at its east end); the streets and paths
+        # on the hill above the Promenade (Olgastrasse, Schanzengasse, the Falkenweg)
+        'spots': [[-87, -4, 0.1, 'ground'], [-70, 10, 2.1, 'ground'], [-59, 21, 3.8, 'ground'],
+                  [-51, 18, 4.5, 'bridge'],
+                  [-18, 37, 8.5, 'ground'], [6, 18, 10.0, 'ground'], [37, -5, 12.3, 'ground'],
+                  [39, -1, 12.4, 'ground'], [61, -14, 14.2, 'ground'], [100, 15, 19.1, 'ground'],
+                  [127, 46, 21.1, 'ground'], [82, 112, 24.8, 'ground'], [-48, 99, 13.6, 'ground'],
+                  [-62, 114, 14.8, 'ground'], [-7, 118, 30.3, 'ground'], [49, 64, 28.2, 'ground'],
+                  [148, -97, 8.6, 'ground'], [45, -90, 2.8, 'ground'], [9, -39, 1.2, 'ground'],
+                  [0, -50, 1.1, 'ground'], [-10, -60, 0.9, 'ground']],
+        'osm_edits': [
+            # The Falkenweg's footbridge (way 4394264) crosses tracks 1 and 2 at the south end of the station from
+            # its landing (way 39239532) up to the Promenade. The 16 steps from the path above the landing (way
+            # 4394263) are drawn with incline=down, which put the landing 0.5 m above the platforms and the bridge
+            # over the tracks at 2 m; they go up to it: the landing is 5.9 m up, the bridge climbs 2.3 m in 24 m.
+            ['tags', 'way', 4394263, {'incline': 'up'}],
+            # The south exit of the Passage (way 88693700, 16 steps, 15 m long) climbs from the Passage (-5.9) to
+            # the street at 410.6 m (+1.1): 7 m, about 40 steps. Without the count its rise comes from its ends.
+            ['tags', 'way', 88693700, {'step_count': None}],
+            # Schanzengasse comes off its bridge onto the Promenade's north end, which is a deck over platform 2/3:
+            # its pavements there (ways 1413032532, 1420176751, the first 9 m of 1157465032) and the street (way
+            # 1157465023) lie over the platform in plan and were put on it. They are on the Promenade (terrain
+            # 417.7-418.2 m, +8.2 to +8.7).
+            ['tags', 'way', 1413032532, {'level': '1'}],
+            ['tags', 'way', 1420176751, {'level': '1'}],
+            ['tags', 'way', 1157465023, {'level': '1'}],
+            ['drop', 1157465032],
+            ['way', [10764088692, 10764109015, 10764109014, 10764109017, 10764109013],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '1', 'surface': 'asphalt'}],
+            ['way', [10764109013, 10764109012, 10764109016, 9706251692, 10764109011, 10764109009, 10764109010,
+                     10764109008, 10764109033, 10764109032, 10764109029, 10764109030, 10764109028, 10764109027,
+                     10764109031, 10764109026, 10764109023, 10764109025, 10764109022, 10764109024, 10764109021,
+                     11063155753, 11063155750, 11063155751, 10764109020, 10764109019],
+             {'footway': 'sidewalk', 'highway': 'footway', 'surface': 'asphalt'}],
+        ],
+        'entrances': [
+            ['Stadelhoferplatz (station building)', -27, -22, 0],
+            ['Stadelhoferpassage (Stadelhoferstrasse)', -90, 45, 0],
+            ['Schanzengasse (Promenade)', -31, 36, 1],
+            ['Falkenweg (footbridge)', 9, -39, 0],
+        ],
+        'area_names': [[-20, 10, -1, 'Stadelhofen Passage']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
