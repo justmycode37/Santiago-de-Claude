@@ -54,6 +54,11 @@ A working note for picking up again after a limit or a restart. Remove it before
   plus exteriors for 13 stations. Altstetten and Flughafen were skipped (OSM's data is not good enough there).
 - Merged `buildings-3d-fixes`: all 8 remaining building findings fixed. Data while following a ride is halved, slopes
   are placed right, frame spikes are gone, and the failure paths work.
+- **Your last two places or trips on the app's icon** (Android), beside Home and Work: each plans that trip again.
+  Tested in the APK: with the app open, from a cold start, and with an entry no longer in the history.
+- **The app survives its WebView's renderer ending** (Android taking its memory, or a crash): the screen is made
+  again and opens what was open; twice in a minute, the bare map. Tested with CDP `Page.crash`.
+- **A reminder tapped after the app was swiped away** opens its journey (`?resume=1`), not the bare map.
 - The APK wrapper is at `../Santiago-de-Claude-apk`, a local git repo with no remote. Build it with
   `node build-apk.mjs [ref] [--no-drive]`.
   - It registers the Home and Work shortcuts.
@@ -62,10 +67,24 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- A Gemini review of `buildings-3d-fixes`.
+- Claude agent, branch `buildings-3d-fixes-2` (its own worktree): fixes for Gemini's third buildings review (3 high:
+  the see-through mask after a lost WebGL context, buildings off for good after a loss while loading, buildings on
+  a slope placed on their uphill corner; 4 medium; minor ones).
+- Claude agent, branch `a11y-screen-reader` (its own worktree): a screen-reader audit in Chromium's accessibility
+  tree, and its fixes. TalkBack on the emulator found more: the scratchpad's `tb-findings.md` list is folded into
+  "Next" below.
 
 ## Next
 
-1. Fix what the buildings review finds, then build a fresh APK into Drive. The last one is
-   `santiago-t3-zurich-3d-20261209-2241-a35a50c7.apk`. It has everything above except `buildings-3d-fixes`.
-2. Keep improving Android: the follow mode, offline use.
+1. Merge both agents' branches, check them, and build a fresh APK into Drive. The last one in Drive is
+   `santiago-t3-zurich-3d-20261209-2305-5102544b.apk`; it has everything up to the search with no connection.
+2. TalkBack, from the emulator (fix what the audit agent did not):
+   - `#tDim` (the full-screen dimmer) is read, and clickable, while invisible;
+   - the map's user dot, and an empty node, are clickable with no name;
+   - TalkBack reaches the search box last, after the map's buttons and the credits;
+   - a result's name includes its buttons ("… Save this place Fill in the search box"); "Show more…" is no button;
+   - a journey row has no line (its chain is aria-hidden) and no "to" between the times;
+   - platforms read twice ("Platform 49", "Pl.", "49"); the coach formation letter by letter; "CHF 20.80Full fare";
+   - while following, the top bar is read though collapsed; nothing is announced (delay, platform, your stop).
+3. Offline: a journey reopened with no connection (after Android ended the app) shows only "No connection"; keep a
+   text copy of the open journey to show then.
