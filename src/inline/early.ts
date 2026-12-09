@@ -1,9 +1,17 @@
 // Start the two slow things before the map library and the event data (about 1.5 MB) have downloaded:
 // finding the user's location and fetching the base map style. On a phone each takes a second or more.
-import { fetchStyleWithTiles } from '../tilejson.ts';
+import { fetchStyleWithTiles, firstTiles, prefetch, styleFiles } from '../tilejson.ts';
+import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
+import { LAST_LOCATION } from '../storage-names.ts';
+import { hiddenInDark } from '../map-style.ts';
+import { askedFor } from '../extensions/start-time.ts';
+
+/** How long the map's first files wait for MapLibre's code at most (on a slow connection, they start meanwhile). */
+const MAPLIBRE_WAIT = 4000;
 
 (function () {
   // Location: fixes that come in early wait here until the main script attaches to them
+  let latest: GeolocationPosition | null = null; // (the newest fix, for the map's first tiles below)
   const geo = window.EARLY_GEO = {
     fixes: [], errors: [], on: null,
     attach(onFix, onError) {
@@ -15,7 +23,7 @@ import { fetchStyleWithTiles } from '../tilejson.ts';
   geo.start = () => {
     if (geo.started || !window.isSecureContext || !navigator.geolocation) return;
     geo.started = true;
-    const fix = (p: GeolocationPosition) => (geo.on ? geo.on.onFix(p) : geo.fixes.push(p));
+    const fix = (p: GeolocationPosition) => { latest = p; if (geo.on) geo.on.onFix(p); else geo.fixes.push(p); };
     const fail = (e: GeolocationPositionError) => (geo.on ? geo.on.onError(e) : geo.errors.push(e));
     try {
       // A position the phone already has (up to 10 min old) comes back at once; the precise one follows
@@ -34,4 +42,48 @@ import { fetchStyleWithTiles } from '../tilejson.ts';
   // Base map style with its two tile sets written in (src/tilejson.ts): saves two round trips before the first tile
   window.EARLY_STYLE = fetchStyleWithTiles('https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json');
   window.EARLY_STYLE.catch(() => {}); // handled where it is used
+  // and what the map asks for next, fetched while the page's script starts (src/tilejson.ts): its first tiles, icons
+  // and fonts. Only once MapLibre's code is in: until then that is what the connection is needed for.
+  let satellite = false, saved: LngLat | null = null;
+  try {
+    satellite = localStorage.getItem('mapView') === 'satellite'; // its own icons ('mapView', src/app/map-view.ts), the same fonts
+    saved = cleanLocation(JSON.parse(localStorage.getItem(LAST_LOCATION) || 'null'));
+  } catch (e) {}
+  // The view the map draws first: where the phone's location puts it once a fix has come (src/app/location.ts centres
+  // the map on the first one in Switzerland, at zoom 15), else where it opens (src/app/map.ts). None when
+  // the address (a link, ?walk=, a layer open before a reload: askedFor()) or the introduction moves it straight away.
+  const firstView = () => {
+    if (askedFor(location.hash, location.search, history.state) || html.dataset.onboarding) return null;
+    // (a fix outside Switzerland does not move the map: src/app/location.ts onPosition())
+    const fix = latest && cleanLocation([latest.coords.longitude, latest.coords.latitude]);
+    if (fix) return { center: fix, zoom: SAVED_ZOOM };
+    return saved ? { center: saved, zoom: SAVED_ZOOM } : { center: FALLBACK, zoom: FALLBACK_ZOOM };
+  };
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 2), dark = html.dataset.theme === 'dark'; // (theme.ts, above)
+  // Safari, and every browser on an iPhone (WebKit), downloads a file again when it is asked for a second time while the
+  // first download is still on its way (Chrome and Firefox share it). There only the fonts are fetched ahead: the map
+  // asks for them only once its first tiles are in and laid out, long after these have come. The tiles and the icons
+  // it asks for while these would still be on their way.
+  const ua = navigator.userAgent, shared = !/AppleWebKit\//.test(ua) || /(Chrome|Chromium)\//.test(ua);
+  // Not when the service worker answers the map's files (a later visit: src/sw/sw.ts): it has them on the device, and
+  // each fetch of a font or the icons makes it fetch that file again in the background (measured: no faster with them)
+  if (!navigator.serviceWorker?.controller) Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+    const view = firstView();
+    prefetch([
+      ...(view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : []),
+      ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared }),
+    ]);
+  }, () => {});
+
+  /** Resolves once MapLibre's code (index.html preloads it) has downloaded, or after MAPLIBRE_WAIT ms at most. */
+  function mapLibreLoaded(): Promise<void> {
+    return new Promise((done) => {
+      const isIt = (e: PerformanceEntry) => /\/maplibre-gl\.mjs$/.test(e.name);
+      try {
+        const seen = new PerformanceObserver((list) => { if (list.getEntries().some(isIt)) { seen.disconnect(); done(); } });
+        seen.observe({ type: 'resource', buffered: true });
+      } catch (e) { done(); }
+      setTimeout(done, MAPLIBRE_WAIT);
+    });
+  }
 })();

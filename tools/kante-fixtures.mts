@@ -1,7 +1,8 @@
 // Made-up answers of the Kante engine for the tests: its messages (src/kante-api.ts) as the client decodes them,
 // every field there (defaults filled in by create()).
 import { create, type MessageInitShape } from '@bufbuild/protobuf';
-import { HopWaySchema, MotionSchema, OnwardSchema, coord } from '../src/kante-api.ts';
+import { coord } from '../src/kante-api.ts';
+import { HopWaySchema, MotionSchema, OnwardSchema } from '../src/gen/kante/v1/engine_pb.js';
 
 /** [longitude, latitude] → a Coord. */
 export const C = coord;

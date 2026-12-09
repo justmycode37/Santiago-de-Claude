@@ -20,12 +20,22 @@
 //                        <script> (src/inline: theme, first visit, early location and map style; src/pages)
 //   *.css *.js         → copied (the .js files in the repository root are generated data and config.js; a release
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
+//   NAMED_DATA         → data made from files of the repository, named by its content (platforms.js →
+//                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
+//                        shelter-<hash>.js)
+//   NAMED_DIRS         → the same, a file a station in a folder named by the content of all: the parts of the station
+//                        models the tilted map draws (stations3d/<key>.js → station-ghosts-<hash>/<key>.json:
+//                        src/station-ghost-parts.ts), the station layouts (stations3d/layouts/<5 digits>.json →
+//                        stations3d/layouts-<hash>/<uic>.json)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
+import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import * as esbuild from 'esbuild';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -67,6 +77,30 @@ const DEMO_PAGE = 'demo/index.html';
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
+/**
+ * Data the page loads under a name by its content, like the scripts (<name>-<hash>.<ext>), made from files in the
+ * repository root (`from`, which are not published themselves): the modules know the name through esbuild's define
+ * (`define`), so a page never reads the data of another build. See "Files and deploys" in docs/development.md.
+ */
+const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
+  { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
+  { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
+];
+const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
+/**
+ * Data the page loads a file at a time from a folder named by the content of all of them (<dir>-<hash>/<name>), made
+ * from files of the repository (`from`): the modules know the folder through esbuild's define, as for NAMED_DATA.
+ */
+const NAMED_DIRS: { dir: string; define: string; from: () => string[]; make: () => Map<string, string> }[] = [
+  // the parts of the station models the tilted map draws, a file a station (src/station-ghost-parts.ts)
+  { dir: 'station-ghosts', define: '__STATION_GHOSTS__',
+    from: () => ['stations3d/index.js', ...stationModelKeys().map((k) => `stations3d/${k}.js`), 'src/station-ghost-parts.ts'],
+    make: () => new Map(Object.entries(JSON.parse(stationGhosts().toString('utf8')) as Record<string, unknown>)
+      .map(([key, parts]) => [key + '.json', JSON.stringify(parts)])) },
+  // the station layouts, a file a station (src/station-layout.ts); the packs they come from are also published as
+  // they are (stations3d/layouts/), for a page of a deploy before
+  { dir: 'stations3d/layouts', define: '__STATION_LAYOUTS__', from: layoutPackFiles, make: stationLayoutFiles },
+];
 
 const web = (file: string) => file.split(path.sep).join('/');
 
@@ -102,11 +136,11 @@ const outputs = (files: esbuild.OutputFile[]): Made[] => files.map((f) => ({ fil
  * The modules of ENTRIES, bundled: every file is named by its content (main-<hash>.js, chunks/<name>-<hash>.js),
  * so a page and the files it loads are always of one build. See "Files and deploys" in docs/development.md.
  */
-function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string): Made[] {
+function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker: string, data: Record<string, string>): Made[] {
   const result = buildSync({
     ...output(release), absWorkingDir: ROOT, entryPoints: ENTRIES, bundle: true, splitting: true, format: 'esm',
     outdir: DIST, outbase: SRC, entryNames: '[dir]/[name]-[hash]', chunkNames: 'chunks/[name]-[hash]', sourcemap: true,
-    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __LINES_WORKER__: JSON.stringify(linesWorker), __GHOST_WORKER__: JSON.stringify(ghostWorker) },
+    external: EXTERNAL, alias: ALIAS, metafile: true, write: false, define: { __CHECK_STYLES__: JSON.stringify(!release), __LINES_WORKER__: JSON.stringify(linesWorker), __GHOST_WORKER__: JSON.stringify(ghostWorker), ...data },
   });
   const meta = result.metafile.outputs;
   const name = (f: string) => served(path.join(ROOT, f));
@@ -126,7 +160,11 @@ function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker
     };
     reach(file);
     built.set(out.entryPoint, { file: name(file), imports, graph });
-    if (ENTRIES.includes(out.entryPoint)) checkAddons(out.entryPoint, [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs)));
+    if (ENTRIES.includes(out.entryPoint)) {
+      const inputs = [file, ...seen].flatMap((f) => Object.keys(meta[f].inputs));
+      checkAddons(out.entryPoint, inputs);
+      if (out.entryPoint === 'src/main.ts') checkEngineClient(out.entryPoint, inputs);
+    }
   }
   checkLoads(result.outputFiles, new Set(Object.keys(meta).map(name)), release);
   return outputs(result.outputFiles);
@@ -140,6 +178,17 @@ function bundle(release: boolean, built: Built, linesWorker: string, ghostWorker
 function checkAddons(entry: string, inputs: string[]): void {
   const bad = [...new Set(inputs.filter((f) => /^src\/extensions\/[^/]+\/(?!manifest\.ts$)/.test(f)))];
   if (bad.length) throw new Error(`${entry} imports add-on code as it starts (only an add-on's manifest.ts may be): ${bad.join(', ')}`);
+}
+
+/**
+ * The engine's client (src/engine-rpc.ts: Connect, protobuf's runtime, the schema's descriptors) loads after the
+ * app's first map view (src/engine.ts): none of it may be in what the app's script imports as it starts. Any import
+ * of them by a module the page starts with brings them all along, even an unused one (the bundler loads every module
+ * it can reach): docs/development.md, "The order things start in".
+ */
+function checkEngineClient(entry: string, inputs: string[]): void {
+  const bad = [...new Set(inputs.filter((f) => /^(src\/gen\/kante\/v1\/engine_pb\.js|node_modules\/@(bufbuild\/protobuf|connectrpc\/connect(-web)?)\/)/.test(f)))];
+  if (bad.length) throw new Error(`${entry} imports the engine's client as it starts (src/engine-rpc.ts loads it later): ${bad.join(', ')}`);
 }
 
 /**
@@ -220,9 +269,11 @@ function inlineScript(release: boolean, source: string): string {
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
 function buildPage(release: boolean, page: string, built: Built): Made {
   let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
-  // the stylesheet and the preload of MapLibre must be of the version the bundle imports
-  for (const [, v] of html.matchAll(/maplibre-gl@([\w.-]+)\/dist\/maplibre-gl\.(?:css|mjs)/g)) {
+  // the stylesheet and the preloads of MapLibre and its worker must be of the version the bundle imports (the worker's
+  // address as MapLibre asks for it: ?v=<version>)
+  for (const [, v, worker, w] of html.matchAll(/maplibre-gl@([\w.-]+)\/dist\/maplibre-gl(?:\.css|\.mjs|(-worker\.mjs)(?:\?v=([\w.-]+))?)/g)) {
     if (v !== MAPLIBRE_VERSION) throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
+    if (worker && w !== MAPLIBRE_VERSION) throw new Error(`${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`);
   }
   if (release) html = slimPage(html);
   return { file: page, content: html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {
@@ -271,7 +322,7 @@ function copyDir(from: string, to: string): void {
 
 /** The files served as they are: the stylesheets, scripts and manifest in the repository root, STATIC_DIRS and DEMO. */
 export function copyStatic(release: boolean): void {
-  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)))) {
+  for (const f of fs.readdirSync(ROOT).filter((f) => /\.(css|js|webmanifest)$/.test(f) && !(release && notReleased(f)) && !fromNamedData(f))) {
     // a release minifies the stylesheets; the data scripts stay as they are (minified, they are only a few percent
     // smaller once zipped)
     if (release && f.endsWith('.css')) fs.writeFileSync(path.join(DIST, f), minifyCss(fs.readFileSync(path.join(ROOT, f), 'utf8')) + '\n');
@@ -280,6 +331,76 @@ export function copyStatic(release: boolean): void {
   for (const d of STATIC_DIRS) copyDir(path.join(ROOT, d), path.join(DIST, d));
   fs.mkdirSync(path.join(DIST, 'demo'), { recursive: true });
   for (const f of DEMO) copy(path.join(ROOT, f), path.join(DIST, f));
+}
+
+/** The station layouts' packs (stations3d/layouts/<first five digits>.json, up to 60 stations each). */
+function layoutPackFiles(): string[] {
+  return fs.readdirSync(path.join(ROOT, 'stations3d/layouts')).filter((f) => /^\d{5}\.json$/.test(f)).sort().map((f) => `stations3d/layouts/${f}`);
+}
+/** The station layouts a file a station (<uic>.json), in the form of a pack with only that station. */
+function stationLayoutFiles(): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of layoutPackFiles()) {
+    const pack = JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8')) as { stations: Record<string, unknown> };
+    for (const uic of Object.keys(pack.stations)) out.set(uic + '.json', stationLayoutFile(pack, uic));
+  }
+  return out;
+}
+/** One station of a layout pack, as a pack of its own. */
+export function stationLayoutFile(pack: { stations: Record<string, unknown> }, uic: string): string {
+  return JSON.stringify({ ...pack, stations: { [uic]: pack.stations[uic] } });
+}
+
+/** The stations with a hand-made model (stations3d/<key>.js), as stations3d/index.js lists them. */
+export function stationModelKeys(): string[] {
+  const sandbox = { window: {} as { STATION3D_INDEX?: Record<string, string> } };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'stations3d/index.js'), 'utf8'), sandbox);
+  return [...new Set(Object.values(sandbox.window.STATION3D_INDEX ?? {}))].sort();
+}
+/** The parts of those models the tilted map draws: scripts/pack-station-ghosts.mts, in a process of its own. */
+export function stationGhosts(): Buffer {
+  return execFileSync(process.execPath, [path.join(ROOT, 'scripts/pack-station-ghosts.mts')], { maxBuffer: 1 << 26 });
+}
+
+/** platforms.js packed (src/platform-pack.ts) and zipped: scripts/pack-platforms.mts, in a process of its own. */
+export function platformsBin(): Buffer {
+  return execFileSync(process.execPath, [path.join(ROOT, 'scripts/pack-platforms.mts')], { maxBuffer: 1 << 26 });
+}
+
+/** NAMED_DATA's files as made last (by the times of their sources): `npm run dev` makes one again only when they change. */
+const namedMade = new Map<string, { sources: string; made: Made }>();
+/** NAMED_DIRS' folders as made last, the same way. */
+const dirsMade = new Map<string, { sources: string; dir: string; made: Made[] }>();
+/** NAMED_DATA and NAMED_DIRS as files named by their content, and their names for the modules (esbuild's define). */
+function namedData(): { made: Made[]; define: Record<string, string> } {
+  const made: Made[] = [], define: Record<string, string> = {};
+  for (const d of NAMED_DATA) {
+    const sources = d.from.map((f) => fs.statSync(path.join(ROOT, f)).mtimeMs).join();
+    let last = namedMade.get(d.file);
+    if (last?.sources !== sources) {
+      const content = d.make();
+      const hash = crypto.createHash('sha256').update(content).digest('hex').slice(0, 10);
+      last = { sources, made: { file: d.file.replace(/(\.[a-z]+)$/, `-${hash}$1`), content } };
+      namedMade.set(d.file, last);
+    }
+    made.push(last.made);
+    define[d.define] = JSON.stringify(last.made.file);
+  }
+  for (const d of NAMED_DIRS) {
+    const sources = d.from().map((f) => fs.statSync(path.join(ROOT, f)).mtimeMs).join();
+    let last = dirsMade.get(d.dir);
+    if (last?.sources !== sources) {
+      const files = [...d.make()].sort(([a], [b]) => (a < b ? -1 : 1));
+      const hash = crypto.createHash('sha256');
+      for (const [name, content] of files) hash.update(name + '\0' + content + '\0');
+      const dir = `${d.dir}-${hash.digest('hex').slice(0, 10)}`;
+      last = { sources, dir, made: files.map(([name, content]) => ({ file: `${dir}/${name}`, content })) };
+      dirsMade.set(d.dir, last);
+    }
+    made.push(...last.made);
+    define[d.define] = JSON.stringify(last.dir);
+  }
+  return { made, define };
 }
 
 /**
@@ -294,7 +415,8 @@ function makeScripts(release: boolean): Made[] {
   const lines = scriptFile(release, LINES_WORKER), ghosts = scriptFile(release, GHOST_WORKER);
   // the service worker as dist/sw.js: the browser knows it by its address, so the name has no hash
   const sw = scriptFile(release, SERVICE_WORKER, 'sw');
-  return [...bundle(release, built, lines.file, ghosts.file), ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
+  const data = namedData();
+  return [...bundle(release, built, lines.file, ghosts.file, data.define), ...data.made, ...lines.made, ...ghosts.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
     ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built))];
 }

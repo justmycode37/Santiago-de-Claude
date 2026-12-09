@@ -20,8 +20,12 @@
                    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
   </script>
   <!-- MapLibre for the map: the page's script imports it from this address (scripts/build.mts, the version in
-       package.json); fetched straight away. The build checks that this and the stylesheet are of that version. -->
+       package.json); fetched straight away. The build checks that this, its worker and the stylesheet are of that
+       version. MapLibre starts its worker only once the map is made, as a module that imports this address: preloaded
+       here, it comes alongside the library instead of after it, and the worker's import finds it in the browser's
+       cache (Safari only once it has finished downloading, which it has by then). -->
   <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs" crossorigin />
+  <link rel="preload" as="fetch" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl-worker.mjs?v=6.19.0" crossorigin />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" />
   <!-- build: src/inline/theme.ts -->
   <!-- build: src/inline/first-visit.ts -->

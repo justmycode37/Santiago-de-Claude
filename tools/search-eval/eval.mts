@@ -28,7 +28,9 @@ import { create, fromBinary, fromJson, toBinary, toJson, type DescMessage, type 
 import { createClient } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { EvalCase } from './build-cases.mts';
-import { Engine, MetaSchema, PlaceKind, SearchRequestSchema, SearchResponseSchema, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
+import { rowsOfTile, tileFileName } from '../../src/map-places-file.ts';
+import { PlaceKind, coord, ll, modeOf, modeWord, type SearchRequest, type SearchResponse } from '../../src/kante-api.ts';
+import { Engine, MetaSchema, SearchRequestSchema, SearchResponseSchema } from '../../src/gen/kante/v1/engine_pb.js';
 
 const HERE = new URL('./', import.meta.url);
 const ROOT = new URL('../../', import.meta.url);
@@ -231,8 +233,8 @@ const loadBox = (w: number, s: number, e: number, n: number) => {
   for (const [key, tw, ts, te, tn] of placesIndex.tiles) {
     if (tilesLoaded.has(key) || !(tw < e && te > w && ts < n && tn > s)) continue;
     tilesLoaded.add(key);
-    const file = JSON.parse(fs.readFileSync(new URL(`${key}.json`, PLACES_DIR), 'utf8')) as MapPlaceTileFile;
-    for (const r of file.rows) PLACES.items.push(r);
+    const file = JSON.parse(fs.readFileSync(new URL(tileFileName(key), PLACES_DIR), 'utf8')) as MapPlaceTileFile;
+    for (const r of rowsOfTile(file)!) PLACES.items.push(r);
   }
 };
 const loadAround = (ll: readonly number[], km: number) => {
@@ -243,7 +245,7 @@ const { MAP_LAYERS } = await import(new URL('map-layers.ts', SRC).href);
 fake('map.ts', { map });
 fake('location.ts', { gpsOn: () => false, userLngLat: null });
 fake('search-pins.ts', { render: nothing });
-fake('map-places.ts', { PLACES,
+fake('map-places.ts', { PLACES, PLACES_NEAR_KM: 2,
   ensurePlacesNear: (ll: LngLat, km: number) => { loadAround(ll, km); return Promise.resolve(true); },
   loadPlaces: () => { const b = bounds(); loadBox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()); loadAround(view.at, 10); return Promise.resolve(true); },
   GROUP_BY_KEY: Object.fromEntries(MAP_LAYERS.GROUPS.map((g: { key: string }) => [g.key, g])) });

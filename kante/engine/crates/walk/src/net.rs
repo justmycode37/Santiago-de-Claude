@@ -620,6 +620,14 @@ impl Net {
             None => node..node + 1,
         }
     }
+    /// Which of the network's ways with opening hours are closed at `at`, as [`CostTable::set_time`] has them: their
+    /// indices into `hours`, ascending (none when the time is not known or the rule is off). Two times with the same
+    /// ways closed give every search the same costs.
+    pub fn closed_ways(&self, at: Option<WalkTime>) -> Vec<u32> {
+        let Some(t) = at.filter(|_| rules::is_on(rules::HOURS)) else { return Vec::new() };
+        (0..self.hours.len() as u32).filter(|&i| self.hours[i as usize].as_ref().is_some_and(|x| x.closed_at(t))).collect()
+    }
+
     /// Index into `hours` of an edge's opening hours.
     #[inline]
     pub fn hours_of(&self, e: u32) -> Option<u32> {

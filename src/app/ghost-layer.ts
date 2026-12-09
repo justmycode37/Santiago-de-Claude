@@ -33,7 +33,23 @@ export function setDrawable(id: string, d: Drawable | null) {
   const old = held.get(id);
   if (old) { free(old); held.delete(id); }
   if (d) held.set(id, { ...d, gpu: null, matrix: new Float32Array(16), alpha: 0 });
+  syncShown();
   map.triggerRepaint();
+}
+
+/** Up to this tilt (degrees) no kind shows yet (FADE_IN's earliest start). */
+const FLAT = 3;
+/** The layer is hidden while it has nothing to do: the map no more tilted than FLAT and everything on the GPU already
+ *  (its render() puts there what comes, also while the map is flat). MapLibre then leaves it out of the frame:
+ *  MapLibre sets up and resets the GL state for a custom layer every frame, even when it draws nothing (~25 ms a
+ *  pan at 4x CPU slowdown, docs/map-terrain.md). */
+function syncShown() {
+  try {
+    if (!map.getLayer(LAYER)) return;
+    const idle = map.getPitch() <= FLAT && [...held.values()].every((d) => d.gpu);
+    const visibility = idle ? 'none' : 'visible';
+    if ((map.getLayoutProperty(LAYER, 'visibility') ?? 'visible') !== visibility) map.setLayoutProperty(LAYER, 'visibility', visibility, { validate: false });
+  } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
 }
 
 // ---- How each kind looks (KIND in ghost-geometry.ts: shell, floor, wall, roof, plate, ridge, room, link, column,
@@ -357,7 +373,9 @@ const layer: maplibregl.CustomLayerInterface = {
   render(g, args) {
     if (!lineProg || !fillProg || !veilProg || !glassProg || !held.size) return;
     // on the GPU as soon as they come, also while the map is flat: a tilt then only draws
-    for (const d of held.values()) d.gpu ||= upload(g, d);
+    let uploaded = false;
+    for (const d of held.values()) if (!d.gpu) { d.gpu = upload(g, d); uploaded = true; }
+    if (uploaded) setTimeout(syncShown); // (all there now: flat, the layer can go out of the frames; not mid-frame)
     const pitch = map.getPitch(), zoom = map.getZoom();
     const fine = ramp(zoom, FINE_ZOOM - 0.5, FINE_ZOOM + 0.5);
     // further out, thinner lines: a station is smaller there, and full-width outlines would run into one another
@@ -503,11 +521,13 @@ function addLayer() {
     const before = overDraped(LAYER);
     if (!map.getLayer(LAYER)) map.addLayer(layer, before);
     else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
+    syncShown();
   } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
 }
 
 /** Puts the layer on the map, and on every new style (theme, view), which comes without it. */
 export function start() {
   map.on('styledata', addLayer);
+  map.on('pitch', syncShown);
   addLayer();
 }

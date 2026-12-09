@@ -6,7 +6,8 @@
 //   node --experimental-test-module-mocks tools/test_pages.mts
 import { mock } from 'node:test';
 import { create } from '@bufbuild/protobuf';
-import { JourneySchema, Mode, PlanResponseSchema } from '../src/kante-api.ts';
+import { Mode } from '../src/kante-api.ts';
+import { JourneySchema, PlanResponseSchema } from '../src/gen/kante/v1/engine_pb.js';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };

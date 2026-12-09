@@ -9,7 +9,7 @@ import './pricing-history.ts';
 import './settings.ts';
 import './walk-pace.ts';
 import './onboarding.ts';
-import './engine.ts';
+import { KANTE } from './engine.ts';
 import './engine-departures.ts';
 import './engine-journey.ts';
 import './live.ts';
@@ -90,6 +90,8 @@ mapControls.start();
 savedPlaces.start();
 addonsPage.start();
 startExtensions(mapView.firstView);
+// The engine's client (the API's schema) once the first map view has drawn, unless a call has loaded it before
+mapView.firstView.then(() => KANTE.load());
 
 // A demonstration walk inside Zürich HB (?walk=zurich-hb), unless the address opens a shared journey
 if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') === 'zurich-hb') {

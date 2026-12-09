@@ -1,11 +1,12 @@
 // ---------- Platforms & stop edges ----------
 // Exact position of every platform (Gleis) and bus/tram stop edge (Kante) in Switzerland, from the
-// official ATLAS data (platforms.js, built by tools/build_platforms.py). Always drawn on the map from
-// zoom 17, and used to put journey boarding/alighting points on the right platform.
+// official ATLAS data (platforms.js, built by tools/build_platforms.py; the page loads it packed, as platforms.bin:
+// src/platform-pack.ts). Always drawn on the map from zoom 17, and used to put journey boarding/alighting points on
+// the right platform.
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { pinTap } from './pins.ts';
-import { loadPlaces } from './map-places.ts';
+import { prefetchPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime } from './journey-steps.ts';
 import { mk, serviceUnavailable } from '../dom.ts';
@@ -16,23 +17,10 @@ import { KANTE_BOARD } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
+import { load } from '../lazy.ts';
+import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
+import { PlatformIndex } from '../platform-index.ts';
 
-/** How a stop is served, in words (platforms.js has it as a letter: PlatformModeCode). */
-type PlatformMode = 'train' | 'tram' | 'bus' | 'boat' | 'cable';
-/** One platform or stop edge of a stop. */
-interface PlatformEdge {
-  /** Its name as signed: "7", "H"; '' when it has none. */
-  ref: string;
-  /** The comparable form of the name (platformKey()): "7A-D" → "7", "Kante H" → "H"; '' when it has none. */
-  key: string;
-  /** The compass direction the vehicles that stop there travel in; null when the data does not say. */
-  bearing: number | null;
-  /** The floor when it is not at street level, else null. */
-  level: number | null;
-  ll: LngLat;
-}
-/** A stop of PLATFORMS (by UIC number, "8507000"): its name, how it is served, its edges (at least one). */
-interface PlatformStop { name: string; mode: PlatformMode; edges: PlatformEdge[] }
 /** The properties of a dot on the map (source 'platforms'): the stop's UIC number, the edge's index and name. */
 interface PlatformDotProps { id: string; i: number; ref: string }
 /** A dot as the map gives it back for a tap (queryRenderedFeatures). */
@@ -42,59 +30,105 @@ interface PlatformTap { properties: { id: string; i: number | null } }
 
 export const PLATFORM_FC: GeoJSON.FeatureCollection<GeoJSON.Point, PlatformDotProps> = { type: 'FeatureCollection', features: [] };
 export const EMPTY_FC: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-// The ~52,000 dots are only handed to the map the first time it comes near the zoom where they show:
-// indexing them occupies a map worker, which would otherwise hold up the base map tiles.
+// The map gets the dots of the area around the view, not all ~52,000 of them: handing it those took the page's
+// thread a moment and occupied a map worker indexing them, which held up the base map tiles. The area is the view and
+// twice as much again on each side (the view at most DOT_REACH from its centre, the area twice that), from when the
+// map first comes near the zoom where the dots show; a view that moves out of it gets a new one.
 export let platformsOnMap = false;
+/** The area whose dots the map has: west, south, east, north (degrees × 100 000). */
+let dotArea: number[] | null = null;
+const DOT_REACH = 25000; // 0.25°, ~20 km
+/** The edges by square of DOT_CELL (degrees × 100 000) they are in: their places among all edges (pack.x, pack.y). */
+const DOT_CELL = 2000;
+/** The platform data, once it has come. */
+let dots: PlatformPack | null = null;
+/** Per edge its stop (by their places in the data), and the edges by square: made the first time the dots are needed
+ *  (not when the data comes, which is when the page is busiest). */
+let dotIndex: { stopOf: Uint32Array; cells: Map<number, number[]> } | null = null;
+const cellOf = (x: number, y: number) => Math.floor(x / DOT_CELL) * 100000 + Math.floor(y / DOT_CELL);
+function dotIndexOf(pack: PlatformPack) {
+  if (dotIndex) return dotIndex;
+  const stopOf = new Uint32Array(pack.x.length), cells = new Map<number, number[]>();
+  for (let s = 0; s < pack.uic.length; s++) stopOf.fill(s, pack.first[s], pack.first[s + 1]);
+  for (let e = 0; e < pack.x.length; e++) {
+    const cell = cellOf(pack.x[e], pack.y[e]);
+    const list = cells.get(cell);
+    if (list) list.push(e); else cells.set(cell, [e]);
+  }
+  return dotIndex = { stopOf, cells };
+}
 function showPlatformsIfNeeded() {
-  if (platformsOnMap || !PLATFORM_FC.features.length || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
+  if (!dots || map.getZoom() < PLATFORM_MIN_ZOOM - 1.5) return;
+  const b = map.getBounds(), c = map.getCenter(), cx = Math.round(c.lng * 1e5), cy = Math.round(c.lat * 1e5);
+  // the view, but not further than DOT_REACH from its centre (a tilted map sees to the horizon)
+  const view = [Math.max(b.getWest() * 1e5, cx - DOT_REACH), Math.max(b.getSouth() * 1e5, cy - DOT_REACH),
+    Math.min(b.getEast() * 1e5, cx + DOT_REACH), Math.min(b.getNorth() * 1e5, cy + DOT_REACH)];
+  if (dotArea && view[0] >= dotArea[0] && view[1] >= dotArea[1] && view[2] <= dotArea[2] && view[3] <= dotArea[3]) return;
+  const w = view[2] - view[0], h = view[3] - view[1];
+  // beyond the view even where the view is cut at DOT_REACH, so the next frame of a tilted map is still inside it
+  const area = dotArea = [Math.max(view[0] - 2 * w, cx - 2 * DOT_REACH), Math.max(view[1] - 2 * h, cy - 2 * DOT_REACH),
+    Math.min(view[2] + 2 * w, cx + 2 * DOT_REACH), Math.min(view[3] + 2 * h, cy + 2 * DOT_REACH)];
+  const pack = dots, { stopOf, cells } = dotIndexOf(pack), inside: number[] = [];
+  for (let gx = Math.floor(area[0] / DOT_CELL); gx <= Math.floor(area[2] / DOT_CELL); gx++) {
+    for (let gy = Math.floor(area[1] / DOT_CELL); gy <= Math.floor(area[3] / DOT_CELL); gy++) {
+      for (const e of cells.get(gx * 100000 + gy) || []) {
+        if (pack.x[e] >= area[0] && pack.x[e] <= area[2] && pack.y[e] >= area[1] && pack.y[e] <= area[3]) inside.push(e);
+      }
+    }
+  }
+  // in the order of the data, which is the order dots in the same place are drawn in
+  PLATFORM_FC.features = inside.sort((p, q) => p - q).map((e) => {
+    const s = stopOf[e];
+    return { type: 'Feature', properties: { id: String(pack.uic[s]), i: e - pack.first[s], ref: pack.refNames[pack.ref[e]] },
+      geometry: { type: 'Point', coordinates: [pack.x[e] / 1e5, pack.y[e] / 1e5] } };
+  });
   platformsOnMap = true;
   const src = map.getSource('platforms') as maplibregl.GeoJSONSource | undefined;
   if (src) src.setData(PLATFORM_FC);
 }
-export const PLATFORMS = new Map<string, PlatformStop>(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
-const PLATFORM_MODES: Record<PlatformModeCode, PlatformMode> = { t: 'train', m: 'tram', b: 'bus', s: 'boat', c: 'cable' };
+export const PLATFORMS = new PlatformIndex(); // station id (UIC) → { name, mode, edges: [{ ref, key, bearing, ll }] }
 
 export { platformKey };
 
-/** The small indexes the live canvas needs after the packed stop table has been released. */
+/** The small indexes the live canvas needs besides the stops. */
 export let platformDetail: Pick<PlatformData, 'sectors' | 'tramMarks'> = {};
-function indexPlatforms(data: PlatformData | undefined) {
-  if (!data || !data.stops) return;
-  const features: GeoJSON.Feature<GeoJSON.Point, PlatformDotProps>[] = [];
-  for (const [id, [name, m, raw]] of Object.entries(data.stops)) {
-    const mode = PLATFORM_MODES[m] || 'bus';
-    const edges = raw.map(([x, y, ref = '', bearing = null, level = null]): PlatformEdge =>
-      ({ ref: ref || '', key: platformKey(ref), bearing, level, ll: [x / 1e5, y / 1e5] }));
-    PLATFORMS.set(id, { name, mode, edges });
-    edges.forEach((e, i) => {
-      features.push({ type: 'Feature', properties: { id, i, ref: e.ref }, geometry: { type: 'Point', coordinates: e.ll } });
-    });
-  }
-  PLATFORM_FC.features = features;
+function indexPlatforms(pack: PlatformPack) {
+  PLATFORMS.load(pack);
+  dots = pack;
   showPlatformsIfNeeded();
-  platformDetail = { sectors: data.sectors, tramMarks: data.tramMarks };
-  delete window.PLATFORM_DATA;
+  platformDetail = { sectors: pack.sectors, tramMarks: pack.tramMarks };
 }
 
-// Loaded after the first map view (it is ~2 MB), as a script so it also works when index.html is opened
-// as a file. startPlatforms() runs on the first map idle, when a journey needs it, or after 8 s at the latest.
+/** platforms.bin as the build publishes it, named by its content (platforms-<hash>.bin, scripts/build.mts). */
+declare const __PLATFORMS__: string | undefined;
+/** platforms.bin (src/platform-pack.ts), unzipped and read; null when it is missing or of another format. */
+async function loadPlatforms(): Promise<PlatformPack | null> {
+  const res = await fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin');
+  if (!res.ok || !res.body) return null;
+  const bytes = typeof DecompressionStream === 'function'
+    ? new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+    : (await load(import.meta.url, () => import('../inflate.ts'))).gunzip(new Uint8Array(await res.arrayBuffer()));
+  performance.mark('platforms-data'); // unzipped: what follows until 'platforms-ready' is the page's thread's work
+  return unpackPlatforms(bytes);
+}
+
+// Loaded after the first map view (~470 kB). startPlatforms() runs on the first map idle, when a journey needs it,
+// or after 8 s at the latest.
 export let startPlatforms!: () => void;
 export const platformsReady = new Promise<void>((resolve) => {
   let started = false;
   startPlatforms = () => {
     if (started) return;
     started = true;
-    const s = document.createElement('script');
-    s.src = 'platforms.js';
-    s.async = true;
-    s.onload = () => {
-      indexPlatforms(window.PLATFORM_DATA);
+    performance.mark('platforms-start'); // the marks: how long the data takes (tools/perf/platforms-bench.mjs)
+    loadPlatforms().then((pack) => {
+      if (!pack) return resolve(); // journeys fall back to station positions
+      indexPlatforms(pack);
+      performance.mark('platforms-ready');
       resolve();
-      // Then the places around the map that the search looks through (map-places/), so the first search needn't wait for them
-      setTimeout(loadPlaces, 1000);
-    };
-    s.onerror = () => resolve(); // journeys fall back to station positions
-    document.head.appendChild(s);
+      // then, once the page is idle, the places the search looks through (map-places/), so a search has them at once
+      prefetchPlaces();
+    }, () => resolve());
   };
 });
 
@@ -196,7 +230,7 @@ export const engineFailure = (e: unknown): 'off' | 'down' | null => {
 export const engineMessage = (why: 'off' | 'down', what: string) => serviceUnavailable(what, why);
 
 export function start() {
-  map.on('zoomend', showPlatformsIfNeeded);
+  map.on('move', showPlatformsIfNeeded);
   setTimeout(startPlatforms, 8000);
   // Forgiving tap: the nearest dot or place icon within ~16 px, so small dots are easy to hit on a phone
   map.on('click', (e) => {

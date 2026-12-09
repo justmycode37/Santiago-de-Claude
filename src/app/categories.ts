@@ -195,7 +195,9 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const view = map.getBounds();
   const bbox: PlaceBbox | undefined = areaOnly ? [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()] : undefined;
   showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000);
-  const [online, , mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaces(bbox), loadPlaceSheet()]);
+  const placesReq = loadPlaces(bbox); // our own places: needed only when nothing is found online
+  const [online, mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaceSheet()]);
+  if (!online || !online.results.length) await placesReq;
   if (id !== categoryReq || searchState.category !== c || !mod) { toast.classList.remove('show'); return; }
   const from = searchOrigin();
   // the 30 nearest: their details come in one request, so the best of them can be told apart

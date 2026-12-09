@@ -147,7 +147,7 @@ export function onPositionError(err: GeolocationPositionError) {
 
 export function start() {
   map.on('zoom', updateAccuracy);
-  onFix((fix) => SLOTS.render('position', (fn) => fn(fix))); // the add-ons that follow you
+  onFix((fix) => SLOTS.emit('position', fix)); // the add-ons that follow you (one that starts later gets the last fix)
   startHeading(dotEl, () => (userMarker._map ? userMarker.getLngLat().toArray() as LngLat : null)); // the beam of which way you face
   if (!window.isSecureContext) {
     showToast('Open this page over HTTPS to use your location.', 8000);

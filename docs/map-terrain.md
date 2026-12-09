@@ -12,7 +12,9 @@ end, flat or tilted.
   exaggerated ×1.3.
 - **Flat and tilted views:** At zero pitch MapLibre renders the vector map directly. Positive pitch switches on the
   terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
-  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt.
+  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt: from
+  1.5 s after the map first settles (`warmDem()`), not before, so its tiles (some 200 kB for a phone's screen) do not
+  hold up the first map. A tilt before that loads them at once.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
@@ -41,16 +43,26 @@ end, flat or tilted.
 - **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
   on tilt and draws from those tiles immediately.
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
-  `setSourceTileLodParams`); the far ones come a zoom level coarser.
+  `setSourceTileLodParams`, for every source of a new style and for a source an add-on's overlay adds in place);
+  the far ones come a zoom level coarser.
 - **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
   from the features would make MapLibre lay the whole route out again in its worker (`journey-map.ts tiltRoute`).
-- **The local area, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `area-cache.ts` quietly
-  fetches the tiles a tilted view of that place would need, in every direction: the 3 × 3 round the middle at the
-  map's zoom and the two below it, for the base map and the terrain, two at a time. The service worker keeps them
-  (`src/sw/sw.ts`, terrain tiles for 30 days), so a tilt draws from the device. (MapLibre says the map is idle
-  after every frame drawn at rest; the area is listed only when the map's middle is in a new tile.)
+- **The local terrain, fetched ahead:** whenever the map settles somewhere new (from zoom 12), `terrain.ts`
+  (`areaTiles()`) quietly fetches the terrain tiles the first tilted view of that place draws, two at a time:
+  MapLibre's coarse tile (zoom 5, which it asks for at every first tilt), the 3 × 3 round the middle at the zoom it
+  draws the terrain at near (one coarser than the map), and one zoom lower the tiles under those and two tiles
+  further the way the map faces. The service worker keeps them (`src/sw/sw.ts`, for 30 days), so a tilt draws its
+  land from the device. The base map's tiles are left to the tilt (mostly those the flat view has); so, unlike
+  before, its tiles one and two zooms below a place where the map settled are not kept by the service worker, and
+  zooming out there without a connection shows only what the flat map had loaded. Measured
+  (`tools/perf/tilt-load.mjs`, 9 Mbit/s, CPU 4× slower, four places): 0.9–1.9 MB fetched ahead instead of
+  2.3–4.1 MB when the base map's tiles of three zoom levels were fetched too, a tilt as fast (0.5–0.7 s either way,
+  and about as fast with nothing fetched ahead), and it then fetches at most some 0.45 MB. Nothing is fetched ahead
+  with the data saver on or on a slow connection (`navigator.connection`: 3g or slower), where a tilt fetches what
+  it needs itself. (MapLibre says the map is idle after every frame drawn at rest; the area is listed only when the
+  map's middle is in a new tile.)
 
 ## The glass layer (`src/app/ghost-layer.ts`)
 
@@ -76,6 +88,10 @@ What keeps it fast:
   kinds fade in (`LINE_ORDER`), with where each kind begins (`lineStarts`), so each pass draws from the first kind
   that shows on: kinds not yet faded in at this tilt, and the fine ones (rooms, walls, stairs, columns) below zoom 16,
   are not drawn at all. Further out, lines are thinner.
+- **Out of the flat map's frames.** While the map is tilted no more than 3° (where no kind has begun to fade in) and
+  every station is on the GPU, the layer is hidden (`visibility: none`, `syncShown()`). MapLibre then leaves it out of
+  the frame. MapLibre sets up and resets the GL state for a custom layer every frame, even when it draws nothing
+  (~25 ms a pan at 4x CPU slowdown).
 - **The glass buffer** is half the screen's size (the glass is soft), and it is cleared and laid over the map only
   within the box the stations cover on the screen.
 - **Nothing is allocated per frame**, and the matrix is computed in double precision from the map's mercator matrix
@@ -101,8 +117,10 @@ map in pale blue light.
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
      station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
      larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
-     (`shellMesh`). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
-     it:
+     (`shellMesh`). Those, and which of a modelled station's floors are its own, come in a small file a station the
+     build makes from the models (`station-ghosts-<hash>/<key>.json`: Bern's 23 kB zipped, the others 0.2–3.5 kB),
+     not with the whole model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes
+     the building is drawn, as the architecture has it:
      - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
      - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
 
