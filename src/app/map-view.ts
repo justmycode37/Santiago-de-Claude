@@ -154,7 +154,8 @@ export function start() {
   });
   first.then(() => {
     applyMapTheme(false);
-    // Start the 2 MB platform data once the first map view has drawn, not while it is still loading
+    // Read the platforms' data (~470 kB; its download may have started from the <head>: src/inline/early.ts) once the
+    // first map view has drawn, not while it is still loading
     // and the events and places back on if they were on last time (not before: their data would compete with the map's)
     map.once('idle', () => {
       restoreOverlays();

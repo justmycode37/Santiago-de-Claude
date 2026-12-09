@@ -30,6 +30,13 @@ copied, the names come as one text with where each starts, the modes as one byte
 marks as their JSON, which the page reads when it first needs them or once it is idle. Without a worker (or when it
 cannot load) the page reads the file itself, as before.
 
+Its download starts from the `<head>` (`src/inline/early.ts`, `EARLY_PLATFORMS`), with the worker's script, once the
+first map view's own files are in, while the page's script and the map start; `src/app/platforms.ts` takes that
+answer (and hands it to the worker) when it reads the data (after the first map view has drawn), so the dots are there
+about as soon as the map is, not a download later. Only when the first view's tiles were fetched ahead: on an iPhone or
+in Safari, in the satellite view, from a link or the introduction, and on a later visit with the service worker, the
+data is fetched after the first view as before. A visit that ends before the first view has drawn now downloads it too.
+
 `PLATFORMS` (`src/platform-index.ts`) reads like a Map of the stops by UIC number, but straight from the file's
 columns: a stop is found by a binary search of the numbers and made, with its edges, the first time it is asked for, so
 the page does not build 27,000 stops and 52,000 edges the moment the data arrives.

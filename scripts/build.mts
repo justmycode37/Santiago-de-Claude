@@ -220,9 +220,9 @@ function checkLoads(files: esbuild.OutputFile[], made: Set<string>, release: boo
  * A plain script (no import or export at run time), with what it imports written into it: for a page to have in it,
  * or (`name`) as dist/<name>.js with its source map.
  */
-function classicScript(release: boolean, source: string, name?: string) {
+function classicScript(release: boolean, source: string, name?: string, define: Record<string, string> = {}) {
   return buildSync({
-    ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife', external: EXTERNAL, alias: ALIAS, write: false,
+    ...output(release), absWorkingDir: ROOT, entryPoints: [source], bundle: true, format: 'iife', external: EXTERNAL, alias: ALIAS, write: false, define,
     // as they have always run: not in strict mode (esbuild would add "use strict", tsconfig.json being strict)
     tsconfigRaw: { compilerOptions: { alwaysStrict: false } },
     ...(name ? { outdir: DIST, entryNames: name, sourcemap: true, metafile: true } : {}),
@@ -259,9 +259,10 @@ function moduleTags(b: { file: string; imports: string[]; graph?: Record<string,
     ...b.imports.map((f) => `${indent}<link rel="modulepreload" href="${up}${f}" />`), `${indent}<script${attributes} src="${up}${b.file}"></script>`].join('\n');
 }
 
-/** A build marker's script written into the page. */
-function inlineScript(release: boolean, source: string): string {
-  const code = classicScript(release, source).outputFiles![0].text;
+/** A build marker's script written into the page (with the names of NAMED_DATA and NAMED_DIRS and of the platforms'
+ *  worker, as the modules have them). */
+function inlineScript(release: boolean, source: string, define: Record<string, string>): string {
+  const code = classicScript(release, source, undefined, define).outputFiles![0].text;
   const end = code.search(/<\/script/i);
   if (end >= 0) {
     const line = code.slice(0, end).split('\n').length;
@@ -271,7 +272,7 @@ function inlineScript(release: boolean, source: string): string {
 }
 
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
-function buildPage(release: boolean, page: string, built: Built): Made {
+function buildPage(release: boolean, page: string, built: Built, define: Record<string, string>): Made {
   let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
   // the stylesheet and the preloads of MapLibre and its worker must be of the version the bundle imports (the worker's
   // address as MapLibre asks for it: ?v=<version>)
@@ -284,7 +285,7 @@ function buildPage(release: boolean, page: string, built: Built): Made {
     const b = built.get(source);
     if (ENTRIES.includes(source)) return moduleTags(b!, indent, page, attributes);
     if (SCRIPTS.includes(source)) return `${indent}<script${attributes} src="${'../'.repeat(page.split('/').length - 1)}${b!.file}"></script>`;
-    return `${indent}<script${attributes}>\n${inlineScript(release, source)}${indent}</script>`;
+    return `${indent}<script${attributes}>\n${inlineScript(release, source, define)}${indent}</script>`;
   });
   if (page === 'index.html') checkOfflineMarks(page, made);
   return { file: page, content: made };
@@ -445,7 +446,7 @@ function makeScripts(release: boolean): Made[] {
   return [...bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file }, data.define), ...data.made,
     ...lines.made, ...ghosts.made, ...platforms.made, ...classicScripts(release, built), ...sw.made,
     // the pages in the repository root, and the demo page
-    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built))];
+    ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }))];
 }
 
 /** Writes what makeScripts() made, and removes the files of the build before that are not among them. */
