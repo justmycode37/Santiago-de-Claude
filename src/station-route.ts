@@ -71,8 +71,9 @@
 //   StationRoute.TIME (the numbers below).
 // The graph is indexed once per model object (WeakMap), with a table of its arcs and, per walking pace, their costs;
 // closures are applied per date at search time (cached per model and date), so the same model works for any day.
-// Treat a model as read-only after its first route. warm() does that first part ahead of the first route, and
-// ready() says whether it has been done.
+// Treat a model as read-only after its first route. warm() does most of that first part ahead of the first route
+// (the parts kept per stop or platform are still made by the routes that need them), and ready() says whether it has
+// been done.
 //
 // Endpoints. { stop }: refs compare by platformKey; all stops of that stop id with that ref are candidates and the
 // route picks the best (open ones first). A numeric ref matches exactly ("11" never means platform 1); letter refs also
@@ -1949,8 +1950,9 @@ function route(model: StationModel, from: Endpoint, to: Endpoint, prefs?: Prefs)
   return out;
 }
 
-/** The model made ready for its first route ahead of it (its preparation, its arcs, their costs at this walking pace,
- *  what is closed on that day): what that route would otherwise do first. Changes nothing a route gives. */
+/** The model made ready for its first route ahead of it: its preparation, its arcs, their costs at this walking pace
+ *  and what is closed on that day: most of what that route would otherwise do first (what is kept per stop or
+ *  platform, as the stops' nodes, is still made by the routes that need it). Changes nothing a route gives. */
 function warm(model: StationModel, prefs?: Prefs) {
   if (!model || !model.graph) return;
   const P = prepare(model), S = settings(prefs);
