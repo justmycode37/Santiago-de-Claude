@@ -159,3 +159,9 @@ underground buildings and tunnels round the station and the platform canopies.
 Made by `tools/station3d_sbb_layers.py hardbruecke` (2026-12-09), as for Zürich HB: 28 sector signs and 24 sector
 centres on tracks 1-4, 12 clocks and 8 ticket machines. `av_objects.geojson` by `tools/station3d_av.py hardbruecke`
 (Amtliche Vermessung Kanton Zürich): the underpasses, the platform canopies and the pillars of the bridge.
+
+## Zürich Enge (`enge/`)
+
+Made by `tools/station3d_sbb_layers.py enge` (2026-12-09), as for Zürich HB: 14 sector signs and 12 sector centres on
+tracks 1 and 2, 4 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py enge` (Amtliche
+Vermessung Kanton Zürich): the underpasses, the platform canopies and their pillars.

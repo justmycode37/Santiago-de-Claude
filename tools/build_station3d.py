@@ -1493,6 +1493,50 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'enge': {
+        'name': 'Zürich Enge',
+        'origin': (8.5307, 47.36402),
+        'bbox': (47.3605, 8.5245, 47.3675, 8.5370),
+        'extent': (-95, -160, 115, 155),
+        # the hillside south-west of the platforms (the Kantonsschule's grounds, up to 12 m above them)
+        'extent_cut': [(-95, -160, -28, 12), (-28, -160, -14, -40), (-14, -160, 0, -100)],
+        # The station below the slope of the Enge hill: the side platforms 1 and 2 (OSM draws them up to 300 m long,
+        # north-north-west to south-south-east), the station building and Tessinerplatz with its tram stops (Zürich
+        # Enge, Bahnhof) on the east side, at the level of the platforms, the two underpasses, the Grütlistrasse on
+        # the hillside west of the tracks and the Bederstrasse bridge over the north end with its tram and bus stops
+        # (Zürich Enge, Bahnhof/Bederstrasse). Left out: the third edge of that stop, 190 m west, and the hillside
+        # south-west of the platforms.
+        'uics': ['8503010', '8591058', '8591059'],
+        # Level 0 is the surface of the platforms and Tessinerplatz, about 409.3 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 409.4-409.5 on the platforms and
+        # 409.0-409.5 on Tessinerplatz and the streets east of the station.
+        #   -1  -4.4  the underpasses: 26 steps on their stairs from both platforms (4.4 m at 17 cm a step), 24 from
+        #             the station building
+        #    1  +5.0  Bederstrasse and its bridge over the tracks: 26 steps up from the north end of platform 2 to
+        #             its west end and 29 from platform 1 to its east end (4.4-4.9 m; terrain 413.7-414.1 at the ends
+        #             of the bridge), 32 from platform 2 to Grütlistrasse (5.4 m; terrain 413.9-415.4 there)
+        'levels': {
+            -1: (-4.4, 'Underpasses'),
+            0: (0.0, 'Street level'),
+            1: (5.0, 'Bederstrasse'),
+        },
+        'level_height': 4.0,
+        # swisstopo terrain (as above) relative to the platforms (409.3 m): Grütlistrasse and the streets on the
+        # hillside west of the tracks climb from +5 at the Bederstrasse to +8; Bederstrasse east of the bridge falls
+        # to Tessinerplatz
+        'spots': [[-40, 40, 6.1, 'ground'], [-45, 60, 5.9, 'ground'], [-60, 0, 8.0, 'ground'],
+                  [-54, -22, 7.8, 'ground'], [-53, -27, 7.1, 'ground'], [-69, 27, 6.1, 'ground'],
+                  [-67, 21, 7.2, 'ground'], [-20, -60, 7.0, 'ground'], [-52, 87, 4.4, 'ground'],
+                  [0, 80, 4.8, 'ground'], [-4, 92, 4.8, 'ground'], [20, 78, 4.0, 'ground'], [10, 110, 3.4, 'ground']],
+        'entrances': [
+            ['Tessinerplatz (station building)', 45, 20, 0],
+            ['Bederstrasse (bridge)', -15, 65, 1],
+            ['Grütlistrasse (west side)', -36, 40, 1],
+        ],
+        'area_names': [[-10, 45, -1, 'North underpass'], [12, -38, -1, 'South underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
