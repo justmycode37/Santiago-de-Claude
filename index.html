@@ -959,6 +959,10 @@
     .kj .live-lead { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* "260 m ·" keeps to its badge */
     .kj .jhead-act { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 2px; }
     .kj .jhead-act .pill-btn { align-self: center; }
+    /* the bell beside the platform: a reminder when it is time to leave (trip-reminders.ts) */
+    .kj .jhead-end { display: flex; align-items: center; gap: 10px; }
+    .kj .jhead-act .bell { align-self: center; }
+    .kj .round-btn.bell.on { background: var(--accent-ink); color: var(--surface, #fff); }
     .kj .jhead-rest { flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
     /* Walking to a ride with GPS: run or wait */
     .kj .jhead-rest[class*="hurry-"] { flex: 0 1 auto; text-align: right; font-weight: 700; }

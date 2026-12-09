@@ -32,6 +32,7 @@ import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
 import type { Station3DTrain } from '../train-formation.ts';
 import type { WalkFacts } from './journey-notes.ts';
+import { cancelReminders } from './trip-reminders.ts';
 
 // ---------------------------------------------------------------- walks
 
@@ -376,6 +377,7 @@ export function endJourney(keepPlan?: boolean) {
   SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
   document.body.classList.remove('journey-mode');
   setFollowing(false);
+  cancelReminders(); // (the bell's, and your stops': trip-reminders.ts)
   clearInterval(journey.progressTimer);
   clearInterval(journey.liveTimer);
   journey.conn = null;

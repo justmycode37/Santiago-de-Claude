@@ -32,6 +32,7 @@ import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
 import { tripClosed, tripOpened } from './journey-nav.ts';
 import { nowMs, toNow } from '../now.ts';
+import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 
@@ -554,8 +555,15 @@ function buildHead(): HTMLDivElement {
     if (a.text) act.append(h('span', 'jrow-act ' + (a.gone ? 'gone' : a.state), a.text, a.gone ? null : kDelay(a.delay!)));
     else if (a.quay) act.append(h('span'));
     const plat = a.quay && kPlat(a.quay, true); // null at a stop without signed bays
-    if (plat) act.append(plat);
+    // the bell: a notification when it is time to leave, with the screen off too (the Android app: trip-reminders.ts)
+    const set = reminders.leaveSet();
+    const bell = !following && reminders.offerLeave(now)
+      ? kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => { void reminders.toggleLeave().then(() => renderHead(true)); }, kIcon('bell', 18))
+      : null;
+    if (plat && bell) act.append(h('span', 'jhead-end', plat, bell));
+    else if (plat || bell) act.append((plat || bell)!);
   }
+  reminders.syncLeave();
   if (act.childNodes.length) head.append(act);
   return head;
 }
