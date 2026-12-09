@@ -125,7 +125,7 @@ fn serve(args: &Args) -> Result<()> {
         // Any page may ask (the app on GitHub Pages, a copy on this machine); a browser asks once a day whether it may
         // (a gRPC-Web request is never a "simple" one, so without max_age it would ask before every request).
         let cors = tower_http::cors::CorsLayer::permissive().max_age(std::time::Duration::from_secs(86_400));
-        let router = router.layer(CompressionLayer::new().compress_when(Compressible)).layer(cors);
+        let router = router.layer(axum::middleware::from_fn(server_timing)).layer(CompressionLayer::new().compress_when(Compressible)).layer(cors);
         let listener = tokio::net::TcpListener::bind((bind.as_str(), port)).await.with_context(|| format!("bind {bind}:{port}"))?;
         eprintln!("listening on http://{bind}:{port}");
         axum::serve(listener, router)
@@ -137,6 +137,23 @@ fn serve(args: &Args) -> Result<()> {
             .await?;
         Ok(())
     })
+}
+
+/// Says in each answer how long the server took for it, from the request to the answer ready to send (its message
+/// built; encoding and compressing it, a few ms, come after): `server-timing: engine;dur=12.3`, in ms. A client
+/// tells the server's time from the way there and back with it (tools/perf/kante-latency.mts); a page of another
+/// origin too, by `timing-allow-origin` (Resource Timing's `serverTiming`) and the CORS layer, which exposes every
+/// header. A stream's is the time until it starts.
+async fn server_timing(req: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    use axum::http::HeaderValue;
+    let t0 = std::time::Instant::now();
+    let mut res = next.run(req).await;
+    let ms = t0.elapsed().as_secs_f64() * 1e3;
+    if let Ok(v) = HeaderValue::from_str(&format!("engine;dur={ms:.1}")) {
+        res.headers_mut().append("server-timing", v);
+        res.headers_mut().insert("timing-allow-origin", HeaderValue::from_static("*"));
+    }
+    res
 }
 
 /// The JSON API (/api/…) that the protobuf one replaced: a copy of the app from before it (an open tab, an installed
@@ -185,7 +202,23 @@ fn is_page_address(path: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{gone_json_api, is_page_address};
+    use super::{gone_json_api, is_page_address, server_timing};
+
+    #[tokio::test]
+    async fn every_answer_says_how_long_the_server_took() {
+        use tower::ServiceExt;
+        let slow = || async {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            "ok"
+        };
+        let app = axum::Router::new().route("/slow", axum::routing::get(slow)).layer(axum::middleware::from_fn(server_timing));
+        let req = axum::http::Request::builder().uri("/slow").body(axum::body::Body::empty()).unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        let st = res.headers().get("server-timing").unwrap().to_str().unwrap();
+        let ms: f64 = st.strip_prefix("engine;dur=").unwrap().parse().unwrap();
+        assert!((20.0..2000.0).contains(&ms), "{st}");
+        assert_eq!(res.headers().get("timing-allow-origin").unwrap(), "*");
+    }
 
     #[tokio::test]
     async fn the_json_api_is_unavailable_not_missing() {
