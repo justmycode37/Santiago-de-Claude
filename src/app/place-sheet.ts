@@ -153,7 +153,6 @@ const placeLayer = LAYERS.kind('place', {
 closeBtn.addEventListener('click', () => placesLayer.close());
 backBtn.addEventListener('click', () => { if (listState) renderList(true); });
 handle.addEventListener('click', () => setDetent(detent === 'full' ? 'mid' : detent === 'mid' ? 'full' : 'mid'));
-addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
 
 // Dragging the top of the sheet between its three heights (phones)
 (function drag() {
@@ -174,13 +173,22 @@ addEventListener('resize', () => { if (isOpen) setDetent(detent, false); });
     if (e.cancelable) e.preventDefault();
     sheetEl.style.height = `${Math.max(hs.peek - 40, Math.min(hs.full, startH - dy))}px`;
   }, { passive: false });
-  top.addEventListener('touchend', () => {
+  const end = () => {
     if (!dragging) return;
     dragging = false;
     const h = sheetEl.getBoundingClientRect().height;
     hs = heights();
     const best = (['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(hs[b] - h) < Math.abs(hs[a] - h) ? b : a));
     setDetent(best);
+  };
+  top.addEventListener('touchend', end);
+  top.addEventListener('touchcancel', end); // (the system took the touch: the nearest height, not one in between)
+  // A new size of the window (Android's address bar going away) during a drag: new heights for the drag, which places
+  // the sheet as it ends; otherwise the sheet keeps its height
+  addEventListener('resize', () => {
+    if (!isOpen) return;
+    if (dragging) hs = heights();
+    else setDetent(detent, false);
   });
 })();
 
