@@ -1,5 +1,7 @@
-// tools/osm_pbf.py answers the Overpass queries of the data builds from an OpenStreetMap extract. This makes a tiny
-// extract (pyosmium writes it) and asks it the kinds of query the builds ask. Skipped without Python, osmium and shapely.
+// tools/osm_pbf.py answers the OpenStreetMap questions of the data builds from extracts. This makes two tiny extracts
+// (pyosmium writes them; the second a neighbouring region that shares an element with the first) and asks them the
+// kinds of question the builds ask: Overpass queries, a box with its geometry (build_station3d.py) and the OSM API's
+// /map (build_station_layouts.py). Skipped without Python, osmium and shapely.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -12,7 +14,7 @@ const probe = spawnSync(python, ["-c", "import osmium, shapely"], { stdio: "igno
 if (probe.status !== 0) { console.log("skipped: needs python with osmium and shapely"); process.exit(0); }
 
 const dir = fs.mkdtempSync(join(tmpdir(), "osm-pbf-test-"));
-const pbf = join(dir, "t.osm.pbf");
+const pbf = join(dir, "t.osm.pbf"), pbf2 = join(dir, "u.osm.pbf");
 // A square "canton" (7.0–8.0 E, 46.0–47.0 N) with an inner box at 7.4–7.5, 46.4–46.5.
 const WRITE = `
 import sys, osmium
@@ -41,10 +43,25 @@ R = osmium.osm.mutable.Relation
 w.add_relation(R(id=200, members=[("w", 100, "outer")], tags={"type": "boundary", "boundary": "administrative", "admin_level": "4", "ISO3166-2": "CH-XX"}))
 w.add_relation(R(id=201, members=[("w", 102, ""), ("n", 40, "stop")], tags={"type": "route", "route": "bus", "ref": "7", "colour": "#ff0000"}))
 w.add_relation(R(id=202, members=[("r", 201, "")], tags={"type": "route_master", "route_master": "bus", "ref": "7", "colour": "#ff0000"}))
+w.add_relation(R(id=204, members=[("w", 102, "outer"), ("w", 103, "outer")], tags={"type": "multipolygon", "landuse": "grass"}))
+w.close()
+`;
+// The region next door: the toilet in the box again (regions overlap) and a route from it into the first one
+const WRITE2 = `
+import sys, osmium
+w = osmium.SimpleWriter(sys.argv[1])
+N = osmium.osm.mutable.Node
+w.add_node(N(id=1, location=(7.45, 46.45), tags={"amenity": "toilets", "name": "in the box"}))
+w.add_node(N(id=70, location=(8.5, 46.2))); w.add_node(N(id=71, location=(8.6, 46.3)))
+w.add_way(osmium.osm.mutable.Way(id=105, nodes=[70, 71], tags={"highway": "primary"}))
+w.add_relation(osmium.osm.mutable.Relation(id=203, members=[("w", 103, ""), ("w", 105, "")], tags={"type": "route", "route": "bus", "ref": "8", "colour": "#00ff00"}))
 w.close()
 `;
 fs.writeFileSync(join(dir, "write.py"), WRITE);
+fs.writeFileSync(join(dir, "write2.py"), WRITE2);
 execFileSync(python, [join(dir, "write.py"), pbf]);
+execFileSync(python, [join(dir, "write2.py"), pbf2]);
+const tools = fileURLToPath(new URL(".", import.meta.url));
 
 const queries: Record<string, string> = {
   box: `[out:json][bbox:46.4,7.4,46.5,7.5];(nwr[amenity=toilets]; nwr[amenity~"^(toilets|bench)$"][!name];);out center tags;`,
@@ -73,4 +90,35 @@ assert.equal(answers.levels[0].lat, 46.1, "a node is a point");
 assert.deepEqual(ids("set"), ["n1"], "a set of what has an amenity in the box, then those with a name");
 assert.deepEqual(ids("keyRegex"), ["n1"], "[~key~value] regex on both");
 console.log("ok    osm_pbf.py answers Overpass-style queries from an extract");
+
+// Two extracts read together: an element in both counts once; a relation gets its members from both
+const both = JSON.parse(execFileSync(python, [fileURLToPath(new URL("./osm_pbf.py", import.meta.url)), "--pbf", pbf, "--pbf", pbf2, "--batch"],
+  { input: JSON.stringify({ box: queries.box, route: queries.route }), stdio: ["pipe", "pipe", "ignore"], maxBuffer: 1 << 26 }).toString()) as Record<string, any[]>;
+assert.deepEqual(both.box.map((e) => `${e.type[0]}${e.id}`), ["n1", "n4"], "the toilet in both extracts, once");
+assert.deepEqual(both.route.map((e) => `${e.type[0]}${e.id}`), ["r201", "r203"], "the route into the first region is in its box");
+assert.deepEqual(both.route[1].center, { lat: 46.25, lon: 7.9 }, "its centre: the middle of its ways in both extracts");
+console.log("ok    osm_pbf.py reads several extracts as one");
+
+const py = (code: string) => JSON.parse(execFileSync(python, ["-c", `import sys, json; sys.path.insert(0, sys.argv[1]); import osm_pbf
+${code}`, tools, pbf, pbf2, dir],
+  { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 26 }).toString());
+// build_station3d.py: everything in a box with its whole geometry
+const geom = py(`print(json.dumps(osm_pbf.box_geom({"b": (46.4, 7.4, 46.5, 7.5)}, sys.argv[2:4])["b"]["elements"]))`) as any[];
+assert.deepEqual(geom.map((e) => `${e.type[0]}${e.id}`), ["n1", "n4", "n5", "n6", "w101", "w102", "r204"],
+  "tagged nodes in the box (not the bare ones of a way), ways touching it, a multipolygon with a member in it");
+const w101 = geom.find((e) => e.id === 101);
+assert.deepEqual(w101.geometry, [{ lat: 46.45, lon: 7.3 }, { lat: 46.45, lon: 7.6 }], "a way's whole geometry, beyond the box too");
+assert.deepEqual(w101.bounds, { minlat: 46.45, minlon: 7.3, maxlat: 46.45, maxlon: 7.6 });
+assert.deepEqual(w101.nodes, [20, 21]);
+const r204 = geom.find((e) => e.id === 204);
+assert.deepEqual(r204.members[1], { type: "way", ref: 103, role: "outer", geometry: [{ lat: 46.2, lon: 7.2 }, { lat: 46.2, lon: 7.3 }] },
+  "a member outside the box has its geometry");
+assert.deepEqual(r204.bounds, { minlat: 46.2, minlon: 7.2, maxlat: 46.43, maxlon: 7.43 });
+console.log("ok    osm_pbf.py answers a box with its geometry (out body geom)");
+// build_station_layouts.py: the OSM API's /map
+py(`osm_pbf.api_map({"m": (7.4, 46.4, 7.5, 46.5)}, sys.argv[4], sys.argv[2:4], around=False); print(1)`);
+const ids2 = py(`import osmium; print(json.dumps([o.type_str() + str(o.id) for o in osmium.FileProcessor(sys.argv[4] + "/m.osm")]))`);
+assert.deepEqual(ids2, ["n1", "n4", "n5", "n6", "n30", "n31", "n32", "w102", "r201", "r202", "r204"],
+  "nodes in the box, the ways using them with all their nodes, relations listing them and their parents; not a way crossing with no node in the box, nor members elsewhere");
+console.log("ok    osm_pbf.py answers the OSM API's /map");
 fs.rmSync(dir, { recursive: true, force: true });

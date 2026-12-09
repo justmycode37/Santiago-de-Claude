@@ -1,17 +1,18 @@
 // Builds src/line-color-data.ts: the colour each public transport line is known by (Bern's tram 9 is yellow,
 // Zürich's tram 10 pink), for the badges, the rides on the map and the live vehicles (src/line-colors.ts).
 //
-//   node tools/build-line-colors.mts                       # download everything (a minute or two)
-//   node tools/build-line-colors.mts --osm FILE.json       # use an Overpass answer already on disk
-//   node tools/build-line-colors.mts --pbf [FILE.osm.pbf]  # ask the Geofabrik extract (tools/osm_pbf.py) instead of Overpass
+//   node tools/build-line-colors.mts                       # download what is missing, read it (a few minutes)
+//   node tools/build-line-colors.mts --osm FILE.json       # use the relations already read (osm_pbf.py's answer to QUERY)
+//   node tools/build-line-colors.mts --pbf FILE.osm.pbf    # this Swiss extract (the regions around still from the cache)
 //   node tools/build-line-colors.mts --timetable FILE.zip  # use a timetable archive already on disk
 //   node tools/build-line-colors.mts --conflicts           # also list what was left out, and why
 //
 // Sources (see docs/line-colours.md):
 //   - tools/line-colors-official.json: colours read from the operators' own network plans, line icons and
 //     stylesheets, with where each was read. They count before OpenStreetMap's.
-//   - OpenStreetMap: the `colour` of public transport route relations in and around Switzerland (Overpass; --pbf reads
-//     the Swiss extract, which lacks the relations beyond the border: 8 of 1,810 lines in December 2026, docs/line-colours.md)
+//   - OpenStreetMap: the `colour` of public transport route relations in and around Switzerland, read from Geofabrik's
+//     extracts of Switzerland, Liechtenstein and the regions around the border by tools/osm_pbf.py (--around: the
+//     Swiss one alone lacks the relations beyond the border, 8 lines of the timetable in December 2026, docs/line-colours.md)
 //   - opentransportdata.swiss ATLAS business organisations: the operators' abbreviations, which is how
 //     OpenStreetMap names them ("VBZ", "TPG", "BOS/wimo"), with the number the timetable knows them by
 //   - the national GTFS timetable: the operators' names as the Kante engine gives them, their lines, and where
@@ -31,9 +32,6 @@ const OUT = new URL('../src/line-color-data.ts', import.meta.url);
 const OFFICIAL = new URL('./line-colors-official.json', import.meta.url);
 const UA = 'Mozilla/5.0 (line colours builder)'; // opentransportdata.swiss turns away clients without a browser's
 const OTD = 'https://data.opentransportdata.swiss';
-// The Swiss server last: it has no relations beyond the border (the lines of Annemasse or Lörrach that the timetable has)
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.osm.ch/api/interpreter'];
-const OVERPASS_UA = 'line-colours-builder/1.0'; // overpass-api.de answers 406 to a script that calls itself a browser
 // Switzerland and the lines that cross its border; relations of operators the timetable does not have are dropped
 // (`center`: the middle of the relation's extent, which says which of an operator's lines "3" it is)
 const QUERY = '[out:json][timeout:180];relation["type"~"^(route|route_master)$"]["colour"](45.8,5.9,47.85,10.55);out tags center;';
@@ -197,32 +195,20 @@ async function timetable(file: string | undefined) {
 }
 
 interface Relation { tags: Record<string, string>; center?: { lat: number; lon: number } }
-async function relations(file: string | undefined, pbf: boolean): Promise<Relation[]> {
+async function relations(file: string | undefined, pbf: string | undefined): Promise<Relation[]> {
   if (file) return (JSON.parse(readFileSync(file, 'utf8')) as { elements: Relation[] }).elements;
-  if (pbf) {
-    // the same query, answered from the extract (about a minute)
-    const next = process.argv[process.argv.indexOf('--pbf') + 1];
-    const args = [fileURLToPath(new URL('./osm_pbf.py', import.meta.url)), ...(next && !next.startsWith('--') ? ['--pbf', next] : [])];
-    const out = execFileSync(process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3'), args, { input: QUERY, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] });
-    return (JSON.parse(out.toString('utf8')) as { elements: Relation[] }).elements;
-  }
-  // the public servers are often full: each in turn, a few rounds
-  for (let round = 0; round < 4; round++) for (const api of OVERPASS) {
-    try {
-      const text = await (await get(api, { method: 'POST', body: new URLSearchParams({ data: QUERY }), headers: { 'User-Agent': OVERPASS_UA } })).text();
-      const data = JSON.parse(text) as { elements: Relation[]; remark?: string };
-      if (data.remark) throw new Error(data.remark);
-      return data.elements;
-    } catch (e) { console.error(`  ${api}: ${(e as Error).message.slice(0, 80)}`); }
-  }
-  throw new Error('OpenStreetMap: no Overpass server answered');
+  // QUERY, answered from the extracts (two minutes; the regions around are downloaded once, about 5 GB). The same
+  // relations, tags and centres as Overpass's answer of the same day (December 2026, docs/external-services.md)
+  const args = [fileURLToPath(new URL('./osm_pbf.py', import.meta.url)), '--around', ...(pbf ? ['--pbf', pbf] : [])];
+  const out = execFileSync(process.env.PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3'), args, { input: QUERY, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'] });
+  return (JSON.parse(out.toString('utf8')) as { elements: Relation[] }).elements;
 }
 
 // ---------------------------------------------------------------- matching
 
 const arg = (name: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 console.error('reading the operators, the timetable and the routes…');
-const [orgs, tt, rels] = await Promise.all([organisations(), timetable(arg('--timetable')), relations(arg('--osm'), process.argv.includes('--pbf'))]);
+const [orgs, tt, rels] = await Promise.all([organisations(), timetable(arg('--timetable')), relations(arg('--osm'), arg('--pbf'))]);
 
 const agencyName = new Map(tt.agencies.map((a) => [a.agency_id, a.agency_name.trim()]));
 /** agency id → line number → the kinds of line it has under that number. */

@@ -74,7 +74,7 @@ Source: the Geofabrik extract of Switzerland (`switzerland-latest.osm.pbf`, the 
 queries of a build are answered in one reading of the file (about two minutes). Bern asks once in its box; the Swiss
 builds ask once per canton (`area["ISO3166-2"="CH-XX"][admin_level=4]`), which drops Büsingen, Campione and
 Liechtenstein and gives every item its `canton`; a way crossing a canton border is kept with the first canton.
-The extract is found by `$OSM_PBF`, `data/raw/osm/switzerland-latest.osm.pbf` or `~/.cache/station3d/`. Needs
+The extract is found by `$OSM_PBF`, `data/raw/osm/switzerland-latest.osm.pbf`, `~/.cache/osm-extracts/` or `~/.cache/station3d/`. Needs
 `pip install osmium shapely`. The files say "Geofabrik extract" as their source; before December 2026 they were asked
 of `overpass.osm.ch`, which gave the same elements (see "Checks" in `docs/external-services.md`).
 

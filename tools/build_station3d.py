@@ -2,18 +2,21 @@
 """Build stations3d/<key>.js: a 3D model of a multi-level station with its walking graph (format: stations3d/SCHEMA.md).
 
 Sources:
-  - OpenStreetMap via Overpass: everything in the station's bounding box (indoor mapping with level=*, paths, stairs,
-    lifts, platforms, tracks, buildings). Downloads are cached in tools/cache/<key>.osm.json.
+  - OpenStreetMap, from the Geofabrik extract of Switzerland (tools/osm_pbf.py, with the regions around the border
+    where a box reaches beyond it): everything in the station's bounding box (indoor mapping with level=*, paths,
+    stairs, lifts, platforms, tracks, buildings), as Overpass answered it before (`out body geom`: the same elements,
+    measured in December 2026). Cached in tools/cache/<key>.osm.json.
   - platforms.js (ATLAS, built by tools/build_platforms.py): the platforms / stop edges of the complex's stops.
 
 Usage:
   python tools/build_station3d.py            # build every station in STATIONS
   python tools/build_station3d.py bern       # build one
-  python tools/build_station3d.py --refresh  # download OpenStreetMap again instead of using the cache
-  python tools/build_station3d.py bern --osm FILE.json   # use an Overpass JSON file ("out body geom") instead
+  python tools/build_station3d.py --refresh  # read OpenStreetMap from the extract again instead of using the cache
+  python tools/build_station3d.py --pbf FILE # this extract of Switzerland (default: as tools/osm_pbf.py finds it)
+  python tools/build_station3d.py bern --osm FILE.json   # use an Overpass-format JSON file ("out body geom") instead
   python tools/build_station3d.py --data DIR  # open-data layers from DIR/<key>/ instead of tools/station3d_data/
 
-Requires Python 3.9+ with shapely 2 (which brings numpy): pip install shapely
+Requires Python 3.9+ with shapely 2 (which brings numpy) and pyosmium: pip install shapely osmium
   Shapely does the polygon work (cleaning, unions, "can I walk straight from here to there inside this square").
 
 To add a station, add an entry to STATIONS (bounding box, stop ids, level table). Heights and names of the levels are
@@ -48,8 +51,6 @@ import os
 import re
 import sys
 import time
-import urllib.parse
-import urllib.request
 from collections import defaultdict
 
 try:
@@ -67,10 +68,6 @@ OUT_DIR = os.path.join(ROOT, 'stations3d')
 CACHE_DIR = os.path.join(ROOT, 'tools', 'cache')
 DATA_DIR = os.path.join(ROOT, 'tools', 'station3d_data')   # open-data layers per station, see its README.md
 PLATFORMS_JS = os.path.join(ROOT, 'platforms.js')
-UA = 'station3d-builder/1.0'
-OVERPASS = ['https://overpass-api.de/api/interpreter',
-            'https://overpass.kumi.systems/api/interpreter',
-            'https://overpass.private.coffee/api/interpreter']
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Stations. Everything that is a judgement about one place lives here.
@@ -948,49 +945,41 @@ def log(*a):
 
 
 # ------------------------------------------------------------------------------------------------------- downloads --
-def overpass_query(bbox):
+def fetch_osm(stations, refresh=False, pbf=None):
+    """key → OpenStreetMap in the station's bounding box, in Overpass's JSON (`out body geom`), from the cache unless
+    told otherwise. What is not cached is read from the extract, all stations at once."""
+    out, todo = {}, {}
+    for key, cfg in stations.items():
+        cache = os.path.join(CACHE_DIR, f'{key}.osm.json')
+        if os.path.exists(cache) and not refresh:
+            out[key] = json.load(open(cache, encoding='utf-8'))
+        else:
+            todo[key] = cfg['bbox']
+    if todo:
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import osm_pbf
+        # a box near the border reads the regions around it too (only the extracts that reach the box are read)
+        got = osm_pbf.box_geom(todo, pbf, around=any(near_border(b) for b in todo.values()))
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        for key, data in got.items():
+            if not data['elements']:
+                raise SystemExit(f'{key}: nothing in its box in the extract')
+            with open(os.path.join(CACHE_DIR, f'{key}.osm.json'), 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
+            out[key] = data
+    return out
+
+
+def near_border(bbox):
+    """Whether a box (s, w, n, e) may reach beyond Switzerland: outside the bounds of its extract, shrunk by 5 km."""
     s, w, n, e = bbox
-    return (f'[out:json][timeout:180][bbox:{s},{w},{n},{e}];\n'
-            '(node(if:count_tags()>0); way; rel[type~"^(multipolygon|building)$"];);\nout body geom;')
-
-
-def fetch_osm(key, cfg, refresh=False, path=None):
-    """Overpass JSON for the station's bounding box, from the cache unless told otherwise."""
-    if path:
-        return json.load(open(path, encoding='utf-8'))
-    cache = os.path.join(CACHE_DIR, f'{key}.osm.json')
-    if os.path.exists(cache) and not refresh:
-        return json.load(open(cache, encoding='utf-8'))
-    query = overpass_query(cfg['bbox'])
-    last = None
-    for attempt in range(9):  # one request at a time, three rounds over the mirrors, waiting longer each time
-        host = OVERPASS[attempt % len(OVERPASS)]
-        try:
-            log(f'downloading OpenStreetMap from {host.split("/")[2]}')
-            req = urllib.request.Request(host, data=urllib.parse.urlencode({'data': query}).encode(),
-                                         headers={'User-Agent': UA})
-            with urllib.request.urlopen(req, timeout=240) as res:
-                raw = res.read()
-            data = json.loads(raw)
-            if not data.get('elements') or 'remark' in data:
-                raise ValueError(str(data.get('remark', 'empty answer'))[:200])
-            os.makedirs(CACHE_DIR, exist_ok=True)
-            with open(cache, 'wb') as f:
-                f.write(raw)
-            return data
-        except Exception as e:  # 429 / 504 / timeouts: try the next mirror after a pause
-            last = e
-            log(f'  failed ({e})')
-            time.sleep(8 * (attempt + 1))
-    if os.path.exists(cache):
-        log('using the old cache')
-        return json.load(open(cache, encoding='utf-8'))
-    raise SystemExit(f'Overpass is not answering: {last}')
+    return not (45.86 < s and n < 47.76 and 6.02 < w and e < 10.43)
 
 
 def load_platforms():
+    """window.PLATFORM_DATA = {...}; the statements after it (.sectors, .tramMarks) are not needed here."""
     text = open(PLATFORMS_JS, encoding='utf-8').read()
-    return json.loads(text[text.index('{'):text.rindex('}') + 1])
+    return json.JSONDecoder().raw_decode(text, text.index('{'))[0]
 
 
 PREFIX = re.compile(r'^(gleis|gl\.|kante|quai|voie|binario|steg|perron)\s+', re.I)
@@ -4131,8 +4120,9 @@ def write_js(path, head, obj):
 def main():
     ap = argparse.ArgumentParser(description='Build the 3D station models in stations3d/.')
     ap.add_argument('keys', nargs='*', help='stations to build (default: all): ' + ', '.join(STATIONS))
-    ap.add_argument('--refresh', action='store_true', help='download OpenStreetMap again')
-    ap.add_argument('--osm', help='use this Overpass JSON file (only with one station)')
+    ap.add_argument('--refresh', action='store_true', help='read OpenStreetMap from the extract again')
+    ap.add_argument('--pbf', help='the extract of Switzerland (default: as tools/osm_pbf.py finds it)')
+    ap.add_argument('--osm', help='use this Overpass-format JSON file (only with one station)')
     ap.add_argument('--verbose', action='store_true', help='print every finding instead of the first 12 per kind')
     ap.add_argument('--data', default=DATA_DIR, help='folder with the open-data layers per station (default: '
                                                      'tools/station3d_data); a station without layers is built from '
@@ -4149,9 +4139,12 @@ def main():
             raise SystemExit(f'unknown station {k!r}; known: {", ".join(STATIONS)}')
     platforms = load_platforms()
     os.makedirs(OUT_DIR, exist_ok=True)
+    if args.osm and len(keys) != 1:
+        raise SystemExit('--osm needs exactly one station')
+    osm_of = {keys[0]: json.load(open(args.osm, encoding='utf-8'))} if args.osm else         fetch_osm({k: STATIONS[k] for k in keys}, args.refresh, args.pbf)
     for key in keys:
         cfg = STATIONS[key]
-        osm = fetch_osm(key, cfg, args.refresh, args.osm)
+        osm = osm_of[key]
         b = Builder(key, cfg, osm, platforms, args.data)
         model, report = b.run()
         out = os.path.join(OUT_DIR, f'{key}.js')
