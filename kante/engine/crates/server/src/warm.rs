@@ -53,11 +53,25 @@ pub fn warm(app: &App, stations: &[StationIdx], at: Moment) -> usize {
     for &st in stations {
         for to_here in [true, false] {
             for max_s in [reach, far] {
+                // one of the plans' slots, so the plans asked meanwhile take turns with these
+                let Some(_slot) = slot(app) else { return n };
                 n += app.warm_station(st, &profile, max_s, to_here) as usize;
             }
         }
     }
     n
+}
+
+/// A slot of [`App::plan_slots`] once one is free (as a plan takes one: `liveapi::run_heavy`); none when they are
+/// closed.
+fn slot(app: &App) -> Option<tokio::sync::OwnedSemaphorePermit> {
+    loop {
+        match app.plan_slots.clone().try_acquire_owned() {
+            Ok(p) => return Some(p),
+            Err(tokio::sync::TryAcquireError::NoPermits) => std::thread::sleep(Duration::from_millis(20)),
+            Err(tokio::sync::TryAcquireError::Closed) => return None,
+        }
+    }
 }
 
 /// Starts searching ahead in a thread of its own: `KANTE_WARM_STATIONS` stations (0: none).
