@@ -289,7 +289,7 @@ typed again, the field opened again) asks them nothing and waits only 60 ms for 
 usual 350 ms).
 
 The engine is also asked as you type (`typeAhead()`): each key narrows the rows listed to those that still fit the
-longer text, and the engine is asked at once when nothing is listed yet and after a short pause for the text typed
+longer text (a row found by a typo or another name stays), and the engine is asked at once when nothing is listed yet and after a short pause for the text typed
 last (a little longer than you take between two keys, 120–160 ms), one request at a time, at most two while you type
 on; its rows are listed as soon as they are in. Typing quickly, the engine is asked about twice as often as by
 `search()` alone. A request made ahead that fails or is too slow does not mark the engine down (`search()`'s own do).

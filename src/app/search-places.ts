@@ -594,17 +594,18 @@ export function typeAhead(text: string, field: TripField) {
   const gap = performance.now() - keyAt;
   keyAt += gap;
   if (gap < 400) aheadPause = Math.min(AHEAD_MAX_MS, Math.max(AHEAD_MS, gap * 1.3)); // (the pace of this word)
-  // the rows listed for a shorter text, those that still fit (none fit: the list stays as it is)
+  // the rows listed for a shorter text, those that still fit (none fit: the list stays as it is). A row that did
+  // not fit the shorter text either was found by a typo or another name ("Genf" for Genève): it stays.
   let fitting = 0;
   if (listFor && listFor.field === field && list.classList.contains('open')) {
     if (listFor.text === text) fitting = searchState.results.length;
     else if (fold(text).startsWith(fold(listFor.text))) {
-      const words = wordsOf(text);
-      const rows = searchState.results.filter((r) => fits(r, words));
-      fitting = rows.length;
-      if (rows.length) {
-        searchState.results = rows;
-        searchState.predictions = searchState.predictions.filter((p) => fits(p, words));
+      const words = wordsOf(text), was = wordsOf(listFor.text);
+      const stays = (r: { title: string; subtitle?: string }) => fits(r, words) || !fits(r, was);
+      fitting = searchState.results.filter((r) => fits(r, words)).length;
+      if (fitting) {
+        searchState.results = searchState.results.filter(stays);
+        searchState.predictions = searchState.predictions.filter(stays);
         listFor = { field, text, full: false };
         render();
       }
