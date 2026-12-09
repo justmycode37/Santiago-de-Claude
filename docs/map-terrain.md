@@ -124,8 +124,8 @@ map in pale blue light.
 - **Outside**, from the best source there is, in this order (a lower one is left out where a higher one already
   stands):
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
-     station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
-     larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
+     station building as they are built (gables, vaults, towers). Built ahead wherever the modelled station or
+     rail layout matches a surveyed structure, plus Bern's hand-picked key structures
      (`shellMesh`). Those, and which of a modelled station's floors are its own, come in a small file a station the
      build makes from the models (`station-ghosts-<hash>/<key>.json`: Bern's 23 kB zipped, the others 0.2–3.5 kB),
      not with the whole model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes
@@ -133,8 +133,8 @@ map in pale blue light.
      - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
      - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
 
-     The meshes are loose triangle soups with each face given twice, once per side (each face counts once). So for
-     each open edge, the tool looks just past it in its own plane: if the surface carries on in the same plane it is a
+     The source meshes often give each face twice, once per side. The exterior builder stores one copy. For
+     each open edge, the renderer looks just past it in its own plane: if the surface carries on in the same plane it is a
      seam, not an edge. Folds gentler than 20° (a curved roof's facets) aren't edges. A roof is a thin slab, so of two
      parallel edges closer than 0.5 m only one is drawn. Fine edges under 1 m are left out.
   2. **The station's data**: its buildings as glass volumes, with a strong outline round their top and foot and finer
@@ -147,7 +147,7 @@ map in pale blue light.
      reads every one in its tiles, so a station is looked for again only when new tiles come or the map has moved
      (MapLibre says the map is idle after every frame drawn at rest).
 
-  Kiosks under 60 m² are left out.
+  The fallback building volumes have a 60 m² minimum. Surveyed platform shelters can be smaller.
 - **Inside**, quieter, and fading in later in the tilt:
   - **Floors:** each floor above or below the street becomes one glass plate with one outline. Its pieces are filled
     into a grid and closed (gaps under 1.5 m filled, corners kept square), then the outline is traced (marching
@@ -172,23 +172,58 @@ map in pale blue light.
 
 swissBUILDINGS3D 3.0 is published as 3D Tiles (`3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/`): tilesets
 nested by region, leaf tiles of about 120 m as b3dm, holding glTF with Draco compression. Each building has its
-attributes (kind `OBJEKTART`, EGID, heights) in the batch table. For each station the tool:
+attributes (kind `OBJEKTART`, EGID, heights) in the batch table. The builder processes each station in six steps.
 
-1. walks the tilesets to the leaf tiles over the station;
-2. decodes them (`DracoPy`) and splits each mesh into its buildings by their batch id;
-3. places each building: its node turns its local east, north and up into the tile's frame;
-4. keeps those that stand over the station's platforms and halls (an open structure, such as a platform roof, at a
-   lower share) or that hold one of its entrances (the station building);
-5. writes them in the station's own metres, in whole decimetres, about 5–140 kB a station: a modelled station in
-   `stations3d/exterior/<key>.json`, the layout stations several to a `rails-<uic>.json` (in UIC order, up to 64 kB),
-   all listed in `index.json`.
+1. Find the leaf tiles over the station.
+2. Decode them with `DracoPy` and split each mesh into buildings by batch ID.
+3. Transform each building from its node's local coordinates into the tile's frame.
+4. Project the triangles onto the ground and compare their combined footprint with mapped floors and station
+   structures, preserving courtyards. For structures of at least 40 m², at least 40% must overlap (25% for open roofs),
+   or a modelled station entrance must fall inside.
+5. Check structures down to 12 m² against additional station evidence. A match can cover at least 75% of a mapped station building or roof if that
+   accounts for at least 25% of the mesh footprint. A canopy within 8 m of a mapped track can overhang a narrow
+   platform strip if at least 5% overlaps directly and at least half is supported after widening those strips by
+   1.5 m. Full-width platform outlines keep their mapped boundary.
+6. Store positions in whole decimetres relative to the station ground. Ground comes from surveyed roof altitudes
+   minus measured above-ground heights where available, otherwise from the feet of closed buildings. At a station
+   with roof surfaces alone, the builder estimates 3.4 m of clearance below the lowest edges (median across roofs).
+   Degenerate and duplicate triangles are dropped. A station with no qualifying mesh has no exterior file.
 
-Downloads are cached, so a second run is offline.
+A modelled station has one file. Layout stations share packs in UIC order, capped at 64,000 bytes including JSON
+framing. A station that exceeds the cap gets a pack of its own. From zoom 13.8, a cold view loads the index once
+and requests files only for the four closest eligible stations within half the view diagonal (capped at 3 km)
+plus 600 m. Concurrent requests share a pack. A station already built and kept on the device needs no exterior
+fetch. A temporary download failure leaves the layout visible and allows the next visit to retry.
+
+**Coverage.** All 1,791 layouts were checked. The build includes 1,219 layout stations and all 10 detailed stations.
+The other 572 layouts keep their existing map geometry. The previous release contained 286 exteriors in 4.00 MB
+with 59 layout packs. With the same revised matching rules, the cost of lowering the slab cutoff is:
+
+| Minimum above-ground layout slabs | Stations with exteriors, including detailed | Layout packs | Exterior directory, decimal MB |
+| ---: | ---: | ---: | ---: |
+| 15 | 298 | 38 | 2.52 |
+| 8 | 661 | 58 | 3.76 |
+| 4 | 1,021 | 74 | 4.71 |
+| 1 | 1,220 | 81 | 5.17 |
+| **0** | **1,229** | **81** | **5.19** |
+
+Zero also tests layouts with a mapped station building or roof and no above-ground slab. Those last nine matches
+cost 27,636 bytes. Two single-station packs exceed the usual cap at 88,006 and 99,643 bytes.
+
+For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file
+(59,909 bytes) after the shared 38,174-byte index. The 95th percentile is two files and 121,232 bytes. Gzipping
+the same files gives 18,753 and 38,164 bytes respectively, plus 3,927 bytes for the index. These figures exclude
+the base map and station layouts.
+
+SWISSIMAGE spot checks covered Gampel-Steg, Rafz, Turbenthal, Frick, Bex and Payerne. Comparing the platform
+edges at Unterentfelden Oberdorf and Fribourg Poya also confirmed roofs that overhang schematic strips. At 4× CPU
+throttling in desktop Chromium, pack parsing and coordinate scaling for the six sample stations took 0.6–7.3 ms
+(per-station medians of five runs with the JSON already in memory). Their geometry took 19–60 ms to build once
+using the code that runs in the map's worker. These are CPU timings. Physical Android frame rates are unmeasured.
 
 ```sh
-pip install DracoPy numpy
-python tools/build_station_exteriors.py --detailed        # the modelled stations
-python tools/build_station_exteriors.py --layouts 15      # and layout stations with at least 15 platform pieces
+pip install DracoPy numpy "shapely>=2"
+python tools/build_station_exteriors.py --detailed --layouts 0 --cache .cache/swissbuildings3d
 ```
 
 ## The walk at its floors' heights (`src/app/xray.ts`)
