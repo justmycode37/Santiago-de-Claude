@@ -58,6 +58,7 @@ function tripForm({ trip, hasTicket, quote: pendingQuote }: FareRowArgs, openSug
     const caption = live ? '2nd class' : 'Saved price';
     summary.replaceChildren(...(priceKnown ? [
       h('span', 'ticket-fare-price', ticketMoney(amount)),
+      h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', rate, h('span', live ? 'ticket-fare-class' : null, ' · ' + caption)),
     ] : [hasTicket ? 'Check fare on SBB' : 'Trip fares']));
     summary.title = live ? 'Standard second-class fare' : '';

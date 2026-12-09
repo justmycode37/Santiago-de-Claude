@@ -308,6 +308,7 @@ export function fareRow(hasTicket: boolean): FareRow | null {
     // no fare known: the ticket button is enough
     summary.replaceChildren(...(ticketAmount(amount) ? [
       h('span', 'ticket-fare-price', ticketMoney(amount)),
+      h('span', 'sr-only', ', '), // (read "CHF 20.80, Full fare", not "CHF 20.80Full fare")
       h('span', 'ticket-fare-rate', reduced ? 'Half Fare' : 'Full fare', h('span', 'ticket-fare-class', ' · 2nd class')),
     ] : []));
     summary.title = ticketAmount(amount) ? 'Standard second-class fare' : '';

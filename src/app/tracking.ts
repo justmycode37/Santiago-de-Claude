@@ -533,6 +533,7 @@ export function progressTime() {
 // Map markers: the vehicle of the ride under way, and (without GPS) where the timetable says you are
 const nowEl = document.createElement('div');
 nowEl.className = 'route-now';
+nowEl.setAttribute('aria-hidden', 'true'); // (the sheet says where you are on the trip)
 
 export const nowMarker = new maplibregl.Marker({ element: nowEl });
 const vehEl = document.createElement('div');

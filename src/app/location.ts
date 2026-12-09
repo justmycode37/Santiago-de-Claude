@@ -25,6 +25,7 @@ accEl.className = 'user-accuracy';
 const accMarker = new maplibregl.Marker({ element: accEl });
 const dotEl = document.createElement('div');
 dotEl.className = 'user-dot';
+dotEl.setAttribute('aria-hidden', 'true'); // (the map is one region to a screen reader: its markers are not read)
 export const userMarker = new maplibregl.Marker({ element: dotEl });
 /** Where you are and how sure (m): the fixes as gps-filter.ts makes them steadier where they are coarse. */
 export let userLngLat: LngLat | null = null;

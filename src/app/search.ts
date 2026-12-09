@@ -93,6 +93,7 @@ export const PIN_ART = (kind: TripField) => `<svg class="pin-art ${kind}" viewBo
 const tripPin = (kind: TripField) => {
   const el = document.createElement('div');
   el.className = 'trip-pin';
+  el.setAttribute('aria-hidden', 'true'); // (dragged by a finger; the search fields name both ends)
   el.innerHTML = PIN_ART(kind);
   return new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, 2], draggable: true });
 };
