@@ -87,10 +87,13 @@ them; each of those says so.
   through `share_target` in `manifest.webmanifest`), or an address tapped in another app (a `geo:` link, the Android
   app), becomes the trip there from where you are:
   - Where the share holds a point, the destination's pin goes there, with the place's name where the share gives one.
-    A point can come as a `geo:` link, coordinates in a map's link (`@47.37,8.54`, `?q=`, OpenStreetMap's `#map=`),
-    plain coordinates, or degrees and minutes (a dropped pin).
-  - Otherwise its address (or its name) is put in the search box and searched, for you to pick the right result. A
-    map's short link alone (`maps.app.goo.gl/…`) names no place the page can read, and says so.
+    A point can come as a `geo:` link, coordinates in a map's link (Google's pin `!3d…!4d…` before its view's `@…`,
+    `?q=`/`?query=`/`?ll=`, also `loc:`; Apple Maps' `coordinate=`; OpenStreetMap's `#map=` and `mlat=`; OsmAnd's
+    `lat=`/`lon=` and `pin=`), plain coordinates, or degrees and minutes (a dropped pin). A link's numbers count only
+    with decimals and nothing after them (not `?q=3,5-Zimmer`), and a message's are not read as a link's (`@14.30`).
+  - Otherwise its address (or its name) is put in the search box and searched, for you to pick the right result. An
+    address over two lines (street, then postcode and town) is searched as one. A map's short link alone
+    (`maps.app.goo.gl/…`) names no place the page can read, and says so.
   - It arrives as `#go=share&title=…&text=…&url=…` (the Android app), or as the share target's
     `?title=…&text=…&url=…`, which is taken out of the address so a reload does not share it again.
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
