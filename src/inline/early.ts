@@ -6,8 +6,10 @@ import { LAST_LOCATION } from '../storage-names.ts';
 import { hiddenInDark } from '../map-style.ts';
 import { askedFor } from '../extensions/start-time.ts';
 
-/** platforms.bin as the build publishes it, named by its content (platforms-<hash>.bin, scripts/build.mts). */
+/** platforms.bin as the build publishes it, named by its content (platforms-<hash>.bin, scripts/build.mts), and the
+ *  worker that reads it (src/app/platforms-worker.ts). */
 declare const __PLATFORMS__: string | undefined;
+declare const __PLATFORMS_WORKER__: string | undefined;
 
 /** How long the map's first files wait for MapLibre's code at most (on a slow connection, they start meanwhile). */
 const MAPLIBRE_WAIT = 4000;
@@ -70,22 +72,28 @@ const MAPLIBRE_WAIT = 4000;
   const ua = navigator.userAgent, shared = !/AppleWebKit\//.test(ua) || /(Chrome|Chromium)\//.test(ua);
   // Not when the service worker answers the map's files (a later visit: src/sw/sw.ts): it has them on the device, and
   // each fetch of a font or the icons makes it fetch that file again in the background (measured: no faster with them)
-  const mapFiles = navigator.serviceWorker?.controller ? Promise.resolve() : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
+  // (resolves with whether the first tiles were fetched ahead)
+  const mapFiles: Promise<boolean> = navigator.serviceWorker?.controller ? Promise.resolve(false) : Promise.all([window.EARLY_STYLE, mapLibreLoaded()]).then(([style]) => {
     const view = firstView();
-    return prefetch([
-      ...(view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : []),
-      ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared }),
-    ]);
-  }).catch(() => mapLibreLoaded());
+    const tiles = view && !satellite && shared ? firstTiles(style, view.center, view.zoom, innerWidth, innerHeight, dark ? hiddenInDark : undefined) : [];
+    return prefetch([...tiles, ...styleFiles(style, { from: view?.zoom ?? FALLBACK_ZOOM, to: view?.zoom ?? SAVED_ZOOM, pixelRatio, sprite: !satellite && shared })])
+      .then(() => tiles.length > 0);
+  }).catch(() => false);
 
   // The platforms' data (~470 kB, src/app/platforms.ts) is read once the first map view has drawn. Its download starts
-  // here, once the map's own files above are in, while the page's script and the map start (the phone's processor is
-  // busy then, the connection not), and the page takes the answer (EARLY_PLATFORMS: one request, also in Safari);
-  // reading it still waits for the first view. Not when the page's script asked for it first.
-  let platforms: Promise<Response> | null = null;
-  const platformsFile = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
-  window.EARLY_PLATFORMS = () => (platforms ||= fetch(platformsFile, { priority: 'low' } as RequestInit));
-  void mapFiles.then(() => { if (window.EARLY_PLATFORMS) void window.EARLY_PLATFORMS().catch(() => {}); });
+  // here, once the first view's own files above are in (its tiles among them), while the page's script and the map
+  // start (the phone's processor is busy then, the connection not), with the worker that reads it; the page takes
+  // the answer (EARLY_PLATFORMS: one request, also in Safari), and reading it still waits for the first view. Only when
+  // the first tiles were fetched ahead: else (Safari, the satellite view, a link, the introduction, a later visit with
+  // the service worker) the map is still asking for its own then, and the data waits for the first view as before.
+  // Not when the page's script asked for it first (it sets EARLY_PLATFORMS to null).
+  void mapFiles.then((ahead) => {
+    if (!ahead || window.EARLY_PLATFORMS !== undefined) return;
+    window.EARLY_PLATFORMS = fetch(typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin', { priority: 'low' } as RequestInit);
+    window.EARLY_PLATFORMS.catch(() => {}); // (the page's script fetches it again then)
+    // the worker that reads it: its script in the browser's cache by the time it is started
+    if (typeof __PLATFORMS_WORKER__ === 'string') fetch(__PLATFORMS_WORKER__, { priority: 'low' } as RequestInit).then((r) => r.arrayBuffer()).catch(() => {});
+  });
 
   /** Resolves once MapLibre's code (index.html preloads it) has downloaded, or after MAPLIBRE_WAIT ms at most. */
   function mapLibreLoaded(): Promise<void> {

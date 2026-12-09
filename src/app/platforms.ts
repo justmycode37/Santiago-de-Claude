@@ -124,8 +124,8 @@ async function loadPlatforms(): Promise<PlatformPack | null> {
     const file = typeof __PLATFORMS__ === 'string' ? __PLATFORMS__ : 'platforms.bin';
     // the download the <head> started (src/inline/early.ts), else one of its own
     const early = window.EARLY_PLATFORMS;
-    window.EARLY_PLATFORMS = undefined;
-    const res = await (early ? early().catch(() => fetch(file)) : fetch(file));
+    window.EARLY_PLATFORMS = null; // (taken: the <head> starts none now)
+    const res = await (early ? early.catch(() => fetch(file)) : fetch(file));
     if (!res.ok || !res.body) return null;
     if (!worker || !answer) return readHere(res.body);
     const zipped = await res.arrayBuffer();
