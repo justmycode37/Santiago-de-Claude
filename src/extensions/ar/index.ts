@@ -284,6 +284,7 @@ export function closeAr(): void {
   arSession++; // its loops stop at their next turn
   closeScan();
   document.body.classList.remove('ar-open');
+  releaseReaderLater();
 }
 
 // ---------------------------------------------------------------- the live view
@@ -402,9 +403,26 @@ let arReader: Promise<OcrReader | null> | null = null, arReaderNow: OcrReader | 
  *  many have been: a detection that overlaps an opening is not timed for the detector's speed. */
 let readerOpening = 0, readerOpened = 0;
 let arReaderRetry = 0, arReaderWait = 60_000;
+// Its worker (onnxruntime's working memory, about 200 MB, and the models) is let go a while after the camera closes, so
+// that a phone does not keep it for the rest of the visit; AR opened again within that while finds it ready.
+const READER_IDLE_MS = 2 * 60_000;
+let readerIdle: ReturnType<typeof setTimeout> | null = null, readerGen = 0;
+function releaseReaderLater(): void {
+  if (readerIdle) clearTimeout(readerIdle);
+  readerIdle = setTimeout(() => {
+    readerIdle = null;
+    if (document.querySelector('.sv')) return; // open again meanwhile
+    readerGen++; // (one still opening is let go when it is ready)
+    const r = arReaderNow;
+    arReaderNow = null; arReader = null;
+    if (r) r.release();
+  }, READER_IDLE_MS);
+}
 function arDisplayReader(): Promise<OcrReader | null> {
+  if (readerIdle) { clearTimeout(readerIdle); readerIdle = null; }
   if (arReaderNow && arReaderNow.broken) { arReaderNow.release(); arReaderNow = null; arReader = null; }
   if (!arReader && Date.now() >= arReaderRetry) {
+    const gen = readerGen;
     arReader = (async () => {
       const mod = await load(import.meta.url, () => import('../../ppocr-reader.ts'));
       // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first
@@ -413,6 +431,7 @@ function arDisplayReader(): Promise<OcrReader | null> {
       // the 13 MB kept in Cache Storage, checked (a copy kept under Hugging Face's address by a page before moves over)
       const r = await mod.openOcrReader(arOrt, (on) => { if (on) readerOpening++; else { readerOpening--; readerOpened++; } });
       arReaderWait = 60_000;
+      if (gen !== readerGen) { r.release(); return null; } // let go while it opened (the camera closed a while ago)
       return arReaderNow = r;
     })().catch((e) => {
       console.warn('AR: no display reader', e);
@@ -451,7 +470,7 @@ function arOpen() {
   hooks.route = () => (arNow && arNow.kind === 'board' ? scanRouteOf(arNow.ride) : null);
   // the camera gets the whole screen: the journey sheet and its bar step aside until AR closes (CSS: body.ar-open)
   document.body.classList.add('ar-open');
-  const done = () => { document.body.classList.remove('ar-open'); if (arSession === mine) arSession++; };
+  const done = () => { document.body.classList.remove('ar-open'); if (arSession === mine) arSession++; releaseReaderLater(); };
   // and come back whenever the camera screen is gone: closed, or never opened (Scan failed to load)
   let seen = false, waited = 0;
   const watch = setInterval(() => {
