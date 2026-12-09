@@ -360,6 +360,7 @@ impl From<model::DeparturesResponse> for pb::DeparturesResponse {
             quays: r.quays.into_iter().map(Into::into).collect(),
             departures: r.departures.into_iter().map(Into::into).collect(),
             realtime: r.realtime,
+            top_ups: r.top_ups.into_iter().map(|(quay_id, d)| pb::QuayDepartures { quay_id, departures: d.into_iter().map(Into::into).collect() }).collect(),
         }
     }
 }

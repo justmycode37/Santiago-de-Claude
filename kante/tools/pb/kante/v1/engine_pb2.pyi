@@ -253,28 +253,32 @@ class Departure(_message.Message):
     def __init__(self, line: _Optional[_Union[Line, _Mapping]] = ..., headsign: _Optional[str] = ..., number: _Optional[str] = ..., trip_id: _Optional[str] = ..., service_date: _Optional[str] = ..., seq: _Optional[int] = ..., dep: _Optional[int] = ..., aimed_dep: _Optional[int] = ..., live: bool = ..., cancelled: bool = ..., quay_id: _Optional[str] = ..., planned_label: _Optional[str] = ..., towards: _Optional[str] = ..., bearing: _Optional[float] = ..., headway_s: _Optional[int] = ...) -> None: ...
 
 class DeparturesRequest(_message.Message):
-    __slots__ = ["limit", "quay", "station", "time"]
+    __slots__ = ["limit", "quay", "station", "time", "top_up"]
     LIMIT_FIELD_NUMBER: _ClassVar[int]
     QUAY_FIELD_NUMBER: _ClassVar[int]
     STATION_FIELD_NUMBER: _ClassVar[int]
     TIME_FIELD_NUMBER: _ClassVar[int]
+    TOP_UP_FIELD_NUMBER: _ClassVar[int]
     limit: int
     quay: str
     station: str
     time: int
-    def __init__(self, station: _Optional[str] = ..., quay: _Optional[str] = ..., time: _Optional[int] = ..., limit: _Optional[int] = ...) -> None: ...
+    top_up: int
+    def __init__(self, station: _Optional[str] = ..., quay: _Optional[str] = ..., time: _Optional[int] = ..., limit: _Optional[int] = ..., top_up: _Optional[int] = ...) -> None: ...
 
 class DeparturesResponse(_message.Message):
-    __slots__ = ["departures", "quays", "realtime", "station"]
+    __slots__ = ["departures", "quays", "realtime", "station", "top_ups"]
     DEPARTURES_FIELD_NUMBER: _ClassVar[int]
     QUAYS_FIELD_NUMBER: _ClassVar[int]
     REALTIME_FIELD_NUMBER: _ClassVar[int]
     STATION_FIELD_NUMBER: _ClassVar[int]
+    TOP_UPS_FIELD_NUMBER: _ClassVar[int]
     departures: _containers.RepeatedCompositeFieldContainer[Departure]
     quays: _containers.RepeatedCompositeFieldContainer[Quay]
     realtime: bool
     station: Place
-    def __init__(self, station: _Optional[_Union[Place, _Mapping]] = ..., quays: _Optional[_Iterable[_Union[Quay, _Mapping]]] = ..., departures: _Optional[_Iterable[_Union[Departure, _Mapping]]] = ..., realtime: bool = ...) -> None: ...
+    top_ups: _containers.RepeatedCompositeFieldContainer[QuayDepartures]
+    def __init__(self, station: _Optional[_Union[Place, _Mapping]] = ..., quays: _Optional[_Iterable[_Union[Quay, _Mapping]]] = ..., departures: _Optional[_Iterable[_Union[Departure, _Mapping]]] = ..., realtime: bool = ..., top_ups: _Optional[_Iterable[_Union[QuayDepartures, _Mapping]]] = ...) -> None: ...
 
 class DownstreamStop(_message.Message):
     __slots__ = ["arr", "quay_id", "seq", "station"]
@@ -1013,6 +1017,14 @@ class Quay(_message.Message):
     station_id: str
     station_name: str
     def __init__(self, id: _Optional[str] = ..., sloid: _Optional[str] = ..., station_id: _Optional[str] = ..., station_name: _Optional[str] = ..., label: _Optional[str] = ..., sectors: _Optional[str] = ..., noun: _Optional[_Union[QuayNoun, str]] = ..., pos: _Optional[_Union[Coord, _Mapping]] = ..., precision: _Optional[_Union[QuayPrecision, str]] = ..., level: _Optional[float] = ..., side: _Optional[_Union[QuaySide, _Mapping]] = ..., access: _Optional[_Union[QuayAccess, str]] = ..., modes: _Optional[_Iterable[_Union[Mode, str]]] = ...) -> None: ...
+
+class QuayDepartures(_message.Message):
+    __slots__ = ["departures", "quay_id"]
+    DEPARTURES_FIELD_NUMBER: _ClassVar[int]
+    QUAY_ID_FIELD_NUMBER: _ClassVar[int]
+    departures: _containers.RepeatedCompositeFieldContainer[Departure]
+    quay_id: str
+    def __init__(self, quay_id: _Optional[str] = ..., departures: _Optional[_Iterable[_Union[Departure, _Mapping]]] = ...) -> None: ...
 
 class QuaySide(_message.Message):
     __slots__ = ["of", "side", "street", "text"]
