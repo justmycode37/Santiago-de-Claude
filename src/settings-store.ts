@@ -46,6 +46,8 @@ export interface Settings {
   /** The tilted map shows train stations in 3D (glass, outside and in) and the walk at its floors' heights; off: the
    *  tilted map draws the route as the flat one does (floor changes as icons), and no stations. */
   stations3dMap: boolean;
+  /** The tilted map stands every building up with its real roof (swisstopo's swissBUILDINGS3D, app/buildings.ts). */
+  buildings3d: boolean;
   /** The 3D station view offers the first-person walk-through (👁); off: the model, its steps and the play-through only. */
   firstPerson: boolean;
   /** Two fingers twisted on the map turn it (on purpose only: src/pinch-twist.ts); off: two fingers only zoom. */
@@ -97,6 +99,8 @@ export const DEFAULTS: Settings = {
   liveVehicles: false,
   // the tilted map: stations in 3D and the walk at its floors' heights
   stations3dMap: true,
+  // the tilted map: every building in 3D (loads less with the data saver on)
+  buildings3d: true,
   // 3D station view: the first-person walk-through is offered only when switched on
   firstPerson: false,
   // the map: two fingers twisted on purpose turn it

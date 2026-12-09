@@ -1,5 +1,5 @@
 // ---------- Train stations as glass on the tilted map (docs/map-terrain.md) ----------
-// The tilted map stands no building up except train stations: their buildings as glass volumes with a clean outline,
+// The tilted map stands train stations up as glass (other buildings are buildings.ts's): glass volumes with a clean outline,
 // their floors over and under the street as glass plates, the ground over what lies under it frosted
 // (ghost-geometry.ts). Not for finding the way (that is the route's), but to see at a glance what the station is like.
 // To the buildings the station's data has, the base map's buildings that stand over its platforms and halls are added
@@ -60,6 +60,21 @@ interface Ghost {
 const made = new Map<string, Ghost | Promise<void>>();
 let shown: string[] = [];
 
+// ---- Where the glass stands, for the buildings in 3D (buildings.ts): they leave out their own buildings there, so a
+//      station is never hidden in an opaque copy of itself ----
+/** Raised whenever the stations drawn change. */
+let drawnVersion = 0;
+/** The stations drawn now: each one's origin and the footprints in its metres of its buildings drawn as glass and of
+ *  its floors at and above the street (its halls and platform roofs stand over those). */
+export function glassFootprints(): { version: number; stations: { origin: LngLat; rings: XY[][] }[] } {
+  const stations: { origin: LngLat; rings: XY[][] }[] = [];
+  for (const key of shown) {
+    const g = made.get(key);
+    if (g && !(g instanceof Promise)) stations.push({ origin: g.origin, rings: [...g.outside, ...g.floors] });
+  }
+  return { version: drawnVersion, stations };
+}
+
 /** A station's glass: kept on this device from before, else its data loaded and built in the worker (and kept). */
 async function make(key: string): Promise<Ghost> {
   const stored = await kept<BuiltGhost & { origin: LngLat; extras?: GhostMesh }>(key, 'station');
@@ -113,6 +128,7 @@ function forgetMissing(near: string[] = []) {
 function update() {
   if (!SETTINGS.prefs().stations3dMap) { // (Settings: off)
     for (const key of shown) { setDrawable('station:' + key, null); setDrawable('station-extras:' + key, null); }
+    if (shown.length) drawnVersion++;
     shown = [];
     forgetMissing();
     return;
@@ -137,6 +153,7 @@ function update() {
     }));
   }
   for (const key of shown) if (!near.includes(key)) { setDrawable('station:' + key, null); setDrawable('station-extras:' + key, null); }
+  const before = shown.join();
   shown = near.filter((key) => {
     const g = made.get(key);
     if (!g || g instanceof Promise) return false;
@@ -146,6 +163,7 @@ function update() {
     }
     return true;
   });
+  if (shown.join() !== before) drawnVersion++;
   // forget the ones made longest ago once there are too many
   forgetMissing(near);
   const others = [...made.keys()].filter((k) => !near.includes(k) && !(made.get(k) instanceof Promise));

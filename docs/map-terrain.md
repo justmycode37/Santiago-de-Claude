@@ -1,9 +1,9 @@
-# The tilted map: terrain, glass stations, vehicles in 3D and road tunnel icons
+# The tilted map: terrain, buildings and glass stations, vehicles in 3D and road tunnel icons
 
 Flat, the map is the plain swisstopo base map. Tilted (a double tap, two fingers under way, the follow camera), it
-shows the land's real shape and the train stations as glass volumes. The live vehicles stand on the land as bodies,
-and go under it in tunnels, as a journey's rides do. No other building stands up. Road tunnels have an icon at each
-end, flat or tilted.
+shows the land's real shape, every building with its real roof, and the train stations as glass volumes. The live
+vehicles stand on the land as bodies, and go under it in tunnels, as a journey's rides do. Road tunnels have an icon at
+each end, flat or tilted.
 
 ## Terrain and a fast tilt (`src/app/terrain.ts`)
 
@@ -72,6 +72,67 @@ end, flat or tilted.
   with the data saver on or on a slow connection (`navigator.connection`: 3g or slower), where a tilt fetches what
   it needs itself. (MapLibre says the map is idle after every frame drawn at rest; the area is listed only when the
   map's middle is in a new tile.)
+
+## Buildings in 3D (`src/app/buildings.ts`, `src/building-tiles.ts`)
+
+From zoom 15, tilted, every building stands up with its real walls and roof: swisstopo's swissBUILDINGS3D 3.0 (LoD2),
+streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped with the app.
+
+- **Source:** `3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json` names two datasets, `sb3_0` (most of
+  Switzerland, newer) and `sb2_0` (the rest, older); they do not overlap. Each dataset's own tileset.json (about 1 KB)
+  gives its region. Their nested tilesets are 5–11 MB of JSON, so they are never read: the leaves lie on a regular
+  quadtree (`sb3_0` at level 11, cells of about 120 × 110 m; `sb2_0` at level 9), so a cell's address
+  `<dataset>/<level>/<x>/<y>.b3dm` is computed from where it lies. A cell with no buildings answers 403; it is
+  remembered for the session and not asked again.
+- **Which cells (`pick()`, `pickCells()`):** those within a radius of the middle of the map (1,100 m at zoom 16,
+  halved per zoom level, 420–1,500 m; 55% of it while the map moves, so no cells are fetched for the views passed
+  through), on the screen, and at least 36 px wide there (the screen error a cell may have to be left out), the nearest
+  to the camera first, at most 64. At most 320,000 triangles are drawn; ready cells beyond that wait. Up to 140 cells
+  (28 MB) stay on the GPU for coming back.
+- **Fetching and decoding:** a second instance of the ghost worker (`ghost-worker.ts`, `buildings`) fetches a cell, 4 at
+  a time, decodes its glTF's Draco meshes with Google's decoder (`draco3d`, its JS and 286 KB of WebAssembly, loaded
+  by the worker the first time only), and builds the mesh in `tileMesh()`: the data has each face twice (both sides)
+  and its own corners per face, so corners are welded and repeated faces dropped (about half the triangles go).
+  Positions are 16-bit, in decimetres round the cell's centre, with each corner's building in the fourth value. Uploads
+  to the GPU are spread over frames, at most 400 KB per frame.
+- **On the ground:** each building's foot is put on the land as the map draws it (sampled on a 3 × 3 grid over its
+  cell, again when the terrain's tiles change), and its walls go 6 m further down, so none floats on a slope. A
+  building whose lowest point stands clear of its ground (`DACH_MAX` minus its height above `GELAENDEPUNKT`: an open
+  roof, a canopy on pillars) keeps that clearance (`feet()`).
+- **Look:** matte and quiet, in the map's own tones for light and dark; each pixel is lit by the way its face looks
+  (the normal from screen-space derivatives; the data's normals are not loaded), roofs a little darker than walls,
+  darker towards the foot. Buildings rise in with the tilt, the zoom and as each cell arrives (450 ms), and sink and
+  fade into the map's colour towards the edge of the radius. The glass stations, the vehicles and the names stay on top.
+- **The route through them:** the journey's route (rides not underground, walks) is drawn into a half-resolution mask
+  before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
+  through frosted glass.
+- **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
+  `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
+- **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
+- **Data saver:** with Save-Data or a 2G/3G connection, only the 12 cells round the middle of the map (within 300 m).
+- **Switching it off:** Settings › Map and display › **Buildings in 3D** (`buildings3d`, on by default).
+
+Measured with `node tools/perf/buildings.mjs` (headless Chromium, 390 × 844 at DPR 2, CPU slowed 4×, 9 Mbit/s;
+zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026:
+
+| View | Cells drawn | Triangles | Cells over the network | More while turning | Frame median (p90) |
+|---|---|---|---|---|---|
+| Zürich HB | 41 | 225,000 | 2.3 MB | 1.2 MB | 28–39 ms (33–122) |
+| Stadelhofen | 44 | 291,000 | 3.1 MB | 1.0 MB | as above |
+| Oerlikon | 46 | 110,000 | 1.3 MB | 0.4 MB | as above |
+| Bellevue | 30 (+17 empty, lake) | 157,000 | 1.7 MB | 0.3 MB | as above |
+
+Plus 337 KB for the decoder, once. From the tilt to all cells standing: 1.8–3.1 s. The buildings' own main-thread work
+is 0.7–1.5 ms a frame; frame times with them off were 28–50 ms in the same run, so the difference is within the
+noise of the slowed CPU (the GPU was a desktop one: a phone's GPU cost is not measured). A second visit fetched
+0–7 KB. With the data saver: 12 cells round the middle of the map, 0.4–0.6 MB, 36,000–56,000 triangles.
+
+`node tools/test_building_tiles.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
+the transforms against the map's Mercator (within 5 mm), and decodes a real cell (`tools/fixtures/`).
+
+Not yet: a building is not cut where a tunnel's route runs under it (the route shows through only where it is drawn);
+the `sb2_0` leaf level is fixed in the code (a new swisstopo release could change it); the buildings do not cast
+shadows.
 
 ## The glass layer (`src/app/ghost-layer.ts`)
 
@@ -314,7 +375,8 @@ Not yet: bridges (a train on a viaduct is drawn on the ground under it), and the
 
 Settings › Map and display › **3D stations when tilted** (`stations3dMap`, on by default). Off, the tilted map draws
 no stations and the route as the flat map does: no walk at its floors' heights, no ride under the land, no shift by
-depth, floor changes as icons only. The terrain, the vehicles in 3D and the road tunnel icons stay.
+depth, floor changes as icons only. The terrain, the buildings in 3D (they then stand at the stations too), the
+vehicles in 3D and the road tunnel icons stay.
 
 ## Road tunnel icons (`src/app/xray.ts`, `tunnelPortals()`)
 

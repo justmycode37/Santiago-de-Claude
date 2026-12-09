@@ -1,0 +1,185 @@
+// Tests for src/building-tiles.ts (the buildings in 3D: where swisstopo's cells are, which a view draws, a b3dm and its
+// glTF read, the transforms into a cell's own frame, and what the map draws of a cell).
+//
+//   node tools/test_building_tiles.mts
+//
+// tools/fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm is a real cell of swissBUILDINGS3D 3.0 (© swisstopo, open
+// data), 10 kB: three buildings in Zürich-Höngg, one of them an open roof without a ground height. Its Draco meshes are
+// decoded with the draco3d package, as the page's worker does.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import {
+  BUILDINGS_BASE, FOOT, PART_BUILDINGS, cell, cellAt, cellsAround, datasetOf, datasetTilesets, dracoPrimitives, enuFrame, mercatorMetres,
+  nodeMatrix, parseB3dm, pickCells, tileBytes, tileMesh, toEcef, type B3dm, type Dataset, type DecodedMesh, type DracoPrimitive,
+} from '../src/building-tiles.ts';
+import { distM, offset, type LngLat } from '../src/geo.ts';
+
+let passed = 0, failed = 0;
+const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
+const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+
+// swissBUILDINGS3D 3.0 as swisstopo published it in November 2026: its root tileset (the part read), and the region of
+// sb3_0 (its own tileset.json)
+const ROOT = { asset: { version: '1.1' }, root: { boundingVolume: {}, children: [
+  { content: { uri: '20261116/sb2_0/tileset.json' } }, { content: { uri: '20261116/sb3_0/tileset.json' } }, { content: { uri: 'elsewhere/sb9_9/tileset.json' } }, {},
+] } };
+const SB3 = { root: { boundingVolume: { region: [0.1124855278350822, 0.7996693598163742, 0.1688218613180878, 0.8342953819889662, 186.5, 3705.0] } } };
+
+console.log('Datasets');
+const found = datasetTilesets(ROOT);
+check(found.length === 3 && found[1].name === 'sb3_0' && found[1].url === BUILDINGS_BASE + '20261116/sb3_0/tileset.json', 'the root names its datasets, with their addresses');
+const ds = datasetOf('sb3_0', found[1].url, SB3)!;
+check(!!ds && ds.level === 11 && ds.base === BUILDINGS_BASE + '20261116/sb3_0/', 'sb3_0: leaves at level 11, in the folder of its release');
+check(datasetOf('sb9_9', found[2].url, SB3) === null, 'a dataset whose leaves’ level is not known is left out');
+check(datasetOf('sb3_0', found[1].url, { root: {} }) === null, 'a dataset without a region is left out');
+
+console.log('Cells');
+// Zürich HB: the leaf swisstopo's own tilesets list for it is 11/1329/1610 (read once from tileset17.json)
+const hb: LngLat = [8.5402, 47.3782];
+const at = cellAt(ds, ...hb);
+check(at?.[0] === 1329 && at?.[1] === 1610, `Zürich HB lies in cell 1329/1610 (${at})`);
+const c = cell(ds, 1329, 1610);
+check(c.url === BUILDINGS_BASE + '20261116/sb3_0/11/1329/1610.b3dm' && c.key === 'sb3_0/1329/1610', 'its address and its name');
+check(c.west <= hb[0] && hb[0] < c.east && c.south <= hb[1] && hb[1] < c.north, 'its box holds the point');
+// as swisstopo's tileset gives that leaf's region (degrees)
+check(near(c.west, 8.539571, 1e-6) && near(c.south, 47.377308, 1e-6) && near(c.east, 8.541147, 1e-6) && near(c.north, 47.378277, 1e-6), 'its box is the region the tileset gives the leaf');
+check(near(c.size, 119, 1.5), `about 120 m across (${c.size.toFixed(1)} m)`);
+check(cellAt(ds, 5.9, 46) === null && cellAt(ds, 8.5, 48.5) === null, 'outside the region: no cell');
+const around = cellsAround([ds], hb, 300);
+check(around.some((x) => x.key === c.key), 'the cells round a point include its own');
+check(around.every((x) => distM(x.center, hb) <= 300.5), 'and only those whose middle is within the radius');
+check(around.length > 15 && around.length < 30, `π × 300² m over 120 × 108 m cells: about 22 (${around.length})`);
+check(new Set(around.map((x) => x.key)).size === around.length, 'each once');
+
+console.log('Which cells a view draws');
+const cells = [
+  { key: 'near', size: 120, d: 300, on: true }, { key: 'far', size: 120, d: 5000, on: true }, { key: 'behind', size: 120, d: 100, on: false },
+  { key: 'mid', size: 120, d: 900, on: true }, { key: 'nearest', size: 120, d: 150, on: true },
+];
+const picked = pickCells(cells, (x) => ({ eyeDist: x.d, onScreen: x.on }), { focalPx: 1000, minPx: 36, maxCells: 10 });
+check(picked.map((x) => x.key).join() === 'nearest,near,mid', `the nearest first, none off the screen, none under 36 px (${picked.map((x) => x.key)})`);
+check(picked[0].eyeDist === 150, 'each with how far it is from the camera');
+check(pickCells(cells, (x) => ({ eyeDist: x.d, onScreen: x.on }), { focalPx: 1000, minPx: 36, maxCells: 2 }).length === 2, 'at most maxCells');
+const byRank = pickCells(cells, (x) => ({ eyeDist: x.d, onScreen: x.on, rank: -x.d }), { focalPx: 1000, minPx: 36, maxCells: 2 });
+check(byRank.map((x) => x.key).join() === 'mid,near', `or by a rank of their own (${byRank.map((x) => x.key)})`);
+
+console.log('Transforms');
+{
+  // a point 100 m east, 50 m north of the origin and 10 m up, by way of ECEF, comes back as that in the cell's frame
+  const o: LngLat = [8.54, 47.378];
+  const p = offset(o, 100, 50);
+  const enu = enuFrame(o), out = new Float64Array(3);
+  enu(...toEcef(p[0], p[1], 10), out, 0);
+  // (in the map's Mercator metres round the origin, which are the sphere's: offset() measures on a sphere too, of
+  // 6371 km, so within 0.3 %)
+  check(near(out[0], 100, 0.3) && near(out[1], 50, 0.15) && near(out[2], 10, 0.01), `ECEF → east, north, up (${[...out].map((v) => v.toFixed(3))})`);
+  const [mx, my] = mercatorMetres(o, p);
+  check(near(mx, out[0], 0.005) && near(my, out[1], 0.005), `as the map's Mercator puts it, within 5 mm (${mx.toFixed(3)}, ${my.toFixed(3)})`);
+  const m = nodeMatrix({ translation: [1, 2, 3], rotation: [0, 0, Math.SQRT1_2, Math.SQRT1_2], scale: [2, 2, 2] });
+  // (90° about z: x → y; then scaled 2 and moved)
+  const x = m[0] * 1 + m[12], y = m[1] * 1 + m[13], z = m[2] * 1 + m[14];
+  check(near(x, 1, 1e-9) && near(y, 4, 1e-9) && near(z, 3, 1e-9), 'a node’s translation, rotation and scale, in that order');
+  check(nodeMatrix({ matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, 7, 1] })[13] === 6, 'or its matrix');
+}
+
+console.log('A cell made what the map draws: a box given on both its sides');
+{
+  // a 10 × 10 × 8 m box (two triangles a face, every face twice: once each way round, as the data has some), its
+  // node at the cell's middle, glTF's y up: the tile's frame is z up (x, −z, y)
+  const o: LngLat = [8.54, 47.378];
+  const [ox, oy, oz] = toEcef(o[0], o[1], 400);
+  // the ENU frame at o, as ECEF axes: east, north, up
+  const l = o[0] * Math.PI / 180, ph = o[1] * Math.PI / 180;
+  const E = [-Math.sin(l), Math.cos(l), 0], N = [-Math.sin(ph) * Math.cos(l), -Math.sin(ph) * Math.sin(l), Math.cos(ph)], U = [Math.cos(ph) * Math.cos(l), Math.cos(ph) * Math.sin(l), Math.sin(ph)];
+  const corner = (e: number, n: number, u: number) => [0, 1, 2].map((k) => e * E[k] + n * N[k] + u * U[k]);
+  const pts: number[] = [];
+  for (const u of [0, 8]) for (const [e, n] of [[-5, -5], [5, -5], [5, 5], [-5, 5]]) {
+    const [x, y, z] = corner(e, n, u);
+    pts.push(x, z, -y); // (glTF y up: the tile's (x, y, z) is the glTF's (x, −z, y))
+  }
+  const quads = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const tris: number[] = [];
+  for (const [a, b, cc, d] of quads) tris.push(a, b, cc, a, cc, d, a, cc, b, a, d, cc);
+  // every face with corners of its own (as the data has them, for its normals)
+  const positions = new Float32Array(tris.length * 3);
+  tris.forEach((i, k) => positions.set(pts.slice(i * 3, i * 3 + 3), k * 3));
+  const decoded: DecodedMesh = { positions, indices: Uint32Array.from(tris.map((_, k) => k)), batchIds: new Float32Array(tris.length) };
+  const tile: B3dm = { rtc: [ox, oy, oz], batchLength: 1, batch: { GELAENDEPUNKT: [352], DACH_MAX: [360] }, gltf: {}, bin: new Uint8Array() };
+  const prim: DracoPrimitive = { data: new Uint8Array(), position: 0, batchId: 2, matrix: nodeMatrix({}) };
+  const mesh = tileMesh(tile, [prim], [decoded], o);
+  const part = mesh.parts[0];
+  check(mesh.buildings === 1 && mesh.parts.length === 1, 'one building, one part');
+  check(mesh.triangles === 12, `a face given on both sides is drawn once: 12 triangles of 24 (${mesh.triangles})`);
+  check(part.positions.length / 4 === 8, `its corners welded: 8 of 72 (${part.positions.length / 4})`);
+  const xs: number[] = [], zs: number[] = [], feet: boolean[] = [];
+  for (let i = 0; i < part.positions.length; i += 4) { xs.push(part.positions[i]); zs.push(part.positions[i + 2]); feet.push(part.positions[i + 3] >= FOOT); }
+  check(Math.min(...xs) === -50 && Math.max(...xs) === 50, 'positions in decimetres from the cell’s middle');
+  check(Math.min(...zs) === 0 && Math.max(...zs) === 80, 'heights from its foot: 0 to 8 m');
+  check(feet.filter(Boolean).length === 4 && feet.every((f, k) => f === (zs[k] === 0)), 'its four lowest corners are its foot (sunk into the ground)');
+  check(near(part.centers[0], 0, 0.01) && near(part.centers[1], 0, 0.01) && near(part.heights[0], 8, 0.01) && near(mesh.top, 8, 0.01), 'its middle and its height');
+  check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
+}
+
+console.log('A real cell (swissBUILDINGS3D 3.0, decoded with Draco)');
+{
+  const raw = fs.readFileSync(new URL('./fixtures/swissbuildings3d-sb3_0-11-1320-1630.b3dm', import.meta.url));
+  const tile = parseB3dm(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
+  check(tile.batchLength === 3 && tile.rtc.every((v) => Math.abs(v) > 1e5), `a b3dm: 3 buildings round its centre in ECEF (${tile.batchLength})`);
+  check(JSON.stringify(tile.batch.OBJEKTART) === '["Offenes Gebaeude","Gebaeude Einzelhaus","Gebaeude Einzelhaus"]', 'its batch table: what each building is');
+  const prims = dracoPrimitives(tile);
+  check(prims.length >= 1 && prims.every((p) => p.data.length > 0 && p.batchId !== undefined), `its Draco meshes, with their batch ids (${prims.length})`);
+  const require = createRequire(import.meta.url);
+  type Draco = { Decoder: new () => any; DecoderBuffer: new () => any; Mesh: new () => any; DT_FLOAT32: number; HEAPF32: Float32Array; HEAPU32: Uint32Array; _malloc(n: number): number; _free(p: number): void; destroy(o: unknown): void };
+  const d = await (require('draco3d') as { createDecoderModule(o: object): Promise<Draco> }).createDecoderModule({});
+  const decode = (p: DracoPrimitive): DecodedMesh => {
+    const decoder = new d.Decoder(), buffer = new d.DecoderBuffer(), mesh = new d.Mesh();
+    buffer.Init(new Int8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength), p.data.byteLength);
+    if (!decoder.DecodeBufferToMesh(buffer, mesh).ok()) throw new Error('Draco');
+    const n = mesh.num_points(), f = mesh.num_faces();
+    const attribute = (id: number) => {
+      const a = decoder.GetAttributeByUniqueId(mesh, id), size = n * a.num_components() * 4, ptr = d._malloc(size);
+      decoder.GetAttributeDataArrayForAllPoints(mesh, a, d.DT_FLOAT32, size, ptr);
+      const out = new Float32Array(d.HEAPF32.buffer, ptr, size / 4).slice();
+      d._free(ptr);
+      return out;
+    };
+    const ptr = d._malloc(f * 12);
+    decoder.GetTrianglesUInt32Array(mesh, f * 12, ptr);
+    const indices = new Uint32Array(d.HEAPU32.buffer, ptr, f * 3).slice();
+    d._free(ptr);
+    const out = { positions: attribute(p.position), indices, batchIds: attribute(p.batchId!) };
+    d.destroy(mesh); d.destroy(buffer); d.destroy(decoder);
+    return out;
+  };
+  const decoded = prims.map(decode);
+  const sourceTris = decoded.reduce((n, m) => n + m.indices.length / 3, 0), sourceCorners = decoded.reduce((n, m) => n + m.positions.length / 3, 0);
+  const sb3 = datasetOf('sb3_0', found[1].url, SB3)!;
+  const own = cell(sb3, 1320, 1630);
+  const mesh = tileMesh(tile, prims, decoded, own.center);
+  const part = mesh.parts[0];
+  check(mesh.buildings === 3 && mesh.parts.length === 1 && part.centers.length === 6, `three buildings in one part (${mesh.buildings})`);
+  check(mesh.triangles > 0 && mesh.triangles <= sourceTris, `${mesh.triangles} triangles of ${sourceTris}`);
+  check(part.positions.length / 4 < sourceCorners / 2, `welded: ${part.positions.length / 4} corners of ${sourceCorners}`);
+  let inside = true, low = Infinity, feet = 0;
+  for (let i = 0; i < part.positions.length; i += 4) {
+    if (Math.abs(part.positions[i]) > 900 || Math.abs(part.positions[i + 1]) > 900) inside = false;
+    low = Math.min(low, part.positions[i + 2]);
+    if (part.positions[i + 3] >= FOOT) feet++;
+  }
+  check(inside, 'every corner within the cell (and what overhangs it, up to 30 m)');
+  check(low >= -5, `no corner far under its building’s foot (lowest ${low / 10} m)`);
+  check(feet > 0, `walls have feet, sunk into the ground on the map (${feet} corners)`);
+  // the houses from their lowest corner (on the slope, 5–6 m under their ground point: swisstopo's Height, the mesh's
+  // own, is 24.16 and 20.53 m; GESAMTHOEHE from the ground point 19.2 and 14.59)
+  const heights = [...part.heights].map((h) => Math.round(h * 100) / 100);
+  check(near(heights[1], 24.16, 0.1) && near(heights[2], 20.53, 0.1), `the houses from their lowest corner (${heights.slice(1)} m; 24.16, 20.53)`);
+  // the open roof (a slab of 0.2 m, its top 467.13 m above the sea) has no ground point: the nearest house's (461.26 m,
+  // 28 m away) puts its underside 5.67 m over the ground, not on it
+  check(near(heights[0], 5.87, 0.15), `the open roof's top 5.9 m over the ground (${heights[0]} m)`);
+  check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
+  check(tileBytes(mesh) === part.positions.byteLength + part.indices.byteLength && tileBytes(mesh) < raw.length * 4, `${tileBytes(mesh)} bytes on the GPU`);
+  check(PART_BUILDINGS % 4 === 0 && FOOT > PART_BUILDINGS, 'a part’s buildings fit the shader’s vec4s, under FOOT');
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) process.exit(1);

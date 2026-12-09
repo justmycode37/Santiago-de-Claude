@@ -1,0 +1,704 @@
+// ---------- Buildings in 3D on the tilted map (docs/map-terrain.md) ----------
+// Tilted, every building stands up with its real roof: swisstopo's swissBUILDINGS3D 3.0, streamed while the map is
+// used from swisstopo's 3D Tiles (building-tiles.ts), a cell of about 120 m at a time. Which cells: those on the
+// screen round the middle of the map, the nearest to the camera first, and none so far off that it would be a few
+// pixels (pick()). They are fetched and their Draco meshes decoded in a worker of their own (ghost-worker.ts); the
+// service worker keeps them (src/sw/sw.ts). One WebGL layer draws them, under the glass stations and the names:
+//
+// - matte and quiet, in the map's own tones (light or dark), lit by where each face looks (its normal is found per
+//   pixel, from how the surface runs across the screen: the data's normals are not even loaded), darker at the foot;
+// - depth tested against the land and each other, each building's foot on the ground as the map draws it (sampled
+//   over each cell) and its walls sunk a little into it, so none floats on a slope;
+// - rising with the tilt and the zoom, as each cell comes, and sinking into the ground towards the edge of what is
+//   loaded, where they also fade into the map's colour;
+// - see-through where they would hide the journey's route (the route drawn into a mask first: a building's pixels over
+//   it are left out in a fine pattern, so the route shows through, as if behind frosted glass);
+// - left out where a glass station stands (station-ghost.ts glassFootprints), so a station is never inside an opaque
+//   copy of itself.
+//
+// Settings › Map and display › Buildings in 3D (buildings3d) switches them off. With the data saver on, or on a slow
+// connection, only the cells round the middle of the map are loaded.
+import * as maplibregl from 'maplibre-gl';
+import { CHECK_STYLES, map } from './map.ts';
+import { overDraped, ramp } from './terrain.ts';
+import { LAYER as GHOST_LAYER } from './ghost-layer.ts';
+import { glassFootprints } from './station-ghost.ts';
+import { ROUTE_FC } from './journey-map.ts';
+import { currentTheme } from '../theme.ts';
+import { SETTINGS } from '../settings.ts';
+import { inRing } from '../geom2d.ts';
+import { metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
+import { BUILDINGS_BASE, FOOT, PART_BUILDINGS, cellsAround, datasetOf, datasetTilesets, mercatorMetres, pickCells, tileBytes,
+  type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
+import type { BuildingsAnswer, BuildingsAsk } from './ghost-worker.ts';
+
+declare const __GHOST_WORKER__: string | undefined;
+declare const __DRACO_JS__: string | undefined;
+declare const __DRACO_WASM__: string | undefined;
+
+export const LAYER = 'buildings';
+
+// ---- How much ----
+/** From this zoom buildings rise (fully a zoom level later). */
+const MIN_ZOOM = 15;
+/** Up to this tilt (degrees) nothing stands up; fully at RISEN. */
+const FLAT = 3, RISEN = 16;
+/** How far from the middle of the map cells are loaded (m) at zoom 16: twice as far a zoom level out, half a level
+ *  in, within RADIUS_MIN … RADIUS_MAX. */
+const RADIUS = 1100, RADIUS_MIN = 420, RADIUS_MAX = 1500;
+/** Cells loaded and drawn for a view at most, and the smallest a cell may be on the screen (px across) to be. */
+const MAX_CELLS = 64, MIN_CELL_PX = 36;
+/** With the data saver on (or a slow connection): only round the middle of the map. */
+const SAVE_RADIUS = 300, SAVE_CELLS = 12;
+/** Triangles drawn a frame at most (the nearest cells first). */
+const MAX_TRIANGLES = 320_000;
+/** Cells kept on the GPU at most (those of the view, and the last ones seen for coming back), and their bytes. */
+const KEEP_CELLS = 140, KEEP_BYTES = 28e6;
+/** How often (ms) the cells are picked again while the map moves. */
+const PICK_MS = 300;
+/** Cells fetched at once, and put on the GPU in one frame at most (by their bytes). */
+const PARALLEL = 4, UPLOAD_BYTES = 400_000;
+/** How long (ms) a cell takes to rise when it comes. */
+const RISE_MS = 450;
+/** How deep (m) the foot of a wall is sunk into the ground. */
+const SKIRT = 6;
+/** How much of a building over the route is left out, at most (0–1). */
+const SEE_THROUGH = 0.7;
+/** The route's band in the mask (CSS px): wider than the route itself, so its edge shows too. */
+const MASK_WIDTH = 22;
+
+// ---- The cells ----
+interface Gpu { vaos: WebGLVertexArrayObject[]; buffers: WebGLBuffer[]; counts: number[] }
+interface Tile {
+  cell: Cell;
+  state: 'waiting' | 'loading' | 'ready' | 'none' | 'failed';
+  /** Decoded, until it is on the GPU. */
+  data?: BuildingTile;
+  gpu?: Gpu;
+  /** Each part's buildings: their middles (m) for the ground under them, and the heights their feet stand at (4 a vec4,
+   *  the shader's u_base; HIDDEN for one left out). */
+  centers: Float32Array[];
+  bases: Float32Array[];
+  /** What the bases were worked out for: the terrain and the glass stations (-1: not yet). */
+  basesFor: string;
+  /** Its lowest and highest foot, and its tallest building (m). */
+  low: number; high: number; top: number;
+  triangles: number; bytes: number;
+  /** When it came (performance.now()), for its rise; when it was last wanted. */
+  born: number; used: number;
+  eyeDist: number;
+  retryAt?: number;
+}
+const tiles = new Map<string, Tile>();
+/** The cells of this view, the nearest first. */
+let wanted: Tile[] = [];
+const HIDDEN = -1e6;
+
+let datasets: Dataset[] | null = null;
+let datasetsP: Promise<void> | null = null;
+let datasetsRetry = 0;
+/** The datasets (and the folder of the current release): the root tileset and each dataset's own, about 1.7 kB each. */
+function loadDatasets(): void {
+  if (datasets || datasetsP || Date.now() < datasetsRetry) return;
+  datasetsP = (async () => {
+    const root = await fetch(BUILDINGS_BASE + 'tileset.json').then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); });
+    const found = await Promise.all(datasetTilesets(root).map(async ({ name, url }) => {
+      try { return datasetOf(name, url, await fetch(url).then((r) => r.json())); } catch { return null; }
+    }));
+    datasets = found.filter((d): d is Dataset => !!d);
+    pick();
+  })().catch((e: unknown) => { datasetsRetry = Date.now() + 30000; console.warn('Buildings in 3D: no tilesets', e); })
+    .finally(() => { datasetsP = null; });
+}
+
+// ---- The worker that fetches and decodes them (a second one of ghost-worker.ts) ----
+let worker: Worker | null | undefined;
+let nextId = 1;
+const waiting = new Map<number, (a: BuildingsAnswer) => void>();
+function startWorker(): Worker | null {
+  if (worker !== undefined) return worker;
+  try {
+    worker = typeof __GHOST_WORKER__ === 'string' && typeof __DRACO_JS__ === 'string' && window.Worker ? new Worker(new URL(__GHOST_WORKER__, document.baseURI)) : null;
+  } catch { worker = null; }
+  if (worker) worker.onmessage = (e: MessageEvent<BuildingsAnswer>) => { waiting.get(e.data.id)?.(e.data); waiting.delete(e.data.id); };
+  return worker;
+}
+const draco = () => ({ js: new URL(__DRACO_JS__!, document.baseURI).href, wasm: new URL(__DRACO_WASM__!, document.baseURI).href });
+
+let loading = 0;
+/** Fetches the cells wanted that are not here yet, the nearest first, PARALLEL at a time. */
+function pump() {
+  const w = startWorker();
+  if (!w) return;
+  for (const t of wanted) {
+    if (loading >= PARALLEL) break;
+    if (t.state === 'failed' && Date.now() >= (t.retryAt ?? 0)) t.state = 'waiting';
+    if (t.state !== 'waiting') continue;
+    t.state = 'loading';
+    loading++;
+    const id = nextId++;
+    waiting.set(id, (a) => {
+      loading--;
+      if ('error' in a) { t.state = 'failed'; t.retryAt = Date.now() + 20000; console.warn('Buildings in 3D:', a.error); }
+      else if (!a.tile || !a.tile.parts.length) t.state = 'none';
+      else ready(t, a.tile);
+      pump();
+      map.triggerRepaint();
+    });
+    w.postMessage({ type: 'buildings', id, url: t.cell.url, origin: t.cell.center, draco: draco() } satisfies BuildingsAsk);
+  }
+}
+function ready(t: Tile, data: BuildingTile) {
+  t.state = 'ready';
+  t.data = data;
+  t.centers = data.parts.map((p) => p.centers);
+  t.bases = data.parts.map((p) => new Float32Array(Math.ceil(p.centers.length / 8) * 4));
+  t.basesFor = '';
+  t.top = data.top;
+  t.triangles = data.triangles;
+  t.bytes = tileBytes(data);
+  t.born = performance.now();
+  sinceUpload = true;
+}
+
+// ---- Which cells ----
+/** The data saver is on, or the connection is slow (as the browser tells: Chrome on Android does). */
+function saving(): boolean {
+  const c = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return !!c && (!!c.saveData || /^(slow-2g|2g|3g)$/.test(c.effectiveType ?? ''));
+}
+const on = () => SETTINGS.prefs().buildings3d;
+
+/** Where the camera is, in metres east and north of the map's middle and above the sea (as the map draws heights). */
+function eye(): { east: number; north: number; up: number; focal: number } {
+  const h = map.getCanvas().clientHeight, fov = map.getVerticalFieldOfView() * Math.PI / 180;
+  const focal = h / 2 / Math.tan(fov / 2);
+  const pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180;
+  const d = focal * metresPerPixel(map.getCenter().lat, map.getZoom());
+  return { east: -Math.sin(bearing) * d * Math.sin(pitch), north: -Math.cos(bearing) * d * Math.sin(pitch), up: map.getCenterElevation() + d * Math.cos(pitch), focal };
+}
+/** How far from the middle of the map cells are loaded now (m). */
+function radius(): number {
+  return saving() ? SAVE_RADIUS : Math.min(RADIUS_MAX, Math.max(RADIUS_MIN, RADIUS * 2 ** (16 - map.getZoom())));
+}
+
+/** Picks the cells for where the map is now, and fetches those it does not have. */
+function pick() {
+  if (!on() || map.getPitch() <= FLAT || map.getZoom() < MIN_ZOOM - 0.5) {
+    if (wanted.length) { wanted = []; syncShown(); }
+    if (!on()) freeAll();
+    return;
+  }
+  loadDatasets();
+  if (!datasets) return;
+  const t0 = performance.now();
+  // while the map moves, only the nearer half: the cells on an animation's way are mostly not those at its end, and
+  // the rest come where it stops (a follow camera's steps each end: jumpTo)
+  const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius() * (map.isMoving() ? 0.55 : 1);
+  const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = saving();
+  const picked = pickCells(cellsAround(datasets, at, r), (cell) => {
+    const [x, y] = mercatorMetres(at, cell.center);
+    const ground = map.queryTerrainElevation(cell.center) ?? map.getCenterElevation();
+    const eyeDist = Math.hypot(x - cam.east, y - cam.north, ground - cam.up);
+    // on the screen, or within its own size of it (a cell is big near the camera)
+    const p = map.project(cell.center), margin = cell.size * cam.focal / Math.max(1, eyeDist);
+    // (saving: those round the middle of the map, where you look, not those nearest the camera at the screen's foot)
+    return { eyeDist, rank: save ? Math.hypot(x, y) : eyeDist, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
+  }, { focalPx: cam.focal, minPx: MIN_CELL_PX, maxCells: save ? SAVE_CELLS : MAX_CELLS });
+  // (drawn and fetched the nearest to the camera first, whatever picked them)
+  picked.sort((a, b) => a.eyeDist - b.eyeDist);
+  const now = performance.now();
+  wanted = picked.map((cell) => {
+    let t = tiles.get(cell.key);
+    if (!t) tiles.set(cell.key, t = { cell, state: 'waiting', centers: [], bases: [], basesFor: '', low: 0, high: 0, top: 0, triangles: 0, bytes: 0, born: 0, used: now, eyeDist: 0 });
+    t.used = now;
+    t.eyeDist = cell.eyeDist;
+    return t;
+  });
+  evict();
+  pump();
+  syncShown();
+  stats.pickMs += performance.now() - t0;
+}
+
+/** Forgets the cells least lately wanted beyond KEEP_CELLS (or KEEP_BYTES) on the GPU, and those that never came. */
+function evict() {
+  const want = new Set(wanted);
+  const kept = [...tiles.values()].filter((t) => !want.has(t)).sort((a, b) => b.used - a.used);
+  let n = wanted.length, bytes = wanted.reduce((s, t) => s + t.bytes, 0);
+  for (const t of kept) {
+    if (t.state === 'loading') continue; // (its answer still comes, and is kept)
+    n++; bytes += t.bytes;
+    if (t.state === 'none' ? n > KEEP_CELLS * 8 : n > KEEP_CELLS || bytes > KEEP_BYTES || t.state !== 'ready') { free(t); tiles.delete(t.cell.key); }
+  }
+}
+function freeAll() {
+  for (const t of tiles.values()) free(t);
+  tiles.clear();
+}
+function free(t: Tile) {
+  if (gl && t.gpu) {
+    for (const v of t.gpu.vaos) gl.deleteVertexArray(v);
+    for (const b of t.gpu.buffers) gl.deleteBuffer(b);
+  }
+  t.gpu = undefined;
+}
+
+// ---- The ground under each building, and the glass stations ----
+/** Raised when the land drawn may have changed (its tiles came, a new terrain). */
+let terrainVersion = 0;
+/** Works out the heights the buildings' feet stand at: the ground as the map draws it, sampled on a 3 × 3 grid over the
+ *  cell (as finely as the map's terrain grid near: about 50 m) and taken between those for each building; HIDDEN for a
+ *  building under a glass station. False while the land there has not come. */
+function placeBases(t: Tile, stations: ReturnType<typeof glassFootprints>): boolean {
+  const c = t.cell, g = new Float64Array(9);
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const e = map.queryTerrainElevation([c.west + (c.east - c.west) * i / 2, c.south + (c.north - c.south) * j / 2]);
+    if (e === null) return false;
+    g[j * 3 + i] = e;
+  }
+  const hx = mercatorMetres(c.center, [c.east, c.center[1]])[0], hy = mercatorMetres(c.center, [c.center[0], c.north])[1];
+  const kx = 111320 * Math.cos(c.center[1] * Math.PI / 180), ky = 110540;
+  // the glass stations near this cell, in their own metres
+  const near = stations.stations.map((s) => ({ frame: stationFrame(s.origin), rings: s.rings }))
+    .filter((s) => { const [x, y] = s.frame.toXY(c.center); return Math.hypot(x, y) < 1500; });
+  t.low = Infinity; t.high = -Infinity;
+  t.centers.forEach((centers, k) => {
+    const bases = t.bases[k];
+    for (let b = 0; b < centers.length / 2; b++) {
+      const x = centers[b * 2], y = centers[b * 2 + 1];
+      const u = Math.min(2, Math.max(0, (x / hx + 1))), v = Math.min(2, Math.max(0, (y / hy + 1)));
+      const i = Math.min(1, Math.floor(u)), j = Math.min(1, Math.floor(v)), fu = u - i, fv = v - j;
+      const base = (g[j * 3 + i] * (1 - fu) + g[j * 3 + i + 1] * fu) * (1 - fv) + (g[(j + 1) * 3 + i] * (1 - fu) + g[(j + 1) * 3 + i + 1] * fu) * fv;
+      const ll: LngLat = [c.center[0] + x / kx, c.center[1] + y / ky];
+      const glass = near.some((s) => { const [sx, sy] = s.frame.toXY(ll); return s.rings.some((r) => inRing(sx, sy, r)); });
+      bases[b] = glass ? HIDDEN : base;
+      if (!glass) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
+    }
+  });
+  if (t.low > t.high) t.low = t.high = g[4];
+  return true;
+}
+/** The bases of the cells wanted that are out of date (in a handler, not while a frame is drawn). */
+function syncBases() {
+  if (!map.terrain) return;
+  const stations = glassFootprints(), key = `${terrainVersion}/${stations.version}`;
+  let changed = false;
+  for (const t of wanted) if (t.state === 'ready' && t.basesFor !== key && placeBases(t, stations)) { t.basesFor = key; changed = true; }
+  if (changed) map.triggerRepaint();
+}
+
+// ---- The route, for the mask ----
+interface RouteGpu { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number; origin: LngLat }
+let route: RouteGpu | null = null;
+let routeFor: unknown = null, routeTerrain = -1;
+/** The route's lines on the ground (its rides and walks there, not under it), as segments in metres round its first
+ *  point, at the land's height (a point every 30 m at least, so it lies on the land as the draped route does). */
+function routeSegments(): { origin: LngLat; data: Float32Array } | null {
+  const lines = ROUTE_FC.features.filter((f) => f.geometry.type === 'LineString' && (f.properties.kind === 'ride' || f.properties.kind === 'walk') && !f.properties.under)
+    .map((f) => f.geometry.coordinates as LngLat[]);
+  if (!lines.length) return null;
+  const origin = lines[0][0], out: number[] = [];
+  const at = (p: LngLat) => { const [x, y] = mercatorMetres(origin, p); return [x, y, map.queryTerrainElevation(p) ?? 0]; };
+  for (const line of lines) {
+    let prev: number[] | null = null;
+    for (let i = 0; i < line.length; i++) {
+      const p = line[i];
+      if (prev && i > 0) {
+        const q = line[i - 1], [x0, y0] = mercatorMetres(origin, q), [x1, y1] = mercatorMetres(origin, p);
+        const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 30));
+        for (let k = 1; k <= n; k++) {
+          const ll: LngLat = [q[0] + (p[0] - q[0]) * k / n, q[1] + (p[1] - q[1]) * k / n], b = at(ll);
+          out.push(...prev, ...b);
+          prev = b;
+        }
+      } else prev = at(p);
+    }
+  }
+  return out.length ? { origin, data: new Float32Array(out) } : null;
+}
+
+// ---- Drawing ----
+const VS = `#version 300 es
+precision highp float;
+uniform mat4 u_matrix;      // the cell's metres → clip space
+uniform vec4 u_base[${PART_BUILDINGS / 4}]; // each building's foot: the height (m) it stands at, 4 a vec4
+uniform float u_lift;       // how far the buildings have risen (0–1)
+uniform float u_skirt;      // how far the foot of a wall is sunk (m)
+layout(location = 0) in vec4 a_pos; // x, y, z (dm), the building (+ ${FOOT} at the foot of a wall)
+out vec3 v_pos;
+out float v_h;
+void main() {
+  bool foot = a_pos.w >= ${FOOT}.0;
+  int b = int(a_pos.w + 0.5) - (foot ? ${FOOT} : 0);
+  float base = u_base[b >> 2][b & 3];
+  if (base < -1e5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } // (under a glass station: left out)
+  float h = a_pos.z * 0.1 * u_lift;
+  v_pos = vec3(a_pos.xy * 0.1, base + h - (foot ? u_skirt : 0.0));
+  v_h = h;
+  gl_Position = u_matrix * vec4(v_pos, 1.0);
+}`;
+const FS = `#version 300 es
+precision highp float;
+uniform vec3 u_eye;         // the camera, in the cell's metres
+uniform vec3 u_wall;
+uniform vec3 u_roof;
+uniform vec3 u_ground;      // the map's colour, which the far ones fade into
+uniform vec2 u_middle;      // the map's middle, in the cell's metres
+uniform float u_radius;
+uniform sampler2D u_mask;   // the route, drawn in screen space
+uniform vec2 u_screen;
+uniform float u_see;        // how much of a building over the route is left out (0: no route)
+in vec3 v_pos;
+in float v_h;
+out vec4 fragColor;
+const vec3 LIGHT = vec3(-0.4472, 0.5367, 0.7155); // from the north-west, above
+// a 4 × 4 ordered pattern (0–1): which pixels are left out first
+float bayer(ivec2 p) {
+  int i = (p.x & 3) + (p.y & 3) * 4;
+  int[16] m = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  return (float(m[i]) + 0.5) / 16.0;
+}
+void main() {
+  if (u_see > 0.0 && texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
+  // the face's own normal, from how the surface runs across the screen, turned to the camera
+  vec3 n = normalize(cross(dFdx(v_pos), dFdy(v_pos)));
+  if (dot(n, u_eye - v_pos) < 0.0) n = -n;
+  float lit = max(dot(n, LIGHT), 0.0);
+  vec3 c = n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit);
+  c *= mix(0.84, 1.0, smoothstep(0.0, 7.0, v_h));
+  float far = smoothstep(0.5, 1.0, length(v_pos.xy - u_middle) / u_radius);
+  fragColor = vec4(mix(c, u_ground, 0.65 * far), 1.0);
+}`;
+// The route's mask: its segments as bands of constant screen width, drawn before the frame (prerender)
+const MASK_VS = `#version 300 es
+precision highp float;
+uniform mat4 u_matrix;
+uniform vec2 u_half;        // half the mask (px)
+uniform float u_width;      // px
+uniform float u_near;
+layout(location = 0) in vec2 a_corner; // x: 0 at a, 1 at b; y: −1 / +1 across
+layout(location = 1) in vec3 a_a;
+layout(location = 2) in vec3 a_b;
+out float v_across;
+void main() {
+  vec4 ca = u_matrix * vec4(a_a, 1.0), cb = u_matrix * vec4(a_b, 1.0);
+  if (ca.w < u_near && cb.w < u_near) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  if (ca.w < u_near) ca = mix(ca, cb, (u_near - ca.w) / (cb.w - ca.w));
+  if (cb.w < u_near) cb = mix(cb, ca, (u_near - cb.w) / (ca.w - cb.w));
+  vec2 sa = ca.xy / ca.w * u_half, sb = cb.xy / cb.w * u_half;
+  vec2 d = sb - sa;
+  vec2 dir = length(d) > 1e-4 ? normalize(d) : vec2(1.0, 0.0);
+  vec2 normal = vec2(-dir.y, dir.x);
+  bool atA = a_corner.x < 0.5;
+  vec4 c = atA ? ca : cb;
+  // as wide as u_width, and as long again at each end (the joins round off)
+  vec2 off = normal * a_corner.y * u_width * 0.5 + dir * (atA ? -1.0 : 1.0) * u_width * 0.5;
+  gl_Position = vec4(c.xy + off / u_half * c.w, 0.0, c.w);
+  v_across = a_corner.y;
+}`;
+const MASK_FS = `#version 300 es
+precision mediump float;
+in float v_across;
+out vec4 fragColor;
+void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
+
+type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
+let gl: WebGL2RenderingContext | null = null;
+let prog: Program | null = null, maskProg: Program | null = null;
+let corners: WebGLBuffer | null = null;
+let mask: { fbo: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null;
+/** Whether the route was drawn into the mask for this frame. */
+let masked = false;
+let sinceUpload = false;
+
+function program(g: WebGL2RenderingContext, vs: string, fs: string, uniforms: string[]): Program {
+  const p = g.createProgram()!;
+  for (const [type, src] of [[g.VERTEX_SHADER, vs], [g.FRAGMENT_SHADER, fs]] as const) {
+    const s = g.createShader(type)!;
+    g.shaderSource(s, src);
+    g.compileShader(s);
+    if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s) || 'shader');
+    g.attachShader(p, s);
+  }
+  g.linkProgram(p);
+  if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) || 'program');
+  return { p, u: Object.fromEntries(uniforms.map((n) => [n, g.getUniformLocation(p, n)])) };
+}
+
+function upload(g: WebGL2RenderingContext, t: Tile) {
+  const gpu: Gpu = { vaos: [], buffers: [], counts: [] };
+  for (const part of t.data!.parts) {
+    const vao = g.createVertexArray()!;
+    g.bindVertexArray(vao);
+    const vb = g.createBuffer()!, ib = g.createBuffer()!;
+    g.bindBuffer(g.ARRAY_BUFFER, vb);
+    g.bufferData(g.ARRAY_BUFFER, part.positions, g.STATIC_DRAW);
+    g.enableVertexAttribArray(0);
+    g.vertexAttribPointer(0, 4, g.SHORT, false, 8, 0);
+    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER, ib);
+    g.bufferData(g.ELEMENT_ARRAY_BUFFER, part.indices, g.STATIC_DRAW);
+    gpu.vaos.push(vao); gpu.buffers.push(vb, ib); gpu.counts.push(part.indices.length);
+  }
+  g.bindVertexArray(null);
+  t.gpu = gpu;
+  t.data = undefined; // (only its buildings' middles are kept: the bases)
+}
+
+/** The mask the route is drawn into: half the screen's size (the see-through is soft anyway). */
+function maskBuffer(g: WebGL2RenderingContext) {
+  const w = Math.ceil(g.drawingBufferWidth / 2), h = Math.ceil(g.drawingBufferHeight / 2);
+  if (mask && mask.w === w && mask.h === h) return mask;
+  if (mask) { g.deleteFramebuffer(mask.fbo); g.deleteTexture(mask.tex); }
+  const tex = g.createTexture()!;
+  g.bindTexture(g.TEXTURE_2D, tex);
+  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+  for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
+  const fbo = g.createFramebuffer()!;
+  g.bindFramebuffer(g.FRAMEBUFFER, fbo);
+  g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, tex, 0);
+  mask = { fbo, tex, w, h };
+  return mask;
+}
+
+/** o = a × b, 4×4 column-major, in double precision (as ghost-layer.ts). */
+function mul(o: Float32Array, a: ArrayLike<number>, b: ArrayLike<number>) {
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+}
+const local = new Float64Array(16), matrix = new Float32Array(16);
+/** The matrix from metres round `origin` (x east, y north, z up from the sea) to clip space. */
+function place(main: ArrayLike<number>, origin: LngLat): void {
+  const at = maplibregl.MercatorCoordinate.fromLngLat(origin, 0), s = at.meterInMercatorCoordinateUnits();
+  local.fill(0);
+  local[0] = s; local[5] = -s; local[10] = s; local[12] = at.x; local[13] = at.y; local[14] = at.z; local[15] = 1;
+  mul(matrix, main, local);
+}
+/** Whether a box (metres round the cell's middle) may be on the screen. */
+function seen(m: Float32Array, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+  let left = 0, right = 0, below = 0, above = 0;
+  for (let i = 0; i < 8; i++) {
+    const x = i & 1 ? x1 : x0, y = i & 2 ? y1 : y0, z = i & 4 ? z1 : z0;
+    const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (w <= 0) return true;
+    const cx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, cy = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
+    if (cx < -1) left++; else if (cx > 1) right++;
+    if (cy < -1) below++; else if (cy > 1) above++;
+  }
+  return left < 8 && right < 8 && below < 8 && above < 8;
+}
+
+/** The colours by theme: walls, roofs, and the ground the far ones fade into (the base map's, r, g, b 0–1). */
+const LOOKS = {
+  light: { wall: [0.925, 0.918, 0.905], roof: [0.83, 0.815, 0.795], ground: [0.95, 0.945, 0.93] },
+  dark: { wall: [0.25, 0.275, 0.335], roof: [0.17, 0.185, 0.225], ground: [0.12, 0.13, 0.16] },
+} as const;
+
+const layer: maplibregl.CustomLayerInterface = {
+  id: LAYER,
+  type: 'custom',
+  renderingMode: '3d',
+  onAdd(_map, g) {
+    gl = g;
+    prog = program(g, VS, FS, ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see']);
+    maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
+    corners = g.createBuffer();
+    g.bindBuffer(g.ARRAY_BUFFER, corners);
+    g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), g.STATIC_DRAW);
+    // (a new context: what was on the old one is gone, fetched again from the service worker's cache)
+    for (const t of tiles.values()) if (t.gpu) { t.gpu = undefined; t.state = 'waiting'; }
+    route = null; routeFor = null;
+  },
+  onRemove() {
+    for (const t of tiles.values()) free(t);
+    if (gl) {
+      for (const p of [prog, maskProg]) if (p) gl.deleteProgram(p.p);
+      if (mask) { gl.deleteFramebuffer(mask.fbo); gl.deleteTexture(mask.tex); }
+      if (route) { gl.deleteVertexArray(route.vao); gl.deleteBuffer(route.buffer); }
+      gl.deleteBuffer(corners);
+    }
+    gl = null; prog = maskProg = null; mask = null; route = null; corners = null;
+  },
+  // the route into the mask, before the frame: switching to another framebuffer in the middle of a frame costs a
+  // phone's GPU a copy of the whole screen
+  prerender(g, args) {
+    const t0 = performance.now();
+    try { drawMask(g, args); } finally { stats.maskMs += performance.now() - t0; }
+  },
+  render(g, args) {
+    const t0 = performance.now();
+    try { draw(g, args); } finally { stats.renderMs += performance.now() - t0; stats.frames++; }
+  },
+};
+
+/** The route into the mask (prerender). */
+function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
+  masked = false;
+  if (!maskProg || !wanted.length || map.getPitch() <= FLAT) return;
+  if (routeFor !== ROUTE_FC.features || routeTerrain !== terrainVersion) {
+    routeFor = ROUTE_FC.features; routeTerrain = terrainVersion;
+    if (route) { g.deleteVertexArray(route.vao); g.deleteBuffer(route.buffer); route = null; }
+    const segs = routeSegments();
+    if (segs) {
+      const vao = g.createVertexArray()!, buffer = g.createBuffer()!;
+      g.bindVertexArray(vao);
+      g.bindBuffer(g.ARRAY_BUFFER, corners);
+      g.enableVertexAttribArray(0);
+      g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
+      g.bindBuffer(g.ARRAY_BUFFER, buffer);
+      g.bufferData(g.ARRAY_BUFFER, segs.data, g.STATIC_DRAW);
+      for (const [loc, offset] of [[1, 0], [2, 12]]) {
+        g.enableVertexAttribArray(loc);
+        g.vertexAttribPointer(loc, 3, g.FLOAT, false, 24, offset);
+        g.vertexAttribDivisor(loc, 1);
+      }
+      g.bindVertexArray(null);
+      route = { vao, buffer, count: segs.data.length / 6, origin: segs.origin };
+    }
+  }
+  if (!route) return;
+  const buf = maskBuffer(g);
+  g.bindFramebuffer(g.FRAMEBUFFER, buf.fbo);
+  g.viewport(0, 0, buf.w, buf.h);
+  g.disable(g.DEPTH_TEST); g.disable(g.STENCIL_TEST); g.disable(g.CULL_FACE); g.disable(g.SCISSOR_TEST);
+  g.colorMask(true, true, true, true);
+  g.clearColor(0, 0, 0, 0);
+  g.clear(g.COLOR_BUFFER_BIT);
+  g.enable(g.BLEND);
+  g.blendEquation(g.MAX);
+  g.useProgram(maskProg.p);
+  place(args.defaultProjectionData.mainMatrix, route.origin);
+  g.uniformMatrix4fv(maskProg.u.u_matrix, false, matrix);
+  g.uniform2f(maskProg.u.u_half, buf.w / 2, buf.h / 2);
+  g.uniform1f(maskProg.u.u_width, MASK_WIDTH * map.getPixelRatio() / 2);
+  g.uniform1f(maskProg.u.u_near, args.nearZ);
+  g.bindVertexArray(route.vao);
+  g.drawArraysInstanced(g.TRIANGLE_STRIP, 0, 4, route.count);
+  g.bindVertexArray(null);
+  g.blendEquation(g.FUNC_ADD);
+  masked = true;
+}
+
+/** The buildings (render). */
+function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
+  if (!prog || !wanted.length || !map.terrain) return;
+  const now = performance.now();
+  // on the GPU as they come, a few at a time
+  let budget = UPLOAD_BYTES;
+  for (const t of wanted) {
+    if (t.state !== 'ready' || t.gpu || budget <= 0) continue;
+    budget -= t.bytes;
+    upload(g, t);
+    t.born = now;
+  }
+  const zoom = map.getZoom(), lift = ramp(map.getPitch(), FLAT, RISEN) * ramp(zoom, MIN_ZOOM - 0.5, MIN_ZOOM + 0.5);
+  if (lift < 0.01) return;
+  const look = LOOKS[currentTheme()], bg = look.ground;
+  const c = map.getCenter(), middle: LngLat = [c.lng, c.lat], r = radius(), cam = eye();
+  g.useProgram(prog.p);
+  g.enable(g.DEPTH_TEST); // (MapLibre's depth range and function for 3D layers, set before this)
+  g.depthMask(true);
+  g.disable(g.BLEND);
+  g.disable(g.CULL_FACE);
+  g.disable(g.STENCIL_TEST);
+  g.uniform1f(prog.u.u_skirt, SKIRT);
+  g.uniform3fv(prog.u.u_wall, look.wall);
+  g.uniform3fv(prog.u.u_roof, look.roof);
+  g.uniform3f(prog.u.u_ground, bg[0], bg[1], bg[2]);
+  g.uniform1f(prog.u.u_radius, r);
+  g.uniform1f(prog.u.u_see, masked ? SEE_THROUGH : 0);
+  g.uniform2f(prog.u.u_screen, g.drawingBufferWidth, g.drawingBufferHeight);
+  if (masked && mask) {
+    g.activeTexture(g.TEXTURE0);
+    g.bindTexture(g.TEXTURE_2D, mask.tex);
+    g.uniform1i(prog.u.u_mask, 0);
+  }
+  let triangles = 0, rising = false;
+  for (const t of wanted) {
+    if (!t.gpu || !t.basesFor) continue;
+    if (triangles + t.triangles > MAX_TRIANGLES) break;
+    const o = t.cell.center;
+    place(args.defaultProjectionData.mainMatrix, o);
+    const half = t.cell.size / 2 + 30;
+    if (!seen(matrix, -half, -half, t.low - SKIRT, half, half, t.high + t.top)) continue;
+    const rise = Math.min(1, (now - t.born) / RISE_MS);
+    if (rise < 1) rising = true;
+    // sunk towards the edge of what is loaded
+    const [mx, my] = mercatorMetres(o, middle), dist = Math.hypot(mx, my);
+    const sink = 1 - ramp(dist, r * 0.85, r * 1.1);
+    if (sink < 0.01) continue;
+    g.uniformMatrix4fv(prog.u.u_matrix, false, matrix);
+    g.uniform1f(prog.u.u_lift, lift * sink * rise * rise * (3 - 2 * rise));
+    g.uniform2f(prog.u.u_middle, mx, my);
+    g.uniform3f(prog.u.u_eye, mx + cam.east, my + cam.north, cam.up);
+    for (let k = 0; k < t.gpu.vaos.length; k++) {
+      g.uniform4fv(prog.u.u_base, t.bases[k]);
+      g.bindVertexArray(t.gpu.vaos[k]);
+      g.drawElements(g.TRIANGLES, t.gpu.counts[k], g.UNSIGNED_SHORT, 0);
+    }
+    triangles += t.triangles;
+  }
+  g.bindVertexArray(null);
+  stats.triangles = triangles;
+  if (rising || sinceUpload) { sinceUpload = false; map.triggerRepaint(); }
+}
+
+/** What the last frame drew, and what is loaded: for the measurements (tools/perf/buildings.mjs), on a local build as
+ *  window.buildings3d. */
+export const stats = {
+  triangles: 0,
+  /** Time spent on the page's thread (ms, summed): drawing, the route's mask, picking the cells; frames drawn. */
+  renderMs: 0, maskMs: 0, pickMs: 0, frames: 0,
+  cells: () => wanted.length,
+  settled: () => wanted.every((t) => t.state === 'none' || t.state === 'failed' || (t.gpu && t.basesFor)),
+  ready: () => wanted.filter((t) => t.gpu).length,
+  empty: () => wanted.filter((t) => t.state === 'none').length,
+  gpuBytes: () => [...tiles.values()].reduce((s, t) => s + (t.gpu ? t.bytes : 0), 0),
+};
+if (CHECK_STYLES) (window as unknown as { buildings3d?: typeof stats }).buildings3d = stats;
+
+/** The layer is in the frames only while it has something to draw: MapLibre sets up and resets the GL state for a
+ *  custom layer every frame, even when it draws nothing (as ghost-layer.ts). */
+function syncShown() {
+  try {
+    if (!map.getLayer(LAYER)) return;
+    const visibility = wanted.length && map.getPitch() > FLAT ? 'visible' : 'none';
+    if ((map.getLayoutProperty(LAYER, 'visibility') ?? 'visible') !== visibility) map.setLayoutProperty(LAYER, 'visibility', visibility, { validate: false });
+  } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
+}
+
+/** The layer just under the glass stations (they are seen over the buildings: they are drawn without depth), over the
+ *  map and the route's lines, under the names. */
+function addLayer() {
+  try {
+    if (!map.getSource('route')) return;
+    const order = map.getLayersOrder();
+    const before = map.getLayer(GHOST_LAYER) ? GHOST_LAYER : overDraped(LAYER);
+    if (!map.getLayer(LAYER)) map.addLayer(layer, before);
+    else if (before && order[order.indexOf(before) - 1] !== LAYER) map.moveLayer(LAYER, before);
+    syncShown();
+  } catch (e) { /* the style is still on its way: its 'styledata' comes */ }
+}
+
+/** Puts the layer on the map (and on every new style), and picks the cells as the map moves. */
+export function start() {
+  map.on('styledata', addLayer);
+  addLayer();
+  // the cells picked at most every PICK_MS while the map moves, and where it comes to rest (a follow camera's steps
+  // each come to rest: jumpTo)
+  let last = 0, timer = 0;
+  const schedule = () => {
+    const wait = last + PICK_MS - Date.now();
+    clearTimeout(timer);
+    if (wait <= 0) { last = Date.now(); pick(); } else timer = window.setTimeout(() => { last = Date.now(); pick(); }, wait);
+  };
+  map.on('move', schedule);
+  map.on('moveend', schedule);
+  map.on('pitch', syncShown);
+  // the land drawn changes as its tiles come: the buildings' feet follow
+  map.on('sourcedata', (e) => { if (e.sourceId === 'terrain-dem' && e.tile) terrainVersion++; });
+  map.on('terrain', () => { terrainVersion++; schedule(); });
+  map.on('idle', syncBases);
+  map.on('render', () => { if (wanted.some((t) => t.state === 'ready' && !t.basesFor)) syncBases(); });
+  SETTINGS.onChange((patch) => { if ('buildings3d' in patch) { pick(); map.triggerRepaint(); } });
+  pick();
+}

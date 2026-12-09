@@ -1,6 +1,7 @@
 // The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map, the app's code and a copy
 // of the page on this device. Only these go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and
-// the styles, fonts and icons that come with them, the tilted map's terrain tiles (Mapterhorn), the app's own files
+// the styles, fonts and icons that come with them, the tilted map's terrain tiles (Mapterhorn) and buildings in 3D
+// (swisstopo's swissBUILDINGS3D cells and the small tilesets that say where they are), the app's own files
 // named by their content (main-<hash>.js, chunks/…-<hash>.js, MapLibre's maplibre-<hash>/, the data named so: see
 // "Files and deploys" in docs/development.md) and the page itself, which still comes from the server whenever it can
 // be reached. Every other request, the data that keeps its name above all, is left to the browser as if there were no
@@ -41,6 +42,10 @@ const VECTOR: Store = { name: `${PREFIX}vector-v${VERSION}`, max: 400, maxAgeMs:
 const RASTER: Store = { name: `${PREFIX}raster-v${VERSION}`, max: 3000, maxAgeMs: 7 * 864e5 };
 /** The terrain model of the tilted map (Mapterhorn, ~100 kB each): the ground's shape changes slowly. */
 const TERRAIN: Store = { name: `${PREFIX}terrain-v${VERSION}`, max: 600, maxAgeMs: 30 * 864e5 };
+/** The tilted map's buildings in 3D (swissBUILDINGS3D cells, 18 kB each in the median, 43 kB at the 90th percentile;
+ *  some 25 MB when full): their address names the release, so they hardly change; a view at street level needs
+ *  40–70. */
+const BUILDINGS: Store = { name: `${PREFIX}buildings-v${VERSION}`, max: 1200, maxAgeMs: 30 * 864e5 };
 /** Styles, TileJSON, fonts (glyph ranges) and icon sheets: refreshed in the background on every use. */
 const STATIC: Store = { name: `${PREFIX}static-v${VERSION}`, max: 400, maxAgeMs: 0 };
 /** The app's own files named by their content: never fetched again (respond()). A build is some 60. */
@@ -53,11 +58,12 @@ const DATA: Store = { name: `${PREFIX}data-v${VERSION}`, max: 2000, maxAgeMs: In
 const THUMBS: Store = { name: `${PREFIX}thumbs-v${VERSION}`, max: 300, maxAgeMs: Infinity };
 /** The libraries the pages load only when they need them (LIBRARY), as they are asked for: some 10 files a version. */
 const LIBS: Store = { name: `${PREFIX}libs-v${VERSION}`, max: 24, maxAgeMs: Infinity };
-/** The large data named by its content (platforms-<hash>.bin, ~0.5 MB; shelter-<hash>.js): a few builds' worth. */
-const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 6, maxAgeMs: Infinity };
+/** The large data named by its content (platforms-<hash>.bin, ~0.5 MB; shelter-<hash>.js; Draco's decoder,
+ *  draco-decoder-<hash>.js and .wasm, 0.35 MB): a few builds' worth. */
+const BIG_DATA: Store = { name: `${PREFIX}big-data-v${VERSION}`, max: 10, maxAgeMs: Infinity };
 /** The last copy of the page, for a start without a connection (keepPage(), offlinePage()). */
 const PAGE: Store = { name: `${PREFIX}page-v${VERSION}`, max: 1, maxAgeMs: 0 };
-const STORES = [VECTOR, RASTER, TERRAIN, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE];
+const STORES = [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC, CODE, LIBS, DATA, BIG_DATA, THUMBS, PAGE];
 /** The stores whose files never change: a name is only ever that content. */
 const FIXED = new Set([CODE, LIBS, DATA, BIG_DATA, THUMBS]);
 
@@ -69,9 +75,9 @@ const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 /** The code of the other libraries in their folders (three-<hash>/three.module.min.js, three-<hash>/addons/…,
  *  ort-<hash>/ort-wasm-simd-threaded.wasm: LIBRARIES in scripts/build.mts). */
 const LIBRARY = /\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
-/** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
- *  (station-ghosts-<hash>/bern.json). */
-const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
+/** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin, draco-decoder-<hash>.wasm), or a
+ *  file in a folder named so (station-ghosts-<hash>/bern.json). */
+const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js|wasm)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;
 /** A thumbnail of Scan's reference photos, named by its content (16 hex digits: tools/stop_thumbs.py). */
 const STOP_THUMB = /\/stop-images\/thumbs\/[0-9a-f]{16}\.webp$/;
 /** The type a file of the app's code or data is served as, by its ending: anything else (a page in its place) is not kept. */
@@ -103,6 +109,12 @@ function storeFor(url: URL): Store | null {
   }
   if (url.hostname === 'wmts.geo.admin.ch' && url.pathname.startsWith('/1.0.0/ch.swisstopo.swissimage/')) return RASTER;
   if (url.hostname === 'tiles.mapterhorn.com' && /^\/\d+\/\d+\/\d+\.webp$/.test(url.pathname)) return TERRAIN;
+  // the buildings in 3D: a cell, or one of the small tilesets that say where the cells are (the root's names the
+  // folder of the current release: refreshed in the background on every use)
+  if (url.hostname === '3d.geo.admin.ch' && url.pathname.startsWith('/ch.swisstopo.swissbuildings3d.3d/')) {
+    if (/\/\d+\/\d+\/\d+\.b3dm$/.test(url.pathname)) return BUILDINGS;
+    if (url.pathname.endsWith('/tileset.json')) return STATIC;
+  }
   return null;
 }
 /** The same file from vectortiles0–4 or vectortiles is one entry. */
