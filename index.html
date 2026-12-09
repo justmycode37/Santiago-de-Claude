@@ -993,6 +993,23 @@
     .kj .tl-row.mid { min-height: 30px; font-size: 14px; }
     .kj .tl-row.mid > * { padding-top: 5px; padding-bottom: 5px; }
     .kj .tl-row.mid .tl-stopdot { top: 12px; }
+    /* where the vehicle goes on as another line (rideBlock()): "Stay on board" as a heading, at the stop, the rail fading
+       from the line before (the rail's colours) into the one it goes on as (the row's) under a down arrow ringed in the
+       new line's colour, then that line's card. Said as loudly as boarding: the one thing not to do here is get off */
+    .kj .tl-row.turn { --Lnext: var(--Lbar); }
+    .kj .tl-row.turn > * { padding-top: 12px; }
+    .kj .tl-row.turn > .tl-time { padding-top: 14px; }
+    /* (the fade runs on over the rows before and after, whose rails it covers with their own colours at its ends; the
+       stop dots and nodes stay on top of it). Blended in OKLab: two lines' colours far apart on the wheel (blue and
+       ochre) meet in an even, light mid-tone instead of sRGB's dark mud, and no third hue appears as with OKLCH that
+       could read as another line; browsers without it keep the sRGB fade */
+    .kj .tl-rail.ride.turn::before { top: -40px; bottom: -80px; z-index: 1; background: linear-gradient(to bottom, var(--Lbar), var(--Lnext)); background: linear-gradient(in oklab to bottom, var(--Lbar), var(--Lnext)); }
+    .kj .tl-rail > i { z-index: 2; }
+    .kj .tl-stay { position: absolute; left: -4px; top: 12px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: #14161a; box-shadow: 0 0 0 3px var(--Lnext), 0 1px 3px rgba(0, 0, 0, .3); }
+    .kj .stay-head { display: block; font-size: 19px; line-height: 24px; font-weight: 800; color: var(--ink); }
+    .kj .stay-at { display: block; font-size: 15px; line-height: 20px; color: var(--ink-2); }
+    .kj .stay-at b { font-weight: 600; color: var(--ink); }
+    .kj .ride-line.then:active { background: var(--card); }
     .kj .tl-note { padding-left: 12px; font-size: 12px; color: var(--ink-2); white-space: nowrap; } /* a stop on request */
     /* walking: grey dots */
     .kj .tl-rail.walk::before { content: ""; position: absolute; left: 3.5px; top: 0; bottom: 0; width: 9px; background: radial-gradient(circle, var(--dot) 4px, transparent 4.5px) 0 4px / 9px 18px repeat-y; }
@@ -1061,18 +1078,26 @@
     .kj .lad-rails { position: relative; }
     .kj .lad-lane { position: absolute; left: 0; top: 0; bottom: 0; width: 16px; background: var(--Lbar); }
     .kj .lad-lane.l1 { left: 26px; }
+    .kj .lad-lane .tl-stopdot { background: var(--surface); } /* (white on a light lane in the dark theme would vanish) */
     .kj .lad-lane.in { top: 12px; border-radius: 8px 8px 0 0; background: linear-gradient(to bottom, transparent, var(--Lbar) 60%); }
     .kj .lad-lane.out { bottom: auto; height: 30px; background: linear-gradient(to bottom, var(--Lbar), transparent); }
     .kj .lad-lane.end { bottom: auto; height: 22px; border-radius: 0 0 8px 8px; }
-    .kj .lad-swap { position: absolute; top: 8px; left: 1px; width: 40px; height: 16px; box-sizing: border-box; border-radius: 8px; background: var(--surface); border: 2px solid var(--dot); }
+    /* (a little thicker than the 16px lanes and past their outer edges, so the rung reads as joining the two) */
+    .kj .lad-swap { position: absolute; top: 6px; left: -3px; width: 48px; height: 20px; box-sizing: border-box; border-radius: 10px; background: var(--surface); border: 2px solid var(--dot); }
     .kj .lad-swap.plan { border: 3px solid var(--brand); }
+    .kj .lad-swap.walk { border-style: dotted; } /* a walk between the two boarding points, as the timeline's dotted walks */
     .kj .lad-main { min-width: 0; padding: 6px 0 6px 10px; }
     .kj .walk-sum .lad-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
     .kj .lad-to { font-weight: 400; }
     .kj .lad-name { font-size: 15px; }
     .kj .lad-name.plan { font-weight: 700; }
-    .kj .lad-name.no { color: var(--ink-2); }
+    .kj .lad-walk { height: 18px; margin-right: 6px; vertical-align: -3px; }
     .kj .lad-meta { font-size: 13px; color: var(--ink-2); }
+    .kj .lad-row.fold .lad-main { padding-top: 0; padding-bottom: 0; }
+    .kj .lad-row.fold .expander { padding: 8px 0; }
+    .kj .lad-row.tail .lad-main { padding-top: 2px; }
+    .kj .lad-only { margin-right: 6px; }
+    .kj .lad-row.mid .lad-meta, .kj .lad-spare { display: inline-block; white-space: nowrap; }
     .kj .lad-row.no .lad-meta { opacity: .8; }
     .kj .lad-row.tail { min-height: 30px; }
     .kj .lad-jog { height: 24px; padding-left: 56px; }

@@ -611,10 +611,13 @@ function ladder(st: JourneyChangeStep, i: number) {
   const n = st.next;
   const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${n.headsign}. Show on map`, () => goToStep(i),
     h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', `→ ${n.headsign}`)));
-  // what is on the planned change's walk, and what the engine says about it (as walkBlock())
+  // what is on the planned change's walk, and what the engine says about it (as walkBlock()); a tight or missed
+  // change gets its own line, under the planned stop's row
+  const spare = spareOf(st);
   const feats = walkFeatures(st.walks || [], !!SETTINGS.prefs().stepFree);
   const on = feats.text.length || feats.stepFree ? h('div', 'quiet-line', feats.text.join(', ') || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null;
-  return ladderBlock(st, i, head, [...(on ? [on] : []), ...walkNotes(st, spareOf(st)), ...walkExtras(st, i)], !journey.overview && journey.step === i, renderBody);
+  return ladderBlock(st, i, head, [...(on ? [on] : []), ...walkNotes(st, spare), ...walkExtras(st, i)], !journey.overview && journey.step === i, renderBody,
+    spare.easy ? null : spareLine(st));
 }
 // What the engine says about a walk or change besides its time and length (journey-notes.ts): a change shorter than
 // the official change time, when to leave to be early, its alerts, step-free access not checked
@@ -733,8 +736,13 @@ function standCard(st: JourneyRideStep, i: number) {
   return card;
 }
 // A stop's or a place's name inside a sentence: as written on the signs (the translator leaves it alone)
+// A place name that may break after each "/" (Bahnhofplatz/<wbr>HB): a narrow column breaks it there, not inside
+// a word (the columns' overflow-wrap: anywhere breaks a word only when nothing else fits)
+function slashBreaks(name: string): (Node | string)[] {
+  return name.split(/(?<=\/)(?=.)/).flatMap((part, k) => (k ? [document.createElement('wbr'), part] : [part]));
+}
 function nameSpan(name: string) {
-  const e = h('span', null, name);
+  const e = h('span', null, slashBreaks(name));
   e.setAttribute('translate', 'no');
   return e;
 }
@@ -754,7 +762,7 @@ function rideLine(st: JourneyRideStep, i: number) {
   const j = st.s.line, on = followsRide(st.s);
   const mode = modeOf(j.category), label = `${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(j)} to ${st.s.headsign}`;
   const b = kBtn('ride-line follow' + (on ? ' on' : ''), `Follow ${label} on the map`, () => toggleRide(i),
-    kBadge(j, 'lg'), kIcon('go', 14), h('span', 'ride-head', st.s.headsign), h('span', 'follow-cue', on ? 'Following' : 'Follow'));
+    kBadge(j, 'lg'), kIcon('go', 14), h('span', 'ride-head', slashBreaks(st.s.headsign)), h('span', 'follow-cue', on ? 'Following' : 'Follow'));
   b.setAttribute('aria-pressed', String(on));
   return b;
 }
@@ -764,10 +772,7 @@ function rideBlock(st: JourneyRideStep, i: number) {
   // a ladder at either end draws the stops the two rides share, the boarding or the getting off with them
   const { before, after } = laddersAround(journey.steps, i);
   const [lo, hi] = ownStops(s, before, after);
-  const stops = hi - lo;
   const t0 = before ? liveMs(before[before.length - 1].board, 'dep') : st.t0, t1 = after ? liveMs(after[0].alight, 'arr') : st.t1;
-  const rideS = Math.max(0, ((t1 || 0) - (t0 || 0)) / 1000);
-  const open = openStops.has(i);
   // the ride you are on already (a journey from on board): no boarding, only where you get off
   const aboard = isOnboard(journey.conn) && journey.steps.find((x) => x.type === 'ride') === st;
   const li = lineVars(h('li', 'tl-ride' + (before ? ' from-ladder' : '') + (after ? ' into-ladder' : '')), j);
@@ -775,13 +780,43 @@ function rideBlock(st: JourneyRideStep, i: number) {
     aboard ? h('span', 'tl-time', h('b', null, 'Now')) : callTime(s.from, 'dep', true),
     h('span', 'tl-rail ride first', h('i', 'tl-node', kIcon(MODE_K[mode] || 'bus', 15))),
     aboard ? h('span', 'tl-name', h('strong', null, 'Already on ', kBadge(j)), h('small', 'tl-cue', `since ${stopName(s.from)}`))
-      : h('span', 'tl-name', h('strong', null, stopName(s.from))),
+      : h('span', 'tl-name', h('strong', null, slashBreaks(stopName(s.from)))),
     aboard ? null : kPlat(quayOf(st, 'dep'))));
-  // cancelled (as planned, or by the trip's live data); where the vehicle goes on as another line or to another place;
-  // a ride that runs every so often rather than to a timetable (journey-notes.ts)
+  // cancelled (as planned, or by the trip's live data); a ride that runs every so often rather than to a timetable
+  // (journey-notes.ts)
   const cancelled = rideCancelled({ parts: [s] });
-  const goesOn = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)));
   const headway = headwayText(s);
+  // Where the vehicle goes on as another line or to another place (journey-notes.ts): the stop's place in `stops` and
+  // the line it goes on as. The ride is then drawn a line at a time: at that stop a row headed "Stay on board", then the
+  // line it becomes with its own card, its own stops and its colour. One a ladder's rows draw (a stop the two rides
+  // share) has no row of its own: it is said under the line instead.
+  const turns = continuesAs(s, (l) => lineLabel(KanteJourney.line(l.line, l.headsign)))
+    .map((l) => ({ k: s.seqIdx[s.legs.indexOf(l)].get(l.from!.seq) ?? -1, line: KanteJourney.line(l.line, l.headsign), to: l.headsign }));
+  const shown = turns.filter((t) => t.k >= lo && t.k < hi);
+  const goesOn = turns.filter((t) => !shown.includes(t));
+  // the line the vehicle is at stop k; a row of another line than the one boarded has that line's colours
+  const lineAt = (k: number) => turns.filter((t) => t.k <= k).pop()?.line || j;
+  const asLine = <E extends HTMLElement>(row: E, k: number) => (lineAt(k) === j ? row : lineVars(row, lineAt(k)));
+  // A line's part of the ride (n: 0 the line boarded, then one a turn): its stops in between ([a, b) in `stops`, folded
+  // on their own), how many stops it goes and how long. Their stops and minutes add up to the ride's.
+  const part = (n: number) => {
+    const a = n ? shown[n - 1].k + 1 : lo, b = n < shown.length ? shown[n].k : hi;
+    const key = n ? `${i}.${n}` : i, open = openStops.has(key);
+    // (to the stop of the next turn, or where you get off; a ladder's rows count that one)
+    const count = b - a + (n < shown.length || !(before || after) ? 1 : 0);
+    const from = n ? liveMs(list[shown[n - 1].k], 'dep') : t0, to = n < shown.length ? liveMs(list[shown[n].k], 'arr') : t1;
+    const dur = kDur(Math.max(0, ((to || 0) - (from || 0)) / 1000));
+    const sum = b > a ? kBtn('expander', null, () => { if (open) openStops.delete(key); else openStops.add(key); renderBody(); },
+      kIcon(open ? 'up' : 'down', 16), `${count} ${count === 1 ? 'stop' : 'stops'} · ${dur}`)
+      : h('span', 'quiet-line', count ? `Non-stop · ${dur}` : dur);
+    const rows = open ? list.slice(a, b).map((stop, m) => asLine(h('div', 'tl-row mid',
+      h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
+      h('span', 'tl-rail ride', h('i', 'tl-stopdot')),
+      h('span', 'tl-name', slashBreaks(stopName(stop))),
+      stop.onRequest ? h('small', 'tl-note', 'On request') : null), a + m)) : [];
+    return { sum, rows };
+  };
+  const first = part(0);
   li.append(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
     h('div', 'tl-main',
       cancelled ? h('div', 'spare missed', kIcon('alert', 15), h('b', null, 'Cancelled')) : null,
@@ -789,23 +824,29 @@ function rideBlock(st: JourneyRideStep, i: number) {
       aboard ? null : boardingStrip(st),
       rideLine(st, i),
       // (one sentence for the translator; the line and where it goes as on the signs)
-      goesOn.map((g) => h('div', 'quiet-line', h('span', null, 'Stay on board, it goes on as'),
-        kBadge(KanteJourney.line(g.line, g.headsign)), kIcon('go', 12), nameSpan(g.headsign))),
+      goesOn.map((g) => h('div', 'quiet-line', h('span', null, 'Stay on board, it goes on as'), kBadge(g.line), kIcon('go', 12), nameSpan(g.to))),
       headway ? h('div', 'quiet-line', kIcon('clock', 14), headway) : null,
-      h('div', 'ride-sum',
-        stops > 0 ? kBtn('expander', null, () => { if (open) openStops.delete(i); else openStops.add(i); renderBody(); }, kIcon(open ? 'up' : 'down', 16), `${before || after ? stops : stops + 1} ${stops === 1 && (before || after) ? 'stop' : 'stops'} · ${kDur(rideS)}`)
-          : h('span', 'quiet-line', before || after ? kDur(rideS) : `Non-stop · ${kDur(rideS)}`),
-        liveTag(st)),
+      h('div', 'ride-sum', first.sum, liveTag(st)),
       // the other ways to do this ride (one line, a tap lists them)
-      aboard ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody))));
-  if (open) list.slice(lo, hi).forEach((stop) => li.append(h('div', 'tl-row mid',
-    h('span', 'tl-time', h('span', null, fmtTime(liveMs(stop, 'arr') || liveMs(stop, 'dep')))),
-    h('span', 'tl-rail ride', h('i', 'tl-stopdot')),
-    h('span', 'tl-name', stopName(stop)),
-    stop.onRequest ? h('small', 'tl-note', 'On request') : null)));
+      aboard ? null : rideWays(st, i, !journey.steps.slice(i + 1).some((x) => x.type === 'ride'), renderBody))),
+    ...first.rows);
+  // each turn: the stop, the rail fading from the line before into the next under a "stay on board" arrow (not a node:
+  // no change of vehicle), then the next line's card as the first (the first's Follow follows the vehicle on)
+  shown.forEach((t, n) => {
+    const next = part(n + 1);
+    li.append(lineVars(h('div', 'tl-row turn',
+      callTime(list[t.k], 'arr', true),
+      lineVars(h('span', 'tl-rail ride turn', h('i', 'tl-stay', kIcon('stay', 15))), lineAt(t.k - 1)),
+      h('span', 'tl-name', h('strong', 'stay-head', 'Stay on board'), h('span', 'stay-at', 'at ', h('b', null, slashBreaks(stopName(list[t.k])))))), t.line));
+    const head = h('span', 'ride-head', slashBreaks(t.to));
+    head.setAttribute('translate', 'no');
+    li.append(lineVars(h('div', 'tl-row', h('span', 'tl-time'), h('span', 'tl-rail ride'),
+      h('div', 'tl-main', h('div', 'ride-line follow then', kBadge(t.line, 'lg'), kIcon('go', 14), head), h('div', 'ride-sum', next.sum))), t.line),
+      ...next.rows);
+  });
   // where to get off, said in so many words (the time beside it is when); in a ladder, its rows say it
-  if (!after) li.append(h('div', 'tl-row alight', callTime(s.to, 'arr', true), h('span', 'tl-rail ride last', h('i', 'tl-enddot')),
-    h('span', 'tl-name', h('small', 'tl-cue', 'Get off at'), h('strong', null, stopName(s.to))), kPlat(quayOf(st, 'arr'))));
+  if (!after) li.append(asLine(h('div', 'tl-row alight', callTime(s.to, 'arr', true), h('span', 'tl-rail ride last', h('i', 'tl-enddot')),
+    h('span', 'tl-name', h('small', 'tl-cue', 'Get off at'), h('strong', null, slashBreaks(stopName(s.to)))), kPlat(quayOf(st, 'arr'))), list.length - 1));
   return li;
 }
 // How much walking the journey has in all (nothing for a journey without any)

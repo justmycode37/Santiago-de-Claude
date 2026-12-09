@@ -28,10 +28,12 @@ export const otherWaysOf = (st: JourneyRideStep): Way[] => (st.s.legs.length ===
 /** A stop two rides of a change share (both calls known). */
 type Shared = ChangeStop & { alight: StopCall; board: StopCall };
 /** The stops the two rides of a change share, in the first ride's order, those where it does not work included: a
- *  ladder, when it works at two of them (the planned one counted). Empty otherwise. */
+ *  ladder, when it works at two of them (the planned one counted), or when the planned change is at one boarding
+ *  point (no walk: the two lines side by side). Empty otherwise. */
 export function ladderOf(st: JourneyChangeStep): Shared[] {
   const all = (st.prev.legs[st.prev.legs.length - 1].changeStops || []).filter((c): c is Shared => !!c.alight && !!c.board);
-  return all.filter((c) => c.planned || c.spareS >= 0).length > 1 ? all : [];
+  const works = all.filter((c) => c.planned || c.spareS >= 0).length;
+  return works > 1 || all.some((c) => c.planned && c.walkS === 0) ? all : [];
 }
 /** The ladders at a ride's two ends (the changes before and after it, when drawn as ladders). */
 export function laddersAround(steps: { type: string }[], i: number) {
@@ -127,7 +129,7 @@ export function rideWays(st: JourneyRideStep, i: number, last: boolean, rerender
 
 type Lane = { line: LineLike; kind: 'full' | 'in' | 'out' | 'end'; dot?: boolean } | null;
 const lane = (l: Lane, n: number) => (l ? lineVars(h('i', `lad-lane l${n} ${l.kind}`, l.dot ? h('i', 'tl-stopdot') : null), l.line) : null);
-function ladRow(time: string, lanes: [Lane, Lane], main: (Node | string | null)[], cls = '', swap: 'plan' | 'ok' | null = null) {
+function ladRow(time: string, lanes: [Lane, Lane], main: (Node | string | null)[], cls = '', swap: string | null = null) {
   return h('div', 'lad-row' + (cls ? ' ' + cls : ''), h('span', 'tl-time', time ? h('b', null, time) : null),
     h('span', 'lad-rails', lane(lanes[0], 0), lane(lanes[1], 1), swap ? h('i', 'lad-swap ' + swap) : null),
     h('div', 'lad-main', ...main));
@@ -136,31 +138,47 @@ function ladRow(time: string, lanes: [Lane, Lane], main: (Node | string | null)[
 /** A change drawn as a ladder (ladderOf()): the first ride's line on the left, the second's beside it from where they
  *  meet, an interchange at each shared stop where the change works (the planned one outlined), and the second line
  *  curving into the column the rides keep. `head`: the change's own button (to show it on the map); `extras`: what
- *  the change's step has beside (walking directions, other views). */
-export function ladderBlock(st: JourneyChangeStep, i: number, head: Node, extras: Node[], active: boolean, rerender: () => void) {
+ *  the change's step has beside (walking directions, other views); `warn`: a tight or missed planned change's own
+ *  line, under its row (which then leaves the time to spare to it). */
+export function ladderBlock(st: JourneyChangeStep, i: number, head: Node, extras: Node[], active: boolean, rerender: () => void, warn: Node | null = null) {
   const ladder = ladderOf(st);
-  const a = st.prev, b = st.next, la = a.line, lb = b.line;
+  // (a ride whose vehicle goes on as another line meets the ladder as the line its last trip is)
+  const a = st.prev, b = st.next, aLeg = a.legs[a.legs.length - 1], lb = b.line;
+  const la = a.legs.length > 1 ? KanteJourney.line(aLeg.line, aLeg.headsign) : a.line, aTo = aLeg.headsign;
   const works = ladder.filter((c) => c.planned || c.spareS >= 0);
   const planned = ladder.find((c) => c.planned) || works[0];
   const key = 'c' + i, folded = works.length > 2 && !openWays.has(key);
   const name = lineLabel;
-  const ends = stopName(ladder[ladder.length - 1].alight) === a.headsign;
+  const ends = stopName(ladder[ladder.length - 1].alight) === aTo;
   const li = h('li', 'tl-ladder' + (active ? ' active' : ''));
   li.append(ladRow('', [{ line: la, kind: 'full' }, { line: lb, kind: 'in' }], [head]));
+  let warned = false;
+  // A shared stop. The time on the left is the first ride's, as in the ride above (the second ride's is in the line
+  // under the name). The rung says how the change goes: solid, at one boarding point; dotted, with a walk (its
+  // minutes first under the name). Where it does not work: no rung, and the stop as quiet as one only the second ride makes.
   const row = (c: Shared, last: boolean) => {
     const ok = c.planned || c.spareS >= 0;
     const there = stopName(c.alight), board = stopName(c.board);
-    const status = c.planned ? [h('span', 'tag strong', 'Planned'), ' ', spareText(c.spareS)] : [ok ? spareText(c.spareS) : `${name(lb)} leaves first`];
-    const walk = c.walkS >= 60 ? ` · ${kDur(c.walkS)} walk${board !== there ? ' to ' + board : ''}` : '';
-    return ladRow(fmtTime(liveMs(c.alight, 'arr')), [{ line: la, kind: last && ends ? 'end' : 'full', dot: true }, { line: lb, kind: 'full', dot: true }], [
-      h('div', c.planned ? 'lad-name plan' : ok ? 'lad-name' : 'lad-name no', there),
-      h('div', 'lad-meta', `${name(la)} ${fmtTime(liveMs(c.alight, 'arr'))} → ${name(lb)} ${fmtTime(liveMs(c.board, 'dep'))} · `, ...status, walk),
-    ], ok ? '' : 'no', ok ? (c.planned ? 'plan' : 'ok') : null);
+    const arr = liveMs(c.alight, 'arr'), dep = liveMs(c.board, 'dep');
+    const lanes: [Lane, Lane] = [{ line: la, kind: last && ends ? 'end' : 'full', dot: true }, { line: lb, kind: 'full', dot: true }];
+    if (!ok) {
+      const why = dep != null && arr != null && dep < arr ? `${name(lb)} leaves first` : `${name(lb)} ${fmtTime(dep)} · ${spareText(c.spareS)}`;
+      return ladRow(fmtTime(arr), lanes, [h('span', 'lad-only', there), h('small', 'lad-meta', why)], 'mid no');
+    }
+    const said = c.planned && warn; // (the warning says how tight)
+    if (said) warned = true;
+    const walk = c.walkS > 0 ? h('span', 'chain-walk lad-walk', kIcon('walk', 14), kDur(c.walkS)) : null;
+    const status = h('span', 'lad-spare', ...(c.planned ? [h('span', 'tag strong', 'Planned'), said ? '' : ' ' + spareText(c.spareS)] : [spareText(c.spareS)]));
+    return ladRow(fmtTime(arr), lanes, [
+      h('div', c.planned ? 'lad-name plan' : 'lad-name', there),
+      h('div', 'lad-meta', walk, `${name(lb)} ${fmtTime(dep)}${board !== there ? ' from ' + board : ''} · `, status),
+      said ? warn : null,
+    ], '', (c.planned ? 'plan' : 'ok') + (walk ? ' walk' : ''));
   };
   if (folded) {
     li.append(row(planned, false));
     const others = works.filter((c) => c !== planned).map((c) => stopName(c.alight));
-    li.append(ladRow('', [{ line: la, kind: 'full' }, { line: lb, kind: 'full' }], [toggle(key, rerender, h('span', null, `Also at ${others.join(', ')}`))]));
+    li.append(ladRow('', [{ line: la, kind: 'full' }, { line: lb, kind: 'full' }], [toggle(key, rerender, h('span', null, `Also at ${others.join(', ')}`))], 'fold'));
   } else {
     // with the stops only the second ride makes between two shared ones (known from where it is boarded on)
     const own = [...b.seqIdx[0].entries()].map(([seq, k]) => ({ seq, call: b.stops[k] }));
@@ -168,17 +186,22 @@ export function ladderBlock(st: JourneyChangeStep, i: number, head: Node, extras
       const prior = n ? ladder[n - 1].board.seq : -1;
       for (const o of own) {
         if (o.seq > prior && o.seq < c.board.seq && !ladder.some((x) => x.board.seq === o.seq)) {
-          li.append(ladRow(fmtTime(liveMs(o.call, 'dep')), [{ line: la, kind: 'full' }, { line: lb, kind: 'full', dot: true }],
-            [h('span', 'lad-only', stopName(o.call)), h('small', 'lad-meta', ` ${name(lb)} only`)], 'mid'));
+          // (no time: the column keeps to the first ride's clock)
+          li.append(ladRow('', [{ line: la, kind: 'full' }, { line: lb, kind: 'full', dot: true }],
+            [h('span', 'lad-only', stopName(o.call)), h('small', 'lad-meta', `${name(lb)} only`)], 'mid'));
         }
       }
       li.append(row(c, n === ladder.length - 1));
     });
-    if (works.length > 2) li.append(ladRow('', [{ line: la, kind: 'full' }, { line: lb, kind: 'full' }], [toggle(key, rerender, h('span', null, 'Fewer stops'))]));
+    if (works.length > 2) li.append(ladRow('', [ends ? null : { line: la, kind: 'full' }, { line: lb, kind: 'full' }], [toggle(key, rerender, h('span', null, 'Fewer stops'))], 'fold'));
   }
-  if (extras.length) li.append(ladRow('', [ends && !folded ? null : { line: la, kind: 'full' }, { line: lb, kind: 'full' }], extras));
-  li.append(ladRow('', [ends && !folded ? null : { line: la, kind: 'out' }, { line: lb, kind: 'full' }],
-    [h('small', 'lad-meta', `${name(la)} ${ends ? 'ends at' : 'goes on to'} ${a.headsign}`)], 'tail'));
+  // (no planned row drawn: the warning goes with the change's other lines)
+  if (warn && !warned) extras = [warn, ...extras];
+  // (the first line stops where its ride ends, at the last row drawn)
+  const gone = ends && !folded;
+  if (extras.length) li.append(ladRow('', [gone ? null : { line: la, kind: 'full' }, { line: lb, kind: 'full' }], extras));
+  li.append(ladRow('', [gone ? null : { line: la, kind: 'out' }, { line: lb, kind: 'full' }],
+    [h('small', 'lad-meta', `${name(la)} ${ends ? 'ends at' : 'goes on to'} ${aTo}`)], 'tail'));
   // the second line curves into the rides' column
   const jog = lineVars(h('div', 'lad-jog'), lb);
   jog.innerHTML = '<svg width="42" height="24" viewBox="0 0 42 24" aria-hidden="true"><path d="M34 0 C34 12 8 12 8 24" fill="none" style="stroke: var(--Lbar); stroke-width: 16px"/></svg>';

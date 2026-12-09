@@ -7,7 +7,8 @@
 //!   walking. From the Central to the Polyterrasse that is the Polybahn, tram 6 or 10, or the walk.
 //! - **Change stops** ([`model::ChangeStop`]): every stop where the two rides of a change both call with time to
 //!   change there. Where two lines share a stretch (the 70 and the 7 from Butzenstrasse to Renggerstrasse) the
-//!   change works at any of its stops.
+//!   change works at any of its stops. Sent where the change works at two of them, or where the planned change is
+//!   at one boarding point (the 7 and the 6 at the Central's bay A).
 //!
 //! Both keep the rest of the journey as it is, so each is the same journey done another way. The change itself is
 //! judged as the router judges one: the walk between the two boarding points plus the traveller's extra change time.
@@ -80,6 +81,14 @@ struct Shared {
 /// How good a change stop is, the best least (see the module's docs).
 fn change_rank(c: &Shared) -> (bool, i64, i64, usize) {
     (c.spare < COMFORT_S, c.walk, -c.spare.min(COMFORT_S), c.p)
+}
+
+/// Whether the change stops `all` (the stops the two rides share, [`App::shared_stops`]) are sent: where the change
+/// works at two of them (the planned one counted), or the planned change is at one boarding point (`sa`, `sb`: the
+/// two rides' stops).
+fn sends_change_stops(all: &[Shared], sa: &[StopIdx], sb: &[StopIdx]) -> bool {
+    let works = all.iter().filter(|c| c.spare >= 0 || c.planned).count();
+    works >= 2 || all.iter().any(|c| c.planned && c.walk == 0 && sa[c.p] == sb[c.q])
 }
 
 /// A way considered: when you are where the journey goes on, when you set off, and what it is.
@@ -379,11 +388,12 @@ impl App {
     }
 
     /// The stops the rides `a` and `b` share (see the module's docs), with the time to spare for the change at each
-    /// (negative: it does not work there): none unless the change works at two of them.
+    /// (negative: it does not work there): none unless the change works at two of them, or the planned change is at
+    /// one boarding point (nothing to walk: the two lines meet there).
     #[allow(clippy::too_many_arguments)]
     fn change_stops(&self, lw: &Leeway, a: &Ride, b: &Ride, sa: &[StopIdx], sb: &[StopIdx], planned_walk: i64) -> Vec<model::ChangeStop> {
         let all = self.shared_stops(lw, a, b, sa, sb, planned_walk);
-        if all.iter().filter(|c| c.spare >= 0 || c.planned).count() < 2 {
+        if !sends_change_stops(&all, sa, sb) {
             return Vec::new();
         }
         all.iter()
@@ -630,6 +640,25 @@ mod tests {
         assert_eq!(best(&[shared(8, 0, 30), shared(9, 90, 200)]), 9);
         // and once there is enough, more of it counts for nothing
         assert_eq!(best(&[shared(8, 0, 130), shared(9, 0, 600)]), 8);
+    }
+
+    // The 7 and the 6 at the Central's bay A; the 70 and the 7 at Butzenstrasse (bus and tram a minute's walk apart)
+    #[test]
+    fn change_stops_are_sent_for_two_working_stops_or_one_boarding_point() {
+        let planned = |p: usize, q: usize, walk: i64| Shared { p, q, walk, spare: 66, planned: true };
+        let missed = |p: usize, q: usize| Shared { p, q, walk: 0, spare: -60, planned: false };
+        // the 7 → the 6 at bay A, the only stop where it works: the two lines side by side
+        assert!(sends_change_stops(&[planned(3, 0, 0)], &[10, 11, 12, 20], &[20, 21]));
+        // and with the stop after, where the 6 has left by then
+        assert!(sends_change_stops(&[planned(3, 0, 0), missed(4, 1)], &[10, 11, 12, 20, 21], &[20, 21, 22]));
+        // the 70 → the 7 at Butzenstrasse, a walk from the bus stop to the tram stop: nothing to draw side by side
+        assert!(!sends_change_stops(&[planned(3, 0, 60)], &[10, 11, 12, 30], &[31, 32]));
+        assert!(!sends_change_stops(&[planned(3, 0, 60), missed(4, 1)], &[10, 11, 12, 30, 32], &[31, 32, 33]));
+        // no walk, but not one boarding point (a footpath of no time)
+        assert!(!sends_change_stops(&[planned(3, 0, 0)], &[10, 11, 12, 30], &[31, 32]));
+        // two stops where it works: sent, walked or not
+        assert!(sends_change_stops(&[planned(3, 0, 60), Shared { p: 4, q: 1, walk: 0, spare: 120, planned: false }], &[10, 11, 12, 30, 32], &[31, 32, 33]));
+        assert!(!sends_change_stops(&[], &[], &[]));
     }
 
     // 70 → 7 → Polybahn, beside 70 → 7 → tram 6, 70 → 7 on to Haldenegg and a walk, and 70 → 7 and a walk: the three
