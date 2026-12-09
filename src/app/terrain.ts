@@ -272,6 +272,16 @@ function pump() {
   }
 }
 
+/** The ids of the sources the map's layers draw from, in the order of the layers (as the style has the base map's,
+ *  then the terrain's): not by getStyle(), which copies the whole style, at every settle somewhere new. */
+function tiledSources(): Set<string> {
+  const ids = new Set<string>();
+  for (const id of map.getLayersOrder()) {
+    const source = map.getLayer(id)?.source;
+    if (source) ids.add(source);
+  }
+  return ids;
+}
 /** The tiles (their addresses) a tilted view round the map's middle would need, of each of the map's tiled sources. */
 function areaTiles(): { key: string; urls: string[] } | null {
   const zoom = map.getZoom();
@@ -279,8 +289,11 @@ function areaTiles(): { key: string; urls: string[] } | null {
   const { lng, lat } = map.getCenter();
   const urls: string[] = [];
   let key = '';
-  for (const [id, src] of Object.entries(map.getStyle().sources)) {
-    if ((src.type !== 'vector' && src.type !== 'raster-dem') || !('tiles' in src) || !src.tiles?.length) continue;
+  for (const id of tiledSources()) {
+    const src = map.getSource(id);
+    if (!src || (src.type !== 'vector' && src.type !== 'raster-dem')) continue;
+    const { tiles } = src as maplibregl.VectorTileSource | maplibregl.RasterDEMTileSource;
+    if (!tiles?.length) continue;
     const tileSize = 'tileSize' in src && src.tileSize ? src.tileSize : 512;
     const top = Math.floor(zoom + Math.log2(512 / tileSize));
     for (const down of src.type === 'raster-dem' ? TERRAIN_LEVELS : LEVELS) {
@@ -291,7 +304,7 @@ function areaTiles(): { key: string; urls: string[] } | null {
       for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
         const x = (cx + dx + n) % n, y = cy + dy;
         if (y < 0 || y >= n) continue;
-        const t = src.tiles[(x + y) % src.tiles.length]; // (as MapLibre picks among a source's servers)
+        const t = tiles[(x + y) % tiles.length]; // (as MapLibre picks among a source's servers)
         urls.push(t.replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)));
       }
     }
