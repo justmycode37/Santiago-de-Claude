@@ -515,12 +515,15 @@
       place-items: center;
       cursor: pointer;
     }
+    .trip-btn::after { content: ""; position: absolute; inset: -4px; } /* 44 px to tap */
     .trip-btn:active { background: var(--pressed); }
     .trip-btn svg { grid-area: 1 / 1; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     .trip-btn .ic-swap, body.plan-open .trip-btn .ic-plan { display: none; }
     body.plan-open .trip-btn .ic-swap { display: block; }
     body.plan-open .trip-btn { background: var(--pressed); }
-    .trip-chips { display: none; align-items: center; gap: 6px; padding: 7px 8px 8px; border-top: 1px solid var(--hair); }
+    /* (wrapping: "Arrive by 23:45 Tomorrow" and "Less outside" are wider than the card on a 360 px phone; the card's
+       ResizeObserver (trip-ends.ts) moves what is below it) */
+    .trip-chips { display: none; flex-wrap: wrap; align-items: center; gap: 8px 6px; padding: 7px 8px 8px; border-top: 1px solid var(--hair); }
     body.plan-open:not(.searching) .trip-chips { display: flex; }
     .chip {
       height: 30px;
@@ -537,7 +540,10 @@
       gap: 5px;
       cursor: pointer;
       white-space: nowrap;
+      position: relative;
     }
+    /* 44 px to tap: as far as the card's padding above and below, and half the gap to the chip beside it */
+    .chip::after { content: ""; position: absolute; inset: -7px -3px; }
     .chip svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
     .chip:active { opacity: .7; }
     .chip[hidden] { display: none; }
@@ -1358,6 +1364,8 @@
       cursor: pointer;
     }
     .clear.show { display: grid; }
+    .clear { position: relative; }
+    .clear::after { content: ""; position: absolute; inset: -4px 0; } /* 44 px tall to tap (not wider: the swap button is beside it) */
     .clear span {
       width: 18px;
       height: 18px;
@@ -1459,6 +1467,8 @@
     .kj .ps-title small { display: block; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .kj .ps-btn { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--tonal); }
     .kj .ps-btn[hidden] { display: none; }
+    .kj .ps-btn { position: relative; }
+    .kj .ps-btn::after { content: ""; position: absolute; inset: -4px; } /* 44 px to tap */
     .kj .ps-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
     .kj .ps-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     .kj .ps-body::-webkit-scrollbar { display: none; }
