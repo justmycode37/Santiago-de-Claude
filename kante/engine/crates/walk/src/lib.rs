@@ -157,6 +157,8 @@ pub struct WalkRouter {
     net: net::Net,
     /// Step-free crumbs (see [`SNAP_MIN_PIECE_M`]).
     crumbs: index::Crumbs,
+    /// Islands of the network (see [`ISLAND_M`]).
+    islands: index::Crumbs,
     /// The last time [`WalkRouter::closed_ways`] was asked about, and its answer (most plans ask about the same
     /// minute several times).
     last_closed: std::sync::Mutex<Option<(WalkTime, Arc<[u32]>)>>,
@@ -172,6 +174,15 @@ pub struct WalkRouter {
 /// size as the crumbs the importer drops from the whole network. A small
 /// piece that is simply not connected to anything else stays snappable.)
 pub const SNAP_MIN_PIECE_M: f32 = 150.0;
+
+/// An island of the network is a piece nobody can walk off (no way of it touches a way of another piece) and no
+/// boarding point is on ([`WalkRouter::set_stops`]): a footpath through a park or a field, the corridors of an
+/// airport's dock, a track whose link to the streets nobody mapped. A walk there cannot go on by public transport.
+/// A walk's end that lands only on islands also takes the nearest ways of the rest of the network
+/// ([`WalkRouter::on_island`], [`WalkRouter::snap_mainland`]; `kante_link::ends`). A piece with a stop (a lake's
+/// island with its pier, a mountain top with its cable car) is not one. Until the router is told the stops, an
+/// island is a piece with less than this many metres of ways.
+pub const ISLAND_M: f32 = 1000.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SnapOptions {
@@ -332,15 +343,18 @@ pub struct IndexStats {
 
 impl WalkRouter {
     pub fn new(graph: Arc<WalkGraph>) -> Self {
-        let (grid, (net, crumbs)) = rayon::join(
+        let (grid, (net, (crumbs, islands))) = rayon::join(
             || index::Grid::build(&graph),
             || {
                 let net = net::Net::build(&graph);
-                let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(&graph).into_iter());
-                (net, crumbs)
+                let pieces = rayon::join(
+                    || index::Crumbs::from_flags(net.step_free_crumbs(&graph).into_iter()),
+                    || index::Crumbs::from_flags(net.islands(&graph, None).into_iter()),
+                );
+                (net, pieces)
             },
         );
-        WalkRouter { graph, grid, net, crumbs, last_closed: Default::default() }
+        WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
     }
 
     pub fn graph(&self) -> &Arc<WalkGraph> {
@@ -350,14 +364,32 @@ impl WalkRouter {
     /// Nearest point on an allowed edge within `opts.max_dist_m`.
     pub fn snap(&self, p: LatLon, opts: &SnapOptions) -> Option<Snap> {
         let mut out = Vec::with_capacity(1);
-        self.grid.nearest(&self.graph, &self.crumbs, p, opts, 1, &mut out);
+        self.grid.nearest(&self.graph, &self.crumbs, None, p, opts, 1, &mut out);
         out.pop()
+    }
+
+    /// Is `edge` on an island of the network ([`ISLAND_M`]): a piece nobody can walk off, with no boarding point?
+    pub fn on_island(&self, edge: u32) -> bool {
+        self.islands.contains(edge)
+    }
+
+    /// The edges the boarding points are linked onto: from now on the islands ([`ISLAND_M`]) are the pieces of the
+    /// network none of them is on.
+    pub fn set_stops(&mut self, edges: &[u32]) {
+        self.islands = index::Crumbs::from_flags(self.net.islands(&self.graph, Some(edges)).into_iter());
+    }
+
+    /// [`WalkRouter::snap_candidates`] off the islands ([`ISLAND_M`]): the nearest ways of the rest of the network.
+    pub fn snap_mainland(&self, p: LatLon, opts: &SnapOptions, k: usize) -> Vec<Snap> {
+        let mut out = Vec::with_capacity(k.min(64) + 1);
+        self.grid.nearest(&self.graph, &self.crumbs, Some(&self.islands), p, opts, k, &mut out);
+        out
     }
 
     /// Up to `k` nearest distinct edges, nearest first.
     pub fn snap_candidates(&self, p: LatLon, opts: &SnapOptions, k: usize) -> Vec<Snap> {
         let mut out = Vec::with_capacity(k.min(64) + 1);
-        self.grid.nearest(&self.graph, &self.crumbs, p, opts, k, &mut out);
+        self.grid.nearest(&self.graph, &self.crumbs, None, p, opts, k, &mut out);
         out
     }
 
@@ -531,7 +563,7 @@ impl WalkRouter {
             grid_cell_m: self.grid.cell_m(),
             grid_cells: self.grid.cells(),
             grid_entries: self.grid.entries(),
-            grid_bytes: self.grid.heap_bytes() + self.crumbs.heap_bytes(),
+            grid_bytes: self.grid.heap_bytes() + self.crumbs.heap_bytes() + self.islands.heap_bytes(),
             routing_nodes: self.net.n as usize,
             arcs: self.net.arcs.len(),
             net_bytes: self.net.heap_bytes(),

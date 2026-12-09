@@ -241,7 +241,9 @@ impl Grid {
     }
 
     /// Up to `k` nearest distinct allowed edges, nearest first, into `out`.
-    pub fn nearest(&self, g: &WalkGraph, crumbs: &Crumbs, p: LatLon, opts: &SnapOptions, k: usize, out: &mut Vec<Snap>) {
+    /// `skip`: edges never taken (the islands, for [`crate::WalkRouter::snap_mainland`]).
+    #[allow(clippy::too_many_arguments)]
+    pub fn nearest(&self, g: &WalkGraph, crumbs: &Crumbs, skip: Option<&Crumbs>, p: LatLon, opts: &SnapOptions, k: usize, out: &mut Vec<Snap>) {
         out.clear();
         if k == 0 || self.items.is_empty() || !(opts.max_dist_m >= 0.0) {
             return;
@@ -290,7 +292,7 @@ impl Grid {
                             }
                             seen[h] = e;
                             let ed = &g.edges[e as usize];
-                            if !edge_allowed(e, ed, opts, crumbs) {
+                            if !edge_allowed(e, ed, opts, crumbs) || skip.is_some_and(|s| s.contains(e)) {
                                 continue;
                             }
                             if let Some(s) = project(g, e, ed, &frame, bound) {

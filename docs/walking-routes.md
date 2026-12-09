@@ -16,13 +16,13 @@ it; when the model's route differs, the walk's time, and for a first walk the ti
 later. (Routing it at once instead, before that frame, made the longest task after the answer some 30 ms longer
 again at 4× CPU: about what warming saves.)
 
-When the engine answers that it has no path at all (`approximate`: now rare, an end whose ways are a piece of the
-network cut off from the streets in OpenStreetMap, or a stop with no way near it; 12 of 8 119 walks at pins near
-stops abroad and none of 10 396 in Switzerland in December 2026), the walk is asked of OSRM's foot profile (`routing.openstreetmap.de/routed-foot`, `footWalk()` in
-`src/app/routing.ts`), as the site asked it before the engine routed walks: its line, metres and street-by-street
-directions. Its times stay the engine's, so a journey opened keeps the times of its row. This is the one fallback; it is never asked for a walk the engine routed,
-guessed ends included. When OSRM has no way either, or the engine cannot be reached, the walk is a dashed straight
-line, timed by the engine when it answered. A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
+Walks are the engine's alone. An end with no way near it, or only ways the rest of the network cannot be reached
+from, walks to the nearest way within 1 km by a guessed line (`kante/docs/WALK-ENDS.md`, "Off an island"); in
+December 2026 that left no walk without a path in samples of 1 150 plans (about 30 000 walks, in Switzerland and at
+stops abroad). When the engine still answers that it has no path at all (`approximate`: nothing within 1 km), or
+cannot be reached, the walk is a dashed straight line, timed by the engine when it answered. (Until then the app
+asked OSRM's foot profile, `routing.openstreetmap.de/routed-foot`, for a walk with no path; removed in December
+2026: of the 18 walks with no path in those samples, the engine now routes all, within 5–15 % of OSRM's length.) A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
 spare at a change says so ("About 3 min to spare — the walk is estimated"), and it is asked again with the next live
 update.
 

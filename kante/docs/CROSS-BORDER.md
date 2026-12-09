@@ -76,7 +76,7 @@ Walks with no path (`approximate`) in a fixed sample of plans (seed 20261209, 20
 | Sample | Switzerland only | With them |
 |---|---|---|
 | 400 plans between addresses in Switzerland (10 396 walks) | 1 (a change at Évian) | 0 |
-| 300 plans from or to a pin near a stop abroad (8 138 and 8 119 walks) | 2 305 (28 %) | 12: two pins whose nearest ways are a piece of the network cut off from the streets in OpenStreetMap |
+| 300 plans from or to a pin near a stop abroad (8 138 and 8 119 walks) | 2 305 (28 %) | 12: two pins farther than the snap's 250 m from any way (now 0, see below) |
 | 150 plans to stations abroad (4 144 and 4 145 walks) | 350 (8.4 %) | 0 |
 
 100 of the new walks with an end outside Switzerland (29 across the border) against OSRM's foot profile: median
@@ -84,4 +84,7 @@ length engine/OSRM 1.013 (10th–90th percentile 0.955–1.145), median time 0.9
 (27 of the 29 across the border). In four OSRM's walk is 3.2 to 4.4 times the engine's (1.9 km against 7.2 km
 from a pin near Saint-Louis), in one the engine's is 2.6 times OSRM's (219 m against 85 m, a change at Feldkirch).
 
-The app keeps asking OSRM for a walk with no path (`docs/walking-routes.md`): such walks are now rare but not gone.
+The 12 walks left without a path were at two pins 261 m and 675 m from any way (a field near Dornbirn, Lake Constance
+off Lochau), past the snap's 250 m. An end like that now walks to the nearest way within 1 km by a guessed line, and
+one on a piece of the network no stop is on also to the rest (`kante/docs/WALK-ENDS.md`, "Off an island"): in the
+same samples no walk is left without a path, and the app no longer asks OSRM for one (`docs/walking-routes.md`).
