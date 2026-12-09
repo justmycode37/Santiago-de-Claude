@@ -165,7 +165,8 @@ and the satellite style are fetched with their tile sets written in (`src/tilejs
 tile addresses. The map does not check its styles against the style spec (`validateStyle`, `src/app/map.ts`):
 it saves ~80 ms of the first view at 4x CPU slowdown. So on the site a mistake in a layer the app puts into the
 style is not reported as a style error: MapLibre draws what it can, or throws where the mistake is used. A build
-that is not a release (`npm run dev`) still checks them (`__CHECK_STYLES__`), so such a mistake shows while working on it. `src/sw/sw.ts` keeps
+that is not a release (`npm run dev`) still checks them (`__CHECK_STYLES__`, `CHECK_STYLES`), so such a mistake shows while working on it. The same goes for the filter of a
+query the app makes at every settle (`xray.ts`), which MapLibre checks by copying the whole style. `src/sw/sw.ts` keeps
 swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts

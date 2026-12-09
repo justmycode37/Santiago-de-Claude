@@ -24,6 +24,9 @@ if (IS_SAFARI) maplibregl.setWorkerCount(3);
 
 /** true in a build that is not a release (scripts/build.mts). */
 declare const __CHECK_STYLES__: boolean | undefined;
+/** MapLibre checks the styles, layers and filters the app gives it against the style spec: only in a build that is not
+ *  a release (npm run dev), where a mistake should show. In a release the check only costs time. */
+export const CHECK_STYLES = typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__;
 export const map = new maplibregl.Map({
   container: 'map',
   // iPhones have 3× screens: drawing the map at 2× is about half the pixels per frame and looks the same
@@ -47,6 +50,6 @@ export const map = new maplibregl.Map({
   // each one against the style spec costs ~80 ms of the first view at 4x CPU slowdown and again at every theme switch.
   // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.) Still
   // checked in a build that is not a release (npm run dev), so a mistake in a layer shows while working on it.
-  validateStyle: typeof __CHECK_STYLES__ === 'boolean' && __CHECK_STYLES__,
+  validateStyle: CHECK_STYLES,
 });
 map.keyboard.disableRotation();
