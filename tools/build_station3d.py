@@ -1258,6 +1258,42 @@ STATIONS = {
         'area_names': [[0, 0, -1, 'Underpass']],
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
     },
+    'zollikofen': {
+        'name': 'Zollikofen',
+        'origin': (7.46278, 47.00145),
+        'bbox': (46.9990, 7.4580, 47.0040, 7.4680),
+        'extent': (-110, -160, 90, 110),
+        # The street underpass under Bernstrasse north of the platforms (way 147873585, with stairs up to its
+        # pavements) is not part of the station.
+        'extent_cut': [(-40, 48, 12, 110)],
+        # The SBB platforms 1 and 2/3 and the RBS platforms 21 (the other side of 1) and 22, the bus stop
+        # Zollikofen, Bahnhof on Bernstrasse along the west side, and the covered footbridge over all of them at the
+        # south end, with stairs, escalators and lifts down to each platform and level ends on the rising ground
+        # west and east of the station.
+        'uics': ['8504410', '8571392'],
+        # Level 0 is the platforms and Bernstrasse, about 560 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 9.12.2026) reads 559.8-560.7 there.
+        #   2   +7.2  the footbridge (OSM: stairs and escalators level=0;2, the bridge itself layer=1 without a level):
+        #             42-43 steps on each of its four stairs (7.2 m at 17 cm a step). Its west end comes out level on
+        #             the ground at 567.1 m (+7.1); its east end goes up 9 steps to the ground at 565.2 m (+5.2).
+        'levels': {
+            0: (0.0, 'Street level'),
+            2: (7.2, 'Footbridge'),
+        },
+        'level_height': 3.6,
+        'spots': [[-80, -44, 7.1, 'ground'], [11, -72, 5.2, 'ground'], [20, -80, 5.2, 'ground'],
+                  [-21, 48, 0.0, 'ground']],
+        # The bus island south of the station (way 776667472, highway=platform, local_ref=A) is 55 m long; ATLAS has
+        # the edges A, C and D along it (C and D 15-35 m south of A), OSM only the one outline with A: it is A, C
+        # and D (else C and D were put on the nearest path, 60 m away).
+        'osm_edits': [['tags', 'way', 776667472, {'local_ref': 'A;C;D'}]],
+        'entrances': [
+            ['Bernstrasse (bus stop)', -26, -13, 0],
+            ['West side (footbridge)', -80, -44, 2],
+            ['East side (footbridge)', 11, -72, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

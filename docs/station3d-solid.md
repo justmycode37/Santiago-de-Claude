@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,786 layouts. Of these, 1,483 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,785 layouts. Of these, 1,482 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -159,6 +159,7 @@ of `stations3d/index.js`).
 | Olten (`olten`) | 8500218 trains, 8572352 buses (Bahnhof) | north and south underpasses (−1), platforms and streets (0) | December 2026 |
 | Aarau (`aarau`) | 8502113 trains (SBB and AVA), 8502996 buses (Bahnhof), 8511309 buses (Bahnhof Süd) | two underpasses and the shopping level under the hall (−1), platforms and streets (0) | December 2026 |
 | Chur (`chur`) | 8509000 trains (SBB and RhB), 8581044 buses (Bahnhofplatz), 8575112 PostAuto (Postautostation) | underpass (−1), platforms and Bahnhofplatz (0), Gürtelstrasse and the stair landing (1), the Postautostation deck over the tracks (2); car park lobby (−2) | December 2026 |
+| Zollikofen (`zollikofen`) | 8504410 trains (SBB and RBS), 8571392 buses (Bahnhof) | platforms and Bernstrasse (0), the footbridge over the tracks (2) | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.

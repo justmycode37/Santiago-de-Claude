@@ -140,3 +140,9 @@ tracks 1-6 (none on the AVA's 11-13), 17 clocks and 7 ticket machines, all in on
 Made by `tools/station3d_sbb_layers.py chur` (2026-12-09), as for Zürich HB: 53 sector signs and 40 sector centres on
 tracks 1, 2, 4, 5 and 7-14, 28 clocks and 5 ticket machines. No cadastral survey (Graubünden is not among the cantons
 `tools/station3d_av.py` fetches).
+
+## Zollikofen (`zollikofen/`)
+
+Made by `tools/station3d_sbb_layers.py zollikofen` (2026-12-09): no sector signs (SBB lists none here), 8 clocks and
+4 ticket machines. `av_objects.geojson` by `tools/station3d_av.py zollikofen` (Amtliche Vermessung Kanton Bern):
+canopies and pillars of the platforms.
