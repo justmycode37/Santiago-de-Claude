@@ -3,6 +3,7 @@
 // tools/check_ppocr.mts runs the real models on rendered displays (it needs onnxruntime-web and the models).
 import { ctcDecode, dbBoxes, detInput, modelBytes, recInput, resizeRegion, PPOCR_LIMITS } from '../src/ppocr.ts';
 import { PPOCR_LATIN_CHARS } from '../src/ppocr-chars.ts';
+import { hfOldKey } from '../src/util.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -85,6 +86,18 @@ console.log('Model cache');
   kept.set(spec.url, bad);
   const b =await modelBytes(spec, cache, serve(good)); await settle();
   check(fetches === 1 && dec(b) === 'model' && dec(kept.get(spec.url)) === 'model', 'a cached copy with the wrong SHA-256 is dropped and downloaded again');
+
+  // a copy kept under Hugging Face's address by a page before (keys(): Cache Storage's)
+  const hf = 'https://huggingface.co/org/m/resolve/abc/m.onnx', moved = { ...spec, old: hfOldKey({ repo: 'org/m', rev: 'abc', file: 'm.onnx', sha256: sha }) };
+  const withKeys = { ...cache, async keys() { return [...kept.keys()].map((url) => ({ url })); } };
+  kept.clear(); kept.set(hf, good); kept.set('https://huggingface.co/org/other/resolve/abc/m.onnx', good);
+  fetches = 0;
+  const c = await modelBytes(moved, withKeys, serve(good)); await settle();
+  check(fetches === 0 && dec(c) === 'model' && dec(kept.get(spec.url)) === 'model' && !kept.has(hf), 'a right copy under the old address moves to the new one, not downloaded again');
+  check(kept.has('https://huggingface.co/org/other/resolve/abc/m.onnx'), 'another model under an old address stays');
+  kept.clear(); kept.set(hf, bad);
+  await modelBytes(moved, withKeys, serve(good)); await settle();
+  check(fetches === 1 && dec(kept.get(spec.url)) === 'model' && !kept.has(hf), 'a wrong copy under the old address is dropped once the download is kept');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -1,6 +1,6 @@
 import { pictureTime } from './pictime.ts';
 import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
-import { ORT_DIST } from './util.ts';
+import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist } from './util.ts';
 import { bearingDeg, boxAround, distM, localFrame, M_PER_DEG } from './geo.ts';
 // Scan: point the phone at your surroundings and see which stops are there.
 //
@@ -238,7 +238,11 @@ export interface StopVisionDebug {
   edgeOf(c: StopVisionCandidate): StopVisionEdgeGuess | null;
 }
 
-const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.min.js';
+// Tesseract.js, published with the site (scripts/build.mts: tesseract-<hash>/, the version in package.json): the
+// library, its worker, its core (core/: with and without SIMD, LSTM only) and the language data (lang/: deu, fra, ita).
+// All as full addresses: the library starts its worker from a blob:, which has no address to resolve against.
+declare const __TESSERACT__: string;
+const tesseractDir = () => new URL(__TESSERACT__, document.baseURI).href;
 const INPUT = 224;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
@@ -641,9 +645,11 @@ async function ensureOcr() {
   const t0 = performance.now();
   const mine = session;
   try {
-    if (!window.Tesseract) await loadScript(TESSERACT);
+    const dir = tesseractDir();
+    if (!window.Tesseract) await loadScript(dir + 'tesseract.min.js');
     if (ocr) { const old = ocr; ocr = null; await old.terminate(); }
-    const reader = await window.Tesseract!.createWorker(lang.split('+'), 1); // LSTM engine; language data from jsDelivr
+    const reader = await window.Tesseract!.createWorker(lang.split('+'), 1, // LSTM engine
+      { workerPath: dir + 'worker.min.js', corePath: dir + 'core/', langPath: dir + 'lang' });
     if (mine !== session || !running) { reader.terminate(); ocrState = 'idle'; return null; } // closed meanwhile
     ocr = reader;
     await ocr.setParameters({ tessedit_pageseg_mode: '11' });     // sparse text: signs scattered in a street scene
@@ -1200,15 +1206,13 @@ function pcaFromIndex(): ScanPca | null {
   if (!p) return null;
   return { k: p.k, mean: new Float32Array(b64bytes(p.mean).buffer), w: new Int8Array(b64bytes(p.w).buffer), scale: new Float32Array(b64bytes(p.scale).buffer) };
 }
+// The model, from the site (published with it: scripts/models.mts), checked against its SHA-256 and kept on the phone
+// after the first time (24 MB); a copy kept under Hugging Face's address by a page before moves over.
 async function modelBytes() {
   const m = index!.model;
-  const url = `https://huggingface.co/${m.repo}/resolve/${m.rev}/${m.file}`;
-  try { // keep the 24 MB model on the phone after the first time
-    const cache = await caches.open('stopvision-model');
-    let res = await cache.match(url);
-    if (!res) { res = await fetch(url); if (res.ok) await cache.put(url, res.clone()); }
-    return await res.arrayBuffer();
-  } catch { return (await fetch(url)).arrayBuffer(); }
+  let cache: Cache | null = null;
+  try { cache = await caches.open('stopvision-model'); } catch { /* no Cache Storage */ }
+  return checkedModel({ url: new URL(hfFile(m), document.baseURI).href, sha256: m.sha256, old: hfOldKey(m) }, cache);
 }
 
 async function ensureModel() {
@@ -1238,7 +1242,7 @@ async function ensureModel() {
           }
         };
         worker!.onerror = (e) => reject(new Error(e.message || 'worker failed'));
-        worker!.postMessage({ type: 'init', ortDist: ORT_DIST, threads, model: buf, pca: pcaData }, [buf]);
+        worker!.postMessage({ type: 'init', ortDist: ortDist(), threads, model: buf, pca: pcaData }, [buf]);
       });
       if (mine !== session || !running) { releaseModel(); return false; }
       // from now on a crash fails what is waiting (the scan carries on with signs) instead of hanging it
@@ -1249,8 +1253,8 @@ async function ensureModel() {
       console.warn('Scan: model worker unavailable, using the page', err);
       if (worker) worker.terminate();
       worker = null;
-      if (!window.ort) await loadScript(ORT_DIST + 'ort.wasm.min.js');
-      window.ort!.env.wasm.wasmPaths = ORT_DIST;
+      if (!window.ort) await loadScript(ortDist() + 'ort.wasm.min.js');
+      window.ort!.env.wasm.wasmPaths = ortDist();
       window.ort!.env.wasm.numThreads = threads;
       mainSession = await window.ort!.InferenceSession.create(new Uint8Array(await modelBytes()), { executionProviders: ['wasm'] });
       stats.engine = 'page';

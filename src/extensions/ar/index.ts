@@ -10,7 +10,7 @@ import { fixAge, userAccuracy, userLngLat, gpsOn } from '../../app/location.ts';
 import { PLATFORMS, openPlatform, platformKey, platformsReady, startPlatforms } from '../../app/platforms.ts';
 import { lineLabel, liveMs, stopName, stopUic, fmtTime, modeOf, type JourneyRideStep, type JourneyStep, type LineMode } from '../../app/journey-steps.ts';
 import { badge, platformOf } from '../../app/live-vehicles.ts';
-import { ORT_DIST } from '../../util.ts';
+import { ortDist } from '../../util.ts';
 import { distKm } from '../../geo.ts';
 import { journey, tracking } from '../../app/state.ts';
 import { pauseFollowCam } from '../../app/follow-cam.ts';
@@ -295,14 +295,15 @@ function arOrt(): Promise<OcrRuntime> {
     arOrtLoad = (async () => {
       // onnxruntime's own runtime (its .mjs and the 2.5 MB .wasm) it fetches only when the first model is opened, after
       // that model's download: fetched now, with the script, into the browser's cache, for it to take from there
+      const dist = ortDist();
       if (!window.ort) {
         for (const f of ['ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
-          fetch(ORT_DIST + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
+          fetch(dist + f, { mode: 'cors', credentials: 'same-origin' }).catch(() => {});
         }
-        await loadScript(ORT_DIST + 'ort.wasm.min.js');
+        await loadScript(dist + 'ort.wasm.min.js');
       }
       const rt = window.ort!;
-      rt.env.wasm.wasmPaths = ORT_DIST;
+      rt.env.wasm.wasmPaths = dist;
       rt.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
       return rt as unknown as OcrRuntime;
     })().catch((e) => { arOrtLoad = null; throw e; });
@@ -400,8 +401,7 @@ function arDisplayReader(): Promise<ArReader | null> {
   if (!arReader && Date.now() >= arReaderRetry) {
     arReader = (async () => {
       const [rt, mod] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../ppocr.ts'))]);
-      // Hugging Face redirects to a signed address that changes every time, so the browser's own cache would fetch the
-      // 13 MB again for every AR session: Cache Storage, under the fixed-revision address
+      // the 13 MB kept in Cache Storage, checked (a copy kept under Hugging Face's address by a page before moves over)
       let cache: Cache | null = null;
       try { cache = await caches.open('ar-models-v1'); } catch (e) { /* no Cache Storage */ }
       // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first

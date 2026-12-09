@@ -14,7 +14,9 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
-  <!-- three.js for the 3D station view (station3d-solid.js imports 'three'; loaded only when a station opens in 3D) -->
+  <!-- three.js for the 3D station view (station3d-solid.js imports 'three'; loaded only when a station opens in 3D),
+       published with the site: the build writes these addresses (unpkg's, of the version in package.json, which it
+       checks) as its folder three-<hash>/ (scripts/build.mts) -->
   <script type="importmap">
     { "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.min.js",
                    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }
