@@ -327,10 +327,14 @@ const DET_SLOW_MS = 220, DET_PROBE = 8;
 // serves the models (models/yolox/), checked against their SHA-256.
 type ArDetector = { name: string; detect(video: HTMLVideoElement): Promise<{ box: ArBox; score: number; cls: string }[]> };
 let arModel: Promise<ArDetector | null> | null = null;
+/** Settles once the detector's model has downloaded (or failed to): the display reader's models wait for it. */
+let detFetched: Promise<void> = Promise.resolve();
 /** YOLOX-tiny is too slow here or failed to run (three detections in a row): nano from then on (unless ?ardet=tiny). */
 let detBroken = false;
 function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8' : AR_DET === 'nano' || detBroken ? 'nano' : 'tiny_int8'): Promise<ArDetector | null> {
   if (!arModel) {
+    let fetched = () => {};
+    detFetched = new Promise<void>((r) => { fetched = r; });
     arModel = (async () => {
       const rtLoad = arOrt();
       rtLoad.catch(() => {}); // (awaited below: the model downloads meanwhile)
@@ -338,6 +342,7 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
       const r = await fetch(new URL(yx.YOLOX_MODELS[which].file, document.baseURI).href);
       if (!r.ok) throw new Error(`yolox_${which}.onnx: HTTP ${r.status}`);
       const bytes = await r.arrayBuffer();
+      fetched();
       const rt = await rtLoad;
       const session = await yx.loadYolox(rt, bytes, which);
       const side = yx.YOLOX_SIDE, canvas = document.createElement('canvas');
@@ -355,8 +360,9 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
           ctx.drawImage(video, 0, 0, Math.round(vw * s), Math.round(vh * s));
           const px = ctx.getImageData(0, 0, side, side).data;
           const found = (await yx.yoloxDetectLetterboxed(rt, session, px, s, vw, vh, 0.3)).map((b) => ({ box: b.box as ArBox, score: b.score, cls: b.cls }));
-          // too slow on this phone (fewer than about 5 pictures a second): nano from the next detection on
-          if (which !== 'nano' && AR_DET === 'auto' && took.length < DET_PROBE) {
+          // too slow on this phone (fewer than about 5 pictures a second): nano from the next detection on. Not timed
+          // while the display reader's models are being opened (that holds up the page's thread, not the detector)
+          if (which !== 'nano' && AR_DET === 'auto' && took.length < DET_PROBE && !readerOpening) {
             took.push(performance.now() - t0);
             if (took.length === DET_PROBE && took.slice(2).reduce((a, b) => a + b, 0) / (DET_PROBE - 2) > DET_SLOW_MS) {
               console.info('AR: YOLOX-tiny too slow here, switching to nano');
@@ -368,6 +374,7 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
         },
       };
     })().catch((e) => {
+      fetched();
       console.warn(`AR: no vehicle detector (${which})`, e);
       arModel = null;
       if (which === 'nano') return null;
@@ -383,6 +390,8 @@ function arDetector(which: 'nano' | 'tiny_int8' = AR_DET === 'tiny' ? 'tiny_int8
 // (at most 30 min); it keeps the models it downloaded (Cache Storage, only copies whose SHA-256 matched).
 type ArReader = { m: OcrModels; read: typeof import('../../ppocr.ts').readRegion };
 let arReader: Promise<ArReader | null> | null = null;
+/** The display reader's models are downloading or opening (the detector's speed is not judged meanwhile). */
+let readerOpening = false;
 let arReaderRetry = 0, arReaderWait = 60_000;
 function arDisplayReader(): Promise<ArReader | null> {
   if (!arReader && Date.now() >= arReaderRetry) {
@@ -392,7 +401,11 @@ function arDisplayReader(): Promise<ArReader | null> {
       // 13 MB again for every AR session: Cache Storage, under the fixed-revision address
       let cache: Cache | null = null;
       try { cache = await caches.open('ar-models-v1'); } catch (e) { /* no Cache Storage */ }
-      const m = await mod.loadModels(rt, undefined, cache);
+      // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first
+      // vehicle box waited for all of them; the reader reads displays mostly in those boxes
+      await Promise.race([detFetched, new Promise((r) => setTimeout(r, 15_000))]);
+      readerOpening = true;
+      const m = await mod.loadModels(rt, undefined, cache).finally(() => { readerOpening = false; });
       arReaderWait = 60_000;
       return { m, read: mod.readRegion };
     })().catch((e) => {
