@@ -261,6 +261,9 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
 - `tools/perf/` holds benchmarks: `kante-latency.mts` times the Kante engine's calls as the app makes them, and
   `kante-plans.mts` plans ten trips the app's way and keeps the answers, to compare two engine builds
   (`kante/docs/ARCHITECTURE.md`, API).
+- `node tools/perf/station-route-bench.mts` runs the station router (`src/station-route.ts`) on every station model
+  from cold and prints its times and a hash of all its answers; `SRC=<another station-route.ts>` runs that one, so a
+  change that should keep the routes can be checked against the code before it.
 - `node tools/perf/interaction.mjs <url> [runs]` times the page once it is open, in headless Chromium: keys typed
   into the search to its rows (and the requests each text made), a tap on a destination to its journey on the map,
   and frame times while the map pans, zooms and tilts; with `--only board,place,follow` also a tap on a platform
