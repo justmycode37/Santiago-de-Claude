@@ -1,9 +1,11 @@
-// The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map and the app's code on this
-// device. Only these go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and the styles, fonts and
-// icons that come with them, the tilted map's terrain tiles (Mapterhorn), and the app's own files named by their
-// content (main-<hash>.js, chunks/…-<hash>.js: see "Files and deploys" in docs/development.md). Every other request,
-// the pages and the data above all, is left to the browser as if there were no service worker, so a new version of
-// the site is never held back by it: a page names the files of its own build, and a name is only ever that content.
+// The page's service worker (dist/sw.js, registered by src/main.ts): it keeps the base map, the app's code and a copy
+// of the page on this device. Only these go through it: swisstopo's vector tiles, satellite photos (SWISSIMAGE), and
+// the styles, fonts and icons that come with them, the tilted map's terrain tiles (Mapterhorn), the app's own files
+// named by their content (main-<hash>.js, chunks/…-<hash>.js: see "Files and deploys" in docs/development.md) and the
+// page itself, which still comes from the server whenever it can be reached. Every other request, the data above all,
+// is left to the browser as if there were no service worker (but for a tab started offline: markOffline()), so a new
+// version of the site is never held back by it: a page names the files of its own build, and a name is only ever
+// that content.
 //
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
 // once its ten minutes are up), else fetched and kept; with it the versions of MapLibre (and three.js) from unpkg,
@@ -217,6 +219,8 @@ async function keepPage(res: Response): Promise<void> {
   } finally {
     for (const f of files) keeping.delete(f);
   }
+  const kept = await pages.match(self.registration.scope);
+  if (kept && await kept.text() === html) return; // the same page: not written again on every visit
   const headers = new Headers(res.headers);
   headers.delete('content-length');
   headers.delete('content-encoding');
@@ -249,8 +253,8 @@ async function refresh(req: Request, store: Store, key: string): Promise<void> {
 
 /**
  * A whole, readable answer: not an error, not part of a file, not an opaque one (no size, counted large). The app's
- * code only as JavaScript (a stylesheet as CSS) and from its own address: a server that answers an unknown address with a page, or sends it
- * on elsewhere, must not leave that in place of a script for good.
+ * code only as JavaScript (a stylesheet as CSS) and from its own address: a server that answers an unknown address
+ * with a page, or sends it on elsewhere, must not leave that in place of a script for good.
  */
 const storable = (res: Response, store: Store) => res.status === 200 && (res.type === 'cors' || res.type === 'basic')
   && (store !== CODE || (!res.redirected && (/\.css$/.test(new URL(res.url).pathname) ? /^text\/css\b/i

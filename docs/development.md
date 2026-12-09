@@ -160,9 +160,11 @@ after the map, so that visit's tiles are only in the browser's own HTTP cache; l
 keeps the app's own files named by their content (`main-<hash>.js`, `chunks/…`, the workers: "Files and deploys"
 above) and answers them from there without the network, not even the check the browser's cache makes once its ten
 minutes are up: a name is only ever that content, and a page names the files of its own build, so builds never mix.
-The page itself always comes from the server; the worker keeps its last copy for a start without a connection
-("Files and deploys" above). It handles no other request: the stylesheets and the data are always the browser's as
-without it, so a new version of the site is never held back. Raise `VERSION` in it to start with empty caches.
+The page itself always comes from the server when it can be reached; the worker keeps its last copy for a start
+without a connection ("Files and deploys" above). It handles no other request (but the site's files a tab started
+from that copy asks for: only from the browser's cache): the site's stylesheets and the data that keep their names
+are the browser's as without it, so a new version of the site is never held back. Raise `VERSION` in it to start
+with empty caches.
 
 ## Time
 
