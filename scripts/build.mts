@@ -22,7 +22,7 @@
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
 //   NAMED_DATA         → data made from files of the repository, named by its content (platforms.js →
 //                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
-//                        shelter-<hash>.js)
+//                        shelter-<hash>.js; Draco's decoder → draco-decoder-<hash>.js and .wasm)
 //   NAMED_DIRS         → the same, a file a station in a folder named by the content of all: the parts of the station
 //                        models the tilted map draws (stations3d/<key>.js → station-ghosts-<hash>/<key>.json:
 //                        src/station-ghost-parts.ts), the station layouts (stations3d/layouts/<5 digits>.json →
@@ -87,6 +87,8 @@ const DEMO_PAGE = 'demo/index.html';
 const DEMO = ['demo/opening.jpg', 'demo/santiago.mp4', 'demo/play-1e5ef0e1b62a.mp4'];
 /** In the repository root, but not published: the development pages, the config template and a local config. */
 const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'config.example.js' || file === 'config.js';
+/** Draco's decoder for the browser and its WebAssembly, as the draco3d package has them. */
+const DRACO_JS = 'node_modules/draco3d/draco_decoder_nodejs.js', DRACO_WASM = 'node_modules/draco3d/draco_decoder.wasm';
 /**
  * Data the page loads under a name by its content, like the scripts (<name>-<hash>.<ext>), made from files in the
  * repository root (`from`, which are not published themselves): the modules know the name through esbuild's define
@@ -95,6 +97,10 @@ const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'conf
 const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
   { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
   { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
+  // Google's Draco decoder (the draco3d package, package.json): the worker that decodes the buildings in 3D loads its
+  // script and its WebAssembly when the first cell comes (src/app/ghost-worker.ts)
+  { file: 'draco-decoder.js', define: '__DRACO_JS__', from: [DRACO_JS], make: () => fs.readFileSync(path.join(ROOT, DRACO_JS)) },
+  { file: 'draco-decoder.wasm', define: '__DRACO_WASM__', from: [DRACO_WASM], make: () => fs.readFileSync(path.join(ROOT, DRACO_WASM)) },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 /**
