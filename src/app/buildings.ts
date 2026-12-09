@@ -30,8 +30,8 @@ import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { inRing } from '../geom2d.ts';
 import { metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
-import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorMetres, pickCells,
-  tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
+import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorLngLat, mercatorMetres,
+  pickCells, tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
 import type { BuildingsAnswer, BuildingsAsk } from './ghost-worker.ts';
 
 declare const __GHOST_WORKER__: string | undefined;
@@ -67,6 +67,8 @@ const RETRY_MS = 20000;
 const RISE_MS = 450;
 /** How deep (m) the foot of a wall is sunk into the ground. */
 const SKIRT = 6;
+/** The ground under a cell is sampled at most this far apart (m), and taken as plane between the samples. */
+const GROUND_STEP = 40;
 /** How much of a building over the route is left out, at most (0–1). */
 const SEE_THROUGH = 0.7;
 /** The route's band in the mask (CSS px): wider than the route itself, so its edge shows too. */
@@ -80,9 +82,10 @@ interface Tile {
   /** Decoded, until it is on the GPU. */
   data?: BuildingTile;
   gpu?: Gpu;
-  /** Each part's buildings: their middles (m) for the ground under them, and the heights their feet stand at (4 a vec4,
-   *  the shader's u_base; HIDDEN for one left out). */
+  /** Each part's buildings: their middles (m) for the glass stations, their lowest corners (m) for the ground under
+   *  them, and the heights their feet stand at (4 a vec4, the shader's u_base; HIDDEN for one left out). */
   centers: Float32Array[];
+  lowest: Float32Array[];
   bases: Float32Array[];
   /** What the bases were worked out for: the terrain and the glass stations (-1: not yet). */
   basesFor: string;
@@ -244,6 +247,7 @@ function ready(t: Tile, data: BuildingTile) {
   t.state = 'ready';
   t.data = data;
   t.centers = data.parts.map((p) => p.centers);
+  t.lowest = data.parts.map((p) => p.lowest);
   t.bases = data.parts.map((p) => new Float32Array(Math.ceil(p.centers.length / 8) * 4));
   t.basesFor = '';
   t.top = data.top;
@@ -330,7 +334,7 @@ function pick() {
   const now = performance.now();
   wanted = picked.map((cell) => {
     let t = tiles.get(cell.key);
-    if (!t) tiles.set(cell.key, t = { cell, state: 'waiting', centers: [], bases: [], basesFor: '', low: 0, high: 0, top: 0, triangles: 0, bytes: 0, born: 0, used: now, eyeDist: 0 });
+    if (!t) tiles.set(cell.key, t = { cell, state: 'waiting', centers: [], lowest: [], bases: [], basesFor: '', low: 0, high: 0, top: 0, triangles: 0, bytes: 0, born: 0, used: now, eyeDist: 0 });
     t.used = now;
     t.eyeDist = cell.eyeDist;
     return t;
@@ -368,36 +372,46 @@ function free(t: Tile) {
 // ---- The ground under each building, and the glass stations ----
 /** Raised when the land drawn may have changed (its tiles came, a new terrain). */
 let terrainVersion = 0;
-/** Works out the heights the buildings' feet stand at: the ground as the map draws it, sampled on a 3 × 3 grid over the
- *  cell (as finely as the map's terrain grid near: about 50 m) and taken between those for each building; HIDDEN for a
- *  building under a glass station. False while the land there has not come. */
+/** Works out the heights the buildings' feet stand at: the ground as the map draws it under each building's lowest
+ *  corner (where its foot meets the ground: on a slope its downhill side), sampled at most GROUND_STEP apart over the
+ *  cell (16 samples for an sb3_0 cell, 171 for an sb2_0 one; 3 × 3 put Lausanne's buildings up to 47 m off) and taken
+ *  between those; HIDDEN for a building under a glass station. False while the land there has not come. */
 function placeBases(t: Tile, stations: ReturnType<typeof glassFootprints>): boolean {
-  const c = t.cell, g = new Float64Array(9);
-  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
-    const e = map.queryTerrainElevation([c.west + (c.east - c.west) * i / 2, c.south + (c.north - c.south) * j / 2]);
-    if (e === null) return false;
-    g[j * 3 + i] = e;
-  }
+  const c = t.cell;
   const hx = mercatorMetres(c.center, [c.east, c.center[1]])[0], hy = mercatorMetres(c.center, [c.center[0], c.north])[1];
-  const kx = 111320 * Math.cos(c.center[1] * Math.PI / 180), ky = 110540;
+  const nx = Math.ceil(2 * hx / GROUND_STEP) + 1, ny = Math.ceil(2 * hy / GROUND_STEP) + 1, g = new Float64Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const e = map.queryTerrainElevation([c.west + (c.east - c.west) * i / (nx - 1), c.south + (c.north - c.south) * j / (ny - 1)]);
+    if (e === null) return false;
+    g[j * nx + i] = e;
+  }
+  // the ground at x, y (m from the cell's middle): between the samples, or asked of the map where a building reaches
+  // over the cell's edge
+  const ground = (x: number, y: number) => {
+    let u = (x / hx + 1) / 2 * (nx - 1), v = (y / hy + 1) / 2 * (ny - 1);
+    if (u < 0 || v < 0 || u > nx - 1 || v > ny - 1) {
+      const e = map.queryTerrainElevation(mercatorLngLat(c.center, x, y));
+      if (e !== null) return e;
+      u = Math.min(nx - 1, Math.max(0, u)); v = Math.min(ny - 1, Math.max(0, v));
+    }
+    const i = Math.min(nx - 2, Math.floor(u)), j = Math.min(ny - 2, Math.floor(v)), fu = u - i, fv = v - j;
+    return (g[j * nx + i] * (1 - fu) + g[j * nx + i + 1] * fu) * (1 - fv) + (g[(j + 1) * nx + i] * (1 - fu) + g[(j + 1) * nx + i + 1] * fu) * fv;
+  };
   // the glass stations near this cell, in their own metres
   const near = stations.stations.map((s) => ({ frame: stationFrame(s.origin), rings: s.rings }))
     .filter((s) => { const [x, y] = s.frame.toXY(c.center); return Math.hypot(x, y) < 1500; });
   t.low = Infinity; t.high = -Infinity;
   t.centers.forEach((centers, k) => {
-    const bases = t.bases[k];
+    const bases = t.bases[k], lowest = t.lowest[k];
     for (let b = 0; b < centers.length / 2; b++) {
-      const x = centers[b * 2], y = centers[b * 2 + 1];
-      const u = Math.min(2, Math.max(0, (x / hx + 1))), v = Math.min(2, Math.max(0, (y / hy + 1)));
-      const i = Math.min(1, Math.floor(u)), j = Math.min(1, Math.floor(v)), fu = u - i, fv = v - j;
-      const base = (g[j * 3 + i] * (1 - fu) + g[j * 3 + i + 1] * fu) * (1 - fv) + (g[(j + 1) * 3 + i] * (1 - fu) + g[(j + 1) * 3 + i + 1] * fu) * fv;
-      const ll: LngLat = [c.center[0] + x / kx, c.center[1] + y / ky];
+      const ll = mercatorLngLat(c.center, centers[b * 2], centers[b * 2 + 1]);
       const glass = near.some((s) => { const [sx, sy] = s.frame.toXY(ll); return s.rings.some((r) => inRing(sx, sy, r)); });
+      const base = ground(lowest[b * 2], lowest[b * 2 + 1]);
       bases[b] = glass ? HIDDEN : base;
       if (!glass) { t.low = Math.min(t.low, base); t.high = Math.max(t.high, base); }
     }
   });
-  if (t.low > t.high) t.low = t.high = g[4];
+  if (t.low > t.high) t.low = t.high = g[Math.floor(ny / 2) * nx + Math.floor(nx / 2)];
   return true;
 }
 /** The bases of the cells wanted that are out of date (in a handler, not while a frame is drawn). */
@@ -794,6 +808,14 @@ export const stats = {
   ready: () => wanted.filter((t) => t.gpu).length,
   /** The cells round the middle of the map left out of the view as empty. */
   empty: () => emptyInView,
+  /** The drawn cells' buildings: each one's lowest corner and middle (lng, lat), and the height its foot is put at, to
+   *  compare with the land there. */
+  feet: () => wanted.filter((t) => t.gpu && t.basesFor).map((t) => ({
+    box: [t.cell.west, t.cell.south, t.cell.east, t.cell.north], dataset: t.cell.dataset,
+    lowest: t.lowest.flatMap((l) => Array.from({ length: l.length / 2 }, (_, b) => mercatorLngLat(t.cell.center, l[b * 2], l[b * 2 + 1]))),
+    middles: t.centers.flatMap((l) => Array.from({ length: l.length / 2 }, (_, b) => mercatorLngLat(t.cell.center, l[b * 2], l[b * 2 + 1]))),
+    bases: t.bases.flatMap((l, k) => Array.from(l.subarray(0, t.centers[k].length / 2))),
+  })),
   /** The cells of the view and those drawn, by dataset. */
   datasets: () => wanted.reduce<Record<string, { cells: number; drawn: number }>>((n, t) => {
     const d = n[t.cell.dataset] ??= { cells: 0, drawn: 0 };

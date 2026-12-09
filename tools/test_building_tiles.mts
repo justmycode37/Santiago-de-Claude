@@ -156,6 +156,7 @@ console.log('A cell made what the map draws: a box given on both its sides');
   check(Math.min(...zs) === 0 && Math.max(...zs) === 80, 'heights from its foot: 0 to 8 m');
   check(feet.filter(Boolean).length === 4 && feet.every((f, k) => f === (zs[k] === 0)), 'its four lowest corners are its foot (sunk into the ground)');
   check(near(part.centers[0], 0, 0.01) && near(part.centers[1], 0, 0.01) && near(part.heights[0], 8, 0.01) && near(mesh.top, 8, 0.01), 'its middle and its height');
+  check(near(Math.abs(part.lowest[0]), 5, 0.01) && near(Math.abs(part.lowest[1]), 5, 0.01), `its lowest corner, one of its foot's (${[...part.lowest]})`);
   check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
 }
 
@@ -215,6 +216,17 @@ console.log('A real cell (swissBUILDINGS3D 3.0, decoded with Draco)');
   // the open roof (a slab of 0.2 m, its top 467.13 m above the sea) has no ground point: the nearest house's (461.26 m,
   // 28 m away) puts its underside 5.67 m over the ground, not on it
   check(near(heights[0], 5.87, 0.15), `the open roof's top 5.9 m over the ground (${heights[0]} m)`);
+  // each house is put on the ground at its lowest corner: one of its corners at its foot, on the slope away from its
+  // middle (the ground there is metres lower than under its middle)
+  for (const b of [1, 2]) {
+    const lx = part.lowest[b * 2] * 10, ly = part.lowest[b * 2 + 1] * 10;
+    let at = false;
+    for (let i = 0; i < part.positions.length; i += 4) {
+      if (part.positions[i + 3] === b + FOOT && part.positions[i + 2] === 0 && Math.abs(part.positions[i] - lx) <= 1 && Math.abs(part.positions[i + 1] - ly) <= 1) at = true;
+    }
+    const off = Math.hypot(part.lowest[b * 2] - part.centers[b * 2], part.lowest[b * 2 + 1] - part.centers[b * 2 + 1]);
+    check(at && off > 2, `house ${b}: its lowest corner is a corner of its foot, ${off.toFixed(1)} m from its middle`);
+  }
   check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
   check(tileBytes(mesh) === part.positions.byteLength + part.indices.byteLength && tileBytes(mesh) < raw.length * 4, `${tileBytes(mesh)} bytes on the GPU`);
   check(PART_BUILDINGS % 4 === 0 && FOOT > PART_BUILDINGS, 'a part’s buildings fit the shader’s vec4s, under FOOT');

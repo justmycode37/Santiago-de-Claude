@@ -29,7 +29,7 @@ const post = (a: GhostAnswer, transfer: Transferable[] = []) => (self as unknown
 self.onmessage = (e: MessageEvent<GhostAsk>) => {
   const ask = e.data;
   if (ask.type === 'buildings') {
-    buildings(ask).then(({ tile, bytes }) => post({ id: ask.id, tile, bytes }, tile ? tile.parts.flatMap((p) => [p.positions.buffer, p.indices.buffer, p.centers.buffer, p.heights.buffer]) : []),
+    buildings(ask).then(({ tile, bytes }) => post({ id: ask.id, tile, bytes }, tile ? tile.parts.flatMap((p) => [p.positions.buffer, p.indices.buffer, p.centers.buffer, p.lowest.buffer, p.heights.buffer]) : []),
       (err: unknown) => post({ id: ask.id, error: String(err) }));
     return;
   }

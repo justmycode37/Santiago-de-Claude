@@ -331,17 +331,21 @@ export interface BuildingPart {
   positions: Int16Array;
   /** Three corners a triangle. */
   indices: Uint16Array;
-  /** Each building's middle (m from the cell's middle, x then y), for the ground under it and the glass stations. */
+  /** Each building's middle (m from the cell's middle, x then y), for the glass stations (and cellsUnder()). */
   centers: Float32Array;
+  /** Each building's lowest corner (m from the cell's middle, x then y): its foot is put on the ground there. On a
+   *  slope that is its downhill side; its other walls stand as much higher as the data has them (on a steep street
+   *  in Lausanne, one building in five has walls whose foot is 9–30 m over its lowest corner). */
+  lowest: Float32Array;
   /** Each building's height (m from its foot to its top). */
   heights: Float32Array;
 }
 /** What the map draws of a cell. */
 export interface BuildingTile { parts: BuildingPart[]; buildings: number; triangles: number; top: number }
 
-/** A building of a cell: its corners, its lowest and highest, and the sum of its corners' x and y (their mean is
- *  about its middle). */
-interface Building { ids: number[]; minH: number; maxH: number; x: number; y: number }
+/** A building of a cell: its corners, its lowest (and which corner that is) and highest, and the sum of its corners'
+ *  x and y (their mean is about its middle). */
+interface Building { ids: number[]; minH: number; low: number; maxH: number; x: number; y: number }
 
 /** The buildings of a cell, from its b3dm and its meshes decoded (`decoded`, in the order of dracoPrimitives()),
  *  in the cell's own frame round `origin` (Cell.center). */
@@ -370,10 +374,10 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   const buildings = new Map<number, Building>();
   for (let i = 0; i < count; i++) {
     let b = buildings.get(batchOf[i]);
-    if (!b) buildings.set(batchOf[i], b = { ids: [], minH: Infinity, maxH: -Infinity, x: 0, y: 0 });
+    if (!b) buildings.set(batchOf[i], b = { ids: [], minH: Infinity, low: i, maxH: -Infinity, x: 0, y: 0 });
     b.ids.push(i);
     b.x += xyz[i * 3]; b.y += xyz[i * 3 + 1];
-    b.minH = Math.min(b.minH, xyz[i * 3 + 2]);
+    if (xyz[i * 3 + 2] < b.minH) { b.minH = xyz[i * 3 + 2]; b.low = i; }
     b.maxH = Math.max(b.maxH, xyz[i * 3 + 2]);
   }
   const footOf = feet(tile.batch, buildings);
@@ -389,11 +393,13 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
   }
   const parts: BuildingPart[] = [];
   let triangles = 0, top = 0;
-  let pos: number[] = [], idx: number[] = [], centers: number[] = [], heights: number[] = [];
+  let pos: number[] = [], idx: number[] = [], centers: number[] = [], lowest: number[] = [], heights: number[] = [];
   let weld = new Map<number, number>();
   const flush = () => {
-    if (idx.length) parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers), heights: new Float32Array(heights) });
-    pos = []; idx = []; centers = []; heights = []; weld = new Map();
+    if (idx.length) {
+      parts.push({ positions: new Int16Array(pos), indices: new Uint16Array(idx), centers: new Float32Array(centers), lowest: new Float32Array(lowest), heights: new Float32Array(heights) });
+    }
+    pos = []; idx = []; centers = []; lowest = []; heights = []; weld = new Map();
   };
   const q = (v: number) => Math.max(-32767, Math.min(32767, Math.round(v * 10)));
   for (const id of order) {
@@ -408,6 +414,7 @@ export function tileMesh(tile: B3dm, prims: DracoPrimitive[], decoded: DecodedMe
       h = Math.max(h, xyz[i * 3 + 2] - foot);
     }
     centers.push((x0 + x1) / 2, (y0 + y1) / 2);
+    lowest.push(xyz[b.low * 3], xyz[b.low * 3 + 1]);
     heights.push(h);
     top = Math.max(top, h);
     // the corners welded (the data gives each face its own, for its normals: the layer finds a face's own way)

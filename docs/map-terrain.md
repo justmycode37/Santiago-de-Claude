@@ -106,10 +106,17 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   and its own corners per face, so corners are welded and repeated faces dropped (about half the triangles go).
   Positions are 16-bit, in decimetres round the cell's centre, with each corner's building in the fourth value. Uploads
   to the GPU are spread over frames, at most 400 KB per frame.
-- **On the ground:** each building's foot is put on the land as the map draws it (sampled on a 3 × 3 grid over its
-  cell, again when the terrain's tiles change), and its walls go 6 m further down, so none floats on a slope. A
-  building whose lowest point stands clear of its ground (`DACH_MAX` minus its height above `GELAENDEPUNKT`: an open
-  roof, a canopy on pillars) keeps that clearance (`feet()`).
+- **On the ground:** each building's lowest corner (`BuildingPart.lowest`: on a slope its downhill side) is put on the
+  land as the map draws it there, and its walls go 6 m further down, so none floats on a slope; its other walls stand
+  as much higher as the data has them. The land is sampled at most 40 m apart over each cell (16 samples for an
+  `sb3_0` cell, 171 for an `sb2_0` one; again when the terrain's tiles change) and taken as plane between them; a
+  building reaching over the cell's edge is asked of the map itself. It used to be the land under each building's
+  middle, from a 3 × 3 grid (339 m apart in an `sb2_0` cell). Against the map's land at each lowest corner
+  (measured in the page with `buildings3d.feet()`, 9 Dec 2026): Lausanne's Cité, 2,743 buildings, median 3.7 m off before, 0.6 m
+  after, 90th percentile 20.7 m → 2.4 m, worst +121/−68 m → +11.8/−9.6 m, more than the 6 m sunk 979 → 28; by
+  Lausanne's station 3.0 → 0.5 m (worst +39/−33 → +9.9/−7.1 m); on the Zürichberg 0.9 → 0.4 m (worst +8.7/−5.2 →
+  +6.7/−3.9 m). A building whose lowest point stands clear of its ground (`DACH_MAX` minus its height above
+  `GELAENDEPUNKT`: an open roof, a canopy on pillars) keeps that clearance (`feet()`).
 - **Look:** matte and quiet, in the map's own tones for light and dark; each pixel is lit by the way its face looks
   (the normal from screen-space derivatives; the data's normals are not loaded), roofs a little darker than walls,
   darker towards the foot. Buildings rise in with the tilt, the zoom and as each cell arrives (450 ms), and sink and
