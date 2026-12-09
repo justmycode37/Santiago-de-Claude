@@ -125,7 +125,7 @@ zoom 16.5, pitch 60, then a 40° turn over 3 s), 9 Dec 2026:
 Plus 337 KB for the decoder, once. From the tilt to all cells standing: 1.8–3.1 s. The buildings' own main-thread work
 is 0.7–1.5 ms a frame; frame times with them off were 28–50 ms in the same run, so the difference is within the
 noise of the slowed CPU (the GPU was a desktop one: a phone's GPU cost is not measured). A second visit fetched
-0–7 KB. With the data saver: 12 cells, 0.5–0.6 MB, about 50,000 triangles.
+0–7 KB. With the data saver: 12 cells round the middle of the map, 0.4–0.6 MB, 36,000–56,000 triangles.
 
 `node tools/test_building_tiles.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
 the transforms against the map's Mercator (within 5 mm), and decodes a real cell (`tools/fixtures/`).
