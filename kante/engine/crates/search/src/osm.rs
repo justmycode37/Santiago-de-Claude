@@ -690,6 +690,12 @@ pub fn read_pbf(paths: &[PathBuf], bbox: Option<BBox>, log: &mut dyn FnMut(Strin
     for ch in node_chunks.into_iter().chain(way_chunks).chain(rel_chunks) {
         out.absorb(ch.data, bbox.as_ref());
     }
+    // Extracts that overlap (Switzerland's and Liechtenstein's, along the Rhine) both have the places there: each once
+    // (by its OpenStreetMap id), as `tags.rs` keeps the places found by kind only once.
+    if paths.len() > 1 {
+        let mut seen: rustc_hash::FxHashSet<u64> = rustc_hash::FxHashSet::default();
+        out.pois.retain(|p| p.code == 0 || seen.insert(p.code));
+    }
     log(format!(
         "pbf: {} address points, {} places ({} more found by kind only), {} street segments ({} points) in {:.1}s",
         out.addrs.len(),

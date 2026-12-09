@@ -261,7 +261,7 @@ liechtenstein() {
   return 0
 }
 border() {
-  local bin=${KANTE_BIN:-} tmp r name out
+  local bin=${KANTE_BIN:-} tmp r name out lockfd
   [[ -n $bin ]] || bin=$(command -v kante || true)
   [[ -n $bin ]] || bin=engine/target/release/kante
   if [[ ! -x $bin ]]; then
@@ -270,6 +270,14 @@ border() {
   fi
   if [[ ! -s "$RAW"/gtfs/gtfs.zip ]]; then
     echo "warning: no timetable to cut the countries around by" >&2
+    return 0
+  fi
+  # one fetch of them at a time (deploy.sh and refresh-data.sh may both ask): the other waits, then finds them fetched
+  # (where there is flock: the engine's host; a development machine without it fetches alone anyway)
+  mkdir -p "$RAW"/osm
+  exec {lockfd}>"$RAW"/osm/.border.lock
+  if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
+    echo "warning: another fetch of the countries around is still running; keeping what there is" >&2
     return 0
   fi
   # downloads and cuts are made beside the folder the build reads, and moved in once whole
@@ -327,6 +335,13 @@ if (( only_wikidata )); then
   fi
   if [[ ! -s $pbf ]]; then
     echo "warning: no $pbf: no Wikidata items to fetch" >&2
+    exit 0
+  fi
+  # one fetch at a time (deploy.sh and refresh-data.sh may both ask; they share pictures.tsv and its .part)
+  mkdir -p "$RAW/wikidata"
+  exec {lockfd}>"$RAW/wikidata/.lock"
+  if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
+    echo "warning: another fetch of Wikidata's pictures is still running" >&2
     exit 0
   fi
   list=$(mktemp)

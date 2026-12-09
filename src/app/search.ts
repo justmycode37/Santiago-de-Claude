@@ -54,9 +54,9 @@ export interface SearchResult {
   openText?: string;
 }
 /** A place, which "Show on the map" puts on the map: ours, one found online, or one of the engine's (not a town, a
- *  mountain or a lake, which are where places are rather than places to go to). */
+ *  mountain, a lake or a postcode, which are where places are rather than places to go to). */
 export const isPlaceResult = (r: SearchResult) => r.origin === 'place'
-  || (r.origin === 'kante' && !!r.kanteId && r.kanteId.startsWith('poi:') && !['city', 'mountain', 'water', 'nature'].includes(r.kind));
+  || (r.origin === 'kante' && !!r.kanteId && r.kanteId.startsWith('poi:') && !['city', 'mountain', 'water', 'nature', 'postcode'].includes(r.kind));
 /** Anything that begins with a longitude and a latitude: a LngLat, or a row of map-places/. */
 export type LngLatFirst = readonly [lng: number, lat: number, ...rest: unknown[]];
 /** What our own places (map-places/) have for a search text. */

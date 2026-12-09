@@ -307,6 +307,8 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     // a place: "Restaurant · Spitalgasse 4, Bern" → "Restaurant · Italian · 120 m · Spitalgasse 4, Bern", with the
     // icon of its kind and the photo OpenStreetMap links (or, later, Wikidata's: fillPhotos)
     const [what, ...where] = (p.detail || '').split(' · ');
+    // a postcode (the directory of localities, "3011 · Bern"): a postcode, as swisstopo's are, not a place to go to
+    if (p.category === 'Postcode' || what === 'Postcode') return { ...base, kind: 'postcode', subtitle: [`Postcode ${p.name}`, ...where].join(' · ') };
     const known = engineIcon(p.icon);
     const kind = known.kind || (POI_KIND.find(([re]) => re.test(what)) || [null, 'other'])[1];
     const info: PlaceInfo = placeInfo(p.info) || {};

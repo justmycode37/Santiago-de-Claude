@@ -51,10 +51,12 @@ occupancy() {
 # The maps of Liechtenstein and the countries around (walks at the stops abroad and across the border): inputs added
 # after the host was set up, and optional. Those missing or a month old are fetched, the countries around cut by this
 # release's own binary (fetch-data.sh --border, which keeps what there is on any failure); never a reason to stop.
+# At most 20 minutes here (what is left comes with refresh-data.sh): an engine without them does not list
+# "walks-abroad", and the app asks OSRM's foot profile for the walks it has no path for until then.
 border_maps() { # border_maps <the release's kante>
   # a checkout whose fetch-data.sh knows no such maps (one from before them): nothing to do
   grep -q '^border()' kante/scripts/fetch-data.sh 2>/dev/null || return 0
-  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 timeout 3600 kante/scripts/fetch-data.sh --border || log "warning: the maps of the countries around could not all be fetched; building with those there are"
+  KANTE_RAW=$ROOT/raw KANTE_BIN=$1 KANTE_BORDER_MAX_SECONDS=${KANTE_BORDER_MAX_SECONDS:-1200} timeout 1800 kante/scripts/fetch-data.sh --border || log "warning: the maps of the countries around could not all be fetched; building with those there are"
   return 0
 }
 

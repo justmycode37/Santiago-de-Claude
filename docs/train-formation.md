@@ -150,8 +150,9 @@ On the server: subscribe the key to **Train Formation Service** in the
 and the view lays the train over the timetable's sectors (coaches without classes) and leads the way to its
 **nearest door** instead of a coach of your class (below).
 
-The engine is the only way the app gets a formation: to try it on your own machine, run an engine with the key
-(`kanteUrl` in `config.js`). (A `formationKey` in `config.js`, with which the page asked the service itself, was
+The page never asks the service itself: it asks the engine, and transport.opendata.ch's `/v1/formation` where the
+engine has none (above). To try the engine's on your own machine, run an engine with the key (`kanteUrl` in
+`config.js`). (A `formationKey` in `config.js`, with which the page asked the service itself, was
 removed in December 2026.)
 
 The service has today and up to three days ahead.

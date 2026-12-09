@@ -128,6 +128,10 @@ function engineAnswer(method: string, body: Uint8Array): [DescMessage, object] |
   if (method === 'Reverse') {
     const pos = fromBinary(ReverseRequestSchema, msg).pos!;
     // a pin on Kramgasse: an outbuilding of number 12 ("12.1"), 20 m off; elsewhere a place 120 m off
+    // (beyond the border, Konstanz: nothing known, "Pinned location" without a distance)
+    if (pos.lonE7 === 91750000) return [PlaceSchema, create(PlaceSchema, { id: 'coord:2', kind: PlaceKind.COORD, name: 'Pinned location', pos })];
+    // (a place under the pin whose name ends in a number: kept as it is)
+    if (pos.lonE7 === 74400000) return [PlaceSchema, create(PlaceSchema, { id: 'coord:3', kind: PlaceKind.COORD, name: 'Studio 2.1', distM: 5, tag: 'amenity:studio', pos })];
     return [PlaceSchema, pos.lonE7 === 74474000 ? create(PlaceSchema, { id: 'coord:1', kind: PlaceKind.COORD, name: 'Kramgasse 12.1', distM: 20, pos })
       : create(PlaceSchema, { id: 'poi:9', kind: PlaceKind.POI, name: 'Bärenpark', distM: 120, pos })];
   }
@@ -237,6 +241,9 @@ calls = [];
 check((await PlaceSearch.reverse([7.4474, 46.948]))?.title === 'Kramgasse 12', "a pin: the engine's Reverse, an outbuilding's number (12.1) as its house's");
 check((await PlaceSearch.reverse([7.45, 46.95]))?.title === 'Near Bärenpark' && !calls.some((c) => c.url.includes('photon')), '"Near …" beyond 80 m; Photon not asked');
 check((await PlaceSearch.reverse([7.45, 46.95], { via: 'photon' }))?.title !== undefined && calls.some((c) => c.url.includes('photon')), "via: 'photon' asks Photon (search-eval's reference)");
+calls.length = 0;
+check((await PlaceSearch.reverse([9.175, 47.66]))?.title !== 'Pinned location' && calls.some((c) => c.url.includes('photon')), 'a pin the engine knows nothing at (beyond the border): Photon asked');
+check((await PlaceSearch.reverse([7.44, 46.95]))?.title === 'Studio 2.1', "a place under the pin keeps a name ending in a number");
 
 console.log("photos: Wikidata for the engine's places it may lack them for");
 const { nearestPool } = await import(new URL('places.ts', SRC).href);

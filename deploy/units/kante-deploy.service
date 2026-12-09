@@ -9,4 +9,4 @@ OOMScoreAdjust=900
 Type=oneshot
 ExecStart=%h/kante-host/repo/deploy/deploy.sh
 Nice=10
-TimeoutStartSec=45min
+TimeoutStartSec=120min

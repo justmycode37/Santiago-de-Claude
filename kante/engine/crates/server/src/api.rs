@@ -48,12 +48,13 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if app.walks_abroad {
         f.push("walks-abroad");
     }
-    // a search index with places by kind, and a named place under a pin first (tags.rs)
-    if app.search.as_ref().is_some_and(|s| s.has_tags()) {
-        f.extend(["search-tags", "reverse-poi"]);
-    }
     // the search index built with the official address register, and with swissNAMES3D (kante-search's official.rs)
     let sources = app.search.as_ref().map(|s| s.sources()).unwrap_or(&[]);
+    // a search index with places by kind, and a named place under a pin first (tags.rs); with Liechtenstein's places
+    // too, as the geocoders an app asks without them have
+    if app.search.as_ref().is_some_and(|s| s.has_tags()) && sources.iter().any(|s| s == "liechtenstein") {
+        f.extend(["search-tags", "reverse-poi"]);
+    }
     if sources.iter().any(|s| s == "register") {
         f.push("search-register");
     }
@@ -119,7 +120,7 @@ const MAX_TAGS: usize = 24;
 
 pub fn search_of(app: &App, p: SearchParams) -> Result<model::SearchResponse, ApiError> {
     let near = match (p.lat, p.lon) {
-        (Some(a), Some(b)) if valid_lat(a) && b.is_finite() => Some(LatLon::from_deg(a, b)),
+        (Some(a), Some(b)) if valid_lat(a) && b.is_finite() && (-180.0..=180.0).contains(&b) => Some(LatLon::from_deg(a, b)),
         _ => None,
     };
     if !p.tags.is_empty() {
@@ -211,7 +212,7 @@ fn fallback_station_search(app: &App, q: &str, near: Option<LatLon>, limit: usiz
 
 /// What is at a point: its place (named by what is there), with `dist_m` the metres from the point to that.
 pub fn reverse_of(app: &App, lat: f64, lon: f64) -> Result<model::Place, ApiError> {
-    if !valid_lat(lat) || !lon.is_finite() {
+    if !valid_lat(lat) || !lon.is_finite() || !(-180.0..=180.0).contains(&lon) {
         return Err(bad("pos is not a coordinate"));
     }
     let (end, dist) = app.pinned(lat, lon, None).map_err(bad)?;

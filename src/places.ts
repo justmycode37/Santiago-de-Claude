@@ -436,7 +436,10 @@ async function engineNearby(cat: (typeof CATEGORIES)[number], center: LngLat, or
 async function engineByName(text: string, center: LngLat, origin: Origin, bbox: Bbox) {
   const near = coord([+round(center[0]), +round(center[1])]);
   const data = await engineSearch({ q: text, near, limit: 30, ...(bbox ? { within: bboxOf(bbox) } : {}) });
-  return dedupe(data.results.map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
+  // places to go to, as Photon's are kept (SKIP_KEYS): not a town, a peak, a lake or a postcode, which are where
+  // places are (the search lists those as such: src/app/search-places.ts)
+  const destination = (p: Place) => !SKIP_KEYS.has((p.tag || '').split(':')[0]) && p.category !== 'Postcode';
+  return dedupe(data.results.filter(destination).map((p) => fromEngine(p, origin)).filter((f): f is Found => !!f));
 }
 
 // ---- What a place card shows ----
@@ -595,7 +598,8 @@ async function enrich(list: PlaceSearchResult[]): Promise<PlaceSearchResult[]> {
 async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = {}) {
   if (via !== 'photon' && await engineHas('reverse-poi')) {
     const p = await KANTE.reverse(coord(lngLat)).catch(() => null);
-    if (p) return engineLabel(p, lngLat);
+    // (no distance: the engine knows nothing there, "Pinned location", as beyond the border: Photon is asked)
+    if (p && p.distM != null) return engineLabel(p, lngLat);
   }
   const params = new URLSearchParams({ lat: lngLat[1].toFixed(5), lon: lngLat[0].toFixed(5), lang: (window.APP_LANG?.pick(['de', 'fr', 'en']) ?? 'en') });
   const data = await getJSON<PhotonAnswer>(`${PHOTON}reverse?${params}`);
@@ -615,7 +619,8 @@ async function reverse(lngLat: LngLat, { via }: { via?: 'engine' | 'photon' } = 
  *  since December 2026 name it so themselves; this is for one built before.) */
 function engineLabel(p: Place, at: LngLat): { title: string } | null {
   if (!p.name) return null;
-  const name = p.kind === EngineKind.POI ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
+  // (a place under the pin has its kind, `tag`: its name stays as it is, "Studio 2.1")
+  const name = p.kind === EngineKind.POI || p.tag ? p.name : p.name.replace(/(\s\d+\s?[a-z]?)\.\d+$/i, '$1');
   const far = p.distM ?? (p.kind === EngineKind.COORD ? 0 : distance(at, ll(p.pos)));
   return { title: far > 80 ? `Near ${name}` : name };
 }

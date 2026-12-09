@@ -403,7 +403,8 @@ pub struct SearchIndex {
     /// `Timetable::feed_version` and station count the station part was built from.
     pub(crate) feed_version: String,
     pub(crate) n_stations: u32,
-    /// The official inputs it was built with: "register", "localities", "names" (`Official::sources`); and
+    /// The official inputs it was built with: "register", "localities", "names" (`Official::sources`); "liechtenstein"
+    /// when it read Liechtenstein's extract; and
     /// "pictures" when Wikidata's cache had every item its places could take a picture from ([`build_with`]).
     pub(crate) sources: Vec<String>,
 
@@ -550,6 +551,10 @@ pub fn build_with(
     let mut ix = build_from_raw_with(tt, raw, off, log);
     if complete {
         ix.sources.push("pictures".into());
+    }
+    // Liechtenstein's own extract (Switzerland's has only a strip of it): what a client may rely on for its places
+    if pbfs.iter().any(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("liechtenstein"))) {
+        ix.sources.push("liechtenstein".into());
     }
     Ok(ix)
 }

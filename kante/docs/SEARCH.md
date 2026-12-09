@@ -86,7 +86,9 @@ fetches them; `engine/crates/search/src/official.rs` reads them). The build work
   words ("in", "plz", "gemeinde", "adresse") are left out, then any one other word, then any two. Each of these steps
   ranks below the one before it.
 
-The engine lists `search-register` and `search-names` in GetMeta's `features` only when it built its index with that
+The engine lists `search-tags` and `reverse-poi` only when its index has places by kind and was built with
+Liechtenstein's extract too (`raw/osm/liechtenstein-latest.osm.pbf`: Switzerland's has only a strip of it), and
+`search-register` and `search-names` in GetMeta's `features` only when it built its index with that
 data (`search-names`: swissNAMES3D and the directory of localities and postcodes both), so an app can fall back to
 another geocoder until then.
 
