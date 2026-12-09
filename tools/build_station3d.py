@@ -1580,6 +1580,83 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wipkingen': {
+        'name': 'Zürich Wipkingen',
+        'origin': (8.529, 47.39193),
+        'bbox': (47.3885, 8.5230, 47.3955, 8.5350),
+        'extent': (-90, -160, 120, 185),
+        # Dammstrasse down towards the Letten (12 m below the platforms) and Röschibachplatz west of Nordbrücke
+        'extent_cut': [(-90, -160, -63, -100), (-90, 118, 30, 185)],
+        # The station on the embankment between the Letten and the Wipkingen tunnel: the side platforms 1 and 2 (OSM
+        # draws them 300 m long, south-south-west to north-north-east), the underpass through the embankment at
+        # their south ends from Dammstrasse, with a lift to platform 1 and a ramp to platform 2, and the lifts and
+        # stairs at their north ends up to Nordbrücke and Röschibachplatz over the tunnel portal, where the buses
+        # stop (Zürich Wipkingen, Bahnhof). Left out: Dammstrasse south of the platforms and Röschibachplatz.
+        'uics': ['8503015', '8591066'],
+        # Level 0 is the surface of the platforms at the stops, about 423.0 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 422.8-423.4 there. The platforms climb
+        # with the tracks, from 421.3-421.5 at their south ends to 424.4-424.5 at their north ends; the model draws
+        # them flat at the height of the stops.
+        #   -1  -5.0  Dammstrasse at the underpass and the underpass itself: terrain 417.9-418.0 m on Dammstrasse
+        #             (3.3-3.5 m below the south ends of the platforms; no steps counted in OSM)
+        #    1  +8.3  Nordbrücke and Röschibachplatz over the tunnel portal: terrain 430.8-431.3 (6.8 m above the
+        #             north ends of the platforms)
+        'levels': {
+            -1: (-5.0, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (8.3, 'Nordbrücke'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # OSM gives platform 2 level=0, platform 1 none, and the lift at the south end of platform 1 (node
+            # 13226489691) level=0;1, from the path to Dammstrasse up to the platform; the underpass, its stairs and
+            # its ramp have no level. Dammstrasse lies 3.3-3.5 m below the platforms there (terrain above) and the
+            # underpass opens onto it: platform 1 on level 0, the lift -1;0, the path from Dammstrasse (way
+            # 1441498653), the underpass (ways 1441498654, 1441498662, 1449997676, 1441498659) on level -1, and
+            # the stairs to platforms 1 and 2 (ways 1441498656, 1441498660) and the 58 m ramp to platform 2 (way
+            # 1441498655) between them.
+            ['tags', 'way', 1441498663, {'level': '0'}],
+            ['tags', 'node', 13226489691, {'level': '-1;0'}],
+            ['tags', 'way', 1441498653, {'level': '-1'}],
+            ['tags', 'way', 1441498654, {'level': '-1'}],
+            ['tags', 'way', 1441498662, {'level': '-1'}],
+            ['tags', 'way', 1449997676, {'level': '-1'}],
+            ['tags', 'way', 1441498659, {'level': '-1'}],
+            ['tags', 'way', 1441498656, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1441498660, {'level': '-1;0'}],
+            ['tags', 'way', 1441498655, {'level': '-1;0'}],
+            ['tags', 'way', 1441498657, {'level': '0'}],
+            # The lifts at the north ends of the platforms (nodes 13299292386, 12120602754) have no level in OSM:
+            # each joins its platform (ways 1449998912, 1449998913) to the pavement of Nordbrücke (ways 1449998911,
+            # 1308851333); so do the stairs beside them (ways 361496054, 1308851332).
+            ['tags', 'node', 13299292386, {'level': '0;1'}],
+            ['tags', 'node', 12120602754, {'level': '0;1'}],
+            ['tags', 'way', 1449998912, {'level': '0'}],
+            ['tags', 'way', 1449998913, {'level': '0'}],
+            ['tags', 'way', 1449998911, {'level': '1'}],
+            ['tags', 'way', 1308851333, {'level': '1'}],
+            ['tags', 'way', 361496054, {'level': '0;1'}],
+            ['tags', 'way', 1308851332, {'level': '0;1'}],
+        ],
+        # swisstopo terrain (as above) relative to the platforms (423.0 m): Dammstrasse climbs along the embankment
+        # from the Letten to the level of the platforms at the stops; Röschibachplatz and the streets round the
+        # tunnel portal
+        'spots': [[-83, -157, -11.9, 'ground'], [-71, -133, -9.9, 'ground'], [-42, -71, -5.1, 'ground'],
+                  [-37, -62, -4.3, 'ground'], [-9, 6, -0.1, 'ground'], [5, 45, 1.0, 'ground'],
+                  [19, 87, 2.4, 'ground'], [12, 126, 5.2, 'ground'], [7, 125, 5.1, 'ground'],
+                  [-44, 147, 4.0, 'ground'], [12, 173, 7.3, 'ground'], [37, 161, 8.0, 'ground'],
+                  [44, 176, 7.8, 'ground'], [82, 140, 7.4, 'ground'], [76, 109, 6.3, 'ground'],
+                  [15, 114, 4.4, 'ground'], [23, 112, 2.2, 'ground'], [30, 109, 1.7, 'ground'],
+                  [60, -60, 4.1, 'ground'], [30, -80, 3.4, 'ground'], [80, 0, 5.3, 'ground'],
+                  [100, 60, 5.9, 'ground'], [-60, -20, -1.9, 'ground'], [-80, -50, -2.8, 'ground']],
+        'entrances': [
+            ['Dammstrasse (underpass)', -42, -71, -1],
+            ['Nordbrücke (north end)', 46, 157, 1],
+        ],
+        'area_names': [[-28, -77, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -172,3 +172,10 @@ Made by `tools/station3d_sbb_layers.py wiedikon` (2026-12-09), as for Zürich HB
 centres on tracks 1-3, 6 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py wiedikon`
 (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the platform canopies and their
 pillars.
+
+## Zürich Wipkingen (`wipkingen/`)
+
+Made by `tools/station3d_sbb_layers.py wipkingen` (2026-12-09), as for Zürich HB: 9 sector signs and 6 sector centres
+(on track 1 only: SBB lists none for track 2), 4 clocks and 2 ticket machines. `av_objects.geojson` by
+`tools/station3d_av.py wipkingen` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station,
+the tunnels and the platform canopies.
