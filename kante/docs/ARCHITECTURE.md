@@ -443,7 +443,11 @@ server keeps the last 128 answers (`ReachCache`, by place and walker, each with 
 `WalkRouter::closed_ways`), so the next page of journeys, a trip asked again or another trip to the same station
 skips them. Asked at another time, a kept answer still holds when the ways with opening hours its search can meet
 are open and closed as they were. Those ways (`WalkRouter::hours_within`, a search of its own of a few ms, once per
-place and walker) are few, while the ways closed in the whole country change all day. `tools/perf/kante-latency.mts` times each call the app makes, and `tools/perf/kante-plans.mts` plans
+place and walker) are few, while the ways closed in the whole country change all day. At start the server searches
+ahead the stop searches of the 40 busiest stations for the app's default walker, to and from each, within the
+longest walk and twice as far (`warm.rs`: some 5 s in a thread of its own, about 2 MB, kept apart so they stay;
+searched again every 10 minutes when the ways with opening hours they can meet have opened or closed).
+`KANTE_WARM_STATIONS` sets how many stations (0: none). `tools/perf/kante-latency.mts` times each call the app makes, and `tools/perf/kante-plans.mts` plans
 ten trips across the country the app's way and keeps every answer, to compare two builds byte for byte.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing

@@ -130,6 +130,11 @@ struct ReachKey {
     to_here: bool,
 }
 
+/// What [`App::reach`] keeps an answer by.
+fn reach_key(ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> ReachKey {
+    ReachKey { pos: ep.pos, station: ep.station, name: ep.place.name.clone(), profile: WalkProfile { at: None, ..*profile }, max_s, to_here }
+}
+
 /// How many stop searches' answers are kept.
 const REACHES_KEPT: usize = 128;
 
@@ -145,7 +150,22 @@ const REACHES_KEPT: usize = 128;
 pub struct ReachCache {
     kept: std::collections::VecDeque<(ReachKey, Arc<[u32]>, Arc<Reach>)>,
     deps: std::collections::VecDeque<(ReachKey, Arc<[u32]>)>,
+    /// Answers searched ahead ([`crate::warm`]), each with the ways closed when searched and the ways its search can
+    /// meet: never pushed out by the others.
+    warm: Vec<Warm>,
 }
+
+/// An answer searched ahead: the search, the ways closed then, the ways it can meet, the answer.
+struct Warm {
+    key: ReachKey,
+    closed: Arc<[u32]>,
+    deps: Arc<[u32]>,
+    reach: Arc<Reach>,
+}
+
+/// How many answers of one search are kept searched ahead, for times with other ways closed (a station's passages
+/// by day and by night).
+const WARM_PER_KEY: usize = 4;
 
 /// Are the ways in `deps` (ascending) closed in `a` the same as in `b` (both ascending)?
 fn alike(a: &[u32], b: &[u32], deps: &[u32]) -> bool {
@@ -156,18 +176,47 @@ impl ReachCache {
     /// The answer of `key` searched with these ways closed, or (`deps`: the ways its search can meet) with the same
     /// of `deps` closed.
     fn get(&mut self, key: &ReachKey, closed: &[u32], deps: Option<&[u32]>) -> Option<Arc<Reach>> {
-        let i = self.kept.iter().rposition(|(k, c, _)| k == key && (**c == *closed || deps.is_some_and(|d| alike(c, closed, d))))?;
+        let Some(i) = self.kept.iter().rposition(|(k, c, _)| k == key && (**c == *closed || deps.is_some_and(|d| alike(c, closed, d)))) else {
+            return self.warm.iter().find(|w| w.key == *key && alike(&w.closed, closed, &w.deps)).map(|w| w.reach.clone());
+        };
         let hit = self.kept.remove(i)?;
         let r = hit.2.clone();
         self.kept.push_back(hit);
         Some(r)
+    }
+    /// Is an answer of `key` searched ahead that holds with these ways closed?
+    fn warm_for(&self, key: &ReachKey, closed: &[u32]) -> bool {
+        self.warm.iter().any(|w| w.key == *key && alike(&w.closed, closed, &w.deps))
+    }
+    /// How many answers are searched ahead, and about how many bytes they take.
+    pub fn warm_size(&self) -> (usize, usize) {
+        use std::mem::size_of;
+        let one = |w: &Warm| {
+            let r = &w.reach;
+            size_of::<Reach>()
+                + (w.closed.len() + w.deps.len()) * 4
+                + r.stops.capacity() * size_of::<(StopIdx, Secs)>()
+                + r.end.joins.capacity() * size_of::<ends::Join>()
+                + r.via.capacity() * (size_of::<(StopIdx, &str)>() + 1)
+        };
+        (self.warm.len(), self.warm.iter().map(one).sum())
+    }
+    /// Keeps an answer searched ahead, in place of the oldest of the same search when it has [`WARM_PER_KEY`].
+    fn put_warm(&mut self, key: ReachKey, closed: Arc<[u32]>, deps: Arc<[u32]>, r: Arc<Reach>) {
+        if self.warm.iter().filter(|w| w.key == key).count() >= WARM_PER_KEY {
+            if let Some(i) = self.warm.iter().position(|w| w.key == key) {
+                self.warm.remove(i);
+            }
+        }
+        self.warm.push(Warm { key, closed, deps, reach: r });
     }
     /// Is an answer of `key` kept (at some time)?
     fn has(&self, key: &ReachKey) -> bool {
         self.kept.iter().any(|(k, _, _)| k == key)
     }
     fn deps(&self, key: &ReachKey) -> Option<Arc<[u32]>> {
-        self.deps.iter().find(|(k, _)| k == key).map(|(_, d)| d.clone())
+        let warm = self.warm.iter().find(|w| w.key == *key).map(|w| &w.deps);
+        warm.or_else(|| self.deps.iter().find(|(k, _)| k == key).map(|(_, d)| d)).cloned()
     }
     fn put_deps(&mut self, key: ReachKey, deps: Arc<[u32]>) {
         if self.deps.iter().any(|(k, _)| *k == key) {
@@ -700,12 +749,17 @@ impl App {
         }
     }
 
+    /// A station as a journey's end, as `st:…` is asked.
+    fn station_end(&self, st: StationIdx) -> Endpoint {
+        Endpoint { place: self.station_place(st), pos: self.tt.stations[st as usize].pos, station: Some(st) }
+    }
+
     /// Turn an API place reference into a routable endpoint.
     pub fn resolve(&self, r: &model::PlaceRef) -> Result<Endpoint, String> {
         if let Some(id) = r.id.as_deref() {
             if let Some(st) = id.strip_prefix("st:") {
                 let idx = *self.station_ids.get(st).ok_or_else(|| format!("unknown station {id}"))?;
-                return Ok(Endpoint { place: self.station_place(idx), pos: self.tt.stations[idx as usize].pos, station: Some(idx) });
+                return Ok(self.station_end(idx));
             }
             if id.starts_with("addr:") || id.starts_with("poi:") {
                 if let Some(hit) = self.search.as_ref().and_then(|s| s.resolve(id)) {
@@ -793,7 +847,7 @@ impl App {
     /// The answer is kept ([`ReachCache`]): asked again, at the same time or at one when the ways with opening hours
     /// that can count are open and closed alike, it is given at once.
     pub fn reach(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Arc<Reach> {
-        let key = ReachKey { pos: ep.pos, station: ep.station, name: ep.place.name.clone(), profile: WalkProfile { at: None, ..*profile }, max_s, to_here };
+        let key = reach_key(ep, profile, max_s, to_here);
         let closed = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at));
         let (kept, deps) = {
             let mut c = self.reaches.lock();
@@ -816,6 +870,26 @@ impl App {
         let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
         self.reaches.lock().put(key, closed, r.clone());
         r
+    }
+
+    /// Searches ahead [`App::reach`] of station `st` at `profile`'s time, unless an answer searched ahead holds then
+    /// (the ways its search can meet open and closed as they are). Was it searched?
+    pub fn warm_station(&self, st: StationIdx, profile: &WalkProfile, max_s: Secs, to_here: bool) -> bool {
+        let Some(walk) = self.walk.as_ref() else { return false };
+        let ep = self.station_end(st);
+        let key = reach_key(&ep, profile, max_s, to_here);
+        let closed = walk.closed_ways(profile.at);
+        let deps = {
+            let c = self.reaches.lock();
+            if c.warm_for(&key, &closed) {
+                return false;
+            }
+            c.deps(&key)
+        };
+        let deps = deps.unwrap_or_else(|| self.reach_hours(&ep, profile, max_s, to_here).into());
+        let r = Arc::new(self.reach_now(&ep, profile, max_s, to_here));
+        self.reaches.lock().put_warm(key, closed, deps, r);
+        true
     }
 
     /// What [`App::reach_now`] searches from and to: the walker as it searches (against the direction of travel to
@@ -958,6 +1032,29 @@ mod tests {
         c.put_deps(key(1), Arc::from([7, 8]));
         assert_eq!(c.deps(&key(1)).as_deref(), Some(&[7, 8][..]));
         assert!(c.deps(&key(2)).is_none());
+    }
+
+    #[test]
+    fn an_answer_searched_ahead_stays_for_times_alike() {
+        let mut c = ReachCache::default();
+        let r = reach(1);
+        c.put_warm(key(1), Arc::from([3]), Arc::from([3, 4]), r.clone());
+        // the ways it meets as then (way 9 it does not meet): given, and its ways known
+        assert!(Arc::ptr_eq(&c.get(&key(1), &[3, 9], None).unwrap(), &r));
+        assert!(c.warm_for(&key(1), &[3]) && !c.warm_for(&key(1), &[3, 4]) && !c.warm_for(&key(2), &[3]));
+        assert_eq!(c.deps(&key(1)).as_deref(), Some(&[3, 4][..]));
+        assert!(c.get(&key(1), &[4], None).is_none(), "way 3 open, way 4 closed: not as then");
+        // not pushed out by the others
+        for n in 10..10 + REACHES_KEPT as i32 + 1 {
+            c.put(key(n), NONE.into(), reach(0));
+        }
+        assert!(Arc::ptr_eq(&c.get(&key(1), &[3], None).unwrap(), &r));
+        // at most WARM_PER_KEY of one search, the oldest going first
+        for n in 0..WARM_PER_KEY as u32 {
+            c.put_warm(key(1), Arc::from([100 + n]), Arc::from([3, 4, 100 + n]), reach(n));
+        }
+        assert_eq!(c.warm.len(), WARM_PER_KEY);
+        assert!(!c.warm_for(&key(1), &[3]), "the first one went");
     }
 
     #[test]
