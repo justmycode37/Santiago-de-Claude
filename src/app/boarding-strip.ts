@@ -59,7 +59,7 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
     : data.missing === 'pending' ? `Coach order is published about 3 hours before the train starts${hhmm(data.availableFrom) ? ` (from ${hhmm(data.availableFrom)})` : ''}`
       : failed ? (retrying ? 'Loading coach order…' : 'Coach order couldn’t be loaded')
         : 'No coach order is published for this train';
-  el.replaceChildren(h('div', 'coach-caption', status, failed && !retrying ? button() : null));
+  el.replaceChildren(h('div', 'coach-caption', status, (failed || data.missing === 'pending') && !retrying ? button() : null));
   if (order) el.append(order);
   el.append(crowd ? h('div', 'coach-caption crowd-forecast', 'Expected crowding', crowdLevel('1st', crowd.first), crowdLevel('2nd', crowd.second))
     : data.retry && !failed && data.missing !== 'pending' ? h('div', 'coach-caption', retrying ? 'Loading crowding…' : 'Crowding couldn’t be loaded', retrying ? null : button())
@@ -95,12 +95,16 @@ export function boardingStrip(st: JourneyRideStep) {
     if (!current()) return;
     const retrying = !!data.retry && n < RETRY_MS.length;
     showTrain(el, data, retrying, () => { el.replaceChildren(h('div', 'coach-caption', 'Loading coach order…')); ask(0); });
-    if (retrying) {
-      setTimeout(() => {
-        if (!current()) return;
-        if (el.isConnected) ask(n + 1);
-        else strip.resume = () => ask(n + 1);
-      }, RETRY_MS[n]);
+    const later = (ms: number, next: number) => setTimeout(() => {
+      if (!current()) return;
+      if (el.isConnected) ask(next);
+      else strip.resume = () => ask(next);
+    }, ms);
+    if (retrying) later(RETRY_MS[n], n + 1);
+    else if (data.missing === 'pending' && data.availableFrom) {
+      // not published yet: asked again just after it is to be (within the next hours)
+      const wait = Date.parse(data.availableFrom) + 20000 - Date.now();
+      if (wait > 0 && wait < 3 * 3600e3) later(wait, 0);
     }
   });
   ask(0);

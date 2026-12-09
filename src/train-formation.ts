@@ -288,8 +288,10 @@ export function parseTripFormation(stops: TripFormationStop[] | null | undefined
   const here = at(uic);
   if (!here || !here.coaches || !here.coaches.length) return null;
   const there = toUic != null ? at(toUic) : undefined;
-  const idOf = (c: NonNullable<TripFormationStop['coaches']>[number]) => (c.number != null && String(c.number) !== '' ? 'no:' + c.number : 'pos:' + c.position);
-  const thereIds = there && there.coaches ? new Set(there.coaches.filter((c) => c.type !== 'parked').map(idOf)) : null;
+  // (one without a number only at this stop: positions are counted anew where the train turns)
+  const idOf = (c: NonNullable<TripFormationStop['coaches']>[number], u: string | number = uic) =>
+    (c.number != null && String(c.number) !== '' ? 'no:' + c.number : `pos:${c.position}@${u}`);
+  const thereIds = there && there.coaches ? new Set(there.coaches.filter((c) => c.type !== 'parked').map((c) => idOf(c, toUic!))) : null;
   const goals = here.destinations || [];
   const out: TrainCoach[] = [];
   for (const c of here.coaches) {
@@ -309,7 +311,8 @@ export function parseTripFormation(stops: TripFormationStop[] | null | undefined
       stroller: offers.has('stroller'), family: c.type === 'family' || offers.has('family'), business: offers.has('business'),
       lowFloor: offers.has('lowFloor'),
       goesTo: (goal && goal.name) || null,
-      reaches: thereIds ? thereIds.has(idOf(c)) : null,
+      // a coach without a number: there with the train when it does not split, else not known
+      reaches: !thereIds ? null : thereIds.has(idOf(c, toUic!)) ? true : idOf(c).startsWith('pos:') ? (goals.length > 1 ? null : true) : false,
     });
   }
   if (toUic != null && !out.some((c) => c.reaches)) out.forEach((c) => { c.reaches = null; });
@@ -397,8 +400,9 @@ async function crowdAt(t: Station3DTrain): Promise<TrainShown['crowd']> {
     const trips = r && r.status === 200 && r.json && typeof r.json === 'object' ? (r.json as { trips?: { passList?: TripPass[] }[] }).trips : null;
     if (Array.isArray(trips)) {
       const at = trips.length === 1 ? (trips[0].passList || []).find((p) => p.station && String(p.station.id) === String(b.uic)) : null;
-      // the trip is there and so is its stop: what it says is the answer, a forecast or none
-      if (at) return crowdPair(at.prognosis && at.prognosis.capacity1st, at.prognosis && at.prognosis.capacity2nd);
+      // the trip's own stop: its forecast (without one there, the station board may still have one)
+      const got = at ? crowdPair(at.prognosis && at.prognosis.capacity1st, at.prognosis && at.prognosis.capacity2nd) : null;
+      if (got) return got;
     } else failed = true;
   }
   if (dep == null) { if (failed) throw new Error('no forecast answer'); return null; }
@@ -412,8 +416,11 @@ async function crowdAt(t: Station3DTrain): Promise<TrainShown['crowd']> {
   const num = Number(t.number);
   // by its number; without one, the same line at the same minute from the same platform (not one the other way)
   const plat = (j: BoardEntry) => String((j.stop && j.stop.platform) || '').replace(/[^0-9].*$/, '');
-  const hit = board.find((j) => Number.isFinite(num) && num > 0 && Number(j.name) === num)
-    || (!(num > 0) ? board.find((j) => j.stop && j.stop.departure && Math.abs(Date.parse(j.stop.departure) / 1000 - t.dep!) < 60
+  const near = (j: BoardEntry, s: number) => !!(j.stop && j.stop.departure) && Math.abs(Date.parse(j.stop.departure!) / 1000 - dep) < s;
+  // (the line is the boarding trip's only when you stay on one trip)
+  const sameLine = t.role === 'board' || t.through;
+  const hit = board.find((j) => Number.isFinite(num) && num > 0 && Number(j.name) === num && near(j, 180))
+    || (!(num > 0) && sameLine ? board.find((j) => near(j, 60)
       && `${j.category}${j.number}` === t.line && plat(j) !== '' && plat(j) === t.ref.replace(/[^0-9].*$/, '')) : undefined);
   if (!hit) return null;
   const pr = (hit.stop && hit.stop.prognosis) || {};
@@ -423,31 +430,42 @@ async function crowdAt(t: Station3DTrain): Promise<TrainShown['crowd']> {
 /** The train's formation: the service's answer by way of the engine (formation), else that of transport.opendata.ch
  *  for the trip (tripStops), else why there is none. */
 type FormationGot = { formation: Formation | null; tripStops?: TripFormationStop[]; missing?: TrainShown['missing']; availableFrom?: string | null };
-const formations = new Map<string, Promise<FormationGot>>();
-/** Once per train and day: kept three minutes; a failure, or a formation not published yet, is asked again sooner. */
-export function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'date' | 'trip' | 'tripDate'>, engine: TrainEngine): Promise<FormationGot> {
-  const evu = evuOf(t.operator);
-  const num = String(Number(t.number) || t.number || '');
-  if (!(evu && num) && !t.trip) return Promise.resolve({ formation: null, missing: 'operator' });
-  const id = [evu, t.date, num, t.trip].join('|');
-  if (!formations.has(id)) {
-    const p = formationGot(engine, evu && num ? { evu, num } : null, t).catch((): FormationGot => ({ formation: null, missing: 'failed' }));
-    formations.set(id, p);
-    p.then((f) => {
-      if (f.missing === 'failed') formations.delete(id);
-      else setTimeout(() => formations.delete(id), f.missing === 'pending' ? 20e3 : 180e3);
+/** One answer per id for a while: `keepMs` of it (0: asked again next time). */
+function memo<T>(map: Map<string, Promise<T>>, id: string, make: () => Promise<T>, keepMs: (v: T) => number): Promise<T> {
+  let p = map.get(id);
+  if (!p) {
+    const made = make();
+    map.set(id, p = made);
+    void made.then((v) => {
+      const ms = keepMs(v);
+      if (ms <= 0) { if (map.get(id) === made) map.delete(id); } else setTimeout(() => { if (map.get(id) === made) map.delete(id); }, ms);
     });
   }
-  return formations.get(id)!;
+  return p;
 }
-async function formationGot(engine: TrainEngine, ask: { evu: string; num: string } | null, t: Pick<Station3DTrain, 'date' | 'trip' | 'tripDate'>): Promise<FormationGot> {
-  const got: FormationGot = ask ? await formationOf(engine, ask.evu, t.date, ask.num).catch((): FormationGot => ({ formation: null, missing: 'failed' }))
+// a failure is asked again next time; a formation not published yet after 20 s; an answer kept three minutes
+const keepFor = (missing: string | undefined) => (missing === 'failed' ? 0 : missing === 'pending' ? 20e3 : 180e3);
+const engineFormations = new Map<string, Promise<FormationGot>>();
+const tripFormations = new Map<string, Promise<TripFormationGot>>();
+const hasStop = (f: Formation, uic: string) => f.vehicles.some((v) => v.stops.some((s) => s.uic === String(uic)));
+/** The formation for the end shown (`uic`): the engine's, else (none, none with this stop, or not asked now) the
+ *  trip's own from transport.opendata.ch, which has had formations the engine's request did not find. */
+export async function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'date' | 'trip' | 'tripDate' | 'uic'>, engine: TrainEngine): Promise<FormationGot> {
+  const evu = evuOf(t.operator);
+  const num = String(Number(t.number) || t.number || '');
+  // the service day of the trip at the end shown (a ride stayed on across midnight has another one at its end)
+  const day = t.tripDate || t.date;
+  if (!(evu && num) && !t.trip) return { formation: null, missing: 'operator' };
+  const failed = (): FormationGot => ({ formation: null, missing: 'failed' });
+  const got: FormationGot = evu && num
+    ? await memo(engineFormations, [evu, day, num].join('|'), () => formationOf(engine, evu, day, num).catch(failed), (v) => keepFor(v.missing))
     : { formation: null, missing: 'operator' };
-  if (got.formation || !t.trip) return got;
-  // the engine has none for it, or cannot ask now (out of requests, no answer, no key): the trip's own from
-  // transport.opendata.ch, which has had formations the engine's request did not find
-  const alt = await tripFormationOf(t.trip, t.tripDate || t.date).catch((): TripFormationGot => ({ missing: 'failed' }));
+  if ((got.formation && hasStop(got.formation, t.uic)) || !t.trip) return got;
+  const trip = t.trip;
+  const alt = await memo(tripFormations, trip + '|' + day, () => tripFormationOf(trip, day).catch((): TripFormationGot => ({ missing: 'failed' })),
+    (v) => keepFor(v.missing));
   if (alt.stops) return { formation: null, tripStops: alt.stops };
+  if (got.formation) return got; // (the engine's, though without this stop)
   if (alt.missing === 'pending') return { formation: null, missing: 'pending', availableFrom: alt.availableFrom };
   if (alt.missing === 'none') return { formation: null, missing: 'none' };
   if (alt.missing === 'failed') return { formation: null, missing: got.missing === 'none' || got.missing === 'failed' || got.missing === 'nokey' ? 'failed' : got.missing };
@@ -465,14 +483,18 @@ export function coachesAt(f: FormationGot, t: Station3DTrain): Pick<TrainShown, 
 }
 
 const cache = new Map<string, Promise<Omit<TrainShown, 'train'>>>();
+/** The forecasts asked for (kept apart: a train asked for again over its formation does not ask for it again). */
+const crowds = new Map<string, Promise<{ c: TrainShown['crowd']; failed: boolean }>>();
 /** The train's coaches at the end shown and how full it is; what fails is left out (the promise never rejects). */
 export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<TrainShown> {
-  const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
+  const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.tripDate, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
   if (!cache.has(id)) {
     const formation = t.mode === 'train' ? formationFor(t, engine) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     let crowdFailed = false;
-    const crowd = crowdAt(t).catch(() => { crowdFailed = true; return null; });
+    const crowdId = [t.board.trip, t.board.tripDate, t.board.uic, t.dep, t.role === 'board' || t.through ? t.number : '', t.line].join('|');
+    const crowd = memo(crowds, crowdId, () => crowdAt(t).then((c) => ({ c, failed: false }), () => ({ c: null, failed: true })), (v) => (v.failed ? 0 : 180e3))
+      .then((v) => { crowdFailed = v.failed; return v.c; });
     const p = Promise.all([formation, crowd]).then(([f, crowd]) => {
       const placement = coachesAt(f, t);
       const { coaches } = placement;

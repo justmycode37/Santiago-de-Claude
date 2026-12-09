@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 const URL: &str = "https://api.opentransportdata.swiss/formation/v2/formations_full";
 const KEEP: Duration = Duration::from_secs(600);
 /// How old an answer may be that stands in for one the service cannot be asked for now.
-const STALE: Duration = Duration::from_secs(12 * 3600);
+const STALE: Duration = Duration::from_secs(2 * 3600);
 const KEEP_NONE: Duration = Duration::from_secs(600);
 const PER_MINUTE: usize = 30;
 /// A call over the minute's budget waits this long at most for a slot to free (the app gives up after 8 s).

@@ -124,10 +124,14 @@ const TRIP: TripFormationStop[] = [
 test('parseTripFormation: the coaches at the stop, their class and sector; the same coach by its number after a turn', () => {
   const at = parseTripFormation(TRIP, '8507493', '8500010')!;
   eq(at.map((c) => `${c.pos}${c.sectors.join('')}${c.cls ?? '-'}${c.kind[0]}`), ['1A-l', '2B1c', '3C2c', '4D2c']);
-  eq(at.map((c) => c.reaches), [false, true, true, true]);
+  // (the locomotive has no number: it goes on with the train, which does not split here)
+  eq(at.map((c) => c.reaches), [true, true, true, true]);
+  eq(at.map((c) => c.id), ['pos:1@8507493', 'no:1', 'no:2', 'no:3']);
   assert(at[1].wheelchair && at[1].business && at[3].family && at[0].len === 18.5 && at[1].len === 26.5);
   const bern = parseTripFormation(TRIP, 8507000, 8500010)!;
-  eq(bern.map((c) => c.id), ['no:3', 'no:2', 'no:1', 'pos:4', 'no:9']);
+  eq(bern.map((c) => c.id), ['no:3', 'no:2', 'no:1', 'pos:4@8507000', 'no:9']);
+  // where the train splits, one without a number is not known to go on; the numbered ones are by their number
+  eq(bern.map((c) => c.reaches), [true, true, true, null, false]);
   eq(bern.map((c) => c.goesTo), ['Basel SBB', 'Basel SBB', 'Basel SBB', 'Brig', 'Brig']);
   assert(bern[4].closed && bern[4].kind === 'other', 'a parked coach is closed');
   eq(coachesFor(bern, 1, false), { picks: [2], missing: null });
