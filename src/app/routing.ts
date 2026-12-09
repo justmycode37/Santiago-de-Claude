@@ -174,8 +174,10 @@ export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan:
     const prefs = s3Prefs(st);
     // made ready already (while the engine planned: station-walk.ts warmStations(), or by a route before): routed
     // now, so the journeys are drawn with its time; otherwise after the next frame, so that the journeys and the
-    // route as planned are drawn first
-    if (model && !stationRouter()!.ready(model, prefs)) await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
+    // route as planned are drawn first (in a hidden tab, where no frame comes, after a turn)
+    if (model && !stationRouter()!.ready(model, prefs)) {
+      await new Promise((done) => (document.hidden ? setTimeout(done, 0) : requestAnimationFrame(() => setTimeout(done, 0))));
+    }
     route = model && stationRouter()!.route(model, plan.from, plan.to, prefs);
   } catch (e) { route = null; }
   // no path in the model: the street router, or for a walk as planned that the engine has routed, the engine's own path
