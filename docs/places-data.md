@@ -292,7 +292,7 @@ The engine is also asked as you type (`typeAhead()`): each key narrows the rows 
 longer text, and the engine is asked at once when nothing is listed yet and after a short pause for the text typed
 last (a little longer than you take between two keys, 120–160 ms), one request at a time, at most two while you type
 on; its rows are listed as soon as they are in. Typing quickly, the engine is asked about twice as often as by
-`search()` alone.
+`search()` alone. A request made ahead that fails or is too slow does not mark the engine down (`search()`'s own do).
 
 **With `googlePlacesKey` in `config.js`** (`src/places.ts`), Google is asked only for what each step needs, to
 stay inside the free monthly caps (since March 2025 per SKU: Essentials 10,000, Pro 5,000, Enterprise 1,000; a

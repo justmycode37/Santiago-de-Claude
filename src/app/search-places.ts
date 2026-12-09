@@ -265,11 +265,12 @@ function kanteParse(text: string) {
 }
 const kanteKey = (q: string, near: LngLat) => `kante|${q}|${near}`;
 const kanteAsks = (text: string) => { const { qs, near } = kanteParse(text); return qs.map((q) => kanteKey(q, near)); };
-export async function searchKante(text: string): Promise<SearchResult[] | null> {
+/** quiet: asked ahead, while you type (typeAhead()): its failure does not mark the engine down. */
+export async function searchKante(text: string, quiet = false): Promise<SearchResult[] | null> {
   if (!KANTE.available()) return null;
   const { bareRef, platform, stopAsked, near, qs } = kanteParse(text);
   const from = searchOrigin();
-  const ask = (q: string) => kept(kanteKey(q, near), () => KANTE.search({ q, near: coord(near), limit: 10 })).then((r) => r.results);
+  const ask = (q: string) => kept(kanteKey(q, near), () => KANTE.search({ q, near: coord(near), limit: 10 }, { quiet })).then((r) => r.results);
   const slow = new Promise<null>((ok) => setTimeout(() => ok(null), 1500)); // a slow engine does not hold up the list
   const [res, stopRes] = await Promise.race([Promise.all([
     ask(qs[0]),
@@ -631,7 +632,7 @@ async function askAhead() {
   if (!known && aheadAsks >= AHEAD_ASKS) return; // search() asks it after its pause
   if (!known) aheadAsks++;
   aheadBusy = true;
-  const rows = await searchKante(remoteOf(text)).catch(() => null);
+  const rows = await searchKante(remoteOf(text), true).catch(() => null);
   aheadBusy = false;
   // typed on meanwhile: the newer text, after what is left of its pause
   if (aheadText !== text || aheadField !== field) {
