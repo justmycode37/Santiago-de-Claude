@@ -5,15 +5,22 @@
 //        Start.
 //      - Your stop: while you follow a trip with "Vibrate before your stop" on (Settings), and the app goes out of
 //        sight (the screen off, another app), a notification two minutes before each ride reaches your stop. In
-//        sight, the app buzzes itself as the stop comes next (alight-buzz.ts), so these are taken back. ----
+//        sight, the app buzzes itself as the stop comes next (alight-buzz.ts), so these are taken back.
+//      - The trip under way: while you follow a trip with "Trip on the lock screen" on, a quiet notification that
+//        stays, with the journey's live line (its next step), changed in place as that changes. ----
 import { SETTINGS } from '../settings.ts';
 import { nowMs } from '../now.ts';
 import { journey } from './state.ts';
-import { fmtTime, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
+import { fmtTime, journeyEnd, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 
 interface RemindPlugin {
   schedule(o: { id: number; at: number; title: string; body: string }): Promise<unknown>;
   cancel(o: { id: number }): Promise<unknown>;
+  /** (not in the first Android apps that had reminders) */
+  ongoing?(o: { title: string; body: string; until: number }): Promise<unknown>;
+  clearOngoing?(): Promise<unknown>;
+  /** Capacitor's own, for the permissions a plugin declares. */
+  requestPermissions?(o: { permissions: string[] }): Promise<unknown>;
 }
 const plugin = () => (window as unknown as { Capacitor?: { Plugins?: { Remind?: RemindPlugin } } }).Capacitor?.Plugins?.Remind;
 /** Whether this app can remind you (the Android app). */
@@ -105,18 +112,53 @@ function scheduleStops() {
   });
 }
 
-/** Start pressed: you are on your way, so the bell's reminder goes. */
+// ---- The trip under way ----
+let ongoing = '';
+/** While you follow the trip: its live line in the notification, when it has changed. Cheap; called as the journey's
+ *  head is drawn. */
+export function syncOngoing(line: string) {
+  const p = plugin();
+  if (!p?.ongoing || !journey.conn) return;
+  if (!SETTINGS.prefs().tripNotice) { clearOngoing(); return; }
+  const end = journeyEnd(), title = `${journey.dest?.title ?? 'Your trip'} · ${fmtTime(end)}`;
+  const text = line.replace(/\s+/g, ' ').trim();
+  if (!text || title + text === ongoing) return;
+  ongoing = title + text;
+  // (until: it goes by itself 10 minutes after the trip ends, should the app be closed before it is taken away)
+  void p.ongoing({ title, body: text, until: end + 10 * 60_000 }).catch(() => {});
+}
+export function clearOngoing() {
+  if (!ongoing) return;
+  ongoing = '';
+  void plugin()?.clearOngoing?.().catch(() => {});
+}
+
+/** The bell's reminder taken back. */
 export function cancelLeave() {
   if (leave) { leave = null; void plugin()?.cancel({ id: LEAVE_ID }).catch(() => {}); }
+}
+let asked = false;
+/** Start pressed: you are on your way, so the bell's reminder goes; and the trip on the lock screen needs Android's
+ *  permission to notify, asked for once a visit (on this tap; the bell asks too). */
+export function startedFollowing() {
+  cancelLeave();
+  const p = plugin();
+  if (asked || !p?.ongoing || !p.requestPermissions || !SETTINGS.prefs().tripNotice) return;
+  asked = true;
+  void p.requestPermissions({ permissions: ['notifications'] }).then(() => { ongoing = ''; }, () => {}); // (then shown)
 }
 /** The journey closed, or no longer followed: its reminders go. */
 export function cancelReminders(alsoLeave = true) {
   cancelStops();
+  clearOngoing();
   if (alsoLeave) cancelLeave();
 }
 
 export function start() {
   if (!canRemind()) return;
+  const row = document.getElementById('setNoticeRow');
+  if (row && plugin()?.ongoing) row.hidden = false; // (a setting only this app has)
+  SETTINGS.onChange((patch) => { if ('tripNotice' in patch && !patch.tripNotice) clearOngoing(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') scheduleStops();
     else cancelStops();

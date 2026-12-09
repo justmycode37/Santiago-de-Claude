@@ -54,6 +54,8 @@ export interface Settings {
   twoFingerTurn: boolean;
   /** While a trip is followed, the phone vibrates once a ride as your stop comes next (src/alight-buzz.ts). */
   alightBuzz: boolean;
+  /** The Android app: while you follow a trip, a quiet notification with its next step (trip-reminders.ts). */
+  tripNotice: boolean;
   // Events: show the ones for…
   newcomer: boolean;
   lowVision: boolean;
@@ -107,6 +109,7 @@ export const DEFAULTS: Settings = {
   twoFingerTurn: true,
   // a buzz as your stop comes next, while you follow the trip
   alightBuzz: true,
+  tripNotice: true,
   // Events
   newcomer: false,
   lowVision: false,

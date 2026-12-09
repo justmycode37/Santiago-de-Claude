@@ -24,7 +24,7 @@ import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
 import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
-import { cancelLeave, cancelReminders } from './trip-reminders.ts';
+import { cancelReminders, startedFollowing } from './trip-reminders.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
 export function setField(f: TripField, text: string) {
   inputs[f].value = text;
@@ -51,7 +51,7 @@ export function setFollowing(on: boolean) {
   if (!on) followLayer.closed(); // Back: the card again (journey-nav.ts)
   document.body.classList.toggle('following', on);
   keepScreenOn(on); // the screen stays on while you follow the journey
-  if (on) { closeSearch(); cancelLeave(); } // (on your way: no reminder to leave)
+  if (on) { closeSearch(); startedFollowing(); } // (on your way: no reminder to leave; the trip on the lock screen)
   else { stopFollowCam(); cancelReminders(false); } // north up and flat again; no more reminders of your stops
   if (journey.conn) { renderHead(true); renderFoot(); } // Start has done its work; the pill has the times
   layoutTop();
