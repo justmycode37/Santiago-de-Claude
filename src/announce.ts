@@ -43,7 +43,9 @@ export function focusOn(el: HTMLElement | null | undefined, within?: Element | n
   if (!el || typeof document === 'undefined' || !el.isConnected) return;
   const a = document.activeElement, parts = Array.isArray(within) ? within : [within];
   if (a && a !== document.body && !parts.some((w) => w && w.contains(a))) return;
-  if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.tabIndex = -1;
-  el.classList.add('sr-focus'); // (no focus ring on a heading: it is not something to press)
+  if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) {
+    el.tabIndex = -1;
+    el.classList.add('sr-focus'); // (no focus ring on a heading: it is not something to press)
+  }
   el.focus({ preventScroll: true });
 }

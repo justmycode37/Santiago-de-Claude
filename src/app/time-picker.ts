@@ -43,6 +43,9 @@ function setTMode(m: TimeMode) {
 }
 // The button the sheet was opened with: the focus goes back to it when the sheet closes (a screen reader stays there)
 let opener: HTMLElement | null = null;
+// While it is up, the rest of the page is inert, as under Settings (settings.ts): a screen reader stays in the sheet
+// (aria-modal alone does not keep Chrome's reader there). The toast stays readable.
+let madeInert: HTMLElement[] = [];
 function openTimeSheet(mode: TimeMode) {
   if (!journey.dest) return;
   setTMode(mode);
@@ -57,8 +60,12 @@ function openTimeSheet(mode: TimeMode) {
   tSheet.setAttribute('aria-hidden', 'false');
   tSheet.setAttribute('aria-modal', 'true');
   tSheet.inert = false;
+  if (!madeInert.length) {
+    madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== tSheet && el !== tDim && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
+  }
   opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   tSheet.querySelector<HTMLButtonElement>('#tSeg button.active')?.focus({ preventScroll: true });
+  madeInert.forEach((el) => { el.inert = true; }); // (after the opener is known: inert takes the focus away)
   timeLayer.open();
 }
 export function closeTimeSheet() {
@@ -69,6 +76,8 @@ export function closeTimeSheet() {
   tSheet.setAttribute('aria-hidden', 'true');
   tSheet.removeAttribute('aria-modal');
   tSheet.inert = true;
+  madeInert.forEach((el) => { el.inert = false; });
+  madeInert = [];
   // back where it was opened, if that is still to be seen (a trip searched anew redraws the pill's times, not the button)
   if (had && opener && opener.isConnected && opener.getClientRects().length) opener.focus({ preventScroll: true });
   opener = null;
