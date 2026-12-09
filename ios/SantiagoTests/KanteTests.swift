@@ -70,10 +70,10 @@ final class KanteTests: XCTestCase {
     }
 
     func testAPolylineThatIsNoneDoesNotStopTheApp() {
-        // deltas of the largest number there is, again and again: the sums wrap, nothing overflows
-        let huge = String(repeating: "~", count: 12) + "N"
+        // deltas of 2^62 − 1, again and again: the third would overflow the sum, which wraps
+        let huge = "}" + String(repeating: "~", count: 11) + "F"
         XCTAssertEqual(Polyline.decode(String(repeating: huge, count: 8)).count, 4)
-        // a number that never ends is where the path ends
+        // a number that goes on past what any number needs is where the path ends
         XCTAssertEqual(Polyline.decode("_p~iF~ps|U" + String(repeating: "~", count: 40), precision: 5).count, 1)
     }
 

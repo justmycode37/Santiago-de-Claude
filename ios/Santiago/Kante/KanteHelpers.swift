@@ -38,7 +38,7 @@ nonisolated enum Polyline {
                 i += 1
                 result |= (b & 0x1f) << shift
                 shift += 5
-                if b >= 0x20 && shift >= 65 { return nil } // no number goes on this long: not a polyline
+                if b >= 0x20 && shift >= 65 { return nil } // 13 chunks hold any number: one that goes on is not a path
             } while b >= 0x20
             return (result & 1) != 0 ? ~(result >> 1) : (result >> 1)
         }

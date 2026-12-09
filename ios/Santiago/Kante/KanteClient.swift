@@ -135,9 +135,17 @@ nonisolated final class KanteClient: @unchecked Sendable {
     ) async throws -> Res {
         do {
             let request = try request(method, message, timeout: timeout)
-            let (data, response) = try await session.data(for: request)
+            // (read as it comes, so an answer longer than any the engine gives is dropped, not taken whole into memory)
+            let (bytes, response) = try await session.bytes(for: request)
             try check(response)
-            var buffer = [UInt8](data)
+            let limit = GrpcWebFrameReader.maxFrameBytes
+            guard response.expectedContentLength <= Int64(limit) else { throw KanteError(reason: .down, message: "The answer was too long") }
+            var buffer = [UInt8]()
+            buffer.reserveCapacity(Int(max(0, min(response.expectedContentLength, Int64(limit)))))
+            for try await byte in bytes {
+                guard buffer.count < limit else { throw KanteError(reason: .down, message: "The answer was too long") }
+                buffer.append(byte)
+            }
             var reader = GrpcWebFrameReader()
             var result: Res?
             var sawTrailers = false
@@ -204,8 +212,8 @@ nonisolated struct KanteError: Error, LocalizedError, Sendable {
 nonisolated struct GrpcWebFrameReader {
     enum Frame { case data(Data), trailers([String: String]) }
 
-    /// The longest frame taken (the engine's largest answers are a few MB). A frame says its length first, up to 4 GB:
-    /// without a limit a wrong or hostile answer would be buffered until the app runs out of memory.
+    /// The longest frame taken, and the longest whole answer of a call that has one (the engine's largest are a few
+    /// MB). A frame says its length first, up to 4 GB: without a limit the stream would wait for all of it, in memory.
     static let maxFrameBytes = 64 * 1024 * 1024
 
     /// Takes every whole frame off the front of `buffer` and leaves a partial one there.
