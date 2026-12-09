@@ -17,7 +17,7 @@ import type { Line, VehiclesResponse } from '../kante-api.ts';
 import { groupLines, lineQuery, type LineGroup } from '../vehicle-pick.ts';
 import * as maplibregl from 'maplibre-gl';
 import { showToast } from '../toast.ts';
-import { combineResults, searchKante, searchPlaces, searchPlacesOnline } from './search-places.ts';
+import { combineResults, searchKante, searchPlaces, searchPlacesOnline, typeAheadOff } from './search-places.ts';
 import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
@@ -285,6 +285,7 @@ export function onTap(el: HTMLElement, fn: () => void) {
 // picked (not the row now at its place in the results: they may have changed since it was drawn).
 function pick(r: SearchResult) {
   clearTimeout(searchState.debounce);
+  typeAheadOff();
   if (searchState.field === 'to' && isPlaceResult(r) && !settingRole()) {
     const id = ++searchState.reqId;
     list.classList.remove('open');
@@ -295,6 +296,7 @@ function pick(r: SearchResult) {
 // One of Google's predictions: its card (destination), or its point as the start
 function pickPrediction(p: PlacePrediction) {
   clearTimeout(searchState.debounce);
+  typeAheadOff();
   const id = ++searchState.reqId;
   const saving = settingRole(); // Home or Work being set: its point is saved (the search box loses the focus first)
   list.classList.remove('open');

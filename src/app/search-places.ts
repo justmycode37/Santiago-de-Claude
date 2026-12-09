@@ -616,6 +616,14 @@ export function typeAhead(text: string, field: TripField) {
 }
 /** search() has run: the next keys may ask the engine again. */
 const aheadDone = () => { aheadAsks = 0; };
+/** The field cleared, a text too short to search, or a row picked: the next text typed starts afresh (no request
+ *  of this one to come, none counted, no list it narrows). */
+export function typeAheadOff() {
+  clearTimeout(aheadTimer);
+  aheadText = '';
+  aheadAsks = 0;
+  listFor = null;
+}
 async function askAhead() {
   const text = aheadText, field = aheadField;
   if (!current(field, text) || listedFull(field, text)) return;
