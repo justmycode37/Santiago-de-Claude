@@ -146,3 +146,50 @@ tracks 1, 2, 4, 5 and 7-14, 28 clocks and 5 ticket machines. No cadastral survey
 Made by `tools/station3d_sbb_layers.py zollikofen` (2026-12-09): no sector signs (SBB lists none here), 8 clocks and
 4 ticket machines. `av_objects.geojson` by `tools/station3d_av.py zollikofen` (Amtliche Vermessung Kanton Bern):
 canopies and pillars of the platforms.
+
+## Zürich Stadelhofen (`stadelhofen/`)
+
+Made by `tools/station3d_sbb_layers.py stadelhofen` (2026-12-09), as for Zürich HB: 15 sector signs and 9 sector
+centres on tracks 1-3 (4 moved onto their OSM platform by the builder), 10 clocks and 6 ticket machines, all in one
+SBB section. `av_objects.geojson` by `tools/station3d_av.py stadelhofen` (Amtliche Vermessung Kanton Zürich): the
+underground buildings and tunnels round the station and the platform canopies.
+
+## Zürich Hardbrücke (`hardbruecke/`)
+
+Made by `tools/station3d_sbb_layers.py hardbruecke` (2026-12-09), as for Zürich HB: 28 sector signs and 24 sector
+centres on tracks 1-4, 12 clocks and 8 ticket machines. `av_objects.geojson` by `tools/station3d_av.py hardbruecke`
+(Amtliche Vermessung Kanton Zürich): the underpasses, the platform canopies and the pillars of the bridge.
+
+## Zürich Enge (`enge/`)
+
+Made by `tools/station3d_sbb_layers.py enge` (2026-12-09), as for Zürich HB: 14 sector signs and 12 sector centres on
+tracks 1 and 2, 4 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py enge` (Amtliche
+Vermessung Kanton Zürich): the underpasses, the platform canopies and their pillars.
+
+## Zürich Wiedikon (`wiedikon/`)
+
+Made by `tools/station3d_sbb_layers.py wiedikon` (2026-12-09), as for Zürich HB: 21 sector signs and 18 sector
+centres on tracks 1-3, 6 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py wiedikon`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the platform canopies and their
+pillars.
+
+## Zürich Wipkingen (`wipkingen/`)
+
+Made by `tools/station3d_sbb_layers.py wipkingen` (2026-12-09), as for Zürich HB: 9 sector signs and 6 sector centres
+(on track 1 only: SBB lists none for track 2), 4 clocks and 2 ticket machines. `av_objects.geojson` by
+`tools/station3d_av.py wipkingen` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station,
+the tunnels and the platform canopies.
+
+## Zürich Tiefenbrunnen (`tiefenbrunnen/`)
+
+Made by `tools/station3d_sbb_layers.py tiefenbrunnen` (2026-12-09), as for Zürich HB: 13 sector signs and 13 sector
+centres on tracks 1-3, 7 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py tiefenbrunnen`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform
+canopies.
+
+## Stettbach (`stettbach/`)
+
+Made by `tools/station3d_sbb_layers.py stettbach` (2026-12-09), as for Zürich HB: 12 sector signs and 12 sector centres
+on tracks 1 and 2, 4 clocks and 2 ticket machines. `av_objects.geojson` by `tools/station3d_av.py stettbach`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the tunnels and the canopies of the
+tram and bus stops.

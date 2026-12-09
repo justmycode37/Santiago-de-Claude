@@ -127,6 +127,9 @@ PLATFORMS_JS = os.path.join(ROOT, 'platforms.js')
 #   modes_from_osm  True: the same for the edges with a letter, from OSM: an edge whose letter OSM has on a bus or
 #             tram stop position or platform near it is a tram stop when one of them is tram=yes, else a bus stop.
 #             (Always done for a stop id that OSM has as a railway station, where ATLAS calls it bus or tram.)
+#   modes     {uic: 'tram' | 'bus' | 'train'}: the mode of a stop id where ATLAS's is wrong for its edges, with the
+#             evidence (Zürich: the Forchbahn's stops in the city are tram stops, which ATLAS calls train stops for the
+#             Forchbahn). Edges without a letter take it; with modes_from_osm the lettered ones still take OSM's.
 #   level_shift  boxes in which OSM counts the floors differently from the rest of the station (a shopping centre
 #             that calls its ground floor level 1): [minX, minY, maxX, maxY, shift]. The shift is added to every
 #             level=* of the things that lie in the box entirely.
@@ -1290,6 +1293,483 @@ STATIONS = {
             ['East side (footbridge)', 11, -72, 0],
         ],
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
+    'stadelhofen': {
+        'name': 'Zürich Stadelhofen',
+        'origin': (8.5487, 47.36672),
+        'bbox': (47.3632, 8.5425, 47.3702, 8.5550),
+        'extent': (-140, -120, 120, 82),
+        # The station in its cutting below the Hohe Promenade: the side platform 1 on the station building's side,
+        # the island platform 2/3 under the Promenade (Calatrava's deck over it and track 3), the Stadelhofen Passage
+        # under the tracks with its shops, and the tram stops on Stadelhoferplatz (Zürich Stadelhofen, Bahnhof A-D).
+        # Left out: the streets climbing the hill north-east of the Promenade (up to 30 m above the platforms) and
+        # Opernhaus (8576195), a stop of its own south of the square.
+        'extent_cut': [(-20, 45, 120, 82), (22, -15, 120, 45), (65, -45, 120, -15)],
+        'uics': ['8503003', '8503059'],
+        # Level 0 is the surface of the platforms, about 409.5 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 9.12.2026) reads 409.5 at the stop positions of tracks 1 and 2 and
+        # 408.5-410.7 on Stadelhoferplatz and the streets south of the station.
+        #   -1  -5.9  the Stadelhofen Passage: 34-36 steps on its stairs from both platforms and Stadelhoferplatz
+        #             (5.8-6.1 m at 17 cm a step)
+        #    1  +8.2  the Promenade over platform 2/3 and track 3: 45-48 steps on its stairs up from the platform
+        #             (7.7-8.2 m); the terrain on it reads 417.6-417.9 from end to end
+        'levels': {
+            -1: (-5.9, 'Stadelhofen Passage'),
+            0: (0.0, 'Street level'),
+            1: (8.2, 'Promenade'),
+        },
+        'level_height': 4.0,
+        # ATLAS calls Zürich Stadelhofen, Bahnhof a train stop (the Forchbahn starts there); it is the tram stop on the
+        # square: OSM has its four platforms A-D with tram=yes, and its three edges without a letter stand 1-4 m from
+        # the tram tracks of Stadelhoferstrasse and Kreuzbühlstrasse.
+        'modes': {'8503059': 'tram'},
+        'modes_from_osm': True,
+        'stop_names': [
+            [5, -54, 'Zürich Stadelhofen, Bahnhof (Kreuzbühlstrasse)', 'tram'],
+            [-52, -25, 'Zürich Stadelhofen, Bahnhof (Stadelhoferstrasse, west)', 'tram'],
+            [-27, -37, 'Zürich Stadelhofen, Bahnhof (Stadelhoferstrasse)', 'tram'],
+        ],
+        # swisstopo terrain (as above) relative to the platforms (409.5 m): Schanzengasse climbs from Stadelhoferplatz
+        # to its bridge over the tracks (+4.5 at its west end, the Promenade at its east end); the streets and paths
+        # on the hill above the Promenade (Olgastrasse, Schanzengasse, the Falkenweg)
+        'spots': [[-87, -4, 0.1, 'ground'], [-70, 10, 2.1, 'ground'], [-59, 21, 3.8, 'ground'],
+                  [-51, 18, 4.5, 'bridge'],
+                  [-18, 37, 8.5, 'ground'], [6, 18, 10.0, 'ground'], [37, -5, 12.3, 'ground'],
+                  [39, -1, 12.4, 'ground'], [61, -14, 14.2, 'ground'], [100, 15, 19.1, 'ground'],
+                  [127, 46, 21.1, 'ground'], [82, 112, 24.8, 'ground'], [-48, 99, 13.6, 'ground'],
+                  [-62, 114, 14.8, 'ground'], [-7, 118, 30.3, 'ground'], [49, 64, 28.2, 'ground'],
+                  [148, -97, 8.6, 'ground'], [45, -90, 2.8, 'ground'], [9, -39, 1.2, 'ground'],
+                  [0, -50, 1.1, 'ground'], [-10, -60, 0.9, 'ground']],
+        'osm_edits': [
+            # The Falkenweg's footbridge (way 4394264) crosses tracks 1 and 2 at the south end of the station from
+            # its landing (way 39239532) up to the Promenade. The 16 steps from the path above the landing (way
+            # 4394263) are drawn with incline=down, which put the landing 0.5 m above the platforms and the bridge
+            # over the tracks at 2 m; they go up to it: the landing is 5.9 m up, the bridge climbs 2.3 m in 24 m.
+            ['tags', 'way', 4394263, {'incline': 'up'}],
+            # The south exit of the Passage (way 88693700, 16 steps, 15 m long) climbs from the Passage (-5.9) to
+            # the street at 410.6 m (+1.1): 7 m, about 40 steps. Without the count its rise comes from its ends.
+            ['tags', 'way', 88693700, {'step_count': None}],
+            # Schanzengasse comes off its bridge onto the Promenade's north end, which is a deck over platform 2/3:
+            # its pavements there (ways 1413032532, 1420176751, the first 9 m of 1157465032) and the street (way
+            # 1157465023) lie over the platform in plan and were put on it. They are on the Promenade (terrain
+            # 417.7-418.2 m, +8.2 to +8.7).
+            ['tags', 'way', 1413032532, {'level': '1'}],
+            ['tags', 'way', 1420176751, {'level': '1'}],
+            ['tags', 'way', 1157465023, {'level': '1'}],
+            ['drop', 1157465032],
+            ['way', [10764088692, 10764109015, 10764109014, 10764109017, 10764109013],
+             {'footway': 'sidewalk', 'highway': 'footway', 'level': '1', 'surface': 'asphalt'}],
+            ['way', [10764109013, 10764109012, 10764109016, 9706251692, 10764109011, 10764109009, 10764109010,
+                     10764109008, 10764109033, 10764109032, 10764109029, 10764109030, 10764109028, 10764109027,
+                     10764109031, 10764109026, 10764109023, 10764109025, 10764109022, 10764109024, 10764109021,
+                     11063155753, 11063155750, 11063155751, 10764109020, 10764109019],
+             {'footway': 'sidewalk', 'highway': 'footway', 'surface': 'asphalt'}],
+        ],
+        'entrances': [
+            ['Stadelhoferplatz (station building)', -27, -22, 0],
+            ['Stadelhoferpassage (Stadelhoferstrasse)', -90, 45, 0],
+            ['Schanzengasse (Promenade)', -31, 36, 1],
+            ['Falkenweg (footbridge)', 9, -39, 0],
+        ],
+        'area_names': [[-20, 10, -1, 'Stadelhofen Passage']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+    },
+    'hardbruecke': {
+        'name': 'Zürich Hardbrücke',
+        'origin': (8.51727, 47.38518),
+        'bbox': (47.3815, 8.5110, 47.3890, 8.5235),
+        'extent': (-175, -80, 180, 100),
+        # The station under the Hardbrücke, the road bridge that crosses the tracks south-south-west to north-north-
+        # east: platform 1, the island platform 2/3 and platform 4 (OSM draws them up to 320 m long, west-north-west
+        # to east-south-east), the stairs and lifts from each of them up to the bridge, where the trams and buses stop
+        # (Zürich Hardbrücke, Bahnhof), the underpass below the bridge, the west underpass and the Gleisbogen path on
+        # the north side. Left out: the bridge beyond the tracks (the Geroldrampe, Hardplatz).
+        'uics': ['8503020', '8591060'],
+        # Level 0 is the surface of platforms 1 and 4 and the Gleisbogen north of the tracks, about 404.9 m above sea
+        # level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 404.7-405.0
+        # there and 403.9-404.8 on tracks 1 and 4. The island 2/3 lies 0.3-1.5 m higher (tracks 2 and 3: 404.7-404.9
+        # west of the bridge, 405.5-406.6 east of it), not a storey: one level with the other platforms here.
+        #   -1  -4.9  the underpasses: 29 steps on the stairs down from platform 1 (4.9 m at 17 cm a step), 22 + 5
+        #             on its west stairs, 24 from the Gleisbogen (404.4 m) to the west underpass
+        #    1 +11.0  the Hardbrücke: 31 steps from platforms 1 and 4 to the landings of their stairs, 33-34 more to
+        #             the bridge (10.9-11.1 m); the island's stairs climb it in one flight of 18-20 m
+        'levels': {
+            -1: (-4.9, 'Underpasses'),
+            0: (0.0, 'Street level'),
+            1: (11.0, 'Hardbrücke'),
+        },
+        'level_height': 4.0,
+        # OSM counts the bridge as level 2 and the landings halfway up the stairs of platforms 1 and 4 as level 1
+        # (no lift stops there): the bridge is level 1 here and the landings 0.5, between the platforms and the bridge.
+        'level_map': {'1': '0.5', '2': '1'},
+        'osm_edits': [
+            # The island platform 2/3 (way 47122091) and its tracks 2 and 3 are level=1 in OSM, the platforms 1 and
+            # 4 level=0, and level 1 is also the landings of the stairs of platforms 1 and 4, 5.3 m up. The island is
+            # not on them (terrain above): its stairs to the bridge (ways 107104805, 107104787) and its lifts were
+            # drawn from level 1 as well. The island, its tracks, stop positions, paths, stairs and lifts on level 0:
+            ['tags', 'way', 47122091, {'level': '0'}],
+            ['tags', 'way', 15460894, {'level': '0'}],
+            ['tags', 'way', 47122090, {'level': '0'}],
+            ['tags', 'way', 1372093264, {'level': '0'}],
+            ['tags', 'way', 1372093265, {'level': '0'}],
+            ['tags', 'node', 29542844, {'level': '0'}],
+            ['tags', 'node', 1231420433, {'level': '0'}],
+            ['tags', 'node', 1231420529, {'level': '0'}],
+            ['tags', 'node', 1231420440, {'level': '0'}],
+            ['tags', 'way', 107104786, {'level': '0'}],
+            ['tags', 'way', 107104796, {'level': '0'}],
+            ['tags', 'way', 107104798, {'level': '0'}],
+            ['tags', 'way', 107104804, {'level': '0'}],
+            ['tags', 'way', 292828495, {'level': '0'}],
+            ['tags', 'way', 292828496, {'level': '0'}],
+            ['tags', 'way', 715720642, {'level': '0'}],
+            ['tags', 'way', 292675095, {'level': '0'}],
+            ['tags', 'way', 292675096, {'level': '0'}],
+            ['tags', 'way', 107104805, {'level': '0;2'}],
+            ['tags', 'way', 107104787, {'level': '0;2'}],
+            ['tags', 'node', 2963891029, {'level': '-1;0;2'}],
+            ['tags', 'node', 2963891540, {'level': '0;2'}],
+            # The landings of the stairs of platforms 1 and 4 (ways 1245020611, 1245020616, 1245020621, 1245020624)
+            # are level=0;1 in OSM, which made them ramps between their two flights: they are on level 1 (0.5 here).
+            ['tags', 'way', 1245020611, {'level': '1'}],
+            ['tags', 'way', 1245020616, {'level': '1'}],
+            ['tags', 'way', 1245020621, {'level': '1'}],
+            ['tags', 'way', 1245020624, {'level': '1'}],
+            # The ticket machines of the tram and bus stop (ZVV 3029-1 and -2, the stop number of Bahnhof
+            # Hardbrücke) stand on the bridge at the tops of the lifts of platforms 1 and 4, not on a landing.
+            ['tags', 'node', 7732431358, {'level': '2'}],
+            ['tags', 'node', 7732431388, {'level': '2'}],
+            # The passage under the bridge between platform 4 and the island (ways 107104808, 1273810883,
+            # 1273810884) is level=-1 in OSM like the underpass, but its nodes carry level=-0.5: 10 steps come down
+            # from platform 4 to a landing (1.7 m) and 7 more to it (2.9 m in all), and 6 m of stairs (way
+            # 1273810881, level=-1) go on down to the underpass, 29 steps below platform 1 (4.9 m). The passage is
+            # at -2.9 m (level -0.6) and the landing at -1.7 m (level -0.35), with the island's two stairs down to it
+            # (1;-1 in OSM) and the stairs from platform 4 and their landing (0;-1) between them:
+            ['tags', 'way', 107104808, {'level': '-0.6'}],
+            ['tags', 'way', 1273810883, {'level': '-0.6'}],
+            ['tags', 'way', 1273810884, {'level': '-0.6'}],
+            ['tags', 'way', 1273810881, {'level': '-1;-0.6'}],
+            ['tags', 'way', 107104794, {'level': '-0.6;0'}],
+            ['tags', 'way', 107104801, {'level': '-0.6;0'}],
+            ['tags', 'way', 1273810890, {'level': '-0.6;-0.35'}],
+            ['tags', 'way', 1273810885, {'level': '-0.35'}],
+            ['tags', 'way', 1273810886, {'level': '-0.35'}],
+            ['tags', 'way', 30582600, {'level': '-0.35;0'}],
+            ['tags', 'way', 107104807, {'level': '-0.35;0'}],
+            # The west stairs of platform 1 come down 22 steps (way 1273810874) to a landing in the underpass and 5
+            # more (way 1273810880) to its floor; those of platform 4, across the underpass, the same way (ways
+            # 1273810873 and 1273810875, no count). OSM has the landings on level -1 with the floor, which made the
+            # 5 steps flat: they are 0.85 m up, at -4.0 m (level -0.8).
+            ['tags', 'way', 1273810874, {'level': '-0.8;0'}],
+            ['tags', 'way', 1273810879, {'level': '-0.8'}],
+            ['tags', 'way', 1273810880, {'level': '-1;-0.8'}],
+            ['tags', 'way', 1273810877, {'level': '-0.8'}],
+            ['tags', 'way', 1273810875, {'level': '-1;-0.8'}],
+            ['tags', 'way', 1273810873, {'level': '-0.8;0'}],
+            # The west end of the island: a lift (node 2963882031, -1;0;1 in OSM) and two flights of stairs (12 m
+            # and 7 m, ways 292827791 and 493863144) go down from the island to the west underpass, with a landing
+            # between them on level 0 in OSM. OSM runs that landing on as a path on level 0 across tracks 1-4 to
+            # platforms 1 and 4 (ways 493863146, 292675125, 292675118): with platforms 1 and 4 on level 0 that
+            # crosses the tracks at their height (terrain 404.7-404.8 m all across the west end), and SBB has every
+            # platform here reached without crossing tracks; the west underpass on level -1 runs under them. The
+            # crossing is left out; the landing lies halfway between the island and the underpass (level -0.5), and
+            # the lift stops at the two of them.
+            ['drop', 493863146],
+            ['drop', 292675125],
+            ['drop', 292675118],
+            ['drop', 292827936],
+            ['way', [4857319781, 12598615895, 2962159356], {'highway': 'footway', 'level': '-0.5', 'lit': 'yes',
+                                                             'surface': 'asphalt', 'tunnel': 'yes'}],
+            ['tags', 'way', 292827791, {'level': '-0.5;0'}],
+            ['tags', 'way', 493863144, {'level': '-1;-0.5'}],
+            ['tags', 'node', 2963882031, {'level': '-1;0'}],
+        ],
+        'entrances': [
+            ['Hardbrücke (tram and bus stops)', -8, 5, 1],
+            ['Gleisbogen (north side)', -2, 44, 0],
+            ['Gleisbogen (west underpass)', -71, 68, 0],
+        ],
+        'area_names': [[-10, 15, -1, 'Underpass'], [-84, 50, -1, 'West underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'enge': {
+        'name': 'Zürich Enge',
+        'origin': (8.5307, 47.36402),
+        'bbox': (47.3605, 8.5245, 47.3675, 8.5370),
+        'extent': (-95, -160, 115, 155),
+        # the hillside south-west of the platforms (the Kantonsschule's grounds, up to 12 m above them)
+        'extent_cut': [(-95, -160, -28, 12), (-28, -160, -14, -40), (-14, -160, 0, -100)],
+        # The station below the slope of the Enge hill: the side platforms 1 and 2 (OSM draws them up to 300 m long,
+        # north-north-west to south-south-east), the station building and Tessinerplatz with its tram stops (Zürich
+        # Enge, Bahnhof) on the east side, at the level of the platforms, the two underpasses, the Grütlistrasse on
+        # the hillside west of the tracks and the Bederstrasse bridge over the north end with its tram and bus stops
+        # (Zürich Enge, Bahnhof/Bederstrasse). Left out: the third edge of that stop, 190 m west, and the hillside
+        # south-west of the platforms.
+        'uics': ['8503010', '8591058', '8591059'],
+        # Level 0 is the surface of the platforms and Tessinerplatz, about 409.3 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 409.4-409.5 on the platforms and
+        # 409.0-409.5 on Tessinerplatz and the streets east of the station.
+        #   -1  -4.4  the underpasses: 26 steps on their stairs from both platforms (4.4 m at 17 cm a step), 24 from
+        #             the station building
+        #    1  +5.0  Bederstrasse and its bridge over the tracks: 26 steps up from the north end of platform 2 to
+        #             its west end and 29 from platform 1 to its east end (4.4-4.9 m; terrain 413.7-414.1 at the ends
+        #             of the bridge), 32 from platform 2 to Grütlistrasse (5.4 m; terrain 413.9-415.4 there)
+        'levels': {
+            -1: (-4.4, 'Underpasses'),
+            0: (0.0, 'Street level'),
+            1: (5.0, 'Bederstrasse'),
+        },
+        'level_height': 4.0,
+        # swisstopo terrain (as above) relative to the platforms (409.3 m): Grütlistrasse and the streets on the
+        # hillside west of the tracks climb from +5 at the Bederstrasse to +8; Bederstrasse east of the bridge falls
+        # to Tessinerplatz
+        'spots': [[-40, 40, 6.1, 'ground'], [-45, 60, 5.9, 'ground'], [-60, 0, 8.0, 'ground'],
+                  [-54, -22, 7.8, 'ground'], [-53, -27, 7.1, 'ground'], [-69, 27, 6.1, 'ground'],
+                  [-67, 21, 7.2, 'ground'], [-20, -60, 7.0, 'ground'], [-52, 87, 4.4, 'ground'],
+                  [0, 80, 4.8, 'ground'], [-4, 92, 4.8, 'ground'], [20, 78, 4.0, 'ground'], [10, 110, 3.4, 'ground']],
+        'entrances': [
+            ['Tessinerplatz (station building)', 45, 20, 0],
+            ['Bederstrasse (bridge)', -15, 65, 1],
+            ['Grütlistrasse (west side)', -36, 40, 1],
+        ],
+        'area_names': [[-10, 45, -1, 'North underpass'], [12, -38, -1, 'South underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'wiedikon': {
+        'name': 'Zürich Wiedikon',
+        'origin': (8.52199, 47.37247),
+        'bbox': (47.3690, 8.5160, 47.3760, 8.5285),
+        'extent': (-140, -150, 195, 130),
+        # The station in its cutting between Seebahnstrasse and the tracks to the freight yard: platform 1 and the
+        # island platform 2/3 (OSM draws them 320 m long, north-west to south-east), the station building over
+        # their south-east ends with a lift down to each, the stairs at their north-west ends, and the tram and bus
+        # stops round the station building (Zürich Wiedikon, Bahnhof). Left out: Kalkbreite/Bahnhof Wiedikon
+        # (8591218), a stop of its own 140-260 m north-west.
+        'uics': ['8503011', '8573710'],
+        # Level 0 is the street round the station, about 413.0 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 9.12.2026) reads 412.7-413.2 on Seebahnstrasse, Birmensdorferstrasse
+        # and at the station building, 412.3-412.8 at the north-west end.
+        #   -1  -7.1  the platforms: 31 + 11 and 35 steps on the stairs down from the station building, 41 and 42 at
+        #             the north-west end (7.0-7.1 m at 17 cm a step); the terrain reads 405.3-406.2 on the track bed
+        'levels': {
+            -1: (-7.1, 'Platforms'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The stairs in the station building: 31 steps up from platform 2/3 (way 111021516) and 35 from
+            # platform 1 (way 46153023) to one landing, and 11 more from there to the street (way 922906896), each
+            # level=-1;0 in OSM. That put the landing on the street and the top of the 11 steps back down on the
+            # platforms, and the street round the station building with it. The landing is 11 steps (1.9 m) below
+            # the street, level -0.26:
+            ['tags', 'way', 111021516, {'level': '-1;-0.26'}],
+            ['tags', 'way', 46153023, {'level': '-1;-0.26'}],
+            ['tags', 'way', 922906896, {'level': '-0.26;0'}],
+            # The lifts from platform 1 and platform 2/3 (nodes 8567360661, 8567360662, indoor=yes) come up in the
+            # station building (way 505594242) next to the top of those stairs, which a footway (way 603349774)
+            # joins to the street; OSM draws no path from the lifts to it (10 m and 9 m):
+            ['way', [8567360661, 8567360663], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+            ['way', [8567360662, 8567360663], {'highway': 'footway', 'indoor': 'yes', 'level': '0'}],
+        ],
+        'entrances': [
+            ['Station building', 128, -103, 0],
+            ['North-west stairs', -112, 110, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'wipkingen': {
+        'name': 'Zürich Wipkingen',
+        'origin': (8.529, 47.39193),
+        'bbox': (47.3885, 8.5230, 47.3955, 8.5350),
+        'extent': (-90, -160, 120, 185),
+        # Dammstrasse down towards the Letten (12 m below the platforms) and Röschibachplatz west of Nordbrücke
+        'extent_cut': [(-90, -160, -63, -100), (-90, 118, 30, 185)],
+        # The station on the embankment between the Letten and the Wipkingen tunnel: the side platforms 1 and 2 (OSM
+        # draws them 300 m long, south-south-west to north-north-east), the underpass through the embankment at
+        # their south ends from Dammstrasse, with a lift to platform 1 and a ramp to platform 2, and the lifts and
+        # stairs at their north ends up to Nordbrücke and Röschibachplatz over the tunnel portal, where the buses
+        # stop (Zürich Wipkingen, Bahnhof). Left out: Dammstrasse south of the platforms and Röschibachplatz.
+        'uics': ['8503015', '8591066'],
+        # Level 0 is the surface of the platforms at the stops, about 423.0 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 422.8-423.4 there. The platforms climb
+        # with the tracks, from 421.3-421.5 at their south ends to 424.4-424.5 at their north ends; the model draws
+        # them flat at the height of the stops.
+        #   -1  -5.0  Dammstrasse at the underpass and the underpass itself: terrain 417.9-418.0 m on Dammstrasse
+        #             (3.3-3.5 m below the south ends of the platforms; no steps counted in OSM)
+        #    1  +8.3  Nordbrücke and Röschibachplatz over the tunnel portal: terrain 430.8-431.3 (6.8 m above the
+        #             north ends of the platforms)
+        'levels': {
+            -1: (-5.0, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (8.3, 'Nordbrücke'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # OSM gives platform 2 level=0, platform 1 none, and the lift at the south end of platform 1 (node
+            # 13226489691) level=0;1, from the path to Dammstrasse up to the platform; the underpass, its stairs and
+            # its ramp have no level. Dammstrasse lies 3.3-3.5 m below the platforms there (terrain above) and the
+            # underpass opens onto it: platform 1 on level 0, the lift -1;0, the path from Dammstrasse (way
+            # 1441498653), the underpass (ways 1441498654, 1441498662, 1449997676, 1441498659) on level -1, and
+            # the stairs to platforms 1 and 2 (ways 1441498656, 1441498660) and the 58 m ramp to platform 2 (way
+            # 1441498655) between them.
+            ['tags', 'way', 1441498663, {'level': '0'}],
+            ['tags', 'node', 13226489691, {'level': '-1;0'}],
+            ['tags', 'way', 1441498653, {'level': '-1'}],
+            ['tags', 'way', 1441498654, {'level': '-1'}],
+            ['tags', 'way', 1441498662, {'level': '-1'}],
+            ['tags', 'way', 1449997676, {'level': '-1'}],
+            ['tags', 'way', 1441498659, {'level': '-1'}],
+            ['tags', 'way', 1441498656, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1441498660, {'level': '-1;0'}],
+            ['tags', 'way', 1441498655, {'level': '-1;0'}],
+            ['tags', 'way', 1441498657, {'level': '0'}],
+            # The lifts at the north ends of the platforms (nodes 13299292386, 12120602754) have no level in OSM:
+            # each joins its platform (ways 1449998912, 1449998913) to the pavement of Nordbrücke (ways 1449998911,
+            # 1308851333); so do the stairs beside them (ways 361496054, 1308851332).
+            ['tags', 'node', 13299292386, {'level': '0;1'}],
+            ['tags', 'node', 12120602754, {'level': '0;1'}],
+            ['tags', 'way', 1449998912, {'level': '0'}],
+            ['tags', 'way', 1449998913, {'level': '0'}],
+            ['tags', 'way', 1449998911, {'level': '1'}],
+            ['tags', 'way', 1308851333, {'level': '1'}],
+            ['tags', 'way', 361496054, {'level': '0;1'}],
+            ['tags', 'way', 1308851332, {'level': '0;1'}],
+        ],
+        # swisstopo terrain (as above) relative to the platforms (423.0 m): Dammstrasse climbs along the embankment
+        # from the Letten to the level of the platforms at the stops; Röschibachplatz and the streets round the
+        # tunnel portal
+        'spots': [[-83, -157, -11.9, 'ground'], [-71, -133, -9.9, 'ground'], [-42, -71, -5.1, 'ground'],
+                  [-37, -62, -4.3, 'ground'], [-9, 6, -0.1, 'ground'], [5, 45, 1.0, 'ground'],
+                  [19, 87, 2.4, 'ground'], [12, 126, 5.2, 'ground'], [7, 125, 5.1, 'ground'],
+                  [-44, 147, 4.0, 'ground'], [12, 173, 7.3, 'ground'], [37, 161, 8.0, 'ground'],
+                  [44, 176, 7.8, 'ground'], [82, 140, 7.4, 'ground'], [76, 109, 6.3, 'ground'],
+                  [15, 114, 4.4, 'ground'], [23, 112, 2.2, 'ground'], [30, 109, 1.7, 'ground'],
+                  [60, -60, 4.1, 'ground'], [30, -80, 3.4, 'ground'], [80, 0, 5.3, 'ground'],
+                  [100, 60, 5.9, 'ground'], [-60, -20, -1.9, 'ground'], [-80, -50, -2.8, 'ground']],
+        'entrances': [
+            ['Dammstrasse (underpass)', -42, -71, -1],
+            ['Nordbrücke (north end)', 46, 157, 1],
+        ],
+        'area_names': [[-28, -77, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'tiefenbrunnen': {
+        'name': 'Zürich Tiefenbrunnen',
+        'origin': (8.56195, 47.34982),
+        'bbox': (47.3460, 8.5560, 47.3530, 8.5685),
+        'extent': (-180, -175, 115, 155),
+        # the hillside east of Seefeldstrasse (up to 9 m above the platforms), keeping the street's pavement
+        'extent_cut': [(94, -100, 115, -40), (60, -40, 115, 10), (31, 10, 115, 60), (2, 60, 115, 100),
+                       (-20, 100, 115, 155)],
+        # The station between the lake shore and the hillside of Riesbach: platform 1 on the side of the station
+        # building and the lake and the island platform 2/3 (OSM draws them 320 m long, north-west to south-east),
+        # the underpass from the lake side to Seefeldstrasse on the hillside with a ramp down from each platform,
+        # and the tram loop and the bus stops on the lake side (Zürich Tiefenbrunnen, Bahnhof). Left out: the boat
+        # landing (Zürich Tiefenbrunnen (See), 8505332), a stop of its own on the lake.
+        'uics': ['8503004', '8576182'],
+        # Level 0 is the surface of the platforms and the streets on the lake side, about 408.2 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 407.8-408.7 there and
+        # 408.3 on Seefeldstrasse at the east end of the underpass.
+        #   -1  -4.2  the underpass: 24 and 26 steps on its stairs from the lake side, 24 from the island and up to
+        #             Seefeldstrasse (4.1-4.4 m at 17 cm a step)
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        # ATLAS edges that OSM and SBB contradict: a fourth train edge, 39, on platform 1 70 m south-east of edge 1
+        # (OSM has no track or stop position 39, SBB's list of platforms, data.sbb.ch "perron", only 1 and 2/3), and
+        # two edges of the tram and bus stop away from its stops, one on train platform 1 and one between track 3
+        # and Seefeldstrasse above the east end of the underpass: no bus or tram stop, platform or tram track within
+        # 10 m of either; the stop's six stop positions in OSM are all on the lake side. Left in, a route "to the tram"
+        # would end on a train platform.
+        'skip_edges': [['8503004', 17, -52, 'no track, stop position or platform 39 in OSM or in SBB\'s list'],
+                       ['8576182', -48, 63, 'a tram and bus edge on train platform 1'],
+                       ['8576182', -14, 61, 'a tram and bus edge with no stop, platform or tram track near it']],
+        'osm_edits': [
+            # The platforms are multipolygons with the stairwells as holes; the underpass (way 79298847, layer=-1)
+            # and the ramps down to it from the platforms (ways 79227445, 78605536, incline=down) have no level.
+            ['tags', 'way', 79298847, {'level': '-1'}],
+            ['tags', 'way', 79227445, {'level': '0;-1'}],
+            ['tags', 'way', 78605536, {'level': '0;-1'}],
+            # The lift at the east end of the underpass (node 11933833486, no level, on no way) opens 2 m from the
+            # pavement of Seefeldstrasse (way 563070379, whose nearest node is 10 m away): a path from its door
+            # onto the pavement
+            ['tags', 'node', 11933833486, {'level': '-1;0'}],
+            ['node', 'lift_top', -9.6, 69.0],
+            ['way', [11933833486, 'lift_top'], {'highway': 'footway', 'level': '0'}],
+            ['way', [5426983679, 'lift_top', 8764755184], {'highway': 'footway', 'footway': 'sidewalk', 'level': '0'}],
+        ],
+        'entrances': [
+            ['Lake side (tram and bus stops)', -60, 20, 0],
+            ['Seefeldstrasse (east end of the underpass)', -1, 60, 0],
+        ],
+        'area_names': [[-50, 48, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'stettbach': {
+        'name': 'Stettbach',
+        'origin': (8.59608, 47.39706),
+        'bbox': (47.3935, 8.5900, 47.4005, 8.6025),
+        'extent': (-125, -175, 115, 205),
+        # The S-Bahn station at the east end of the Zürichberg tunnel: the island platform 1/2 below ground (OSM
+        # draws it 350 m long, south-south-west to north-north-east; its north end lies in the open cutting past the
+        # tunnel portal), the escalators, stairs and lift up into the triangle of the Glattalbahn's tram loop with
+        # the tram and bus stops round it (Stettbach, Bahnhof), the covered stairs at the south end (Stettbach Süd),
+        # and the stairs and lift at the north end up to the footbridge over the cutting (open since 15.9.2026).
+        'uics': ['8503147', '8591065'],
+        # Level 0 is the streets and the tram and bus stops round the station, about 439.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 9.12.2026) reads 438.8-440.7 there and
+        # 440.0 at the top of the escalators.
+        #   -1  -8.2  the platform: terrain in the open cutting at its north end reads 431.3-432.1 (19 m escalators
+        #             and 17 m stairs from the street, 8 m between their landings)
+        'levels': {
+            -1: (-8.2, 'Platform'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        # ATLAS calls all of Stettbach, Bahnhof a tram stop: its edges A-E are the bus stops south-west of the tram
+        # loop (OSM: bus stop positions and platforms A-E, bus=yes); its edges without a letter are the tram stops.
+        # Two of these lie on the Auenweg 100 m west (a farm track and a path, no road, tram track or stop of any
+        # kind near them in OSM): left out, else a route "to the tram" ends in the fields.
+        'modes_from_osm': True,
+        'skip_edges': [['8591065', -102, -25, 'an edge on the Auenweg, a farm track with no road or stop near it'],
+                       ['8591065', -115, -23, 'an edge on the Auenweg, a farm track with no road or stop near it']],
+        'osm_edits': [
+            # The north end counts the floors from the platform: its part of the platform (way 1529727122) is
+            # level 0 there, the stairs and lift up from it 0;1 and the footbridge with its paths 1 (1:0 on the
+            # two paths down to Sagentobelbachweg). Terrain says the footbridge is at street level: its east end
+            # 440.9, Chästrägerweg beyond it 437.9, Sagentobelbachweg 438.4, while the cutting below reads 431.5.
+            ['tags', 'way', 1529727122, {'level': '-1'}],
+            ['tags', 'way', 1529727123, {'level': '-1;0'}],
+            ['tags', 'node', 13982269962, {'level': '-1;0'}],
+            ['tags', 'way', 1539354178, {'level': '0'}],
+            ['tags', 'way', 1529727127, {'level': '0'}],
+            ['tags', 'way', 1529727128, {'level': '0'}],
+            ['tags', 'way', 1529727125, {'level': '0'}],
+            ['tags', 'way', 1534489222, {'level': '0'}],
+            ['tags', 'way', 1534489223, {'level': '0'}],
+            ['tags', 'way', 1529727124, {'level': '0'}],
+            ['tags', 'way', 1539383119, {'level': '0'}],
+            # the path along the middle of the platform from the foot of the stairs at (13, 43) to its north end
+            # (way 1534489221, no level) shares three nodes with the tram loop and two footways on the street above
+            # the tunnel (ways 74441352, 390815823, 955226944): drawn again on the platform's level without them
+            ['drop', 1534489221],
+            ['way', [13943045482, [28.4, 84.7], [24.1, 72.6], [19.6, 60.2], 3906444468],
+             {'highway': 'footway', 'level': '-1'}],
+        ],
+        'entrances': [
+            ['Bahnhof Stettbach (tram and bus stops)', 2, 10, 0],
+            ['Stettbach Süd (south stairs)', -27, -92, 0],
+            ['Chästrägerweg (north footbridge)', 97, 162, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
     },
 }
 
@@ -2938,6 +3418,8 @@ class Builder:
                 self.note('stops', f'{uic}: not in platforms.js')
                 continue
             name, mode, edges = st
+            if uic in self.cfg.get('modes', {}):
+                mode = {'train': 't', 'tram': 'm', 'bus': 'b'}[self.cfg['modes'][uic]]
             for su, sx, sy, why in self.cfg.get('skip_edges', []):
                 # an ATLAS edge the station table shows to be wrong: the one of this stop id nearest the point
                 if su != uic or not edges:
@@ -4437,8 +4919,11 @@ class Builder:
         out.append('edges: ' + ', '.join(f'{v} {k}' for k, v in sorted(kinds.items())))
         # what leads off each numbered platform (walking on the platform only)
         out.append('ways off the train platforms:')
+        # sorted by the first number among the refs: a bus platform can carry a letter and the stop's number
+        # (Stettbach: local_ref=D, ref=2575)
         for a in sorted((a for a in self.areas if a['kind'] == 'platform' and a.get('nodes')
-                         and any(r.isdigit() for r in a['refs'])), key=lambda a: int(a['refs'][0])):
+                         and any(r.isdigit() for r in a['refs'])),
+                        key=lambda a: min(int(r) for r in a['refs'] if r.isdigit())):
             zone = prep(a['poly'].buffer(4))
             start = [self.remap[i] for i in a['nodes'] if i in self.remap]
             seen, stack, off = set(start), list(start), defaultdict(int)

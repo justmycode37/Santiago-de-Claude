@@ -509,6 +509,52 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus edge D → platform 21', ['stop', 'bus', 'D'], ['stop', 'train', '21']],
     ['Entrance west side → platform 1', ['entrance', /West side/], ['stop', 'train', '1']],
   ]],
+  ['stadelhofen', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Tram edge A → platform 2', ['stop', 'tram', 'A'], ['stop', 'train', '2']],
+    ['Platform 3 → tram edge D', ['stop', 'train', '3'], ['stop', 'tram', 'D']],
+    ['Entrance Stadelhoferplatz → platform 3', ['entrance', /Stadelhoferplatz/], ['stop', 'train', '3']],
+    ['Entrance Schanzengasse (Promenade) → platform 1', ['entrance', /Promenade/], ['stop', 'train', '1']],
+  ]],
+  ['hardbruecke', [
+    ['Platform 1 → platform 4', ['stop', 'train', '1'], ['stop', 'train', '4']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Tram (towards north-east) → platform 3', ['stop', 'tram', '', /north-east/], ['stop', 'train', '3']],
+    ['Platform 1 → tram (towards south-west)', ['stop', 'train', '1'], ['stop', 'tram', '', /south-west/]],
+    ['Entrance Gleisbogen (north side) → platform 2', ['entrance', /north side/], ['stop', 'train', '2']],
+    ['Entrance Gleisbogen (west underpass) → platform 4', ['entrance', /west underpass/], ['stop', 'train', '4']],
+  ]],
+  ['enge', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Tram (Bahnhof, Tessinerplatz) → platform 2', ['stop', 'tram', '', /Bahnhof$/], ['stop', 'train', '2']],
+    ['Platform 1 → tram (Bahnhof/Bederstrasse, towards north-east)', ['stop', 'train', '1'], ['stop', 'tram', '', /north-east/]],
+    ['Entrance Tessinerplatz → platform 2', ['entrance', /Tessinerplatz/], ['stop', 'train', '2']],
+    ['Entrance Grütlistrasse → platform 1', ['entrance', /Grütlistrasse/], ['stop', 'train', '1']],
+  ]],
+  ['wiedikon', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Tram (Bahnhof) → platform 2', ['stop', 'tram', ''], ['stop', 'train', '2']],
+    ['Entrance station building → platform 1', ['entrance', /Station building/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance north-west stairs', ['stop', 'train', '2'], ['entrance', /North-west/]],
+  ]],
+  ['wipkingen', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus (Bahnhof) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
+    ['Entrance Dammstrasse (underpass) → platform 2', ['entrance', /Dammstrasse/], ['stop', 'train', '2']],
+    ['Platform 2 → entrance Nordbrücke', ['stop', 'train', '2'], ['entrance', /Nordbrücke/]],
+  ]],
+  ['tiefenbrunnen', [
+    ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
+    ['Tram (Bahnhof) → platform 2', ['stop', 'tram', ''], ['stop', 'train', '2']],
+    ['Entrance lake side → platform 3', ['entrance', /Lake side/], ['stop', 'train', '3']],
+    ['Platform 2 → entrance Seefeldstrasse', ['stop', 'train', '2'], ['entrance', /Seefeldstrasse/]],
+  ]],
+  ['stettbach', [
+    ['Tram (Bahnhof) → platform 1', ['stop', 'tram', ''], ['stop', 'train', '1']],
+    ['Bus edge A → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Entrance Stettbach Süd → platform 1', ['entrance', /Süd/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance north footbridge', ['stop', 'train', '2'], ['entrance', /north footbridge/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
@@ -710,7 +756,9 @@ function modelTests(B: StationModel, sampleDefs: Sample[]) {
     }
     console.log(`        ${routes} routes, ${fixes} fixes: worst step back ${(-worstAll).toFixed(1)} m, ${wrongFloor} on another floor than the truth (at lifts, where both floors are in the same spot)`);
     assert(worstAll > -5, `went back ${-worstAll} m`);
-    assert(wrongFloor < fixes * 0.01, 'too many fixes on the wrong floor');
+    // under 1 %, and one is always allowed: a small station's few short routes (Wipkingen: 81 fixes) can start
+    // right at a lift, where a fix 2 m on is still in the shaft's spot
+    assert(wrongFloor < Math.max(2, fixes * 0.01), 'too many fixes on the wrong floor');
   });
 
   // ---- Sample routes, printed in full ----
