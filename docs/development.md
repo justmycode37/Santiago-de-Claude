@@ -41,7 +41,7 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
-| `stations3d/<key>.js` (the hand-made station models) | `station-ghosts-<hash>.json` as well: the parts of all of them the tilted map's glass stations are drawn with, one small file (`src/station-ghost-parts.ts`, [map-terrain.md](map-terrain.md)) |
+| `stations3d/<key>.js` (the hand-made station models) | `station-ghosts-<hash>/<key>.json` as well: the parts of each the tilted map's glass stations are drawn with, a small file a station (`src/station-ghost-parts.ts`, [map-terrain.md](map-terrain.md)) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/` | copied as they are |
 | `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-layout.ts`); the packs stay, for a page of the deploy before |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
@@ -59,8 +59,8 @@ fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`shelter-<hash>.js`, `station-ghosts-<hash>.json`), and data a page loads a file at a time is in a folder named by the
-content of all of its files (`stations3d/layouts-<hash>/<uic>.json`): the modules know these names through esbuild's
+`shelter-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
+(`station-ghosts-<hash>/<key>.json`, `stations3d/layouts-<hash>/<uic>.json`): the modules know these names through esbuild's
 `define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names:
 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the

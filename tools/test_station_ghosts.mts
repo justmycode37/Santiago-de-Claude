@@ -1,4 +1,5 @@
-// Tests for station-ghosts.json (scripts/pack-station-ghosts.mts): it has every station with a hand-made model, with
+// Tests for the glass stations' parts of the station models (scripts/pack-station-ghosts.mts, which the build publishes
+// a file a station as station-ghosts-<hash>/<key>.json): every station with a hand-made model is there, with
 // the same parts the tilted map took from the model itself before (src/station-ghost-parts.ts), and the same models
 // always give the same file. Offline; exit code 1 on any failure.
 //
@@ -32,7 +33,7 @@ for (const key of keys) {
 check(!differ, `each station's roofs and floors as in its model (${differ} differ)`);
 check(all.bern.shellMesh.length > 0 && all.bern.floors.length > 0, "Bern's real roofs and its floors are there");
 check(stationGhosts().equals(file), 'the same models give the same file');
-check(file.length < 150_000, `station-ghosts.json is ${Math.round(file.length / 1024)} kB`);
+check(file.length < 150_000, `all of them together ${Math.round(file.length / 1024)} kB`);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -22,10 +22,11 @@
 //   manifest.webmanifest   minifies the stylesheets), and the app's manifest (icons/ holds its icons)
 //   NAMED_DATA         → data made from files of the repository, named by its content (platforms.js →
 //                        platforms-<hash>.bin, the same data packed and zipped: src/platform-pack.ts; shelter.js →
-//                        shelter-<hash>.js; the parts of the station models the tilted map draws, from
-//                        stations3d/<key>.js → station-ghosts-<hash>.json: src/station-ghost-parts.ts)
-//   NAMED_DIRS         → the same, a file a station in a folder named by the content of all: the station layouts
-//                        (stations3d/layouts/<5 digits>.json → stations3d/layouts-<hash>/<uic>.json)
+//                        shelter-<hash>.js)
+//   NAMED_DIRS         → the same, a file a station in a folder named by the content of all: the parts of the station
+//                        models the tilted map draws (stations3d/<key>.js → station-ghosts-<hash>/<key>.json:
+//                        src/station-ghost-parts.ts), the station layouts (stations3d/layouts/<5 digits>.json →
+//                        stations3d/layouts-<hash>/<uic>.json)
 //   STATIC_DIRS, DEMO  → copied
 //
 // Types are not checked here (`npm run check` does that), so a type error never blocks a build.
@@ -84,8 +85,6 @@ const notReleased = (file: string) => /-dev\.html$/.test(file) || file === 'conf
 const NAMED_DATA: { file: string; define: string; from: string[]; make: () => Buffer }[] = [
   { file: 'platforms.bin', define: '__PLATFORMS__', from: ['platforms.js', 'src/platform-pack.ts'], make: platformsBin },
   { file: 'shelter.js', define: '__SHELTER__', from: ['shelter.js'], make: () => fs.readFileSync(path.join(ROOT, 'shelter.js')) },
-  { file: 'station-ghosts.json', define: '__STATION_GHOSTS__', from: ['stations3d/index.js', ...stationModelKeys().map((k) => `stations3d/${k}.js`), 'src/station-ghost-parts.ts'],
-    make: stationGhosts },
 ];
 const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(file));
 /**
@@ -93,6 +92,11 @@ const fromNamedData = (file: string) => NAMED_DATA.some((d) => d.from.includes(f
  * from files of the repository (`from`): the modules know the folder through esbuild's define, as for NAMED_DATA.
  */
 const NAMED_DIRS: { dir: string; define: string; from: () => string[]; make: () => Map<string, string> }[] = [
+  // the parts of the station models the tilted map draws, a file a station (src/station-ghost-parts.ts)
+  { dir: 'station-ghosts', define: '__STATION_GHOSTS__',
+    from: () => ['stations3d/index.js', ...stationModelKeys().map((k) => `stations3d/${k}.js`), 'src/station-ghost-parts.ts'],
+    make: () => new Map(Object.entries(JSON.parse(stationGhosts().toString('utf8')) as Record<string, unknown>)
+      .map(([key, parts]) => [key + '.json', JSON.stringify(parts)])) },
   // the station layouts, a file a station (src/station-layout.ts); the packs they come from are also published as
   // they are (stations3d/layouts/), for a page of a deploy before
   { dir: 'stations3d/layouts', define: '__STATION_LAYOUTS__', from: layoutPackFiles, make: stationLayoutFiles },

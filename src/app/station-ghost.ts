@@ -108,19 +108,16 @@ async function build(key: string): Promise<Ghost> {
   return { origin: solid.origin, ...await buildStation(solid, { meshes: [...parts?.shellMesh ?? [], ...real], floors: parts?.floors }) };
 }
 
-// Of the model itself: its hand-picked real roofs (Bern's), and which floors are the station's own (ghostParts). Those
-// of every model come in one small file the build makes (station-ghosts-<hash>.json), not with the whole model.
+// Of the model itself: its hand-picked real roofs (Bern's), and which floors are the station's own (ghostParts). The
+// build makes them into a small file a station (station-ghosts-<hash>/<key>.json, scripts/build.mts NAMED_DIRS), so a
+// tilt does not load the whole model.
 declare const __STATION_GHOSTS__: string | undefined;
-let allParts: Promise<Record<string, GhostParts>> | null = null;
 async function partsOf(key: string): Promise<GhostParts | undefined> {
   const model = window.STATION3D?.[key]; // (loaded already: for a journey through it, or its 3D view)
   if (model) return ghostParts(model);
-  allParts ||= fetch(typeof __STATION_GHOSTS__ === 'string' ? __STATION_GHOSTS__ : 'station-ghosts.json')
-    .then((r) => (r.ok ? r.json() as Promise<Record<string, GhostParts>> : Promise.reject(new Error(`HTTP ${r.status}`))))
-    .catch((e: unknown) => { allParts = null; throw e; });
   try {
-    const parts = (await allParts)[key];
-    if (parts) return parts;
+    const r = await fetch(`${typeof __STATION_GHOSTS__ === 'string' ? __STATION_GHOSTS__ : 'station-ghosts'}/${key}.json`);
+    if (r.ok) return await r.json() as GhostParts;
   } catch (e) { /* the model itself, then */ }
   try {
     await loadScript('stations3d/' + key + '.js');
