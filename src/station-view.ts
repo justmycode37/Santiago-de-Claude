@@ -459,7 +459,11 @@ function open(opts: Station3DOpenOptions) {
     console.warn(e);
     const reload = reloadNote(e, 'to open the 3D view');
     if (reload) { fail('updated', reload); return; }
-    const three = /three|import|module|station3d-solid/i.test(String(e && (e.message || e)));
+    const msg = String(e && (e.message || e));
+    // three.js could not make a context (a browser that has too many alive, or one that turned WebGL off since): asked
+    // again at the next opening
+    if (/WebGL context/i.test(msg)) { canDraw = false; fail('nowebgl', 'This browser or device cannot draw 3D graphics (WebGL is off or missing).'); return; }
+    const three = /three|import|module|station3d-solid/i.test(msg);
     fail(three ? 'three' : 'model', three ? 'Check your connection, then try again.' : 'This station\'s 3D model could not be loaded. Check your connection, then try again.');
   });
 }
