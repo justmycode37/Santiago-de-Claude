@@ -80,7 +80,8 @@ let lang = fromTag(KEY.get()) || 'en'; // (blocked: English for this visit)
 const SKIP = 'script, style, noscript, template, svg, canvas, textarea, code, [translate="no"], .notranslate';
 // Names as written on the signs: search results, stops on the timeline and in departures, lines, platforms
 const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name > b, .pf-to, .pf-dot, .tl-name, '
-  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh';
+  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ps-name, .ps-card-title, '
+  + '.ps-mapcard .ev-caption > strong';
 const NAME_LABELS = '.place-pin'; // its aria-label is a place name and address
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
 const NUM = /(?<![\p{L}\d])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu; // "4", "12:40", "4.7", "1'000"; not the 1 of "S1"

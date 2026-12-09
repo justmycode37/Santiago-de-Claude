@@ -27,6 +27,10 @@ import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlaceRef } from '../places.ts';
 import { LAYERS } from '../layers.ts';
 
+/** A name or an address as written on the signs: never sent to the page's translation (translate.ts skips
+ *  translate="no"), which would also make "Bahnhofplatz" a "Station Square". */
+const asWritten = (text: string) => { const e = mk('span', null, text); e.translate = false; return e; };
+
 /** A list for the sheet: its title ('Restaurants', '“pizza”'), what was searched, and the places, best first. */
 export interface PlaceList {
   title: string;
@@ -293,8 +297,9 @@ function renderList(restore: boolean) {
     if (kind) l2.append(kind);
     const l3 = mk('span', 'ps-line');
     if (open) l3.append(openLine(open));
-    const rest = [r.distance != null ? fmtDist(r.distance) : '', r.address || ''].filter(Boolean).join(' · ');
-    if (rest) l3.append(`${open ? ' · ' : ''}${rest}`);
+    const dist = r.distance != null ? fmtDist(r.distance) : '';
+    if (dist) l3.append(`${open ? ' · ' : ''}${dist}`);
+    if (r.address) l3.append(open || dist ? ' · ' : '', asWritten(r.address));
     text.append(l2);
     if (l3.childNodes.length) text.append(l3);
     btn.append(text);
@@ -334,7 +339,7 @@ function mapCard(r: SearchResult) {
   const inner = mk('div', 'ev-inner');
   const b = mk('button', 'ev-body') as HTMLButtonElement;
   b.type = 'button';
-  b.setAttribute('aria-label', `${r.title}: show its card`);
+  // (named by what it shows: a label with the place's name in it would be sent to the page's translation)
   const src = r.photo || '';
   const photo = document.createElement('img');
   photo.alt = '';
@@ -377,7 +382,9 @@ export async function showPlace(r: SearchResult, fromList = false) {
   setSelected(r);
   reveal(r.lngLat);
   if (!wide() && detent === 'peek') setDetent('mid');
-  body.replaceChildren(mk('p', 'ps-loading', `Loading ${r.title}…`));
+  const loading = mk('p', 'ps-loading');
+  loading.append('Loading ', asWritten(r.title), '…');
+  body.replaceChildren(loading);
   body.scrollTop = 0;
   const d = await PlaceSearch.details(refOf(r)).catch(() => null);
   if (id !== req) return;
@@ -430,7 +437,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   const rows = mk('ul', 'ps-info');
   const row = (icon: string, content: Node | string) => { const li = mk('li'); li.innerHTML = icon; const s = mk('div'); s.append(content); li.append(s); rows.append(li); return s; };
   const address = (d && d.address) || r.address;
-  if (address) row(ICON.pin, address);
+  if (address) row(ICON.pin, asWritten(address));
   if (d && d.weekHours.length) {
     const det = mk('details', 'ps-hours') as HTMLDetailsElement;
     const sum = mk('summary');
