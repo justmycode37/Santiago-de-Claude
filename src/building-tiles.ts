@@ -105,20 +105,21 @@ export function cellsAround(datasets: Dataset[], at: LngLat, radius: number): Ce
   return out;
 }
 
-/** How a cell is seen from the camera: whether it is on the screen, and how far it is from the camera (m). */
-export interface Seen { onScreen: boolean; eyeDist: number }
+/** How a cell is seen from the camera: whether it is on the screen, how far it is from the camera (m), and what puts
+ *  it before others (the less the sooner; by default how far it is from the camera). */
+export interface Seen { onScreen: boolean; eyeDist: number; rank?: number }
 
 /** The cells to draw: those on the screen that are big enough there (a cell `size` metres wide at `eyeDist` is
  *  size × focalPx / eyeDist pixels: at least minPx, the screen error a cell may have to be left out), the nearest
- *  to the camera first, at most maxCells. */
+ *  to the camera first (or by their rank), at most maxCells. */
 export function pickCells<T extends { size: number }>(cells: T[], seen: (c: T) => Seen, opts: { focalPx: number; minPx: number; maxCells: number }): (T & { eyeDist: number })[] {
-  const out: (T & { eyeDist: number })[] = [];
+  const out: (T & { eyeDist: number; rank: number })[] = [];
   for (const c of cells) {
     const s = seen(c);
     if (!s.onScreen || c.size * opts.focalPx / Math.max(1, s.eyeDist) < opts.minPx) continue;
-    out.push({ ...c, eyeDist: s.eyeDist });
+    out.push({ ...c, eyeDist: s.eyeDist, rank: s.rank ?? s.eyeDist });
   }
-  return out.sort((a, b) => a.eyeDist - b.eyeDist).slice(0, opts.maxCells);
+  return out.sort((a, b) => a.rank - b.rank).slice(0, opts.maxCells);
 }
 
 // ---------------------------------------------------------------- a b3dm and its glTF

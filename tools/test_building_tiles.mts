@@ -60,6 +60,8 @@ const picked = pickCells(cells, (x) => ({ eyeDist: x.d, onScreen: x.on }), { foc
 check(picked.map((x) => x.key).join() === 'nearest,near,mid', `the nearest first, none off the screen, none under 36 px (${picked.map((x) => x.key)})`);
 check(picked[0].eyeDist === 150, 'each with how far it is from the camera');
 check(pickCells(cells, (x) => ({ eyeDist: x.d, onScreen: x.on }), { focalPx: 1000, minPx: 36, maxCells: 2 }).length === 2, 'at most maxCells');
+const byRank = pickCells(cells, (x) => ({ eyeDist: x.d, onScreen: x.on, rank: -x.d }), { focalPx: 1000, minPx: 36, maxCells: 2 });
+check(byRank.map((x) => x.key).join() === 'mid,near', `or by a rank of their own (${byRank.map((x) => x.key)})`);
 
 console.log('Transforms');
 {

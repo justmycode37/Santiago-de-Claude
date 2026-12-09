@@ -195,15 +195,18 @@ function pick() {
   // while the map moves, only the nearer half: the cells on an animation's way are mostly not those at its end, and
   // the rest come where it stops (a follow camera's steps each end: jumpTo)
   const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius() * (map.isMoving() ? 0.55 : 1);
-  const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight;
+  const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = saving();
   const picked = pickCells(cellsAround(datasets, at, r), (cell) => {
     const [x, y] = mercatorMetres(at, cell.center);
     const ground = map.queryTerrainElevation(cell.center) ?? map.getCenterElevation();
     const eyeDist = Math.hypot(x - cam.east, y - cam.north, ground - cam.up);
     // on the screen, or within its own size of it (a cell is big near the camera)
     const p = map.project(cell.center), margin = cell.size * cam.focal / Math.max(1, eyeDist);
-    return { eyeDist, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
-  }, { focalPx: cam.focal, minPx: MIN_CELL_PX, maxCells: saving() ? SAVE_CELLS : MAX_CELLS });
+    // (saving: those round the middle of the map, where you look, not those nearest the camera at the screen's foot)
+    return { eyeDist, rank: save ? Math.hypot(x, y) : eyeDist, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
+  }, { focalPx: cam.focal, minPx: MIN_CELL_PX, maxCells: save ? SAVE_CELLS : MAX_CELLS });
+  // (drawn and fetched the nearest to the camera first, whatever picked them)
+  picked.sort((a, b) => a.eyeDist - b.eyeDist);
   const now = performance.now();
   wanted = picked.map((cell) => {
     let t = tiles.get(cell.key);
