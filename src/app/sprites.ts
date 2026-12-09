@@ -3,6 +3,7 @@ import { map } from './map.ts';
 import { WALK } from './journey-map.ts';
 import { MAP_LAYERS, type MapColorName } from '../map-layers.ts';
 import { contrast } from '../line-colors.ts';
+import { roadNumberPlate } from '../map-style.ts';
 
 /** A map symbol drawn on a canvas (sprites.ts), as map.addImage() takes it. */
 interface MapSprite { data: ImageData; ratio: number }
@@ -29,6 +30,7 @@ function makeSprite(id: string): MapSprite | null {
   if (p[0] === 'lv') return levelSprite(p[1] === 'u', p[2] || '', p.length > 4 ? p[3] : '', dark, ratio);
   if (p[0] === 'pl') return placeSprite(p[1], p[2], dark, ratio);
   if (p[0] === 'vh') return vehicleSprite(p[1], '#' + p[2], '#' + p[3], p[4] || '', p[5] === 'x', dark, ratio);
+  if (p[0] === 'rn') return roadNumberPlate(id);
   return null;
 }
 /** A map symbol (as its id names it) as a canvas, for drawing it outside the map (the live vehicles' canvas): the image and
