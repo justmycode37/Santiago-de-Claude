@@ -30,8 +30,8 @@ import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { inRing } from '../geom2d.ts';
 import { metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
-import { BUILDINGS_BASE, FOOT, PART_BUILDINGS, cellsAround, datasetOf, datasetTilesets, mercatorMetres, pickCells, tileBytes,
-  type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
+import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorMetres, pickCells,
+  tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
 import type { BuildingsAnswer, BuildingsAsk } from './ghost-worker.ts';
 
 declare const __GHOST_WORKER__: string | undefined;
@@ -97,6 +97,8 @@ interface Tile {
 const tiles = new Map<string, Tile>();
 /** The cells of this view, the nearest first. */
 let wanted: Tile[] = [];
+/** How many cells round the middle of the map were left out of it as empty. */
+let emptyInView = 0;
 const HIDDEN = -1e6;
 
 let datasets: Dataset[] | null = null;
@@ -113,10 +115,63 @@ function loadDatasets(): void {
       if (!r.ok) throw new Error(`${name}: ${r.status}`);
       return datasetOf(name, url, await r.json());
     }));
-    datasets = found.filter((d): d is Dataset => !!d); // (one of a kind this code does not know is left out)
+    const known = found.filter((d): d is Dataset => !!d); // (one of a kind this code does not know is left out)
+    await loadEmpty(known);
+    datasets = known;
     pick();
   })().catch((e: unknown) => { datasetsRetry = Date.now() + 30000; console.warn('Buildings in 3D: no tilesets', e); })
     .finally(() => { datasetsP = null; });
+}
+
+// ---- The cells known to be empty ----
+// The datasets' regions overlap, but a place has its buildings in one of them only: the other's cells there answer
+// 403 (in Lausanne, nine of ten sb3_0 cells round the middle of the map). A view does not count those it knows to be
+// empty, so they do not crowd out the cells that have buildings: learnt as each answers, and kept on the device (the
+// service worker does not keep a 403) for the release they are of.
+const empty = new EmptyCells();
+/** The cells of a finer dataset under the buildings a coarser one's cell answered with (cellsUnder()): empty too, and
+ *  not asked for (this visit only: kept, a cell where the datasets meet could be left out for good). */
+const covered = new Set<string>();
+let emptyDb: Promise<IDBDatabase | null> | null = null;
+function emptyStore(): Promise<IDBDatabase | null> {
+  emptyDb ||= new Promise((resolve) => {
+    try {
+      const req = indexedDB.open('santiago-buildings', 1);
+      req.onupgradeneeded = () => { req.result.createObjectStore('kept'); };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch { resolve(null); }
+  });
+  return emptyDb;
+}
+/** The empty cells kept on an earlier visit, of the datasets now published. */
+async function loadEmpty(ds: Dataset[]): Promise<void> {
+  const d = await emptyStore();
+  if (!d) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const req = d.transaction('kept').objectStore('kept').get('empty');
+      req.onsuccess = () => { if (Array.isArray(req.result)) empty.load(req.result as string[], ds); resolve(); };
+      req.onerror = () => resolve();
+    } catch { resolve(); }
+  });
+}
+let saveTimer = 0;
+/** Keeps the empty cells, a few seconds after the last one learnt (they come a few at a time). */
+function saveEmpty() {
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(async () => {
+    const d = await emptyStore();
+    try { d?.transaction('kept', 'readwrite').objectStore('kept').put(empty.list(), 'empty'); } catch { /* learnt again next time */ }
+  }, 3000);
+}
+/** A cell of the view answered that it is empty, or is now known to be: the view is picked again, for another. */
+function learnt(t: Tile) {
+  if (wanted.includes(t)) repickSoon();
+}
+let repickTimer = 0;
+function repickSoon() {
+  if (!repickTimer) repickTimer = window.setTimeout(() => { repickTimer = 0; pick(); }, 50);
 }
 
 // ---- The worker that fetches and decodes them (a second one of ghost-worker.ts) ----
@@ -158,11 +213,13 @@ function retryLater() {
 }
 
 let loading = 0;
-/** Fetches the cells wanted that are not here yet, the nearest first, PARALLEL at a time. */
+/** Fetches the cells wanted that are not here yet, the nearest first, PARALLEL at a time. Those of a coarser dataset
+ *  first: where it has the buildings, the finer one's cells under them are then known to be empty before they are
+ *  asked for (ready()); where it has none, its few big cells answer 403 at once, and are remembered. */
 function pump() {
   const w = startWorker();
   if (!w) return;
-  for (const t of wanted) {
+  for (const t of [...wanted].sort((a, b) => a.cell.level - b.cell.level)) {
     if (loading >= PARALLEL) break;
     if (t.state === 'failed' && Date.now() >= (t.retryAt ?? 0)) t.state = 'waiting';
     if (t.state !== 'waiting') continue;
@@ -172,8 +229,11 @@ function pump() {
     waiting.set(id, (a) => {
       loading--;
       if ('error' in a) { t.state = 'failed'; t.retryAt = Date.now() + RETRY_MS; retryLater(); console.warn('Buildings in 3D:', a.error); }
-      else if (!a.tile || !a.tile.parts.length) t.state = 'none';
-      else ready(t, a.tile);
+      else if (!a.tile || !a.tile.parts.length) {
+        t.state = 'none';
+        if (empty.add(t.cell.url)) saveEmpty();
+        learnt(t);
+      } else ready(t, a.tile);
       pump();
       map.triggerRepaint();
     });
@@ -191,6 +251,21 @@ function ready(t: Tile, data: BuildingTile) {
   t.bytes = tileBytes(data);
   t.born = performance.now();
   sinceUpload = true;
+  // the finer dataset's cells under its buildings are empty
+  if (!datasets) return;
+  let more = false;
+  for (const key of cellsUnder(datasets, t.cell, t.centers)) {
+    if (covered.has(key)) continue;
+    covered.add(key);
+    if (covered.size > 20000) covered.delete(covered.values().next().value!);
+    more ||= wanted.some((w) => w.cell.key === key && w.state !== 'ready');
+  }
+  if (more) repickSoon();
+}
+/** Known to hold no building (and not drawn: one that did answer with buildings is drawn whatever else says). */
+function isEmpty(c: Cell): boolean {
+  const t = tiles.get(c.key);
+  return t?.state !== 'ready' && (t?.state === 'none' || empty.has(c.url) || covered.has(c.key));
 }
 
 // ---- Which cells ----
@@ -236,14 +311,19 @@ function pick() {
   // the rest come where it stops (a follow camera's steps each end: jumpTo)
   const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius() * (map.isMoving() ? 0.55 : 1);
   const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = lean();
-  const picked = pickCells(cellsAround(datasets, at, r), (cell) => {
-    const [x, y] = mercatorMetres(at, cell.center);
+  // (those known to be empty are not counted: they would crowd out the cells with buildings)
+  const around = cellsAround(datasets, at, r), maybe = around.filter((cell) => !isEmpty(cell));
+  emptyInView = around.length - maybe.length;
+  const picked = pickCells(maybe, (cell) => {
+    // how far from the nearest point of its box (an sb2_0 cell is 685 m wide): from the camera, and from the middle
+    const [x0, y0] = mercatorMetres(at, [cell.west, cell.south]), [x1, y1] = mercatorMetres(at, [cell.east, cell.north]);
+    const off = (x: number, y: number) => Math.hypot(x - Math.min(x1, Math.max(x0, x)), y - Math.min(y1, Math.max(y0, y)));
     const ground = map.queryTerrainElevation(cell.center) ?? map.getCenterElevation();
-    const eyeDist = Math.hypot(x - cam.east, y - cam.north, ground - cam.up);
+    const eyeDist = Math.hypot(off(cam.east, cam.north), ground - cam.up);
     // on the screen, or within its own size of it (a cell is big near the camera)
     const p = map.project(cell.center), margin = cell.size * cam.focal / Math.max(1, eyeDist);
     // (lean: those round the middle of the map, where you look, not those nearest the camera at the screen's foot)
-    return { eyeDist, rank: save ? Math.hypot(x, y) : eyeDist, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
+    return { eyeDist, rank: save ? off(0, 0) : eyeDist, onScreen: p.x > -margin && p.x < w + margin && p.y > -margin && p.y < h + margin };
   }, { focalPx: cam.focal, minPx: MIN_CELL_PX, maxCells: save ? SAVE_CELLS : MAX_CELLS });
   // (drawn and fetched the nearest to the camera first, whatever picked them)
   picked.sort((a, b) => a.eyeDist - b.eyeDist);
@@ -265,11 +345,10 @@ function pick() {
 function evict() {
   const want = new Set(wanted);
   const kept = [...tiles.values()].filter((t) => !want.has(t)).sort((a, b) => b.used - a.used);
-  // (cells known to be empty are counted on their own: they hold nothing on the GPU)
-  let n = wanted.length, bytes = wanted.reduce((s, t) => s + t.bytes, 0), empty = 0;
+  let n = wanted.length, bytes = wanted.reduce((s, t) => s + t.bytes, 0);
   for (const t of kept) {
     if (t.state === 'loading') continue; // (its answer still comes, and is kept)
-    if (t.state === 'none') { if (++empty > KEEP_CELLS * 8) tiles.delete(t.cell.key); continue; }
+    // (an empty one is in `empty`)
     if (t.state !== 'ready' || n + 1 > KEEP_CELLS || bytes + t.bytes > KEEP_BYTES) { free(t); tiles.delete(t.cell.key); continue; }
     n++; bytes += t.bytes;
   }
@@ -682,9 +761,9 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
     if (!seen(matrix, -half, -half, t.low - SKIRT, half, half, t.high + t.top)) continue;
     const rise = Math.min(1, (now - t.born) / RISE_MS);
     if (rise < 1) rising = true;
-    // sunk towards the edge of what is loaded
-    const [mx, my] = mercatorMetres(o, middle), dist = Math.hypot(mx, my);
-    const sink = 1 - ramp(dist, r * 0.85, r * 1.1);
+    // sunk towards the edge of what is loaded (by its box: the one under the middle of the map stands, however big)
+    const [mx, my] = mercatorMetres(o, middle);
+    const sink = 1 - ramp(boxDistance(t.cell, middle), r * 0.85, r * 1.1);
     if (sink < 0.01) continue;
     g.uniformMatrix4fv(prog.u.u_matrix, false, matrix);
     g.uniform1f(prog.u.u_lift, lift * sink * rise * rise * (3 - 2 * rise));
@@ -713,7 +792,15 @@ export const stats = {
   cells: () => wanted.length,
   settled: () => wanted.every((t) => t.state === 'none' || t.state === 'failed' || (t.gpu && t.basesFor)),
   ready: () => wanted.filter((t) => t.gpu).length,
-  empty: () => wanted.filter((t) => t.state === 'none').length,
+  /** The cells round the middle of the map left out of the view as empty. */
+  empty: () => emptyInView,
+  /** The cells of the view and those drawn, by dataset. */
+  datasets: () => wanted.reduce<Record<string, { cells: number; drawn: number }>>((n, t) => {
+    const d = n[t.cell.dataset] ??= { cells: 0, drawn: 0 };
+    d.cells++;
+    if (t.gpu) d.drawn++;
+    return n;
+  }, {}),
   gpuBytes: () => [...tiles.values()].reduce((s, t) => s + (t.gpu ? t.bytes : 0), 0),
   /** The cells of the view by what they are doing ("ready+gpu": drawn). */
   states: () => wanted.reduce<Record<string, number>>((n, t) => {

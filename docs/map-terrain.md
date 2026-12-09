@@ -79,15 +79,26 @@ From zoom 15, tilted, every building stands up with its real walls and roof: swi
 streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped with the app.
 
 - **Source:** `3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json` names two datasets, `sb3_0` (most of
-  Switzerland, newer) and `sb2_0` (the rest, older); they do not overlap. Each dataset's own tileset.json (about 1 KB)
-  gives its region. Their nested tilesets are 5–11 MB of JSON, so they are never read: the leaves lie on a regular
-  quadtree (`sb3_0` at level 11, cells of about 120 × 110 m; `sb2_0` at level 9), so a cell's address
-  `<dataset>/<level>/<x>/<y>.b3dm` is computed from where it lies. A cell with no buildings answers 403; it is
-  remembered for the session and not asked again.
-- **Which cells (`pick()`, `pickCells()`):** those within a radius of the middle of the map (1,100 m at zoom 16,
-  halved per zoom level, 420–1,500 m; 55% of it while the map moves, so no cells are fetched for the views passed
-  through), on the screen, and at least 36 px wide there (the screen error a cell may have to be left out), the nearest
-  to the camera first, at most 64. At most 320,000 triangles are drawn; ready cells beyond that wait. Up to 140 cells
+  Switzerland, newer) and `sb2_0` (the rest, older: Lausanne, Zermatt). Their regions overlap (Lausanne and Bern lie in
+  both), but each place has its buildings in one of them only; the other's cells there answer 403. Each dataset's own
+  tileset.json (about 1 KB) gives its region. Their nested tilesets are 5–11 MB of JSON, so they are never read: the
+  leaves lie on a regular quadtree (`sb3_0` at level 11, cells of about 120 × 110 m; `sb2_0` at level 9, about
+  685 × 290 m and 200–370 KB each in Lausanne), so a cell's address `<dataset>/<level>/<x>/<y>.b3dm` is computed from
+  where it lies.
+- **Empty cells:** a cell with no buildings answers 403. It is remembered on the device (IndexedDB
+  `santiago-buildings`, at most 10,000, for the release its address names; the service worker does not keep a 403) and
+  never counted towards a view's cells, so empty cells do not crowd out those with buildings. The coarser dataset's
+  cells are fetched first; once one answers with buildings, the finer dataset's cells under them are known to be empty
+  and not asked for (this visit only: a coarse cell may reach over where the datasets meet). Lausanne's Cité at zoom
+  16.5 used to pick 45 empty `sb3_0` cells and 6 `sb2_0` cells; now it draws 14 `sb2_0` cells (119,000 triangles,
+  3.0 MB) after 6 empty answers, and with the data saver 5 instead of 2. In Bern (`sb3_0`), the empty `sb2_0` cells
+  cost 15 answers of 403 on the first visit and none after.
+- **Which cells (`pick()`, `pickCells()`):** those whose box comes within a radius of the middle of the map (1,100 m
+  at zoom 16, halved per zoom level, 420–1,500 m; 55% of it while the map moves, so no cells are fetched for the views
+  passed through), on the screen, and at least 36 px wide there (the screen error a cell may have to be left out), the
+  nearest to the camera first (by the nearest point of their box), at most 64. By the box, not the middle: the corner
+  of a 685 m `sb2_0` cell is 372 m from its middle, and the one under the middle of the map would be left out. A cell
+  sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are drawn; ready cells beyond that wait. Up to 140 cells
   (28 MB) stay on the GPU for coming back.
 - **Fetching and decoding:** a second instance of the ghost worker (`ghost-worker.ts`, `buildings`) fetches a cell, 4 at
   a time, decodes its glTF's Draco meshes with Google's decoder (`draco3d`, its JS and 286 KB of WebAssembly, loaded
