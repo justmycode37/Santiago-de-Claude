@@ -115,18 +115,17 @@ pub struct Reach {
     pub via: FxHashMap<StopIdx, &'static str>,
 }
 
-/// What a stop search ([`App::reach`]) is asked: its answer depends on nothing else (the walking network, the stops
-/// and the doors stay as they are while the engine runs).
-#[derive(PartialEq)]
+/// What a stop search ([`App::reach`]) is asked, but the time: with the ways closed then
+/// ([`WalkRouter::closed_ways`]), its answer depends on nothing else (the walking network, the stops and the doors
+/// stay as they are while the engine runs).
+#[derive(PartialEq, Clone)]
 struct ReachKey {
     pos: LatLon,
     station: Option<StationIdx>,
     /// (a place's name tells which building it is in: `End::place_at`)
     name: String,
-    /// The walker, without the time …
+    /// The walker, without the time.
     profile: WalkProfile,
-    /// … for which only the ways closed then count (`WalkRouter::closed_ways`).
-    closed: Arc<[u32]>,
     max_s: Secs,
     to_here: bool,
 }
@@ -134,30 +133,59 @@ struct ReachKey {
 /// How many stop searches' answers are kept.
 const REACHES_KEPT: usize = 128;
 
-/// The last [`REACHES_KEPT`] stop searches' answers, the newest last. A walk search from a place around a big
-/// station takes up to 200 ms, and the same one comes again and again: each page of earlier or later journeys, a
-/// shared journey looked for at several times, everyone going to the same station.
+/// The last [`REACHES_KEPT`] stop searches' answers, the newest last, each with the ways closed when it was
+/// searched. A walk search from a place around a big station takes up to 200 ms, and the same one comes again and
+/// again: each page of earlier or later journeys, a shared journey looked for at several times, everyone going to
+/// the same station.
+///
+/// Asked at another time, an answer still holds while the ways with opening hours its search can meet are open and
+/// closed as they were ([`WalkRouter::hours_within`]: those of the key, `deps`, found once it is asked so). The
+/// ways closed in the whole country change all day; those a walk of half an hour can meet, seldom.
 #[derive(Default)]
 pub struct ReachCache {
-    kept: std::collections::VecDeque<(ReachKey, Arc<Reach>)>,
+    kept: std::collections::VecDeque<(ReachKey, Arc<[u32]>, Arc<Reach>)>,
+    deps: std::collections::VecDeque<(ReachKey, Arc<[u32]>)>,
+}
+
+/// Are the ways in `deps` (ascending) closed in `a` the same as in `b` (both ascending)?
+fn alike(a: &[u32], b: &[u32], deps: &[u32]) -> bool {
+    deps.iter().all(|h| a.binary_search(h).is_ok() == b.binary_search(h).is_ok())
 }
 
 impl ReachCache {
-    fn get(&mut self, key: &ReachKey) -> Option<Arc<Reach>> {
-        let i = self.kept.iter().rposition(|(k, _)| k == key)?;
+    /// The answer of `key` searched with these ways closed, or (`deps`: the ways its search can meet) with the same
+    /// of `deps` closed.
+    fn get(&mut self, key: &ReachKey, closed: &[u32], deps: Option<&[u32]>) -> Option<Arc<Reach>> {
+        let i = self.kept.iter().rposition(|(k, c, _)| k == key && (**c == *closed || deps.is_some_and(|d| alike(c, closed, d))))?;
         let hit = self.kept.remove(i)?;
-        let r = hit.1.clone();
+        let r = hit.2.clone();
         self.kept.push_back(hit);
         Some(r)
     }
-    fn put(&mut self, key: ReachKey, r: Arc<Reach>) {
-        if let Some(i) = self.kept.iter().position(|(k, _)| *k == key) {
+    /// Is an answer of `key` kept (at some time)?
+    fn has(&self, key: &ReachKey) -> bool {
+        self.kept.iter().any(|(k, _, _)| k == key)
+    }
+    fn deps(&self, key: &ReachKey) -> Option<Arc<[u32]>> {
+        self.deps.iter().find(|(k, _)| k == key).map(|(_, d)| d.clone())
+    }
+    fn put_deps(&mut self, key: ReachKey, deps: Arc<[u32]>) {
+        if self.deps.iter().any(|(k, _)| *k == key) {
+            return;
+        }
+        if self.deps.len() >= REACHES_KEPT {
+            self.deps.pop_front();
+        }
+        self.deps.push_back((key, deps));
+    }
+    fn put(&mut self, key: ReachKey, closed: Arc<[u32]>, r: Arc<Reach>) {
+        if let Some(i) = self.kept.iter().position(|(k, c, _)| *k == key && *c == closed) {
             self.kept.remove(i);
         }
         if self.kept.len() >= REACHES_KEPT {
             self.kept.pop_front();
         }
-        self.kept.push_back((key, r));
+        self.kept.push_back((key, closed, r));
     }
 }
 
@@ -762,27 +790,38 @@ impl App {
     /// Which stops can be walked to from `ep` within `max_s` (`to_here`: from which stops `ep` can be walked to, an
     /// egress), and how long it takes. The search always runs from `ep`; for an egress against the direction of
     /// travel ([`WalkProfile::backwards`]), so its times are those of walking from the stop (up a hill, not down).
-    /// The answer is kept ([`ReachCache`]): asked again, it is given at once.
+    /// The answer is kept ([`ReachCache`]): asked again, at the same time or at one when the ways with opening hours
+    /// that can count are open and closed alike, it is given at once.
     pub fn reach(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Arc<Reach> {
-        let key = ReachKey {
-            pos: ep.pos,
-            station: ep.station,
-            name: ep.place.name.clone(),
-            profile: WalkProfile { at: None, ..*profile },
-            closed: self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at)),
-            max_s,
-            to_here,
+        let key = ReachKey { pos: ep.pos, station: ep.station, name: ep.place.name.clone(), profile: WalkProfile { at: None, ..*profile }, max_s, to_here };
+        let closed = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at));
+        let (kept, deps) = {
+            let mut c = self.reaches.lock();
+            if let Some(r) = c.get(&key, &closed, None) {
+                return r;
+            }
+            (c.has(&key), c.deps(&key))
         };
-        if let Some(r) = self.reaches.lock().get(&key) {
-            return r;
+        // kept for another time: which ways can count, once per key (a search of their own, quicker than this one)
+        if kept {
+            let deps = deps.unwrap_or_else(|| {
+                let d: Arc<[u32]> = self.reach_hours(ep, profile, max_s, to_here).into();
+                self.reaches.lock().put_deps(key.clone(), d.clone());
+                d
+            });
+            if let Some(r) = self.reaches.lock().get(&key, &closed, Some(&deps)) {
+                return r;
+            }
         }
         let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
-        self.reaches.lock().put(key, r.clone());
+        self.reaches.lock().put(key, closed, r.clone());
         r
     }
 
-    /// [`App::reach`], searched.
-    fn reach_now(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Reach {
+    /// What [`App::reach_now`] searches from and to: the walker as it searches (against the direction of travel to
+    /// `ep`), the stops it reaches by belonging to its station, the other stops near enough, and its ways onto the
+    /// network.
+    fn reach_ends(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> (WalkProfile, FxHashMap<StopIdx, Secs>, Vec<StopIdx>, End) {
         let search = WalkProfile { backwards: to_here, ..*profile };
         let profile = &search;
         let speed = profile.speed_mps;
@@ -809,6 +848,24 @@ impl App {
             (None, Some(walk)) => End::place_at(walk, self.doors.as_ref(), ep.pos, profile, Some(ep.place.name.as_str())),
             _ => End::exact(ep.pos, None),
         };
+        (search, best, near, end)
+    }
+
+    /// The ways with opening hours [`App::reach_now`] can meet, at any time ([`WalkRouter::hours_within`]): from all
+    /// of its ways onto the network to all of the stops it walks to, as far as its longest walk.
+    fn reach_hours(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Vec<u32> {
+        let Some(walk) = self.walk.as_ref() else { return Vec::new() };
+        let (profile, _, near, end) = self.reach_ends(ep, profile, max_s, to_here);
+        let froms: Vec<(Snap, f32, f32)> = end.joins.iter().map(|j| (j.snap, j.extra_m, j.pen_s)).collect();
+        let targets: Vec<Snap> = near.iter().filter_map(|&s| self.link(s).map(|l| l.snap)).collect();
+        walk.hours_within(&froms, &targets, &profile, max_s as f32)
+    }
+
+    /// [`App::reach`], searched.
+    fn reach_now(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Reach {
+        let (search, mut best, near, end) = self.reach_ends(ep, profile, max_s, to_here);
+        let profile = &search;
+        let speed = profile.speed_mps;
         let mut via: FxHashMap<StopIdx, &'static str> = best.keys().map(|&s| (s, "station")).collect();
         let mut routed: Vec<bool> = vec![false; near.len()];
         if let (Some(walk), false) = (self.walk.as_ref(), end.joins.is_empty()) {
@@ -866,37 +923,55 @@ impl App {
 mod tests {
     use super::*;
 
-    fn key(n: i32, closed: &[u32]) -> ReachKey {
+    fn key(n: i32) -> ReachKey {
         let profile = crate::plan::profile_from(&model::PlanOptions::default());
-        ReachKey { pos: LatLon { lat: 469_490_000 + n, lon: 74_391_000 }, station: None, name: "Pinned location".into(), profile, closed: closed.into(), max_s: 1200, to_here: false }
+        ReachKey { pos: LatLon { lat: 469_490_000 + n, lon: 74_391_000 }, station: None, name: "Pinned location".into(), profile, max_s: 1200, to_here: false }
     }
     fn reach(n: u32) -> Arc<Reach> {
         Arc::new(Reach { stops: vec![(n, 60)], end: End::default(), via: FxHashMap::default() })
     }
+    const NONE: &[u32] = &[];
 
     #[test]
     fn a_stop_search_asked_again_is_given_as_it_was() {
         let mut c = ReachCache::default();
         let r = reach(1);
-        c.put(key(1, &[]), r.clone());
-        assert!(Arc::ptr_eq(&c.get(&key(1, &[])).unwrap(), &r));
+        c.put(key(1), NONE.into(), r.clone());
+        assert!(Arc::ptr_eq(&c.get(&key(1), NONE, None).unwrap(), &r));
         // another place, or other ways closed at its time: not the same search
-        assert!(c.get(&key(2, &[])).is_none());
-        assert!(c.get(&key(1, &[7])).is_none());
+        assert!(c.get(&key(2), NONE, None).is_none());
+        assert!(c.get(&key(1), &[7], None).is_none());
+    }
+
+    #[test]
+    fn at_another_time_only_the_ways_its_search_can_meet_count() {
+        let mut c = ReachCache::default();
+        let r = reach(1);
+        c.put(key(1), Arc::from([3, 7]), r.clone());
+        assert!(c.has(&key(1)) && !c.has(&key(2)));
+        // way 7 is closed then and now, way 3 only then, way 9 only now: the search meets 7 and 9, not 3
+        assert!(Arc::ptr_eq(&c.get(&key(1), &[7], Some(&[7, 8])).unwrap(), &r));
+        assert!(c.get(&key(1), &[7, 9], Some(&[7, 9])).is_none(), "a way it meets is closed now, not then");
+        assert!(c.get(&key(1), NONE, Some(&[7])).is_none(), "a way it meets was closed then, not now");
+        assert!(c.get(&key(2), &[3, 7], Some(&[])).is_none(), "another search");
+        // the ways of a key are kept with it
+        c.put_deps(key(1), Arc::from([7, 8]));
+        assert_eq!(c.deps(&key(1)).as_deref(), Some(&[7, 8][..]));
+        assert!(c.deps(&key(2)).is_none());
     }
 
     #[test]
     fn the_search_asked_longest_ago_goes_first() {
         let mut c = ReachCache::default();
         for n in 0..REACHES_KEPT as i32 {
-            c.put(key(n, &[]), reach(n as u32));
+            c.put(key(n), NONE.into(), reach(n as u32));
         }
         // (asked again: kept as the newest)
-        assert!(c.get(&key(0, &[])).is_some());
-        c.put(key(-1, &[]), reach(0));
+        assert!(c.get(&key(0), NONE, None).is_some());
+        c.put(key(-1), NONE.into(), reach(0));
         assert_eq!(c.kept.len(), REACHES_KEPT);
-        assert!(c.get(&key(0, &[])).is_some());
-        assert!(c.get(&key(1, &[])).is_none(), "the oldest left");
-        assert!(c.get(&key(-1, &[])).is_some());
+        assert!(c.get(&key(0), NONE, None).is_some());
+        assert!(c.get(&key(1), NONE, None).is_none(), "the oldest left");
+        assert!(c.get(&key(-1), NONE, None).is_some());
     }
 }

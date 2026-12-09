@@ -439,9 +439,11 @@ and `wire.rs` turns them into the API's messages (and its requests into what the
 
 Most of a plan's time is the walk search for the stops near each end (`App::reach`, up to 200 ms around a big
 station; the journey search itself takes some 30 ms). The searches of the two ends run at the same time, and the
-server keeps the last 128 answers (`ReachCache`, by place, walker and the ways closed at the time asked:
+server keeps the last 128 answers (`ReachCache`, by place and walker, each with the ways closed at the time asked:
 `WalkRouter::closed_ways`), so the next page of journeys, a trip asked again or another trip to the same station
-skips them. `tools/perf/kante-latency.mts` times each call the app makes, and `tools/perf/kante-plans.mts` plans
+skips them. Asked at another time, a kept answer still holds when the ways with opening hours its search can meet
+are open and closed as they were. Those ways (`WalkRouter::hours_within`, a search of its own of a few ms, once per
+place and walker) are few, while the ways closed in the whole country change all day. `tools/perf/kante-latency.mts` times each call the app makes, and `tools/perf/kante-plans.mts` plans
 ten trips across the country the app's way and keeps every answer, to compare two builds byte for byte.
 
 Calls: `GetMeta`, `Search`, `Reverse`, `Plan`, `PlanWalk`, `Reach` (the stops walked to from a place, for comparing
