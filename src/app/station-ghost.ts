@@ -1,5 +1,5 @@
 // ---------- Train stations as glass on the tilted map (docs/map-terrain.md) ----------
-// The tilted map stands no building up except train stations: their buildings as glass volumes with a clean outline,
+// The tilted map stands train stations up as glass (other buildings are buildings.ts's): glass volumes with a clean outline,
 // their floors over and under the street as glass plates, the ground over what lies under it frosted
 // (ghost-geometry.ts). Not for finding the way (that is the route's), but to see at a glance what the station is like.
 // To the buildings the station's data has, the base map's buildings that stand over its platforms and halls are added

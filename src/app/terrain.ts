@@ -1,6 +1,6 @@
 // ---------- The tilted map: the land in 3D and glass stations (docs/map-terrain.md) ----------
 // Tilted (a double tap, two fingers under way, the follow camera), the map shows the land's real shape: hills,
-// valleys and mountains from a terrain model. No building stands up except train stations, as
+// valleys and mountains from a terrain model, every building with its real roof (buildings.ts) and train stations as
 // glass volumes (xray.ts).
 //
 // The elevation tiles, station code, nearby tiles and shaders (terrain-shaders.ts) warm up while the map is flat, once
