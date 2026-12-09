@@ -85,6 +85,9 @@ pub struct App {
     /// The occupancy forecast (empty until it is loaded, and without the file).
     pub occupancy: crate::occupancy::Shared,
     pub walk_bbox: BBox,
+    /// The walking network was built with maps of the countries around (`raw/osm/border`): walks abroad and across
+    /// the border have ways (GetMeta "walks-abroad").
+    pub walks_abroad: bool,
     pub data_dir: PathBuf,
     /// Buildings and their doors (`doors.bin`), for walks that start in or end at one.
     pub doors: Option<kante_link::doors::DoorIndex>,
@@ -558,6 +561,7 @@ impl App {
             if search.is_some() { "full" } else { "stations only" },
         );
 
+        let walks_abroad = walk.is_some() && m.built_with(manifest::WALKGRAPH, manifest::BORDER, ".osm.pbf");
         Ok(App {
             tt,
             router,
@@ -583,6 +587,7 @@ impl App {
             profiles: Default::default(),
             occupancy: Default::default(),
             walk_bbox,
+            walks_abroad,
             data_dir: data_dir.to_path_buf(),
             doors,
             shapes,
@@ -619,6 +624,7 @@ impl App {
             profiles: Default::default(),
             occupancy: Default::default(),
             walk_bbox: BBox::from_deg(0.0, 0.0, 0.0, 0.0),
+            walks_abroad: false,
             data_dir: PathBuf::new(),
             doors: None,
             shapes: None,

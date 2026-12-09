@@ -16,6 +16,9 @@ use crate::*;
 use kante_core::LocalFrame;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+/// The nearest candidates a search by kind sorts and reads ([`SearchIndex::search_tags_named`]).
+const TAG_NEAREST: usize = 20_000;
+
 /// `More::t_ref`: one of the places found only by kind (`More::u_*`); without it, a place of `poi_code` (its rank).
 pub(crate) const TAG_ONLY: u32 = 1 << 31;
 const NO_TAG: u16 = u16::MAX;
@@ -376,7 +379,14 @@ impl SearchIndex {
                 cand.push((d, m.t_ref[k], t));
             }
         }
-        cand.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // A box of the whole country holds hundreds of thousands: only the nearest are sorted (far more than any answer
+        // reads: `limit` and `named` are at most 40 each), so that a broad search costs a selection, not a sort of all.
+        let by_dist = |a: &(f32, u32, u16), b: &(f32, u32, u16)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+        if cand.len() > TAG_NEAREST {
+            cand.select_nth_unstable_by(TAG_NEAREST, by_dist);
+            cand.truncate(TAG_NEAREST);
+        }
+        cand.sort_unstable_by(by_dist);
         let mut words = Toks::default();
         text::tokenize_query(q, &mut words);
         let mut seen: FxHashSet<u32> = FxHashSet::default();

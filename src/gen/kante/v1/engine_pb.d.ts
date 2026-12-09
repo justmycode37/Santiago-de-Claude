@@ -3662,7 +3662,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
    * "hills", "formation", "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
-   * "search-register", "search-names", "search-pictures", "occupancy", "fare"): names, as add-ons and the app ask
+   * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *
    * @generated from field: repeated string features = 6;

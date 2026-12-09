@@ -21,8 +21,8 @@ from, walks to the nearest way within 1 km by a guessed line (`kante/docs/WALK-E
 December 2026 that left no walk without a path in samples of 1 150 plans (about 30 000 walks, in Switzerland and at
 stops abroad). When the engine still answers that it has no path at all (`approximate`: nothing within 1 km), or
 cannot be reached, the walk is a dashed straight line, timed by the engine when it answered. (Until then the app
-asked OSRM's foot profile, `routing.openstreetmap.de/routed-foot`, for a walk with no path; removed in December
-2026: of the 18 walks with no path in those samples, the engine now routes all, within 5–15 % of OSRM's length.) A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
+asked OSRM's foot profile, `routing.openstreetmap.de/routed-foot`, for a walk with no path; since December 2026 only while the engine does not list `walks-abroad` in GetMeta's
+features (it lists it when its walking network was built with the maps of the countries around): of the 18 walks with no path in those samples, the engine now routes all, within 5–15 % of OSRM's length.) A walk asked for again that gets no answer is timed as the engine times a straight line, the time to
 spare at a change says so ("About 3 min to spare — the walk is estimated"), and it is asked again with the next live
 update.
 

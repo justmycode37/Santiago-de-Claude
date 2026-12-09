@@ -224,16 +224,22 @@ impl SearchIndex {
     /// word order does not matter. `near` favours what is close without
     /// hiding an exact name match elsewhere.
     pub fn search(&self, query: &str, near: Option<LatLon>, limit: usize) -> Vec<Hit> {
+        self.search_within(query, near, None, limit)
+    }
+
+    /// [`Self::search`], only what lies inside `within` (when given): the box is applied to every match before the
+    /// best are taken, so a match inside it is not crowded out by better ones elsewhere.
+    pub fn search_within(&self, query: &str, near: Option<LatLon>, within: Option<BBox>, limit: usize) -> Vec<Hit> {
         if limit == 0 || self.kind.is_empty() {
             return Vec::new();
         }
         SCRATCH.with(|s| match s.try_borrow_mut() {
-            Ok(mut sc) => self.search_in(&mut sc, query, near, limit),
-            Err(_) => self.search_in(&mut Scratch::default(), query, near, limit),
+            Ok(mut sc) => self.search_in(&mut sc, query, near, within.as_ref(), limit),
+            Err(_) => self.search_in(&mut Scratch::default(), query, near, within.as_ref(), limit),
         })
     }
 
-    fn search_in(&self, sc: &mut Scratch, query: &str, near: Option<LatLon>, limit: usize) -> Vec<Hit> {
+    fn search_in(&self, sc: &mut Scratch, query: &str, near: Option<LatLon>, within: Option<&BBox>, limit: usize) -> Vec<Hit> {
         let Scratch { toks, specs, cand, res, streets, tmp } = sc;
         toks.clear();
         text::tokenize_query(query, toks);
@@ -274,6 +280,13 @@ impl SearchIndex {
                     res.extend(more);
                 }
             }
+        }
+
+        if let Some(b) = within {
+            res.retain(|r| {
+                let i = r.id as usize;
+                b.contains(&if r.house { LatLon { lat: self.h_lat[i], lon: self.h_lon[i] } } else { self.doc_pos(i) })
+            });
         }
 
         // Best `limit`, without sorting everything.

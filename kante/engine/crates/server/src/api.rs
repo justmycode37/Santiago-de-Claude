@@ -44,6 +44,10 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if app.occupancy.read().loaded() {
         f.push("occupancy");
     }
+    // the walking network has the maps of the countries around: walks abroad and across the border have ways
+    if app.walks_abroad {
+        f.push("walks-abroad");
+    }
     // a search index with places by kind, and a named place under a pin first (tags.rs)
     if app.search.as_ref().is_some_and(|s| s.has_tags()) {
         f.extend(["search-tags", "reverse-poi"]);
@@ -53,7 +57,8 @@ pub fn features(app: &App) -> Vec<&'static str> {
     if sources.iter().any(|s| s == "register") {
         f.push("search-register");
     }
-    if sources.iter().any(|s| s == "names") {
+    // (with the directory of localities and postcodes too: an app that has both features asks swisstopo no more)
+    if sources.iter().any(|s| s == "names") && sources.iter().any(|s| s == "localities") {
         f.push("search-names");
     }
     // every place's photo and logo from Wikidata that it has is in the index (kante-search's pictures.rs)
@@ -125,7 +130,7 @@ pub fn search_of(app: &App, p: SearchParams) -> Result<model::SearchResponse, Ap
         // a box: the best matches inside it, ranked as if from its middle when no position is given
         (Some(idx), Some(b)) => {
             let from = near.unwrap_or_else(|| middle(&b));
-            idx.search(&p.q, Some(from), (limit * 5).min(150)).iter().filter(|h| b.contains(&h.pos)).take(limit).map(|h| app.hit_place(h, near)).collect()
+            idx.search_within(&p.q, Some(from), Some(b), limit).iter().filter(|h| b.contains(&h.pos)).map(|h| app.hit_place(h, near)).collect()
         }
         (Some(idx), None) => idx.search(&p.q, near, limit).iter().map(|h| app.hit_place(h, near)).collect(),
         (None, within) => {

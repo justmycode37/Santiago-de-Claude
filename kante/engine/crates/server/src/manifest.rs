@@ -293,6 +293,13 @@ impl Manifest {
         self.doc.outputs.get(file).map(|e| e.id.as_str())
     }
 
+    /// Whether `file`, usable, was written from a raw input `input` whose id then names `what` (a folder's files
+    /// are named in its id: [`path_id`]).
+    pub fn built_with(&self, file: &str, input: &str, what: &str) -> bool {
+        self.id_of(file).is_some()
+            && self.doc.outputs.get(file).and_then(|e| e.inputs.get(input)).and_then(|i| i.as_deref()).is_some_and(|i| i.contains(what))
+    }
+
     /// The ids `step`'s inputs have now: what [`Self::record`] takes once the step has run.
     pub fn inputs_now(&self, step: &Step, outside: &dyn Fn(&Input) -> String) -> BTreeMap<String, Option<String>> {
         step.inputs

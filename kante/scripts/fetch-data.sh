@@ -254,7 +254,7 @@ BORDER_REGIONS=(
   germany/saarland
 )
 liechtenstein() {
-  if ! fetch "https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf" "$RAW"/osm/liechtenstein-latest.osm.pbf; then
+  if ! fetch "https://download.geofabrik.de/europe/liechtenstein/liechtenstein-latest.osm.pbf" "$RAW"/osm/liechtenstein-latest.osm.pbf "" 300; then
     if [[ -s "$RAW"/osm/liechtenstein-latest.osm.pbf ]]; then echo "keep  $RAW/osm/liechtenstein-latest.osm.pbf (could not fetch a new one)"
     else echo "warning: no map of Liechtenstein" >&2; fi
   fi
@@ -276,6 +276,10 @@ border() {
   tmp=$RAW/osm/.border-tmp
   rm -rf "$tmp"
   mkdir -p "$tmp" "$RAW"/osm/border
+  # Optional, and fetched before the build of a new timetable (--refresh): all of it within KANTE_BORDER_MAX_SECONDS
+  # (40 minutes unless said), each download within what is left of it and stopped when it stalls; what is not
+  # fetched in time keeps the cut there is and is tried again next time.
+  local deadline=$(( SECONDS + ${KANTE_BORDER_MAX_SECONDS:-2400} )) left
   for r in "${BORDER_REGIONS[@]}"; do
     name=${r##*/}
     out=$RAW/osm/border/$name.osm.pbf
@@ -283,8 +287,13 @@ border() {
       echo "have  $out"
       continue
     fi
+    left=$(( deadline - SECONDS ))
+    if (( left < 60 )); then
+      echo "later $out (out of time for the countries around this run)"
+      continue
+    fi
     echo "fetch $out (europe/$r)"
-    if curl -fSL --retry 3 -A "$UA" -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
+    if curl -fSL --retry 3 --max-time "$left" --retry-max-time "$left" --speed-limit 20000 --speed-time 120 -A "$UA"       -o "$tmp/$name.osm.pbf" "https://download.geofabrik.de/europe/$r/$name-latest.osm.pbf" &&
       "$bin" clip --gtfs "$RAW"/gtfs/gtfs.zip --in "$tmp/$name.osm.pbf" --out "$tmp/$name.cut.osm.pbf" && [[ -s $tmp/$name.cut.osm.pbf ]]; then
       mv "$tmp/$name.cut.osm.pbf" "$out"
     elif [[ -s $out ]]; then

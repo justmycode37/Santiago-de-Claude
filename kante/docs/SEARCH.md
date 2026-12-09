@@ -87,7 +87,8 @@ fetches them; `engine/crates/search/src/official.rs` reads them). The build work
   ranks below the one before it.
 
 The engine lists `search-register` and `search-names` in GetMeta's `features` only when it built its index with that
-data, so an app can fall back to another geocoder until then.
+data (`search-names`: swissNAMES3D and the directory of localities and postcodes both), so an app can fall back to
+another geocoder until then.
 
 ## What a result carries
 

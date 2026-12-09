@@ -669,3 +669,18 @@ fn pictures_listed_as_a_source_only_when_the_cache_has_every_item() {
     assert!(!build(None).sources().iter().any(|s| s == "pictures"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_box_is_applied_before_the_best_are_taken() {
+    let ix = world();
+    // "bundesplatz": Luzern's ranks first; a box round Bern still finds Bern's with a limit of one
+    let all = ix.search("bundesplatz", None, 1);
+    assert_eq!(all[0].name, "Luzern, Bundesplatz");
+    let bern = kante_core::BBox::from_deg(46.94, 7.43, 46.95, 7.45);
+    let inside = ix.search_within("bundesplatz", None, Some(bern), 1);
+    assert_eq!(inside.len(), 1);
+    assert_eq!(inside[0].name, "Bern, Bundesplatz");
+    // nothing that matches lies inside: nothing
+    let nowhere = kante_core::BBox::from_deg(45.9, 6.0, 46.0, 6.1);
+    assert!(ix.search_within("bundesplatz", None, Some(nowhere), 5).is_empty());
+}
