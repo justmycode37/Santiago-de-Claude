@@ -24,12 +24,13 @@ const throttle = args.includes('--throttle');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1].split(',') : null;
 const log = args.includes('-v') ? (...a) => console.error(new Date().toISOString().slice(14, 23), ...a) : () => {};
 const jsonOut = args.includes('--json') ? args[args.indexOf('--json') + 1] : null;
-const STATIONS = [
+const ALL = [
   { name: 'bern', uic: '8507000', ll: [7.4393, 46.9490] },
   { name: 'zurich', uic: '8503000', ll: [8.5398, 47.3780] },
   { name: 'wankdorf', uic: '8516161', ll: [7.4660, 46.9680] },
   { name: 'rail-small', uic: '8507003', ll: [7.5055, 46.9342] }, // Gümligen: a generated layout (stations3d/layouts/)
-].filter((s) => !only || only.includes(s.name));
+];
+const STATIONS = ALL.filter((s) => !only || only.includes(s.name));
 
 // External requests (three.js on unpkg, the base map) are replayed from the shared harness's recordings, through CDP
 // (Playwright's own routing turns the HTTP cache off). Text goes through a small local server that gzips it, as the
@@ -182,7 +183,9 @@ const all = [];
 // --reopen: one page opens A, closes, opens A again, then B (default: Bern, then Zürich HB; --only a,b picks them):
 // what a later opening costs once the code is there (`a`, `aAgain`, `b`: B's data is new, the code is not)
 if (args.includes('--reopen')) {
-  const [A, B] = only ? STATIONS : [STATIONS[0], STATIONS[1]];
+  // (in the order given)
+  const [A, B] = only ? only.map((n) => STATIONS.find((s) => s.name === n)) : [STATIONS[0], STATIONS[1]];
+  if (!A || !B) { console.error('--reopen needs two stations: --only <a>,<b> of ' + ALL.map((s) => s.name).join(', ')); process.exit(2); }
   for (let i = 0; i < runs; i++) {
     const ctx = await newCtx();
     const { page, cdp, errors } = await page0(ctx);
