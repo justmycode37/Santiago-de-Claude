@@ -1,9 +1,10 @@
 // What tilting the map at a big station downloads and costs the page's thread: node tools/perf/tilt-bench.mjs <url>
-//   [runs] [--throttle] [--at bern|zurich]
+//   [runs] [--throttle] [--at bern|zurich|wankdorf]
 // Per run: a first visit (nothing kept on the device), the map left to settle and the platform data to come, then the
-// map tilted over the station once the tilted map's code is there; until no station data (stations3d/) has come for 3 s. Reports the station files'
-// bytes (as sent), the page thread's busy time (CDP TaskDuration) and long tasks in that time. Needs what
-// tools/perf/platforms-bench.mjs needs (PLAYWRIGHT_CORE, CHROME, REPLAY_DIR; the defaults are one machine's).
+// map tilted over the station once the tilted map's code is there; until no station data (stations3d/,
+// station-ghosts-*/) has come for 3 s. Reports the station files' bytes (as sent), the page thread's busy time (CDP
+// TaskDuration) and long tasks in that time. Needs what tools/perf/platforms-bench.mjs needs (PLAYWRIGHT_CORE,
+// CHROME, REPLAY_DIR; the defaults are one machine's).
 import fs from 'node:fs';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -14,7 +15,7 @@ const args = process.argv.slice(2);
 const url = args[0] || 'http://127.0.0.1:8130/';
 const runs = Number(args[1]) || 3;
 const throttle = args.includes('--throttle');
-const AT = { bern: [7.4391, 46.9489], zurich: [8.5402, 47.3782] };
+const AT = { bern: [7.4391, 46.9489], zurich: [8.5402, 47.3782], wankdorf: [7.4669, 46.9677] };
 const at = args.includes('--at') ? args[args.indexOf('--at') + 1] : 'bern';
 
 const CACHE = process.env.REPLAY_DIR || `${os.homedir()}/perf-bench/replay/`;
@@ -56,12 +57,13 @@ for (let i = 0; i < runs; i++) {
   }
   const urls = new Map(), files = new Map();
   let lastStation = 0, counting = false;
-  cdp.on('Network.requestWillBeSent', (e) => { urls.set(e.requestId, e.request.url); if (counting && e.request.url.includes('/stations3d/')) lastStation = Date.now(); });
+  const station = (u) => /\/(stations3d|station-ghosts[^/]*)\//.test(u);
+  cdp.on('Network.requestWillBeSent', (e) => { urls.set(e.requestId, e.request.url); if (counting && station(e.request.url)) lastStation = Date.now(); });
   cdp.on('Network.loadingFinished', (e) => {
     const u = urls.get(e.requestId);
-    if (!counting || !u || !u.includes('/stations3d/')) return;
+    if (!counting || !u || !station(u)) return;
     lastStation = Date.now();
-    const name = u.replace(/^.*\/stations3d\//, '');
+    const name = u.replace(/^.*\/(stations3d\/|(?=station-ghosts))/, '');
     files.set(name, (files.get(name) || 0) + e.encodedDataLength);
   });
   const errors = [];
