@@ -88,8 +88,12 @@ self.addEventListener('fetch', (event) => {
   try { url = new URL(req.url); } catch (e) { return; }
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
   const store = storeFor(url);
-  if (!store) return; // not ours: the browser handles it as without a service worker
-  event.respondWith(respond(event, req, store, cacheKey(url)));
+  if (store) { event.respondWith(respond(event, req, store, cacheKey(url))); return; }
+  // not ours: the browser handles it as without a service worker, unless a tab started from the kept copy asks for a
+  // file of the site (see markOffline())
+  const id = event.clientId;
+  if (url.origin !== self.location.origin || !id || (offlineTabsRead && !offlineTabsRead.has(id))) return;
+  event.respondWith(offlineTabIds().then((ids) => (ids.has(id) ? fromCacheOnly(req) : fetch(req))));
 });
 
 /** Request cache modes that ask for the server's answer, not a stored one (src/lazy.ts checks a part's files so). */
@@ -117,19 +121,53 @@ async function respond(event: FetchEvent, req: Request, store: Store, key: strin
   return res;
 }
 
+/** How long the page's request waits before it is tried a second time (a connection that changed or was reset). */
+const RETRY_MS = 500;
+
 /** The page: the server's answer, and a good one kept (keepPage()). Without a connection, the kept copy if it is whole. */
 async function page(event: FetchEvent, req: Request): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(req);
+    res = await fetch(req).catch(() => new Promise<Response>((done, fail) => setTimeout(() => fetch(req).then(done, fail), RETRY_MS)));
   } catch (e) {
-    // no connection (not a slow one: fetch() fails only when the server cannot be reached)
+    // no connection, twice (not a slow one: fetch() fails only when the server cannot be reached)
     const copy = await offlinePage().catch(() => null);
-    if (copy) return copy;
-    throw e;
+    if (!copy) throw e;
+    if (event.resultingClientId) event.waitUntil(markOffline(event.resultingClientId).catch(() => {}));
+    return copy;
   }
   event.waitUntil(keepPage(res.clone()).catch(() => {}));
   return res;
+}
+
+// A tab started from the kept copy is of that copy's build. Should the connection come back while it runs, the files
+// that keep their names (config.js, the stations' index, the add-ons' data) must not come from the server, which may
+// have a newer build: for such a tab they come only from the browser's cache (as the copy's last visit left it), or
+// not at all. Its tabs are kept with the copy (the worker is stopped and started again meanwhile).
+const OFFLINE_TABS = 'offline-tabs';
+let offlineTabs: Promise<Set<string>> | null = null;
+/** The same, once read (null until then): most requests are then left alone at once, without waiting for it. */
+let offlineTabsRead: Set<string> | null = null;
+const tabsKey = () => self.registration.scope + OFFLINE_TABS;
+function offlineTabIds(): Promise<Set<string>> {
+  offlineTabs ||= caches.open(PAGE.name).then((c) => c.match(tabsKey())).then((r) => (r ? r.json() : []))
+    .then((ids: string[]) => new Set(ids), () => new Set<string>()).then((ids) => (offlineTabsRead = ids));
+  return offlineTabs;
+}
+void offlineTabIds(); // (read as the worker starts)
+/** Remembers a tab started from the kept copy (and forgets those that are closed). */
+async function markOffline(id: string): Promise<void> {
+  offlineTabsRead?.add(id); // at once: the tab's first requests follow the page
+  const ids = await offlineTabIds();
+  ids.add(id);
+  const open = new Set((await self.clients.matchAll({ includeUncontrolled: true })).map((c) => c.id));
+  for (const t of ids) if (t !== id && !open.has(t)) ids.delete(t);
+  await (await caches.open(PAGE.name)).put(tabsKey(), new Response(JSON.stringify([...ids]), { headers: { 'content-type': 'application/json' } }));
+}
+/** A file of the site that keeps its name, asked for by a tab started from the kept copy: only from the browser's cache. */
+function fromCacheOnly(req: Request): Promise<Response> {
+  return fetch(new Request(req.url, { cache: 'only-if-cached', mode: 'same-origin', credentials: 'same-origin' }))
+    .catch(() => Response.error());
 }
 
 /** The files of the app's code a page starts with (its scripts, module preloads and stylesheets that are kept). */
