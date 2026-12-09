@@ -191,7 +191,14 @@ export function sectorList(s: string | null | undefined): string[] {
 }
 
 const LOCO = /^(Re|Ae|Ee|Am|Bm|Tm|Aem|Eem|Rem|Be|Ge|HGe|Gem)[\s_\d]/i;
+/** A vehicle the engine read from the stop-based short string (`shortKind`): its kind and classes there, as
+ *  transport.opendata.ch reads the same string (a classless "K" has no seats to offer: 'other'). */
+const SHORT: Record<string, [TrainCoachKind, 1 | 2 | 12 | null]> = {
+  1: ['coach', 1], 2: ['coach', 2], 12: ['coach', 12], FA: ['coach', 2], K: ['other', null], CC: ['sleeper', 2], WL: ['sleeper', null],
+  WR: ['restaurant', null], W1: ['restaurant', 1], W2: ['restaurant', 2], LK: ['loco', null], D: ['luggage', null],
+};
 function kindOf(v: FormationVehicle): TrainCoachKind {
+  if (v.shortKind) return (SHORT[v.shortKind] || ['other'])[0];
   const seats = v.seatsFirst + v.seatsSecond;
   if (v.restaurantPlaces > 0 && v.restaurantPlaces >= seats) return 'restaurant';   // a dining car (some seats in it or not)
   if (v.beds > 0) return 'sleeper';
@@ -216,12 +223,39 @@ export function parseFormation(formation: Formation | null | undefined, uic: str
   // Every formation lists the vehicles of one part of the journey. Where the train is put together anew (it turns,
   // coaches are added or left), a vehicle can be in the formation arriving and in the one leaving: the one leaving
   // counts, and a vehicle whose run ends here (toStop) is not boarded here.
+  // A vehicle's list of stops can run over the whole journey, past its own part (from its fromStop to its toStop: seen
+  // for SBB's S 19262 and BLS's S 15463 on 9 December 2026, whose coaches were counted twice where a second part ran):
+  // it is at a stop only within its part, in the order of the journey's stops.
+  const order = new Map(formation.stops.map((s, i) => [s.uic, i] as const));
+  const within = (v: FormationVehicle, u: string) => {
+    const i = order.get(u), a = v.fromUic ? order.get(v.fromUic) : undefined, b = v.toUic ? order.get(v.toUic) : undefined;
+    return i == null || ((a == null || a <= i) && (b == null || i <= b));
+  };
   const cands: { v: FormationVehicle; sectors: string; ends: boolean; starts: boolean }[] = [];
   for (const v of formation.vehicles) {
     const at = v.stops.find((s) => here(s.uic));
-    if (!at) continue;
+    if (!at || !within(v, String(uic))) continue;
     cands.push({ v, sectors: at.sectors, ends: here(v.toUic), starts: here(v.fromUic) });
   }
+  // The parts of a unit (a Thurbo GTW: cab coaches, power module, middle coach) can all carry the unit's EVN: such a
+  // vehicle is told apart by its type and, of the same type in its part of the journey, its place (else the unit
+  // would be one coach). A vehicle in the arriving and the leaving part keeps its id.
+  // (the same EVN at other places of the same part: a unit's; at the same place, the same vehicle listed again)
+  const places = new Map<string, Set<number>>();
+  for (const v of formation.vehicles) {
+    if (!v.evn) continue;
+    const k = v.evn + '|' + v.fromUic + '|' + v.toUic;
+    places.set(k, (places.get(k) || new Set()).add(v.position));
+  }
+  const unitEvn = new Set([...places].filter(([, p]) => p.size > 1).map(([k]) => k.split('|')[0]));
+  const evnOf = (v: FormationVehicle) => {
+    if (!v.evn) return v.shortKind && v.number ? 'no:' + v.number : '';
+    if (!unitEvn.has(v.evn)) return v.evn;
+    const same = formation.vehicles.filter((w) => w.evn === v.evn && w.typeCode === v.typeCode && w.fromUic === v.fromUic && w.toUic === v.toUic)
+      .sort((a, b) => a.position - b.position);
+    const n = same.indexOf(v);
+    return `${v.evn}/${v.typeCode}${n > 0 ? '#' + n : ''}`;
+  };
   // where you get off (arriving), the other way round: the coaches arriving count, not those that start here
   const leaving = arriving ? (cands.some((c) => !c.starts) ? cands.filter((c) => !c.starts) : cands)
     : cands.some((c) => !c.ends) ? cands.filter((c) => !c.ends) : cands;
@@ -229,12 +263,14 @@ export function parseFormation(formation: Formation | null | undefined, uic: str
   const seen = new Set<string>(), out: TrainCoach[] = [];
   for (const { v, sectors } of leaving) {
     const pos = v.position;
-    const evn = v.evn;
+    // (a vehicle from the short string has no EVN: its number, as transport.opendata.ch's coaches are told apart)
+    const evn = evnOf(v);
     const id = evn ? 'evn|' + evn : 'pos|' + pos;
     if (seen.has(id)) continue;
     seen.add(id);
     const kind = kindOf(v);
-    const c1 = v.seatsFirst > 0, c2 = v.seatsSecond > 0;
+    const short = v.shortKind ? (SHORT[v.shortKind] || ['other', null])[1] : undefined;
+    const c1 = short !== undefined ? short === 1 || short === 12 : v.seatsFirst > 0, c2 = short !== undefined ? short === 2 || short === 12 : v.seatsSecond > 0;
     const status = v.status || 'Normal';
     out.push({
       pos, number: v.number ? v.number : null, id: evn ? evn : 'pos:' + pos,
@@ -251,7 +287,7 @@ export function parseFormation(formation: Formation | null | undefined, uic: str
       business: v.business,
       lowFloor: v.lowFloor,
       goesTo: goalOf(pos),
-      reaches: toUic == null ? null : v.stops.some((s) => there(s.uic)),
+      reaches: toUic == null ? null : v.stops.some((s) => there(s.uic)) && within(v, String(toUic)),
     });
   }
   if (!out.length) return null;

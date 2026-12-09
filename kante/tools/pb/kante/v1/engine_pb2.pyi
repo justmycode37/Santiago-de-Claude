@@ -459,7 +459,7 @@ class FormationStop(_message.Message):
     def __init__(self, uic: _Optional[str] = ..., goals: _Optional[_Iterable[_Union[FormationGoal, _Mapping]]] = ...) -> None: ...
 
 class FormationVehicle(_message.Message):
-    __slots__ = ["beds", "bike", "bike_hooks", "bike_platform", "business", "closed", "evn", "family", "from_uic", "length_m", "low_floor", "number", "position", "restaurant_places", "seats_first", "seats_second", "status", "stops", "stroller", "to_uic", "type_code", "wheelchair", "wheelchair_spaces"]
+    __slots__ = ["beds", "bike", "bike_hooks", "bike_platform", "business", "closed", "evn", "family", "from_uic", "length_m", "low_floor", "number", "position", "restaurant_places", "seats_first", "seats_second", "short_kind", "status", "stops", "stroller", "to_uic", "type_code", "wheelchair", "wheelchair_spaces"]
     BEDS_FIELD_NUMBER: _ClassVar[int]
     BIKE_FIELD_NUMBER: _ClassVar[int]
     BIKE_HOOKS_FIELD_NUMBER: _ClassVar[int]
@@ -476,6 +476,7 @@ class FormationVehicle(_message.Message):
     RESTAURANT_PLACES_FIELD_NUMBER: _ClassVar[int]
     SEATS_FIRST_FIELD_NUMBER: _ClassVar[int]
     SEATS_SECOND_FIELD_NUMBER: _ClassVar[int]
+    SHORT_KIND_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     STOPS_FIELD_NUMBER: _ClassVar[int]
     STROLLER_FIELD_NUMBER: _ClassVar[int]
@@ -499,6 +500,7 @@ class FormationVehicle(_message.Message):
     restaurant_places: int
     seats_first: int
     seats_second: int
+    short_kind: str
     status: str
     stops: _containers.RepeatedCompositeFieldContainer[FormationVehicleAt]
     stroller: bool
@@ -506,7 +508,7 @@ class FormationVehicle(_message.Message):
     type_code: str
     wheelchair: bool
     wheelchair_spaces: int
-    def __init__(self, position: _Optional[int] = ..., number: _Optional[int] = ..., type_code: _Optional[str] = ..., evn: _Optional[str] = ..., stops: _Optional[_Iterable[_Union[FormationVehicleAt, _Mapping]]] = ..., from_uic: _Optional[str] = ..., to_uic: _Optional[str] = ..., length_m: _Optional[float] = ..., seats_first: _Optional[int] = ..., seats_second: _Optional[int] = ..., restaurant_places: _Optional[int] = ..., beds: _Optional[int] = ..., bike_platform: bool = ..., bike_hooks: _Optional[int] = ..., low_floor: bool = ..., closed: bool = ..., status: _Optional[str] = ..., wheelchair_spaces: _Optional[int] = ..., wheelchair: bool = ..., bike: bool = ..., stroller: bool = ..., family: bool = ..., business: bool = ...) -> None: ...
+    def __init__(self, position: _Optional[int] = ..., number: _Optional[int] = ..., type_code: _Optional[str] = ..., evn: _Optional[str] = ..., stops: _Optional[_Iterable[_Union[FormationVehicleAt, _Mapping]]] = ..., from_uic: _Optional[str] = ..., to_uic: _Optional[str] = ..., length_m: _Optional[float] = ..., seats_first: _Optional[int] = ..., seats_second: _Optional[int] = ..., restaurant_places: _Optional[int] = ..., beds: _Optional[int] = ..., bike_platform: bool = ..., bike_hooks: _Optional[int] = ..., low_floor: bool = ..., closed: bool = ..., status: _Optional[str] = ..., wheelchair_spaces: _Optional[int] = ..., wheelchair: bool = ..., bike: bool = ..., stroller: bool = ..., family: bool = ..., business: bool = ..., short_kind: _Optional[str] = ...) -> None: ...
 
 class FormationVehicleAt(_message.Message):
     __slots__ = ["sectors", "uic"]

@@ -1273,6 +1273,8 @@ export declare const FormationRequestSchema: GenMessage<FormationRequest>;
 /**
  * A train's formation, as much of the Train Formation Service's answer (formation/v2/formations_full) as the app
  * reads: the vehicles of every part of the journey in order, and the stops where it splits. Station numbers are UIC.
+ * For a train formations_full has nothing for, the vehicles are read from the short strings of formations_stop_based
+ * (`short_kind` set; no type, EVN, seats or length; one sector a vehicle at each stop).
  *
  * @generated from message kante.v1.Formation
  */
@@ -1477,6 +1479,15 @@ export declare type FormationVehicle = Message<"kante.v1.FormationVehicle"> & {
    * @generated from field: bool business = 23;
    */
   business: boolean;
+
+  /**
+   * Read from the stop-based short string: its kind there ("1", "2", "12", "FA" family, "CC" couchette, "WL" sleeper,
+   * "WR" restaurant, "W1" / "W2" restaurant with seats of that class, "LK" locomotive, "D" luggage, "K" no class).
+   * Empty for a vehicle of formations_full.
+   *
+   * @generated from field: string short_kind = 24;
+   */
+  shortKind: string;
 };
 
 /**
@@ -3661,7 +3672,7 @@ export declare type Meta = Message<"kante.v1.Meta"> & {
 
   /**
    * The optional parts this engine has ("match", "due", "stream", "extras", "gtfs-rt", "identify", "quay-sloid",
-   * "hills", "formation", "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
+   * "hills", "formation", "formation-stops" (GetFormation falls back to the stop-based view), "departures-top-up", and, only when their data loaded, "search-tags", "reverse-poi",
    * "search-register", "search-names", "search-pictures", "occupancy", "walks-abroad", "fare"): names, as add-ons and the app ask
    * for them (src/extensions/api.ts).
    *

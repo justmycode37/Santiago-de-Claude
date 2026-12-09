@@ -113,7 +113,7 @@ confirm one of these, the card says which, and the walk leads to the platform as
 
 | What | Source | Key |
 | --- | --- | --- |
-| The coaches, their order, the sectors each stands in at each stop, classes, wheelchair / bike / family spaces, closed coaches, where the train splits | [Train Formation Service](https://opentransportdata.swiss/de/cookbook/formationsdaten/) of opentransportdata.swiss, `formation/v2/formations_full` (SBB, BLS, SOB, Thurbo, RhB, zb, TPF, transN, MBC, OeBB (Oensingen-Balsthal), VDBB, SZU), by way of the engine | yes |
+| The coaches, their order, the sectors each stands in at each stop, classes, wheelchair / bike / family spaces, closed coaches, where the train splits | [Train Formation Service](https://opentransportdata.swiss/de/cookbook/formationsdaten/) of opentransportdata.swiss, `formation/v2/formations_full` (SBB, BLS, SOB, Thurbo, RhB, zb, TPF, transN, MBC, OeBB (Oensingen-Balsthal), VDBB, SZU), by way of the engine; for a train that has nothing there, on its day, `formations_stop_based` (below) | yes |
 | The same, where the engine has none (or none with the stop shown) or cannot ask now | [transport.opendata.ch](https://transport.opendata.ch/docs.html#formation)'s `/v1/formation`, the same service asked with its own key, by the trip's id (`parseTripFormation`); no coach lengths, one sector per coach | no |
 | How full, per class | opentransportdata.swiss's [occupancy forecast](https://opendata.swiss/en/dataset/occupancy-forecast-json-dataset) (SBB, BLS, SOB, Thurbo, zb), from the Kante engine with the plan (the boarding call's `occupancy`; engines listing "occupancy"). For a train it has none for, or from an older engine: [transport.opendata.ch](https://transport.opendata.ch/docs.html)'s station board (`capacity1st` / `capacity2nd`), matched by train number and departure time, which also gives TPF's trains a figure | no |
 | Where it stops, without the formation | the sectors the timetable gives the train's platform ("7A-D") | no |
@@ -137,12 +137,22 @@ from it.
 The formation service needs a key, and a key cannot go into a public page. So the app asks the Kante engine,
 `GetFormation` with `evu: "SBBP"`, `date: "2026-11-24"`, `train: "1083"`, which holds it and passes the service's
 answer on as the API's `Formation` (`kante/engine/crates/server/src/formation.rs`): answers are kept ten minutes (also when there is none),
-requests for the same train at once share one call, and no more than 30 calls a minute and 18,000 a day go out
+requests for the same train at once share one call, and no more than 45 calls a minute and 18,000 a day go out
 (the plan allows 50 a minute, 20,000 a day). A request over the minute's budget waits up to 4 s for a slot; one that
 still cannot be asked, or whose call fails, gets the last answer kept for that train (up to 2 hours old) if
-there is one, and for 30 s after a failed call it gets that answer without another call. A call runs to its end and is kept even when the app has given up waiting for it (after 8 s). The service
-answers some trains it has with nothing (seen for IC 616, IC 817, IR 2320 on 2026-12-09, which transport.opendata.ch
-had): the engine logs what it says to a 400, and the app then asks transport.opendata.ch by the trip's id.
+there is one, and for 30 s after a failed call it gets that answer without another call. A call runs to its end and is kept even when the app has given up waiting for it (after 8 s).
+
+**Two views of the service.** `formations_full` answers only where both of the service's sources have the train
+and agree: SBB's formation service (FOS: the vehicles, their type, seats, length) and SKI's real-time system (CUS:
+where they stop, the sectors). Elsewhere it answers 400 ("Der Dienst stellt nur dann alle Daten … zur Verfügung, wenn
+alle Quellen über alle erforderlichen Daten verfügen", the cookbook). transport.opendata.ch asks
+`formations_stop_based` instead (CUS alone), which is why it had trains the engine had not: IC 616, IC 817, IR 2320
+and most of SOB's on 9 December 2026 (measured below). So for a train `formations_full` has nothing for, on its
+operating day (the stop-based view has today only), the engine asks `formations_stop_based` too and reads its short
+string per stop (`@A,[(LK,1:11@B,2:12#BHP;NF)]`: sector, kind, number, offers; `short_vehicles()` in `formation.rs`)
+into the same `Formation`, with `shortKind` on each vehicle: no type, seats or length (the view draws such a coach
+26.5 m long), one sector a coach at each stop, a coach the same at every stop by its number. Engines that do this list
+the feature `formation-stops`. That second call counts against the same budget.
 
 On the server: subscribe the key to **Train Formation Service** in the
 [API manager](https://api-manager.opentransportdata.swiss/) and add it to `secrets/otd.json` as `"formation"`
@@ -155,7 +165,54 @@ engine has none (above). To try the engine's on your own machine, run an engine 
 `config.js`). (A `formationKey` in `config.js`, with which the page asked the service itself, was
 removed in December 2026.)
 
-The service has today and up to three days ahead.
+The service has today and up to three days ahead (the stop-based view: today).
+
+### Measurement: the engine against transport.opendata.ch
+
+`tools/formation_parity.mts` takes today's trains of the railways the service has from transport.opendata.ch's
+station boards (those leaving from 90 minutes ago to two hours ahead, whose formation it has fetched by then) and asks
+for each, one right after the other, `/v1/formation` and the engine's `GetFormation`. A **miss** is a train
+`/v1/formation` has coaches for and the engine has none. At both ends of the train both are read as the app reads them
+and compared. `--engine http://127.0.0.1:<port>` measures an engine not deployed yet (on its host; no key needed
+by the tool).
+
+9 December 2026, 17:30–19:30, the public engine before the stop-based fallback: **2,173 trains, 181 misses (8.3 %)**,
+and no train the engine had and transport.opendata.ch had not.
+
+| Railway | Trains | Misses |
+| --- | ---: | ---: |
+| SBB | 1,117 | 61 (5 %) |
+| BLS | 329 | 7 |
+| Thurbo | 217 | 5 |
+| RhB | 141 | 1 |
+| SOB | 128 | 66 (52 %) |
+| zb | 83 | 4 |
+| TPF | 62 | 28 (45 %) |
+| SZU | 46 | 9 |
+| transN, MBC | 50 | — (neither has coaches) |
+
+Every miss is a train `formations_full` answers with 400 and `formations_stop_based` (transport.opendata.ch's
+source) has: the stop-based fallback asks exactly that, with the same key, so it closes them; to be confirmed on the
+host once deployed (`--engine`). The coaches at both ends (3,884 ends of trains both had): the same number of coaches at 91.0 %, the same
+classes in order at 84.3 %. Thurbo's agreed at 27 %: two errors of the app's reading of `formations_full`
+(`parseFormation`), not of the service. The parts of a GTW unit (cab coaches, power module, middle coach) all carry
+the unit's EVN, by which the app told vehicles apart, so a six-coach train was two; they are now told apart by type
+and place. And a vehicle's list of stops can run past its own part of the journey (`fromStop`…`toStop`), so where a
+second part ran its coaches were counted twice (SBB S 19262, BLS S 15463); a vehicle is now at a stop only within
+its part. With both fixed, another 343 trains that evening (7 more misses, all SBB): **the same number of coaches at
+99.1 % of 670 ends** (Thurbo 32 of 32), the same classes in order at 94.6 %, the same sectors at 97.6 %. Where the
+classes differ the two views classify a coach differently: a coach `formations_full` gives seats of both classes is
+a 1st class one in the short string (SBB) or the other way round (zb, RhB), and the short string writes some
+multiple units' coaches as classless `K` (the cookbook: units without 1st class in the middle) where the full view
+has 2nd class seats. Neither is a coach lost.
+
+**Not yet in the engine: "not published yet".** transport.opendata.ch answers `pending` with `availableFrom` for a
+train it has not fetched yet (it fetches each three hours before the train starts); the engine answers "no formation"
+and asks again after ten minutes. When the engine has none, the app still asks `/v1/formation`, which is where that
+hint comes from. Before the fallback goes, the engine needs to say so too (it knows the train's start from its
+timetable), measured against when `formations_full` and `formations_stop_based` begin to answer for a train, which
+needs the key.
+
 
 ## Code
 
@@ -168,6 +225,7 @@ The service has today and up to three days ahead.
 | `src/station3d-solid.ts` | draws the hologram, the boarding zone and the labels (`setTrain`) |
 | `src/station-view.ts` | the card, your class, aims the walk at the sector |
 | `src/app/sheet-content.ts` | `s3Plan()` hands the vehicles of the rides before and after the walk to the view, with both ends of each ride |
+| `tools/formation_parity.mts` | the engine against transport.opendata.ch's `/v1/formation`, train by train (below) |
 | `tools/test_train_formation.mts`, `tools/test_coach_plan.mts` | tests (made-up answers in the service's shape, read into the engine's `Formation` by `tools/formation-answer.mts` as `formation.rs` reads them; real station models) |
 
 `station3d-solid.html?key=bern&from=entrance:Bahnhofplatz%20(main%20hall)&to=stop:8507000:7&train=demo` shows a
