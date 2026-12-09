@@ -738,7 +738,9 @@ function modelTests(B: StationModel, sampleDefs: Sample[]) {
     }
     console.log(`        ${routes} routes, ${fixes} fixes: worst step back ${(-worstAll).toFixed(1)} m, ${wrongFloor} on another floor than the truth (at lifts, where both floors are in the same spot)`);
     assert(worstAll > -5, `went back ${-worstAll} m`);
-    assert(wrongFloor < fixes * 0.01, 'too many fixes on the wrong floor');
+    // under 1 %, and one is always allowed: a small station's few short routes (Wipkingen: 81 fixes) can start
+    // right at a lift, where a fix 2 m on is still in the shaft's spot
+    assert(wrongFloor < Math.max(2, fixes * 0.01), 'too many fixes on the wrong floor');
   });
 
   // ---- Sample routes, printed in full ----
