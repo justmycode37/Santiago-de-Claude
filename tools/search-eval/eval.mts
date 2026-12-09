@@ -275,6 +275,8 @@ interface Row { title: string; subtitle: string; kind: string; ll: LngLat }
 interface PageResult { title: string; subtitle: string; kind: string; lngLat: LngLat }
 const page: { search(text: string): Promise<void> } = await import(new URL('search-places.ts', APP).href);
 const state: { searchState: { field: string; results: PageResult[] } } = await import(new URL('state.ts', APP).href);
+// the search field, which says what is typed (search() lists nothing for a text the field no longer shows)
+const fields: { inputs: Record<string, { value?: string }> } = await import(new URL('search.ts', APP).href);
 
 // ---- the systems scored: the page's search, and the engine's Search on its own ----
 type SystemName = 'site' | 'kante';
@@ -283,6 +285,7 @@ const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
     view.at = c.at;
     view.km = c.viewKm;
     state.searchState.field = 'to';
+    fields.inputs.to.value = c.q;
     await page.search(c.q);
     return state.searchState.results.map((r) => ({ title: r.title, subtitle: r.subtitle, kind: r.kind, ll: r.lngLat }));
   },

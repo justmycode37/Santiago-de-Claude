@@ -490,6 +490,9 @@ export async function search(text: string) {
   // draw: false updates the results without opening the list again
   const show = (final: boolean, draw = true) => {
     if (field !== searchState.field) return; // the other field has been picked meanwhile
+    // typed on meanwhile (the list follows the keys: typeAhead()), or the field shows a pick: not this text's list
+    const input = inputs[field];
+    if (input.value.trim() !== text) return;
     if (!swissDone) {
       // (opened on the engine's rows: those alone until swisstopo is in, so that the others only join below them)
       searchState.placeCategory = null;
@@ -503,8 +506,7 @@ export async function search(text: string) {
     // a list closed meanwhile (Back, Escape, a tap on the map: the field lost the focus; another app came to the front;
     // the field went back to the place it stands for) is not opened again. The results still update, so Enter and
     // the field focused again have them.
-    const input = inputs[field];
-    if (!draw || document.activeElement !== input || !document.hasFocus() || input.value.trim() !== text) return;
+    if (!draw || document.activeElement !== input || !document.hasFocus()) return;
     // (our own places still on their way: not "No results" yet)
     render(!final || !placesReady ? 'Searching…' : swiss || online || kante || predictions.length ? 'No results' : 'Search unavailable');
     listFor = { field, text, full: true };
@@ -531,7 +533,7 @@ export async function search(text: string) {
   // search's list is still open: not over the map once a result is picked or the places are on the map
   fillPhotos(kante).then((found) => {
     if (found && id === searchState.reqId && field === searchState.field && list.classList.contains('open')
-      && searchState.results.some((r) => kante!.includes(r))) render();
+      && inputs[field].value.trim() === text && searchState.results.some((r) => kante!.includes(r))) render();
   }).catch(() => {});
   // our own places, once their tiles are there: into the list while it is still open for this search (a list closed
   // meanwhile, by a pick or a drag of the map, is not opened again). search() ends only then, so Enter has them.
