@@ -2,8 +2,12 @@
 interface Exterior { scale?: number; meshes: StationShellMesh[] }
 interface ExteriorIndex { keys: string[]; packs?: Record<string, string[]> }
 
-async function read<T>(name: string): Promise<T> {
-  const response = await fetch(`stations3d/exterior/${name}.json`);
+/** The file is not there (404): a newer build may have put the station in another pack. */
+class Gone extends Error {}
+
+async function read<T>(name: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`stations3d/exterior/${name}.json`, init);
+  if (response.status === 404) throw new Gone(`No exterior ${name}`);
   if (!response.ok) throw new Error(`Could not load exterior ${name}: ${response.status}`);
   return response.json() as Promise<T>;
 }
@@ -11,26 +15,40 @@ async function read<T>(name: string): Promise<T> {
 let index: Promise<Map<string, string>> | undefined;
 const pending = new Map<string, Promise<Record<string, Exterior>>>();
 
-/** Decimetres to metres. An empty list means there is no exterior. An unavailable file can be retried. */
-export async function loadStationExterior(key: string): Promise<StationShellMesh[] | undefined> {
-  index ??= read<ExteriorIndex>('index').then(({ keys, packs }) => {
+function loadIndex(init?: RequestInit): Promise<Map<string, string>> {
+  index ??= read<ExteriorIndex>('index', init).then(({ keys, packs }) => {
     const files = new Map(keys.map((k) => [k, k]));
     for (const [name, members] of Object.entries(packs ?? {})) for (const k of members) files.set(k, name);
     return files;
   }).catch((error: unknown) => { index = undefined; throw error; });
-  try {
-    const file = (await index).get(key);
-    if (!file) return [];
-    let pack = pending.get(file);
-    if (!pack) {
-      pack = read<Exterior | { stations: Record<string, Exterior> }>(file)
-        .then((data) => 'stations' in data ? data.stations : { [key]: data })
-        .finally(() => pending.delete(file));
-      pending.set(file, pack);
-    }
-    const station = (await pack)[key];
-    return station?.meshes.map((m) => ({ ...m, positions: m.positions.map((v) => v * (station.scale ?? 1)) }));
-  } catch {
-    return undefined;
+  return index;
+}
+
+function loadPack(file: string, key: string): Promise<Record<string, Exterior>> {
+  let pack = pending.get(file);
+  if (!pack) {
+    pack = read<Exterior | { stations: Record<string, Exterior> }>(file)
+      .then((data) => 'stations' in data ? data.stations : { [key]: data })
+      .finally(() => pending.delete(file));
+    pending.set(file, pack);
   }
+  return pack;
+}
+
+/** Decimetres to metres. An empty list means there is no exterior. Undefined: it could not be loaded now (offline, a
+ *  server error), to be tried again. A pack that is gone, or that no longer holds the station, means the site was
+ *  published again while the page was open: its index is asked once more (past the browser's cache), and the station
+ *  looked for where that one says. */
+export async function loadStationExterior(key: string, again = true): Promise<StationShellMesh[] | undefined> {
+  try {
+    const file = (await loadIndex(again ? undefined : { cache: 'no-cache' })).get(key);
+    if (!file) return [];
+    const station = (await loadPack(file, key))[key];
+    if (station) return station.meshes.map((m) => ({ ...m, positions: m.positions.map((v) => v * (station.scale ?? 1)) }));
+  } catch (error) {
+    if (!(error instanceof Gone)) return undefined;
+  }
+  if (!again) return undefined;
+  index = undefined;
+  return loadStationExterior(key, false);
 }

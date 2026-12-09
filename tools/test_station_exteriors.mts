@@ -58,4 +58,29 @@ assert(a?.length && b?.length);
 assert.deepEqual(requests, [name, name]);
 const station = (JSON.parse(read(name)) as { stations: Record<string, Station> }).stations[first];
 assert.deepEqual(a[0].positions, station.meshes[0].positions.map((v) => v * station.scale));
+
+// Published again while the page is open: the station's pack is gone (404), and a fresh index (past the browser's
+// cache) puts the station in another pack, which is read.
+const newIndex = {
+  ...index,
+  packs: { ...Object.fromEntries(Object.entries(index.packs).map(([f, keys]) => [f, keys.filter((k) => k !== first)])), moved: [first] },
+};
+requests.length = 0;
+globalThis.fetch = async (url, init) => {
+  const file = String(url).split('/').at(-1)!.slice(0, -5);
+  requests.push(file + (init?.cache === 'no-cache' ? ' (fresh)' : ''));
+  if (file === name) return new Response(null, { status: 404 });
+  if (file === 'index') return new Response(JSON.stringify(newIndex));
+  if (file === 'moved') return new Response(JSON.stringify({ stations: { [first]: station } }));
+  return new Response(read(file));
+};
+assert.deepEqual(await loadStationExterior(first), a);
+assert.deepEqual(requests.splice(0), [name, 'index (fresh)', 'moved']);
+// Still gone after the fresh index: no exterior now, and no loop of requests.
+globalThis.fetch = async (url) => {
+  requests.push(String(url).split('/').at(-1)!.slice(0, -5));
+  return new Response(null, { status: 404 });
+};
+assert.equal(await loadStationExterior(second), undefined);
+assert(requests.length <= 3, requests.join());
 console.log(`Checked ${files.size} station exteriors, pack sizes, selective loading and retry.`);

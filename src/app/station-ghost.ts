@@ -102,15 +102,24 @@ async function partsOf(key: string): Promise<GhostParts | undefined> {
 
 const zoomFade = (zoom: number) => ramp(zoom, GHOST_ZOOM, GHOST_ZOOM + 1);
 
+/** A station whose real outside could not be loaded is made again the next time it is near (not kept as it is). */
+function forgetMissing(near: string[] = []) {
+  for (const [key, g] of made) {
+    if (!(g instanceof Promise) && g.missingExterior && !near.includes(key)) made.delete(key);
+  }
+}
+
 /** Picks the stations for where the map is now, and makes those it does not have yet. */
 function update() {
   if (!SETTINGS.prefs().stations3dMap) { // (Settings: off)
     for (const key of shown) { setDrawable('station:' + key, null); setDrawable('station-extras:' + key, null); }
     shown = [];
+    forgetMissing();
     return;
   }
   const all = allStations();
-  if (!all || map.getZoom() < GHOST_ZOOM - 0.5) return;
+  if (!all) return;
+  if (map.getZoom() < GHOST_ZOOM - 0.5) { forgetMissing(shown); return; }
   const c = map.getCenter(), b = map.getBounds();
   const at: LngLat = [c.lng, c.lat];
   const reach = Math.min(REACH, distM([b.getWest(), b.getSouth()], [b.getEast(), b.getNorth()]) / 2);
@@ -138,9 +147,7 @@ function update() {
     return true;
   });
   // forget the ones made longest ago once there are too many
-  for (const [key, g] of made) {
-    if (!(g instanceof Promise) && g.missingExterior && !near.includes(key)) made.delete(key);
-  }
+  forgetMissing(near);
   const others = [...made.keys()].filter((k) => !near.includes(k) && !(made.get(k) instanceof Promise));
   for (const k of others.slice(0, Math.max(0, others.length + near.length - KEPT))) made.delete(k);
 }
