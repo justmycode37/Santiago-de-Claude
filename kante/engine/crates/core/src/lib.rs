@@ -6,6 +6,7 @@
 //! `kante-walk`, `kante-search`, the server) *consume* them.
 
 pub mod dsu;
+pub mod flat;
 pub mod geo;
 pub mod hours;
 pub mod io;
