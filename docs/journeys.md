@@ -410,6 +410,10 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
 - **Your stop**: while you follow a trip with "Vibrate before your stop" on, and the app goes out of sight (the screen
   off, another app), a notification two minutes before each ride reaches your stop. Back in sight, they are taken
   back: the app buzzes itself then.
+- **Trip on the lock screen**: while you follow a trip, a quiet notification (no sound, no buzz) titled with where
+  you are going and when you arrive ("Thun · 22:55"), its text the journey's live line ("At Platform 1 · IC 6 in
+  2 min"). It follows the line as it changes and goes when the journey ends or you close it; it also lapses on its own
+  10 minutes after the arrival. Settings → "Trip on the lock screen" turns it off (the row shows in the app only).
 
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 
