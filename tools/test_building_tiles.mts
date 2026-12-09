@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import {
-  BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, boxDistance, cell, cellAt, cellsAround, cellsUnder, datasetOf, datasetTilesets, dracoPrimitives, enuFrame,
+  BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, behindEye, boxDistance, cell, cellAt, cellsAround, cellsUnder, datasetOf, datasetTilesets, dracoPrimitives, enuFrame,
   mercatorLngLat, mercatorMetres, nodeMatrix, parseB3dm, pickCells, tileBytes, tileMesh, toEcef, type B3dm, type Dataset, type DecodedMesh, type DracoPrimitive,
 } from '../src/building-tiles.ts';
 import { distM, offset, type LngLat } from '../src/geo.ts';
@@ -76,6 +76,17 @@ const under = cellsUnder([ds, sb2], big, middles);
 const expect = [[0, 0], [150, 60], [-300, -100]].map(([x, y]) => `sb3_0/${cellAt(ds, ...mercatorLngLat(big.center, x, y))!.join('/')}`);
 check(under.size === 3 && expect.every((k) => under.has(k)), `the sb3_0 cells under the big cell's buildings (${[...under]})`);
 check(cellsUnder([ds, sb2], cell(ds, ...cellAt(ds, ...cite)!), middles).size === 0, 'a finer cell’s buildings leave no coarser one out');
+
+console.log('Behind the camera');
+{
+  // a camera 800 m south of the map's middle and 600 m up, tilted 60° and looking north
+  const pitch = 60 * Math.PI / 180, eye = [0, -800, 600] as const, look = [0, Math.sin(pitch), -Math.cos(pitch)] as const;
+  check(!behindEye(-60, -60, 60, 60, 0, eye, look), 'the cell under the middle of the map is in front');
+  check(behindEye(-60, -1400, 60, -1280, 0, eye, look), 'one 500 m behind it is behind');
+  check(!behindEye(-60, -1400, 60, -1280, -1000, eye, look), 'not if the land there lies 1 km lower (seen down the slope)');
+  check(!behindEye(-60, -900, 60, -700, 0, eye, look), 'nor one the camera stands over');
+  check(behindEye(-60, -1400, 60, -1280, 0, eye, [0, 0, -1]) === false, 'looking straight down, none on the land is behind');
+}
 
 console.log('Cells known to be empty');
 {

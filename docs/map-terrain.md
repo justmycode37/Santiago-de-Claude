@@ -96,11 +96,15 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
 - **Which cells (`pick()`, `pickCells()`):** those whose box comes within a radius of the middle of the map (1,100 m
   at zoom 16, halved per zoom level, 420–1,500 m; while the map moves, only those within 55% of it are fetched, so no
   cells are fetched for the views passed through, but those further out that are here already stay drawn: during a
-  40° turn Zürich HB kept a median of 261,000 of its 285,000 triangles, where it used to keep 141,000), on the screen, and at least 36 px wide there (the screen error a cell may have to be left out), the
-  nearest to the camera first (by the nearest point of their box), at most 64. By the box, not the middle: the corner
-  of a 685 m `sb2_0` cell is 372 m from its middle, and the one under the middle of the map would be left out. A cell
-  sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are drawn; ready cells beyond that wait. Up to 140 cells
-  (28 MB) stay on the GPU for coming back.
+  40° turn Zürich HB kept a median of 261,000 of its 285,000 triangles, where it used to keep 141,000), on the
+  screen, and at least 36 px wide there (the screen error a cell may have to be left out), the nearest to the camera
+  first (by the nearest point of their box), at most 64. By the box, not the middle: the corner of a 685 m `sb2_0`
+  cell is 372 m from its middle, and the one under the middle of the map would be left out. A cell all behind the
+  camera (`behindEye()`) is left out: `map.project()` put it on the screen mirrored, and at zoom 18.5 over Zürich HB 5
+  of 30 cells were behind it (now 25 cells, 0.8 MB instead of 1.2 MB, 69,000 triangles sent to the GPU instead of
+  112,000). A cell sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are
+  drawn, counted over the cells on the screen only (one off it used to take another's place); ready cells beyond that
+  wait. Up to 140 cells (28 MB) stay on the GPU for coming back.
 - **Fetching and decoding:** a second instance of the ghost worker (`ghost-worker.ts`, `buildings`) fetches a cell, 4 at
   a time, decodes its glTF's Draco meshes with Google's decoder (`draco3d`, its JS and 286 KB of WebAssembly, loaded
   by the worker the first time only), and builds the mesh in `tileMesh()`: the data has each face twice (both sides)
@@ -113,15 +117,16 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   `sb3_0` cell, 171 for an `sb2_0` one; again when the terrain's tiles change) and taken as plane between them; a
   building reaching over the cell's edge is asked of the map itself. It used to be the land under each building's
   middle, from a 3 × 3 grid (339 m apart in an `sb2_0` cell). Against the map's land at each lowest corner
-  (measured in the page with `buildings3d.feet()`, 9 Dec 2026): Lausanne's Cité, 2,743 buildings, median 3.7 m off before, 0.6 m
-  after, 90th percentile 20.7 m → 2.4 m, worst +121/−68 m → +11.8/−9.6 m, more than the 6 m sunk 979 → 28; by
-  Lausanne's station 3.0 → 0.5 m (worst +39/−33 → +9.9/−7.1 m); on the Zürichberg 0.9 → 0.4 m (worst +8.7/−5.2 →
-  +6.7/−3.9 m). A building whose lowest point stands clear of its ground (`DACH_MAX` minus its height above
-  `GELAENDEPUNKT`: an open roof, a canopy on pillars) keeps that clearance (`feet()`).
+  (measured in the page with `buildings3d.feet()`, 9 Dec 2026): Lausanne's Cité, 2,743 buildings, median 3.7 m off
+  before, 0.6 m after, 90th percentile 20.7 m → 2.4 m, worst +121/−68 m → +11.8/−9.6 m, more than the 6 m sunk
+  979 → 28; by Lausanne's station 3.0 → 0.5 m (worst +39/−33 → +9.9/−7.1 m); on the Zürichberg 0.9 → 0.4 m (worst
+  +8.7/−5.2 → +6.7/−3.9 m). A building whose lowest point stands clear of its ground (`DACH_MAX` minus its height
+  above `GELAENDEPUNKT`: an open roof, a canopy on pillars) keeps that clearance (`feet()`).
 - **Look:** matte and quiet, in the map's own tones for light and dark; each pixel is lit by the way its face looks
-  (the normal from screen-space derivatives; the data's normals are not loaded), roofs a little darker than walls,
-  darker towards the foot. Buildings rise in with the tilt, the zoom and as each cell arrives (450 ms), and sink and
-  fade into the map's colour towards the edge of the radius. The glass stations, the vehicles and the names stay on top.
+  (the normal from screen-space derivatives, straight up for a face seen edge-on, which has none; the data's normals
+  are not loaded), roofs a little darker than walls, darker towards the foot. Buildings rise in with the tilt, the
+  zoom and as each cell arrives (450 ms), and sink and fade into the map's colour towards the edge of the radius. The
+  glass stations, the vehicles and the names stay on top.
 - **The route through them:** the journey's route (rides not underground, walks) is drawn into a half-resolution mask
   before the frame; a building's pixels over it are left out in a 4 × 4 pattern (up to 70%), so the route shows as
   through frosted glass. Only the route within 1.43 loading radii of the middle of the map goes in (as far as buildings
@@ -129,7 +134,13 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   `pick()`) when the route or the land changes, the middle moves a third of the radius or the radius grows. Its
   heights are put in the scale of its origin's latitude. With Zürich–Lausanne (224 km) shown, tilted over Bern at
   4× CPU slowdown, the mask's worst frame took 134–229 ms (the whole journey, again for every tile of the land); now
-  1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame.
+  1–5 ms, 0.1–0.2 ms a frame on average, and a rebuild 3–5 ms off the frame. The mask is one byte a pixel (R8), and is
+  drawn only when the route's band crosses the box on the screen of a cell drawn in that frame (worked out before the
+  frame, in `prepare()`); only those cells are drawn with the program that may leave a pixel out (`SEE_THROUGH`:
+  `discard`, which keeps a phone's GPU from testing depth before it shades), all the others with one without it.
+  Over Bern on Zürich–Lausanne, 26 of 47 cells (median, during a turn) take the see-through program, where all of
+  them used to; over Stadelhofen, off the route, none, and the mask was drawn in none of 665 frames, where it used to
+  be every frame. The picture is the same (Prime Tower over the route at Hardbrücke: the same pixels).
 - **Feet off the frame:** the buildings' feet are worked out in the map's `render` handler for new cells only, and for
   the others once the map is idle, at most 2 ms of work a call (the rest in the next frame, or a moment later); which
   buildings stand under a glass station is found again only when the stations drawn change. The whole view used to

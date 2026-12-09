@@ -163,6 +163,17 @@ export class EmptyCells {
  *  it before others (the less the sooner; by default how far it is from the camera). */
 export interface Seen { onScreen: boolean; eyeDist: number; rank?: number }
 
+/** Whether a box on the land (metres east and north, at height z) is all behind a camera at `eye` (the same
+ *  metres) that looks along `look` (a unit vector): its four corners behind the plane across the view through the
+ *  camera. */
+export function behindEye(x0: number, y0: number, x1: number, y1: number, z: number, eye: readonly [number, number, number], look: readonly [number, number, number]): boolean {
+  for (let i = 0; i < 4; i++) {
+    const x = i & 1 ? x1 : x0, y = i & 2 ? y1 : y0;
+    if ((x - eye[0]) * look[0] + (y - eye[1]) * look[1] + (z - eye[2]) * look[2] > 0) return false;
+  }
+  return true;
+}
+
 /** The cells to draw: those on the screen that are big enough there (a cell `size` metres wide at `eyeDist` is
  *  size × focalPx / eyeDist pixels: at least minPx, the screen error a cell may have to be left out), the nearest
  *  to the camera first (or by their rank), at most maxCells. */

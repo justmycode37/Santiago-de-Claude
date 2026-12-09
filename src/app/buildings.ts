@@ -30,7 +30,7 @@ import { currentTheme } from '../theme.ts';
 import { SETTINGS } from '../settings.ts';
 import { inRing, type XY } from '../geom2d.ts';
 import { distM, metresPerPixel, stationFrame, type LngLat } from '../geo.ts';
-import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorLngLat, mercatorMetres,
+import { BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, behindEye, boxDistance, cellsAround, cellsUnder, datasetOf, datasetTilesets, mercatorLngLat, mercatorMetres,
   pickCells, tileBytes, type BuildingTile, type Cell, type Dataset } from '../building-tiles.ts';
 import type { BuildingsAbort, BuildingsAnswer, BuildingsAsk, BuildingsDecoderAsk } from './ghost-worker.ts';
 
@@ -110,6 +110,13 @@ interface Tile {
   /** While it is fetched: the worker's ask, and whether it has been given up (no longer wanted). */
   ask?: number;
   aborted?: boolean;
+  /** In the frame being drawn: its matrix, how far it has risen (0–1), and whether the route crosses it on the screen
+   *  (it is drawn see-through there). */
+  m?: Float32Array;
+  lift?: number;
+  crossed?: boolean;
+  /** Its box on the screen in that frame (clip space: x0, y0, x1, y1). */
+  box?: Float64Array;
 }
 const tiles = new Map<string, Tile>();
 /** The cells of this view, the nearest first. */
@@ -384,6 +391,8 @@ function pick() {
   // further out that are here already stay, so the outer buildings do not go with every gesture.
   const c = map.getCenter(), at: LngLat = [c.lng, c.lat], r = radius(), fetchR = r * (map.isMoving() ? 0.55 : 1);
   const cam = eye(), canvas = map.getCanvas(), w = canvas.clientWidth, h = canvas.clientHeight, save = lean();
+  const pitch = map.getPitch() * Math.PI / 180, bearing = map.getBearing() * Math.PI / 180;
+  const look: [number, number, number] = [Math.sin(bearing) * Math.sin(pitch), Math.cos(bearing) * Math.sin(pitch), -Math.cos(pitch)];
   // (those known to be empty are not counted: they would crowd out the cells with buildings)
   const around = cellsAround(datasets, at, r), maybe = around.filter((cell) => {
     const state = tiles.get(cell.key)?.state;
@@ -396,6 +405,9 @@ function pick() {
     const off = (x: number, y: number) => Math.hypot(x - Math.min(x1, Math.max(x0, x)), y - Math.min(y1, Math.max(y0, y)));
     const ground = map.queryTerrainElevation(cell.center) ?? map.getCenterElevation();
     const eyeDist = Math.hypot(off(cam.east, cam.north), ground - cam.up);
+    // (one behind the camera is not seen, however near: map.project() puts it on the screen mirrored. Its land may
+    // fall away from its middle: taken half its size lower, as on a slope of 45°.)
+    if (behindEye(x0, y0, x1, y1, ground - cell.size / 2, [cam.east, cam.north, cam.up], look)) return { eyeDist, onScreen: false };
     // on the screen, or within its own size of it (a cell is big near the camera)
     const p = map.project(cell.center), margin = cell.size * cam.focal / Math.max(1, eyeDist);
     // (lean: those round the middle of the map, where you look, not those nearest the camera at the screen's foot)
@@ -648,7 +660,7 @@ uniform vec2 u_middle;      // the map's middle, in the cell's metres
 uniform float u_radius;
 uniform sampler2D u_mask;   // the route, drawn in screen space
 uniform vec2 u_screen;
-uniform float u_see;        // how much of a building over the route is left out (0: no route)
+uniform float u_see;        // how much of a building over the route is left out
 in vec3 v_pos;
 in float v_h;
 out vec4 fragColor;
@@ -660,9 +672,14 @@ float bayer(ivec2 p) {
   return (float(m[i]) + 0.5) / 16.0;
 }
 void main() {
-  if (u_see > 0.0 && texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
-  // the face's own normal, from how the surface runs across the screen, turned to the camera
-  vec3 n = normalize(cross(dFdx(v_pos), dFdy(v_pos)));
+#ifdef SEE_THROUGH
+  if (texture(u_mask, gl_FragCoord.xy / u_screen).r * u_see > bayer(ivec2(gl_FragCoord.xy))) discard;
+#endif
+  // the face's own normal, from how the surface runs across the screen, turned to the camera (one seen edge-on has
+  // no area there: up, not NaN)
+  vec3 d = cross(dFdx(v_pos), dFdy(v_pos));
+  float l = length(d);
+  vec3 n = l > 1e-10 ? d / l : vec3(0.0, 0.0, 1.0);
   if (dot(n, u_eye - v_pos) < 0.0) n = -n;
   float lit = max(dot(n, LIGHT), 0.0);
   vec3 c = n.z > 0.5 ? u_roof * (0.88 + 0.16 * lit) : u_wall * (0.74 + 0.34 * lit);
@@ -705,10 +722,15 @@ void main() { fragColor = vec4(1.0 - smoothstep(0.6, 1.0, abs(v_across))); }`;
 
 type Program = { p: WebGLProgram; u: Record<string, WebGLUniformLocation | null> };
 let gl: WebGL2RenderingContext | null = null;
-let prog: Program | null = null, maskProg: Program | null = null;
+/** The buildings' program, and the one for those the route crosses on the screen: only that one may leave a pixel
+ *  out (discard), which keeps a phone's GPU from testing depth before it shades (early-Z: Mali, Adreno). */
+let prog: Program | null = null, seeProg: Program | null = null, maskProg: Program | null = null;
+const UNIFORMS = ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see'];
 let corners: WebGLBuffer | null = null;
 let mask: { fbo: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number } | null = null;
-/** Whether the route was drawn into the mask for this frame. */
+/** The cells this frame draws, the nearest first (worked out before it: prepare()), and whether the route was drawn
+ *  into the mask for it. */
+let frame: Tile[] = [];
 let masked = false;
 let sinceUpload = false;
 
@@ -746,14 +768,14 @@ function upload(g: WebGL2RenderingContext, t: Tile) {
   t.data = undefined; // (only its buildings' middles are kept: the bases)
 }
 
-/** The mask the route is drawn into: half the screen's size (the see-through is soft anyway). */
+/** The mask the route is drawn into: half the screen's size (the see-through is soft anyway), one byte a pixel. */
 function maskBuffer(g: WebGL2RenderingContext) {
   const w = Math.ceil(g.drawingBufferWidth / 2), h = Math.ceil(g.drawingBufferHeight / 2);
   if (mask && mask.w === w && mask.h === h) return mask;
   if (mask) { g.deleteFramebuffer(mask.fbo); g.deleteTexture(mask.tex); }
   const tex = g.createTexture()!;
   g.bindTexture(g.TEXTURE_2D, tex);
-  g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+  g.texImage2D(g.TEXTURE_2D, 0, g.R8, w, h, 0, g.RED, g.UNSIGNED_BYTE, null);
   for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
   const fbo = g.createFramebuffer()!;
   g.bindFramebuffer(g.FRAMEBUFFER, fbo);
@@ -774,17 +796,22 @@ function place(main: ArrayLike<number>, origin: LngLat): void {
   local[0] = s; local[5] = -s; local[10] = s; local[12] = at.x; local[13] = at.y; local[14] = at.z; local[15] = 1;
   mul(matrix, main, local);
 }
-/** Whether a box (metres round the cell's middle) may be on the screen. */
-function seen(m: Float32Array, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
-  let left = 0, right = 0, below = 0, above = 0;
+/** Where a box (metres round the cell's middle) is on the screen, in clip space: `screen` its box there (the whole
+ *  screen if it reaches behind the camera). False if it is not on the screen (all of it behind the camera too). */
+function seen(m: Float32Array, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, screen: Float64Array): boolean {
+  let left = 0, right = 0, below = 0, above = 0, behind = 0;
+  screen[0] = screen[1] = Infinity; screen[2] = screen[3] = -Infinity;
   for (let i = 0; i < 8; i++) {
     const x = i & 1 ? x1 : x0, y = i & 2 ? y1 : y0, z = i & 4 ? z1 : z0;
     const w = m[3] * x + m[7] * y + m[11] * z + m[15];
-    if (w <= 0) return true;
+    if (w <= 0) { behind++; continue; }
     const cx = (m[0] * x + m[4] * y + m[8] * z + m[12]) / w, cy = (m[1] * x + m[5] * y + m[9] * z + m[13]) / w;
     if (cx < -1) left++; else if (cx > 1) right++;
     if (cy < -1) below++; else if (cy > 1) above++;
+    screen[0] = Math.min(screen[0], cx); screen[1] = Math.min(screen[1], cy); screen[2] = Math.max(screen[2], cx); screen[3] = Math.max(screen[3], cy);
   }
+  if (behind === 8) return false;
+  if (behind) { screen[0] = screen[1] = -1; screen[2] = screen[3] = 1; return true; }
   return left < 8 && right < 8 && below < 8 && above < 8;
 }
 
@@ -804,11 +831,12 @@ function gpuGone() {
 }
 /** The layer's own GL objects: its programs, the mask, the route and the corners. */
 function releaseOwn(g: WebGL2RenderingContext) {
-  for (const p of [prog, maskProg]) if (p) g.deleteProgram(p.p);
+  for (const p of [prog, seeProg, maskProg]) if (p) g.deleteProgram(p.p);
   if (mask) { g.deleteFramebuffer(mask.fbo); g.deleteTexture(mask.tex); }
   if (route) { g.deleteVertexArray(route.vao); g.deleteBuffer(route.buffer); }
   if (corners) g.deleteBuffer(corners);
-  prog = maskProg = null; mask = null; route = null; corners = null;
+  prog = seeProg = maskProg = null; mask = null; route = null; corners = null;
+  frame = [];
 }
 
 const layer: maplibregl.CustomLayerInterface = {
@@ -820,7 +848,8 @@ const layer: maplibregl.CustomLayerInterface = {
     else { gpuGone(); if (gl && !gl.isContextLost()) releaseOwn(gl); }
     gl = g;
     try {
-      prog = program(g, VS, FS, ['u_matrix', 'u_base', 'u_lift', 'u_skirt', 'u_eye', 'u_wall', 'u_roof', 'u_ground', 'u_middle', 'u_radius', 'u_mask', 'u_screen', 'u_see']);
+      prog = program(g, VS, FS, UNIFORMS);
+      seeProg = program(g, VS, FS.replace('\n', '\n#define SEE_THROUGH\n'), UNIFORMS);
       maskProg = program(g, MASK_VS, MASK_FS, ['u_matrix', 'u_half', 'u_width', 'u_near']);
     } catch (e) {
       // (a GPU whose driver does not build them: nothing is fetched for what could not be drawn)
@@ -841,22 +870,92 @@ const layer: maplibregl.CustomLayerInterface = {
     if (gl && !gl.isContextLost()) releaseOwn(gl);
     gl = null;
   },
-  // the route into the mask, before the frame: switching to another framebuffer in the middle of a frame costs a
-  // phone's GPU a copy of the whole screen
+  // the cells of the frame, and the route into the mask, before the frame: switching to another framebuffer in the
+  // middle of a frame costs a phone's GPU a copy of the whole screen
   prerender(g, args) {
     const t0 = performance.now();
-    try { drawMask(g, args); } finally { stats.maskMs += performance.now() - t0; }
+    try { prepare(g, args); } finally { stats.maskMs += performance.now() - t0; }
   },
   render(g, args) {
     const t0 = performance.now();
-    try { draw(g, args); } finally { stats.renderMs += performance.now() - t0; stats.frames++; }
+    try { draw(g); } finally { stats.renderMs += performance.now() - t0; stats.frames++; }
   },
 };
 
-/** The route into the mask (prerender). */
-function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
+/** How far the buildings have risen with the tilt and the zoom (0–1). */
+const risen = () => ramp(map.getPitch(), FLAT, RISEN) * ramp(map.getZoom(), MIN_ZOOM - 0.5, MIN_ZOOM + 0.5);
+const screenBox = new Float64Array(4);
+/** Before the frame (prerender): the cells uploaded as they come (a few at a time), those the frame draws (on the
+ *  screen, the nearest first, up to MAX_TRIANGLES), and the route into the mask if it crosses any of them. */
+function prepare(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
+  frame = [];
   masked = false;
-  if (!maskProg || !wanted.length || map.getPitch() <= FLAT) return;
+  stats.crossed = 0;
+  if (!prog || !wanted.length || !map.terrain) return;
+  const now = performance.now();
+  let budget = UPLOAD_BYTES;
+  for (const t of wanted) {
+    if (t.state !== 'ready' || t.gpu || budget <= 0) continue;
+    if (!t.data) { t.state = 'waiting'; continue; } // (its buffers went with a context: fetched again)
+    budget -= t.bytes;
+    upload(g, t);
+    t.born = now;
+  }
+  const lift = risen();
+  if (lift < 0.01) return;
+  const c = map.getCenter(), middle: LngLat = [c.lng, c.lat], r = radius(), main = args.defaultProjectionData.mainMatrix;
+  let triangles = 0;
+  for (const t of wanted) {
+    if (!t.gpu || !t.basesFor) continue;
+    place(main, t.cell.center);
+    const half = t.cell.size / 2 + 30;
+    if (!seen(matrix, -half, -half, t.low - SKIRT, half, half, t.high + t.top, screenBox)) continue;
+    // sunk towards the edge of what is loaded (by its box: the one under the middle of the map stands, however big)
+    const sink = 1 - ramp(boxDistance(t.cell, middle), r * 0.85, r * 1.1);
+    if (sink < 0.01) continue;
+    // (counted once it is known to be drawn: one off the screen takes no others' place)
+    if (triangles + t.triangles > MAX_TRIANGLES) break;
+    triangles += t.triangles;
+    const rise = Math.min(1, (now - t.born) / RISE_MS);
+    (t.m ??= new Float32Array(16)).set(matrix);
+    t.lift = lift * sink * rise * rise * (3 - 2 * rise);
+    t.crossed = false;
+    (t.box ??= new Float64Array(4)).set(screenBox);
+    frame.push(t);
+  }
+  stats.triangles = triangles;
+  if (frame.length) drawMask(g, args);
+}
+/** Marks the frame's cells whose box on the screen the route's band crosses; whether any does. */
+function crossings(main: ArrayLike<number>, near: number): boolean {
+  if (!route || !routeSegs) return false;
+  place(main, route.origin);
+  const d = routeSegs.data, m = matrix, pr = map.getPixelRatio();
+  // (the band's width, and as much again for its ends, in clip space)
+  const padX = 2 * MASK_WIDTH * pr / gl!.drawingBufferWidth, padY = 2 * MASK_WIDTH * pr / gl!.drawingBufferHeight;
+  let any = false, left = frame.length;
+  for (let i = 0; i < d.length && left; i += 6) {
+    let ax = m[0] * d[i] + m[4] * d[i + 1] + m[8] * d[i + 2] + m[12], ay = m[1] * d[i] + m[5] * d[i + 1] + m[9] * d[i + 2] + m[13], aw = m[3] * d[i] + m[7] * d[i + 1] + m[11] * d[i + 2] + m[15];
+    let bx = m[0] * d[i + 3] + m[4] * d[i + 4] + m[8] * d[i + 5] + m[12], by = m[1] * d[i + 3] + m[5] * d[i + 4] + m[9] * d[i + 5] + m[13], bw = m[3] * d[i + 3] + m[7] * d[i + 4] + m[11] * d[i + 5] + m[15];
+    if (aw < near && bw < near) continue;
+    // (cut where it passes the camera, as the mask's shader does)
+    if (aw < near) { const f = (near - aw) / (bw - aw); ax += (bx - ax) * f; ay += (by - ay) * f; aw = near; }
+    if (bw < near) { const f = (near - bw) / (aw - bw); bx += (ax - bx) * f; by += (ay - by) * f; bw = near; }
+    const sax = ax / aw, say = ay / aw, sbx = bx / bw, sby = by / bw;
+    const x0 = Math.min(sax, sbx) - padX, x1 = Math.max(sax, sbx) + padX, y0 = Math.min(say, sby) - padY, y1 = Math.max(say, sby) + padY;
+    if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) continue;
+    for (const t of frame) {
+      const b = t.box!;
+      if (t.crossed || x1 < b[0] || x0 > b[2] || y1 < b[1] || y0 > b[3]) continue;
+      t.crossed = any = true;
+      left--;
+    }
+  }
+  return any;
+}
+/** The route into the mask (prerender), if it crosses one of the frame's cells on the screen. */
+function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
+  if (!maskProg || map.getPitch() <= FLAT) return;
   // (worked out off the frame: pick(), or in a moment for a new route)
   if (!routeSegs || routeSegs.features !== ROUTE_FC.features) { routeSoon(); return; }
   if (route?.of !== routeSegs) {
@@ -879,7 +978,7 @@ function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethod
       route = { vao, buffer, count: segs.data.length / 6, origin: segs.origin, of: segs };
     }
   }
-  if (!route) return;
+  if (!route || !crossings(args.defaultProjectionData.mainMatrix, args.nearZ)) return;
   const buf = maskBuffer(g);
   g.bindFramebuffer(g.FRAMEBUFFER, buf.fbo);
   g.viewport(0, 0, buf.w, buf.h);
@@ -902,68 +1001,52 @@ function drawMask(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethod
   masked = true;
 }
 
-/** The buildings (render). */
-function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) {
-  if (!prog || !wanted.length || !map.terrain) return;
-  const now = performance.now();
-  // on the GPU as they come, a few at a time
-  let budget = UPLOAD_BYTES;
-  for (const t of wanted) {
-    if (t.state !== 'ready' || t.gpu || budget <= 0) continue;
-    if (!t.data) { t.state = 'waiting'; continue; } // (its buffers went with a context: fetched again)
-    budget -= t.bytes;
-    upload(g, t);
-    t.born = now;
-  }
-  const zoom = map.getZoom(), lift = ramp(map.getPitch(), FLAT, RISEN) * ramp(zoom, MIN_ZOOM - 0.5, MIN_ZOOM + 0.5);
-  if (lift < 0.01) return;
-  const look = LOOKS[currentTheme()], bg = look.ground;
+/** The buildings (render): the frame's cells, those the route crosses with the see-through, after the others. */
+function draw(g: WebGL2RenderingContext) {
+  if (!prog || !seeProg || !frame.length) return;
+  const now = performance.now(), look = LOOKS[currentTheme()], bg = look.ground;
   const c = map.getCenter(), middle: LngLat = [c.lng, c.lat], r = radius(), cam = eye();
-  g.useProgram(prog.p);
   g.enable(g.DEPTH_TEST); // (MapLibre's depth range and function for 3D layers, set before this)
   g.depthMask(true);
   g.disable(g.BLEND);
   g.disable(g.CULL_FACE);
   g.disable(g.STENCIL_TEST);
-  g.uniform1f(prog.u.u_skirt, SKIRT);
-  g.uniform3fv(prog.u.u_wall, look.wall);
-  g.uniform3fv(prog.u.u_roof, look.roof);
-  g.uniform3f(prog.u.u_ground, bg[0], bg[1], bg[2]);
-  g.uniform1f(prog.u.u_radius, r);
-  g.uniform1f(prog.u.u_see, masked ? SEE_THROUGH : 0);
-  g.uniform2f(prog.u.u_screen, g.drawingBufferWidth, g.drawingBufferHeight);
-  if (masked && mask) {
-    g.activeTexture(g.TEXTURE0);
-    g.bindTexture(g.TEXTURE_2D, mask.tex);
-    g.uniform1i(prog.u.u_mask, 0);
-  }
-  let triangles = 0, rising = false;
-  for (const t of wanted) {
-    if (!t.gpu || !t.basesFor) continue;
-    if (triangles + t.triangles > MAX_TRIANGLES) break;
-    const o = t.cell.center;
-    place(args.defaultProjectionData.mainMatrix, o);
-    const half = t.cell.size / 2 + 30;
-    if (!seen(matrix, -half, -half, t.low - SKIRT, half, half, t.high + t.top)) continue;
-    const rise = Math.min(1, (now - t.born) / RISE_MS);
-    if (rise < 1) rising = true;
-    // sunk towards the edge of what is loaded (by its box: the one under the middle of the map stands, however big)
-    const [mx, my] = mercatorMetres(o, middle);
-    const sink = 1 - ramp(boxDistance(t.cell, middle), r * 0.85, r * 1.1);
-    if (sink < 0.01) continue;
-    g.uniformMatrix4fv(prog.u.u_matrix, false, matrix);
-    g.uniform1f(prog.u.u_lift, lift * sink * rise * rise * (3 - 2 * rise));
-    g.uniform2f(prog.u.u_middle, mx, my);
-    g.uniform3f(prog.u.u_eye, mx + cam.east, my + cam.north, cam.up);
-    for (let k = 0; k < t.gpu.vaos.length; k++) {
-      g.uniform4fv(prog.u.u_base, t.bases[k]);
-      g.bindVertexArray(t.gpu.vaos[k]);
-      g.drawElements(g.TRIANGLES, t.gpu.counts[k], g.UNSIGNED_SHORT, 0);
+  let rising = false, crossed = 0;
+  for (const see of [false, true]) {
+    const p = see ? seeProg : prog;
+    if (see && !(masked && mask)) break;
+    g.useProgram(p.p);
+    g.uniform1f(p.u.u_skirt, SKIRT);
+    g.uniform3fv(p.u.u_wall, look.wall);
+    g.uniform3fv(p.u.u_roof, look.roof);
+    g.uniform3f(p.u.u_ground, bg[0], bg[1], bg[2]);
+    g.uniform1f(p.u.u_radius, r);
+    if (see) {
+      g.uniform1f(p.u.u_see, SEE_THROUGH);
+      g.uniform2f(p.u.u_screen, g.drawingBufferWidth, g.drawingBufferHeight);
+      g.activeTexture(g.TEXTURE0);
+      g.bindTexture(g.TEXTURE_2D, mask!.tex);
+      g.uniform1i(p.u.u_mask, 0);
     }
-    triangles += t.triangles;
+    for (const t of frame) {
+      if ((masked && !!t.crossed) !== see) continue;
+      if (see) crossed++;
+      if (now - t.born < RISE_MS) rising = true;
+      const [mx, my] = mercatorMetres(t.cell.center, middle);
+      g.uniformMatrix4fv(p.u.u_matrix, false, t.m!);
+      g.uniform1f(p.u.u_lift, t.lift!);
+      g.uniform2f(p.u.u_middle, mx, my);
+      g.uniform3f(p.u.u_eye, mx + cam.east, my + cam.north, cam.up);
+      for (let k = 0; k < t.gpu!.vaos.length; k++) {
+        g.uniform4fv(p.u.u_base, t.bases[k]);
+        g.bindVertexArray(t.gpu!.vaos[k]);
+        g.drawElements(g.TRIANGLES, t.gpu!.counts[k], g.UNSIGNED_SHORT, 0);
+      }
+    }
   }
   g.bindVertexArray(null);
-  stats.triangles = triangles;
+  stats.crossed = crossed;
+  if (masked) stats.maskFrames++;
   if (rising || sinceUpload) { sinceUpload = false; map.triggerRepaint(); }
 }
 
@@ -971,10 +1054,14 @@ function draw(g: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInpu
  *  window.buildings3d. */
 export const stats = {
   triangles: 0,
-  /** Time spent on the page's thread (ms, summed): drawing, the route's mask, picking the cells; frames drawn. */
+  /** Time spent on the page's thread (ms, summed): drawing, before it (the cells' upload and choice, the route's
+   *  mask), picking the cells; frames drawn. */
   renderMs: 0, maskMs: 0, pickMs: 0, frames: 0,
   /** The longest call (ms) working out the buildings' feet, and the route's segments. */
   basesMs: 0, routeMs: 0,
+  /** The cells the last frame drew see-through (the route crosses them on the screen), and the frames that drew the
+   *  route into the mask. */
+  crossed: 0, maskFrames: 0,
   /** Set: a ride is followed (true) or not (false) whatever the follow camera does, as the measurements emulate one. */
   ride: null as boolean | null,
   cells: () => wanted.length,
