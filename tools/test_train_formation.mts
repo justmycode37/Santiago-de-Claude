@@ -135,6 +135,8 @@ test('parseTripFormation: the coaches at the stop, their class and sector; the s
   eq(bern.map((c) => c.goesTo), ['Basel SBB', 'Basel SBB', 'Basel SBB', 'Brig', 'Brig']);
   assert(bern[4].closed && bern[4].kind === 'other', 'a parked coach is closed');
   eq(coachesFor(bern, 1, false), { picks: [2], missing: null });
+  // getting off where a part ends (not listed there: the answer lists the coaches leaving a stop)
+  eq(parseTripFormation(TRIP, 8507000, 8501609)!.map((c) => c.reaches), [null, null, null, true, true]);
   eq(parseTripFormation(TRIP, '8503000'), null);
   eq(parseTripFormation(null, '8507000'), null);
 });

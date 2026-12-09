@@ -23,6 +23,8 @@ const URL: &str = "https://api.opentransportdata.swiss/formation/v2/formations_f
 const KEEP: Duration = Duration::from_secs(600);
 /// How old an answer may be that stands in for one the service cannot be asked for now.
 const STALE: Duration = Duration::from_secs(2 * 3600);
+/// After a failed call for a train that has a stand-in, the stand-in is given without asking again for this long.
+const BACK_OFF: Duration = Duration::from_secs(30);
 const KEEP_NONE: Duration = Duration::from_secs(600);
 const PER_MINUTE: usize = 30;
 /// A call over the minute's budget waits this long at most for a slot to free (the app gives up after 8 s).
@@ -54,6 +56,8 @@ struct Cache {
     kept: HashMap<String, Kept>,
     /// Trains being asked for now: who asks for the same one meanwhile waits for that answer.
     asking: HashMap<String, tokio::sync::watch::Receiver<Option<Outcome>>>,
+    /// When the last call for a train failed.
+    failed: HashMap<String, Instant>,
     sent: VecDeque<Instant>,
     /// When the day's count began, and the calls since.
     day: Option<(Instant, usize)>,
@@ -134,6 +138,10 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
             if k.at.elapsed() < keep {
                 return Ok(k.clone());
             }
+            // its last call failed a moment ago: the stand-in, rather than another call that would fail as well
+            if k.status == StatusCode::OK && k.at.elapsed() < STALE && c.failed.get(&id).is_some_and(|t| t.elapsed() < BACK_OFF) {
+                return Ok(k.clone());
+            }
         }
         match c.asking.get(&id) {
             Some(job) => job.clone(),
@@ -146,6 +154,14 @@ pub async fn fetch(app: Arc<App>, evu: &str, date: &str, train: &str) -> Result<
                     let got = ask(app, evu, date, train).await;
                     let mut c = cache().lock();
                     c.asking.remove(&key);
+                    if matches!(got, Outcome::Failed(..)) {
+                        if c.failed.len() >= MAX_KEPT {
+                            c.failed.retain(|_, t| t.elapsed() < BACK_OFF);
+                        }
+                        c.failed.insert(key.clone(), Instant::now());
+                    } else {
+                        c.failed.remove(&key);
+                    }
                     if let Outcome::Kept(k) = &got {
                         if c.kept.len() >= MAX_KEPT {
                             evict(&mut c.kept);

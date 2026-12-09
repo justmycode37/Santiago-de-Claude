@@ -147,6 +147,8 @@ export interface TrainShown {
   /** Something failed that may work when asked again (no answer, too many requests): the formation ('failed', or
    *  'pending' within hours) or the forecast. */
   retry?: boolean;
+  /** The forecast could not be asked for (no answer): not the same as none for this train. */
+  crowdFailed?: boolean;
 }
 
 // ------------------------------------------------------------------ the railway
@@ -298,7 +300,8 @@ export function parseTripFormation(stops: TripFormationStop[] | null | undefined
     const pos = Number(c.position) || out.length + 1;
     const offers = new Set(c.offers || []);
     const classes = new Set(c.classes || []);
-    const kind = TRIP_KIND[c.type || ''] || 'other';
+    // (a coach without a class has no seats to offer: a service or special coach)
+    const kind = (classes.size || !/^(coach|family)$/.test(c.type || '') ? TRIP_KIND[c.type || ''] : null) || 'other';
     const goal = goals.length > 1 ? goals.find((g) => (g.fromPosition ?? 0) <= pos && pos <= (g.toPosition ?? 0)) : null;
     const n = Number(c.number);
     out.push({
@@ -312,7 +315,9 @@ export function parseTripFormation(stops: TripFormationStop[] | null | undefined
       lowFloor: offers.has('lowFloor'),
       goesTo: (goal && goal.name) || null,
       // a coach without a number: there with the train when it does not split, else not known
-      reaches: !thereIds ? null : thereIds.has(idOf(c, toUic!)) ? true : idOf(c).startsWith('pos:') ? (goals.length > 1 ? null : true) : false,
+      // (a part that ends where you get off is not listed there: the answer lists the coaches leaving a stop)
+      reaches: toUic != null && goal && String(goal.id) === String(toUic) ? true : !thereIds ? null : thereIds.has(idOf(c, toUic!)) ? true
+        : idOf(c).startsWith('pos:') ? (goals.length > 1 ? null : true) : false,
     });
   }
   if (toUic != null && !out.some((c) => c.reaches)) out.forEach((c) => { c.reaches = null; });
@@ -360,7 +365,8 @@ async function formationOf(engine: TrainEngine, evu: string, date: string, numbe
 }
 
 const TAPI = 'https://transport.opendata.ch/v1/';
-type TripFormationGot = { stops?: TripFormationStop[]; missing?: 'none' | 'operator' | 'pending' | 'failed'; availableFrom?: string | null };
+/** missing 'unknown': a trip transport.opendata.ch's timetable does not have (an extra train). */
+type TripFormationGot = { stops?: TripFormationStop[]; missing?: 'none' | 'unknown' | 'operator' | 'pending' | 'failed'; availableFrom?: string | null };
 /** That very trip's formation from transport.opendata.ch's /v1/formation (the same service, asked with its own key). */
 async function tripFormationOf(trip: string, date: string): Promise<TripFormationGot> {
   const r = await getJson(TAPI + 'formation?' + new URLSearchParams({ id: trip, date }));
@@ -369,7 +375,8 @@ async function tripFormationOf(trip: string, date: string): Promise<TripFormatio
   if (a.status === 'available' && Array.isArray(a.stops) && a.stops.length) return { stops: a.stops };
   if (a.status === 'pending') return { missing: 'pending', availableFrom: a.availableFrom || null };
   if (a.status === 'unsupported') return { missing: 'operator' };
-  if (a.status === 'none' || a.status === 'unknown' || a.status === 'available') return { missing: 'none' };
+  if (a.status === 'unknown') return { missing: 'unknown' };
+  if (a.status === 'none' || a.status === 'available') return { missing: 'none' };
   return { missing: 'failed' };
 }
 
@@ -443,8 +450,8 @@ function memo<T>(map: Map<string, Promise<T>>, id: string, make: () => Promise<T
   }
   return p;
 }
-// a failure is asked again next time; a formation not published yet after 20 s; an answer kept three minutes
-const keepFor = (missing: string | undefined) => (missing === 'failed' ? 0 : missing === 'pending' ? 20e3 : 180e3);
+// a failure is asked again next time; a formation not published yet after 5 s; an answer kept three minutes
+const keepFor = (missing: string | undefined) => (missing === 'failed' ? 0 : missing === 'pending' ? 5e3 : 180e3);
 const engineFormations = new Map<string, Promise<FormationGot>>();
 const tripFormations = new Map<string, Promise<TripFormationGot>>();
 const hasStop = (f: Formation, uic: string) => f.vehicles.some((v) => v.stops.some((s) => s.uic === String(uic)));
@@ -468,6 +475,8 @@ export async function formationFor(t: Pick<Station3DTrain, 'operator' | 'number'
   if (got.formation) return got; // (the engine's, though without this stop)
   if (alt.missing === 'pending') return { formation: null, missing: 'pending', availableFrom: alt.availableFrom };
   if (alt.missing === 'none') return { formation: null, missing: 'none' };
+  // a trip it does not know: the engine's answer stands (asked again when that failed)
+  if (alt.missing === 'unknown') return { formation: null, missing: got.missing === 'failed' ? 'failed' : 'none' };
   if (alt.missing === 'failed') return { formation: null, missing: got.missing === 'none' || got.missing === 'failed' || got.missing === 'nokey' ? 'failed' : got.missing };
   // a railway transport.opendata.ch does not have formations of
   return { formation: null, missing: got.missing === 'failed' || got.missing === 'none' ? got.missing : 'operator' };
@@ -499,8 +508,10 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<Train
       const placement = coachesAt(f, t);
       const { coaches } = placement;
       const fromCoaches = coaches ? [...new Set(coaches.flatMap((c) => c.sectors))].sort() : [];
-      const retry = (!coaches && !placement.unplacedCoaches && (placement.missing === 'failed' || placement.missing === 'pending')) || crowdFailed;
-      return { ...placement, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd, ...(retry ? { retry } : {}) };
+      // a formation not published yet is asked again once it is to be (before then the answer stays the same)
+      const due = placement.missing === 'pending' && !(placement.availableFrom && Date.parse(placement.availableFrom) > Date.now() + 60e3);
+      const retry = (!coaches && !placement.unplacedCoaches && (placement.missing === 'failed' || due)) || crowdFailed;
+      return { ...placement, sectors: fromCoaches.length ? fromCoaches : sectorList(t.sectors), crowd, ...(retry ? { retry } : {}), ...(crowdFailed ? { crowdFailed } : {}) };
     });
     cache.set(id, p);
     // what failed (or is not published yet) is asked again at the next opening; a good answer is kept three minutes

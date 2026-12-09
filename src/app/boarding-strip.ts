@@ -62,7 +62,7 @@ function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: 
   el.replaceChildren(h('div', 'coach-caption', status, (failed || data.missing === 'pending') && !retrying ? button() : null));
   if (order) el.append(order);
   el.append(crowd ? h('div', 'coach-caption crowd-forecast', 'Expected crowding', crowdLevel('1st', crowd.first), crowdLevel('2nd', crowd.second))
-    : data.retry && !failed && data.missing !== 'pending' ? h('div', 'coach-caption', retrying ? 'Loading crowding…' : 'Crowding couldn’t be loaded', retrying ? null : button())
+    : data.crowdFailed ? h('div', 'coach-caption', retrying ? 'Loading crowding…' : 'Crowding couldn’t be loaded', retrying || failed || data.missing === 'pending' ? null : button())
       : h('div', 'coach-caption', 'No crowding forecast for this train'));
 }
 
