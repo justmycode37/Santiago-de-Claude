@@ -201,13 +201,19 @@ What an opening waits for, and how it is kept short:
   in parallel where the browser can (KHR_parallel_shader_compile), while the loading card stays up: compiled inside
   the first frame they held the page for most of the opening. The view waits for them 2 s at most, and not on a
   lost WebGL context; the first frame makes what is left.
+- **A later opening.** A closed view's renderer, its WebGL context and its shader programs are kept for the next
+  opening (one at most; a lost context is not reused). The closed view's geometry and textures are freed when it
+  closes, and its drawing buffer shrunk to a pixel; its materials are kept, emptied, until the next view has made
+  its own, so the programs they share are not made again. Whether WebGL works is asked once, and the context made
+  to ask is let go at once (iOS Safari keeps only a few contexts alive).
 
 `node tools/perf/station3d-bench.mjs <url of a built dist/>` measures it: from the tap on "3D view" in a platform's
 card to the first frame of the model, for Bern, Zürich HB, Wankdorf and a generated layout (Gümligen), each in a
 fresh browser, and once more for the same station (`again`). `--throttle` slows the network to 9 Mbit/s with 60 ms
 and the processor 4×; `--press` taps as a finger does (the click 100 ms after the pointerdown); `--journey` taps
-"3D view" in a planned trip. It needs a perf harness outside the repo: playwright-core (`PW`), Chrome for Testing
-(`CHROME`) and recordings of the external requests (three.js, the base map) to replay (`REPLAY_DIR`).
+"3D view" in a planned trip; `--reopen` opens Bern, closes it, opens it again, then Zürich HB, in one page. It
+needs a perf harness outside the repo: playwright-core (`PW`), Chrome for Testing (`CHROME`) and recordings of the
+external requests (three.js, the base map) to replay (`REPLAY_DIR`).
 
 ## What the data does not have yet (Zürich HB)
 
