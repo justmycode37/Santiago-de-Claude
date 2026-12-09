@@ -10,6 +10,18 @@ import { jsonKey } from '../store.ts';
 
 /** Kept longer than this, they are not opened again: you have moved on. */
 const MAX_AGE = 12 * 3600_000;
+/** The layers that can open again from what their entry keeps (their kind's reopen()); a step of a journey cannot,
+ *  and is left out; from any other on, nothing is kept (a place card, a search, an add-on's page). */
+const REOPENS = new Set(['plan', 'trip', 'follow', 'settings', 'language', 'addons']);
+const reopening = (layers: LayerEntry[]) => {
+  const out: LayerEntry[] = [];
+  for (const l of layers) {
+    if (l.k === 'step') continue;
+    if (!REOPENS.has(l.k)) break;
+    out.push(l);
+  }
+  return out;
+};
 
 interface Kept { layers: LayerEntry[]; at: number }
 const KEPT = jsonKey<Kept | null>('resume', {
@@ -28,7 +40,7 @@ const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?():
 
 function keep() {
   const mark = history.state && history.state.layers;
-  const layers: LayerEntry[] = mark && Array.isArray(mark.layers) ? mark.layers : [];
+  const layers = reopening(mark && Array.isArray(mark.layers) ? mark.layers : []);
   KEPT.set(layers.length ? { layers, at: Date.now() } : null);
 }
 

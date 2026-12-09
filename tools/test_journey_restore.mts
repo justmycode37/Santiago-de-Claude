@@ -31,7 +31,9 @@ fake('../src/app/search.ts', { destMarker: marker, startMarker: marker });
 fake('../src/app/location.ts', { userLngLat: null, whenLocated: () => Promise.resolve() });
 fake('../src/app/trip-ends.ts', { chooseTrip: nothing, setField: nothing, setFollowing: nothing, setPlanOpen: nothing, showDestinationJourney: nothing });
 fake('../src/app/routing.ts', { endJourney: nothing });
-fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => null, startFollowing: nothing });
+let followed = 0, tripEnd = Date.now() + 3600_000;
+fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => null, startFollowing: () => { followed++; } });
+fake('../src/app/journey-steps.ts', { journeyEnd: () => tripEnd });
 fake('../src/app/sheet-content.ts', { chosenOnboard: () => null, showOptions: nothing, showPicked: nothing });
 fake('../src/app/state.ts', { journey: { options: null }, searchState: {} });
 
@@ -72,6 +74,16 @@ nav.restored(false);
 check(toasts.length === 1 && /isn’t offered any more/.test(toasts[0]) && !layers.trip.open, 'restored(false) with a pending restore toasts and closes the trip');
 nav.restored(false);
 check(toasts.length === 1, 'restored(false) with none pending shows nothing');
+
+// restored(true) while following: followed again, unless the trip ended a while ago (the app reopened hours later)
+layers.follow.reopen!({ d });
+layers.follow.open = true;
+nav.restored(true);
+check(followed === 1 && layers.follow.open, 'restored(true) follows the journey again');
+tripEnd = Date.now() - 2 * 3600_000;
+layers.follow.reopen!({ d });
+nav.restored(true);
+check(followed === 1 && !layers.follow.open, 'restored(true) of a trip that ended two hours ago opens it without following');
 
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

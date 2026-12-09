@@ -20,10 +20,17 @@ export function serviceUnavailable(service: string, reason: 'off' | 'down'): str
 
 /** Larger text (Android's font size, the browser's text scaling) reaches the page as a larger root font, which the
  *  layout's px widths do not follow: from 115 % on, the document is marked `big-text` and a few crowded rows give
- *  way (index.html). Again as the window changes, and as the page comes back in sight. */
+ *  way (index.html). Again as the window changes, and as the page comes back in sight (the Android app also sends
+ *  'resize' when the font size changes as it runs: MainActivity). */
 export function watchTextScale() {
   const root = document.documentElement;
-  const check = () => root.classList.toggle('big-text', parseFloat(getComputedStyle(root).fontSize) >= 16 * 1.15);
+  // a text of 16 px as it comes out: Android's text zoom scales it, a browser's default font size (which the page's
+  // px sizes do not follow) does not
+  const probe = mk('span');
+  probe.setAttribute('aria-hidden', 'true');
+  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;font-size:16px';
+  document.body.append(probe);
+  const check = () => root.classList.toggle('big-text', parseFloat(getComputedStyle(probe).fontSize) >= 16 * 1.15);
   check();
   addEventListener('resize', check);
   document.addEventListener('visibilitychange', check); // (back from Android's settings, the font size changed there)

@@ -8,6 +8,7 @@ import { ONBOARDING, USED_BEFORE } from '../storage-names.ts';
   try {
     const flag = new URLSearchParams(location.search).get('intro');
     if (flag === null && /^#(s|r|journey)=/.test(location.hash)) return;
+    if (flag === null && new URLSearchParams(location.search).has('resume')) return; // (the app started again: app/resume.ts)
     const seen = localStorage.getItem(ONBOARDING);
     if (flag === '0') localStorage.setItem(ONBOARDING, 'done');
     else if (flag !== null || seen === 'started') show = true;

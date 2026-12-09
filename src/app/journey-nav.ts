@@ -13,6 +13,8 @@ import { readSharedJourney, sameRides, sharedFromRecord, sharedJourneyUrl, share
 import { KANTE } from '../engine.ts';
 import { ridesOf } from '../engine-journey.ts';
 import { showToast } from '../toast.ts';
+import { nowMs } from '../now.ts';
+import { journeyEnd } from './journey-steps.ts';
 import { map } from './map.ts';
 import { destMarker, startMarker } from './search.ts';
 import { userLngLat, whenLocated } from './location.ts';
@@ -172,6 +174,8 @@ export function restoreDropped() {
   tripLayer.closed();
   followLayer.closed();
 }
+/** A followed trip that ended longer ago than this is opened again, but not followed. */
+const ENDED_MS = 30 * 60_000;
 /** The trip a reload asked for has been planned (startJourney()): `found` whether its journey was among it. */
 export function restored(found: boolean) {
   const want = wanted;
@@ -179,7 +183,9 @@ export function restored(found: boolean) {
   if (!want) return;
   if (found) {
     // (only what Back has not closed meanwhile)
-    if (want.follow && followLayer.isOpen()) startFollowing();
+    // (a trip that ended a while ago is not followed again: the app reopened hours later)
+    if (want.follow && followLayer.isOpen() && nowMs() > journeyEnd() + ENDED_MS) followLayer.closed();
+    else if (want.follow && followLayer.isOpen()) startFollowing();
     else if (!tripLayer.isOpen() && !followLayer.isOpen()) showOptions();
     return;
   }

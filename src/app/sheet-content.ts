@@ -565,8 +565,8 @@ function buildHead(): HTMLDivElement {
   };
   if (now > end + 120000) act.append(h('span', 'jrow-act gone', 'This journey has ended'));
   else if (lp && lp.kind === 'off') {
-    act.append(h('span', 'jrow-act late', lp.parts), kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'));
-    ending(bell); // (set before: it can still be taken back)
+    act.append(h('span', 'jrow-act late', lp.parts));
+    ending(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), bell); // (the bell set before: it can still be taken back)
   }
   else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) {
     act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts));
