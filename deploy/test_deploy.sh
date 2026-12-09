@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # The deploy's guards without a host or a network: bash deploy/test_deploy.sh
 #
-# - features_kept (deploy.sh): a release that would lose a feature the running engine lists is not switched to
+# - features_kept (deploy.sh): a release that would lose a feature the running engine lists is not switched to (but
+#   for search-pictures, a warning)
+# - recover_attempt (deploy.sh): a deploy that was killed is cleaned up after and tried again once
 # - border() (kante/scripts/fetch-data.sh): no binary or timetable to cut the countries around with is an error on the
 #   engine's host (KANTE_REQUIRE_BORDER), a warning elsewhere
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export MSYS=winsymlinks:nativestrict # (Git Bash on Windows: real symlinks, as `current` is one, not copies)
 fails=0
 check() { # check <description> <command…>
   local what=$1
@@ -17,10 +20,10 @@ trap 'rm -rf "$tmp"' EXIT
 
 # --- the functions under test, taken from the scripts as they are
 # shellcheck disable=SC1090
-source <(sed -n '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p' deploy/deploy.sh)
+source <(sed -n '/^lost_features()/,/^}/p; /^features_kept()/,/^}/p; /^attempt_write()/,/^}/p; /^end_attempt()/p; /^recover_attempt()/,/^}/p' deploy/deploy.sh)
 # shellcheck disable=SC1090
 source <(sed -n '/^cannot_cut()/,/^}/p; /^border()/,/^}/p' kante/scripts/fetch-data.sh)
-declare -F lost_features features_kept cannot_cut border >/dev/null
+declare -F lost_features features_kept attempt_write end_attempt recover_attempt cannot_cut border >/dev/null
 
 # --- lost_features
 check "nothing lost" [ -z "$(lost_features "match,due,walks-abroad" "walks-abroad,match,due,search-tags")" ]
@@ -61,6 +64,17 @@ check "a release without walks-abroad and search-pictures is not switched to" ev
 check "  an error in the log naming both" grep -q "ERROR: 0123456 lacks features the running engine lists: search-pictures walks-abroad. Not switching" "$tmp/log"
 check "  and in the state file (status.sh)" grep -q "0123456 not switched to: it lacks search-pictures walks-abroad" "$ROOT/state/lost-features"
 
+new_features 'echo features=match,due,walks-abroad,search-tags'
+check "a release without search-pictures alone (Wikidata down) is switched to" kept
+check "  with a warning in the log" grep -q "warning: 0123456 lacks search-pictures, which the running engine lists. Switching to it all the same" "$tmp/log"
+# shellcheck disable=SC2016 # (expanded by eval)
+check "  and no error" eval '! grep -q ERROR "$tmp/log"'
+check "  and the warning in the state file (status.sh)" grep -q "0123456 switched to without search-pictures (a warning" "$ROOT/state/lost-features"
+new_features 'echo features=match,walks-abroad,search-tags'
+check "a release without search-pictures and due is not switched to" eval '! kept'
+check "  an error naming both" grep -q "ERROR: 0123456 lacks features the running engine lists: due search-pictures. Not switching" "$tmp/log"
+new_features 'echo features=match,due,search-tags'
+
 KANTE_ALLOW_LOST_FEATURES="walks-abroad search-pictures"
 check "unless KANTE_ALLOW_LOST_FEATURES names them" kept
 unset KANTE_ALLOW_LOST_FEATURES
@@ -80,6 +94,73 @@ check "a release whose data does not load is not switched to" eval '! kept'
 check "  and the log says why" grep -q "data does not load" "$tmp/log"
 new_features 'echo nothing'
 check "  nor one that prints no features" eval '! kept'
+
+# --- recover_attempt: a deploy killed while it built or switched (`current` is a symlink: skipped where none can be
+# made, as on Windows without the right to)
+if ln -s "$tmp" "$tmp/symlink" 2>/dev/null && [[ -L $tmp/symlink ]]; then
+healthy_now=1
+# shellcheck disable=SC2329 # (called by recover_attempt)
+healthy() { ((healthy_now)); }
+# shellcheck disable=SC2329
+systemctl() { echo "systemctl $*" >>"$tmp/log"; }
+mkdir -p "$ROOT/releases/old" "$ROOT/releases/new"
+attempt() { # attempt <commit> <release> <try> <phase> [current]: a run killed with this marker; `current` points at [current]
+  mkdir -p "$ROOT/releases/old"
+  [[ -n $2 ]] && mkdir -p "$2"
+  ln -sfn "${5:-$ROOT/releases/old}" "$ROOT/current"
+  rm -f "$ROOT/state/tree"
+  attempt_write "$1" "$2" "$ROOT/releases/old" "tree-of-$1" "$3" "$4"
+}
+recover() { : >"$tmp/log"; retry=x; recover_attempt "$@"; }
+new_rel=$ROOT/releases/new
+
+recover aaaaaaa
+check "no marker: nothing to recover, no retry" [ "$retry" == 0 ]
+
+attempt aaaaaaa1 "$new_rel" 1 build
+recover aaaaaaa1
+check "killed while building: tried again" [ "$retry" == 1 ]
+check "  the partial release folder removed" [ ! -e "$new_rel" ]
+check "  the running release kept" [ "$(readlink "$ROOT/current")" == "$ROOT/releases/old" ]
+check "  the marker says this is the second try" grep -qx "try=2" "$ROOT/state/attempt"
+attempt aaaaaaa1 "$new_rel" 2 build
+recover aaaaaaa1
+check "killed while building a second time: not tried again" [ "$retry" == 0 ]
+check "  with an error" grep -q "error: the deploy of aaaaaaa was cut short twice" "$tmp/log"
+check "  the folder removed and the marker gone" [ ! -e "$new_rel" -a ! -e "$ROOT/state/attempt" ]
+
+attempt aaaaaaa1 "$new_rel" 1 build
+recover bbbbbbb2
+check "killed while building, origin moved on: not tried again (the new commit is built anyway)" [ "$retry" == 0 ]
+check "  the folder removed and the marker gone" [ ! -e "$new_rel" -a ! -e "$ROOT/state/attempt" ]
+
+attempt aaaaaaa1 "$new_rel" 1 switch
+recover aaaaaaa1
+check "killed in the switch, before current was changed: tried again" [ "$retry" == 1 ]
+check "  the release folder removed" [ ! -e "$new_rel" ]
+
+healthy_now=1
+attempt aaaaaaa1 "$new_rel" 1 switch "$new_rel"
+recover aaaaaaa1
+check "killed after the switch, the engine healthy: the release stays" [ "$(readlink "$ROOT/current")" == "$new_rel" -a -d "$new_rel" ]
+check "  restarted to be sure it runs the new release" grep -q "systemctl --user restart kante-engine.service" "$tmp/log"
+check "  its tree recorded, no retry, the marker gone" [ "$(cat "$ROOT/state/tree")" == tree-of-aaaaaaa1 -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
+
+healthy_now=0
+attempt aaaaaaa1 "$new_rel" 1 switch "$new_rel"
+recover aaaaaaa1
+check "killed after the switch, the engine not healthy: back to the release before" [ "$(readlink "$ROOT/current")" == "$ROOT/releases/old" ]
+check "  the new release removed, no retry, the marker gone" [ ! -e "$new_rel" -a "$retry" == 0 -a ! -e "$ROOT/state/attempt" ]
+check "  and the log says so" grep -q "went back to old" "$tmp/log"
+
+attempt aaaaaaa1 "$new_rel" 1 rollback "$new_rel"
+recover aaaaaaa1
+check "killed while going back: goes back, not tried again" [ "$(readlink "$ROOT/current")" == "$ROOT/releases/old" -a ! -e "$new_rel" -a "$retry" == 0 ]
+healthy_now=1
+unset -f systemctl healthy
+else
+  echo "skip  recover_attempt: no symlinks here"
+fi
 
 # --- border(): the countries around cannot be cut
 RAW=$tmp/raw

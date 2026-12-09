@@ -256,8 +256,10 @@ impl Net {
 
 // ---------------------------------------------------------------- reading the PBF
 
-/// `f` on every data block of the files `pbfs`; an object in several of them is seen in each (merged by id below).
-fn for_each_block<T: Send>(pbfs: &[PathBuf], f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<Vec<T>> {
+/// `f` on every data block of the files `pbfs`: what each file gives, in the files' order (a file's own blocks in any
+/// order). An object in several of the files is seen in each; it is merged by id below, as the first file has it
+/// (Switzerland's daily extract before the month-old cuts of the countries around), the same on every build.
+fn for_each_block<T: Send>(pbfs: &[PathBuf], f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<Vec<Vec<T>>> {
     let mut out = Vec::new();
     for pbf in pbfs {
         let reader = BlobReader::from_path(pbf).with_context(|| format!("open {}", pbf.display()))?;
@@ -271,7 +273,7 @@ fn for_each_block<T: Send>(pbfs: &[PathBuf], f: impl Fn(&PrimitiveBlock) -> Opti
                 }
             })
             .collect();
-        out.extend(res?.into_iter().flatten());
+        out.push(res?.into_iter().flatten().collect());
     }
     Ok(out)
 }
@@ -417,12 +419,33 @@ pub(crate) fn classify<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, kinds
     (out, track)
 }
 
-fn merge<T>(mut a: Vec<T>, mut b: Vec<T>) -> Vec<T> {
-    if a.len() < b.len() {
-        std::mem::swap(&mut a, &mut b);
+/// The way records of every file (the file's index, the record), each way as the first file that has it has it: all
+/// its records from that file (a way can be in two classes), none from the others; by id, then class.
+fn first_file_ways(mut v: Vec<(usize, WayRec)>) -> Vec<WayRec> {
+    v.sort_unstable_by(|a, b| a.1.id.cmp(&b.1.id).then(a.0.cmp(&b.0)).then(a.1.class.cmp(&b.1.class)));
+    let mut out: Vec<WayRec> = Vec::with_capacity(v.len());
+    let mut first = (i64::MIN, 0usize); // (way id, the file it is taken from)
+    for (f, w) in v {
+        if w.id != first.0 {
+            first = (w.id, f);
+        } else if f != first.1 || out.last().is_some_and(|l| l.class == w.class) {
+            continue;
+        }
+        out.push(w);
     }
-    a.append(&mut b);
-    a
+    out
+}
+
+/// Node positions (index into the node table, position) of every file, in the files' order: each node where the
+/// first file that has it puts it.
+fn first_file_pos(n: usize, found: impl IntoIterator<Item = (u32, [f32; 2])>) -> Vec<[f32; 2]> {
+    let mut pos = vec![[f32::NAN; 2]; n];
+    for (i, p) in found {
+        if pos[i as usize][0].is_nan() {
+            pos[i as usize] = p;
+        }
+    }
+    pos
 }
 
 /// The network of the extracts `pbfs`, read as one.
@@ -462,9 +485,11 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
         (!v.is_empty()).then_some(v)
     })?
     .into_iter()
-    .fold(Vec::new(), merge);
-    rels.sort_by_key(|r| r.id);
-    rels.dedup_by_key(|r| r.id); // a relation in two of the files once
+    .flatten()
+    .flatten()
+    .collect();
+    rels.sort_by_key(|r| r.id); // (stable: the files' order)
+    rels.dedup_by_key(|r| r.id); // a relation in two of the files once, the first file's
     // way id → kinds of the relations it is in
     let mut member_kinds: Vec<(i64, u8)> = rels.iter().flat_map(|r| r.ways.iter().map(move |&w| (w, r.kind))).collect();
     member_kinds.sort_unstable();
@@ -476,7 +501,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     eprintln!("   {} route relations ({:.1}s)", rels.len(), t0.elapsed().as_secs_f32());
 
     // 2. ways
-    let mut ways: Vec<WayRec> = for_each_block(pbfs, |block| {
+    let ways = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
         for g in block.groups() {
             for w in g.ways() {
@@ -494,11 +519,8 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
             }
         }
         (!v.is_empty()).then_some(v)
-    })?
-    .into_iter()
-    .fold(Vec::new(), merge);
-    ways.sort_by(|a, b| a.id.cmp(&b.id).then(a.class.cmp(&b.class)));
-    ways.dedup_by(|a, b| a.id == b.id && a.class == b.class);
+    })?;
+    let ways = first_file_ways(ways.into_iter().enumerate().flat_map(|(f, file)| file.into_iter().flatten().map(move |w| (f, w))).collect());
     eprintln!("   {} way records ({:.1}s)", ways.len(), t0.elapsed().as_secs_f32());
 
     // 3. nodes
@@ -507,7 +529,7 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
     ids.dedup();
     let n = ids.len();
     let ids_ref = &ids;
-    let found: Vec<(u32, [f32; 2])> = for_each_block(pbfs, |block| {
+    let found = for_each_block(pbfs, |block| {
         let mut v = Vec::new();
         for g in block.groups() {
             for nd in g.dense_nodes() {
@@ -522,13 +544,8 @@ pub fn load(pbfs: &[PathBuf]) -> Result<Net> {
             }
         }
         (!v.is_empty()).then_some(v)
-    })?
-    .into_iter()
-    .fold(Vec::new(), merge);
-    let mut pos = vec![[f32::NAN; 2]; n];
-    for (i, p) in found {
-        pos[i as usize] = p;
-    }
+    })?;
+    let pos = first_file_pos(n, found.into_iter().flatten().flatten());
     eprintln!("   {} nodes ({:.1}s)", n, t0.elapsed().as_secs_f32());
 
     // junctions: nodes used by more than one way record (or twice by one), and every way's ends
@@ -896,5 +913,44 @@ pub fn from_parts(points: &[[f32; 2]], ways: &[(u8, u8, &str, Vec<usize>)], rels
         way_rel_off,
         way_rel,
         grid,
+    }
+}
+
+#[cfg(test)]
+mod first_file_tests {
+    use super::*;
+
+    fn way(id: i64, class: u8, refs: &[i64]) -> WayRec {
+        WayRec { id, class, flags: 0, track: String::new(), refs: refs.to_vec() }
+    }
+
+    /// A way in two of the files is the first file's, all its classes and nothing of the other's, in whatever order
+    /// the records come.
+    #[test]
+    fn ways_from_the_first_file() {
+        let recs = || {
+            vec![
+                (1, way(10, 1, &[1, 2])),
+                (1, way(10, 2, &[1, 2])),
+                (1, way(5, 1, &[2, 4])),
+                (0, way(10, 1, &[1, 2, 3])),
+                (0, way(10, 1, &[1, 2, 3])),
+                (0, way(7, 3, &[3, 5])),
+            ]
+        };
+        let got = |v: Vec<(usize, WayRec)>| first_file_ways(v).into_iter().map(|w| (w.id, w.class, w.refs)).collect::<Vec<_>>();
+        let want = vec![(5, 1, vec![2, 4]), (7, 3, vec![3, 5]), (10, 1, vec![1, 2, 3])];
+        assert_eq!(got(recs()), want);
+        let mut r = recs();
+        r.reverse();
+        assert_eq!(got(r), want);
+    }
+
+    #[test]
+    fn nodes_where_the_first_file_puts_them() {
+        let pos = first_file_pos(3, [(1, [1.0, 1.0]), (2, [2.0, 2.0]), (1, [9.0, 9.0])]);
+        assert_eq!(pos[1], [1.0, 1.0]);
+        assert_eq!(pos[2], [2.0, 2.0]);
+        assert!(pos[0][0].is_nan());
     }
 }
