@@ -36,8 +36,11 @@ pub fn save<T: Serialize>(path: &Path, schema: &str, value: &T) -> Result<()> {
         w.write_all(&(s.len() as u32).to_le_bytes())?;
         w.write_all(s)?;
         let pos = (MAGIC.len() + 4 + s.len()) as u64;
-        let (header, sink) = flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize(value));
-        let header = header?;
+        // (serialize_into, not serialize: that one serialises twice, the first time to measure, and would write the
+        // arrays twice)
+        let mut header = Vec::new();
+        let (r, sink) = flat::with_sink(Sink { w: Box::new(w), pos }, || bincode::serialize_into(&mut header, value));
+        r?;
         let Sink { mut w, pos } = sink;
         w.write_all(&header)?;
         let len = pos + header.len() as u64 + TRAILER as u64;
@@ -123,6 +126,8 @@ mod tests {
             e: Arr::new(),
         };
         save(&p, "t-1", &v).unwrap();
+        // each array once: 4000 + 3 + 8 bytes, each at a multiple of 64, and the rest small
+        assert!(std::fs::metadata(&p).unwrap().len() < 4000 + 64 * 5 + 200);
         let w: S = load(&p, "t-1").unwrap();
         assert_eq!(v, w);
         assert!(w.a.is_mapped() && w.c.is_mapped() && w.b[0].is_mapped());
