@@ -287,17 +287,22 @@ function pump() {
   }
 }
 
+/** The way the map faces, in tiles: AHEAD tiles east (x, west when negative) and south (y, north when negative),
+ *  rounded to whole ones. */
+function facing(): [x: number, y: number] {
+  const b = map.getBearing() * Math.PI / 180;
+  return [Math.round(AHEAD * Math.sin(b)), Math.round(-AHEAD * Math.cos(b))];
+}
+
 /** The terrain tiles (their addresses) the first tilted view round the map's middle draws, in the order they are
  *  fetched: the coarse tile, the 3 × 3 round the middle, the tiles one zoom lower under those and ahead. */
 function areaTiles(): { key: string; urls: string[] } | null {
   const zoom = map.getZoom();
   if (zoom < FROM_ZOOM) return null;
   const at: LngLat = [map.getCenter().lng, map.getCenter().lat];
-  // the way the map faces, in tiles: AHEAD tiles east (x) and south (y), rounded to whole ones
-  const b = map.getBearing() * Math.PI / 180;
-  const ahead = [Math.round(AHEAD * Math.sin(b)), Math.round(-AHEAD * Math.cos(b))];
+  const ahead = facing();
   const urls: string[] = [];
-  let key = '';
+  let key = `${ahead};`;
   for (const [id, src] of Object.entries(map.getStyle().sources)) {
     if (src.type !== 'raster-dem' || !src.tiles?.length) continue;
     const minzoom = src.minzoom ?? 0;
@@ -329,7 +334,7 @@ let lastPlace = '', styles = 0;
 function warmArea() {
   if (map.isMoving() || saving()) return;
   const zoom = Math.floor(map.getZoom()), { lng, lat } = map.getCenter();
-  const place = `${styles}/${zoom}/${tileKey([lng, lat], zoom)}`;
+  const place = `${styles}/${zoom}/${tileKey([lng, lat], zoom)}/${facing()}`; // (turned, the strip ahead is another)
   if (place === lastPlace) return;
   lastPlace = place;
   const area = areaTiles();
