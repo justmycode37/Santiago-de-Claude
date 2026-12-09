@@ -994,16 +994,14 @@ impl SearchIndex {
     }
 
     /// Nearest address / place name for a coordinate ("Bundesgasse 3", "3003 Bern"):
-    /// a named place one goes to within 30 m (a shop, a museum; with an index
-    /// that has places by kind, `has_tags`), else the nearest house within 60 m,
-    /// else the nearest named street within 150 m, else the nearest place within
-    /// a few kilometres. `Hit::score` is the distance in metres.
+    /// a named place one goes to within 30 m and no farther than the nearest
+    /// house (a shop, a museum; with an index that has places by kind,
+    /// `has_tags`), else the nearest house within 60 m, else the nearest named
+    /// street within 150 m, else the nearest place within a few kilometres.
+    /// `Hit::score` is the distance in metres.
     pub fn reverse(&self, pos: LatLon) -> Option<Hit> {
         if pos.is_none() {
             return None;
-        }
-        if let Some((d, dist)) = self.place_at(pos, 30.0) {
-            return Some(self.doc_hit(d, dist));
         }
         let nr = Near::new(pos);
         let n_houses = self.h_lat.len() as u32;
@@ -1027,6 +1025,11 @@ impl SearchIndex {
                     }
                 }
             }
+        }
+        // the nearest of the two, as the app's labels had it from Photon (a car park entrance next door does not
+        // name the house the pin is on)
+        if let Some((d, dist)) = self.place_at(pos, house.0.min(30.0)) {
+            return Some(self.doc_hit(d, dist));
         }
         if house.1 != NONE {
             return Some(self.house_hit(house.1, house.0));

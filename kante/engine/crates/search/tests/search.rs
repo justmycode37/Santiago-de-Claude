@@ -534,6 +534,8 @@ fn reverse_names_the_place_under_the_pin() {
     assert!(p.score > 5.0 && p.score < 30.0, "{}", p.score);
     // before the house beside it (Bundesgasse 31, 22 m away)
     assert_eq!(ix.reverse(ll(46.9464, 7.4442)).map(|h| h.name), Some("Bundeshaus".to_string()));
+    // but not before a house nearer than it (Bundesgasse 31 at 6 m, the Bundeshaus 28 m away)
+    assert_eq!(ix.reverse(ll(46.94625, 7.4442)).map(|h| h.name), Some("Bundesgasse 31".to_string()));
     // a town is not a place one is at: its streets and houses come first
     let h = ix.reverse(ll(46.94622, 7.43862)).expect("house");
     assert_eq!(h.name, "Bundesgasse 3");
