@@ -470,38 +470,62 @@ function drawBarArt(g: SVGGElement, { segs }: { segs: BarSeg[] }) {
   g.appendChild(svgEl('circle', { cx: first.x0, cy: BAR.lineY, r: 3.6, class: 'j-bar-start', 'stroke-width': 2, stroke: 'currentColor' }));
   dot(last.x1, BAR.node);
 }
+/** The bar as drawn: what its drawing depends on (key), and the parts that follow the time (the line between done
+ *  and ahead, the faded line names, the dot of now). renderBar() runs with every GPS fix: the rest is drawn again
+ *  only when it would come out different. */
+let barDrawn: { key: string; svg: SVGSVGElement; ahead: SVGRectElement; done: SVGRectElement; names: [SVGTextElement, number][]; now: SVGCircleElement[] } | null = null;
 export function renderBar() {
-  jBar.replaceChildren();
-  if (!journey.conn || !jBar.clientWidth) return;
+  if (!journey.conn || !jBar.clientWidth) { jBar.replaceChildren(); barDrawn = null; return; }
   const geo = barLayout();
   const pt = progressTime(); // GPS when it follows you, else the clock
   const now = pt.t, live = pt.gps ? now < geo.t1 : now > geo.t0 && now < geo.t1;
   const nx = now <= geo.t0 ? 0 : now >= geo.t1 ? geo.W : geo.x(now);
-  const svg = svgEl('svg', { viewBox: `0 0 ${geo.W} ${jBar.clientHeight}`, 'aria-hidden': 'true' });
-  const clip = (id: string, xa: number, xb: number) => {
-    const c = svgEl('clipPath', { id });
-    c.appendChild(svgEl('rect', { x: xa, y: -10, width: Math.max(0, xb - xa), height: 80 }));
-    return c;
-  };
-  const defs = svgEl('defs', {});
-  defs.append(clip('jBarAhead', nx, geo.W + 10), clip('jBarDone', -10, nx));
-  const ahead = svgEl('g', { 'clip-path': 'url(#jBarAhead)' });
-  const done = svgEl('g', { 'clip-path': 'url(#jBarDone)', opacity: '.32' });
-  svg.append(defs, done, ahead);
-  jBar.appendChild(svg);
-  drawBarArt(ahead, geo);
-  drawBarArt(done, geo);
-  // line names, where they fit; faded once that ride is over
-  geo.segs.filter((s) => s.kind === 'ride').forEach((s) => {
-    const text = svgEl('text', { x: (s.x0 + s.x1) / 2, y: BAR.textY, 'text-anchor': 'middle', fill: 'currentColor', opacity: now >= s.b ? '.32' : '1' });
-    text.textContent = s.label;
-    svg.appendChild(text);
-    if (text.getComputedTextLength() > s.x1 - s.x0 + 8) text.remove();
-  });
-  if (live) {
-    svg.appendChild(svgEl('circle', { cx: nx, cy: BAR.lineY, r: 9, opacity: '.18', class: 'j-bar-halo' }));
-    svg.appendChild(svgEl('circle', { cx: nx, cy: BAR.lineY, r: 5, class: 'j-bar-now', 'stroke-width': 2.5 }));
+  const H = jBar.clientHeight;
+  // (the fonts: a line name that did not fit may fit once they are in)
+  const key = [geo.W, H, document.fonts ? document.fonts.status : '',
+    ...geo.segs.map((s) => `${s.kind} ${s.x0} ${s.x1}` + (s.kind === 'ride' ? ` ${s.label} ${followsRide(s.ride)}` : ''))].join('|');
+  if (!barDrawn || barDrawn.key !== key || !barDrawn.svg.isConnected) {
+    jBar.replaceChildren();
+    const svg = svgEl('svg', { viewBox: `0 0 ${geo.W} ${H}`, 'aria-hidden': 'true' });
+    const clip = (id: string) => {
+      const c = svgEl('clipPath', { id });
+      return [c, c.appendChild(svgEl('rect', { y: -10, height: 80 }))] as const;
+    };
+    const [aheadClip, ahead] = clip('jBarAhead'), [doneClip, done] = clip('jBarDone');
+    const defs = svgEl('defs', {});
+    defs.append(aheadClip, doneClip);
+    const aheadArt = svgEl('g', { 'clip-path': 'url(#jBarAhead)' });
+    const doneArt = svgEl('g', { 'clip-path': 'url(#jBarDone)', opacity: '.32' });
+    svg.append(defs, doneArt, aheadArt);
+    jBar.appendChild(svg);
+    drawBarArt(aheadArt, geo);
+    drawBarArt(doneArt, geo);
+    // line names, where they fit; faded once that ride is over
+    const names: [SVGTextElement, number][] = [];
+    geo.segs.filter((s) => s.kind === 'ride').forEach((s) => {
+      const text = svgEl('text', { x: (s.x0 + s.x1) / 2, y: BAR.textY, 'text-anchor': 'middle', fill: 'currentColor' });
+      text.textContent = s.label;
+      svg.appendChild(text);
+      if (text.getComputedTextLength() > s.x1 - s.x0 + 8) text.remove();
+      else names.push([text, s.b]);
+    });
+    barDrawn = { key, svg, ahead, done, names, now: [] };
   }
+  const d = barDrawn;
+  const set = (el: Element, k: string, v: string | number) => { if (el.getAttribute(k) !== String(v)) el.setAttribute(k, String(v)); };
+  set(d.ahead, 'x', nx);
+  set(d.ahead, 'width', Math.max(0, geo.W + 10 - nx));
+  set(d.done, 'x', -10);
+  set(d.done, 'width', Math.max(0, nx + 10));
+  for (const [text, b] of d.names) set(text, 'opacity', now >= b ? '.32' : '1');
+  if (live && !d.now.length) {
+    d.now = [svgEl('circle', { cy: BAR.lineY, r: 9, opacity: '.18', class: 'j-bar-halo' }), svgEl('circle', { cy: BAR.lineY, r: 5, class: 'j-bar-now', 'stroke-width': 2.5 })];
+    d.svg.append(...d.now);
+  } else if (!live && d.now.length) {
+    d.now.forEach((c) => c.remove());
+    d.now = [];
+  }
+  for (const c of d.now) set(c, 'cx', nx);
 }
 
 export function updateProgress() {
