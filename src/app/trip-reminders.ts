@@ -9,12 +9,15 @@
 //      - The trip under way: while you follow a trip with "Trip on the lock screen" on, a quiet notification that
 //        stays, with the journey's live line (its next step), changed in place as that changes. ----
 import { SETTINGS } from '../settings.ts';
-import { nowMs } from '../now.ts';
-import { journey } from './state.ts';
+import { CLOCK, nowMs } from '../now.ts';
+import { jsonKey } from '../store.ts';
+import { journey, tracking } from './state.ts';
 import { fmtTime, journeyEnd, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 
 interface RemindPlugin {
-  schedule(o: { id: number; at: number; title: string; body: string }): Promise<unknown>;
+  /** ask: false, the permission to notify is not asked for (refused instead; not in the first Android apps that
+   *  had reminders, which ask). */
+  schedule(o: { id: number; at: number; title: string; body: string; ask?: boolean }): Promise<unknown>;
   cancel(o: { id: number }): Promise<unknown>;
   /** (not in the first Android apps that had reminders) */
   ongoing?(o: { title: string; body: string; until: number }): Promise<unknown>;
@@ -35,12 +38,19 @@ const OFFER_AHEAD = 3 * 60_000;
 /** A reminder is moved when the time it is for has moved more than this. */
 const MOVE_MS = 30_000;
 
+/** A time on the page's clock (the timetable's: the phone's set right by the engine's, or the simulated one) on the
+ *  phone's, which its alarms go by; in whole ms. */
+const onPhone = (t: number) => Math.round(t - CLOCK.offset());
+const following = () => document.body.classList.contains('following');
+
 const rides = () => journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
-/** The trip as it stays while live times move it: the first ride's line and stop, and where it goes. */
+/** The trip, as it stays while live times move it: where it goes, and its first ride as that one departure (the
+ *  timetable's trip on its day: the same line an hour later is another), or for a trip on foot when it starts. */
 function tripId(): string | null {
-  const ride = rides()[0];
-  if (!journey.conn) return null;
-  return [journey.dest?.title ?? '', ride ? lineLabel(ride.s.line) : '', ride ? stopName(ride.s.from) : ''].join('|');
+  const c = journey.conn;
+  if (!c) return null;
+  const ride = rides()[0], leg = ride?.s.legs[0];
+  return [journey.dest?.title ?? '', leg ? `${leg.tripId}@${leg.serviceDate}` : String(c.t0), ride ? stopName(ride.s.from) : ''].join('|');
 }
 /** When to leave: when the first walk starts, or the first ride leaves. */
 function leaveTime(): number | null {
@@ -56,60 +66,111 @@ function leaveText(): { title: string; body: string } {
     : { title: 'Your ride leaves soon', body: `The ${what}` };
 }
 
-// ---- Leave ----
-let leave: { trip: string; at: number } | null = null;
+// ---- What is set, kept: Android may end the app in the background while its alarms stay, so the app that starts
+//      again can still take them back (the journey closed, another planned) ----
+interface Leave { trip: string; at: number; body: string }
+interface Kept { leave: Leave | null; stops: number[] }
+const KEPT = jsonKey<Kept>('reminders', {
+  clean(saved) {
+    const o = saved as { leave?: Partial<Leave> | null; stops?: unknown } | null;
+    if (!o || typeof o !== 'object') return undefined;
+    const l = o.leave;
+    return {
+      leave: l && typeof l.trip === 'string' && typeof l.at === 'number' ? { trip: l.trip, at: l.at, body: typeof l.body === 'string' ? l.body : '' } : null,
+      stops: Array.isArray(o.stops) ? o.stops.filter((x): x is number => Number.isInteger(x)) : [],
+    };
+  },
+  default: () => ({ leave: null, stops: [] }),
+  empty: (k) => !k.leave && !k.stops.length,
+});
+let leave: Leave | null = null;
+let stopsSet: number[] = [];
+const keep = () => { KEPT.set({ leave, stops: stopsSet }); };
 
-/** Whether the bell is offered now (the Android app, a trip that has not started, leaving still some minutes off). */
+// ---- Leave ----
+/** Whether the bell is offered now (the Android app, a trip that has not started, leaving still some minutes off;
+ *  or set, until it is time to leave). */
 export function offerLeave(now = nowMs()): boolean {
   const at = leaveTime();
-  return canRemind() && !!journey.conn && at != null && (at - now > OFFER_AHEAD || leaveSet());
+  if (!canRemind() || !journey.conn || at == null) return false;
+  return at - now > OFFER_AHEAD || (leaveSet() && at > now);
 }
 export const leaveSet = () => !!leave && leave.trip === tripId();
 
-/** The bell: on, or off again. */
-export async function toggleLeave(): Promise<void> {
+/** A tap's reminder under way (Android may be asking for the permission to notify): another tap waits for it; and
+ *  taken back meanwhile (the journey closed, Start pressed: gen moves on), it is not kept. */
+let busy = false, gen = 0;
+/** The bell: on, or off again. 'refused': Android does not let the app notify (not allowed, or turned off). */
+export async function toggleLeave(): Promise<'refused' | void> {
   const p = plugin();
-  if (!p) return;
-  if (leaveSet()) { leave = null; await p.cancel({ id: LEAVE_ID }).catch(() => {}); return; }
+  if (!p || busy) return;
+  if (leaveSet()) { cancelLeave(); return; }
   const at = leaveTime(), trip = tripId();
   if (at == null || !trip) return;
   const { title, body } = leaveText();
-  // (refused: the notifications are not allowed; the bell stays off)
-  await p.schedule({ id: LEAVE_ID, at: at - LEAVE_LEAD, title, body }).then(() => { leave = { trip, at }; }, () => {});
+  busy = true;
+  const mine = ++gen;
+  const ok = await p.schedule({ id: LEAVE_ID, at: onPhone(Math.max(nowMs(), at - LEAVE_LEAD)), title, body }).then(() => true, () => false);
+  busy = false;
+  if (mine !== gen || tripId() !== trip) { // (no longer wanted, or another trip on show: none)
+    if (ok) void p.cancel({ id: LEAVE_ID }).catch(() => {});
+    if (leave) { leave = null; keep(); } // (its alarm was this one's id: replaced)
+    return;
+  }
+  if (!ok) return 'refused';
+  leave = { trip, at, body };
+  keep();
 }
 
-/** As the trip on show changes: the reminder follows its live times, and goes with it. Cheap; called as the
- *  journey's head is drawn. */
+/** As the trip on show changes: the reminder follows its live times. Cheap; called as the journey's head is drawn.
+ *  Another trip on show leaves it as it is (it goes with the journey, another one planned, or Start). */
 export function syncLeave() {
   const p = plugin();
-  if (!leave || !p) return;
-  const at = leaveTime();
-  if (leave.trip !== tripId() || at == null) { leave = null; void p.cancel({ id: LEAVE_ID }).catch(() => {}); return; }
-  if (Math.abs(at - leave.at) < MOVE_MS) return;
-  leave.at = at;
+  if (!leave || !p || leave.trip !== tripId()) return;
+  const at = leaveTime(), now = nowMs();
+  // (come already: not again; Android would give one set in the past at once)
+  if (at == null || leave.at - LEAVE_LEAD <= now) return;
   const { title, body } = leaveText();
-  void p.schedule({ id: LEAVE_ID, at: at - LEAVE_LEAD, title, body }).catch(() => {});
+  if (Math.abs(at - leave.at) < MOVE_MS && body === leave.body) return;
+  leave = { ...leave, at, body };
+  keep();
+  void p.schedule({ id: LEAVE_ID, at: onPhone(Math.max(now, at - LEAVE_LEAD)), title, body }).catch(() => {});
+}
+
+/** The bell's reminder taken back (one being set too). */
+export function cancelLeave() {
+  gen++;
+  if (!leave) return;
+  leave = null;
+  keep();
+  void plugin()?.cancel({ id: LEAVE_ID }).catch(() => {});
 }
 
 // ---- Your stop, while the app is out of sight ----
-let stopsSet: number[] = [];
 function cancelStops() {
+  if (!stopsSet.length) return;
   const p = plugin();
   for (const id of stopsSet) void p?.cancel({ id }).catch(() => {});
   stopsSet = [];
+  keep();
 }
+/** As the app goes out of sight: a notification before each ride still ahead reaches your stop (not the rides behind
+ *  you by GPS, nor once you have arrived; not one that is cancelled). Booked without asking for the permission to
+ *  notify (no dialog can be answered now): Start asks. */
 function scheduleStops() {
   const p = plugin();
   cancelStops();
-  if (!p || !document.body.classList.contains('following') || !SETTINGS.prefs().alightBuzz) return;
-  const now = nowMs();
+  const t = tracking.track;
+  if (!p || !following() || !SETTINGS.prefs().alightBuzz || t?.arrived) return;
+  const now = nowMs(), from = t && !t.off ? t.i : 0;
   journey.steps.forEach((st, i) => {
-    if (st.type !== 'ride' || st.t1 == null || st.t1 - STOP_LEAD <= now) return;
+    if (i < from || st.type !== 'ride' || st.t1 == null || st.t1 - STOP_LEAD <= now || st.s.legs.some((l) => l.cancelled)) return;
     const id = STOP_ID + i;
     stopsSet.push(id);
-    void p.schedule({ id, at: st.t1 - STOP_LEAD, title: `Next: ${stopName(st.s.to)}`,
+    void p.schedule({ id, at: onPhone(st.t1 - STOP_LEAD), title: `Next: ${stopName(st.s.to)}`, ask: false,
       body: `Get off the ${lineLabel(st.s.line)} at ${stopName(st.s.to)} (${fmtTime(st.t1)})` }).catch(() => {});
   });
+  keep();
 }
 
 // ---- The trip under way ----
@@ -143,17 +204,14 @@ export function clearOngoing() {
   void plugin()?.clearOngoing?.().catch(() => {});
 }
 
-/** The bell's reminder taken back. */
-export function cancelLeave() {
-  if (leave) { leave = null; void plugin()?.cancel({ id: LEAVE_ID }).catch(() => {}); }
-}
 let asked = false;
-/** Start pressed: you are on your way, so the bell's reminder goes; and the trip on the lock screen needs Android's
- *  permission to notify, asked for once a visit (on this tap; the bell asks too). */
+/** Start pressed: you are on your way, so the bell's reminder goes; and the trip on the lock screen and your stop
+ *  with the screen off need Android's permission to notify, asked for once a visit (on this tap, while a dialog can
+ *  be answered; the bell asks too). */
 export function startedFollowing() {
   cancelLeave();
-  const p = plugin();
-  if (asked || !p?.ongoing || !p.requestPermissions || !SETTINGS.prefs().tripNotice) return;
+  const p = plugin(), prefs = SETTINGS.prefs();
+  if (asked || !p?.requestPermissions || !((prefs.tripNotice && p.ongoing) || prefs.alightBuzz)) return;
   asked = true;
   void p.requestPermissions({ permissions: ['notifications'] }).then(() => { ongoing = ''; }, () => {}); // (then shown)
 }
@@ -165,9 +223,18 @@ export function cancelReminders(alsoLeave = true) {
 }
 
 export function start() {
-  if (!canRemind()) return;
+  const p = plugin();
+  if (!p) return;
+  // what an app before this one set (ended by Android in the background, or reloaded): its stops are taken back in
+  // sight; a reminder to leave stays, for its journey, until its time
+  const kept = KEPT.get();
+  leave = kept.leave && kept.leave.at > nowMs() ? kept.leave : null;
+  stopsSet = kept.stops;
+  keep();
+  if (document.visibilityState === 'visible') cancelStops();
+  void p.clearOngoing?.().catch(() => {}); // (one left behind: no trip is followed yet)
   const row = document.getElementById('setNoticeRow');
-  if (row && plugin()?.ongoing) row.hidden = false; // (a setting only this app has)
+  if (row && p.ongoing) row.hidden = false; // (a setting only this app has)
   SETTINGS.onChange((patch) => { if ('tripNotice' in patch && !patch.tripNotice) clearOngoing(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') scheduleStops();

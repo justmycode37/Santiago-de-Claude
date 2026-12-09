@@ -58,6 +58,7 @@ speed set in one tab and an access need set in the other are both kept. `tools/t
 | `walk-pace`, `walk-pace-dev` | `walk-pace.ts` | Walks measured for "Adjust to how I walk"; the developer walks' speed |
 | `search-history-v1` | `search-history.ts` | The search history (`storedList`) |
 | `saved-places-v1` | `saved-places.ts` | Home, Work and starred places (`storedList`) |
+| `reminders` | `app/trip-reminders.ts` | The Android app's reminders that are set: the bell's (its trip, time and text) and your stops' notification ids, so the app started again by Android can still take them back |
 | `pricing-trip-history-v1`, `pricing-profile-v1` | `pricing-history.ts` | Trips kept for the fare suggestions; the travel profile (Half Fare) |
 | `stv-sheet`, `stv-class` | `station-view.ts` | The 3D station view's card size; the class you travel in |
 | `app-extensions` | `extensions/host.ts` | Installed add-ons, on or off |

@@ -405,11 +405,16 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
 
 - **When to leave**: a bell at the end of the journey's "Leave in …" row (or the GPS line before the trip starts),
   offered while leaving is at least 3 minutes off. A notification comes a minute before it is time to go: "Time to
-  leave · Leave now for the IC 6 at 22:34 from Bern". It moves with the live times while the app is open, and goes
-  with the journey or once you press Start. The first tap asks for Android's permission to notify.
+  leave · Leave now for the IC 6 at 22:34 from Bern". It is for that one departure (the same line an hour later is
+  another trip), moves with the live times while the app is open, and goes with the journey, another trip planned,
+  or once you press Start. The first tap asks for Android's permission to notify; refused, a note says where to allow
+  it.
 - **Your stop**: while you follow a trip with "Vibrate before your stop" on, and the app goes out of sight (the screen
-  off, another app), a notification two minutes before each ride reaches your stop. Back in sight, they are taken
-  back: the app buzzes itself then.
+  off, another app), a notification two minutes before each ride still ahead reaches your stop (not once you have
+  arrived, nor for a cancelled ride). Back in sight, they are taken back: the app buzzes itself then. They are booked
+  without a dialog (none could be answered then), so Start asks for the permission to notify.
+- What is set is kept (`reminders`), so an app that Android ended in the background, started again, can still take
+  its alarms back.
 - **Trip on the lock screen**: while you follow a trip, a quiet notification (no sound, no buzz) titled with where
   you are going and when you arrive ("Thun · 22:55"), its text the journey's live line ("At Platform 1 · IC 6 in
   2 min"). It follows the line as it changes and goes when the journey ends or you close it; it also lapses on its own

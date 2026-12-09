@@ -37,6 +37,7 @@ import { journeyShown, planOpened, restoreDropped, restored, restoring, stepLaye
 import { nowMs, toNow } from '../now.ts';
 import { fromSwiss, swissDate } from '../swiss-time.ts';
 import type { Meta } from '../gen/kante/v1/engine_pb.js';
+import { cancelLeave } from './trip-reminders.ts';
 
 // ---- The vehicles around you that may be the one you are on, as candidates for ride-detect.ts ----
 // Asked by checkRide() below (on another vehicle than planned, while a journey is followed) and sheet-content.ts ("I'm on
@@ -653,6 +654,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.dest = r;
   journey.shared = (!restore && shared) || null;
   if (!restore) restoreDropped(); // another trip: a reload's journey still to be opened is given up
+  if (!restore) cancelLeave(); // (and the bell's reminder of the one before: trip-reminders.ts)
   journey.sharedBySender = false;
   journey.conn = null;
   journey.steps = [];

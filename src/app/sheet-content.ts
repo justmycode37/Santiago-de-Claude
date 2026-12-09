@@ -550,7 +550,12 @@ function buildHead(): HTMLDivElement {
   // the bell: a notification when it is time to leave, with the screen off too (the Android app: trip-reminders.ts)
   const set = reminders.leaveSet();
   const bell = !following && reminders.offerLeave(now)
-    ? kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => { void reminders.toggleLeave().then(() => renderHead(true)); }, kIcon('bell', 18))
+    ? kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => {
+      void reminders.toggleLeave().then((r) => {
+        if (r === 'refused') showToast('Notifications are off for this app: allow them in Android’s settings to be reminded.', 6000);
+        renderHead(true);
+      });
+    }, kIcon('bell', 18))
     : null;
   // what goes at the row's end: the platform, the hurry, the bell (one, or together)
   const ending = (...items: (HTMLElement | null | undefined)[]) => {
@@ -559,14 +564,17 @@ function buildHead(): HTMLDivElement {
     else if (got.length) act.append(got[0]);
   };
   if (now > end + 120000) act.append(h('span', 'jrow-act gone', 'This journey has ended'));
-  else if (lp && lp.kind === 'off') act.append(h('span', 'jrow-act late', lp.parts), kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'));
+  else if (lp && lp.kind === 'off') {
+    act.append(h('span', 'jrow-act late', lp.parts), kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'));
+    ending(bell); // (set before: it can still be taken back)
+  }
   else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) {
     act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts));
     ending(lp.rest ? h('span', 'jhead-rest' + (lp.restLevel ? ' hurry-' + lp.restLevel : ''), lp.rest) : null, bell);
   } else {
     const a = firstAction(now);
     if (a.text) act.append(h('span', 'jrow-act ' + (a.gone ? 'gone' : a.state), a.text, a.gone ? null : kDelay(a.delay!)));
-    else if (a.quay) act.append(h('span'));
+    else if (a.quay || bell) act.append(h('span')); // (the platform or the bell at the row's end all the same)
     ending(a.quay && kPlat(a.quay, true), bell); // (no platform at a stop without signed bays)
   }
   reminders.syncLeave();
