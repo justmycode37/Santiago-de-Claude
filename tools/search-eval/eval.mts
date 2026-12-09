@@ -17,7 +17,9 @@
 //     --shard k/n         only every n-th case from the k-th; with --record, n such runs record side by side
 //     --photon            the page's search with Photon too (its public server shuts out a client asking more than
 //                         about once a second: recording all of it takes hours); kinds and reverse always ask it
-//     --pace <ms>         with --record: the time between two requests to Photon (3000)
+//     --pace <ms>         with --record: the time between two requests to Photon (3000; at least 1500)
+//     --parallel <n>      kinds, reverse: cases asked at once (default 6 with --record, else 1); each server is still
+//                         asked at most as often as above
 //     --group <g,…>       only the cases of these groups (stop, address, …; kinds: a kind's label, or city, town,
 //                         village, li)
 //     --style <s>         with --show: only cases typed in style s (typo, descriptive, …)
@@ -133,7 +135,9 @@ function trim(url: string, body: unknown): unknown {
 // (--pace <ms> for Photon's public server, which shuts out a client that asks too often: 3000 is safe; at least 1500)
 const GAP: Record<string, number> = { 'photon.komoot.io': Math.max(1500, Number(opt('--pace') || 3000)), 'api3.geo.admin.ch': 120,
   [new URL(KANTE).host]: /^(localhost|127\.|\[::1\])/.test(new URL(KANTE).host) ? 5 : 120,
-  'api.openstreetmap.org': 1000, 'overpass-api.de': 3000, 'www.wikidata.org': 500 };
+  // Wikimedia allows a client without a contact in its User-Agent 10 requests a minute (per address: other tools
+  // on the same machine count too)
+  'api.openstreetmap.org': 1000, 'overpass-api.de': 3000, 'www.wikidata.org': 6500 };
 const nextAt = new Map<string, Promise<void>>();
 function paced(host: string) {
   const prev = nextAt.get(host) || Promise.resolve();
@@ -150,7 +154,8 @@ async function ask(url: string, init?: RequestInit): Promise<Answer> {
     asked++;
     try {
       const headers = { ...(init?.headers as Record<string, string> | undefined), 'User-Agent': UA };
-      const res = await netFetch(url, { ...init, headers, signal: AbortSignal.timeout(20000) });
+      // (Photon's public server takes 20 s and more to answer at busy times)
+      const res = await netFetch(url, { ...init, headers, signal: AbortSignal.timeout(host === 'photon.komoot.io' ? 60000 : 20000) });
       if ((res.status === 429 || res.status >= 500) && attempt < 2) throw new Error(`HTTP ${res.status}`);
       return { s: res.status, b: res.ok ? trim(url, await res.json()) : null };
     } catch (e) {
@@ -177,7 +182,8 @@ async function replayFetch(input: string | URL, init?: RequestInit) {
     // is down: it is not asked again in this run.
     if ((failures.get(host) || 0) >= 5) { missing++; return respond({ s: 599, b: null }); }
     const a = await ask(url, init);
-    if (a.s === 599) {
+    // (turned away or failing: not kept, asked again by the next --record)
+    if (a.s === 599 || a.s === 429 || a.s >= 500) {
       failures.set(host, (failures.get(host) || 0) + 1);
       if (failures.get(host) === 5) console.error(`  ${host} has not answered 5 times in a row: not asked again in this run (run --record again later)`);
       missing++;
@@ -407,13 +413,13 @@ const t0 = Date.now();
 if (!PAGE_SUITE) {
   const suites = await import('./suites.mts');
   const code = await suites.run(SUITE as 'kinds' | 'reverse', {
-    here: HERE, kante: KANTE, isLive: IS_LIVE, group: GROUP, shard: SHARD, record: RECORD, check: CHECK, args, opt, baselineFile: BASELINE,
+    here: HERE, kante: KANTE, parallel: Math.max(1, Number(opt('--parallel') || (RECORD || FRESH ? 6 : 1))), isLive: IS_LIVE, group: GROUP, shard: SHARD, record: RECORD, check: CHECK, args, opt, baselineFile: BASELINE,
     places, engineSearch: (q) => engineSearch(q, 5), engineReverse, engineMeta, missing: () => missing,
     view: (at, km) => { view.at = at; view.km = km; }, bounds, distM: (a, b) => distKm(a, b) * 1000,
     progress: (i, n) => {
-      if (!RECORD && !FRESH) return;
-      if ((i + 1) % 25 === 0) saveAnswers();
-      if ((i + 1) % 25 === 0) console.log(`  ${i + 1}/${n} cases, ${asked} requests, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+      if ((!RECORD && !FRESH) || (i + 1) % 25) return;
+      saveAnswers();
+      console.log(`  ${i + 1}/${n} cases, ${asked} requests, ${((Date.now() - t0) / 60000).toFixed(1)} min`);
     },
     done: () => { prune(); saveAnswers(); },
   });

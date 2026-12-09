@@ -54,6 +54,8 @@ export interface PlacesModule {
 export interface SuiteContext {
   here: URL;
   kante: string;
+  /** cases asked at once */
+  parallel: number;
   isLive: boolean;
   group?: string;
   shard: number[] | null;
@@ -73,6 +75,7 @@ export interface SuiteContext {
   view(at: LngLat, km: number): void;
   bounds(): Bounds;
   distM(a: LngLat, b: LngLat): number;
+  /** i cases of n are done */
   progress(i: number, n: number): void;
   /** Saves the answers (after a full --record, only those asked for) */
   done(): void;
@@ -82,6 +85,12 @@ const fold = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
 const pct = (x: number | null) => (x == null || Number.isNaN(x) ? '    –' : (x * 100).toFixed(1).padStart(5));
 const mean = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null && !Number.isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 const share = <T,>(xs: T[], f: (x: T) => boolean) => (xs.length ? xs.filter(f).length / xs.length : null);
+/** Each case through `f`, `n` at a time (recording waits mostly on the servers' answers). */
+async function each<T>(ctx: SuiteContext, list: T[], f: (x: T) => Promise<void>) {
+  let next = 0, done = 0;
+  const worker = async () => { while (next < list.length) { await f(list[next++]); ctx.progress(done++, list.length); } };
+  await Promise.all(Array.from({ length: Math.min(ctx.parallel, list.length) }, worker));
+}
 
 export async function run(suite: 'kinds' | 'reverse', ctx: SuiteContext): Promise<number> {
   const file = new URL(`cases-${suite}.json`, ctx.here);
@@ -115,7 +124,14 @@ interface KindScore {
   near5: number | null;
   unnamed: number | null;
 }
-const osmId = (id: string) => { const m = /^osm:([NWR])(\d+)$/i.exec(id); return m ? m[1].toUpperCase() + m[2] : null; };
+/** 'N123' from the app's 'osm:N123', or from an engine's 'poi:<code>' (code = OpenStreetMap id << 2 | 0 node, 1 way,
+ *  2 relation: engines with "search-tags"; before, the code was an index of the engine's own). */
+const osmId = (id: string) => {
+  const m = /^osm:([NWR])(\d+)$/i.exec(id);
+  if (m) return m[1].toUpperCase() + m[2];
+  const p = /^poi:(\d+)$/.exec(id);
+  return p ? 'NWR'[Number(BigInt(p[1]) & 3n)] + String(BigInt(p[1]) >> 2n) : null;
+};
 /** The same place: the same OpenStreetMap object when both say, else the same name (or one in the other) within 50 m. */
 function same(a: Item, b: Item, distM: SuiteContext['distM']) {
   const ia = osmId(a.id), ib = osmId(b.id);
@@ -132,17 +148,17 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
   const cats = new Map(places.CATEGORIES.map((c) => [c.label, c]));
   const canTags = !!features?.includes('search-tags');
   const scores: Record<string, KindScore> = {};
-  for (const [i, c] of cases.entries()) {
+  await each(ctx, cases, async (c) => {
     const cat = cats.get(c.label);
     if (!cat) throw new Error(`${c.id}: no category ${c.label} in src/places.ts`);
     // the reference: the category's list as the app makes it (categories.ts loadCategory(): the map there, no GPS)
-    ctx.view(c.at, 1.5);
     // (Photon failing: the app lists nothing found online)
     const answer = await places.PlaceSearch.search(c.query, { center: c.at, origin: c.at, radiusKm: 1.5, google: false }).catch(() => ({ category: c.label, results: [] }));
     if (answer.category !== c.label) throw new Error(`${c.id}: "${c.query}" is ${answer.category}, not ${c.label}`);
     const found: PlaceSearchResult[] = answer.results.slice().sort((a, b) => (a.distance ?? 0) - (b.distance ?? 0)).slice(0, 30);
     await places.PlaceSearch.enrich(found).catch(() => found);
-    const view = ctx.bounds();
+    ctx.view(c.at, 1.5);
+    const view = ctx.bounds(); // (at once: other cases move the map while this one waits)
     const shown = found.map((p) => ({ p, s: placeScore(p.score || 0, distM(c.at, p.lngLat) / 1000, view.contains(p.lngLat))
       + (cat.label.startsWith('Town halls') && /migra|einwohner|integration|population/i.test(p.title) ? 4 : 0) }))
       .sort((a, b) => b.s - a.s).slice(0, 15).map((x) => x.p);
@@ -178,8 +194,7 @@ async function kinds(cases: KindCase[], ctx: SuiteContext, features: string[] | 
       near5: cand ? recallOf(refNear, cand.slice(0, 5)) : null,
       unnamed: cand ? cand.filter((x) => !x.name).length : null,
     };
-    ctx.progress(i, cases.length);
-  }
+  });
   ctx.done();
 
   // ---- report ----
@@ -234,15 +249,14 @@ interface PinScore { ref: string | null; cand: string | null; exact: boolean; sa
 async function reverse(cases: PinCase[], ctx: SuiteContext, features: string[] | null): Promise<number> {
   const { places, distM } = ctx;
   const scores: Record<string, PinScore> = {};
-  for (const [i, c] of cases.entries()) {
+  await each(ctx, cases, async (c) => {
     const ref = await places.PlaceSearch.reverse(c.at).catch(() => null); // (the app then shows no label)
     const cand = engineLabel(await ctx.engineReverse(c.at), c.at, distM);
     const r = ref ? ref.title : null;
     const names = (l: string | null) => (c.poi && l ? core(l) === fold(c.poi.name) : null);
     scores[c.id] = { ref: r, cand, exact: !!r && r === cand, same: !!r && !!cand && (core(r) === core(cand) || streetOf(r) === streetOf(cand)),
       refPoi: names(r), candPoi: names(cand) };
-    ctx.progress(i, cases.length);
-  }
+  });
   ctx.done();
   const missing = ctx.missing();
   console.log(`\n${cases.length} pins${missing ? `, ${missing} answers not recorded (run with --record)` : ''}, engine ${ctx.kante}`);
