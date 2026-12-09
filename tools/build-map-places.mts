@@ -318,7 +318,7 @@ for (const i of places.items) add(fromOsm(i, i.group));
 // record, which gets what it lacks from these
 let chAmenities = 0, chPlaces = 0;
 for (const [category, list] of Object.entries(osmCh.categories).sort(([a], [b]) => (a < b ? -1 : 1))) {
-  if (category !== 'toilets') for (const i of list) { add(fromOsm({ ...i, category, address: chAddress(i) })); chAmenities++; }
+  if (category !== 'toilets' && category !== 'toilets_on_site') for (const i of list) { add(fromOsm({ ...i, category, address: chAddress(i) })); chAmenities++; }
 }
 for (const g of Object.keys(placesCh.groups).sort()) for (const i of placesCh.groups[g].items) {
   if (i.category === 'toilets') continue;

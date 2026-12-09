@@ -71,6 +71,9 @@ interface ChAmenity {
   fee_conditional?: string | null;
   payment_coins?: string | null;
   paid?: "free" | "paid" | null; // from fee, then charge; null = unknown
+  // toilets_on_site only: fee/access/toilets_wheelchair are the toilets:* tags, the rest the place's own
+  host?: string | null; // what the place is: "tourism=alpine_hut", "amenity=restaurant"
+  toilets_tagged?: boolean; // toilets=yes; false = a staffed mountain hut without the tag
 }
 
 // "free" / "paid" / null from fee + charge, so toilets and showers can be filtered by cost. fee wins over charge.
@@ -99,6 +102,22 @@ for (const el of [...byId.values()].sort((a, b) => ORDER[a.type] - ORDER[b.type]
   const t = el.tags ?? {};
   const category = categorizeAmenity(t, ch ? CH_BASIC : undefined);
   const lat = el.lat ?? el.center?.lat, lon = el.lon ?? el.center?.lon;
+  // A place that has a WC but no toilet object of its own (toilets=yes on a hut, restaurant, campsite), and every staffed
+  // mountain hut: tools/build-toilets.mts --ch turns them into toilets where no mapped toilet is near. Not a train route with
+  // toilets=yes, an adult venue, or an "alpine_hut" that is really a weather shelter (shelter_type=*) or an unstaffed bivouac (review of 2026-12-09)
+  if (ch && lat != null && lon != null && inBox({ lat, lon }, CH) && t.type !== "route" && t.amenity !== "toilets" && !/^(brothel|stripclub|swingerclub)$/.test(t.amenity ?? "")
+    && (t.toilets === "yes" || (t.tourism === "alpine_hut" && t.toilets !== "no" && !t.shelter_type && !/bivouac|biwak|bivacc/i.test(t.name ?? "")))) {
+    const a = osmAddress(t);
+    (byCat.toilets_on_site ??= []).push({
+      id: `${el.type}/${el.id}`, lat: r6(lat), lon: r6(lon), name: t.name ?? null, address: a.line1 || null, postcode: a.postcode ?? null, city: a.city ?? null,
+      canton: el.canton, opening_hours: t.opening_hours ?? null, fee: t["toilets:fee"] ?? null, access: t["toilets:access"] ?? (t.access !== "yes" ? t.access ?? null : null),
+      wheelchair: t.wheelchair ?? null, toilets_wheelchair: t["toilets:wheelchair"] ?? null, changing_table: t.changing_table ?? null, unisex: null,
+      operator: t.operator ?? null, phone: t.phone ?? t["contact:phone"] ?? null, website: t.website ?? t["contact:website"] ?? null,
+      level: null, indoor: null, drinking_water: t.drinking_water ?? null, check_date: t.check_date ?? null,
+      host: ["tourism", "amenity", "shop", "leisure", "highway", "aerialway", "railway", "building"].map((k) => t[k] && `${k}=${t[k]}`).find(Boolean) ?? null,
+      toilets_tagged: t.toilets === "yes",
+    });
+  }
   if (!category || lat == null || lon == null || !keep(category, t.name, { lat, lon })) continue;
   const id = `${el.type}/${el.id}`;
   if (!ch) {
@@ -131,8 +150,10 @@ for (const el of [...byId.values()].sort((a, b) => ORDER[a.type] - ORDER[b.type]
 }
 
 // Self-check: a bad build fails loudly instead of shipping an empty or broken layer.
-const all: (Amenity | ChAmenity)[] = ch ? Object.values(byCat).flat() : items;
+// toilets_on_site repeats places of the other categories (a supermarket with toilets=yes), so its ids are checked apart
+const all: (Amenity | ChAmenity)[] = ch ? Object.entries(byCat).flatMap(([c, l]) => (c === "toilets_on_site" ? [] : l)) : items;
 assert.equal(new Set(all.map((i) => i.id)).size, all.length, "duplicate ids");
+if (ch) assert.equal(new Set(byCat.toilets_on_site?.map((i) => i.id)).size, byCat.toilets_on_site?.length, "duplicate toilets_on_site ids");
 for (const i of all) assert(inBox(i, ch ? CH : BERN), `${i.id} outside the box`);
 const generated = new Date().toISOString();
 if (!ch) {
@@ -143,6 +164,7 @@ if (!ch) {
   console.log(items.length, "items", counts);
 } else {
   for (const c of ["toilets", "drinking_water", "pharmacy"]) assert(byCat[c]?.length > 0, `no ${c}`);
+  assert(byCat.toilets_on_site?.length > 1500, `only ${byCat.toilets_on_site?.length} places with a WC`); // 2026-12: 1,321 toilets=yes + ~650 huts
   const bern = byCat.toilets.filter((i) => inBox(i, BERN)).length;
   assert(bern > 100, `only ${bern} toilets in the Bern box`); // the Bern build has ~165
   const categories = Object.fromEntries(Object.entries(byCat).sort(([a], [b]) => (a < b ? -1 : 1)));

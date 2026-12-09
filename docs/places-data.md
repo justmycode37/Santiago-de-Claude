@@ -14,7 +14,7 @@ cantons, SBB and the federal offices, and the toilets merged from all of them, f
 | `data/ch/osm-amenities.json.gz` | 94,025 | CH: OSM basic needs in 30 categories, with canton | `build-amenities.mts --ch` |
 | `data/ch/osm-places.json.gz` | 190,124 + 162,363 | CH: OSM places of the eight groups, and the amenities the file above leaves out | `build-places.mts --ch` |
 | `data/ch/official-ch.json` | 11,991 | CH: 29 official sources (city toilets and fountains, AED registers, hospitals, BABS meeting points, SBB) | `build-official.mts --ch` |
-| `data/ch/toilets-ch.json` | 7,139 | CH: OSM merged with station toilets, six cities' lists and the Nette Toilette restaurants | `build-toilets.mts --ch` |
+| `data/ch/toilets-ch.json` | 8,683 | CH: OSM merged with station toilets, six cities' lists, the Nette Toilette restaurants, and the WCs of places and mountain huts | `build-toilets.mts --ch` |
 | `data/street-slopes.geojson` | 4,569 | Stadt Bern's street slopes, the reference the walking network's grades are checked against ([walking-routes.md](walking-routes.md)) | once, by `archive/tools/build-streets.mts` |
 
 ## Rebuilding
@@ -56,7 +56,7 @@ both systems (worst error 2.6 m), file sizes.
 
 **Tiles.** `map-places/index.json` has the tables every row points into (`cats`: group, glyph, rank, label; `sources`), a `version` naming those tables, and the tiles: `[file name, west, south, east, north, places]`. A tile is a cell of a 1/8° grid (about 9.5 × 14 km) cut into four, again and again down to 1/128°, while it has more than 5,000 places, so a city centre comes in several small files (the biggest 0.31 MB) and the countryside in a few. Its rows are `[lon, lat, category, name or 0, details?]` (`MapPlaceRow` in `src/types/data.d.ts`), in a stable order (category, latitude, longitude), so a rebuild from the same data gives the same files. Its file (`map-places/<level>-<column>-<row>.c.json`, e.g. `5-273-1516.c.json` = west 273/32°, south 1516/32°) has them in columns, which zip about a fifth smaller than the rows (`src/map-places-file.ts`, `MapPlaceTileFile`): `{ v: version, x, y, c, n, d }`, the positions in millionths of a degree, each less the row before (`x`, `y`), the categories as runs (`c`: category, how many rows, …), the names (`n`), and per detail field the rows that have it and its values (`d`). The page reads a tile only when its `v` is the index's, and turns it back into rows. A page of the builds before asks for `<key>.json`, which is gone: its places fail to load as on any missing file, rather than being read wrongly.
 
-Toilets are the exception: they cover all of Switzerland and come from `data/ch/toilets-ch.json` (7,139 toilets: OSM merged with station toilets, six cities' own lists and the Nette Toilette restaurants, see [Toilets](#toilets)), not from the OSM toilets in `amenities.json`. Bern's `data/toilets.json` only adds the notes the Swiss file leaves out, and the build fails if it has a toilet the Swiss file lacks. Who may use a toilet:
+Toilets are the exception: they cover all of Switzerland and come from `data/ch/toilets-ch.json` (8,683 toilets: OSM merged with station toilets, six cities' own lists, the WCs of places and mountain huts and the Nette Toilette restaurants, see [Toilets](#toilets)), not from the OSM toilets in `amenities.json`. Bern's `data/toilets.json` only adds the notes the Swiss file leaves out, and the build fails if it has a toilet the Swiss file lacks. Who may use a toilet:
 
 - The 88 toilets that are not for the public (`access` private, no, military, employees) are left off the map. Where a city's own list has such a toilet it is shown as public (3), and where only the station list has it, it is shown with the warning below (4).
 - Toilets for customers or guests are labelled "Customer toilet", a Nette Toilette "Public toilet (Nette Toilette)". A Nette Toilette is recognised by its source, its notes or its name.
@@ -219,8 +219,8 @@ address register, and take wheelchair access and opening hours from the restaura
 
 **Switzerland** (`data/ch/toilets-ch.json`, items `{ id, lat, lon, name, address, postcode, city, canton, sources,
 access, paid, price, wheelchair, toilets_wheelchair, eurokey, changing_table, unisex, opening_hours, operator, level,
-check_date, notes, address_source?, address_distance_m? }`): 6,834 OSM + 486 city + 616 ATLAS + 12 Nette − 809 matched
-= 7,139 toilets.
+check_date, notes, address_source?, address_distance_m? }`): 6,849 OSM + 486 city + 616 ATLAS + 12 Nette − 808 matched
++ 1,528 places with a WC = 8,683 toilets (build of 2026-12-09).
 
 - Matching is one-to-one, the best pair first: a city WC and an OSM toilet within 30 m (382 of 486 matched); ATLAS and
   OSM within 100 m, where an OSM toilet that looks like a station's (Bahnhof/gare/SBB/BLS/… in its name or operator, a
@@ -237,6 +237,17 @@ check_date, notes, address_source?, address_distance_m? }`): 6,834 OSM + 486 cit
   à 20h, payant de 20h à 8h"; typically the accessible WC costs CHF 1, free with a Eurokey), or null. Build of
   2026-11-21: free 3,217, paid 379, mixed 65, unknown 3,478; `toilets_wheelchair` known for 53 %; `eurokey=yes` 144.
 - `price`: "CHF 1.00" (EUR only without a CHF amount), for paid and mixed when an amount is known (211).
+- Places with a WC (`toilets_on_site` of `osm-amenities.json.gz`), for the mountains above all, where few toilets are mapped
+  on their own: an OSM place tagged `toilets=yes` (restaurant, campsite, hut, mall; 960 added) and every staffed mountain hut
+  (`tourism=alpine_hut`, not `toilets=no`, not a bivouac or a `shelter_type`; 568 added, its WC assumed). One is added at the
+  place's point where no toilet above, nor another such place, is within 50 m. Who may use it: `toilets:access`, else the
+  place's own `access` but `yes`, else customers for a business and anyone at a public place (parking, rest area, wilderness
+  hut, bivouac). This raised toilets inside ski areas from 459 to 567, and the hiking signposts above 1,000 m with a toilet
+  within 1 km from 39 % to 48 % (2 km: 68 % → 78 %). Two independent web checks of the same 35 random ones (2026-12-09):
+  every place at its point, one restaurant closed since; a WC stated for 10 / 23, likely for 22 / 8 (restaurants rarely say
+  so). The cases they found wrong (a weather shelter and a bivouac taken for huts, a permit-only forest hut, an adult venue)
+  are now left out or relabelled. Left as they are: club huts rented to groups (a WC, but for renters), and seasonality: many
+  are open in summer or winter only, and the place's `opening_hours` is the only hint.
 - Nothing is excluded: customers-only, private and permit toilets stay, flagged by `access` (city WCs get `yes`, ATLAS
   null). The map leaves out those not for the public (above).
 
