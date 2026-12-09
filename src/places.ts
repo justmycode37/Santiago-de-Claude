@@ -137,7 +137,7 @@ const COUNTRIES = new Set(['CH', 'LI']); // the timetable covers Switzerland and
 
 // Category words (English, German, French, Italian) → OpenStreetMap tags. Photon's reverse search with these
 // tags returns the nearest places of that kind.
-const CATEGORIES = [
+export const CATEGORIES = [
   { label: 'Restaurants', words: ['restaurant', 'restaurants', 'ristorante', 'gaststatte', 'beiz', 'dinner', 'lunch'], tags: ['amenity:restaurant'] },
   { label: 'Food', words: ['food', 'eat', 'essen', 'manger', 'mangiare', 'hungry'], tags: ['amenity:restaurant', 'amenity:fast_food', 'amenity:cafe', 'amenity:food_court'] },
   { label: 'Fast food', words: ['fast food', 'fastfood', 'takeaway', 'take away', 'imbiss', 'snack'], tags: ['amenity:fast_food'] },
