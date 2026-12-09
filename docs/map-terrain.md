@@ -225,7 +225,7 @@ map in pale blue light.
   the oldest go first), so a station seen before is shown without even loading its data again. The base map's
   buildings over a station are built in the worker too, and kept.
 - **Which stations:** the four train stations nearest the middle of the map, counting a station within 600 m past the
-  edge of the view (a big station reaches that far round its middle, so zoomed in on one end it is still drawn). The ten modelled stations use
+  edge of the view (a big station reaches that far round its middle, so zoomed in on one end it is still drawn). The modelled stations use
   `stations3d/<key>.solid.js` with their model, and every other station uses its generated layout
   (`stations3d/layouts/`).
 
@@ -271,6 +271,13 @@ with 59 layout packs. With the same revised matching rules, the cost of lowering
 Zero also tests layouts with a mapped station building or roof and no above-ground slab. Those last nine matches
 cost 27,636 bytes. Two single-station packs exceed the usual cap at 88,006 and 99,643 bytes.
 
+**Models added since.** A station that gets a detailed model later has its exterior built on its own (`--keys`),
+which writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Chur and Zollikofen (74 kB).
+The index now lists 1,235 stations in 5.27 MB. Their layouts' entries stay in the packs, unused, until the next full
+build leaves them out (it re-splits every pack after them). A detailed model's exterior matches against its own
+floors, platforms and entrances, so it can hold fewer structures than its layout's entry did (Oerlikon: its six
+platform roofs, against eleven structures).
+
 For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file
 (59,909 bytes) after the shared 38,174-byte index. The 95th percentile is two files and 121,232 bytes. Gzipping
 the same files gives 18,753 and 38,164 bytes respectively, plus 3,927 bytes for the index. These figures exclude
@@ -285,6 +292,7 @@ using the code that runs in the map's worker. These are CPU timings. Physical An
 ```sh
 pip install DracoPy numpy "shapely>=2"
 python tools/build_station_exteriors.py --detailed --layouts 0 --cache .cache/swissbuildings3d
+python tools/build_station_exteriors.py --keys oerlikon --cache .cache/swissbuildings3d   # one new model
 ```
 
 ## The walk at its floors' heights (`src/app/xray.ts`)
