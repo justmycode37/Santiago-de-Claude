@@ -293,6 +293,16 @@ function pump() {
   }
 }
 
+/** The ids of the sources the map's layers draw from (the terrain's among them, by its shading), in the order of
+ *  the layers: not by getStyle(), which copies the whole style. */
+function drawnSources(): Set<string> {
+  const ids = new Set<string>();
+  for (const id of map.getLayersOrder()) {
+    const source = map.getLayer(id)?.source;
+    if (source) ids.add(source);
+  }
+  return ids;
+}
 /** The way the map faces, in tiles: AHEAD tiles east (x, west when negative) and south (y, north when negative),
  *  rounded to whole ones. */
 function facing(): [x: number, y: number] {
@@ -309,12 +319,14 @@ function areaTiles(): { key: string; urls: string[] } | null {
   const ahead = facing();
   const urls: string[] = [];
   let key = `${ahead};`;
-  for (const [id, src] of Object.entries(map.getStyle().sources)) {
-    if (src.type !== 'raster-dem' || !src.tiles?.length) continue;
+  for (const id of drawnSources()) {
+    const src = map.getSource(id);
+    if (src?.type !== 'raster-dem') continue;
+    const { tiles } = src as maplibregl.RasterDEMTileSource;
+    if (!tiles?.length) continue;
     const minzoom = src.minzoom ?? 0;
     const z = Math.min(src.maxzoom ?? 22, Math.floor(zoom + Math.log2(512 / (src.tileSize ?? 512))) - TERRAIN_DOWN);
     if (z < minzoom) continue;
-    const tiles = src.tiles;
     const add = (tz: number, x: number, y: number) => {
       const n = 2 ** tz;
       if (y < 0 || y >= n) return;
@@ -333,8 +345,7 @@ function areaTiles(): { key: string; urls: string[] } | null {
   return { key, urls };
 }
 
-/** The place and style last looked at: the map is idle after every frame drawn at rest, and listing the area's tiles
- *  reads the whole style. */
+/** The place and style last looked at: the map is idle after every frame drawn at rest. */
 let lastPlace = '', styles = 0;
 
 function warmArea() {

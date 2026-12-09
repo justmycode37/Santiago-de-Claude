@@ -3,7 +3,7 @@
 // tunnels at their depth (docs/map-terrain.md).
 
 import * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { CHECK_STYLES, map } from './map.ts';
 import { nearLines, tunnelPortals, KIND, MeshBuilder, sloped, stairTreads } from '../ghost-geometry.ts';
 import { currentTheme } from '../theme.ts';
 import { overDraped } from './terrain.ts';
@@ -122,7 +122,8 @@ function update() {
   const filter: maplibregl.FilterSpecification = ['any',
     ['all', ['==', ['get', 'brunnel'], 'tunnel'], ['in', ['get', 'class'], ['literal', [...ROADS, 'minor']]]],
     ['all', ['==', ['get', 'class'], 'rail'], ['!=', ['get', 'brunnel'], 'tunnel']]];
-  for (const f of map.querySourceFeatures(source, { sourceLayer: 'transportation', filter })) {
+  // (its filter checked only where the styles are, map.ts CHECK_STYLES: MapLibre copies the whole style for the check)
+  for (const f of map.querySourceFeatures(source, { sourceLayer: 'transportation', filter, validate: CHECK_STYLES })) {
     const cls = String(f.properties.class), tunnel = f.properties.brunnel === 'tunnel';
     const into = cls === 'rail' ? (tunnel ? null : tracks) : !tunnel ? null : ROADS.has(cls) ? major : minor;
     if (!into) continue;
