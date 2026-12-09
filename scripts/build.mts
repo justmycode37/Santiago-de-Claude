@@ -254,9 +254,11 @@ function inlineScript(release: boolean, source: string): string {
 /** A page with the scripts its build markers name: a module or plain script by its file, anything else written in. */
 function buildPage(release: boolean, page: string, built: Built): Made {
   let html = fs.readFileSync(path.join(ROOT, page), 'utf8');
-  // the stylesheet and the preload of MapLibre must be of the version the bundle imports
-  for (const [, v] of html.matchAll(/maplibre-gl@([\w.-]+)\/dist\/maplibre-gl\.(?:css|mjs)/g)) {
+  // the stylesheet and the preloads of MapLibre and its worker must be of the version the bundle imports (the worker's
+  // address as MapLibre asks for it: ?v=<version>)
+  for (const [, v, worker, w] of html.matchAll(/maplibre-gl@([\w.-]+)\/dist\/maplibre-gl(?:\.css|\.mjs|(-worker\.mjs)(?:\?v=([\w.-]+))?)/g)) {
     if (v !== MAPLIBRE_VERSION) throw new Error(`${page}: maplibre-gl@${v}, but ${MAPLIBRE_VERSION} is installed (package.json)`);
+    if (worker && w !== MAPLIBRE_VERSION) throw new Error(`${page}: MapLibre's worker as ?v=${w ?? '(none)'}, but MapLibre asks for it as ?v=${MAPLIBRE_VERSION}`);
   }
   if (release) html = slimPage(html);
   return { file: page, content: html.replace(MARKER, (_line, indent: string, source: string, attributes: string) => {

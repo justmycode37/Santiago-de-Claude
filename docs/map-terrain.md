@@ -12,7 +12,9 @@ end, flat or tilted.
   exaggerated ×1.3.
 - **Flat and tilted views:** At zero pitch MapLibre renders the vector map directly. Positive pitch switches on the
   terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
-  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt.
+  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt: from
+  1.5 s after the map first settles (`warmDem()`), not before, so its tiles (some 200 kB for a phone's screen) do not
+  hold up the first map. A tilt before that loads them at once.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins

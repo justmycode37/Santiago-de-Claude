@@ -145,6 +145,20 @@ writes the CDN address of the version in `package.json` into the bundle instead 
 stylesheet; the build fails when their version is not the installed one. MapLibre 6 needs WebGL 2 (iOS 15 and
 later).
 
+The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
+location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made, as
+a module that imports that address, which the browser's cache then has). Once MapLibre's own file is in (until then the
+connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
+fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-start.ts`), the icon
+sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
+answered from the browser's cache, or join them while they are on their way. Safari, and every browser on an iPhone,
+does not join a download on its way but downloads the file again, so there only the fonts are fetched ahead (the map
+asks for them long after they have come). Nothing is fetched ahead when the address opens the map elsewhere (a link,
+`?walk=`, a layer open before a reload), on the introduction, or when the service worker already answers the map's
+files (a later visit); only the tiles of sources a shown layer draws (the dark map hides the relief).
+`tools/perf/map-load.mjs`
+measures how long the first map takes to be drawn (see its header).
+
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
 cuts into zoom 15–16 tiles itself (its `zoomLevelsToOverscale`, 4 by default) and scales beyond that. The normal
 and the satellite style are fetched with their tile sets written in (`src/tilejson.ts`), so both ask for the same

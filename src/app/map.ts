@@ -2,15 +2,14 @@ import * as maplibregl from 'maplibre-gl';
 import { root } from '../theme.ts';
 import { jsonKey } from '../store.ts';
 import { LAST_LOCATION } from '../storage-names.ts';
+import { FALLBACK, FALLBACK_ZOOM, SAVED_ZOOM, cleanLocation } from '../map-start.ts';
 // ---------- Map ----------
-export const CH_BOUNDS: [LngLat, LngLat] = [[5.7, 45.6], [10.7, 48.0]];
-const FALLBACK: LngLat = [7.4474, 46.9480]; // Bern
+export { CH_BOUNDS } from '../map-start.ts';
 // Where the user was last time: the map opens there straight away (and loads those tiles) instead of in Bern
 // and then jumping once GPS answers. Only kept on this device.
-// (app/location.ts keeps it, to about 10 m)
+// (app/location.ts keeps it, to about 10 m; the <head> reads it too, for the first tiles: src/map-start.ts)
 export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, {
-  clean: (v) => (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)
-    && v[0] >= CH_BOUNDS[0][0] && v[0] <= CH_BOUNDS[1][0] && v[1] >= CH_BOUNDS[0][1] && v[1] <= CH_BOUNDS[1][1] ? v as LngLat : null),
+  clean: cleanLocation,
   default: () => null,
 });
 const SAVED_LOC = LAST_LOCATION_KEY.get();
@@ -32,7 +31,7 @@ export const map = new maplibregl.Map({
   // Plain background until the swisstopo style (light or dark) is ready
   style: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': getComputedStyle(root).getPropertyValue('--page-bg').trim() } }] },
   center: SAVED_LOC || FALLBACK,
-  zoom: SAVED_LOC ? 15 : 13,
+  zoom: SAVED_LOC ? SAVED_ZOOM : FALLBACK_ZOOM,
   minZoom: 6,
   maxZoom: 20,
   maxBounds: [[4.5, 44.9], [12.2, 48.6]],
