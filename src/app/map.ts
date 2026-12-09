@@ -44,7 +44,8 @@ export const map = new maplibregl.Map({
   refreshExpiredTiles: false,
   // The styles are swisstopo's with the app's own layers put in (app/map-view.ts), the same at every load: checking
   // each one against the style spec costs ~80 ms of the first view at 4x CPU slowdown and again at every theme switch.
-  // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.)
-  validateStyle: false,
+  // (Checked, a style with a mistake would not load at all; unchecked, MapLibre draws what it can of it.) Still
+  // checked on the dev server (localhost), so a mistake in a layer shows up as a style error while working on it.
+  validateStyle: location.hostname === 'localhost' || location.hostname === '127.0.0.1',
 });
 map.keyboard.disableRotation();
