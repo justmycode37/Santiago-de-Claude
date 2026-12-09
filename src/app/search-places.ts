@@ -9,7 +9,7 @@ import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } fr
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
 import { searchState } from './state.ts';
-import { PlaceSearch, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
+import { PlaceSearch, splitOpenNow, wikidataImages, type PlaceBbox, type PlacePrediction, type PlaceSearchAnswer, type PlaceSearchResult } from '../places.ts';
 import { openState } from '../opening-hours.ts';
 import { KANTE } from '../engine.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
@@ -25,6 +25,8 @@ const NEAR_WORDS = new Set(['closest', 'nearest', 'near', 'nearby', 'me', 'next'
   'around', 'here', 'my', 'nachste', 'nachster', 'nachstes', 'nachsten', 'in', 'der', 'die', 'das', 'nahe', 'wo', 'ist',
   'ein', 'eine', 'mir', 'bei', 'plus', 'proche', 'le', 'la']);
 export const NEAR_PHRASE = /^(closest|nearest|next|n[aä]chste[rsn]?)\s+|\s+(near me|nearby|in der n[aä]he)$/gi;
+// What the services are asked for a text: without "near me" and the like
+const remoteOf = (text: string) => text.replace(NEAR_PHRASE, '').trim() || text;
 const SEARCH_ALIASES = Object.fromEntries(Object.entries(MAP_LAYERS.SEARCH_ALIASES).map(([k, v]) => [stem(fold(k)), v]));
 const NAMED_BY_PLACE = new Set(['Info stand / kiosk', 'Mobile recycling point', 'Recycling', 'Bike pump', 'Bike parking',
   'Disabled parking', 'Taxi rank', 'Car sharing', 'EV parking', 'Tactile paving', 'Acoustic crossing signal']);
@@ -137,9 +139,36 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   return { kinds: kinds.map(([r, km]) => placeResult(r, km)), names: names.map(([r, km]) => placeResult(r, km)), toilets };
 }
 
+// The answers of swisstopo and the engine's search, kept for a while: typing back to a text searched before (a
+// letter deleted, the field opened again) asks nothing (the request is the same, so is the answer). A request on
+// its way is shared; one that failed is asked again.
+const ANSWER_MS = 10 * 60 * 1000;
+const answers = new Map<string, { at: number; answer: Promise<unknown> }>();
+function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
+  const k = answers.get(key);
+  if (k && Date.now() - k.at < ANSWER_MS) return k.answer as Promise<T>;
+  const answer = ask();
+  if (answers.size >= 300) answers.delete(answers.keys().next().value!);
+  answers.set(key, { at: Date.now(), answer });
+  answer.catch(() => { if (answers.get(key)?.answer === answer) answers.delete(key); });
+  return answer;
+}
+/** An answer kept for this request (on its way, or in). */
+const isKept = (key: string) => { const k = answers.get(key); return !!k && Date.now() - k.at < ANSWER_MS; };
+/** The answers for this text are kept (swisstopo's, and the engine's while it is up): searching it again asks
+ *  nothing, so it need not wait for a pause in typing (trip-ends.ts). */
+export function searchKept(text: string) {
+  const remote = remoteOf(text);
+  return isKept(swisstopoUrl(remote)) && (!KANTE.available() || kanteAsks(remote).every(isKept));
+}
+const swisstopoAnswer = (url: string) => kept(url, async (): Promise<SwisstopoSearchAnswer> => {
+  const res = await fetch(url);
+  if (!res.ok) answers.delete(url); // (read as before, but not kept)
+  return res.json();
+});
+
 // Addresses, towns, postcodes, mountains, lakes: swisstopo
-async function searchSwisstopo(text: string): Promise<SearchResult[]> {
-  const url = 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
+const swisstopoUrl = (text: string) => 'https://api3.geo.admin.ch/rest/services/api/SearchServer?' + new URLSearchParams({
     searchText: text,
     type: 'locations',
     origins: 'zipcode,gg25,gazetteer,address',
@@ -147,8 +176,8 @@ async function searchSwisstopo(text: string): Promise<SearchResult[]> {
     limit: '15',
     lang: (window.APP_LANG?.pick(['de', 'fr', 'it', 'rm', 'en']) ?? 'en'),
   });
-  const res = await fetch(url);
-  const data: SwisstopoSearchAnswer = await res.json();
+async function searchSwisstopo(text: string): Promise<SearchResult[]> {
+  const data = await swisstopoAnswer(swisstopoUrl(text));
   const seen = new Set<string>();
   return (data.results || []).map((r): SearchResult => ({
     ...parseResult(r.attrs),
@@ -212,18 +241,26 @@ const STOP_WORDS = /\b(bus ?stop|tram ?stop|train ?station|railway station|stop|
 const PLATFORM_WORDS = /^(.+?)[\s,]+(?:(?:train|tram|bus)\s+)?(?:gleis|gl\.?|track|platform|plattform|quai|voie|v\.|binario|bin\.|kante|perron|bay|steig)\s*(\d{1,2}[a-z]?|[a-z])$/iu;
 const BARE_REF = /^(.{3,}?)[\s,]+(\d{1,2}|[a-z])$/iu;
 const PLATFORM_MODE: Record<string, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };
-export async function searchKante(text: string): Promise<SearchResult[] | null> {
-  if (!KANTE.available()) return null;
-  const from = searchOrigin();
-  const ask = (q: string) => KANTE.search({ q, near: coord([+from[0].toFixed(4), +from[1].toFixed(4)]), limit: 10 }).then((r) => r.results);
+// What the engine is asked for a text: the text (without the words that say a stop is meant), and for a bare
+// platform ("bern 7") the place alone too; each from where the search measures (to about 10 m)
+function kanteParse(text: string) {
   const named = PLATFORM_WORDS.exec(text.trim()), bareRef = named ? null : BARE_REF.exec(text.trim());
-  const platform = named || bareRef;
   const plain = (named ? named[1] : text).replace(STOP_WORDS, ' ').replace(/\s+/g, ' ').trim();
   const stopAsked = !!plain && plain !== text.replace(/\s+/g, ' ').trim();
+  const from = searchOrigin(), near: LngLat = [+from[0].toFixed(4), +from[1].toFixed(4)];
+  return { named, bareRef, platform: named || bareRef, stopAsked, near, qs: [stopAsked ? plain : text, ...(bareRef ? [bareRef[1]] : [])] };
+}
+const kanteKey = (q: string, near: LngLat) => `kante|${q}|${near}`;
+const kanteAsks = (text: string) => { const { qs, near } = kanteParse(text); return qs.map((q) => kanteKey(q, near)); };
+export async function searchKante(text: string): Promise<SearchResult[] | null> {
+  if (!KANTE.available()) return null;
+  const { bareRef, platform, stopAsked, near, qs } = kanteParse(text);
+  const from = searchOrigin();
+  const ask = (q: string) => kept(kanteKey(q, near), () => KANTE.search({ q, near: coord(near), limit: 10 })).then((r) => r.results);
   const slow = new Promise<null>((ok) => setTimeout(() => ok(null), 1500)); // a slow engine does not hold up the list
   const [res, stopRes] = await Promise.race([Promise.all([
-    ask(stopAsked ? plain : text),
-    bareRef ? ask(bareRef[1]) : Promise.resolve(null), // "bern 7": Bern's platform 7, or a house number 7
+    ask(qs[0]),
+    bareRef ? ask(qs[1]) : Promise.resolve(null), // "bern 7": Bern's platform 7, or a house number 7
   ]), slow]) || [null, null];
   if (!res) return null;
   const results = stopAsked ? [...res.filter((p) => p.kind === PlaceKind.STATION), ...res.filter((p) => p.kind !== PlaceKind.STATION)] : res;
@@ -384,18 +421,33 @@ function combineOthers(text: string, swiss: SearchResult[] | null, online: Place
   return placesFirst ? [...places, ...s] : [...s, ...places];
 }
 
+// How long each source of places online took to answer for the last search, ms: OpenStreetMap (Photon) and
+// Google's predictions, each on its own (a failure: as long as it took to fail; an answer to a search a newer one has
+// replaced does not count). The list waits up to ONLINE_WAIT for them before it opens, so that they are in it from
+// the start, but only for a source whose last answer came within that: a slower one would most likely not come in
+// time either, and its places join the list when they come, as they do after the wait. One quick answer, and it is
+// waited for again.
+const ONLINE_WAIT = 250;
+const onlineMs = { osm: 0, google: 0 };
+function timeOnline<T>(source: keyof typeof onlineMs, req: Promise<T>, id: number): Promise<T> {
+  const t0 = performance.now();
+  const note = () => { if (id === searchState.reqId) onlineMs[source] = performance.now() - t0; };
+  req.then(note, note);
+  return req;
+}
+
 export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   searchState.last = { field, text };
-  const remoteText = text.replace(NEAR_PHRASE, '').trim() || text;
+  const remoteText = remoteOf(text);
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;
   // while typing, places online come from OpenStreetMap (free); with a Google key, Google's predictions join them
-  const onlineReq = searchPlacesOnline(remoteText, undefined, false).catch(() => null).then((v) => { online = v; onlineDone = true; });
+  const onlineReq = timeOnline('osm', searchPlacesOnline(remoteText, undefined, false), id).catch(() => null).then((v) => { online = v; onlineDone = true; });
   const google = !!PlaceSearch && PlaceSearch.source === 'google';
   let predictions: PlacePrediction[] = [];
   let predictionsDone = !google;
-  const predictionsReq = google ? PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() })
+  const predictionsReq = google ? timeOnline('google', PlaceSearch.suggest(remoteText, { center: map.getCenter().toArray(), origin: searchOrigin() }), id)
     .catch(() => []).then((v) => { predictions = v; predictionsDone = true; }) : Promise.resolve();
   // the places around where it measures from (usually loaded already): they join the list when they are there, so a
   // slow tile never holds up the stops and addresses. All asked for at once, the nearest first (they join the list
@@ -404,20 +456,35 @@ export async function search(text: string) {
   const origin = searchOrigin();
   const nearReq = ensurePlacesNear(origin, PLACES_NEAR_KM).catch(() => false).then(() => { nearReady = true; });
   const placesReq = Promise.all([ensurePlacesNear(origin, 10), loadPlaces()]).catch(() => false).then(() => { placesReady = true; });
-  const [swiss, kante] = await Promise.all([
-    searchSwisstopo(remoteText).catch(() => null),
-    searchKante(remoteText).catch(() => null),
-  ]);
+  let swiss: SearchResult[] | null = null;
+  let swissDone = false;
+  const swissReq = searchSwisstopo(remoteText).catch(() => null).then((v) => { swiss = v; swissDone = true; });
+  const kante = await searchKante(remoteText).catch(() => null);
   if (!placesReady) await Promise.race([placesReq, new Promise((ok) => setTimeout(ok, 300))]);
   if (id !== searchState.reqId) return; // a newer query is in flight
   let local = searchPlaces(text);
   const localHasNear = nearReady; // the list's first places include the nearest: no update for them alone
+  // The engine's rows lead the list (combineResults()), so with them it opens without waiting for swisstopo, and
+  // shows the engine's rows alone until swisstopo has answered (show()); the others then join below them. Without
+  // the engine's rows, or when a kind of place is asked for (by our own places, or by the word: its places lead,
+  // from whichever source), swisstopo is waited for as before.
+  const kindWord = !!PlaceSearch && !!PlaceSearch.matchCategory(splitOpenNow(remoteText)[0]);
+  if (!swissDone && !(kante && kante.length && !local.kinds.length && !kindWord)) {
+    await swissReq;
+    if (id !== searchState.reqId) return;
+  }
   // draw: false updates the results without opening the list again
   const show = (final: boolean, draw = true) => {
     if (field !== searchState.field) return; // the other field has been picked meanwhile
-    const combined = combineResults(text, swiss, online, local, kante);
-    // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
-    searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
+    if (!swissDone) {
+      // (opened on the engine's rows: those alone until swisstopo is in, so that the others only join below them)
+      searchState.placeCategory = null;
+      searchState.results = nudgeNearYou(text, kante || [], false, gpsOn() ? userLngLat : null);
+    } else {
+      const combined = combineResults(text, swiss, online, local, kante);
+      // a small pull towards what is near you (search-rank.ts); a kind of place is listed nearest first already
+      searchState.results = nudgeNearYou(text, combined, local.kinds.length > 0 || !!searchState.placeCategory, gpsOn() ? userLngLat : null);
+    }
     searchState.predictions = attachPredictions(searchState.results, predictions);
     // a list closed meanwhile (Back, Escape, a tap on the map: the field lost the focus; another app came to the front;
     // the field went back to the place it stands for) is not opened again. The results still update, so Enter and
@@ -427,13 +494,24 @@ export async function search(text: string) {
     // (our own places still on their way: not "No results" yet)
     render(!final || !placesReady ? 'Searching…' : swiss || online || kante || predictions.length ? 'No results' : 'Search unavailable');
   };
+  const allIn = () => onlineDone && predictionsDone && swissDone;
   // Addresses and our own places at once; places from the web join the list when they arrive, so a slow
   // answer from one source never holds up the others
   const web = Promise.all([onlineReq, predictionsReq]);
-  if (!onlineDone || !predictionsDone) await Promise.race([web, new Promise((ok) => setTimeout(ok, 250))]);
+  const waitFor = [!onlineDone && onlineMs.osm <= ONLINE_WAIT ? onlineReq : null, !predictionsDone && onlineMs.google <= ONLINE_WAIT ? predictionsReq : null]
+    .filter((p) => p != null);
+  if (waitFor.length) {
+    const inTime = await Promise.race([Promise.all(waitFor).then(() => true), new Promise<false>((ok) => setTimeout(() => ok(false), ONLINE_WAIT))]);
+    if (id !== searchState.reqId) return;
+    // (still on its way: slower than the wait, whenever it comes)
+    if (!inTime) {
+      if (!onlineDone) onlineMs.osm = Math.max(onlineMs.osm, ONLINE_WAIT + 1);
+      if (!predictionsDone) onlineMs.google = Math.max(onlineMs.google, ONLINE_WAIT + 1);
+    }
+  }
   if (id !== searchState.reqId) return;
   searchState.expanded = false;
-  show(onlineDone && predictionsDone);
+  show(allIn());
   // Photos from Wikidata join the engine's rows when they arrive (the rows are the same objects), while this
   // search's list is still open: not over the map once a result is picked or the places are on the map
   fillPhotos(kante).then((found) => {
@@ -453,11 +531,12 @@ export async function search(text: string) {
   const late = placesReady ? null : placesReq.then(() => {
     if (id !== searchState.reqId) return;
     local = searchPlaces(text);
-    show(onlineDone && predictionsDone, list.classList.contains('open'));
+    show(allIn(), list.classList.contains('open'));
   });
-  if (!onlineDone || !predictionsDone) {
-    await web;
-    if (id === searchState.reqId && (!late || placesReady)) show(true);
-  }
+  // swisstopo and the places online, each into the list when it comes
+  const more = [swissDone ? null : swissReq, onlineDone && predictionsDone ? null : web].filter((p) => p != null).map((p) => p.then(() => {
+    if (id === searchState.reqId && (!late || placesReady)) show(allIn());
+  }));
+  await Promise.all(more);
   if (late) await late;
 }

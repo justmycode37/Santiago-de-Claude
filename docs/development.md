@@ -41,7 +41,9 @@ does the chip at the bottom of the map that shows it is on. See "Time" below.
 | `*.css`, the `.js` files in the repository root (generated data, `config.js`) | copied as they are |
 | `platforms.js` | `platforms-<hash>.bin`: the same data packed and zipped, named by its content (`src/platform-pack.ts`, [stop-positions.md](stop-positions.md)) |
 | `shelter.js` | `shelter-<hash>.js`: copied under a name by its content (see "Files and deploys") |
+| `stations3d/<key>.js` (the hand-made station models) | `station-ghosts-<hash>/<key>.json` as well: the parts of each the tilted map's glass stations are drawn with, a small file a station (`src/station-ghost-parts.ts`, [map-terrain.md](map-terrain.md)) |
 | `event-images/`, `stop-images/`, `stations3d/`, `models/`, `map-places/` | copied as they are |
+| `stations3d/layouts/<5 digits>.json` (the station layouts, packs of up to 60) | `stations3d/layouts-<hash>/<uic>.json` as well: a file a station, in a folder named by their content (`src/station-layout.ts`); the packs stay, for a page of the deploy before |
 | `manifest.webmanifest`, `icons/` | copied as they are: the web app manifest and its icons, which make the app installable (see below) |
 
 `scripts/build.mts` does this; its `ENTRIES` are the modules a page loads, its `SCRIPTS` the plain scripts (a page
@@ -57,8 +59,9 @@ fails (a syntax error while `npm run dev` runs) leaves `dist/` as it was.
 GitHub Pages serves every file for ten minutes from the browser's cache (`max-age=600`), and each deploy replaces
 the whole site. So the files of the bundle and the plain scripts are named by their content (`main-<hash>.js`,
 `chunks/station-view-<hash>.js`, `translate-<hash>.js`), and so is the data the build makes (`platforms-<hash>.bin`,
-`shelter-<hash>.js`: the modules know their names through esbuild's `define`, `NAMED_DATA` in `scripts/build.mts`);
-only the pages and the other data keep their names:
+`shelter-<hash>.js`), and data a page loads a file at a time is in a folder named by the content of all of its files
+(`station-ghosts-<hash>/<key>.json`, `stations3d/layouts-<hash>/<uic>.json`): the modules know these names through esbuild's
+`define` (`NAMED_DATA` and `NAMED_DIRS` in `scripts/build.mts`); only the pages and the other data keep their names:
 
 - A page and the code it loads are always of one build: a page names its files by their hashes, and they name the
   files they import the same way. A page cached from before a deploy loads the old files or none, never a mix.
@@ -142,10 +145,28 @@ writes the CDN address of the version in `package.json` into the bundle instead 
 stylesheet; the build fails when their version is not the installed one. MapLibre 6 needs WebGL 2 (iOS 15 and
 later).
 
+The `<head>` starts what the first map needs before the page's script has downloaded (`src/inline/early.ts`): the
+location, the style, and MapLibre's worker (preloaded in `index.html`: MapLibre starts it only once the map is made, as
+a module that imports that address, which the browser's cache then has). Once MapLibre's own file is in (until then the
+connection is needed for the code), it fetches the tiles of the view the map draws first (where the first location
+fix puts it, at zoom 15, else where the user was last time, at 15, else Bern at 13: `src/map-start.ts`), the icon
+sheet and the fonts of the labels (`src/tilejson.ts`). These requests are the same as MapLibre's, so its own are
+answered from the browser's cache, or join them while they are on their way. Safari, and every browser on an iPhone,
+does not join a download on its way but downloads the file again, so there only the fonts are fetched ahead (the map
+asks for them long after they have come). Nothing is fetched ahead when the address opens the map elsewhere (a link,
+`?walk=`, a layer open before a reload), on the introduction, or when the service worker already answers the map's
+files (a later visit); only the tiles of sources a shown layer draws (the dark map hides the relief).
+`tools/perf/map-load.mjs`
+measures how long the first map takes to be drawn (see its header).
+
 The base map is swisstopo's: vector tiles up to zoom 14 (each up to ~220 kB zipped in a city centre), which MapLibre
 cuts into zoom 15–16 tiles itself (its `zoomLevelsToOverscale`, 4 by default) and scales beyond that. The normal
 and the satellite style are fetched with their tile sets written in (`src/tilejson.ts`), so both ask for the same
-tile addresses. `src/sw/sw.ts` keeps swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
+tile addresses. The map does not check its styles against the style spec (`validateStyle`, `src/app/map.ts`):
+it saves ~80 ms of the first view at 4x CPU slowdown. So on the site a mistake in a layer the app puts into the
+style is not reported as a style error: MapLibre draws what it can, or throws where the mistake is used. A build
+that is not a release (`npm run dev`) still checks them (`__CHECK_STYLES__`), so such a mistake shows while working on it. `src/sw/sw.ts` keeps
+swisstopo's tiles, satellite photos, fonts and styles in the browser's Cache
 Storage: tiles are answered from there without the network (refreshed in the background once a week old), the
 rest is refreshed on every use; each cache has a limit on its number of files. On a first visit the worker starts
 after the map, so that visit's tiles are only in the browser's own HTTP cache; later visits use the worker. It handles no other request, so
@@ -211,6 +232,17 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
   module of the page that uses the DOM (with the DOM's types, which clash with Node's elsewhere).
 - `npm run search-eval` scores the search bar against about 2,100 queries for real targets, offline, from
   recorded answers of the sources (`tools/search-eval/`, [its README](../tools/search-eval/README.md)).
+- `tools/perf/` holds benchmarks: `kante-latency.mts` times the Kante engine's calls as the app makes them, and
+  `kante-plans.mts` plans ten trips the app's way and keeps the answers, to compare two engine builds
+  (`kante/docs/ARCHITECTURE.md`, API).
+- `node tools/perf/interaction.mjs <url> [runs]` times the page once it is open, in headless Chromium: keys typed
+  into the search to its rows (and the requests each text made), a tap on a destination to its journey on the map,
+  and frame times while the map pans, zooms and tilts. The requests to other sites are recorded once with their
+  times and replayed after that with the same delay (`--fast`: none; `--live`: the real sites, nothing recorded).
+  `--only search,journey,map`, `--key <ms>` (between two keys, 90), `--throttle` (CPU 4× slower), `--prof` (where
+  the time went), `--json <file>`. It needs playwright-core and its Chromium: `PLAYWRIGHT_DIR` (where its
+  `node_modules` is, `~/perf-bench`), `CHROME` (the browser); `REPLAY_DIR` is where the recordings go, `QUERIES`
+  (`Bern,Zürich HB`) replaces the texts typed, `DEBUG=1` shows the page's console.
 - `npm run check` checks all of it: the app, the other pages, `scripts/` and `tools/`.
 
 Still JavaScript, on purpose: the generated data files, `config.example.js` (a template for `config.js`, which the

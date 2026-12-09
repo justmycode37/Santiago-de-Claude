@@ -157,6 +157,9 @@ pub struct WalkRouter {
     net: net::Net,
     /// Step-free crumbs (see [`SNAP_MIN_PIECE_M`]).
     crumbs: index::Crumbs,
+    /// The last time [`WalkRouter::closed_ways`] was asked about, and its answer (most plans ask about the same
+    /// minute several times).
+    last_closed: std::sync::Mutex<Option<(WalkTime, Arc<[u32]>)>>,
 }
 
 /// A piece of the step-free network with less than this many metres of ways
@@ -337,7 +340,7 @@ impl WalkRouter {
                 (net, crumbs)
             },
         );
-        WalkRouter { graph, grid, net, crumbs }
+        WalkRouter { graph, grid, net, crumbs, last_closed: Default::default() }
     }
 
     pub fn graph(&self) -> &Arc<WalkGraph> {
@@ -438,6 +441,20 @@ impl WalkRouter {
         let (f, t) = (plain(froms), plain(tos));
         let (i, j, legs, secs) = search::route_between(&self.graph, &self.net, &f, &t, profile, true, None)?;
         Some((i, j, path::build(self, &f[i].0, &t[j].0, profile, &legs), secs))
+    }
+
+    /// Which ways with opening hours are closed at `at` (their indices, ascending; empty: none): searches whose
+    /// profiles differ only in a time with the same ways closed have the same answer.
+    pub fn closed_ways(&self, at: Option<WalkTime>) -> Arc<[u32]> {
+        let Some(t) = at else { return Arc::from([]) };
+        if let Some((lt, ways)) = &*self.last_closed.lock().unwrap_or_else(|e| e.into_inner()) {
+            if *lt == t {
+                return ways.clone();
+            }
+        }
+        let ways: Arc<[u32]> = self.net.closed_ways(at).into();
+        *self.last_closed.lock().unwrap_or_else(|e| e.into_inner()) = Some((t, ways.clone()));
+        ways
     }
 
     /// [`WalkRouter::many_to_many_raw`] by the time walked alone, as [`WalkRouter::quickest_between`]: per target

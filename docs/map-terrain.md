@@ -12,7 +12,9 @@ end, flat or tilted.
   exaggerated ×1.3.
 - **Flat and tilted views:** At zero pitch MapLibre renders the vector map directly. Positive pitch switches on the
   terrain mesh. Directional hillshading reveals slopes on the tilted vector map. Satellite imagery carries its own
-  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt.
+  shadows. At zero pitch, hillshading switches off while the elevation source stays loaded for the next tilt: from
+  1.5 s after the map first settles (`warmDem()`), not before, so its tiles (some 200 kB for a phone's screen) do not
+  hold up the first map. A tilt before that loads them at once.
 - **A coarser terrain grid.** MapLibre draws each terrain tile as a 128 × 128 grid (33,000 triangles). The terrain
   model is coarser than that at street level, so the grid is 16 from zoom 15 and 32 further out, on the 512 px drape
   tiles below: about 50 m a square at zoom 15 (its `Terrain.meshSize`; MapLibre has no option for it, and the app pins
@@ -41,7 +43,8 @@ end, flat or tilted.
 - **Reusing elevation tiles.** When the elevation source already holds tiles, `syncTerrain` skips MapLibre's reload
   on tilt and draws from those tiles immediately.
 - **Fewer tiles when tilted:** at most 1.6 times as many as flat (MapLibre's own limit is 3;
-  `setSourceTileLodParams`); the far ones come a zoom level coarser.
+  `setSourceTileLodParams`, for every source of a new style and for a source an add-on's overlay adds in place);
+  the far ones come a zoom level coarser.
 - **No source reloads at the tilt.** The route's flat drawing of the stretches under ground (dashed line, depth
   shading, casing, arrows) is put away while tilted. That is done by layers with fixed filters whose width (or, for
   the arrows, a screen shift) is set to nothing: a change of a layer's filter, visibility or of a paint value read
@@ -108,8 +111,10 @@ map in pale blue light.
   1. **Real roofs and walls**, swisstopo's swissBUILDINGS3D 3.0 (LoD2): the station's halls, platform roofs and its
      station building as they are built (gables, vaults, towers). Built ahead for the modelled stations and the
      larger layout stations by `tools/build_station_exteriors.py` (see below), plus Bern's hand-picked key structures
-     (`shellMesh`). The faces are glass, and every edge that shapes the building is drawn, as the architecture has
-     it:
+     (`shellMesh`). Those, and which of a modelled station's floors are its own, come in a small file a station the
+     build makes from the models (`station-ghosts-<hash>/<key>.json`: Bern's 23 kB zipped, the others 0.2–3.5 kB),
+     not with the whole model (Bern's is 140 kB zipped, most of it the routing graph). The faces are glass, and every edge that shapes
+     the building is drawn, as the architecture has it:
      - **Strong:** eaves and gables (a roof meeting a wall, or a roof's border).
      - **Fine:** ridges, hips, valleys, dormers, the corners of the walls.
 

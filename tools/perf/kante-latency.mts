@@ -1,0 +1,50 @@
+// How long the Kante engine takes to answer the calls the app makes, measured from this machine: each call N times
+// over one kept-alive connection, after one warm-up. `node tools/perf/kante-latency.mts [url] [runs] [filter]`
+// (filter: only the calls whose name has it). The same plan asked again skips the walk searches the engine keeps
+// (kante/docs/ARCHITECTURE.md, API): tools/perf/kante-plans.mts times plans asked for the first time.
+import { kanteClient } from '../kante-client.mts';
+import { coord } from '../../src/kante-api.ts';
+
+const base = process.argv[2] || 'https://kante.omniroute.app';
+const runs = Number(process.argv[3] || 10);
+const k = kanteClient(base);
+// the moment asked about: now, or `KANTE_BENCH_AT` (an ISO time: an engine whose timetable starts later)
+const now = Math.floor((process.env.KANTE_BENCH_AT ? Date.parse(process.env.KANTE_BENCH_AT) : Date.now()) / 1000);
+const bern: [number, number] = [7.4391, 46.9490];
+const box = { $typeName: 'kante.v1.BBox' as const, southWest: coord([7.40, 46.93]), northEast: coord([7.48, 46.97]) };
+
+// a trip of Bern's departure board, for GetTrip
+let trip: Promise<{ tripId: string; serviceDate: string }> | null = null;
+const aTrip = () => (trip ??= k.departures({ at: { case: 'station', value: '8507000' }, time: now, limit: 5 }).then((r) => r.departures[0]));
+
+const calls: [string, () => Promise<unknown>][] = [
+  ['GetMeta', () => k.getMeta({})],
+  ['Search "bahnhof"', () => k.search({ q: 'bahnhof', near: coord(bern), limit: 10 })],
+  ['Search "Zürich HB"', () => k.search({ q: 'Zürich HB', near: coord(bern), limit: 10 })],
+  ['Search "restaurant"', () => k.search({ q: 'restaurant', near: coord(bern), limit: 10 })],
+  ['Departures Bern', () => k.departures({ at: { case: 'station', value: '8507000' }, time: now, limit: 40 })],
+  ['GetTrip', async () => { const d = await aTrip(); return k.getTrip({ id: d.tripId, date: d.serviceDate, t: now }); }],
+  ['Vehicles Bern 8 km', () => k.vehicles({ bbox: box, t: now })],
+  ['Plan Bern → Zürich HB', () => k.plan({ start: { case: 'from', value: { pos: coord(bern) } }, to: { pos: coord([8.5402, 47.3782]) }, time: now })],
+  ['Plan Bern → Ostermundigen', () => k.plan({ start: { case: 'from', value: { pos: coord([7.4474, 46.9479]) } }, to: { pos: coord([7.4876, 46.9563]) }, time: now })],
+  ['Plan Lausanne → St. Gallen', () => k.plan({ start: { case: 'from', value: { pos: coord([6.6291, 46.5167]) } }, to: { pos: coord([9.3700, 47.4232]) }, time: now })],
+];
+
+const pct = (xs: number[], p: number) => xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(p * xs.length))];
+const only = process.argv[4] || '';
+for (const [name, fn] of calls.filter(([n]) => n.includes(only))) {
+  const ms: number[] = [];
+  let took = '';
+  try {
+    await fn();
+    for (let i = 0; i < runs; i++) {
+      const t0 = performance.now();
+      const r = await fn() as { tookMs?: number };
+      ms.push(performance.now() - t0);
+      if (r && typeof r.tookMs === 'number') took = ` engine ${r.tookMs.toFixed(0)} ms`;
+    }
+    console.log(`${name.padEnd(28)} median ${pct(ms, 0.5).toFixed(0).padStart(5)} ms  p90 ${pct(ms, 0.9).toFixed(0).padStart(5)} ms${took}`);
+  } catch (e) {
+    console.log(`${name.padEnd(28)} failed: ${(e as Error).message}`);
+  }
+}

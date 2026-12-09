@@ -18,6 +18,7 @@ use crate::doors::{addr_holds, crosses_carriageway, line_weight_crossing_m, line
 use kante_core::geo::LatLon;
 use kante_core::walk::*;
 use kante_walk::{SnapOptions, WalkCost, WalkPath, WalkRouter};
+use rayon::prelude::*;
 
 /// A line onto a way in a tunnel or on a bridge that the point is not right on (3 m) counts this much more (metres).
 pub const OFF_GROUND_M: f32 = 40.0;
@@ -435,8 +436,11 @@ fn reach_from(router: &WalkRouter, src: &[(Snap, f32, f32)], targets: &[Snap], p
     let mut best: Vec<Option<(f32, WalkCost, usize)>> = vec![None; pref.len()];
     if !pref.is_empty() && src.len() > 1 {
         let sub: Vec<Snap> = pref.iter().map(|&i| targets[i]).collect();
-        for k in preferred(src, &vec![0; src.len()]) {
-            for (j, r) in router.many_to_many_raw(std::slice::from_ref(&src[k]), &sub, profile, max_s).into_iter().enumerate() {
+        // (one search per candidate, all at once; taken in the candidates' order, as one after the other)
+        let ks = preferred(src, &vec![0; src.len()]);
+        let runs: Vec<_> = ks.par_iter().map(|&k| router.many_to_many_raw(std::slice::from_ref(&src[k]), &sub, profile, max_s)).collect();
+        for (k, run) in ks.into_iter().zip(runs) {
+            for (j, r) in run.into_iter().enumerate() {
                 if let Some((_, c, gen)) = r {
                     let c = with_target(c, &sub[j]);
                     if within(c) && best[j].is_none_or(|b| gen < b.0) {

@@ -77,10 +77,12 @@ function remapColors(v: unknown, f: HslRemap): unknown {
   return v;
 }
 const DARK_HIDE = /^(hillshade|scree|hachure|pattern_landcover|contour_line)/;
+/** The layers of the base map the dark map does not show (the relief: its source is then not loaded at all). */
+export const hiddenInDark = (layerId: string): boolean => DARK_HIDE.test(layerId);
 export function makeDarkStyle(base: maplibregl.StyleSpecification): maplibregl.StyleSpecification {
   const style = structuredClone(base);
   for (const layer of style.layers) {
-    if (DARK_HIDE.test(layer.id)) {
+    if (hiddenInDark(layer.id)) {
       layer.layout = { ...(layer.layout || {}), visibility: 'none' };
       continue;
     }

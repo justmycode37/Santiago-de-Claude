@@ -1,8 +1,9 @@
 {
-  // The tests and tools that import modules of the page that use the DOM (src/app/routing.ts, src/indoorloc.ts…):
+  // The tests and tools that import modules of the page that use the DOM or its global types (src/app/routing.ts,
+  // src/indoorloc.ts, src/tilejson.ts…):
   // checked with the DOM's types too, which the other tools do without (they clash with Node's in places).
   "extends": "./tsconfig.json",
   "compilerOptions": { "lib": ["es2023", "dom", "dom.iterable"] },
-  "include": ["test_walkrefine.mts", "sim_indoorloc.cts", "../src/types"],
+  "include": ["test_walkrefine.mts", "test_tilejson.mts", "sim_indoorloc.cts", "../src/types"],
   "exclude": []
 }

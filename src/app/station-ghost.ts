@@ -14,6 +14,7 @@ import { loadScript, loadSolid } from '../station-solid-data.ts';
 import { isRailLayout, loadRailLayout } from '../station-layout.ts';
 import type { GhostMesh, MapBuilding } from '../ghost-geometry.ts';
 import { buildExtras, buildStation, keep, kept, type BuiltGhost } from './ghost-build.ts';
+import { ghostParts, type GhostParts } from '../station-ghost-parts.ts';
 import { SETTINGS } from '../settings.ts';
 import { distM, stationFrame } from '../geo.ts';
 
@@ -103,15 +104,26 @@ async function build(key: string): Promise<Ghost> {
     const solid = window.STATION3D_SOLID![key];
     return { origin: solid.origin, ...await buildStation(solid, { ownShell: true, meshes }) };
   }
-  const [solid, real] = await Promise.all([loadSolid(key), exterior(key)]);
-  // the model itself for its hand-picked real roofs (Bern's), and for which floors are the station's own
-  let model: StationModel | undefined;
+  const [solid, real, parts] = await Promise.all([loadSolid(key), exterior(key), partsOf(key)]);
+  return { origin: solid.origin, ...await buildStation(solid, { meshes: [...parts?.shellMesh ?? [], ...real], floors: parts?.floors }) };
+}
+
+// Of the model itself: its hand-picked real roofs (Bern's), and which floors are the station's own (ghostParts). The
+// build makes them into a small file a station (station-ghosts-<hash>/<key>.json, scripts/build.mts NAMED_DIRS), so a
+// tilt does not load the whole model.
+declare const __STATION_GHOSTS__: string | undefined;
+async function partsOf(key: string): Promise<GhostParts | undefined> {
+  const model = window.STATION3D?.[key]; // (loaded already: for a journey through it, or its 3D view)
+  if (model) return ghostParts(model);
+  try {
+    const r = await fetch(`${typeof __STATION_GHOSTS__ === 'string' ? __STATION_GHOSTS__ : 'station-ghosts'}/${key}.json`);
+    if (r.ok) return await r.json() as GhostParts;
+  } catch (e) { /* the model itself, then */ }
   try {
     await loadScript('stations3d/' + key + '.js');
-    model = window.STATION3D?.[key];
-  } catch (e) { /* the slabs and the shell do */ }
-  const floors = model?.areas.filter((a) => a.level >= 0 && (a.kind === 'platform' || a.kind === 'floor')).map((a) => a.ring);
-  return { origin: solid.origin, ...await buildStation(solid, { meshes: [...model?.shellMesh ?? [], ...real], floors }) };
+    const loaded = window.STATION3D?.[key];
+    return loaded ? ghostParts(loaded) : undefined;
+  } catch (e) { return undefined; } // (the slabs and the shell do)
 }
 
 const zoomFade = (zoom: number) => ramp(zoom, GHOST_ZOOM, GHOST_ZOOM + 1);
