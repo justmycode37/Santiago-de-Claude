@@ -159,8 +159,11 @@ export function warmStations(points: LngLat[], date?: string) {
     const prefs = { ...SETTINGS.journey(), date: date || undefined };
     // at idle; without requestIdleCallback (Safari) a little later, not during the map's move to the trip
     const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
+    // a model that cannot be made ready is left as it is: its walk then goes as when its route fails (routing.ts
+    // stationWalk), not with an error on the page
+    const warm = (model: StationModel) => { try { stationRouter()?.warm(model, prefs); } catch (e) { /* as said */ } };
     for (const key of keys) {
-      Station3D.loadData(key, true).then((model) => { if (model) idle(() => stationRouter()?.warm(model, prefs)); });
+      Station3D.loadData(key, true).then((model) => { if (model) idle(() => warm(model)); });
     }
   });
 }
