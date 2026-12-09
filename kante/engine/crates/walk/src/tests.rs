@@ -1820,6 +1820,23 @@ fn a_way_closed_at_the_time_is_walked_round() {
 }
 
 #[test]
+fn times_with_the_same_ways_closed_are_told_apart_by_them() {
+    let mut b = Gb::new();
+    let (n1, n2) = (b.node(0.0, 0.0), b.node(100.0, 0.0));
+    let path = b.edge(n1, n2, EdgeKind::Footway);
+    b.hours(path, "oh:Mo-Su 06:00-22:00");
+    let r = b.build();
+    let at = |minute: u16| Some(WalkTime { month: 11, mday: 24, wday: 1, minute });
+    assert!(r.closed_ways(None).is_empty(), "no time: every way open");
+    assert!(r.closed_ways(at(12 * 60)).is_empty(), "open then");
+    assert_eq!(r.closed_ways(at(9 * 60)), r.closed_ways(at(12 * 60)));
+    assert_eq!(r.closed_ways(at(23 * 60)).len(), 1, "closed then");
+    assert_eq!(r.closed_ways(at(23 * 60)), r.closed_ways(at(3 * 60)));
+    // (the same time again: the answer kept)
+    assert!(std::sync::Arc::ptr_eq(&r.closed_ways(at(3 * 60)), &r.closed_ways(at(3 * 60))));
+}
+
+#[test]
 fn crossing_no_holds_even_where_a_crossing_way_is_drawn_through_the_node() {
     // the footways over the road at x = 0 drawn as a crossing way, the node tagged crossing=no
     let c = crossing_world(0, NA_CROSSING_NO);
