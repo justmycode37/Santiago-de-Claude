@@ -4860,8 +4860,11 @@ class Builder:
         out.append('edges: ' + ', '.join(f'{v} {k}' for k, v in sorted(kinds.items())))
         # what leads off each numbered platform (walking on the platform only)
         out.append('ways off the train platforms:')
+        # sorted by the first number among the refs: a bus platform can carry a letter and the stop's number
+        # (Stettbach: local_ref=D, ref=2575)
         for a in sorted((a for a in self.areas if a['kind'] == 'platform' and a.get('nodes')
-                         and any(r.isdigit() for r in a['refs'])), key=lambda a: int(a['refs'][0])):
+                         and any(r.isdigit() for r in a['refs'])),
+                        key=lambda a: min(int(r) for r in a['refs'] if r.isdigit())):
             zone = prep(a['poly'].buffer(4))
             start = [self.remap[i] for i in a['nodes'] if i in self.remap]
             seen, stack, off = set(start), list(start), defaultdict(int)
