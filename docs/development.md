@@ -102,16 +102,14 @@ the whole site. So the files of the bundle and the plain scripts are named by th
 
 The pages ask no CDN for anything: the libraries they load and the image models are published with the site.
 
-- **Libraries** (`LIBRARIES` in `scripts/build.mts`): MapLibre ("The map" below), three.js, onnxruntime-web and
-  Tesseract.js, of the versions in `package.json`, are copied from `node_modules` into folders named by their content
-  (`maplibre-<hash>/`, `three-<hash>/`, `ort-<hash>/`, `tesseract-<hash>/`). Only the files used: three.js's module and
-  the addons a module imports (with what they import); onnxruntime's WebAssembly runtime (`ort.wasm.min.js` and the
-  `.mjs` and `.wasm` it loads); Tesseract's library, worker, core (LSTM, with and without SIMD) and language data
-  (deu, fra, ita, from `@tesseract.js-data`). The pages' import maps name unpkg's addresses of three.js, which the build
-  checks against the installed version and writes as `./three-<hash>/…`; the modules know onnxruntime's and
-  Tesseract's folders through esbuild's `define` (`__ORT_DIST__`, `__TESSERACT__`) and resolve them against the page's
-  address (the workers made from a `blob:` need full addresses). The build stops when a script or page it made still
-  names unpkg, jsDelivr or Hugging Face (`checkNoCdn()`).
+- **Libraries** (`LIBRARIES` in `scripts/build.mts`): MapLibre ("The map" below), three.js and onnxruntime-web, of
+  the versions in `package.json`, are copied from `node_modules` into folders named by their content
+  (`maplibre-<hash>/`, `three-<hash>/`, `ort-<hash>/`). Only the files used: three.js's module and the addons a module
+  imports (with what they import); onnxruntime's WebAssembly runtime (`ort.wasm.min.js` and the `.mjs` and `.wasm` it
+  loads). The pages' import maps name unpkg's addresses of three.js, which the build checks against the installed
+  version and writes as `./three-<hash>/…`; the modules know onnxruntime's folder through esbuild's `define`
+  (`__ORT_DIST__`) and resolve it against the page's address (the workers made from a `blob:` need full addresses).
+  The build stops when a script or page it made still names unpkg, jsDelivr or Hugging Face (`checkNoCdn()`).
 - **Models**: PP-OCRv5's detector and recogniser (`PPOCR_MODELS` in `src/ppocr.ts`) and Scan's DINOv2
   (`stop-images/index.js` `model`) are Hugging Face's at a fixed revision, each with its SHA-256.
   `scripts/models.mts` downloads them when the site is built and checks them, keeps them in
@@ -119,8 +117,8 @@ The pages ask no CDN for anything: the libraries they load and the image models 
   publishes them as `models/hf/<repo>/<rev>/<file>`. The page fetches them from there, checks the SHA-256 again and
   keeps them in Cache Storage (`modelBytes()` in `src/util.ts`); a copy a page before kept under Hugging Face's
   address moves over instead of being downloaded again. YOLOX is in the repository (`models/yolox/`).
-- The service worker keeps three.js's, onnxruntime's and Tesseract's code once a page has used it, in a small cache of
-  its own; not the models (the pages keep them) nor the language data (Tesseract keeps it in IndexedDB).
+- The service worker keeps three.js's and onnxruntime's code once a page has used it, in a small cache of its own; not
+  the models (the pages keep them).
 
 ### Installing the app
 

@@ -10,10 +10,9 @@
 // The app's code: from the cache when there (no network at all, not even the check the browser's own cache makes
 // once its ten minutes are up), else fetched and kept; with it MapLibre's folder (maplibre-<hash>/). A file of an
 // older build is no longer asked for and goes first as the cache fills (touch()), but never one the kept page needs.
-// The other libraries the site publishes in folders named by their content (three.js, onnxruntime-web, Tesseract.js:
-// three-<hash>/, ort-<hash>/, tesseract-<hash>/), the same way once a page has asked for them, in a small cache of
-// their own (onnxruntime's WebAssembly is 11 MB). Not Tesseract's language data (Tesseract keeps it in IndexedDB
-// itself), nor the image models (models/hf/…, up to 24 MB): the pages keep those in Cache Storage themselves, checked
+// The other libraries the site publishes in folders named by their content (three.js, onnxruntime-web:
+// three-<hash>/, ort-<hash>/), the same way once a page has asked for them, in a small cache of
+// their own (onnxruntime's WebAssembly is 11 MB). Not the image models (models/hf/…, up to 24 MB): the pages keep those in Cache Storage themselves, checked
 // against their SHA-256 (src/util.ts modelBytes()), and a second copy here would only take room. The same for the data the build names by its content
 // (platforms-<hash>.bin, shelter-<hash>.js, the stations' parts and layouts in station-ghosts-<hash>/ and
 // stations3d/layouts-<hash>/: NAMED_DATA and NAMED_DIRS in scripts/build.mts), in caches of their own (the large
@@ -64,8 +63,8 @@ const HASHED = /\/[\w.-]+-[A-Z2-7]{8}\.js$/;
  *  hex digits: maplibreFiles() in scripts/build.mts). */
 const MAPLIBRE = /\/maplibre-[0-9a-f]{10}\/maplibre-gl[\w.-]*\.(?:mjs|css)$/;
 /** The code of the other libraries in their folders (three-<hash>/three.module.min.js, three-<hash>/addons/…,
- *  ort-<hash>/ort-wasm-simd-threaded.wasm, tesseract-<hash>/core/…: LIBRARIES in scripts/build.mts). */
-const LIBRARY = /\/(?:three|ort|tesseract)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
+ *  ort-<hash>/ort-wasm-simd-threaded.wasm: LIBRARIES in scripts/build.mts). */
+const LIBRARY = /\/(?:three|ort)-[0-9a-f]{10}\/[\w./-]+\.(?:m?js|wasm)$/;
 /** Data the build names by its content (10 hex digits): a file (platforms-<hash>.bin), or a file in a folder named so
  *  (station-ghosts-<hash>/bern.json). */
 const NAMED_FILE = /-[0-9a-f]{10}\.(?:bin|js)$/, NAMED_DIR_FILE = /-[0-9a-f]{10}\/[\w.%-]+\.json$/;

@@ -28,7 +28,7 @@
 //                        src/station-ghost-parts.ts), the station layouts (stations3d/layouts/<5 digits>.json →
 //                        stations3d/layouts-<hash>/<uic>.json)
 //   STATIC_DIRS, DEMO  → copied
-//   libraries          → MapLibre, three.js, onnxruntime-web and Tesseract.js from node_modules (the versions in
+//   libraries          → MapLibre, three.js and onnxruntime-web from node_modules (the versions in
 //                        package.json), each in a folder named by its content (maplibre-<hash>/, …: LIBRARIES)
 //   models/hf/         → the image models of Hugging Face the pages use, downloaded when the site is built
 //                        (scripts/models.mts) and checked against their SHA-256
@@ -100,15 +100,9 @@ const LIBRARIES: { name: string; define?: string; files: (addons: Set<string>) =
   { name: 'three', files: (addons) => [['three.module.min.js', 'three/build/three.module.min.js'],
     ...threeAddons(addons).map((f): LibraryFile => [`addons/${f}`, `three/examples/jsm/${f}`])] },
   // the WebAssembly runtime only (ort.wasm.min.js), as a plain script, and what it loads beside it: Scan's photo model
-  // (src/stopvision.ts) and the AR camera's display reader (src/extensions/ar/index.ts)
+  // and sign reader (src/stopvision.ts, src/ppocr.ts) and the AR camera's display reader (src/extensions/ar/index.ts)
   { name: 'ort', define: '__ORT_DIST__', files: () => ['ort.wasm.min.js', 'ort.wasm.min.js.map', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']
     .map((f) => [f, `onnxruntime-web/dist/${f}`]) },
-  // Scan's sign reader (src/stopvision.ts): the library, its worker, its core for the LSTM engine with and without
-  // SIMD (the worker picks one), and the language data it reads signs in (the "best_int" models it fetches by default)
-  { name: 'tesseract', define: '__TESSERACT__', files: () => [
-    ...['tesseract.min.js', 'tesseract.min.js.map', 'worker.min.js', 'worker.min.js.map'].map((f): LibraryFile => [f, `tesseract.js/dist/${f}`]),
-    ...['tesseract-core-simd-lstm.wasm.js', 'tesseract-core-lstm.wasm.js'].map((f): LibraryFile => [`core/${f}`, `tesseract.js-core/${f}`]),
-    ...['deu', 'fra', 'ita'].map((l): LibraryFile => [`lang/${l}.traineddata.gz`, `@tesseract.js-data/${l}/4.0.0_best_int/${l}.traineddata.gz`])] },
 ];
 /** A folder named by a library's files (LIBRARIES), as the build checks for it. */
 const LIBRARY_DIR = new RegExp(`(^|/)(?:${LIBRARIES.map((l) => l.name).join('|')})-[0-9a-f]{10}/`);
@@ -565,8 +559,7 @@ function makeScripts(release: boolean): Made[] {
 
 /** The sites the pages used to load libraries and models from. No script or page the build made may name one (an
  *  address written otherwise than the rewrites take: in single quotes, from a plain script), but in the libraries' own
- *  files (Tesseract.js names jsDelivr as its default, which src/stopvision.ts never leaves it): the page would load
- *  from there. */
+ *  files: the page would load from there. */
 const CDNS = ['//unpkg.com/', '//cdn.jsdelivr.net/', '//huggingface.co/'];
 function checkNoCdn(made: Made[]): void {
   for (const { file, content } of made) {
@@ -593,7 +586,7 @@ function writeScripts(made: Made[]): void {
   for (const { file, content } of made) {
     const out = path.join(DIST, file);
     // a library's file already there is that file (its folder is named by its content): not written again on every
-    // rebuild of `npm run dev` (onnxruntime's and Tesseract's are some 20 MB)
+    // rebuild of `npm run dev` (onnxruntime's is some 12 MB)
     if (written.has(file) && LIBRARY_DIR.test(file)) continue;
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, content);

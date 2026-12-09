@@ -88,7 +88,7 @@ export const AR_LIMITS = {
   /** A track missing from one detection is gone (a vehicle seen again is a new track without a label: another
    *  vehicle can take its place, and nothing could tell). Two detections this far apart are not compared at all. */
   LOST_S: 1.2,
-  /** Reads of pictures taken this close together are one frame (Tesseract and PP-OCR can read the same picture). */
+  /** Reads of pictures taken this close together are one frame (Scan's sign reading and the display reader can read the same picture). */
   SAME_FRAME_S: 0.12,
   /** A box is drawn while it was seen this recently. */
   SHOWN_S: 0.6,

@@ -41,7 +41,8 @@ import { askSensor, cameraNow } from '../../compass.ts';
 //        as its route, so it outlines the sign it read and says where your ride leaves from.
 //      - Vehicles: buses, trams and trains outlined by an in-browser detector (YOLOX-nano in onnxruntime-web), each one a
 //        track of its own (artrack.ts). PP-OCR (ppocr.ts) reads each vehicle's display band at the camera's full
-//        resolution in turn, and a band across the road every third turn; Scan's Tesseract sweeps the whole picture.
+//        resolution in turn, and a band across the road every third turn; Scan's sign reading (the same models) sweeps
+//        the whole picture.
 //        What they read goes to the vehicle whose box held it when the picture was taken, through arcore.ts (RightSide's display matcher) against your ride and everything due at the stop (Kante
 //        Due). Green ("Your bus 10 → …") and red ("Not yours: …") follow the rules of
 //        archive/docs/ar-recognition-plan.md; otherwise a vehicle shows only what its display says, or nothing.
@@ -128,6 +129,8 @@ function scanHooks(): StopVisionHooks {
     toast: (t) => showToast(t),
     board: KANTE_BOARD,
     signs: () => indoor.sign,
+    // Scan reads signs with the display reader's models (one copy of them, one reading at a time)
+    reader: () => arDisplayReader().then((r) => (r ? r.m : null)),
     onClose: () => menuBtn.focus(),
     // What is about to stop at a place, from the Kante engine (Due, kante/docs/LIVE-API.md); null without it
     due: (params) => (KANTE && KANTE.base
@@ -403,7 +406,7 @@ function arDisplayReader(): Promise<ArReader | null> {
       const [rt, mod] = await Promise.all([arOrt(), load(import.meta.url, () => import('../../ppocr.ts'))]);
       // the 13 MB kept in Cache Storage, checked (a copy kept under Hugging Face's address by a page before moves over)
       let cache: Cache | null = null;
-      try { cache = await caches.open('ar-models-v1'); } catch (e) { /* no Cache Storage */ }
+      try { cache = await caches.open(mod.PPOCR_CACHE); } catch (e) { /* no Cache Storage */ }
       // the detector's model first (15 s at most): on a slow connection the three downloads shared it, and the first
       // vehicle box waited for all of them; the reader reads displays mostly in those boxes
       await Promise.race([detFetched, new Promise((r) => setTimeout(r, 15_000))]);
@@ -547,7 +550,7 @@ function arLayer(mine: number) {
     if (!at || at < phaseAt) return; // without the capture time a read cannot be put on the right vehicle
     const texts: ArText[] = d.words.filter((w) => w.text && w.text.trim()).map((w) => ({ text: w.text,
       box: [w.box.x0 / d.width, w.box.y0 / d.height, (w.box.x1 - w.box.x0) / d.width, (w.box.y1 - w.box.y0) / d.height] as ArBox,
-      // Tesseract gives big lettering a low confidence, so a sure-enough word counts at least 0.5; a word it was not
+      // Scan's words carry their line's PP-OCR score × 100: a sure-enough word counts at least 0.5; a word it was not
       // even 30 % sure of is left out (it would otherwise pass the matcher's own 0.3 floor as noise)
       score: Math.max(0.5, Math.min(1, w.conf / 100)), conf: w.conf })).filter((w) => w.conf >= 30)
       .map(({ conf: _c, ...w }) => w);
@@ -705,7 +708,7 @@ function arLayer(mine: number) {
     if (dbgText) {
       const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
       const ls = ses ? ses.labels(now) : [];
-      dbgText.textContent = `${ph ? ph.kind : 'none'} · video ${video.videoWidth}×${video.videoHeight} · detect ${detName} ${Math.round(avg(detectMs))} ms · Tesseract age ${avg(ocrAge).toFixed(1)} s`
+      dbgText.textContent = `${ph ? ph.kind : 'none'} · video ${video.videoWidth}×${video.videoHeight} · detect ${detName} ${Math.round(avg(detectMs))} ms · signs age ${avg(ocrAge).toFixed(1)} s`
         + ` · PP-OCR ${ocrState}${ocrMs.length ? ' ' + Math.round(avg(ocrMs)) + ' ms' : ''}`
         + ` · motion ${arMotion}${!ses || ses.derotation().on ? '' : ' (gyro shift off)'}${fresh ? '' : ' · compass not ready'}\n`
         + (ls.length ? ls.map((l) => `#${l.track} ${l.kind} ${l.reason}`).join(' · ') : 'no vehicles');

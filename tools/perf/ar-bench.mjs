@@ -1,7 +1,7 @@
 // Time from a tap on AR (a planned trip's footer) to the first picture each of its readers has processed: the sign
-// reader (Tesseract, Scan's 'scan:words' event), the vehicle detector (YOLOX) and the display reader (PP-OCR) in
+// reader (Scan's PP-OCR, its 'scan:words' event), the vehicle detector (YOLOX) and the display reader (PP-OCR) in
 // onnxruntime-web. The camera is Chromium's fake one, fed with a vehicle display (tools/fixtures/ppocr-display-near.png
-// on a grey frame, made with ffmpeg). Needs the live Kante engine (the trip). The libraries (Tesseract.js, onnxruntime)
+// on a grey frame, made with ffmpeg). Needs the live Kante engine (the trip). The libraries (onnxruntime)
 // and the models come from the site served (scripts/build.mts publishes them), as on the phone.
 //   node ~/perf-bench/serve.mjs dist 8150 &
 //   node tools/perf/ar-bench.mjs http://127.0.0.1:8150/ [runs] [--throttle] [--camera-ms 600]

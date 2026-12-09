@@ -1,7 +1,7 @@
 // When the picture a video element shows now was presented (ms, Date.now() clock). Two reads of the same picture,
 // even seconds apart while the video stalls, get the same moment, so the AR camera counts them as one frame
-// (src/artrack.ts SAME_FRAME_S) and never as two agreeing frames. Used by Scan's Tesseract (stopvision.ts) and the AR
-// camera's PP-OCR (src/extensions/ar/index.ts), which read the same video element. Needs requestVideoFrameCallback (Chrome, Safari
+// (src/artrack.ts SAME_FRAME_S) and never as two agreeing frames. Used by Scan's sign reading (stopvision.ts) and the AR
+// camera's display reading (src/extensions/ar/index.ts), which read the same video element. Needs requestVideoFrameCallback (Chrome, Safari
 // 15.4+); without it, or for a still image, every read is a new moment (as before).
 // (no DOM types: Node's tests use it too)
 type FrameVideo = { requestVideoFrameCallback?: (cb: (now: number, meta: { presentationTime?: number }) => void) => number };
