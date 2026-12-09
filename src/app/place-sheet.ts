@@ -26,6 +26,7 @@ import { journey, placeView, searchState } from './state.ts';
 import { todayLine } from '../opening-hours.ts';
 import { PlaceSearch, openFirst, type PlaceDetails, type PlacePhoto, type PlaceRef } from '../places.ts';
 import { LAYERS } from '../layers.ts';
+import { focusOn } from '../announce.ts';
 
 /** A name or an address as written on the signs: never sent to the page's translation (translate.ts skips
  *  translate="no"), which would also make "Bahnhofplatz" a "Station Square". */
@@ -268,12 +269,15 @@ export function updateResults(list: object | null, places: SearchResult[]) {
   if (current && !kept.includes(current)) current = kept.find((x) => x.title === current!.title && x.lngLat[0] === current!.lngLat[0] && x.lngLat[1] === current!.lngLat[1]) || current;
   // the pins follow the rows (now known to be closed: gone from both)
   if (kept.length !== before.length || kept.some((r, i) => r !== before[i])) pinEls = drawPlacePins(kept, listState.list.text, 'to', (r) => showPlace(r, true));
-  if (!current) { const s = body.scrollTop; renderList(false); body.scrollTop = s; }
+  if (!current) { const s = body.scrollTop; renderList(false, 'keep'); body.scrollTop = s; }
   else setSelected(current);
 }
 
-function renderList(restore: boolean) {
+function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' : 'head') {
   if (!listState) return;
+  // a screen reader on a row: on the same row again once they are drawn anew (more is known of the places)
+  const onRow = [...body.querySelectorAll('.ps-row-btn')].indexOf(document.activeElement as Element);
+  const backFrom = current;
   req++;
   placeLayer.closed();
   current = null;
@@ -282,6 +286,8 @@ function renderList(restore: boolean) {
   backBtn.hidden = true;
   const { list } = listState;
   headTitle.replaceChildren(mk('b', null, list.title), mk('small', null, list.places.length === 1 ? '1 place' : `${list.places.length} places`));
+  headTitle.setAttribute('role', 'heading');
+  headTitle.setAttribute('aria-level', '2');
   const ul = mk('ul', 'ps-list');
   ul.setAttribute('role', 'list');
   if (!list.places.length) ul.append(mk('li', 'ps-empty', list.openNow ? 'Nothing open found here right now.' : 'Nothing found here.'));
@@ -314,6 +320,12 @@ function renderList(restore: boolean) {
   });
   body.replaceChildren(ul, attribution());
   body.scrollTop = restore ? listState.scroll : 0;
+  // the focus: on the row it was on; back from a card, on that place's row; a new list, on its title
+  const rows = body.querySelectorAll<HTMLElement>('.ps-row-btn');
+  const back = backFrom ? list.places.indexOf(backFrom) : -1;
+  if (onRow >= 0 && rows[onRow]) rows[onRow].focus({ preventScroll: true });
+  else if (restore && back >= 0 && rows[back]) focusOn(rows[back], sheetEl);
+  else if (focus === 'head') focusOn(headTitle, sheetEl);
 }
 
 function attribution(photoFromCommons = false) {
@@ -379,6 +391,8 @@ export async function showPlace(r: SearchResult, fromList = false) {
   backBtn.hidden = !fromList || !listState;
   // the card has the name; the header says what list it belongs to
   headTitle.replaceChildren(mk('b', null, fromList && listState ? listState.list.title : ''));
+  headTitle.removeAttribute('role'); // (the card's name is its heading)
+  headTitle.removeAttribute('aria-level');
   setSelected(r);
   reveal(r.lngLat);
   if (!wide() && detent === 'peek') setDetent('mid');
@@ -404,7 +418,8 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
 
   // name, kind, open state
   const head = mk('div', 'ps-card-head');
-  head.append(mk('h2', 'ps-card-title', (d && d.title) || r.title));
+  const title = mk('h2', 'ps-card-title', (d && d.title) || r.title);
+  head.append(title);
   const what = [d && d.category || r.category || '', r.distance != null ? fmtDist(r.distance) : ''].filter(Boolean);
   if (what.length) head.append(mk('div', 'ps-line', what.join(' · ')));
   const open = d ? d.open : openOf(r);
@@ -459,11 +474,13 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
 
   parts.push(attribution(photos.some((p) => p.url.includes('wikimedia'))));
   body.replaceChildren(...parts);
+  focusOn(title, sheetEl); // a screen reader goes on at the place's name (the row or the result picked is gone)
 }
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 
 function photoStrip(photos: PlacePhoto[]) {
   const strip = mk('div', 'ps-photos');
+  strip.setAttribute('aria-hidden', 'true'); // (photos with nothing to say: no descriptions are known)
   photos.forEach((p) => {
     const fig = mk('figure', 'ps-photo');
     fig.append(img(p.url, p.logo ? 'logo' : ''));

@@ -261,6 +261,7 @@ function status(ok: boolean) {
   setStatus.hidden = ok;
   if (!ok) setStatus.textContent = 'Could not change your saved places on this device.';
 }
+let savedIds = 0;
 function settingsRow(role: SavedRole, e: SavedPlace | null) {
   const row = document.createElement('div');
   row.className = 'set-row saved-place';
@@ -280,14 +281,17 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
   }
   text.append(b, small);
   row.append(ic, text);
+  // "Set", "Change", "Remove": of which place, for a screen reader (by reference: the name is not copied into a label)
+  b.id = `savedName${++savedIds}`;
+  const of = (btn: HTMLButtonElement) => { btn.setAttribute('aria-describedby', b.id); return btn; };
   if (role !== 'fav') {
     const r = role;
-    row.append(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); }));
+    row.append(of(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); })));
   } else {
-    const rename = setBtn('Rename', () => renameInPlace(e!, b, small, rename));
+    const rename = of(setBtn('Rename', () => renameInPlace(e!, b, small, rename)));
     row.append(rename);
   }
-  if (e) row.append(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); }));
+  if (e) row.append(of(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); })));
   return row;
 }
 // A starred place: the name you gave it, and below its own name (or, with none given, where it is)

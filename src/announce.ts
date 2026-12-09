@@ -35,3 +35,15 @@ export function announce(text: string, quietMs = 0) {
     setTimeout(() => put(text), 2000); // no translation in time (no connection): the English
   }, 120);
 }
+
+/** Moves the focus to `el` (a sheet's heading: made focusable for it) as the sheet opens, so that a screen reader goes
+ *  on there, not from a button that is gone. Only when the focus is nowhere (on the page's body: what had it has just
+ *  gone) or inside `within`: never away from what you are typing in. */
+export function focusOn(el: HTMLElement | null | undefined, within?: Element | null | (Element | null)[]) {
+  if (!el || typeof document === 'undefined' || !el.isConnected) return;
+  const a = document.activeElement, parts = Array.isArray(within) ? within : [within];
+  if (a && a !== document.body && !parts.some((w) => w && w.contains(a))) return;
+  if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) el.tabIndex = -1;
+  el.classList.add('sr-focus'); // (no focus ring on a heading: it is not something to press)
+  el.focus({ preventScroll: true });
+}
