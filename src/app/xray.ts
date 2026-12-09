@@ -82,9 +82,12 @@ function ensure() {
     const id = iconId();
     if (!map.hasImage(id)) map.addImage(id, icon(id === 'tunnel-dark'), { pixelRatio: 2 });
     if (!map.getSource(SOURCE)) map.addSource(SOURCE, { type: 'geojson', data: portals });
-    // over the map's draped layers and the glass stations (terrain.ts overDraped), under the names
+    // over the map's draped layers, the buildings in 3D and the glass stations (terrain.ts overDraped), under the
+    // names. All three are left out of where it goes: the other two put themselves just over the draped layers, and
+    // one left in would be the place for the others, each moving another on every 'styledata' (a frame each, never
+    // idle)
     const order = map.getLayersOrder();
-    const before = overDraped(LAYER, GHOST_LAYER);
+    const before = overDraped(LAYER, GHOST_LAYER, buildings.LAYER);
     if (!map.getLayer(LAYER)) {
       map.addLayer({
         id: LAYER, type: 'symbol', source: SOURCE, minzoom: ICON_ZOOM,
