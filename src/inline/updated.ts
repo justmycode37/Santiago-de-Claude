@@ -8,6 +8,8 @@
 // If none is gone, a copy the service worker gave may be what failed (src/sw/sw.ts keeps the app's files): all of the
 // page's files are fetched again from the server (cache 'reload': the worker replaces its copies with the answers),
 // and the page reloads once for the failed one.
+import { RELOADED_FOR } from '../storage-names.ts';
+
 const once = (key: string) => {
   try {
     if (sessionStorage.getItem(key)) return false;
@@ -15,7 +17,6 @@ const once = (key: string) => {
     return true;
   } catch (e) { return false; } // nothing can be remembered: better no reload than one after another
 };
-import { RELOADED_FOR } from '../storage-names.ts';
 
 (function () {
   window.scriptFailed = (src) => {
