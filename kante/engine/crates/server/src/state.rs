@@ -210,10 +210,6 @@ impl ReachCache {
         }
         self.warm.push(Warm { key, closed, deps, reach: r });
     }
-    /// Is an answer of `key` kept (at some time)?
-    fn has(&self, key: &ReachKey) -> bool {
-        self.kept.iter().any(|(k, _, _)| k == key)
-    }
     fn deps(&self, key: &ReachKey) -> Option<Arc<[u32]>> {
         let warm = self.warm.iter().find(|w| w.key == *key).map(|w| &w.deps);
         warm.or_else(|| self.deps.iter().find(|(k, _)| k == key).map(|(_, d)| d)).cloned()
@@ -849,26 +845,29 @@ impl App {
     pub fn reach(&self, ep: &Endpoint, profile: &WalkProfile, max_s: Secs, to_here: bool) -> Arc<Reach> {
         let key = reach_key(ep, profile, max_s, to_here);
         let closed = self.walk.as_ref().map_or_else(|| Arc::from([]), |w| w.closed_ways(profile.at));
-        let (kept, deps) = {
+        let deps = {
             let mut c = self.reaches.lock();
             if let Some(r) = c.get(&key, &closed, None) {
                 return r;
             }
-            (c.has(&key), c.deps(&key))
+            c.deps(&key)
         };
-        // kept for another time: which ways can count, once per key (a search of their own, quicker than this one)
-        if kept {
-            let deps = deps.unwrap_or_else(|| {
-                let d: Arc<[u32]> = self.reach_hours(ep, profile, max_s, to_here).into();
-                self.reaches.lock().put_deps(key.clone(), d.clone());
-                d
-            });
-            if let Some(r) = self.reaches.lock().get(&key, &closed, Some(&deps)) {
-                return r;
-            }
+        // kept for another time when the ways its search can meet were as now
+        if let Some(r) = deps.as_ref().and_then(|d| self.reaches.lock().get(&key, &closed, Some(d))) {
+            return r;
         }
-        let r = Arc::new(self.reach_now(ep, profile, max_s, to_here));
-        self.reaches.lock().put(key, closed, r.clone());
+        // searched; the first time, the ways it can meet are found beside it (a search of their own, a fifth as long),
+        // for when it is asked at another time: the next page of journeys
+        let (r, found) = match deps {
+            Some(_) => (self.reach_now(ep, profile, max_s, to_here), None),
+            None => rayon::join(|| self.reach_now(ep, profile, max_s, to_here), || Some(self.reach_hours(ep, profile, max_s, to_here))),
+        };
+        let r = Arc::new(r);
+        let mut c = self.reaches.lock();
+        if let Some(d) = found {
+            c.put_deps(key.clone(), d.into());
+        }
+        c.put(key, closed, r.clone());
         r
     }
 
@@ -1022,7 +1021,6 @@ mod tests {
         let mut c = ReachCache::default();
         let r = reach(1);
         c.put(key(1), Arc::from([3, 7]), r.clone());
-        assert!(c.has(&key(1)) && !c.has(&key(2)));
         // way 7 is closed then and now, way 3 only then, way 9 only now: the search meets 7 and 9, not 3
         assert!(Arc::ptr_eq(&c.get(&key(1), &[7], Some(&[7, 8])).unwrap(), &r));
         assert!(c.get(&key(1), &[7, 9], Some(&[7, 9])).is_none(), "a way it meets is closed now, not then");
