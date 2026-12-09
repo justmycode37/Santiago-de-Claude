@@ -42,6 +42,8 @@ import * as terrain from './app/terrain.ts';
 import * as vehicleFollow from './app/vehicle-follow.ts';
 import * as mapControls from './app/map-controls.ts';
 import * as savedPlaces from './app/saved-places-ui.ts';
+import * as sharedPlaceUi from './app/shared-place-ui.ts';
+import { sharedIn, withoutShare } from './shared-place.ts';
 import { map } from './app/map.ts';
 import { root } from './theme.ts';
 import { showToast } from './toast.ts';
@@ -105,14 +107,18 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
   tripEnds.setStart({ title: 'Zürich HB · Platform 7', lngLat: [8.53653557, 47.37854424] });
   showDestinationJourney({ title: 'Zürich HB · Platform 16', lngLat: [8.53699590, 47.37925457] }, true);
 }
-// A shortcut on the app's icon ('#go=home', '#go=work': saved-places-ui.ts): the trip there once the map is there.
-// (An address can be read twice in a moment, as the layers start and settle: one shortcut is one trip.)
+// A shortcut on the app's icon ('#go=home', '#go=work': saved-places-ui.ts), or a place another app shared
+// ('#go=share&…', or an installed app's share target '?title=…&text=…&url=…': shared-place-ui.ts): the trip there
+// once the map is there. (An address can be read twice in a moment, as the layers start and settle: one shortcut is
+// one trip.) A share target's query is taken out of the address, so a reload does not share it again.
 let shortcutAt = 0;
 LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
-  if (role && Date.now() - shortcutAt > 1500) {
+  const shared = role ? null : sharedIn(url.hash, url.search);
+  if (shared && !url.hash.startsWith('#go=share')) history.replaceState(history.state, '', url.pathname + withoutShare(url.search) + url.hash);
+  if ((role || shared) && Date.now() - shortcutAt > 1500) {
     shortcutAt = Date.now();
-    void mapView.firstView.then(() => savedPlaces.openShortcut(role));
+    void mapView.firstView.then(() => (role ? savedPlaces.openShortcut(role) : sharedPlaceUi.openShared(shared!)));
   }
   return [];
 });

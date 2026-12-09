@@ -83,6 +83,16 @@ them; each of those says so.
   from where you are, once the map has drawn, or the search for that place while it is not set. `main.ts` reads the
   address as the layers do (`LAYERS.readAddress`), as the page starts and when it changes while the app is open; it
   opens no layer, so the address is written without it and a reload or Back does not plan it again.
+- **From another app**: a place shared with the app (Android's share sheet: the Android app, or the installed web app
+  through `share_target` in `manifest.webmanifest`), or an address tapped in another app (a `geo:` link, the Android
+  app), becomes the trip there from where you are:
+  - Where the share holds a point, the destination's pin goes there, with the place's name where the share gives one.
+    A point can come as a `geo:` link, coordinates in a map's link (`@47.37,8.54`, `?q=`, OpenStreetMap's `#map=`),
+    plain coordinates, or degrees and minutes (a dropped pin).
+  - Otherwise its address (or its name) is put in the search box and searched, for you to pick the right result. A
+    map's short link alone (`maps.app.goo.gl/…`) names no place the page can read, and says so.
+  - It arrives as `#go=share&title=…&text=…&url=…` (the Android app), or as the share target's
+    `?title=…&text=…&url=…`, which is taken out of the address so a reload does not share it again.
 - **Once**: a saved place is left out of Recent, Frequent and the typed history rows (it is offered above them); a
   typed match already among the results is not repeated (its row's star is filled).
 
@@ -119,6 +129,8 @@ be a surprise; it is under "Recent" instead).
   `search-history-ui.ts`, `armMapPick()` in `pins.ts`, the card's actions in `place-sheet.ts`.
 - `src/app/search-fill.ts`: what ↖ puts in the box (`fillText()`); the button is `fillButton()` in
   `search-pins.ts`. Tests: `tools/test_search_fill.mts` (in `npm test`).
+- `src/shared-place.ts`: what a share holds (`sharedPlace()`); `src/app/shared-place-ui.ts` plans the trip there.
+  Tests: `tools/test_shared_place.mts` (in `npm test`).
 - `src/app/search-history-ui.ts`: the rows, and the `remember…` calls. Its hooks elsewhere are one line each:
   `render()` in `search-pins.ts` (empty and typed), `choose()`, `swapEnds()` and the form's Enter in
   `trip-ends.ts`, `enterCategory()` in `categories.ts`.

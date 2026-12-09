@@ -52,12 +52,13 @@ export function armMapPick(text: string, fn: (lngLat: LngLat) => void) {
   pickLayer.open();
 }
 
-// → false when the pin cannot go there
-function dropPin(f: TripField, lngLat: LngLat) {
+// → false when the pin cannot go there. A pin with a name (a place shared with the app: shared-place-ui.ts) keeps it;
+// one without is named by the address at that point.
+export function dropPin(f: TripField, lngLat: LngLat, name?: string) {
   if (!inSwitzerland(lngLat)) { showToast('Pins can only be placed in Switzerland.'); return false; }
-  const r: SearchResult = { title: 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
+  const r: SearchResult = { title: name || 'Dropped pin', subtitle: '', kind: 'address', origin: 'pin', lngLat };
   if (!(f === 'from' ? setStart(r) : showDestinationJourney(r, true))) return false; // (where the other end is)
-  namePin(r);
+  if (!name) namePin(r);
   return true;
 }
 // "Dropped pin" → "Kramgasse 12", once the address at that point is known
