@@ -64,7 +64,7 @@ calls, and are out of scope.
 | swisstopo: building address register, swissALTIRegio, swissBUILDINGS3D | doors, search addresses, hills, station exteriors | **Keep** |
 | swisstopo: directory of localities and postcodes, swissNAMES3D | search: postcodes, villages, hamlets, peaks, lakes | **Added** (optional build inputs, so swisstopo search can go) |
 | geodienste.ch (cadastral survey) | 3D station walls | **Keep** |
-| ~20 cantonal/city open-data portals, data.sbb.ch, BAZL, BABS, Velospot | official toilets, fountains, AEDs, hospitals | **Keep** (snapshots). Note `bs.brunnen` is `by_ask`: commercial use needs Basel's permission |
+| ~10 cantonal/city open-data portals, data.sbb.ch, ATLAS (19 sources in `data/ch/official-ch.json`) | official toilets, drinking fountains, AEDs, pharmacies, post offices, SBB station amenities | **Keep** (snapshots): each has items OSM lacks, see "Measurement: official portals vs OpenStreetMap". **Dropped** (December 2026): the 10 sources nothing read (hospital lists, BAZL helipads, BABS meeting points, Luzern libraries, Basel's fountains, which were `by_ask`): hosts `files.geo.so.ch` and `api.geo.bs.ch` no longer contacted |
 | ~100 operator websites (`tools/line-colors-official.json`) | line colours | **Not a dependency**: the colours were read by hand once and are kept in the file with where each was read; no tool fetches those sites |
 | opendata.swiss catalogue `ckan.opendata.swiss` | finding the current address of an ATLAS file (`tools/lib.mts`, `build_platforms.py`, `build-line-colors.mts`) | **Removed** (December 2026): read from the dataset's page on `data.opentransportdata.swiss` (`otdFileUrl()` in `tools/lib.mts`), as `kante/scripts/fetch-data.sh` already did |
 | Mapillary, Panoramax, Commons, Wikidata SPARQL | Scan's reference photos (and the copies of the Panoramax ones the site publishes) | **Keep** (build only). data.sbb.ch: **removed** as a source (December 2026) |
@@ -167,6 +167,109 @@ postcodes, and swissNAMES3D. "Before" is the engine as it was, built from the sa
 
 No case ranks worse than before. The page without swisstopo is now at least as good as today's page in every group,
 so the call can go once the app uses the engine's answers when GetMeta lists `search-names` and `search-register`.
+
+## Measurement: official portals vs OpenStreetMap
+
+Which official portals could go because OpenStreetMap already has the same things. `node tools/official-vs-osm.mts`
+reads the Geofabrik extract of 8 Dec 2026 (through `tools/osm_pbf.py`) and `data/ch/official-ch.json` as committed on
+21 Nov 2026 (11,991 items, 29 sources; `--official FILE` for another copy). For each source:
+
+- **unique**: items with no OSM element of the same kind within 30 m (the radius the builds use for city lists), or
+  where the build matches wider: 75 m for pharmacies, post offices and libraries (`build-map-places.mts`), 100 m for
+  ATLAS (its point is the station centre), 50 m ticket machines, 100 m waiting rooms and Wi-Fi (also station points).
+  The same kind is what the app calls that kind: "drinking water" is `amenity=drinking_water` or a fountain or tap
+  tagged `drinking_water=yes`, not any fountain; toilets `amenity=toilets`; AED `emergency=defibrillator`; hospitals
+  `amenity|healthcare=hospital|clinic`.
+- **attributes**: for matched items, what the source says that no OSM element nearby does: Eurokey, 24-hour access
+  and other opening hours, wheelchair, fee, shut-off status, phone. Only what the map shows counts: toilets carry
+  wheelchair, fee, Eurokey and hours into `toilets-ch.json`; the other lists their hours, wheelchair, phone and
+  website (a phone number or web address the same on every item, like Geneva's `www.poste.ch`, is not counted).
+- A source is droppable only when both are about zero; one unique defibrillator or accessible toilet is a loss.
+
+### Ten sources nothing reads
+
+`OFFICIAL_CH_KINDS` of `build-map-places.mts` keeps drinking water, defibrillators, ticket machines, waiting rooms,
+Wi-Fi, pharmacies, post offices and libraries; `build-toilets.mts` takes only toilets. Hospitals, helipads, emergency
+meeting points and fountains that are not drinking water never reach the map, and `enrich-addresses.mts` only
+rewrites addresses inside the file. Searched every reader (`tools/`, `src/`, `scripts/`, `kante/`, `deploy/`): only
+those three build scripts read `official-ch.json`, the engine and the app read `map-places/` and `toilets-ch.json`.
+Removed from `official-ch.json` and `tools/build-official.mts`, with `map-places/` rebuilt: **byte-identical** to the
+committed one (`git diff` empty, 450 tiles, 418,141 places), and the toilets rebuilt (`build-toilets.mts --ch`)
+identical to the rebuild without the change (the committed `toilets-ch.json` differs from a plain rebuild only in the
+address fields `enrich-addresses.mts` adds afterwards).
+
+| Source | Items | On the map |
+|---|---:|---:|
+| babs.notfalltreffpunkte (emergency meeting points) | 2,944 | 0 |
+| so.spitalstandorte (hospital sites, Solothurn's national list) | 447 | 0 |
+| bs.brunnen (Basel fountains, **by_ask**) | 305 | 0 |
+| zh.spital, zh.spitalnotaufnahme | 148, 5 | 0 |
+| bazl.spitallandeplaetze (helipads) | 125 | 0 |
+| kantonbern.spital | 72 | 0 |
+| ge.hopitaux | 40 | 0 |
+| bs.spital | 13 | 0 |
+| lu.bibliothek | 2 | 2, both merged into OSM libraries within 75 m, nothing added |
+| **10 sources** | **4,101 of 11,991** | |
+
+`official-ch.json` is now 7,890 items from 19 sources. Basel's by_ask fountains are gone, so no remaining source asks
+for permission for commercial use. Hosts no build contacts any more: `files.geo.so.ch` and `api.geo.bs.ch`. The BAZL
+`api3.geo.admin.ch` identify call and BABS's `data.geo.admin.ch/api/stac` route are no longer called by
+`build-official.mts` either, but both hosts stay (swisstopo search until the engine takes it over; the register and
+swissNAMES3D downloads). `data.bs.ch`, `geofiles.be.ch`, `www.ogd.stadt-zuerich.ch`, SITG and `map.stadtluzern.ch`
+stay for the other lists. The Bern build still reads the canton's hospital list for its own file (`kantonbern.spital_spitklin` in
+`data/official-places.json`, 26 hospitals, all shown).
+
+### The other 19: none is droppable
+
+| Source | Items | On the map | Unique | Attributes OSM lacks (items) | Verdict |
+|---|---:|---:|---:|---|---|
+| atlas.toilet | 617 | 617 | 185 (@100 m; 366 @30 m) | wheelchair 123 | keep |
+| zh.zueriwc | 139 | 139 | 23 | Eurokey 10, hours 6, fee 1, wheelchair 1 | keep |
+| bs.wc | 155 | 139 (16 showers not) | 13 | Eurokey 30, wheelchair 18, fee 15, hours 4 | keep |
+| ge.wc | 78 | 78 | 20 | hours 39, wheelchair 9 | keep |
+| lu.wc | 60 | 60 | 16 | wheelchair 6, Eurokey 2 | keep |
+| sg.wc | 33 | 33 | 5 | none | keep (5 toilets) |
+| zg.stadtmobiliar | 127 | 37 toilets (90 fountains not) | 10 | none | keep (10 toilets) |
+| zh.brunnen | 1,030 | 1,028 drinking water | 180 | shut-off status 53 | keep |
+| sg.brunnen | 110 | 98 | 45 | none | keep |
+| biel.brunnen | 222 | 127 | 30 | none | keep |
+| kantonbern.aed | 1,906 | 1,906 | 265 | hours 294 (24 h 35) | keep |
+| bs.aed | 235 | 235 | 140 | hours 5 (24 h 2) | keep |
+| ge.aed | 570 | 570 | 496 | hours 55 (24 h 40) | keep |
+| bl.apotheken | 48 | 48 | **3** (@75 m; 11 @30 m) | none | keep: 3 pharmacies OSM lacks |
+| ge.pharmacies | 132 | 132 | 37 | phone 60 | keep |
+| ge.poste | 70 | 70 | 35 | none | keep |
+| sbb.wifistation | 73 | 73 | 7 (@100 m; 17 @30 m) | none | keep |
+| sbb.billetautomat | 1,347 | 1,347 | 494 (@50 m; 573 @30 m) | none | keep |
+| sbb.haltestelle-wartehallen | 938 | 938 | 527 (@100 m; 739 @30 m) | none | keep |
+
+The unique counts are an upper bound where the official point is a building or station: `ge.aed` has 496 items with
+no OSM defibrillator within 30 m, 353 with none within 250 m (Geneva's register is mostly not in OSM); `zh.brunnen`
+has 180 with no OSM drinking-water point within 30 m but only 5 with no OSM water point of any kind within 250 m, so
+those are fountains OSM has but does not tag as drinkable, and the official list is the only source of "drinkable".
+Closest to droppable: `bl.apotheken` (3 unique: Central Apotheke Sissach, Coop Vitality Oberwil, Klinik Arlesheim),
+`sg.wc` (5), `sbb.wifistation` (7), `zg.stadtmobiliar` toilets (10): each a loss of a few pins, no attribute gain.
+What OSM lacks for toilets the sources match: Eurokey on 42 (Basel 30, Zürich 10, Luzern 2; OSM's is `centralkey=eurokey`),
+wheelchair access on 157 (ATLAS 123), a fee on 16. For defibrillators: opening hours on 354 and 24-hour access on 77
+(where OSM has no `24/7`).
+
+### Redundancy between official sources
+
+- `zh.spital` is 91 % inside `so.spitalstandorte` (135 of 148 within 150 m): moot, both are gone.
+- The Bern lists (`data/official-places.json`) hold copies of Switzerland-wide datasets: `kantonbern.aedsto` 283 of
+  283 within 30 m of `kantonbern.aed`, `sbb.billetautomat` 40 of 40, `sbb.haltestelle-wartehallen` 9 of 9,
+  `sbb.wifistation` 2 of 2 (the Bern build could take these four from the Switzerland-wide file; no host goes with
+  them, and `build-map-places.mts` already merges the twins).
+- No other pair of Switzerland-wide sources overlaps by 90 % (the cities' lists do not cover each other's ground).
+
+### The Bern-only lists (`data/official-places.json`, 37 of its 57 sources have an OSM kind to compare)
+
+Run without `--ch-only`: none is droppable either. Three have no unique item at the build's radius (Mittelschule 10
+items, Touristeninformation 1, Velostation 5) and each has phone, website or wheelchair OSM lacks; the other 35 have
+between 1 and 293 unique items (Veloabstellplatz 293, Kunst im öffentlichen Raum 185, Behindertenparkplatz 94,
+Velospot 88, Parkanlagen 75 of 117). The city's `wheelchair` is its layers' accessibility text, so the gains are
+indicative only. Switch these off only after deciding the places they add (public art, bicycle parking, schools) are
+not worth a map layer.
 
 ## Measurement: places by kind and pin labels on the engine
 
