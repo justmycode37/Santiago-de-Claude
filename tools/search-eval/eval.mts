@@ -265,7 +265,9 @@ const PLATFORMS = new Map(Object.entries(pf.window.PLATFORM_DATA!.stops).map(([i
 fake('platforms.ts', { PLATFORMS, platformKey });
 Object.assign(globalThis, {
   window: globalThis, APP_CONFIG: {}, fetch: replayFetch, location: { search: '' }, // the engine's client (src/engine.ts) reads the page's address
-  document: { getElementById: element, createElement: element, head: element() },
+  // (lazy.ts reads the bundle's files from the page: none here, the modules are imported as they are)
+  document: { getElementById: (id: string) => (id === 'bundle-files' ? null : element()), createElement: element, head: element(),
+    querySelectorAll: () => [], baseURI: 'http://localhost/' },
 });
 // the map library, which the modules import (src/app/search.ts: its markers)
 const maplibre = { Marker: class { setLngLat() { return this; } addTo() { return this; } remove() { return this; } } };
@@ -275,6 +277,8 @@ interface Row { title: string; subtitle: string; kind: string; ll: LngLat }
 interface PageResult { title: string; subtitle: string; kind: string; lngLat: LngLat }
 const page: { search(text: string): Promise<void> } = await import(new URL('search-places.ts', APP).href);
 const state: { searchState: { field: string; results: PageResult[] } } = await import(new URL('state.ts', APP).href);
+// the search field, which says what is typed (search() lists nothing for a text the field no longer shows)
+const fields: { inputs: Record<string, { value?: string }> } = await import(new URL('search.ts', APP).href);
 
 // ---- the systems scored: the page's search, and the engine's Search on its own ----
 type SystemName = 'site' | 'kante';
@@ -283,6 +287,7 @@ const SYSTEMS: Record<SystemName, (c: EvalCase) => Promise<Row[]>> = {
     view.at = c.at;
     view.km = c.viewKm;
     state.searchState.field = 'to';
+    fields.inputs.to.value = c.q;
     await page.search(c.q);
     return state.searchState.results.map((r) => ({ title: r.title, subtitle: r.subtitle, kind: r.kind, ll: r.lngLat }));
   },

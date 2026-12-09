@@ -3,7 +3,7 @@
 // bar shows while you type; nothing typed, it shows renderEmptyQuery().
 
 import { form, inputs, COLLAPSED_COUNT, KIND, isPlaceResult, list, type FieldSearch, type SearchResult, type TripField } from './search.ts';
-import { closeSearch, blurSearch, choose, select, setField } from './trip-ends.ts';
+import { closeSearch, blurSearch, choose, setField } from './trip-ends.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { map } from './map.ts';
 import { MODE_NAME, h, kBadge } from './sheet.ts';
@@ -17,7 +17,7 @@ import type { Line, VehiclesResponse } from '../kante-api.ts';
 import { groupLines, lineQuery, type LineGroup } from '../vehicle-pick.ts';
 import * as maplibregl from 'maplibre-gl';
 import { showToast } from '../toast.ts';
-import { combineResults, searchKante, searchPlaces, searchPlacesOnline } from './search-places.ts';
+import { combineResults, searchKante, searchPlaces, searchPlacesOnline, typeAheadOff } from './search-places.ts';
 import { categoryForText, categoryRow, exitCategory, loadCategory, renderCategories } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { renderHistory, renderTypedHistory } from './search-history-ui.ts';
@@ -281,19 +281,22 @@ export function onTap(el: HTMLElement, fn: () => void) {
 }
 
 // A place picked in the list: its card (Directions and Start are on it); a stop, an address or a town, and any pick
-// for the start (or for Home or Work: saved-places-ui.ts), is planned at once, as before
-function pick(r: SearchResult, i: number) {
+// for the start (or for Home or Work: saved-places-ui.ts), is planned at once, as before. The row tapped is the one
+// picked (not the row now at its place in the results: they may have changed since it was drawn).
+function pick(r: SearchResult) {
   clearTimeout(searchState.debounce);
+  typeAheadOff();
   if (searchState.field === 'to' && isPlaceResult(r) && !settingRole()) {
     const id = ++searchState.reqId;
     list.classList.remove('open');
     blurSearch();
     loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
-  } else select(i);
+  } else choose(r);
 }
 // One of Google's predictions: its card (destination), or its point as the start
 function pickPrediction(p: PlacePrediction) {
   clearTimeout(searchState.debounce);
+  typeAheadOff();
   const id = ++searchState.reqId;
   const saving = settingRole(); // Home or Work being set: its point is saved (the search box loses the focus first)
   list.classList.remove('open');
@@ -383,7 +386,7 @@ export function render(emptyText = 'No results') {
     else onMapLast = onMap;
   }
   const visible = searchState.expanded ? searchState.results : searchState.results.slice(0, searchState.placeCategory ? 5 : COLLAPSED_COUNT);
-  visible.forEach((r, i) => {
+  visible.forEach((r) => {
     const li = row(r.icon || KIND[r.kind] || KIND.other, r.title, r.subtitle);
     if (r.photo) { // a photo of the place, or its brand's logo
       const img = document.createElement('img');
@@ -398,7 +401,7 @@ export function render(emptyText = 'No results') {
     }
     const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
-    onTap(li, () => pick(r, i));
+    onTap(li, () => pick(r));
     list.appendChild(li);
   });
   // Google's predictions that are none of the rows above: name, distance and where; no point until picked
