@@ -611,12 +611,14 @@ function prepare(model: StationModel): Prepared {
     return { a, level: +a.level || 0, box: [x0, y0, x1, y1], prio: a.kind === 'platform' ? 0 : a.kind === 'floor' ? 1 : a.kind === 'plaza' ? 2 : 3 };
   });
   P = { model, nodes, edges, N, E, nz, EA, EB, kind, L, dz, hd, outdoor, oneway, vmask, tmask, ok, incl, outs, ins, comp, main, areas, zf } as Prepared;
-  // Platform keys of the platform area each edge lies on (for sector aiming and snapping)
+  // Platform keys of the platform area each edge lies on (for sector aiming and snapping): the first platform area
+  // (in the model's order) that areasAt() finds at the edge's middle, looked for among the platform areas only
   P.platKeys = new Array<string[] | null>(E).fill(null);
+  const platforms = areas.filter((A) => A.a.kind === 'platform');
   for (let e = 0; e < E; e++) {
     if (!ok[e]) continue;
     const pa = nodes[EA[e]], pb = nodes[EB[e]];
-    const A = areasAt(P, (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, ((pa[2] || 0) + (pb[2] || 0)) / 2).find((x) => x.kind === 'platform');
+    const A = platformAreaAt(platforms, (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, ((pa[2] || 0) + (pb[2] || 0)) / 2);
     if (A) P.platKeys[e] = platformRefs(A);
   }
   P.closeSrc = closureSources(P, model);
@@ -726,6 +728,20 @@ function areasAt(P: Prepared, x: number, y: number, level: number) {
     out.push(A);
   }
   return out.sort((p, q) => p.prio - q.prio).map((A) => A.a);
+}
+/** What areasAt(…).find(platform) gives, from the platform areas alone: the first that contains (x, y) on that floor. */
+function platformAreaAt(platforms: PreparedArea[], x: number, y: number, level: number) {
+  const lr = Math.round(level);
+  if (Math.abs(level - lr) > 0.3) return undefined;
+  for (const A of platforms) {
+    if (A.level !== lr) continue;
+    const b = A.box;
+    if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) continue;
+    if (!inRing(x, y, A.a.ring)) continue;
+    if (A.a.holes && A.a.holes.some((h) => h && h.length >= 3 && inRing(x, y, h))) continue;
+    return A.a;
+  }
+  return undefined;
 }
 const angleDiff = (a: number, b: number) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d <= -Math.PI) d += 2 * Math.PI; return d; };
 
