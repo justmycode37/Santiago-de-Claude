@@ -331,9 +331,19 @@ fn usable(m: &Manifest, built: &Path, file: &str, what_instead: &str) -> bool {
     }
 }
 
+/// Both at once, or one after the other when the memory each takes is logged (`KANTE_MEM`, [`kante_core::mem`]).
+fn join2<A: Send, B: Send>(a: impl FnOnce() -> A + Send, b: impl FnOnce() -> B + Send) -> (A, B) {
+    if kante_core::mem::report() {
+        let x = a();
+        (x, b())
+    } else {
+        rayon::join(a, b)
+    }
+}
+
 fn timed<T>(what: &str, f: impl FnOnce() -> Result<T>) -> Result<T> {
     let t = Instant::now();
-    let r = f().with_context(|| what.to_string())?;
+    let r = kante_core::mem::step(what, f).with_context(|| what.to_string())?;
     eprintln!("  {what}: {:.2}s", t.elapsed().as_secs_f32());
     Ok(r)
 }
@@ -365,10 +375,10 @@ impl App {
         let shapes_ok = usable(&m, &built, manifest::SHAPES, "vehicles move in straight lines");
 
         // The big caches are independent: load them side by side.
-        let (tt, (walk_parts, search)) = rayon::join(
+        let (tt, (walk_parts, search)) = join2(
             || timed("timetable", || io::load::<Timetable>(&built.join(manifest::TIMETABLE), TIMETABLE_SCHEMA)),
             || {
-                rayon::join(
+                join2(
                     || {
                         // `walkgraph.bin`, or a regional one a dev tool wrote (nothing built from it is used then)
                         let graph_path = [manifest::WALKGRAPH, "walkgraph-bern.bin"].iter().map(|f| built.join(f)).find(|p| p.exists());
@@ -432,7 +442,7 @@ impl App {
                 None => {}
             }
             let t = Instant::now();
-            let r = WalkRouter::new(Arc::new(g));
+            let r = kante_core::mem::step("walk index", || WalkRouter::new(Arc::new(g)));
             let st = r.index_stats();
             eprintln!("  walk index: {:.2}s ({} junctions with turns or crossings, {} search states, {} MB)", t.elapsed().as_secs_f32(), st.junctions, st.search_states, st.net_bytes / 1_000_000);
             r
@@ -447,7 +457,7 @@ impl App {
             (Some(_), true) => match timed("doors", || io::load::<Doors>(&doors_path, DOORS_SCHEMA)) {
                 Ok(d) => {
                     let t = Instant::now();
-                    let ix = kante_link::doors::DoorIndex::new(d);
+                    let ix = kante_core::mem::step("door index", || kante_link::doors::DoorIndex::new(d));
                     let m = ix.breakdown_mb();
                     eprintln!(
                         "  door index: {} buildings, {} doors, {} MB (outlines {:.0}, doors {:.0}, ways out {:.0}, addresses {:.0}, grid {:.0}), {:.2}s",
@@ -493,13 +503,13 @@ impl App {
         if let (Some(w), Some(l)) = (walk.as_mut(), stop_links.as_ref()) {
             let t = Instant::now();
             let edges: Vec<u32> = l.iter().filter(|l| l.matched != LinkMatch::None).map(|l| l.snap.edge).collect();
-            w.set_stops(&edges);
+            kante_core::mem::step("islands", || w.set_stops(&edges));
             eprintln!("  islands of the walking network: {:.2}s", t.elapsed().as_secs_f32());
         }
         // A change takes the walk between the two boarding points, as the footpaths time it (and the seconds the
         // traveller asks for on top). The timetable's own minimum change times are not used: they are one number
         // for a whole station and every walker, sometimes more than this walk and sometimes less.
-        let fp_few = merge_few(&fp_normal, &fp_step_free);
+        let fp_few = kante_core::mem::step("footpaths for few changes", || merge_few(&fp_normal, &fp_step_free));
 
         // the ways vehicles take; only those made for this timetable
         let shapes_path = built.join(manifest::SHAPES);
@@ -511,7 +521,7 @@ impl App {
         } else {
             match timed("shapes", || io::load::<kante_shapes::Shapes>(&shapes_path, kante_shapes::SHAPES_SCHEMA)) {
                 Ok(mut sh) if sh.pattern_shape.len() == tt.patterns.len() => {
-                    sh.measure();
+                    kante_core::mem::step("shapes measured", || sh.measure());
                     Some(sh)
                 }
                 Ok(_) => {
@@ -526,19 +536,24 @@ impl App {
         };
 
         let t = Instant::now();
-        let router = Router::new(tt.clone());
+        let router = kante_core::mem::step("router", || Router::new(tt.clone()));
         if let Some(sh) = &shapes {
-            let (boxes, of) = sh.hop_boxes(&tt);
-            router.set_shape_boxes(sh.pattern_boxes(), kante_raptor::HopBoxes { boxes, of });
+            kante_core::mem::step("router: shape boxes", || {
+                let (boxes, of) = sh.hop_boxes(&tt);
+                router.set_shape_boxes(sh.pattern_boxes(), kante_raptor::HopBoxes { boxes, of });
+            });
         }
         let today = kante_core::time::from_unix(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)).0;
-        router.warm_up(today);
+        kante_core::mem::step("router: today's trips", || router.warm_up(today));
         // The footpath sets are final here: derive the router's data from them now.
-        for fp in [&fp_normal, &fp_step_free, &fp_few] {
-            router.prepare_footpaths(fp);
-        }
+        kante_core::mem::step("router: footpaths prepared", || {
+            for fp in [&fp_normal, &fp_step_free, &fp_few] {
+                router.prepare_footpaths(fp);
+            }
+        });
         eprintln!("  router: {:.2}s", t.elapsed().as_secs_f32());
 
+        let maps_heap = kante_core::mem::heap();
         let stop_grid = PointGrid::new(tt.stops.iter().enumerate().map(|(i, s)| (i as u32, s.pos)), 250.0);
         let station_ids = tt.stations.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
         let stop_ids = tt.stops.iter().enumerate().map(|(i, s)| (s.gtfs_id.clone(), i as u32)).collect();
@@ -549,6 +564,9 @@ impl App {
             }
         }
         let station_norm = tt.stations.iter().map(|s| text::normalize(&s.name)).collect();
+        if kante_core::mem::report() {
+            eprintln!("  mem: stop grid and id maps: +{:.1} MB heap; {}", (kante_core::mem::heap() - maps_heap) as f64 / 1e6, kante_core::mem::line());
+        }
 
         eprintln!(
             "ready in {:.2}s: {} stations, {} boarding points, {} trips, {} footpaths, walking {}, search {}",

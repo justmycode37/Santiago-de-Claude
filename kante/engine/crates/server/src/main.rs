@@ -36,6 +36,10 @@ use anyhow::{bail, Context, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// Counts the heap (`kante_core::mem`): the memory each cache takes, logged with `KANTE_MEM=1`.
+#[global_allocator]
+static ALLOC: kante_core::mem::CountingAlloc = kante_core::mem::CountingAlloc;
+
 pub struct Args {
     flags: Vec<(String, Option<String>)>,
 }
@@ -129,6 +133,14 @@ fn serve(args: &Args) -> Result<()> {
     profiles::start(app.clone());
     occupancy::start(app.clone());
     warm::start(app.clone());
+    eprintln!("memory: {}", kante_core::mem::line());
+    if kante_core::mem::report() {
+        // what serving adds (caches of days, walks, live data): every 20 s while KANTE_MEM is set
+        std::thread::spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(20));
+            eprintln!("mem: {}", kante_core::mem::line());
+        });
+    }
 
     let port: u16 = args.get("port").map(|p| p.parse()).transpose().context("--port")?.unwrap_or(8080);
     let bind = args.get("bind").unwrap_or("0.0.0.0").to_string();

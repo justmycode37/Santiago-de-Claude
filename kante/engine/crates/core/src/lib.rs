@@ -10,6 +10,7 @@ pub mod geo;
 pub mod hours;
 pub mod io;
 pub mod live;
+pub mod mem;
 pub mod slope;
 pub mod swiss;
 pub mod text;

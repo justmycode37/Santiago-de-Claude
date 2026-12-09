@@ -121,7 +121,9 @@ impl Build<'_> {
     fn run(&mut self, name: &str, f: impl FnOnce(&Manifest) -> Result<()>) -> Result<()> {
         let s = step(name);
         let inputs = self.m.inputs_now(s, &*self.outside);
+        kante_core::mem::reset_peak();
         timed(name, || f(&self.m))?;
+        eprintln!("   memory: heap peak {:.0} MB in this step; {}", kante_core::mem::mb(kante_core::mem::heap_peak()), kante_core::mem::line());
         self.m.record(s, inputs).context("built/manifest.json")
     }
 }
