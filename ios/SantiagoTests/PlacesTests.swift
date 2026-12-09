@@ -155,4 +155,18 @@ final class PlacesTests: XCTestCase {
         XCTAssertEqual(app.info?["source"], "OpenStreetMap")
         XCTAssertEqual(app.coordinate.latitude, 46.95, accuracy: 1e-9)
     }
+
+    func testAnIndexWhoseNamesWouldLeaveTheCacheFolderIsRefused() throws {
+        for name in ["163a0ab5d6", "3-47-369", "v1.2_b"] { XCTAssertTrue(PlaceParsing.isFileName(name), name) }
+        for name in ["", "..", ".hidden", "../../Documents", "a/b", "a\\b", "a b", "é", String(repeating: "a", count: 65)] {
+            XCTAssertFalse(PlaceParsing.isFileName(name), name)
+        }
+        func index(version: String, tile: String) -> Data {
+            Data(#"{"generated":"g","version":"\#(version)","sources":[],"cats":[],"tiles":[["\#(tile)",7,46,8,47,1]]}"#.utf8)
+        }
+        XCTAssertNoThrow(try PlaceParsing.index(index(version: "abc", tile: "3-1-2")))
+        XCTAssertThrowsError(try PlaceParsing.index(index(version: "../..", tile: "3-1-2")))
+        XCTAssertThrowsError(try PlaceParsing.index(index(version: "abc", tile: "../../../Library/Preferences/x")))
+        XCTAssertThrowsError(try PlaceParsing.index(index(version: "index.json", tile: "3-1-2")))
+    }
 }
