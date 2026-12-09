@@ -5,9 +5,9 @@
 // brings the new page (a browser asks for the page itself again on a reload). Once for each file that was missing,
 // in case it does not: a later deploy in the same tab is recovered from too. Without a connection there is nothing
 // to do here (on a first visit the cover goes anyway: early.ts).
-// If none is gone, the copy the service worker gave may be what failed (src/sw/sw.ts keeps the app's files): the
-// failed file is fetched again from the server (cache 'reload': the worker replaces its copy with the answer), and the
-// page reloads once for it.
+// If none is gone, a copy the service worker gave may be what failed (src/sw/sw.ts keeps the app's files): all of the
+// page's files are fetched again from the server (cache 'reload': the worker replaces its copies with the answers),
+// and the page reloads once for the failed one.
 const once = (key: string) => {
   try {
     if (sessionStorage.getItem(key)) return false;
@@ -25,8 +25,8 @@ import { RELOADED_FOR } from '../storage-names.ts';
         const missing = gone.find(Boolean);
         if (missing) { if (once(RELOADED_FOR + missing)) location.reload(); return; }
         if (!navigator.serviceWorker?.controller) return;
-        return fetch(src, { cache: 'reload' }).then((r) => {
-          if (r.ok && once(RELOADED_FOR + 'again:' + src)) location.reload();
+        return Promise.all(files.map((f) => fetch(f, { cache: 'reload' }).then((r) => r.ok, () => false))).then((ok) => {
+          if (ok[0] && once(RELOADED_FOR + 'again:' + src)) location.reload();
         });
       }).catch(() => {});
   };
