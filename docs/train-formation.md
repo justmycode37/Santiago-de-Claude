@@ -165,7 +165,54 @@ engine has none (above). To try the engine's on your own machine, run an engine 
 `config.js`). (A `formationKey` in `config.js`, with which the page asked the service itself, was
 removed in December 2026.)
 
-The service has today and up to three days ahead.
+The service has today and up to three days ahead (the stop-based view: today).
+
+### Measurement: the engine against transport.opendata.ch
+
+`tools/formation_parity.mts` takes today's trains of the railways the service has from transport.opendata.ch's
+station boards (those leaving from 90 minutes ago to two hours ahead, whose formation it has fetched by then) and asks
+for each, one right after the other, `/v1/formation` and the engine's `GetFormation`. A **miss** is a train
+`/v1/formation` has coaches for and the engine has none. At both ends of the train both are read as the app reads them
+and compared. `--engine http://127.0.0.1:<port>` measures an engine not deployed yet (on its host; no key needed
+by the tool).
+
+9 December 2026, 17:30–19:30, the public engine before the stop-based fallback: **2,173 trains, 181 misses (8.3 %)**,
+and no train the engine had and transport.opendata.ch had not.
+
+| Railway | Trains | Misses |
+| --- | ---: | ---: |
+| SBB | 1,117 | 61 (5 %) |
+| BLS | 329 | 7 |
+| Thurbo | 217 | 5 |
+| RhB | 141 | 1 |
+| SOB | 128 | 66 (52 %) |
+| zb | 83 | 4 |
+| TPF | 62 | 28 (45 %) |
+| SZU | 46 | 9 |
+| transN, MBC | 50 | — (neither has coaches) |
+
+Every miss is a train `formations_full` answers with 400 and `formations_stop_based` (transport.opendata.ch's
+source) has: the stop-based fallback asks exactly that, with the same key, so it closes them; to be confirmed on the
+host once deployed (`--engine`). The coaches at both ends (3,884 ends of trains both had): the same number of coaches at 91.0 %, the same
+classes in order at 84.3 %. Thurbo's agreed at 27 %: two errors of the app's reading of `formations_full`
+(`parseFormation`), not of the service. The parts of a GTW unit (cab coaches, power module, middle coach) all carry
+the unit's EVN, by which the app told vehicles apart, so a six-coach train was two; they are now told apart by type
+and place. And a vehicle's list of stops can run past its own part of the journey (`fromStop`…`toStop`), so where a
+second part ran its coaches were counted twice (SBB S 19262, BLS S 15463); a vehicle is now at a stop only within
+its part. With both fixed, another 343 trains that evening (7 more misses, all SBB): **the same number of coaches at
+99.1 % of 670 ends** (Thurbo 32 of 32), the same classes in order at 94.6 %, the same sectors at 97.6 %. Where the
+classes differ the two views classify a coach differently: a coach `formations_full` gives seats of both classes is
+a 1st class one in the short string (SBB) or the other way round (zb, RhB), and the short string writes some
+multiple units' coaches as classless `K` (the cookbook: units without 1st class in the middle) where the full view
+has 2nd class seats. Neither is a coach lost.
+
+**Not yet in the engine: "not published yet".** transport.opendata.ch answers `pending` with `availableFrom` for a
+train it has not fetched yet (it fetches each three hours before the train starts); the engine answers "no formation"
+and asks again after ten minutes. When the engine has none, the app still asks `/v1/formation`, which is where that
+hint comes from. Before the fallback goes, the engine needs to say so too (it knows the train's start from its
+timetable), measured against when `formations_full` and `formations_stop_based` begin to answer for a train, which
+needs the key.
+
 
 ## Code
 
