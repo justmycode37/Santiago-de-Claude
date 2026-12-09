@@ -298,7 +298,7 @@ A type error never blocks a build or a deploy; `npm run check` and the workflow'
 - `node tools/perf/interaction.mjs <url> [runs]` times the page once it is open, in headless Chromium: keys typed
   into the search to its rows (and the requests each text made), a tap on a destination to its journey on the map,
   and frame times while the map pans, zooms and tilts; with `--only board,place,follow` also a tap on a platform
-  dot to its departures (`board`), the place sheet from a search, a pin and a row (`place`), and following a journey
+  dot to its departures (`board`; taps at least 0.6 s apart, as closer ones are a double tap, which tilts the map), the place sheet from a search, a pin and a row (`place`), and following a journey
   (`follow`: Start, then a GPS fix every second along the way at 4× CPU slowdown, and 20 s without; the page's time,
   redraws and changes to the page per second; it runs at a fixed time of day, `?clock=`). The requests to other
   sites are recorded once with their times and replayed after that with the same delay (`--fast`: none; `--live`:

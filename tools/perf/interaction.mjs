@@ -276,8 +276,12 @@ async function tapMap(page, x, y) {
   const box = await page.evaluate(() => { const r = window.map.getContainer().getBoundingClientRect(); return [r.left, r.top]; });
   await page.touchscreen.tap(box[0] + x, box[1] + y);
 }
+// Two taps on the map closer together than this are a double tap, which tilts the map (follow-cam.ts, and the
+// browser's own dblclick): a quick stop's re-tap came within it and measured the tilt, not the board
+const RETAP_MS = 600;
 async function boardPhase(page) {
   const out = [];
+  let tapped = 0;
   await page.__cdp.send('Performance.enable');
   for (const [name, center] of BOARDS) {
     await page.evaluate((c) => window.map.jumpTo({ center: c, zoom: 18.2, pitch: 0, bearing: 0 }), center);
@@ -299,8 +303,10 @@ async function boardPhase(page) {
     for (const [pass, at] of [['', dot], [' (again)', dot], [` → ${other && other.ref}`, other]]) {
       if (!at) continue;
       const t0 = await page.evaluate(() => { const P = window.__perf; P.popAt = P.rowsAt = 0; return performance.now(); });
+      await page.waitForTimeout(Math.max(0, tapped + RETAP_MS - Date.now()));
       const m0 = await metrics(page);
       await tapMap(page, at.x, at.y);
+      tapped = Date.now();
       await page.waitForFunction(() => {
         const P = window.__perf, pop = document.querySelector('.pf-pop');
         if (!pop) return false;
@@ -318,6 +324,7 @@ async function boardPhase(page) {
           asks: dep.length, answer: dep.length ? Math.max(...dep.map((e) => e.responseEnd)) - tap : null,
           long: P.long.filter(([t]) => t >= tap).map(([, d]) => d), maxEvent: P.events.filter(([t]) => t >= tap - 5).reduce((m, [, d]) => Math.max(m, d), 0) };
       }, t0);
+      if (await page.evaluate(() => window.map.getPitch() > 0)) throw new Error(`${name}${pass}: the tap tilted the map`);
       out.push({ stop: `${name} ${dot.ref || ''}`.trim() + pass, ...r, ...since(m0, m1) });
     }
   }
