@@ -201,11 +201,12 @@ export const Station3D = {
     loadRenderer();
     return loadView().then((sv) => sv.ready().then(() => (key && sv.has(key) ? sv.preload(key) : false))).catch(() => false);
   },
-  // the model and the router (no 3D): for a station's walk on the 2D map
-  loadData: (key: string): Promise<StationModel | null> => {
+  // the model and the router (no 3D): for a station's walk on the 2D map (`low`: the model fetched at low priority,
+  // ahead of need)
+  loadData: (key: string, low?: boolean): Promise<StationModel | null> => {
     if (!/^[a-z0-9-]+$/.test(String(key))) return Promise.resolve(null);
     const have = () => window.STATION3D && window.STATION3D[key];
-    return Promise.all([have() ? null : loadScript('stations3d/' + key + '.js'), router ? null : loadRouter()])
+    return Promise.all([have() ? null : loadScript('stations3d/' + key + '.js', low), router ? null : loadRouter()])
       .then(() => (have() && router ? have()! : null), () => null);
   },
 };

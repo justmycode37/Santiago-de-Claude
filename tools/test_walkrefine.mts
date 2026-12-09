@@ -31,7 +31,8 @@ const defer = <T,>(): Deferred<T> => {
   const p = new Promise<T>((r, j) => { res = r; rej = j; });
   return { p, res, rej };
 };
-const settle = () => new Promise((r) => setTimeout(r, 0));
+// (two turns: a walk through a station model is routed after the next frame, which waits for a turn of its own)
+const settle = () => new Promise((r) => setTimeout(() => setTimeout(r, 0), 0));
 
 // ---- the app as these tests stand in for it: only what the routing code and the engine's journeys read and write ----
 interface Deferred<T> { p: Promise<T>; res: (answer: T) => void; rej: (e: Error) => void }

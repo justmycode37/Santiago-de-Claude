@@ -9,7 +9,8 @@ import { dateValue } from './time-picker.ts';
 import { bearingDeg, distKm } from '../geo.ts';
 import { journey, searchState } from './state.ts';
 import { SETTINGS } from '../settings.ts';
-import { Station3D, type Station3DEndpoint } from '../station3d.ts';
+import { Station3D, stationRouter, type Station3DEndpoint } from '../station3d.ts';
+import { PLATFORMS, platformsReady } from './platforms.ts';
 import type { JourneyPlatformAt } from '../engine-journey.ts';
 import type { StationRouteStopRef } from '../station-route.ts';
 import type { RideEnd, Station3DTrain } from '../train-formation.ts';
@@ -136,3 +137,33 @@ function s3Core(st: JourneyStep, planned = false): StationWalkPlan | null {
 }
 // The journey options for the station router, for the day of that step (closures in the model have dates)
 export const s3Prefs = (st: JourneyStep | null | undefined) => ({ ...SETTINGS.journey(), date: st && st.t0 ? dateValue(st.t0) : undefined });
+
+/**
+ * While the engine plans a trip: the station models within reach of where it starts and ends (S3_NEAR_KM of one of
+ * their stops), loaded with the router and made ready for their first route once the page is idle, so that the walks
+ * through them (routing.ts stationWalk) do not do that when the journeys have come.
+ */
+export function warmStations(points: LngLat[], date?: string) {
+  const index = window.STATION3D_INDEX;
+  if (!index || !Station3D) return;
+  // the data saver on, or a slow connection (as the browser tells): nothing fetched ahead
+  const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (net && (net.saveData || /^(slow-2g|2g|3g)$/.test(net.effectiveType || ''))) return;
+  platformsReady.then(() => {
+    const keys = new Set<string>();
+    for (const [uic, key] of Object.entries(index)) {
+      if (keys.has(key)) continue;
+      const stop = PLATFORMS.get(uic);
+      if (stop && points.some((p) => stop.edges.some((e) => distKm(p, e.ll) <= S3_NEAR_KM))) keys.add(key);
+    }
+    const prefs = { ...SETTINGS.journey(), date: date || undefined };
+    // at idle; without requestIdleCallback (Safari) a little later, not during the map's move to the trip
+    const idle = (f: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 2000 }) : setTimeout(f, 200));
+    // a model that cannot be made ready is left as it is: its walk then goes as when its route fails (routing.ts
+    // stationWalk), not with an error on the page
+    const warm = (model: StationModel) => { try { stationRouter()?.warm(model, prefs); } catch (e) { /* as said */ } };
+    for (const key of keys) {
+      Station3D.loadData(key, true).then((model) => { if (model) idle(() => warm(model)); });
+    }
+  });
+}
