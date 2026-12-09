@@ -140,7 +140,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);
     const tab = event.clientId || null;
-    event.respondWith(offlineTabIds().then(async (tabs) => forOfflineTab(url.href, tab, (tab && tabs.get(tab)) || await keptBuild())));
+    event.respondWith(offlineTabIds().then(async (tabs) => forOfflineTab(url.href, tab, (tab && tabs.get(tab)?.build) || await keptBuild())));
     return;
   }
   const store = storeFor(url);
@@ -149,7 +149,7 @@ self.addEventListener('fetch', (event) => {
   // file of the site (see markOffline())
   const id = event.clientId;
   if (url.origin !== self.location.origin || !id || (offlineTabsRead && !offlineTabsRead.has(id))) return;
-  event.respondWith(offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!) : fetch(req))));
+  event.respondWith(offlineTabIds().then((tabs) => (tabs.has(id) ? forOfflineTab(req.url, id, tabs.get(id)!.build) : fetch(req))));
 });
 
 /** Request cache modes that ask for the server's answer, not a stored one (src/lazy.ts checks a part's files so). */
@@ -206,15 +206,16 @@ async function page(event: FetchEvent, req: Request): Promise<Response> {
 // have a newer build: for such a tab they come only from the browser's cache (as the copy's last visit left it), or
 // not at all. Its tabs are kept with the copy (the worker is stopped and started again meanwhile).
 const OFFLINE_TABS = 'offline-tabs';
-/** The tabs started from the kept copy, with the build each runs (buildOf()). */
-type Tabs = Map<string, string>;
+/** The tabs started from the kept copy: the build each runs (buildOf()), and whether it was told of a newer one. */
+interface Tab { build: string; told?: boolean }
+type Tabs = Map<string, Tab>;
 let offlineTabs: Promise<Tabs> | null = null;
 /** The same, once read (null until then): most requests are then left alone at once, without waiting for it. */
 let offlineTabsRead: Tabs | null = null;
 const tabsKey = () => self.registration.scope + OFFLINE_TABS;
 function offlineTabIds(): Promise<Tabs> {
   offlineTabs ||= caches.open(PAGE.name).then((c) => c.match(tabsKey())).then((r) => (r ? r.json() : []))
-    .then((tabs: [string, string][]) => new Map(tabs), () => new Map<string, string>()).then((tabs) => (offlineTabsRead = tabs));
+    .then((tabs: [string, Tab][]) => new Map(tabs), () => new Map<string, Tab>()).then((tabs) => (offlineTabsRead = tabs));
   return offlineTabs;
 }
 void offlineTabIds(); // (read as the worker starts)
@@ -222,9 +223,9 @@ void offlineTabIds(); // (read as the worker starts)
 const buildOf = (html: string) => /\bmain-[A-Z2-7]{8}\.js\b/.exec(html)?.[0] ?? '';
 /** Remembers a tab started from the kept copy, of `build` (and forgets those that are closed). */
 async function markOffline(id: string, build: string): Promise<void> {
-  offlineTabsRead?.set(id, build); // at once: the tab's first requests follow the page
+  offlineTabsRead?.set(id, { build }); // at once: the tab's first requests follow the page
   const tabs = await offlineTabIds();
-  tabs.set(id, build);
+  if (tabs.get(id)?.build !== build) tabs.set(id, { build });
   const open = new Set((await self.clients.matchAll({ includeUncontrolled: true })).map((c) => c.id));
   for (const t of tabs.keys()) if (t !== id && !open.has(t)) tabs.delete(t);
   await saveTabs(tabs);
@@ -246,8 +247,6 @@ function serverBuild(): Promise<string | null> {
   }
   return serverCheck.build;
 }
-const toldNewer = new Set<string>();
-
 /**
  * A file of the site that keeps its name, asked for by a tab started from the kept copy (`tab`, of `build`): from the
  * browser's cache. If it has none, the server's, when the server still has the tab's build (the tab is then left to
@@ -265,8 +264,11 @@ async function forOfflineTab(url: string, tab: string | null, build: string): Pr
     }
     return fetch(url);
   }
-  if (now && tab && !toldNewer.has(tab)) {
-    toldNewer.add(tab);
+  // (told once: kept with the tab, as the worker is stopped and started again meanwhile)
+  const tabs = tab ? await offlineTabIds() : null, known = tab ? tabs?.get(tab) : undefined;
+  if (now && tab && known && !known.told) {
+    known.told = true;
+    await saveTabs(tabs!).catch(() => {});
     (await self.clients.get(tab))?.postMessage({ newerVersion: true });
   }
   return hit ?? Response.error();
