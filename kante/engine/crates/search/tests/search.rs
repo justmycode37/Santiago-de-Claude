@@ -713,6 +713,36 @@ fn a_box_is_applied_before_the_best_are_taken() {
 }
 
 #[test]
+fn a_stop_name_after_a_town_with_a_repeated_word() {
+    // The town part "St. Gallen St. Fiden" repeats "st", which the index keeps once: the stop's own
+    // name "Neudorf" must still count as the part after the town, as it does without the repeat.
+    let tt = Timetable {
+        feed_version: "test-feed".into(),
+        stations: vec![
+            station("8589001", "St. Gallen St. Fiden, Neudorf", 47.43, 9.40, 300, false),
+            station("8589002", "St. Gallen Fiden, Neudorf", 47.44, 9.41, 300, false),
+        ],
+        ..Timetable::default()
+    };
+    let ix = build_from_raw(&tt, &RawData::default());
+    for q in ["neudorf", "neudo", "fiden neudorf"] {
+        let h = ix.search(q, None, 5);
+        assert_eq!(h.len(), 2, "{q}: {:?}", names(&h));
+        assert_eq!(h[0].score, h[1].score, "{q}: {h:?}");
+    }
+}
+
+#[test]
+fn a_house_number_zero_offers_no_other_numbers() {
+    let ix = world();
+    // No Swiss house number starts with 0: "0" is not the start of 1…40.
+    for q in ["bundesgasse 0", "bundesgasse 00", "bundesgasse 03"] {
+        let h = ix.search(q, None, 10);
+        assert!(h.iter().all(|h| !h.name.starts_with("Bundesgasse ") || !h.name["Bundesgasse ".len()..].starts_with(|c: char| c.is_ascii_digit())), "{q}: {:?}", names(&h));
+    }
+}
+
+#[test]
 fn a_towns_main_station_before_its_other_stops_nearer_the_map() {
     let tt = Timetable {
         feed_version: "test-feed".into(),
