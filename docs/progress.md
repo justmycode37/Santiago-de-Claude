@@ -483,6 +483,9 @@ A working note for picking up again after a limit or a restart. Remove it before
 - Batch 15, on `zurich-stations-3d-15` (from 68256271, before batch 14 was merged): Rickenbach-Attikon, Steinmaur,
   Winkel am Zürichsee, Winterthur Wallrüti, Schöfflisdorf-Oberweningen, Wald ZH. Merging it: README's count,
   map-terrain.md's kB figures and the index size are recomputed from the files.
+- Batch 16, on `zurich-stations-3d-16` (from df425d1e, with batch 14): Glattfelden, Winterthur Hegi, Hettlingen,
+  Samstagern, Feldbach, Au ZH (Zürich Seebach, next by passengers, has been in 3D since batch 3). After it by
+  passengers: Sennhof-Kyburg, Wiesendangen, Niederweningen Dorf, Rikon, Dachsen, Burghalden.
 - A visual UX audit of the phone flows (Gemini, report only).
 
 ## Next
