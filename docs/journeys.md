@@ -460,6 +460,12 @@ A card lists 6 departures; **Later departures** adds 6 more each time (as far as
 Bern), the focus on the first one added. A card grown past the bottom of the screen is moved up by the map, as far as
 the search card lets it, and its list then scrolls inside it. Tested in the APK at Bern.
 
+**On the home screen (the Android app):** a whole stop's card has a button that puts its departures on the home
+screen as a widget (`src/app/board-widget.ts`; the launcher asks where). A widget added from the launcher's list
+shows the stop whose card was opened last. The widget asks the engine itself, so it needs the engine's id of the
+stop (`KANTE_BOARD.stationId()`) and the engine's address from the page; a tap on it opens the stop's card in the
+app (`#go=board&id=<UIC>`, `openBoardById()`). How it asks and when: the wrapper's README (`BoardWidget.java`).
+
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.
