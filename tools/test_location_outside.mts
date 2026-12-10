@@ -30,7 +30,7 @@ fake('../src/extensions/slots.ts', { SLOTS: { emit: nothing } });
 fake('../src/app/heading.ts', { startHeading: nothing });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)
-const loc: { onPosition(p: object): void; whenLocated(ms: number): Promise<void>; userLngLat: unknown } =
+const loc: { onPosition(p: object): void; whenLocated(ms: number): Promise<void>; isOutside(): boolean; userLngLat: unknown } =
   await import(new URL('../src/app/location.ts', import.meta.url).href);
 
 let t = Date.now() - 60000;
@@ -69,6 +69,17 @@ const said = outside();
 loc.onPosition({ ...fix(...BERN), timestamp: t - 30000 });
 loc.onPosition(fix(...PARIS));
 check(outside() === said, `a late old fix inside does not make the next one outside say it again (${outside() - said} more)`);
+// …also when it is newer than the last fix inside but older than the fixes outside since (a coarse fix after a
+// precise one near the border)
+loc.onPosition(fix(...BERN));
+const t1 = t;
+loc.onPosition(fix(...PARIS));
+loc.onPosition(fix(...PARIS));
+const said2 = outside();
+loc.onPosition({ ...fix(...BERN), timestamp: t1 + 500 });
+check(loc.isOutside(), 'a fix older than the newest outside does not bring you back in');
+loc.onPosition(fix(...PARIS));
+check(outside() === said2, `…nor makes the next one outside say it again (${outside() - said2} more)`);
 
 // a simulated position (developer options) in Switzerland still counts, and one outside says so once
 const before = outside();

@@ -88,6 +88,7 @@ export function whenLocated(ms: number): Promise<void> {
 let lastSavedAt = 0;
 let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
 let lastRealPos: PositionFix | null = null; // the newest fix from the phone itself, to come back to after a simulated walk
+let newestAt = 0; // when the newest fix taken was taken, inside Switzerland or out (raw: only those inside)
 export function onPosition(pos: PositionFix) {
   const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
   // (a fix without a place or an accuracy says nothing)
@@ -100,7 +101,8 @@ export function onPosition(pos: PositionFix) {
   // it is told inside or outside Switzerland: an old fix says nothing about where you are now)
   const now = Date.now();
   const takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
-  if (raw && takenAt < raw.t) return;
+  if (takenAt < newestAt) return;
+  newestAt = takenAt;
   if (!inSwitzerland(lngLat)) {
     if (!outside) showToast('You are outside Switzerland');
     outside = true;
@@ -179,7 +181,7 @@ export function start() {
     restore: () => {
       simulating = false;
       if (!lastRealPos) return; // no real position: you stay where the walk ended
-      lastFixAt = 0;
+      lastFixAt = newestAt = 0;
       raw = taken = null;
       onPosition(lastRealPos);
     },
