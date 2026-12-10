@@ -33,9 +33,14 @@ for (const key of keys) {
 check(!differ, `each station's roofs and floors as in its model (${differ} differ)`);
 check(all.bern.shellMesh.length > 0 && all.bern.floors.length > 0, "Bern's real roofs and its floors are there");
 check(stationGhosts().equals(file), 'the same models give the same file');
-// (a guard against a model's parts grown out of measure: the page fetches each station's file on its own, Bern's 67 kB,
-// the median 0.6 kB. 75 stations made 150.5 kB in December 2026; each canton Zürich station adds 0.1-1 kB)
-check(file.length < 200_000, `all of them together ${Math.round(file.length / 1024)} kB`);
+// Guard against a single model or the collection growing out of measure: the page fetches each station's own file
+// (Bern's 67 kB with its hand-picked roofs, the next largest ~8 kB, median ~0.6 kB; each added hub adds ~1–5 kB).
+const perStation = Object.entries(all).map(([k, v]) => [k, Buffer.byteLength(JSON.stringify(v), 'utf8')] as const);
+const maxOther = perStation.filter(([k]) => k !== 'bern').reduce((m, e) => (e[1] > m[1] ? e : m), ['', 0] as readonly [string, number]);
+const bernBytes = perStation.find(([k]) => k === 'bern')![1];
+check(bernBytes < 80_000 && maxOther[1] < 15_000, `per-station bounds (bern ${Math.round(bernBytes / 1024)} kB, max other ${maxOther[0]} ${Math.round(maxOther[1] / 1024)} kB)`);
+const totalCap = 90_000 + keys.length * 1_500;
+check(file.length < totalCap, `all of them together ${Math.round(file.length / 1024)} kB (< ${Math.round(totalCap / 1024)} kB for ${keys.length} models)`);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
