@@ -6,7 +6,7 @@
 // light in front of everything (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=3';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -159,25 +159,32 @@ const filD = filamentPath();
 for (const p of bulbEl.querySelectorAll('.fil')) p.setAttribute('d', filD);
 
 // ---- Rocket (WebGL) -----------------------------------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-renderer.setClearColor(0x000000, 0);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
-const scene = new THREE.Scene();
-scene.environment = createStudioEnvironment(renderer).texture;
-const camera = new THREE.PerspectiveCamera(16, 1, 0.1, 1000);
-const rocket = createRealisticRocket();
-const pivot = new THREE.Group(); // rolls the rocket in the screen plane; the rocket inside keeps a 3/4 view
-rocket.group.rotation.set(0.08, -0.5, 0);
-// The engine flare sprite renders as a dark disc on a transparent canvas; the 2D light layer draws the bloom instead.
-rocket.group.traverse((o) => { if (o.isSprite) o.visible = false; });
-pivot.add(rocket.group);
-scene.add(pivot);
-// The thread's own light: it follows the thread's head around the rocket, so the rocket appears where it passes.
-const threadLight = new THREE.PointLight(0xfff2e0, 0, 2.6, 2);
-const coilLight = new THREE.PointLight(0xffffff, 0, 4, 2); // the finished coil keeps the near side lit
-scene.add(threadLight, coilLight);
+// If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
+let renderer = null, scene, camera, rocket, pivot, threadLight, coilLight;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: glCanvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  scene = new THREE.Scene();
+  scene.environment = createStudioEnvironment(renderer).texture;
+  camera = new THREE.PerspectiveCamera(16, 1, 0.1, 1000);
+  rocket = createRealisticRocket();
+  pivot = new THREE.Group(); // rolls the rocket in the screen plane; the rocket inside keeps a 3/4 view
+  rocket.group.rotation.set(0.08, -0.5, 0);
+  // The engine flare sprite renders as a dark disc on a transparent canvas; the 2D light layer draws the bloom instead.
+  rocket.group.traverse((o) => { if (o.isSprite) o.visible = false; });
+  pivot.add(rocket.group);
+  scene.add(pivot);
+  // The thread's own light follows its head around the rocket, so the rocket appears where it passes.
+  threadLight = new THREE.PointLight(0xfff2e0, 0, 2.6, 2);
+  coilLight = new THREE.PointLight(0xffffff, 0, 4, 2); // the finished coil keeps the near side lit
+  scene.add(threadLight, coilLight);
+} catch (err) {
+  console.warn('WebGL unavailable, rocket model skipped', err);
+  renderer = null;
+}
 const ROCKET_UNITS = 2.95; // nozzle to nose tip, in model units
 
 // ---- Layout -------------------------------------------------------------------------------------------
@@ -214,8 +221,10 @@ function measure() {
     c.width = Math.round(W * DPR);
     c.height = Math.round(H * DPR);
   }
-  renderer.setPixelRatio(DPR);
-  renderer.setSize(W, H, false);
+  if (renderer) {
+    renderer.setPixelRatio(DPR);
+    renderer.setSize(W, H, false);
+  }
 
   const vmin = Math.min(W, H);
   const k = clamp(vmin / 900, 0.6, 1.25);
@@ -249,12 +258,14 @@ function measure() {
   const margin = clamp(W * 0.035, 16, 60);
   const end = { x: W - margin - rocketPx * 0.3, y: margin + rocketPx * 0.5 };
 
-  camera.aspect = W / H;
-  camera.fov = 16;
-  camera.position.set(0, 0, H / U / 2 / Math.tan((8 * Math.PI) / 180));
-  camera.near = 0.1;
-  camera.far = camera.position.z * 3;
-  camera.updateProjectionMatrix();
+  if (camera) {
+    camera.aspect = W / H;
+    camera.fov = 16;
+    camera.position.set(0, 0, H / U / 2 / Math.tan((8 * Math.PI) / 180));
+    camera.near = 0.1;
+    camera.far = camera.position.z * 3;
+    camera.updateProjectionMatrix();
+  }
 
   L = { k, wd, bulb, bulbH, rocketPx, U, start, end };
 }
@@ -653,7 +664,7 @@ function render(t, dt) {
   // the coil keeps the near side softly lit, and once wound the studio reflections fade up.
   const rocketOn = t > T.streamEnd - 1.2;
   const lit = smooth(T.helixEnd - 0.5, T.helixEnd + 1.2, t);
-  if (rocketOn) {
+  if (rocketOn && renderer) {
     pivot.position.copy(toWorld(r.x, r.y, 0, tmpW));
     pivot.rotation.z = -r.rot;
     rocket.setState({ reveal: 1, lit, thrust: r.thrust, time: t });
@@ -665,7 +676,7 @@ function render(t, dt) {
     coilLight.position.copy(toWorld(c.x - L.rocketPx * 0.2, c.y, 1.4, tmpW));
     coilLight.intensity = 2.2 * coil * (1 - lit * 0.7);
     renderer.render(scene, camera);
-  } else if (glCanvas._drawn !== false) {
+  } else if (renderer && glCanvas._drawn !== false) {
     renderer.clear();
     glCanvas._drawn = false;
   }
