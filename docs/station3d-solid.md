@@ -729,13 +729,25 @@ the platform).
   tagged `layer=1` (Schottikon's Stegackerstrasse, way 37386288, 485.6 m at both ends) is lifted to level +1 unless
   `layer` is cleared and `level=0` set; likewise `oneway=yes` on a segregated cycle/foot path along a primary road
   (ways 1011489476 and 1011489468) restricts pedestrians to one direction unless cleared.
+- **Cadastral survey licensing outside ZH/BE/BS/GE (December 2026, batch 23).** Checking `geodienste.ch/services/av`
+  for cantons ZG, AG and SG: Zug (ZG) and Aargau (AG) both publish `av_0` under `opendata.swiss` free terms ("Freie
+  Nutzung. Quellenangabe ist Pflicht"), so `tools/station3d_av.py` now covers `ZG` and `AG`; St. Gallen (SG) instead
+  links cantonal AGB (`sg.ch/bauen/geoinformation/datenbezug/agb.html`, clause 18b prohibiting redistribution without
+  express permission), so Rapperswil SG is built without AV. At **Baden**, Canton Aargau's AV `Mauer` retaining-wall
+  troughs also revealed that OSM drew all three Main Underpass ramps (platforms 2/3, 4/5 and Bahnhof West) only
+  19.8–19.9 m long (22.7 %, and mis-tagged platform 2/3's asphalt ramp as `highway=steps, conveying=yes`), whereas the
+  surveyed concrete troughs measure 42.2–45.0 m (9.9–10.8 %, step-free). At both **Zug** (level-1 lift path way
+  379720071 sharing level-0 corridor node 3830421891) and **Rapperswil SG** (ground sidewalk way 39363187 sharing
+  underground tunnel node 8479031935), accidentally shared cross-level nodes had to be split apart, and at Rapperswil SG
+  the south extent (`-72 m`) and 11 dropped boundary rooms keep adjacent OST Campus multi-storey indoor mapping out of the
+  station model.
 
 | File | Made by | From |
 | --- | --- | --- |
 | `stations3d/<key>.js` | `tools/build_station3d.py` | OpenStreetMap, ATLAS, SBB open data (see `stations3d/SCHEMA.md`) |
 | `stations3d/<key>.solid.js` | `tools/station3d_solid.py <key>` | the model above + OpenStreetMap from the builder's cache (`tools/cache/<key>.osm.json`) |
 | `tools/station3d_data/<key>/{boards,sectors,furniture}.json` | `tools/station3d_sbb_layers.py <key>` | data.sbb.ch (sector signs, clocks, ticket machines) |
-| `tools/station3d_data/<key>/av_objects.geojson`, the `av` layer of `stations3d/<key>.solid.js` | `tools/station3d_av.py <key>` | the cantons' cadastral survey (Amtliche Vermessung, Einzelobjekte) via geodienste.ch: ZH, BE, BS, GE |
+| `tools/station3d_data/<key>/av_objects.geojson`, the `av` layer of `stations3d/<key>.solid.js` | `tools/station3d_av.py <key>` | the cantons' cadastral survey (Amtliche Vermessung, Einzelobjekte) via geodienste.ch: ZH, BE, BS, GE, ZG, AG |
 | the walking graph of `stations3d/<key>.js`, repaired | `tools/station3d_clear.py <key>` | the companion: wells, lift shafts, railings, walls |
 
 ```bash

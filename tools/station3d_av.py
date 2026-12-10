@@ -21,8 +21,9 @@ Usage:
   python tools/station3d_av.py bern --refetch    # fetch again
 
 Data: geodienste.ch, WFS of the AV (layer ms:SOSF, LV95), cached as tools/station3d_data/<key>/av_objects.geojson in
-the model's local metres. Terms (geodienste.ch, 24 Nov 2026, ZH, BE, BS, GE): "Freie Nutzung. Quellenangabe ist
-Pflicht": the canton is credited in the companion's attribution. Vaud (Lausanne) and Luzern do not publish it there.
+the model's local metres. Terms (geodienste.ch, ZH, BE, BS, GE, ZG, AG): "Freie Nutzung. Quellenangabe ist
+Pflicht": the canton is credited in the companion's attribution. Vaud (Lausanne) and Luzern do not publish it there;
+St. Gallen (Rapperswil SG) publishes under cantonal AGB restricting redistribution without permission.
 Fair use: at most 10 requests a minute (the tool waits 7 s between pages).
 
 tools/station3d_solid.py reads the cached file too, so a full rebuild of the companion keeps the layer.

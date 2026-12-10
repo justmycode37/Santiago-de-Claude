@@ -754,6 +754,41 @@ A working note for picking up again after a limit or a restart. Remove it before
     dead-linear 58.5 m NE ramp (`way 96321318`, 10.2 %), step-free village route from SW Randbühlstrasse via the
     underpass and NE ramp (182 m) vs stairs-only west Reutlingerstrasse entrance, and ~1.1 m NW → SE platform slope
     drawn flat.
+- Branch `zurich-stations-3d-23`. **Three busy stations near Zürich outside canton Zürich in 3D**: Zug (ZG, 47,200/day),
+  Baden (AG, 38,500/day), Rapperswil SG (SG, 27,000/day); 115 detailed models now (counted from `stations3d/*.solid.js`),
+  none left out. All three have swissBUILDINGS3D exteriors (293 kB across the 86 added detailed models; 1,315 stations in
+  5.49 MB). Cadastral survey (`tools/station3d_av.py`, `geodienste.ch` WFS): Cantons Zug (ZG) and Aargau (AG) now publish
+  it under opendata.swiss free terms with attribution and are used for Zug and Baden; Canton St. Gallen (SG) links its
+  own AGB (clause 18b forbids redistribution without express permission), so Rapperswil SG is built without it. Worth
+  checking on a phone:
+  - **Zug**: three step-vs-terrain differences above 0.5 m (North Underpass platform 7 switchback stairs 17+17 steps =
+    5.78 m vs 6.30 m open terrain, 0.52 m; Grafenaustrasse SW underpass `way 379751874` 36 steps = 6.12 m vs 6.70 m
+    terrain, 0.58 m; Landis & Gyr south stairs `way 1311739996` 21 steps = 3.57 m vs 3.00 m terrain, 0.57 m — open
+    terrain taken for all three, with backwards `incline` flipped on `way 31818627` and `way 1311739996`), extended
+    36-step North Underpass staircases (`ways 379747835/838/818`, drawn 6.6–7.4 m in OSM outside AV tunnel cover,
+    extended 3.1–3.9 m along their covered stubs to 10.5 m), repaired level-1 lift path `way 379720071` (shared level-0
+    node `3830421891`), removed unlinked Velostation lift node `12157691824`, split Bahnhofplatz loop `way 700158649` for
+    step-free south ramps onto platform 3/4 (11.7 % and 8.3 %), walkable 34 m Metalli Passage west ramp (`way 379747825`,
+    10.0 % drawn / 11.4 % real) with unmapped Metalli mall basement `way 29898669` left out, 1.6–3.1 m sidewalk links for
+    Metalli/Bahnhof bays A–D, and two unbendable edges left by `station3d_clear` (`way 379720066` 2 m lift approach on
+    level 0 and level-1 indoor bridge corridor `way 379736076`).
+  - **Baden**: three Main Underpass ramps (`way 386361961` on platform 2/3 — also mis-tagged `highway=steps, conveying=yes`
+    beside `surface=asphalt` — `way 386361954` on platform 4/5, and `way 386361940` at Bahnhof West) drawn only
+    19.8–19.9 m long in OSM (22.7 %) but measured by Canton Aargau AV `Mauer` ramp troughs at 42.2–45.0 m (9.9–10.8 %,
+    step-free; extended to their surveyed ends), *Unterführung Sterk* west 30-step stairs `way 386370070` (5.10 m at
+    17 cm/step vs 4.20 m open terrain, **0.90 m disagreement**; open terrain taken) and east ramp `way 386370064`
+    (12.6 % drawn / 10.9 % real), Metro Shop north exits (`ways 386203483` and `386361994`) opening flat at level −1 into
+    Postautostation bays A–H (380.8–381.4 m) and Bahnhofplatz (381.0–381.2 m), clamped north Parkhaus lift `3896806037`
+    from `1;0;-1;-2` to `-1;0`, added bus links for Bahnhof Ost K–N (4.3–4.4 m) and Bahnhof West Q–W (1.2–3.1 m) plus
+    7.4 m gap repair on `way 24491534` connecting bus Y's sidewalk to Langhaus, and 7 unbendable edges left by
+    `station3d_clear` (north lift door approach on level 0 and 6 short platform spanner edges grazing OSM's shortened ramp
+    inner wells).
+  - **Rapperswil SG**: continuous 39 m north underpass ramp (covered bend on `way 443444985` rising 10.9 % to open portal
+    `471611598` at 406.1 m + open `way 241613347` at 10.4 % real / 12.1 % drawn), 6.9 m crossing across 30 km/h
+    `lane_markings=no` Oberseestrasse to Bahnhof Süd westbound platform `way 762680431` and eastbound stop kerb marked
+    beside `node 3152077097`, separated ground sidewalk `way 39363187` from underground main underpass node `8479031935`,
+    omitted 318 m east ATLAS edge of `8576090` (outside the station extent) and OST Campus rooms south of `y = -66.5`,
+    and built without cadastral survey walls (SG AGB restriction).
 
 ## Under way
 
