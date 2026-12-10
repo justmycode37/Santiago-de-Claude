@@ -386,6 +386,19 @@ ramps would settle it.
   range.
 - **A strip with no way onto it.** An ATLAS edge on a platform OSM draws as a narrow strip between two tracks, with no
   path onto it and no SBB kerb, is left out with `skip_edges` (Oberwinterthur's platform 2).
+- **Duplicate `step_count` on split stairs.** Where OSM splits a flight near its top and tags both pieces with the full
+  step count (Urdorf: ways 86039477 and 934977443 both carry `step_count=30`), merge them into one way so the rise is
+  not doubled.
+- **Cut-and-cover tunnels measured at both open portals.** At Opfikon, terrain reads the uncovered south platform
+  extension (428.9 m at the south portal) and the open tracks at the north portal (425.6–425.8 m, +0.55 m = 426.2 m),
+  confirming the tunnel and street fall in parallel (~1.1 % grade) at a steady 6.4–6.8 m depth.
+- **A bus stop's UIC on a railway halt.** At Niederhasli, OSM's `railway=halt` node (984028481) carried the bus stop's
+  `uic_ref` (8590723 instead of 8503314), turning the bus stop into a train stop on platform 1; fix `uic_ref` in
+  `osm_edits`.
+- **Footways stopping short at forecourts and streets.** Paths ending a couple of metres short of a platform (Hedingen,
+  Urdorf), `highway=service` station forecourts (Illnau, Eglisau, Niederhasli) or `sidewalk=separate` village streets
+  without a mapped crossing (Illnau) break step-free routes or force long detours; check sample route lengths and bridge
+  the gap in `osm_edits`.
 
 | File | Made by | From |
 | --- | --- | --- |

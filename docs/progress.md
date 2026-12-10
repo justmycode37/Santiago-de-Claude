@@ -279,13 +279,25 @@ A working note for picking up again after a limit or a restart. Remove it before
   bakeries listed as before (compared over twelve searches before and after).
 - Merged `zurich-stations-3d-8` (64 models); all five draw in headless Chrome without errors.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0600-88746445.apk` (everything above).
+- **Six more canton Zürich stations in 3D** (branch `zurich-stations-3d-10`): Hedingen, Urdorf, Illnau, Opfikon, Eglisau,
+  Niederhasli; 70 detailed models on this branch (76 once batch 9 is merged), none left out. Worth checking on a phone:
+  Hedingen's repaired 2.4 m OSM gap linking the east ramp and Bahnhofplatz (`way 642533017`) onto platform 1
+  (`node 1319198383`) and its south-east underpass (12.4 % east ramp; west stairwell cut unmeasured, depth taken from the
+  open east mouth at 493.8 m); Urdorf's repaired 3.7 m OSM gap linking the south entrance (`node 998438884`) onto
+  platform 1 (`node 11921915699`), its 10.2–10.4 % ramps, merged duplicate `step_count=30` on the split north stairs
+  (`86039477`/`934977443`) and east kerb stairs `86039470` (tagged 12 steps for 0.9 m drop in 1.9 m); Illnau's repaired
+  links across the open bus forecourt (`way 120104292`) between bus platform `710507838`, platform 1 and Stationsstrasse,
+  and 5.9 m across 30 km/h Stationsstrasse (`6048888582` to `13595395238`); Opfikon's platform depth (6.7 m from open
+  portals vs 47 steps on the south stairs = 8.0 m at 17 cm/step) and the two north bus stop edges on Schaffhauserstrasse
+  (both carrying bearing 0 in ATLAS); Eglisau's island ramp (12.7 %), the 7.6 m tunnel portal continuation (`way 175935757`
+  at 11.6 % from the open ramp mouth at 387.3 m down to 386.4 m) and its station forecourt roads (`97597438`/`97597436`);
+  Niederhasli's middle ramps (10.3 % north, 8–10 % south, converted from `highway=cycleway`), the station forecourt and
+  bus-bay pavement links, and the OSM `uic_ref` typo on `railway=halt` node `984028481` (`8590723` instead of `8503314`).
 
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025), leaving out those already tried
-  and left out: Rüschlikon, Andelfingen, Buchs-Dällikon, Hinwil, Winterthur Seen, Horgen Oberdorf. Their OpenStreetMap
-  boxes are in `tools/cache` of the `zurich-stations-3d-8` worktree on this PC (from the Switzerland extract; the cache
-  is not committed).
+  and left out: Mettmenstetten, Uerikon, Urdorf Weihermatt, Winterthur Grüze, Elgg, Embrach-Rorbas.
 
 ## Next
 
