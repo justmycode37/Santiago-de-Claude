@@ -315,3 +315,10 @@ Made by `tools/station3d_sbb_layers.py horgen` (2026-12-10), as for Zürich HB: 
 tracks 3 and 4, 4 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of the island
 platform, relation 14195106: the kerbs lie 0.07-0.09 m from it, median). `av_objects.geojson` by
 `tools/station3d_av.py horgen`: the underground buildings, the underpasses, the platform canopies and pillars.
+
+## Oberglatt ZH (`oberglatt/`)
+
+Made by `tools/station3d_sbb_layers.py oberglatt` (2026-12-10), as for Zürich HB: 21 sector signs and 18 sector
+centres on tracks 1-3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs
+lie 0.03-0.06 m from them, median). `av_objects.geojson` by `tools/station3d_av.py oberglatt`: the underground
+buildings, the underpass and the platform canopies.

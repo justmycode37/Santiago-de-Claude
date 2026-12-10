@@ -2904,6 +2904,62 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'oberglatt': {
+        'name': 'Oberglatt ZH',
+        'origin': (8.51039, 47.47022),
+        'bbox': (47.4673, 8.5061, 47.4731, 8.5146),
+        'extent': (-110, -160, 120, 160),
+        # Platform 1 on the east side with the bus stop beside it at the same height (Oberglatt ZH, Bahnhof), the
+        # island platform 2/3 (a multipolygon in OSM, relation 9343582; both about 320 m long, south-south-east to
+        # north-north-west), and the underpass in the middle: stairs (33 steps) and a ramp to 2/3, stairs and a ramp to
+        # platform 1, on east under the bus stop to an open forecourt with ramps up to Allmendstrasse and
+        # Kaiserstuhlstrasse, and west to a cutting with stairs and a path up to Zürcherstrasse on the hillside. OSM maps
+        # no lift. The bus stop's westbound edge on Zürcherstrasse has no platform in OSM; it is tied to the nearest
+        # path (31 m from ATLAS).
+        'uics': ['8503312', '8573237'],
+        # OSM gives no level here (the underpass is tunnel=yes, layer=-1). Level 0 is the surface of the platforms and the
+        # bus stop, about 430.7 m above sea level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch,
+        # 10.12.2026) reads 430.3-430.8 on the platforms and at the bus stop. The hillside to the west climbs (432.2-
+        # 432.9 at the top of the west stairs, 436.5 on Zürcherstrasse), the ground to the east falls (428.6-429.4).
+        #   -1  -4.4  the underpass: terrain reads its two open ends, the forecourt in the east (426.2-426.3 over 8 m)
+        #             and the cutting in the west (426.4-426.5), 4.3-4.5 m below the platforms. The stairs to 2/3 have 33
+        #             steps (5.6 m at 17 cm a step; 13 cm here): the measured floor wins. The ramps to 2/3 (40 m) and
+        #             to platform 1 (36 m) come out at 11 and 12 %.
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass (tagged layer=-1 only) and the paths in the west cutting on level -1 (terrain, above)
+            ['tags', 'way', 680201206, {'level': '-1'}],
+            ['tags', 'way', 11286912, {'level': '-1'}],
+            ['tags', 'way', 639322285, {'level': '-1'}],
+            ['tags', 'way', 1282401738, {'level': '-1'}],
+            ['tags', 'way', 1282401739, {'level': '-1'}],
+            # The ramp to platform 1 is drawn in two parts (way 1274739109 in the tunnel, 18 m, and way 639322284 on
+            # the platform, 18 m), both incline=up: one way with level=-1;0 over the same nodes, so the climb runs
+            # over the whole 36 m (12 %) instead of the builder sharing it out between them.
+            ['drop', 1274739109],
+            ['drop', 639322284],
+            ['way', [6024408786, 11836107331, 6024408787], {'highway': 'footway', 'incline': 'up', 'level': '-1;0'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (430.7 m): the top of the west stairs and the path
+        # beside them up to Zürcherstrasse, the ramps and stairs up from the east forecourt
+        'spots': [[-23.7, 14.8, 1.5, 'ground'], [63.3, 2.0, -1.3, 'ground'], [57.2, 69.8, -2.1, 'ground'],
+                  [50.1, 46.7, -1.4, 'ground'], [-28.7, 17.3, 2.2, 'ground']],
+        # the bus stop, level with the platforms; the east forecourt, level with the underpass (terrain, above)
+        'ground': [[22.6, 17.7, 0], [50.2, 34.1, -1], [48.4, 39.8, -1]],
+        'entrances': [
+            ['Bus stop (east side)', 22.6, 17.7, 0],
+            ['Kaiserstuhlstrasse (underpass)', 57.2, 69.8, -0.47],
+            ['Allmendstrasse (underpass)', 63.3, 2.0, -0.21],
+            ['West side (underpass)', -28.7, 17.3, 0.57],
+        ],
+        'area_names': [[20, 18, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
