@@ -302,7 +302,7 @@ python_note() {
 }
 
 slopes_note() { # walk edges with a slope from the terrain model (meta): over 3 million with it (refresh-data.sh
-  # fetches the model, 10 GB, outside the deploy's time limit)
+  # names the model by its URL, outside the deploy's time limit)
   local n
   n=$(meta | meta_field sloped_edges || true)
   if (( ${n:-0} < 1000000 )); then log "warning: ${n:-0} walk edges with a slope: walks timed as if flat"; else log "${n} walk edges with a slope"; fi

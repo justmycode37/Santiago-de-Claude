@@ -35,8 +35,8 @@ git clone https://github.com/justmycode37/Santiago-de-Claude ~/kante-host/repo
 ```
 
 `install.sh` downloads `cloudflared` and the data (about 900 MB), builds the first release and starts the
-services. `kante-data` adds swisstopo's terrain model the first night (10 GB, once; a download cut short goes on the
-next night) and builds a release with it; until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
+services. `kante-data` names swisstopo's terrain model the first night and builds a release with it (the build reads the
+tiles the walks need, in ranges, and keeps their heights: some 400 MB); until then walks are timed as if flat. For live data, put the opentransportdata.swiss key in `~/kante-host/secrets/otd.json` as
 `{"siri-et": "…"}` (mode 600) before running it, or add it later and restart `kante-engine`.
 
 ## What a deploy does
