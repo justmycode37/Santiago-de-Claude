@@ -161,16 +161,26 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
 - **Said, not shown:** `announce()` (`src/announce.ts`) puts a sentence in one polite live region, `#srSay`. It says
   the number of search results once the list settles, why there are none ("No connection…"), every toast, and the
   walking direction stepped to. The toast itself is not a live region, and the sentence is put there already
-  translated (`APP_LANG.say()`): TalkBack hears it once, not in English and then again in the app's language.
+  translated (`APP_LANG.say()`): TalkBack hears it once, not in English and then again in the app's language. It is
+  given the English, never words the page's translation has already rewritten; a sentence of parts ("3 of 5.", the
+  direction) is translated part by part, so the direction is the same translation as on the screen, not a new text
+  sent with the names in it (`tools/test_announce.mts`). A page that makes the rest inert (Settings, the
+  introduction, the time sheet) leaves `#srSay` and the toast out, or they would be silenced.
 - **Live data:** `src/app/live-say.ts` tells only what changes for an opened or followed journey: a ride 2 min or
   more later or earlier than last said, a new platform, a cancellation. Each once, not at every poll
   (`tools/test_live_say.mts`).
 - **Focus:** a sheet that opens takes the focus at its heading (`focusOn()`): a place's card, a list of places, the
   journeys, an opened journey (its heading is its lines: "Walk 15 min, Tram 7, S44"). Only when the focus is lost or
-  already in that sheet, never away from a field being typed in. The time sheet takes it and gives it back. A
-  button drawn anew (Next direction, the stops of a ride) gets it back.
+  already in that sheet, never away from a field being typed in, or from the place's pin pressed on the map. The time
+  sheet takes it and gives it back; Escape closes it (as Back and a tap beside it do). A button drawn anew gets it
+  back: in the journey's header found by what it does (`data-act`: the page's translation rewrites labels, and the
+  bell's changes), else the heading, or the first button that can still be pressed (the last direction: Previous);
+  a walking direction pressed in the list keeps it on its row; a place's row that is gone gives it to the list's
+  heading.
 - **The search list** stays open while the focus is on a button in it (☆, ↖, a category): TalkBack focuses a
-  button as it presses it. A row's name is its title and subtitle, by `aria-labelledby`.
+  button as it presses it. A button that draws the list anew (×, Clear, "Set home", Cancel) hands the focus to the
+  search box first: the button going with the focus on it would close the search and end setting Home. A row's name
+  is its title and subtitle, by `aria-labelledby`.
 - **No place names in an `aria-label`**: the page's translation sends labels to Google. Name by reference
   (`aria-labelledby`, `aria-describedby`), or with words a screen reader reads but the eye does not (`.sr-only`,
   `kSaid()` in `src/app/sheet.ts`). An `aria-label` on a plain `span` is not read at all.

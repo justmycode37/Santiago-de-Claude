@@ -320,12 +320,13 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
   });
   body.replaceChildren(ul, attribution());
   body.scrollTop = restore ? listState.scroll : 0;
-  // the focus: on the row it was on; back from a card, on that place's row; a new list, on its title
+  // the focus: on the row it was on (the last, when there are fewer rows now); back from a card, on that place's row;
+  // a new list, or a row or place that is gone, on its title
   const rows = body.querySelectorAll<HTMLElement>('.ps-row-btn');
   const back = backFrom ? list.places.indexOf(backFrom) : -1;
-  if (onRow >= 0 && rows[onRow]) rows[onRow].focus({ preventScroll: true });
+  if (onRow >= 0 && rows.length) rows[Math.min(onRow, rows.length - 1)].focus({ preventScroll: true });
   else if (restore && back >= 0 && rows[back]) focusOn(rows[back], sheetEl);
-  else if (focus === 'head') focusOn(headTitle, sheetEl);
+  else if (focus === 'head' || onRow >= 0 || restore) focusOn(headTitle, sheetEl);
 }
 
 function attribution(photoFromCommons = false) {
@@ -474,7 +475,10 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
 
   parts.push(attribution(photos.some((p) => p.url.includes('wikimedia'))));
   body.replaceChildren(...parts);
-  focusOn(title, sheetEl); // a screen reader goes on at the place's name (the row or the result picked is gone)
+  // a screen reader goes on at the place's name (the row or the result picked is gone), also from the pin on the map
+  // that was pressed for it
+  const pin = document.activeElement instanceof HTMLElement ? document.activeElement.closest('.place-pin') : null;
+  focusOn(title, [sheetEl, pin]);
 }
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 

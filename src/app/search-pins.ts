@@ -369,12 +369,14 @@ function renderEmptyQuery() {
 }
 
 export function render(emptyText = 'No results') {
-  const hadFocus = list.contains(document.activeElement); // a screen reader's focus on a button of a row
+  // A screen reader's focus on a button of a row (TalkBack focuses what it presses: ×, "Set home", Clear): back to the
+  // search box the list belongs to before the rows are drawn anew. The button going with the focus on it would leave
+  // the focus on the page, which closes the search (trip-ends.ts) and ends setting Home. (The box's focus handler may
+  // draw the list itself, or close it for a text not searched yet: the list is drawn here after it, as it is now.)
+  if (list.contains(document.activeElement)) inputs[searchState.field].focus({ preventScroll: true });
   draw(emptyText);
   nameRows();
   sayCount(emptyText);
-  // the row it was on is gone: back to the search box the list belongs to (not lost on the page)
-  if (hadFocus && !list.contains(document.activeElement) && list.classList.contains('open')) inputs[searchState.field].focus({ preventScroll: true });
 }
 // A row's name for a screen reader: its title and its subtitle, not the names of the ☆ and ↖ buttons in it. By their
 // ids (aria-labelledby), not copied into an aria-label: the page's translation would send the place's name to Google.
@@ -398,7 +400,8 @@ function sayCount(emptyText: string) {
   sayTimer = setTimeout(() => {
     if (input.value.trim() !== text || document.activeElement !== input || !list.classList.contains('open')) return;
     const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length;
-    announce(n ? `${n} ${n === 1 ? 'result' : 'results'}` : list.querySelector('.empty')?.textContent || emptyText);
+    // (the English words, not the row's: the page's translation has put its own there, and they are translated here)
+    announce(n ? `${n} ${n === 1 ? 'result' : 'results'}` : emptyText);
   }, 900);
 }
 function draw(emptyText: string) {

@@ -638,7 +638,8 @@ function render() {
 
 function setInert() {
   for (const n of document.body.children as HTMLCollectionOf<HTMLElement>) {
-    if (n === el || n.inert || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) continue;
+    // (what a screen reader is told, #srSay and the toast, is still said: inert would silence them)
+    if (n === el || n.inert || n.id === 'srSay' || n.id === 'toast' || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) continue;
     n.inert = true;
     madeInert.push(n);
   }
