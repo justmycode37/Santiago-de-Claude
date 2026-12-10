@@ -1,0 +1,4 @@
+[
+{"kind":"clock","xy":[-135.62,55.48],"mounting":"BA-Dach_BE Kundencenterdach","level":null,"source":"SBB haltestelle-uhr","source_id":"38856290"},
+{"kind":"ticket_machine","xy":[-146.77,61.63],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03318253"}
+]

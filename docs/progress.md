@@ -557,15 +557,44 @@ A working note for picking up again after a limit or a restart. Remove it before
     40 px (full width), a journey opening low (by design).
 - APK in Drive: `santiago-t3-zurich-3d-20261210-1036-2c56af39.apk` (96 detailed 3D stations, the UX audit fixes).
   Same debug key: it updates the installed app and keeps its data.
+- Merged batch 17 (`zurich-stations-3d-17`; made before batch 16 was merged, so the indexes were merged by key and the
+  counts recomputed). **Six more canton Zürich stations in 3D**: Sennhof-Kyburg, Wiesendangen, Niederweningen Dorf,
+  Rikon, Dachsen, Burghalden; 102 detailed models now with batch 16 (counted from `stations3d/*.solid.js`). None
+  left out: all six have cross-track underpasses with measured depths. Wiesendangen and Burghalden have swissBUILDINGS3D
+  exteriors; Sennhof-Kyburg, Niederweningen Dorf, Rikon and Dachsen have no exterior file (no swissBUILDINGS3D structure
+  overlaps their platforms). Worth checking on a phone:
+  - **Sennhof-Kyburg**: Oberzelgweg stairs `way 947204736` (2.50 m linear terrain rise vs OSM `step_count=10` = 1.70 m,
+    0.80 m disagreement; terrain taken), walkable station forecourt service alley (`way 587159034`), parking aisle
+    (`way 28529073`) and northern Oberzelgweg service lane (`way 611018315`), and bus stop `8508011` on Tösstalstrasse's
+    sidewalks (−1).
+  - **Wiesendangen**: combined 33.2 m island ramp (`ways 638256327` + `757798150`, 13.0 %; omitted shared inner-hole
+    nodes `7077115807`/`7077115809`), walkable NW P+R parking aisle (`way 81043674`) connecting north to Alte
+    Frauenfelderstrasse, and bus stop `8576227` at the NW underpass mouth.
+  - **Niederweningen Dorf**: west underpass stairs `ways 23218924` (14.8 m) and `449131150` (12.1 m), where OSM tags
+    `step_count=28` (4.76 m) on both halves against 3.05 m south / 2.75 m north in open cutting terrain (1.71–2.01 m
+    disagreement; likely 14 + 14 steps copied onto both halves when split in 2016; terrain floor 449.55 m taken) and
+    `ramp:wheelchair=yes` on those 21–23 % stairs (runnels, kept as stairs).
+  - **Rikon**: OSM topology repair detaching forecourt footpath `way 639112534` from underpass node `6022652322` onto
+    platform 1 corner `6204993005` (1.4 m away; terrain 513.0 → 512.1 m clear of AV tunnel/stairs), extended
+    Tösstalstrasse north sidewalk to northbound bus edge `(−1.9, 45.3)` plus 4.3 m south bus-bay stub for `8580793`
+    (OSM `node 7114575116` also carries a `fixme` on stop position), and walkable barrier-controlled NW/SE level
+    crossings (`ways 230516308` and `921628282`).
+  - **Dachsen**: Hindergartenstrasse road-and-sidewalk underpass (`way 86300409`, `sidewalk=right`, marked walkable;
+    7.0 % rising to 9.1 % east cutting), flipped `incline=down → up` on west 15-step stairs `way 481381339`, fixed
+    `level=1 → 0` on platform 1's 0.3 m kerb steps (`ways 642485731`–`732`), walkable forecourt turnaround service
+    roads (`ways 944545926`–`927`, `952007234`) and short Dorfstrasse link (`way 40122803`) to the third bus edge of
+    `8573455`.
+  - **Burghalden**: steep combined 31.9 m platform 1 ramp (`ways 153663758` + `44786588`, 15.4 % drawn / 14.1 % to
+    529.5 m; lift `node 12233585108` sits beside it), walkable 12.9 % west Haberächerliweg ramp (`way 25797387`) up to
+    Burghaldenstrasse, and AV Kanton Zürich surveyed `Bahnsteig` polygons paired with OSM platform lines (`ways
+    121900468` and `121900465`).
 
 ## Under way
 
-- Batch 17, on `zurich-stations-3d-17` (from 36f4ba57, with batches 14 and 15): Sennhof-Kyburg, Wiesendangen,
-  Niederweningen Dorf, Rikon, Dachsen, Burghalden. Batches made side by side are merged with the helpers in the
-  session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`: the other
-  side's inserted lines), then the counts recomputed from the files.
 - Batch 18, on `zurich-stations-3d-18` (from 54493a0c, with batches 14–16): Kemptthal, Aathal, Winterthur
-  Wülflingen, Otelfingen Golfpark, Winterthur Töss, Bauma.
+  Wülflingen, Otelfingen Golfpark, Winterthur Töss, Bauma. Batches made side by side are merged with the helpers in
+  the session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`: the other
+  side's inserted lines), then the counts recomputed from the files.
 - A second visual UX audit (Gemini, report only): the 3D station view, the time picker, Already on board, the
   Language and Add-ons pages, the introduction, sharing, long names at 360 px.
 

@@ -743,3 +743,50 @@ tracks 3 and 4 (0 moved onto their OSM platform by the builder), 3 clocks and 1 
 it, median, at most 0.3 and 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py au-zh`: the underground structures, the underpass and the platform
 canopies.
+
+## Sennhof-Kyburg (`sennhof-kyburg/`)
+
+Made by `tools/station3d_sbb_layers.py sennhof-kyburg` (2026-12-10): no sector signs (SBB lists none here), 2 clocks
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 90278169
+and 662714181: the kerbs lie 0.03 and 0.08 m from them, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py sennhof-kyburg`: the underground structures, the underpass and the
+canopies.
+
+## Wiesendangen (`wiesendangen/`)
+
+Made by `tools/station3d_sbb_layers.py wiesendangen` (2026-12-10): 12 sector signs, 10 sector centres on tracks 2 and 3
+(none moved), 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's multipolygon outline of
+island platform 2/3, relation 9200350: the kerbs lie 0.14 and 0.08 m from it, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py wiesendangen`: the underground structures, the underpass and the canopies.
+
+## Niederweningen Dorf (`niederweningen-dorf/`)
+
+Made by `tools/station3d_sbb_layers.py niederweningen-dorf` (2026-12-10): 3 sector signs, 3 sector centres on track 1
+(3 moved onto their platform by the builder), 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of
+OSM's outline of side platform 1, way 118040024: the kerb lies 0.23 m from it, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py niederweningen-dorf`: the underground structures, the underpass and the
+canopies.
+
+## Rikon (`rikon/`)
+
+Made by `tools/station3d_sbb_layers.py rikon` (2026-12-10): no sector signs (SBB lists none here), 2 clocks and 2
+ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 104640748 and
+236590471: the kerbs lie 0.23 and 0.07 m from them, median, at most 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py rikon`: the underground structures, the underpass and the canopies.
+
+## Dachsen (`dachsen/`)
+
+Made by `tools/station3d_sbb_layers.py dachsen` (2026-12-10): no sector signs (SBB lists none here), 2 clocks and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 116950941 and
+116950942: the kerbs lie 0.27 and 0.02 m from them, median, at most 0.7 m).
+`av_objects.geojson` by `tools/station3d_av.py dachsen`: the underground structures, the Hindergartenstrasse underpass
+and the canopies.
+
+## Burghalden (`burghalden/`)
+
+Made by `tools/station3d_sbb_layers.py burghalden` (2026-12-10): no sector signs, clocks or ticket machines (SOB
+station), and `platform_edges.geojson` (SBB BehiG kerbs for tracks 1 and 2).
+`platform_outlines.geojson` by `tools/station3d_av.py --platforms burghalden`: surveyed AV Kanton Zürich `Bahnsteig`
+polygons for platforms 1 (525 m²) and 2 (379 m²), because OSM maps both platforms only as lines (kerbs lie 0.23 and
+0.02 m from them, median, at most 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py burghalden`: the underground structures, the underpass and the canopies.
