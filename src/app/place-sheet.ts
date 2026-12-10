@@ -17,7 +17,7 @@ import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
 import { clearPlacePins, drawPlacePins } from './search-pins.ts';
-import { choose, setField, topUiBottom } from './trip-ends.ts';
+import { choose, setField, topUiBottom, tripLabel } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
 import { endJourney } from './routing.ts';
 import { rememberPlace } from './search-history-ui.ts';
@@ -136,6 +136,7 @@ function hidePanel() {
   placeView.side = false;
   current = null;
   placeView.directions = null;
+  tripLabel();
   listState = null;
   setSelected(null);
 }
@@ -283,6 +284,7 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
   placeLayer.closed();
   current = null;
   placeView.directions = null;
+  tripLabel();
   setSelected(null);
   sheetEl.classList.remove('card');
   backBtn.hidden = true;
@@ -388,7 +390,8 @@ export async function showPlace(r: SearchResult, fromList = false) {
   if (!fromList) { listState = null; placeLayer.closed(); pinEls = drawPlacePins([r], r.title, 'to', () => {}); }
   else if (listState) placeLayer.open({ d: [listState.list.places.indexOf(r), r.title, r.lngLat[0], r.lngLat[1]] });
   current = r;
-  placeView.directions = () => choose(r, 'to');
+  placeView.directions = { to: r.title, go: () => choose(r, 'to') };
+  tripLabel();
   rememberPlace(r); // in Recent and Frequent (search-history-ui.ts)
   const id = ++req;
   sheetEl.classList.add('card');
@@ -445,7 +448,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   };
   const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
   action('Directions', ICON.go, true, () => choose(dest, 'to'));
-  if (current === r) placeView.directions = () => choose(dest, 'to');
+  if (current === r) { placeView.directions = { to: dest.title, go: () => choose(dest, 'to') }; tripLabel(); }
   action('Start here', ICON.start, false, () => choose(dest, 'from'));
   const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
   if (save) actions.append(save);

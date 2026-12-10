@@ -487,7 +487,8 @@ trip opened again after a reload leaves it, so a board the widget opened in the 
 (`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start at …" before
 it sets off, "Cancelled today". The board stays open under it, hidden (`keepUnder()` in `src/app/platforms.ts`): Back
 or Stop ends the following and brings the board back where it was, the map as it was, its departures asked again and
-the focus on the departure tapped. Back once more closes the board.
+the focus on the departure tapped. Back once more closes the board. A tap on the map meanwhile leaves the hidden board
+as it is; another stop tapped ends the following and opens that stop's board instead, which Back then closes.
 
 **Each row's platform** is at its end where it is news: on a whole stop's board, under "From other platforms", and
 where it is not the platform tapped. A platform changed today is in the warning colour (a screen reader hears

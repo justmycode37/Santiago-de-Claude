@@ -238,15 +238,19 @@ popupLayer(platformPopup, 'popup');
 export function closeBoard() { popup.req++; popup.place = null; under = null; platformPopup.remove(); }
 // A departure followed from a board (followFromBoard()): the board stays open under the vehicle's layer, hidden, and is
 // shown again where it was as it is on top once more (Back, or the follow card's ✕), as the screen you came from is.
-let under: { req: number; show: () => void } | null = null;
-function showUnder() {
+let under: { req: number; show: (stay: boolean) => void } | null = null;
+function showUnder(stay = false) {
   const u = under;
   under = null;
-  if (u && u.req === popup.req && platformPopup.isOpen()) u.show();
+  if (u && u.req === popup.req && platformPopup.isOpen()) u.show(stay);
 }
 LAYERS.onChange(() => { if (under && LAYERS.top() === 'popup') showUnder(); });
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
+  // a board hidden under a vehicle followed from it: another stop's board takes its place, and the following ends
+  // first, as Back would end it (opened as it is, the board's entry would stay under the following's, and Back end
+  // the following with the new board left on show)
+  if (under && LAYERS.top() !== 'popup') { under = null; const top = LAYERS.top(); if (top) LAYERS.of(top).close(); }
   under = null;
   const st = PLATFORMS.get(String(f.properties.id));
   // i = null: the stop as a whole (e.g. recognised by Scan without knowing which edge), all its departures
@@ -316,11 +320,13 @@ export async function openPlatform(f: PlatformTap) {
   // (the board hidden under the vehicle followed, and how it comes back: the map where it was, the departures asked
   // again, the focus on the departure tapped, or the first row should it have left meanwhile)
   const keepUnder = (row: HTMLElement) => {
-    const cam = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+    const cam = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), padding: map.getPadding() };
     platformPopup.getElement()?.classList.add('pf-under');
-    under = { req, show: () => {
+    // stay: the board was not left (a vehicle already followed under it is followed instead): only shown again
+    under = { req, show: (stay) => {
       platformPopup.getElement()?.classList.remove('pf-under');
-      map.easeTo({ ...cam, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 });
+      if (stay) return;
+      map.easeTo({ ...cam, duration: 600 });
       platformPopup.setLngLat(edge.ll);
       (row.isConnected ? row : list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
       void refresh();
@@ -659,7 +665,8 @@ function directionsButton(id: string, st: { name: string; mode: PlatformMode; ed
  *  not need.) Not followed after all: the board at once. */
 function followFromBoard(d: BoardDeparture) {
   void load(import.meta.url, () => import('./vehicle-follow.ts'))
-    .then((m) => { m.followDeparture(d); if (LAYERS.top() === 'popup') showUnder(); })
+    // (still on top: a vehicle followed already, under the board, is followed instead, the board staying where it is)
+    .then((m) => { m.followDeparture(d); if (LAYERS.top() === 'popup') showUnder(true); })
     .catch((e: unknown) => { console.warn(e); showUnder(); });
 }
 /** What runs from a stop, for the stops to switch to. */
@@ -690,7 +697,8 @@ export function start() {
     if (!hits.length) {
       const stop = vehicleUnder(e.point) ? null : baseStopAt(e.point, r);
       if (stop) { void openBaseStop(stop); return; }
-      closeBoard(); return;
+      if (!under) closeBoard(); // (a board hidden under a vehicle followed from it stays, for Back to bring it back)
+      return;
     }
     const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point);
     const hit = hits.reduce((a, b) => (dist(b) < dist(a) ? b : a));

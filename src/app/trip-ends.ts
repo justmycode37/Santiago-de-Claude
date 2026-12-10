@@ -46,9 +46,14 @@ const searchLayer = LAYERS.kind('search', { close: closeSearch, stays: true });
 // The card: one pill while you are only looking around; the start row shows once a trip is being planned
 const tripBtn = document.getElementById('tripBtn')!;
 const planOpen = () => document.body.classList.contains('plan-open');
+/** ↱'s name: what a tap on it does now. */
+export function tripLabel() {
+  const to = placeView.directions && placeView.directions.to;
+  tripBtn.setAttribute('aria-label', planOpen() ? 'Swap start and destination' : to ? `Directions to ${to}` : 'Choose where the trip starts');
+}
 export function setPlanOpen(on: boolean) {
   document.body.classList.toggle('plan-open', on);
-  tripBtn.setAttribute('aria-label', on ? 'Swap start and destination' : 'Choose where the trip starts');
+  tripLabel();
   inputs.to.placeholder = on ? 'Where to?' : 'Search places';
   inputs.from.placeholder = userLngLat ? 'Your location' : 'Map centre';
 }
@@ -326,7 +331,7 @@ export function start() {
   // were looking at, so opening empty fields would ask for it again
   tripBtn.addEventListener('click', () => {
     if (planOpen()) swapEnds();
-    else if (placeView.directions) placeView.directions();
+    else if (placeView.directions) placeView.directions.go();
     else setPlanOpen(true);
   });
   document.getElementById('tripClose')!.addEventListener('click', () => endJourney());

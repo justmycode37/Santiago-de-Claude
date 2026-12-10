@@ -485,6 +485,12 @@
     .results .subtitle.has-board { display: flex; align-items: baseline; gap: 5px; overflow: visible; }
     .results .subtitle.has-board .sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .results .subtitle.has-board .sub-km { flex: none; }
+    /* Larger text (src/inline/text-zoom.ts): a name takes up to two lines rather than losing its end, and "Departures"
+       goes on a line of its own rather than cutting the line's words to a few letters (its colour sets it apart: no dot) */
+    .big-text .results .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+    .big-text .results .subtitle.has-board { flex-wrap: wrap; }
+    .big-text .results .subtitle.has-board .sub-dot:has(+ .row-board) { display: none; }
+    .big-text .results .subtitle.has-board .row-board { margin-left: 5px; }
     .results .row-board {
       flex: none; position: relative; border: 0; padding: 0; background: none; font: inherit; font-weight: 650;
       color: var(--accent-ink); cursor: pointer;
@@ -1949,7 +1955,7 @@
     .lang-page {
       position: fixed;
       inset: 0;
-      z-index: 1;
+      z-index: 3; /* (over the Settings page's sticky header, z-index 2) */
       background: var(--sp-bg);
       overflow-y: auto;
       overscroll-behavior: contain;
@@ -1978,6 +1984,8 @@
     /* the label keeps its words on as few lines as it can, the list shrinks (an ellipsis on a long choice) */
     .set-choice .set-text { flex: 0 1 auto; }
     .set-choice select { flex: 0 1 auto; min-width: 0; margin-left: auto; text-overflow: ellipsis; }
+    :root[data-big-text] .set-choice { flex-wrap: wrap; } /* (much larger text: the list on a line of its own, whole) */
+    :root[data-big-text] .set-choice select { flex: 1 0 100%; margin-left: 0; }
     .set-choice select, .set-pick { max-width: 100%; padding: 6px; color: var(--bar-text); background: var(--sp-fill); border: 0; border-radius: 6px; font: inherit; }
     .set-pick { flex: none; max-width: 55%; }
     /* big text (src/inline/text-zoom.ts): the choice on a line of its own, whole ("Like your de…" at 200 %) */

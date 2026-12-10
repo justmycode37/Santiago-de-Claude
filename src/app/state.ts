@@ -145,8 +145,9 @@ export const placeView = {
   side: false,
   /** Closes it (and the places' pins), set once it has loaded. */
   close: null as (() => void) | null,
-  /** A place's card is open: plans the way there, as its Directions button does (↱ beside the search uses it). */
-  directions: null as (() => void) | null,
+  /** A place's card is open: its name, and planning the way there as its Directions button does (↱ beside the search
+   *  does it, and says so: tripLabel() in trip-ends.ts). */
+  directions: null as { to: string; go: () => void } | null,
 };
 
 /** The card open on the map. */
