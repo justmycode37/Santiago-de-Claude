@@ -306,9 +306,10 @@
     body.ride-note-on:not(.pace-note-on) .toast { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 20px + var(--ride-note-h, 120px)); }
     body.ride-note-on.pace-note-on .toast { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 30px + var(--pace-note-h, 120px) + var(--ride-note-h, 120px)); }
     /* While you search or the menu is open, at the bottom: at the top it covered the first results, the chips ("Work
-       saved" over the Work chip just saved) and the menu's labels. (The Android app's page ends above the keyboard.) */
-    body.searching #toast, body:has(.menu.open) #toast { top: auto; bottom: calc(env(safe-area-inset-bottom) + 24px); transform: translate(-50%, 8px); }
-    body.searching #toast.show, body:has(.menu.open) #toast.show { transform: translate(-50%, 0); }
+       saved" over the Work chip just saved) and the menu's labels. Above the keyboard: by the bottom of what is
+       visible (--vvh, main.ts), which a browser's keyboard covers the page under (the Android app's page ends above it). */
+    body.searching #toast, body:has(.menu.open) #toast { top: calc(var(--vvh, 100dvh) - 24px - env(safe-area-inset-bottom)); transform: translate(-50%, calc(8px - 100%)); }
+    body.searching #toast.show, body:has(.menu.open) #toast.show { transform: translate(-50%, -100%); }
 
     /* Developer options: a path drawn on the map and the panel to walk it (walk-pace.js) */
     .sim-panel {
@@ -778,6 +779,7 @@
       .menu-main .ic-close, .menu.open .menu-main .ic-dots { transform: none; }
       .view-pick { transform: none; transition: opacity .15s ease; }
       .toast { transform: translate(-50%, 0); transition: opacity .25s ease; }
+      body.searching #toast, body:has(.menu.open) #toast { transform: translate(-50%, -100%); }
       body.following .j-pill { animation: none; }
       .menu, .north-btn { transition: opacity .15s ease; }
       /* (html: these come before the rules they change, which are further down) */
@@ -1104,7 +1106,9 @@
     .kj .jrow-act.late { color: var(--alarm); }
     .kj .jrow-act.gone { color: var(--ink-3); font-weight: 400; }
     .kj .jrow-act .badge { align-self: center; }
-    .kj .actionbar { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+    /* (wrapping: the fare on a line of its own, at its end, when the buttons leave no room for it: under way on a
+       360 px phone with the AR camera's button, Stop, Back to you, AR, the ticket and Share) */
+    .kj .actionbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; row-gap: 8px; min-height: 44px; }
     #pricingSuggestions[hidden] { display: none; }
     /* the fare, at the end of the bar (drawn as a row of its own, above, when Trip history is on) */
     .kj .actionbar .ticket-fare-row.aside { flex: none; margin: 0 0 0 auto; padding: 0; min-height: 0; }
@@ -1120,7 +1124,6 @@
     /* larger text (src/inline/text-zoom.ts: .big-text, from 115 %): beside the fare, the ticket button is its icon (the word still its name) */
     .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { position: relative; flex: none; min-width: 44px; padding: 0 12px; justify-content: center; }
-    .big-text .kj .actionbar { flex-wrap: wrap; row-gap: 8px; } /* (the fare on a line of its own when there is no room: a narrow phone, a longer language) */
     @media (max-width: 380px) { /* (a 360 px phone: so too at the normal text size, else "T…") */
       .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { position: relative; flex: none; min-width: 44px; padding: 0 12px; justify-content: center; }

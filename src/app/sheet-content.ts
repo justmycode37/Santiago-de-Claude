@@ -1087,8 +1087,18 @@ export function renderFoot() {
     ticket,
     kBtn('round-btn', 'Share journey', shareJourney, kIcon('share', 18)),
     pricing && !pricing.form ? pricing.row : null);
+  // the focus on a button of the bar drawn afresh (Start or Stop pressed, by a keyboard or TalkBack): on the new
+  // bar's first (Stop for Start, Start for Stop), else on the button in its place, not lost to the page
+  const old = ticketFoot?.bar.isConnected ? ticketFoot.bar : null;
+  const focused = old && document.activeElement instanceof HTMLElement && old.contains(document.activeElement)
+    ? [...old.querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
+  const turned = !!ticketFoot && ticketFoot.following !== following;
   jFoot.replaceChildren(bar, ...(pricing?.form ? [pricing.row, pricing.form] : []));
   ticketFoot = { conn: journey.conn, tracking, following, slots, bar, refresh: pricing?.refresh };
+  if (focused >= 0 && (!document.activeElement || document.activeElement === document.body)) {
+    const all = bar.querySelectorAll<HTMLElement>('button, a');
+    all[turned ? 0 : Math.min(focused, all.length - 1)]?.focus({ preventScroll: true });
+  }
 }
 export function renderSheet() {
   renderHead(true);

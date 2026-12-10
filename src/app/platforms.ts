@@ -281,7 +281,7 @@ export async function openPlatform(f: PlatformTap) {
   // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
   // from the add-ons (in a station with a 3D model: the 3D view)
   const acts = mk('div', 'pf-acts');
-  const views = { uic: String(f.properties.id), edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null } };
+  const views = { uic: String(f.properties.id), edge: { ll: edge.ll, ref: edge.ref, level: edge.level ?? null }, whole: !!whole };
   acts.append(directionsButton(String(f.properties.id), st!), ...SLOTS.render('platform.views', (view) => view(views)));
   box.append(acts);
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
@@ -617,10 +617,14 @@ async function openStopBoard(id: string, near: string[]) {
   viewChosen();
   // (on a wide screen with a journey open, its panel takes the left 444 px: the stop in the middle of the rest, or
   // its card opened under the panel; a flight of over 2.5 s, from another town, jumps: the card was off the screen
-  // for all of it)
+  // for all of it). The offset is from the middle of the whole map, so the padding a journey's fit left goes (with
+  // it the stop went 222 px further right: its room counted twice)
   const c = map.getContainer();
   const side = c.clientWidth >= 700 && document.body.classList.contains('journey-mode') ? 222 : 0;
-  map.flyTo({ center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0, offset: [side, -Math.round(c.clientHeight * 0.22)], maxDuration: 2500 });
+  map.flyTo({
+    center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0, offset: [side, -Math.round(c.clientHeight * 0.22)],
+    padding: { top: 0, bottom: 0, left: 0, right: 0 }, maxDuration: 2500,
+  });
   const opening = openPlatform({ properties: { id, i: null } });
   const req = popup.req; // (openPlatform() took its number at once)
   await opening;

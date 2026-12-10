@@ -175,7 +175,8 @@ async function share() {
     else { await copyText(`${text}\n${url}`); showToast('Journey copied'); }
   } catch (e) {
     const name = (e as Error).name;
-    if (name === 'AbortError') return;
+    // (the sheet closed; or tapped again while it is open: the browser answers that one InvalidStateError)
+    if (name === 'AbortError' || name === 'InvalidStateError') return;
     // Waiting for the engine can outlast what the tap allows (Safari): the link is ready for the next tap
     showToast(name === 'NotAllowedError' ? 'Link ready: tap Share again' : 'Couldn\'t share the journey');
   }

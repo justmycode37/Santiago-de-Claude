@@ -17,6 +17,9 @@ export interface PlatformViewArgs {
   uic: string;
   /** The edge shown (or the stop's middle, ref ''). */
   edge: { ll: LngLat; ref: string; level: number | null };
+  /** The board of the stop as a whole (its middle, no platform), not of one of its edges: a stop's only edge may
+   *  have no name (ref '') too. */
+  whole: boolean;
 }
 /** A journey whose walks are being worked out (routing.ts refineJourney): `req` is journey.req at the time. */
 export interface JourneyPlanned { req: number; steps: JourneyStep[] }

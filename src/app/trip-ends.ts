@@ -5,7 +5,7 @@ import { setMenu } from './menu.ts';
 import { userLngLat } from './location.ts';
 import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMarker, wrap, type SearchResult, type TripField } from './search.ts';
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
-import { areaChip, clearPlacePins, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
+import { areaChip, clearPlacePins, filled, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
@@ -220,9 +220,11 @@ export function start() {
   layoutTop();
   // The search box left: the search closes, and the field shows what it stands for again
   const leaveField = (f: TripField) => {
-    // (the window losing focus to another app blurs the field too: the search is still open when you come back)
-    if (document.hasFocus()) searchLayer.closed();
-    else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) searchLayer.closed(); }, { once: true });
+    // (the window losing focus to another app blurs the field too: the search is still open when you come back).
+    // A street ↖ filled is let go with it: typed again another time, it is searched as typed (search-fill.ts)
+    const closed = () => { searchLayer.closed(); filled.field = null; };
+    if (document.hasFocus()) closed();
+    else addEventListener('focus', () => { if (!FIELDS.some((g) => document.activeElement === inputs[g])) closed(); }, { once: true });
     list.classList.remove('open');
     document.body.classList.remove('searching');
     endSetting(); // setting Home or Work lasts while the box has the focus

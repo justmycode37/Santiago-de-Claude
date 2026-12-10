@@ -122,7 +122,7 @@ export function activate(ctx: ExtensionContext): void {
   });
 
   // a platform of a modelled station: show it in 3D, with the way there when you are nearby
-  ctx.contribute('platform.views', ({ uic, edge }) => {
+  ctx.contribute('platform.views', ({ uic, edge, whole }) => {
     const key = Station3D.has(uic);
     if (!key) {
       const station = PLATFORMS.get(uic);
@@ -139,8 +139,8 @@ export function activate(ctx: ExtensionContext): void {
     view3d.addEventListener('click', (e) => {
       e.stopPropagation();
       // the board of the stop as a whole (no platform; its point is the middle of its platforms, no place to go to):
-      // the card's choice, from where you are; a platform's board: the way there when you are near
-      const whole = !edge.ref;
+      // the card's choice, from where you are; a platform's board (a stop's one unnamed edge too): the way there
+      // when you are near
       const to: { ll: LngLat; stop?: StationRouteStopRef; level?: number } = { ll: edge.ll };
       if (edge.ref) to.stop = { uic, ref: edge.ref };
       if (edge.level != null) to.level = edge.level;

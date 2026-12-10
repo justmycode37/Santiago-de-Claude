@@ -174,12 +174,16 @@ function kept<T>(key: string, ask: () => Promise<T>): Promise<T> {
   answer.catch(() => { if (answers.get(key)?.answer === answer) answers.delete(key); });
   return answer;
 }
+/** What is asked for `text` typed in `field`: a house number after a street ↖ filled from an address, with that
+ *  address's town (search-fill.ts withPlace()); the engine ahead of the pause and the kept answers ask the same. */
+const remoteFor = (text: string, field: TripField) => (filled.field === field && onStreet(text, filled.street)
+  ? withPlace(remoteOf(text), filled.street, filled.place) : remoteOf(text));
 /** An answer kept for this request (on its way, or in). */
 const isKept = (key: string) => { const k = answers.get(key); return !!k && Date.now() - k.at < ANSWER_MS; };
 /** The answers for this text are kept (swisstopo's, and the engine's while it is up): searching it again asks
  *  nothing, so it need not wait for a pause in typing (trip-ends.ts). */
-export function searchKept(text: string) {
-  const remote = remoteOf(text);
+export function searchKept(text: string, field = searchState.field) {
+  const remote = remoteFor(text, field);
   return (swisstopoInEngine() || isKept(swisstopoUrl(remote))) && (!KANTE.available() || kanteAsks(remote).every(isKept));
 }
 /** The engine's search has what swisstopo's has (its index read the building address register, the directory of
@@ -482,7 +486,7 @@ export async function search(text: string) {
   // (a house number after a street ↖ filled from an address: looked for in that address's town; forgotten once the
   // box no longer starts with that street)
   if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
-  const remoteText = filled.field === field ? withPlace(remoteOf(text), filled.street, filled.place) : remoteOf(text);
+  const remoteText = remoteFor(text, field);
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;
   // places online: OpenStreetMap (free)
@@ -641,10 +645,10 @@ export function typeAhead(text: string, field: TripField) {
   }
   // a text whose answers are all kept (back to it by Backspace): search() lists the whole list after a short pause
   // (trip-ends.ts), not the engine's rows before it
-  if (searchKept(text)) return;
+  if (searchKept(text, field)) return;
   if (!KANTE.available() || aheadBusy) return; // (asked when the answer on its way is back)
   // (at once: a kept answer, which asks nothing; or nothing listed, while that leaves an ask for the pause)
-  const now = kanteAsks(remoteOf(text)).every(isKept) || (!fitting && aheadAsks < AHEAD_ASKS - 1);
+  const now = kanteAsks(remoteFor(text, field)).every(isKept) || (!fitting && aheadAsks < AHEAD_ASKS - 1);
   aheadTimer = setTimeout(askAhead, now ? 0 : aheadPause);
 }
 /** search() has run: the next keys may ask the engine again. */
@@ -652,6 +656,7 @@ const aheadDone = () => { aheadAsks = 0; };
 /** The field cleared, a text too short to search, or a row picked: the next text typed starts afresh (no request
  *  of this one to come, none counted, no list it narrows). */
 export function typeAheadOff() {
+  filled.field = null; // (and a street ↖ filled is no longer one being typed on: its town goes too)
   clearTimeout(aheadTimer);
   aheadText = '';
   aheadAsks = 0;
@@ -659,15 +664,16 @@ export function typeAheadOff() {
 }
 async function askAhead() {
   const text = aheadText, field = aheadField;
-  if (!current(field, text) || listedFull(field, text) || searchKept(text)) return;
-  const known = kanteAsks(remoteOf(text)).every(isKept);
+  if (!current(field, text) || listedFull(field, text) || searchKept(text, field)) return;
+  const remote = remoteFor(text, field);
+  const known = kanteAsks(remote).every(isKept);
   if (!known && aheadAsks >= AHEAD_ASKS) return; // search() asks it after its pause
   if (!known) aheadAsks++;
   aheadBusy = true;
-  const rows = await searchKante(remoteOf(text), true).catch(() => null);
+  const rows = await searchKante(remote, true).catch(() => null);
   // (a slow engine: searchKante() gives up after 1.5 s, the request runs on until its own timeout; one at a time
   // means until it has settled)
-  await Promise.allSettled(kanteAsks(remoteOf(text)).map((k) => answers.get(k)?.answer));
+  await Promise.allSettled(kanteAsks(remote).map((k) => answers.get(k)?.answer));
   aheadBusy = false;
   // typed on meanwhile: the newer text, after what is left of its pause
   if (aheadText !== text || aheadField !== field) {
