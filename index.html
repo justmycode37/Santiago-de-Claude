@@ -1327,6 +1327,11 @@
     .pf-pl.changed { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
     .pf-row.cancelled time, .pf-row.cancelled .pf-to { text-decoration: line-through; color: var(--bar-secondary); }
     .pf-cx { flex: none; font-size: 13px; font-weight: 600; color: var(--alert); }
+    /* more rows than fit: the list scrolls inside the card, which stays on the screen */
+    .pf-list { max-height: min(56vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
+    .pf-list li.pf-later { padding: 0; }
+    .pf-later-btn { flex: 1; min-height: 44px; border: 0; background: none; color: var(--accent-ink, var(--bar-text)); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+    .pf-later-btn:active { opacity: .6; }
     /* Tapped live vehicle: line, destination, next stop, and how its position was worked out */
     .vh-pop .pf-head { align-items: baseline; }
     .vh-pop .pf-name b { white-space: normal; }

@@ -221,6 +221,8 @@ export function platformLayers(): maplibregl.LayerSpecification[] {
   ];
 }
 
+/** Departures shown on a stop's card at first, and added by each "Later departures". */
+const BOARD_ROWS = 6;
 // Tap a platform: its name and the next departures from exactly that platform / edge (live)
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
 // (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
@@ -257,14 +259,17 @@ export async function openPlatform(f: PlatformTap) {
   const noun = nounOf(st!.mode);
   // a departure planned from this edge and moved to another today: listed here too, with where it leaves from now
   const movedAway = (d: BoardDeparture) => !!edge.ref && d.plannedLabel === edge.ref && !d.edges.includes(f.properties.i!);
+  // how many rows: 6, and 6 more with each "Later departures" (the board holds the next hour or more)
+  let limit = BOARD_ROWS, last: BoardDeparture[] = [];
   const draw = (all: BoardDeparture[]) => {
+    last = all;
     const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
-    const rows = (here.length ? here : all).slice(0, 6);
+    const pool = here.length ? here : all, rows = pool.slice(0, limit);
     const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
     // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
     const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || d.label !== edge.ref || d.plannedLabel) ? d.label : '');
     // (the same rows again, as the board asked afresh mostly is: left as they are)
-    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), d.plannedLabel].join(' ')).join('|');
+    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), d.plannedLabel].join(' ')).join('|') + (pool.length > limit ? '+' : '');
     if (sig === drawn) return;
     drawn = sig;
     note.textContent = text;
@@ -288,7 +293,24 @@ export async function openPlatform(f: PlatformTap) {
       row.addEventListener('click', (e) => { e.stopPropagation(); followFromBoard(d); });
       li.append(row);
       return li;
-    }));
+    }), ...(pool.length > limit ? [laterRow()] : []));
+  };
+  const laterRow = () => {
+    const li = mk('li', 'pf-later');
+    const later = mk('button', 'pf-later-btn', 'Later departures');
+    later.type = 'button';
+    later.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const from = limit;
+      limit += BOARD_ROWS;
+      drawn = '';
+      draw(last);
+      platformPopup.setLngLat(edge.ll); // (re-fit to the taller card)
+      // (the focus, which was on the button now gone, to the first of the rows added: a screen reader goes on there)
+      list.querySelectorAll<HTMLElement>('.pf-row')[from]?.focus({ preventScroll: true });
+    });
+    li.append(later);
+    return li;
   };
   const load = async () => {
     box.querySelector('.pf-retry')?.remove();
