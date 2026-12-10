@@ -23,7 +23,8 @@ import { layoutTop } from './trip-ends.ts';
 import { pauseFollowCam } from './follow-cam.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
-import { fmtTime, lineLabel, liveMs, modeOf, planMs, stopName, type LineLike } from './journey-steps.ts';
+import { fmtTime, icon, lineLabel, lineVars, liveMs, modeOf, planMs, stopName, type LineLike } from './journey-steps.ts';
+import { vehMarker } from './tracking.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
@@ -123,6 +124,7 @@ export function stopFollowing() {
   vehFocus(null);
   cancelAnimationFrame(raf);
   raf = 0;
+  showPlaced(null, 0);
   renderCard();
   changed();
 }
@@ -294,6 +296,7 @@ function frame() {
   if (s && t - s.at < 1000) {
     // drawn by the live layer: followed as drawn
     if (cam.still) { cam.still = ''; cam.first = true; }
+    showPlaced(null, t);
     follow(s.ll, t);
     if (text) setText(liveWords(s.v, s.old));
     return;
@@ -303,10 +306,35 @@ function frame() {
   // (the journey's vehicles are asked for around where it is said to be, too: it may be coming from far)
   const sendAt = w.at ? w.at.map((x) => x.toFixed(3)).join() : '';
   if (sendAt !== focusSent) { focusSent = sendAt; vehFocus(keyOf(cur), w.at); }
+  showPlaced(w.ll || null, t);
   if (w.ll) { if (cam.still) { cam.still = ''; cam.first = true; } follow(w.ll, t); }
   else if (w.fit && w.fit.length) showStill(w.fit);
   if (text) setText(w.text);
   ask(now);
+}
+// Where it is placed while the live layer does not draw it (its trip's answer, moved on along its way): a marker of
+// its own, dimmed (placed by its times), so the camera does not follow an empty map. A journey's ride under way has
+// tracking.ts's marker for that instead. The card says how it is placed, so the marker is hidden from screen readers.
+let placed: maplibregl.Marker | null = null, placedAt = 0;
+function showPlaced(p: LngLat | null, t: number) {
+  if (!p || !cur || (cur.ride && vehMarker._map)) { placed?.remove(); return; }
+  if (!placed) {
+    const el = document.createElement('div');
+    el.className = 'route-veh dim follow-placed';
+    el.setAttribute('aria-hidden', 'true');
+    placed = new maplibregl.Marker({ element: el });
+  }
+  const el = placed.getElement(), j = cur.line, key = lineLabel(j) + '|' + j.category;
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.innerHTML = icon(modeOf(j.category));
+    el.appendChild(document.createTextNode(lineLabel(j)));
+    lineVars(el, j);
+  }
+  if (placed._map && t - placedAt < 100) return; // (moved ten times a second: it goes at the vehicle's pace)
+  placedAt = t;
+  placed.setLngLat(p);
+  if (!placed._map) placed.addTo(map);
 }
 // How its drawn position is known, honestly (as the vehicle's card on the map says it)
 function liveWords(v: LiveVehicle, old: number) {

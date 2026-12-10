@@ -766,6 +766,8 @@
     /* Tap it to hear how it was placed; faded when there is no recent live data (timetable only, or out of date) */
     .route-veh { pointer-events: auto; cursor: pointer; }
     .route-veh.dim { opacity: .55; }
+    /* A followed vehicle placed by its times (vehicle-follow.ts): the follow card says how, so a tap goes to the map */
+    .route-veh.follow-placed { pointer-events: none; }
     /* ===== Journey sheet: the Kante app's journey screen (branch nikitas-implementation), in this app's palette.
        A bottom sheet with three detents (low: its header, middle: half the screen, expanded), the trip as one
        timeline on a fixed grid, "where to stand" at every boarding, and Start · share · arrival in a bar below.
