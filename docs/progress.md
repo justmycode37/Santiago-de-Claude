@@ -393,6 +393,14 @@ A working note for picking up again after a limit or a restart. Remove it before
     west).
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0822-8db31a6e.apk` (82 detailed 3D stations). All four new stations
   draw in the 3D view; check 6/6, tests 64/64, station routes 639/0.
+- **Offline** (checked in headless Chrome with the network cut): planning and departure boards already said "No
+  connection" with Try again, and filled in once online. Two gaps fixed:
+  - Search: a list of the app's own places alone (stops and addresses come from the engine and swisstopo, both
+    online) now ends with "No connection: stops and addresses show once you’re online." (TalkBack hears it after the
+    count), and the list refills by itself once online.
+  - A trip under way: the header says "No connection · last live update 09:28" (or "Last live update 09:28" once
+    two answers are missed while online), the lock-screen notification says the same, and the live times are asked
+    again the moment the phone is online.
 
 ## Under way
 
