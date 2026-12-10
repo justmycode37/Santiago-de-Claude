@@ -577,6 +577,60 @@ fn lift_charged_once() {
 }
 
 #[test]
+fn long_lift_not_pruned_by_bound() {
+    // A lift that rides 340 m east (an inclined lift) for LIFT_S, against a walk of about 316 m: the lift wins by
+    // far, though its port lies 10 m behind the start (an A* bound blind to the lift's reach prunes it).
+    let mut b = Gb::new();
+    let (p, a, bn, c, d, q) = (b.node(-10.0, 0.0), b.node(0.0, 0.0), b.node(10.0, 0.0), b.node(310.0, 0.0), b.node(320.0, 0.0), b.node(330.0, 0.0));
+    b.edge(p, a, EdgeKind::Corridor);
+    let from = b.edge(a, bn, EdgeKind::Corridor);
+    b.edge_via(bn, c, EdgeKind::Footway, &[(160.0, 30.0)]);
+    let to = b.edge(c, d, EdgeKind::Corridor);
+    b.edge(d, q, EdgeKind::Corridor);
+    let lift = b.edge(p, q, EdgeKind::Lift);
+    b.lv(lift, 0, 4);
+    let r = b.build();
+    let p = r.route(&on(from, 0.5, &r), &on(to, 0.5, &r), &NORMAL).unwrap();
+    assert_eq!(p.lifts, 1, "{:?}", p.cost);
+    let m = r.one_to_many(&on(from, 0.5, &r), &[on(to, 0.5, &r)], &NORMAL, 900.0);
+    assert!(close(m[0].unwrap().fix_s, LIFT_S, 1e-3));
+}
+
+#[test]
+fn lift_chain_not_pruned_by_bound() {
+    // Three 33 m lift edges in a row ride 99 m for one LIFT_S: quicker than the 101 m walk beside them, though no
+    // single edge is long enough to beat walking.
+    let mut b = Gb::new();
+    let (s, p0, p1, p2, p3, t) = (b.node(0.0, 0.0), b.node(-10.0, 0.0), b.node(23.0, 0.0), b.node(56.0, 0.0), b.node(89.0, 0.0), b.node(95.0, 0.0));
+    b.edge(s, p0, EdgeKind::Corridor);
+    let from = b.edge(s, t, EdgeKind::Footway);
+    for (x, y, lv) in [(p0, p1, (0, 2)), (p1, p2, (2, 4)), (p2, p3, (4, 6))] {
+        let e = b.edge(x, y, EdgeKind::Lift);
+        b.lv(e, lv.0, lv.1);
+    }
+    let to = b.edge(p3, t, EdgeKind::Corridor);
+    let r = b.build();
+    let p = r.route(&on(from, 0.0, &r), &on(to, 0.0, &r), &NORMAL).unwrap();
+    assert_eq!(p.lifts, 1, "{:?}", p.cost);
+}
+
+#[test]
+fn lift_reach_is_its_extent() {
+    // An elevator joins each pair of its eight doors (3 m apart at most) by a lift edge: it reaches 3 m, not the
+    // sum of its 28 edges, so it never weakens the A* bound.
+    let mut b = Gb::new();
+    let doors: Vec<u32> = (0..8).map(|i| b.node((i % 2) as f32 * 2.0, (i / 2) as f32 * 0.7)).collect();
+    for i in 0..8 {
+        for j in i + 1..8 {
+            let e = b.edge(doors[i], doors[j], EdgeKind::Lift);
+            b.lv(e, i as Level2, j as Level2);
+        }
+    }
+    let r = b.build();
+    assert!(r.net.lift_reach_m.is_empty() && r.net.lift_slack_m < 3.0, "{:?}", r.net.lift_slack_m);
+}
+
+#[test]
 fn wheelchair_barriers() {
     let mut b = Gb::new();
     // Two ways from W to E: direct 100 m with a stile in the middle, detour 160 m.

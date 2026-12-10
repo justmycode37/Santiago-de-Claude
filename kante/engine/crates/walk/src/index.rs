@@ -215,7 +215,8 @@ impl Grid {
             let (bx, by) = self.gxy(p);
             let (cx0, cx1) = (self.cx(ax.min(bx) - eps), self.cx(ax.max(bx) + eps));
             let (cy0, cy1) = (self.cy(ay.min(by) - eps), self.cy(ay.max(by) + eps));
-            if cx0 == cx1 || cy0 == cy1 {
+            // An east-west (or zero-length) segment has no slope: it lies within eps of every row it touches.
+            if cx0 == cx1 || cy0 == cy1 || ay == by {
                 for cy in cy0..=cy1 {
                     for cx in cx0..=cx1 {
                         out.push((cy * self.nx + cx) as u32);
@@ -424,4 +425,26 @@ fn seg_hits_box(a: &LatLon, b: &LatLon, bx: &BBox) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raster_east_west_on_a_row_boundary() {
+        // A 10 × 10 grid of 10 m cells with 1 m per 1e-7°: coordinates are metres.
+        let g = Grid { lat0: 0, lon0: 0, kx: 1.0, ky: 1.0, cell: 10.0, inv: 0.1, nx: 10, ny: 10, off: Vec::new().into(), items: Vec::new().into() };
+        let ll = |x: i32, y: i32| LatLon { lat: y, lon: x };
+        let mut out = Vec::new();
+        // Exactly on the boundary between rows 1 and 2, across columns 1 and 2.
+        g.raster(&[ll(15, 20), ll(25, 20)], &mut out);
+        for (cx, cy) in [(1, 1), (2, 1), (1, 2), (2, 2)] {
+            assert!(out.contains(&((cy * g.nx + cx) as u32)), "cell ({cx}, {cy}) missing: {out:?}");
+        }
+        // A zero-length segment on a cell corner.
+        out.clear();
+        g.raster(&[ll(20, 20), ll(20, 20)], &mut out);
+        assert!(out.contains(&(2 * g.nx as u32 + 2)), "{out:?}");
+    }
 }

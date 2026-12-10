@@ -152,7 +152,7 @@ use serde::Serialize;
 use std::sync::Arc;
 
 /// Schema of `walkindex.bin` ([`WalkIndex`]).
-pub const WALKINDEX_SCHEMA: &str = "walkindex-v1";
+pub const WALKINDEX_SCHEMA: &str = "walkindex-v2";
 
 /// What a [`WalkRouter`] derives from its graph: the routing network, the grid of edges for snapping, the crumbs of
 /// the step-free network. Kept in `walkindex.bin` and read in place, so that an engine does not build it (and hold

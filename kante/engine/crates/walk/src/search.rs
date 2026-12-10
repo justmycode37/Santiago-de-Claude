@@ -734,6 +734,15 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
         // The nearest target, offsets left out.
         let plain = (1.0 / speed).min(1.0 / ESCALATOR_MPS) * 0.995;
         let rate = if walked || !crate::net::rules::is_on(crate::net::rules::FAVOURED) { plain } else { plain * crate::net::rules::favoured_mult() };
+        let (n0, slack) = (net.lift_from, net.lift_slack_m + 1.0);
+        // Lifts: from its first boarding of a lift to its last alighting a route pays at least LIFT_S and moves at
+        // most the lift's reach, so lifts save at most `save` on `rate` × beeline; and at most `slack` per LIFT_S,
+        // so `rate_l` × beeline is a lower bound too. h takes the larger.
+        let (rate_l, save) = if profile.lifts {
+            (rate.min(LIFT_S / slack), net.lift_reach_m.iter().map(|r| (rate * r - LIFT_S).max(0.0)).sum::<f32>())
+        } else {
+            (rate, 0.0)
+        };
         let m = LocalFrame::new(g.nodes[g.edges[tos[0].1 .0.edge as usize].a as usize]);
         let (kx, ky) = (m.kx as f32, m.ky as f32);
         // The bound must aim at the real end points, whatever `pos` says.
@@ -744,7 +753,6 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
                 (p.lat, p.lon)
             })
             .collect();
-        let (n0, slack) = (net.lift_from, net.lift_slack_m * 2.0 + 1.0);
         let h = |node: u32| -> f32 {
             let p = &g.nodes[net.orig_node(node) as usize];
             let mut d2 = f32::INFINITY;
@@ -754,7 +762,8 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
             }
             let d = d2.sqrt();
             // Inside a lift the horizontal movement is free.
-            rate * if node >= n0 { (d - slack).max(0.0) } else { d }
+            let d = if node >= n0 { (d - slack).max(0.0) } else { d };
+            (rate_l * d).max(rate * d - save)
         };
 
         // Cost of finishing each target from each end of its edge: (node, slot of the arc there, target k,
