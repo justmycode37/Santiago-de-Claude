@@ -288,6 +288,7 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
   setSelected(null);
   sheetEl.classList.remove('card');
   backBtn.hidden = true;
+  headRow.classList.remove('bare');
   const { list } = listState;
   headTitle.replaceChildren(mk('b', null, list.title), mk('small', null, list.places.length === 1 ? '1 place' : `${list.places.length} places`));
   headTitle.setAttribute('role', 'heading');
@@ -396,6 +397,8 @@ export async function showPlace(r: SearchResult, fromList = false) {
   const id = ++req;
   sheetEl.classList.add('card');
   backBtn.hidden = !fromList || !listState;
+  // (a card by itself, with no list's name over it: its × floats over the card's top instead of a row of its own)
+  headRow.classList.toggle('bare', backBtn.hidden);
   // the card has the name; the header says what list it belongs to
   headTitle.replaceChildren(mk('b', null, fromList && listState ? listState.list.title : ''));
   headTitle.removeAttribute('role'); // (the card's name is its heading)

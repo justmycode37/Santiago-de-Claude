@@ -168,15 +168,32 @@ async function share() {
   const key = JSON.stringify(shareRecord(shared));
   const url = lastShare?.key === key && Date.now() < lastShare.until ? lastShare.url : await shareUrl(shared);
   lastShare = { key, url, until: url.includes('#r=') ? Date.now() + 60000 : Infinity };
+  // (the link is made: from here on a tap may share again; a browser whose share sheet never answers kept Share dead)
+  sharing = false;
   try {
     if (navigator.share) await navigator.share({ title, text, url });
-    else { await navigator.clipboard.writeText(`${text}\n${url}`); showToast('Journey copied'); }
+    else { await copyText(`${text}\n${url}`); showToast('Journey copied'); }
   } catch (e) {
     const name = (e as Error).name;
     if (name === 'AbortError') return;
     // Waiting for the engine can outlast what the tap allows (Safari): the link is ready for the next tap
     showToast(name === 'NotAllowedError' ? 'Link ready: tap Share again' : 'Couldn\'t share the journey');
   }
+}
+// The clipboard, else (no Clipboard API: a page not served over HTTPS) the old way, a selected text and 'copy'
+async function copyText(text: string) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const was = document.activeElement as HTMLElement | null;
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.readOnly = true; // (no keyboard)
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  was?.focus({ preventScroll: true });
+  if (!ok) throw Object.assign(new Error('Copy refused'), { name: 'NotAllowedError' });
 }
 // The page links are made from: this one, or the address config.js says the app is published at (shared-journey.ts)
 const page = () => linkPage(location.href, window.APP_CONFIG && window.APP_CONFIG.appUrl);

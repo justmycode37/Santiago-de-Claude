@@ -230,6 +230,8 @@
       font: 600 14px/20px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif; white-space: nowrap;
     }
     .view-pick button[aria-pressed="true"] { background: var(--user-blue); color: #fff; }
+    .view-pick button { position: relative; }
+    .view-pick button::after { content: ""; position: absolute; inset: -4px -2px; } /* 44 px to tap (the picker's padding) */
     /* Toggled-on button (e.g. events shown) */
     .fab.active { background: var(--user-blue); color: #fff; }
     .fab.active:active { background: color-mix(in srgb, var(--user-blue) 82%, #000); }
@@ -303,6 +305,10 @@
     body.pace-note-on .ride-note { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 20px + var(--pace-note-h, 120px)); }
     body.ride-note-on:not(.pace-note-on) .toast { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 20px + var(--ride-note-h, 120px)); }
     body.ride-note-on.pace-note-on .toast { top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 30px + var(--pace-note-h, 120px) + var(--ride-note-h, 120px)); }
+    /* While you search or the menu is open, at the bottom: at the top it covered the first results, the chips ("Work
+       saved" over the Work chip just saved) and the menu's labels. (The Android app's page ends above the keyboard.) */
+    body.searching #toast, body:has(.menu.open) #toast { top: auto; bottom: calc(env(safe-area-inset-bottom) + 24px); transform: translate(-50%, 8px); }
+    body.searching #toast.show, body:has(.menu.open) #toast.show { transform: translate(-50%, 0); }
 
     /* Developer options: a path drawn on the map and the panel to walk it (walk-pace.js) */
     .sim-panel {
@@ -386,6 +392,7 @@
       padding: 10px 16px;
       cursor: pointer;
     }
+    .results li.more, .results li.on-map { min-height: 44px; box-sizing: border-box; } /* (37 px with one line) */
     .results li.more {
       justify-content: center;
       color: var(--bar-secondary);
@@ -449,7 +456,7 @@
     .results .hist-del:active { background: var(--pressed); }
     .results .hist-del svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
     .results li.hist-head {
-      justify-content: space-between; padding: 10px 16px 6px; overflow: hidden; cursor: default; font-size: 12px; font-weight: 600;
+      justify-content: space-between; min-height: 44px; box-sizing: border-box; padding: 10px 16px 6px; overflow: hidden; cursor: default; font-size: 12px; font-weight: 600;
       letter-spacing: .02em; text-transform: uppercase; color: var(--bar-secondary);
     }
     .results li.hist-head:active { background: none; }
@@ -458,7 +465,7 @@
       letter-spacing: 0; color: var(--accent-ink); cursor: pointer;
     }
     .results .hist-clear { position: relative; }
-    /* 41 px to tap: as tall as its row (which clips it), so the first row below keeps all of its own */
+    /* 44 px to tap: as tall as its row (which clips it), so the first row below keeps all of its own */
     .results .hist-clear::after { content: ""; position: absolute; inset: -10px -8px; }
     .results .hist-clear.armed { color: var(--pin-red); }
     /* Your saved places (saved-places-ui.ts): one row of chips when nothing is typed, a star beside each result */
@@ -477,7 +484,7 @@
         animation-timeline: scroll(self inline);
       }
     }
-    .saved-chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 4px; scrollbar-width: none; }
+    .saved-chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 12px; scrollbar-width: none; } /* (4 px above: the chips' 44 px tap areas, which the scrolling row clips) */
     .saved-chips::-webkit-scrollbar { display: none; }
     .saved-chip { flex: none; max-width: 60vw; }
     .saved-chip > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -522,6 +529,12 @@
     @media (max-width: 400px) {
       .results li:has(> .thumb) > .icon { display: none; }
       .results li > .thumb { order: -1; }
+      /* (and the name in two lines, "Departures" on a line of its own, as with larger text: three museums' names were
+         "Schweizerisches …" alike, and a stop's "Tram, Bus" was "Tra…") */
+      .results .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+      .results .subtitle.has-board { flex-wrap: wrap; }
+      .results .subtitle.has-board .sub-dot:has(+ .row-board) { display: none; }
+      .results .subtitle.has-board .sub-km { margin-right: 5px; }
     }
     .results .row-star {
       flex: none; align-self: stretch; width: 44px; margin: -10px 0; display: grid; place-items: center; border: 0; padding: 0;
@@ -683,7 +696,7 @@
     /* Long press (or right click) on the map: start or end the trip there */
     .pf-pop.pin-menu .maplibregl-popup-content { width: auto; padding: 5px; border-radius: 16px; }
     .pin-menu-body { display: flex; gap: 4px; }
-    .pin-menu-body button { display: flex; align-items: center; gap: 7px; height: 38px; padding: 0 12px 0 9px; border: 0; border-radius: 11px; background: none; color: var(--bar-text); font: inherit; font-size: 14.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+    .pin-menu-body button { display: flex; align-items: center; gap: 7px; height: 44px; padding: 0 12px 0 9px; border: 0; border-radius: 11px; background: none; color: var(--bar-text); font: inherit; font-size: 14.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
     .pin-menu-body button:active { background: var(--pressed); }
     .pin-menu-body svg { width: 14px; height: 18px; overflow: visible; }
 
@@ -784,14 +797,15 @@
       background: transparent;
       color: inherit;
       font: inherit;
+      min-height: 44px;
       padding: 5px 10px;
-      border-radius: 18px;
+      border-radius: 22px;
       cursor: pointer;
       text-align: left;
       line-height: 1.1;
     }
     #jArrBtn { text-align: right; }
-    .j-edit { flex: none; width: 38px; height: 38px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; }
+    .j-edit { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; }
     .j-edit:active { background: var(--pressed); }
     .j-edit svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
     .j-time:active { background: var(--pressed); }
@@ -1446,6 +1460,7 @@
     /* a departure's platform (a whole stop's board, other platforms, or moved); a changed one in the warning colour */
     .pf-pl { flex: none; min-width: 26px; padding: 2px 5px; border-radius: 5px; box-sizing: border-box; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bar-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-text) 22%, transparent); }
     .pf-pl.changed { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+    :root[data-theme="dark"] .pf-pl.changed { color: color-mix(in srgb, var(--tang) 80%, #fff); } /* (5:1 on its tint; 4.1 as tang) */
     .pf-row.cancelled time, .pf-row.cancelled .pf-to { text-decoration: line-through; color: var(--bar-secondary); }
     .pf-cx { flex: none; font-size: 13px; font-weight: 600; color: var(--alert); }
     /* more rows than fit: the list scrolls inside the card, which stays on the screen */
@@ -1676,6 +1691,16 @@
     .kj .ps-btn { position: relative; }
     .kj .ps-btn::after { content: ""; position: absolute; inset: -4px; } /* 44 px to tap */
     .kj .ps-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    /* a card opened by itself (no list's name over it): its × floats at the top right, over the photo, instead of an
+       empty row of its own (on a 740 px screen that row and the photo put the actions below the edge) */
+    .kj .ps-head.bare { position: absolute; top: 20px; right: 0; z-index: 2; padding: 6px 18px 0 0; pointer-events: none; }
+    .kj .ps-head.bare .ps-title { display: none; }
+    .kj .ps-head.bare .ps-btn { pointer-events: auto; background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
+    .kj.psheet:has(.ps-head.bare) .ps-body > :is(.ps-card-head, .ps-loading, .ps-empty):first-child { padding-right: 64px; }
+    @media (min-width: 700px) {
+      .kj .ps-head.bare { top: 0; padding-top: 18px; }
+      .kj.psheet:has(.ps-head.bare) .ps-top { height: 12px; }
+    }
     .kj .ps-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
     .kj .ps-body::-webkit-scrollbar { display: none; }
     .kj .ps-loading, .kj .ps-empty { padding: 18px 16px; color: var(--ink-3); }
@@ -1698,7 +1723,7 @@
     /* the card */
     .kj .ps-photos { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 4px; scroll-snap-type: x mandatory; scrollbar-width: none; }
     .kj .ps-photos::-webkit-scrollbar { display: none; }
-    .kj .ps-photo { position: relative; flex: none; width: 74%; max-width: 300px; height: 168px; margin: 0; border-radius: 14px; overflow: hidden; background: var(--tonal); scroll-snap-align: start; }
+    .kj .ps-photo { position: relative; flex: none; width: 74%; max-width: 300px; height: clamp(120px, 19.5vh, 168px); margin: 0; border-radius: 14px; overflow: hidden; background: var(--tonal); scroll-snap-align: start; }
     .kj .ps-photos .ps-photo:only-child { width: 100%; max-width: none; }
     .kj .ps-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
     /* A phone held sideways: the photo took half the card, and Directions was below the screen's edge */
@@ -1723,7 +1748,9 @@
     .kj .ps-info > li > svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--accent-ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .kj .ps-info > li > div { flex: 1; min-width: 0; }
     .kj .ps-info a { color: var(--accent-ink); text-decoration: none; }
-    .kj .ps-hours summary { cursor: pointer; list-style: none; }
+    /* (44 px to tap, the row's padding included: they were 20) */
+    .kj .ps-info a { display: inline-block; padding: 12px 0; margin: -12px 0; }
+    .kj .ps-hours summary { cursor: pointer; list-style: none; padding: 12px 0; margin: -12px 0; }
     .kj .ps-hours summary::-webkit-details-marker { display: none; }
     .kj .ps-hours summary::after { content: " ▾"; color: var(--ink-3); }
     .kj .ps-hours[open] summary::after { content: " ▴"; }
@@ -1930,6 +1957,10 @@
     /* Settings › Saved places (saved-places-ui.ts): a row per place, its buttons at the end */
     .set-row.saved-place { cursor: default; gap: 10px; }
     .saved-place .set-text b, .saved-place .set-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* a name too long for the row beside its buttons (at 360 px, "Schweizeri…"): the buttons go under it, at the right */
+    .set-row.saved-place { flex-wrap: wrap; row-gap: 0; }
+    .saved-place .set-text { flex: 1 1 auto; max-width: calc(100% - 42px); } /* (beside its icon, 32 + 10 px) */
+    .saved-acts { display: flex; gap: 10px; margin-left: auto; }
     .set-mini { position: relative; flex: none; border: 0; background: none; padding: 8px 4px; font: inherit; font-size: 15px; color: var(--accent-ink); cursor: pointer; }
     .set-mini::after { content: ""; position: absolute; inset: -6px -7px; } /* 44 px tap target */
     .set-mini:active { opacity: .55; }

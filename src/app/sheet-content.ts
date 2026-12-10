@@ -31,7 +31,8 @@ import { outside, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { ladderBlock, ladderOf, laddersAround, ownStops, rideWays } from './leeway.ts';
-import { tripClosed, tripOpened } from './journey-nav.ts';
+import { followLayer, tripClosed, tripOpened } from './journey-nav.ts';
+import { setFollowing } from './trip-ends.ts';
 import { nowMs, toNow } from '../now.ts';
 import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
@@ -1077,7 +1078,9 @@ export function renderFoot() {
   const pricing = fareRow(!!ticket);
   // the fare sits at the end of the bar; an add-on's fare row with a form (the fare optimizer) is a row of its own
   const bar = h('div', 'actionbar',
-    // under way already: the same button, small, brings the map back to where you are on the trip
+    // under way: Stop in Start's place (as Back: the journey as it was before Start; only Back and × did it), and
+    // the same button, small, brings the map back to where you are on the trip
+    following ? kBtn('pill-btn', 'Stop following the trip', () => { if (followLayer.isOpen()) followLayer.close(); else setFollowing(false); }, 'Stop') : null,
     following ? kBtn('round-btn', 'Back to where you are', startFollowing, kIcon('nav', 18))
       : kBtn('pill-btn start', null, startFollowing, kIcon('nav', 18), 'Start'),
     ...SLOTS.render('journey.actions', (action) => action()), // the add-ons' buttons (the AR camera, one for the whole trip)

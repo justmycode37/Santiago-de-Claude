@@ -290,14 +290,18 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
     btn.setAttribute('aria-labelledby', `${btn.id} ${b.id}`);
     return btn;
   };
+  // (the buttons together: where the name would be cut to a few letters beside them, they go under it, at the right)
+  const acts = document.createElement('span');
+  acts.className = 'saved-acts';
   if (role !== 'fav') {
     const r = role;
-    row.append(of(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); })));
+    acts.append(of(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); })));
   } else {
     const rename = of(setBtn('Rename', () => renameInPlace(e!, b, small, rename)));
-    row.append(rename);
+    acts.append(rename);
   }
-  if (e) row.append(of(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); })));
+  if (e) acts.append(of(setBtn('Remove', () => { status(SAVED_PLACES.remove(e.id)); changed(); })));
+  row.append(acts);
   return row;
 }
 // A starred place: the name you gave it, and below its own name (or, with none given, where it is)
