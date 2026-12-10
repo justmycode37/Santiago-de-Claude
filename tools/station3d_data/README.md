@@ -743,3 +743,12 @@ tracks 3 and 4 (0 moved onto their OSM platform by the builder), 3 clocks and 1 
 it, median, at most 0.3 and 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py au-zh`: the underground structures, the underpass and the platform
 canopies.
+
+## Kemptthal (`kemptthal/`)
+
+Made by `tools/station3d_sbb_layers.py kemptthal` (2026-12-10), as for Zürich HB: 9 sector signs and 7 sector centres on
+tracks 2 and 3 (2 moved onto their OSM platform by the builder), 2 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's island platform 2/3, relation 9082750: the P 55 kerbs lie 0.06 and 0.05 m
+from it, median, at most 0.1 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py kemptthal`: the canopies (AV Kanton Zürich predates the 2023–2024
+underpass rebuild, so the old tunnel lies north of the rebuilt passage).
