@@ -5469,6 +5469,79 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'uerikon': {
+        'name': 'Uerikon',
+        'origin': (8.75196, 47.23571),
+        'bbox': (47.2320, 8.7465, 47.2395, 8.7575),
+        'extent': (-180, -30, 180, 48),
+        # Exclude the hillside climbing north-east along Stationsstrasse / Poststrasse (y > 40, 428-436 m) and the
+        # steep stairs down towards Seestrasse south of Schoorensteig.
+        'extent_cut': [(105, 30, 180, 48)],
+        # The lake-shore station between Stäfa and Feldbach on the Rechtsufrige Zürichseebahn: one island platform 2/3
+        # (way 120183207, 340 m long, west to east), reached by one underpass (way 639052837) beneath both tracks from
+        # Stationsstrasse and the bus stop (Uerikon, Bahnhof, 8576057) on the north side (with Max Vogt's service
+        # building and canopy over the north entrance) to Schoorensteig and Rietlirain on the south (lake) side.
+        # Stairs and ramps on both the north side (35.5 m switchback) and inside the island (38.3 m). OSM maps no lift.
+        'uics': ['8503108', '8576057'],
+        # Level 0 is the surface of island platform 2/3, 426.5 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 426.5-426.6 m uniformly along the whole 340 m island, and
+        # 425.8-426.0 m along Stationsstrasse and at both bus stops north of the station.
+        #   -1  -4.1  the underpass (422.4 m): OSM counts no steps and gives no level here, and the north stairs,
+        #             north switchback ramp and island ramp all lie under canopies (ways 1279751668, 1279751670,
+        #             761911953) where terrain cannot see them. Its south mouth (node 281076269 at (64.6, -4.8)) opens
+        #             clear of roof 1279751668 onto Schoorensteig, where swisstopo terrain reads a flat 422.4 m across
+        #             the open landing (y = -4.5 to -7.0), putting the underpass floor 4.1 m below the island (matching
+        #             the 38.3 m island ramp at 10.7 % and the 35.5 m north switchback ramp at 11.5 %).
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass tunnel (way 639052837), island stairs (639052841, 11.5 m) and island ramp (639052842,
+            # 38.3 m: 10.7 %), and north stairs (25771034, 8.6 m)
+            ['tags', 'way', 639052837, {'level': '-1'}],
+            ['tags', 'way', 639052841, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 639052842, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 25771034, {'level': '-1;0', 'incline': 'down'}],
+            # split the north switchback ramp (way 639052839, 35.5 m) at node 6022122197 (14.8 m from the top, where
+            # the covered east steps way 639052840, 3.6 m, meet it): linear slope along the 35.5 m ramp puts that
+            # landing at -0.42 (-1.7 m, ~424.8 m), giving 11.5-11.6 % on both ramp legs and 47 % on the 3.6 m steps
+            ['drop', 639052839],
+            ['way', [11879791580, 6022122195, 11879791585, 6022122197],
+             {'highway': 'footway', 'level': '-0.42;0', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [6022122197, 6022122196, 6022122194],
+             {'highway': 'footway', 'level': '-1;-0.42', 'incline': 'down', 'surface': 'asphalt'}],
+            ['tags', 'way', 639052840, {'level': '-0.42;0', 'incline': 'up'}],
+            # split Schoorensteig (way 25771033) at the edge of the open south mouth landing (node 7118678797,
+            # 422.4 m = -1), then rising smoothly 2.3 m in 24.4 m (9.4 %) to Rietlirain (node 281076268, 424.7 m = -0.44);
+            # Rietlirain (way 25771031, 57.5 m) falls gently from (-7.6, -12.7) at 427.1 m (0) down to 424.7 m (-0.44)
+            ['drop', 25771033],
+            ['way', [281076269, 7118678798, 7118678797],
+             {'highway': 'footway', 'name': 'Schoorensteig', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', [7118678797, 2622427285, 281076268],
+             {'highway': 'footway', 'name': 'Schoorensteig', 'level': '-1;-0.44', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 25771031, {'level': '-0.44;0', 'incline': 'down'}],
+            # bus loop / station forecourt (way 397468564, tagged highway=service): carries bus stop Uerikon, Bahnhof
+            # (node 4002629919) and is the only link between the station entrance path (way 25771030) and Stationsstrasse
+            ['tags', 'way', 397468564, {'highway': 'unclassified'}],
+            # hillside stairs leaving the station to Poststrasse north (1034229093) and down to Seestrasse south (25771032)
+            ['drop', 1034229093],
+            ['drop', 25771032],
+        ],
+        # swisstopo terrain (as above), relative to 426.5 m: Rietlirain west (-50, -17: 427.5 m) and Stationsstrasse /
+        # Untere Stationsstrasse (425.8-427.4 m)
+        'spots': [[-50.0, -17.0, 1.0, 'ground'], [65.8, 36.0, -0.6, 'ground'], [72.7, 37.5, -0.5, 'ground'],
+                  [98.7, 23.4, -0.7, 'ground'], [-50.0, 36.0, 0.9, 'ground']],
+        'entrances': [
+            ['Stationsstrasse (bus stop, station building)', 63.5, 31.6, 0],
+            ['Untere Stationsstrasse (east)', 98.7, 23.4, 0],
+            ['Schoorensteig (south underpass)', 62.7, -7.2, -1],
+            ['Rietlirain (south-west)', 45.6, -18.5, -0.44],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
