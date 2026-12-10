@@ -382,6 +382,11 @@ function show() {
   layerBox.hidden = true;
   layerMore.setAttribute('aria-expanded', 'false');
   reveal();
+  if (window.ResizeObserver) {
+    topRO?.disconnect();
+    const top = page.querySelector<HTMLElement>('.set-top');
+    if (top) { topRO = new ResizeObserver(syncScrollPad); topRO.observe(top); }
+  }
   page.classList.add('open');
   page.setAttribute('aria-hidden', 'false');
   closeBtn.focus({ preventScroll: true });
@@ -389,6 +394,8 @@ function show() {
 
 function hide() {
   isOpen = false;
+  topRO?.disconnect();
+  topRO = null;
   page.style.scrollPaddingTop = '';
   page.classList.remove('open');
   page.setAttribute('aria-hidden', 'true');
@@ -415,9 +422,16 @@ if (window.APP_LANG) {
   window.APP_LANG.picker.onClose = () => languageLayer.closed();
 }
 
-function reveal() {
+let topRO: ResizeObserver | null = null;
+function syncScrollPad() {
   const top = page.querySelector<HTMLElement>('.set-top');
-  if (top) page.style.scrollPaddingTop = Math.ceil(top.getBoundingClientRect().bottom - page.getBoundingClientRect().top + 8) + 'px';
+  if (!top) return;
+  const h = Math.ceil(top.getBoundingClientRect().bottom - page.getBoundingClientRect().top + 8);
+  if (h > 0) page.style.scrollPaddingTop = `${h}px`;
+}
+
+function reveal() {
+  syncScrollPad();
   const el = scrollTo && document.getElementById(scrollTo);
   scrollTo = '';
   if (el) el.scrollIntoView({ block: 'start' });

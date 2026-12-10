@@ -283,7 +283,8 @@ function dragSheet(e: PointerEvent) {
   const body = ui.sheet.querySelector<HTMLElement>('.stv-sheet-body');
   if (!onGrip && body && body.scrollHeight > body.clientHeight + 2) return;
   const sh = ui.sheet, y0 = e.clientY, h0 = sh.getBoundingClientRect().height, t0 = performance.now();
-  const max = window.innerHeight * 0.86, min = 64;
+  const top = Math.ceil(ui.close.getBoundingClientRect().bottom) + 6;
+  const max = Math.max(64, Math.min(window.innerHeight - top, Math.max(window.innerHeight * 0.86, 260))), min = 64;
   let moved = false, last = y0, lastT = t0, v = 0, want = h0;
   dragMoved = false;
   const move = (ev: PointerEvent) => {
@@ -351,8 +352,9 @@ function insets() {
   const need = Math.min(100, ui.floors.children.length * 46 + 8);
   const tight = R.width < 740 && room < need;
   const wasTight = ui.root.classList.contains('stv-floors-tight');
+  const inFloors = !!document.activeElement && ui.floors.contains(document.activeElement);
   ui.root.classList.toggle('stv-floors-tight', tight);
-  if (tight && !wasTight && document.activeElement && ui.floors.contains(document.activeElement)) ui.grip.focus({ preventScroll: true });
+  if (tight && !wasTight && inFloors) ui.grip.focus({ preventScroll: true });
   // the view centres on what is left; a sheet raised high (full) is read, not looked past: the view stays as at half
   view.setInsets({ top, bottom: Math.min(bottom, R.height * 0.5) });
 }
@@ -425,7 +427,7 @@ function open(opts: Station3DOpenOptions) {
     sheetRO.observe(ui.sheet); sheetRO.observe(ui.head); sheetRO.observe(ui.root);
   }
   snapAuto = null; wasBusy = false;
-  ui.root.classList.remove('stv-busy', 'stv-stepping'); // (the overlay is kept between openings)
+  ui.root.classList.remove('stv-busy', 'stv-stepping', 'stv-floors-tight'); // (the overlay is kept between openings)
   snap = savedSnap();
   ui.sheet.dataset.snap = snap;
   ui.sheet.style.maxHeight = '';
@@ -516,7 +518,7 @@ function close3d() {
   seq++;
   if (view) { view.dispose(); view = null; }
   trainStates = [];
-  if (ui) ui.root.classList.remove('stv-busy', 'stv-stepping');
+  if (ui) ui.root.classList.remove('stv-busy', 'stv-stepping', 'stv-floors-tight');
   const back = cur && cur.returnFocus;
   cur = null;
   if (ui) ui.root.remove();
@@ -667,8 +669,11 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     const lv = v.levels.find((l) => l.id === focusLevel);
     g.append(el('div', 'stv-text', `Level ${levelTag(focusLevel)}${lv && lv.name ? ', ' + lv.name : ''}`),
       el('div', 'stv-meta', 'The floors above are lifted away.'));
-    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start')),
-      btn('stv-btn', null, () => v.whole(), 'Whole way'));
+    const start = btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start'));
+    start.dataset.k = 'start';
+    const whole = btn('stv-btn', null, () => { focusNext = 'start'; v.whole(); }, 'Whole way');
+    whole.dataset.k = 'whole';
+    bar.append(start, whole);
   } else if (step < 0) {
     const chips = el('div', 'stv-chips');
     for (const s of changes) chips.append(el('span', 'stv-chip stv-k-' + s.kind, stepIcon(s), `${kindName(s.kind)} ${s.dir === 'down' ? 'down' : 'up'} to ${levelTag(s.toLevel)}`));
