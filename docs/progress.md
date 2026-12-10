@@ -420,6 +420,9 @@ A working note for picking up again after a limit or a restart. Remove it before
   everywhere; "Last live update" only for trips with live data and not during a poll just asked; `--fullh` kept per
   width and only for typing fields; Remove animations now covers the menu's closing, the time and place sheets, the
   event page and cards, the position ring; fits use MapLibre's `absolutePadding`.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0906-a68f9647.apk` (84 detailed 3D stations, the offline notes,
+  board refresh, keyboard list, trip start and the review fixes). Plan → journey → Start → Back, portrait and sideways:
+  as before.
 - Merged batch 13 (`zurich-stations-3d-13`). **Two more canton Zürich stations in 3D**: Küsnacht Goldbach, Henggart; 84 detailed
   models now (counted from `stations3d/*.solid.js`). Küsnacht Goldbach has no exterior file (no swissBUILDINGS3D
   structure overlaps its platforms). Four left out: **Kollbrunn** (1,700/day) and **Niederweningen** (1,500/day) are
