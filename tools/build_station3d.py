@@ -9700,6 +9700,117 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'sihlau': {
+        'name': 'Sihlau',
+        'origin': (8.525160, 47.303280),
+        'bbox': (47.2988, 8.5187, 47.3078, 8.5317),
+        'extent': (-60, -68, 66, 78),
+        # SZU Sihltal line halt (S4): single 134 m side platform 1 (bare line way 110954721) on the SW side of the
+        # single track beside Sihlaustrasse, reached step-free at grade from Sihlaustrasse via flat NW and SE paths
+        # (ways 110954709 and 110954715) and via 3-step central stairs (way 1217130445). A cross-track pedestrian
+        # underpass (way 33523689, 21.0 m) is the sole crossing to Sihlstrasse on the NE side (carrying rail-replacement
+        # bus stop Adliswil, Sihlau, 8511413) and the Sihl riverbank path (way 1217130447): four-flight open stairs
+        # (ways 1433095321, 1433095319, 1433095317, 878964184) and an open 33.6 m ramp (ways 878964185 + 28729546) on
+        # the NE side, and three-flight open stairs with stroller runnels only (ways 38504236, 1433095314, 1433095312)
+        # on the SW side. OSM maps no lift.
+        'uics': ['8503099', '8511413'],
+        # Level 0 is the surface of side platform 1, 457.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 456.8-457.3 m along the 134 m platform (457.0 m along centre
+        # and access). Sihlaustrasse SW sits flat 0.5 m lower at 456.3-456.8 m (-0.14 = 456.5 m; confirmed to 0.01 m by
+        # 3-step central stairs way 1217130445: 0.50 m terrain vs 3 * 0.17 = 0.51 m), and Sihlstrasse NE sidewalk
+        # carrying bus stop 8511413 sits at 456.1-456.5 m (-0.19 = 456.3 m).
+        #   -1  -3.6  NE mouth of the cross-track pedestrian underpass (453.4 m): measured directly in open swisstopo
+        #             terrain at BOTH open mouths clear of cover:
+        #             - NE open mouth (-12.9, 40.9 to -11.8, 42.0): dead-flat 453.40 m (-1).
+        #             - SW open mouth (-27.7, 24.0 to -26.6, 22.9): dead-flat 454.10 m (-0.81; tunnel rises gently SW
+        #               at 3.3 % over 21.0 m).
+        #             - NE four-flight open stairs (four AV wichtige_Treppe): climb linearly in terrain 453.4 -> 453.9 ->
+        #               454.7 -> 455.4 -> 456.1 m (-1 -> -0.86 -> -0.64 -> -0.44 -> -0.19).
+        #             - NE open ramp (ways 878964185 + 28729546, 33.6 m): climbs linearly in terrain 453.4 -> 453.9 ->
+        #               456.3 m (8.0 % on way 28729546, step-free).
+        #             - SW three-flight open stairs (three AV wichtige_Treppe, ramp:stroller=yes): climb linearly in
+        #               terrain 454.1 -> 454.9 -> 455.6 -> 456.4 m (-0.81 -> -0.58 -> -0.39 -> -0.14).
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.6,
+        'osm_edits': [
+            # platform 1 (bare line way 110954721): add level 0 footway along its nodes
+            ['way', [1265111163, 11277721096, 1265111149, 1265111177, 1265111196],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Sihlaustrasse SW (-0.14 = 456.5 m), flat NW/SE platform approaches (-0.14 -> 0) and 3-step stairs
+            ['drop', 33523690],
+            ['way', [1265111205, 11083729854, 382373227],
+             {'highway': 'residential', 'name': 'Sihlaustrasse', 'level': '-0.14', 'surface': 'asphalt'}],
+            ['tags', 'way', 1217130448, {'level': '-0.14'}],
+            ['tags', 'way', 1217130438, {'level': '-0.14'}],
+            ['tags', 'way', 1217130445, {'level': '-0.14;0', 'incline': 'up'}],
+            ['tags', 'way', 1217130443, {'level': '0'}],
+            ['tags', 'way', 110954709, {'level': '-0.14;0', 'incline': 'up'}],
+            ['tags', 'way', 110954715, {'level': '-0.14;0', 'incline': 'up'}],
+            ['tags', 'way', 531932888, {'level': '-0.14'}],
+            ['tags', 'way', 1433095311, {'level': '-0.14'}],
+            # Sihlstrasse NE sidewalk (level 0, terrain 456.1-456.5 m, carrying bus stop 8511413 at (+15.1, +2.2)):
+            # insert node 'bus_sihlau' at (18.1, 5.0) directly beside 8511413 (4.1 m) so it ties to Sihlstrasse
+            # rather than platform 1 across the track
+            ['drop', 1433095310],
+            ['node', 'bus_sihlau', 18.1, 5.0],
+            ['way', [13171674874, 13171674879, 13171674866, 'bus_sihlau', 13171674875],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Sihlstrasse', 'level': '0',
+              'surface': 'asphalt'}],
+            ['drop', 1217130451],
+            ['way', [11277601162, 8176940652, 13171674874],
+             {'highway': 'footway', 'name': 'Sihlstrasse', 'level': '0', 'surface': 'asphalt'}],
+            # underpass tunnel rises gently SW (-1 NE = 453.4 m -> -0.81 SW = 454.1 m, 3.3 %)
+            ['tags', 'way', 33523689, {'level': '-1;-0.81', 'incline': 'up'}],
+            # SW open mouth (-0.81) and three-flight stairs up to Sihlaustrasse (-0.14)
+            ['tags', 'way', 1217130449, {'level': '-0.81'}],
+            ['tags', 'way', 38504236, {'level': '-0.81;-0.58', 'incline': 'up'}],
+            ['tags', 'way', 1433095315, {'level': '-0.58'}],
+            ['tags', 'way', 1433095314, {'level': '-0.58;-0.39', 'incline': 'up'}],
+            ['tags', 'way', 1433095313, {'level': '-0.39'}],
+            ['tags', 'way', 1433095312, {'level': '-0.39;-0.14', 'incline': 'up'}],
+            # NE open mouth (-1), split way 878964185 at stair branch 8176940653
+            ['drop', 878964185],
+            ['way', [315878492, 8176940653],
+             {'highway': 'footway', 'level': '-0.86;-1', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [8176940653, 8176940654],
+             {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            # NE four-flight stairs (-1 -> -0.86 -> -0.64 -> -0.44 -> 0)
+            ['tags', 'way', 1433095322, {'level': '-1'}],
+            ['tags', 'way', 1433095321, {'level': '-1;-0.86', 'incline': 'up'}],
+            ['tags', 'way', 1433095320, {'level': '-0.86'}],
+            ['tags', 'way', 1433095319, {'level': '-0.86;-0.64', 'incline': 'up'}],
+            ['tags', 'way', 1433095318, {'level': '-0.64'}],
+            ['tags', 'way', 1433095317, {'level': '-0.64;-0.44', 'incline': 'up'}],
+            ['tags', 'way', 1433095316, {'level': '-0.44'}],
+            ['tags', 'way', 878964184, {'level': '-0.44;0', 'incline': 'up'}],
+            # NE open ramp (way 28729546, 29.9 m, 0 -> -0.86 = 10.4 % drawn / 8.0 % real, step-free) and riverbank path
+            ['tags', 'way', 28729546, {'level': '0;-0.86', 'incline': 'down'}],
+            ['tags', 'way', 1217130447, {'level': '-0.86', 'name': 'Sihlausteg'}],
+            # drop unrelated surrounding roads and driveways
+            ['drop', 5053164],
+            ['drop', 516834600],
+            ['drop', 28729547],
+            ['drop', 36786161],
+            ['drop', 109887730],
+            ['drop', 448850253],
+            ['drop', 963198269],
+            ['drop', 1194021728],
+            ['drop', 1433095309],
+        ],
+        'entrances': [
+            ['Sihlaustrasse (south-west)', -17.2, 17.8, -0.14],
+            ['Sihlaustrasse (north-west)', -53.3, 56.6, -0.14],
+            ['Sihlaustrasse (south-east)', 60.8, -59.8, -0.14],
+            ['Sihlstrasse / Bus stop (north-east)', 4.7, 19.1, 0],
+            ['Sihl riverbank (north-east underpass)', 17.3, 71.5, -0.86],
+        ],
+        'area_names': [[-20, 33, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -871,3 +871,9 @@ station, outside SBB's lists).
 Made by `tools/station3d_sbb_layers.py wildpark-hoefli` (2026-12-10): no sector signs, clocks or ticket machines (SZU
 station, outside SBB's lists).
 `av_objects.geojson` by `tools/station3d_av.py wildpark-hoefli`: the underpass walls and floor fill.
+
+## Sihlau (`sihlau/`)
+
+Made by `tools/station3d_sbb_layers.py sihlau` (2026-12-10): no sector signs, clocks or ticket machines (SZU station,
+outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py sihlau`: the underpass walls and floor fill.
