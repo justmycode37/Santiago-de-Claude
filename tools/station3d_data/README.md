@@ -482,3 +482,40 @@ tracks 1 and 2, 7 clocks and 2 ticket machines, and `platform_edges.geojson` (a 
 platforms, ways 108748089 and 108748088: the kerbs lie 0.01-0.02 m from them, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py fehraltorf`: the underground buildings, the underpass and the platform
 canopies.
+
+## Rüschlikon (`rueschlikon/`)
+
+Made by `tools/station3d_sbb_layers.py rueschlikon` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector centres on
+tracks 1 and 2, 2 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 111698538 and 113971013: the kerbs lie 0.03-0.07 m from them, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py rueschlikon`: the underground buildings, the underpasses and the platform
+canopies.
+
+## Andelfingen (`andelfingen/`)
+
+Made by `tools/station3d_sbb_layers.py andelfingen` (2026-12-10): no sector signs (SBB lists none here), 2 clocks and
+1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform lines, ways 116726857 and 116726858: the kerbs
+lie 0.17-0.28 m from them, median, at most 0.9 m). `av_objects.geojson` by `tools/station3d_av.py andelfingen`: the
+underground buildings, the underpasses and the platform canopies.
+
+## Buchs-Dällikon (`buchs-daellikon/`)
+
+Made by `tools/station3d_sbb_layers.py buchs-daellikon` (2026-12-10), as for Zürich HB: 3 sector signs and 2 sector
+centres on track 1, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the platform,
+way 114321370: the kerb lies 0.29 m from it, median, at most 0.6 m). `av_objects.geojson` by `tools/station3d_av.py
+buchs-daellikon`: the underground buildings, the underpass and the platform canopies.
+
+## Winterthur Seen (`winterthur-seen/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur-seen` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector
+centres on tracks 1 and 2, 5 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of the
+platforms, ways 80992545 and 80992538: the kerbs lie 0.14 and 0.17 m from them, median, at most 0.5 m).
+`av_objects.geojson` by `tools/station3d_av.py winterthur-seen`: the underground buildings, the underpass and the
+platform canopies.
+
+## Horgen Oberdorf (`horgen-oberdorf/`)
+
+Made by `tools/station3d_sbb_layers.py horgen-oberdorf` (2026-12-10), as for Zürich HB: no sector signs, 1 clock and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the platforms, ways 111842105 and 1572452221:
+the kerbs of tracks 3 and 1 lie 0.18 and 0.75 m from them, median, at most 0.5 and 1.2 m). `av_objects.geojson` by
+`tools/station3d_av.py horgen-oberdorf`: the underground buildings, the underpass and the platform canopies.

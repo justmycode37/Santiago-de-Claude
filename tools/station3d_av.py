@@ -59,7 +59,7 @@ CANTON = {'zurich': 'ZH', 'bern': 'BE', 'wankdorf': 'BE', 'europaplatz': 'BE', '
           'buelach': 'ZH', 'wallisellen': 'ZH', 'rueti': 'ZH', 'schwerzenbach': 'ZH', 'horgen': 'ZH',
           'oberglatt': 'ZH', 'affoltern-albis': 'ZH', 'bassersdorf': 'ZH', 'pfaeffikon': 'ZH', 'dietlikon': 'ZH',
           'duebendorf': 'ZH', 'meilen': 'ZH', 'staefa': 'ZH',
-          'kloten': 'ZH', 'richterswil': 'ZH', 'maennedorf': 'ZH', 'naenikon': 'ZH', 'ruemlang': 'ZH', 'uetikon': 'ZH', 'birmensdorf': 'ZH', 'kilchberg': 'ZH', 'herrliberg': 'ZH', 'erlenbach': 'ZH', 'oberwinterthur': 'ZH', 'bonstetten': 'ZH', 'dielsdorf': 'ZH', 'fehraltorf': 'ZH'}
+          'kloten': 'ZH', 'richterswil': 'ZH', 'maennedorf': 'ZH', 'naenikon': 'ZH', 'ruemlang': 'ZH', 'uetikon': 'ZH', 'birmensdorf': 'ZH', 'kilchberg': 'ZH', 'herrliberg': 'ZH', 'erlenbach': 'ZH', 'oberwinterthur': 'ZH', 'bonstetten': 'ZH', 'dielsdorf': 'ZH', 'fehraltorf': 'ZH', 'rueschlikon': 'ZH', 'andelfingen': 'ZH', 'buchs-daellikon': 'ZH', 'winterthur-seen': 'ZH', 'horgen-oberdorf': 'ZH'}
 CREDIT = {'ZH': 'Amtliche Vermessung Kanton Zürich', 'BE': 'Amtliche Vermessung Kanton Bern',
           'BS': 'Amtliche Vermessung Kanton Basel-Stadt', 'GE': 'Mensuration officielle Canton de Genève'}
 MARGIN = 60          # m round the model's extent
