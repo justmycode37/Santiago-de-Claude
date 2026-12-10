@@ -407,6 +407,9 @@ impl<'de, T: Flat + Deserialize<'de>> Deserialize<'de> for Arr<T> {
         }
         // SAFETY: in bounds (checked above); the mapping starts on a page, `off` is a multiple of 64 ≥ align_of T.
         let ptr = unsafe { bytes.as_ptr().add(off as usize) } as *const T;
+        if std::env::var_os("KANTE_ARRAYS").is_some() {
+            eprintln!("ARRAY\t{}\t{}\t{}\t{}", bytes.len(), off, len * size, std::any::type_name::<T>());
+        }
         debug_assert!(ptr.is_aligned());
         Ok(Arr { r: Repr::Mapped { map, ptr, len: len as usize } })
     }
