@@ -6,7 +6,7 @@
 // light in front of everything (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=14';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=16';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -117,7 +117,7 @@ function bakeFlame(seed) {
 const FLAMES = [bakeFlame(7), bakeFlame(91), bakeFlame(353)];
 
 // The bulb is the real Edison photo: a dim copy for the cold glass, the lit copy faded in by power.
-bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=14" alt=""><img class="on" src="./assets/bulb.jpg?v=14" alt="">';
+bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=16" alt=""><img class="on" src="./assets/bulb.jpg?v=16" alt="">';
 
 // ---- Rocket (WebGL) -----------------------------------------------------------------------------------
 // If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
@@ -380,7 +380,7 @@ const HELIX = [ // along the axis, coil radius (model units), turns: a loose tur
 function helixAt(ly, c) {
   const H0 = HELIX[0], Hn = HELIX[HELIX.length - 1];
   // Below the fins: at fin radius, held to one side (a quarter turn back), clear of the exhaust.
-  if (ly <= H0[0]) return c === 1 ? H0[1] : H0[2] - 0.25 * (1 - smooth(H0[0] - 0.8, H0[0], ly));
+  if (ly <= H0[0]) return c === 1 ? H0[1] : H0[2] - 0.25 * (1 - smooth(H0[0] - 2.6, H0[0], ly));
   if (ly >= Hn[0]) return c === 1 ? 0 : Hn[2] + (ly - Hn[0]) * 0.69;
   let i = 1;
   while (HELIX[i][0] < ly) i++;
@@ -449,7 +449,7 @@ function waypoints(r, t) {
     polyAt(rail, sR, q);
     const ly = (sR - r.railS) / L.U;
     const near = r.m * smooth(-4.4, -1.6, ly);
-    const onAxis = r.m * smooth(-2.6, -1.2, ly) * (1 - smooth(1.6, 3.0, ly));
+    const onAxis = r.m * smooth(-3.6, -1.2, ly) * (1 - smooth(1.6, 3.0, ly));
     const ax = rocketPt(r, 0, ly);
     const coil = r.m * smooth(-1.75, -1.2, ly);
     if (ly > -1.6 && coilFrom < 0) coilFrom = wp.length;
@@ -457,7 +457,7 @@ function waypoints(r, t) {
     add({ x: lerp(q.x, ax.x, onAxis), y: lerp(q.y, ax.y, onAxis) }, {
       // Wound so the side it runs along behind the rocket is the side away from the exhaust trail.
       A: -helixAt(ly, 1) * near * L.U, af: helixAt(ly, 1) * smooth(-4.4, -1.6, ly) * L.U, phi: helixAt(ly, 2) * TAU, base: 1, wrap: coil,
-      pin: smooth(0, L.rocketPx * 0.6, sR), sig: 0.42 * coil,
+      pin: smooth(0, L.rocketPx * 0.6, sR), sig: r.m * (0.42 * coil + 0.85 * smooth(-5.5, -3.2, ly) * (1 - coil)),
     });
   }
   return { wp, anchors, coilFrom, coilTo };
