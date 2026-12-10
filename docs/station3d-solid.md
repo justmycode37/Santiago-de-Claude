@@ -575,6 +575,24 @@ platform end and serves no platform access).
   road tagged `sidewalk=both` without separate sidewalk ways (Winkel am Zürichsee's Seestrasse, way 95160707), add short
   level-matched sidewalk links to each stop so transfers route through the pedestrian underpass rather than across the
   primary road.
+- **Unnamed sidewalks at level −1 inherit `"the underpass"` in step text.** Where an outdoor street and its bus stop lie
+  at the same height as an underpass (Sennhof-Kyburg's Tösstalstrasse at −4.4 m; Wiesendangen's Alte
+  Frauenfelderstrasse at −4.3 m), unnamed `footway=sidewalk` ways fall back to `levelPlace`; give them their street's
+  `name` in `osm_edits`.
+- **Nodes shared between split ramps/stairs and inner platform holes.** When a ramp or stair way enters an island
+  platform through an inner multipolygon hole and shares a node with the hole's outline (Wiesendangen: nodes 7077115807
+  and 7077115809 on holes 661793441 and 661793442), the builder pulls that midpoint to level 0 and turns the tunnel leg
+  into steps; omit the shared hole node when combining the way.
+- **`ROAD_HIGHWAYS` in tunnels are skipped.** The builder drops `highway=residential` ways tagged `tunnel=yes` even when
+  they carry `sidewalk=right` (Dachsen's Hindergartenstrasse underpass, way 86300409); change them to `highway=footway`
+  in `osm_edits` so the cross-track link is kept rather than replaced by an inferred jump across the tracks.
+- **Duplicated `step_count` across split underpass halves.** When an older single underpass way carrying a total
+  `step_count=28` is later split into south stairs, tunnel and north stairs (Niederweningen Dorf: ways 23218924 and
+  449131150), both staircases can keep the old total (4.76 m each vs 3.05 m / 2.75 m in terrain); check both open
+  cuttings against terrain.
+- **Survey platform polygons paired with OSM platform lines.** Where OSM draws platforms only as lines (Burghalden:
+  ways 121900468 and 121900465), converting them to level-0 `footway`s lets `station3d_av.py --platforms` supply the
+  surveyed `Bahnsteig` polygons while keeping every platform access connected along the platform.
 
 | File | Made by | From |
 | --- | --- | --- |
