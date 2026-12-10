@@ -33,6 +33,12 @@ each end, flat or tilted.
     edges. The terrain model's tiles stay a zoom level coarser.
   - **Textures kept for the next gesture:** MapLibre frees every unused drape texture whenever the map comes to rest;
     6 are kept.
+  - **No drapes of a lost WebGL context.** When the context comes back, MapLibre's `setTerrain()` ends the old terrain,
+    whose tiles hand their drapes back to the map's painter, by then the new one. They went into its pool and were
+    drawn into again: textures of a context that no longer is (a white square with a name's letters over the land, a
+    tile's route and areas missing, a WebGL error every frame; the 6 kept never let them go). Each painter now takes
+    back only its own, and is made lean as the context comes back, before the style. Tested on the emulator with
+    `WEBGL_lose_context` while following a ride over Bern: no stale texture is bound after.
   - **Anisotropic filtering at 4**, not the phone's up to 16 samples a pixel.
   - **Where each tile lies in each drape** (a matrix for every pair, worked out every frame by MapLibre) is kept until
     the drapes' tiles change.
