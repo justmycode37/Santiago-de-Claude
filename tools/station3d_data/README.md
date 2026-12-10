@@ -963,3 +963,14 @@ Lausanne and Genève) and 38 sector centres on tracks 1–7 (0 moved onto their 
 platforms 1, 2/3, 4/5 and 6/7, way 32113183 and relations 8209993–8209995: the P 55 kerbs lie 0.05–0.40 m from them,
 median, at most 0.9 m on track 7, with 0 m extending past the OSM platform ends). No cadastral survey: Canton Neuchâtel
 is not among the verified open-data AV cantons in `tools/station3d_av.py`.
+
+## Lenzburg (`lenzburg/`)
+
+Made by `tools/station3d_sbb_layers.py lenzburg` (2026-12-10), as for Zürich HB: 22 sector signs (`A|A` style) and 22
+sector centres on tracks 2–6 (0 moved onto their OSM platform by the builder; SBB lists no sector signs on tracks 1 and
+7), 9 clocks and 4 ticket machines, all in one SBB section (`Lenzburg`), and `platform_edges.geojson` (a check of OSM's
+outlines of platforms 1, 2/3, 4/5, 6 and 7, ways 165514521, 109073072, 104368289 and relations 5762116–5762117: P 42 on
+track 1, P 55 on tracks 2–3, P 30 on tracks 4–6 and P 35 on track 7; tracks 1 and 3–7 lie 0.11–1.01 m median from OSM's
+outlines with 0 m beyond their ends, while track 2's 403 BehiG points double back over 746 m for a 374 m edge, 0.38 m
+median / 2.9 m max with 7 m beyond). No cadastral survey: Canton Aargau is not among the verified open-data AV cantons
+in `tools/station3d_av.py`.

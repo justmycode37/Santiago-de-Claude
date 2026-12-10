@@ -10925,6 +10925,96 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'lenzburg': {
+        'name': 'Lenzburg',
+        'origin': (8.16988, 47.39149),
+        'bbox': (47.3875, 8.1630, 47.3955, 8.1775),
+        'extent': (-215, -135, 220, 115),
+        # Cut off the underground car park / office block south-west of Bahnhofstrasse (lift 14363311017 and
+        # parking ramps south of y=-130) and the industrial/residential blocks west of platform 1 / south of
+        # Murackerstrasse.
+        'extent_cut': [
+            (-215, -135, 20, -45),
+            (-215, -45, -125, 10),
+        ],
+        # Lenzburg: SBB platforms 1 (north side, way 165514521), 2/3 (island, rel 5762116), 4/5 (island, rel 5762117),
+        # 6 (south side along the station building, way 109073072) and Seetalbahn platform 7 (way 104368289), plus the
+        # bus station Lenzburg, Bahnhof (8578736, bays A-F) immediately south-east of platform 6 and east of platform 7.
+        # Linked by the main station underpass (level -1, with stairs and ramps to platforms 1, 2/3, 4/5 and the south
+        # forecourt / platforms 6 & 7) and the east pedestrian/cycle underpass (level -0.88, east of bus bay E, linking
+        # Breitfeldstrasse on the north side to Bahnhofstrasse on the south side). OSM maps no lift.
+        'uics': ['8502119', '8578736'],
+        # Level 0 is the platforms, station forecourt and bus station (~406.5 m above sea level; swisstopo swissALTI3D,
+        # 10.12.2026: 406.1-407.0 m across platforms 1-7, 406.5-406.7 m on the forecourt and bus bays A-F, 406.6-407.1 m
+        # along Breitfeldstrasse north of platform 1; Breitfeldstrasse drops 1.0 m eastward to 405.5 m at the east
+        # underpass).
+        #   -1  -4.1  main station underpass (way 387163504 / area 387163459), ~402.4 m ASL:
+        #             - South stairs (way 387163467, Bahnhofplatz 406.5-406.7 m): 23 steps = 3.91 m -> 402.6-402.8 m.
+        #             - North stairs (way 387163478, north side 407.1 m): 25 steps = 4.25 m -> 402.85 m (402.25 m
+        #               relative to 406.5 m). Mean 24 steps = 4.08 m -> -4.1 m.
+        #             - All four main-underpass ramps sit cleanly in SBB's norm at -4.1 m: south combined ramp
+        #               (96561844 + 1200783845, 39.4 m: 10.4 %), plat 4/5 (32.2 m: 12.7 %), plat 2/3 (29.7 m: 13.8 %),
+        #               plat 1 / north combined ramp (1200783844 + 387163480, 35.2 m: 11.6 %).
+        # The east foot/cycle underpass (way 387163499, x=170..192) lies at 402.8-402.9 m (-3.6 m, level -0.88):
+        # open swissALTI3D reads 402.80 m at its north-west ramp foot (3904871851) and 402.90 m at its north-east
+        # ramp foot (3904871846), and four open points along the south cutting ramp (164630582: 406.5 -> 405.2 ->
+        # 404.6 -> 403.9 m at 15.0 %) extrapolate linearly to 402.9 m at the portal (1762417085). Disagreement note
+        # (>0.5 m): OSM tags step_count=38 on south stairs 387163502 (22.4 m long) and step_count=44 on north stairs
+        # 387163466 (24.6 m long) — 6.5 m and 7.5 m at 17 cm/step (2.9 m and 4.8 m deeper than open terrain; their
+        # 56-59 cm run per step indicates shallow terraced steps / intermediate landings). Open terrain (402.9 m) wins.
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # Main underpass trunk (way 387163504) lacks level=-1 (has layer=-1, tunnel=yes only).
+            ['tags', 'way', 387163504, {'level': '-1'}],
+            # Combine the south ramp's 10.5 m surface leg (way 96561844, level=0;-1) and 28.9 m covered tunnel leg
+            # (way 1200783845, wheelchair=yes, no level) into one continuous 39.4 m level=0;-1 ramp (10.4 %).
+            ['drop', 96561844],
+            ['drop', 1200783845],
+            ['way', [370208617, 1199553006, 3904872758, 1199552895],
+             {'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # Combine the north / platform 1 ramp's 6.6 m inclined tunnel entry (way 1200783844, incline=up, no level)
+            # with way 387163480 (28.6 m, level=-1;0) into one 35.2 m level=-1;0 ramp (11.6 %), detaching midpoint
+            # node 3904872815 from level=-1 indoor corridor ring 387163459 so the ramp does not pin to -1 mid-slope.
+            ['drop', 1200783844],
+            ['drop', 387163480],
+            ['way', [1199553071, [58.4, 7.7], 3904872818],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Tag bus platform A (way 429388048) with bus=yes and uic_ref=8578736 (matches B-E).
+            ['tags', 'way', 429388048, {'bus': 'yes', 'uic_ref': '8578736'}],
+            # East pedestrian/cycle underpass (level -0.88 = -3.6 m, 402.9 m ASL from open terrain at both ends;
+            # north ground at 405.5 m = -1.0 m = level -0.24). Convert segregated highway=cycleway ways carrying
+            # foot=designated/yes (164630582, 387163475, 387163473, 165513334) to highway=path so pedestrians use them.
+            *[['tags', 'way', w, {'level': '-0.88'}] for w in (387163499, 387163481, 387163498, 60121510, 165513333, 387163464)],
+            ['tags', 'way', 387163473, {'highway': 'path', 'level': '-0.88'}],
+            ['tags', 'way', 164630582, {'highway': 'path', 'level': '-0.88;0', 'incline': 'up'}],
+            ['tags', 'way', 387163502, {'level': '-0.88;0'}],
+            ['tags', 'way', 387163466, {'level': '-0.88;0'}],
+            ['tags', 'way', 387163475, {'highway': 'path', 'level': '-0.88;0', 'incline': 'down'}],
+            ['tags', 'way', 387163465, {'level': '-0.88;0'}],
+            ['tags', 'way', 387163469, {'level': '-0.88;0', 'incline': 'up'}],
+            ['tags', 'way', 165513334, {'highway': 'path'}],
+            # Drop spiral bicycle-parking ramp up onto the station building roof (ways 130894824 and 104833177).
+            ['drop', 130894824],
+            ['drop', 104833177],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (station building)', 38, -51, 0],
+            ['Bahnhofstrasse / Bus station', 95, -91, 0],
+            ['Breitfeldstrasse (north underpass)', 75, 0, 0],
+            ['Breitfeldstrasse (east underpass north)', 165, -46, 0],
+            ['Bahnhofstrasse (east underpass south)', 182, -122, 0],
+        ],
+        'area_names': [
+            [52, -15, -1, 'Underpass'],
+            [182, -80, -0.88, 'East underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
