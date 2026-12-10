@@ -700,3 +700,12 @@ machines for this SOB station, so the three files are empty; `platform_edges.geo
 168289132: P 55 kerbs lie 0.12 and 0.04 m from them, median, at most 0.3 and 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py samstagern`: the underground structures, the underpass and the platform
 canopies.
+
+## Feldbach (`feldbach/`)
+
+Made by `tools/station3d_sbb_layers.py feldbach` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 2 and 3 (3 moved onto their OSM platform by the builder), 3 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's bare-line platform 2, way 114315574, and outline of platform 3, way
+114315576: the P 55 kerbs lie 0.51 and 0.09 m from them, median, at most 0.6 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py feldbach`: the underground structures, the underpass and the platform
+canopies.

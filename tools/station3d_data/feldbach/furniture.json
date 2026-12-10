@@ -1,0 +1,6 @@
+[
+{"kind":"clock","xy":[98.07,40.37],"mounting":"BA-Dach_BE Perrondach Sud","level":null,"source":"SBB haltestelle-uhr","source_id":"38861329"},
+{"kind":"clock","xy":[-30.64,-25.92],"mounting":"FS-Mast 14","level":null,"source":"SBB haltestelle-uhr","source_id":"38850035"},
+{"kind":"clock","xy":[46.32,29.85],"mounting":"FS-Mast 18","level":null,"source":"SBB haltestelle-uhr","source_id":"38850040"},
+{"kind":"ticket_machine","xy":[85.55,32.92],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03109253"}
+]
