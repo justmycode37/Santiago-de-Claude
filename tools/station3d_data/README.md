@@ -854,3 +854,12 @@ ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side 
 135330640: the P 55 kerbs lie 0.08 and 0.14 m from them, median, at most 0.1 and 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py schottikon`: the underground structures, the underpass walls/floor fills
 and the canopies.
+
+## Tann-Dürnten (`tann-duernten/`)
+
+Made by `tools/station3d_sbb_layers.py tann-duernten` (2026-12-10): 8 sector signs, 6 sector centres on tracks 1 and 2
+(2 moved onto their platform by the builder), 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of
+OSM's outlines of elevated side platforms 1 and 2, ways 687313981 and 687313984: the P 55 kerbs lie 0.06 and 0.28 m from
+them, median, at most 0.1 and 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py tann-duernten`: the underground structures, the Hauptstrasse sidewalk
+portals, the west pedestrian underpass walls/floor fills and the canopies.

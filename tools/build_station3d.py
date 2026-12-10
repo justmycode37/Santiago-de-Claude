@@ -9258,6 +9258,162 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'tann-duernten': {
+        'name': 'Tann-Dürnten',
+        'origin': (8.853165, 47.268215),
+        'bbox': (47.26421, 8.84766, 47.27222, 8.85867),
+        'extent': (-110, -48, 92, 58),
+        # Tösstallinie station (S26): two elevated ~160 m side platforms 1 (north, way 687313981) and 2 (south,
+        # way 687313984; both tagged layer=1 in OSM) crossing over Hauptstrasse (secondary road) on railway bridges
+        # (ways 687313969 and 25112755) in the middle of the platforms. Three multi-flight open concrete staircases
+        # (ways 1020597472, 1020597477 and 1020634757) climb from Hauptstrasse's sidewalks up to both platforms. At
+        # the west end, a pedestrian underpass (way 118337012, 19.8 m) with a west ramp branch (ways 1020318781 and
+        # 1020318780, 32.0 m) passes under the tracks and connects step-free via paved access roads (ways 603756875,
+        # 34430859 and 31367779) to both platforms. Nearest bus stop Tann, Sonnenberg (8503171) lies 209 m south on
+        # Hauptstrasse and is left out. OSM maps no lift.
+        'uics': ['8503139'],
+        # Level 0 is the surface of elevated side platforms 1 and 2 at the middle railway bridges over Hauptstrasse,
+        # 516.7 m above sea level: swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) reads 516.6-517.0 m
+        # on platform 1 and 516.5-517.2 m on platform 2 flanking the bridges (track 1 reads 516.9 m west and 516.7 m
+        # east of bridge way 687313969). Both platforms climb ~3.5-4.0 m W -> E from 514.8-515.3 m at their west ends
+        # (x=-75) to 518.7-518.9 m at their east ends (x=+75) and are drawn flat at 516.7 m.
+        #   -1  -5.2  Hauptstrasse directly beneath the railway bridges (511.5 m): swisstopo terrain strips the bridges
+        #             and reads dead-flat 511.40-511.50 m beneath both tracks (511.0-511.3 m south at Abernstrasse and
+        #             platform 2's stair foot; 511.7-511.9 m north at platform 1's stair feet and zebra crossing
+        #             way 1344078316). AV Kanton Zürich maps dedicated 2.4 m wide east (x=4.0..6.4, y=-9.5..+5.4) and
+        #             west (x=-4.4..-2.0, y=-6.5..+8.4) sidewalk portals beneath the bridges.
+        #   West pedestrian underpass (ways 118337012 and 1020318781/1020318780): every mouth is open in terrain:
+        #   - South open mouth 349336335 (-75.3, 17.4): 512.10 m (-4.6 m = -0.88; 511.80 m 1 m inside the 3.9 m wide
+        #     AV mouth), climbing smoothly south along open ramp way 31367766 (16.2 m between AV Mauer walls) to
+        #     513.90 m (-0.54, 11.1 %, step-free) and flat 4.0 m way 1187869479 to Alte Tannerstrasse 338134337
+        #     (-81.0, -1.8, 513.80 m = -0.56).
+        #   - North open mouth 11030294930 (-71.6, 36.9): 512.80 m (-3.9 m = -0.75), climbing up two open AV
+        #     wichtige_Treppe stair flights (way 1187869480, 7.0 m) to Alte Tannerstrasse north at 515.10 m (-0.31).
+        #   - Tunnel junction 9410631452 (-72.5, 31.9): 512.50 m (-0.81), branching west via covered ramp way 1020318781
+        #     (8.5 m, -0.81 -> -0.75) and 2.4 m wide AV Mauer concrete ramp cutting way 1020318780 (23.5 m, -0.75 ->
+        #     -0.60; 3.4 % overall) out to open service lane way 34430859 at node 9410631449 (-100.4, 44.8, 513.60 m =
+        #     -0.60), which climbs gently (5.5 %) to 341570054 (-79.1, 40.5, 514.90 m = -0.35).
+        #   - Eichholzstrasse stairs way 1020597479 (18.5 m, step_count=15): terrain climbs 512.0 -> 516.8 m (4.80 m vs
+        #     15 * 0.17 = 2.55 m, because AV maps two short stair flights separated by a sloping path; terrain taken).
+        'levels': {
+            -1: (-5.2, 'Underpass / Hauptstrasse'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 5.2,
+        'osm_edits': [
+            # clear layer=1 on the two elevated platforms so they sit at level 0
+            ['tags', 'way', 687313981, {'layer': None, 'level': '0'}],
+            ['tags', 'way', 687313984, {'layer': None, 'level': '0'}],
+            # Hauptstrasse north sidewalks, crossing and stair approaches at level -1 (511.5-512.0 m)
+            ['tags', 'way', 1020597473, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078313, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 31367768, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078312, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078316, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078315, {'name': 'Hauptstrasse', 'level': '-1'}],
+            ['tags', 'way', 1344078314, {'name': 'Hauptstrasse', 'level': '-1'}],
+            # add AV-confirmed dedicated east and west sidewalk tunnels under the railway bridges (AV
+            # Tunnel_Unterfuehrung_Galerie x=4.0..6.4 and x=-4.4..-2.0; OSM maps only the secondary carriageway
+            # way 34570434 under the bridges) and drop carriageway stub way 1020634758
+            ['drop', 1020634758],
+            ['node', 'hs_e_s', 5.2, -9.5],
+            ['node', 'hs_e_n', 5.2, 5.4],
+            ['way', [9413518749, 'hs_e_s'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', ['hs_e_s', 'hs_e_n'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'tunnel': 'yes',
+              'surface': 'asphalt'}],
+            ['way', ['hs_e_n', 9413122917],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            ['node', 'hs_w_s', -3.2, -6.5],
+            ['node', 'hs_w_n', -3.2, 8.4],
+            ['way', [39562744, 'hs_w_s'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', ['hs_w_s', 'hs_w_n'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'tunnel': 'yes',
+              'surface': 'asphalt'}],
+            ['way', ['hs_w_n', 9413122934],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Hauptstrasse', 'level': '-1', 'surface': 'asphalt'}],
+            # three multi-flight concrete staircases from Hauptstrasse (-1) up to platforms 1 and 2 (0)
+            ['tags', 'way', 1020597472, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1020597471, {'level': '0'}],
+            ['tags', 'way', 1020597477, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1020597478, {'level': '0'}],
+            ['tags', 'way', 668859070, {'level': '0'}],
+            ['tags', 'way', 1020634757, {'level': '-1;0', 'incline': 'up'}],
+            # Eichholzstrasse stairs (18.5 m, -1 -> 0, 512.0 -> 516.8 m; two AV flights + sloped path)
+            ['tags', 'way', 1020597479, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 34430858, {'level': '0'}],
+            ['tags', 'way', 30810362, {'level': '0'}],
+            # west pedestrian underpass way 118337012 split at junction 9410631452 (-0.81 = 512.5 m): north leg
+            # -0.75 (512.8 m) -> -0.81, south leg -0.81 -> -0.88 (512.1 m)
+            ['drop', 118337012],
+            ['way', [11030294930, 9410631452],
+             {'highway': 'footway', 'tunnel': 'yes', 'layer': '-1', 'level': '-0.75;-0.81', 'incline': 'down',
+              'surface': 'concrete'}],
+            ['way', [9410631452, 349336335],
+             {'highway': 'footway', 'tunnel': 'yes', 'layer': '-1', 'level': '-0.81;-0.88', 'incline': 'down',
+              'surface': 'concrete'}],
+            # north stairs way 1187869480 (-0.31 -> -0.75) and flat Alte Tannerstrasse north top (-0.31, 515.1 m)
+            ['tags', 'way', 1187869480, {'level': '-0.31;-0.75', 'incline': 'down'}],
+            ['tags', 'way', 31367765, {'level': '-0.31'}],
+            ['drop', 1254103120],
+            ['tags', 'way', 261986815, {'level': '-0.31;-0.35', 'incline': 'down'}],
+            # west ramp branch: covered way 1020318781 (-0.81 -> -0.75) + open Mauer trough way 1020318780
+            # (-0.75 -> -0.60, 513.6 m at 9410631449) + walkable service road way 34430859 (-0.60 -> -0.35, 5.5 %)
+            ['tags', 'way', 1020318781, {'level': '-0.81;-0.75', 'incline': 'up'}],
+            ['tags', 'way', 1020318780, {'level': '-0.75;-0.60', 'incline': 'up'}],
+            ['drop', 34430859],
+            ['way', [341570054, 9410631447, 10916603899, 9410631449],
+             {'highway': 'footway', 'name': 'Alte Tannerstrasse', 'level': '-0.35;-0.60', 'incline': 'down',
+              'surface': 'asphalt'}],
+            # paved north service lane way 31367779 made walkable (-0.35 -> -0.29 at kerb steps 349336332 -> 0 at
+            # platform 1 west ramp approach) + ways 1020597474-1020597475 at level 0
+            ['drop', 31367779],
+            ['way', [341570054, 349336332],
+             {'highway': 'footway', 'level': '-0.35;-0.29', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [349336332, 1330944038, 2414238711, 9413122918, 349336337],
+             {'highway': 'footway', 'level': '-0.29;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 1020597474, {'level': '0'}],
+            ['tags', 'way', 1020597475, {'level': '0'}],
+            ['tags', 'way', 1020318779, {'level': '0;-0.29', 'incline': 'down'}],
+            # south open ramp way 31367766 (-0.88 -> -0.54, 11.1 % step-free) and flat stub way 1187869479 (-0.54)
+            ['tags', 'way', 31367766, {'level': '-0.88;-0.54', 'incline': 'up'}],
+            ['tags', 'way', 1187869479, {'level': '-0.54'}],
+            # platform 2 west approach way 603756875 (Alte Tannerstrasse, 23.4 m, 0 -> -0.54: 12.0 % drawn vs 4.3 %
+            # real from 514.8 m west end of platform 2); drop unpaved back track Bahnweg (way 30810397) and its stub
+            # steps way 1020318778
+            ['drop', 603756875],
+            ['way', [9410631445, 9410631441, 338134337],
+             {'highway': 'footway', 'name': 'Alte Tannerstrasse', 'level': '0;-0.54', 'incline': 'down',
+              'surface': 'asphalt'}],
+            ['drop', 1020318778],
+            ['drop', 30810397],
+            # south street loop: Abernstrasse (511.0 -> 512.7 -> 512.2 m) and Alte Tannerstrasse south (512.2 ->
+            # 513.8 m = -0.54)
+            ['tags', 'way', 30592640, {'name': 'Abernstrasse', 'level': '-1;-0.77', 'incline': 'down'}],
+            ['tags', 'way', 30592664, {'level': '-0.87;-0.77', 'incline': 'up'}],
+            ['tags', 'way', 30592687, {'level': '-0.54;-0.87', 'incline': 'down'}],
+            # drop unrelated hillside/side paths and private driveways
+            ['drop', 1174845571],
+            ['drop', 1175744493],
+            ['drop', 1187869476],
+            ['drop', 30592652],
+            ['drop', 34430860],
+            ['drop', 34570433],
+            ['drop', 1174707484],
+            ['drop', 1175156992],
+        ],
+        'entrances': [
+            ['Hauptstrasse (north)', 5.4, 31.1, -1],
+            ['Hauptstrasse / Abernstrasse (south)', 0.2, -32.8, -1],
+            ['Alte Tannerstrasse (north-west)', -73.5, 47.0, -0.31],
+            ['Alte Tannerstrasse (south-west)', -81.0, -1.8, -0.54],
+            ['Eichholzstrasse (north-east)', 25.5, 45.3, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
