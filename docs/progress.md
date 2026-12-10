@@ -187,6 +187,10 @@ A working note for picking up again after a limit or a restart. Remove it before
   (storage off), followed from another tab, and the bar's colour right after the device turns dark with Settings
   open; a dark start paints the bars dark at once.
 
+- **Big text in the trips and Settings**: at 200 % the trips' times, bars and platforms fit (their columns grow with
+  the text's zoom, `--tz`), the last line takes two when it must, and Dark mode's choice gets a line of its own; at
+  the normal size nothing moved (measured: 46 px columns, a 280 px card). docs/development.md, "Larger font sizes".
+
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers: Stäfa, Bubikon, Kloten, Richterswil, Männedorf.
