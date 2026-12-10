@@ -505,6 +505,41 @@ A working note for picking up again after a limit or a restart. Remove it before
     west and 454.3–454.4 m east; no OSM step count on platform stairs `way 116236423`), ~2.4 m north-to-south platform
     slope drawn flat, and step-free east-side route via the underpass, west cutting sidewalk (`way 700158699`,
     7.8–7.9 %) and Guggenbühlstrasse zebra crossings.
+- Merged batch 16 (`zurich-stations-3d-16`; made before batch 15 was merged, so the indexes were merged by key and the
+  counts recomputed). **Five more canton Zürich stations in 3D**: Glattfelden, Winterthur Hegi, Samstagern, Feldbach,
+  Au ZH; 96 detailed models now with batch 15 (counted from `stations3d/*.solid.js`). All five have swissBUILDINGS3D
+  exteriors. One left out: **Hettlingen** (1,100/day) is left out because its sole cross-track underpass (`way
+  642561724`) has zero OSM step counts across all three staircases (`ways 639096861`, `639096855`, `639096856`, all
+  mistagged `level=1`) and both ramps (`ways 642561721` 39.9 m and `642561722` 34.4 m) plus all three staircases sit
+  completely inside platform roofs `116965821` and `116965822` (AV `Unterstand`), where swissALTI3D reads flat
+  425.6–425.8 m along both ramp centerlines with no open mouth (`docs/station3d-solid.md`). Worth checking on a phone:
+  - **Glattfelden**: open underpass depth (−3.9 m, 406.2 m) measured at both open ends (west 406.0 m, east portal
+    406.5 m → open east landing 407.0 m), repaired `level=-1` → `-0.79;0` on east stairs `way 26561021`, island ramp
+    `way 639089002` (35.6 m, 11.0 %), open east ramp `way 743320107` (9.1 % real / 10.4 % drawn), island 1/2 P 20 low
+    kerbs (ends dipping 0.6–0.9 m, drawn flat), and bus platform `way 718934225` sidewalk link (`8575955`).
+  - **Winterthur Hegi**: south 23-step stairs `way 835336369` (23 steps = 3.91 m at 17 cm/step vs 3.10 m between stair
+    endpoints in swisstopo terrain, **0.81 m disagreement**; terrain taken at −1 to −0.20 = 3.5 m), Ohrbühlstrasse
+    underpass `way 51723194` converted from `highway=cycleway`, cleared `oneway=yes` on St. Gallerstrasse south
+    sidewalk `way 695869589`, ~1.2 m eastwards platform slope drawn flat, and long ramps up to platforms 1 (7.0 % +
+    6.4 %) and 2 (`way 261777482`, 5.1 % real / 6.2 % drawn).
+  - **Samstagern**: AV-repaired 34.1 m island ramp extending OSM's truncated 11.1 m `way 153854447` along AV `Mauer`
+    walls to `(10.3, -8.4)` (10.3 %, linked onto both halves of island 2/3), north switchback ramp `way 434579863`
+    (11.4 % real / 12.5 % drawn; AV `Mauer` walls trace 35 m → ~9.2 % real), bare-line platform 1 (`way 122024152`,
+    P 25 kerb, added footway + 3.4 m forecourt link), and walkable Stationsstrasse plus south-east bus turnaround bay
+    `way 30119094` (`8576126`).
+  - **Feldbach**: underpass depth (−4.0 m, 422.6 m) where three swisstopo terrain profiles converge within 0.2 m,
+    repaired `level=-1` → `-1;0` on both underpass staircases (`ways 639073953`, `639073954`) and platform 3 ramp
+    (`way 120187971`, 13.3 % drawn), open platform 2 ramp (`way 120187964`, 11.6 % drawn), bare-line platform 2
+    (`way 114315574`, added footway + 2.8 m east stairs link), cleared `access=no`/`oneway` on bus bay lane
+    `way 760134369` and added 3.6 m Bahnhofstrasse crossing onto sidewalk `way 1186318382`, plus Rütigass bridge (+6.0 m)
+    stairs and Alte Rütigass/Rütigass step-free loop.
+  - **Au ZH**: covered 26-step island stairs `way 49991781` (26 steps = 4.42 m → 406.13 m at 17 cm/step vs 406.9 m flat
+    open lake portal in swisstopo terrain, **0.77 m disagreement**; open terrain 406.9 m = −3.6 m taken), steep
+    Bahnhofplatz ramp `way 49991789` (16.0 % real along 17.5 m AV `Mauer` slot / 12.5 % drawn; OSM warns "sehr steil"),
+    steep south ramp `way 290448187` (16.1 % real along 19.9 m AV slot vs OSM `incline=10%` / 12.1 % drawn), lake ramp
+    `way 49991788` (14.5 % real / 11.9 % drawn), repaired island lift `node 12157691817` (`layer=-1,0` / `fee=yes` →
+    `level=-1;0` plus 4.6 m level −1 corridor from `node 635034160`), and 1.1 m southbound bus bay sidewalk link
+    (`way 149140224` onto `way 702437694`).
 
 ## Under way
 

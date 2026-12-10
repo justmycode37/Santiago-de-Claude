@@ -701,3 +701,45 @@ centres on track 1 (3 moved onto their platform by the builder), 2 clocks and 1 
 at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py winterthur-wallrueti`: the underground structures, the Stofflerenweg
 underpass and the canopies.
+
+## Glattfelden (`glattfelden/`)
+
+Made by `tools/station3d_sbb_layers.py glattfelden` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres
+on tracks 1 and 2, 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island
+platform 1/2, relation 13386626: the P 20 kerbs lie 0.11 and 0.06 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py glattfelden`: the underpass and the platform and bus-stop canopies.
+
+## Winterthur Hegi (`winterthur-hegi/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur-hegi` (2026-12-10): no sector signs (SBB lists none here), 4 clocks
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 37378164
+and 37378174: the P 55 kerbs lie 0.02 and 0.06 m from them, median, at most 0.1 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py winterthur-hegi`: the underground structures, the underpass beneath the
+railway bridges and the platform canopies.
+
+## Samstagern (`samstagern/`)
+
+Made by `tools/station3d_sbb_layers.py samstagern` (2026-12-10): SBB publishes no sector signs, clocks or ticket
+machines for this SOB station, so the three files are empty; `platform_edges.geojson` checks OSM's bare-line platform 1
+(way 122024152: P 25 kerb lies 0.55 m from it, median, at most 0.6 m) and island platform 2/3 (ways 122024122 and
+168289132: P 55 kerbs lie 0.12 and 0.04 m from them, median, at most 0.3 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py samstagern`: the underground structures, the underpass and the platform
+canopies.
+
+## Feldbach (`feldbach/`)
+
+Made by `tools/station3d_sbb_layers.py feldbach` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 2 and 3 (3 moved onto their OSM platform by the builder), 3 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's bare-line platform 2, way 114315574, and outline of platform 3, way
+114315576: the P 55 kerbs lie 0.51 and 0.09 m from them, median, at most 0.6 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py feldbach`: the underground structures, the underpass and the platform
+canopies.
+
+## Au ZH (`au-zh/`)
+
+Made by `tools/station3d_sbb_layers.py au-zh` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 3 and 4 (0 moved onto their OSM platform by the builder), 3 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's island platform 3/4, way 100262331: the P 55 kerbs lie 0.16 and 0.10 m from
+it, median, at most 0.3 and 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py au-zh`: the underground structures, the underpass and the platform
+canopies.

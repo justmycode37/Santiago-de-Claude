@@ -7117,6 +7117,638 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'glattfelden': {
+        'name': 'Glattfelden',
+        'origin': (8.52394, 47.54890),
+        'bbox': (47.5445, 8.5170, 47.5540, 8.5305),
+        'extent': (-48, -158, 52, 160),
+        # Cut out the steep 22 m drop into the Glatt gorge west of Stationsweg and residential/forestry slopes east
+        # of Stationsstrasse.
+        'extent_cut': [(-48, -60, -18, 160), (-48, -158, -44, -60)],
+        # The station on the Bülach–Eglisau line (S9): one ~295 m island platform 1/2 (relation 13386626), bus stop
+        # Glattfelden, Bahnhof (8575955) along Stationsstrasse east of the tracks, and one pedestrian underpass (way
+        # 120829623 + short island stub 1428953333) opening directly onto Stationsweg in the west and onto an open
+        # sunken forecourt with stairs and a ramp up to Stationsstrasse and the bus stop in the east, plus stairs and
+        # a 35.6 m ramp up into the island platform. OSM maps no lift.
+        'uics': ['8503401', '8575955'],
+        # Level 0 is the surface of island platform 1/2 at the underpass, 410.1 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 410.0-410.1 m across the island's middle
+        # (tracks 409.5 m; the far north and south tips dip gently to 409.2-409.4 m, drawn flat on level 0) and
+        # 409.4-409.7 m along Stationsstrasse and bus platform way 718934225 (snapping to level 0).
+        #   -1  -3.9  the underpass (406.2 m): OSM counts no steps on its two staircases (ways 26561021 and 639089001),
+        #             and the island ramp/stairs lie under roof way 718934252, but BOTH ends of the underpass open clear
+        #             of cover into swisstopo terrain (confirmed against AV Tunnel_Unterfuehrung_Galerie):
+        #             - West open mouth (0.6-3.4 m outside portal node 99407994, along way 26561023 to node 1126934282
+        #               at (-8.8, 31.0)): dead flat 406.00 m (-4.1 m), continuing north along Stationsweg (way 97597437),
+        #               which climbs smoothly at 2.1 % to 409.1 m.
+        #             - East open portal (1.8 m outside portal node 1353867342 at (13.0, 23.6)): 406.50 m (-3.6 m),
+        #               rising gently along the 7.5 m open passage way 26561022 to 407.00 m (-3.1 m = level -0.79) at
+        #               the open east landing node 99407993 (18.3, 21.8). From there, open south ramp way 743320107
+        #               (29.7 m) climbs linearly in terrain to 409.70 m (9.1 % real / 10.4 % drawn) and east stairs way
+        #               26561021 (11.5 m) climb to 409.70 m.
+        #             - Taking level -1 = -3.9 m (406.2 m, within 0.2-0.3 m of both open portals), the 35.6 m island
+        #               ramp way 639089002 is 11.0 % (step-free).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.9,
+        'osm_edits': [
+            # main underpass tunnel (way 120829623), island tunnel stub (way 1428953333) and west open mouth stub
+            # (way 26561023) at level -1 (406.2 m)
+            ['tags', 'way', 120829623, {'level': '-1'}],
+            ['tags', 'way', 1428953333, {'level': '-1'}],
+            ['tags', 'way', 26561023, {'level': '-1'}],
+            # island stairs (way 639089001, 11.1 m) and island ramp (way 639089002, 35.6 m, 11.0 %)
+            ['tags', 'way', 639089001, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 639089002, {'level': '-1;0', 'incline': 'down'}],
+            # east open passage (way 26561022, 7.5 m) rising gently from portal (-1, 406.5 m) to open east landing
+            # node 99407993 (407.0 m = level -0.79); east stairs (way 26561021, OSM level=-1 -> fix to -0.79;0) and
+            # east open ramp (way 743320107, 29.7 m, 9.1 % real / 10.4 % drawn) up to Stationsstrasse / bus stop (0)
+            ['tags', 'way', 26561022, {'level': '-1;-0.79', 'incline': 'down'}],
+            ['tags', 'way', 26561021, {'level': '-0.79;0', 'incline': 'down'}],
+            ['tags', 'way', 743320107, {'level': '-0.79;0', 'incline': 'down'}],
+            # Stationsstrasse sidewalk and forecourt paths at level 0 (409.5-409.7 m); link bus platform way 718934225
+            # directly onto sidewalk way 896535033 (1.9 m across the kerb) so the bus stop has no gap
+            ['tags', 'way', 11164928, {'level': '0'}],
+            ['tags', 'way', 120829625, {'level': '0'}],
+            ['tags', 'way', 896535033, {'level': '0'}],
+            ['tags', 'way', 718934225, {'level': '0'}],
+            ['way', [6750399077, 10316207495], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6750399076, 10316207494], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Stationsweg west of the tracks: rises smoothly along terrain from 406.0 m (-1) at node 1126934282 to
+            # 408.7 m (-0.36) at (-13.7, 137.9); split its first gentle segment from -1 to -0.92 at (-8.6, 57.4) so it
+            # leaves the west mouth cleanly at -1
+            ['drop', 97597437],
+            ['way', [1126934282, 10848240072], {'highway': 'footway', 'level': '-1;-0.92', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [10848240072, 99407995, 291165977, 99407996],
+             {'highway': 'footway', 'level': '-0.92;-0.36', 'incline': 'up', 'surface': 'asphalt'}],
+            # drop the 116-step Glatt gorge hiking trail (drops 22 m west of the station) and unrelated forest/field
+            # tracks outside the station
+            ['drop', 1232164481],
+            ['drop', 1232164484],
+            ['drop', 1232164485],
+            ['drop', 286053304],
+            ['drop', 1166303634],
+            ['drop', 720969537],
+            ['drop', 38478092],
+        ],
+        # swisstopo terrain (as above), relative to 410.1 m: Stationsstrasse flat at 409.3-409.6 m (snaps to level 0),
+        # rising gently to 410.8 m (+0.7 m) at the north edge
+        'ground': [[24.8, -20.2, 0], [27.3, -6.7, 0], [34.9, 37.8, 0]],
+        'spots': [[6.8, -88.2, -0.8, 'ground'], [18.7, 126.3, 0.7, 'ground']],
+        'entrances': [
+            ['Stationsstrasse (bus stop)', 21.5, -6.6, 0],
+            ['Stationsstrasse (east stairs)', 28.7, 37.0, 0],
+            ['Stationsweg (west underpass)', -8.8, 31.0, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'winterthur-hegi': {
+        'name': 'Winterthur Hegi',
+        'origin': (8.76914, 47.50155),
+        'bbox': (47.4975, 8.7625, 47.5060, 8.7760),
+        'extent': (-115, -62, 124, 70),
+        # Cut out unrelated Neuhegi plaza/residential paths north-west of the cycleway and industrial yards south of
+        # St. Gallerstrasse.
+        'extent_cut': [(-115, 22, -25, 70), (-115, -62, -32, -40), (30, -62, 124, -18)],
+        # The S-Bahn station on the Winterthur–St. Gallen line (S12/S35): two ~218 m side platforms 1 (south, way
+        # 37378164) and 2 (north, way 37378174) carried on bridges over the Ohrbühlstrasse road and pedestrian/cycle
+        # cutting (way 51723194, tunnel=yes), bus stop Winterthur Hegi, St. Gallerstr (8510965) on both sidewalks of
+        # St. Gallerstrasse south of platform 1, stairs and long gentle step-free ramps from the underpass up to both
+        # platforms, and the cycle/foot bridge (way 112317463) crossing the Ohrbühlstrasse cutting alongside platform
+        # 2. OSM maps no lift.
+        'uics': ['8516218', '8510965'],
+        # Level 0 is the surface of side platforms 1 and 2 at the underpass, 461.4 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads both platforms rising gently
+        # ~1.2 m eastwards from 460.8-461.2 m at the west ends through 461.1-461.5 m at the underpass to 462.3-462.4 m
+        # at the east ends (drawn flat on level 0; BehiG P 55).
+        #   -1  -4.4  Ohrbühlstrasse pedestrian/cycle underpass (way 51723194, 48.2 m, and open south cutting way
+        #             777270314): dead flat 457.00 m all along its entire length in swisstopo terrain (the tracks cross
+        #             on railway bridges stripped by swissALTI3D, confirmed by AV Bruecke_Passerelle), -4.4 m below
+        #             the 461.4 m platforms.
+        #             - North cutting exit (way 905006552, 42.1 m): flat 457.0 m to node 7041569826 (14.2, 32.6), then
+        #               rising gently to 458.00 m (-3.4 m = level -0.77) at Ohrbühlstrasse/Hofackerstrasse node
+        #               660139382 (18.3, 59.0). From there, open ramp way 261777482 (54.4 m) climbs linearly to 460.8 m
+        #               (level 0, 5.1 % real / 6.2 % drawn) at node 4166770055 (-5.2, 10.5), reaching platform 2 step-free
+        #               via ways 1244917515, 37378124 and 1244917516.
+        #             - Platform 1 ramp (way 661963756, 47.3 m, + way 1460017834, 17.2 m = 64.5 m total): climbs from
+        #               457.0 m (-1) to 460.3 m (-0.25, 7.0 %) at node 11868776924 (-40.0, -22.3, connecting onto St.
+        #               Gallerstrasse north footpath way 638973738) and continues at 6.4 % onto platform 1 (level 0).
+        #             - Platform 1 three-flight stairs (ways 1460017839, 1460017841, 1460017837, uncounted): lower two
+        #               flights climb from 457.0 m (-1) via landing way 1460017838 (-0.45) to landing way 1460017840 at
+        #               460.6 m (-0.18, linked via way 1280167713 to St. Gallerstrasse north footpath at 460.6 m), and
+        #               upper flight way 1460017837 climbs 0.8 m (-0.18;0) onto platform 1.
+        #             - Platform 2 two-flight stairs (ways 1244917517 and 1460017835, uncounted): open terrain reads
+        #               457.1 m at foot node 11573032092, 458.1-458.2 m (-0.75) on mid-landing way 1460017836, and
+        #               460.9 m (level 0) at top node 6197400421.
+        #             - Measurement disagreement (>0.5 m): south stairs way 835336369 carry step_count=23 (23 x 0.17 =
+        #               3.91 m) against 3.10 m in swisstopo terrain between its endpoints (457.30 m at bottom node
+        #               7797184599 to 460.40 m at top node 11573032093; 3.50 m from Ohrbühlstrasse path 457.00 m to
+        #               St. Gallerstrasse south sidewalk 460.50 m; 0.81 m endpoint disagreement). Terrain taken (-1 to
+        #               -0.20 = 3.5 m).
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # Ohrbühlstrasse foot/cycle underpass (way 51723194) and short tunnel stubs (ways 25489337 and 25489338)
+            # converted from cycleway where needed and pinned at level -1 (457.0 m)
+            ['tags', 'way', 51723194, {'highway': 'footway', 'level': '-1'}],
+            ['tags', 'way', 25489337, {'level': '-1'}],
+            ['tags', 'way', 25489338, {'level': '-1'}],
+            ['tags', 'way', 777270314, {'highway': 'footway', 'oneway': None, 'level': '-1'}],
+            ['tags', 'way', 25489336, {'level': '-1'}],
+            # split north cutting cycleway (way 905006552): flat at -1 (457.0 m) to node 7041569826, then gentle 3.7 %
+            # rise to Ohrbühlstrasse/Hofackerstrasse crossing node 660139382 (458.0 m = -0.77)
+            ['drop', 905006552],
+            ['way', [660139373, 7041569826], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', [7041569826, 660139389, 9331439135, 660139382],
+             {'highway': 'footway', 'level': '-1;-0.77', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 261777468, {'level': '-0.77'}],
+            # platform 2 step-free north ramp (way 261777482, 54.4 m, 5.1 % real / 6.2 % drawn) from -0.77 up to
+            # cycleway level 0 (460.8 m); cycleway bridge (way 112317463) and flanking cycleway segments converted to
+            # footway on level 0
+            ['tags', 'way', 261777482, {'highway': 'footway', 'level': '-0.77;0', 'incline': 'up'}],
+            ['tags', 'way', 23243995, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 23243996, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 112317463, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 23243997, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 1244917515, {'level': '0'}],
+            ['tags', 'way', 37378124, {'level': '0'}],
+            ['tags', 'way', 1244917516, {'level': '0', 'incline': None}],
+            # platform 2 two-flight stairs from underpass (-1) via open mid-landing (-0.75, 458.15 m) to level 0
+            ['tags', 'way', 1244917517, {'level': '-1;-0.75', 'incline': 'up'}],
+            ['tags', 'way', 1460017836, {'level': '-0.75'}],
+            ['tags', 'way', 1460017835, {'level': '-0.75;0', 'incline': 'up'}],
+            # platform 2 east steps (way 51723197, 0.7 m kerb steps) and east path down to Hofackerstrasse crossing
+            # (460.2-460.3 m = -0.25), then Hofackerstrasse sidewalk (way 1011393176) descending gently at 3.2 % to
+            # Ohrbühlstrasse crossing (-0.77)
+            ['tags', 'way', 51723197, {'level': '0', 'incline': None}],
+            ['tags', 'way', 51723198, {'level': '-0.25;0', 'incline': 'down'}],
+            ['tags', 'way', 112460803, {'highway': 'footway', 'level': '-0.25;0', 'incline': 'down'}],
+            ['tags', 'way', 112460802, {'level': '-0.25'}],
+            ['tags', 'way', 1011393174, {'level': '-0.25'}],
+            ['tags', 'way', 261777462, {'level': '-0.25'}],
+            ['tags', 'way', 1011393176, {'level': '-0.77;-0.25', 'incline': 'down'}],
+            # platform 1 step-free ramp: way 661963756 (47.3 m, -1 to -0.25 = 7.0 %) + way 1460017834 (17.2 m,
+            # -0.25 to 0 = 6.4 %)
+            ['tags', 'way', 661963756, {'level': '-1;-0.25', 'incline': 'up'}],
+            ['tags', 'way', 1460017834, {'level': '-0.25;0', 'incline': 'up'}],
+            # platform 1 three-flight stairs: -1 -> -0.45 -> -0.18 (St. Gallerstrasse landing) -> 0 (platform 1)
+            ['tags', 'way', 1460017839, {'level': '-1;-0.45', 'incline': 'up'}],
+            ['tags', 'way', 1460017838, {'level': '-0.45'}],
+            ['tags', 'way', 1460017841, {'level': '-0.45;-0.18', 'incline': 'up'}],
+            ['tags', 'way', 1460017840, {'level': '-0.18'}],
+            ['tags', 'way', 1280167713, {'level': '-0.18'}],
+            ['tags', 'way', 1460017837, {'level': '-0.18;0', 'incline': 'up'}],
+            ['tags', 'way', 1460017842, {'level': '0'}],
+            # south 23-step stairs (way 835336369, terrain 457.3->460.4 m vs 3.91 m from 23 steps; terrain taken:
+            # -1 to -0.20) onto St. Gallerstrasse south sidewalk
+            ['tags', 'way', 835336369, {'level': '-1;-0.20', 'incline': 'up'}],
+            ['tags', 'way', 1244917518, {'level': '-0.20'}],
+            # St. Gallerstrasse north footpath (way 638973738) and south sidewalk (way 695869589) + west crossing
+            # (ways 261777463, 1349718505-1349718508): give the gently sloping western stretches their exact measured
+            # fractional levels (-0.25 at (-40,-22) -> -0.18 at (-9,-16) -> 0 at (25,-6) on the north side, and -0.20
+            # at (-25,-35) -> -0.18 at (-5,-29) -> 0 at (58,-9) on the south side) so they meet the ramps and stairs
+            # with zero jumps, while keeping the eastern bus-stop stretches (carrying 8510965) untagged on level 0
+            ['drop', 638973738],
+            ['way', [11868776924, 6197400425, 2673952758, 2673952760],
+             {'highway': 'footway', 'level': '-0.25;-0.18', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [2673952760, 6694686442],
+             {'highway': 'footway', 'level': '-0.18;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6694686442, 6694686443, 6021479029],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            ['drop', 695869589],
+            ['way', [277744387, 2673952757],
+             {'highway': 'footway', 'level': '-0.20;-0.18', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [2673952757, 6691387599],
+             {'highway': 'footway', 'level': '-0.18;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6691387599, 6691387598],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            ['tags', 'way', 261777463, {'level': '-0.18'}],
+            ['tags', 'way', 1349718505, {'level': '-0.18'}],
+            ['tags', 'way', 1349718506, {'level': '-0.18'}],
+            ['tags', 'way', 1349718507, {'level': '-0.18'}],
+            ['tags', 'way', 1349718508, {'level': '-0.18'}],
+            # flatten small kerb steps (ways 637106958, 8363272, 51723196) to level 0
+            ['tags', 'way', 637106958, {'level': '0', 'incline': None}],
+            ['tags', 'way', 8363272, {'level': '0', 'incline': None}],
+            ['tags', 'way', 51723196, {'level': '0', 'incline': None}],
+            # drop unrelated roads/cycleways outside station access
+            ['drop', 4249256],
+            ['drop', 4249768],
+            ['drop', 531018261],
+            ['drop', 753661068],
+            ['drop', 905006551],
+            ['drop', 914332610],
+            ['drop', 914332617],
+            ['drop', 914332618],
+            ['drop', 1011393173],
+            ['drop', 1011393178],
+            ['drop', 1460019018],
+            ['drop', 1460019020],
+            ['drop', 112317393],
+            ['drop', 112317435],
+            ['drop', 804578734],
+            ['drop', 1419206568],
+            ['drop', 1419206570],
+            ['drop', 1460019019],
+        ],
+        # swisstopo terrain (as above), relative to 461.4 m: eastern bus-stop stretches of St. Gallerstrasse at grade
+        # (460.9-461.4 m = level 0)
+        'ground': [[25.2, -5.7, 0], [57.7, -9.2, 0], [107.5, 19.9, 0], [111.6, 7.5, 0]],
+        'spots': [],
+        'stop_names': [
+            [100.0, 5.5, 'Winterthur Hegi, St. Gallerstr (eastbound)', 'bus'],
+            [41.4, -2.2, 'Winterthur Hegi, St. Gallerstr (westbound)', 'bus'],
+        ],
+        'entrances': [
+            ['St. Gallerstrasse (west crossing)', -8.6, -16.2, -0.18],
+            ['St. Gallerstrasse (east bus stops)', 107.5, 19.9, 0],
+            ['Ohrbühlstrasse (north underpass)', 18.3, 59.0, -0.77],
+            ['Ohrbühlstrasse (south underpass)', -3.4, -37.3, -1],
+            ['Neuhegi (cycleway west)', -65.4, -8.2, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'samstagern': {
+        'name': 'Samstagern',
+        'origin': (8.68640, 47.19127),
+        'bbox': (47.1870, 8.6800, 47.1955, 8.6930),
+        'extent': (-98, -56, 94, 92),
+        # Cut out the SOB depot tracks/yard south of track 3 and uphill Stollenrainweg north-east of Stationsstrasse.
+        'extent_cut': [(-98, -56, -20, -10), (10, 45, 94, 92)],
+        # The SOB junction station (S13/S40): side platform 1 (drawn as a line in OSM, way 122024152, ~113 m) along the
+        # station building, island platform 2/3 (ways 122024122 and 168289132, ~190 m), bus stops Samstagern, Bahnhof
+        # (8576126: two bays on Stationsstrasse NW of the station and a turnaround bay SE of the station), and one
+        # covered pedestrian underpass (way 153854453) linking the station forecourt (stairs way 153854450 and switch-
+        # back ramp way 434579863) to island platform 2/3 (ramp way 153854447). South depot stairs way 153854446 carry
+        # access=no. OSM maps no lift.
+        'uics': ['8503286', '8576126'],
+        # Level 0 is the surface of the platforms, 629.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads a flat 628.8-628.9 m along platform 1, 629.0-629.2 m along
+        # island platform 2/3, 628.5-628.7 m across the station forecourt and 628.3-628.6 m at the NW bus bays on
+        # Stationsstrasse (snapping to level 0). East of the forecourt, Stationsstrasse falls gently to 626.8 m at
+        # (44.9, -6.0) and 626.0-626.1 m at the SE bus turnaround loop (way 30119094).
+        #   -1  -3.5  the covered underpass (way 153854453, 625.5 m): all accesses lie under the canopies (OSM roof
+        #             153854445 and AV Unterstand), measured by OSM's step_count=19 on north stairs way 153854450
+        #             (from 628.7 m at node 1664844813 down 19 x 0.17 m = 3.23 m -> 625.47 m, -3.5 m below the 629.0 m
+        #             island), corroborated by AV wichtige_Treppe (two 3.0 m flights ≈ 19 treads) and a 626.9 m terrain
+        #             peek at d=6.8 m near the hairpin turn of north ramp way 434579863 (28.1 m: 11.4 % real / 12.5 %
+        #             drawn; AV Mauer retaining walls trace 35.0 m -> ~9.2 % real).
+        #             - Island ramp repair from AV Kanton Zürich: OSM draws island ramp way 153854447 truncated at
+        #               11.1 m (ending at (-9.3, 3.6), which would be 31.5 % and not step-free). AV Kanton Zürich's two
+        #               parallel concrete retaining walls (Mauer [-17.1, 9.1]->[11.0, -7.3] and [-18.2, 7.4]->[9.7, -9.3])
+        #               measure the exact 32.5 m ramp slot (34.1 m from tunnel axis node 1664844774 to top (10.3, -8.4),
+        #               10.3 % step-free); way 153854447 is extended to (10.3, -8.4) along that centerline.
+        'levels': {
+            -1: (-3.5, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.5,
+        'osm_edits': [
+            # trim unused south depot-yard stub of underpass way 153854453 (south stairs way 153854446 carry access=no)
+            # and pin the underpass at level -1 (625.5 m)
+            ['drop', 153854453],
+            ['way', [1664844798, 1664844774], {'highway': 'footway', 'tunnel': 'yes', 'level': '-1', 'surface': 'concrete'}],
+            # north 19-step stairs (way 153854450) and north switchback ramp (way 434579863, 28.1 m, 11.4 % real /
+            # 12.5 % drawn)
+            ['tags', 'way', 153854450, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 434579863, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 153854452, {'level': '0'}],
+            # extend truncated island ramp way 153854447 along AV Mauer centerline (34.1 m from tunnel axis to
+            # (10.3, -8.4), 10.3 % step-free) and link right onto both halves of island platform 2/3 at the ramp top
+            ['drop', 153854447],
+            ['node', 'island_ramp_top', 10.3, -8.4],
+            ['node', 'p2_ramp_top', 11.5, -8.0],
+            ['way', [1664844774, 'island_ramp_top'],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'surface': 'concrete'}],
+            ['way', ['island_ramp_top', 'p2_ramp_top'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # add walkable footway along bare-line platform 1 (way 122024152) and link 3.4 m onto forecourt node
+            # 1664844813 at level 0
+            ['node', 'p1_mid', -23.2, 24.8],
+            ['way', [1364470372, 'p1_mid', 12132152245, 1364470263, 12132152244, 12132152243, 1364470232],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1664844813, 'p1_mid'], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            # make Stationsstrasse (highway=tertiary, no separate mapped sidewalks) and SE bus turnaround loop
+            # (way 30119094) walkable; link both NW bus platforms (ways 148450267 and 148450596) directly onto
+            # Stationsstrasse at level 0
+            ['tags', 'way', 853377522, {'highway': 'unclassified', 'level': '0'}],
+            ['tags', 'way', 1086021516, {'highway': 'unclassified', 'level': '0'}],
+            ['tags', 'way', 148450267, {'level': '0'}],
+            ['tags', 'way', 148450596, {'level': '0'}],
+            ['way', [1615514424, 7960282189], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1615514422, 331906597], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1615519166, 7960282189], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1615519169, 331906597], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # split Stationsstrasse east of the forecourt (way 148450849): level 0 down to forecourt (-17.4, 40.8),
+            # then untagged outdoor slope down to SE bus loop way 30119094 (made walkable, oneway cleared)
+            ['drop', 148450849],
+            ['way', [2254651639, 7960261761, 1664844844], {'highway': 'unclassified', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1664844844, 7960261768, 75410205, 331893861], {'highway': 'unclassified', 'surface': 'asphalt'}],
+            ['tags', 'way', 853377541, {'highway': 'unclassified'}],
+            ['tags', 'way', 30119094, {'highway': 'footway', 'oneway': None}],
+            # drop unrelated roads, parking aisles and depot service ways outside station access
+            ['drop', 9647578],
+            ['drop', 27456982],
+            ['drop', 122666198],
+            ['drop', 1286785967],
+            ['drop', 30119137],
+            ['drop', 153869918],
+            ['drop', 153869920],
+            ['drop', 164761224],
+            ['drop', 164761225],
+            ['drop', 88020298],
+            ['drop', 122024120],
+            ['drop', 504832734],
+            ['drop', 550729214],
+            ['drop', 1086021518],
+            ['drop', 1086021519],
+        ],
+        # swisstopo terrain (as above), relative to 629.0 m: Stationsstrasse falling gently east from 628.2 m at the
+        # forecourt (-17.4, 40.8 -> 0) to 626.8 m (-2.2 m) at (44.9, -6.0) and 626.0-626.1 m (-2.9 to -3.0 m) at the
+        # SE bus turnaround loop
+        'ground': [[-17.4, 40.8, 0]],
+        'spots': [[44.9, -6.0, -2.2, 'ground'], [61.1, -3.7, -2.9, 'ground'], [80.0, -21.2, -3.0, 'ground']],
+        'stop_names': [
+            [-72.6, 78.5, 'Samstagern, Bahnhof (westbound)', 'bus'],
+            [-68.8, 67.4, 'Samstagern, Bahnhof (eastbound)', 'bus'],
+            [59.0, 0.0, 'Samstagern, Bahnhof (south-east bay)', 'bus'],
+        ],
+        'entrances': [
+            ['Stationsstrasse (north-west bus stops)', -61.8, 67.3, 0],
+            ['Stationsstrasse (station forecourt)', -17.4, 40.8, 0],
+            ['Samstagernstrasse (south-east bus bay)', 61.1, -3.7, -0.83],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'feldbach': {
+        'name': 'Feldbach',
+        'origin': (8.78187, 47.23879),
+        'bbox': (47.2345, 8.7755, 47.2430, 8.7885),
+        'extent': (-158, -68, 165, 82),
+        # Cut out hillside houses/paths north of platform 3 and downhill lake-side streets south-east of Bahnhofstrasse.
+        'extent_cut': [(-158, 22, 20, 82), (20, 52, 95, 82), (105, -68, 165, -20)],
+        # The station on the right-bank Zürichsee line (S7): two ~320 m side platforms 2 (south, bare line way
+        # 114315574) and 3 (north, polygon way 114315576), bus stops Feldbach, Bahnhof (8575971: bus bay platform
+        # way 760134371 beside platform 2 and two stops on Bahnhofstrasse), the east pedestrian underpass (way
+        # 120187961) with ramps and stairs up to both platforms, and the Rütigass road bridge (way 1033948130) over
+        # the middle of the platforms with open stairs down to both platforms. OSM maps no lift.
+        'uics': ['8503109', '8575971'],
+        # Level 0 is the surface of side platforms 2 and 3, 426.6 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a flat 426.5-426.7 m along both platforms (BehiG P 55)
+        # and 425.7-426.5 m across the bus bay and Bahnhofstrasse forecourt (snapping to level 0).
+        #   -1  -4.0  the east underpass (way 120187961, 422.6 m): OSM counts no steps on either staircase (ways
+        #             639073953 and 639073954, both mistagged level=-1 along with ramp way 120187971), but three
+        #             independent swisstopo terrain profiles converge within 0.1-0.2 m on 422.6 m:
+        #             - Platform 2 stairwell (way 639073953): direct ground returns drop from 426.7 m (top) through
+        #               425.3 m and 423.5 m to 422.4-422.5 m at d=13.4-15.3 m right outside the AV tunnel portal.
+        #             - Platform 2 open ramp (way 120187964, 34.5 m): falls linearly at 11.2 % from 426.5 m (d=0) to
+        #               424.2 m (d=20.3 m, clear of canopy) and 423.1 m at d=30.5 m (0.8 m outside AV tunnel portal),
+        #               projecting to 422.7 m at d=34.5 m (11.6 % drawn, step-free).
+        #             - Platform 3 open ramp (way 120187971, 30.1 m from ramp start node 1348194181): falls linearly
+        #               at 12.5 % from 426.5 m (d'=0) to 424.5 m (d'=16.0 m, clear of canopy), projecting to 422.7 m at
+        #               d'=30.1 m (13.3 % drawn, step-free).
+        #   +1  +6.0  Rütigass bridge over the tracks (way 1033948130, 432.6 m): swisstopo terrain measures both open
+        #             abutments directly (south 432.70 m, north 432.50 m) and open north stairs way 114315577 climbing
+        #             smoothly from 426.5 m (platform 3) to 432.6 m; south stairs way 1033948133 drop to 428.5 m
+        #             (+1.9 m = +0.32), open path way 1033948128 slopes 5.8 % to 427.6 m (+0.17), and 4-step stairs
+        #             way 493513478 (0.68 m vs 0.60 m terrain) reach platform 2 at level 0.
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (6.0, 'Rütigass bridge'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # east underpass tunnel (way 120187961) at level -1 (422.6 m), both uncounted staircases (OSM level=-1 ->
+            # fix to -1;0), platform 2 ramp (way 120187964, 34.5 m, 11.6 %) and split platform 3 ramp (way 120187971:
+            # 7.1 m flat top on level 0 + 30.1 m ramp at 13.3 % down to -1)
+            ['tags', 'way', 120187961, {'level': '-1'}],
+            ['tags', 'way', 639073953, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 639073954, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 120187964, {'level': '-1;0', 'incline': 'down'}],
+            ['drop', 120187971],
+            ['way', [1348194156, 1348194181], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1348194181, 1348194223], {'highway': 'footway', 'level': '-1;0', 'incline': 'down', 'surface': 'asphalt'}],
+            ['tags', 'way', 642513440, {'level': '0'}],
+            ['tags', 'way', 642513441, {'level': '0'}],
+            ['tags', 'way', 642513442, {'level': '0'}],
+            # add walkable footway along bare-line platform 2 (way 114315574) and link 2.8 m onto platform 2 east
+            # stairs top node 6022336223 (104.1, 40.5) so platform 2 connects directly to the stairs and bus bay
+            ['node', 'p2_stairs_join', 102.3, 43.1],
+            ['way', [1348194048, 11415147854, 11415147855, 9525295838, 11415147856, 9525295831, 11415147857,
+                     1348194062, 11415147858, 11415147853, 11415147859, 4854025937, 11415147860, 11415147852,
+                     11415147851, 11415147850, 1348194137, 'p2_stairs_join', 7908375961, 1295222842],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['p2_stairs_join', 6022336223], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # forecourt, bus bay and Bahnhofstrasse bus stops (8575971) at level 0 (425.7-426.5 m): make bus bay
+            # service lane (way 760134369, clearing access=no/oneway), ways 760134368, 397470420 and parking link to
+            # platform 2 ramp walkable, and add 3.6 m crossing from Bahnhofstrasse sidewalk node 11018695043 to bus
+            # bay entry node 75563840
+            ['tags', 'way', 120187982, {'level': '0'}],
+            ['tags', 'way', 642513439, {'level': '0'}],
+            ['tags', 'way', 1279666735, {'level': '0'}],
+            ['tags', 'way', 760134371, {'level': '0'}],
+            ['tags', 'way', 760134369, {'highway': 'footway', 'access': None, 'oneway': None, 'level': '0'}],
+            ['tags', 'way', 760134368, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 397470420, {'highway': 'footway', 'level': '0'}],
+            ['drop', 323996925],
+            ['way', [4002639837, 1033993638, 1348194128], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['tags', 'way', 25148330, {'level': '0'}],
+            ['tags', 'way', 38961195, {'level': '0'}],
+            ['way', [11018695043, 75563840], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # split Bahnhofstrasse sidewalk (way 1186318382) so its station-level stretch carrying northbound bus stop
+            # 8575971 (136.0, 27.6) stays untagged on level 0 and stops at (167.9, 43.5)
+            ['drop', 1186318382],
+            ['way', [11018695042, 11018695043, 11018695044, 11018695045, 11018695046, 11018695047, 11018695051,
+                     11018695048, 11018695049, 11809815130], {'highway': 'footway', 'surface': 'asphalt'}],
+            ['tags', 'way', 1271758426, {'level': '0'}],
+            # Rütigass bridge (level 1, +6.0 m = 432.6 m) and its open stairs down to platform 3 (way 114315577) and
+            # platform 2 (ways 1033948133, 1033948128, 493513478, 1033948136)
+            ['tags', 'way', 1033948130, {'level': '1'}],
+            ['tags', 'way', 114315577, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 1033948135, {'level': '1'}],
+            ['drop', 120187955],
+            ['way', [9525295846, 1348194095, 75563554], {'highway': 'unclassified', 'level': '1', 'surface': 'asphalt'}],
+            ['tags', 'way', 493491445, {'level': '1'}],
+            ['tags', 'way', 1033948133, {'level': '0.32;1', 'incline': 'down'}],
+            ['tags', 'way', 1033948128, {'level': '0.17;0.32', 'incline': 'up'}],
+            ['tags', 'way', 493513478, {'level': '0;0.17', 'incline': 'up'}],
+            ['tags', 'way', 1033948136, {'level': '0'}],
+            # Alte Rütigass (way 760134370, 83.4 m, 425.7 -> 430.6 m = 0 -> +0.67, 5.9 %) + Rütigass south (way
+            # 9654167, 45.7 m, 430.6 -> 432.7 m = +0.67 -> +1, 4.6 %) linking Bahnhofstrasse step-free up to the bridge
+            ['tags', 'way', 760134370, {'level': '0;0.67', 'incline': 'down'}],
+            ['tags', 'way', 9654167, {'level': '0.67;1', 'incline': 'up'}],
+            # drop unrelated hillside/downhill roads, private driveways and dead-end stubs outside station access
+            ['drop', 9828827],
+            ['drop', 9828826],
+            ['drop', 1149199734],
+            ['drop', 847269332],
+            ['drop', 493515219],
+            ['drop', 9654168],
+            ['drop', 25727262],
+            ['drop', 25752443],
+            ['drop', 37955489],
+            ['drop', 120187968],
+            ['drop', 324013352],
+            ['drop', 1033948129],
+            ['drop', 1033948131],
+            ['drop', 1033948132],
+            ['drop', 1033948134],
+            ['drop', 847271032],
+            ['drop', 1148808012],
+            ['drop', 1279666731],
+        ],
+        # swisstopo terrain (as above), relative to 426.6 m: Bahnhofstrasse & bus bay flat on level 0 (425.7-426.5 m)
+        'ground': [[118.8, 19.3, 0], [105.6, 1.1, 0], [136.0, 25.5, 0]],
+        'spots': [],
+        'stop_names': [
+            [94.5, 22.1, 'Feldbach, Bahnhof (bus bay)', 'bus'],
+            [136.0, 27.6, 'Feldbach, Bahnhof (Bahnhofstrasse north-east)', 'bus'],
+            [96.7, 1.1, 'Feldbach, Bahnhof (Bahnhofstrasse south)', 'bus'],
+        ],
+        'entrances': [
+            ['Bus bay (Feldbach, Bahnhof)', 109.8, 25.6, 0],
+            ['Bahnhofstrasse (south)', 98.3, -5.2, 0],
+            ['Bahnhofstrasse (north-east bus stop)', 121.9, 17.5, 0],
+            ['Rütigass bridge (north)', -25.3, 10.4, 1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'au-zh': {
+        'name': 'Au ZH',
+        'origin': (8.64312, 47.24705),
+        'bbox': (47.2425, 8.6365, 47.2515, 8.6495),
+        'extent': (-165, -92, 165, 32),
+        # Cut out industrial/commercial buildings west of Bahnhofplatz and south of Seestrasse, and houses east of the
+        # southbound bus bay, while keeping the full 317 m island platform, Seeweg, Bahnhofplatz and south underpass.
+        'extent_cut': [(-165, -92, 60, -42), (-165, -42, -45, -6), (135, -92, 165, -30)],
+        # The station on the left-bank Zürichsee line (S2/S8): one ~317 m island platform 3/4 (way 100262331, BehiG
+        # P 55) on the lake side, the 67.5 m pedestrian underpass (way 49991780) running under the tracks and
+        # Seestrasse from the lake-side Seeweg ramp (way 49991788) past the island stairs (way 49991781, 26 steps) and
+        # island lift (node 12157691817) and the Bahnhofplatz ramp (way 49991789) up to the south-of-Seestrasse stairs
+        # (way 290448192) and ramp (way 290448187), plus bus stops Au ZH, Bahnhof (8590493) on Bahnhofplatz (north-
+        # bound bay way 149140222) and on Seestrasse south (southbound bay way 149140224).
+        'uics': ['8503205', '8590493'],
+        # Level 0 is the surface of island platform 3/4, 410.5 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a flat 410.2-410.6 m along the platform (410.5-410.6 m
+        # across the central stairs, lift and canopy; tracks 3 and 4 at 409.8 m). Bahnhofplatz and the northbound bus
+        # bay sit lower at 409.6-409.7 m (-0.8 m = -0.22); Seeweg on the lake side sits at 409.0-409.1 m (-1.5 m =
+        # -0.42); Seestrasse rises eastwards from 409.7 m at Bahnhofplatz to 411.6-411.8 m (+1.2 m = +0.33) at the
+        # pedestrian crossing, south sidewalk and southbound bus bay.
+        #   -1  -3.6  the pedestrian underpass under the tracks and Bahnhofplatz (way 49991780 north/middle, 406.9 m):
+        #             - Open north/lake portal (x=84.0..85.5, y=-2.5..+1.2, right outside AV Tunnel_Unterfuehrung_Galerie
+        #               edge y=-2.6): swissALTI3D returns a flat 406.9 m (-3.6 m below level 0, 1.0 m above mean Lake
+        #               Zürich water level 405.93 m), climbing smoothly along the 14.5 m open AV concrete ramp slot
+        #               (Mauer [82.3,-3.8..99.4,1.1]) at 14.5 % real (12.0 % along OSM leg 17.5 m) to Seeweg 409.0 m.
+        #             - Measurement disagreement (>0.5 m): covered island stairs way 49991781 carry step_count=26
+        #               (410.55 - 26 x 0.17 = 406.13 m = -4.4 m, 0.77 m deeper than the open 406.9 m lake portal; AV
+        #               wichtige_Treppe footprint is 11.1 m long). Direct open terrain 406.9 m (-3.6 m) is taken
+        #               (~14 cm risers, or a gentle ~0.8 m indoor dip under the tracks); at 406.9 m the covered
+        #               Bahnhofplatz ramp way 49991789 drops 2.8 m from 409.7 m (-0.22) over its 17.5 m AV Mauer slot
+        #               (16.0 % real, matching OSM wheelchair:description "Rampe von Bahnhofplatz zur Unterführung
+        #               sehr steil"; 12.4 % along OSM's 22.5 m way).
+        #             - Under Seestrasse (way 49991780 south leg, 40.1 m), the underpass rises gently (4.0 %) from
+        #               406.9 m (-1) to 408.5 m (-2.0 m = -0.56) at the open south portal (x=76.8..77.8, right outside
+        #               AV tunnel edge x=75.85), confirmed by the open 19.9 m AV south ramp slot (linear 408.5 ->
+        #               411.7 m = 16.1 % real, 12.1 % along OSM's 26.5 m way 290448187, steeper than OSM's incline=10%)
+        #               and open south stairs way 290448192 (AV wichtige_Treppe 6.3 m, 408.5 -> 411.8 m).
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.6,
+        'osm_edits': [
+            # island lift node 12157691817 (87.0, -11.2): fix comma-separated layer='-1,0' and fee='yes' (OSM has no
+            # level tag), and add the 4.6 m level -1 corridor from underpass junction node 635034160 into the lift shaft
+            ['tags', 'node', 12157691817, {'level': '-1;0', 'layer': None, 'fee': None}],
+            ['way', [635034160, 12157691817], {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            # split underpass way 49991780 at Bahnhofplatz ramp junction node 635034164: flat -1 (406.9 m) north under
+            # the tracks, then 4.0 % climb (-1;-0.56) under Seestrasse to the south mouth (408.5 m); south tunnel stub
+            # way 1267531712 at -0.56
+            ['drop', 49991780],
+            ['way', [635034154, 635034160, 635034164],
+             {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', [635034164, 2939701157],
+             {'highway': 'footway', 'level': '-1;-0.56', 'incline': 'up', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['tags', 'way', 1267531712, {'level': '-0.56', 'layer': None}],
+            # split lake ramp way 49991788 (OSM level=-1): 2.3 m top turn on Seeweg (-0.42), 17.5 m open ramp down to
+            # -1 (12.0 % drawn / 14.5 % real), and 2.3 m flat entry into the north portal (-1)
+            ['drop', 49991788],
+            ['way', [635034263, 1345694592], {'highway': 'footway', 'level': '-0.42', 'surface': 'asphalt'}],
+            ['way', [1345694592, 1345694546],
+             {'highway': 'footway', 'level': '-1;-0.42', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [1345694546, 635034154], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            # Seeweg north of tracks flat at 409.0-409.1 m (-0.42)
+            ['tags', 'way', 382243585, {'level': '-0.42'}],
+            ['tags', 'way', 382243588, {'level': '-0.42'}],
+            ['tags', 'way', 1267390396, {'level': '-0.42'}],
+            # Bahnhofplatz ramp (way 49991789, 22.5 m: 409.7 m = -0.22 down to -1 = 406.9 m, 12.4 % drawn / 16.0 % real
+            # along the 17.5 m AV Mauer slot), Bahnhofplatz forecourt and northbound bus platform way 149140222 (-0.22)
+            ['tags', 'way', 49991789, {'level': '-1;-0.22', 'incline': 'down'}],
+            ['tags', 'way', 945295195, {'level': '-0.22'}],
+            ['tags', 'way', 149140222, {'level': '-0.22'}],
+            ['tags', 'way', 642096737, {'level': '-0.22'}],
+            # split Seestrasse north sidewalk way 702437692 at crossing node 6596462394 (92.9, -57.1): 4.5 % rise from
+            # Bahnhofplatz (-0.22, 409.7 m) to crossing (+0.33, 411.7 m), then flat eastwards (+0.33)
+            ['drop', 702437692],
+            ['way', [6596466815, 6596466816, 6596462388, 6596462390, 6596462392, 6596462394],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '-0.22;0.33', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6596462394, 6596462393, 6596466814],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0.33', 'surface': 'asphalt'}],
+            ['drop', 984905162],
+            # Seestrasse crossing (way 702437693), south sidewalk (way 702437694, trimmed east of the southbound bus
+            # stop so it does not meet untagged sidewalks outside the box) and southbound bus platform (way 149140224,
+            # linked 1.1 m onto south sidewalk node 6596462396) all flat at 411.6-411.8 m (+0.33)
+            ['tags', 'way', 702437693, {'level': '0.33'}],
+            ['drop', 702437694],
+            ['way', [2939701152, 6596462395, 6596462398, 6596462397, 6596462396, 9152929379],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0.33', 'surface': 'asphalt'}],
+            ['tags', 'way', 149140224, {'level': '0.33'}],
+            ['way', [6596462396, 1621622146], {'highway': 'footway', 'level': '0.33', 'surface': 'asphalt'}],
+            # south underpass ramp (way 290448187: -0.56 to +0.33, 12.1 % drawn / 16.1 % real over 19.9 m AV slot),
+            # 2 m top link to south sidewalk (way 1267531716, +0.33), open south stairs (way 290448192, OSM layer=-1 ->
+            # fix to -0.56;0.33), and path south to Riedhofstrasse (way 1267531711: 411.7 -> 413.0 m = 0.33 -> 0.69)
+            ['tags', 'way', 290448187, {'level': '-0.56;0.33', 'incline': 'up'}],
+            ['tags', 'way', 1267531716, {'level': '0.33', 'incline': None}],
+            ['tags', 'way', 290448192, {'level': '-0.56;0.33', 'incline': 'up', 'layer': None}],
+            ['tags', 'way', 1267531711, {'level': '0.33;0.69', 'incline': 'up'}],
+            # drop unrelated service driveways and distant roads outside station access
+            ['drop', 984905163],
+            ['drop', 990533391],
+            ['drop', 22330575],
+            ['drop', 24598424],
+            ['drop', 22329153],
+            ['drop', 933170330],
+            ['drop', 933170331],
+            ['drop', 1267531709],
+            ['drop', 1267531715],
+            ['drop', 148718178],
+            ['drop', 881367368],
+        ],
+        'ground': [[56.2, -38.5, -0.22], [92.9, -57.1, 0.33], [101.9, -0.4, -0.42]],
+        'spots': [],
+        'stop_names': [
+            [47.0, -38.0, 'Au ZH, Bahnhof (northbound)', 'bus'],
+            [118.0, -74.0, 'Au ZH, Bahnhof (southbound)', 'bus'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (northbound bus stop)', 56.2, -38.5, -0.22],
+            ['Seeweg (lake side)', 101.9, -0.4, -0.42],
+            ['Seestrasse (southbound bus stop)', 101.4, -71.6, 0.33],
+            ['Riedhofstrasse', 92.8, -87.0, 0.69],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
