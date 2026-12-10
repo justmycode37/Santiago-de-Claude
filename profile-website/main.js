@@ -6,7 +6,7 @@
 // light in front of everything (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=10';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=11';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -117,7 +117,7 @@ function bakeFlame(seed) {
 const FLAMES = [bakeFlame(7), bakeFlame(91), bakeFlame(353)];
 
 // The bulb is the real Edison photo: a dim copy for the cold glass, the lit copy faded in by power.
-bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=10" alt=""><img class="on" src="./assets/bulb.jpg?v=10" alt="">';
+bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=11" alt=""><img class="on" src="./assets/bulb.jpg?v=11" alt="">';
 
 // ---- Rocket (WebGL) -----------------------------------------------------------------------------------
 // If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
@@ -381,7 +381,8 @@ const HELIX = [ // along the axis, coil radius (model units), turns: two turns f
 /** HELIX column `c` (1 = radius, 2 = turns) at axis position ly, extended past both ends. */
 function helixAt(ly, c) {
   const H0 = HELIX[0], Hn = HELIX[HELIX.length - 1];
-  if (ly <= H0[0]) return c === 1 ? H0[1] : H0[2] + (ly - H0[0]) * 0.69; // the coil's pitch below the fins
+  // Below the fins: at fin radius, held to one side (a quarter turn back), clear of the exhaust.
+  if (ly <= H0[0]) return c === 1 ? H0[1] : H0[2] - 0.25 * (1 - smooth(H0[0] - 0.8, H0[0], ly));
   if (ly >= Hn[0]) return c === 1 ? 0 : Hn[2] + (ly - Hn[0]) * 0.69;
   let i = 1;
   while (HELIX[i][0] < ly) i++;
@@ -440,15 +441,23 @@ function waypoints(r, t) {
     gapNext();
   });
 
-  // The rail, up to the corner and off screen. Where the rocket is on it, the thread winds around the
-  // rocket's body (front or back by the coil's phase); the coil grows as the rocket flies into it.
+  // The rail, up to the corner and off screen. Where the rocket is on it, the thread follows the rocket's
+  // own straight axis and winds around its body (front or back by the coil's phase). Behind the rocket it
+  // runs alongside the exhaust, not through it, easing back onto the rail further down. All of it grows in
+  // as the rocket flies into the thread.
   const rail = L.rail, total = rail.s[rail.n - 1], step = 0.16 * L.U, q = {};
   for (let sR = 0; sR <= total; sR += step) {
     polyAt(rail, sR, q);
     const ly = (sR - r.railS) / L.U;
-    const env = r.m * smooth(-2.7, -1.4, ly);
-    const A = helixAt(ly, 1) * env, turns = helixAt(ly, 2);
-    add(q, { A: A * L.U, phi: turns * TAU, base: 1, wrap: env, pin: smooth(0, L.rocketPx * 0.6, sR), sig: 0.3 * env });
+    const near = r.m * smooth(-3.6, -1.6, ly);
+    const onAxis = r.m * smooth(-2.0, -1.2, ly) * (1 - smooth(1.6, 2.4, ly));
+    const ax = rocketPt(r, 0, ly);
+    const coil = r.m * smooth(-1.75, -1.2, ly);
+    add({ x: lerp(q.x, ax.x, onAxis), y: lerp(q.y, ax.y, onAxis) }, {
+      // Wound so the side it runs along behind the rocket is the side away from the exhaust trail.
+      A: -helixAt(ly, 1) * near * L.U, phi: helixAt(ly, 2) * TAU, base: 1, wrap: coil,
+      pin: smooth(0, L.rocketPx * 0.6, sR), sig: 0.3 * coil,
+    });
   }
   return { wp, anchors };
 }
