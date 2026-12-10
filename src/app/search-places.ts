@@ -318,7 +318,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     const serves = fold(dish) === fold(what) ? '' : dish;
     const open = openState(info.openingHours);
     // its photo, else its brand's logo (the engine's pictures from Wikidata; for an engine without them: fillPhotos())
-    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
+    return { ...base, kind, icon: known.icon, info: placeInfo(p.info), prominence: p.prominence, photo: info.image || info.logo || undefined, photoIsLogo: !info.image && !!info.logo,
       category: [what, serves].filter(Boolean).join(', '), address: where.join(' · '), openNow: open ? open.open : null, openText: open ? open.text : '',
       subtitle: [what, serves, dist, where.join(' · ')].filter(Boolean).join(' · ') };
   })];
@@ -357,13 +357,21 @@ export function searchPlacesOnline(text: string, bbox?: PlaceBbox): Promise<Plac
 
 const nearM = (a: LngLatFirst, b: LngLatFirst, m: number) => distM(a, b) < m;
 
+// A kind of place is listed nearest first; a well-known one (the engine's prominence over FAME_FROM) counts as nearer,
+// each FAME_HALF points halving its distance: "zoo" lists Zoo Zürich (86, 2.8 km) before an aviary (72, 1.7 km), and
+// "museum" the Landesmuseum first. The pharmacies, supermarkets' branches and toilets the engine knows are under it
+// or near it, so their nearest still lead (measured in Zürich: pharmacies 38–47, zoos 33–88, museums 64–95).
+const FAME_FROM = 50, FAME_HALF = 15;
+const fameKey = (r: SearchResult, prominence: number | undefined) => nearKey(r) * 2 ** (-Math.max(0, (prominence ?? 0) - FAME_FROM) / FAME_HALF);
+
 // The same thing from two sources: the same name at the same spot, or the same address
 const sameAs = (a: SearchResult, b: SearchResult) => (fold(a.title) === fold(b.title) && nearM(a.lngLat, b.lngLat, 200))
   || (a.kind === 'address' && b.kind === 'address' && nearM(a.lngLat, b.lngLat, 30));
 
 // One list from the sources: the engine's search (Kante), our own places (map-places.js), places online
 // (places.ts), swisstopo. The engine's list leads, ranked as it ranks it, except for a kind of place ("pharmacy",
-// "toilet"), where the nearest of that kind lead; what another source has as well is left out of the others.
+// "toilet"), where the nearest of that kind lead, a well-known one counting as nearer (fameKey()); what another
+// source has as well is left out of the others.
 export function combineResults(text: string, swiss: SearchResult[] | null, online: PlaceSearchAnswer | null, local: PlaceMatches,
   kante: SearchResult[] | null = null): SearchResult[] {
   // A kind of place guessed from the start of its word ("Chur" → Churches; meant for "restau" while typing) was not
@@ -378,10 +386,17 @@ export function combineResults(text: string, swiss: SearchResult[] | null, onlin
   if (kindAsked) {
     // the places of that kind from all sources, nearest first; then the rest. A place found online (Photon) that
     // the engine has too keeps the engine's row, which has its cuisine, icon and photo.
-    const kept = rest.filter((r) => !(r.source && kante.some((k) => sameAs(k, r))));
-    const fresh = kante.filter((k) => !kept.some((r) => sameAs(k, r)));
+    // (the same place, and the same kind of place: a bike rental station named "Landesmuseum" beside the museum is
+    // not the museum, and took its row)
+    const what = (r: SearchResult) => fold((r.category || '').split(',')[0]);
+    const same = (k: SearchResult, r: SearchResult) => sameAs(k, r) && (!what(k) || !what(r) || what(k) === what(r));
+    const kept = rest.filter((r) => !(r.source && kante.some((k) => same(k, r))));
+    const fresh = kante.filter((k) => !kept.some((r) => same(k, r)));
     const isPlace = (r: SearchResult) => isPlaceResult(r) && r.distance != null;
-    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)].sort((a, b) => nearKey(a) - nearKey(b));
+    // (a row of another source that the engine has too counts as well known as the engine's)
+    const fame = new Map(kept.map((r) => [r, r.prominence ?? kante.find((k) => same(k, r))?.prominence]));
+    const key = (r: SearchResult) => fameKey(r, fame.has(r) ? fame.get(r) : r.prominence);
+    const near = [...kept.filter((r) => r.origin === 'place'), ...fresh.filter(isPlace)].sort((a, b) => key(a) - key(b));
     return [...near, ...kept.filter((r) => r.origin !== 'place'), ...fresh.filter((k) => !isPlace(k))];
   }
   return [...kante, ...rest.filter((r) => !kante.some((k) => sameAs(k, r)))];

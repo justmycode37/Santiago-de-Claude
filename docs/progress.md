@@ -273,6 +273,10 @@ A working note for picking up again after a limit or a restart. Remove it before
   another vehicle is followed; its badge tells operators apart. Held sideways: the low and middle sheet stay below
   the card, the hidden card is inert (focus was left on it), not while typing, "All journeys" opens raised, Change
   from under way and a replan bring the card back, a closed journey clears it.
+- **Search for a kind of place** weighs how well known a place is: "zoo" gives Zoo Zürich first (it was an aviary,
+  a clothes shop named Zooloose, a petting stall), "museum" the Landesmuseum, Naturhistorisches Museum and Focus Terra
+  (a bike rental named Landesmuseum stood in for the museum). Pharmacies, supermarkets, toilets, cash machines and
+  bakeries listed as before (compared over twelve searches before and after).
 - Merged `zurich-stations-3d-8` (64 models); all five draw in headless Chrome without errors.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0600-88746445.apk` (everything above).
 

@@ -29,6 +29,8 @@ export interface SearchResult {
   lngLat: LngLat;
   /** Places: metres from where the search measures from; null when an online place came without one. */
   distance?: number | null;
+  /** How well known it is, 0…100 (the engine's places: a Wikidata item, a photo, a website, hours, how well mapped). */
+  prominence?: number;
   /** Our own places: their icon (the others get the one of their `kind`). */
   icon?: SearchIcon;
   /** Places found online (places.ts): who knows them. */
