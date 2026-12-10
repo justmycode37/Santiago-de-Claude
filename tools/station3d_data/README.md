@@ -592,3 +592,36 @@ tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a c
 1).
 `av_objects.geojson` by `tools/station3d_av.py elgg`: the underground buildings, the underpass and the platform
 canopies.
+
+## Marthalen (`marthalen/`)
+
+Made by `tools/station3d_sbb_layers.py marthalen` (2026-12-10), as for Zürich HB: 4 sector signs and 4 sector centres on
+tracks 1 and 2, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 259265900 and 259265901: the kerbs lie 0.08 and 0.07 m from them, median, at most 0.4 and 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py marthalen`: the underground structures, the underpasses and the platform
+canopies.
+
+## Rafz (`rafz/`)
+
+Made by `tools/station3d_sbb_layers.py rafz` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 3 and 4, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island
+platform 3/4, way 120856967: the kerbs lie 0.14 and 0.10 m from it, median, at most 0.3 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py rafz`: the underground structures, the underpass and the platform and
+bus-station canopies.
+
+## Zollikon (`zollikon/`)
+
+Made by `tools/station3d_sbb_layers.py zollikon` (2026-12-10), as for Zürich HB: 8 sector signs and 4 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island
+platform 2/3, way 108005065: the kerbs lie 0.08 and 0.05 m from it, median, at most 0.4 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py zollikon`: the underground structures, the underpasses and the platform
+canopies.
+
+## Hüntwangen-Wil (`huentwangen-wil/`)
+
+Made by `tools/station3d_sbb_layers.py huentwangen-wil` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector
+centres on tracks 3 and 4, 3 clocks (one on the west station building beyond 15 m of any walkable area, left out by the
+builder) and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island platform 3/4, way
+104373913: the kerbs lie 0.07 and 0.20 m from it, median, at most 0.2 and 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py huentwangen-wil`: the underground structures, the underpass and the
+canopies.

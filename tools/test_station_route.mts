@@ -891,6 +891,30 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 1 → platform 3', ['stop', 'train', '1'], ['stop', 'train', '3']],
     ['Entrance Stutzstrasse (north) → platform 2', ['entrance', /^Stutzstrasse/], ['stop', 'train', '2']],
   ]],
+  ['marthalen', [
+    ['Bus A → platform 1', ['stop', 'bus', 'A'], ['stop', 'train', '1']],
+    ['Bus B → platform 2', ['stop', 'bus', 'B'], ['stop', 'train', '2']],
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Platform 2 → bus C', ['stop', 'train', '2'], ['stop', 'bus', 'C']],
+  ]],
+  ['rafz', [
+    ['Bus (Rafz, Bahnhof, west bay) → platform 3', ['stop', 'bus', '', /west bay/], ['stop', 'train', '3']],
+    ['Platform 4 → bus (Rafz, Bahnhof, east bay)', ['stop', 'train', '4'], ['stop', 'bus', '', /east bay/]],
+    ['Entrance Station building (forecourt) → platform 3', ['entrance', /^Station building/], ['stop', 'train', '3']],
+    ['Entrance Bahnhofstrasse (west) → platform 4', ['entrance', /^Bahnhofstrasse/], ['stop', 'train', '4']],
+  ]],
+  ['zollikon', [
+    ['Bus (Zollikon, Bahnhof, towards north-west) → platform 2', ['stop', 'bus', '', /towards north-west/], ['stop', 'train', '2']],
+    ['Platform 3 → bus (Zollikon, Bahnhof, south bay)', ['stop', 'train', '3'], ['stop', 'bus', '', /south bay/]],
+    ['Bus (Zollikon, Bahnhof, north bay) → platform 2', ['stop', 'bus', '', /north bay/], ['stop', 'train', '2']],
+    ['Entrance Annastrasse (lake side) → platform 3', ['entrance', /^Annastrasse/], ['stop', 'train', '3']],
+  ]],
+  ['huentwangen-wil', [
+    ['Bus A → platform 3', ['stop', 'bus', 'A'], ['stop', 'train', '3']],
+    ['Platform 4 → bus B', ['stop', 'train', '4'], ['stop', 'bus', 'B']],
+    ['Bus C → platform 3', ['stop', 'bus', 'C'], ['stop', 'train', '3']],
+    ['Entrance Bahnhofstrasse (west stairs) → platform 4', ['entrance', /^Bahnhofstrasse \(west stairs/], ['stop', 'train', '4']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
