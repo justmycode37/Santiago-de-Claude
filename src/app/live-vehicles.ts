@@ -500,6 +500,7 @@ function canvasReady() {
   if (vcv) return vctx;
   vcv = document.createElement('canvas');
   vcv.className = 'kveh-canvas';
+  vcv.setAttribute('aria-hidden', 'true'); // (a picture: the vehicles are said by their cards and the follow card)
   Object.assign(vcv.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none' });
   // over the map, under its markers and popups
   map.getCanvas().after(vcv);

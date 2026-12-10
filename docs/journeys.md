@@ -348,6 +348,12 @@ map, at any zoom, and the card lists the nearest to follow one, or "Follow the n
 position: the nearest whose next stop is nearer you than the stop it left, within 2 km of you; otherwise "the
 nearest", measured from you or the middle of the map). A vehicle tapped on the map offers "Follow" on its card.
 
+A departure tapped on a stop's board follows its vehicle too, outside a journey. Live vehicles are off in Settings
+by default, so while the map shows none the live layer asks for that one vehicle only (`followOnly()`, mode
+`trip:<key>`), around the map and where its trip's answer says it is, and draws it at any zoom. Before, it was never
+asked for, and the camera followed the trip's `GetTrip` place with nothing drawn there. Stopping ends that stream.
+The vehicles' canvas is `aria-hidden`: TalkBack reads the follow card instead.
+
 The vehicles are drawn on a canvas over the map's, from [lon, lat] with the map's camera, once a frame: in a frame the
 map draws, from its `render` event (it applies a drag's, a pinch's or a wheel's moves inside its own frame, so drawn
 before that they would trail it by a frame); in the other frames (the map still, a finger resting on it in the middle
