@@ -329,9 +329,9 @@ export async function openPlatform(f: PlatformTap) {
   const byHand = (e: { originalEvent?: unknown }) => { if (e.originalEvent) handMoved = true; };
   map.on('movestart', byHand);
   platformPopup.once('close', () => map.off('movestart', byHand));
-  const keepOnScreen = (asked: boolean, done?: () => void) => {
+  const keepOnScreen = (asked: boolean, done?: () => void, again = false) => {
     if (req !== popup.req || !platformPopup.isOpen()) return;
-    if (map.isMoving()) { map.once('moveend', () => keepOnScreen(asked, done)); return; }
+    if (map.isMoving()) { map.once('moveend', () => keepOnScreen(asked, done, again)); return; }
     const card = platformPopup.getElement()?.getBoundingClientRect();
     if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) { done?.(); return; }
     const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
@@ -347,7 +347,12 @@ export async function openPlatform(f: PlatformTap) {
       over = above - by;
     }
     // (four rows at least; two on a short screen, a phone held sideways: else Directions ran off the bottom)
-    if (over > 0) list.style.maxHeight = `${Math.max((window.innerHeight < 480 ? 2 : 4) * 40, list.clientHeight - over)}px`;
+    if (over > 0) {
+      list.style.maxHeight = `${Math.max((window.innerHeight < 480 ? 2 : 4) * 40, list.clientHeight - over)}px`;
+      // (a card under its stop keeps its top as its list gets shorter, still off the top of a short screen: once more,
+      // to move it down into the room that made)
+      if (!again) { requestAnimationFrame(() => keepOnScreen(asked, done, true)); return; }
+    }
     done?.();
   };
   // The phone turned (the map's width changed; not the keyboard, which changes only its height): fitted again, the
