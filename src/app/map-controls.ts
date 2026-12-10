@@ -6,9 +6,20 @@ import { stopFollowing } from './vehicle-follow.ts';
 import { showToast } from '../toast.ts';
 import { CLOCK, nowMs } from '../now.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
+import { SLOTS } from '../extensions/slots.ts';
 
 const locateBtn = document.getElementById('locateBtn')!;
 let asking = false;
+
+// The add-ons' buttons at the bottom right of the map (the 'map.buttons' extension point): drawn again when one comes
+// or goes. An empty corner is hidden, so it never catches a tap meant for the map.
+const extFabs = document.getElementById('extFabs')!;
+function drawExtFabs() {
+  extFabs.replaceChildren(...SLOTS.render('map.buttons', (button) => button()));
+  extFabs.hidden = !extFabs.childElementCount;
+}
+SLOTS.onChange('map.buttons', drawExtFabs);
+drawExtFabs();
 
 const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // What to do when the browser does not let the page have the location

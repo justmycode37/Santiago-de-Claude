@@ -1,0 +1,486 @@
+{
+ "connections": [
+  {
+   "from": {
+    "station": {
+     "id": "8507110",
+     "name": "Bern, Zytglogge",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.947838,
+      "y": 7.447501
+     },
+     "distance": null
+    },
+    "arrival": null,
+    "arrivalTimestamp": null,
+    "departure": "2026-12-14T08:18:00+0100",
+    "departureTimestamp": 1797232680,
+    "delay": null,
+    "platform": null,
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8507110",
+     "name": "Bern, Zytglogge",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.947838,
+      "y": 7.447501
+     },
+     "distance": null
+    }
+   },
+   "to": {
+    "station": {
+     "id": "8503000",
+     "name": "Zürich HB",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 47.378176,
+      "y": 8.540212
+     },
+     "distance": null
+    },
+    "arrival": "2026-12-14T09:28:00+0100",
+    "arrivalTimestamp": 1797236880,
+    "departure": null,
+    "departureTimestamp": null,
+    "delay": null,
+    "platform": "33",
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8503000",
+     "name": "Zürich HB",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 47.378176,
+      "y": 8.540212
+     },
+     "distance": null
+    }
+   },
+   "duration": "00d01:10:00",
+   "transfers": 0,
+   "products": [
+    "IC 1"
+   ],
+   "sections": [
+    {
+     "journey": null,
+     "walk": {
+      "duration": 780
+     },
+     "departure": {
+      "station": {
+       "id": "8507110",
+       "name": "Bern, Zytglogge",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.947838,
+        "y": 7.447501
+       },
+       "distance": null
+      },
+      "arrival": null,
+      "arrivalTimestamp": null,
+      "departure": "2026-12-14T08:18:00+0100",
+      "departureTimestamp": 1797232680,
+      "delay": null,
+      "platform": null,
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8507110",
+       "name": "Bern, Zytglogge",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.947838,
+        "y": 7.447501
+       },
+       "distance": null
+      }
+     },
+     "arrival": {
+      "station": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      },
+      "arrival": "2026-12-14T08:31:00+0100",
+      "arrivalTimestamp": 1797233460,
+      "departure": null,
+      "departureTimestamp": null,
+      "delay": null,
+      "platform": "6",
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      }
+     }
+    },
+    {
+     "journey": {
+      "name": "000709",
+      "category": "IC",
+      "subcategory": null,
+      "categoryCode": 1,
+      "number": "1",
+      "operator": "SBB",
+      "to": "St. Gallen",
+      "trip": {
+       "id": ".ojp-91-1-D.1.TA.264.j27",
+       "date": "2026-12-14"
+      }
+     },
+     "walk": null,
+     "departure": {
+      "station": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      },
+      "arrival": null,
+      "arrivalTimestamp": null,
+      "departure": "2026-12-14T08:31:00+0100",
+      "departureTimestamp": 1797233460,
+      "delay": null,
+      "platform": "6",
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      }
+     },
+     "arrival": {
+      "station": {
+       "id": "8503000",
+       "name": "Zürich HB",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 47.378176,
+        "y": 8.540212
+       },
+       "distance": null
+      },
+      "arrival": "2026-12-14T09:28:00+0100",
+      "arrivalTimestamp": 1797236880,
+      "departure": null,
+      "departureTimestamp": null,
+      "delay": null,
+      "platform": "33",
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8503000",
+       "name": "Zürich HB",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 47.378176,
+        "y": 8.540212
+       },
+       "distance": null
+      }
+     }
+    }
+   ]
+  },
+  {
+   "from": {
+    "station": {
+     "id": "8507110",
+     "name": "Bern, Zytglogge",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.947838,
+      "y": 7.447501
+     },
+     "distance": null
+    },
+    "arrival": null,
+    "arrivalTimestamp": null,
+    "departure": "2026-12-14T08:22:00+0100",
+    "departureTimestamp": 1797232920,
+    "delay": null,
+    "platform": null,
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8507110",
+     "name": "Bern, Zytglogge",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.947838,
+      "y": 7.447501
+     },
+     "distance": null
+    }
+   },
+   "to": {
+    "station": {
+     "id": "8503000",
+     "name": "Zürich HB",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 47.378176,
+      "y": 8.540212
+     },
+     "distance": null
+    },
+    "arrival": "2026-12-14T09:54:00+0100",
+    "arrivalTimestamp": 1797238440,
+    "departure": null,
+    "departureTimestamp": null,
+    "delay": null,
+    "platform": "15",
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8503000",
+     "name": "Zürich HB",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 47.378176,
+      "y": 8.540212
+     },
+     "distance": null
+    }
+   },
+   "duration": "00d01:32:00",
+   "transfers": 0,
+   "products": [
+    "IR 16"
+   ],
+   "sections": [
+    {
+     "journey": null,
+     "walk": {
+      "duration": 840
+     },
+     "departure": {
+      "station": {
+       "id": "8507110",
+       "name": "Bern, Zytglogge",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.947838,
+        "y": 7.447501
+       },
+       "distance": null
+      },
+      "arrival": null,
+      "arrivalTimestamp": null,
+      "departure": "2026-12-14T08:22:00+0100",
+      "departureTimestamp": 1797232920,
+      "delay": null,
+      "platform": null,
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8507110",
+       "name": "Bern, Zytglogge",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.947838,
+        "y": 7.447501
+       },
+       "distance": null
+      }
+     },
+     "arrival": {
+      "station": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      },
+      "arrival": "2026-12-14T08:36:00+0100",
+      "arrivalTimestamp": 1797233760,
+      "departure": null,
+      "departureTimestamp": null,
+      "delay": null,
+      "platform": "12",
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      }
+     }
+    },
+    {
+     "journey": {
+      "name": "002165",
+      "category": "IR",
+      "subcategory": null,
+      "categoryCode": 2,
+      "number": "16",
+      "operator": "SBB",
+      "to": "Zürich HB",
+      "trip": {
+       "id": ".ojp-91-16-B.1.TA.85.j27",
+       "date": "2026-12-14"
+      }
+     },
+     "walk": null,
+     "departure": {
+      "station": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      },
+      "arrival": null,
+      "arrivalTimestamp": null,
+      "departure": "2026-12-14T08:36:00+0100",
+      "departureTimestamp": 1797233760,
+      "delay": null,
+      "platform": "12",
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8507000",
+       "name": "Bern",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 46.948831,
+        "y": 7.439129
+       },
+       "distance": null
+      }
+     },
+     "arrival": {
+      "station": {
+       "id": "8503000",
+       "name": "Zürich HB",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 47.378176,
+        "y": 8.540212
+       },
+       "distance": null
+      },
+      "arrival": "2026-12-14T09:54:00+0100",
+      "arrivalTimestamp": 1797238440,
+      "departure": null,
+      "departureTimestamp": null,
+      "delay": null,
+      "platform": "15",
+      "prognosis": {
+       "platform": null,
+       "arrival": null,
+       "departure": null
+      },
+      "location": {
+       "id": "8503000",
+       "name": "Zürich HB",
+       "score": null,
+       "coordinate": {
+        "type": "WGS84",
+        "x": 47.378176,
+        "y": 8.540212
+       },
+       "distance": null
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

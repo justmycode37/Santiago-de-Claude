@@ -67,6 +67,9 @@ export interface SlotMap {
   /** Called with every GPS fix, as location.ts hands it on (onFix()). */
   'position': (fix: Fix) => void;
   'map.overlays': MapOverlay;
+  /** Round buttons at the bottom right of the map, above one another ("Ask Santi"); hidden while a journey, the
+   *  places list or the search covers that corner (app/map-controls.ts). */
+  'map.buttons': () => HTMLElement | null;
   /** More chips for the empty search ("Language courses"). */
   'search.categories': SearchCategory;
   'settings.parts': SettingsPart;

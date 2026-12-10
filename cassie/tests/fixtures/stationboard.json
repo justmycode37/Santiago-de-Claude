@@ -1,0 +1,255 @@
+{
+ "station": {
+  "id": "8507000",
+  "name": "Bern",
+  "score": null,
+  "coordinate": {
+   "type": "WGS84",
+   "x": 46.948831,
+   "y": 7.439129
+  },
+  "distance": null
+ },
+ "stationboard": [
+  {
+   "stop": {
+    "station": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    },
+    "arrival": null,
+    "arrivalTimestamp": null,
+    "departure": "2026-12-14T08:00:00+0100",
+    "departureTimestamp": 1797231600,
+    "delay": null,
+    "platform": "24",
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    }
+   },
+   "name": "007081",
+   "category": "S",
+   "subcategory": null,
+   "categoryCode": 5,
+   "number": "7",
+   "operator": "RBS",
+   "to": "Worb Dorf",
+   "trip": {
+    "id": ".ojp-91-7-A.1.TA.282.j27",
+    "date": "2026-12-14"
+   }
+  },
+  {
+   "stop": {
+    "station": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    },
+    "arrival": null,
+    "arrivalTimestamp": null,
+    "departure": "2026-12-14T08:00:00+0100",
+    "departureTimestamp": 1797231600,
+    "delay": null,
+    "platform": "12A-C",
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    }
+   },
+   "name": "015329",
+   "category": "S",
+   "subcategory": null,
+   "categoryCode": 5,
+   "number": "3",
+   "operator": "BLS-bls",
+   "to": "Biel/Bienne",
+   "trip": {
+    "id": ".ojp-91-3-F.1.TA.516.j27",
+    "date": "2026-12-14"
+   }
+  },
+  {
+   "stop": {
+    "station": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    },
+    "arrival": null,
+    "arrivalTimestamp": null,
+    "departure": "2026-12-14T08:00:00+0100",
+    "departureTimestamp": 1797231600,
+    "delay": null,
+    "platform": "10",
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    }
+   },
+   "name": "002509",
+   "category": "IR",
+   "subcategory": null,
+   "categoryCode": 2,
+   "number": "15",
+   "operator": "SBB",
+   "to": "Luzern",
+   "trip": {
+    "id": ".ojp-91-15-B.1.TA.273.j27",
+    "date": "2026-12-14"
+   }
+  },
+  {
+   "stop": {
+    "station": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    },
+    "arrival": null,
+    "arrivalTimestamp": null,
+    "departure": "2026-12-14T08:01:00+0100",
+    "departureTimestamp": 1797231660,
+    "delay": null,
+    "platform": "1A-D",
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    }
+   },
+   "name": "015326",
+   "category": "S",
+   "subcategory": null,
+   "categoryCode": 5,
+   "number": "3",
+   "operator": "BLS-bls",
+   "to": "Belp",
+   "trip": {
+    "id": ".ojp-91-3-F.1.TA.277.j27",
+    "date": "2026-12-14"
+   }
+  },
+  {
+   "stop": {
+    "station": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    },
+    "arrival": null,
+    "arrivalTimestamp": null,
+    "departure": "2026-12-14T08:01:00+0100",
+    "departureTimestamp": 1797231660,
+    "delay": null,
+    "platform": "22",
+    "prognosis": {
+     "platform": null,
+     "arrival": null,
+     "departure": null
+    },
+    "location": {
+     "id": "8507000",
+     "name": "Bern",
+     "score": null,
+     "coordinate": {
+      "type": "WGS84",
+      "x": 46.948831,
+      "y": 7.439129
+     },
+     "distance": null
+    }
+   },
+   "name": "009081",
+   "category": "S",
+   "subcategory": null,
+   "categoryCode": 5,
+   "number": "9",
+   "operator": "RBS",
+   "to": "Unterzollikofen",
+   "trip": {
+    "id": ".ojp-91-9-A.1.TA.32.j27",
+    "date": "2026-12-14"
+   }
+  }
+ ]
+}

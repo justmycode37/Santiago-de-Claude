@@ -1,0 +1,139 @@
+/* The Santi add-on (src/extensions/cassie/): its button on the map and its page. Greys and black only, in both themes:
+   Santi's orb and controls are neutral, so the map's line colours stay the only colours on screen. Linked while the
+   add-on is on. */
+:root {
+  --cassie-bg: #f5f5f7;
+  --cassie-ink: #1c1c1e;
+  --cassie-soft: #6e6e73;
+  --cassie-faint: #aeaeb2;
+  --cassie-card: #ffffff;
+  --cassie-line: rgba(60, 60, 67, .14);
+  --cassie-fill: #1c1c1e;     /* the round buttons */
+  --cassie-on-fill: #ffffff;
+  --cassie-orb: #6e6e73;      /* the orb's blobs (orb-view.ts reads these two) */
+  --cassie-orb-accent: #1c1c1e;
+}
+:root[data-theme="dark"] {
+  --cassie-bg: #0b0b0c;
+  --cassie-ink: #f2f2f7;
+  --cassie-soft: #a1a1a6;
+  --cassie-faint: #636366;
+  --cassie-card: #1c1c1e;
+  --cassie-line: rgba(255, 255, 255, .12);
+  --cassie-fill: #e5e5ea;
+  --cassie-on-fill: #000000;
+  --cassie-orb: #8e8e93;
+  --cassie-orb-accent: #f2f2f7;
+}
+
+/* The button at the bottom right of the map, and the one in a journey's action bar */
+.cassie-fab { background: var(--cassie-fill); color: var(--cassie-on-fill); }
+.cassie-fab:active { background: color-mix(in srgb, var(--cassie-fill) 80%, var(--cassie-bg)); }
+.cassie-fab svg, .cassie-trip svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.cassie-trip { color: var(--cassie-ink); }
+
+/* The page */
+.cassie {
+  position: fixed; inset: 0; z-index: 90;
+  display: flex; flex-direction: column;
+  padding: calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 12px);
+  background: var(--cassie-bg); color: var(--cassie-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  animation: cassie-in .28s var(--spring, ease-out) both;
+}
+@keyframes cassie-in { from { opacity: 0; transform: translateY(24px); } }
+.cassie-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.cassie-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.cassie-name b { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.cassie-state { font-size: 14px; color: var(--cassie-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cassie-x {
+  flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: var(--cassie-line); color: var(--cassie-ink);
+}
+.cassie-x svg { width: 14px; height: 14px; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+
+/* The orb, in the middle of the space left over */
+.cassie-stage { flex: 1 1 auto; min-height: 140px; display: grid; place-items: center; }
+.cassie-orb-box { width: min(56vw, 34vh, 280px); aspect-ratio: 1; }
+.cassie-orb { position: relative; }
+.cassie-orb canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+.cassie-orb-texts {
+  position: absolute; inset: 0; pointer-events: none; color: var(--cassie-orb-accent);
+  font-size: clamp(11px, calc(var(--orb-unit, 100px) * .125), 15px); line-height: 1.25;
+}
+.cassie-orb-label {
+  position: absolute; margin: 0; white-space: pre-line; width: max-content; overflow-wrap: anywhere;
+  max-width: calc(var(--orb-unit, 100px) * 1.9); translate: var(--sx, -50%) var(--sy, 0); text-align: center;
+  animation: cassie-text-in .45s ease-in-out .8s both;
+}
+.cassie-orb-label.is-left { --sx: 0; text-align: left; }
+.cassie-orb-label.is-right { --sx: -100%; text-align: right; }
+.cassie-orb-label.is-middle { --sy: -50%; }
+.cassie-orb-label.is-bottom { --sy: -100%; }
+.cassie-orb-label.is-strong, .cassie-orb-label.is-large { font-weight: 600; }
+.cassie-orb-label.is-large { font-size: 1.45em; }
+.cassie-orb-label.is-faint { color: var(--cassie-soft); }
+@keyframes cassie-text-in { from { opacity: 0; } }
+
+/* What was said: the caller's words small and grey, Santi's sentence large */
+.cassie-captions { flex: none; min-height: 4.6em; text-align: center; padding: 0 4px; }
+.cassie-you { margin: 0 0 6px; font-size: 15px; color: var(--cassie-soft); }
+.cassie-you:not(:empty)::before { content: "“"; }
+.cassie-you:not(:empty)::after { content: "”"; }
+.cassie-says { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; }
+
+/* Cards: connections, departures, a travel note, emergency numbers */
+.cassie-cards { flex: 0 1 auto; max-height: 38vh; overflow-y: auto; margin: 10px -4px 0; padding: 0 4px; overscroll-behavior: contain; }
+.cassie-card { margin: 0 0 10px; padding: 12px 14px; border-radius: 18px; background: var(--cassie-card); box-shadow: 0 0 0 .5px var(--cassie-line); }
+.cassie-card h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--cassie-soft); }
+.cassie-card p { margin: 0; font-size: 15px; line-height: 1.4; }
+.cassie-card a { color: var(--cassie-ink); }
+.cassie-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 0; border: 0; margin: 0;
+  border-top: .5px solid var(--cassie-line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.cassie-row:first-of-type { border-top: 0; }
+.cassie-row:disabled { cursor: default; }
+.cassie-time { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cassie-what { flex: 1; min-width: 0; font-size: 14px; color: var(--cassie-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cassie-late { color: var(--cassie-ink); font-weight: 600; }
+.cassie-badge {
+  display: inline-block; padding: 1px 6px; margin-right: 4px; border-radius: 6px;
+  background: var(--cassie-fill); color: var(--cassie-on-fill); font-size: 12px; font-weight: 700;
+}
+.cassie-go { flex: none; width: 18px; height: 18px; stroke: var(--cassie-faint); stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.cassie-calls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.cassie-calls a {
+  padding: 9px 14px; border-radius: 999px; background: var(--cassie-fill); color: var(--cassie-on-fill);
+  font-weight: 700; text-decoration: none;
+}
+
+/* Something in the way: no server, no microphone */
+.cassie-note { margin: 8px 0 0; padding: 10px 14px; border-radius: 14px; background: var(--cassie-line); font-size: 14px; line-height: 1.4; }
+.cassie-note code { font-size: 13px; }
+
+/* The bar: microphone on or off, and a question typed instead */
+.cassie-bar { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.cassie-mic {
+  flex: none; width: 52px; height: 52px; border: 0; border-radius: 50%; padding: 0; cursor: pointer;
+  display: grid; place-items: center; background: var(--cassie-fill); color: var(--cassie-on-fill);
+}
+.cassie-mic[aria-pressed="false"] { background: var(--cassie-line); color: var(--cassie-ink); }
+.cassie-mic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.cassie-mic .off { display: none; }
+.cassie-mic[aria-pressed="false"] .on { display: none; }
+.cassie-mic[aria-pressed="false"] .off { display: block; }
+.cassie-type { flex: 1; min-width: 0; display: flex; align-items: center; height: 44px; padding: 0 4px 0 16px; border-radius: 22px; background: var(--cassie-card); box-shadow: 0 0 0 .5px var(--cassie-line); }
+.cassie-type input { flex: 1; min-width: 0; border: 0; background: none; color: var(--cassie-ink); font: inherit; font-size: 16px; outline: none; }
+.cassie-type input::placeholder { color: var(--cassie-faint); }
+.cassie-send { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--cassie-fill); color: var(--cassie-on-fill); cursor: pointer; }
+.cassie-send svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.cassie button:focus-visible, .cassie input:focus-visible { outline: 2px solid var(--cassie-ink); outline-offset: 2px; }
+
+@media (min-width: 720px) {
+  .cassie { left: 50%; right: auto; width: 560px; translate: -50% 0; box-shadow: 0 0 0 .5px var(--cassie-line); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cassie, .cassie-orb-label { animation: none; }
+}
