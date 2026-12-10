@@ -51,6 +51,8 @@ interface Followed {
   serviceDate: string;
   line: LineLike;
   headsign: string;
+  /** A departure from a stop's board: the trip's call there (its place in the trip), to say when it leaves it. */
+  seq?: number;
 }
 let cur: Followed | null = null;
 const keyOf = (f: { tripId: string; serviceDate: string }) => f.tripId + '|' + f.serviceDate;
@@ -85,7 +87,7 @@ export const followsRide = (ride: JourneyRide) => !!cur && cur.ride === ride;
 function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | null; step?: number }) {
   pauseFollowCam(); // (under way: the map stops following you)
   if (!t.ride) trackLayer.open(); // (a ride of the journey: it is the step on the map that Back leaves)
-  cur = { ride: t.ride || null, step: t.step ?? -1, tripId: t.tripId, serviceDate: t.serviceDate, line: t.line, headsign: t.headsign };
+  cur = { ride: t.ride || null, step: t.step ?? -1, tripId: t.tripId, serviceDate: t.serviceDate, line: t.line, headsign: t.headsign, seq: t.seq };
   own = null;
   shownText = '';
   focusSent = '';
@@ -176,8 +178,8 @@ function measureFrom(): { at: LngLat; you: boolean } {
   return { at: you ? userLngLat! : map.getCenter().toArray(), you };
 }
 /** Follow the vehicle of a departure on a stop's board (platforms.ts): where it is now, as it comes. */
-export function followDeparture(d: { tripId: string; serviceDate: string; line?: Parameters<typeof KANTE_LIVE.journeyLike>[0]; headsign?: string }) {
-  followTrip({ tripId: d.tripId, serviceDate: d.serviceDate, line: KANTE_LIVE.journeyLike(d.line, d.headsign), headsign: d.headsign || '' });
+export function followDeparture(d: { tripId: string; serviceDate: string; seq: number; line?: Parameters<typeof KANTE_LIVE.journeyLike>[0]; headsign?: string }) {
+  followTrip({ tripId: d.tripId, serviceDate: d.serviceDate, line: KANTE_LIVE.journeyLike(d.line, d.headsign), headsign: d.headsign || '', seq: d.seq });
 }
 function followVehicle(v: Vehicle) {
   followTrip({ tripId: v.tripId, serviceDate: v.serviceDate, line: KANTE_LIVE.journeyLike(v.line, v.headsign), headsign: v.headsign });
@@ -320,7 +322,10 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
   let ans: { trip: Trip; at: number } | null = null;
   if (f.ride) { const n = f.ride.legs.findIndex((l) => keyOf(l) === key), k = n >= 0 ? f.ride.live[n] : null; if (k && k.trip) ans = { trip: k.trip, at: k.at }; }
   if (own && own.key === key && own.trip && (!ans || own.at > ans.at)) ans = { trip: own.trip, at: own.at };
-  const board = f.ride && keyOf(f.ride.legs[0]) === key ? f.ride.from : null, boardLL = ll(board || undefined);
+  // where you get on: the ride's stop, or the board's the departure was tapped on (in the trip's answer, by its call)
+  const board = f.ride && keyOf(f.ride.legs[0]) === key ? f.ride.from
+    : f.seq != null && ans ? ans.trip.calls.find((c) => c.seq === f.seq) || null : null;
+  const boardLL = ll(board || undefined);
   const atBoard = board ? `; at ${stopName(board)} ${fmtTime(liveMs(board, 'dep'))}` : '';
   if (ans) {
     const tr = ans.trip, pos = tr.position, age = now - ans.at;
@@ -330,7 +335,7 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
     if (pos && pos.state === PositionState.BEFORE_START) {
       const first = tr.calls[0], dep = first ? KANTE_LIVE.liveDep(first) : null;
       return { fit: [ll(first), boardLL].filter((x): x is LngLat => !!x), at: ll(first),
-        text: `Not on its way yet: due to start at ${first?.quay ? first.quay.stationName : 'its first stop'}${dep ? ' at ' + fmtTime(dep * 1000) : ''}${atBoard}` };
+        text: `Not on its way yet: due to start at ${first?.quay ? first.quay.stationName : 'its first stop'}${dep ? ' at ' + fmtTime(dep * 1000) : ''}${board && first && board.seq === first.seq ? '' : atBoard}` };
     }
     if (pos && pos.state === PositionState.ENDED) { const last = ll(tr.calls[tr.calls.length - 1]); return { fit: last ? [last] : [], text: 'This trip has ended' }; }
     if (pos) {
