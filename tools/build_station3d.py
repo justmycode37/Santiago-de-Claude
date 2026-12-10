@@ -4317,6 +4317,110 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'oberwinterthur': {
+        'name': 'Oberwinterthur',
+        'origin': (8.759833, 47.506943),
+        'bbox': (47.5047, 8.7557, 47.5111, 8.7651),
+        'extent': (-135, -135, 80, 160),
+        # the village north-west of the station (rising to 2.8 m above the platforms), the platforms' north end with
+        # the north underpass (left out, below), the streets south of the south underpass and the Gleisweg along the
+        # tracks south-east of it: not part of the station
+        'extent_cut': [(-135, 100, 0, 160), (-135, 45, -70, 100), (40, -135, 80, -110), (-135, -135, -12, -98.5)],
+        # The station where the lines to Frauenfeld and to Stein am Rhein leave the line to Winterthur: one island
+        # platform 3/4 (ways 75330118 and 251424762, about 320 m long, south-south-west to north-north-east, the two
+        # outlines sharing the footway and the ramp along its middle), the station building and the bus stops
+        # (Oberwinterthur, Bahnhof, A-C) on the west side, Hegifeld on the east side. Three underpasses: the south one, a
+        # foot and cycle tunnel open at both ends, with 25 steps up to the island's south end; the middle one from a
+        # sunken forecourt under a canopy west of the tracks, with 28 steps and a ramp up to the island; and the north
+        # one (left out, below). OSM maps no lift.
+        'uics': ['8506016', '8587017'],
+        # Level 0 is the surface of the island platform, about 457.6 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 457.5-457.7 on it. The streets on both sides lie
+        # 0.5-1.5 m lower (456.1-457.1) and are drawn level with it (ground within 0.15 of a level snaps to it), so the
+        # ramps from them down to the underpasses are drawn with 4.3 m where they climb about 3.4 m.
+        #   -1  -4.3  the south underpass (way 37373731, a foot and cycle tunnel, layer=-1, no level), open at both
+        #             ends: terrain reads its floor at 453.3 m at its west mouth and 453.8 at its east mouth, and the 25
+        #             steps from the island down to it (way 1162742639) make 4.25 m. The middle underpass (way
+        #             114720319, layer=-1): terrain reads 453.4-453.8 m in the open well at its west mouth; the 28
+        #             steps up to the island (way 114720300) would make it 0.5 m deeper at their foot. The measured
+        #             floor is taken for both.
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        # ATLAS has an edge 2 at the south tip of OSM's platform 2 (way 114720295), a strip 1.9 m wide between the
+        # siding (track 1) and track 2 with no path onto it, and SBB's data has no kerb and no sector sign on track 2
+        # (3 and 4 only): the edge and the strip are left out.
+        'skip_edges': [['8506016', -24, -27, 'edge 2: no kerb of a track 2 in SBB\'s data (3 and 4 only), no sector '
+                                              'sign, and OSM has no path onto its platform']],
+        'osm_edits': [
+            ['drop', 114720295],
+            # the middle underpass, the 28 steps up to the island and the ramp beside them inside the island's outline
+            # (way 114720293, 37 m: 11.5 %)
+            ['tags', 'way', 114720319, {'level': '-1'}],
+            ['tags', 'way', 114720300, {'level': '-1;0'}],
+            ['tags', 'way', 114720293, {'level': '-1;0'}],
+            # the sunken forecourt under the canopy west of the middle underpass. OSM draws a ramp from the mouth to a
+            # landing (way 966975427) and on from the landing to the street (way 114720322), both incline=down the
+            # way they are drawn, which contradict each other and the terrain: it reads 453.4-453.8 m at the mouth,
+            # 455.1-455.3 on the landing and 456.7 on the street. Redrawn as one ramp from the mouth over the landing
+            # up to the street (39 m). The east branch: a landing (455.4-455.6 m) with stairs without a step count
+            # down to the mouth (way 702056300) and up to the street (ways 702056299 and 1135136644: 456.3-456.4 m)
+            ['drop', 966975427],
+            ['drop', 114720322],
+            ['way', [6592982599, 1298772415], {'highway': 'footway', 'covered': 'yes', 'level': '-1', 'lit': 'yes'}],
+            ['way', [1298772415, 1298772348, 6592982601, 1298772393, 1298772395],
+             {'highway': 'footway', 'covered': 'yes', 'level': '-1;0', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['tags', 'way', 702056300, {'level': '-1;-0.49'}],
+            ['tags', 'way', 702056301, {'level': '-0.49', 'incline': None}],
+            ['tags', 'way', 114720303, {'level': '-0.49', 'incline': None}],
+            ['tags', 'way', 966975428, {'level': '-0.49', 'incline': None}],
+            ['tags', 'way', 702056299, {'level': '-0.49;-0.3'}],
+            ['tags', 'way', 1135136644, {'level': '-0.49;-0.28'}],
+            # the south underpass, its branch to the foot of the island's 25 steps, and the path out of its west mouth
+            # north to the street (way 903733997: 453.3 m at the mouth, 456.7 at its top, 49 m), joined to the
+            # pavement by a piece of cycleway (way 903733998, foot=designated, 3 m) that is walked
+            ['tags', 'way', 37373731, {'level': '-1'}],
+            ['tags', 'way', 75330134, {'level': '-1'}],
+            ['tags', 'way', 1162742639, {'level': '-1;0'}],
+            ['tags', 'way', 4249801, {'level': '-1'}],
+            ['tags', 'way', 903733997, {'level': '-1;0'}],
+            ['tags', 'way', 903733998, {'highway': 'path'}],
+            # east of it: the open path out of its east mouth (way 37373730: 453.3-453.8 m, 454.1 at its end) and the
+            # 20 steps up to Hegifeld (way 732435477: 456.4 m at the top, 3.1 m; 20 steps make 3.4)
+            ['tags', 'way', 37373730, {'level': '-1;-0.81'}],
+            ['tags', 'way', 732435478, {'level': '-1'}],
+            ['tags', 'way', 732435477, {'level': '-1;-0.28'}],
+            # the 12 steps from that path up to the Gleisweg (way 966124657: terrain 453.3 m at the foot, 456.3 at the
+            # top, where 12 steps make 2.0 m) and the Gleisweg along the tracks south-east (out of the model); the long
+            # paths south out of the model (ways 903733999, 757879783)
+            ['drop', 966124657],
+            ['drop', 966124659],
+            ['drop', 966124658],
+            ['drop', 903733999],
+            ['drop', 757879783],
+            # the north underpass (way 75330181, layer=-1): terrain reads its floor only at its east mouth (453.8 m);
+            # its west mouth is covered, with a flight 3 m long up to the street (way 75330147), and OSM counts no steps
+            # on the stairs from the island's north tip down to it (way 75330122). Its depth there is not measured:
+            # left out; the island keeps the middle and the south underpasses.
+            ['drop', 75330122],
+            ['drop', 75330181],
+            ['drop', 75330147],
+        ],
+        # swisstopo terrain (as above), relative to the platform (457.6 m): north of the forecourt, and the east side
+        # falling to the south underpass
+        'spots': [[24.5, 94.0, -1.3, 'ground'], [-22.7, -81.8, -1.1, 'ground'], [30.0, -74.0, -1.6, 'ground'],
+                  [61.6, -56.1, -0.9, 'ground'], [-3.8, -94.1, -3.0, 'ground'], [13.2, -62.7, -1.5, 'ground'],
+                  [54.9, -24.2, -0.8, 'ground'], [75.3, -11.8, -0.6, 'ground']],
+        'entrances': [
+            ['Forecourt and bus stop A (ramp to the underpass)', 18.5, 83.7, 0],
+            ['South underpass (west)', -54.2, -30.1, 0],
+            ['South underpass (east)', -7.9, -101.4, -0.81],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
