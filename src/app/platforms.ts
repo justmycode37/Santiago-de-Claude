@@ -223,6 +223,8 @@ export function platformLayers(): maplibregl.LayerSpecification[] {
 
 /** Departures shown on a stop's card at first, and added by each "Later departures". */
 const BOARD_ROWS = 6;
+/** Kept free under a stop's card: the map's credits. */
+const BOTTOM_ROOM = 30;
 // Tap a platform: its name and the next departures from exactly that platform / edge (live)
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
 // (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
@@ -295,6 +297,18 @@ export async function openPlatform(f: PlatformTap) {
       return li;
     }), ...(pool.length > limit ? [laterRow()] : []));
   };
+  // The taller card ran off the bottom of the screen: the map moves it up, as far as the search card lets it, and
+  // the list is made shorter for what is left (it scrolls).
+  const keepOnScreen = () => {
+    const card = platformPopup.getElement()?.getBoundingClientRect();
+    if (!card) return;
+    const over = card.bottom + BOTTOM_ROOM - window.innerHeight;
+    if (over <= 0) return;
+    const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0;
+    const by = Math.max(0, Math.min(over, card.top - top - 8));
+    if (by > 0) map.panBy([0, by], { duration: 250 });
+    if (over > by) list.style.maxHeight = `${Math.max(4 * 40, list.clientHeight - (over - by))}px`;
+  };
   const laterRow = () => {
     const li = mk('li', 'pf-later');
     const later = mk('button', 'pf-later-btn', 'Later departures');
@@ -306,6 +320,7 @@ export async function openPlatform(f: PlatformTap) {
       drawn = '';
       draw(last);
       platformPopup.setLngLat(edge.ll); // (re-fit to the taller card)
+      keepOnScreen();
       // (the focus, which was on the button now gone, to the first of the rows added: a screen reader goes on there)
       list.querySelectorAll<HTMLElement>('.pf-row')[from]?.focus({ preventScroll: true });
     });
