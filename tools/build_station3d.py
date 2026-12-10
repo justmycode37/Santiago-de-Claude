@@ -9414,6 +9414,107 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'reutlingen': {
+        'name': 'Reutlingen',
+        'origin': (8.753120, 47.529010),
+        'bbox': (47.52521, 8.74762, 47.53281, 8.75862),
+        'extent': (-140, -108, 134, 120),
+        # Winterthur-Etzwilen line halt (S29): single ~300 m side platform 1 (north-east of the single track, way
+        # 96321297) separated from Reutlingen village on the south-west side by the railway. Randbühlstrasse passes
+        # underneath the track in a road-and-sidewalk underpass (way 37135030, 30.8 m, tunnel=yes, layer=-1,
+        # sidewalk=left) right in the middle of platform 1. On the platform (NE) side, a dead-linear 58.5 m asphalt
+        # ramp (way 96321318, 10.1 %) climbs straight from the NE underpass portal onto platform 1, while Randbühlstrasse
+        # NE (way 37135029) loops up at 7.1 % to the flat NW platform approach (way 96321343). On the village (SW) side,
+        # 23.0 m concrete stairs (way 56305102) and the gentle 4.6-6.0 % Randbühlstrasse SW sidewalk (way 96413109) +
+        # footway way 50336308 climb to the SW footpath network (way 1246005561 and 7-step metal stairs way 96413434
+        # down to Reutlingerstrasse). Nearest bus stop Winterthur, Reutlingen (8590987) lies 194 m SW in the village
+        # and is omitted. OSM maps no lift.
+        'uics': ['8506036'],
+        # Level 0 is the surface of side platform 1 at the middle above the underpass, 454.7 m above sea level:
+        # swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) reads 454.5 m (NW) -> 454.2 m -> 454.7 m
+        # (middle) -> 455.0 m -> 455.6 m (SE) along the ~300 m platform (gently sloping ~1.1 m NW -> SE, drawn flat),
+        # 454.0-454.6 m along flat NW approach way 96321343 and NE Randbühlstrasse top, and 454.0-454.7 m along flat
+        # SW sidewalk way 1246005561.
+        #   -1  -6.0  Randbühlstrasse underpass floor (way 37135030, 448.75 m): BOTH open portals are measured directly
+        #             in swisstopo terrain and agree to 0.10 m:
+        #             - SW open portal 432490267 (-23.0, -12.7): 448.80 m (-5.90 m).
+        #             - NE open portal 432490268 (-2.5, 10.3) and junction 8383220186 (-0.9, 12.3): 448.70 m (-6.00 m).
+        #             - NE platform ramp way 96321318 (58.5 m): dead-linear in terrain from 448.70 m (-1) through
+        #               449.70 -> 450.70 -> 452.00 -> 453.20 m up to 454.60 m (0) on platform 1 (10.1 %, step-free).
+        #             - SW stairs way 56305102 (23.0 m, AV wichtige_Treppe): 448.80 m (-1) -> 454.40 m (0) (+5.60 m).
+        #             - SW Randbühlstrasse way 96413109 (62.1 m to footway junction 639544014 at 452.50 m = -0.37,
+        #               6.0 %, then 27.2 m to 1117289719 at 452.90 m = -0.30, 1.5 %; step-free) and SW footway
+        #               way 50336308 (53.3 m from 639544014 at -0.37 to stairhead 1117286628 at 454.40 m = 0, 4.1 %).
+        #             - NW Reutlingerstrasse metal stairs way 96413434 (step_count=7, 3.0 m): terrain climbs 453.00 ->
+        #               454.30 m across stairs + 1.4 m stub way 1246005564 (1.30 m vs 7 * 0.17 = 1.19 m, 0.11 m
+        #               agreement; set -0.21 = -1.26 m below level 0 so the 7 steps keep their real 1.26 m rise).
+        'levels': {
+            -1: (-6.0, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 6.0,
+        'osm_edits': [
+            # Randbühlstrasse road-and-sidewalk underpass (way 37135030, sidewalk=left; ROAD_HIGHWAYS in tunnels are
+            # skipped, so make it a walkable footway at level -1) and its 2.5 m NE portal stub way 902581779
+            ['tags', 'way', 37135030, {'highway': 'footway', 'level': '-1'}],
+            ['tags', 'way', 902581779, {'highway': 'footway', 'level': '-1'}],
+            # NE platform ramp way 96321318 (58.5 m, 0 -> -1, 10.2 % step-free) and flat NW approach way 96321343 (0)
+            ['tags', 'way', 96321318, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 96321343, {'level': '0'}],
+            # split NE Randbühlstrasse way 37135029 at crest node 432490270 (35.4, 82.3, 454.5 m = 0): 81.2 m climb
+            # (-1 -> 0, 7.3 % step-free) then flat level 0 back to NW approach 432490265
+            ['drop', 37135029],
+            ['way', [8383220186, 641263432, 1116370968, 432490269, 432490270],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '-1;0', 'incline': 'up',
+              'surface': 'asphalt'}],
+            ['way', [432490270, 1116372586, 432490271, 641891497, 432490272, 432490265],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '0', 'surface': 'asphalt'}],
+            # SW concrete stairs way 56305102 (23.0 m, -1 -> 0)
+            ['tags', 'way', 56305102, {'level': '-1;0', 'incline': 'up'}],
+            # split SW Randbühlstrasse way 96413109 at footway junction 639544014 (-68.3, -54.4, 452.5 m = -0.37)
+            ['drop', 96413109],
+            ['way', [1117289719, 11583758352, 639544014],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '-0.30;-0.37', 'incline': 'down',
+              'surface': 'asphalt'}],
+            ['way', [639544014, 1117290756, 432490266, 11583758360, 1117287297, 432490267],
+             {'highway': 'residential', 'name': 'Randbühlstrasse', 'level': '-0.37;-1', 'incline': 'down',
+              'surface': 'asphalt'}],
+            # split SW footway way 50336308 at stairhead 1117286628 (-40.0, -12.3, 454.4 m = 0): 53.3 m gentle 4.1 %
+            # climb (-0.37 -> 0) then 11.1 m flat level 0 to Etzwilerstrasse SW sidewalk 639544015
+            ['drop', 50336308],
+            ['way', [639544014, 11583758353, 1117289202, 1117286628],
+             {'highway': 'footway', 'level': '-0.37;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [1117286628, 1117289038, 639544015],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # SW sidewalk way 1246005561 (454.0-454.7 m = level 0) + 7-step metal stairs way 96413434 (-0.21 -> 0)
+            ['tags', 'way', 1246005561, {'name': 'Etzwilerstrasse', 'level': '0'}],
+            ['tags', 'way', 1246005564, {'level': '0'}],
+            ['tags', 'way', 96413434, {'level': '-0.21;0', 'incline': 'up'}],
+            ['drop', 37140513],
+            # drop Randbühlstrasse motorway bridge (outside station), dead-end driveway path way 96413014, and
+            # surrounding agricultural tracks / distant streets
+            ['drop', 1230292217],
+            ['drop', 37135026],
+            ['drop', 96413014],
+            ['drop', 96412943],
+            ['drop', 96413199],
+            ['drop', 1246002821],
+            ['drop', 50436292],
+            ['drop', 50436328],
+            ['drop', 50436329],
+            ['drop', 37135027],
+            ['drop', 37135241],
+            ['drop', 650568045],
+        ],
+        'entrances': [
+            ['Randbühlstrasse (south-west)', -91.6, -68.4, -0.30],
+            ['Randbühlstrasse (north-west)', -116.7, 110.8, 0],
+            ['Randbühlstrasse (north-east)', 35.4, 82.3, 0],
+            ['Reutlingerstrasse (west stairs)', -133.1, 71.6, -0.21],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
