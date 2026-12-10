@@ -893,3 +893,34 @@ Made by `tools/station3d_sbb_layers.py grueenfeld` (2026-12-10): no sector signs
 station), and `platform_edges.geojson` (a check of OSM's outline of side platform 1, way 121993288: the P 55 kerb lies
 0.02 m from it, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py grueenfeld`: the underground structures, the underpass and the canopies.
+
+## Adliswil (`adliswil/`)
+
+Made by `tools/station3d_sbb_layers.py adliswil` (2026-12-10): no sector signs, clocks or ticket machines (SZU station,
+outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py adliswil`: the underground structures, the underpass and the canopies.
+
+## Langnau-Gattikon (`langnau-gattikon/`)
+
+Made by `tools/station3d_sbb_layers.py langnau-gattikon` (2026-12-10): no sector signs, clocks or ticket machines (SZU
+station, outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py langnau-gattikon`: the underground structures, the underpasses and the
+canopies.
+
+## Sood-Oberleimbach (`sood-oberleimbach/`)
+
+Made by `tools/station3d_sbb_layers.py sood-oberleimbach` (2026-12-10): no sector signs, clocks or ticket machines (SZU
+station, outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py sood-oberleimbach`: the pillars and the platform canopy.
+
+## Wildpark-Höfli (`wildpark-hoefli/`)
+
+Made by `tools/station3d_sbb_layers.py wildpark-hoefli` (2026-12-10): no sector signs, clocks or ticket machines (SZU
+station, outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py wildpark-hoefli`: the underpass walls and floor fill.
+
+## Sihlau (`sihlau/`)
+
+Made by `tools/station3d_sbb_layers.py sihlau` (2026-12-10): no sector signs, clocks or ticket machines (SZU station,
+outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py sihlau`: the underpass walls and floor fill.

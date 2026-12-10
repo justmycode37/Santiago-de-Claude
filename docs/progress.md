@@ -812,14 +812,54 @@ A working note for picking up again after a limit or a restart. Remove it before
   - **Scrollbars, focus & contrast:** hid scrollbars on `.pf-list` and `.kj .coach-order`; `followTrip()` / `showLine()` focus `.follow-card .fc-text b`, `showQuay()` / `goToStep()` focus `.overview-btn`, and `overview()` restores focus to the triggering step (`.walk-sum` / `.stand`); darkened `--handle` (`#8b919c` / `#666d78`, >3:1) and light-mode 1st-class coach bar (`#9e7b00`, 3.6:1); added `data-map-view="satellite"` so `.place-pin` labels switch to white with a dark halo over aerial tiles in light theme too.
   - **44 px targets & board/follow polish:** `#areaChip`, `#jHandle` (26 px grip), `.walk-sum`, `.ride-line.follow`, `.view3d` (6 px margin above `.expander`), `.pin-tok`, `.trip-pin`, `.place-pin` (`min-width: 44px`), and upward `.map-attrib a::after` (`inset: -26px -2px -6px`, clock chip still on top); changed-platform chips on departure boards gain an alert-triangle icon + `title`; `.follow-card` sits at `left: 12px` in landscape when no journey/place panel or line picker is open.
   Checked headless at 360×740, 860×411, light/dark, satellite, and Arabic (`ar`).
+- Merged batch 22 (`zurich-stations-3d-22`). **Five SZU Sihltal stations in 3D**: Adliswil, Langnau-Gattikon,
+  Sood-Oberleimbach, Wildpark-Höfli, Sihlau; 120 detailed models now (counted from `stations3d/*.solid.js`; SZU
+  stations are outside SBB's passenger counts and SBB's open-data layers). Adliswil and Langnau-Gattikon have
+  swissBUILDINGS3D exteriors; Sood-Oberleimbach, Wildpark-Höfli and Sihlau have no exterior file (no qualifying
+  swissBUILDINGS3D structure overlaps their platforms). Four flat at-grade SZU stations left out
+  (`docs/station3d-solid.md`):
+  - **Sihlwald** (`8503098`): two side platforms (ways 33926821 and 110980709) dead flat at street level (484.3–484.6 m)
+    beside Alte Sihltalstrasse and bus stop `8590807`, with no underpass, footbridge, stairs or lift (transfers cross
+    flat via unbarriered level crossings ways 110980712 and 110980713, as at Ossingen).
+  - **Uitikon Waldegg** (`8503055`): single side platform 1 (way 80572599, 620.5–621.1 m) directly beside Neuhausstrasse
+    and bus stop `8575014`, with no underpass, footbridge or lift (nothing to cross).
+  - **Uetliberg** (`8503057`): two-track terminal wrapped at grade by one continuous U-shaped paved platform polygon
+    (way 694650959, 810.8–813.3 m) beside Gratstrasse and rail-replacement stop `8511418`, with no underpass,
+    cross-track footbridge or lift (as at Bauma).
+  - **Ringlikon** (`8503056`): two side platforms (ways 54374708 and 54374707, 683.2–684.9 m) on a passing loop linked
+    only at grade by an unbarriered level crossing at Schwendenholzweg (nodes 81971638 and 685205897), with no stairs,
+    underpass, footbridge or lift (as at Ossingen).
+  Worth checking on a phone:
+  - **Adliswil**: where the 1.7 m east rise from the underpass (447.7 m, from three step counts agreeing within 0.26 m)
+    up to the open east courtyard (449.4 m) starts (modelled uniformly at 7.4–7.5 % east of island lift `node
+    1265111143`) and the current Bahnhof Adliswil construction detour (`landuse=construction` way 1499016823; east lift
+    `node 7935501084` closed in OSM); Sonnenbergfussweg west cutting ramp (`way 104129127`, 13.6 % over 41 m, near the
+    14 % step-free threshold); and two skipped distant unlettered ATLAS edges of `8590464` (266–290 m SE).
+  - **Langnau-Gattikon**: AV-repaired 26.2 m north island ramp extending OSM's truncated 14.5 m `way 110980719` along
+    AV `Mauer` walls to `(+0.65, +39.20)` (13.2 %, step-free) and AV-notched `Bahnsteig` U-outline of island 2/3;
+    uncounted south island stairs (`way 111425529`) under the canopy and gently sloping north/Sihltalstrasse underpasses.
+  - **Sood-Oberleimbach**: **2.0 m disagreement** between the 40-step east spiral footbridge deck (`+6.7 m = 450.4 m`,
+    ways 1159705254 + 1159705250) and open swisstopo terrain at the west Bürgliweg abutment (`+4.7 m = 448.4 m`, node
+    10785165259) — verify whether west span `way 1217525665` (46.4 m over Sihltalstrasse) slopes ~4.3 % westwards or
+    whether the east spiral risers are shallower than 17 cm; east spiral ramp/stairs (`highway=steps` +
+    `ramp:wheelchair=yes`, kept as stairs with east lift `node 7904829542` as the step-free way); and walkable west
+    forecourt lane (`way 1064288720`) linking the west tower to `8511412`.
+  - **Wildpark-Höfli**: open east platform ramp (44.2 m at 8.6–9.3 %) and west Zelgweg ramp (27.9 m at 11.1 %) through
+    underpass `way 35781842` (converted from `highway=service, motorcar=no`, both open mouths 457.10 m), merged west
+    stairs (`ways 1218243854` + `1218243857`) to Sihltalstrasse, and omitted rail-replacement stop `8511414` (135 m SW).
+  - **Sihlau**: stairs-only SW exit of the underpass (three open flights with stroller runnels only,
+    `ramp:stroller=yes`), so crossing between platform 1 and bus stop `8511413` is stairs-only while platform 1 is
+    step-free from Sihlaustrasse and `8511413` is step-free from the NE underpass ramp (8.0 % real / 10.4 % drawn); and
+    Sihlstrasse sidewalk snapped 0.5–0.7 m to level 0 with added node `(18.1, 5.0)` beside `8511413`.
 
 ## Under way
 
 - All new delegated agents run strictly on Gemini 4 Neon (`antigravity/gemini-4-neon`).
-- Station batches, each on its own branch (Neon): 22 from `e48ebbb3` (SZU Sihltal & Uetliberg); 23 from `ac192c47`
-  (Zug, Baden, Rapperswil SG); 24 from `7a93b11e` (Biel/Bienne, Renens VD, St. Gallen). With batch 21 merged, every SBB
-  station of canton Zürich has a model or a reason it has none.
-- Independent Neon review of the UX Audit 5 fixes commit.
+- Station batches, each on its own branch (Neon): 23 from `ac192c47` (Zug, Baden, Rapperswil SG); 24 from `7a93b11e`
+  (Biel/Bienne, Renens VD, St. Gallen — ready to merge). With batches 21 and 22 merged, every SBB and SZU station of
+  canton Zürich has a model or a reason it has none.
+- Independent Neon review of `261df26a` and `017fcc7a`, and Neon UX Audit 6 (onboarding, big text, offline/error states,
+  reduced motion & dev/AR UI).
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.

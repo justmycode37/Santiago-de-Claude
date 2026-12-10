@@ -1119,6 +1119,37 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 1 → entrance Reesstrasse / Reesweg (south-east stairs)', ['stop', 'train', '1'], ['entrance', /^Reesstrasse/]],
     ['Entrance Eselweidweg (north) → entrance Reesstrasse / Reesweg (south-east stairs)', ['entrance', /^Eselweidweg/], ['entrance', /^Reesstrasse/]],
   ]],
+  ['adliswil', [
+    ['Bus A (Adliswil, Bahnhof) → platform 2', ['stop', 'bus', 'A'], ['stop', 'train', '2']],
+    ['Bus C (Adliswil, Bahnhof) → platform 3', ['stop', 'bus', 'C'], ['stop', 'train', '3']],
+    ['Entrance Bahnhofplatz (east) → platform 2', ['entrance', /^Bahnhofplatz/], ['stop', 'train', '2']],
+    ['Entrance Zipfelweg (west stairs) → platform 3', ['entrance', /^Zipfelweg/], ['stop', 'train', '3']],
+    ['Entrance Sonnenbergfussweg (west ramp) → bus B', ['entrance', /^Sonnenbergfussweg/], ['stop', 'bus', 'B']],
+  ]],
+  ['langnau-gattikon', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus (Langnau-Gattikon, Bahnhof) → platform 3', ['stop', 'bus', ''], ['stop', 'train', '3']],
+    ['Entrance South-east ramp (east side) → platform 1', ['entrance', /^South-east ramp/], ['stop', 'train', '1']],
+    ['Entrance North-east ramp (east side) → platform 2', ['entrance', /^North-east ramp/], ['stop', 'train', '2']],
+    ['Entrance Langnau village (west ramp) → platform 2', ['entrance', /west ramp/], ['stop', 'train', '2']],
+  ]],
+  ['sood-oberleimbach', [
+    ['Entrance Soodstrasse (east forecourt) → platform 1', ['entrance', /east forecourt/], ['stop', 'train', '1']],
+    ['Entrance Bürgliweg (west footbridge) → platform 1', ['entrance', /^Bürgliweg/], ['stop', 'train', '1']],
+    ['Entrance West forecourt (footbridge tower) → platform 1', ['entrance', /^West forecourt/], ['stop', 'train', '1']],
+    ['Bus (Adliswil, Sood) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
+  ]],
+  ['wildpark-hoefli', [
+    ['Entrance Zelgweg (west ramp) → platform 1', ['entrance', /^Zelgweg/], ['stop', 'train', '1']],
+    ['Entrance Sihltalstrasse (west stairs) → platform 1', ['entrance', /^Sihltalstrasse/], ['stop', 'train', '1']],
+    ['Entrance Sihluferweg / Stirnemannsteg → platform 1', ['entrance', /^Sihluferweg/], ['stop', 'train', '1']],
+  ]],
+  ['sihlau', [
+    ['Entrance Sihlaustrasse (south-west) → platform 1', ['entrance', /south-west/], ['stop', 'train', '1']],
+    ['Bus (Adliswil, Sihlau) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
+    ['Entrance Sihl riverbank (north-east underpass) → bus', ['entrance', /^Sihl riverbank/], ['stop', 'bus', '']],
+    ['Entrance Sihlstrasse / Bus stop (north-east) → platform 1', ['entrance', /^Sihlstrasse/], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
