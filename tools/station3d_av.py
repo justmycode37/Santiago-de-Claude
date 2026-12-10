@@ -57,7 +57,7 @@ CANTON = {'zurich': 'ZH', 'bern': 'BE', 'wankdorf': 'BE', 'europaplatz': 'BE', '
           'seebach': 'ZH', 'leimbach': 'ZH', 'saalsporthalle': 'ZH', 'brunau': 'ZH',
           'wetzikon': 'ZH', 'uster': 'ZH', 'dietikon': 'ZH', 'waedenswil': 'ZH', 'thalwil': 'ZH', 'effretikon': 'ZH',
           'buelach': 'ZH', 'wallisellen': 'ZH', 'rueti': 'ZH', 'schwerzenbach': 'ZH', 'horgen': 'ZH',
-          'oberglatt': 'ZH', 'affoltern-albis': 'ZH'}
+          'oberglatt': 'ZH', 'affoltern-albis': 'ZH', 'bassersdorf': 'ZH'}
 CREDIT = {'ZH': 'Amtliche Vermessung Kanton Zürich', 'BE': 'Amtliche Vermessung Kanton Bern',
           'BS': 'Amtliche Vermessung Kanton Basel-Stadt', 'GE': 'Mensuration officielle Canton de Genève'}
 MARGIN = 60          # m round the model's extent

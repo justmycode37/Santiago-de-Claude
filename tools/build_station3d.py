@@ -3016,6 +3016,58 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'bassersdorf': {
+        'name': 'Bassersdorf',
+        'origin': (8.62601, 47.43850),
+        'bbox': (47.4356, 8.6218, 47.4414, 8.6303),
+        'extent': (-130, -75, 150, 60),
+        # Platform 1 on the north side along the station building, level with the bus station (Bassersdorf, Bahnhof)
+        # and Bahnhofstrasse, the island platform 2/3 (a multipolygon in OSM, relation 9336524, its stairwell and ramp
+        # drawn as holes; west to east), and the underpass from the north side, by 25 steps from the bus station and a
+        # 49 m ramp, under the tracks to the lower ground south of them, where it comes out at grade, with stairs and
+        # a ramp up to 2/3. A path runs on from its south mouth to Pöschenstrasse and the stop Bassersdorf, Bahnhof Süd.
+        # Platform 1 needs no crossing (OSM: wheelchair=no on it, which the model does not use). OSM maps no lift.
+        # Left out: the Wallisellerwegli foot and cycle tunnel 150 m west, outside the extent.
+        'uics': ['8503307', '8503700', '8510517'],
+        # Level 0 is the surface of the platforms, about 455.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 454.6-455.4 on the platforms and 454.6-455.1 at the bus
+        # station and on the north side. South of the tracks the ground is lower: 451.3-451.4 at the underpass's south
+        # mouth, rising to 453.4 on Pöschenstrasse (spots below).
+        #   -1  -4.0  the underpass: 25 steps on the stairs from the bus station (4.3 m at 17 cm a step, from 455.1 m);
+        #             its south mouth reads 451.3 (3.7 m down)
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass under the tracks (tunnel=yes, layer=-1, no level) on level -1
+            ['tags', 'way', 638970305, {'level': '-1'}],
+            # the ramp up to platform 2/3 (way 104596502, incline=up, 35 m, no level), drawn in a hole of the platform:
+            # from the underpass to the platform (11.3 %)
+            ['tags', 'way', 104596502, {'level': '-1;0'}],
+            # The ramp from the north side (incline=down, no level) is drawn in two parts: 30 m in the open (way
+            # 638970306) and 20 m under the tracks (way 857918785, tunnel=yes). Without levels the solver put the fall
+            # unevenly on them (12 % in places); it is taken to fall evenly over both (8.1 %), through level -0.6 where
+            # they meet.
+            ['tags', 'way', 638970306, {'level': '0;-0.6'}],
+            ['tags', 'way', 857918785, {'level': '-0.6;-1'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (455.0 m): the path from the underpass's south mouth
+        # to Pöschenstrasse and the stop Bahnhof Süd
+        'spots': [[-2.3, -22, -3.6, 'ground'], [50, -33, -1.7, 'ground'], [86.8, -41.3, -1.6, 'ground'],
+                  [79.1, -58.6, -2.0, 'ground']],
+        # the bus station, the top of the north ramp and the path west along the tracks (454.4 m, cut by the extent),
+        # level with the platforms (terrain, above)
+        'ground': [[0, 25, 0], [-24.7, 34.9, 0], [-101.5, 53.6, 0]],
+        'entrances': [
+            ['Bus station (north side)', 0, 25, 0],
+            ['South side (underpass)', -2.3, -22, -1],
+        ],
+        'area_names': [[2, 0, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

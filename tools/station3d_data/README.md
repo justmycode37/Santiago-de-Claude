@@ -329,3 +329,11 @@ Made by `tools/station3d_sbb_layers.py affoltern-albis` (2026-12-10), as for Zü
 centres on tracks 1-3, 7 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the
 kerbs lie 0.04-0.13 m from them, median). `av_objects.geojson` by `tools/station3d_av.py affoltern-albis`: the
 underground buildings, the underpass and the platform canopies.
+
+## Bassersdorf (`bassersdorf/`)
+
+Made by `tools/station3d_sbb_layers.py bassersdorf` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector
+centres on tracks 2 and 3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the
+island platform, relation 9336524: the kerb of track 2 lies 0.06 m from it, median; SBB's points of track 3 do not
+make one line, 504 points zigzagging over 4.6 km of path, so that kerb is no check). `av_objects.geojson` by
+`tools/station3d_av.py bassersdorf`: the underground buildings, the underpass and the platform canopies.

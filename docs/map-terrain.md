@@ -364,11 +364,11 @@ cost 27,636 bytes. Two single-station packs exceed the usual cap at 88,006 and 9
 writes the packs again unchanged: Winterthur, Zürich Oerlikon, Olten, Aarau, Chur, Zollikofen, Zürich Stadelhofen,
 Zürich Hardbrücke, Zürich Enge, Zürich Wiedikon, Zürich Wipkingen, Zürich Tiefenbrunnen, Stettbach, Zürich Altstetten,
 Zürich Wollishofen, Zürich Selnau, Zürich Affoltern, Zürich Seebach, Zürich Leimbach, Zürich Saalsporthalle, Wetzikon,
-Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen, Rüti ZH, Schwerzenbach ZH, Horgen, Oberglatt ZH
-and Affoltern am Albis (189 kB). The index now lists 1,262 stations in 5.38 MB. Their layouts' entries stay in the
-packs, unused, until the next full build leaves them out (it re-splits every pack after them). A detailed model's
-exterior matches against its own floors, platforms and entrances, so it can hold fewer structures than its layout's
-entry did (Oerlikon: its six platform roofs, against eleven structures).
+Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen, Rüti ZH, Schwerzenbach ZH, Horgen, Oberglatt ZH,
+Affoltern am Albis and Bassersdorf (190 kB). The index now lists 1,263 stations in 5.38 MB. Their layouts' entries
+stay in the packs, unused, until the next full build leaves them out (it re-splits every pack after them). A detailed
+model's exterior matches against its own floors, platforms and entrances, so it can hold fewer structures than its
+layout's entry did (Oerlikon: its six platform roofs, against eleven structures).
 
 For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file
 (59,909 bytes) after the shared 38,174-byte index. The 95th percentile is two files and 121,232 bytes. Gzipping
