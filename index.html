@@ -460,6 +460,19 @@
     /* Your saved places (saved-places-ui.ts): one row of chips when nothing is typed, a star beside each result */
     .results li.saved-row { display: block; padding: 8px 0 4px; cursor: default; }
     .results li.saved-row:active { background: none; }
+    /* A row that scrolls sideways fades out at an edge with more beyond it, so a cut-off chip reads as "scroll for
+       more" (a scroll-driven animation: no fade where the row fits, nor where the browser has no scroll timelines) */
+    @property --fade-l { syntax: '<length>'; inherits: false; initial-value: 0px; }
+    @property --fade-r { syntax: '<length>'; inherits: false; initial-value: 0px; }
+    @keyframes edge-fade { 0% { --fade-l: 0px; --fade-r: 24px; } 12% { --fade-l: 24px; } 88% { --fade-r: 24px; } 100% { --fade-l: 24px; --fade-r: 0px; } }
+    @supports (animation-timeline: scroll()) {
+      .saved-chips, .pf-near, .kj .ps-photos, .kj .ps-actions, .kj .coach-order {
+        -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+        mask-image: linear-gradient(90deg, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+        animation: edge-fade linear both;
+        animation-timeline: scroll(self inline);
+      }
+    }
     .saved-chips { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px 4px; scrollbar-width: none; }
     .saved-chips::-webkit-scrollbar { display: none; }
     .saved-chip { flex: none; max-width: 60vw; }
