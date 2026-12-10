@@ -512,6 +512,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_onboard_plan_never_rides_from_the_first_stop_which_has_no_arrival() {
+        // the trip `t1`, today at 10:00 from `q` (Bern), 10:10 at `b` and 10:20 at `c`
+        let s = svc_of(|tt| {
+            for (id, lat) in [("b", 46.96), ("c", 46.97)] {
+                let (pos, n) = (LatLon::from_deg(lat, 7.439), tt.stops.len() as u32);
+                tt.stations.push(Station { gtfs_id: id.into(), name: id.into(), pos, didok: 0, stops: vec![n], weight: 1, modes: 0 });
+                tt.stops.push(Stop { gtfs_id: id.into(), station: n, pos, ..tt.stops[0].clone() });
+            }
+            tt.strings.push("t1".into());
+            tt.agencies = vec![Agency { gtfs_id: "a".into(), name: "A".into() }];
+            tt.lines = vec![Line { gtfs_route_id: "1".into(), name: "1".into(), category: String::new(), mode: Mode::Bus, route_type: 0, agency: 0 }];
+            tt.patterns = vec![Pattern { line: 0, stops_off: 0, n_stops: 3, trips_off: 0, n_trips: 1, times_off: 0 }];
+            (tt.pattern_stops, tt.pattern_flags) = (vec![0, 1, 2], vec![0; 3]);
+            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0 }];
+            tt.times = [600, 610, 620].iter().flat_map(|m| [m * 60, m * 60]).collect();
+            tt.service_bits = vec![0b010];
+            (tt.stop_pattern_off, tt.stop_patterns) = (vec![0, 1, 2, 3], vec![(0, 0), (0, 1), (0, 2)]);
+        });
+        let today: Date = time::from_unix(now_unix()).0;
+        let at = Moment::try_from(time::to_unix(today, 9 * 3600)).unwrap();
+        // the stop asked for next is `q`, `b`, or none: each a ride on to `c`, there at 10:20
+        for next_seq in [Some(0), Some(1), None] {
+            let onboard = crate::model::OnboardRef { trip_id: "t1".into(), service_date: time::fmt_date(today), next_seq };
+            let to = crate::model::PlaceRef { id: Some("st:c".into()), ..Default::default() };
+            let req = crate::model::PlanRequest { from: None, to, time: Some(at), arrive_by: false, onboard: Some(onboard), options: Default::default(), page: None };
+            let r = s.app.plan(&req).unwrap();
+            assert!(!r.journeys.is_empty(), "{next_seq:?}");
+            for j in &r.journeys {
+                assert_eq!(j.arr, time::to_unix(today, 620 * 60), "{next_seq:?}");
+                assert!(j.duration_s >= 0, "{next_seq:?}");
+                for l in &j.legs {
+                    if let crate::model::Leg::Ride(r) = l {
+                        assert!(r.from.seq >= 1 && r.from.arr.is_some() && r.to.arr.is_some(), "{next_seq:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_journey_on_a_day_without_timetable_is_out_of_range() {
         let s = svc();
         // (the timetable runs from yesterday to tomorrow)

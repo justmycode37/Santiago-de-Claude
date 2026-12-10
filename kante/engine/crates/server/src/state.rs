@@ -272,6 +272,11 @@ pub fn lonlat(p: &LatLon) -> [f64; 2] {
     [round7(p.lon_deg()), round7(p.lat_deg())]
 }
 
+/// Where a client's coordinate may be (false for NaN too).
+fn in_area(lat: f64, lon: f64) -> bool {
+    (40.0..=52.0).contains(&lat) && (0.0..=20.0).contains(&lon)
+}
+
 fn round7(v: f64) -> f64 {
     (v * 1e7).round() / 1e7
 }
@@ -777,10 +782,10 @@ impl App {
             }
             if id.starts_with("addr:") || id.starts_with("poi:") {
                 if let Some(hit) = self.search.as_ref().and_then(|s| s.resolve(id)) {
-                    // Trust the client's coordinate if it sent one (ids are only
+                    // Trust the client's coordinate if it sent one in the supported area (ids are only
                     // stable within one index build), else the index.
                     let pos = match (r.lat, r.lon) {
-                        (Some(lat), Some(lon)) => LatLon::from_deg(lat, lon),
+                        (Some(lat), Some(lon)) if in_area(lat, lon) => LatLon::from_deg(lat, lon),
                         _ => hit.pos,
                     };
                     return Ok(Endpoint { place: self.hit_place(&hit, None), pos, station: None });
@@ -797,7 +802,7 @@ impl App {
     /// A point as a journey's end, named by what is there (`reverse`) unless `name` says, and how far that is from
     /// the point in metres (none when nothing is known there).
     pub fn pinned(&self, lat: f64, lon: f64, name: Option<String>) -> Result<(Endpoint, Option<u32>), String> {
-        if !(40.0..=52.0).contains(&lat) || !(0.0..=20.0).contains(&lon) {
+        if !in_area(lat, lon) {
             return Err("coordinate outside the supported area".into());
         }
         let pos = LatLon::from_deg(lat, lon);
@@ -1028,6 +1033,29 @@ mod tests {
         Arc::new(Reach { stops: vec![(n, 60)], end: End::default(), via: FxHashMap::default() })
     }
     const NONE: &[u32] = &[];
+
+    #[test]
+    fn an_address_s_point_from_the_client_is_used_only_within_the_supported_area() {
+        // ENG-4: a huge, NaN or out-of-area coordinate sent with an addr: id became LatLon::NONE or a point abroad
+        let tt = kante_core::Timetable { feed_version: "test-feed".into(), ..Default::default() };
+        let mut raw = kante_search::RawData::default();
+        let house = LatLon::from_deg(46.94818, 7.44850);
+        raw.add_addr("Kramgasse", "49", "3011", "Bern", house);
+        let ix = kante_search::build_from_raw(&tt, &raw);
+        let id = ix.reverse(house).expect("the house").id;
+        let mut app = App::bare(tt);
+        app.search = Some(ix);
+        let at = |lat: f64, lon: f64| app.resolve(&model::PlaceRef { id: Some(id.clone()), lat: Some(lat), lon: Some(lon), ..Default::default() }).unwrap().pos;
+        // a point the client sent within the area: its own (ids are only stable within one index build)
+        assert_eq!(at(46.95, 7.44), LatLon::from_deg(46.95, 7.44));
+        // anything else: the index's
+        for (lat, lon) in [(f64::NAN, 7.44), (46.95, f64::INFINITY), (1e300, 1e300), (-214.7, 7.44), (46.95, 25.0), (0.0, 0.0)] {
+            assert_eq!(at(lat, lon), house, "{lat},{lon}");
+        }
+        // and over gRPC, where a coordinate is i32 in 10^-7 degrees
+        let far: model::PlaceRef = crate::pb::PlaceRef { id: Some(id.clone()), pos: Some(crate::pb::Coord { lat_e7: i32::MAX, lon_e7: i32::MIN }), ..Default::default() }.into();
+        assert_eq!(app.resolve(&far).unwrap().pos, house);
+    }
 
     #[test]
     fn a_stop_search_asked_again_is_given_as_it_was() {
