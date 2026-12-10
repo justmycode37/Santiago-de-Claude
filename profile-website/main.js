@@ -339,7 +339,7 @@ const HELIX = [ // along the axis, coil radius (model units), turns — two turn
 
 function waypoints(r, t) {
   const wp = [];
-  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, phi: 0, base: 1, wrap: 0, pin: 0, gap: false, ...o }); };
+  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, phi: 0, base: 1, wrap: 0, pin: 0, sig: 0, gap: false, ...o }); };
   const gapNext = () => { wp[wp.length - 1].gap = true; };
 
   // Out of the bulb's contact with a soft curl around the base, then up past the glass, free.
@@ -389,22 +389,22 @@ function waypoints(r, t) {
   });
 
   // Into the rocket from below its fins, then two turns up to the nose.
-  add(rocketPt(r, -0.95, -1.55), { phi: -0.12 * TAU });
+  add(rocketPt(r, -0.95, -1.55), { phi: -0.12 * TAU, sig: 0.45 });
   const helixStart = wp.length;
   for (const [ly, a, turns] of HELIX) {
     const q = rocketPt(r, 0, ly);
-    add(q, { A: a * L.U, phi: turns * TAU, base: 0, wrap: 1 });
+    add(q, { A: a * L.U, phi: turns * TAU, base: 0, wrap: 1, sig: ly > 1.1 ? 0.34 : 0.16 });
   }
   const tip = wp.length - 1;
-  add(rocketPt(r, 0, 1.85));
-  add(rocketPt(r, 0, 1.85 + (Math.hypot(W, H) * 1.2) / L.U));
+  add(rocketPt(r, 0, 1.85), { sig: 0.4 });
+  add(rocketPt(r, 0, 1.85 + (Math.hypot(W, H) * 1.2) / L.U), { sig: 0.4 });
   return { wp, helixStart, tip, anchors };
 }
 
 const CAP = 12000;
 const SX = new Float32Array(CAP), SY = new Float32Array(CAP), SWAY = new Float32Array(CAP);
 const AMP = new Float32Array(CAP), PH = new Float32Array(CAP), BASE = new Float32Array(CAP);
-const WRAP = new Float32Array(CAP), PIN = new Float32Array(CAP);
+const WRAP = new Float32Array(CAP), PIN = new Float32Array(CAP), SIG = new Float32Array(CAP);
 const TX = new Float32Array(CAP), TY = new Float32Array(CAP), AR = new Float32Array(CAP);
 const X = new Float32Array(CAP), Y = new Float32Array(CAP), D = new Float32Array(CAP), S = new Float64Array(CAP);
 let N = 0;
@@ -439,7 +439,7 @@ function sampleThread(wp, t, smoothTo) {
       catmull(p0, p1, p2, p3, k, tmp);
       SX[N] = tmp.x; SY[N] = tmp.y;
       AMP[N] = lerp(p1.A, p2.A, k); PH[N] = lerp(p1.phi, p2.phi, k);
-      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k); PIN[N] = lerp(p1.pin, p2.pin, k);
+      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k); PIN[N] = lerp(p1.pin, p2.pin, k); SIG[N] = lerp(p1.sig, p2.sig, k);
       SWAY[N] = p1.gap ? Math.sin(Math.PI * k) : 0;
       N++;
     }
@@ -457,8 +457,11 @@ function sampleThread(wp, t, smoothTo) {
   }
   SX.set(TX.subarray(0, N));
   SY.set(TY.subarray(0, N));
-  smoothPath(marks[smoothTo]);
-  smoothPath(marks[smoothTo]); // twice: a wider, rounder kernel
+  // The free run, bulb to rocket: a wide kernel (twice, for a rounder one), pinned at the bulb and the rocket.
+  const sigFree = 90 * L.k, pinLen = sigFree * 1.2;
+  const freeKeep = (i, a, len) => Math.max(PIN[i], 1 - smooth(0, pinLen, a) * smooth(0, pinLen, len - a));
+  smoothPath(SX, SY, marks[smoothTo], () => sigFree, freeKeep);
+  smoothPath(SX, SY, marks[smoothTo], () => sigFree, freeKeep);
 
   // The helix around the rocket: the thread winds about the axis (A, phi), front or back by its phase.
   for (let i = 0; i < N; i++) {
@@ -469,6 +472,11 @@ function sampleThread(wp, t, smoothTo) {
     Y[i] = SY[i] + (tx / l) * off;
     D[i] = lerp(BASE[i], Math.cos(PH[i]), WRAP[i]);
   }
+  // Then the whole thread once more, with a kernel sized per stretch (tight on the coils, so they keep
+  // their shape), so the join into the helix, the coils and the exit past the nose are one smooth piece.
+  const sigAt = (i) => SIG[i] * L.U;
+  smoothPath(X, Y, N - 1, sigAt, (i, a) => 1 - smooth(0, 30, a));
+  smoothPath(X, Y, N - 1, sigAt, (i, a) => 1 - smooth(0, 30, a));
   arcLength(X, Y);
   return marks;
 }
@@ -482,28 +490,29 @@ function arcLength(xs, ys) {
   for (let i = 1; i < N; i++) S[i] = S[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
 }
 
-function smoothPath(end) {
+function smoothPath(xs, ys, end, sigmaAt, keepAt) {
   end = Math.min(end, N - 1);
-  const sigma = 90 * L.k, reach = sigma * 2.5, pin = sigma * 1.2;
   const arc = AR;
   arc[0] = 0;
-  for (let i = 1; i <= end; i++) arc[i] = arc[i - 1] + Math.hypot(SX[i] - SX[i - 1], SY[i] - SY[i - 1]);
+  for (let i = 1; i <= end; i++) arc[i] = arc[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]);
   const len = arc[end];
   for (let i = 0; i <= end; i++) {
+    const sigma = sigmaAt(i), keep = keepAt(i, arc[i], len);
+    if (sigma < 0.5 || keep >= 1) { TX[i] = xs[i]; TY[i] = ys[i]; continue; }
+    const reach = sigma * 2.5;
     let wx = 0, wy = 0, ws = 0;
     for (let j = i; j >= 0 && arc[i] - arc[j] <= reach; j--) {
       const d = (arc[i] - arc[j]) / sigma, w = Math.exp(-0.5 * d * d);
-      wx += SX[j] * w; wy += SY[j] * w; ws += w;
+      wx += xs[j] * w; wy += ys[j] * w; ws += w;
     }
     for (let j = i + 1; j <= end && arc[j] - arc[i] <= reach; j++) {
       const d = (arc[j] - arc[i]) / sigma, w = Math.exp(-0.5 * d * d);
-      wx += SX[j] * w; wy += SY[j] * w; ws += w;
+      wx += xs[j] * w; wy += ys[j] * w; ws += w;
     }
-    const keep = Math.max(PIN[i], 1 - smooth(0, pin, arc[i]) * smooth(0, pin, len - arc[i]));
-    TX[i] = lerp(wx / ws, SX[i], keep); TY[i] = lerp(wy / ws, SY[i], keep);
+    TX[i] = lerp(wx / ws, xs[i], keep); TY[i] = lerp(wy / ws, ys[i], keep);
   }
-  SX.set(TX.subarray(0, end + 1));
-  SY.set(TY.subarray(0, end + 1));
+  xs.set(TX.subarray(0, end + 1));
+  ys.set(TY.subarray(0, end + 1));
 }
 
 function indexAt(s) {
