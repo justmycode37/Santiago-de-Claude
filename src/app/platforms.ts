@@ -263,8 +263,12 @@ export async function openPlatform(f: PlatformTap) {
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
   let drawn = '';
   const noun = nounOf(st!.mode);
+  // a platform changed today: another number or letter ("12, not 7"), not just other sectors of the same platform
+  // (the engine names each sector's quay by its platform alone: 12 A–C → 12 D–F comes as "12", planned "12")
+  const changed = (d: BoardDeparture) => !!d.plannedLabel && platformKey(d.plannedLabel) !== platformKey(d.label);
+  const edgeKey = platformKey(edge.ref);
   // a departure planned from this edge and moved to another today: listed here too, with where it leaves from now
-  const movedAway = (d: BoardDeparture) => !!edge.ref && d.plannedLabel === edge.ref && !d.edges.includes(f.properties.i!);
+  const movedAway = (d: BoardDeparture) => !!edgeKey && changed(d) && platformKey(d.plannedLabel) === edgeKey && !d.edges.includes(f.properties.i!);
   // how many rows: 6, and 6 more with each "Later departures" (the board holds the next hour or more)
   let limit = BOARD_ROWS, last: BoardDeparture[] = [];
   const draw = (all: BoardDeparture[]) => {
@@ -273,12 +277,16 @@ export async function openPlatform(f: PlatformTap) {
     const pool = here.length ? here : all, rows = pool.slice(0, limit);
     const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
     // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
-    const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || d.label !== edge.ref || d.plannedLabel) ? d.label : '');
+    const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || platformKey(d.label) !== edgeKey || changed(d)) ? d.label : '');
     // (the same rows again, as the board asked afresh mostly is: left as they are)
-    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), d.plannedLabel].join(' ')).join('|') + (pool.length > limit ? '+' : '');
+    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), changed(d)].join(' ')).join('|') + (pool.length > limit ? '+' : '');
     if (sig === drawn) return;
     drawn = sig;
     note.textContent = text;
+    // (the focus on a row, or on Later departures, stays on the row at its place: a screen reader is not sent back to
+    // the top of the page as the board is redrawn with its answer)
+    const buttons = () => [...list.querySelectorAll<HTMLElement>('button')];
+    const focused = list.contains(document.activeElement) ? buttons().indexOf(document.activeElement as HTMLElement) : -1;
     list.replaceChildren(...rows.map((d) => {
       const li = mk('li');
       // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
@@ -291,27 +299,39 @@ export async function openPlatform(f: PlatformTap) {
       const place = placeOf(d);
       if (place) {
         // a platform changed today stands out, and says which it was ("Platform 12, not 7")
-        const chip = mk('span', d.plannedLabel ? 'pf-pl changed' : 'pf-pl');
+        const chip = mk('span', changed(d) ? 'pf-pl changed' : 'pf-pl');
         chip.append(mk('span', 'sr-only', `${noun} `), place);
-        if (d.plannedLabel) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
+        if (changed(d)) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
         row.append(chip);
       }
       row.addEventListener('click', (e) => { e.stopPropagation(); followFromBoard(d); });
       li.append(row);
       return li;
     }), ...(pool.length > limit ? [laterRow()] : []));
+    if (focused >= 0) { const all = buttons(); (all[focused] ?? all[all.length - 1])?.focus({ preventScroll: true }); }
   };
-  // The taller card ran off the bottom of the screen: the map moves it up, as far as the search card lets it, and
-  // the list is made shorter for what is left (it scrolls).
+  // The taller card ran off the screen: off the bottom (a card under its stop), the map moves it up, as far as the
+  // search card lets it; off the top, under the search card (a card over its stop, which grows upwards), down, as far
+  // as the bottom lets it. The list is made shorter for what is left (it scrolls). Once the map stands still (a stop
+  // flown to from the search or the widget: moved now, its flight would end there).
   const keepOnScreen = () => {
+    if (req !== popup.req || !platformPopup.isOpen()) return;
+    if (map.isMoving()) { map.once('moveend', keepOnScreen); return; }
     const card = platformPopup.getElement()?.getBoundingClientRect();
     if (!card) return;
-    const over = card.bottom + BOTTOM_ROOM - window.innerHeight;
-    if (over <= 0) return;
-    const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0;
-    const by = Math.max(0, Math.min(over, card.top - top - 8));
-    if (by > 0) map.panBy([0, by], { duration: 250 });
-    if (over > by) list.style.maxHeight = `${Math.max(4 * 40, list.clientHeight - (over - by))}px`;
+    const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
+    const below = card.bottom + BOTTOM_ROOM - window.innerHeight, above = top - card.top;
+    let over = 0;
+    if (below > 0) {
+      const by = Math.max(0, Math.min(below, -above));
+      if (by > 0) map.panBy([0, by], { duration: 250 });
+      over = below - by;
+    } else if (above > 0) {
+      const by = Math.max(0, Math.min(above, -below));
+      if (by > 0) map.panBy([0, -by], { duration: 250 });
+      over = above - by;
+    }
+    if (over > 0) list.style.maxHeight = `${Math.max(4 * 40, list.clientHeight - over)}px`;
   };
   const laterRow = () => {
     const li = mk('li', 'pf-later');
@@ -325,8 +345,14 @@ export async function openPlatform(f: PlatformTap) {
       draw(last);
       platformPopup.setLngLat(edge.ll); // (re-fit to the taller card)
       keepOnScreen();
-      // (the focus, which was on the button now gone, to the first of the rows added: a screen reader goes on there)
-      list.querySelectorAll<HTMLElement>('.pf-row')[from]?.focus({ preventScroll: true });
+      // (the focus, which was on the button now gone, to the first of the rows added: a screen reader goes on there;
+      // in a list made shorter, scrolled to the top of the list's view)
+      const first = list.querySelectorAll<HTMLElement>('.pf-row')[from];
+      if (first) {
+        first.focus({ preventScroll: true });
+        const lr = list.getBoundingClientRect(), rr = first.getBoundingClientRect();
+        if (rr.bottom > lr.bottom) list.scrollTop += rr.top - lr.top;
+      }
     });
     li.append(later);
     return li;
@@ -343,16 +369,16 @@ export async function openPlatform(f: PlatformTap) {
     }
     try {
       const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
-      if (req !== popup.req) return;
+      if (req !== popup.req || !platformPopup.isOpen()) return; // (closed meanwhile: Back, a departure followed)
       draw(all);
       if (whole) boardSeen(String(f.properties.id), st!);
     } catch (e) {
-      if (req !== popup.req) return;
+      if (req !== popup.req || !platformPopup.isOpen()) return;
       drawn = '';
       list.replaceChildren();
       const why = engineFailure(e);
       note.textContent = why ? engineMessage(why, 'Departures') : 'Departures could not be loaded.';
-      if (why === 'down' && !navigator.onLine) addEventListener('online', () => { if (req === popup.req) load(); }, { once: true }); // (by itself once there is a connection)
+      if (why === 'down' && !navigator.onLine) addEventListener('online', () => { if (req === popup.req && platformPopup.isOpen()) load(); }, { once: true }); // (by itself once there is a connection)
       if (why !== 'off') {
         const again = mk('button', 'pf-3d pf-retry', 'Try again');
         again.type = 'button';
@@ -361,6 +387,7 @@ export async function openPlatform(f: PlatformTap) {
       }
     }
     platformPopup.setLngLat(edge.ll); // re-fit now that the card is taller
+    keepOnScreen();
   };
   load();
 }

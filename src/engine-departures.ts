@@ -173,7 +173,8 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
   if (!data) { stationOf.set(id, null); return []; }
   if (recentStops.size >= 50) recentStops.delete(recentStops.keys().next().value!);
   recentStops.set(id, { at: Date.now(), data: { ...data, departures: [...data.departures] } }); // (before addOwn() adds to it)
-  if (edge != null && toBoard(st, data).filter((d) => d.edges.includes(edge)).length < FEW) await addOwn(K, st, data, edge);
+  // (cancelled ones do not count: they are listed, but nobody leaves by them; the engine counts so too)
+  if (edge != null && toBoard(st, data).filter((d) => !d.cancelled && d.edges.includes(edge)).length < FEW) await addOwn(K, st, data, edge);
   const board = toBoard(st, data);
   if (recentBoards.size >= 50) recentBoards.delete(recentBoards.keys().next().value!);
   recentBoards.set(boardKey(id, edge), { at: Date.now(), board });

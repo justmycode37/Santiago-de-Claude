@@ -162,15 +162,15 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   $('sum').textContent = `${Math.round(route.length)} m · ${Math.max(1, Math.round(route.seconds / 60))} min · ${changes.length} change${changes.length === 1 ? '' : 's'} of floor`
     + (route.notice ? ' · ' + route.notice : '');
   $('prev').disabled = step <= 0; $('next').disabled = step >= route.steps.length - 1;
+  // (whole levels, as the app's view says them: a station's floors between levels are at fractions, "−0.58")
+  const lv = (l: number) => (Math.round(l) > 0 ? '+' : Math.round(l) < 0 ? '−' : '') + Math.abs(Math.round(l));
   if (step < 0) {
-    $('stepText').textContent = changes.filter((s) => s.toLevel !== s.level).map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${s.toLevel}`).join('  ·  ') || (model.layoutNote ? 'Station walk' : 'All on one floor');
+    $('stepText').textContent = changes.map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${lv(s.toLevel)}`).join('  ·  ') || (model.layoutNote ? 'Station walk' : 'All on one floor');
     $('stepMeta').textContent = 'The whole way. Next › goes step by step.';
     $('next').textContent = 'Start ›';
   } else {
     const s = route.steps[step];
     $('stepText').textContent = s.text;
-    // (whole levels, as the app's view says them: a station's floors between levels are at fractions, "−0.58")
-    const lv = (l: number) => (Math.round(l) > 0 ? '+' : Math.round(l) < 0 ? '−' : '') + Math.abs(Math.round(l));
     const moves = Math.round(s.toLevel) !== Math.round(s.level);
     $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${lv(s.level)}${moves ? ' → ' + lv(s.toLevel) : ''}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
     $('next').textContent = 'Next ›';

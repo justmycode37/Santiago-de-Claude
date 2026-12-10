@@ -218,8 +218,10 @@ export function syncOngoing(line: Element) {
   if (!SETTINGS.prefs().tripNotice) { clearOngoing(); return; }
   const end = journeyEnd(), title = `${journey.dest?.title ?? 'Your trip'} · ${fmtTime(end)}`;
   const now = nowMs(), line1 = lineText(line), chip = chipText(now), start = journeyStart();
-  // (an hour or more before it starts the line has no time, only the platform: "Starts 04:59 · Platform 13")
-  const text = line1 && start - now >= 3600_000 ? `Starts ${fmtTime(start)} · ${line1}` : line1;
+  // An hour or more before it starts the line has no time, only the platform ("Starts 04:59 · Platform 13"), or
+  // nothing (a stop without bays): when it starts, then. A line with its own time or minutes ("IC 6 in 90 min") as it is.
+  const early = start - now >= 3600_000 && !/\b\d{1,2}:\d{2}\b|\bmin\b/.test(line1);
+  const text = early ? (line1 ? `Starts ${fmtTime(start)} · ${line1}` : `Starts ${fmtTime(start)}`) : line1;
   if (!text || title + text + chip === ongoing) return;
   ongoing = title + text + chip;
   // (until: it goes by itself 10 minutes after the trip ends, should the app be closed before it is taken away)
@@ -227,13 +229,18 @@ export function syncOngoing(line: Element) {
 }
 /** The chip in Android 16's status bar (a Live Update, RemindPlugin.java): how long until what comes next, the next
  *  ride leaving, or while you are on one your stop; after the last, the arrival. "4 min"; an hour or more off, the
- *  time ("14:05"); "Now". A few characters: the chip shows no more. */
+ *  time ("14:05"); "Now". A few characters: the chip shows no more. '' (the notification without a chip) once you
+ *  have arrived or the trip is over, and when the ride it would count to is cancelled (the notification says so). */
 export function chipText(now: number) {
+  if (tracking.track?.arrived || now > journeyEnd() + 60_000) return '';
   let at: number | null = null;
   for (const st of rides()) {
     if (st.t0 == null || st.t1 == null) continue;
-    if (now < st.t0) { at = st.t0; break; } // (waiting for it)
-    if (now <= st.t1) { at = st.t1; break; } // (on it: to your stop)
+    if (now < st.t0 || now <= st.t1) {
+      if (isCancelled(st)) return '';
+      at = now < st.t0 ? st.t0 : st.t1; // (waiting for it; on it: to your stop)
+      break;
+    }
   }
   at ??= journeyEnd();
   const m = Math.round((at - now) / 60000); // (as the live line counts: "in 4 min", "leaving now")

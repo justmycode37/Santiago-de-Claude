@@ -73,6 +73,9 @@ export function reopening(to: string) { reopened = to; }
 /** A journey has come (journey-nav.ts journeyShown()): the trip opened again was shown, so the copy is not offered
  *  for what is planned next (another start or time to the same place, offline): only the next visit's reopening. */
 export function copyLoaded() { reopened = null; }
+/** Another start, time or setting asked for (time-picker.ts, trip-ends.ts, menu.ts), or another trip: what comes is no
+ *  longer the trip opened again, so its copy is not shown for it (offline it would be the old trip's rides). */
+export function planChanged() { reopened = null; }
 /** The journey closed (endJourney(), by journey-nav.ts planClosed()): its copy goes. */
 export function copyGone() {
   reopened = null;

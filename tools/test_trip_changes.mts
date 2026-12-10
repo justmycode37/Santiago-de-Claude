@@ -159,7 +159,14 @@ console.log('the Live Update chip: how long until what comes next');
   check(reminders.chipText(T + 34 * 60_000 + 30_000) === '16 min', `between rides: the next one (${reminders.chipText(T + 34 * 60_000 + 30_000)})`);
   check(reminders.chipText(T + 50 * 60_000 - 20_000) === 'Now', `leaving: "Now" (${reminders.chipText(T + 50 * 60_000 - 20_000)})`);
   check(reminders.chipText(T - 70 * 60_000) === '05:04', `an hour or more off: the time (${reminders.chipText(T - 70 * 60_000)})`);
-  check(reminders.chipText(T + 81 * 60_000) === 'Now', `after the last ride: the arrival (${reminders.chipText(T + 81 * 60_000)})`);
+  check(reminders.chipText(T + 60 * 60_000 + 30_000) === '20 min', `on the last ride: the minutes to your stop (${reminders.chipText(T + 60 * 60_000 + 30_000)})`);
+  check(reminders.chipText(T + 81 * 60_000) === '', `the trip over: no chip (${reminders.chipText(T + 81 * 60_000)})`);
+  tracking.track = { i: 2, arrived: true };
+  check(reminders.chipText(T) === '', `arrived: no chip (${reminders.chipText(T)})`);
+  tracking.track = null;
+  (a.s.legs[0] as { cancelled?: boolean }).cancelled = true;
+  check(reminders.chipText(T) === '', `the next ride cancelled: no chip, not a count to it (${reminders.chipText(T)})`);
+  check(reminders.chipText(T + 34 * 60_000 + 30_000) === '16 min', `the cancelled ride behind: the next one (${reminders.chipText(T + 34 * 60_000 + 30_000)})`);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

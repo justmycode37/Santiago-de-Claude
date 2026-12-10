@@ -15,7 +15,7 @@ export interface WidgetStop {
   /** The engine's id of it (engine-departures.ts stationId()). */
   station: string;
   name: string;
-  /** What stops there ('train', 'bus', …): the widget's icon. */
+  /** What stops there ('train', 'bus', …): kept with the stop (the widget shows no icon of it yet). */
   mode: string;
   /** The engine's address. */
   engine: string;

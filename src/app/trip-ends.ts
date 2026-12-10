@@ -25,6 +25,7 @@ import { showToast } from '../toast.ts';
 import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
 import { KANTE } from '../engine.ts';
+import { planChanged } from './journey-copy.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
 export function setField(f: TripField, text: string) {
@@ -101,6 +102,7 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   clearTimeout(searchState.debounce);
   searchState.reqId++; // a list of places still on its way does not replace the trip
   const first = !journey.dest;
+  if (!again) planChanged(); // (another trip, not the one opened again: journey-copy.ts)
   if (again) journey.query = again.query;
   else if (shared) journey.query = sharedQuery(shared);
   else if (first) journey.query = { mode: 'dep', date: '', time: '' };
@@ -128,6 +130,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   setPlanOpen(true);
   setFollowing(false);
   journey.origin = null; // (a start cleared: not kept as where the trip starts)
+  planChanged();
   if (journey.dest) startJourney(journey.dest, true);
   else if (r && fly) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 15), bearing: 0, pitch: 0, speed: 1.4 });
   return true;

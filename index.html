@@ -129,6 +129,10 @@
     .sheet-top, .ps-top, .kj.ksheet:not([data-detent="full"]), .sheet-foot, .map-foot, .maplibregl-ctrl-attrib, .results > li {
       -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     }
+    /* (a field in them is typed in and pasted into as anywhere: the fares' CHF fields in the journey's foot) */
+    :is(.sheet-top, .ps-top, .kj.ksheet, .sheet-foot, .map-foot, .results > li) :is(input, textarea, [contenteditable]) {
+      -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+    }
     button { touch-action: manipulation; }
     html, body {
       margin: 0;

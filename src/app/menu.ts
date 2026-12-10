@@ -8,6 +8,7 @@ import { startJourney } from './pill.ts';
 import { journey } from './state.ts';
 import { SETTINGS } from '../settings.ts';
 import { LAYERS } from '../layers.ts';
+import { planChanged } from './journey-copy.ts';
 export const menu = document.getElementById('menu')!;
 export const menuBtn = document.getElementById('menuBtn')!;
 const menuItems = () => [...menu.querySelectorAll<HTMLElement>('.menu-item')];
@@ -63,7 +64,7 @@ export function start() {
   // Accessibility options changed during a journey → plan it again with them
   SETTINGS.onClose((journeyChanged) => {
     if (journey.conn) renderFoot();
-    if (journeyChanged && journey.dest) startJourney(journey.dest, true);
+    if (journeyChanged && journey.dest) { planChanged(); startJourney(journey.dest, true); }
     else menuBtn.focus();
   });
   // Views: Normal (the plain map) or Satellite (aerial photos with roads and names)

@@ -1,6 +1,7 @@
 // ---- Time picker: tap the departure or arrival time ----
 import { dayLabel } from './journey-steps.ts';
 import { startJourney } from './pill.ts';
+import { planChanged } from './journey-copy.ts';
 import { journey } from './state.ts';
 import { LAYERS } from '../layers.ts';
 import { nowMs } from '../now.ts';
@@ -105,6 +106,7 @@ export function start() {
   document.getElementById('outsideChip')!.addEventListener('click', () => {
     SETTINGS.set({ lessOutside: !SETTINGS.prefs().lessOutside });
     updateWhenChip();
+    planChanged();
     if (journey.dest) startJourney(journey.dest, true);
   });
   document.getElementById('jDepBtn')!.addEventListener('click', () => openTimeSheet('dep'));
@@ -117,12 +119,14 @@ export function start() {
     journey.query = { mode: 'dep', date: '', time: '' };
     rememberMode('dep');
     closeTimeSheet();
+    planChanged();
     startJourney(journey.dest!, true);
   });
   document.getElementById('tDone')!.addEventListener('click', () => {
     journey.query = { mode: tMode, date: tDate.value, time: tTime.value };
     rememberMode(tMode);
     closeTimeSheet();
+    planChanged();
     startJourney(journey.dest!, true);
   });
 }

@@ -10,6 +10,7 @@ const emptyWhenHidden = new MutationObserver(() => {
 emptyWhenHidden.observe(toast, { attributes: true, attributeFilter: ['class'] });
 /** A button in the toast (as Android's snackbars have): "Settings" after something is off for the app. */
 export interface ToastAction { label: string; run: () => void }
+const hide = () => toast.classList.remove('show');
 export function showToast(text: string, ms = 4000, action?: ToastAction | null) {
   toast.textContent = text;
   toast.classList.toggle('has-act', !!action);
@@ -18,13 +19,22 @@ export function showToast(text: string, ms = 4000, action?: ToastAction | null) 
     b.type = 'button';
     b.className = 'toast-act';
     b.textContent = action.label;
-    b.addEventListener('click', () => { toast.classList.remove('show'); action.run(); });
+    b.addEventListener('click', () => {
+      if (!toast.classList.contains('show')) return; // (pressed again as it fades out)
+      clearTimeout(toastTimer);
+      toast.classList.remove('show');
+      action.run();
+    });
+    // (it stays while the button has the focus: a screen reader that has just found it is not left with nothing)
+    b.addEventListener('focus', () => clearTimeout(toastTimer));
+    b.addEventListener('blur', () => { clearTimeout(toastTimer); toastTimer = setTimeout(hide, 3000); });
     toast.append(b);
   }
   toast.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), ms);
-  announce(text); // (the toast itself is no live region: the page's translation would have it read twice)
+  toastTimer = setTimeout(hide, ms);
+  // (the toast itself is no live region: the page's translation would have it read twice; its button is said too)
+  announce(action ? `${text} ${action.label}: a button in the message at the bottom.` : text);
 }
 
 // ---- Android's page for this app (its permissions): the Android app's AppBridge plugin; null in a browser, or in an
