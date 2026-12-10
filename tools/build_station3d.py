@@ -8548,6 +8548,105 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'raemismuehle-zell': {
+        'name': 'Rämismühle-Zell',
+        'origin': (8.819350, 47.441510),
+        'bbox': (47.43801, 8.81435, 47.44501, 8.82435),
+        'extent': (-78, -64, 78, 68),
+        # Tösstal line halt (S11/S26): single ~170 m side platform 1 (way 236579471) on the SW side of the single
+        # track beside the station building (way 236579470), Bahnhofplatz and bus stop Rämismühle-Zell, Bahnhof
+        # (8580531). A 48.6 m pedestrian underpass (way 34964293, tunnel=yes, layer=-1) runs beneath both the railway
+        # and primary road Tösstalstrasse, reached step-free on the SW side by a 42.7 m open switchback cutting ramp
+        # (way 34964324) beside platform 1's main approach (way 252158376), and on the NE side by a 28.8 m open ramp
+        # (way 197046000) and 12.5 m open stairs (way 34964289) up to the Tösstalstrasse north sidewalk (way 34964286).
+        # OSM maps no lift.
+        'uics': ['8506006', '8580531'],
+        # Level 0 is the surface of side platform 1, 530.4 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads a flat 530.2-530.6 m along the 170 m platform (530.4 m along
+        # middle and SE; track bed 529.8 m, BehiG P 55). Bahnhofplatz and bus stop 8580531 lie 0.6-0.9 m below the
+        # platform (529.5-529.8 m), reached via three gentle open footpaths (ways 252158375, 252158376+923258902,
+        # 252158377).
+        #   -1  -3.8  the 48.6 m pedestrian underpass (526.6 m; OSM counts no steps on the NE stairs): measured
+        #             independently at BOTH open ends clear of roofs (0.10 m agreement):
+        #             - NE open mouth (21..24, 28..32, directly outside AV Tunnel_Unterfuehrung_Galerie): dead-flat
+        #               526.50-526.60 m on a 1 m grid.
+        #             - NE open stairs way 34964289 (12.5 m; AV wichtige_Treppe 6.2 m): climbs openly
+        #               526.60 -> 529.60 -> 529.80 m (-0.16) to the Tösstalstrasse north sidewalk.
+        #             - NE open ramp way 197046000 (28.8 m between AV Mauer retaining walls): climbs linearly
+        #               526.60 -> 528.30 -> 528.60 m (-0.47, 6.9 %, step-free) to the north sidewalk (way 34964286).
+        #             - SW open switchback ramp way 34964324 (42.7 m, cutting=yes, inside AV Mauer hairpin trough):
+        #               emerges from the tunnel roof ~3.7-5.1 m SE of OSM portal node 410316904 (-8.4, -8.0) at
+        #               (-4.5, -11.3) reading 527.10 m, climbs dead linearly around the hairpin turn
+        #               (527.1 -> 527.4 -> 527.7 -> 527.9 -> 528.1 -> 528.6 -> 528.7 m at (5.9, -20.2); 11.7 %,
+        #               projecting back to 526.6-526.7 m at the tunnel axis) and back up to 530.10 m at (-12.1, -9.2)
+        #               (3.8 m / 42.7 m = 8.9 % overall, step-free).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # underpass tunnel flat at level -1 (526.6 m)
+            ['tags', 'way', 34964293, {'level': '-1'}],
+            # SW open switchback cutting ramp (-1 -> 0 over 42.7 m = 8.9 %, step-free)
+            ['tags', 'way', 34964324, {'level': '-1;0', 'incline': 'up'}],
+            # NE open stairs (529.8 m = -0.16 -> -1, incline=down) and NE open ramp (528.6 m = -0.47 -> -1, 6.9 %)
+            ['tags', 'way', 34964289, {'level': '-0.16;-1', 'incline': 'down'}],
+            ['tags', 'way', 197046000, {'level': '-0.47;-1', 'incline': 'down'}],
+            # clip and grade Tösstalstrasse north sidewalk (way 34964286) cleanly between the NE ramp top (9.2, 54.3,
+            # 528.6 m = -0.47) and NE stairhead (28.4, 21.2, 529.8 m = -0.16): gentle 3.0 % slope, zero dead ends
+            ['drop', 34964286],
+            ['way', [2073351613, 2073351609, 410316547],
+             {'highway': 'footway', 'name': 'Tösstalstrasse', 'level': '-0.47;-0.16', 'incline': 'up',
+              'surface': 'asphalt'}],
+            # clip Bahnhofplatz cleanly between NW access (400776778, -49.2, 7.1) and SE access (2582596423, 11.0,
+            # -40.7), keeping it and its three gentle open-air approach paths (252158375, 923258902, 252158377)
+            # untagged so terrain spots slope them smoothly (3-4 %) without steep edge bumps and bus 8580531 ties
+            ['drop', 923258901],
+            ['way', [400776778, 11447816387, 11447816383, 410317547],
+             {'highway': 'residential', 'name': 'Bahnhofplatz', 'surface': 'asphalt'}],
+            ['drop', 34546550],
+            ['way', [410317547, 2582596483, 2582596423],
+             {'highway': 'residential', 'name': 'Bahnhofplatz', 'surface': 'asphalt'}],
+            # pin only the short flat path between SW ramp top (-12.1, -9.2, 530.1 m) and platform 1 (-4.8, 0.2)
+            ['tags', 'way', 252158376, {'level': '0'}],
+            ['tags', 'way', 923258902, {'name': 'Bahnhofplatz'}],
+            # drop unrelated surrounding paths, residential streets and hillside stairs outside the station
+            ['drop', 254710223],
+            ['drop', 254710221],
+            ['drop', 254710210],
+            ['drop', 283533181],
+            ['drop', 419356375],
+            ['drop', 283533215],
+            ['drop', 40546368],
+            ['drop', 196767059],
+            ['drop', 254710206],
+            ['drop', 419356348],
+            ['drop', 419356347],
+            ['drop', 32973215],
+            ['drop', 34546570],
+            ['drop', 923258900],
+            ['drop', 252158380],
+            ['drop', 252158391],
+            ['drop', 252158371],
+        ],
+        # swisstopo terrain (as above), relative to 530.4 m: Bahnhofplatz
+        'spots': [
+            [-49.2, 7.1, -0.9, 'ground'],
+            [-45.0, 5.3, -0.9, 'ground'],
+            [-21.4, -14.0, -0.6, 'ground'],
+            [0.7, -32.4, -0.6, 'ground'],
+            [11.0, -40.7, -0.6, 'ground'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Bus stop', -21.4, -14.0, 0],
+            ['Tösstalstrasse (north-east stairs)', 28.4, 21.2, -0.16],
+            ['Tösstalstrasse (north-east ramp)', 9.2, 54.3, -0.47],
+            ['Bahnhofplatz (north-west)', -49.2, 7.1, -0.12],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
