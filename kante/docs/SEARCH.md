@@ -21,7 +21,9 @@ keeps only results inside a box. How matching and ranking work is described at t
   "church", "police station"), and so do the names of a police post ("Polizeiposten", "gendarmerie").
 - **A town typed in full** ("Eschen", "Steg") comes before the places whose names only begin with it ("Eschenbach",
   "Steggasse") or only hold it among other words, however near or well known those are. A station or stop of that
-  town ("Bern, Bahnhof") still comes before the town, as before.
+  town ("Bern, Bahnhof") still comes before the town, as before. Among the town's stops, its main station (a name
+  that after the town only says "Hbf", "Bahnhof", "gare", "stazione", "SBB" …) comes first: "Lörrach" is Lörrach Hbf
+  before Lörrach-Stetten, however much nearer the map Stetten is.
 - **A country named after a place** ("planken liechtenstein", "steg schweiz", "Vaduz / Liechtenstein") says where:
   the words before it are searched alone and the results in that country come first, those elsewhere after them. The
   words are Switzerland's and Liechtenstein's names in German, French, Italian, Romansh and English ("schweiz",

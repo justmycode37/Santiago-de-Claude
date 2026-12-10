@@ -19,6 +19,7 @@ pub use grid::CellGrid;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[repr(C)]
 pub struct LatLon {
     /// degrees × 1e7
     pub lat: i32,
@@ -237,3 +238,4 @@ mod tests {
         assert!(!in_rings_deg(f.ll((5.0, 5.0)), &[&sq[..], &hole[..]]) && in_rings_deg(f.ll((2.0, 5.0)), &[&sq[..], &hole[..]]));
     }
 }
+crate::flat_struct!(LatLon: i32, i32);

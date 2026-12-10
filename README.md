@@ -17,7 +17,7 @@ A Swiss community event map and public transport journey planner. Team project f
 - **Events & amenities** (add-ons): Shows community events alongside public toilets, amenities and local places (restaurants, shops, benches, …) across Switzerland ([details](docs/places-data.md#on-the-map)).
 - **AR camera** (add-on): one **AR** button per journey that travels with you: it finds the stop and vehicle of your next ride, says where to get off, and points the last walk to the door, using sign OCR, vehicle display reading, GPS and compass (requires HTTPS on phones). Details: [docs/ar.md](docs/ar.md), [docs/scan.md](docs/scan.md).
 - **First-visit introduction**: A welcome page, a short demo journey on the map and two questions (walking speed, access needs) before the map; details and status in [docs/onboarding.md](docs/onboarding.md).
-- **Multilingual UI**: Settings › **Language** translates the interface into any of Google Translate's 249 languages.
+- **Multilingual UI**: Settings › **Language** translates the interface into any of Google Translate's 249 languages; German, French and Italian use the app's own Swiss wording.
 
 ## Getting started
 
