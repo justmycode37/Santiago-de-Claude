@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,777 layouts. Of these, 1,474 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,776 layouts. Of these, 1,473 have mapped platform outlines, 246 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -167,13 +167,31 @@ of `stations3d/index.js`).
 | Zürich Wipkingen (`wipkingen`) | 8503015 trains, 8591066 buses (Bahnhof) | the underpass from Dammstrasse (−1), platforms (0), Nordbrücke over the tunnel portal (1); the platforms climb 3 m from south to north and are drawn flat | December 2026 |
 | Zürich Tiefenbrunnen (`tiefenbrunnen`) | 8503004 trains, 8576182 trams and buses (Bahnhof) | the underpass from the lake side to Seefeldstrasse with a ramp from each platform and a lift at its east end (−1), platforms, the tram loop and the streets (0) | December 2026 |
 | Stettbach (`stettbach`) | 8503147 trains, 8591065 trams and buses (Bahnhof) | the platform below ground, its north end in the open cutting (−1), the tram loop with the bus stops, Stettbach Süd and the footbridge at the north end (0); OSM counts the floors from the platform at the north end, corrected from terrain | December 2026 |
+| Zürich Altstetten (`altstetten`) | 8503001 trains, 8591056 trams and buses (Bahnhof), 8591057 trams and buses (Bahnhof N) | the underpass (−1), platforms and the streets (0); the island platforms 3/4 and 6/7, which OSM does not map, from the cadastral survey, named by SBB's kerb lines; the foot and cycle tunnel at the west end as a sloping path about 4 m down | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.
 
-Left out for now, their layouts still in use: Zürich Altstetten, where OSM has neither an outline nor an edge for the
-island platforms 3/4 and 6/7, and Zürich Flughafen, whose station two floors under the terminals OSM draws with
-escalators only 5 m long, few step counts and no heights to place its floors by.
+Platforms OpenStreetMap has no outline for can come from the cadastral survey: `tools/station3d_av.py <key>
+--platforms` writes its platforms (Art "Bahnsteig") as `platform_outlines.geojson`, each named by the SBB kerb lines
+along it (`platform_edges.geojson`, written by `tools/station3d_sbb_layers.py` for a station whose `layers` list it),
+and the builder adds them where OSM has no platform with those numbers. At Altstetten they lie 0.07–0.11 m (median)
+from SBB's kerbs.
+
+Left out for now, its layout still in use: Zürich Flughafen. A trial build (December 2026) showed what is missing:
+
+- **Step-free way up.** Every lift from the station hall (−1) to the Airport Plaza and the bus station (0) carries
+  `access=delivery` in OSM, so the model would say the platforms have no step-free way out. That includes the two
+  platform lifts, mapped twice (once −2;−1, once −2;−1;0 with `delivery`), and the parking lift batteries beside the
+  hall, drawn as one lift node per floor joined by footways. Which of these are public cannot be told from OSM.
+- **The hall's height.** The platforms lie at 413.0 m (ATLAS; "18 m unter der Erdoberfläche", *Schweizer Ingenieur
+  und Architekt* 98, 1980, Heft 22) and the bus station at 430.5 m (ATLAS, terrain). The hall in between is known only
+  from that article's section drawing, about 11.5 m above the platforms, give or take 1.5 m.
+- **Floors 1–3 and the coach stops.** OSM's upper floors have no heights. The coach stands (424.6 m) and the bus station
+  (430.5 m) are both tagged level 0, and the bus stops of ATLAS 8573205 have no mapped platform: they would land
+  28–36 m from their ATLAS positions.
+
+Once someone checks the lifts on site and OSM tags them, the floors above can be placed by the heights given here.
 
 | File | Made by | From |
 | --- | --- | --- |
@@ -185,6 +203,7 @@ escalators only 5 m long, few step counts and no heights to place its floors by.
 
 ```bash
 python tools/station3d_sbb_layers.py zurich   # SBB layers (cached in tools/cache/)
+python tools/station3d_av.py altstetten --platforms   # only where OSM lacks platforms: the survey's (needs the kerbs above)
 python tools/build_station3d.py zurich         # the model (downloads OSM once, cached)
 python tools/station3d_solid.py zurich         # the 3D companion
 python tools/station3d_av.py zurich            # the cadastral survey's layer (also merged into an existing companion)

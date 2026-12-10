@@ -1712,6 +1712,81 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'altstetten': {
+        'name': 'Zürich Altstetten',
+        'origin': (8.4893, 47.3917),
+        'bbox': (47.3875, 8.4810, 47.3955, 8.4975),
+        'extent': (-230, -210, 210, 135),
+        # The station west of the city: the side platform 2 on the south side with the station building, the island
+        # platforms 3/4 and 6/7 (all about 320-375 m long, west-north-west to east-south-east), the underpass under the
+        # tracks from the station building and Altstetterplatz to Altstetten Nord (stairs and a lift to each platform),
+        # the buses of Altstetten, Bahnhof round the station building and on Altstetterstrasse and of Bahnhof N on the
+        # north side (Hohlstrasse), and the foot and cycle tunnel at the west end (Vulkanstrasse).
+        'uics': ['8503001', '8591056', '8591057'],
+        # OSM has no outline nor any edge for the island platforms 3/4 and 6/7 (its only train platform is 2). Their
+        # outlines come from the cadastral survey (Amtliche Vermessung Kanton Zürich, Einzelobjekte, Art Bahnsteig:
+        # 2,803 and 3,132 m2; SBB's platform data gives 2,683 and 3,014 m2), each named by the SBB kerb lines (BehiG
+        # stop-edge points, data.sbb.ch) that run along it: tracks 3 and 4, 6 and 7 (tools/station3d_av.py
+        # --platforms, platform_outlines.geojson).
+        # Level 0 is the surface of the platforms and the streets round the station, about 398.9 m above sea level:
+        # the height ATLAS gives the station (398.9), and swisstopo terrain (swissALTI3D, height service of
+        # api3.geo.admin.ch, 10.12.2026) reads 398.5-399.5 on the track bed and the streets round it: flat.
+        #   -1  -5.4  the underpass: 31 and 32 steps on its stairs from the platforms and from platform 2 (5.3-5.4 m at
+        #             17 cm a step); 34 to Altstetten Nord (5.8 m)
+        # The foot and cycle tunnel at the west end (Vulkanstrasse) is not as deep, though OSM gives it level=-1 too:
+        # its stairs to the north side have 23 steps (3.9 m), and terrain reads 395.5 m (-3.4 m) at both its portals,
+        # where its open ramps reach it. Its paths lose their level (osm_edits) and slope with their heights (spots):
+        # -3.9 in the tunnel and its side passages. Its ramps up to the west ends of the island platforms are 26 m
+        # long in OSM: 15 %, not step-free (the lifts of the underpass are).
+        'levels': {
+            -1: (-5.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        # ATLAS calls both bus stop ids trams; OSM has the edges F and G (Bahnhof) and K and L (Bahnhof N) as tram
+        # platforms (tram=yes) and A-D and M as bus stops
+        'modes_from_osm': True,
+        'entrances': [
+            ['Station building (Altstetterplatz)', 0, -45, 0],
+            ['Altstetten Nord (Hohlstrasse)', 0, 60, 0],
+        ],
+        'area_names': [[-15, 5, -1, 'Underpass']],
+        # The streets and squares south of the station (Altstetterplatz, Altstetterstrasse, the bus stops round the
+        # station building) are level with the platforms (terrain 398.7-399.0, see above); without these the builder
+        # put them on the underpass's level from the ramps of its south exit
+        'ground': [[0, -100, 0], [-60, -130, 0], [-150, -120, 0], [-200, -160, 0], [60, -120, 0], [150, -150, 0],
+                   [-40, -190, 0], [100, -60, 0]],
+        'osm_edits': [
+            # The way from the west end of platform 2 to the forecourt beside the stairs of the south exit (way
+            # 387355820) is tagged level=0;-1: it put its south end on the underpass's level, and the forecourt path
+            # it meets there (way 387355701) became a 5.4 m ramp over 4 m. One end is on the outline of platform 2,
+            # the other meets the top of the 32-step stairs from the underpass (level 0) and the street; 17 m could
+            # not climb 5.4 m (32 %): it runs at street level.
+            ['tags', 'way', 387355820, {'level': '0', 'layer': None}],
+            # The lift EQ8646 between the forecourt and the underpass is tagged level=0;1, but it stands on the outline
+            # of the underpass (way 387355688, level -1) at the foot of the south exit, a path of the forecourt reaches
+            # it on level 0, and the station's other lifts, EQ8643-8645, all run -1;0: the step-free way in from the
+            # south. (Without it the model had none: only the 32 steps.)
+            ['tags', 'node', 8085496706, {'level': '-1;0'}],
+            # The west tunnel, its side passages, the stairs and the ramps from it up to the island platforms, and its
+            # open ramps to the streets (terrain at the south ramp: 395.5, 396.3 and 399.0 m from the portal to its
+            # top; at the north ramp 395.5, 396.1 and 397.5 m), all tagged level=-1: without it (see the levels)
+            ['tags', 'way', 14845254, {'level': None}], ['tags', 'way', 387352402, {'level': None}],
+            ['tags', 'way', 387352408, {'level': None}], ['tags', 'way', 387352409, {'level': None}],
+            ['tags', 'way', 387352404, {'level': None}], ['tags', 'way', 387352406, {'level': None}],
+            ['tags', 'way', 387352407, {'level': None}], ['tags', 'way', 14845236, {'level': None}],
+            ['tags', 'way', 1327951868, {'level': None}], ['tags', 'way', 387352410, {'level': None}],
+        ],
+        # The west tunnel (see the levels): the 23 steps in the tunnel and its side passages, up to its portals (terrain
+        # 0.5 m higher there: the mouth of the ramp), and swisstopo terrain (as above) on its open ramps, relative to
+        # the platforms (398.9 m)
+        'spots': [[-123.4, 14.4, -3.9, 'bridge'], [-99.5, 73.4, -3.9, 'bridge'],
+                  [-115.6, 34.1, -3.9, 'bridge'], [-107.8, 53.0, -3.9, 'bridge'], [-103.8, 62.8, -3.9, 'bridge'],
+                  [-102.8, 29.0, -3.9, 'bridge'], [-97.1, 49.0, -3.9, 'bridge'], [-107.4, 64.1, -3.9, 'bridge'],
+                  [-122.1, 6.7, -2.6, 'ground'], [-97.0, 79.0, -2.8, 'ground'], [-88.0, 92.0, -1.4, 'ground']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
     'stettbach': {
         'name': 'Stettbach',
         'origin': (8.59608, 47.39706),
@@ -2077,6 +2152,7 @@ class Builder:
         self.node_xy = {}
         dead = 0
         self.edit_osm()
+        self.survey_platforms()
         renames = self.cfg.get('level_map') or {}
         renamed = 0
         if renames:   # (copies: the same download may be built twice in one run)
@@ -2230,6 +2306,43 @@ class Builder:
         self.osm = dict(self.osm, elements=els)
         self.note('input', 'OpenStreetMap corrected from the station table (osm_edits): '
                   + ', '.join(f'{n} {k}' for k, n in sorted(count.items())))
+
+    def survey_platforms(self):
+        """Platforms OSM has no outline for, from the cadastral survey (platform_outlines.geojson, written by
+        tools/station3d_av.py --platforms, each with the tracks of the SBB kerb lines along it): added as platform
+        outlines, unless OSM has a platform that carries one of their numbers."""
+        file = self.data('platform_outlines.geojson')
+        if not file:
+            return
+        mapped = set()
+        for e in self.osm['elements']:
+            t = e.get('tags') or {}
+            if t.get('railway') == 'platform' or t.get('public_transport') == 'platform' and t.get('train') == 'yes':
+                mapped |= {key_of(r) for r in re.split(r'[;/,]', t.get('ref') or '') if r.strip()}
+        els, used = list(self.osm['elements']), []
+        nid = min([0] + [e['id'] for e in els]) - 1000000
+        for f in file['features']:
+            ref = f['properties'].get('ref')
+            if not ref or {key_of(r) for r in ref.split(';')} & mapped:
+                continue
+            ring = f['geometry']['coordinates'][0]
+            ids = []
+            for _ in ring[:-1]:   # (untagged nodes: in the download as in Overpass's answer, only on the way)
+                ids.append(nid)
+                nid -= 1
+            ids.append(ids[0])
+            els.append({'type': 'way', 'id': nid, 'nodes': ids,
+                        'geometry': [{'lon': lon, 'lat': lat} for lon, lat in ring[:-1] + ring[:1]],
+                        'tags': {'railway': 'platform', 'public_transport': 'platform', 'area': 'yes', 'ref': ref,
+                                 'source': 'cadastral survey'}})
+            nid -= 1
+            used.append(f'{ref} ({f["properties"].get("area_m2")} m2)')
+        if used:
+            for c in file.get('attribution', []):
+                if c not in self.credits:
+                    self.credits.append(c)
+            self.osm = dict(self.osm, elements=els)
+            self.note('input', 'platforms from the cadastral survey, where OSM has none: ' + ', '.join(used))
 
     def rel_polygons(self, rel):
         """Polygons of a multipolygon relation and the ids of the nodes on their rings."""
