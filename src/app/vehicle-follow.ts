@@ -325,8 +325,10 @@ function elsewhere(now: number): { ll?: LngLat | null; fit?: LngLat[]; at?: LngL
     if (pos && age >= 120000) return { fit: boardLL ? [boardLL] : [], text: !developerMode() ? `Live updates paused${atBoard}` : `No live position: the last answer is ${Math.round(age / 60000)} min old${atBoard}` };
     if (pos && pos.state === PositionState.BEFORE_START) {
       const first = tr.calls[0], dep = first ? KANTE_LIVE.liveDep(first) : null;
+      // where you board is where it starts: said once ("…at Saas-Fee, Busterminal at 15:20", not again after it)
+      const startsHere = !!first?.quay && !!board && first.quay.stationName === stopName(board);
       return { fit: [ll(first), boardLL].filter((x): x is LngLat => !!x), at: ll(first),
-        text: `Not on its way yet: due to start at ${first?.quay ? first.quay.stationName : 'its first stop'}${dep ? ' at ' + fmtTime(dep * 1000) : ''}${atBoard}` };
+        text: `Not on its way yet: due to start at ${first?.quay ? first.quay.stationName : 'its first stop'}${dep ? ' at ' + fmtTime(dep * 1000) : ''}${startsHere ? '' : atBoard}` };
     }
     if (pos && pos.state === PositionState.ENDED) { const last = ll(tr.calls[tr.calls.length - 1]); return { fit: last ? [last] : [], text: 'This trip has ended' }; }
     if (pos) {
