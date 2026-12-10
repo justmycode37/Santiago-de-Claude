@@ -3642,6 +3642,82 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'maennedorf': {
+        'name': 'Männedorf',
+        'origin': (8.69269, 47.25336),
+        'bbox': (47.2502, 8.6879, 47.2566, 8.6975),
+        'extent': (-130, -100, 135, 100),
+        # the village up the hill north-east of the track (2-10 m above the platform): not part of the station
+        'extent_cut': [(-10, 25, 135, 100), (-30, 32, -10, 100), (-45, 40, -30, 100), (45, -15, 135, 25)],
+        # The station on the right bank of the lake, on the single-track line: platform 1 on the lake side of the track
+        # (OSM draws it as a line, way 34354355, about 310 m long, north-west to south-east, with paths along it), at
+        # grade with the station building, Bahnhofstrasse and the bus station south-east of it (Männedorf, Bahnhof),
+        # and the Brunngasse, a lane that dips under Bahnhofstrasse and the railway in the middle of the platform: from
+        # where it lies open between the two, stairs climb to the platform (two flights, the upper one 9 steps), and
+        # north-east of the track it climbs to the village, with stairs up to the path along the track. OSM maps no
+        # lift; the platform needs none.
+        'uics': ['8503106', '8576029'],
+        # Level 0 is the surface of the platform, about 420.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 420.0-420.2 along it. Bahnhofstrasse in front of the station
+        # building lies 1 m lower (419.0), the bus station 0.5 m lower (419.5); the town falls to the lake south-west.
+        #   -1  -4.3  the Brunngasse under the railway. OSM tags no level and counts steps only on the upper flight of
+        #             the stairs to the platform (9 steps, 1.5 m); terrain reads the lane where it lies open between
+        #             Bahnhofstrasse and the railway: 415.7-415.8 m, and the stairs on their way up (417.7, 419.7). The
+        #             lane falls south-west (415.3 where it comes out from under Bahnhofstrasse, 413.4 30 m on) and rises
+        #             north-east (416.8 where it comes out from under the railway, 417.6 at the foot of the stairs up to
+        #             the path along the track, 422.2 in the village).
+        # Levels below -1 are extrapolated at 4 m a level (-1.1 is -4.7 m), above 0 likewise (0.55 is +2.2 m).
+        'levels': {
+            -1: (-4.3, 'Brunngasse'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the Brunngasse (ways 1015847264, 1015847253, 117648439 and 1015847260, tunnel=yes and layer=-1 where it is
+            # covered, no level) at its terrain heights, rising north-east out from under the railway
+            ['tags', 'way', 208656040, {'level': '-1.1;-1.05'}],
+            # the lane south-west of it (way 144917493, 413.0-415.3 m) and the path that runs south-east from its mouth
+            # along the lane's level (way 22337978: 415.3-415.7 m, then down to 412.1), with the stairs from it up to
+            # the bus station (ways 513363028, 208656042, and the little bridge 208656041, 419.0 m)
+            ['tags', 'way', 144917493, {'level': '-1.68;-1.1', 'incline': 'up'}],
+            ['drop', 22337978],
+            ['way', [2189322675, 9370121319, 2189322674, 9370087710, 9370121325, 2189322021],
+             {'highway': 'footway', 'foot': 'yes', 'level': '-1.9;-1.03', 'incline': 'up'}],
+            ['way', [2189322021, 2189322018, 34091328], {'highway': 'footway', 'foot': 'yes', 'level': '-1.03;-1.1'}],
+            ['tags', 'way', 513363028, {'level': '-1.03;-0.23'}],
+            ['tags', 'way', 208656042, {'level': '-0.23'}],
+            ['tags', 'way', 208656041, {'level': '-0.23'}],
+            # the foot tunnel under the railway at the platform's north-west end (way 254428318, tunnel=yes, layer=-1,
+            # no level), between Bahnhofstrasse, which falls to the lake there, and the lower ground north-east of the
+            # embankment: 414.8 m at its north-east end, where it is drawn from, and 413.6 m at its south-west end
+            ['tags', 'way', 254428318, {'level': '-1.23;-1.53', 'incline': 'down'}],
+            ['tags', 'way', 1015847264, {'level': '-1.05;-1'}],
+            ['tags', 'way', 1015847253, {'level': '-1'}],
+            ['tags', 'way', 117648439, {'level': '-1'}],
+            ['tags', 'way', 1015847260, {'level': '-1;-0.74', 'incline': 'up'}],
+            ['tags', 'way', 140684333, {'level': '-0.74;-0.56', 'incline': 'up'}],
+            ['tags', 'way', 22337980, {'level': '-0.56;0.55', 'incline': 'up'}],
+            # the stairs up to the platform: a flight without a step count (way 151176065, tunnel=yes) and 9 steps
+            # (way 140684331) to the path along the platform
+            ['tags', 'way', 151176065, {'level': '-1;-0.42'}],
+            ['tags', 'way', 140684331, {'level': '-0.42;0'}],
+            # the stairs from the Brunngasse up to the path along the track north-east of it (way 151176212)
+            ['tags', 'way', 151176212, {'level': '-0.56;0'}],
+        ],
+        # swisstopo terrain (as above), relative to the platform (420.0 m): Bahnhofstrasse in front of the station
+        # building, the bus station, and Bahnhofstrasse falling north-west along the platform to the lake
+        'spots': [[-23.0, -18.2, -1.0, 'ground'], [-2.3, -32.4, -1.0, 'ground'], [50.0, -50.0, -0.5, 'ground'],
+                  [-100.4, 50.0, -4.3, 'ground'], [-120.8, 65.4, -5.8, 'ground'], [-125.5, 76.2, -6.5, 'ground']],
+        'entrances': [
+            ['Bus station (Bahnhof)', 30, -35, 0],
+            ['Bahnhofstrasse (station building)', -23.0, -18.2, -0.23],
+            ['Brunngasse (south-west)', -10.1, -37.2, -1.1],
+            ['Brunngasse (north-east)', 19.0, 1.5, -0.56],
+        ],
+        'area_names': [[3.5, -17.5, -1, 'Brunngasse']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

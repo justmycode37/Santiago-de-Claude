@@ -387,3 +387,11 @@ on tracks 1 and 2, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (
 platforms, ways 119925767 and 119925769: the kerbs lie 0.37-0.42 m from them, median, at most 0.9 m).
 `av_objects.geojson` by `tools/station3d_av.py richterswil`: the underground buildings, the underpass and the platform
 canopies.
+
+## Männedorf (`maennedorf/`)
+
+Made by `tools/station3d_sbb_layers.py maennedorf` (2026-12-10), as for Zürich HB: 3 sector centres on track 1, 3 clocks
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform line, way 34354355: the kerb lies 0.47 m
+from it, median, at most 1.3 m; 8 m of its 319 m lie beyond the line's ends). `av_objects.geojson` by
+`tools/station3d_av.py maennedorf`: the underground buildings, the Brunngasse and foot tunnels under the railway, and
+the platform canopies.
