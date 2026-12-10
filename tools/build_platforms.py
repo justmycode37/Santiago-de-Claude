@@ -121,6 +121,9 @@ def level_of(edge, uic, levels):
             continue
         if p['refs'] and edge['ref'] and key_of(edge['ref']) not in p['refs']:
             continue  # another platform of the same station (e.g. platform 3 above 31–34)
+        if p['refs'] and not edge['ref'] and p['uic'] != uic:
+            continue  # a numbered platform not tagged as this stop's, for a pole without a number: the bus stops of
+            # Zürich Bahnhofplatz/HB stand above platforms 31–34 (level −4), whose OSM ways have no uic_ref
         d = box_dist(edge['ll'], p['box'])
         if d <= 20 and (best is None or d < best[0]):
             best = (d, p['level'])
