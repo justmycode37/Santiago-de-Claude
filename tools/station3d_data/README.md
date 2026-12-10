@@ -846,3 +846,11 @@ Made by `tools/station3d_sbb_layers.py stammheim` (2026-12-10): no sector signs 
 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 237728308 and
 237728307: the P 55 kerbs lie 0.07 and 0.09 m from them, median, at most 0.2 and 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py stammheim`: the underground structures, the underpass and the canopies.
+
+## Langwiesen (`langwiesen/`)
+
+Made by `tools/station3d_sbb_layers.py langwiesen` (2026-12-10): no sector signs (SBB lists none here), 1 clock and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outline of side platform 1, way 236831893: the P 55 kerb
+lies 0.06 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py langwiesen`: the underground structures, the railway-bridge underpass and
+the canopies.
