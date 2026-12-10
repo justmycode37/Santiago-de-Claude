@@ -870,7 +870,7 @@ fn footpaths(tt: &Timetable, router: &WalkRouter, links: &[StopLink], profile: &
             out
         })
         .collect();
-    let mut fp = Footpaths { off: Vec::with_capacity(n + 1), ..Default::default() };
+    let mut fp = Footpaths { off: Vec::with_capacity(n + 1).into(), ..Default::default() };
     for row in rows {
         fp.off.push(fp.to.len() as u32);
         for (t, v, f) in row {
@@ -1069,8 +1069,8 @@ mod tests {
                     cur[node as usize] += 1;
                 }
             }
-            self.g.adj_off = off;
-            self.g.adj = adj;
+            self.g.adj_off = off.into();
+            self.g.adj = adj.into();
             let router = WalkRouter::new(Arc::new(self.g.clone()));
             (link(&self.tt, &router, &self.x, &LinkOptions::default()), self.g)
         }

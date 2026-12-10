@@ -114,16 +114,22 @@ interface AppPage {
    *  answers for a walk between two points (null: no answer). */
   fetched: string[];
   foot: ((a: LngLat, b: LngLat) => object | null) | null;
+  /** How often the list of journeys was drawn again (refreshList()). */
+  listDrawn: number;
 }
 /** What src/app/routing.ts exports, as far as these tests call it. */
 interface AppRouting {
   refineWalks(id: number, onlyMoved?: boolean): void;
   routeWalk(a: LngLat, b: LngLat, ends?: [FakeEnd, FakeEnd]): Promise<FakeRouted>;
   stationWalk(st: FakeStep, plan: { key: string }, asPlanned?: boolean): Promise<{ lines: LngLat[][]; walks: FakeRouted[]; floors: KanteFloorChange[] | null; street?: boolean } | null>;
+  /** The steps a row of the list is timed by, and the times a journey opened from its row starts with. */
+  rowSteps(conn: object, destTitle: string): FakeStep[];
+  rowTimesInto(conn: object, steps: FakeStep[]): void;
+  forgetStationWalks(): void;
 }
 /** The state the routing code reads and writes (src/app/state.ts). */
 interface AppState {
-  journey: { steps: FakeStep[]; req: number; routeKey: string; conn: object | null; dest: { lngLat: LngLat; title: string } | null; platKey: string };
+  journey: { steps: FakeStep[]; req: number; routeKey: string; conn: object | null; dest: { lngLat: LngLat; title: string } | null; platKey: string; options?: object | null };
   tracking: { geoVersion: number };
 }
 /** The engine's journeys (src/engine-journey.ts), as far as these tests call them. */
@@ -143,6 +149,8 @@ interface AppSteps {
   /** When the journey leaves and arrives, as the header, the pill and the timeline's first and last rows show it. */
   journeyStart(): number;
   journeyEnd(): number;
+  /** …and of any journey's steps (a row of the list). */
+  startOf(steps: FakeStep[], conn: object): number;
 }
 /** The live updates (src/app/live-engine.ts): GetTrip for every ride, and what follows from its answers. */
 interface LiveEngine { livePoll(): Promise<void>; platSig(): string }
@@ -172,7 +180,7 @@ fake('sprites.ts', { INK: '#000' });
 fake('tracking.ts', { nowMarker: marker, placeUserDot: nothing, vehMarker: marker, journeyProgress: () => null, stopKms: () => null, tripLive: () => true });
 fake('live-vehicles.ts', { vehShowsTrip: () => false, platformOf: (s: FakeStop) => (s.quay && s.quay.label) || '–', vehUpdate: nothing,
   levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => 'Platform', splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
-fake('sheet-content.ts', { queueSheet: nothing, renderSheet: nothing });
+fake('sheet-content.ts', { queueSheet: nothing, renderSheet: nothing, refreshList: () => { page.listDrawn++; } });
 fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
@@ -207,9 +215,10 @@ const JS: AppSteps = await load('journey-steps.ts');
 const LE: LiveEngine = await load('live-engine.ts');
 /** A fresh page for a test: nothing asked yet, and the state as when the page has just planned journey 1. */
 function app() {
-  page = { asked: [], station: [], plan: null, planned: null, trips: {}, fetched: [], foot: null };
+  page = { asked: [], station: [], plan: null, planned: null, trips: {}, fetched: [], foot: null, listDrawn: 0 };
   Object.assign(S.journey, { steps: [], req: 1, routeKey: '', conn: null, dest: null, platKey: '' });
   S.tracking.geoVersion = 0;
+  R.forgetStationWalks(); // (a station model's walks, kept for the trip: stationWalk())
   return page;
 }
 const A: LngLat = [7.43, 46.94], B: LngLat = [7.44, 46.95], C: LngLat = [7.45, 46.96];
@@ -1031,6 +1040,38 @@ console.log('32. a station model that falls back to the street for a moved chang
   const r = await pending;
   check(JSON.stringify(r?.walks[0].levels) === '[0,-0.5,-1]', 'station route carries the level of each vertex');
   check(r?.floors?.map(f => f.connector).join(',') === 'lift,escalator', 'station mezzanine retains both real floor changes');
+}
+
+console.log('33. a row of the list is timed as its journey opened is: the walk through a station model (known bugs M1)');
+{
+  // the engine walks to the train in two minutes; the station model's step-free way (a lift at the far end) takes ten
+  const c = app();
+  c.plan = { key: 'zh' };
+  const S1: LngLat = east(A, 100);
+  const legs: Leg[] = [walkLeg('access', point(A), point(S1, quayAt('q1', S1, '1', 0, 'st:8503000')), T(8), 120),
+    rideLeg('t2', callAt(0, quayAt('q1', S1, '1', 0, 'st:8503000'), undefined, T(10)), callAt(1, quayAt('q7', B, '7'), T(30)))];
+  c.planned = create(PlanResponseSchema, { journeys: [{ id: 'j1', dep: T(8), arr: T(30), durationS: T(30) - T(8), transfers: 0, walkS: 0, walkM: 0, legs }] });
+  const o = (await J.plans(A, { lngLat: B })) as { best: { t0: number } } | null;
+  const conn = o!.best;
+  Object.assign(S.journey, { conn: null, steps: [], options: o, dest: { lngLat: B, title: 'Kunsthaus' } });
+  const row = R.rowSteps(conn, 'Kunsthaus');
+  check(JS.startOf(row, conn) === T(8) * 1000, 'the row first says what the engine planned: leave two minutes before the train');
+  check(c.station.length === 1, `the station model is asked for the row's walk (${c.station.length})`);
+  c.station[0].res(model([S1, S1], true, 600)); await settle();
+  check(JS.startOf(row, conn) === T(0) * 1000, `then the model's way: leave ten minutes before the train (${(JS.startOf(row, conn) / 1000 - NOW) / 60} min from now)`);
+  check(c.listDrawn > 0, 'and the list is drawn again');
+  check(R.rowSteps(conn, 'Kunsthaus') === row, 'the row keeps its steps');
+  // the row opened: the sheet starts with the row's times, and routing the walk again gives the same
+  S.journey.conn = conn;
+  S.journey.steps = JS.buildSteps(conn, 'Kunsthaus');
+  R.rowTimesInto(conn, S.journey.steps);
+  check(JS.journeyStart() === T(0) * 1000, `opened, the journey leaves when its row said (${(JS.journeyStart() / 1000 - NOW) / 60} min from now)`);
+  R.refineWalks(1); await settle();
+  check(c.station.length === 1, `the same walk is not routed through the model again (${c.station.length})`);
+  check(JS.journeyStart() === T(0) * 1000 && S.journey.steps[0].walkS === 600, 'and the sheet keeps the same time');
+  check(R.rowSteps(conn, 'Kunsthaus') === S.journey.steps, 'the row of the journey on show is timed by its sheet');
+  c.plan = null;
+  S.journey.options = null;
 }
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

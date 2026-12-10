@@ -13,6 +13,7 @@
 //!
 //! All times are service-day seconds (see [`crate::time`]).
 
+use crate::flat::{Arr, Strs};
 use crate::geo::LatLon;
 use crate::time::{Date, Secs};
 use serde::{Deserialize, Serialize};
@@ -28,7 +29,7 @@ pub type StrIdx = u32;
 pub const NONE: u32 = u32::MAX;
 
 /// Schema tag for the cache file; bump on any layout change in this module.
-pub const TIMETABLE_SCHEMA: &str = "timetable-v1";
+pub const TIMETABLE_SCHEMA: &str = "timetable-v2";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[repr(u8)]
@@ -174,8 +175,6 @@ pub struct Pattern {
     /// that for every stop position times are non-decreasing (no overtaking).
     pub trips_off: u32,
     pub n_trips: u32,
-    /// Offset into `Timetable::times` of the first trip's first arrival.
-    pub times_off: u64,
 }
 
 pub const FLAG_NO_PICKUP: u8 = 1;
@@ -188,6 +187,7 @@ pub const FLAG_DROPOFF_ON_REQUEST: u8 = 8;
 pub const TRIP_FREQUENCY: u8 = 1;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Trip {
     pub pattern: PatternIdx,
     pub service: ServiceIdx,
@@ -198,13 +198,67 @@ pub struct Trip {
     /// Swiss journey id (`original_trip_id`, `ch:1:sjyid:…`); join key to real time
     /// together with the operating day. Empty string if absent.
     pub sjyid: StrIdx,
-    pub flags: u8,
     /// Real headway in seconds for `TRIP_FREQUENCY` trips, else 0.
     pub headway_s: u16,
+    pub flags: u8,
+    /// Zero (the record read in place has no padding: `kante_core::flat`).
+    pub pad: u8,
+}
+
+/// Where a trip's stop times are: its running times `Timetable::times[off ..]`, plus `start`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[repr(C)]
+pub struct TripTimes {
+    pub off: u32,
+    pub start: Secs,
+}
+
+/// A trip's stop times, `[arr₀, dep₀, arr₁, dep₁, …]` ([`Timetable::trip_times`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Times<'a> {
+    /// From the start.
+    pub rel: &'a [Secs],
+    pub start: Secs,
+}
+
+impl<'a> Times<'a> {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.rel.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.rel.is_empty()
+    }
+    /// Value `i` (`2 * pos` the arrival at position `pos`, `2 * pos + 1` the departure).
+    #[inline]
+    pub fn get(&self, i: usize) -> Secs {
+        self.rel[i] + self.start
+    }
+    #[inline]
+    pub fn arr(&self, pos: usize) -> Secs {
+        self.get(2 * pos)
+    }
+    #[inline]
+    pub fn dep(&self, pos: usize) -> Secs {
+        self.get(2 * pos + 1)
+    }
+    #[inline]
+    pub fn last(&self) -> Option<Secs> {
+        self.rel.last().map(|&t| t + self.start)
+    }
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = Secs> + ExactSizeIterator + 'a {
+        let start = self.start;
+        self.rel.iter().map(move |&t| t + start)
+    }
+    pub fn to_vec(&self) -> Vec<Secs> {
+        self.iter().collect()
+    }
 }
 
 /// "Stay seated": `from` ends where `to` starts and the vehicle runs through.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[repr(C)]
 pub struct Continuation {
     pub from: TripIdx,
     pub to: TripIdx,
@@ -234,28 +288,31 @@ pub struct Timetable {
     pub stops: Vec<Stop>,
 
     pub patterns: Vec<Pattern>,
-    pub pattern_stops: Vec<StopIdx>,
-    pub pattern_flags: Vec<u8>,
+    pub pattern_stops: Arr<StopIdx>,
+    pub pattern_flags: Arr<u8>,
 
-    pub trips: Vec<Trip>,
-    /// For each trip, `2 * n_stops` values: arr₀, dep₀, arr₁, dep₁, …
-    pub times: Vec<Secs>,
+    pub trips: Arr<Trip>,
+    /// Per trip, where its stop times are: [`Timetable::trip_times`].
+    pub trip_times: Arr<TripTimes>,
+    /// The trips' running times: for a trip, `2 * n_stops` values (arr₀, dep₀, arr₁, dep₁, …) from its start, once
+    /// for all the trips that run the same (2.7 million trips have 114,000 different ones).
+    pub times: Arr<Secs>,
 
     /// String pool for trip attributes; index 0 is the empty string.
-    pub strings: Vec<String>,
+    pub strings: Strs,
 
     /// Service calendars as bitsets, `service_words` u64 per service; bit `d`
     /// is set when the service runs on `start_date + d`.
     pub service_words: u32,
-    pub service_bits: Vec<u64>,
+    pub service_bits: Arr<u64>,
 
     /// CSR: for stop `s`, `stop_patterns[stop_pattern_off[s] .. stop_pattern_off[s+1]]`
     /// lists every (pattern, position) that calls at `s`.
-    pub stop_pattern_off: Vec<u32>,
+    pub stop_pattern_off: Arr<u32>,
     pub stop_patterns: Vec<(PatternIdx, u16)>,
 
     /// Sorted by `from`.
-    pub continuations: Vec<Continuation>,
+    pub continuations: Arr<Continuation>,
     /// Sorted by `(from, to)`.
     pub official_transfers: Vec<OfficialTransfer>,
 }
@@ -312,22 +369,51 @@ impl Timetable {
 
     /// `[arr₀, dep₀, arr₁, dep₁, …]` of a trip.
     #[inline]
-    pub fn trip_times(&self, t: TripIdx) -> &[Secs] {
-        let trip = &self.trips[t as usize];
-        let pat = &self.patterns[trip.pattern as usize];
-        let n = 2 * pat.n_stops as usize;
-        let off = pat.times_off as usize + (t - pat.trips_off) as usize * n;
-        &self.times[off..off + n]
+    pub fn trip_times(&self, t: TripIdx) -> Times<'_> {
+        let n = 2 * self.patterns[self.trips[t as usize].pattern as usize].n_stops as usize;
+        let TripTimes { off, start } = self.trip_times[t as usize];
+        Times { rel: &self.times[off as usize..off as usize + n], start }
     }
 
     #[inline]
     pub fn arr(&self, t: TripIdx, pos: usize) -> Secs {
-        self.trip_times(t)[2 * pos]
+        self.trip_times(t).arr(pos)
     }
 
     #[inline]
     pub fn dep(&self, t: TripIdx, pos: usize) -> Secs {
-        self.trip_times(t)[2 * pos + 1]
+        self.trip_times(t).dep(pos)
+    }
+
+    /// Sets the stop times of every trip from `all`: those of trip 0, then trip 1, … (`2 * n_stops` each; `patterns`
+    /// and `trips` set already). Trips that run the same share their running times.
+    pub fn set_times(&mut self, all: &[Secs]) {
+        let mut seen: rustc_hash::FxHashMap<Vec<Secs>, u32> = rustc_hash::FxHashMap::default();
+        let mut times: Vec<Secs> = Vec::new();
+        let mut trip_times = Vec::with_capacity(self.trips.len());
+        let mut rel = Vec::new();
+        let mut at = 0;
+        for trip in self.trips.iter() {
+            let n = 2 * self.patterns[trip.pattern as usize].n_stops as usize;
+            let t = &all[at..at + n];
+            at += n;
+            let start = t[0];
+            rel.clear();
+            rel.extend(t.iter().map(|&x| x - start));
+            let off = match seen.get(rel.as_slice()) {
+                Some(&off) => off,
+                None => {
+                    let off = times.len() as u32;
+                    times.extend_from_slice(&rel);
+                    seen.insert(rel.clone(), off);
+                    off
+                }
+            };
+            trip_times.push(TripTimes { off, start });
+        }
+        assert_eq!(at, all.len(), "set_times: the stop times do not match the trips");
+        self.trip_times = trip_times.into();
+        self.times = times.into();
     }
 
     #[inline]
@@ -398,3 +484,7 @@ impl Timetable {
         self.str(self.trips[t as usize].gtfs_id)
     }
 }
+
+crate::flat_struct!(Trip: u32, u32, u32, u32, u32, u32, u16, u8, u8);
+crate::flat_struct!(Continuation: u32, u32, u32);
+crate::flat_struct!(TripTimes: u32, i32);

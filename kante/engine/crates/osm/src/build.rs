@@ -1649,7 +1649,7 @@ pub fn finalize(
         out_way.push(edge_way[old as usize]);
     }
     let csr = Csr::new(nodes.len(), &out_edges);
-    (WalkGraph { nodes, node_flags, adj_off: csr.off, adj: csr.adj, edges: out_edges, edge_way: out_way, geom: out_geom, names, slopes: Vec::new(), attrs: WalkAttrs::default() }, edge_map)
+    (WalkGraph { nodes: nodes.into(), node_flags: node_flags.into(), adj_off: csr.off.into(), adj: csr.adj.into(), edges: out_edges.into(), edge_way: out_way.into(), geom: out_geom.into(), names: names.into(), slopes: Default::default(), attrs: WalkAttrs::default() }, edge_map)
 }
 
 #[cfg(test)]

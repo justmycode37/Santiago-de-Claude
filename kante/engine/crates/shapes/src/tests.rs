@@ -177,13 +177,13 @@ fn polyline_encoding() {
 fn hop_lengths_measured_once_match_the_ways() {
     let p = |lat: f64, lon: f64| LatLon::from_deg(lat, lon);
     let mut sh = crate::Shapes {
-        pattern_shape: vec![0],
-        shape_off: vec![0, 2],
-        shape_hops: vec![0, 1],
-        relation: vec![0],
-        hop_off: vec![0, 3, 5],
-        pts: vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)],
-        hop_kind: vec![crate::HOP_NET, crate::HOP_LINE],
+        pattern_shape: vec![0].into(),
+        shape_off: (vec![0, 2]).into(),
+        shape_hops: (vec![0, 1]).into(),
+        relation: vec![0].into(),
+        hop_off: (vec![0, 3, 5]).into(),
+        pts: (vec![p(46.94, 7.44), p(46.941, 7.441), p(46.942, 7.441), p(46.942, 7.441), p(46.95, 7.45)]).into(),
+        hop_kind: (vec![crate::HOP_NET, crate::HOP_LINE]).into(),
         ..Default::default()
     };
     assert_eq!(sh.piece_len(0, 0, 2), None, "not measured yet");

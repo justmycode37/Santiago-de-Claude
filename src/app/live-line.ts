@@ -101,7 +101,7 @@ export function liveParts(now: number): LiveLine | null {
       }
       // where to get off, how many stops it is, and when; once it is the next stop (or here) that is all it says
       const n = stopKms(st).filter((k) => k > t.kmIn + 0.03).length;
-      const to = h('b', null, stopName(st.s.to)), at = fmtTime(liveMs(st.s.to, 'arr'));
+      const to = h('b', 'stop-name', stopName(st.s.to)), at = fmtTime(liveMs(st.s.to, 'arr'));
       if (n === 1) return { kind: 'gps', alight: true, parts: [kBadge(j), ' Next stop: ', to, ' · get off'] };
       if (n < 1) return { kind: 'gps', alight: true, parts: [kBadge(j), ' Get off at ', to] };
       return { kind: 'gps', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${at}`, lateTag(lateMin(st.s.to, 'arr'))] };
@@ -119,7 +119,7 @@ export function liveParts(now: number): LiveLine | null {
   if (ride) {
     // (where its vehicle is matters less on board than where you get off): the stops still ahead by their times
     const n = ride.s.stops.slice(1).filter((c) => (liveMs(c, 'arr') ?? liveMs(c, 'dep') ?? 0) > now).length;
-    const to = h('b', null, stopName(ride.s.to)), j = ride.s.line;
+    const to = h('b', 'stop-name', stopName(ride.s.to)), j = ride.s.line;
     if (n === 1) return { kind: 'est', alight: true, parts: [kBadge(j), ' Next stop: ', to, ' · get off'] };
     if (n < 1) return { kind: 'est', alight: true, parts: [kBadge(j), ' Get off at ', to] };
     return { kind: 'est', parts: [kBadge(j), ' Get off at ', to, ` · ${n} stops · ${fmtTime(liveMs(ride.s.to, 'arr'))}`, lateTag(lateMin(ride.s.to, 'arr'))] };
