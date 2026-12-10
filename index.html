@@ -623,6 +623,12 @@
     @keyframes locate-wait { to { opacity: .35; } }
     body.following .locate-btn { display: none; }
     .menu.open ~ .locate-btn, body.searching .locate-btn { opacity: 0; pointer-events: none; }
+    /* Bottom right of the map: the add-ons' round buttons ('map.buttons', src/app/map-controls.ts), the first lowest.
+       Out of the way while a sheet or the search covers that corner, or while the map follows you. */
+    .ext-fabs { position: fixed; right: 12px; bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); z-index: 19; display: flex; flex-direction: column-reverse; gap: 10px; transition: opacity .15s ease; }
+    .ext-fabs[hidden] { display: none; }
+    body.journey-mode > .ext-fabs, body.places-open > .ext-fabs, body.sim-mode > .ext-fabs, body.following > .ext-fabs { display: none; }
+    .menu.open ~ .ext-fabs, body.searching .ext-fabs { opacity: 0; pointer-events: none; }
     /* Bottom left of the map: the simulated clock while it runs (developer mode, ?clock=; src/clock.ts) and the map's
        sources. With a journey they ride on the sheet's top edge (a copy in #journey), so the sheet never covers them. */
     .map-foot { position: fixed; left: 8px; bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); z-index: 10; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
@@ -1917,6 +1923,9 @@
   <button class="fab locate-btn" id="locateBtn" type="button" aria-label="Show my location">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 4.5L4.5 11l6.6 1.9L13 19.5z" /></svg>
   </button>
+
+  <!-- The add-ons' buttons at the bottom right ('map.buttons', src/app/map-controls.ts): "Ask Cassie" -->
+  <div class="ext-fabs" id="extFabs" data-ext-slot="map.buttons" hidden></div>
 
   <!-- The simulated clock and the map's sources (src/app/map-controls.ts); a copy rides on the journey sheet -->
   <div class="map-foot">
