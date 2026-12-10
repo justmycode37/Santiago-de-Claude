@@ -75,6 +75,16 @@ A working note for picking up again after a limit or a restart. Remove it before
   buildings come back after a lost WebGL context; a building on a slope stands on its lowest corner; failed cells
   are tried again without the map moving; nothing is fetched while the page is hidden; the cell under the map's
   middle is always drawn. Left: aborting cells in flight when you flatten the map (their bytes are kept).
+- **The tilted map after Android takes its WebGL and gives it back**: MapLibre handed the old terrain's drape
+  textures to the new painter, and the app's pool of kept drapes held on to them (a white square over the land, a
+  tile's route missing, a WebGL error each frame). Fixed in `terrain.ts`; tested with `WEBGL_lose_context` while
+  following a ride over Bern.
+- Gemini reviewed tonight's features (17 findings). Merged `review-fixes-journeys` (all 7 of its share: change
+  notifications seeded before the first poll, a platform missing from one poll kept, 2 min of grace for a ride due,
+  one notification listing every change; the journey copy kept while a trip is planned again, cleared when it
+  closes, shown only for the trip reopened; live-say not repeating a cancellation; shortcuts given again when
+  refused). The wrapper: a renderer ended in the background makes the screen again only as the app shows (tested
+  with `Page.crash` in the background), Recents before a notification's resume, refused shortcuts reject.
 - Merged `zurich-stations-3d-2`: **Zürich Altstetten in 3D** (the underpass, the west tunnel, lifts; its platforms
   from the cadastral survey and SBB's kerbs, where OSM has none). **Zürich Flughafen stays out**: OSM tags every lift
   from its hall `access=delivery`, and the hall's height has no measured source (docs/station3d-solid.md says what
@@ -89,11 +99,13 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 - Claude agent, branch `zurich-stations-3d-3`: the rest of Zürich city's stations in 3D (Selnau, Giesshübel,
   Wollishofen, Affoltern, Seebach, Leimbach, Saalsporthalle, Brunau, Manegg, Binz, Triemli, Schweighof, Friesenberg).
-- Gemini: a review of tonight's features (shortcuts, the journey copy, the alerts, the screen reader, the wrapper).
+- Claude agent, branch `review-fixes-a11y`: the review's search-focus and screen-reader findings (the empty search
+  list closing under TalkBack, errors not said, focus after the bell or a step, names sent to translation, toasts
+  silent under Settings, the time sheet's Escape, the place sheet's focus).
 
 ## Next
 
 1. Merge the agents' branches, check them, and build a fresh APK into Drive. The last one in Drive is
    `santiago-t3-zurich-3d-20261209-2305-5102544b.apk`; it has everything up to the search with no connection.
-2. Fix what the Gemini review finds.
+2. Merge `review-fixes-a11y`.
 3. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
