@@ -69,7 +69,12 @@ A working note for picking up again after a limit or a restart. Remove it before
   named, focus to each sheet's heading, journeys name their lines, platforms in words, live changes said once, the
   time sheet inert while down). Then TalkBack on the emulator: the dimmed area, the map's dots and the trip pins
   no longer read; "CHF 20.80, Full fare".
-- **Departures** in the empty search: the board of the stop nearest to you. Tested in the APK.
+- **Departures** in the empty search: the board of the stop nearest to you, with up to 3 other stops near you in a
+  row under its name to switch to (at a station the nearest is often its bus stop). Tested in the APK.
+- Merged `buildings-3d-fixes-2`: Gemini's third buildings review fixed (8 of 9). The see-through mask and the
+  buildings come back after a lost WebGL context; a building on a slope stands on its lowest corner; failed cells
+  are tried again without the map moving; nothing is fetched while the page is hidden; the cell under the map's
+  middle is always drawn. Left: aborting cells in flight when you flatten the map (their bytes are kept).
 - Merged `zurich-stations-3d-2`: **Zürich Altstetten in 3D** (the underpass, the west tunnel, lifts; its platforms
   from the cadastral survey and SBB's kerbs, where OSM has none). **Zürich Flughafen stays out**: OSM tags every lift
   from its hall `access=delivery`, and the hall's height has no measured source (docs/station3d-solid.md says what
@@ -82,14 +87,13 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- Claude agent, branch `buildings-3d-fixes-2` (its own worktree): fixes for Gemini's third buildings review (3 high:
-  the see-through mask after a lost WebGL context, buildings off for good after a loss while loading, buildings on
-  a slope placed on their uphill corner; 4 medium; minor ones).
+- Claude agent, branch `zurich-stations-3d-3`: the rest of Zürich city's stations in 3D (Selnau, Giesshübel,
+  Wollishofen, Affoltern, Seebach, Leimbach, Saalsporthalle, Brunau, Manegg, Binz, Triemli, Schweighof, Friesenberg).
 - Gemini: a review of tonight's features (shortcuts, the journey copy, the alerts, the screen reader, the wrapper).
 
 ## Next
 
-1. Merge both agents' branches, check them, and build a fresh APK into Drive. The last one in Drive is
+1. Merge the agents' branches, check them, and build a fresh APK into Drive. The last one in Drive is
    `santiago-t3-zurich-3d-20261209-2305-5102544b.apk`; it has everything up to the search with no connection.
 2. Fix what the Gemini review finds.
 3. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
