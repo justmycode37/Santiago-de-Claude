@@ -251,7 +251,7 @@ export async function openPlatform(f: PlatformTap) {
   const head = mk('div', 'pf-head');
   head.append(dot, name);
   // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
-  const widget = whole ? widgetButton(String(f.properties.id), st!) : null;
+  const widget = whole ? widgetButton(String(f.properties.id), st!, () => last) : null;
   if (widget) head.append(widget);
   const note = mk('p', 'pf-note', 'Loading departures…');
   const list = mk('ul', 'pf-list');
