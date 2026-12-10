@@ -1349,7 +1349,7 @@
     .pf-near > * { flex: none; }
     .pf-near-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; max-width: 75%; padding: 0 12px; border: 0; border-radius: 22px; background: color-mix(in srgb, var(--bar-text) 9%, transparent); color: var(--bar-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
     .pf-near-btn span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .pf-near-btn small { flex: none; font-weight: 400; color: var(--bar-secondary); }
+    .pf-near-btn small { flex: none; font-weight: 400; color: color-mix(in srgb, var(--bar-secondary) 80%, var(--bar-text)); } /* (on the chip's tint the secondary grey was 4.4:1) */
     .pf-near-btn:active { opacity: .7; }
     .pf-dot { flex: none; min-width: 30px; height: 30px; padding: 0 6px; border-radius: 15px; display: grid; place-items: center; background: #fff; color: #3a3a3c; box-shadow: 0 0 0 1px rgba(0,0,0,.18); font-size: 15px; font-weight: 700; }
     .pf-dot svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
