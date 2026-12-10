@@ -24,6 +24,7 @@ import type { JourneyQuery } from './time-picker.ts';
 import { showToast } from '../toast.ts';
 import { distKm } from '../geo.ts';
 import { keepScreenOn } from './wake-lock.ts';
+import { KANTE } from '../engine.ts';
 import { cancelReminders, startedFollowing } from './trip-reminders.ts';
 export const pointOf = (f: TripField) => (f === 'from' ? searchState.tripStart : journey.dest);
 export function setField(f: TripField, text: string) {
@@ -237,6 +238,7 @@ export function start() {
       armPin(null);
       pinMenu.remove();
       loadPlaces(); // so places (toilets, pharmacies…) are ready to be searched
+      KANTE.load(); // and the engine's client, so its stops come as the first keys are typed (not only once the map has drawn)
       const p = pointOf(f);
       // the place already chosen, or the category on the map: typing replaces it · your own unfinished search: its
       // results again · nothing typed: the categories
