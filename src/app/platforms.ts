@@ -341,7 +341,9 @@ async function openStopBoard(id: string, near: string[]) {
   const st = PLATFORMS.get(id);
   if (!st) return;
   const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
-  map.flyTo({ center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0 });
+  // (the stop in the upper part of the screen, so that its card opens under it: in the middle, the card went over it
+  // and its head under the search bar)
+  map.flyTo({ center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0, offset: [0, -Math.round(map.getContainer().clientHeight * 0.22)] });
   await openPlatform({ properties: { id, i: null } });
   const card = platformPopup.getElement();
   // the other stops near you: "Also near: Bern (Train) · Bern, Bahnhof (Tram)", each opens its board in this one's place
