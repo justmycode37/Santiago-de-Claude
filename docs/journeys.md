@@ -446,6 +446,8 @@ stop nearest to you at a station is often its bus stop, not its trains. They sit
 and the map flies the stop to the upper part of the screen so its card opens under it. It is the way to a
 board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in. The dot beside the
 name shows what stops there (the mode's icon), and a railway's whole stop is a Station.
+In the Android app, a long press on its icon offers the same as **Departures near you** (`#go=departures`, main.ts):
+it waits up to 5 s for your position, then opens the board (without one, the stop nearest to the map's centre).
 
 **A stop found by searching** has "Departures" at the end of its grey line ("Train · 96.0 km · Departures"): its board,
 without planning a trip there (a tap on the row still plans it). It goes by the stop's UIC number from the engine's id
