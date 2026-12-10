@@ -7117,6 +7117,125 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'sennhof-kyburg': {
+        'name': 'Sennhof-Kyburg',
+        'origin': (8.760445, 47.464685),
+        'bbox': (47.46119, 8.75544, 47.46819, 8.76545),
+        'extent': (-135, -95, 28, 132),
+        # Cut out residential apartment paths and private bike sheds south-west of Oberzelgweg: not part of the station
+        'extent_cut': [(-135, -95, -35, 18), (-135, 18, -58, 60)],
+        # Tösstal line station (S11/S26): two ~170 m side platforms 1 (west, way 90278169) and 2 (east, way 662714181)
+        # linked by one central pedestrian underpass (way 662714167, tunnel=yes, layer=-1) with an open 48 m ramp
+        # (way 662714165) and 8.9 m stairs (way 785297597) up to platform 2, an open cutting path (way 662714169) and
+        # 6.5 m stairs (way 785297601) on the west side, and direct level accesses onto platform 1 from the station
+        # forecourt (ways 1304462216, 1236743780). Bus stop Sennhof-Kyburg, Bahnhof (8508011) sits 155 m NW on
+        # Tösstalstrasse at the foot of the station approach alley (way 947204735). OSM maps no lift.
+        'uics': ['8506003', '8508011'],
+        # Level 0 is the surface of side platforms 1 and 2, 484.1 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a flat 483.9-484.2 m along platform 1 (484.1 m from
+        # y = 0 to y = 68.8) and 484.0-484.1 m along platform 2 at the stairhead (10.8, 32.9) and ramp top (5.2, -27.1;
+        # tracks 483.4 m, BehiG P 55).
+        #   -1  -4.4  the central underpass (479.7 m): open clear of any roof at both mouths (platform roofs ways
+        #             785297595 and 785297596 start north at y = 30.6 and y = 44.4; OSM counts no steps on either
+        #             platform staircase):
+        #             - West open mouth (-6.2, 21.8): terrain reads 479.6 m, rising linearly out west through 479.8 m
+        #               at (-10.2, 22.1), 480.0 m at (-13.3, 22.3), 480.7 m at (-26.5, 25.2, -0.77) and 480.8 m at
+        #               (-29.5, 25.9, -0.75), then climbing north along way 662714169 at 7.6 % to 482.9-483.0 m at
+        #               (-27.2, 53.5) and (-26.7, 60.2) (-0.27).
+        #             - East open mouth (10.0, 20.7, 1.0 m outside AV Tunnel_Unterfuehrung_Galerie x=[-6.1, 9.0]):
+        #               terrain reads 479.7 m, confirmed along the open 48.0 m east ramp way 662714165 rising dead
+        #               linearly every 8 m (479.7 -> 480.2 -> 481.0 -> 481.8 -> 482.6 -> 483.4 -> 484.1 m, 9.2 % overall)
+        #               and along the open 8.9 m east stairs way 785297597 (479.9 -> 481.9 -> 484.0 m).
+        #             - Both open mouths agree within 0.1 m (taken at 479.7 m, -4.4 m).
+        #             - West stairs way 785297601 (6.5 m) climb openly from 480.7 m (-0.77) to 483.9-484.0 m (level 0)
+        #               on the station forecourt.
+        #             - Oberzelgweg stairs way 947204736 (20.9 m): terrain climbs linearly 2.50 m (480.5 -> 483.0 m,
+        #               -0.82 to -0.27) against OSM step_count=10 (1.70 m at 17 cm/step; 0.80 m disagreement; terrain
+        #               taken).
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # underpass tunnel and east open junction flat at level -1 (479.7 m)
+            ['tags', 'way', 662714167, {'level': '-1'}],
+            ['tags', 'way', 785297599, {'level': '-1'}],
+            ['tags', 'way', 785297598, {'level': '-1'}],
+            # east platform 2 stairs (8.9 m, 4.4 m rise) and split 48.0 m east ramp (9.2 %) + 1.7 m flat top on P2
+            ['tags', 'way', 785297597, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 662714165],
+            ['way', [6204030194, 6204030193],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'lit': 'yes', 'surface': 'concrete'}],
+            ['way', [6204030193, 6204030192],
+             {'highway': 'footway', 'level': '0', 'lit': 'yes', 'surface': 'concrete'}],
+            # split west cutting path way 662714169 along measured terrain: -1 at mouth (-6.2, 21.8) -> -0.77 at
+            # (-26.5, 25.2, 4.8 %) -> -0.75 at (-29.5, 25.9) -> -0.25 at (-27.2, 53.5, 7.9 %) -> untagged onto alley (-26.7, 60.2)
+            ['drop', 662714169],
+            ['way', [6204030195, 7706971000, 7339986166],
+             {'highway': 'footway', 'level': '-1;-0.77', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [7339986166, 6204030196],
+             {'highway': 'footway', 'level': '-0.77;-0.75', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6204030196, 6204030197, 8767875105],
+             {'highway': 'footway', 'level': '-0.75;-0.25', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [8767875105, 7339986167],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            # west stairs way 785297601 (-0.77 -> 0, 3.4 m rise in 6.5 m) and flat landings
+            ['tags', 'way', 785297602, {'level': '-0.77'}],
+            ['tags', 'way', 785297601, {'level': '-0.77;0', 'incline': 'up'}],
+            ['tags', 'way', 785297600, {'level': '0'}],
+            # Oberzelgweg stairs way 947204736 (-0.90 -> -0.25, 2.5 m terrain vs 10 steps = 1.7 m)
+            ['tags', 'way', 947204736, {'level': '-0.90;-0.25', 'incline': 'up'}],
+            # make northern Oberzelgweg service lane walkable from Tösstalstrasse alley (-73.2, 83.1) to (-45.3, 27.6)
+            ['drop', 611018315],
+            ['way', [5785979739, 5785979735, 5785979733, 5785979732, 11486358960, 5785979731, 9410568238],
+             {'highway': 'footway', 'name': 'Oberzelgweg', 'surface': 'asphalt'}],
+            # make station forecourt service alley way 587159034 and parking aisle way 28529073 walkable (untagged
+            # outdoor ground following terrain spots so Tösstalstrasse alley and forecourt are normal walks, not ramps)
+            ['tags', 'way', 587159034, {'highway': 'footway'}],
+            ['tags', 'way', 28529073, {'highway': 'footway'}],
+            # name the unnamed Tösstalstrasse sidewalks and zebra crossing (at level -1, 479.7 m) so bus routes say
+            # "along Tösstalstrasse" instead of falling back to level -1 ("through the underpass")
+            ['tags', 'way', 732860567, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 732860568, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 947204737, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 1552307331, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 1552307334, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 783374543, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 947204733, {'name': 'Tösstalstrasse'}],
+            # drop unrelated west industrial/residential driveways and distant tracks
+            ['drop', 1020311782],
+            ['drop', 1020311783],
+            ['drop', 1236872911],
+            ['drop', 50887351],
+            ['drop', 587159037],
+        ],
+        # swisstopo terrain (as above), relative to 484.1 m: Tösstalstrasse alley/sidewalks, Oberzelgweg and forecourt
+        'spots': [
+            [-117.1, 105.1, -4.4, 'ground'],
+            [-106.8, 109.9, -4.5, 'ground'],
+            [-111.8, 122.2, -4.4, 'ground'],
+            [-123.0, 106.2, -4.1, 'ground'],
+            [-126.7, 89.0, -4.0, 'ground'],
+            [-99.3, 96.2, -4.2, 'ground'],
+            [-73.2, 83.1, -3.3, 'ground'],
+            [-37.4, 65.1, -1.7, 'ground'],
+            [-24.6, 59.2, -1.1, 'ground'],
+            [-48.1, 53.4, -3.6, 'ground'],
+            [-45.3, 27.6, -3.5, 'ground'],
+            [-16.9, 46.4, -0.5, 'ground'],
+            [-18.3, 69.8, -0.6, 'ground'],
+            [-9.0, 122.6, -0.6, 'ground'],
+        ],
+        'entrances': [
+            ['Tösstalstrasse / Bus stop (north-west)', -106.8, 109.9, -1],
+            ['Tösstalstrasse (west sidewalk)', -123.0, 106.2, -1],
+            ['Station forecourt (Tösstalstrasse)', -24.6, 59.2, -0.14],
+            ['North footpath (along tracks)', -9.0, 122.6, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -701,3 +701,11 @@ centres on track 1 (3 moved onto their platform by the builder), 2 clocks and 1 
 at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py winterthur-wallrueti`: the underground structures, the Stofflerenweg
 underpass and the canopies.
+
+## Sennhof-Kyburg (`sennhof-kyburg/`)
+
+Made by `tools/station3d_sbb_layers.py sennhof-kyburg` (2026-12-10): no sector signs (SBB lists none here), 2 clocks
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 90278169
+and 662714181: the kerbs lie 0.03 and 0.08 m from them, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py sennhof-kyburg`: the underground structures, the underpass and the
+canopies.
