@@ -490,6 +490,24 @@ hillside steps (ways 749824206 and 22233672, both tagging `incline=up` backwards
 422.8 m) begin 26 m south heading down to `Underem Berg`, and the Truttikerstrasse railway bridge (ways 100078139 and
 237716068) lies 54 m east past platform 3 serving no platform access.
 
+Also left out (December 2026), their layouts still in use: **Gibswil** (450 passengers a day, SBB Passagierfrequenz
+2025), **Feuerthalen** (340) and **Steg** (300). **Gibswil** is a single side platform 1 (way 236127250, ~170 m,
+`wheelchair=yes`, 756.6–757.4 m) on a single track directly at street level beside station building way 236127248
+(757.9 m), Tösstalstrasse and bus stop `Gibswil, Bahnhof` (`8587936`, 757.1–757.3 m, 54 m away via flat footpath way
+1148460565), with no underpass, cross-track footbridge or stairs (AV Kanton Zürich confirms zero tunnels; footway bridge
+way 163593288 crosses a stream 45 m north-west of the track). **Feuerthalen** has two side platforms 1 and 2 (ways
+239725626 and 239725624, ~130 m, dead-flat 408.5–409.0 m) directly at street level beside station building way
+151294214, Diessenhoferstrasse (408.6 m) and bus stops `Feuerthalen, Bahnhofplatz` (`8510035`, 408.4–408.7 m, 20 m
+away) and `Feuerthalen, Bahnhof` (`8580596`, 408.4–408.5 m, 77 m away), linked solely by two flat unbarriered pedestrian
+level crossings (ways 1480668430 and 1480668431, 408.7–408.8 m), with no underpass, cross-track footbridge or lift (AV
+Kanton Zürich confirms zero tunnels or bridges; footbridge way 311240254 lies 130 m south at Rhymarkt and the Rhine
+railway bridge way 291474406 begins 110 m north-west past the platforms). **Steg** is a single side platform 1 (way
+236019421, ~170 m, untagged `ref`, 694.7–695.4 m) on a single track directly at street level beside station building way
+236019303, Bahnhofstrasse (694.7–695.1 m) and bus stop `Steg im Tösstal, Bahnhof` (`8587950`, 694.7 m, 20 m away), with
+only a 4-step kerb stair (way 765839167, 694.8 → 695.4 m) and flat footpaths, and no underpass or footbridge (AV Kanton
+Zürich confirms zero tunnels or bridges; the Töss railway bridges ways 27368521 and 1215037862 lie 170–250 m south past
+the platform).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -696,9 +714,18 @@ hillside steps (ways 749824206 and 22233672, both tagging `incline=up` backwards
   footways onto Bahnhofplatz to `level=0` while leaving the plaza untagged with terrain `spots` created 2 m 14–25 %
   bumps where they met; leaving gentle open-air approach paths untagged lets terrain slope them smoothly (3–4 %).
 - **Flat grade-level halts and ticketed tourist cliff lifts.** A station whose platforms sit directly at street level
-  with only flat pedestrian level crossings (Ossingen), or a single cliffside platform whose only vertical links are
+  with only flat pedestrian level crossings (Ossingen, Feuerthalen), or a single cliffside platform whose only vertical links are
   tourist cliff lifts tagged `access=customers` alongside uncounted ticketed trail stairs (Schloss Laufen am Rheinfall),
   is left out rather than guessed.
+- **Dedicated sidewalk portals beneath railway bridges carrying `highway=secondary` roads.** At Tann-Dürnten, OSM maps
+  only the `highway=secondary` carriageway (way 34570434) underneath the two railway bridges, omitting the separate
+  sidewalks that resume immediately north of the bridges; AV Kanton Zürich's `Tunnel_Unterfuehrung_Galerie` polygons
+  (`x=4.0..6.4` east, `x=−4.4..−2.0` west) confirm dedicated 2.4 m sidewalk tunnels on both sides, which `osm_edits`
+  adds at level −1 without routing pedestrians onto the secondary carriageway.
+- **Flat stream bridges tagged `layer=1` and `oneway=yes` on foot/cycle paths.** A ground-level road bridge over a brook
+  tagged `layer=1` (Schottikon's Stegackerstrasse, way 37386288, 485.6 m at both ends) is lifted to level +1 unless
+  `layer` is cleared and `level=0` set; likewise `oneway=yes` on a segregated cycle/foot path along a primary road
+  (ways 1011489476 and 1011489468) restricts pedestrians to one direction unless cleared.
 
 | File | Made by | From |
 | --- | --- | --- |
