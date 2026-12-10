@@ -1302,6 +1302,10 @@
       font-size: 14px;
     }
     .pf-head { display: flex; align-items: center; gap: 10px; }
+    /* (the Android app: the stop's departures as a widget on the home screen) */
+    .pf-widget { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-left: auto; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--bar-text) 9%, transparent); color: var(--bar-text); cursor: pointer; }
+    .pf-widget svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .pf-widget:active { opacity: .6; }
     /* (one row scrolled sideways, like Android's chips: wrapped, three of them pushed the departures half a card down) */
     .pf-near { display: flex; align-items: center; gap: 6px; margin: 8px -14px 0; padding: 0 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; font-size: 13px; color: var(--bar-secondary); }
     .pf-near::-webkit-scrollbar { display: none; }

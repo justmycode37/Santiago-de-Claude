@@ -180,4 +180,13 @@ async function load(uic: string | number, st: KanteBoardStop, edge?: number | nu
   return board;
 }
 
-export const KANTE_BOARD = { load, recent, toBoard, edgesOfQuays };
+/** The engine's id of a stop as its board was last asked for (with "Parent" or without: load()), for the Android
+ *  app's departures widget, which asks the engine itself; null for a stop the engine has no id for. */
+function stationId(uic: string | number): string | null {
+  const id = KANTE ? KANTE.stationIdOf(uic) : null;
+  if (!id) return null;
+  const known = stationOf.get(id);
+  return known === undefined ? id : known;
+}
+
+export const KANTE_BOARD = { load, recent, toBoard, edgesOfQuays, stationId };

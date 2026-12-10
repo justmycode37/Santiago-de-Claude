@@ -18,6 +18,7 @@ import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
+import { boardSeen, widgetButton } from './board-widget.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
 import type { PackedPlatforms, PlatformsAnswer } from './platforms-worker.ts';
 import { PlatformIndex, type PlatformMode } from '../platform-index.ts';
@@ -248,6 +249,9 @@ export async function openPlatform(f: PlatformTap) {
   name.append(mk('b', null, st!.name), mk('small', null, kind));
   const head = mk('div', 'pf-head');
   head.append(dot, name);
+  // (the Android app: a whole stop's departures as a widget on the home screen, board-widget.ts)
+  const widget = whole ? widgetButton(String(f.properties.id), st!) : null;
+  if (widget) head.append(widget);
   const note = mk('p', 'pf-note', 'Loading departures…');
   const list = mk('ul', 'pf-list');
   const box = mk('div');
@@ -341,6 +345,7 @@ export async function openPlatform(f: PlatformTap) {
       const all = await KANTE_BOARD!.load(f.properties.id, st!, f.properties.i);
       if (req !== popup.req) return;
       draw(all);
+      if (whole) boardSeen(String(f.properties.id), st!);
     } catch (e) {
       if (req !== popup.req) return;
       drawn = '';
@@ -392,6 +397,17 @@ export async function openNearestBoard(ll: LngLat): Promise<boolean> {
   const ids = nearestStops(ll, 1 + OTHERS);
   if (!ids.length) return false;
   await openStopBoard(ids[0], ids);
+  return true;
+}
+/** A stop's card by its UIC number, with the stops near it to switch to (the Android app's departures widget:
+ *  '#go=board&id=…', main.ts). False for a stop the map does not have. */
+export async function openBoardById(id: string): Promise<boolean> {
+  startPlatforms();
+  await platformsReady;
+  const st = PLATFORMS.get(id);
+  if (!st) return false;
+  const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
+  await openStopBoard(id, [id, ...nearestStops(centre, 1 + OTHERS).filter((o) => o !== id)].slice(0, 1 + OTHERS));
   return true;
 }
 async function openStopBoard(id: string, near: string[]) {
