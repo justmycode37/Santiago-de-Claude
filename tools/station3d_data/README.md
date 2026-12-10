@@ -760,3 +760,12 @@ tracks 1 and 2 (0 moved onto their OSM platform by the builder), 1 clock and 1 t
 `platform_edges.geojson` (a check of OSM's island platform 1/2, relation 9307175: the P 55 kerbs lie 0.14 and 0.08 m
 from it, median, at most 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py aathal`: the underpass walls/floor fill and the platform canopy.
+
+## Otelfingen Golfpark (`otelfingen-golfpark/`)
+
+Made by `tools/station3d_sbb_layers.py otelfingen-golfpark` (2026-12-10), as for Zürich HB: 7 sector signs and 6 sector
+centres on track 1 (0 moved onto their OSM platform by the builder), 2 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's platform 1, way 114388465: the P 55 kerb lies 0.03 m from it, median, at most
+0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py otelfingen-golfpark`: the underpass wall/floor fill and the platform
+canopy.

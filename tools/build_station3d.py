@@ -7985,6 +7985,80 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'otelfingen-golfpark': {
+        'name': 'Otelfingen Golfpark',
+        'origin': (8.40158, 47.45584),
+        'bbox': (47.4513, 8.3951, 47.4603, 8.4081),
+        'extent': (-112, -36, 222, 38),
+        # Cut out industrial halls north of the freight spur (Bosch NW, Globus/Industriestrasse NE) while keeping the
+        # full 320 m platform 1, both underpasses, the Golfpark parking edge on the north and the south Golfpark path.
+        'extent_cut': [(-112, 22, 24, 38), (72, 6, 222, 38)],
+        # The Furttal S-Bahn halt (S6): one ~320 m side platform 1 (way 114388465, BehiG P 55) separated from the north
+        # Golfpark parking lot (way 96332849) by an elevated industrial freight embankment, reached through two open-
+        # portal underpasses — the platform access underpass (way 96332836 under the freight spur up onto platform 1's
+        # back landing, then 16.0 m ramp way 1446855396 or 2.1 m steps way 1446855394 up onto platform 1) and the main
+        # underpass (way 383749621 beneath both the freight spur and track 1 to the south Golfpark). Bus stop 8510954
+        # (Otelfingen, Industrie/Golfpark) lies 167 m north on Industriestrasse across the parking lot and is left out.
+        'uics': ['8503525'],
+        # Level 0 is the surface of platform 1 at the station centre, 422.4 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 422.3-422.6 m across the central
+        # platform (rising to 423.1 m at the west tip and falling to 421.0 m at the east tip; drawn flat on level 0).
+        # Every vertical height is measured directly in open swisstopo terrain:
+        #   -0.12     Platform 1 back access landing (421.9 m, 0.5 m below the P 55 platform surface; nodes 13275217995-
+        #             13275217997, terrain 421.8-422.1 m), connected to platform 1 by 16.0 m BehiG ramp way 1446855396
+        #             (3.2 %) and 2.1 m kerb steps way 1446855394.
+        #   -0.58     North Golfpark parking lot edge (419.9 m, dead flat at nodes 9308315228 and 9308315229). From it,
+        #             the platform access underpass climbs smoothly all the way to the landing: north approach way
+        #             96332853 (10.7 m, 419.9 -> 420.7 m = -0.58 -> -0.40, 7.5 %), freight-spur underpass way 96332836
+        #             (11.1 m, open DTM reads linear 420.7 -> 421.4 m = -0.40 -> -0.23, 6.3 %), and south open ramp way
+        #             96332854 (8.5 m to landing, 421.4 -> 421.9 m = -0.23 -> -0.12, 5.9 %).
+        #   -1  -4.3  South portal of main underpass way 383749621 (418.10 m, dead flat outside AV Tunnel_Unterfuehrung_
+        #             Galerie edge y=-12.4 across y=-11.7..-15.7; north portal right outside AV edge y=21.2 reads
+        #             419.70 m = -0.63). Way 383749621 (32.1 m) descends gently at 5.0 % (-0.63 -> -1) beneath both the
+        #             freight embankment and track 1 onto the south Golfpark path (way 96332838, 418.1-418.4 m).
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # platform 1 back access landing (-0.12 = 421.9 m), 16.0 m kerb ramp (way 1446855396, 3.2 %) and 2.1 m kerb
+            # steps (way 1446855394) up onto platform 1 (level 0)
+            ['tags', 'way', 1446855396, {'level': '-0.12;0', 'incline': 'down'}],
+            ['tags', 'way', 1446855394, {'level': '-0.12;0', 'incline': 'down'}],
+            ['tags', 'way', 1446855395, {'level': '-0.12'}],
+            # split way 96332854 at landing node 13275217996: open ramp (-0.23;-0.12, 5.9 %) from south portal
+            # 1116490914 to landing, then flat landing (-0.12) west to kerb steps 13275217995
+            ['drop', 96332854],
+            ['way', [1116490914, 1116491075, 13275217996],
+             {'highway': 'footway', 'level': '-0.23;-0.12', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [13275217996, 13275217995],
+             {'highway': 'footway', 'level': '-0.12', 'surface': 'asphalt'}],
+            # platform access underpass (way 96332836, 11.1 m: -0.40 -> -0.23, 6.3 %) and north approach (way 96332853,
+            # 10.7 m: -0.58 -> -0.40, 7.5 %)
+            ['tags', 'way', 96332836, {'level': '-0.40;-0.23', 'incline': 'up'}],
+            ['tags', 'way', 96332853, {'level': '-0.58;-0.40', 'incline': 'up'}],
+            # link both underpass north approaches across the dead-flat 419.9 m (-0.58) Golfpark parking lot edge
+            # (following service way 1008838275 between nodes 9308315228, 9308315222 and 9308315229, 11.9 m)
+            ['way', [9308315228, 9308315222, 9308315229],
+             {'highway': 'footway', 'level': '-0.58', 'surface': 'asphalt'}],
+            # main underpass north approach (way 96332862, 9.2 m: -0.58 -> -0.63, 2.2 %), main underpass tunnel (way
+            # 383749621, 32.1 m: -0.63 -> -1, 5.0 %), and trimmed south Golfpark path (way 96332838) at level -1
+            ['tags', 'way', 96332862, {'level': '-0.63;-0.58', 'incline': 'down', 'layer': None}],
+            ['tags', 'way', 383749621, {'level': '-1;-0.63', 'incline': 'down'}],
+            ['drop', 96332838],
+            ['node', 'golfpark_s', 42.0, -30.0],
+            ['way', [1116490961, 'golfpark_s'], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+        ],
+        'ground': [[43.0, 30.0, -0.58], [44.0, -18.0, -1]],
+        'spots': [],
+        'entrances': [
+            ['Golfpark parking (north)', 47.7, 29.6, -0.58],
+            ['Golfpark (south underpass)', 42.0, -30.0, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
