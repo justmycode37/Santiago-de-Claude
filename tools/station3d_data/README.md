@@ -974,3 +974,13 @@ track 1, P 55 on tracks 2–3, P 30 on tracks 4–6 and P 35 on track 7; tracks 
 outlines with 0 m beyond their ends, while track 2's 403 BehiG points double back over 746 m for a 374 m edge, 0.38 m
 median / 2.9 m max with 7 m beyond). No cadastral survey: Canton Aargau is not among the verified open-data AV cantons
 in `tools/station3d_av.py`.
+
+## Vevey (`vevey/`)
+
+Made by `tools/station3d_sbb_layers.py vevey` (2026-12-10), as for Zürich HB: 25 sector signs (border-style, as at
+Lausanne and Genève) and 20 sector centres on tracks 1, 2 and 4 (2 moved onto their OSM platform by the builder; letters
+run west to east from A to H; no SBB signs on MVR narrow-gauge tracks 5 and 7), 6 clocks and 4 ticket machines, all in
+one SBB section (`Vevey`), and `platform_edges.geojson` (a check of OSM's outlines of platforms 1 and 2/4, way 274642392
+and relation 9036178: the P 55 kerbs lie 0.15, 0.15 and 0.23 m from them, median, at most 0.7, 0.4 and 0.8 m, with 0 m
+extending past the OSM platform ends). No cadastral survey: Canton Vaud does not publish its Amtliche Vermessung openly
+on geodienste.ch (WFS access requires cantonal release).
