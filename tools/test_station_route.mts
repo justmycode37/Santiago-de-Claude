@@ -1036,6 +1036,30 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Entrance Haberächerliweg (south-east underpass) → platform 1', ['entrance', /^Haberächerliweg/], ['stop', 'train', '1']],
     ['Entrance Feldstrasse (north-west stairs) → platform 1', ['entrance', /^Feldstrasse/], ['stop', 'train', '1']],
   ]],
+  ['kemptthal', [
+    ['Bus (east bay) → platform 2', ['stop', 'bus', '', /east bay/], ['stop', 'train', '2']],
+    ['Bus (west bay) → platform 3', ['stop', 'bus', '', /west bay/], ['stop', 'train', '3']],
+    ['Entrance Chämtweg (east) → platform 3', ['entrance', /^Chämtweg/], ['stop', 'train', '3']],
+    ['Entrance Winterthurerstrasse (west) → platform 2', ['entrance', /Winterthurerstrasse \(west/], ['stop', 'train', '2']],
+  ]],
+  ['aathal', [
+    ['Entrance station forecourt → platform 1', ['entrance', /^Station forecourt/], ['stop', 'train', '1']],
+    ['Entrance Gstalderstrasse (station access) → platform 2', ['entrance', /station access/], ['stop', 'train', '2']],
+    ['Entrance Gstalderstrasse bridge (south-east) → platform 1', ['entrance', /Gstalderstrasse bridge/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance Gstalderstrasse bridge (south-east)', ['stop', 'train', '2'], ['entrance', /Gstalderstrasse bridge/]],
+  ]],
+  ['otelfingen-golfpark', [
+    ['Entrance Golfpark parking (north) → platform 1', ['entrance', /parking \(north/], ['stop', 'train', '1']],
+    ['Entrance Golfpark (south underpass) → platform 1', ['entrance', /south underpass/], ['stop', 'train', '1']],
+    ['Platform 1 → entrance Golfpark (south underpass)', ['stop', 'train', '1'], ['entrance', /south underpass/]],
+    ['Entrance Golfpark (south underpass) → entrance Golfpark parking (north)', ['entrance', /south underpass/], ['entrance', /parking \(north/]],
+  ]],
+  ['winterthur-toess', [
+    ['Bus (Stationsstrasse north) → platform 2', ['stop', 'bus', '', /Stationsstrasse north/], ['stop', 'train', '2']],
+    ['Platform 2 → platform 4', ['stop', 'train', '2'], ['stop', 'train', '4']],
+    ['Bus (Freiestrasse south) → platform 3', ['stop', 'bus', '', /Freiestrasse south/], ['stop', 'train', '3']],
+    ['Bus (Freiestrasse east) → platform 4', ['stop', 'bus', '', /Freiestrasse east/], ['stop', 'train', '4']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

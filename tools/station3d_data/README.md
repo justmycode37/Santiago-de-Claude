@@ -790,3 +790,37 @@ station), and `platform_edges.geojson` (SBB BehiG kerbs for tracks 1 and 2).
 polygons for platforms 1 (525 m²) and 2 (379 m²), because OSM maps both platforms only as lines (kerbs lie 0.23 and
 0.02 m from them, median, at most 0.4 m).
 `av_objects.geojson` by `tools/station3d_av.py burghalden`: the underground structures, the underpass and the canopies.
+
+## Kemptthal (`kemptthal/`)
+
+Made by `tools/station3d_sbb_layers.py kemptthal` (2026-12-10), as for Zürich HB: 9 sector signs and 7 sector centres on
+tracks 2 and 3 (2 moved onto their OSM platform by the builder), 2 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's island platform 2/3, relation 9082750: the P 55 kerbs lie 0.06 and 0.05 m
+from it, median, at most 0.1 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py kemptthal`: the canopies (AV Kanton Zürich predates the 2023–2024
+underpass rebuild, so the old tunnel lies north of the rebuilt passage).
+
+## Aathal (`aathal/`)
+
+Made by `tools/station3d_sbb_layers.py aathal` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres on
+tracks 1 and 2 (0 moved onto their OSM platform by the builder), 1 clock and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's island platform 1/2, relation 9307175: the P 55 kerbs lie 0.14 and 0.08 m
+from it, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py aathal`: the underpass walls/floor fill and the platform canopy.
+
+## Otelfingen Golfpark (`otelfingen-golfpark/`)
+
+Made by `tools/station3d_sbb_layers.py otelfingen-golfpark` (2026-12-10), as for Zürich HB: 7 sector signs and 6 sector
+centres on track 1 (0 moved onto their OSM platform by the builder), 2 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's platform 1, way 114388465: the P 55 kerb lies 0.03 m from it, median, at most
+0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py otelfingen-golfpark`: the underpass wall/floor fill and the platform
+canopy.
+
+## Winterthur Töss (`winterthur-toess/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur-toess` (2026-12-10): no sector signs (SBB lists none here), 1 clock
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platforms 2, 3 and 4, ways 118302643, 118302644
+and 118302646: the P 20–P 35 kerbs lie 0.19, 0.22 and 0.11 m from them, median, at most 0.3, 0.3 and 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py winterthur-toess`: the underground structures and the cross-track
+underpass walls.
