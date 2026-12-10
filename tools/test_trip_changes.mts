@@ -60,60 +60,80 @@ g.document = doc;
 const winListeners: Record<string, (() => void)[]> = {};
 g.addEventListener = (type: string, fn: () => void) => { (winListeners[type] ||= []).push(fn); };
 const setVisible = (visible: boolean) => { doc.visibilityState = visible ? 'visible' : 'hidden'; (docListeners.visibilitychange || []).forEach((f) => f()); };
-const live = () => (winListeners['app:live-changed'] || []).forEach((f) => f());
+/** A poll (live-engine.ts): the rides noted as they are before it (seeRides()), what it finds, then 'app:live-changed'. */
+const live = (change: () => void = nothing) => { reminders.seeRides(); change(); (winListeners['app:live-changed'] || []).forEach((f) => f()); };
 
-const reminders: { start(): void } = await import(new URL('../src/app/trip-reminders.ts', import.meta.url).href);
+const reminders: { start(): void; seeRides(): void } = await import(new URL('../src/app/trip-reminders.ts', import.meta.url).href);
 reminders.start();
 
 // ---- The trip: a walk, the S1 from Bern on platform 49, then the bus 8 from Thun on bay B ----
 const s1 = ride('S1', 'S', 'Bern', '49', T + 10 * 60_000, 'ch:s1');
 const bus = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:b8');
 journey.steps = [{ type: 'walk' }, s1, bus];
+const last = () => scheduled[scheduled.length - 1];
 
 console.log('in sight');
-s1.s.from.quay.label = '7';
 live();
+live(() => { s1.s.from.quay.label = '7'; });
 check(scheduled.length === 0, 'a platform changed while the app is in sight: nothing said (the sheet shows it)');
 
 console.log('out of sight');
 setVisible(false);
 live();
 check(scheduled.length === 0, 'new live data with nothing changed since you looked: nothing');
-s1.s.from.quay.label = '12';
-live();
+live(() => { s1.s.from.quay.label = ''; });
+check(scheduled.length === 0, 'a poll that names no platform: nothing (not a change)');
+live(() => { s1.s.from.quay.label = '12'; });
 check(scheduled.length === 1 && scheduled[0].id === 950 && scheduled[0].title === 'Platform changed'
-  && scheduled[0].body === 'The S1 at 05:10 from Bern leaves from Platform 12, not 7.', `a platform changed: said, from the one you saw (${scheduled[0]?.body})`);
+  && scheduled[0].body === 'The S1 at 05:10 from Bern leaves from Platform 12, not 7.', `a platform changed: said, from the one you saw, past a poll without one (${scheduled[0]?.body})`);
 live();
 check(scheduled.length === 1, 'the same live data again: not said twice');
-bus.s.live[0].trip = { cancelled: true };
-live();
-check(scheduled.length === 2 && scheduled[1].title === 'Ride cancelled' && scheduled[1].body === 'The 8 at 05:50 from Thun is cancelled. Open the app for another way.',
-  `a ride cancelled: said (${scheduled[1]?.body})`);
-bus.s.live[0].trip = {};
-bus.s.from.quay.label = 'C';
-live();
-check(scheduled.length === 3 && scheduled[2].body === 'The 8 at 05:50 from Thun leaves from Bay C, not B.', `a bus: its bay (${scheduled[2]?.body})`);
+live(() => { bus.s.live[0].trip = { cancelled: true }; });
+check(scheduled.length === 2 && last().title === 'Ride cancelled'
+  && last().body === 'The S1 at 05:10 from Bern leaves from Platform 12, not 7. The 8 at 05:50 from Thun is cancelled. Open the app for another way.',
+  `a ride cancelled: said, with the change before it (one notification) (${last()?.body})`);
+live(() => { s1.s.from.quay.label = '13'; });
+check(scheduled.length === 3 && last().title === 'Ride cancelled' && /Platform 13, not 12\. The 8 at 05:50 from Thun is cancelled/.test(last().body),
+  `a platform changed after a ride was cancelled: the cancellation is still said (${last()?.body})`);
+live(() => { bus.s.live[0].trip = {}; });
+check(scheduled.length === 3, 'a ride no longer cancelled: nothing new said of it');
+setVisible(true);
+setVisible(false);
+live(() => { bus.s.from.quay.label = 'C'; });
+check(scheduled.length === 4 && last().title === 'Platform changed' && last().body === 'The 8 at 05:50 from Thun leaves from Bay C, not B.', `a bus: its bay; what you saw since is not said again (${last()?.body})`);
 
-console.log('behind you, off, not followed');
+console.log('behind you, gone, off, not followed');
 tracking.track = { i: 2 }; // (on the bus now: the S1 is behind you)
-s1.s.from.quay.label = '13';
-live();
-check(scheduled.length === 3, 'a ride behind you: nothing');
+live(() => { s1.s.from.quay.label = '14'; });
+check(scheduled.length === 4, 'a ride behind you: nothing');
 tracking.track = null;
+s1.t0 = T - 60_000; // (due a minute ago, not come yet)
+live(() => { s1.s.live[0].trip = { cancelled: true }; });
+check(scheduled.length === 5 && /The S1 at 04:59 from Bern is cancelled/.test(last().body), `a ride due a minute ago, then cancelled: said (you may still be waiting for it) (${last()?.body})`);
+s1.s.live[0].trip = {};
+s1.t0 = T - 3 * 60_000;
+live(() => { s1.s.from.quay.label = '15'; });
+check(scheduled.length === 5, 'a ride that left some minutes ago: nothing');
+s1.t0 = T + 10 * 60_000;
 prefs.tripNotice = false;
-s1.s.from.quay.label = '14';
-live();
-check(scheduled.length === 3, '"Trip on the lock screen" off: nothing');
+live(() => { s1.s.from.quay.label = '16'; });
+check(scheduled.length === 5, '"Trip on the lock screen" off: nothing');
 prefs.tripNotice = true;
 classes.delete('following');
-s1.s.from.quay.label = '15';
-live();
-check(scheduled.length === 3, 'the trip no longer followed: nothing');
+live(() => { s1.s.from.quay.label = '17'; });
+check(scheduled.length === 5, 'the trip no longer followed: nothing');
 
 console.log('back in sight');
 classes.add('following');
 setVisible(true);
 check(cancelled.includes(950), 'in sight again: the notification of a change is taken away (the sheet says it)');
+
+console.log('a journey planned again while out of sight');
+setVisible(false); // (noted: still the journey before)
+const s2 = ride('S2', 'S', 'Bern', '3', T + 20 * 60_000, 'ch:s2');
+journey.steps = [{ type: 'walk' }, s2]; // (the new journey, before its first poll)
+live(() => { s2.s.from.quay.label = '5'; });
+check(scheduled.length === 6 && last().body === 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.', `its first poll changes a platform: said (${last()?.body})`);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

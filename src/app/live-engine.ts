@@ -14,6 +14,7 @@ import { KanteJourney, type JourneyRide } from '../engine-journey.ts';
 import { nowMs } from '../now.ts';
 import type { Trip } from '../kante-api.ts';
 import { seeLive, sayLiveChanges } from './live-say.ts';
+import { seeRides } from './trip-reminders.ts';
 let kanteRetryTimer: number | null = null;
 // GetMeta: an engine that can't be reached when the page loads is asked again every 30 s (and when the tab
 // comes back), so it is not off for the rest of the visit
@@ -44,6 +45,7 @@ export async function livePoll() {
   const before = liveSig();
   const conn = journey.conn;
   seeLive(conn); // (what a screen reader is told of the changes: live-say.ts)
+  seeRides(); // (and a notification of them while you follow it out of sight: trip-reminders.ts)
   await Promise.all(todo.map(async ({ s, leg, n }) => {
     const k = s.live[n];
     k.busy = true; // one request per trip at a time
@@ -57,7 +59,7 @@ export async function livePoll() {
   }));
   if (id !== journey.req) return;
   liveUpdated(before);
-  if (journey.conn === conn) sayLiveChanges(conn, (s, n) => !!rideTrip(s, n, true)?.cancelled);
+  if (journey.conn === conn) sayLiveChanges(conn, (s, n) => { const t = rideTrip(s, n, true); return t ? !!t.cancelled : null; });
   refineWalks(id, true); // a walk routed again that had no answer is asked again
 }
 const liveSig = () => journey.conn!.parts.filter(isRide)

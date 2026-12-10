@@ -196,7 +196,7 @@ const fetchStub = async (url: string) => {
   const answer = m && page.foot ? page.foot([+m[1], +m[2]], [+m[3], +m[4]]) : null;
   return answer ? { ok: true, json: async () => answer } : { ok: false };
 };
-Object.assign(globalThis, { requestAnimationFrame: (f: () => void) => f(), document: { hidden: false }, fetch: fetchStub });
+Object.assign(globalThis, { requestAnimationFrame: (f: () => void) => f(), document: { hidden: false, body: { classList: { contains: () => false } } }, fetch: fetchStub });
 // (a specifier TypeScript does not follow: the app's modules are checked with the app, not with the tools)
 const load = (file: string) => import(new URL(file, APP).href);
 const R: AppRouting = await load('routing.ts');

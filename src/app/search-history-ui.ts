@@ -4,7 +4,7 @@
 //      a trip calls the remember functions. ----
 import { KIND, inputs, isPlaceResult, list, type SearchIcon, type SearchKind, type SearchOrigin, type SearchResult, type TripField } from './search.ts';
 import { fillButton, loadPlaceSheet, onTap, render } from './search-pins.ts';
-import { blurSearch, choose, chooseTrip } from './trip-ends.ts';
+import { blurSearch, choose, chooseTrip, startHere } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
 import { notSaved } from '../saved-places.ts';
@@ -208,7 +208,7 @@ export function pickTypedHistory(): boolean {
 export function openRecent(id: string): boolean {
   const e = isOn() ? historyList().find((x) => x.id === id) : undefined;
   if (!e || (e.k !== 'p' && e.k !== 'j')) return false;
-  if (e.k === 'p') choose(asResult(e.p), 'to');
+  if (e.k === 'p') { startHere(); choose(asResult(e.p), 'to'); }
   else chooseTrip(asResult(e.from), asResult(e.to));
   return true;
 }

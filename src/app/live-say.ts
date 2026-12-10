@@ -20,38 +20,42 @@ const rideName = (s: JourneyRide) => {
 };
 
 /** Before a poll: the rides not seen yet, as the journey has them now (as planned, or as the sheet already shows
- *  them): what is said later is what changes from there. */
+ *  them, a cancellation the live data brought before too: a journey shown again): what is said later is what changes
+ *  from there. */
 export function seeLive(conn: Journey) {
   if (conn !== saidFor) { saidFor = conn; said.length = 0; }
   conn.parts.filter(isRide).forEach((s, i) => {
-    if (!said[i]) said[i] = { late: lateMin(s.from, 'dep'), plat: platformOf(s.from), cancelled: s.legs.some((l) => l.cancelled) };
+    if (!said[i]) said[i] = { late: lateMin(s.from, 'dep'), plat: platformOf(s.from), cancelled: s.legs.some((l, n) => l.cancelled || !!s.live[n]?.trip?.cancelled) };
   });
 }
 
-/** After a poll: says what changed since the last time for the rides still to board. cancelled(s, n): trip n of the
- *  ride is cancelled by its live data. */
-export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: number) => boolean) {
+/** After a poll: says what changed since the last time for the rides still to board. cancelled(s, n): whether trip n
+ *  of the ride is cancelled by its live data; null without a recent answer for it (then a cancellation said before
+ *  stays said: not said again when the answers come back). A stop without a platform ('–', a poll that names none)
+ *  keeps the one said: it coming back is no change. */
+export function sayLiveChanges(conn: Journey, cancelled: (s: JourneyRide, n: number) => boolean | null) {
   if (conn !== saidFor) return; // (another journey since the poll began)
   const now = nowMs(), news: string[] = [];
   conn.parts.filter(isRide).forEach((s, i) => {
     const dep = liveMs(s.from, 'dep');
     const late = lateMin(s.from, 'dep'), plat = platformOf(s.from);
-    const off = s.legs.some((l, n) => l.cancelled || cancelled(s, n));
+    const off = s.legs.some((l, n) => l.cancelled || cancelled(s, n) === true);
+    const unsure = !off && s.legs.some((_, n) => cancelled(s, n) == null);
     const last = said[i];
     if (!last) return;
     if (dep == null || dep < now - 60000) { said[i] = { late, plat, cancelled: off }; return; } // boarded or gone
     const name = rideName(s);
     if (off && !last.cancelled) news.push(`${name} is cancelled.`);
-    else if (!off) {
-      if (plat !== last.plat && plat !== '–') news.push(`${name} now leaves from ${platformWord(s.line).toLowerCase()} ${plat}.`);
+    else if (!off && !(unsure && last.cancelled)) { // (a ride said to be cancelled, with no answer now: nothing else of it)
+      if (plat !== last.plat && plat !== '–' && last.plat !== '–') news.push(`${name} now leaves from ${platformWord(s.line).toLowerCase()} ${plat}.`);
       if (Math.abs(late - last.late) >= 2) {
         news.push(late >= 1 ? `${name} is ${late} min late, leaves at ${fmtTime(dep)}.`
           : late <= -1 ? `${name} leaves ${-late} min early, at ${fmtTime(dep)}.` : `${name} is on time again, leaves at ${fmtTime(dep)}.`);
         last.late = late;
       }
     }
-    last.plat = plat;
-    last.cancelled = off;
+    if (plat !== '–') last.plat = plat;
+    if (!unsure) last.cancelled = off;
   });
   // only for a journey opened or followed (not the one under the list's rows), and not in a tab out of sight
   if (news.length && !journey.list && !document.hidden) announce(news.join(' '));
