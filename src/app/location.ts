@@ -136,12 +136,17 @@ export function onPosition(pos: PositionFix) {
   located();
 }
 
+const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+/** What to do when the browser does not let the page have the location: where to allow it, on this device (Safari's
+ *  settings only on an iPhone or iPad; elsewhere the browser's own site settings). */
+export const blockedText = () => (isIos()
+  ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
+  : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
+
 export function onPositionError(err: GeolocationPositionError) {
   if (userLngLat) return; // keep the last known position
   located();
-  const msg = err.code === 1
-    ? 'Location access is off. Allow it in Settings › Safari › Location.'
-    : 'Your location could not be found.';
+  const msg = err.code === 1 ? blockedText() : 'Your location could not be found.';
   showToast(msg, 6000);
 }
 
