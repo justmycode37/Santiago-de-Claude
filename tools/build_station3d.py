@@ -2194,6 +2194,59 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wallisellen': {
+        'name': 'Wallisellen',
+        'origin': (8.59193, 47.41272),
+        'bbox': (47.4087, 8.5854, 47.4167, 8.5984),
+        'extent': (-150, -150, 240, 150),
+        # The island platforms 3/4 and 5/6 (west-north-west to east-south-east; multipolygons in OSM, relations 9310569
+        # and 9310568), the Glattalbahn and bus stops on Bahnhofplatz on the north side (Wallisellen, Bahnhof),
+        # and two underpasses: the west one from Bahnhofplatz to Richtistrasse and Signumplatz in the south, with
+        # stairs to both islands and a ramp to 3/4, and the east one from Bahnhofplatz to Richtiring, with ramps to
+        # both islands and to both sides. OSM tags no level here: the heights come from the step counts and terrain. A path
+        # along the north side of the tram stop (way 46603899, 59 m, no incline in OSM) ends at the foot of the stairs
+        # from Bahnhofplatz in the west underpass: it is taken as the ramp down beside them (7.6 %). OSM marks platform
+        # 5/6 wheelchair=no; its ramp from the east underpass is 11.6 % steep (39 m for 4.5 m). The extent reaches
+        # east to the east underpass and the ends of the islands.
+        'uics': ['8503129', '8587655'],
+        # Level 0 is the surface of the platforms, about 431.2 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 431.0-431.4 on the track bed and 430.8-431.1 on
+        # Bahnhofplatz north of the tracks. The Richti quarter south of them is lower: 429.3-429.5 on Signumplatz and
+        # Richtistrasse, 430.0 on Richtiring (spots below).
+        #   -1  -4.5  the underpasses: 26 steps (two flights) from the west one to platform 5/6 and 23 to
+        #             Bahnhofplatz (4.4 and 3.9 m at 17 cm a step, the square 0.3 m below the platforms), 28 to 3/4
+        #             (4.8 m); 20 and 21 steps from the east one to Richtiring (3.4-3.6 m, from 430.0) and 22 to
+        #             Bahnhofplatz (3.7 m)
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The west underpass (tagged layer=-1 only) is level -1 from its south mouth to the stairs at its north
+            # end; without the level the builder let it rise along its 94 m.
+            ['tags', 'way', 55640880, {'level': '-1'}],
+            # the ramps from the east underpass up to the islands (incline=up, 39 and 42 m long, inside the islands'
+            # outlines): without a level they would stay on the level of the platforms
+            ['tags', 'way', 108022573, {'level': '-1;0'}],
+            ['tags', 'way', 108022592, {'level': '-1;0'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (431.2 m): the Richti quarter south of the tracks
+        'spots': [[0, -87, -1.8, 'ground'], [-16, -118, -1.9, 'ground'], [30, -100, -1.7, 'ground'],
+                  [46, -137, -1.7, 'ground'], [-135, -137, -2.8, 'ground'], [100, -149, -1.9, 'ground'],
+                  [124, -98, -1.3, 'ground'], [150, -110, -1.2, 'ground']],
+        # Bahnhofplatz and the streets north of the tracks, level with the platforms (terrain, above)
+        'ground': [[13, 1, 0], [60, 20, 0], [130, -29, 0], [-30, 20, 0]],
+        'entrances': [
+            ['Bahnhofplatz (west underpass)', 13, 1, 0],
+            ['Bahnhofplatz (east underpass)', 130, -29, 0],
+            ['Richtistrasse (west underpass)', 0, -87, -0.36],
+            ['Richtiring (east underpass)', 150, -108, -0.3],
+        ],
+        'area_names': [[20, -30, -1, 'West underpass'], [154, -75, -1, 'East underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

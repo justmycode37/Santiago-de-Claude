@@ -256,3 +256,10 @@ Made by `tools/station3d_sbb_layers.py buelach` (2026-12-10), as for Zürich HB:
 on tracks 1-6, 10 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
 0.03-0.19 m from them, median). `av_objects.geojson` by `tools/station3d_av.py buelach`: the underground buildings,
 the underpass and the platform canopies.
+
+## Wallisellen (`wallisellen/`)
+
+Made by `tools/station3d_sbb_layers.py wallisellen` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector
+centres on tracks 3 and 4, 5 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of
+the island platforms, relations 9310569 and 9310568). `av_objects.geojson` by `tools/station3d_av.py wallisellen`:
+the underground buildings, the underpasses and the platform canopies.
