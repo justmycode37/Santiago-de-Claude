@@ -1305,7 +1305,8 @@
     .maplibregl-popup.pf-pop { z-index: 5; } /* above event cards and your position */
     .pf-pop .maplibregl-popup-tip { display: none; }
     .pf-pop .maplibregl-popup-content {
-      width: min(280px, calc(100vw - 32px));
+      /* (20em is 280 px at its 14 px; with a larger font size it grows with its text, up to the screen's width) */
+      width: min(20em, calc(100vw - 32px));
       padding: 12px 14px 10px;
       border-radius: 16px;
       background: var(--bar-bg);
@@ -1340,7 +1341,8 @@
     .pf-list li:has(> .pf-row) { padding: 0; }
     .pf-row { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 40px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
     .pf-row:active { opacity: .6; }
-    .pf-list time { flex: none; width: 42px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    /* (in em: with Android's larger font size the app's text grows, and "05:04" was cut to "05:0") */
+    .pf-list time { flex: none; width: 3em; font-weight: 600; font-variant-numeric: tabular-nums; }
     .pf-to { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pf-list .j-delay { margin-left: 0; font-size: 13px; }
     /* a departure's platform (a whole stop's board, other platforms, or moved); a changed one in the warning colour */
