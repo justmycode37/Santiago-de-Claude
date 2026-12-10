@@ -6,56 +6,32 @@
   padding: 0;
 }
 
+:root {
+  color-scheme: dark;
+  /* easeInOutQuart / easeOutExpo: slow start, fast middle, slow settle */
+  --ease-io: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 html,
 body {
-  width: 100%;
   height: 100%;
-  background: #000000;
-  color: #ffffff;
+  background: #000;
+  color: #fff;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: geometricPrecision;
-  user-select: none;
 }
 
 .stage {
-  position: relative;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
-  background: #000000;
-  overflow: hidden;
+  position: fixed;
+  inset: 0;
   display: grid;
   place-items: center;
+  background: #000;
+  overflow: hidden;
   isolation: isolate;
-}
-
-.ambient-glow {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  --bulb-x: 14%;
-  --bulb-y: 80%;
-  --bulb-glow: 0;
-  --rocket-x: 84%;
-  --rocket-y: 22%;
-  --rocket-glow: 0;
-  background:
-    radial-gradient(
-      circle 34vmax at var(--bulb-x) var(--bulb-y),
-      rgba(255, 224, 155, calc(var(--bulb-glow) * 0.16)) 0%,
-      rgba(255, 194, 110, calc(var(--bulb-glow) * 0.065)) 32%,
-      rgba(255, 165, 80, calc(var(--bulb-glow) * 0.015)) 60%,
-      rgba(0, 0, 0, 0) 78%
-    ),
-    radial-gradient(
-      circle 26vmax at var(--rocket-x) var(--rocket-y),
-      rgba(220, 238, 255, calc(var(--rocket-glow) * 0.12)) 0%,
-      rgba(255, 215, 160, calc(var(--rocket-glow) * 0.05)) 35%,
-      rgba(0, 0, 0, 0) 72%
-    );
+  user-select: none;
 }
 
 .layer {
@@ -67,30 +43,20 @@ body {
   pointer-events: none;
 }
 
-.stream-back {
-  z-index: 10;
-}
-
-.headline-wrap {
-  position: relative;
-  z-index: 20;
-  width: 100%;
-  padding: clamp(24px, 5vw, 72px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
-}
+#back { z-index: 1; }
+#front { z-index: 4; }
 
 .headline {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", Arial, sans-serif;
+  position: relative;
+  z-index: 2;
+  padding: 0 16px;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font-weight: 800;
-  font-size: clamp(2.15rem, 6.4vw, 5.75rem);
+  font-size: clamp(2.3rem, 6.1vw, 6.2rem);
   line-height: 1.1;
-  letter-spacing: -0.036em;
+  letter-spacing: -0.04em;
+  word-spacing: 0.06em;
   text-align: center;
-  color: #ffffff;
-  max-width: min(82vw, 980px);
 }
 
 .line {
@@ -98,104 +64,94 @@ body {
   white-space: nowrap;
 }
 
-.space {
+/* Each word rises out of its own mask: the outer box clips, the inner glyphs move. */
+.w {
   display: inline-block;
-  width: 0.27em;
+  overflow: hidden;
+  padding: 0.06em 0 0.14em;
+  margin: -0.06em 0 -0.14em;
+  vertical-align: top;
 }
 
-/* Outer .word stays completely untransformed so layout measurements always capture exact resting coordinates */
-.word {
+.w > i {
   display: inline-block;
-  position: relative;
-}
-
-.word-inner {
-  display: inline-block;
+  font-style: normal;
+  transform: translate3d(0, 105%, 0);
   opacity: 0;
-  transform: translate3d(0, 26px, 0) scale(0.965);
-  filter: blur(11px);
-  --word-glow: 0;
-  text-shadow:
-    0 0 calc(26px * var(--word-glow)) rgba(255, 255, 255, calc(0.68 * var(--word-glow))),
-    0 0 calc(58px * var(--word-glow)) rgba(215, 236, 255, calc(0.42 * var(--word-glow)));
+  transition:
+    transform 1.15s var(--ease-io),
+    opacity 0.7s var(--ease-io);
 }
 
-.word-inner.animating {
-  will-change: opacity, transform, filter;
+.w.on > i {
+  transform: none;
+  opacity: 1;
 }
 
-.scene-3d {
-  z-index: 25;
-}
+.stage.instant .w > i { transition: none; }
 
-.stream-front {
-  z-index: 30;
-}
-
-.replay-btn {
+.prop {
   position: absolute;
-  bottom: max(20px, env(safe-area-inset-bottom, 20px));
+  left: 0;
+  top: 0;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+
+.prop svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.replay {
+  position: absolute;
+  z-index: 5;
   left: 50%;
-  transform: translateX(-50%) translateY(6px);
-  z-index: 40;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.72);
+  bottom: max(20px, env(safe-area-inset-bottom));
+  width: 38px;
+  height: 38px;
   display: grid;
   place-items: center;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+  color: rgba(255, 255, 255, 0.75);
   cursor: pointer;
   opacity: 0;
   visibility: hidden;
-  pointer-events: none;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  transform: translate(-50%, 8px);
   transition:
-    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0.6s linear,
+    opacity 0.9s var(--ease-out),
+    transform 0.9s var(--ease-out),
+    visibility 0.9s linear,
     background-color 0.25s ease,
-    border-color 0.25s ease,
-    color 0.25s ease;
+    border-color 0.25s ease;
 }
 
-.replay-btn.visible {
-  opacity: 0.32;
+.replay.visible {
+  opacity: 0.4;
   visibility: visible;
-  transform: translateX(-50%) translateY(0);
-  pointer-events: auto;
+  transform: translate(-50%, 0);
 }
 
-.replay-btn.visible:hover,
-.replay-btn.visible:focus-visible {
-  opacity: 0.92;
-  background: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.36);
-  color: #ffffff;
+.replay.visible:hover,
+.replay.visible:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.4);
   outline: none;
 }
 
-.replay-btn:active {
-  transform: translateX(-50%) scale(0.94);
-}
-
 @media (max-width: 640px) {
-  .headline {
-    font-size: clamp(1.75rem, 8.2vw, 2.9rem);
-    line-height: 1.14;
-    letter-spacing: -0.03em;
-    max-width: 92vw;
-  }
-
-  .line {
-    white-space: normal;
-  }
+  .headline { font-size: clamp(2rem, 10.5vw, 3.2rem); line-height: 1.12; }
+  .line { display: inline; white-space: normal; }
 }
 
-@media (max-height: 540px) {
-  .headline {
-    font-size: clamp(1.7rem, 5.2vw, 3.4rem);
-  }
+@media (prefers-reduced-motion: reduce) {
+  .w > i { transition: none; }
 }

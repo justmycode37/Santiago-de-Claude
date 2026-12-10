@@ -5,43 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#000000" />
   <title>2y3w.dev — We turn ideas into scalable software solutions</title>
+  <meta name="description" content="2y3w.dev — we turn ideas into scalable software solutions." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
-  <main id="stage" class="stage" aria-label="2y3w.dev landing animation">
-    <div class="ambient-glow" id="ambient-glow" aria-hidden="true"></div>
+  <main id="stage" class="stage">
+    <canvas id="back" class="layer" aria-hidden="true"></canvas>
 
-    <canvas id="stream-back" class="layer stream-layer stream-back" aria-hidden="true"></canvas>
+    <h1 id="headline" class="headline" aria-label="We turn ideas into scalable software solutions">
+      <span class="line" aria-hidden="true"><span class="w"><i>We</i></span> <span class="w"><i>turn</i></span> <span class="w"><i>ideas</i></span></span>
+      <span class="line" aria-hidden="true"><span class="w"><i>into</i></span> <span class="w"><i>scalable</i></span></span>
+      <span class="line" aria-hidden="true"><span class="w"><i>software</i></span> <span class="w"><i>solutions</i></span></span>
+    </h1>
 
-    <section class="headline-wrap">
-      <h1 id="headline" class="headline" aria-label="We turn ideas into scalable software solutions">
-        <span class="line" aria-hidden="true">
-          <span class="word" data-word="0"><span class="word-inner">We</span></span><span class="space"> </span><span class="word" data-word="1"><span class="word-inner">turn</span></span><span class="space"> </span><span class="word" data-word="2"><span class="word-inner">ideas</span></span>
-        </span>
-        <span class="line" aria-hidden="true">
-          <span class="word" data-word="3"><span class="word-inner">into</span></span><span class="space"> </span><span class="word" data-word="4"><span class="word-inner">scalable</span></span>
-        </span>
-        <span class="line" aria-hidden="true">
-          <span class="word" data-word="5"><span class="word-inner">software</span></span><span class="space"> </span><span class="word" data-word="6"><span class="word-inner">solutions</span></span>
-        </span>
-      </h1>
-    </section>
+    <div id="bulb" class="prop" aria-hidden="true"></div>
+    <div id="rocket" class="prop" aria-hidden="true"></div>
 
-    <canvas id="scene-3d" class="layer scene-3d" aria-hidden="true"></canvas>
+    <canvas id="front" class="layer" aria-hidden="true"></canvas>
 
-    <canvas id="stream-front" class="layer stream-layer stream-front" aria-hidden="true"></canvas>
-
-    <button id="replay-btn" class="replay-btn" type="button" aria-label="Replay animation" title="Replay animation (R)">
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-        <path d="M3 3v5h5" />
+    <button id="replay" class="replay" type="button" aria-label="Replay animation" title="Replay (R)">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
       </svg>
     </button>
   </main>
-
   <script type="module" src="./main.js"></script>
 </body>
 </html>

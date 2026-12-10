@@ -1,1277 +1,768 @@
-import * as THREE from './vendor/three.module.min.js';
-import {
-  createRealisticLightBulb,
-  createRealisticRocket,
-  createStudioEnvironment,
-  getRocketHullRadius,
-} from './models.js';
+// 2y3w.dev landing animation.
+// A light bulb switches on, a thread of light leaves its base, coils around the headline like a spring
+// (in front of some letters, behind others), wraps a rocket, and the rocket carries it to the top-right corner.
+// Everything is 2D: two canvases (behind and in front of the text) for light, two inline SVGs for the props.
 
-// ---- Easing utilities ----
-const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-const lerp = (a, b, t) => a + (b - a) * t;
-const smoothstep = (edge0, edge1, x) => {
-  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
-  return t * t * (3 - 2 * t);
-};
-const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
-const easeOutQuart = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
-const easeInOutCubic = (t) => {
-  const x = clamp(t, 0, 1);
-  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
-};
-const easeInOutSine = (t) => -(Math.cos(Math.PI * clamp(t, 0, 1)) - 1) * 0.5;
-const easeInCubic = (t) => {
-  const x = clamp(t, 0, 1);
-  return x * x * x;
-};
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const prog = (a, b, t) => clamp((t - a) / (b - a), 0, 1);
+const smooth = (a, b, t) => { const k = prog(a, b, t); return k * k * (3 - 2 * k); };
+// Motion curves: everything that travels starts slow, speeds up and settles slowly.
+const inOutCubic = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+const inOutQuart = (k) => (k < 0.5 ? 8 * k ** 4 : 1 - Math.pow(-2 * k + 2, 4) / 2);
+const inOutSine = (k) => (1 - Math.cos(Math.PI * k)) / 2;
+const outExpo = (k) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k));
+const inCubic = (k) => k * k * k;
 
-// ---- Choreographed Timeline (seconds) ----
-// "We turn ideas into scalable software solutions"
-const WORD_STARTS = [
-  0.30, // 0: We
-  0.78, // 1: turn
-  1.28, // 2: ideas       -> Bulb lights up in bottom-left; stream ignites right after
-  2.05, // 3: into        -> Visible as stream sweeps down from "ideas" into Line 2
-  2.65, // 4: scalable    -> Visible as stream crosses it and reveals the rocket launching
-  3.08, // 5: software    -> Visible as stream threads through Line 3
-  3.48, // 6: solutions   -> Headline complete as stream enters rocket helix
-];
-const WORD_DURATION = 0.72;
-
-const TIMELINE = {
-  bulbRevealStart: 1.18,
-  bulbRevealEnd: 1.66,
-  bulbIgniteStart: 1.28, // Synchronized with "ideas"
-  bulbIgniteEnd: 2.02,
-
-  streamStart: 1.68,     // Emerges from bottom of bulb
-  streamReachTip: 6.25,  // Single smooth continuous flow up to exact rocket nosecone tip
-  streamHoldEnd: 7.35,   // Hold complete connected composition at the tip
-  streamExitEnd: 9.60,   // Stream glides smoothly off top-right edge of screen
-
-  rocketRevealStart: 2.85, // Revealed right after "scalable" appears
-  rocketRevealEnd: 3.35,
-  rocketLaunchStart: 2.95,
-  rocketLaunchEnd: 6.38,   // Settles smoothly in top-right corner
-
-  replayShowAt: 9.60,
+// ---- Timeline (seconds) --------------------------------------------------------------------------------
+const T = {
+  words: [0.45, 0.85, 1.25, 3.0, 3.6, 7.25, 7.6], // We turn ideas into scalable software solutions
+  bulbIn: 1.2,
+  bulbOn: 1.55,
+  streamStart: 2.05,
+  streamEnd: 4.25, // the thread reaches the rocket's base
+  helixEnd: 5.15, // ...and has wrapped it up to the nose
+  launch: 5.55,
+  land: 7.35,
+  beamStart: 7.05,
+  beamEnd: 7.75, // the thread leaves the screen past the nose
+  done: 8.6,
 };
 
-// Curve parameter milestones (0..1)
-const U_TEXT_END = 0.54;
-const U_TIP = 0.87;
-const U_EXIT = 1.0;
+// ---- DOM ----------------------------------------------------------------------------------------------
+const stage = document.getElementById('stage');
+const headline = document.getElementById('headline');
+const words = [...headline.querySelectorAll('.w')];
+const back = document.getElementById('back');
+const front = document.getElementById('front');
+const bctx = back.getContext('2d');
+const fctx = front.getContext('2d');
+const bulbEl = document.getElementById('bulb');
+const rocketEl = document.getElementById('rocket');
+const replayBtn = document.getElementById('replay');
 
-// ---- DOM references ----
-const stageEl = document.getElementById('stage');
-const ambientGlowEl = document.getElementById('ambient-glow');
-const backCanvas = document.getElementById('stream-back');
-const frontCanvas = document.getElementById('stream-front');
-const glCanvas = document.getElementById('scene-3d');
-const replayBtn = document.getElementById('replay-btn');
-const wordBoxEls = Array.from(document.querySelectorAll('.word'));
-const wordInnerEls = wordBoxEls.map((el) => el.querySelector('.word-inner'));
+const query = new URLSearchParams(location.search);
+const FIXED_T = query.has('t') ? parseFloat(query.get('t')) : null; // ?t=5.2 freezes the animation at 5.2 s
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const backCtx = backCanvas.getContext('2d');
-const frontCtx = frontCanvas.getContext('2d');
+// ---- Props (SVG) --------------------------------------------------------------------------------------
+const GLASS = 'M40 131 C40 114 10 99 10 63 A50 50 0 1 1 110 63 C110 99 80 114 80 131 Z';
 
-// ---- Viewport & Three.js Setup ----
-let vw = stageEl.clientWidth || window.innerWidth;
-let vh = stageEl.clientHeight || window.innerHeight;
-let dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-const CAMERA_FOV = 34;
-const CAMERA_Z = 14;
-const halfFovTan = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV * 0.5));
-
-let renderer = null;
-let scene = null;
-let camera = null;
-let studioEnv = null;
-let bulb = null;
-let rocket = null;
-let rocketRevealLight = null;
-let webglReady = false;
-
-function rebuildStudioEnvironment() {
-  if (!renderer || !scene) return;
-  if (studioEnv) {
-    studioEnv.dispose();
-    studioEnv = null;
+function filamentPath() {
+  // A tungsten coil seen from the side, strung in a shallow arc between the two lead wires.
+  const loops = 14, n = loops * 14;
+  let d = '';
+  for (let i = 0; i <= n; i++) {
+    const k = i / n, a = k * loops * TAU;
+    const x = lerp(44, 76, k) - 1.15 * Math.sin(a);
+    const y = 73 - 8 * Math.sin(Math.PI * k) + 1.9 * Math.cos(a);
+    d += `${i ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`;
   }
-  studioEnv = createStudioEnvironment(renderer);
-  scene.environment = studioEnv.texture;
+  return d;
 }
 
-function initWebGL() {
-  try {
-    renderer = new THREE.WebGLRenderer({
-      canvas: glCanvas,
-      antialias: true,
-      alpha: true,
-      powerPreference: 'high-performance',
-    });
-    renderer.setClearColor(0x000000, 0);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(vw, vh, false);
-
-    scene = new THREE.Scene();
-    camera = new THREE.PerspectiveCamera(CAMERA_FOV, vw / vh, 0.1, 100);
-    camera.position.set(0, 0, CAMERA_Z);
-    camera.updateMatrixWorld(true);
-
-    rebuildStudioEnvironment();
-
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
-    keyLight.position.set(-5.5, 6.0, 8.5);
-    scene.add(keyLight);
-
-    const coolRim = new THREE.DirectionalLight(0xc8e0ff, 1.45);
-    coolRim.position.set(7.5, 4.5, -4.5);
-    scene.add(coolRim);
-
-    const bottomFill = new THREE.DirectionalLight(0x8ba8cc, 0.42);
-    bottomFill.position.set(0, -6.0, 5.0);
-    scene.add(bottomFill);
-
-    rocketRevealLight = new THREE.PointLight(0xeef6ff, 0, 9.0, 1.4);
-    scene.add(rocketRevealLight);
-
-    bulb = createRealisticLightBulb();
-    scene.add(bulb.group);
-
-    rocket = createRealisticRocket();
-    scene.add(rocket.group);
-
-    glCanvas.addEventListener('webglcontextlost', (e) => {
-      e.preventDefault();
-      webglReady = false;
-    });
-    glCanvas.addEventListener('webglcontextrestored', () => {
-      rebuildStudioEnvironment();
-      webglReady = true;
-      if (isStaticReducedMode) renderFrame(0);
-    });
-
-    webglReady = true;
-  } catch (err) {
-    console.warn('WebGL unavailable; running 2D fallback:', err);
-    webglReady = false;
+function screwThreads() {
+  let s = '';
+  for (const y of [139, 148.5, 158, 167.5]) {
+    s += `<path d="M38 ${y} C35.6 ${y + 1.6} 35.6 ${y + 7.9} 38 ${y + 9.5} L82 ${y + 9.5} C84.4 ${y + 7.9} 84.4 ${y + 1.6} 82 ${y} Z" fill="url(#bMetal)"/>`;
+    s += `<path d="M37.5 ${y + 9.4} Q60 ${y + 12.6} 82.5 ${y + 7.2}" stroke="#000" stroke-opacity=".6" stroke-width="1.3" fill="none"/>`;
+    s += `<path d="M37.5 ${y + 1} Q60 ${y + 4} 82.5 ${y - 1.2}" stroke="#fff" stroke-opacity=".18" stroke-width=".8" fill="none"/>`;
   }
+  return s;
 }
 
-/**
- * Maps normalized stage coordinates (nx: 0..1 left->right, ny: 0..1 top->bottom)
- * to exact 3D world space at depth z.
- */
-function screenToWorld(nx, ny, z = 0, out = new THREE.Vector3()) {
-  const dist = CAMERA_Z - z;
-  const worldH = 2 * dist * halfFovTan;
-  const worldW = worldH * (vw / vh);
-  return out.set((nx - 0.5) * worldW, (0.5 - ny) * worldH, z);
+const BULB_SVG = `
+<svg viewBox="0 0 120 200">
+  <defs>
+    <radialGradient id="bGlass" cx="40%" cy="32%" r="68%">
+      <stop offset="0" stop-color="#fff" stop-opacity=".09"/>
+      <stop offset=".6" stop-color="#fff" stop-opacity=".02"/>
+      <stop offset=".88" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".24"/>
+    </radialGradient>
+    <radialGradient id="bLit" cx="50%" cy="40%" r="62%">
+      <stop offset="0" stop-color="#FFFDF5"/>
+      <stop offset=".22" stop-color="#FFF1C9" stop-opacity=".9"/>
+      <stop offset=".55" stop-color="#FFD34B" stop-opacity=".42"/>
+      <stop offset=".85" stop-color="#FF7241" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#FF7241" stop-opacity=".06"/>
+    </radialGradient>
+    <linearGradient id="bMetal" x1="36" y1="0" x2="84" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#202327"/><stop offset=".15" stop-color="#7f858d"/>
+      <stop offset=".33" stop-color="#eef1f4"/><stop offset=".45" stop-color="#c0c5cc"/>
+      <stop offset=".7" stop-color="#555b63"/><stop offset=".88" stop-color="#9aa0a8"/>
+      <stop offset="1" stop-color="#202327"/>
+    </linearGradient>
+    <linearGradient id="bIns" x1="41" y1="0" x2="79" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#050505"/><stop offset=".35" stop-color="#3b3b3b"/>
+      <stop offset=".6" stop-color="#121212"/><stop offset="1" stop-color="#000"/>
+    </linearGradient>
+    <linearGradient id="bWarm" x1="0" y1="129" x2="0" y2="178" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFD34B" stop-opacity=".55"/><stop offset="1" stop-color="#FF7241" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="${GLASS}" fill="url(#bGlass)"/>
+  <path d="${GLASS}" fill="url(#bLit)" style="opacity:var(--p,0)"/>
+  <path d="M49 131 L52 103 Q60 97 68 103 L71 131" fill="#fff" fill-opacity=".05" stroke="#fff" stroke-opacity=".2" stroke-width=".7"/>
+  <ellipse cx="60" cy="103" rx="8" ry="2.2" fill="#fff" fill-opacity=".12"/>
+  <path d="M56 104 L44 73 M64 104 L76 73 M60 101 L60 67" stroke="#a3a9b0" stroke-width=".8" fill="none"/>
+  <path class="fil" stroke="#5c4a3a" stroke-width=".9" fill="none" stroke-linejoin="round"/>
+  <path class="fil" stroke="#FFF8E6" stroke-width="1.3" fill="none" stroke-linejoin="round" style="opacity:var(--p,0)"/>
+  <path d="${GLASS}" fill="none" stroke="#fff" stroke-opacity=".36" stroke-width=".9"/>
+  <path d="M27 42 C31 27 43 17 57 14" stroke="#fff" stroke-opacity=".62" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+  <path d="M21.5 61 C21 56.5 21.4 52.5 22.4 49" stroke="#fff" stroke-opacity=".35" stroke-width="2" stroke-linecap="round" fill="none"/>
+  <path d="M99 84 C102 74 102 64 100 55" stroke="#fff" stroke-opacity=".16" stroke-width="2" stroke-linecap="round" fill="none"/>
+  <path d="M39 129 H81 V139 H39 Z" fill="url(#bMetal)"/>
+  ${screwThreads()}
+  <path d="M36 129 H84 V177 H36 Z" fill="url(#bWarm)" style="opacity:calc(var(--p,0) * .5)"/>
+  <path d="M41 177 L79 177 L74 188 L46 188 Z" fill="url(#bIns)"/>
+  <path d="M51 188 L69 188 Q67.5 195 60 195.8 Q52.5 195 51 188 Z" fill="url(#bMetal)"/>
+</svg>`;
+
+const BODY = 'M50 4 C62 22 72 48 72 78 L72 192 Q72 202 68 206 L32 206 Q28 202 28 192 L28 78 C28 48 38 22 50 4 Z';
+const ROCKET_SVG = `
+<svg viewBox="0 0 100 260">
+  <defs>
+    <linearGradient id="rBody" x1="28" y1="0" x2="72" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3f4651"/><stop offset=".1" stop-color="#8f96a1"/>
+      <stop offset=".3" stop-color="#e8ecf1"/><stop offset=".42" stop-color="#fff"/>
+      <stop offset=".6" stop-color="#dce1e7"/><stop offset=".82" stop-color="#8a919c"/>
+      <stop offset="1" stop-color="#3a404a"/>
+    </linearGradient>
+    <linearGradient id="rNose" x1="28" y1="0" x2="72" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#3d1828"/><stop offset=".18" stop-color="#8e3c5d"/>
+      <stop offset=".36" stop-color="#C55A82"/><stop offset=".46" stop-color="#ec9dbb"/>
+      <stop offset=".62" stop-color="#C55A82"/><stop offset=".85" stop-color="#7a3050"/>
+      <stop offset="1" stop-color="#341421"/>
+    </linearGradient>
+    <linearGradient id="rNavy" x1="28" y1="0" x2="72" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0e1626"/><stop offset=".3" stop-color="#344D77"/>
+      <stop offset=".44" stop-color="#6283c2"/><stop offset=".62" stop-color="#344D77"/>
+      <stop offset="1" stop-color="#0b1220"/>
+    </linearGradient>
+    <linearGradient id="rFinL" x1="6" y1="0" x2="29" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0c1322"/><stop offset="1" stop-color="#2e4670"/>
+    </linearGradient>
+    <linearGradient id="rFinR" x1="71" y1="0" x2="94" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4562a0"/><stop offset="1" stop-color="#101a2c"/>
+    </linearGradient>
+    <linearGradient id="rFinC" x1="46" y1="0" x2="54" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1d2b46"/><stop offset=".45" stop-color="#6283c2"/><stop offset="1" stop-color="#22324f"/>
+    </linearGradient>
+    <linearGradient id="rNoz" x1="30" y1="0" x2="70" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0b0c0e"/><stop offset=".2" stop-color="#454a52"/>
+      <stop offset=".4" stop-color="#a3a9b1"/><stop offset=".56" stop-color="#585e66"/>
+      <stop offset=".8" stop-color="#202328"/><stop offset="1" stop-color="#08090b"/>
+    </linearGradient>
+    <linearGradient id="rHeat" x1="0" y1="206" x2="0" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF7241" stop-opacity="0"/><stop offset="1" stop-color="#FFB347" stop-opacity=".95"/>
+    </linearGradient>
+    <radialGradient id="rWin" cx="38%" cy="34%" r="72%">
+      <stop offset="0" stop-color="#9cbcf0"/><stop offset=".45" stop-color="#344D77"/><stop offset="1" stop-color="#060a14"/>
+    </radialGradient>
+    <linearGradient id="rRim" x1="37" y1="0" x2="63" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#4b5058"/><stop offset=".35" stop-color="#f1f3f6"/>
+      <stop offset=".6" stop-color="#959ba3"/><stop offset="1" stop-color="#33373e"/>
+    </linearGradient>
+    <clipPath id="rClip"><path d="${BODY}"/></clipPath>
+  </defs>
+  <path d="M29 146 C19 158 9 178 6 213 Q6 218 10.5 216 L29 202 Z" fill="url(#rFinL)"/>
+  <path d="M71 146 C81 158 91 178 94 213 Q94 218 89.5 216 L71 202 Z" fill="url(#rFinR)"/>
+  <path d="M36 206 L64 206 L70 227 Q50 231 30 227 Z" fill="url(#rNoz)"/>
+  <path d="M36 206 L64 206 L70 227 Q50 231 30 227 Z" fill="url(#rHeat)" style="opacity:var(--heat,0)"/>
+  <ellipse cx="50" cy="227.3" rx="20" ry="2.6" fill="#15171b" stroke="#8d939b" stroke-width=".6"/>
+  <path d="${BODY}" fill="url(#rBody)"/>
+  <g clip-path="url(#rClip)">
+    <rect x="0" y="0" width="100" height="62" fill="url(#rNose)"/>
+    <path d="M20 62 Q50 66 80 62" stroke="#1d2026" stroke-opacity=".55" stroke-width="1.2" fill="none"/>
+    <path d="M20 166 Q50 170 80 166 L80 176 Q50 180 20 176 Z" fill="url(#rNavy)"/>
+    <path d="M20 132 Q50 135.5 80 132 M20 192 Q50 195.5 80 192" stroke="#000" stroke-opacity=".16" stroke-width=".8" fill="none"/>
+    <path d="M41.5 66 C39.6 96 39.2 150 39.6 200" stroke="#fff" stroke-opacity=".55" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+    <path d="M46.5 13 C42.5 25 40.6 40 40 56" stroke="#fff" stroke-opacity=".38" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+    <path d="M71.3 30 V200" stroke="#cfe0ff" stroke-opacity=".22" stroke-width="1.2" fill="none"/>
+  </g>
+  <circle cx="50" cy="104" r="12.5" fill="url(#rRim)"/>
+  <circle cx="50" cy="104" r="9.2" fill="url(#rWin)"/>
+  <path d="M43.4 100.6 A7 7 0 0 1 50.2 96.6" stroke="#fff" stroke-opacity=".85" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+  <circle cx="54.2" cy="109" r="1.1" fill="#fff" fill-opacity=".35"/>
+  <path d="M47.6 170 L52.4 170 L53.7 224 Q50 228.5 46.3 224 Z" fill="url(#rFinC)"/>
+</svg>`;
+
+bulbEl.innerHTML = BULB_SVG;
+rocketEl.innerHTML = ROCKET_SVG;
+const filD = filamentPath();
+for (const p of bulbEl.querySelectorAll('.fil')) p.setAttribute('d', filD);
+
+// ---- Light sprites ------------------------------------------------------------------------------------
+function sprite(r, g, b) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, `rgba(${r},${g},${b},1)`);
+  gr.addColorStop(0.12, `rgba(${r},${g},${b},0.6)`);
+  gr.addColorStop(0.35, `rgba(${r},${g},${b},0.16)`);
+  gr.addColorStop(0.7, `rgba(${r},${g},${b},0.035)`);
+  gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = gr;
+  x.fillRect(0, 0, 128, 128);
+  return c;
+}
+const SPR = {
+  white: sprite(255, 255, 255),
+  warm: sprite(255, 216, 150),
+  sun: sprite(255, 211, 75),
+  tang: sprite(255, 114, 65),
+  cool: sprite(222, 234, 255),
+  smoke: sprite(150, 142, 138),
+};
+function glow(ctx, spr, x, y, r, a) {
+  if (a <= 0.003 || r <= 0.5) return;
+  ctx.globalAlpha = Math.min(1, a);
+  ctx.drawImage(spr, x - r, y - r, r * 2, r * 2);
 }
 
-/**
- * Projects a 3D world point into stage CSS pixel coordinates.
- */
-const _projVec = new THREE.Vector3();
-function worldToScreen(worldPos, out = { x: 0, y: 0 }) {
-  _projVec.copy(worldPos).project(camera);
-  out.x = (_projVec.x * 0.5 + 0.5) * vw;
-  out.y = (-_projVec.y * 0.5 + 0.5) * vh;
-  return out;
-}
+// ---- Layout -------------------------------------------------------------------------------------------
+let W = 0, H = 0, DPR = 1, L = null;
+const BULB_TILT = (16 * Math.PI) / 180;
+const ROCKET_HEADING = (36 * Math.PI) / 180;
 
-// ---- Untransformed Layout Measurement ----
-let wordRects = [];
-let headlineRect = { left: 0, right: 0, top: 0, bottom: 0 };
-
-function measureLayout() {
-  const stageRect = stageEl.getBoundingClientRect();
-  let minL = Infinity;
-  let maxR = -Infinity;
-  let minT = Infinity;
-  let maxB = -Infinity;
-
-  // Measure outer `.word` boxes which are NEVER CSS-transformed
-  wordRects = wordBoxEls.map((el) => {
-    const r = el.getBoundingClientRect();
-    const left = r.left - stageRect.left;
-    const right = r.right - stageRect.left;
-    const top = r.top - stageRect.top;
-    const bottom = r.bottom - stageRect.top;
-    if (left < minL) minL = left;
-    if (right > maxR) maxR = right;
-    if (top < minT) minT = top;
-    if (bottom > maxB) maxB = bottom;
-    return {
-      left,
-      right,
-      top,
-      bottom,
-      width: r.width,
-      height: r.height,
-      cx: left + r.width * 0.5,
-      cy: top + r.height * 0.5,
-    };
+function measure() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = stage.clientWidth;
+  H = stage.clientHeight;
+  for (const c of [back, front]) {
+    c.width = Math.round(W * DPR);
+    c.height = Math.round(H * DPR);
+  }
+  const fs = parseFloat(getComputedStyle(headline).fontSize);
+  // The word boxes carry a mask padding (styles.css: .w); take it back off.
+  const rects = words.map((w) => {
+    const r = w.getBoundingClientRect();
+    return { l: r.left, r: r.right, t: r.top + 0.06 * fs, b: r.bottom - 0.14 * fs };
   });
+  const rows = [];
+  rects.forEach((r, i) => {
+    let row = rows.find((o) => Math.abs(o.t - r.t) < (r.b - r.t) * 0.5);
+    if (!row) rows.push((row = { t: r.t, b: r.b, ids: [] }));
+    row.ids.push(i);
+  });
+  rows.sort((a, b) => a.t - b.t);
+  // The thread coils around the rows up to "scalable" (word 4).
+  const textRows = rows
+    .filter((row) => row.ids.some((i) => i <= 4))
+    .map((row) => {
+      const ids = row.ids.filter((i) => i <= 4);
+      return {
+        l: Math.min(...ids.map((i) => rects[i].l)),
+        r: Math.max(...ids.map((i) => rects[i].r)),
+        cy: row.t + (row.b - row.t) * 0.56,
+      };
+    });
+  const textBottom = Math.max(...rects.map((r) => r.b));
 
-  if (Number.isFinite(minL)) {
-    headlineRect = {
-      left: minL - 10,
-      right: maxR + 10,
-      top: minT - 8,
-      bottom: maxB + 8,
-    };
-  }
-}
+  const vmin = Math.min(W, H);
+  const k = clamp(vmin / 900, 0.62, 1.25); // stroke scale
 
-function getResponsiveConfig() {
-  const aspect = vw / vh;
-  const isCompact = vw < 680 || aspect < 0.95;
-  const worldH = 2 * CAMERA_Z * halfFovTan;
-  const worldW = worldH * aspect;
-
-  if (isCompact) {
-    // Clamp by worldW so narrow phones (360-390px) never clip the rocket or its helix
-    const fitSpan = Math.min(worldH, worldW * 1.36);
-    return {
-      bulbPos: { nx: 0.19, ny: 0.81 },
-      bulbScale: fitSpan * 0.088,
-      rocketStart: { nx: 0.74, ny: 0.78 },
-      rocketEnd: { nx: 0.80, ny: 0.165 },
-      rocketScale: fitSpan * 0.074,
-      streamWidth: 2.1,
-    };
-  }
-
-  return {
-    bulbPos: { nx: 0.115, ny: 0.77 },
-    bulbScale: worldH * 0.116,
-    rocketStart: { nx: 0.77, ny: 0.76 },
-    rocketEnd: { nx: 0.88, ny: 0.22 },
-    rocketScale: worldH * 0.102,
-    streamWidth: clamp(vw * 0.0021, 2.2, 3.0),
+  const bulbH = clamp(vmin * 0.27, 120, 240);
+  const bw = bulbH * 0.6;
+  const bulb = {
+    x: Math.max(W * 0.085, bw * 0.75 + 12),
+    y: H - bulbH * 0.5 - Math.max(H * 0.085, 44),
+    rot: BULB_TILT,
+    s: bulbH / 200,
   };
-}
+  bulbEl.style.width = `${bw}px`;
+  bulbEl.style.height = `${bulbH}px`;
+  bulbEl.style.transform = `translate3d(${bulb.x - bw / 2}px, ${bulb.y - bulbH / 2}px, 0) rotate(${bulb.rot}rad)`;
 
-function resize() {
-  vw = stageEl.clientWidth || window.innerWidth;
-  vh = stageEl.clientHeight || window.innerHeight;
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-  for (const canvas of [backCanvas, frontCanvas]) {
-    canvas.width = Math.round(vw * dpr);
-    canvas.height = Math.round(vh * dpr);
-    canvas.style.width = `${vw}px`;
-    canvas.style.height = `${vh}px`;
-  }
-
-  if (renderer && camera) {
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(vw, vh, false);
-    camera.aspect = vw / vh;
-    camera.updateProjectionMatrix();
-    camera.updateMatrixWorld(true);
-  }
-
-  measureLayout();
-  canvasesCleared = false;
-  if (isStaticReducedMode) renderFrame(0);
-}
-
-// ---- Centripetal Catmull-Rom Spline (alpha = 0.5) + Arc-Length Resampling ----
-function evalCentripetalSegment(p0, p1, p2, p3, u) {
-  const dist = (a, b) => Math.max(1e-4, Math.hypot(b.x - a.x, b.y - a.y));
-  const t0 = 0;
-  const t1 = t0 + Math.sqrt(dist(p0, p1));
-  const t2 = t1 + Math.sqrt(dist(p1, p2));
-  const t3 = t2 + Math.sqrt(dist(p2, p3));
-  const t = lerp(t1, t2, u);
-
-  const mixPt = (a, b, ta, tb) => {
-    const w = (t - ta) / (tb - ta || 1);
-    return {
-      x: lerp(a.x, b.x, w),
-      y: lerp(a.y, b.y, w),
-      z: lerp(a.z, b.z, w),
-    };
-  };
-
-  const A1 = mixPt(p0, p1, t0, t1);
-  const A2 = mixPt(p1, p2, t1, t2);
-  const A3 = mixPt(p2, p3, t2, t3);
-  const B1 = mixPt(A1, A2, t0, t2);
-  const B2 = mixPt(A2, A3, t1, t3);
-  return mixPt(B1, B2, t1, t2);
-}
-
-function sampleArcLengthSpline(waypoints, targetSamples, checkTextBounds) {
-  const n = waypoints.length;
-  if (n < 2) return [];
-
-  // Oversample each centripetal segment first, then resample uniformly by Euclidean arc length
-  const dense = [];
-  const cumLen = [0];
-  const segCount = n - 1;
-  const subPerSeg = 18;
-
-  for (let seg = 0; seg < segCount; seg++) {
-    const p0 = waypoints[Math.max(0, seg - 1)];
-    const p1 = waypoints[seg];
-    const p2 = waypoints[Math.min(n - 1, seg + 1)];
-    const p3 = waypoints[Math.min(n - 1, seg + 2)];
-    const startJ = seg === 0 ? 0 : 1;
-    for (let j = startJ; j <= subPerSeg; j++) {
-      const pt = evalCentripetalSegment(p0, p1, p2, p3, j / subPerSeg);
-      if (dense.length > 0) {
-        const prev = dense[dense.length - 1];
-        cumLen.push(cumLen[cumLen.length - 1] + Math.hypot(pt.x - prev.x, pt.y - prev.y));
-      }
-      dense.push(pt);
-    }
-  }
-
-  const totalLen = cumLen[cumLen.length - 1] || 1;
-  const out = [];
-  let cursor = 0;
-
-  for (let i = 0; i <= targetSamples; i++) {
-    const targetDist = (i / targetSamples) * totalLen;
-    while (cursor < cumLen.length - 2 && cumLen[cursor + 1] < targetDist) {
-      cursor++;
-    }
-    const segLen = cumLen[cursor + 1] - cumLen[cursor] || 1;
-    const f = clamp((targetDist - cumLen[cursor]) / segLen, 0, 1);
-    const a = dense[cursor];
-    const b = dense[cursor + 1];
-    const x = lerp(a.x, b.x, f);
-    const y = lerp(a.y, b.y, f);
-    const z = lerp(a.z, b.z, f);
-    const inText =
-      checkTextBounds &&
-      x >= headlineRect.left &&
-      x <= headlineRect.right &&
-      y >= headlineRect.top &&
-      y <= headlineRect.bottom;
-    out.push({ x, y, z, inText, u: 0 });
-  }
-  return out;
-}
-
-// Reusable scratch vectors (zero per-frame Vector3 allocations)
-const _tmpWorld = new THREE.Vector3();
-const _tmpAxis = new THREE.Vector3();
-const _tmpLocal = new THREE.Vector3();
-const _tmpDiff = new THREE.Vector3();
-const _toCamera = new THREE.Vector3();
-const _bulbWorldPos = new THREE.Vector3();
-const _rocketWorldPos = new THREE.Vector3();
-const _bulbBottomW = new THREE.Vector3();
-const _bulbFilW = new THREE.Vector3();
-const _rocketTipW = new THREE.Vector3();
-const _rocketNozzleW = new THREE.Vector3();
-const _scrA = { x: 0, y: 0 };
-const _scrB = { x: 0, y: 0 };
-const _scrBulbBottom = { x: 0, y: 0 };
-const _scrBulbFil = { x: 0, y: 0 };
-const _scrRocketCenter = { x: 0, y: 0 };
-const _scrNozzle = { x: 0, y: 0 };
-
-/**
- * Builds the complete unified path:
- *   0.00 -> U_TEXT_END : Bulb bottom -> weaving over/under all 7 words -> smooth left-side approach to rocket
- *   U_TEXT_END -> U_TIP: True 3D helical spiral strictly outside the rocket hull, ending cleanly at nose tip
- *   U_TIP -> U_EXIT    : Tangential exit straight off the top-right edge of the screen
- */
-function buildUnifiedStreamPoints(bulbBottomPx, rocketGroup) {
-  const w0 = wordRects[0] || { left: vw * 0.25, right: vw * 0.36, top: vh * 0.34, bottom: vh * 0.44, width: vw * 0.11, height: vh * 0.10, cx: vw * 0.30, cy: vh * 0.39 };
-  const w1 = wordRects[1] || { left: vw * 0.38, right: vw * 0.50, top: vh * 0.34, bottom: vh * 0.44, width: vw * 0.12, height: vh * 0.10, cx: vw * 0.44, cy: vh * 0.39 };
-  const w2 = wordRects[2] || { left: vw * 0.52, right: vw * 0.68, top: vh * 0.34, bottom: vh * 0.44, width: vw * 0.16, height: vh * 0.10, cx: vw * 0.60, cy: vh * 0.39 };
-  const w3 = wordRects[3] || { left: vw * 0.29, right: vw * 0.42, top: vh * 0.45, bottom: vh * 0.55, width: vw * 0.13, height: vh * 0.10, cx: vw * 0.35, cy: vh * 0.50 };
-  const w4 = wordRects[4] || { left: vw * 0.44, right: vw * 0.70, top: vh * 0.45, bottom: vh * 0.55, width: vw * 0.26, height: vh * 0.10, cx: vw * 0.57, cy: vh * 0.50 };
-  const w5 = wordRects[5] || { left: vw * 0.22, right: vw * 0.48, top: vh * 0.56, bottom: vh * 0.66, width: vw * 0.26, height: vh * 0.10, cx: vw * 0.35, cy: vh * 0.61 };
-  const w6 = wordRects[6] || { left: vw * 0.50, right: vw * 0.78, top: vh * 0.56, bottom: vh * 0.66, width: vw * 0.28, height: vh * 0.10, cx: vw * 0.64, cy: vh * 0.61 };
-
-  // ---- 3D Helix around the rocket (computed first so text curve enters tangentially from the LEFT!) ----
-  const helixSamples = 112;
-  const helixPts = [];
-
-  // 2.65 turns ending at thetaEnd = +0.48*PI (front side right onto tip):
-  // thetaStart = 0.48*PI - 5.30*PI = -4.82*PI ≡ -0.82*PI (left-rear of aft skirt, moving right & upward!)
-  const totalTurns = 2.65;
-  const thetaEnd = Math.PI * 0.48;
-  const thetaStart = thetaEnd - totalTurns * Math.PI * 2;
-
-  if (rocketGroup && webglReady) {
-    rocketGroup.updateMatrixWorld(true);
-    for (let i = 0; i <= helixSamples; i++) {
-      const f = i / helixSamples;
-      const localY = lerp(-1.54, 1.57, f);
-      const theta = lerp(thetaStart, thetaEnd, f);
-
-      // Keep radius strictly outside the exact ogive hull + safety margin across all back-crossings;
-      // only collapse smoothly to r = 0 once strictly on the front face (f >= 0.915 where relZ > 0)
-      const hullR = getRocketHullRadius(localY);
-      const bodyClearance = lerp(0.58, 0.23, smoothstep(0.0, 0.88, f));
-      const finalConverge = 1 - smoothstep(0.915, 1.0, f);
-      const r = (hullR + bodyClearance) * finalConverge;
-
-      _tmpLocal.set(Math.cos(theta) * r, localY, Math.sin(theta) * r);
-      _tmpWorld.copy(_tmpLocal).applyMatrix4(rocketGroup.matrixWorld);
-
-      _tmpAxis.set(0, localY, 0).applyMatrix4(rocketGroup.matrixWorld);
-      _toCamera.copy(camera.position).sub(_tmpAxis).normalize();
-      const relZ = _tmpDiff.copy(_tmpWorld).sub(_tmpAxis).dot(_toCamera);
-
-      const sp = worldToScreen(_tmpWorld, { x: 0, y: 0 });
-      helixPts.push({
-        x: sp.x,
-        y: sp.y,
-        z: f > 0.925 ? Math.max(0.08, relZ) : relZ,
-        inText: false,
-        u: lerp(U_TEXT_END, U_TIP, f),
-      });
-    }
+  const rocketH = clamp(vmin * 0.25, 108, 210);
+  const rs = rocketH / 260;
+  const rw = rocketH * (100 / 260);
+  rocketEl.style.width = `${rw}px`;
+  rocketEl.style.height = `${rocketH}px`;
+  const sc = rects[4];
+  const half = 46 * rs;
+  let start;
+  if (sc.r + fs * 0.6 + half * 2 < W - 12) {
+    start = { x: clamp(sc.r + fs * 0.6 + half, W * 0.55, W - half - 12), y: (sc.t + sc.b) / 2 + rocketH * 0.12 };
   } else {
-    const rx = vw * 0.85;
-    const ry = vh * 0.24;
-    for (let i = 0; i <= helixSamples; i++) {
-      const f = i / helixSamples;
-      const theta = lerp(thetaStart, thetaEnd, f);
-      const r = (1 - f) * 52;
-      helixPts.push({
-        x: rx + Math.cos(theta) * r,
-        y: lerp(ry + 115, ry - 88, f),
-        z: Math.sin(theta),
-        inText: false,
-        u: lerp(U_TEXT_END, U_TIP, f),
-      });
-    }
+    start = { x: W * 0.72, y: textBottom + rocketH * 0.6 + 8 };
   }
+  start.y = clamp(start.y, rocketH * 0.55 + 10, H - rocketH * 0.62 - 12);
+  const margin = clamp(W * 0.035, 16, 60);
+  const end = { x: W - margin - rocketH * 0.3, y: margin + rocketH * 0.46 };
 
-  const helixEntry = helixPts[0];
-  const helixNext = helixPts[3] || helixPts[1];
-  const entryDx = helixNext.x - helixEntry.x;
-  const entryDy = helixNext.y - helixEntry.y;
-  const entryLen = Math.hypot(entryDx, entryDy) || 1;
-  const approachDist = Math.min(vw, vh) * 0.08;
-  const approachPt = {
-    x: helixEntry.x - (entryDx / entryLen) * approachDist,
-    y: helixEntry.y - (entryDy / entryLen) * approachDist,
-    z: helixEntry.z < 0 ? -0.75 : 0.75,
+  L = { fs, rects, textRows, k, bulb, bulbH, bw, rocketH, rw, rs, start, end };
+}
+
+function bulbPt(lx, ly) {
+  const b = L.bulb, dx = (lx - 60) * b.s, dy = (ly - 100) * b.s, c = Math.cos(b.rot), s = Math.sin(b.rot);
+  return { x: b.x + dx * c - dy * s, y: b.y + dx * s + dy * c };
+}
+function rocketPt(r, lx, ly) {
+  const dx = (lx - 50) * r.s, dy = (ly - 130) * r.s, c = Math.cos(r.rot), s = Math.sin(r.rot);
+  return { x: r.x + dx * c - dy * s, y: r.y + dx * s + dy * c };
+}
+
+// ---- Rocket motion ------------------------------------------------------------------------------------
+function rocketState(t) {
+  const { start: S0, end: E, rs } = L;
+  const dir = { x: Math.sin(ROCKET_HEADING), y: -Math.cos(ROCKET_HEADING) };
+  const dist = Math.hypot(E.x - S0.x, E.y - S0.y);
+  const P1 = { x: S0.x, y: S0.y - dist * 0.55 };
+  const P2 = { x: E.x - dir.x * dist * 0.42, y: E.y - dir.y * dist * 0.42 };
+  const k = inOutQuart(prog(T.launch, T.land, t));
+  const u = 1 - k;
+  let x = u * u * u * S0.x + 3 * u * u * k * P1.x + 3 * u * k * k * P2.x + k * k * k * E.x;
+  let y = u * u * u * S0.y + 3 * u * u * k * P1.y + 3 * u * k * k * P2.y + k * k * k * E.y;
+  const tx = 3 * u * u * (P1.x - S0.x) + 6 * u * k * (P2.x - P1.x) + 3 * k * k * (E.x - P2.x);
+  const ty = 3 * u * u * (P1.y - S0.y) + 6 * u * k * (P2.y - P1.y) + 3 * k * k * (E.y - P2.y);
+  let rot = Math.atan2(tx, -ty);
+
+  // Engine: ignition rumble, full burn, then an idle hover burn.
+  let thrust = 0;
+  if (t > T.helixEnd - 0.1) thrust = 0.5 * smooth(T.helixEnd - 0.1, T.launch, t);
+  if (t > T.launch - 0.05) thrust = lerp(0.5, 1.15, smooth(T.launch - 0.05, T.launch + 0.35, t));
+  if (t > T.land - 0.7) thrust = lerp(1.15, 0.38, smooth(T.land - 0.7, T.land + 0.25, t));
+  const rumble = t > T.helixEnd && t < T.launch + 0.5 ? (1 - smooth(T.launch, T.launch + 0.5, t)) * 1.3 : 0;
+  if (rumble) { x += Math.sin(t * 97) * rumble; y += Math.sin(t * 131 + 1) * rumble * 0.6; }
+
+  // A soft hover once it has arrived.
+  const h = smooth(T.land - 0.2, T.land + 1.2, t);
+  x += Math.sin(t * 1.3) * 2.2 * h;
+  y += Math.sin(t * 1.9 + 0.6) * 3.2 * h;
+  rot += Math.sin(t * 1.1) * 0.014 * h;
+  return { x, y, rot, s: rs, thrust };
+}
+
+// ---- The thread: waypoints -> dense samples ------------------------------------------------------------
+// Each waypoint: position on the spine, coil amplitude A, coil phase phi, base depth (1 front, -1 behind)
+// and wrap weight (1 = coiled, depth follows the coil). Between waypoints the spine is a centripetal
+// Catmull-Rom curve; the coil is a sine offset along the normal, with cos(phase) telling front from back.
+const HELIX = [ // rocket-local y, radius (SVG units), turns
+  [222, 46, 0], [190, 34, 0.55], [150, 30, 1.15], [110, 29.5, 1.75],
+  [76, 28.5, 2.3], [44, 20, 2.72], [18, 9, 3.0], [4, 0, 3.18],
+];
+
+function waypoints(r) {
+  const { fs, textRows } = L;
+  const amp = fs * 0.4, lam = fs * 1.5;
+  const wp = [];
+  const add = (x, y, A = 0, phi = 0, base = 1, wrap = 0) => wp.push({ x, y, A, phi, base, wrap });
+
+  // Out of the bulb's contact, a curl under the bulb, then up towards the first line.
+  for (const [lx, ly] of [[60, 196], [58.5, 212], [67, 228], [91, 234], [120, 219]]) {
+    const p = bulbPt(lx, ly);
+    add(p.x, p.y);
+  }
+  const lastCurl = wp[wp.length - 1];
+  const r0 = textRows[0];
+  const e0 = { x: Math.max(8, r0.l - fs * 0.75), y: r0.cy };
+  const dx = e0.x - lastCurl.x, dy = e0.y - lastCurl.y;
+  add(lastCurl.x + dx * 0.35 + dy * 0.1, lastCurl.y + dy * 0.6 - dx * 0.1);
+
+  textRows.forEach((row, k) => {
+    const { l, r: rr, cy } = row;
+    const ph = (x) => (TAU * (x - l)) / lam;
+    if (k > 0) {
+      // Behind the text, back to the left edge of the next line.
+      const p = textRows[k - 1], gap = cy - p.cy;
+      add(Math.min(W - 8, p.r + fs * 0.9), p.cy + gap * 0.55, 0, 0, -1);
+      add(lerp(p.r, l, 0.5), cy - gap * 0.22, 0, 0, -1);
+      add(Math.max(8, l - fs * 0.95), cy - gap * 0.12, 0, 0, -1);
+    }
+    const lx = Math.max(6, l - fs * 0.75);
+    add(lx, cy, 0, ph(lx), k === 0 ? 1 : -1, 0);
+    const n = Math.max(1, Math.round((rr - l) / (fs * 1.5)));
+    for (let j = 0; j <= n; j++) {
+      const x = lerp(l, rr, j / n);
+      add(x, cy, amp, ph(x), 0, 1);
+    }
+    const rx = Math.min(W - 6, rr + fs * 0.75);
+    add(rx, cy, 0, ph(rx), k === textRows.length - 1 ? 1 : -1, 0);
+  });
+
+  // Over to the rocket, in a gentle bow that stretches as the rocket flies.
+  const ex = wp[wp.length - 1];
+  const ent = rocketPt(r, 14, 242);
+  const ddx = ent.x - ex.x, ddy = ent.y - ex.y;
+  add(ex.x + ddx * 0.5 + ddy * 0.18, ex.y + ddy * 0.5 - ddx * 0.18);
+  add(ent.x, ent.y, 0, -0.15 * TAU, 1, 0);
+  const helixStart = wp.length;
+  for (const [ly, a, turns] of HELIX) {
+    const p = rocketPt(r, 50, ly);
+    add(p.x, p.y, a * r.s, turns * TAU, 0, 1);
+  }
+  const tip = wp.length - 1;
+  // Off the nose and out of the screen.
+  const b1 = rocketPt(r, 50, -28);
+  const far = rocketPt(r, 50, -28 - (Math.hypot(W, H) * 1.2) / r.s);
+  add(b1.x, b1.y, 0, 0, 1, 0);
+  add(far.x, far.y, 0, 0, 1, 0);
+  return { wp, helixStart, tip };
+}
+
+const CAP = 9000;
+const SX = new Float32Array(CAP), SY = new Float32Array(CAP);
+const AMP = new Float32Array(CAP), PH = new Float32Array(CAP), BASE = new Float32Array(CAP), WRAP = new Float32Array(CAP);
+const X = new Float32Array(CAP), Y = new Float32Array(CAP), D = new Float32Array(CAP), S = new Float64Array(CAP);
+let N = 0;
+const tmp = { x: 0, y: 0 };
+
+function catmull(p0, p1, p2, p3, k, out) {
+  const d = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(b.x - a.x, b.y - a.y)));
+  const t1 = d(p0, p1), t2 = t1 + d(p1, p2), t3 = t2 + d(p2, p3);
+  const t = t1 + (t2 - t1) * k;
+  const m = (ax, ay, bx, by, ta, tb) => { const q = (t - ta) / (tb - ta); return [ax + (bx - ax) * q, ay + (by - ay) * q]; };
+  const a1 = m(p0.x, p0.y, p1.x, p1.y, 0, t1);
+  const a2 = m(p1.x, p1.y, p2.x, p2.y, t1, t2);
+  const a3 = m(p2.x, p2.y, p3.x, p3.y, t2, t3);
+  const b1 = m(a1[0], a1[1], a2[0], a2[1], 0, t2);
+  const b2 = m(a2[0], a2[1], a3[0], a3[1], t1, t3);
+  const c = m(b1[0], b1[1], b2[0], b2[1], t1, t2);
+  out.x = c[0];
+  out.y = c[1];
+}
+
+function sampleThread(wp) {
+  N = 0;
+  const marks = [0];
+  for (let i = 0; i < wp.length - 1; i++) {
+    const p1 = wp[i], p2 = wp[i + 1];
+    const p0 = i > 0 ? wp[i - 1] : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+    const p3 = i + 2 < wp.length ? wp[i + 2] : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+    const n = clamp(Math.ceil(Math.hypot(p2.x - p1.x, p2.y - p1.y) / 3.5), 2, 600);
+    for (let j = i === 0 ? 0 : 1; j <= n && N < CAP; j++) {
+      const k = j / n;
+      catmull(p0, p1, p2, p3, k, tmp);
+      SX[N] = tmp.x; SY[N] = tmp.y;
+      AMP[N] = lerp(p1.A, p2.A, k); PH[N] = lerp(p1.phi, p2.phi, k);
+      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k);
+      N++;
+    }
+    marks.push(N - 1);
+  }
+  S[0] = 0;
+  for (let i = 0; i < N; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
+    let tx = SX[b] - SX[a], ty = SY[b] - SY[a];
+    const l = Math.hypot(tx, ty) || 1;
+    tx /= l; ty /= l;
+    const off = AMP[i] * Math.sin(PH[i]);
+    X[i] = SX[i] - ty * off;
+    Y[i] = SY[i] + tx * off;
+    D[i] = lerp(BASE[i], Math.cos(PH[i]), WRAP[i]);
+    if (i) S[i] = S[i - 1] + Math.hypot(SX[i] - SX[i - 1], SY[i] - SY[i - 1]);
+  }
+  return marks;
+}
+
+function indexAt(s) {
+  if (s <= 0) return 0;
+  let lo = 0, hi = N - 1;
+  if (s >= S[hi]) return hi;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (S[m] < s) lo = m; else hi = m; }
+  return hi;
+}
+function pointAt(s, out) {
+  const i = indexAt(s), j = Math.max(0, i - 1);
+  const q = S[i] > S[j] ? clamp((s - S[j]) / (S[i] - S[j]), 0, 1) : 1;
+  out.x = lerp(X[j], X[i], q);
+  out.y = lerp(Y[j], Y[i], q);
+  out.d = D[i];
+  return out;
+}
+
+// ---- Drawing the thread -------------------------------------------------------------------------------
+// Soft wide halos to a hairline white core, added with 'lighter' so overlaps bloom like real light.
+const LAYERS = [
+  { w: 30, a: 0.028 },
+  { w: 14, a: 0.06 },
+  { w: 6, a: 0.17 },
+  { w: 2.6, a: 0.5, core: true },
+  { w: 1.15, a: 1, core: true },
+];
+const runs = [];
+
+function threadColor(s) {
+  // Warm near the bulb, cooling to clean white light further out.
+  const k = clamp(1 - s / 1100, 0, 1);
+  return `rgb(${Math.round(lerp(226, 255, k))},${Math.round(lerp(236, 206, k))},${Math.round(lerp(255, 140, k))})`;
+}
+
+function drawThread(sHead, intensity) {
+  if (sHead <= 0) return;
+  const hi = indexAt(sHead);
+  const head = pointAt(sHead, {});
+  runs.length = 0;
+  let start = 0;
+  let isFront = D[0] >= 0;
+  let cased = isFront && WRAP[0] > 0.35;
+  const flush = (end, last) => {
+    if (end <= start && !last) return;
+    const p = new Path2D();
+    p.moveTo(X[start], Y[start]);
+    for (let i = start + 1; i <= end; i++) p.lineTo(X[i], Y[i]);
+    if (last) p.lineTo(head.x, head.y);
+    runs.push({ p, front: isFront, cased, col: threadColor(S[(start + end) >> 1]) });
   };
-
-  // Safe downward bulb exit loop (always genuinely below bulbBottomPx.y even on compact portrait screens)
-  const loopDropY = Math.min(vh - 10, bulbBottomPx.y + Math.max(18, vh * 0.036));
-
-  // ---- Waypoints weaving over & under ALL 7 headline words ----
-  const textWaypoints = [
-    // Emerge smoothly from bulb bottom contact
-    { x: bulbBottomPx.x, y: bulbBottomPx.y, z: 0.65 },
-    { x: bulbBottomPx.x + vw * 0.036, y: loopDropY, z: 0.65 },
-    { x: lerp(bulbBottomPx.x, w0.left, 0.56), y: lerp(loopDropY, w5.bottom, 0.52), z: -0.45 },
-
-    // Line 1: FRONT of "We", BACK of "turn", FRONT of "ideas"
-    { x: w0.cx - w0.width * 0.08, y: w0.cy + w0.height * 0.06, z: 1.0 },
-    { x: w1.cx, y: w1.top + w1.height * 0.36, z: -1.0 },
-    { x: w2.cx + w2.width * 0.14, y: w2.cy + w2.height * 0.04, z: 1.0 },
-
-    // Line 2: BACK of "into", FRONT of "scalable"
-    { x: w2.right + vw * 0.018, y: lerp(w2.bottom, w4.top, 0.52), z: -0.5 },
-    { x: w3.cx - w3.width * 0.06, y: w3.cy + w3.height * 0.04, z: -1.0 },
-    { x: w4.cx + w4.width * 0.06, y: w4.top + w4.height * 0.44, z: 1.0 },
-
-    // Line 3: BACK of "software", FRONT of "solutions", then sweeping smoothly into the rocket's left flank!
-    { x: w5.cx + w5.width * 0.08, y: w5.cy + w5.height * 0.06, z: -1.0 },
-    { x: w6.cx + w6.width * 0.10, y: w6.cy + w6.height * 0.04, z: 1.0 },
-    approachPt,
-    { x: helixEntry.x, y: helixEntry.y, z: helixEntry.z },
-  ];
-
-  const textSamples = 156;
-  const textPts = sampleArcLengthSpline(textWaypoints, textSamples, true);
-  for (let i = 0; i < textPts.length; i++) {
-    textPts[i].u = (i / (textPts.length - 1)) * U_TEXT_END;
-  }
-
-  // ---- Exit extension past rocket nosecone tip, sweeping cleanly off top-right screen ----
-  const tipPt = helixPts[helixPts.length - 1];
-  let exitDx = 0.55;
-  let exitDy = -0.84;
-  if (rocketGroup && webglReady) {
-    _rocketTipW.copy(rocket.noseTipAnchor.position).applyMatrix4(rocketGroup.matrixWorld);
-    _tmpLocal.set(0, 0.5, 0).applyMatrix4(rocketGroup.matrixWorld);
-    const pTip = worldToScreen(_rocketTipW, _scrA);
-    const pBelow = worldToScreen(_tmpLocal, _scrB);
-    const dx = pTip.x - pBelow.x;
-    const dy = pTip.y - pBelow.y;
-    const len = Math.hypot(dx, dy) || 1;
-    exitDx = dx / len;
-    exitDy = dy / len;
-  }
-
-  const exitReach = Math.hypot(vw, vh) * 0.42;
-  const exitWaypoints = [
-    { x: tipPt.x, y: tipPt.y, z: 1.0 },
-    { x: tipPt.x + exitDx * exitReach * 0.36 + vw * 0.015, y: tipPt.y + exitDy * exitReach * 0.36, z: 1.0 },
-    { x: tipPt.x + exitDx * exitReach * 0.78 + vw * 0.055, y: tipPt.y + exitDy * exitReach * 0.78 - vh * 0.035, z: 1.0 },
-    { x: Math.max(vw + 160, tipPt.x + exitDx * exitReach * 1.25), y: Math.min(-140, tipPt.y + exitDy * exitReach * 1.25), z: 1.0 },
-  ];
-  const exitPts = sampleArcLengthSpline(exitWaypoints, 36, false);
-  for (let i = 0; i < exitPts.length; i++) {
-    exitPts[i].u = lerp(U_TIP, U_EXIT, i / (exitPts.length - 1));
-  }
-
-  const unified = textPts;
-  for (let i = 1; i < helixPts.length; i++) unified.push(helixPts[i]);
-  for (let i = 1; i < exitPts.length; i++) unified.push(exitPts[i]);
-
-  return { unified, tipPt };
-}
-
-// ---- Micro Light Motes & Rocket Launch Sparks ----
-const motes = [];
-const sparks = [];
-
-function spawnMote(x, y, vx, vy, warm = 0) {
-  if (motes.length > 80) return;
-  motes.push({
-    x,
-    y,
-    vx: vx + (Math.random() - 0.5) * 26,
-    vy: vy + (Math.random() - 0.5) * 26,
-    age: 0,
-    life: 0.45 + Math.random() * 0.62,
-    size: 0.8 + Math.random() * 1.8,
-    warm,
-  });
-}
-
-function spawnRocketSpark(x, y, dirX, dirY, thrust) {
-  if (sparks.length > 100) return;
-  const spread = (Math.random() - 0.5) * 0.55;
-  const cos = Math.cos(spread);
-  const sin = Math.sin(spread);
-  const rx = dirX * cos - dirY * sin;
-  const ry = dirX * sin + dirY * cos;
-  const speed = (110 + Math.random() * 185) * (0.45 + 0.72 * thrust);
-  sparks.push({
-    x: x + (Math.random() - 0.5) * 7,
-    y: y + (Math.random() - 0.5) * 7,
-    vx: rx * speed,
-    vy: ry * speed,
-    age: 0,
-    life: 0.25 + Math.random() * 0.42,
-    size: 0.9 + Math.random() * 2.0,
-    hot: Math.random(),
-  });
-}
-
-function updateAndDrawParticles(bCtx, fCtx, dt) {
-  if (motes.length > 0) {
-    fCtx.save();
-    fCtx.globalCompositeOperation = 'lighter';
-    for (let i = motes.length - 1; i >= 0; i--) {
-      const m = motes[i];
-      m.age += dt;
-      if (m.age >= m.life) {
-        motes.splice(i, 1);
-        continue;
-      }
-      m.x += m.vx * dt;
-      m.y += m.vy * dt;
-      m.vx *= 0.96;
-      m.vy *= 0.96;
-      const p = 1 - m.age / m.life;
-      const alpha = p * p * 0.82;
-      fCtx.fillStyle =
-        m.warm > 0.4
-          ? `rgba(255, 240, 205, ${alpha})`
-          : `rgba(235, 246, 255, ${alpha})`;
-      fCtx.beginPath();
-      fCtx.arc(m.x, m.y, m.size * (0.5 + 0.5 * p), 0, Math.PI * 2);
-      fCtx.fill();
+  for (let i = 1; i < hi; i++) {
+    const f = D[i] >= 0, c = f && WRAP[i] > 0.35;
+    if (f !== isFront || c !== cased || i - start >= 40) {
+      flush(i, false);
+      start = i; isFront = f; cased = c;
     }
-    fCtx.restore();
   }
+  flush(Math.max(start, hi - 1), true);
 
-  if (sparks.length > 0) {
-    bCtx.save();
-    bCtx.globalCompositeOperation = 'lighter';
-    for (let i = sparks.length - 1; i >= 0; i--) {
-      const s = sparks[i];
-      s.age += dt;
-      if (s.age >= s.life) {
-        sparks.splice(i, 1);
-        continue;
-      }
-      const prevX = s.x;
-      const prevY = s.y;
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.vx *= 0.94;
-      s.vy *= 0.94;
-      const p = 1 - s.age / s.life;
-      const alpha = p * p * 0.88;
-      bCtx.strokeStyle =
-        s.hot > 0.55
-          ? `rgba(255, 248, 232, ${alpha})`
-          : `rgba(255, 196, 118, ${alpha})`;
-      bCtx.lineWidth = s.size * p;
-      bCtx.lineCap = 'round';
-      bCtx.beginPath();
-      bCtx.moveTo(prevX, prevY);
-      bCtx.lineTo(s.x, s.y);
-      bCtx.stroke();
+  const k = L.k;
+  // Where the thread crosses over a letter or the rocket, a thin dark gap sells the "over" (like a knot).
+  fctx.globalCompositeOperation = 'source-over';
+  fctx.globalAlpha = 0.92;
+  fctx.strokeStyle = '#000';
+  fctx.lineWidth = 6.5 * k;
+  fctx.lineCap = 'round';
+  for (const r of runs) if (r.cased) fctx.stroke(r.p);
+
+  for (const ctx of [bctx, fctx]) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'round';
+  }
+  for (const layer of LAYERS) {
+    for (const r of runs) {
+      const ctx = r.front ? fctx : bctx;
+      ctx.globalAlpha = layer.a * intensity * (r.front ? 1 : 0.34);
+      ctx.strokeStyle = layer.core ? '#fff' : r.col;
+      ctx.lineWidth = layer.w * k;
+      ctx.stroke(r.p);
     }
-    bCtx.restore();
   }
 }
 
-// ---- Batched Tapered Polygon Ribbon Renderer (Zero cap beading, ~18 draw calls/frame) ----
-/**
- * Builds and fills one smooth tapered polygon ribbon along `pts` using per-vertex half-widths.
- * Eliminates round-cap overlap beading under additive blending and reduces draw calls by ~50x.
- */
-function fillTaperedRibbon(ctx, pts, halfWidths, fillStyle, compositeOp = 'lighter') {
-  const n = pts.length;
-  if (n < 2) return;
-
-  const leftX = new Float32Array(n);
-  const leftY = new Float32Array(n);
-  const rightX = new Float32Array(n);
-  const rightY = new Float32Array(n);
-
-  for (let i = 0; i < n; i++) {
-    const prev = pts[Math.max(0, i - 1)];
-    const next = pts[Math.min(n - 1, i + 1)];
-    let tx = next.x - prev.x;
-    let ty = next.y - prev.y;
-    const len = Math.hypot(tx, ty) || 1;
-    tx /= len;
-    ty /= len;
-    const nx = -ty;
-    const ny = tx;
-    const hw = halfWidths[i];
-    leftX[i] = pts[i].x + nx * hw;
-    leftY[i] = pts[i].y + ny * hw;
-    rightX[i] = pts[i].x - nx * hw;
-    rightY[i] = pts[i].y - ny * hw;
+// ---- Particles ----------------------------------------------------------------------------------------
+const parts = [];
+function emit(p) { if (parts.length < 600) parts.push(p); }
+function stepParticles(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.age += dt;
+    if (p.age >= p.life) { parts[i] = parts[parts.length - 1]; parts.pop(); continue; }
+    const drag = Math.pow(p.drag, dt * 60);
+    p.vx *= drag; p.vy *= drag;
+    p.vy += p.g * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt;
   }
+}
+function drawParticles() {
+  for (const p of parts) {
+    const k = p.age / p.life;
+    const a = p.a * (1 - k) * (1 - k) * Math.min(1, k * 8);
+    glow(p.front ? fctx : bctx, p.spr, p.x, p.y, p.r * (1 + p.grow * k), a);
+  }
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
 
-  ctx.save();
-  ctx.globalCompositeOperation = compositeOp;
-  ctx.fillStyle = fillStyle;
+// ---- Flame --------------------------------------------------------------------------------------------
+function flameShape(ctx, w, len, stops) {
+  const g = ctx.createLinearGradient(0, 0, 0, len);
+  for (const [o, c] of stops) g.addColorStop(o, c);
+  ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.moveTo(leftX[0], leftY[0]);
-  for (let i = 1; i < n; i++) {
-    ctx.lineTo(leftX[i], leftY[i]);
-  }
-  for (let i = n - 1; i >= 0; i--) {
-    ctx.lineTo(rightX[i], rightY[i]);
-  }
+  ctx.moveTo(-w, 0);
+  ctx.bezierCurveTo(-w * 1.12, len * 0.28, -w * 0.32, len * 0.74, 0, len);
+  ctx.bezierCurveTo(w * 0.32, len * 0.74, w * 1.12, len * 0.28, w, 0);
   ctx.closePath();
   ctx.fill();
-  ctx.restore();
 }
 
-function renderLightStream(pts, tailU, headU, baseWidth, tipGlint) {
-  backCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  frontCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  backCtx.clearRect(0, 0, vw, vh);
-  frontCtx.clearRect(0, 0, vw, vh);
-
-  if (headU - tailU <= 0.0015) return null;
-
-  // Slice visible active points with smoothly interpolated endpoints
-  const visible = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    if (b.u < tailU || a.u > headU) continue;
-
-    if (a.u < tailU && b.u >= tailU) {
-      const f = (tailU - a.u) / (b.u - a.u || 1);
-      visible.push({
-        x: lerp(a.x, b.x, f),
-        y: lerp(a.y, b.y, f),
-        z: lerp(a.z, b.z, f),
-        u: tailU,
-        inText: a.inText || b.inText,
-      });
-    }
-    if (a.u >= tailU && a.u <= headU) {
-      visible.push(a);
-    }
-    if (a.u <= headU && b.u > headU) {
-      const f = (headU - a.u) / (b.u - a.u || 1);
-      visible.push({
-        x: lerp(a.x, b.x, f),
-        y: lerp(a.y, b.y, f),
-        z: lerp(a.z, b.z, f),
-        u: headU,
-        inText: a.inText || b.inText,
-      });
-    }
-  }
-  if (visible.length < 2) return null;
-
-  const span = Math.max(0.001, headU - tailU);
-  // Smooth blend when tail detaches from bulb (eliminates width snap at tailU = 0.002)
-  const tailDetachBlend = smoothstep(0.0, 0.045, tailU);
-
-  const computeHalfWidth = (pt) => {
-    const norm = (pt.u - tailU) / span;
-    const tailTaper = lerp(1.0, smoothstep(0.0, 0.16, norm), tailDetachBlend);
-    const headTaper = headU < U_EXIT - 0.01 ? 0.36 + 0.64 * (1 - smoothstep(0.84, 1.0, norm)) : 1.0;
-    const rocketSlim = pt.u > U_TEXT_END ? lerp(1.0, 0.72, smoothstep(U_TEXT_END, U_TIP, pt.u)) : 1.0;
-    return baseWidth * 0.5 * tailTaper * headTaper * rocketSlim;
-  };
-
-  // Partition into contiguous front / back runs with exact z=0 crossing interpolation
-  const runs = [];
-  let currentFront = visible[0].z >= 0;
-  let run = [visible[0]];
-
-  for (let i = 1; i < visible.length; i++) {
-    const pt = visible[i];
-    const isFront = pt.z >= 0;
-    if (isFront !== currentFront) {
-      const prev = visible[i - 1];
-      const f = Math.abs(prev.z) / (Math.abs(prev.z) + Math.abs(pt.z) || 1);
-      const mid = {
-        x: lerp(prev.x, pt.x, f),
-        y: lerp(prev.y, pt.y, f),
-        z: 0,
-        u: lerp(prev.u, pt.u, f),
-        inText: prev.inText || pt.inText,
-      };
-      run.push(mid);
-      runs.push({ isFront: currentFront, pts: run });
-      currentFront = isFront;
-      run = [mid, pt];
-    } else {
-      run.push(pt);
-    }
-  }
-  if (run.length >= 2) {
-    runs.push({ isFront: currentFront, pts: run });
-  }
-
-  // Pass 1: Subtle dark depth-separation shadow ONLY where front runs actually cross inside headlineRect
-  for (const r of runs) {
-    if (!r.isFront) continue;
-    let sub = [];
-    const flushSub = () => {
-      if (sub.length < 2) {
-        sub = [];
-        return;
-      }
-      const hws = new Float32Array(sub.length);
-      for (let i = 0; i < sub.length; i++) {
-        const depthFade = clamp(sub[i].z * 1.4, 0, 1);
-        hws[i] = computeHalfWidth(sub[i]) * 3.9 * depthFade;
-      }
-      fillTaperedRibbon(frontCtx, sub, hws, 'rgba(0, 0, 0, 0.52)', 'source-over');
-      sub = [];
-    };
-    for (let i = 0; i < r.pts.length; i++) {
-      if (r.pts[i].inText) {
-        sub.push(r.pts[i]);
-      } else {
-        flushSub();
-      }
-    }
-    flushSub();
-  }
-
-  // Pass 2: Volumetric 3-pass additive luminous light ribbon (batched polygon fills!)
-  const glowPasses = [
-    { mult: 6.2, style: 'rgba(205, 232, 255, 0.13)' },
-    { mult: 2.7, style: 'rgba(235, 246, 255, 0.36)' },
-    { mult: 1.0, style: 'rgba(255, 255, 255, 0.98)' },
-  ];
-
-  for (const r of runs) {
-    const ctx = r.isFront ? frontCtx : backCtx;
-    const baseHws = new Float32Array(r.pts.length);
-    for (let i = 0; i < r.pts.length; i++) {
-      baseHws[i] = computeHalfWidth(r.pts[i]);
-    }
-    const scaledHws = new Float32Array(r.pts.length);
-    for (const pass of glowPasses) {
-      for (let i = 0; i < r.pts.length; i++) {
-        scaledHws[i] = baseHws[i] * pass.mult;
-      }
-      fillTaperedRibbon(ctx, r.pts, scaledHws, pass.style, 'lighter');
-    }
-
-    // Subtle warm incandescent gold-white bloom right at the bulb origin (u < 0.11)
-    if (r.pts[0].u < 0.11) {
-      const warmSub = [];
-      const warmHws = [];
-      for (let i = 0; i < r.pts.length; i++) {
-        const wFactor = 1 - smoothstep(0.0, 0.11, r.pts[i].u);
-        if (wFactor > 0.01) {
-          warmSub.push(r.pts[i]);
-          warmHws.push(baseHws[i] * 5.2 * wFactor);
-        }
-      }
-      if (warmSub.length >= 2) {
-        fillTaperedRibbon(ctx, warmSub, warmHws, 'rgba(255, 224, 158, 0.24)', 'lighter');
-      }
-    }
-  }
-
-  // Pass 3: Luminous leading comet head flare & nose-tip starlight glint
-  const headPt = visible[visible.length - 1];
-  const headOnScreen = headPt.x > -40 && headPt.x < vw + 40 && headPt.y > -40 && headPt.y < vh + 40;
-  if (headOnScreen) {
-    const headCtx = headPt.z >= 0 ? frontCtx : backCtx;
-    const headIntensity = clamp((headU - tailU) * 14, 0, 1);
-    drawStarGlint(headCtx, headPt.x, headPt.y, 17 + tipGlint * 14, 0.86 * headIntensity, tipGlint);
-  }
-
-  return headPt;
-}
-
-function drawStarGlint(ctx, x, y, radius, opacity, starBoost = 0) {
-  if (opacity <= 0.01) return;
+function drawFlame(r, t) {
+  const th = r.thrust;
+  if (th <= 0.01) return;
+  const n = rocketPt(r, 50, 228);
+  const ctx = fctx;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-
-  const grad = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  grad.addColorStop(0.0, `rgba(255, 255, 255, ${opacity})`);
-  grad.addColorStop(0.24, `rgba(235, 246, 255, ${opacity * 0.72})`);
-  grad.addColorStop(0.6, `rgba(200, 228, 255, ${opacity * 0.18})`);
-  grad.addColorStop(1.0, 'rgba(200, 228, 255, 0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fill();
-
-  if (starBoost > 0.05) {
-    const arm = radius * (1.15 + starBoost * 0.9);
-    const sAlpha = opacity * starBoost * 0.92;
-    for (const angle of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
-      const len = angle === 0 || angle === Math.PI / 2 ? arm : arm * 0.45;
-      const g = ctx.createLinearGradient(
-        x - Math.cos(angle) * len,
-        y - Math.sin(angle) * len,
-        x + Math.cos(angle) * len,
-        y + Math.sin(angle) * len
-      );
-      g.addColorStop(0, 'rgba(255,255,255,0)');
-      g.addColorStop(0.5, `rgba(255,255,255,${sAlpha})`);
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.strokeStyle = g;
-      ctx.lineWidth = angle === 0 || angle === Math.PI / 2 ? 1.6 : 1.0;
-      ctx.beginPath();
-      ctx.moveTo(x - Math.cos(angle) * len, y - Math.sin(angle) * len);
-      ctx.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len);
-      ctx.stroke();
-    }
-  }
-
+  ctx.translate(n.x, n.y);
+  ctx.rotate(r.rot);
+  ctx.scale(r.s, r.s);
+  const flick = 1 + 0.09 * Math.sin(t * 41) + 0.06 * Math.sin(t * 67 + 1.3) + 0.05 * Math.sin(t * 23 + 0.4);
+  const len = 84 * th * flick, w = 13 + 4 * th;
+  glow(ctx, SPR.tang, 0, len * 0.3, len * 1.25 + 30, 0.42 * Math.min(1, th));
+  glow(ctx, SPR.sun, 0, len * 0.12, len * 0.6 + 18, 0.55 * Math.min(1, th));
+  ctx.globalAlpha = 1;
+  flameShape(ctx, w * 1.2, len, [[0, 'rgba(255,214,130,0.85)'], [0.3, 'rgba(255,165,70,0.5)'], [0.7, 'rgba(255,114,65,0.18)'], [1, 'rgba(255,114,65,0)']]);
+  flameShape(ctx, w * 0.78, len * 0.66, [[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,236,170,0.8)'], [1, 'rgba(255,211,75,0)']]);
+  flameShape(ctx, w * 0.42, len * 0.3, [[0, 'rgba(255,255,255,1)'], [1, 'rgba(255,255,255,0)']]);
+  for (const [yy, rr] of [[0.15, 14], [0.29, 11], [0.42, 8]]) glow(ctx, SPR.white, 0, len * yy, rr, 0.45 * th);
   ctx.restore();
 }
 
-/**
- * Clean minimal 2D fallback visuals for bulb & rocket glow when WebGL is unavailable.
- */
-function drawNoWebGLFallback(bulbPx, bulbPower, rocketPx, rocketReveal) {
-  backCtx.save();
-  backCtx.globalCompositeOperation = 'lighter';
-  if (bulbPower > 0.01) {
-    const g = backCtx.createRadialGradient(bulbPx.x, bulbPx.y - 34, 2, bulbPx.x, bulbPx.y - 34, 68);
-    g.addColorStop(0, `rgba(255, 248, 220, ${0.95 * bulbPower})`);
-    g.addColorStop(0.35, `rgba(255, 200, 110, ${0.42 * bulbPower})`);
-    g.addColorStop(1, 'rgba(255, 160, 60, 0)');
-    backCtx.fillStyle = g;
-    backCtx.beginPath();
-    backCtx.arc(bulbPx.x, bulbPx.y - 34, 68, 0, Math.PI * 2);
-    backCtx.fill();
+// ---- Frame --------------------------------------------------------------------------------------------
+let t0 = performance.now(), lastNow = t0, lastP = -1, lastHeat = -1;
+const head = {};
+
+function bulbPower(t) {
+  // A real filament catching: a couple of stutters, then a steady burn with a faint shimmer.
+  const ft = t - T.bulbOn;
+  if (ft <= 0) return 0;
+  const keys = [[0, 0], [0.05, 0.5], [0.1, 0.12], [0.2, 0.72], [0.27, 0.35], [0.5, 1]];
+  if (ft >= 0.5) return 0.975 + 0.025 * Math.sin(t * 9.1) * Math.sin(t * 3.7);
+  for (let i = 1; i < keys.length; i++) {
+    if (ft <= keys[i][0]) return lerp(keys[i - 1][1], keys[i][1], (ft - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0]));
   }
-  if (rocketReveal > 0.01) {
-    drawStarGlint(backCtx, rocketPx.x, rocketPx.y, 44, 0.85 * rocketReveal, 0.7);
-  }
-  backCtx.restore();
+  return 1;
 }
 
-// ---- Main Animation State & Loop ----
-const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-let isStaticReducedMode = prefersReducedMotion;
-let elapsed = isStaticReducedMode ? TIMELINE.replayShowAt : 0;
-let lastFrameTime = performance.now();
-let rafId = 0;
-let replayShown = false;
-let wordsSettled = false;
-let canvasesCleared = false;
-let lastHeadPt = null;
-
-function setWordsAnimating(active) {
-  for (const el of wordInnerEls) {
-    el.classList.toggle('animating', active);
-  }
-}
-
-function resetAnimation() {
-  isStaticReducedMode = false;
-  elapsed = 0;
-  replayShown = false;
-  wordsSettled = false;
-  canvasesCleared = false;
-  lastHeadPt = null;
-  motes.length = 0;
-  sparks.length = 0;
-  replayBtn.classList.remove('visible');
-  setWordsAnimating(true);
-  for (const el of wordInnerEls) {
-    el.style.opacity = '0';
-    el.style.transform = 'translate3d(0, 26px, 0) scale(0.965)';
-    el.style.filter = 'blur(11px)';
-    el.style.setProperty('--word-glow', '0');
-  }
-  lastFrameTime = performance.now();
-  if (!rafId) {
-    rafId = requestAnimationFrame(step);
-  }
-}
-
-function updateWords(t, headPt, streamActive) {
-  if (wordsSettled && !streamActive) return;
-
-  let allDone = true;
-  let anyGlow = false;
-
-  for (let i = 0; i < wordInnerEls.length; i++) {
-    const el = wordInnerEls[i];
-    const start = WORD_STARTS[i];
-    const p = clamp((t - start) / WORD_DURATION, 0, 1);
-    if (p < 1) allDone = false;
-
-    const eased = easeOutQuart(p);
-    const opacity = easeOutCubic(p);
-    const y = (1 - eased) * 26;
-    const scale = 0.965 + 0.035 * eased;
-    const blur = (1 - eased) * 11;
-
-    el.style.opacity = opacity.toFixed(4);
-    el.style.transform = p >= 1 ? 'none' : `translate3d(0, ${y.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-    el.style.filter = blur < 0.08 ? 'none' : `blur(${blur.toFixed(2)}px)`;
-
-    let glow = 0;
-    if (streamActive && headPt && wordRects[i] && p > 0.12) {
-      const r = wordRects[i];
-      const dist = Math.hypot(headPt.x - r.cx, headPt.y - r.cy);
-      const radius = Math.max(r.width * 0.95, 160);
-      glow = Math.max(0, 1 - dist / radius) * 0.85 * opacity;
-      if (glow > 0.005) anyGlow = true;
-    }
-    el.style.setProperty('--word-glow', glow.toFixed(3));
+function render(t, dt) {
+  for (const ctx of [bctx, fctx]) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.clearRect(0, 0, W, H);
   }
 
-  if (allDone && !streamActive && !anyGlow) {
-    wordsSettled = true;
-    setWordsAnimating(false);
-  }
-}
+  words.forEach((w, i) => {
+    const on = t >= T.words[i];
+    if (on !== w._on) { w._on = on; w.classList.toggle('on', on); }
+  });
+  replayBtn.classList.toggle('visible', t > T.done + 0.4 && FIXED_T === null);
 
-function renderFrame(dt) {
-  const t = elapsed;
-  const motionScale = isStaticReducedMode ? 0 : 1;
-  const cfg = getResponsiveConfig();
+  // Bulb
+  const bulbVis = outExpo(prog(T.bulbIn, T.bulbIn + 0.9, t));
+  bulbEl.style.opacity = bulbVis.toFixed(3);
+  const p = bulbPower(t);
+  if (Math.abs(p - lastP) > 0.004) { bulbEl.style.setProperty('--p', p.toFixed(3)); lastP = p; }
+  const gc = bulbPt(60, 64), fc = bulbPt(60, 69);
+  for (const c of [bctx, fctx]) c.globalCompositeOperation = 'lighter';
+  glow(bctx, SPR.warm, gc.x, gc.y, L.bulbH * 3, 0.3 * p);
+  glow(bctx, SPR.sun, gc.x, gc.y, L.bulbH * 1.3, 0.3 * p);
 
-  // ---- 1. Light Bulb State (Bottom-Left Corner) ----
-  const bulbReveal = smoothstep(TIMELINE.bulbRevealStart, TIMELINE.bulbRevealEnd, t);
-  const bulbPowerRaw = smoothstep(TIMELINE.bulbIgniteStart, TIMELINE.bulbIgniteEnd, t);
-  const igniteSurge =
-    Math.exp(-Math.pow((t - (TIMELINE.bulbIgniteStart + 0.44)) * 4.5, 2)) * 0.16 * motionScale;
-  const bulbPower = clamp(bulbPowerRaw + igniteSurge * bulbReveal, 0, 1);
+  // Rocket
+  const r = rocketState(t);
+  const { wp, helixStart, tip } = waypoints(r);
+  const marks = sampleThread(wp);
+  const sHelix = S[marks[helixStart]], sTip = S[marks[tip]], sEnd = S[N - 1];
+  let sHead = -1;
+  if (t >= T.streamStart) sHead = inOutCubic(prog(T.streamStart, T.streamEnd, t)) * sHelix;
+  if (t >= T.streamEnd) sHead = lerp(sHelix, sTip, inOutSine(prog(T.streamEnd, T.helixEnd, t)));
+  if (t >= T.beamStart) sHead = lerp(sTip, sEnd, inCubic(prog(T.beamStart, T.beamEnd, t)));
 
-  // ---- 2. Single Continuous Smooth Stream Progress (0 .. 1) ----
-  let headU = 0;
-  let tailU = 0;
-
-  if (t >= TIMELINE.streamStart) {
-    if (t < TIMELINE.streamReachTip) {
-      // One smooth continuous curve across text + rocket helix -> zero stall/lurch at rocket entry!
-      const p = (t - TIMELINE.streamStart) / (TIMELINE.streamReachTip - TIMELINE.streamStart);
-      headU = easeInOutSine(p) * U_TIP;
-    } else if (t < TIMELINE.streamHoldEnd) {
-      headU = U_TIP;
-    } else {
-      const pHead = clamp((t - TIMELINE.streamHoldEnd) / 0.85, 0, 1);
-      headU = lerp(U_TIP, U_EXIT, easeInCubic(pHead));
-    }
-
-    if (t >= TIMELINE.streamHoldEnd) {
-      const pTail = clamp(
-        (t - TIMELINE.streamHoldEnd) / (TIMELINE.streamExitEnd - TIMELINE.streamHoldEnd),
-        0,
-        1
-      );
-      tailU = easeInOutCubic(pTail) * U_EXIT;
-    }
+  const reveal = clamp((sHead - sHelix) / (sTip - sHelix), 0, 1);
+  rocketEl.style.opacity = Math.min(1, reveal * 5).toFixed(3);
+  rocketEl.style.clipPath = reveal >= 1 ? 'none'
+    : `polygon(-60% ${(lerp(232, 0, reveal) / 2.6).toFixed(2)}%, 160% ${(lerp(232, 0, reveal) / 2.6).toFixed(2)}%, 160% 160%, -60% 160%)`;
+  rocketEl.style.transform = `translate3d(${r.x - L.rw / 2}px, ${r.y - L.rocketH / 2}px, 0) rotate(${r.rot}rad)`;
+  const heat = clamp(r.thrust * 0.9, 0, 1);
+  if (Math.abs(heat - lastHeat) > 0.01) { rocketEl.style.setProperty('--heat', heat.toFixed(2)); lastHeat = heat; }
+  if (reveal >= 1) {
+    const rc = rocketPt(r, 50, 120);
+    glow(bctx, SPR.cool, rc.x, rc.y, L.rocketH * 1.1, 0.1);
   }
 
-  const streamEmittingFromBulb =
-    t >= TIMELINE.streamStart && tailU < 0.08
-      ? smoothstep(TIMELINE.streamStart, TIMELINE.streamStart + 0.18, t) * (1 - smoothstep(0.0, 0.08, tailU))
-      : 0;
+  // Thread
+  const breathe = 0.9 + 0.1 * Math.sin(t * 1.6);
+  drawThread(sHead, breathe);
+  for (const c of [bctx, fctx]) c.globalCompositeOperation = 'lighter';
 
-  // ---- 3. Rocket Trajectory & Flight State (Starts lower-right -> stays top-right) ----
-  const rocketReveal = smoothstep(TIMELINE.rocketRevealStart, TIMELINE.rocketRevealEnd, t);
-  const launchP = clamp(
-    (t - TIMELINE.rocketLaunchStart) / (TIMELINE.rocketLaunchEnd - TIMELINE.rocketLaunchStart),
-    0,
-    1
-  );
-  const flightT = easeInOutCubic(launchP);
-
-  const p0x = cfg.rocketStart.nx;
-  const p0y = cfg.rocketStart.ny;
-  const p1x = cfg.rocketStart.nx + 0.055;
-  const p1y = lerp(cfg.rocketStart.ny, cfg.rocketEnd.ny, 0.35);
-  const p2x = cfg.rocketEnd.nx + 0.014;
-  const p2y = lerp(cfg.rocketStart.ny, cfg.rocketEnd.ny, 0.78);
-  const p3x = cfg.rocketEnd.nx;
-  const p3y = cfg.rocketEnd.ny;
-
-  const inv = 1 - flightT;
-  const rocketNx =
-    inv * inv * inv * p0x +
-    3 * inv * inv * flightT * p1x +
-    3 * inv * flightT * flightT * p2x +
-    flightT * flightT * flightT * p3x;
-  const rocketNy =
-    inv * inv * inv * p0y +
-    3 * inv * inv * flightT * p1y +
-    3 * inv * flightT * flightT * p2y +
-    flightT * flightT * flightT * p3y;
-
-  const hoverAmount = smoothstep(0.85, 1.0, launchP) * motionScale;
-  const hoverDy = Math.sin(t * 2.15) * 0.0045 * hoverAmount;
-  const hoverTilt = Math.sin(t * 1.45) * 0.025 * hoverAmount;
-
-  const rocketTiltZ = lerp(-0.18, -0.40, easeOutCubic(launchP)) + hoverTilt;
-  const launchThrust =
-    rocketReveal *
-    (lerp(1.18, 0.44, smoothstep(0.68, 1.0, launchP)) +
-      Math.sin(t * 19.0) * 0.04 * (1 - 0.5 * hoverAmount) * motionScale);
-
-  // ---- 4. Update 3D Scene (Bulb + Rocket) ----
-  _scrBulbBottom.x = vw * cfg.bulbPos.nx;
-  _scrBulbBottom.y = vh * (cfg.bulbPos.ny + 0.095);
-  _scrRocketCenter.x = vw * rocketNx;
-  _scrRocketCenter.y = vh * (rocketNy + hoverDy);
-
-  if (webglReady && bulb && rocket) {
-    screenToWorld(cfg.bulbPos.nx, cfg.bulbPos.ny, 0, _bulbWorldPos);
-    bulb.group.position.copy(_bulbWorldPos);
-    bulb.group.position.y += Math.sin(t * 1.25) * 0.045 * bulbReveal * motionScale;
-    bulb.group.scale.setScalar(cfg.bulbScale * (0.94 + 0.06 * easeOutCubic(bulbReveal)));
-    bulb.group.rotation.set(
-      0.08 + Math.sin(t * 0.9) * 0.025 * motionScale,
-      0.30 + Math.sin(t * 0.65) * 0.07 * motionScale,
-      -0.23 + Math.cos(t * 0.8) * 0.015 * motionScale
-    );
-    bulb.setState({
-      reveal: bulbReveal,
-      power: bulbPower,
-      streamEmit: streamEmittingFromBulb,
-      time: t,
-      motionScale,
-    });
-    bulb.group.updateMatrixWorld(true);
-
-    bulb.bottomAnchor.getWorldPosition(_bulbBottomW);
-    worldToScreen(_bulbBottomW, _scrBulbBottom);
-
-    bulb.filamentCenterAnchor.getWorldPosition(_bulbFilW);
-    worldToScreen(_bulbFilW, _scrBulbFil);
-
-    screenToWorld(rocketNx, rocketNy + hoverDy, 0, _rocketWorldPos);
-    rocket.group.position.copy(_rocketWorldPos);
-    const scaleAnim = lerp(0.84, 1.0, easeOutCubic(launchP)) * (0.88 + 0.12 * rocketReveal);
-    rocket.group.scale.setScalar(cfg.rocketScale * scaleAnim);
-    rocket.group.rotation.set(
-      0.10,
-      -0.36 + Math.sin(t * 0.95) * 0.06 * motionScale,
-      rocketTiltZ
-    );
-    rocket.setState({
-      reveal: rocketReveal,
-      thrust: launchThrust,
-      time: t,
-      motionScale,
-    });
-    rocket.group.updateMatrixWorld(true);
-
-    const streamNearRocket =
-      smoothstep(U_TEXT_END - 0.04, U_TEXT_END + 0.08, headU) *
-      (1 - smoothstep(U_TIP, U_EXIT, tailU));
-    rocketRevealLight.position.set(
-      _rocketWorldPos.x - 1.2,
-      _rocketWorldPos.y + 0.4,
-      _rocketWorldPos.z + 2.8
-    );
-    rocketRevealLight.intensity = rocketReveal * 3.8 + streamNearRocket * 5.2;
-
-    worldToScreen(_rocketWorldPos, _scrRocketCenter);
-
-    if (!isStaticReducedMode && rocketReveal > 0.3 && launchP < 0.96) {
-      rocket.nozzleAnchor.getWorldPosition(_rocketNozzleW);
-      worldToScreen(_rocketNozzleW, _scrNozzle);
-      const dx = _scrNozzle.x - _scrRocketCenter.x;
-      const dy = _scrNozzle.y - _scrRocketCenter.y;
-      const len = Math.hypot(dx, dy) || 1;
-      if (Math.random() < 0.72) {
-        spawnRocketSpark(_scrNozzle.x, _scrNozzle.y, dx / len, dy / len, launchThrust);
+  const moving = (t > T.streamStart && t < T.helixEnd) || (t > T.beamStart && t < T.beamEnd);
+  if (sHead > 0) {
+    pointAt(sHead, head);
+    const hc = head.d >= 0 ? fctx : bctx;
+    if (moving) {
+      glow(hc, SPR.white, head.x, head.y, 46 * L.k, 0.85);
+      glow(hc, SPR.white, head.x, head.y, 12 * L.k, 1);
+      if (dt > 0) for (let i = 0; i < 3; i++) {
+        emit({ x: head.x, y: head.y, vx: rnd(-40, 40), vy: rnd(-40, 30), g: -10, drag: 0.94, age: 0, life: rnd(0.5, 1.1), r: rnd(5, 10) * L.k, grow: 0, a: 0.9, spr: SPR.white, front: head.d >= 0 });
       }
     }
-
-    renderer.render(scene, camera);
-  } else {
-    _scrBulbFil.x = _scrBulbBottom.x;
-    _scrBulbFil.y = _scrBulbBottom.y - 40;
+    const o = pointAt(0, {});
+    glow(fctx, SPR.warm, o.x, o.y, 26 * L.k, 0.8 * p);
   }
 
-  // Update ambient glow CSS vars while animating (avoid full-screen gradient churn after settle)
-  if (!wordsSettled || t <= TIMELINE.replayShowAt + 0.25 || isStaticReducedMode) {
-    ambientGlowEl.style.setProperty('--bulb-x', `${_scrBulbFil.x.toFixed(1)}px`);
-    ambientGlowEl.style.setProperty('--bulb-y', `${_scrBulbFil.y.toFixed(1)}px`);
-    ambientGlowEl.style.setProperty('--bulb-glow', (bulbPower * bulbReveal).toFixed(3));
-    ambientGlowEl.style.setProperty('--rocket-x', `${_scrRocketCenter.x.toFixed(1)}px`);
-    ambientGlowEl.style.setProperty('--rocket-y', `${_scrRocketCenter.y.toFixed(1)}px`);
-    ambientGlowEl.style.setProperty(
-      '--rocket-glow',
-      (rocketReveal * (0.48 + 0.52 * launchThrust)).toFixed(3)
-    );
-  }
-
-  // ---- 5. Build & Render Unified Intertwined White Light Stream ----
-  const streamActive = headU - tailU > 0.0015;
-  const hasParticles = motes.length > 0 || sparks.length > 0;
-  let headPt = null;
-
-  if (streamActive || hasParticles || !webglReady) {
-    canvasesCleared = false;
-    if (streamActive) {
-      const { unified } = buildUnifiedStreamPoints(_scrBulbBottom, rocket ? rocket.group : null);
-      const tipArrival = smoothstep(U_TIP - 0.035, U_TIP, headU);
-      const tipDeparture = 1 - smoothstep(U_TIP - 0.04, U_TIP + 0.10, tailU);
-      const tipGlint =
-        tipArrival *
-        tipDeparture *
-        (headU <= U_TIP + 0.01 ? 1.0 : 1 - smoothstep(U_TIP, U_TIP + 0.08, headU));
-
-      headPt = renderLightStream(unified, tailU, headU, cfg.streamWidth, tipGlint);
-
-      if (!isStaticReducedMode && headPt && lastHeadPt && headU < U_EXIT - 0.01) {
-        const moveDist = Math.hypot(headPt.x - lastHeadPt.x, headPt.y - lastHeadPt.y);
-        if (moveDist > 2.5 && dt > 0 && Math.random() < 0.55) {
-          const vx = ((headPt.x - lastHeadPt.x) / dt) * 0.08;
-          const vy = ((headPt.y - lastHeadPt.y) / dt) * 0.08;
-          spawnMote(headPt.x, headPt.y, vx, vy, headU < 0.12 ? 1 : 0);
-        }
+  // Light pulses travelling along the finished thread.
+  if (t > T.beamEnd) {
+    const period = 2.4, v = 1000 * L.k;
+    for (let n = Math.max(0, Math.floor((t - T.beamEnd) / period) - 6); ; n++) {
+      const st = T.beamEnd + n * period;
+      if (st > t) break;
+      const ps = (t - st) * v;
+      if (ps - 200 > sHead) continue;
+      for (let j = 0; j < 20; j++) {
+        const s = ps - j * 7 * L.k;
+        if (s < 0 || s > sHead) continue;
+        const q = pointAt(s, head);
+        const fall = (1 - j / 20) ** 2;
+        glow(q.d >= 0 ? fctx : bctx, SPR.white, q.x, q.y, 20 * L.k * (1 - j / 40), 0.5 * fall * (q.d >= 0 ? 1 : 0.5));
       }
-      lastHeadPt = headPt;
-    } else {
-      backCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      frontCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      backCtx.clearRect(0, 0, vw, vh);
-      frontCtx.clearRect(0, 0, vw, vh);
-      lastHeadPt = null;
     }
-
-    if (!webglReady) {
-      drawNoWebGLFallback(_scrBulbBottom, bulbPower * bulbReveal, _scrRocketCenter, rocketReveal);
+    // Drifting motes of light off the thread.
+    if (dt > 0 && Math.random() < dt * 7) {
+      const q = pointAt(Math.random() * Math.min(sHead, sTip), {});
+      emit({ x: q.x, y: q.y, vx: rnd(-6, 6), vy: rnd(-22, -8), g: 0, drag: 0.995, age: 0, life: rnd(1.6, 2.8), r: rnd(5, 8) * L.k, grow: 0, a: 0.55, spr: SPR.white, front: q.d >= 0 });
     }
-
-    if (hasParticles) {
-      backCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      frontCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      updateAndDrawParticles(backCtx, frontCtx, dt);
-    }
-  } else if (!canvasesCleared) {
-    backCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    frontCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    backCtx.clearRect(0, 0, vw, vh);
-    frontCtx.clearRect(0, 0, vw, vh);
-    canvasesCleared = true;
-    lastHeadPt = null;
   }
 
-  // ---- 6. Smooth Word-by-Word Typography Animation ----
-  updateWords(t, headPt, streamActive);
-
-  // ---- 7. Whisper-Subtle Replay Control Once Settled ----
-  if (!replayShown && t >= TIMELINE.replayShowAt) {
-    replayShown = true;
-    replayBtn.classList.add('visible');
+  // Engine particles
+  if (dt > 0 && r.thrust > 0.02) {
+    const n = rocketPt(r, 50, 232);
+    const dx = -Math.sin(r.rot), dy = Math.cos(r.rot);
+    const burn = r.thrust;
+    const sparks = t < T.land ? 4 : 1;
+    for (let i = 0; i < sparks; i++) {
+      const sp = rnd(160, 420) * burn;
+      emit({ x: n.x, y: n.y, vx: dx * sp + rnd(-50, 50), vy: dy * sp + rnd(-50, 50), g: 0, drag: 0.93, age: 0, life: rnd(0.25, 0.6), r: rnd(4, 8) * L.k, grow: 0, a: 0.8, spr: Math.random() < 0.5 ? SPR.sun : SPR.tang, front: true });
+    }
+    if (t > T.helixEnd && t < T.launch + 0.9) {
+      for (let i = 0; i < 2; i++) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        emit({ x: n.x, y: n.y + 6, vx: side * rnd(30, 140) + dx * 40, vy: rnd(-10, 40), g: -8, drag: 0.965, age: 0, life: rnd(1.4, 2.4), r: rnd(16, 26) * L.k, grow: 2.6, a: 0.16, spr: SPR.smoke, front: false });
+      }
+    }
   }
+  stepParticles(dt);
+  drawParticles();
+
+  drawFlame(r, t);
+
+  // The glass glows over the SVG bulb.
+  glow(fctx, SPR.warm, gc.x, gc.y, L.bulbH * 0.7, 0.5 * p);
+  glow(fctx, SPR.white, fc.x, fc.y, L.bulbH * 0.28, 0.9 * p);
 }
 
-function step(now) {
-  if (isStaticReducedMode) {
-    rafId = 0;
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastNow) / 1000);
+  lastNow = now;
+  render((now - t0) / 1000, dt);
+  requestAnimationFrame(loop);
+}
+
+function replay() {
+  stage.classList.add('instant');
+  for (const w of words) { w._on = false; w.classList.remove('on'); }
+  parts.length = 0;
+  void stage.offsetWidth;
+  stage.classList.remove('instant');
+  t0 = performance.now();
+}
+
+async function boot() {
+  try {
+    await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
+  } catch { /* fonts API missing: measure with the fallback font */ }
+  measure();
+  const still = FIXED_T !== null ? FIXED_T : REDUCED ? T.done + 2 : null;
+  addEventListener('resize', () => { measure(); if (still !== null) render(still, 0); });
+  if (still !== null) {
+    stage.classList.add('instant');
+    render(still, 0);
     return;
   }
-  rafId = requestAnimationFrame(step);
-
-  const rawDt = (now - lastFrameTime) / 1000;
-  lastFrameTime = now;
-  const dt = clamp(rawDt, 0.001, 0.05);
-  elapsed += dt;
-  renderFrame(dt);
+  replayBtn.addEventListener('click', replay);
+  addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') replay(); });
+  t0 = lastNow = performance.now();
+  requestAnimationFrame(loop);
 }
-
-// ---- Boot ----
-initWebGL();
-resize();
-if (!isStaticReducedMode) {
-  setWordsAnimating(true);
-}
-
-let resizeRaf = 0;
-window.addEventListener('resize', () => {
-  cancelAnimationFrame(resizeRaf);
-  resizeRaf = requestAnimationFrame(resize);
-});
-
-replayBtn.addEventListener('click', () => {
-  resetAnimation();
-});
-
-window.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'r' || e.key === 'R' || e.key === ' ') {
-    if (e.key === ' ') e.preventDefault();
-    resetAnimation();
-  }
-});
-
-const fontWait = document.fonts
-  ? Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 450))])
-  : Promise.resolve();
-
-fontWait.then(() => {
-  measureLayout();
-  if (document.fonts && document.fonts.addEventListener) {
-    document.fonts.addEventListener('loadingdone', () => {
-      measureLayout();
-      if (isStaticReducedMode) renderFrame(0);
-    });
-  }
-  if (isStaticReducedMode) {
-    renderFrame(0);
-  } else {
-    lastFrameTime = performance.now();
-    rafId = requestAnimationFrame(step);
-  }
-});
+boot();
