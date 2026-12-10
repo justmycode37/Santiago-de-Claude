@@ -314,6 +314,22 @@ step-free; shallower they would be. Step counts or a level on the north-west und
   tunnel).
 - **Hillside villages.** Where the town climbs away from the track (Männedorf's north-east side), its streets end up
   a level above the platforms; `extent_cut` boxes keep them out of the model.
+- **A footbridge measured at both ends.** Where it lands on a hillside street, terrain reads its deck at that end, and
+  the steps counted from the same street or up from the platform check it (Kilchberg: 432.3 m and 47 steps, 8 m;
+  Herrliberg-Feldmeilen: 42 steps and 430.8 m, 7.1-7.3 m).
+- **Lifts drawn as bare nodes.** OSM may give a lift `highway=elevator` with `layer=0;1` and no path to it, metres off
+  the footbridge it serves (Kilchberg: 9 and 5 m). osm_edits give it `level=0;1` and a short path to the deck; its
+  stop below stands on the platform, whose floor reaches it.
+- **A stop with no path is linked across the tracks.** A bus platform OSM draws with no path to it is linked to the
+  nearest path on its level, which can be the train platform on the other side of a track (Herrliberg-Feldmeilen's
+  Bahnhof Ost: "walk 20 m" from the island). Give it its street's height and a path to the pavement beside it; the
+  route samples show it.
+- **The measured floor over the steps.** Where an underpass is open and its steps would make it deeper, terrain's
+  floor is taken (Uetikon, Kilchberg's south underpass: 0.4-0.5 m); where its stairs lie in narrow cuts, terrain reads
+  the ground above them and only the step counts measure it (Kilchberg's north underpass).
+- **A ramp's slope from the floor it reaches.** Where a ramp runs down into an underpass whose floor terrain measures
+  at another mouth, its slope follows; terrain read in the ramp's open cut checks it (Herrliberg-Feldmeilen: 422.3 m
+  16 m from the top, 422.0 m from 11 %).
 - **Ground snaps to whole levels.** Ground within 0.15 of a level is put on it, and between the builder steepens the
   slope (`snap`): with an underpass 4.6 m down, a street 0.7 m below the platforms is drawn level with them. A level
   given to an exit or an entrance must be the snapped one, not the terrain's.
