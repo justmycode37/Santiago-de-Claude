@@ -33,7 +33,9 @@ for (const key of keys) {
 check(!differ, `each station's roofs and floors as in its model (${differ} differ)`);
 check(all.bern.shellMesh.length > 0 && all.bern.floors.length > 0, "Bern's real roofs and its floors are there");
 check(stationGhosts().equals(file), 'the same models give the same file');
-check(file.length < 150_000, `all of them together ${Math.round(file.length / 1024)} kB`);
+// (a guard against a model's parts grown out of measure: the page fetches each station's file on its own, Bern's 67 kB,
+// the median 0.6 kB. 75 stations made 150.5 kB in December 2026; each canton Zürich station adds 0.1-1 kB)
+check(file.length < 200_000, `all of them together ${Math.round(file.length / 1024)} kB`);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

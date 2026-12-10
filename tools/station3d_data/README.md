@@ -519,3 +519,51 @@ Made by `tools/station3d_sbb_layers.py horgen-oberdorf` (2026-12-10), as for Zü
 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the platforms, ways 111842105 and 1572452221:
 the kerbs of tracks 3 and 1 lie 0.18 and 0.75 m from them, median, at most 0.5 and 1.2 m). `av_objects.geojson` by
 `tools/station3d_av.py horgen-oberdorf`: the underground buildings, the underpass and the platform canopies.
+
+## Hedingen (`hedingen/`)
+
+Made by `tools/station3d_sbb_layers.py hedingen` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres on
+tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 117106257 and 117106258: the kerbs lie 0.02-0.08 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py hedingen`: the underground buildings, the underpasses and the platform
+canopies.
+
+## Urdorf (`urdorf/`)
+
+Made by `tools/station3d_sbb_layers.py urdorf` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres on
+tracks 1 and 2, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 86039490 and 86039482: the kerbs lie 0.05 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py urdorf`: the underground buildings, the underpass and the platform
+canopies.
+
+## Illnau (`illnau/`)
+
+Made by `tools/station3d_sbb_layers.py illnau` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 1 and 2, 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 108728025 and 323016015: the kerbs lie 0.09 and 0.03 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py illnau`: the underground buildings, the underpass and the platform
+canopy.
+
+## Opfikon (`opfikon/`)
+
+Made by `tools/station3d_sbb_layers.py opfikon` (2026-12-10), as for Zürich HB: 0 sector signs (SBB lists 8 sector
+boards at Opfikon without track numbers, left out), 7 clocks and 1 ticket machine, and `platform_edges.geojson` (a
+check of OSM's outlines of the island platform, relation 5763755 and way 108032638: the kerbs lie 0.76 and 0.90 m from
+them, median, at most 1.9 m).
+`av_objects.geojson` by `tools/station3d_av.py opfikon`: the underground structures and canopies round the station.
+
+## Eglisau (`eglisau/`)
+
+Made by `tools/station3d_sbb_layers.py eglisau` (2026-12-10), as for Zürich HB: 20 sector signs and 17 sector centres
+on tracks 1, 2 and 3, 6 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platform 1, way 120840190, and island platform 2/3, relation 13386784: the kerbs lie 0.02-0.07 m from them, median, at
+most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py eglisau`: the underground buildings, the underpass and the platform
+canopies.
+
+## Niederhasli (`niederhasli/`)
+
+Made by `tools/station3d_sbb_layers.py niederhasli` (2026-12-10), as for Zürich HB: 3 sector signs and 3 sector centres
+on track 1, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of platform 1, way
+117969703: the kerb lies 0.04 m from it, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py niederhasli`: the underground structures and the underpasses.

@@ -318,12 +318,31 @@ A working note for picking up again after a limit or a restart. Remove it before
   whether trains stop there, the 2 m path the model adds from the island's lift, the 43 steps inside the building at the
   footbridge's west end (drawn 3.9 m long) and the ramp in the island (8.4 %). OSM: Winterthur Seen's way 852425856
   carries `incline=up` against the terrain; Horgen Oberdorf's platform 1 is numbered 1 where ATLAS has 2.
+- Merged `zurich-stations-3d-10` (Gemini 4 Neon in Antigravity). **Six more canton Zürich stations in 3D**: Hedingen,
+  Urdorf, Illnau, Opfikon, Eglisau, Niederhasli; 75 detailed models now, none left out. Worth checking on a phone:
+  Hedingen's repaired 2.4 m OSM gap linking the east ramp and Bahnhofplatz (`way 642533017`) onto platform 1
+  (`node 1319198383`) and its south-east underpass (12.4 % east ramp; west stairwell cut unmeasured, depth taken from the
+  open east mouth at 493.8 m); Urdorf's repaired 3.7 m OSM gap linking the south entrance (`node 998438884`) onto
+  platform 1 (`node 11921915699`), its 10.2–10.4 % ramps, merged duplicate `step_count=30` on the split north stairs
+  (`86039477`/`934977443`) and east kerb stairs `86039470` (tagged 12 steps for 0.9 m drop in 1.9 m); Illnau's repaired
+  links across the open bus forecourt (`way 120104292`) between bus platform `710507838`, platform 1 and Stationsstrasse,
+  and 5.9 m across 30 km/h Stationsstrasse (`6048888582` to `13595395238`); Opfikon's platform depth (6.7 m from open
+  portals vs 47 steps on the south stairs = 8.0 m at 17 cm/step) and the two north bus stop edges on Schaffhauserstrasse
+  (both carrying bearing 0 in ATLAS); Eglisau's island ramp (12.7 %), the 7.6 m tunnel portal continuation (`way 175935757`
+  at 11.6 % from the open ramp mouth at 387.3 m down to 386.4 m) and its station forecourt roads (`97597438`/`97597436`);
+  Niederhasli's middle ramps (10.3 % north, 8–10 % south, converted from `highway=cycleway`), the station forecourt and
+  bus-bay pavement links, and the OSM `uic_ref` typo on `railway=halt` node `984028481` (`8590723` instead of `8503314`).
+- Merging batches 9 and 10 (both made from the same commit): the generated indexes (`stations3d/index.js`,
+  `solid-index.js`, `exterior/index.json`, `layouts/index.js`, `layouts/85022.json`) merged as JSON, three ways; each
+  batch's block of `tools/build_station3d.py`, the route samples and the data README kept one after the other. The
+  README names the count of 3D stations instead of all 75 (AGENTS.md: keep it short). `tools/test_station_ghosts.mts`'s
+  guard on all the stations' glass parts together goes from 150 to 200 kB (75 stations: 150.5 kB; the page fetches each
+  station's own, the median 0.6 kB). check 6/6, tests 64/64, station routes 583/0, all eleven new stations draw.
 
 ## Under way
 
-- Batch 10 (branch `zurich-stations-3d-10`, Gemini 4 Neon in Antigravity): Hedingen, Urdorf, Illnau, Opfikon,
-  Eglisau, Niederhasli, the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025). After them:
-  Mettmenstetten, Uerikon, Urdorf Weihermatt, Winterthur Grüze, Elgg, Embrach-Rorbas.
+- Batch 11: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
+  tried and left out: Mettmenstetten, Uerikon, Urdorf Weihermatt, Winterthur Grüze, Elgg, Embrach-Rorbas.
 
 ## Next
 
