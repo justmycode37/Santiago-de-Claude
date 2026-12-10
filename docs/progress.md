@@ -754,6 +754,41 @@ A working note for picking up again after a limit or a restart. Remove it before
     dead-linear 58.5 m NE ramp (`way 96321318`, 10.2 %), step-free village route from SW Randbühlstrasse via the
     underpass and NE ramp (182 m) vs stairs-only west Reutlingerstrasse entrance, and ~1.1 m NW → SE platform slope
     drawn flat.
+- Merged batch 21 (`zurich-stations-3d-21`). **Three more canton Zürich stations in 3D**: Langwiesen, Saland,
+  Grüenfeld; 115 detailed models now with batch 20 (counted from `stations3d/*.solid.js`). None of the three has a
+  swissBUILDINGS3D exterior (no qualifying structure overlaps their platforms). The branch also renamed Otelfingen
+  Golfpark's level 0 to "Street level" in the builder by mistake (an edit meant for Grüenfeld, without rebuilding
+  Otelfingen): left out of the merge. Four left out (`docs/station3d-solid.md`):
+  - **Dinhard** (240/day): single side platform (`way 131591910`, untagged `ref`, BehiG P 55, 462.8–463.3 m) on single
+    track 821 directly at street level beside `Sagiweg` (only flat footpaths plus two 4-step kerb stairs), with no
+    underpass, footbridge or lift (nothing to cross; `Sagiweg` crosses track 821 at grade via barriered level crossing
+    `node 431292787` to bus stop `8576298` 116–132 m north).
+  - **Fischenthal** (230/day): two side platforms 1 and 2 (`ways 236298358` and `236298357`, BehiG P 55, 734.6–735.6 m)
+    at street level with no underpass, cross-track footbridge or lift — all transfers between platforms run flat at
+    level 0 across the south barrier-controlled level crossing on `Schönaustrasse`/`Grundbach` (`nodes 1274390061` and
+    `6208670241`), with only short kerb/door steps and `Stationsstrasse` sloping 2.2 m down to `Tösstalstrasse` and bus
+    stop `8587933`.
+  - **Thalheim-Altikon** (210/day): two low side platforms 2 and 3 (`ways 237408892` and `237408894`, BehiG P 25,
+    445.7–446.4 m) directly at street level beside station building `way 237408887`, `Stationsstrasse` and bus stop
+    `8576301`, with no underpass, footbridge, steps or lift (all transfers run flat at level 0 across two unbarriered
+    pedestrian level crossings `ways 1487221175` and `1487221290`; `Im Obmann` `way 40012092` 46 m north carries a stray
+    `layer=-1` in OSM but reads dead-flat 445.7–445.9 m in terrain and crosses at grade).
+  - **Zweidlen** (120/day): two low side platforms 2 and 3 (`ways 234333359` and `234333360`, BehiG ≤P 20 / P 20,
+    367.9–368.2 m) directly at street level beside `Bahnhofstrasse` and bus stop `8575950`, with no underpass,
+    footbridge, steps or lift (all transfers run flat at level 0 across two unbarriered pedestrian level crossings `ways
+    1484953124` and `1484953125`).
+  Worth checking on a phone:
+  - **Langwiesen**: 30.8 m open embankment ramp (first leg of `way 79388175`, 11.4 % real / 12.0 % drawn), 7.1 m direct
+    south underpass approach from `Bahnstrasse` (12.7 % real / 8.9 % drawn, omitting intermediate `node 276062987`), and
+    unnumbered east bus edge of `8510037` at `(106.4, 40.9)` (5 m off south sidewalk; OSM maps no `bus_stop` nodes here).
+  - **Saland**: added 13.4 m east Tösstalstrasse sidewalk link from `way 1408243699` to northbound bus stop `8583693`
+    `(56.9, -73.0)`, west sidewalk extension across the full-barrier south level crossing (`nodes 305987181`/`2909983040`)
+    to platform 2 paved access road `way 659910570` (confirming the ~157 m step-free transfer between platforms 1 and 2,
+    matching OSM `wheelchair=limited`), and walkable station forecourt driveways.
+  - **Grüenfeld**: 18.1 m L-shaped SE staircase (`way 25767962`) and 13.4 m NW staircase (`way 816252287`), where OSM
+    omits step counts and `level`/`incline` tags (both open mouths measured directly in swisstopo DTM at 587.6–587.8 m =
+    −4.3 m), step-free platform 1 access from `Frohbergstrasse` (`way 816252288`, 5.7 m, 8.8 % real), and omitted bus
+    stop `8576118` (`Samstagern, Frohberg`, 113–123 m north across a residential quarter).
 
 ## Under way
 
