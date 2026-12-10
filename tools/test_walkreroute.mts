@@ -63,7 +63,7 @@ fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the
 /** Which way the GPS fixes say you go (heading.ts walkCourse()), as each test sets it; null: they do not say. */
 let course: number | null = null;
 fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => course });
-fake('../toast.ts', { showToast: nothing });
+fake('../toast.ts', { showToast: nothing, appSettingsAction: () => null });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: (leftS: number, walkS: number) => ({ text: `${Math.round(leftS - walkS)} s spare`, level: leftS < walkS ? 'late' : 'ok' }),
   liveInfoOf: (x: { liveInfo?: LiveInfo } | null) => (x && x.liveInfo) || null, advance: () => null, rideKm: () => null,

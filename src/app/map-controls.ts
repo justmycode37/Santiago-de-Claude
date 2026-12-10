@@ -1,26 +1,16 @@
 // ---- Map controls: "Show my location"; the simulated clock's chip on the map and its controls in developer mode ----
 import { map, setTwoFingerTurn } from './map.ts';
 import { SETTINGS } from '../settings.ts';
-import { onPosition, userLngLat } from './location.ts';
+import { onPosition, sayBlocked, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
-import { appSettingsAction, showToast } from '../toast.ts';
+import { showToast } from '../toast.ts';
 import { CLOCK, nowMs } from '../now.ts';
 import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 
 const locateBtn = document.getElementById('locateBtn')!;
 let asking = false;
 
-const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
-// What to do when the browser (or Android, for the app) does not let the page have the location
-const blockedText = () => (inApp()
-  ? 'Location is off for this app. Allow it in Android’s settings (Permissions › Location), then try again.'
-  : isIos()
-    ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
-    : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
-// (the app: a button to Android's page for it)
-const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction() : null);
 async function blocked() {
   try { return (await navigator.permissions.query({ name: 'geolocation' })).state === 'denied'; } catch (e) { return false; }
 }

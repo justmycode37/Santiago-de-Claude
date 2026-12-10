@@ -14,6 +14,8 @@ export const LAST_LOCATION_KEY = jsonKey<LngLat | null>(LAST_LOCATION, {
   default: () => null,
 });
 const SAVED_LOC = LAST_LOCATION_KEY.get();
+/** The map opened on the app's default view (Bern), not where you were last: no place of yours. */
+export const openedOnFallback = !SAVED_LOC;
 
 // Performance on phones. Safari reports few cores, so MapLibre would decode every vector tile on a single
 // worker thread; swisstopo tiles are large (up to ~220 KB each in cities), so panning waits on that one

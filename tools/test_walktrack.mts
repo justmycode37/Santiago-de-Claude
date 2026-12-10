@@ -58,7 +58,7 @@ fake('pill.ts', { goToStep: nothing, updateProgress: () => follow(), updatePillT
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });
 fake('journey-nav.ts', { planClosed: nothing }); // (the journey's layers of the Back stack)
 fake('heading.ts', { noteFix: nothing, startHeading: nothing, walkCourse: () => null }); // (the beam of which way you face: tests of its own)
-fake('../toast.ts', { showToast: nothing });
+fake('../toast.ts', { showToast: nothing, appSettingsAction: () => null });
 fake('../walk-pace.ts', { WALK_PACE: { fix: nothing, attach: nothing } });
 fake('../live.ts', { KANTE_LIVE: { runOrWait: () => ({ text: '', level: null }), liveInfoOf: () => ({}), advance: () => null, rideKm: () => null } });
 const prefs = { walkKmh: 4.68, stepFree: false, fewerStairs: false, noEscalators: false, wheelchair: false, extraChangeMin: 0, maxWalkMin: 20 };

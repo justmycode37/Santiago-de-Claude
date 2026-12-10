@@ -11,20 +11,21 @@ import { developerMode } from '../dom.ts';
 import { KanteJourney, noTimetable, ridesOf, type Journey, type JourneyOptions, type JourneyRide, type JourneyWalk, type RoutingOptions } from '../engine-journey.ts';
 import { makesRides, sharedQuery, type SharedJourney, type SharedOptions } from '../shared-journey.ts';
 import { showToast } from '../toast.ts';
-import { gpsOn, fixAge, onPosition, recentFixList, userLngLat } from './location.ts';
+import { fixComing, gpsOn, fixAge, onFix, onPosition, recentFixList, userLngLat, viewChosenYet, whenLocated } from './location.ts';
 import { speedOf } from '../gps-filter.ts';
 import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
-import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent } from './sheet.ts';
+import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent, uncoverSearch } from './sheet.ts';
 import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
-import { map } from './map.ts';
+import { map, openedOnFallback } from './map.ts';
 import { fitPadding } from './fit-padding.ts';
 import { refreshOverlays } from './overlays.ts';
 import { setMenu } from './menu.ts';
 import { setPlanOpen, topUiBottom } from './trip-ends.ts';
+import { inputs } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
 import { refreshRouteHighlight, setRoute } from './journey-map.ts';
@@ -644,6 +645,8 @@ export function fitStep(i: number) {
   if (st) fitCoords(stepCoords(st));
 }
 
+/** The trip whose start is being asked for (startJourney(): no fix, and the map's centre no place you chose). */
+let askedStartFor: JourneyDest | null = null;
 // origin: where the trip starts and what it is called; left out: the start, else your position, else the map centre
 // shared: a shared journey to find among the trip's and open (a link); with `restore`, the journey that was open in a
 // history entry a reload opens again (found the same way, but not shown as shared: journey-nav.ts)
@@ -662,7 +665,13 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.options = null;
   journey.list = false;
   journey.more = null;
-  journey.origin = origin || planOrigin(keepQuery ? journey.origin : null, searchState.tripStart, userLngLat, () => map.getCenter().toArray());
+  // (from the map's centre, read now: not planned before, no start picked, no fix; and whether that centre is a place
+  // of yours, before the map flies to the destination: not when the map shows a whole region, nor while it shows
+  // the app's default view, Bern, which you have not moved: location off, nothing saved of where you were)
+  const prevOrigin = keepQuery ? journey.origin : null;
+  const centreNow = !origin && !prevOrigin && !searchState.tripStart && !userLngLat;
+  const noPlace = map.getZoom() < 11 || (openedOnFallback && !viewChosenYet());
+  journey.origin = origin || planOrigin(prevOrigin, searchState.tripStart, userLngLat, () => map.getCenter().toArray());
   journey.from = journey.origin.label;
   planOpened(); // its history entry (journey-nav.ts)
   updateWhenChip();
@@ -696,6 +705,46 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   journey.liveTimer = setInterval(livePoll, 30000); // live times from the Kante engine every 30 s while the trip is on
   vehStop(); // the map shows only the trip
 
+  // From where you are, before the first fix of this visit (the app opened by a shortcut or a shared place: a fix takes
+  // a few seconds): that fix first, 5 s at most and once a visit (whenLocated(), as a reload's trip waits:
+  // journey-nav.ts), rather than the map's centre
+  if (centreNow && fixComing()) {
+    sheet.msg = 'Finding where you are…';
+    renderSheet();
+    await whenLocated(5000);
+    if (id !== journey.req) return;
+    if (userLngLat) {
+      journey.origin = { ll: userLngLat, label: 'Your location' };
+      journey.from = journey.origin.label;
+      planOpened(); // (its history entry: from where you are, as a reload plans it again)
+    }
+    sheet.msg = 'Finding a connection…';
+    renderSheet();
+  }
+  // Still from the map's centre, and that centre is no place of yours (location off: the app's default view, or a
+  // whole region): nothing is planned from it. Where from is asked instead: the
+  // start's field, which lists your saved places and recent searches. Asked again as the same trip is planned again
+  // (another time) until a start is picked; planned by itself once a fix comes.
+  if (!origin && !searchState.tripStart && !userLngLat && ((centreNow && noPlace) || askedStartFor === r)) {
+    const first = askedStartFor !== r;
+    askedStartFor = r;
+    sheet.msg = 'Where are you starting from? Pick a start above, or turn on location.';
+    renderSheet();
+    inputs.from.placeholder = 'Where from?'; // (not "Map centre": it is not planned from there)
+    if (first) {
+      // the destination on the map (a trip planned quietly, a shared place, has not flown there)
+      if (keepQuery) map.flyTo({ center: r.lngLat, zoom: Math.max(map.getZoom(), 14), bearing: 0, pitch: 0, speed: 1.4 });
+      uncoverSearch();
+      inputs.from.focus();
+      // (after the fix is taken in, or left out: outside Switzerland, too rough; this trip given up meanwhile: no more)
+      const off = onFix(() => setTimeout(() => {
+        if (askedStartFor !== r || journey.dest !== r || journey.conn) { off(); return; }
+        if (userLngLat) { off(); startJourney(r, true); }
+      }, 0));
+    }
+    return;
+  }
+  askedStartFor = null;
   const from = journey.origin.ll;
   try {
     startPlatforms(); // the platform dots on the map (the journey's boarding points come from the engine)

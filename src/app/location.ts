@@ -1,7 +1,7 @@
 // ---------- Current location ----------
 import * as maplibregl from 'maplibre-gl';
 import { CH_BOUNDS, LAST_LOCATION_KEY, map } from './map.ts';
-import { showToast } from '../toast.ts';
+import { appSettingsAction, showToast } from '../toast.ts';
 import { destMarker, inputs, startMarker } from './search.ts';
 import { scheduleProgress } from './live-line.ts';
 import { journey } from './state.ts';
@@ -43,6 +43,8 @@ let centeredOnUser = false;
 /** The map is placed where you asked (a stop's board from the widget or the search, your own drag or zoom): the first
  *  fix of the visit, which may come seconds later, does not move it to you. */
 export function viewChosen() { centeredOnUser = true; }
+/** The map has been placed by you (or on you, or where you asked) since the page opened. */
+export const viewChosenYet = () => centeredOnUser;
 export const fixAge = () => (lastFixAt ? Date.now() - lastFixAt : Infinity);
 /** When the last fix was taken (ms; 0: none): the same fix looked at again has the same time. */
 export const fixTime = () => lastFixAt;
@@ -76,14 +78,20 @@ function updateAccuracy() {
   accEl.style.display = d < 40 ? 'none' : '';
 }
 
-// Waiting for the first fix (a journey from where you are, opened again by a reload: journey-nav.ts)
+// Waiting for the first fix (a journey from where you are, opened again by a reload: journey-nav.ts; a trip planned
+// before it has come: startJourney() in pill.ts)
 let waiting: (() => void)[] = [];
+let failed = false, waitedOut = false; // location refused or failed; a wait for the first fix ran out
 const located = () => { const w = waiting; waiting = []; w.forEach((fn) => fn()); };
-/** Resolves with the first fix of this visit (at once when there is one), when location fails, or after `ms`. */
+/** Resolves with the first fix of this visit (at once when there is one, or location has failed), when location
+ *  fails, or after `ms`. */
 export function whenLocated(ms: number): Promise<void> {
-  if (userLngLat) return Promise.resolve();
-  return new Promise((ok) => { waiting.push(ok); setTimeout(ok, ms); });
+  if (userLngLat || failed) return Promise.resolve();
+  return new Promise((ok) => { waiting.push(ok); setTimeout(() => { if (!userLngLat) waitedOut = true; ok(); }, ms); });
 }
+/** The first fix of this visit may still come: location asked for, and neither a fix nor a failure yet, nor has a
+ *  wait for it run out (whenLocated()): worth waiting for, once. */
+export const fixComing = () => !userLngLat && !failed && !waitedOut && !!window.EARLY_GEO?.started;
 
 let lastSavedAt = 0;
 let simulating = false; // you are at a made-up position (developer options): the phone's own fixes wait until it is given up
@@ -140,13 +148,23 @@ export function onPosition(pos: PositionFix) {
   located();
 }
 
+const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const inApp = () => !!(window as unknown as { Capacitor?: { isNativePlatform?(): boolean } }).Capacitor?.isNativePlatform?.();
+// What to do when the browser (or Android, for the app) does not let the page have the location
+const blockedText = () => (inApp()
+  ? 'Location is off for this app. Allow it in Android’s settings (Permissions › Location), then try again.'
+  : isIos()
+    ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
+    : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
+/** Location refused: what to do about it, for this phone and browser (the app: a button to Android's page for it). */
+export const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction() : null);
+
 export function onPositionError(err: GeolocationPositionError) {
   if (userLngLat) return; // keep the last known position
+  failed = true;
   located();
-  const msg = err.code === 1
-    ? 'Location access is off. Allow it in Settings › Safari › Location.'
-    : 'Your location could not be found.';
-  showToast(msg, 6000);
+  if (err.code === 1) sayBlocked();
+  else showToast('Your location could not be found.', 6000);
 }
 
 export function start() {

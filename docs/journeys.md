@@ -526,6 +526,22 @@ leads to the app at `#s=<id>`, which asks the engine for the journey and plans i
 by its rides. Without the engine, the link carries the journey itself (`#r=`, about 150 characters, without the
 description). Links from before (`#journey=`) still open.
 
+## Where a trip starts: `planOrigin()` (`src/app/state.ts`), `startJourney()` (`src/app/pill.ts`)
+
+The start picked, else where you are, else the map's centre ("Map centre"). Two cases are not planned from the
+centre:
+- **Before the first fix of this visit** (the app opened by a shortcut or a place shared from another app: a fix
+  takes a few seconds), "Finding where you are…" waits for it, 5 s at most and once a visit (`whenLocated()`,
+  `fixComing()` in `src/app/location.ts`; at once when location has failed).
+- **No fix, and the centre is no place of yours**: the map still on the app's default view (Bern, nothing saved of
+  where you were, not moved by you: `openedOnFallback`, `viewChosenYet()`) or showing a whole region (zoom under
+  11). The sheet asks "Where are you starting from? Pick a start above, or turn on location.", the map shows the
+  destination, and the start's field ("Where from?") is focused with your saved places and recent searches. The
+  same trip planned again (another time) asks again; a fix that comes plans it.
+
+Location refused says what to do for the phone and browser it is on (the Android app: Android's settings, with a
+button to them), at start as from "Show my location" (`sayBlocked()`).
+
 ## When the engine cannot answer
 
 | Where | What it says |
@@ -533,7 +549,7 @@ description). Links from before (`#journey=`) still open.
 | Journey sheet | "Journeys come from the Kante engine, which isn't answering right now." with **Try again** (from the same start as the plan that failed); "… which is switched off for this page." without it |
 | Platform card | the same for departures, with **Try again** |
 | Scan | the same for departures, with **Try again** (it also asks again by itself every 15 s); rows already shown stay, marked "Not updated since …" |
-| Live data, live vehicles, `Due` | nothing: the journey keeps its last times, the map shows no vehicles |
+| Live data, live vehicles, `Due` | the journey keeps its last times (a trip followed, or a ride under way, says "Last live update 09:28" once two answers are missed: `liveStale()`), the map shows no vehicles |
 
 With no connection at all (the phone offline: a tunnel, airplane mode), the journey sheet and the platform card say
 "No connection. Journeys load once you're back online." (departures alike), and ask again by themselves as the
