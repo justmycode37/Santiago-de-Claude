@@ -27,6 +27,7 @@ import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
 import { fillText } from './search-fill.ts';
 import { announce } from '../announce.ts';
+import { openBoardById, openNearestBoard } from './platforms.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -334,6 +335,40 @@ export function fillButton(title: string, kind: string): HTMLButtonElement {
   return b;
 }
 
+// "Departures" at the end of a stop's grey line: its board (platforms.ts), without planning a trip there (a tap on
+// the row plans it). Its UIC number from the engine's id of it; a stop found elsewhere (swisstopo): the stop nearest
+// to it on the map. Small, in the line under the name, so the name keeps its room beside ☆ and ↖.
+function withBoard(li: HTMLElement, r: SearchResult) {
+  const sub = li.querySelector('.subtitle');
+  if (!sub) return;
+  const words = document.createElement('span');
+  words.className = 'sub-text';
+  words.textContent = sub.textContent;
+  const dot = document.createElement('span');
+  dot.className = 'sub-dot';
+  dot.textContent = sub.textContent ? '·' : '';
+  dot.setAttribute('aria-hidden', 'true');
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'row-board';
+  b.tabIndex = -1; // (as ☆ and ↖: the list's keys go by its rows)
+  b.textContent = 'Departures';
+  b.setAttribute('aria-label', `Departures from ${r.title}`);
+  for (const ev of ['touchstart', 'touchend', 'click']) b.addEventListener(ev, (e) => e.stopPropagation());
+  onTap(b, () => {
+    clearTimeout(searchState.debounce);
+    typeAheadOff();
+    list.classList.remove('open');
+    blurSearch();
+    const uic = r.kanteId && KANTE ? KANTE.uicOf(r.kanteId) : null;
+    void (uic ? openBoardById(uic) : Promise.resolve(false))
+      .then((ok) => ok || openNearestBoard(r.lngLat))
+      .then((ok) => { if (!ok) showToast('This stop’s departures are not on the map.'); });
+  });
+  sub.classList.add('has-board');
+  sub.replaceChildren(words, dot, b);
+}
+
 function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string) {
   const li = document.createElement('li');
   li.setAttribute('role', 'option');
@@ -454,6 +489,7 @@ function draw(emptyText: string) {
     const star = starButton(r); // to keep it among your saved places (saved-places-ui.ts)
     if (star) { li.classList.add('has-star'); li.append(star); }
     if (r.origin !== 'pin') { li.classList.add('has-fill'); li.append(fillButton(r.title, r.kind)); }
+    if (r.kind === 'station' && r.origin !== 'pin' && !settingRole()) withBoard(li, r);
     onTap(li, () => pick(r));
     list.appendChild(li);
   });
