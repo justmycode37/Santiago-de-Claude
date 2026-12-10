@@ -376,6 +376,21 @@ left out: each is a single side platform at street level directly beside its bus
 no underpass or footbridge (nothing to cross; Niederweningen's `tunnel=yes` way 893618593 is a flat 9.2 m ground-level
 passage at 444.3–444.4 m through the station building).
 
+Also left out (December 2026), its layout still in use: **Rickenbach-Attikon** (1,300 passengers a day, SBB
+Passagierfrequenz 2025). Its island platform 2/3 (relation 9200206: outer way 167271727, inner ramp slot way 661782731)
+is reached only through one covered underpass (way 143860217, `tunnel=yes, layer=-1`; AV `Tunnel_Unterfuehrung_Galerie`
+x = −38.1..−21.5, y = −11.5..+8.9) with two covered ramps — way 143860214 (35.3 m up into the island, under canopy way
+1154717591) and way 852656167 (25.4 m up to the north side, under canopy way 143860797 and building way 1154717592).
+Nothing measures its floor: the underpass has no stairs, no `step_count` and no `level=*`, and across the entire
+50 m × 38 m grid covering both ramps and the tunnel swissALTI3D reads completely flat ground (471.7–472.2 m, against
+472.0–472.2 m on the island). Guessing a depth of 3.0 m vs 4.2 m would flip the 25.4 m north ramp between 11.8 %
+(step-free) and 16.5 % (not step-free; relation 9200206 tags `wheelchair=no`). A measured depth or ramp slope will
+settle it. **Schöfflisdorf-Oberweningen** (1,300) and **Wald ZH** (1,300) were also left out: each is a single side
+platform at street level directly beside its bus stop (`8587321` at 461.3 m against platform 461.2–462.0 m; `8573586` at
+616.3–617.0 m against platform 617.2–618.0 m with two 3-step kerb stairs and flat footpaths) with no underpass or
+footbridge (nothing to cross; Wald ZH's railway bridge way 38481327 over Laupenstrasse lies 100 m south-west past the
+platform end and serves no platform access).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -511,6 +526,14 @@ passage at 444.3–444.4 m through the station building).
 - **Stations mid-rebuild under BehiG.** Where major BehiG construction is actively replacing accesses and provisional
   ramps are in place while OSM carries `fixme=resurvey` and uncounted covered stairs (Oberrieden Dorf, May 2026–2029),
   leave the station out until rebuilt and surveyed.
+- **AV `wichtige_Treppe` reveals unmapped hillside stairs and partial step counts.** At Winkel am Zürichsee, OSM tags
+  east and west Islersteig (ways 38978999 and 115548955) as `highway=footway` at 20–26 % grade where AV maps
+  `wichtige_Treppe`; at Steinmaur, OSM tags `step_count=9` (1.53 m) on way 438118540 where terrain drops 2.80 m and AV
+  shows two separate stair flights (terrain taken).
+- **Sidewalks on `highway=primary` roads at bus stops.** Where bus stops sit on opposite sides of a `highway=primary`
+  road tagged `sidewalk=both` without separate sidewalk ways (Winkel am Zürichsee's Seestrasse, way 95160707), add short
+  level-matched sidewalk links to each stop so transfers route through the pedestrian underpass rather than across the
+  primary road.
 
 | File | Made by | From |
 | --- | --- | --- |

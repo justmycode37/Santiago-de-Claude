@@ -448,6 +448,31 @@ A working note for picking up again after a limit or a restart. Remove it before
     `ways 620327154` and `639096846`, detached ground-level Alte Andelfingerstrasse path `way 511291719` from the
     sunken west ramp turn and linked it 6.3 m flat to platform 1 entry `6022536674`, and 5.7 m crossing connecting bus
     island platform `way 502363045` to Oberwilerstrasse across the `foot=yes` bus-loop entry.
+- Branch `zurich-stations-3d-15`. **Three more canton Zürich stations in 3D**: Steinmaur, Winkel am Zürichsee,
+  Winterthur Wallrüti; 87 detailed models now (counted from `stations3d/*.solid.js`). Steinmaur and Winterthur Wallrüti
+  have no exterior file (no swissBUILDINGS3D structure overlaps their platforms). Three left out: **Rickenbach-Attikon**
+  (1,300/day) is left out because its sole way onto island platform 2/3 (`rel 9200206`) is a single covered underpass
+  (`way 143860217`) with two covered ramps (`way 143860214`, 35.3 m under roof `1154717591`; `way 852656167`, 25.4 m
+  under roof `143860797` and building `1154717592`), zero stairs/step counts and completely flat swissALTI3D terrain
+  (471.7–472.2 m everywhere across the 50 m × 38 m grid vs platform 472.0–472.2 m), where guessing depth would flip the
+  25.4 m north ramp between step-free and not step-free (`docs/station3d-solid.md`); **Schöfflisdorf-Oberweningen**
+  (1,300/day) and **Wald ZH** (1,300/day) are single side platforms at street level directly beside their bus stops
+  (`8587321` and `8573586`) with no underpass or footbridge (nothing to cross; Wald ZH's railway bridge `way 38481327`
+  over Laupenstrasse lies 100 m south-west past the platform end and serves no platform access). Worth checking on a
+  phone:
+  - **Steinmaur**: west bus-bay stairs `way 438118540` (2.80 m terrain drop matching two AV `wichtige_Treppe` flights vs
+    OSM `step_count=9` = 1.53 m, 1.27 m disagreement; terrain taken), repaired 1.5 m kerb link onto isolated east bus
+    platform `way 708437245`, 16 m south Burgweg pedestrian link to Bahnhofstrasse, 8.8 m north Burgweg link to
+    Stationsstrasse, and walkable forecourt service driveways `ways 432737169` and `1190356778`.
+  - **Winkel am Zürichsee**: added level −2 sidewalks along `highway=primary` Seestrasse (`way 95160707`, tagged
+    `sidewalk=both` without separate ways) so bus stops transfer via Seestrasse underpass `way 1326222949`, steep west
+    Islersteig ramp segment (`12270666022` to `5736259759`: 14.4 % real / 16.6 % drawn) and west Seestrasse underpass
+    ramp (`way 1326222948`: 13.5 % real / 14.9 % drawn), and AV-confirmed steps on east and west Islersteig (`ways
+    38978999` and `115548955`).
+  - **Winterthur Wallrüti**: Stofflerenweg underpass depth (−3.8 m, 454.4 m, measured from both open portals at 454.5 m
+    west and 454.3–454.4 m east; no OSM step count on platform stairs `way 116236423`), ~2.4 m north-to-south platform
+    slope drawn flat, and step-free east-side route via the underpass, west cutting sidewalk (`way 700158699`,
+    7.8–7.9 %) and Guggenbühlstrasse zebra crossings.
 - **Claude's review of the board refresh and the trip start**: all six findings fixed.
   - While "Where from?" is asked or the first fix waited for, the trip keeps no start, so a reload, Back, another
     time or ⇅ no longer plans from Bern; ⇅ then makes the destination the start and asks where to.
