@@ -6651,6 +6651,131 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'knonau': {
+        'name': 'Knonau',
+        'origin': (8.46670, 47.22062),
+        'bbox': (47.2170, 8.4610, 47.2245, 8.4725),
+        'extent': (-90, -166, 95, 166),
+        # Cut out steep hillside residential streets south-west (Möslistrasse / Mösliweg, 443-445 m) and downhill
+        # Bahnhofweg / Husmattstrasse north-west (431-433 m): not part of the station.
+        'extent_cut': [(-90, -166, -42, -85), (-90, 45, -48, 166)],
+        # The station on the Knonaueramt line (S5): two ~315 m side platforms 1 (west, way 117181290) and 2 (east,
+        # way 117181291), bus stops Knonau, Bahnhof (8583364) on both sides of Chamstrasse west of the station, and
+        # one central foot and cycle underpass (way 25118287, tunnel=yes, layer=-1) passing under both tracks and
+        # Zürichstrasse (east) with open ramps and stairs to both platforms, Chamstrasse west and Zürichstrasse east.
+        # OSM maps no lift.
+        'uics': ['8502226', '8583364'],
+        # Level 0 is the surface of side platforms 1 and 2, 436.8 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 436.7-436.9 m along both platforms
+        # (BehiG P 55) and 436.0-436.4 m on the station forecourt and Zürichstrasse east (436.2-436.3 m). Chamstrasse
+        # west of the station slopes gently northwards from 436.3 m (-63 m) past bus stops 8583364 (435.6-435.9 m)
+        # to 435.4 m at the west ramp top (-55.7, -26.6).
+        #   -1  -4.0  the pedestrian and cycle underpass (432.8 m): OSM counts no steps on its three staircases
+        #             (ways 132039562, 132039563 and 414784000, and tags level=-1 on those stairs and on open ramp
+        #             way 414784001), and no canopy covers any of the four portals (confirmed against AV
+        #             Tunnel_Unterfuehrung_Galerie). Measured directly in open swisstopo terrain at ALL FOUR portals,
+        #             all agreeing within 0.2-0.4 m of 432.8 m:
+        #             - West mouth node 273482692 (-14.4, -5.3): 432.80 m (-4.0 m), with west stairs dropping smoothly
+        #               from 436.1-436.2 m and open west ramp way 25118286 (46.6 m) climbing linearly via the platform
+        #               1 branch node 5017539593 (-39.1, -18.9: 434.6 m = -0.55; 6.4 %) to Chamstrasse (435.4 m;
+        #               5.6 % overall). From node 5017539593, platform 1 ramp way 513237638 (23.7 m) climbs linearly
+        #               to the station forecourt (436.1 m; 6.3 % real / 9.3 % drawn).
+        #             - Platform 2 ramp portal node 8196276145 (3.8, 16.7): 433.00 m (-3.8 m), reached by open 38.7 m
+        #               ramp way 414784001 from platform 2 (437.0 -> 433.0 m, 10.3 %), then 14.2 m tunnel stub way
+        #               881254198 nearly flat into the main underpass at node 4159190803.
+        #             - Platform 2 stairs foot node 8196276144 (9.7, 0.3): 433.10 m (-3.7 m), reached by stairs way
+        #               414784000 from platform 2 (436.7 m), then 3.3 m tunnel stub way 881254197.
+        #             - East open cutting mouth node 8196276147 (57.7, 22.0, 1.9 m outside portal 273482691): 432.40 m
+        #               (-4.4 m), climbing 33.0 m along open cutting ramp way 25118285 to Zürichstrasse (436.3 m = 0,
+        #               11.8 % real / 12.1 % drawn).
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # main underpass tunnel (way 25118287) and short portal stubs at level -1 (432.8 m)
+            ['tags', 'way', 25118287, {'level': '-1'}],
+            ['tags', 'way', 881254197, {'level': '-1'}],
+            ['tags', 'way', 881254198, {'level': '-1'}],
+            ['tags', 'way', 881254199, {'level': '-1'}],
+            # three uncounted staircases (OSM tags level=-1 -> fix to -1;0) and open platform 2 ramp (way 414784001,
+            # 38.7 m, 10.3 %, OSM tags level=-1 -> fix to -1;0)
+            ['tags', 'way', 132039562, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 132039563, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 414784000, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 414784001, {'level': '-1;0', 'incline': 'down'}],
+            # split west ramp (way 25118286) at platform 1 ramp junction node 5017539593 (434.6 m = -0.55): lower
+            # 28.3 m at 6.4 %, upper 18.3 m to Chamstrasse (435.4 m, snapped to -0.29) at 5.7 %; platform 1 branch
+            # ramp way 513237638 (23.7 m) climbs from -0.55 up to the station forecourt (level 0, 9.3 % drawn / 6.3 % real)
+            ['drop', 25118286],
+            ['way', [273482692, 8196276157, 5017539593],
+             {'highway': 'footway', 'level': '-1;-0.55', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [5017539593, 13094975934],
+             {'highway': 'footway', 'level': '-0.55;-0.24', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 513237638, {'level': '-0.55;0', 'incline': 'up'}],
+            # split east cutting ramp (way 25118285) at open mouth node 8196276147 (1.9 m outside portal 273482691):
+            # 33.0 m ramp from -1 up to Zürichstrasse (level 0, 12.1 % drawn / 11.8 % real); keep flat top stub
+            # way 1149008039 and Zürichstrasse sidewalk ways 1376880972/1376880973 on level 0 at the east exit
+            ['drop', 25118285],
+            ['way', [273482691, 8196276147], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', [8196276147, 10689614411],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 1149008039, {'level': '0'}],
+            # west station forecourt paths and service access (ways 25118288 and 582690168 made walkable) at level 0
+            # (436.0-436.4 m) so Chamstrasse bus stops also connect directly at grade to platform 1
+            ['tags', 'way', 582690167, {'level': '0'}],
+            ['tags', 'way', 513237636, {'level': '0'}],
+            ['tags', 'way', 513237637, {'level': '0'}],
+            ['tags', 'way', 181044221, {'level': '0'}],
+            ['tags', 'way', 642593083, {'level': '0'}],
+            ['tags', 'way', 1208767499, {'level': '0'}],
+            ['tags', 'way', 582690168, {'highway': 'footway', 'level': '0'}],
+            ['drop', 25118288],
+            ['way', [13094977582, 5294105019, 10290119849, 7108553646, 14403367505, 2382162495],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            # drop Chamstrasse carriageway where separate sidewalks (ways 1424660525 and 1424659288) carry the bus
+            # stops, plus unrelated parking/residential roads and private foot=no ways
+            ['drop', 175833172],
+            ['drop', 760886168],
+            ['drop', 1125260693],
+            ['drop', 183056068],
+            ['drop', 547961112],
+            ['drop', 760886166],
+            ['drop', 1208767486],
+            ['drop', 229648567],
+            ['drop', 513237635],
+            ['drop', 25118291],
+            ['drop', 38731446],
+            ['drop', 209190571],
+            ['drop', 229690122],
+            ['drop', 406997850],
+            ['drop', 406997851],
+            ['drop', 1424660522],
+            ['drop', 1424660523],
+            ['drop', 1424656832],
+            ['drop', 1424656834],
+            ['drop', 1424659283],
+        ],
+        # swisstopo terrain (as above), relative to 436.8 m: Chamstrasse sidewalks gently falling from 436.3 m
+        # (-40.4, -63.3 -> 0) past bus stops 8583364 to 435.4 m at the west ramp top (-55.7, -26.6 -> snaps to -0.29),
+        # and Zürichstrasse east sidewalk gently falling north from 436.2 m (0) to 434.2 m (-2.6 m)
+        'ground': [[-40.4, -63.3, 0], [-51.6, -59.6, 0], [71.4, -12.3, 0]],
+        'spots': [[-55.7, -26.6, -1.4, 'ground'], [-63.8, -30.5, -1.4, 'ground'], [-43.4, -56.7, -0.8, 'ground'],
+                  [36.8, 60.5, -1.4, 'ground'], [9.3, 128.9, -2.2, 'ground']],
+        'stop_names': [
+            [-61.0, -47.0, 'Knonau, Bahnhof (towards south)', 'bus'],
+            [-48.0, -36.0, 'Knonau, Bahnhof (towards north)', 'bus'],
+        ],
+        'entrances': [
+            ['Bus stop (Chamstrasse, north-bound)', -49.0, -43.4, -0.17],
+            ['Bus stop (Chamstrasse, south-bound)', -56.5, -47.9, -0.17],
+            ['Chamstrasse (west ramp)', -55.7, -26.6, -0.24],
+            ['Zürichstrasse (east underpass)', 71.4, -12.3, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

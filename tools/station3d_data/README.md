@@ -668,3 +668,11 @@ platforms 1 and 2, ways 116582443 and 116582447: the kerbs lie 0.04 and 0.10 m f
 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py seuzach`: the underground structures, the underpass and the platform and
 bus-bay canopies.
+
+## Knonau (`knonau/`)
+
+Made by `tools/station3d_sbb_layers.py knonau` (2026-12-10), as for Zürich HB: 7 sector signs and 6 sector centres on
+tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platforms 1 and 2, ways 117181290 and 117181291: the kerbs lie 0.11 and 0.04 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py knonau`: the underground structures, the underpass and the platform
+canopies.
