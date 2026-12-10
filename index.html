@@ -934,7 +934,7 @@
     .kj .round-btn::after { content: ""; position: absolute; inset: -6px; } /* 44 px touch target */
     .kj .round-btn:disabled { opacity: .35; cursor: default; }
     .kj .round-btn:active { background: var(--tonal-2); }
-    .kj .pill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 20px; background: var(--tonal); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
+    .kj .pill-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 20px; background: var(--tonal); color: var(--ink); font-size: 14px; font-weight: 700; white-space: nowrap; }
     .kj .pill-btn.start { background: var(--brand); color: var(--on-brand); font-size: 16px; padding: 0 20px; }
     .kj .pill-btn.small { position: relative; min-height: 32px; padding: 0 12px; }
     .kj .pill-btn.small::after { content: ""; position: absolute; inset: -6px -4px; } /* 44 px tap target (Stop, Try again…) */
@@ -1024,7 +1024,7 @@
     .kj .tbar-end { position: absolute; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
     .kj .tbar-end.a { left: 0; }
     .kj .tbar-end.b { right: 0; }
-    .kj .more { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px; margin-bottom: 8px; border-radius: 20px; box-shadow: inset 0 0 0 1px var(--tonal-2); font-size: 14px; font-weight: 700; }
+    .kj .more { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px; margin-bottom: 8px; border-radius: 22px; box-shadow: inset 0 0 0 1px var(--tonal-2); font-size: 14px; font-weight: 700; }
     .kj .more:disabled { color: var(--ink-3); cursor: default; }
     .kj .walkcard { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 16px; border-radius: 16px; background: var(--card); }
     .kj .walkcard-big { display: flex; align-items: baseline; gap: 12px; }
@@ -1229,6 +1229,9 @@
     .kj .step-views > button { margin: 0; }
     .kj .view3d, .kj .step-views > button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: 8px 8px 2px 0; padding: 0 14px; border-radius: 18px; background: var(--ink); color: var(--surface); font-size: 14px; font-weight: 700; }
     .kj .view3d:active, .kj .step-views > button:active { opacity: .7; }
+    /* a finger's height to tap (44 px), the pill as small */
+    .kj .view3d, .kj .step-views > button, .kj .expander { position: relative; }
+    .kj .view3d::after, .kj .step-views > button::after, .kj .expander::after { content: ""; position: absolute; inset: -4px 0; }
     /* AR camera (src/extensions/ar/index.ts): drawn over Scan's live view (Scan leaves out its photo button in AR) */
     /* the camera fills the screen: Scan's own panel and the journey sheet underneath step aside while AR is open */
     .ar-mode .sv-sheet, .ar-mode .sv-debug { display: none !important; }
@@ -1511,12 +1514,14 @@
       background: var(--sheet-bg);
       color: var(--bar-text);
       box-shadow: var(--shadow);
+      max-width: 460px;
+      margin: 0 auto; /* sideways and on a tablet: a card in the middle, not a band across the screen */
       transform: translateY(130%);
       transition: transform .3s var(--spring), background-color .3s ease;
     }
     .t-sheet.open { transform: none; }
     .t-seg { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; margin-bottom: 14px; border-radius: 12px; background: var(--row-bg); }
-    .t-seg button { border: 0; padding: 9px; border-radius: 10px; background: transparent; color: var(--bar-text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .t-seg button { min-height: 44px; border: 0; padding: 9px; border-radius: 10px; background: transparent; color: var(--bar-text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
     .t-seg button.active { background: var(--bar-bg); box-shadow: 0 1px 4px rgba(0,0,0,.15); }
     .t-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; padding: 7px 8px 7px 14px; border-radius: 12px; background: var(--row-bg); font-size: 16px; }
     .t-field input { font: inherit; font-size: 17px; font-weight: 600; border: 0; border-radius: 8px; padding: 6px 10px; background: var(--bar-bg); color: var(--bar-text); }
