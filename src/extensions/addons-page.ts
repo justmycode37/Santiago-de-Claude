@@ -76,7 +76,10 @@ function card(x: ExtensionInfo): HTMLElement {
   box.append(top);
   const details = mk('details', 'addon-about');
   const about = mk('summary', undefined, 'About this add-on');
-  about.setAttribute('aria-describedby', title.id); // (which add-on, for a screen reader: five of them say the same)
+  // which add-on, in its name for a screen reader ("About this add-on, 3D stations"): five of them say the same, and a
+  // description is said last, after a pause
+  about.id = `addonA-${m.id}`;
+  about.setAttribute('aria-labelledby', `${about.id} ${title.id}`);
   details.append(about, mk('p', undefined, m.description));
   box.append(details);
   // what it uses of the Kante engine, and whether this page's engine has it

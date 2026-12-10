@@ -197,6 +197,14 @@ A working note for picking up again after a limit or a restart. Remove it before
   the text's zoom, `--tz`), the last line takes two when it must, and Dark mode's choice gets a line of its own; at
   the normal size nothing moved (measured: 46 px columns, a 280 px card). docs/development.md, "Larger font sizes".
 
+- **TalkBack pass on the emulator** (Chrome's accessibility tree of every screen: map, search, trips, a trip's
+  details, boards, Settings, Add-ons, Language, the introduction, the 3D view): a delay is said "1 minute late" (it
+  was "plus 1 prime"); the suggestions list has a name; Settings' Set/Change/Remove and each add-on's "About" name
+  their place or add-on; the 3D view keeps TalkBack inside it (the search and the board behind were reachable);
+  "Start ›" says "Start". One watcher for larger text instead of two.
+- **A stop's board closes when a trip's start or destination is picked** (it stood over the trip, at a stop the map
+  had left).
+
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers: Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH,
@@ -204,4 +212,5 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Next
 
-1. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
+1. TalkBack on a real phone: the gestures themselves (swiping through the map region, the 3D view's floors, the
+   hold-to-speed-up in the demo), which the accessibility tree cannot show.
