@@ -24,6 +24,7 @@ import { overview, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, showOptions, showPicked } from './sheet-content.ts';
 import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
+import { copyGone, reopening } from './journey-copy.ts';
 
 /** What a plan's history entry keeps: enough to plan the same trip again. */
 interface PlanData {
@@ -85,6 +86,7 @@ export function planOpened() {
 export function planClosed() {
   wanted = null;
   link = '';
+  copyGone(); // (the copy kept of its journey: journey-copy.ts)
   planLayer.closed();
 }
 /** A journey of the list opened (a row tapped). */
@@ -129,6 +131,7 @@ function reopenPlan(d: PlanData) {
 function replan(d: PlanData) {
   const to = d.to!;
   link = d.shared ? d.link || '' : '';
+  reopening(to.title); // (offline, the copy kept of its journey is shown: journey-copy.ts)
   searchState.tripStart = d.from || null;
   setField('from', d.from ? d.from.title : '');
   if (d.from) startMarker.setLngLat(d.from.lngLat).addTo(map);

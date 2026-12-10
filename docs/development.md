@@ -163,7 +163,8 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
   walking direction stepped to. The toast itself is not a live region, and the sentence is put there already
   translated (`APP_LANG.say()`): TalkBack hears it once, not in English and then again in the app's language.
 - **Live data:** `src/app/live-say.ts` tells only what changes for an opened or followed journey: a ride 2 min or
-  more later or earlier than last said, a new platform, a cancellation. Each once, not at every poll
+  more later or earlier than last said, a new platform, a cancellation. Each once, not at every poll, nor again when
+  the journey is shown again, the live answers lapse for a while, or a poll names no platform
   (`tools/test_live_say.mts`).
 - **Focus:** a sheet that opens takes the focus at its heading (`focusOn()`): a place's card, a list of places, the
   journeys, an opened journey (its heading is its lines: "Walk 15 min, Tram 7, S44"). Only when the focus is lost or

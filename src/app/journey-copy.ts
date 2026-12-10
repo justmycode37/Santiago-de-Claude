@@ -58,20 +58,29 @@ const rideOf = (st: JourneyRideStep): CopyRide => ({
   arr: fmtTime(st.t1), to: stopName(st.s.to), toAt: at(st, 'to'),
 });
 
-/** Keeps the journey on show (none: the copy goes). */
+/** Keeps the journey on show. None on show (a trip still being planned again, or waiting for your position first:
+ *  journey-nav.ts) keeps the copy it had; it goes with the journey (copyGone()). */
 function keep() {
-  if (!journey.dest || !journey.conn) {
-    if (!journey.dest) KEPT.set(null); // (a journey still being planned keeps the copy it had)
-    return;
-  }
+  if (!journey.dest || !journey.conn) return;
   const rides = journey.steps.filter((st): st is JourneyRideStep => st.type === 'ride');
   KEPT.set(rides.length ? { to: journey.dest.title, at: Date.now(), end: journeyEnd(), rides: rides.map(rideOf) } : null);
 }
 
-/** The copy of the journey to `to`, if one is kept and the journey has not long ended. */
+/** The trip planned again from its history entry in this visit (a reload, the app started again: journey-nav.ts),
+ *  by its destination: only its own copy is shown, not one left of another trip there. */
+let reopened: string | null = null;
+export function reopening(to: string) { reopened = to; }
+/** The journey closed (endJourney(), by journey-nav.ts planClosed()): its copy goes. */
+export function copyGone() {
+  reopened = null;
+  KEPT.set(null);
+}
+
+/** The copy of the journey to `to`, if this visit opened that trip again, one is kept, and the journey has not long
+ *  ended. */
 export function copyFor(to: string): JourneyCopy | null {
   const c = KEPT.get();
-  if (!c || c.to !== to) return null;
+  if (!c || c.to !== to || reopened !== to) return null;
   if (Date.now() - c.at > MAX_AGE || nowMs() - c.end > AFTER_END) return null;
   return c;
 }
@@ -80,4 +89,7 @@ export function copyFor(to: string): JourneyCopy | null {
 export function start() {
   addEventListener('pagehide', keep);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') keep(); });
+  // (a change the live data brings while out of sight, as a notification says it: in the copy too, should Android
+  // end the app now)
+  addEventListener('app:live-changed', () => { if (document.visibilityState === 'hidden') keep(); });
 }

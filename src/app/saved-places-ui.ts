@@ -6,7 +6,7 @@
 // search-pins.ts render() calls the render functions; choose() in trip-ends.ts asks saveChoice() first.
 import { KIND, inputs, isPlaceResult, list } from './search.ts';
 import { loadPlaceSheet, onTap, render } from './search-pins.ts';
-import { blurSearch, choose, closeSearch, setField } from './trip-ends.ts';
+import { blurSearch, choose, closeSearch, setField, startHere } from './trip-ends.ts';
 import { armMapPick } from './pins.ts';
 import { searchState } from './state.ts';
 import { showToast } from '../toast.ts';
@@ -354,7 +354,7 @@ export function shortcutOf(hash: string): Role | null {
 /** What the shortcut for `role` opens, once the map is there. */
 export function openShortcut(role: Role) {
   const e = SAVED_PLACES.get(role);
-  if (e) { use(e, 'to'); return; }
+  if (e) { startHere(); use(e, 'to'); return; } // (from where you are, not a start picked before)
   setField('to', '');
   startSetting(role, 'to');
   inputs.to.focus(); // its focus handler draws the list, which is now the one for setting it

@@ -425,8 +425,12 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   the app out of sight, a ride still ahead that is cancelled ("Ride cancelled · The 8 at 05:50 from Thun is
   cancelled. Open the app for another way.") or leaves from another platform than the one shown when you last looked
   ("Platform changed · The S1 at 05:10 from Bern leaves from Platform 12, not 7.") comes as a notification with sound,
-  in the *Trip reminders* channel; a later change replaces it, and it goes when the app is back in sight (the sheet
-  says it then). Tested in `tools/test_trip_changes.mts`; a real change could not be made on the emulator.
+  in the *Trip reminders* channel. It is one notification: a later change is added to it (each ride by its latest
+  change, "Ride cancelled" while one is), and it goes when the app is back in sight (the sheet says it then). "Still
+  ahead": not behind you by GPS, and not more than 2 min past its departure (a train not come yet at its time, then
+  cancelled, is still said). A poll that names no platform is no change; the rides of a journey planned again or
+  opened again out of sight are noted before its first poll (`seeRides()`). Tested in `tools/test_trip_changes.mts`;
+  a real change could not be made on the emulator.
 
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 
@@ -468,8 +472,11 @@ connection comes back (the page's `online` event); **Try again** is still there.
 A journey that is opened again and cannot be planned (Android started the app again after ending it, or a reload, with
 no connection or the engine down) shows under that message the copy kept of it as it was last seen: "Your journey as
 it was at 00:05", then each ride with its times, line, stops and platforms (`src/app/journey-copy.ts`). The copy is
-made as the page goes out of sight (the moment Android may end it) and is not shown for a journey that ended over half
-an hour ago or was seen over 12 hours ago. Once the journey is planned again, the live one replaces it.
+made as the page goes out of sight (the moment Android may end it), and again at each live change while out of
+sight; it is kept while the trip waits to be planned again (for your position first) and goes when the journey is
+closed. It is shown only for the trip this visit opened again from its history entry (not a new trip to the same
+place), and not for a journey that ended over half an hour ago or was seen over 12 hours ago
+(`tools/test_journey_copy.mts`). Once the journey is planned again, the live one replaces it.
 
 ## The fare
 

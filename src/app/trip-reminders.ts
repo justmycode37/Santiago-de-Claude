@@ -36,8 +36,9 @@ const plugin = () => (window as unknown as { Capacitor?: { Plugins?: { Remind?: 
 /** Whether this app can remind you (the Android app). */
 export const canRemind = () => !!plugin();
 
-/** The notifications' ids: leaving, each ride's stop (STOP_ID + the ride's place among the steps), and a change to the
- *  trip (the last one said replaces the one before). (900: the trip under way, the app's own.) */
+/** The notifications' ids: leaving, each ride's stop (STOP_ID + the ride's place among the steps), and the changes to
+ *  the trip since you last looked (one notification, said again with each new one). (900: the trip under way, the
+ *  app's own.) */
 const LEAVE_ID = 1, STOP_ID = 100, CHANGE_ID = 950;
 /** How long before leaving the reminder comes, and before a ride reaches your stop. */
 const LEAVE_LEAD = 60_000, STOP_LEAD = 120_000;
@@ -232,42 +233,56 @@ export function clearOngoing() {
 /** What each ride was when last seen in sight (or said by a notification since): its platform, and whether it is
  *  cancelled; by the ride's first trip (the same departure while live times move it). */
 const seen = new Map<string, { plat: string; cancelled: boolean }>();
+/** What the notification says, since you last looked: a sentence for each ride that changed (its latest change), in
+ *  the journey's order. */
+const told = new Map<string, { i: number; text: string; cancelled: boolean }>();
 const rideKey = (st: JourneyRideStep) => { const l = st.s.legs[0]; return l ? `${l.tripId}@${l.serviceDate}` : `${st.t0}`; };
 /** Cancelled as planned, or by the live data last heard for it (live-engine.ts). */
 const isCancelled = (st: JourneyRideStep) => st.s.legs.some((l, n) => l.cancelled || st.s.live[n]?.trip?.cancelled);
 /** Platform (trains, cable cars), Pier (boats), Bay (buses and trams): as live-vehicles.ts nounOf(). */
 const noun = (st: JourneyRideStep) => { const m = categoryMode(st.s.line.category); return m === 'train' || m === 'cable' ? 'Platform' : m === 'boat' ? 'Pier' : 'Bay'; };
+/** A ride as it is now; a platform the live data leaves out keeps the one known (not a change when it comes back). */
+const stateOf = (st: JourneyRideStep, was?: { plat: string }) => ({ plat: st.s.from.quay?.label || was?.plat || '', cancelled: isCancelled(st) });
+/** A ride is still ahead until this long after its departure (live, else as planned): a train not come yet at its
+ *  time, then cancelled, is still the one you wait for. */
+const AHEAD_MS = 2 * 60_000;
 /** What each ride is now, as you see it (the app going out of sight). */
 function noteRides() {
   seen.clear();
+  told.clear();
+  seeRides();
+}
+/** Before live data is asked for (live-engine.ts), while you follow the trip: the rides not noted yet (a journey
+ *  planned again under way, or opened again while out of sight) as they are now, so that what the answer changes is a
+ *  change. */
+export function seeRides() {
   if (!following() || !journey.conn) return;
-  for (const st of rides()) seen.set(rideKey(st), { plat: st.s.from.quay?.label || '', cancelled: isCancelled(st) });
+  for (const st of rides()) { const key = rideKey(st); if (!seen.has(key)) seen.set(key, stateOf(st)); }
 }
 /** New live data: in sight, what you see is noted; out of sight, what changed since is said, for the rides still
  *  ahead of you. */
 function liveChanged() {
-  if (!following() || !journey.conn) { seen.clear(); return; }
+  if (!following() || !journey.conn) { seen.clear(); told.clear(); return; }
   const hidden = document.visibilityState === 'hidden', now = nowMs();
   const t = tracking.track, from = t && !t.off ? t.i : 0;
-  const said: string[] = [];
-  let title = '';
+  let news = false;
   journey.steps.forEach((st, i) => {
     if (st.type !== 'ride') return;
-    const key = rideKey(st), is = { plat: st.s.from.quay?.label || '', cancelled: isCancelled(st) }, was = seen.get(key);
+    const key = rideKey(st), was = seen.get(key), is = stateOf(st, was);
     seen.set(key, is);
-    if (!hidden || !was || i < from || st.t0 == null || st.t0 < now) return; // (in sight; behind you, or left)
+    if (!hidden || !was || i < from || st.t0 == null || st.t0 + AHEAD_MS < now) return; // (in sight; behind you, or left)
     const what = `The ${lineLabel(st.s.line)} at ${fmtTime(st.t0)} from ${stopName(st.s.from)}`;
-    if (is.cancelled && !was.cancelled) {
-      title = 'Ride cancelled';
-      said.push(`${what} is cancelled. Open the app for another way.`);
-    } else if (!is.cancelled && is.plat && was.plat && is.plat !== was.plat) {
-      title ||= 'Platform changed';
-      said.push(`${what} leaves from ${noun(st)} ${is.plat}, not ${was.plat}.`);
-    }
+    if (is.cancelled && !was.cancelled) told.set(key, { i, cancelled: true, text: `${what} is cancelled. Open the app for another way.` });
+    else if (!is.cancelled && is.plat && was.plat && is.plat !== was.plat) told.set(key, { i, cancelled: false, text: `${what} leaves from ${noun(st)} ${is.plat}, not ${was.plat}.` });
+    else return;
+    news = true;
   });
   const p = plugin();
-  if (!said.length || !p || !SETTINGS.prefs().tripNotice) return;
-  void p.schedule({ id: CHANGE_ID, at: Date.now(), title, body: said.join(' '), ask: false }).catch(() => {});
+  if (!news || !p || !SETTINGS.prefs().tripNotice) return;
+  // (one notification for all of them: a platform changed later does not hide a ride cancelled before)
+  const all = [...told.values()].sort((a, b) => a.i - b.i);
+  const title = all.some((x) => x.cancelled) ? 'Ride cancelled' : 'Platform changed';
+  void p.schedule({ id: CHANGE_ID, at: Date.now(), title, body: all.map((x) => x.text).join(' '), ask: false }).catch(() => {});
 }
 
 let asked = false;
@@ -287,6 +302,7 @@ export function cancelReminders(alsoLeave = true) {
   cancelStops();
   clearOngoing();
   seen.clear();
+  told.clear();
   if (alsoLeave) cancelLeave();
 }
 
@@ -308,7 +324,7 @@ export function start() {
   void p.addListener?.('stopFollowing', () => { ongoing = ''; dispatchEvent(new Event('app:stop-following')); }); // (gone already)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { scheduleStops(); noteRides(); }
-    else { cancelStops(); void p.cancel({ id: CHANGE_ID }).catch(() => {}); } // (in sight, the sheet says it)
+    else { cancelStops(); told.clear(); void p.cancel({ id: CHANGE_ID }).catch(() => {}); } // (in sight, the sheet says it)
   });
   addEventListener('app:live-changed', liveChanged);
 }
