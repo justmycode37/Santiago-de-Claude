@@ -757,19 +757,22 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- Claude's review of the fourth audit's fixes (report only).
-- Batches 20 and 21 (Gemini, side by side from 539c869c): the last SBB stations of canton Zürich in the list below.
-  Batch 22 (Gemini, from e48ebbb3): the SZU's Sihltal and Uetliberg stations.
+- Claude's review of the fourth audit's fixes (report only); a fifth visual UX audit (Gemini, report only: a
+  journey's details, the map's long press and pin, right to left, boards in depth).
+- Station batches, each on its own branch (Gemini): 21 from 539c869c (the last SBB stations of canton Zürich: Langwiesen,
+  Dinhard, Saland, Fischenthal, Grüenfeld, Thalheim-Altikon, Zweidlen); 22 from e48ebbb3 (the SZU's Sihltal and
+  Uetliberg stations); 23 from ac192c47 (Zug, Baden, Rapperswil SG).
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.
 
 ## Next
 
-1. The last SBB stations of canton Zürich without a model or a reason to leave them out (13, from the SBB passenger
-   counts): batch 20 Schottikon, Gibswil, Tann-Dürnten, Feuerthalen, Reutlingen, Steg; batch 21 Langwiesen, Dinhard,
-   Saland, Fischenthal, Grüenfeld, Thalheim-Altikon, Zweidlen. Then the SZU's stations, which SBB's counts leave out:
-   Giesshübel, Sood-Oberleimbach, Adliswil, Sihlau, Wildpark-Höfli, Langnau-Gattikon, Sihlwald; Binz, Friesenberg,
-   Schweighof, Triemli, Uitikon Waldegg, Ringlikon, Uetliberg.
+1. The busiest stations in Switzerland still without a model (SBB passenger counts, a weekday), after batch 23:
+   Biel/Bienne 53,200, Renens VD 51,800, St. Gallen 51,300, Lugano 35,600, Thun 35,500, Fribourg 34,600, Neuchâtel
+   32,600, Lenzburg 31,500, Vevey 30,400, Schaffhausen 27,600, Brugg AG 26,400, Visp 26,400, Nyon 22,800, Bellinzona
+   21,900, Yverdon 21,900, Brig 21,400; near Zürich also Pfäffikon SZ 18,400 and Ziegelbrücke 12,400. (Zürich
+   Flughafen 55,500 and Schlieren 15,200 wait for data from the site: see their entries above.) The survey layer
+   (`tools/station3d_av.py`) is open only for ZH, BE, BS and GE; elsewhere the models are built without it.
 2. TalkBack on a real phone: the gestures themselves (swiping through the map region, the 3D view's floors, the
    hold-to-speed-up in the demo), which the accessibility tree cannot show.
