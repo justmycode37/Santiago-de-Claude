@@ -2266,6 +2266,59 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'brunau': {
+        'name': 'Zürich Brunau',
+        'origin': (8.52616, 47.35167),
+        'bbox': (47.3503, 8.5241, 47.3528, 8.5282),
+        'extent': (-70, -80, 55, 80),
+        'extent_cut': [[20, -80, 55, -25]],  # Muggenbühlstrasse climbing south, 11-14 m above the platforms
+        # The SZU station between Allmendstrasse (west) and the slope up to Muggenbühlstrasse (east): the side
+        # platforms 1 (west, at the level of Allmendstrasse) and 2 (east) on a curve, and the footbridge over the
+        # tracks at their north end, with stairs from Allmendstrasse, from platform 2 and from Muggenbühlstrasse.
+        'uics': ['8503086', '8511410'],
+        # Level 0 is the surface of the platforms: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch,
+        # 10.12.2026) reads 422.7 m on platform 1 and 423.0 on platform 2 (ATLAS gives the station 422.4).
+        # Allmendstrasse beside platform 1 lies 0.3-1.3 m lower, Muggenbühlstrasse east of the station about 8 m
+        # higher (430.8-431.1 m at the top of its stairs).
+        #    1  +5.8  the footbridge: 45 steps up from Allmendstrasse (from 421.9 m: 429.6 at 17 cm a step), 28 up
+        #             from platform 2 (from 423.0 m: 427.8) and 14 down from Muggenbühlstrasse (from about 431.0 m:
+        #             428.6). The counts do not agree; 428.6 m is between them and leaves the clearance the overhead
+        #             line needs. Sure to about a metre
+        'levels': {
+            0: (0.0, 'Street level'),
+            1: (5.8, 'Footbridge'),
+        },
+        'level_height': 5.8,
+        'osm_edits': [
+            # Nothing at the station has a level (levels below are in units of the table above). The footbridge (way
+            # 17052047, layer 1) and the way from its east end to the landing of the stairs (86528958)
+            ['tags', 'way', 17052047, {'level': '1'}],
+            ['tags', 'way', 86528958, {'level': '1'}],
+            # the 45 steps from Allmendstrasse (way 61587937; 0.9 m below the platforms at their foot) and the way
+            # from their foot to platform 1 (86528956)
+            ['tags', 'way', 61587937, {'level': '-0.16;1'}],
+            ['tags', 'way', 86528956, {'level': '-0.16;0'}],
+            ['tags', 'way', 609261201, {'level': '-0.16'}],     # the pavement of Allmendstrasse there (terrain 421.9 m)
+            # the 28 steps from platform 2 (way 335370799) and the 14 up to Muggenbühlstrasse (way 86529311, 8.2 m
+            # above the platforms at their top)
+            ['tags', 'way', 335370799, {'level': '0;1'}],
+            ['tags', 'way', 86529311, {'level': '1;1.41'}],
+        ],
+        # the paths round the station without a level, at their terrain heights (swisstopo, 10.12.2026), in metres
+        # from level 0: Allmendstrasse and Kopfweidenweg, which goes down 20 steps and under the motorway ramp
+        # (418.3-419.6 m), west of the station; Muggenbühlstrasse east of it
+        'spots': [[-11, 8, -0.9, 'ground'], [-22, 7, -1.3, 'ground'], [-23, 18, -4.4, 'ground'],
+                  [-43, 17, -3.8, 'ground'], [-61, 16, -3.2, 'ground'], [-9, -15, -0.8, 'ground'],
+                  [-15, -30, -1.0, 'ground'], [-13, -45, -0.8, 'ground'], [-17, 33, -1.1, 'ground'],
+                  [33, 3, 8.3, 'ground'], [36, 6, 8.0, 'ground'], [34.5, -9.3, 9.0, 'ground'],
+                  [42.5, -0.8, 7.7, 'ground'], [49.4, 4.7, 6.8, 'ground'], [50, 21, 7.2, 'ground']],
+        'entrances': [
+            ['Allmendstrasse', -6, 7, -0.16],
+            ['Muggenbühlstrasse', 33, 3, 1.41],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
