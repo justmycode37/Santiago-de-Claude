@@ -92,13 +92,13 @@ CARDS: tuple[Card, ...] = (
          "SBB, bikes", "https://www.sbb.ch"),
     Card("dog", ("hund", "hunde", "dog", "dogs", "chien", "cane", "haustier", "pet", "animal", "katze", "cat"),
          {"de": "Kleine Hunde und Haustiere in einem Korb oder einer Tasche fahren gratis. Grössere Hunde brauchen ein "
-                "Billett zum halben Preis oder einen Hundepass.",
+                "Billett zum halben Preis, eine Hunde-Tageskarte oder ein Hunde-GA.",
           "fr": "Les petits chiens et animaux dans un panier ou un sac voyagent gratuitement. Les plus grands chiens "
-                "ont besoin d'un billet à moitié prix ou d'un abonnement pour chien.",
+                "ont besoin d'un billet à moitié prix ou d'une carte journalière pour chien ou d'un AG pour chien.",
           "it": "Cani piccoli e animali in una cesta o borsa viaggiano gratis. I cani più grandi hanno bisogno di un "
-                "biglietto a metà prezzo o di un abbonamento per cani.",
-          "en": "Small dogs and pets in a basket or bag travel free. Bigger dogs need a half-price ticket or a dog "
-                "pass."},
+                "biglietto a metà prezzo, di una carta giornaliera per cani o di un AG per cani.",
+          "en": "Small dogs and pets in a basket or bag travel free. Bigger dogs need a half-price ticket, a dog day "
+                "pass or a dog GA travelcard."},
          "SBB, animals", "https://www.sbb.ch"),
     Card("access", ("rollstuhl", "wheelchair", "fauteuil", "sedia a rotelle", "rollator", "kinderwagen", "pram",
                     "poussette", "passeggino", "stufenlos", "step-free", "barrierefrei", "accessible", "accessibilité",
