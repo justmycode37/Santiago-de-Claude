@@ -904,3 +904,12 @@ median, at most 0.4 m).
 `av_objects.geojson` by `tools/station3d_av.py biel` (Amtliche Vermessung Kanton Bern): the platform canopies, the
 station building glass canopy and Carterminal shelter (7 canopies on levels 0 and 1; the underpasses sit at street
 level 0, so no underground wall layer is emitted).
+
+## Renens VD (`renens/`)
+
+Made by `tools/station3d_sbb_layers.py renens` (2026-12-10), as for Zürich HB: 48 sector signs (border-style, as at
+Lausanne and Genève) and 43 sector centres on tracks 1–5 and 7 (5 moved onto their OSM platform by the builder; no SBB
+signs on the m1 light-rail platforms), 12 clocks and 5 ticket machines, all in one SBB section (`Renens VD`), and
+`platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3, 4/5 and 7, ways 133857437 and 1267796002 and
+relations 9909541–9909542: the P 55 kerbs lie 0.07–0.13 m from them, median, at most 0.5 m). No cadastral survey:
+Canton Vaud does not publish its Amtliche Vermessung openly on geodienste.ch (WFS access requires cantonal release).

@@ -9930,6 +9930,117 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'renens': {
+        'name': 'Renens VD',
+        'origin': (6.57892, 46.53742),
+        'bbox': (46.5330, 6.5715, 46.5420, 6.5865),
+        'extent': (-195, -180, 220, 170),
+        # Cut off the hillside shopping centre north-east of Rue de Crissier (Migros / Place du Marché, not part of
+        # the station; carries uncounted mall stairs and steep hillside alleys).
+        'extent_cut': [(65, 50, 220, 170)],
+        # Renens VD: SBB platforms 1, 2/3, 4/5 and 7 (BehiG P 55), the m1 light-rail terminus Renens-Gare (8530749,
+        # which also carries the bus bays A, B, F, G, K, L and an unnamed east bus stop) and Renens VD, gare/Epenex
+        # (8511875, bays C, D), linked by the east underpass (level -1, with stairs, ramps to 2/3, 4/5 and 7 and a
+        # south lift to Place de la Gare) and the Passerelle Rayon Vert footbridge (level 1, with stairs, escalators
+        # and lifts down to platforms 2/3, 4/5, 7, M1 and south Place de la Gare, plus its north ramp to Rue de
+        # Crissier).
+        'uics': ['8501118', '8530749', '8511875'],
+        # Level 0 is the SBB platforms, M1 platforms and south Place de la Gare (~416.0 m above sea level; swisstopo
+        # swissALTI3D, 10.12.2026: 415.5-416.5 m on SBB kerbs, 415.4 m on M1, 416.1-416.6 m on south Place de la Gare).
+        #   -1  -5.9  east underpass (way 133730214): OSM counts 34 steps to Place de la Gare (5.78 m), 35 steps to
+        #             platform 2/3 (5.95 m), 35 steps to platform 4/5 (5.95 m) and 30 steps to platform 7 (5.10 m);
+        #             median 34.5 steps -> -5.9 m. With -5.9 m, the three underpass ramps climb 11.6 % (2/3, 50.8 m),
+        #             11.8 % (4/5, 49.8 m) and 12.8 % (7, combined 46.1 m), matching SBB's 11-12 % norm.
+        #    1  +6.8  Passerelle Rayon Vert footbridge (way 913886513): four independent staircases up from platforms
+        #             2/3 (913890276), 4/5 (913890277), 7 (1267796000) and M1 (915432420) all count 40 steps (6.80 m).
+        #             The south mid-landing (way 1083545335) sits 13 steps (+2.2 m, level 0.32) above ground (the upper
+        #             flight 913886515 carries step_count=39 in OSM, likely the whole flight count rather than the 27
+        #             remaining steps). The north ramp (913886514, 48.3 m) lands on Rue de Crissier at 418.4 m (+2.4 m:
+        #             9.1 % real grade; snapped ground level 0.39 -> 8.6 % drawn).
+        'levels': {
+            -1: (-5.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (6.8, 'Rayon Vert'),
+        },
+        'level_height': 5.9,
+        'modes_from_osm': True,
+        'skip_edges': [
+            # ATLAS 8530749 lists two extra 'A' edges north of track 7 (no OSM bus/tram stop or track there) alongside
+            # the real bus bay A on south Place de la Gare (33.7, -91.7; OSM nodes 332083942 / 6799448934).
+            ['8530749', 23.7, 31.0, 'duplicate ATLAS edge A north of track 7 with no OSM stop or track'],
+            ['8530749', 6.9, 38.7, 'duplicate ATLAS edge A on platform 7 edge with no OSM stop or track'],
+        ],
+        'stop_names': [
+            [-103, 34, 'Renens-Gare (m1)', 'train'],
+            [91, -134, 'Renens VD, gare (east)', 'bus'],
+        ],
+        'stop_areas': [
+            ['8530749', 'Renens-Gare (m1)', -55, 8, 'the north M1 platform (rel 12424886) reached by the Rayon Vert stairs'],
+            ['8530749', 'Renens-Gare (m1)', -75, 10, 'the south M1 platform (way 913890275)'],
+        ],
+        'osm_edits': [
+            # Four public SBB lifts on Passerelle Rayon Vert carry access=customers alongside fee=no, opening_hours=24/7,
+            # operator=SBB; clear access so the builder keeps them, and tag the south underpass lift 8489426345 -1;0.
+            *[['tags', 'node', nid, {'access': None}] for nid in (9929807762, 9929807766, 9929807767, 11831001319)],
+            ['tags', 'node', 8489426345, {'level': '-1;0'}],
+            # Bus stop node 6799506425 on Rue de Crissier (bus=yes) lacks local_ref=K, causing modes_from_osm to leave
+            # bus bay K as a train stop; add local_ref=K.
+            ['tags', 'node', 6799506425, {'local_ref': 'K'}],
+            # Combine platform 7's east underpass ramp (tunnel leg 620240920, 11.4 m + open leg 133730215, 34.7 m =
+            # 46.1 m, 12.8 %) into one level=-1;0 ramp, and tag platform 7's 30-step underpass stairs 1267795997 -1;0.
+            ['drop', 620240920], ['drop', 133730215],
+            ['way', [5860237060, 292182762, 1444557005],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;0', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1267795997, {'level': '-1;0'}],
+            # M1 stairs up to Rayon Vert (915432420, 40 steps) are mistagged level=0;2 instead of 0;1.
+            ['tags', 'way', 915432420, {'level': '0;1'}],
+            # Platform 7 stairs (1267796000) and escalator (1267796001) are drawn from Rayon Vert (level 1) down to
+            # platform 7 (level 0) but tagged incline=up (escalator conveying=forward -> runs up like 915697524/525).
+            ['tags', 'way', 1267796000, {'incline': 'down'}],
+            ['tags', 'way', 1267796001, {'incline': 'down', 'conveying': 'backward'}],
+            # South Rayon Vert mid-landing (1083545335, 13 steps = +2.2 m = level 0.32) and its lower/upper flights
+            # (all tagged level=0;1 in OSM; fix 1083545337 conveying=up to forward).
+            ['tags', 'way', 1083545335, {'level': '0.32'}],
+            ['tags', 'way', 1016197307, {'level': '0.32;0'}],
+            ['tags', 'way', 1083545336, {'level': '0.32;0'}],
+            ['tags', 'way', 1083545337, {'level': '0;0.32', 'conveying': 'forward'}],
+            ['tags', 'way', 913886515, {'level': '0.32;1'}],
+            ['tags', 'way', 1083545334, {'level': '0.32;1'}],
+            # Rayon Vert north ramp (913886514, 48.3 m) meets Rue de Crissier (way 913886517) at 418.4 m (+2.4 m,
+            # level 0.39 with terrain spots along Rue de Crissier -> 8.6 % ramp grade).
+            ['tags', 'way', 913886514, {'level': '0.39;1'}],
+            # Cycleway tunnel 1342112812 passes under the Rayon Vert north ramp at 414.6-415.4 m (not under tracks).
+            ['tags', 'way', 1342112812, {'level': '0'}],
+            # Drop disconnected internal station-building stairwell stubs (1083560372/376/377) and the municipal east
+            # underpass / Passerelle du 1er Août beyond the platforms (916895477, 913891291, 1055799654/656/657,
+            # 1369034529, 1547824373; uncounted stairs, no platform access).
+            *[['drop', w] for w in (1083560372, 1083560376, 1083560377, 916895477, 913891291,
+                                    1055799654, 1055799656, 1055799657, 1369034529, 1547824373)],
+        ],
+        # swisstopo terrain (as above), relative to 416.0 m: Rue de Crissier north of Rayon Vert (+2.4 to +3.6 m),
+        # Route de Bussigny (+0.3 to +1.8 m), and east Place de la Gare (-1.7 m).
+        'spots': [
+            [37.0, 58.5, 2.4, 'ground'],
+            [42.1, 66.3, 2.9, 'ground'],
+            [45.9, 85.1, 3.6, 'ground'],
+            [-85.8, 108.3, 1.8, 'ground'],
+            [-150.1, 149.2, 0.3, 'ground'],
+            [91.1, -133.8, -1.7, 'ground'],
+        ],
+        'entrances': [
+            ['Place de la Gare (east underpass)', 32, -79, 0],
+            ['Place de la Gare (Rayon Vert south)', -43, -34, 0],
+            ['Place de la Gare (Rayon Vert lift)', -66, -16, 0],
+            ['Rue de Crissier (Rayon Vert north)', 47, 62, 0.39],
+            ['Avenue du 14-Avril / Route de Bussigny', -100, 118, 0],
+        ],
+        'area_names': [
+            [58, -48, -1, 'Underpass'],
+            [-32, 18, 1, 'Passerelle Rayon Vert'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
