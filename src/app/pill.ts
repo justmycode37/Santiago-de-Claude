@@ -17,7 +17,7 @@ import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, build
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
 import { refineJourney } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
-import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, placeSheet, setDetent, sheetDetent } from './sheet.ts';
+import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, overSearch, placeSheet, setDetent, sheetDetent } from './sheet.ts';
 import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
@@ -758,7 +758,8 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     }
     journey.tab = selected === opts.walk ? 'walk' : 'pt';
     journey.list = !found && !(shared && !restore) && optionCount() > 1 && !document.body.classList.contains('following');
-    if (journey.list && sheetDetent === 'low') placeSheet('mid', true); // room for the first rows
+    // room for the first rows (held sideways on a short screen, the middle shows none: the whole column)
+    if (journey.list && sheetDetent === 'low') placeSheet(overSearch() ? 'full' : 'mid', true);
     renderJourney(selected, r.title);
     if (restore) restored(found);
     refineJourney(id); // swap straight lines for real walking paths and tracks/roads

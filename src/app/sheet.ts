@@ -3,6 +3,7 @@
 //      platform), "where to stand" at every boarding, written walking directions, and Start · share · arrival
 //      in a bar below. The map and the bar at the top of the screen are this app's own. ----
 import { menu } from './menu.ts';
+import { wrap } from './search.ts';
 import { topUiBottom } from './trip-ends.ts';
 import { jBody, jFoot, jHandle, jHead, journeyEl } from './journey-map.ts';
 import { lineLabel, lineVars, modeOf, stopName, type JourneyDirection, type JourneyRideStep, type LineLike, type LineMode } from './journey-steps.ts';
@@ -158,9 +159,13 @@ export function kPlat(q: Quay | null | undefined, long?: boolean) {
 // ---- Sheet: low (fitted to its header), middle (half the screen), expanded (stopping below the top bar) ----
 export let sheetDetent: SheetDetent = 'low';
 const SHEET_GRIP = 20;
+// A short screen held sideways (the sheet beside the map, under the search card, which left it barely a row of the
+// journeys): expanded, the sheet takes the whole column from the search card's top, and the card steps aside
+// (index.html, body.sheet-over-search) until the sheet comes down again. Not under way: the progress pill stays.
+export const overSearch = () => window.innerWidth >= 700 && window.innerHeight < 520 && !document.body.classList.contains('following') && !!wrap.offsetHeight;
 function sheetPositions(): SheetPositions {
   const hgt = window.innerHeight;
-  const full = Math.round(Math.max(topUiBottom(), menu.getBoundingClientRect().bottom, 0) + 8);
+  const full = overSearch() ? wrap.offsetTop : Math.round(Math.max(topUiBottom(), menu.getBoundingClientRect().bottom, 0) + 8);
   const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
   const low = Math.max(full + 40, hgt - SHEET_GRIP - headH - footH);
   const mid = Math.min(low, Math.max(full, Math.round(hgt * 0.5)));
@@ -179,6 +184,7 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
   journeyEl.style.transition = animate ? '' : 'none';
   journeyEl.style.transform = `translate3d(0,${sheet.y}px,0)`;
   journeyEl.dataset.detent = d;
+  document.body.classList.toggle('sheet-over-search', d === 'full' && overSearch());
   jHandle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the journey');
 }
 // the camera refits its subject into the free part of the map once the sheet has settled

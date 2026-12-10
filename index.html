@@ -351,6 +351,9 @@
     .search-wrap > * { pointer-events: auto; }
     body.following .search-wrap { display: none; } /* under way: the progress pill takes its place */
     body.vehicle-following .search-wrap { display: none; } /* following a vehicle: its card takes the place (vehicle-follow.ts) */
+    /* A short screen held sideways: the raised journey sheet takes the card's place in the column (sheet.ts, overSearch) */
+    body.journey-mode.sheet-over-search .search-wrap { opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s .15s; }
+    body.journey-mode.sheet-over-search .search-wrap > * { pointer-events: none; }
 
     .results {
       display: none;

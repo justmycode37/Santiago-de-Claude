@@ -243,6 +243,10 @@ A working note for picking up again after a limit or a restart. Remove it before
 - Merged `zurich-stations-3d-7` (59 models); all six draw in headless Chrome without errors.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0523-95c46e17.apk` (everything above).
 
+- **Trips on a phone held sideways**: the list of journeys showed none at its middle height (the search card took
+  half the column). Raised, the sheet now takes the whole column and the card steps aside; the list opens raised.
+  Checked in headless Chrome at the emulator's sizes (the emulator stopped at its 2-hour limit).
+
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025): Erlenbach ZH, Oberwinterthur,

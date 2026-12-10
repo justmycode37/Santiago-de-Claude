@@ -150,6 +150,11 @@ The page is made for a phone first (Chrome and the Android WebView, 360–412 px
   `keepResultsAboveKeyboard()` in `src/main.ts`).
 - **Dragging a sheet** measures its detents once, as the drag begins, not on every move (`src/app/sheet.ts`,
   `src/app/place-sheet.ts`).
+- **Held sideways** (at least 700 px wide, under 520 px high: a phone in landscape), the journey sheet stands beside
+  the map under the search card, and its middle detent showed no journey. There, raised (`full`), it takes the whole
+  column from the card's top and the card steps aside (`overSearch()`, `body.sheet-over-search`); the list of
+  journeys opens raised. Under way the progress pill stays. Turning the phone places it again. Checked in Chrome at
+  914 × 411 and 411 × 838.
 
 ### Screen readers
 
