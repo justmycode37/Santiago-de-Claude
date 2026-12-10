@@ -463,6 +463,10 @@ tap, at any zoom, before its dots show: the map's `poi` layers give the stop's U
 nearest stop within 150 m; a vehicle under the tap keeps it (its card), and the app's own dots and place icons come
 first. Tested in the APK: Zürich HB, Zürich Bus Station, the tram stop Bahnhofstrasse/HB by its name.
 
+**A board closes when a trip's start or destination is picked** (from the search, the map, an event): it would stand
+over the trip at a stop the map has left (`closeBoard()` in `src/app/platforms.ts`, from `src/app/trip-ends.ts`). A
+trip opened again after a reload leaves it, so a board the widget opened in the meantime stays.
+
 **A departure on any board is a button:** a tap closes the board and follows that vehicle on the map, as a ride of a
 journey does (`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start
 at …" before it sets off, "Cancelled today"; Back or Stop ends it. Tested in the APK.

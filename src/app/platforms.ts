@@ -232,6 +232,8 @@ const BOTTOM_ROOM = 30;
 export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, className: 'pf-pop', maxWidth: 'none', offset: 16 });
 // (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
 popupLayer(platformPopup, 'popup');
+/** The card closed, and one still loading not opened: a stop's board, a place's card (map-places.ts). */
+export function closeBoard() { popup.req++; popup.place = null; platformPopup.remove(); }
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
   const st = PLATFORMS.get(String(f.properties.id));
@@ -541,7 +543,7 @@ export function start() {
     if (!hits.length) {
       const stop = vehicleUnder(e.point) ? null : baseStopAt(e.point, r);
       if (stop) { void openBaseStop(stop); return; }
-      popup.req++; popup.place = null; platformPopup.remove(); return;
+      closeBoard(); return;
     }
     const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point);
     const hit = hits.reduce((a, b) => (dist(b) < dist(a) ? b : a));

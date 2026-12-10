@@ -7,6 +7,7 @@ import { FIELDS, clears, destMarker, form, inputs, isPlaceResult, list, startMar
 import { search, searchKept, typeAhead, typeAheadOff } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, pins, render, showPlacesOnMap } from './search-pins.ts';
 import { armPin, pinMenu } from './pins.ts';
+import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
 import { placeSheet, sheetDetent } from './sheet.ts';
@@ -107,6 +108,9 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   else if (shared) journey.query = sharedQuery(shared);
   else if (first) journey.query = { mode: 'dep', date: '', time: '' };
   clearPlacePins();
+  // a stop's board left open would stand over the trip, at a stop the map has left (not as a trip is opened again: a
+  // reload's, planned once you are located, must not close the board the widget has opened meanwhile)
+  if (!again) closeBoard();
   journey.dest = r;
   setField('to', r.title);
   closeSearch();
@@ -122,6 +126,7 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   clearTimeout(searchState.debounce);
   searchState.reqId++;
   clearPlacePins();
+  closeBoard();
   searchState.tripStart = r;
   setField('from', r ? r.title : '');
   closeSearch();
