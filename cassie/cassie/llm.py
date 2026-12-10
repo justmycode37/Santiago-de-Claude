@@ -69,8 +69,11 @@ def first_json_object(text: str) -> dict[str, Any] | None:
         for i in range(start, len(text)):
             ch = text[i]
             if in_str:
-                esc = (ch == "\\") and not esc
-                if ch == '"' and not esc:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
                     in_str = False
                 continue
             if ch == '"':

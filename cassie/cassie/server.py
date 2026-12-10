@@ -122,6 +122,7 @@ class Connection:
                 return
             if self.too_many():
                 await self.send({"type": "error", "turn": turn, "code": "busy", "message": "Too many questions"})
+                await self.send({"type": "done", "turn": turn})  # (the client stops waiting for an answer)
                 return
             await self.drop(notify=self.turn != turn)
             self.turn = turn

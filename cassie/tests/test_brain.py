@@ -187,3 +187,41 @@ def test_home_not_saved_asks_for_the_address():
     assert "noch nicht gespeichert" in says(run(s, "Wie komme ich nach Hause?"))[0]
     run(s, "Kramgasse 10 Bern")
     assert tr.calls[-1][:3] == ("connections", "47.000000,7.000000", "Kramgasse 10 Bern")
+
+
+def test_a_passed_time_is_the_next_one():
+    from datetime import datetime
+    from cassie.brain import ZURICH, Session
+    from cassie.reader import Intent
+    s = Session(transit=None, now=lambda: datetime(2026, 12, 10, 18, 0, tzinfo=ZURICH))  # type: ignore[arg-type]
+    evening = s._when(Intent("journey", destination="Bern", time="07:00", open_hour=True))
+    assert (evening.day, evening.hour) == (10, 19)
+    tomorrow = s._when(Intent("journey", destination="Bern", time="07:00"))
+    assert (tomorrow.day, tomorrow.hour) == (11, 7)
+    soon = s._when(Intent("journey", destination="Bern", time="17:45"))
+    assert (soon.day, soon.hour) == (10, 17)
+
+
+def test_smoking_is_no_emergency():
+    from cassie.safety import is_emergency
+    assert not is_emergency("Can I smoke on the train?")
+    assert not is_emergency("È vietato il fumo?")
+    assert is_emergency("There is smoke in the carriage")
+    assert is_emergency("Es raucht im Zug")
+
+
+def test_escaped_quote_in_json():
+    from cassie.llm import first_json_object
+    assert first_json_object('{"destination": "Bern \\"Wankdorf\\"", "kind": "journey"}') == \
+        {"destination": 'Bern "Wankdorf"', "kind": "journey"}
+
+
+def test_arrive_by_tells_the_last_one_in_time():
+    tr = FakeTransit()
+    s = Session(tr, now=lambda: NOW)
+    s.set_context({"position": {"lat": 46.948, "lon": 7.447}, "lang": "de"})
+    ev = run(s, "Ich muss um 9:30 in Zürich sein")
+    assert tr.calls[0][4] is True
+    spoken = " ".join(says(ev))
+    assert "zu Fuss" in spoken or "08:32" in spoken.split(".")[0]  # the later of the two that arrive by 09:30
+    assert "nächste Verbindung" not in spoken

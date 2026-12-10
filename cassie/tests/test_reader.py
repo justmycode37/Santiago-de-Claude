@@ -79,3 +79,32 @@ def test_rules_take_over_when_the_model_fails_or_rambles():
 def test_a_time_the_model_invented_is_dropped():
     i = asyncio.run(read("Wie komme ich nach Thun?", FakeLLM('{"kind":"journey","destination":"Thun","time":"08:00"}')))
     assert i.time is None
+
+
+def test_infinitive_to_is_not_the_destination():
+    assert read_rules("I want to go to Basel").destination == "Basel"
+    assert read_rules("I need to get to Bern").destination == "Bern"
+    assert read_rules("I'd like to travel to Lucerne").destination == "Lucerne"
+    i = read_rules("I want to go to Basel from Bern")
+    assert (i.origin, i.destination) == ("Bern", "Basel")
+
+
+def test_be_in_place_starts_at_a_word():
+    assert read_rules("Ich will auch in Bern sein").destination == "Bern"
+    assert read_rules("Ich muss in 2 Stunden in Bern sein").destination == "Bern"
+    assert read_rules("ich will heute in bern sein").destination == "bern"
+
+
+def test_arrive_after_a_verb():
+    assert read_rules("Come arrivo a Berna?").destination == "Berna"
+    assert read_rules("Je vais à Neuchâtel").destination == "Neuchâtel"
+    assert read_rules("Wie komme ich an den Flughafen?").destination == "Flughafen"
+
+
+def test_evening_words_and_open_hours():
+    assert read_time("nach Bern um 7 Uhr abends")[0] == "19:00"
+    assert read_time("to Bern at 7 tonight")[0] == "19:00"
+    assert read_time("à 8h ce soir")[0] == "20:00"
+    assert read_rules("nach Bern um 7").open_hour is True
+    assert read_rules("nach Bern um 19:00").open_hour is False
+    assert read_rules("nach Bern um 7 Uhr morgens").open_hour is False

@@ -182,7 +182,15 @@ class Session:
         day = (now + timedelta(days=intent.day)).date()
         if intent.time:
             h, m = (int(x) for x in intent.time.split(":"))
-            return datetime(day.year, day.month, day.day, h, m, tzinfo=ZURICH)
+            at = datetime(day.year, day.month, day.day, h, m, tzinfo=ZURICH)
+            past = now - timedelta(minutes=30)  # (a time just gone still means now-ish)
+            if intent.day == 0 and at < past:
+                # "um 7" at 20:00: not this morning's 07:00, but 19:00 if that is still ahead, else tomorrow's
+                if intent.open_hour and h < 12 and at + timedelta(hours=12) >= past:
+                    at += timedelta(hours=12)
+                else:
+                    at += timedelta(days=1)
+            return at
         return datetime(day.year, day.month, day.day, now.hour, now.minute, tzinfo=ZURICH)
 
     def _saved(self, name: str) -> dict | None:
@@ -236,7 +244,13 @@ class Session:
             return
         c0 = cons[0]
         spoken_dest = dest_name if saved_to else c0.destination.name or dest_name
-        for s in answers.journey_sentences(cons, spoken_dest, L):
+        told = cons
+        if intent.arrive_by:
+            # "be there by 9": the last one that still arrives in time, not the first of the list
+            by = self._when(intent)
+            ok = [c for c in cons if by is None or c.arr_time <= by] or cons
+            told = sorted(ok, key=answers.board_time, reverse=True)
+        for s in answers.journey_sentences(told, spoken_dest, L):
             yield {"say": s}
         dest = Place(c0.destination.id, spoken_dest,
                      saved_to["lat"] if saved_to else c0.destination.lat,

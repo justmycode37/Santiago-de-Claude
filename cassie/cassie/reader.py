@@ -29,6 +29,8 @@ class Intent:
     #: 0 today, 1 tomorrow, 2 the day after
     day: int = 0
     arrive_by: bool = False
+    #: the hour said could be in the morning or the evening ("um 7"): the next one that has not passed is meant
+    open_hour: bool = False
     #: the line or kind of vehicle asked about ("Bus", "S 3"), when one is named
     vehicle: str | None = None
     notes: list[str] = field(default_factory=list)
@@ -93,8 +95,19 @@ def _place_or_here(s: str | None) -> str | None:
     return None if s is None or _HERE.match(s) else s
 
 
+_EVENING = re.compile(r"\b(abends?|am abig|znacht|nachmittags?|tonight|evening|afternoon|soir|après-midi|apres-midi|"
+                      r"stasera|sera|pomeriggio)\b")
+_MORNING = re.compile(r"\b(morgens|am morgen|vormittags?|früh|frueh|morning|matin|mattina|nachts|in der nacht)\b")
+
+
 def read_time(text: str) -> tuple[str | None, int, bool]:
     """(HH:MM or None, day offset, arrive by) said in a question."""
+    time, day, arrive, _ = read_time_open(text)
+    return time, day, arrive
+
+
+def read_time_open(text: str) -> tuple[str | None, int, bool, bool]:
+    """read_time, and whether the hour could be in the morning or the evening ("um 7": no am/pm, no 19:00)."""
     t = text.lower()
     day = 2 if re.search(r"übermorgen|ubermorgen|après-demain|apres-demain|dopodomani|day after tomorrow", t) else \
         1 if re.search(r"\b(morgen|tomorrow|demain|domani|moorn|morn)\b", t) else 0
@@ -105,7 +118,7 @@ def read_time(text: str) -> tuple[str | None, int, bool]:
                   r"\s*(uhr|h|heures?|ore|o'clock|am|pm)?\b", t) or \
         re.search(r"\b(\d{1,2})[:.h](\d{2})\b", t) or re.search(r"\b(\d{1,2})\s*(uhr|heures?|ore|o'clock|am|pm)\b", t)
     if not m:
-        return None, day, arrive
+        return None, day, arrive, False
     hour = int(m.group(1))
     minute = int(m.group(2)) if m.lastindex and m.lastindex >= 2 and m.group(2) and m.group(2).isdigit() else 0
     suffix = (m.group(m.lastindex) or "") if m.lastindex else ""
@@ -113,23 +126,35 @@ def read_time(text: str) -> tuple[str | None, int, bool]:
         hour += 12
     if suffix == "am" and hour == 12:
         hour = 0
+    evening = suffix != "am" and bool(_EVENING.search(t))
+    if evening and 1 <= hour < 12:
+        hour += 12
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
-        return None, day, arrive
-    return f"{hour:02d}:{minute:02d}", day, arrive
+        return None, day, arrive, False
+    open_hour = 1 <= hour <= 12 and suffix not in ("am", "pm") and not evening and not _MORNING.search(t)
+    return f"{hour:02d}:{minute:02d}", day, arrive, open_hour
 
 
+# "to" before a verb starts an infinitive ("I want to go to Basel"), not the way to a place
+_TO = r"to(?!\s+(?:go|get|travel|come|ride|head|reach|be|take|catch|make|know|find|see|visit|leave|arrive|drive)\b)"
 _JOURNEY = [
     # (must) be in Y (by ...)
     re.compile(r"\b(?:sein|be|être|etre|essere)\s+(?:in|at|à|a|au)\s+(?P<d>.+)$", re.I),
-    re.compile(r"\b(?:in|z'|à|a|au)\s*(?P<d>[A-ZÄÖÜÉÈÀ][\w .,'-]*?)\s+(?:sein|si|être|etre|essere)\b", re.I),
+    # (a place: a word of letters after "in " or "z'", not running over another "in ": "in 2 Stunden in Bern sein")
+    re.compile(r"(?:\b(?:in|à|a|au)\s+|\bz')(?P<d>[^\W\d_](?:(?!\b(?:in|à|au)\s)[\w .,'-])*?)\s+"
+               r"(?:sein|si|être|etre|essere)\b", re.I),
     # from X to Y
-    re.compile(r"\b(?:von|vo|ab|from|de|depuis|da|dalla|dal)\s+(?P<o>.+?)\s+(?:nach|uf|to|à|a|au|aux|jusqu'à|fino a|"
+    re.compile(rf"\b(?:von|vo|ab|from|de|depuis|da|dalla|dal)\s+(?P<o>.+?)\s+(?:nach|uf|{_TO}|à|a|au|aux|jusqu'à|fino a|"
                r"zum|zur|zu|in die|in den|ins|bis)\s+(?P<d>.+)$", re.I),
     # to Y from X
-    re.compile(r"\b(?:nach|uf|to|à|a|zum|zur|zu)\s+(?P<d>.+?)\s+(?:von|vo|ab|from|de|depuis|da|dalla)\s+(?P<o>.+)$", re.I),
+    re.compile(rf"\b(?:nach|uf|{_TO}|à|a|zum|zur|zu)\s+(?P<d>.+?)\s+(?:von|vo|ab|from|de|depuis|da|dalla)\s+(?P<o>.+)$",
+               re.I),
     # (how do I get) to Y
-    re.compile(r"\b(?:nach|uf|to|zum|zur|zu|in die|ins|jusqu'à|pour aller à|pour aller au|pour|aller à|aller au|"
+    re.compile(rf"\b(?:nach|uf|{_TO}|zum|zur|zu|in die|ins|jusqu'à|pour aller à|pour aller au|pour|aller à|aller au|"
                r"vers|per andare a|per andare al|andare a|verso)\s+(?P<d>.+)$", re.I),
+    # (come) arrivo a Y, je vais à Y, wie komme ich an den Y
+    re.compile(r"\b(?:arrivo|arrivare|arriva|vado|vai|va|vais|vas|arriver|arrive|komme|kommen|komm|chume|gehe|fahre)"
+               r"\s+(?:ich\s+|i\s+)?(?:a|à|al|alla|allo|all'|au|aux|an den|an die|ans|auf den|auf die)\s+(?P<d>.+)$", re.I),
 ]
 _SAVED = re.compile(
     r"(?P<h>\b(?:nach hause|heim|hei|get home|go home|going home|home\b(?!\s+\w)|rentrer|chez moi|à la maison|"
@@ -157,7 +182,7 @@ _TRANSIT_WORDS = re.compile(
 
 def read_rules(text: str) -> Intent:
     t = _fold(text)
-    time, day, arrive = read_time(t)
+    time, day, arrive, open_hour = read_time_open(t)
     vehicle_m = _VEHICLE.search(t)
     vehicle = vehicle_m.group(1) if vehicle_m else None
     if _GREETING.match(t):
@@ -168,7 +193,7 @@ def read_rules(text: str) -> Intent:
     saved = _SAVED.search(t)
     if saved and not re.search(r"\b(?:von|from|de|da)\s+(?:zu hause|home|chez moi|casa)\b", t, re.I):
         return Intent("journey", destination="home" if saved.group("h") else "work", time=time, day=day,
-                      arrive_by=arrive, vehicle=vehicle)
+                      arrive_by=arrive, open_hour=open_hour, vehicle=vehicle)
     for i, pat in enumerate(_JOURNEY):
         m = pat.search(t)
         if not m:
@@ -177,11 +202,11 @@ def read_rules(text: str) -> Intent:
         origin = _place_or_here(m.group("o")) if "o" in m.groupdict() and m.group("o") else None
         if dest and not _HERE.match(dest):
             return Intent("journey", origin=origin, destination=dest, time=time, day=day, arrive_by=arrive,
-                          vehicle=vehicle)
+                          open_hour=open_hour, vehicle=vehicle)
     if asks_departures:
         m = _STOP.search(t)
         stop = _place_or_here(m.group("s")) if m else None
-        return Intent("departures", stop=stop, time=time, day=day, vehicle=vehicle)
+        return Intent("departures", stop=stop, time=time, day=day, open_hour=open_hour, vehicle=vehicle)
     if _TRANSIT_WORDS.search(t):
         return Intent("question")
     return Intent("off_topic")
@@ -256,4 +281,5 @@ async def read(text: str, llm: LLM | None) -> Intent:
     # a time the model made up is not kept: it has to be in the words (digits or a time word)
     if intent.time and not re.search(r"\d|uhr|heure|ore|o'clock|halb|viertel|midi|mezzogiorno|noon", text, re.I):
         intent.time = None
+    intent.open_hour = ruled.open_hour and intent.time == ruled.time
     return intent

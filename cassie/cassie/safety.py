@@ -12,16 +12,16 @@ import re
 _WORDS = (
     # de / Swiss German
     r"notfall|notruf|unfall|verletzt|verletzung|bewusstlos|ohnmächtig|ohnmaechtig|blutet|herzinfarkt|feuer|brennt|"
-    r"rauch|überfall|ueberfall|angegriffen|bedroht|belästigt|belaestigt|verfolgt mich|polizei|krankenwagen|ambulanz|"
+    r"es raucht|rauch im|rauch in|riecht nach rauch|überfall|ueberfall|angegriffen|bedroht|belästigt|belaestigt|verfolgt mich|polizei|krankenwagen|ambulanz|"
     r"sanität|sanitaet|hilfe hilfe|zu hilfe|"
     # fr
-    r"urgence|accident|blessé|blessée|blesse|inconscient|saigne|incendie|au feu|fumée|agressé|agressée|agression|"
+    r"urgence|accident|blessé|blessée|blesse|inconscient|saigne|incendie|au feu|de la fumée|fumée dans|agressé|agressée|agression|"
     r"menacé|menacée|harcelé|harcelée|ambulance|police|au secours|"
     # it
-    r"emergenza|incidente|ferito|ferita|svenuto|svenuta|sanguina|incendio|fuoco|fumo|aggredito|aggredita|minacciato|"
+    r"emergenza|incidente|ferito|ferita|svenuto|svenuta|sanguina|incendio|fuoco|c'è fumo|del fumo|fumo nel|fumo in|aggredito|aggredita|minacciato|"
     r"minacciata|molestato|molestata|ambulanza|polizia|aiuto aiuto|"
     # en
-    r"emergency|injured|unconscious|bleeding|heart attack|fire|smoke|attacked|assaulted|threatened|harassed|"
+    r"emergency|injured|unconscious|bleeding|heart attack|fire|there is smoke|there's smoke|smoke in|smell smoke|attacked|assaulted|threatened|harassed|"
     r"being followed|ambulance|call the police|help me"
 )
 _EMERGENCY = re.compile(rf"(?<!\w)(?:{_WORDS})(?!\w)", re.I)

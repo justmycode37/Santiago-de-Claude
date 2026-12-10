@@ -5,7 +5,7 @@ the caller's language (German, French, Italian, English). Sentences are short: t
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .transit import Connection, Departure, Place
 
@@ -137,7 +137,7 @@ def departures_sentences(place: Place | None, deps: list[Departure], lang: str, 
     for d in deps[:3]:
         line = spoken_line(d.line, d.category, lang)
         mins = max(0, round((d.time - now).total_seconds() / 60)) + d.delay_min
-        when = hhmm(d.time) if mins > 20 else {"de": f"in {minutes(mins, lang)}" if mins else "jetzt",
+        when = hhmm(d.time + timedelta(minutes=d.delay_min)) if mins > 20 else {"de": f"in {minutes(mins, lang)}" if mins else "jetzt",
                                                "fr": f"dans {minutes(mins, lang)}" if mins else "maintenant",
                                                "it": f"tra {minutes(mins, lang)}" if mins else "ora",
                                                "en": f"in {minutes(mins, lang)}" if mins else "now"}[lang]
