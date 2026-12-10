@@ -10933,6 +10933,102 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'thun': {
+        'name': 'Thun',
+        'origin': (7.62954, 46.75466),
+        'bbox': (46.7500, 7.6225, 46.7595, 7.6370),
+        'extent': (-165, -245, 220, 190),
+        # Thun: SBB/BLS platforms 1/16/18 (rel 7078740; bay tracks 16 and 18 sit on the NW arm of platform 1), 2/3
+        # (rel 7078739) and 4/5 (rel 16203972; BehiG P 55 on 1/2/4/5/16/18, P 35 on 3), the STI/PostAuto bus station
+        # Thun, Bahnhof (8507180, bays A-M, C, T, X, Z) and boat landing Thun (See) (8507150, quay way 53180406 on the
+        # Schiffskanal right east of platform 1), linked by the main underpass (way 36936621, stairs and ramps to every
+        # platform and both sides) and the north pedestrian/cycle underpass (way 1215668242, stairs to platform 1/16/18
+        # and ramp to platform 2/3).
+        'uics': ['8507100', '8507180', '8507150'],
+        # Level 0 is the train platforms and Bahnhofplatz (~560.2 m above sea level; swisstopo swissALTI3D, 10.12.2026:
+        # 559.7-560.6 m on platforms 1/16/18, 2/3 and 4/5; 559.5-559.9 m on Bahnhofplatz and bus bays A-M; 559.0-559.1 m
+        # on Mönchstrasse / Seefeldstrasse / bus X on the SW side and bus C on Seestrasse; 558.2-558.9 m at Thun See
+        # boat quay).
+        #   -1  -4.5  Main underpass (way 36936621) and north pedestrian underpass (way 1215668242, ~555.9 m ASL):
+        #             - Main underpass step counts all agree within +-0.4 m on 555.9 m (-4.5 m below 560.4 m platforms):
+        #               28 steps on platform 2/3 (way 566756626: 4.76 m -> 555.7 m), 27 steps on 4/5 (way 566756625:
+        #               4.59 m -> 555.9 m), 23 steps on 1 (way 639058753: 3.91 m -> 556.2 m), 21 steps to Bahnhofplatz
+        #               (way 36936620: 3.57 m -> 556.3 m) and 18 steps to Mönchstrasse (way 1284513505: 3.06 m below
+        #               559.1 m -> 556.0 m). All four ramps grade 12.8-13.7 % (step-free): platform 1 (32.8 m, 13.7 %),
+        #               platform 2/3 (35.2 m, 12.8 %), platform 4/5 (33.4 m, 13.5 %) and combined SW exit ramp
+        #               (389306940 + 1284513507, 34.8 m, 12.9 %).
+        #             - North pedestrian underpass (way 1215668242): 26 steps from platform 1/16/18 (way 286098015:
+        #               4.42 m -> 556.2 m), corroborated to 0.02 m by swissALTI3D at its open NE mouth (-57.8, 96.6:
+        #               556.2 m) and within 0.3 m at its open SW mouth (-93.8, 60.4: 556.5 m); combined ramp to
+        #               platform 2/3 (286098012 + 286098013, 39.2 m) grades 11.5 % (step-free).
+        'levels': {
+            -1: (-4.5, 'Underpasses'),
+            0: (0.0, 'Platforms & Bahnhofplatz'),
+        },
+        'level_height': 4.5,
+        'modes_from_osm': True,
+        'skip_edges': [
+            # ATLAS 8507180 lists an unnumbered edge at the exact coordinates and bearing (185 deg) of bus bay I.
+            ['8507180', 26.6, 48.8, 'duplicate unnumbered ATLAS edge at the exact position of bus bay I'],
+        ],
+        'osm_edits': [
+            # Platform 1 multipolygon (rel 7078740) carries bay tracks 16 and 18 along its NW arm (BehiG kerbs median
+            # 0.02 m and 0.19 m from outer way 172026902); add 16;18 to its ref.
+            ['tags', 'relation', 7078740, {'ref': '1;16;18', 'local_ref': '1;16;18'}],
+            # Tag Thun (See) boat quay (way 53180406) with its UIC so bus bay C (8507180) on Seestrasse ties to the
+            # Seestrasse sidewalk rather than the boat quay.
+            ['tags', 'way', 53180406, {'uic_ref': '8507150', 'boat': 'yes', 'name': 'Thun (See)'}],
+            # Main underpass connectors: tag level=-1 on west stub 1284513506 and level=-1;0 / 0;-1 on stairs and ramps.
+            ['tags', 'way', 1284513506, {'level': '-1'}],
+            ['tags', 'way', 36936620, {'level': '0;-1'}],
+            ['tags', 'way', 639058753, {'level': '-1;0'}],
+            ['tags', 'way', 566756626, {'level': '-1;0'}],
+            ['tags', 'way', 566756625, {'level': '-1;0'}],
+            ['tags', 'way', 1284513505, {'level': '0;-1'}],
+            ['tags', 'way', 389306937, {'level': '0;-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639058754, {'level': '-1;0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 639058755, {'level': '-1;0', 'wheelchair': 'yes'}],
+            # Combine the two-part main-underpass SW exit ramp (389306940 10.3 m + 1284513507 24.5 m = 34.8 m, 12.9 %)
+            # into one continuous level=0;-1 ramp so neither piece takes the whole 4.5 m drop.
+            ['drop', 389306940], ['drop', 1284513507],
+            ['way', [291354114, 3924609978, 3924609980],
+             {'covered': 'yes', 'highway': 'footway', 'incline': 'down', 'level': '0;-1', 'lit': 'yes', 'surface': 'concrete', 'wheelchair': 'yes'}],
+            # North pedestrian underpass (1215668242): tag level=-1, combine platform 2/3 ramp (286098012 11.5 m +
+            # 286098013 27.7 m = 39.2 m, 11.5 %), tag platform 1/16/18 stair feeder 286098014 (-1) and stairs 286098015
+            # (-1;0), and tag NE approach ramp 1215668243 (81.5 m, 5.5 %) 0;-1.
+            ['tags', 'way', 1215668242, {'level': '-1'}],
+            ['tags', 'way', 286098014, {'level': '-1'}],
+            ['tags', 'way', 286098015, {'level': '-1;0'}],
+            ['drop', 286098012], ['drop', 286098013],
+            ['way', [2897362292, 2897362294],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1215668243, {'level': '0;-1', 'incline': 'down', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1215668244, {'level': '-1'}],
+            # Drop parallel Frutigenstrasse road-tunnel sidewalks (1135276242, 1482826326) and uncounted NW bridge
+            # steps 106836631 (no platform access).
+            *[['drop', w] for w in (1135276242, 1482826326, 1482826328, 1482826329, 106836631, 480880726, 480880727)],
+        ],
+        # swisstopo terrain (relative to 560.2 m): Mönchstrasse and Frutigenstrasse climb gently out of the SW cutting
+        # of the north underpass (555.2 m at -108,45 -> 559.1 m at -21,-49).
+        'spots': [
+            [-90.0, 15.0, -3.8, 'ground'],
+            [-65.0, -10.0, -2.4, 'ground'],
+            [-145.0, 35.0, -3.4, 'ground'],
+            [-164.0, 36.0, -2.6, 'ground'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main hall)', 54, -17, 0],
+            ['Aarefeldplatz (bus station)', 40, 64, 0],
+            ['Seefeldstrasse / Mönchstrasse (west underpass)', -21, -49, 0],
+            ['Seestrasse (Thun See)', 98, -19, 0],
+        ],
+        'area_names': [
+            [28, -40, -1, 'Main underpass'],
+            [-75, 80, -1, 'North underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

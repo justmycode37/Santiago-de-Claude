@@ -962,3 +962,12 @@ tracks 1–4 (2 moved onto their OSM platform by the builder; no SBB signs on FL
 machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3 and 4, ways 619424793, 1455792276,
 368958158 and relation 8590259: the P 55 kerbs lie 0.13–0.36 m from them, median, at most 0.4 m, with 0 m extending past
 the OSM platform ends). No cadastral survey (Ticino is not among the cantons `tools/station3d_av.py` fetches).
+
+## Thun (`thun/`)
+
+Made by `tools/station3d_sbb_layers.py thun` (2026-12-10): no SBB sector signs (SBB lists none at Thun), 13 clocks and
+7 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1/16/18, 2/3 and 4/5, relations
+7078740, 7078739 and 16203972: the P 55 kerbs on tracks 1, 2, 4, 5, 16 and 18 and P 35 kerb on track 3 lie 0.02–0.20 m
+from them, median, at most 0.4 m, with 0 m extending past the OSM platform ends).
+`av_objects.geojson` by `tools/station3d_av.py thun` (Amtliche Vermessung Kanton Bern): 13 measured underground walls
+(221 m) and 8 floor fills (151 m²) along the main and north underpasses, plus 7 platform and bus-station canopies.
