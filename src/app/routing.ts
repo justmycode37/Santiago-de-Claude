@@ -484,11 +484,16 @@ export function endJourney(keepPlan?: boolean) {
   searchState.results = [];
   searchState.last = null;
   updateWhenChip();
+  if (keepPlan !== true) {
+    searchState.tripStart = null;
+    startMarker.remove();
+    setField('from', '');
+    // the start's field goes with the planner: the list is drawn for where to (drawn for the start, it opened by
+    // itself with the start's old text, "No results", and a recent place picked from it became the start)
+    searchState.field = 'to';
+  }
   render();
   if (keepPlan === true) return;
-  searchState.tripStart = null;
-  startMarker.remove();
-  setField('from', '');
   blurSearch();
   setPlanOpen(false);
   if (had && userLngLat) map.flyTo({ center: userLngLat, zoom: 15, bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });
