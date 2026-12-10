@@ -419,7 +419,9 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   you are going and when you arrive ("Thun · 22:55"), its text the journey's live line ("At Platform 1 · IC 6 in
   2 min"). It follows the line as it changes and goes when the journey ends or you close it; it also lapses on its own
   10 minutes after the arrival. Settings → "Trip on the lock screen" turns it off (the row shows in the app only).
-  It has a "Stop following" button, which stops following without opening the app.
+  It has a "Stop following" button, which stops following without opening the app. On Android 16 from its later
+  releases it is a Live Update: a chip in the status bar says how long until what comes next, the next ride leaving
+  or, on one, your stop ("4 min"; an hour or more off, the time), from `chipText()` in `trip-reminders.ts`.
 - **A change while you are not looking**: while you follow a trip the live times are asked for every 30 s, out of
   sight too (`livePoll()` in `live-engine.ts`; not for a journey only on show). With "Trip on the lock screen" on and
   the app out of sight, a ride still ahead that is cancelled ("Ride cancelled · The 8 at 05:50 from Thun is
