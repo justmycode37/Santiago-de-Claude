@@ -248,6 +248,8 @@ A working note for picking up again after a limit or a restart. Remove it before
   Checked in headless Chrome at the emulator's sizes (the emulator stopped at its 2-hour limit).
 - **The introduction held sideways**: its drawing filled the screen and the question was below it; now a smaller
   drawing, and the answers side by side (going on at the right). The demo itself fits as it was.
+- **A place card held sideways**: its photo took half the card and pushed Directions below the edge; on a short screen
+  it is 26 % of the height (107 px at 411), and the name, hours and actions show. Menu and Settings were fine.
 
 ## Under way
 

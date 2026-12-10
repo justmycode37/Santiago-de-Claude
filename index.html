@@ -1621,6 +1621,8 @@
     .kj .ps-photo { position: relative; flex: none; width: 74%; max-width: 300px; height: 168px; margin: 0; border-radius: 14px; overflow: hidden; background: var(--tonal); scroll-snap-align: start; }
     .kj .ps-photos .ps-photo:only-child { width: 100%; max-width: none; }
     .kj .ps-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    /* A phone held sideways: the photo took half the card, and Directions was below the screen's edge */
+    @media (max-height: 520px) { .kj .ps-photo { height: min(168px, 26vh); } }
     .kj .ps-photo img.logo { object-fit: contain; padding: 18px; background: #fff; }
     .kj .ps-card-head { padding: 10px 16px 4px; display: flex; flex-direction: column; gap: 3px; }
     .kj .ps-card-title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; }
