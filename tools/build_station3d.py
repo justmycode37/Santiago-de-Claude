@@ -4885,6 +4885,71 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'winterthur-seen': {
+        'name': 'Winterthur Seen',
+        'origin': (8.767275, 47.48689),
+        'bbox': (47.4842, 8.7621, 47.4906, 8.7715),
+        'extent': (-90, -160, 70, 165),
+        # the streets climbing the hillside north-east of the station (3.5-5.7 m above the platforms): not part of it
+        'extent_cut': [(0, 100, 70, 165)],
+        # The station on the line from Winterthur to Rapperswil, in the Seen quarter: two side platforms (ways 80992545
+        # and 80992538, about 310 m long, north-north-west to south-south-east), platform 1 on the west side with the
+        # station building, Kanzleistrasse and the bus stop (Winterthur, Seen), platform 2 on the east side below the
+        # hillside of Brunnerstrasse. One way across: the underpass in the middle, from the station building's
+        # basement under both tracks to the east side, with a switchback ramp up to the west side beside the station
+        # building and 22 steps up from inside it, 28 steps up to platform 2 and a ramp along it, and 4, 11 and 18 steps
+        # up to the east side. OSM maps no lift.
+        'uics': ['8506002', '8590997'],
+        # Level 0 is the surface of the platforms, about 468.35 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 468.2-468.5 on them and 468.0-468.2 on the west side.
+        # The east side lies 1-3 m higher (469.3-471.6 m).
+        #   -1  -4.25 the underpass (ways 38349840, 638254022, 677727208, level=-1 in OSM) at its east end, where terrain
+        #             reads its floor at the foot of the open ramp along platform 2 (464.1 m; the ramp falls evenly from
+        #             468.5 m, terrain reading 465.7 and 464.6 m 22 and 33 m down it) and in the open stairwell of the
+        #             28 steps from platform 2 (464.0 m); the 28 steps make 463.7 m, the 33 steps from the east side
+        #             (469.7 m) 464.1 m. The floor rises westward: the 22 steps from the west side (468.2 m) reach it at
+        #             464.5 m (-3.85 m, level -0.91) in the station building's basement, and at the west end of the
+        #             underpass, beside the station building, terrain reads the open switchback ramp falling at 10 % to
+        #             465.5 m 3 m from its foot: 465.2 m (-3.15 m, level -0.74). OSM's incline=up on the indoor ramp
+        #             from that end east to the 22 steps (way 852425856) contradicts it and is turned; its incline=up on
+        #             the piece under the tracks (way 38349840, 9 m) is not measured and is dropped.
+        'levels': {
+            -1: (-4.25, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass from the east end under the tracks to the foot of the 22 steps and on to the west end
+            ['tags', 'way', 38349840, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 852425857, {'level': '-1;-0.91', 'incline': 'up'}],
+            ['tags', 'way', 849816897, {'level': '-0.91'}],
+            ['tags', 'way', 638254023, {'level': '-0.91;0'}],
+            ['tags', 'way', 852425856, {'level': '-0.91;-0.74', 'incline': 'down'}],
+            ['tags', 'way', 237882047, {'level': '-0.74'}],
+            # the switchback ramp from the west end up to the west side (way 116605590, level=0;-1 in OSM: 36 m, 2.9 m,
+            # 8 %; terrain reads it 465.5, 466.6, 466.8, 467.6 and 468.1 m along it)
+            ['tags', 'way', 116605590, {'level': '-0.74;0', 'incline': 'up'}],
+            # the stairs up to the east side: 4 steps, a landing, 11 steps, a landing, 18 steps (OSM's levels -0.7 and
+            # -0.5 on the landings are its own; from the floor by the step counts: 464.8 m and 466.7 m); the east side
+            # at the top (469.7 m, +1.35 m) drawn at its snapped level 0.27
+            ['tags', 'way', 852425860, {'level': '-1;-0.84'}],
+            ['tags', 'way', 849816899, {'level': '-0.84'}],
+            ['tags', 'way', 38366887, {'level': '-0.84;-0.4'}],
+            ['tags', 'way', 849816901, {'level': '-0.4'}],
+            ['tags', 'way', 849816903, {'level': '-0.4;0.27'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (468.35 m): the east side climbing north-east, the
+        # streets south-west of the station
+        'spots': [[0.7, 45.0, 0.95, 'ground'], [17.1, 63.0, 2.35, 'ground'], [41.2, 71.6, 3.25, 'ground'],
+                  [-60.0, -60.0, -2.75, 'ground'], [-40.0, -120.0, -2.85, 'ground'], [40.0, -60.0, -0.65, 'ground']],
+        'entrances': [
+            ['Station building (Kanzleistrasse)', -44.7, 38.3, 0],
+            ['East side (stairs to the underpass)', -0.4, 54.9, 0.27],
+            ['East side (ramp to platform 2)', 3.5, 14.3, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

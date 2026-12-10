@@ -504,3 +504,11 @@ Made by `tools/station3d_sbb_layers.py buchs-daellikon` (2026-12-10), as for Zü
 centres on track 1, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the platform,
 way 114321370: the kerb lies 0.29 m from it, median, at most 0.6 m). `av_objects.geojson` by `tools/station3d_av.py
 buchs-daellikon`: the underground buildings, the underpass and the platform canopies.
+
+## Winterthur Seen (`winterthur-seen/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur-seen` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector
+centres on tracks 1 and 2, 5 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of the
+platforms, ways 80992545 and 80992538: the kerbs lie 0.14 and 0.17 m from them, median, at most 0.5 m).
+`av_objects.geojson` by `tools/station3d_av.py winterthur-seen`: the underground buildings, the underpass and the
+platform canopies.
