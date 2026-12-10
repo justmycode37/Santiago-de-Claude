@@ -63,7 +63,7 @@ const setVisible = (visible: boolean) => { doc.visibilityState = visible ? 'visi
 /** A poll (live-engine.ts): the rides noted as they are before it (seeRides()), what it finds, then 'app:live-changed'. */
 const live = (change: () => void = nothing) => { reminders.seeRides(); change(); (winListeners['app:live-changed'] || []).forEach((f) => f()); };
 
-const reminders: { start(): void; seeRides(): void } = await import(new URL('../src/app/trip-reminders.ts', import.meta.url).href);
+const reminders: { start(): void; seeRides(): void; chipText(now: number): string } = await import(new URL('../src/app/trip-reminders.ts', import.meta.url).href);
 reminders.start();
 
 // ---- The trip: a walk, the S1 from Bern on platform 49, then the bus 8 from Thun on bay B ----
@@ -148,6 +148,18 @@ journey.steps = [{ type: 'walk' }, s2, s3];
 live();
 live(() => { s3.s.from.quay.label = '10'; });
 check(scheduled.length === before + 1 && last().body === 'The S3 at 05:30 from Bern leaves from Platform 10, not 9.', `a later change: the ride that left is not said again (${last()?.body})`);
+
+console.log('the Live Update chip: how long until what comes next');
+{
+  const a = ride('S1', 'S', 'Bern', '49', T + 4 * 60_000, 'ch:c1'), b = ride('8', 'B', 'Thun', 'B', T + 50 * 60_000, 'ch:c2');
+  journey.steps = [{ type: 'walk' }, a, b];
+  check(reminders.chipText(T) === '4 min', `waiting: the minutes to the next ride (${reminders.chipText(T)})`);
+  check(reminders.chipText(T + 4 * 60_000 + 10_000) === '30 min', `on it: the minutes to your stop (${reminders.chipText(T + 4 * 60_000 + 10_000)})`);
+  check(reminders.chipText(T + 34 * 60_000 + 30_000) === '16 min', `between rides: the next one (${reminders.chipText(T + 34 * 60_000 + 30_000)})`);
+  check(reminders.chipText(T + 50 * 60_000 - 20_000) === 'Now', `leaving: "Now" (${reminders.chipText(T + 50 * 60_000 - 20_000)})`);
+  check(reminders.chipText(T - 70 * 60_000) === '05:04', `an hour or more off: the time (${reminders.chipText(T - 70 * 60_000)})`);
+  check(reminders.chipText(T + 81 * 60_000) === 'Now', `after the last ride: the arrival (${reminders.chipText(T + 81 * 60_000)})`);
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
