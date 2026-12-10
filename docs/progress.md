@@ -881,6 +881,36 @@ A working note for picking up again after a limit or a restart. Remove it before
     mistagged `layer=-1` and plaza `1123077421` sharing the West ramp bottom node, bus islands `B/C` and `E/F` linked
     across 7 m (no OSM footways onto them), omitted OST tower / Hauptpost–Neumarkt mall (`fixme=imprecise`) / Rosenberg
     hillside stairs, and 2 edges left by `station3d_clear.py` beside the Kornhausstrasse U-turn stair well.
+- Branch `zurich-stations-3d-25` (batch 25, from `9d266f19`). **Three major Swiss stations outside canton Zürich in 3D**:
+  Lugano (`8505300`, 35,600/weekday; plus Lugano FLP `8505391`, Stazione `8505380` and Stazione Nord `8591805`), Thun
+  (`8507100`, 35,500/weekday; plus Thun, Bahnhof `8507180` and Thun (See) `8507150`) and Fribourg/Freiburg (`8504100`,
+  34,600/weekday; plus Gare routière `8504881`, Pl. Gare `8592374`, gare/Colisée `8503889`, gare/Tivoli `8588352` and
+  Richemond/gare `8511792`); 126 detailed models now (counted from `stations3d/*.solid.js`). All three have
+  swissBUILDINGS3D exteriors (1.2, 2.2 and 39.2 kB; 369 kB added, 1,320 stations in 5.56 MB). Thun uses Amtliche
+  Vermessung Kanton Bern (13 measured underground walls totalling 221 m, 8 floor fills totalling 151 m², 7 canopies);
+  Lugano (TI) and Fribourg/Freiburg (FR) are built without AV. None skipped. Worth checking on a phone:
+  - **Lugano**: five hillside levels (0 down to −4 at Via Paolo Regazzoni, −20.0 m = 314.8 m matching swisstopo terrain
+    to 0.05 m across 118 steps); north FLP stairs (`way 368924524`, `step_count=15` = 2.55 m vs 3.6 m terrain drop —
+    **1.05 m disagreement**, with inverted `incline=down`); Besso east lift `13351510936` omitted until its upper floor
+    is mapped in OSM; funicular stop `8530462` left out of `uics` due to its 16.7 m ATLAS offset from the level −1
+    boarding platforms (hall and platforms still modelled with entrance `Funicolare Lugano–Città`); omitted `8575273`
+    Via Sorengo (active Besso terminal construction) and `8575286` Piazza Besso (uncounted hillside stairs); Provisorium
+    north platform 1 stairs `1455792290` drawn flat at level 0; and 2 short (4–6 m) edges left by `station3d_clear.py`
+    beside platform 2/3's south ramp well.
+  - **Thun**: all five counted main-underpass stairs agree within ±0.4 m on −4.5 m (555.9 m) and the north underpass's
+    26 steps match its open NE terrain mouth to 0.02 m (no >0.5 m disagreement), while level 0 drops 1.1–1.3 m from the
+    platforms (560.4 m) to Seefeldstrasse / bus `X` (559.1 m) and Thun (See) boat quay (558.2–558.9 m, drawn flat); bus
+    bays `D–M` linked across 0.2–2.4 m inferred gaps to Bahnhofplatz, bus `X` ATLAS points 65–92 m SW tied to OSM
+    platform `X`, bus `Z` tied 5–22 m off Aarefeldplatz paths, duplicate unnumbered ATLAS `8507180` edge at bay `I`
+    skipped, and 9 short (5–9 m) edges left by `station3d_clear.py` beside tight platform ramp wells.
+  - **Fribourg/Freiburg**: *Passage inférieur Sud* (opened Dec 2024, post-dating swissALTI3D) north 2/3 branch
+    (`ways 1230667683`/`684`) modelled as sloping gently +1.96 m (4.7 %) to mid-landing `0.34` to reconcile the 22-step
+    upper stairs and 25.2 m (15.0 %) upper ramp (verify on site whether that corridor slopes up ~2 m); **1.0 m**
+    step-count spread across the north underpass stairs (31 steps on 2/3 vs 37 on 4/5; platform 1 stairs `185198653`
+    drawn short at 6.7 m = 85 % in OSM); 0.8–2.5 m street slope across level 0 (Place de la Gare 624.3 m down to Gare
+    routière 622.9 m and bus `C` 621.8 m) and 3–4 m rise westward on level 1 to Richemond/gare (632.1–633.3 m); 13 m of
+    BehiG kerb 1 north of OSM platform 1 (island 2/3 extended +47 m² along kerbs 2 and 3); and 6 short (5–9 m) edges
+    left by `station3d_clear.py` beside platform 4/5's south ramp well.
 
 ## Under way
 
