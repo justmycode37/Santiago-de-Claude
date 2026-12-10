@@ -168,10 +168,12 @@ mkdir -p "$new_rel"
 ln -sfn "$new_rel" "$ROOT/current"
 rm -f "$ROOT/state/attempt"
 echo aaaaaaa1 >"$new_rel/COMMIT"
+echo tree-before >"$ROOT/state/tree"
 attempt_write aaaaaaa1 "$new_rel" "" tree-of-aaaaaaa1 1 switch
 recover aaaaaaa1
 check "killed after the switch of a first release, not healthy: it stays (nothing to go back to)" [ "$(readlink "$ROOT/current")" == "$new_rel" -a -d "$new_rel" -a ! -e "$ROOT/state/attempt" ]
 check "  its COMMIT dropped, so the next commit builds again" [ ! -e "$new_rel/COMMIT" ]
+check "  and the tree recorded before it, so one that puts the engine back as it was builds too" [ ! -e "$ROOT/state/tree" ]
 
 # --- roll_back: the release just switched to does not come up
 : >"$tmp/log"
@@ -182,9 +184,11 @@ check "not healthy: back to the release before, the new one removed" [ "$(readli
 mkdir -p "$new_rel"
 ln -sfn "$new_rel" "$ROOT/current"
 echo aaaaaaa1 >"$new_rel/COMMIT"
+echo tree-before >"$ROOT/state/tree"
 roll_back "$new_rel" ""
 check "not healthy, no release before (the first): kept, current not left pointing at nothing" [ "$(readlink "$ROOT/current")" == "$new_rel" -a -d "$new_rel" ]
 check "  its COMMIT dropped, so a later commit that leaves the engine as it is still builds" [ ! -e "$new_rel/COMMIT" ]
+check "  and the tree recorded before it, so one that puts the engine back to that tree builds too" [ ! -e "$ROOT/state/tree" ]
 check "  with an error" grep -q "error: no release to go back to" "$tmp/log"
 ln -sfn "$new_rel" "$ROOT/current"
 roll_back "$new_rel" "$ROOT/releases/gone"

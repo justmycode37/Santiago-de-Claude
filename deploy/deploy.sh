@@ -235,7 +235,7 @@ link_shares() {
     # The engine may write one while this runs: copied, then the folder moved aside and the link made at once, then
     # copied again from where it was moved (a copy then a removal would lose one written in between).
     local old
-    cp -a "$d/." "$ROOT/shares/"
+    cp -a "$d/." "$ROOT/shares/" || true # (a .part renamed meanwhile fails it: the copy after the move is the one that counts)
     old=$(mktemp -d "$ROOT/current/data/.shares.XXXXXX")
     mv "$d" "$old/"
     # (one written in the instant between makes the folder again: then the link is made on the next run)
@@ -427,7 +427,7 @@ recover_attempt() { # recover_attempt <origin's commit>
       if healthy; then log "went back to $(basename "$prev")"; else log "went back to $(basename "$prev"), but it does not answer either"; fi
       [[ -n $rel ]] && rm -rf "$rel"
     elif [[ -n $rel ]]; then
-      rm -f "$rel/COMMIT" # kept, with none to go back to: the next commit builds (roll_back)
+      rm -f "$rel/COMMIT" "$ROOT/state/tree" # kept, with none to go back to: the next commit builds (roll_back)
     fi
     end_attempt
     return 0
@@ -469,7 +469,9 @@ roll_back() { # roll_back <release> <release before>
     rm -rf "$rel"
   else
     log "error: no release to go back to; keeping $(basename "$rel"), which does not answer (yet)"
-    rm -f "$rel/COMMIT" # (main's "nothing to build" would take it for a release that came up: the next commit builds)
+    # (main's "nothing to build" would take its COMMIT, or the tree recorded before, for one that came up: the next
+    # commit builds)
+    rm -f "$rel/COMMIT" "$ROOT/state/tree"
   fi
 }
 
