@@ -789,25 +789,41 @@ A working note for picking up again after a limit or a restart. Remove it before
     omits step counts and `level`/`incline` tags (both open mouths measured directly in swisstopo DTM at 587.6–587.8 m =
     −4.3 m), step-free platform 1 access from `Frohbergstrasse` (`way 816252288`, 5.7 m, 8.8 % real), and omitted bus
     stop `8576118` (`Samstagern, Frohberg`, 113–123 m north across a residential quarter).
+- **Review of audit-4 and review fixes, all 10 findings fixed**:
+  - **3D view bar:** "Other way" sits in its own row below the bar (DOM and visual order match; never jumps to the
+    right when Play/POV are hidden or a floor is picked); "where you are" and "All steps" are grouped in `.stv-end` so
+    they stay together on the right even at 30 px font; `full` is at least 260 px on short screens (`<= half`); a
+    focused floor adds a "Whole way" button beside Start and stops pointing to a hidden rail button; focus on a floor
+    moves to the grip if the rail hides.
+  - **Stop board beside wide place panel:** `openStopBoard()` offsets 222 px for `placeView.side` as well as
+    `journey-mode`.
+  - **Layout-only 3D stations:** whole-station boards pass no middle coordinate (`whole ? undefined : edge.ll`), matching
+    modelled stations.
+  - **Settings, Language & Add-ons:** `.set-choice` drops its `<select>` to line 2 whenever it would clip (fixes 411 px
+    too); Language (`118 px`) and Add-ons (`58 px`) add `scroll-padding-top`; Settings scales `scroll-padding-top` with
+    `--tz` and measures `.set-top` on `reveal()` (cleared on `hide()`).
+  - **Clock chip:** sits above `.map-attrib a::after` (`z-index: 1`) so tapping its bottom edge doesn't open swisstopo.
+  Checked headless at 360×740, 411×860, 860×290, 30 px font and 200 % text.
 
 ## Under way
 
-- Claude's review of the fourth audit's fixes (report only); a fifth visual UX audit (Gemini, report only: a
-  journey's details, the map's long press and pin, right to left, boards in depth).
-- Station batches, each on its own branch (Gemini): 22 from e48ebbb3 (the SZU's Sihltal and Uetliberg stations); 23
-  from ac192c47 (Zug, Baden, Rapperswil SG). With batch 21 merged, every SBB station of canton Zürich has a model or a
-  reason it has none.
+- All new delegated agents run strictly on Gemini 4 Neon (`antigravity/gemini-4-neon`).
+- Fifth visual UX audit (Neon, report only: a journey's details, the map's long press and pin, right to left, boards in
+  depth).
+- Station batches, each on its own branch (Neon): 22 from `e48ebbb3` (SZU Sihltal & Uetliberg); 23 from `ac192c47`
+  (Zug, Baden, Rapperswil SG); 24 from `7a93b11e` (Biel/Bienne, Renens VD, St. Gallen). With batch 21 merged, every SBB
+  station of canton Zürich has a model or a reason it has none.
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.
 
 ## Next
 
-1. The busiest stations in Switzerland still without a model (SBB passenger counts, a weekday), after batch 23:
-   Biel/Bienne 53,200, Renens VD 51,800, St. Gallen 51,300, Lugano 35,600, Thun 35,500, Fribourg 34,600, Neuchâtel
-   32,600, Lenzburg 31,500, Vevey 30,400, Schaffhausen 27,600, Brugg AG 26,400, Visp 26,400, Nyon 22,800, Bellinzona
-   21,900, Yverdon 21,900, Brig 21,400; near Zürich also Pfäffikon SZ 18,400 and Ziegelbrücke 12,400. (Zürich
-   Flughafen 55,500 and Schlieren 15,200 wait for data from the site: see their entries above.) The survey layer
-   (`tools/station3d_av.py`) is open only for ZH, BE, BS and GE; elsewhere the models are built without it.
+1. The busiest stations in Switzerland still without a model (SBB passenger counts, a weekday), after batch 24:
+   Lugano 35,600, Thun 35,500, Fribourg 34,600, Neuchâtel 32,600, Lenzburg 31,500, Vevey 30,400, Schaffhausen 27,600,
+   Brugg AG 26,400, Visp 26,400, Nyon 22,800, Bellinzona 21,900, Yverdon 21,900, Brig 21,400; near Zürich also
+   Pfäffikon SZ 18,400 and Ziegelbrücke 12,400. (Zürich Flughafen 55,500 and Schlieren 15,200 wait for data from the
+   site: see their entries above.) The survey layer (`tools/station3d_av.py`) is open only for ZH, BE, BS and GE;
+   elsewhere the models are built without it.
 2. TalkBack on a real phone: the gestures themselves (swiping through the map region, the 3D view's floors, the
    hold-to-speed-up in the demo), which the accessibility tree cannot show.
