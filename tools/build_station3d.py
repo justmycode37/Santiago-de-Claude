@@ -1996,7 +1996,7 @@ STATIONS = {
         # under the tracks and up to 455.4 m in the north (terrain at its open parts and portals; spots below).
         'levels': {
             -1: (-4.8, 'Underpass'),
-            0: (0.0, 'Platforms and streets'),
+            0: (0.0, 'Street level'),
         },
         'level_height': 4.0,
         'osm_edits': [
