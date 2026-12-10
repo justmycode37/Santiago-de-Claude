@@ -111,14 +111,26 @@ A working note for picking up again after a limit or a restart. Remove it before
   wrapper, a shortcut or "Stop following" while the page's renderer is dead is kept for the new screen (both tested
   in the APK: the renderer crashed out of sight while following, then the Home shortcut, then Stop following).
 - The station 3D view ends the emulator (SwiftShader and ANGLE both segfault in three.js): check it on a phone.
-- APK in Drive: `santiago-t3-zurich-3d-20261210-0130-bafacc0f.apk` (everything above).
+- Merged `zurich-stations-3d-3`: **Wollishofen, Selnau, Affoltern, Seebach, Leimbach, Saalsporthalle and Brunau in
+  3D**. Giesshübel, Manegg, Binz, Triemli, Schweighof and Friesenberg were left out as single side platforms near
+  street level (nothing to cross).
+- **Boards**: each row's platform where it is news, a changed one marked, cancelled departures listed as cancelled
+  (they were left out), and **Later departures** (6 more at a time; a card grown past the screen moves up and
+  scrolls). Tested in the APK at Bern.
+- **A sheet held before it is dragged moves** (Android selected its text instead, with the copy bar).
+- **The trip as an Android Live Update**: a status-bar chip ("05:02", "4 min") and the notification on top of the
+  shade. Checked on an Android 17 emulator (the first Android 16 release does not promote it). An hour or more
+  before the start the notification says when it starts.
+- **Location or notifications off for the app**: the toast says so as the app's (not a site's) and has a Settings
+  button to Android's page for the app. Tested in the APK.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0200-a89baa8c.apk` (everything above).
 
 ## Under way
 
-- Claude agent, branch `zurich-stations-3d-3`: the rest of Zürich city's stations in 3D (Selnau, Giesshübel,
-  Wollishofen, Affoltern, Seebach, Leimbach, Saalsporthalle, Brunau, Manegg, Binz, Triemli, Schweighof, Friesenberg).
+- Claude agent, branch `zurich-stations-3d-4`: the busiest stations of canton Zürich outside the city (Uster,
+  Wallisellen, Dietikon, Thalwil and so on, by SBB's passenger counts).
 
 ## Next
 
-1. Merge `zurich-stations-3d-3`, check it, and build a fresh APK into Drive.
+1. Merge `zurich-stations-3d-4`, check it, and build a fresh APK into Drive.
 2. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
