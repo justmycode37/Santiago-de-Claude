@@ -7353,6 +7353,75 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'niederweningen-dorf': {
+        'name': 'Niederweningen Dorf',
+        'origin': (8.381750, 47.505700),
+        'bbox': (47.5022, 8.37675, 47.5092, 8.38675),
+        'extent': (-168, -68, 162, 102),
+        # Wehntal line station (S15): one ~318 m single side platform 1 on the north side of the single track (way
+        # 118040024, untagged ref in OSM), reached flat from Alte Stationsstrasse (way 685318928) via six short
+        # footpaths (ways 167015013, 405005070, 405005069, 405005068, 405005067, 240008921) and from Surbsteig (way
+        # 167015037) at the east end. Just west of the platform, a pedestrian and cycle underpass (way 449131149,
+        # 6.3 m, tunnel=yes, layer=-1) links Alte Dorfstrasse in the south to Alte Stationsstrasse in the north via
+        # two concrete stair cuttings (ways 23218924 and 449131150). No bus stop lies within 250 m (8581673 is 281 m
+        # NW). OSM maps no lift; platform 1 is step-free from Alte Stationsstrasse and Surbsteig on the north side,
+        # stairs-only from Alte Dorfstrasse in the south.
+        'uics': ['8503318'],
+        # Level 0 is the surface of side platform 1, 452.9 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 453.0 m along the west and middle of platform 1 and 452.7 m
+        # at its east end (BehiG P 55 on track 1), 452.1-452.6 m along Alte Stationsstrasse, 452.6-452.8 m on Alte
+        # Dorfstrasse, and 451.8-452.2 m along Surbsteig.
+        #   -1  -3.4  the west pedestrian and cycle underpass (449.5 m, ~3.0 m below rail bed 452.5 m): both 3.8 m wide
+        #             open concrete cuttings directly outside AV Tunnel_Unterfuehrung_Galerie (x=[-153.7, -149.9],
+        #             y=[52.6, 60.6]) were measured on a 0.5 m grid in swisstopo terrain:
+        #             - South open portal (-152.5, 52.5): 449.50 m (linear cutting 452.6 -> 449.50 m over 14.8 m).
+        #             - North open portal (-151.6, 60.5): 449.60 m (linear cutting 449.60 -> 452.30 m over 12.1 m).
+        #             - Both open portals agree to 0.10 m (taken at 449.5 m, -3.4 m).
+        #             - Disagreement (> 0.5 m; phone-check): OSM tags step_count=28 on BOTH ways 23218924 (south,
+        #               14.8 m) and 449131150 (north, 12.1 m) = 4.76 m each vs 3.05 m south / 2.75 m north in terrain
+        #               (1.71-2.01 m disagreement; likely 14 + 14 = 28 steps total copied onto both halves when the
+        #               underpass was split in 2016; terrain floor 449.55 m taken). OSM also tags ramp:wheelchair=yes
+        #               on both stair ways (20.6 % / 22.7 %: bicycle/stroller runnels, not wheelchair ramps; kept as
+        #               stairs, phone-check).
+        'levels': {
+            -1: (-3.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.4,
+        'osm_edits': [
+            # platform 1 and its platform_edge lack ref in OSM (only one track/platform, BehiG track 1)
+            ['tags', 'way', 118040024, {'ref': '1'}],
+            ['tags', 'way', 1190185359, {'ref': '1'}],
+            # west underpass tunnel at level -1 (449.5 m) and both stair cuttings (-1 <-> 0; clear duplicated
+            # step_count=28 and bogus ramp:wheelchair=yes)
+            ['tags', 'way', 449131149, {'level': '-1'}],
+            ['tags', 'way', 23218924, {'level': '0;-1', 'incline': 'down', 'step_count': None, 'ramp:wheelchair': None}],
+            ['tags', 'way', 449131150, {'level': '-1;0', 'incline': 'up', 'step_count': None, 'ramp:wheelchair': None}],
+            # drop unrelated surrounding paths and field tracks away from the station
+            ['drop', 1055429037],
+            ['drop', 239360464],
+            ['drop', 406842238],
+            ['drop', 1047212521],
+            ['drop', 1050091424],
+            ['drop', 406842239],
+            ['drop', 167015011],
+            ['drop', 673839554],
+            ['drop', 695937479],
+            ['drop', 673837401],
+            ['drop', 32210272],
+            ['drop', 1084618891],
+            ['drop', 1084618892],
+            ['drop', 1084618893],
+        ],
+        'entrances': [
+            ['Alte Stationsstrasse (north)', -108.3, 55.5, 0],
+            ['Alte Dorfstrasse (south underpass)', -153.3, 35.7, 0],
+            ['Alte Stationsstrasse (west underpass)', -149.5, 80.5, 0],
+            ['Surbsteig (east)', 150.2, -51.8, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -716,3 +716,11 @@ Made by `tools/station3d_sbb_layers.py wiesendangen` (2026-12-10): 12 sector sig
 (none moved), 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's multipolygon outline of
 island platform 2/3, relation 9200350: the kerbs lie 0.14 and 0.08 m from it, median, at most 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py wiesendangen`: the underground structures, the underpass and the canopies.
+
+## Niederweningen Dorf (`niederweningen-dorf/`)
+
+Made by `tools/station3d_sbb_layers.py niederweningen-dorf` (2026-12-10): 3 sector signs, 3 sector centres on track 1
+(3 moved onto their platform by the builder), 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of
+OSM's outline of side platform 1, way 118040024: the kerb lies 0.23 m from it, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py niederweningen-dorf`: the underground structures, the underpass and the
+canopies.
