@@ -203,6 +203,39 @@ Left out for now, its layout still in use: Zürich Flughafen. A trial build (Dec
 
 Once someone checks the lifts on site and OSM tags them, the floors above can be placed by the heights given here.
 
+Also left out (December 2026), its layout still in use: **Schlieren** (12,800 passengers a day, SBB Passagierfrequenz
+2025). Its bus station (Schlieren, Bahnhof) is on the Engstringerstrasse bridge over the tracks, with lifts down to
+platform 3/4. OSM ends the bridge and the footways on it 5 m south of platform 1, where they meet the street, while
+the stairs at its north end climb 39 and 40 steps (about 6.7 m). swisstopo's terrain model leaves bridges out
+(it reads 392.0–396.7 m along the road south of the bridge, against 392.4 m on the track bed), so no open source gives
+the height of the bridge's south end and its footways. Island 5/6 has no outline in OSM and no SBB kerb line; the
+survey has it (2,741 m², ATLAS's edges 5 and 6 lie 0.7 and 1.5 m from its edge), so it could be added by hand.
+
+### Lessons from the stations of canton Zürich (December 2026)
+
+- **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
+  Wädenswil, Bülach, Wallisellen), and the builder reads them. `station3d_av.py --platforms` does not check OSM, so
+  its outlines for those islands are never used; run it only where no way or relation carries the numbers.
+- **The extent cuts.** A model ends at its `extent`: at Wallisellen the east underpass and its ramps (x 147–161 m) were
+  left out until the extent reached them. Compare the islands' ends and every underpass with the extent.
+- **Layer without level.** Paths in tunnels tagged `layer=-1` only are free for the height solver: a long underpass
+  rises along its length to whatever stairs end it, and uncounted stairs pull its nodes down. Tag the tunnel ways
+  `level=-1` (osm_edits) and let ramps and stairs carry the height.
+- **Ramps inside an island's outline** take the platform's level unless tagged: give them `level=-1;0` (Wallisellen),
+  and tag an incline-tagged ramp `-1;0` where the inferred 12 % limit would wrongly make it a step (Schwerzenbach).
+- **A second, shallower underpass** in the same model gets a fractional level (Dietikon −0.8), not −2: stairs that span
+  two whole levels fail the route test's snap check.
+- **Spots claim one node each.** Two spots on the same short way give its nodes two claims and neither holds
+  (Rüti); one spot per way, near its end. Ground within 0.15 of a level is snapped onto it.
+- **Exits that do not end at the platforms' height** (Bülach's upper east exit, 4.1 m above them): drop the exit
+  stairs' `level=-1;0` and let the step count and a terrain spot place their top.
+- **Paths joined to a tunnel by mistake** (Rüti's foot and cycle tunnel starting on platform 1's arcade, 1.4 m from
+  its next node): redraw the way without the joining node, with the evidence in the station table.
+- **`highway=service` is not walked**: a foot and cycle tunnel mapped as a service road with `foot=designated`
+  needs `highway=footway` in osm_edits (Rüti).
+- **Spirals drawn short.** OSM draws spiral ramps as one turn (Bülach: 13 and 16 m for 4.6 m), so the model takes
+  them as too steep; their true length is not mapped, and they stay not step-free.
+
 | File | Made by | From |
 | --- | --- | --- |
 | `stations3d/<key>.js` | `tools/build_station3d.py` | OpenStreetMap, ATLAS, SBB open data (see `stations3d/SCHEMA.md`) |
