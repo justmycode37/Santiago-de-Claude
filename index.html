@@ -219,7 +219,9 @@
     .toast {
       position: fixed;
       left: 50%;
-      top: calc(var(--top-ui, calc(env(safe-area-inset-top) + 58px)) + 10px);
+      /* below the top card; never higher than where it usually ends, as --top-ui is 0 while the card is hidden
+         (first start, before it is measured), which put the toast under a phone's status bar */
+      top: calc(max(var(--top-ui, 0px), env(safe-area-inset-top) + 58px) + 10px);
       transform: translate(-50%, -8px);
       max-width: calc(100% - 32px);
       padding: 10px 16px;
@@ -1667,6 +1669,8 @@
     .set-track::before { right: 0; background: var(--sp-rail); }
     .set-fill { width: calc(var(--h) + (100% - var(--h)) * var(--f)); background: var(--user-blue); }
     .set-dot { position: absolute; top: 50%; left: calc(var(--h) / 2 + (100% - var(--h)) * var(--d)); width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: #fff; }
+    /* (on the light rail a white dot alone hardly shows, and the five stops read as two ends and a middle) */
+    :root:not([data-theme="dark"]) .set-dot { box-shadow: 0 0 0 1.5px rgba(60, 60, 67, .35); }
     .set-thumb {
       position: absolute;
       top: 50%;
