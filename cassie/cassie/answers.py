@@ -148,9 +148,14 @@ def _pl(p: Place | None) -> dict | None:
     return {"name": p.name, "lat": p.lat, "lon": p.lon} if p else None
 
 
-def connections_card(cons: list[Connection], destination: Place | None, origin: Place | None, lang: str) -> dict:
+def connections_card(cons: list[Connection], destination: Place | None, origin: Place | None, lang: str,
+                     here: bool = False) -> dict:
+    """`here`: the trip starts where the caller is (the app then plans from their position, not from a name)."""
     title = {"de": "Verbindungen", "fr": "Liaisons", "it": "Collegamenti", "en": "Connections"}[lang]
-    return {"type": "connections", "title": title, "from": _pl(origin), "to": _pl(destination),
+    frm = _pl(origin)
+    if frm is not None:
+        frm["here"] = here
+    return {"type": "connections", "title": title, "from": frm, "to": _pl(destination),
             "items": [{"dep": hhmm(c.dep_time), "arr": hhmm(c.arr_time), "dep_ts": int(c.dep_time.timestamp()),
                        "minutes": c.minutes, "transfers": c.transfers, "delay": c.delay_min, "platform": c.platform,
                        "lines": c.lines, "categories": [leg.category for leg in c.legs],

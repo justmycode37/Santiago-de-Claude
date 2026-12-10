@@ -244,7 +244,7 @@ class Session:
         origin = origin_place or c0.origin
         if origin_place and not origin_place.name:
             origin = Place("", c0.legs[0].dep_name if c0.legs else c0.origin.name, origin_place.lat, origin_place.lon)
-        yield {"ui": [answers.connections_card(cons, dest, origin, L)]}
+        yield {"ui": [answers.connections_card(cons, dest, origin, L, here=not intent.origin and ctx.lat is not None)]}
 
     async def _departures(self, intent: Intent) -> AsyncIterator[Event]:
         L, ctx = self.lang, self.context
@@ -302,4 +302,4 @@ class Session:
                 pass
         for s in sentences:
             yield {"say": s}
-        yield {"ui": [{"type": "info", "title": best.source, "body": best.text[L], "url": best.url}]}
+        yield {"ui": [{"type": "info", "id": best.id, "title": best.source, "body": best.text[L], "url": best.url}]}

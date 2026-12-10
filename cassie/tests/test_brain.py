@@ -69,6 +69,7 @@ def test_journey_from_where_the_caller_is():
     assert "3 Minuten Verspätung" in spoken and "08:32" in spoken
     card = next(e["ui"][0] for e in ev if "ui" in e)
     assert card["type"] == "connections" and card["to"]["name"] == "Zürich HB" and card["from"]["lat"] == 46.948
+    assert card["from"]["here"] is True
     assert card["items"][0]["lines"] == ["IC 1", "T 4"]
 
 
@@ -144,7 +145,7 @@ def test_question_answered_from_cards_with_the_number_guard():
                 now=lambda: NOW)
     ev = run(s, "Was bringt mir ein Halbtax?")
     assert says(ev) == ["Mit dem Halbtax fährst du ein Jahr zum halben Preis."]
-    assert next(e["ui"][0] for e in ev if "ui" in e)["type"] == "info"
+    assert next(e["ui"][0] for e in ev if "ui" in e)["id"] == "halbtax"
     # a price the notes do not have: the card is read instead
     s = Session(FakeTransit(), FakeLLM(['{"kind":"question"}', "Das Halbtax kostet 190 Franken."]), now=lambda: NOW)
     assert "190" not in " ".join(says(run(s, "Was kostet ein Halbtax?")))
