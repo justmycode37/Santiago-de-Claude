@@ -961,6 +961,33 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **Neon reviews of `ca57eddf` (all 14 findings) and `324d2701` / APK `70489ed` (all 13 findings) fixed**:
   - **UX & layout (`ca57eddf` review):** fixed `.sheet-scroll-all` sticky handle via `.sheet-top { display: contents }` + `34 px` scroll inset in `scrollActiveStep()` / `showChosen()`; captured `hooks.opener` before `body.ar-open` hides `#jFoot` and set AR `aria-label`s in `buildUI()` (querying `.sv` in `arLayer()`); moved `.ar-dbg` scroll onto `.ar-dbg > div` so tall debug text scrolls from top; made `.pf-pop .maplibregl-popup-content` a flex column (`overflow: hidden` when `.pf-list` is present) + `.pf-box { flex: 1 1 auto; min-height: 0 }` so `Directions` never clips; added `box-sizing: border-box` and `780px` breakpoint in `station3d-solid.html`; widened `.stv-top` right clearance for half-level buttons; scaled `.kj .tl-cue` (`calc(16px * var(--tz, 1))`) and converted remaining fixed-px `.kj` `line-height`s to unitless; fixed `body.sim-mode .map-foot` cascade at `>=700px`; guarded `walk-pace.ts` `Escape` on `!panel.inert` and 60 ms focus fallback on `!panel.contains(activeElement)`; preserved/reset `journeyEl.scrollTop` in `renderBody()` under `.sheet-scroll-all`; wrapped `#whenChip` under `.big-text` and `.jrow-mid` (`white-space: normal`); ran `KANTE.ready(true)` unconditionally on `!opts` and gated `"Leave now"` on `journey.origin && KANTE.base` with `rememberMode('dep')`; preserved error toast in `categories.ts` when `!mod`; restored compact 100 % `.row-board` height with `inset: -13px -8px` tap area.
   - **Web bridge & Android wrapper (`324d2701` / `70489ed` review):** deferred `clearOngoing()` via `pendingStopAck` + `LAYERS.onChange` microtask so native `STOPPED` neither leaks nor races `resume.ts:keep()` (and cleared `STOPPED` at the top of `RemindPlugin.ongoing()` and in `startedFollowing()` when `tripNotice` is off); avoided focusing `#q` on standalone `stopFollowing()` (respecting `platforms.ts` `showUnder()` and falling back to `#menuBtn`); cleared touch-hold state in `LAYERS.replaceAddress()` and reset shortcut dedupe in `window.__openAppLink`; gated `visibilitychange` GPS recovery on `settingsOpened` or `permissions.query('granted')` with silent probe; pruned unused local-asset SW caches on `LOCAL_APK`; skipped `buzzAtStop()` while hidden (unit-tested); moved `SW_CLIENT` to a `private static final` field + cleared `swServer` in `onDestroy()` + `!pageDead` Back guard; locked `followShortRedirect()` to Google Maps hosts with a 2.5 s overall deadline, prepended expanded URL before `trimLen(4000)`, kept Santiago journey-link precedence and added `resolveGen` + renderer-death preservation; cancelled pending alarms on immediate `RemindPlugin.doSchedule()`; initialized `BarometerPlugin.resumed = false`; wrapped `android-bridge.js` `wakeLock` override in `try/catch` with `.catch()`.
+- Merged batch 26 (`zurich-stations-3d-26`). **Three more major Swiss stations outside canton Zürich in 3D**:
+  Neuchâtel (`8504221`, 32,600/weekday), Lenzburg (`8502119`, 31,500/weekday) and Vevey (`8501200`, 30,400/weekday);
+  132 detailed models now (counted from `stations3d/*.solid.js`). All three have swissBUILDINGS3D exteriors (10.2, 3.2
+  and 2.2 kB; 428 kB added across 97 added detailed models, 1,326 stations in 5.62 MB). Built without AV (NE and VD require cantonal release; AG AV can be layered onto Lenzburg in a follow-up). None skipped. Worth checking on a phone:
+  - **Neuchâtel**: underground Fun'ambule terminus (`8530791`) on level −1 (−4.4 m, five step counts agreeing within
+    0.17 m; platforms tagged `train=yes, uic_ref=8530791` so street bus bay `F` does not snap underground), sloping
+    Place de la Gare and Avenue de la Gare down to bus bays `A/C/D` (`8571849`, 475.3–477.1 m) and Rue de la Côte up to
+    `gare nord` (`8579625`) and the east footbridge (+6.5 m, 0.04 m agreement between south 38 steps and north 6 steps),
+    added 5.4 m Place de la Gare link (`10875619692` → `1209598356`) for bus bay `F`, and 0 obstacle crossings left by
+    `station3d_clear.py`.
+  - **Lenzburg**: east pedestrian/cycle underpass (`way 387163499`, level −0.88 = −3.6 m from open swisstopo terrain at
+    both ends) where OSM `step_count=38` (south stairs `387163502`, 6.5 m) and `step_count=44` (north stairs
+    `387163466`, 7.5 m) disagree by **2.9 m and 4.8 m** with open terrain (56–59 cm run/step suggests shallow terraced
+    steps / landings; verify stair profile on site); Breitfeldstrasse lies 1.0 m lower at the east underpass so north
+    ramps draw 14.5–15.7 % vs 10.6–11.4 % real; BehiG track 2's 403 kerb points double back over 746 m for a 374 m edge;
+    main underpass (−4.1 m) with lifts and ramps to platforms 1–7 (P 30–P 55); and 1 short (5 m) edge left by
+    `station3d_clear.py` beside platform 4/5's ramp well.
+  - **Vevey**: elevated embankment platforms 1, 2/4 (BehiG P 55) and MVR narrow-gauge 5/7 (+4.3 m = 386.5 m) above
+    street-level Place de la Gare, bus bays `A–G` (`8579174`) and all four underpasses (~382.2 m), plus north-side Rue
+    des Deux-Gares and bus bay `M` (`8511667`, at grade with platform 5/7); east underpass platform 2/4 stairs
+    (`35424664`, 31 steps = 5.27 m) and north stairs (`35424754`, 34 steps = 5.78 m) read **~0.9 m deeper** than open
+    terrain at the mouths (382.7 m S / 382.1 m N; verify whether the east tunnel dips or has shallow exterior steps);
+    west underpass dips 1.5 m northwards to Rue des Bosquets tunnel (380.9 m); main underpass ramp `274652893` (37 m,
+    11.6 %, cleared wrong `ramp=no`) and lifts `10880428662` (platform 1, bare OSM node 3.5 m from main underpass) and
+    `10880426761` (platform 5/7); west bridge/ramp `647503133` onto platform 1 (9.0 % real / 14.8 % drawn across 0→1);
+    bus bay `G` linked via Manor parking lanes `32473967`/`32473968`; and 5 short (5–8 m) edges left by
+    `station3d_clear.py` along the narrow margins beside platform 2/4's two ramp wells.
 
 ## Under way
 

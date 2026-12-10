@@ -1009,3 +1009,33 @@ of OSM's outlines of platforms 1, 2/3 and 4/5, way 193652542 and relations 13393
 0.13–0.59 m from them, median, at most 0.3–0.8 m on tracks 1, 4 and 5 and 2.3–2.7 m on tracks 2 and 3; `extend_platforms`
 extends island platform 2/3 by +47 m² along 12 m of kerbs 2 and 3, while 13 of 276 m of kerb 1 lie past the north end of
 way 193652542). No cadastral survey (Fribourg is not among the cantons `tools/station3d_av.py` fetches).
+
+## Neuchâtel (`neuchatel/`)
+
+Made by `tools/station3d_sbb_layers.py neuchatel` (2026-12-10), as for Zürich HB: 44 sector signs (border-style, as at
+Lausanne and Genève) and 38 sector centres on tracks 1–7 (0 moved onto their OSM platform by the builder), 11 clocks and
+4 ticket machines, all in one SBB section (`Neuchatel`), and `platform_edges.geojson` (a check of OSM's outlines of
+platforms 1, 2/3, 4/5 and 6/7, way 32113183 and relations 8209993–8209995: the P 55 kerbs lie 0.05–0.40 m from them,
+median, at most 0.9 m on track 7, with 0 m extending past the OSM platform ends). No cadastral survey: Canton Neuchâtel
+is not among the verified open-data AV cantons in `tools/station3d_av.py`.
+
+## Lenzburg (`lenzburg/`)
+
+Made by `tools/station3d_sbb_layers.py lenzburg` (2026-12-10), as for Zürich HB: 22 sector signs (`A|A` style) and 22
+sector centres on tracks 2–6 (0 moved onto their OSM platform by the builder; SBB lists no sector signs on tracks 1 and
+7), 9 clocks and 4 ticket machines, all in one SBB section (`Lenzburg`), and `platform_edges.geojson` (a check of OSM's
+outlines of platforms 1, 2/3, 4/5, 6 and 7, ways 165514521, 109073072, 104368289 and relations 5762116–5762117: P 42 on
+track 1, P 55 on tracks 2–3, P 30 on tracks 4–6 and P 35 on track 7; tracks 1 and 3–7 lie 0.11–1.01 m median from OSM's
+outlines with 0 m beyond their ends, while track 2's 403 BehiG points double back over 746 m for a 374 m edge, 0.38 m
+median / 2.9 m max with 7 m beyond). No cadastral survey: Canton Aargau is not among the verified open-data AV cantons
+in `tools/station3d_av.py`.
+
+## Vevey (`vevey/`)
+
+Made by `tools/station3d_sbb_layers.py vevey` (2026-12-10), as for Zürich HB: 25 sector signs (border-style, as at
+Lausanne and Genève) and 20 sector centres on tracks 1, 2 and 4 (2 moved onto their OSM platform by the builder; letters
+run west to east from A to H; no SBB signs on MVR narrow-gauge tracks 5 and 7), 6 clocks and 4 ticket machines, all in
+one SBB section (`Vevey`), and `platform_edges.geojson` (a check of OSM's outlines of platforms 1 and 2/4, way 274642392
+and relation 9036178: the P 55 kerbs lie 0.15, 0.15 and 0.23 m from them, median, at most 0.7, 0.4 and 0.8 m, with 0 m
+extending past the OSM platform ends). No cadastral survey: Canton Vaud does not publish its Amtliche Vermessung openly
+on geodienste.ch (WFS access requires cantonal release).

@@ -1,0 +1,15 @@
+[
+{"kind":"clock","xy":[53.0,-22.73],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38850131"},
+{"kind":"clock","xy":[-33.94,32.56],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38850125"},
+{"kind":"clock","xy":[59.04,-14.55],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38850129"},
+{"kind":"clock","xy":[-40.06,19.53],"mounting":"BA-Dach_BE Perrondach 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38850121"},
+{"kind":"clock","xy":[64.21,-62.64],"mounting":null,"level":null,"source":"SBB haltestelle-uhr","source_id":"38859524"},
+{"kind":"clock","xy":[8.47,13.0],"mounting":"BA-Dach_BE Perrondach 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38859798"},
+{"kind":"clock","xy":[62.34,-41.7],"mounting":"BA-Dach_BE Hausperrondach","level":null,"source":"SBB haltestelle-uhr","source_id":"38859529"},
+{"kind":"clock","xy":[-54.69,55.94],"mounting":"FS-Mast 69","level":null,"source":"SBB haltestelle-uhr","source_id":"38850118"},
+{"kind":"clock","xy":[110.92,-109.46],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"38854295"},
+{"kind":"ticket_machine","xy":[34.41,-39.93],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02119258"},
+{"kind":"ticket_machine","xy":[67.39,-58.08],"mounting":"BATS","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[73.44,-66.79],"mounting":"Andere","level":null,"source":"SBB billetautomat","source_id":"None"},
+{"kind":"ticket_machine","xy":[31.17,-38.43],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02119256"}
+]
