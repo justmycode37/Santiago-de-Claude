@@ -64,8 +64,9 @@ each), a tram or bus stop (one tile per stop: the pole nearest the start), the n
 lockers, information or meeting point, or a way out. Places closed today are left out (`StationRoute.isClosed`). A
 pick draws that way as a journey's walk is drawn (Start, ▶, the steps, the floors it uses), with the journey settings
 (step-free and the rest). "Other way", Done, Back and Escape go back to the choice; Back again closes the view. The
-way the board's "3D view" opens with near the station has "Other way" too. Not for a journey's walk, nor for a station
-shown as a layout only (`layoutNote`).
+way a platform's board opens with near the station has "Other way" too. A whole station's board (from the search's
+"Departures") opens on the choice: its point is only the middle of its platforms, no place to go to. Not for a
+journey's walk, nor for a station shown as a layout only (`layoutNote`).
 
 ## Guidance in the model
 
