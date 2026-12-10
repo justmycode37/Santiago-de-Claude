@@ -1,0 +1,18 @@
+[
+{"kind":"clock","xy":[7.85,-14.11],"mounting":"BA-Dach_BE PD Zwischenperron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38849776"},
+{"kind":"clock","xy":[12.42,-15.74],"mounting":"BA-Dach_BE PD Zwischenperron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38849779"},
+{"kind":"clock","xy":[45.72,80.33],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"199716051"},
+{"kind":"clock","xy":[-9.64,-24.7],"mounting":"BA-Dach_BE Hausperrondach","level":null,"source":"SBB haltestelle-uhr","source_id":"38855470"},
+{"kind":"clock","xy":[29.42,-22.98],"mounting":"BA-Dach_BE PD Zwischenperron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38851362"},
+{"kind":"clock","xy":[22.02,16.77],"mounting":"BA-Dach_BE PD Zwischenperron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38855466"},
+{"kind":"clock","xy":[63.14,73.9],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"199715923"},
+{"kind":"clock","xy":[-21.48,-27.62],"mounting":"BA-Dach_BE Hausperrondach","level":null,"source":"SBB haltestelle-uhr","source_id":"38857601"},
+{"kind":"clock","xy":[39.71,10.29],"mounting":"BA-Dach_BE PD Zwischenperron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"219504371"},
+{"kind":"clock","xy":[-15.96,10.48],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38851367"},
+{"kind":"clock","xy":[32.27,85.23],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"199716058"},
+{"kind":"clock","xy":[25.72,-21.7],"mounting":"BA-Dach_BE PD Zwischenperron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38851357"},
+{"kind":"ticket_machine","xy":[32.71,45.74],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03305258"},
+{"kind":"ticket_machine","xy":[-15.83,-39.11],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"4-2071"},
+{"kind":"ticket_machine","xy":[-2.24,5.35],"mounting":"S-POS","level":null,"source":"SBB billetautomat","source_id":"03305253"},
+{"kind":"ticket_machine","xy":[-3.03,5.65],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03305257"}
+]

@@ -244,3 +244,10 @@ Made by `tools/station3d_sbb_layers.py thalwil` (2026-12-10), as for Zürich HB:
 on tracks 3-6, 9 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
 0.06-0.15 m from them, median; there is no kerb of a track 2). `av_objects.geojson` by `tools/station3d_av.py
 thalwil`: the underground buildings, the underpass, the platform canopies and pillars.
+
+## Effretikon (`effretikon/`)
+
+Made by `tools/station3d_sbb_layers.py effretikon` (2026-12-10), as for Zürich HB: 17 sector signs and 15 sector
+centres on tracks 1-3, 5 and 6, 12 clocks and 4 ticket machines, and `platform_edges.geojson` (a check of OSM's
+outlines). `av_objects.geojson` by `tools/station3d_av.py effretikon`: the underground buildings, the underpass (it ends
+where OSM's east stairs begin), the platform canopies and pillars.

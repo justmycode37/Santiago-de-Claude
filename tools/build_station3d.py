@@ -2103,6 +2103,49 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'effretikon': {
+        'name': 'Effretikon',
+        'origin': (8.68668, 47.42581),
+        'bbox': (47.4218, 8.6802, 47.4298, 8.6932),
+        'extent': (-110, -130, 120, 130),
+        # The junction of the lines to Winterthur and to Pfäffikon: platform 1 on the west side with the station
+        # building and the bus station beside it (Effretikon, Bahnhof), the island platforms 2/3 and 5/6 (OSM draws
+        # them up to 330 m long, south-south-west to north-north-east), and the underpass from the station building to
+        # the east side with stairs to both island platforms. OSM maps no lift here: the island platforms have stairs
+        # only in the model. Left out: Effretikon, Zentrum (8575919), a stop of its own 190 m north.
+        'uics': ['8503305', '8575918'],
+        # Level 0 is the surface of the platforms and the streets on the west side, about 510.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 510.6 on the track bed
+        # and 510.2-510.9 at the bus station and in the streets west of the station; east of the tracks the ground falls
+        # (510.3 where the underpass comes out, 509.3 100 m east).
+        #   -1  -4.5  the underpass: 26 and 27 steps on its stairs from the platforms and from the station building
+        #             (4.4-4.6 m at 17 cm a step); 19 steps (3.2 m) up to its east exit
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The stairs at the east end of the underpass (way 777152926) have 19 steps (3.2 m) and are tagged
+            # level=-1;0, but the footway on from their top to the street (ways 1578710135, 55624915, 9 m) is tagged
+            # incline=down towards them, and terrain reads 510.3 m (-0.5) on the street: the top of the stairs is a
+            # landing 1.3 m below the platforms, from which the footway rises to the street. Without the level the
+            # stairs take their rise from the step count.
+            ['tags', 'way', 777152926, {'level': None}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (510.8 m): the streets east of the tracks
+        'spots': [[75, -30, -0.5, 'ground'], [100, -50, -1.5, 'ground'], [100, 0, -0.4, 'ground'],
+                  [30, 60, -0.5, 'ground']],
+        # the bus station and the streets west of the station, level with the platforms (terrain, above)
+        'ground': [[-30, 0, 0], [-30, -50, 0], [-60, 30, 0], [-30, -100, 0]],
+        'entrances': [
+            ['Station building (bus station)', -12, 2, 0],
+            ['East side (underpass)', 73, -28, 0],
+        ],
+        'area_names': [[30, -12, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
