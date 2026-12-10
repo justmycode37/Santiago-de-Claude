@@ -230,6 +230,15 @@ function journeyView(shown: KanteBbox): KanteBbox {
   const [lon, lat] = ll(q);
   return [lon - 0.05, lat - 0.035, lon + 0.05, lat + 0.035];
 }
+// The box the one vehicle followed is asked for: the map, and where it is said to be (its trip's answer) when that is
+// elsewhere; a box too large for the engine: around where it is said to be
+function followView(shown: KanteBbox): KanteBbox {
+  if (!focusAt) return shown;
+  const all: KanteBbox = [Math.min(shown[0], focusAt[0]), Math.min(shown[1], focusAt[1]), Math.max(shown[2], focusAt[0]), Math.max(shown[3], focusAt[1])];
+  if (diagKm(all) * 1.35 <= KANTE_LIVE.MAX_BBOX_KM * 0.95) return all;
+  const [lon, lat] = focusAt;
+  return [lon - 0.02, lat - 0.015, lon + 0.02, lat + 0.015];
+}
 function journeyBox(): KanteBbox | null {
   if (!journey.conn) return null;
   let w = Infinity, s = Infinity, e = -Infinity, n = -Infinity;
@@ -267,8 +276,9 @@ let focusSample: VehFocusSample | null = null;
 export function vehFocus(key: string | null, at: LngLat | null = null) {
   const moved = (at && at.join()) !== (focusAt && focusAt.join());
   focusAt = at;
-  if (key !== focusKey) { focusKey = key; focusSample = null; }
-  if (moved) vehUpdate();
+  const other = key !== focusKey;
+  if (other) { focusKey = key; focusSample = null; }
+  if (moved || other) vehUpdate(); // (a vehicle followed outside a journey is asked for even while the map shows none: below)
 }
 /** Where the followed vehicle was drawn in the last frame; null while the live layer does not have it. */
 export const vehFocusNow = (): VehFocusSample | null => (focusSample && focusSample.key === focusKey ? focusSample : null);
@@ -277,11 +287,15 @@ let followHandler: ((v: LiveVehicle) => void) | null = null;
 export function onFollowVehicle(fn: (v: LiveVehicle) => void) { followHandler = fn; }
 
 // what the vehicles are fetched for: 'map' (all around, from zoom 14, when Settings has them on), a journey's trips,
-// or one line's
+// one line's, or the one vehicle followed (a departure on a stop's board) while the map shows none: Settings has them
+// off by default, and the vehicle followed is drawn all the same
 let vehMode = '';
+const mapWants = () => map.getZoom() >= VEH_MIN_ZOOM && SETTINGS.prefs().liveVehicles !== false;
+/** Only the vehicle followed is asked for (outside a journey and a line, while the map shows no vehicles). */
+const followOnly = () => !journey.dest && !lineFilter && !!focusKey && !mapWants();
 const vehWanted = () => !!KANTE && KANTE.ok() && !document.hidden && (journey.dest
   ? !!journeyTrips()?.size
-  : !!lineFilter || (map.getZoom() >= VEH_MIN_ZOOM && SETTINGS.prefs().liveVehicles !== false));
+  : !!lineFilter || !!focusKey || mapWants());
 /** The live layer shows this trip's vehicle now (a journey's ride: then its own marker is not needed). */
 export function vehShowsTrip(tripId: string, serviceDate: string) {
   return Date.now() - vehAt < VEH_DIM_MS && drawnTrips.has(tripId + '|' + serviceDate);
@@ -305,10 +319,11 @@ export function vehStop() {
 }
 export function vehUpdate() {
   if (!vehWanted()) { if (vehBox || vehList.length) vehStop(); return; }
-  const trips = journeyTrips(), line = trips ? null : lineFilter, mode = trips ? [...trips].sort().join(',') : line ? 'line:' + line.key : 'map';
+  const trips = journeyTrips(), line = trips ? null : lineFilter, one = !trips && !line && followOnly();
+  const mode = trips ? [...trips].sort().join(',') : line ? 'line:' + line.key : one ? 'trip:' + focusKey : 'map';
   const b = map.getBounds(), shown: KanteBbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   // a line's: the box it was found in while the map shows a part of it, else the map
-  const view: KanteBbox = trips ? journeyView(shown) : line && KANTE_LIVE.bboxContains(line.box, shown) ? line.box : shown;
+  const view: KanteBbox = trips ? journeyView(shown) : line && KANTE_LIVE.bboxContains(line.box, shown) ? line.box : one ? followView(shown) : shown;
   if (mode === vehMode && vehBox && KANTE_LIVE.bboxContains(vehBox, view)) return; // still covered: keep the stream / poll as it is
   if (mode !== vehMode) vehStop();
   else {
@@ -319,7 +334,7 @@ export function vehUpdate() {
     vehPollTimer = null;
   }
   vehMode = mode;
-  vehBox = KANTE_LIVE.padBbox(view, trips || line ? .3 : .35);
+  vehBox = KANTE_LIVE.padBbox(view, trips || line || one ? .3 : .35);
   if (!KANTE_LIVE.bboxOk(vehBox)) { vehBox = null; return; }
   linesForView();
   const bbox = KANTE_LIVE.bboxOf(vehBox), id = vehReq;
@@ -387,8 +402,9 @@ function vehSet(data: VehiclesResponse) {
   const trips = journeyTrips(), c = map.getCenter(), kx = Math.cos((c.lat * Math.PI) / 180);
   // (a line's only; the one followed is never left out)
   const near = (v: Vehicle) => { const p = ll(v.point || v.from); return focusKey === VehicleLayout.key(v) ? -1 : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2; };
-  const line = trips ? null : lineFilter;
-  let list = ((data && data.vehicles) || []).filter((v) => (trips ? trips.has(v.tripId + '|' + v.serviceDate) : !line || line.match(v.line || NO_LINE)));
+  const line = trips ? null : lineFilter, one = !trips && !line && followOnly() ? focusKey : null;
+  let list = ((data && data.vehicles) || []).filter((v) => (trips ? trips.has(v.tripId + '|' + v.serviceDate)
+    : line ? line.match(v.line || NO_LINE) : !one || v.tripId + '|' + v.serviceDate === one));
   if (list.length > VEH_MAX) list = list.map((v) => [near(v), v] as const).sort((a, b) => a[0] - b[0]).slice(0, VEH_MAX).map((x) => x[1]);
   vehList = mergeAnswer(vehList, list.map((v): LiveVehicle => ({ ...v, line: v.line || NO_LINE, t, j: KANTE_LIVE.journeyLike(v.line, v.headsign), info: KANTE_LIVE.liveInfoOf(v) })));
   layout.forget(new Set(vehList.map(vehKey)));
@@ -548,9 +564,9 @@ function paint() {
   vehHits = [];
   const drawn = new Set<string>();
 
-  // a journey's vehicles at any zoom (its route is chosen: the vehicles of its rides, Live vehicles on or not); the
-  // others from zoom 14
-  if (!vehList.length || !Number.isFinite(tNow) || (zoom < VEH_MIN_ZOOM && !journeyTrips() && !lineFilter)) {
+  // a journey's vehicles at any zoom (its route is chosen: the vehicles of its rides, Live vehicles on or not), a line's
+  // and the one followed too; the others from zoom 14
+  if (!vehList.length || !Number.isFinite(tNow) || (zoom < VEH_MIN_ZOOM && !journeyTrips() && !lineFilter && !focusKey)) {
     drawnTrips = drawn; return;
   }
   canvasSize();
