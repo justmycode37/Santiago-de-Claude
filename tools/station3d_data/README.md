@@ -441,3 +441,11 @@ on tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (
 platform, relation 8742910: the kerbs lie 0.53-0.63 m from it, median, at most 0.8 m).
 `av_objects.geojson` by `tools/station3d_av.py herrliberg`: the underground buildings, the underpasses and the cycle-path
 tunnels, and the platform canopies.
+
+## Erlenbach ZH (`erlenbach/`)
+
+Made by `tools/station3d_sbb_layers.py erlenbach` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, way 115537869: the kerbs lie 0.40-0.66 m from it, median, at most 1.5 m).
+`av_objects.geojson` by `tools/station3d_av.py erlenbach`: the underground buildings, the underpass and the platform
+canopies.

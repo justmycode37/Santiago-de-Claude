@@ -4232,6 +4232,91 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'erlenbach': {
+        'name': 'Erlenbach ZH',
+        'origin': (8.59183, 47.305645),
+        'bbox': (47.3026, 8.5868, 47.3090, 8.5962),
+        'extent': (-105, -145, 95, 152),
+        # The hillside east of the tracks (2-3 m above the platform, rising): not part of the station, and no way from it
+        # to the island; and Poststrasse and the streets falling west to Seestrasse and the lake. Kept on the north
+        # Bahnhofstrasse down to Drusbergstrasse, the road under the railway, which the stairs from the island's tip
+        # reach, and the road a few metres east of the bridge.
+        'extent_cut': [(89, -145, 95, -104), (69, -104, 95, -53), (38, -53, 95, -10), (16, -10, 95, 21),
+                       (1, 21, 95, 85), (-29, 85, 95, 120), (-50, 120, 95, 152), (-105, -145, -50, 20), (-105, 20, -70, 50),
+                       (-105, 50, -90, 95)],
+        # The station on the right bank of the lake: one island platform 2/3 (way 115537869, about 320 m long, north-
+        # north-west to south-south-east) between the two tracks, under a roof for most of its length, and the station
+        # building on the lake side (west) with Bahnhofstrasse and the bus stop (Erlenbach ZH, Bahnhof) in front of it,
+        # at about the height of the platform. The underpass runs from the station building under track 2 into the
+        # island: 26 steps and a ramp inside the island up to the platform; into it stairs inside the station building
+        # from Bahnhofstrasse and, from the south, a path from Bahnhofstrasse and a covered ramp along track 2. At the
+        # island's north tip 29 steps go down to Drusbergstrasse, which passes under the railway there. The stairs at
+        # its south tip up to the Lerchenbergstrasse bridge are left out (below).
+        'uics': ['8503102', '8587965'],
+        # Level 0 is the surface of the island, about 419.6 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 419.5-419.6 along it and 419.2-419.3 at its north end;
+        # Bahnhofstrasse and the forecourt read 418.5-419.1.
+        #   -1  -5.3  Drusbergstrasse under the railway bridge at the island's north end (way 109146083, tunnel=yes,
+        #             layer=-1): terrain reads the road under the bridge at 414.2-414.4 m, 414.3 m where the path from
+        #             the stairs meets it; the 29 steps from the island's tip (way 115537890, 419.3 m there) make 4.9 m,
+        #             414.4 m. The road's ends: 414.0 m (west) and 414.7 m (east).
+        # The underpass (way 445383073, tunnel=yes, no level) at the foot of the 26 steps from the island (way 445383074,
+        # level=-1): 4.4 m below the platform, 415.2 m; level -0.83. It is closed and its stairs and ramps lie under
+        # roofs (the station building, the island's roof way 115537885 and the ramp's roof way 1299378652), so terrain
+        # does not reach it: the step count measures it.
+        'levels': {
+            -1: (-5.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass and its stairs: the 26 steps and the ramp inside the island (way 445383075, 37 m: 12 %)
+            ['tags', 'way', 445383074, {'level': '-0.83;0'}],
+            ['tags', 'way', 445383075, {'level': '-0.83;0'}],
+            # the stairs inside the station building from its door on Bahnhofstrasse (way 445383072, no step count; their
+            # top at 419.0 m, -0.6 m, on level 0 as the street is, so 3.8 m down to the underpass) are drawn 3.3 m long in
+            # plan, steeper than any stair; they are redrawn 6.4 m long (the least 22 steps of 29 cm need) along the line of
+            # the stairs and the underpass they lead into (way 445383073), whose first 3 m they take
+            ['node', 'stairW', -24.2, 8.5],
+            ['drop', 445383072],
+            ['drop', 445383073],
+            ['way', [4428215677, 'stairW'],
+             {'highway': 'steps', 'level': '-0.83;0', 'incline': 'down', 'handrail': 'yes'}],
+            ['way', ['stairW', 4428215683, 4428215676], {'highway': 'footway', 'tunnel': 'yes', 'level': '-0.83'}],
+            # from the south: the path from Bahnhofstrasse (way 639070876: terrain 418.5 m at the street, falling to
+            # 417.8-418.0 m at its east end, in the open; the street end as the builder places the street there, the
+            # east end -1.7 m) and the steps from the service road (way 639070875: 419.1 m at
+            # the top) to the head of the covered ramp along track 2 (way 639070877, under the roof way 1299378652, 24.5 m,
+            # into the underpass where it joins it under the station building's corner): from 417.9 m (-1.7 m, terrain
+            # at its open end) down to the underpass (-4.4 m): 11 %. Terrain cannot see under its roof.
+            ['tags', 'way', 639070877, {'level': '-0.83;-0.32', 'incline': 'down'}],
+            ['tags', 'way', 639070876, {'level': '-0.32;0'}],
+            ['tags', 'way', 639070875, {'level': '-0.32;0'}],
+            # the 29 steps from the island's north tip down to Drusbergstrasse and the path from their foot to the road
+            ['tags', 'way', 115537890, {'level': '-1;0'}],
+            ['tags', 'way', 115537837, {'level': '-1'}],
+            # the stairs from the island's south tip up to the Lerchenbergstrasse road bridge (way 109146114, no step
+            # count): swisstopo's terrain model leaves the bridge out, and it reads 420.9 and 426.6 m at the ends of the
+            # bridge's way, which would put the deck 4.5 m above the platform, too low over the catenary; nothing
+            # measures the bridge, so its stairs are left out
+            ['drop', 109146114],
+            ['drop', 15242419],
+        ],
+        # swisstopo terrain (as above), relative to the platform (419.6 m): Drusbergstrasse at the ends of the railway
+        # bridge and west of it; Bahnhofstrasse at the station building, south of it and falling north to Drusbergstrasse
+        # (418.8 m at the forecourt, 413.9 m at the junction); the service roads north-west
+        'spots': [[-80.7, 129.6, -5.6, 'ground'], [-55.9, 143.9, -4.9, 'ground'], [-99.3, 117.2, -5.7, 'ground'],
+                  [-40.3, 1.2, -0.8, 'ground'], [-47.4, 21.5, -0.8, 'ground'], [-51.1, 28.4, -0.9, 'ground'], [-37.2, -22.9, -1.3, 'ground'], [-73.0, 69.9, -2.1, 'ground'], [-67.8, 60.0, -1.4, 'ground'],
+                  [-92.4, 105.2, -5.0, 'ground'], [-52.5, 67.7, -0.7, 'ground'],
+                  [-76.6, 118.0, -0.9, 'ground']],
+        'entrances': [
+            ['Bus stop (Bahnhof)', -37.4, 13.1, 0],
+            ['Bahnhofstrasse (south, ramp)', -38.3, -14.4, 0],
+            ['Drusbergstrasse (under the railway)', -68.1, 139.1, -1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
