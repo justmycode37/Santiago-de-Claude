@@ -954,3 +954,30 @@ clocks and 9 ticket machines (across `St. Gallen` and `St. Gallen AB`, all at gr
 8289655: the P 55 kerbs lie 0.06–0.79 m from them, median, at most 1.3 m on track 2, with 0 m extending past the OSM
 platform ends). No cadastral survey: Canton St. Gallen's AV on geodienste.ch carries no open-data licence and its
 cantonal terms (AGB §18) forbid redistributing downloaded data without express permission.
+
+## Schaffhausen (`schaffhausen/`)
+
+Made by `tools/station3d_sbb_layers.py schaffhausen` (2026-12-10), as for Zürich HB: 36 sector signs and 22 sector
+centres on tracks 1–6 (0 moved onto their OSM platform by the builder), 14 clocks and 6 ticket machines, and
+`platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3, 4/5 and 6, ways 116945340 and 172527012 and
+relations 13502721 and 13502720: the P 55 kerbs — with short P 30/35 ends — lie 0.07–0.12 m from them, median, at most
+0.4 m, with 0 m extending past the OSM platform ends). No cadastral survey: Canton Schaffhausen is not an open AV
+canton in `tools/station3d_av.py`.
+
+## Brugg AG (`brugg/`)
+
+Made by `tools/station3d_sbb_layers.py brugg` (2026-12-10), as for Zürich HB: 20 sector signs and 20 sector centres on
+tracks 1–5 (0 moved onto their OSM platform by the builder), 14 clocks and 4 ticket machines, and
+`platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3 and 4/5, relations 5746324, 13387616 and
+5746326: the P 55 kerbs — with lower P 25/35 ends — lie 0.08–0.20 m from them, median, at most 0.7 m, with 0 m
+extending past the OSM platform ends). No cadastral survey: Canton Aargau is not an open AV canton in
+`tools/station3d_av.py`.
+
+## Visp (`visp/`)
+
+Made by `tools/station3d_sbb_layers.py visp` (2026-12-10), as for Zürich HB: 30 sector signs and 15 sector centres on
+SBB tracks 4–7 (0 moved onto their OSM platform by the builder; no SBB signs on MGB tracks 1–3), 16 clocks and 2 ticket
+machines, and `platform_edges.geojson` (a check of OSM's outlines of MGB platforms 1 and 2/3 and SBB platforms 4/5 and
+6/7, way 281369783 and relations 7634648, 7634647 and 7634646: the BehiG kerbs — P 42 on MGB 1–3 and P 55 on SBB 4–7 —
+lie 0.05–0.27 m from them, median, at most 0.6 m, with 0 m extending past the OSM platform ends). No cadastral survey:
+Canton Valais is not an open AV canton in `tools/station3d_av.py`.
