@@ -254,22 +254,37 @@ export async function openPlatform(f: PlatformTap) {
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
   let drawn = '';
+  const noun = nounOf(st!.mode);
+  // a departure planned from this edge and moved to another today: listed here too, with where it leaves from now
+  const movedAway = (d: BoardDeparture) => !!edge.ref && d.plannedLabel === edge.ref && !d.edges.includes(f.properties.i!);
   const draw = (all: BoardDeparture[]) => {
-    const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!));
+    const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!) || movedAway(d));
     const rows = (here.length ? here : all).slice(0, 6);
     const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
+    // each row's platform: on the board of a whole stop or of other platforms, and where it is not the one tapped
+    const placeOf = (d: BoardDeparture) => (d.label && (whole || !here.length || d.label !== edge.ref || d.plannedLabel) ? d.label : '');
     // (the same rows again, as the board asked afresh mostly is: left as they are)
-    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late].join(' ')).join('|');
+    const sig = text + rows.map((d) => [d.time, JSON.stringify(d.shown), d.headsign || d.towards || '', d.late, d.cancelled, placeOf(d), d.plannedLabel].join(' ')).join('|');
     if (sig === drawn) return;
     drawn = sig;
     note.textContent = text;
     list.replaceChildren(...rows.map((d) => {
       const li = mk('li');
       // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
-      const row = mk('button', 'pf-row');
+      const row = mk('button', d.cancelled ? 'pf-row cancelled' : 'pf-row');
       row.type = 'button';
       row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
-      if (d.late > 0) row.append(mk('span', 'j-delay', `+${d.late}′`));
+      // (a cancelled one is listed, not left out: the train you were waiting for, gone without a word)
+      if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
+      else if (d.late > 0) row.append(mk('span', 'j-delay', `+${d.late}′`));
+      const place = placeOf(d);
+      if (place) {
+        // a platform changed today stands out, and says which it was ("Platform 12, not 7")
+        const chip = mk('span', d.plannedLabel ? 'pf-pl changed' : 'pf-pl');
+        chip.append(mk('span', 'sr-only', `${noun} `), place);
+        if (d.plannedLabel) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
+        row.append(chip);
+      }
       row.addEventListener('click', (e) => { e.stopPropagation(); followFromBoard(d); });
       li.append(row);
       return li;

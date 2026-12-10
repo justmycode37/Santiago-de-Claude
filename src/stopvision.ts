@@ -992,7 +992,8 @@ async function departures(c: StopVisionCandidate) {
     // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges; the first one counts)
     const board = app && app.board;
     if (!board) throw Object.assign(new Error('no departure boards on this page'), { reason: 'off' });
-    const all = await board.load(c.uic, c.st);
+    // (not a cancelled one: its line and destination are no sign of where you stand, and Scan's list says nothing of it)
+    const all = (await board.load(c.uic, c.st)).filter((d) => !d.cancelled);
     ev.departures = all.map((d) => ({ time: d.time, delay: d.late,
       line: (d.shown.number || d.shown.name || '').replace(/^\D+\s/, ''), cat: d.shown.category || '', to: d.headsign || d.towards || '',
       edge: d.edges.length ? d.edges[0] : null, edges: d.edges, raw: d }));

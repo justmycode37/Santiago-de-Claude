@@ -26,6 +26,9 @@ export interface BoardDeparture extends Departure {
   late: number;
   /** The edges of the stop it leaves from (indices into the stop's edges); [] when the engine does not place its boarding point on one. */
   edges: number[];
+  /** The name of the boarding point it leaves from ("12", "A"): today's, when it has changed (its `plannedLabel` then
+   *  the one planned); '' when the engine names none. */
+  label: string;
 }
 
 const LIMIT = 200;      // one board for the whole stop: ~80 min at Bern Bahnhof, a day at a street stop
@@ -79,12 +82,13 @@ function edgesOfQuays(st: KanteBoardStop, quays: Quay[]) {
 }
 
 // The engine's answer → its departures, soonest first, each with its line as the badges read it and its edges
-/** The engine's answer as a board. Cancelled departures are left out. */
+/** The engine's answer as a board. A cancelled departure is on it (`cancelled`): the stop's card says so, rather than
+ *  leave out the train you were waiting for; Scan leaves it out (stopvision.ts). */
 function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[] {
   const where = edgesOfQuays(st, data.quays || []);
+  const labels = new Map((data.quays || []).map((q) => [q.id, q.label]));
   const real = (d: Departure) => d.dep;
   return (data.departures || [])
-    .filter((d) => !d.cancelled) // the lists have no way to show a cancelled ride: leave it out
     .sort((a, b) => real(a) - real(b))
     .map((d) => {
       const line = d.line || {} as Partial<NonNullable<Departure['line']>>;
@@ -96,7 +100,7 @@ function toBoard(st: KanteBoardStop, data: DeparturesResponse): BoardDeparture[]
       const shown = { category: cat, number: rest || (road ? '' : d.number) || '', name: d.number || '', operator: line.operator || '', to: d.headsign || '' };
       // whole minutes late, rounded down so that planned time + delay is the time shown
       const late = d.live && d.aimedDep != null ? Math.max(0, Math.floor((d.dep - d.aimedDep) / 60)) : 0;
-      return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [] };
+      return { ...d, shown, time: real(d) * 1000, late, edges: where.get(d.quayId) || [], label: labels.get(d.quayId) || '' };
     });
 }
 

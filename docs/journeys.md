@@ -449,6 +449,12 @@ name shows what stops there (the mode's icon), and a railway's whole stop is a S
 journey does (`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start
 at …" before it sets off, "Cancelled today"; Back or Stop ends it. Tested in the APK.
 
+**Each row's platform** is at its end where it is news: on a whole stop's board, under "From other platforms", and
+where it is not the platform tapped. A platform changed today is in the warning colour (a screen reader hears
+"Platform 12, not 7"), and a departure planned from the tapped platform but moved is listed there too, with the one
+it leaves from now. **A cancelled departure stays on the board**, struck through, "Cancelled" in place of its delay
+(it was left out before: the train you waited for went from the list without a word); Scan leaves it out.
+
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.

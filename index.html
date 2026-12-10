@@ -1322,6 +1322,11 @@
     .pf-list time { flex: none; width: 42px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .pf-to { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pf-list .j-delay { margin-left: 0; font-size: 13px; }
+    /* a departure's platform (a whole stop's board, other platforms, or moved); a changed one in the warning colour */
+    .pf-pl { flex: none; min-width: 26px; padding: 2px 5px; border-radius: 5px; box-sizing: border-box; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--bar-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bar-text) 22%, transparent); }
+    .pf-pl.changed { color: var(--warn); background: color-mix(in srgb, var(--warn) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent); }
+    .pf-row.cancelled time, .pf-row.cancelled .pf-to { text-decoration: line-through; color: var(--bar-secondary); }
+    .pf-cx { flex: none; font-size: 13px; font-weight: 600; color: var(--alert); }
     /* Tapped live vehicle: line, destination, next stop, and how its position was worked out */
     .vh-pop .pf-head { align-items: baseline; }
     .vh-pop .pf-name b { white-space: normal; }
