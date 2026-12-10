@@ -25,6 +25,7 @@ const MAPLIBRE_WAIT = 4000;
       this.errors.splice(0).forEach(onError);
     },
   } as Omit<EarlyGeo, 'start'> as EarlyGeo;
+  let watchId: number | null = null;
   geo.start = () => {
     if (geo.started || !window.isSecureContext || !navigator.geolocation) return;
     geo.started = true;
@@ -33,8 +34,17 @@ const MAPLIBRE_WAIT = 4000;
     try {
       // A position the phone already has (up to 10 min old) comes back at once; the precise one follows
       navigator.geolocation.getCurrentPosition(fix, () => {}, { enableHighAccuracy: false, maximumAge: 600000, timeout: 4000 });
-      navigator.geolocation.watchPosition(fix, fail, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+      watchId = navigator.geolocation.watchPosition(fix, fail, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
     } catch (e) {}
+  };
+  geo.restart = () => {
+    if (!window.isSecureContext || !navigator.geolocation) return;
+    if (watchId !== null) {
+      try { navigator.geolocation.clearWatch(watchId); } catch (e) {}
+      watchId = null;
+    }
+    geo.started = false;
+    geo.start();
   };
   // On a first visit the introduction asks first: it holds the prompt back (EARLY_GEO.held) and calls
   // EARLY_GEO.start() when it ends (onboarding.ts). If the page's script never opened it (the script did not load,

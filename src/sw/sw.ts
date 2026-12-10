@@ -90,9 +90,14 @@ const TYPES: [RegExp, RegExp][] = [
   [/\.webp$/, /^image\/webp\b/i],
 ];
 
+/** Packaged Capacitor APK (https://localhost): all app files live on disk inside the APK, so only remote map tiles
+ *  need Cache Storage — bypassing local interception avoids the cold-start ServiceWorkerClient race and asset duplication. */
+const LOCAL_APK = self.location.origin === 'https://localhost';
+
 /** Which cache a request belongs in, or null to leave it alone. */
 function storeFor(url: URL): Store | null {
   if (url.origin === self.location.origin) {
+    if (LOCAL_APK) return null;
     if (!url.href.startsWith(self.registration.scope)) return null;
     // MapLibre, published in a folder named by its content (scripts/build.mts; its worker asked for with ?v=<version>)
     if (MAPLIBRE.test(url.pathname)) return CODE;
@@ -140,6 +145,7 @@ const isPage = (req: Request, url: URL) => req.mode === 'navigate' && isPageUrl(
 // (src/main.ts): its copy, as the browser's cache has it (only from there: the page this tab runs, not one the server
 // may have now), is kept like one the worker answered.
 self.addEventListener('message', (event) => {
+  if (LOCAL_APK) return;
   const tab = event.source;
   if (!(tab instanceof WindowClient) || !event.data) return;
   // a tab started from the kept copy (markCopy())
@@ -168,6 +174,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET' || req.headers.has('range')) return;
   let url: URL;
   try { url = new URL(req.url); } catch (e) { return; }
+  if (LOCAL_APK && url.origin === self.location.origin) return;
   if (isPage(req, url)) { event.respondWith(page(event, req)); return; }
   if (url.origin === self.location.origin && url.searchParams.has(OFFLINE_MARK)) { // (markCopy())
     url.searchParams.delete(OFFLINE_MARK);

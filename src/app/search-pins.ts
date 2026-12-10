@@ -388,6 +388,9 @@ function withBoard(li: HTMLElement, r: SearchResult) {
   sub.replaceChildren(words, ...far, dot, b);
 }
 
+// Generic subtitle parts safe to translate when a saved/history entry has no separate `address` field
+const GENERIC_SUB = /^(?:\d+(?:[.,']\d+)?\s*k?m|Open\b.*|Closed\b.*|(?:Train|Tram|Bus|Boat|Cable car|Metro|Ferry|Funicular)(?:,\s*(?:Train|Tram|Bus|Boat|Cable car|Metro|Ferry|Funicular))*)$/i;
+
 // Fills a result's grey subtitle line so generic UI terms (transport modes, categories, distances, Open/Closed) are
 // wrapped in <span> and translated, while proper nouns (addresses, postcodes+towns, municipalities, cantons) remain
 // direct text nodes of .results .subtitle (kept as written by translate.ts NAMES).
@@ -399,9 +402,10 @@ export function fillSubtitle(el: HTMLElement, r: { subtitle?: string; kind?: str
   const parts = r.subtitle.split(' · ');
   const addrParts = new Set(r.address ? [r.address, r.address.split(',')[0], ...r.address.split(' · ')] : []);
   const onlyFirst = r.origin === 'gg25' || r.origin === 'gazetteer' || r.kind === 'postcode';
+  const noAddr = r.address === undefined;
   parts.forEach((p, idx) => {
     if (idx) el.append(' · ');
-    const isPlace = (onlyFirst && idx > 0) || addrParts.has(p);
+    const isPlace = (onlyFirst && idx > 0) || addrParts.has(p) || (noAddr && idx > 0 && !GENERIC_SUB.test(p));
     el.append(isPlace ? p : span(p));
   });
 }

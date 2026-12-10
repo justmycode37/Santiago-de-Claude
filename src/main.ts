@@ -125,7 +125,7 @@ if (!linkInAddress() && new URLSearchParams(window.location.search).get('walk') 
 // once the map is there. (An address can be read twice in a moment, as the layers start and settle: one shortcut is
 // one trip.) A share target's query is taken out of the address, so a reload does not share it again: also when a
 // shortcut or a '#go=share&…' is read instead of it.
-let shortcutAt = 0;
+let shortcutAt = 0, shortcutHash = '';
 LAYERS.readAddress(10, (url) => {
   const role = savedPlaces.shortcutOf(url.hash);
   const recentId = role ? null : recentOf(url.hash); // (a recent place or trip on the Android app's icon)
@@ -134,8 +134,9 @@ LAYERS.readAddress(10, (url) => {
   const shared = role || recentId || boardId || nearby ? null : sharedIn(url.hash, url.search);
   const search = withoutShare(url.search);
   if (search !== url.search) history.replaceState(history.state, '', url.pathname + search + url.hash);
-  if ((role || recentId || boardId || nearby || shared) && Date.now() - shortcutAt > 1500) {
+  if ((role || recentId || boardId || nearby || shared) && (url.hash !== shortcutHash || Date.now() - shortcutAt > 1500)) {
     shortcutAt = Date.now();
+    shortcutHash = url.hash;
     void mapView.firstView.then(() => {
       if (role) savedPlaces.openShortcut(role);
       else if (recentId) { if (!openRecent(recentId)) showToast('That trip is no longer in your search history.'); }
@@ -150,6 +151,12 @@ LAYERS.readAddress(10, (url) => {
   }
   return [];
 });
+// Warm deep links from the Android wrapper (MainActivity.onNewIntent): replace open layers cleanly via LAYERS
+// without pushing extra WebView history entries or colliding with an in-flight popstate.
+window.__openAppLink = (hash: string) => {
+  if (!hash || hash === '#') return;
+  LAYERS.replaceAddress(hash.startsWith('#') ? hash : '#' + hash);
+};
 // Back from here on (src/layers.ts): what the address asks for (a shared journey, #settings…), or after a reload
 // what this tab's history entry had open (in the Android app started again by Android: what was open, resume.ts)
 LAYERS.start(resume.resumed());

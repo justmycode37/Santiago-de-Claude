@@ -315,6 +315,15 @@ export const LAYERS = {
     reopen(fromAddress(url).filter((e) => !stack.some((s) => s.k === e.k)));
     schedule();
   },
+  /** Replaces open layers with what a warm external link names (Android shortcut, widget, share, shared journey),
+   *  without pushing a zombie WebView history entry or losing the link while a pop is in flight. */
+  replaceAddress(hash: string) {
+    const url = new URL(location.href);
+    url.hash = hash;
+    closeTo(0);
+    reopen(fromAddress(url));
+    schedule();
+  },
   /** `fn` gets the hash of an address that nothing takes (a link to an add-on that is off), from settle() on. */
   onUnclaimed(fn: (hash: string) => void) { unclaimed = fn; },
   /** The add-ons have started (or will not): layers still waiting for theirs are given up. Returns the hash of the

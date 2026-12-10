@@ -1,7 +1,7 @@
 // ---- Map controls: "Show my location"; the simulated clock's chip on the map and its controls in developer mode ----
 import { map, setTwoFingerTurn } from './map.ts';
 import { SETTINGS } from '../settings.ts';
-import { onPosition, sayBlocked, userLngLat } from './location.ts';
+import { onPosition, recoverWatch, sayBlocked, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { showToast } from '../toast.ts';
@@ -36,6 +36,7 @@ async function locate() {
   if (window.EARLY_GEO && window.EARLY_GEO.start && !window.EARLY_GEO.started) window.EARLY_GEO.start();
   navigator.geolocation.getCurrentPosition((p) => {
     setAsking(false);
+    recoverWatch(); // if an earlier PERMISSION_DENIED killed the live watch, start watching again
     onPosition(p); // (outside Switzerland it says so, and there is nothing to show)
     if (userLngLat) centreOn(userLngLat);
   }, (e) => {

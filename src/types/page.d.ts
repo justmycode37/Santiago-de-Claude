@@ -12,6 +12,8 @@ interface EarlyGeo {
   held?: boolean;
   /** Asks the browser for the location (once). On a first visit the introduction calls it when it ends (onboarding.ts). */
   start(): void;
+  /** Clears any stopped geolocation watch and starts watching again (after granting Location in Android Settings). */
+  restart?(): void;
   /** Hand over every fix and error so far, and all that follow. */
   attach(onFix: (position: GeolocationPosition) => void, onError: (error: GeolocationPositionError) => void): void;
 }
@@ -26,3 +28,5 @@ declare var EARLY_STYLE: Promise<maplibregl.StyleSpecification> | undefined;
 
 /** version.js, written when the site is published: the commit it was built from. Not there in local builds. */
 declare var BUILD: { commit: string; committed: string; repo: string } | undefined;
+/** Warm deep-link entry point called by the Android wrapper's MainActivity.onNewIntent(). */
+interface Window { __openAppLink?: (hash: string) => void; }

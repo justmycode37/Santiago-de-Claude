@@ -253,7 +253,7 @@ export function start() {
     let cancelMouse: (() => void) | null = null;
     resetDrag = () => {
       if (cancelMouse) { const fn = cancelMouse; cancelMouse = null; fn(); }
-      mode = '';
+      mode = 'cancel';
       dragging = false;
       remeasure = false;
       document.body.classList.remove('sheet-high');
@@ -288,8 +288,9 @@ export function start() {
       while (samples.length > 2 && now - samples[0].t > 120) samples.shift();
     };
     const end = () => {
-      if (mode !== 'drag') { mode = ''; return; }
-      mode = '';
+      if (mode !== 'drag') { mode = 'cancel'; return; }
+      if (!inJourney()) { resetDrag(); return; }
+      mode = 'cancel';
       dragging = false;
       document.body.classList.remove('sheet-high');
       const a = samples[0], b = samples[samples.length - 1];
@@ -306,13 +307,14 @@ export function start() {
       if (best === cur) placeSheet(cur, true);
       else setDetent(best, true);
     };
-    el.addEventListener('touchstart', (e) => { if (e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
-    el.addEventListener('touchmove', (e) => { if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e.target, e); }, { passive: false });
+    const inJourney = () => document.body.classList.contains('journey-mode');
+    el.addEventListener('touchstart', (e) => { if (inJourney() && window.innerWidth < 700 && e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+    el.addEventListener('touchmove', (e) => { if (inJourney() && window.innerWidth < 700 && e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e.target, e); }, { passive: false });
     el.addEventListener('touchend', end);
     el.addEventListener('touchcancel', end);
     // mouse: drag by the header only
     el.querySelector<HTMLElement>('.sheet-top')!.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'mouse' || (e.target as HTMLElement).closest('button, a, input')) return;
+      if (e.pointerType !== 'mouse' || !inJourney() || (e.target as HTMLElement).closest('button, a, input')) return;
       begin(e.clientX, e.clientY);
       const mm = (ev: PointerEvent) => move(ev.clientX, ev.clientY, null, ev);
       const detach = () => {
@@ -339,7 +341,6 @@ export function start() {
       const next: SheetDetent = sheetDetent === 'low' ? (hasMid ? 'mid' : 'full') : sheetDetent === 'mid' ? 'full' : 'low';
       setDetent(next, true);
     });
-    const inJourney = () => document.body.classList.contains('journey-mode');
     addEventListener('resize', () => {
       if (!inJourney() || window.innerWidth >= 700) cancelSheetDrag();
       if (inJourney()) placeSheet(sheetDetent, false);

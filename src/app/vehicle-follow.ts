@@ -137,7 +137,7 @@ export function stopFollowing() {
     if (lineSess) {
       focusOn(cardEl?.querySelector<HTMLElement>('.fc-text b'), cardEl);
     } else if (step >= 0 && journey.conn) {
-      const target = () => (sheetDetent === 'low'
+      const target = () => (sheetDetent === 'low' && window.innerWidth < 700
         ? (jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b') || jHandle)
         : (jBody.querySelector<HTMLElement>(`[data-follow-step="${step}"]`)
           || jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b') || jHandle));
@@ -148,6 +148,10 @@ export function stopFollowing() {
           focusOn(target(), journeyEl);
         }
       });
+    } else {
+      // standalone vehicle followed from a departure board or map: avoid dropping focus to document.body
+      const back = document.querySelector<HTMLElement>('.pf-pop:not(.pf-under) .pf-row, .pf-pop:not(.pf-under) .pf-name b, #q');
+      focusOn(back, [cardEl, back]);
     }
   }
 }

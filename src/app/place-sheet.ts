@@ -171,16 +171,17 @@ handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : de
 // Dragging the top of the sheet between its three heights (phones)
 (function drag() {
   // (its heights are measured once a drag begins, not on every move: they read the layout, and each move changes it)
-  let startY = 0, startH = 0, dragging = false, hs = { peek: 0, mid: 0, full: 0 }, hideAt = 176;
-  resetDrag = () => { dragging = false; document.body.classList.remove('sheet-high'); };
+  let startY = 0, startH = 0, touchActive = false, dragging = false, hs = { peek: 0, mid: 0, full: 0 }, hideAt = 176;
+  resetDrag = () => { touchActive = false; dragging = false; document.body.classList.remove('sheet-high'); };
   top.addEventListener('touchstart', (e) => {
-    if (wide() || e.touches.length !== 1) return;
+    if (!isOpen || wide() || e.touches.length !== 1) return;
+    touchActive = true;
     startY = e.touches[0].clientY;
     startH = sheetEl.getBoundingClientRect().height;
     dragging = false;
   }, { passive: true });
   top.addEventListener('touchmove', (e) => {
-    if (wide() || e.touches.length !== 1) return;
+    if (!touchActive || !isOpen || wide() || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - startY;
     if (!dragging && Math.abs(dy) < 6) return;
     if (!dragging) {
@@ -196,7 +197,8 @@ handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : de
     document.body.classList.toggle('sheet-high', window.innerHeight - h < hideAt);
   }, { passive: false });
   const end = () => {
-    if (!dragging) return;
+    touchActive = false;
+    if (!dragging || !isOpen) { resetDrag(); return; }
     dragging = false;
     document.body.classList.remove('sheet-high');
     const h = sheetEl.getBoundingClientRect().height;

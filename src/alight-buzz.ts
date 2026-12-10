@@ -23,10 +23,22 @@ export function buzzDue(trip: object, ride: string, following: boolean, on: bool
   return true;
 }
 
-/** Vibrates if `buzzDue()`; false where the browser cannot (or the page may not yet: no tap on it so far). */
+/** Vibrates if `buzzDue()`; falls back to the Android wrapper's native vibrator when WebView blocks `navigator.vibrate`
+ *  before a user tap (e.g. after `?resume=1`). */
 export function buzzAtStop(trip: object, ride: string, following: boolean, on: boolean): boolean {
   if (!buzzDue(trip, ride, following, on)) return false;
   // (as globalThis has it: Node's navigator, which the test gives one, has no vibrate in its types)
-  const nav = (globalThis as { navigator?: { vibrate?: (pattern: number[]) => boolean } }).navigator;
-  try { return !!nav && typeof nav.vibrate === 'function' && nav.vibrate(BUZZ); } catch { return false; }
+  const g = globalThis as {
+    navigator?: { vibrate?: (pattern: number[]) => boolean };
+    Capacitor?: { Plugins?: { AppBridge?: { vibrate?: (opts: { pattern: number[] }) => Promise<unknown> } } };
+  };
+  try {
+    if (g.navigator && typeof g.navigator.vibrate === 'function' && g.navigator.vibrate(BUZZ)) return true;
+  } catch { /* fall through to native vibrator if available */ }
+  const nativeVib = g.Capacitor?.Plugins?.AppBridge?.vibrate;
+  if (typeof nativeVib === 'function') {
+    void nativeVib({ pattern: BUZZ }).catch(() => {});
+    return true;
+  }
+  return false;
 }

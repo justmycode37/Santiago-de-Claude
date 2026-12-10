@@ -20,6 +20,11 @@ Object.defineProperty(globalThis, 'navigator', { value: { vibrate: (p: unknown) 
 check(buzzAtStop({}, 'a', true, true) && calls.length === 1 && calls[0] === BUZZ, 'vibrates the pattern');
 Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
 check(buzzAtStop({}, 'a', true, true) === false, 'no vibration in this browser: nothing, and no error');
+const nativeCalls: unknown[] = [];
+Object.defineProperty(globalThis, 'navigator', { value: { vibrate: () => false }, configurable: true });
+(globalThis as unknown as { Capacitor?: unknown }).Capacitor = { Plugins: { AppBridge: { vibrate: (o: unknown) => { nativeCalls.push(o); return Promise.resolve(); } } } };
+check(buzzAtStop({}, 'b', true, true) && nativeCalls.length === 1, 'falls back to Android AppBridge.vibrate when WebView blocks vibrate');
+delete (globalThis as unknown as { Capacitor?: unknown }).Capacitor;
 
 console.log(failed ? `\n${failed} of ${passed + failed} failed` : `\nAll ${passed} passed`);
 if (failed) process.exit(1);
