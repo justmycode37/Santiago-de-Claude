@@ -2960,6 +2960,62 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'affoltern-albis': {
+        'name': 'Affoltern am Albis',
+        'origin': (8.44620, 47.27586),
+        'bbox': (47.273, 8.442, 47.2788, 8.4504),
+        'extent': (-110, -140, 115, 140),
+        # The station of the Knonaueramt: platform 1 on the south-east side with the station building and Bahnhofplatz
+        # with the bus station beside it (Affoltern a.A., Bahnhof, A-D), the island platform 2/3 (OSM draws both about
+        # 320 m long, south-west to north-east), and the underpass in the middle: stairs and a ramp from each platform,
+        # and 37 steps up to Alte Obfelderstrasse on the north-west side, which lies higher. OSM maps no lift. Left
+        # out: the foot and cycle tunnel 130 m south-west with stairs up to the end of platform 2/3 (ways 117127415 and
+        # 117127407): OSM has no step count on the stairs (drawn 23 m long) and nothing gives the tunnel's height.
+        'uics': ['8502224', '8573178'],
+        # Level 0 is the surface of the platforms, about 494.6 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 494.4-494.9 on the platforms and 494.2 at the bus
+        # station. The north-west side climbs: 496.6 at the top of the underpass's stairs, 497.0 on Alte
+        # Obfelderstrasse (spots below).
+        #   -1  -4.4  the underpass: 26 steps on the stairs from each platform (4.4 m at 17 cm a step); 37 steps up to
+        #             Alte Obfelderstrasse (6.3 m: 496.5 m, terrain 496.6)
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass under the tracks (tunnel=yes, layer=-1, no level) on level -1
+            ['tags', 'way', 184538933, {'level': '-1'}],
+            # The ramp from platform 1 runs along the platform: 19 m in the open (way 184538932) and 19 m under the
+            # station building (way 184538935, tunnel=yes), neither with a level or an incline, inside the platform's
+            # outline. Without levels the whole 4.4 m went into the covered part (24 %). It is taken to fall evenly
+            # over both (11.6-11.8 %), through level -0.5 where they meet.
+            ['tags', 'way', 184538935, {'level': '-0.5;-1'}],
+            ['tags', 'way', 184538932, {'level': '0;-0.5'}],
+            # the stairs from the platforms are tagged level=-1 alone; their tops are on the platforms
+            ['tags', 'way', 184172480, {'level': '0;-1'}],
+            ['tags', 'way', 184172483, {'level': '0;-1'}],
+            # the stairs up to Alte Obfelderstrasse (level=-1 alone) take their height from the step count
+            ['tags', 'way', 184172484, {'level': None}],
+            # the ramp up to platform 2/3 (way 184172486, 33 m, tagged level=-1) ends on the platform: 13.2 %
+            ['tags', 'way', 184172486, {'level': '-1;0'}],
+            # the foot and cycle tunnel at the south-west end and its stairs to platform 2/3, left out (see above)
+            ['drop', 117127407],
+            ['drop', 117127415],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (494.6 m): Alte Obfelderstrasse north-west of the
+        # tracks
+        'spots': [[-2.2, 23.0, 2.0, 'ground'], [2.6, 31.5, 2.4, 'ground']],
+        # the bus station on Bahnhofplatz, level with the platforms (terrain, above)
+        'ground': [[50, 17, 0], [21, -20, 0]],
+        'entrances': [
+            ['Bahnhofplatz (bus station)', 30, 4, 0],
+            ['Alte Obfelderstrasse (underpass)', 2.6, 31.5, 0.64],
+        ],
+        'area_names': [[6, 5, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

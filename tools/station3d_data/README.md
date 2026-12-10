@@ -322,3 +322,10 @@ Made by `tools/station3d_sbb_layers.py oberglatt` (2026-12-10), as for Zürich H
 centres on tracks 1-3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs
 lie 0.03-0.06 m from them, median). `av_objects.geojson` by `tools/station3d_av.py oberglatt`: the underground
 buildings, the underpass and the platform canopies.
+
+## Affoltern am Albis (`affoltern-albis/`)
+
+Made by `tools/station3d_sbb_layers.py affoltern-albis` (2026-12-10), as for Zürich HB: 9 sector signs and 9 sector
+centres on tracks 1-3, 7 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the
+kerbs lie 0.04-0.13 m from them, median). `av_objects.geojson` by `tools/station3d_av.py affoltern-albis`: the
+underground buildings, the underpass and the platform canopies.

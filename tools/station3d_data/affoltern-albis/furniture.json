@@ -1,0 +1,11 @@
+[
+{"kind":"clock","xy":[20.87,9.02],"mounting":"BA-Dach_BE Hausperrondach AF","level":null,"source":"SBB haltestelle-uhr","source_id":"38850722"},
+{"kind":"clock","xy":[24.4,-17.71],"mounting":"BA-Dach_BE Dach Bushof sud","level":null,"source":"SBB haltestelle-uhr","source_id":"374063665"},
+{"kind":"clock","xy":[-36.14,-41.8],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"38855080"},
+{"kind":"clock","xy":[39.94,56.44],"mounting":"BA-Dach_BE Perrond: 2 AF","level":null,"source":"SBB haltestelle-uhr","source_id":"38855076"},
+{"kind":"clock","xy":[-25.32,-49.71],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"38855086"},
+{"kind":"clock","xy":[48.58,14.62],"mounting":"BA-Dach_BE Dach Bushof nord","level":null,"source":"SBB haltestelle-uhr","source_id":"374063515"},
+{"kind":"clock","xy":[48.0,51.98],"mounting":"BA-Dach_BE Hausperrondach AF","level":null,"source":"SBB haltestelle-uhr","source_id":"38855072"},
+{"kind":"ticket_machine","xy":[30.96,47.79],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02224257"},
+{"kind":"ticket_machine","xy":[32.85,28.26],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02224256"}
+]
