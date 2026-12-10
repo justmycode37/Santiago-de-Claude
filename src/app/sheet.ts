@@ -197,6 +197,15 @@ export function uncoverSearch() {
   if (document.body.classList.contains('sheet-over-search')) placeSheet('mid', true);
 }
 
+function syncSheetLayout(pos: SheetPositions, d: SheetDetent) {
+  const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
+  journeyEl.style.setProperty('--foot-h', `${footH}px`);
+  const avail = pos.h - pos.full;
+  const scrollAll = d === 'full' && avail > 0 && (SHEET_GRIP + headH + footH > avail * 0.55);
+  journeyEl.classList.toggle('sheet-scroll-all', scrollAll);
+  if (!scrollAll && journeyEl.scrollTop) journeyEl.scrollTop = 0;
+}
+
 export function placeSheet(d: SheetDetent, animate: boolean) {
   if (dragging) { remeasure = true; return; }
   const pos = sheetPositions();
@@ -209,6 +218,7 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
   journeyEl.style.transition = animate ? '' : 'none';
   journeyEl.style.transform = `translate3d(0,${sheet.y}px,0)`;
   journeyEl.dataset.detent = d;
+  syncSheetLayout(pos, d);
   sheetOverSearch(d === 'full' && overSearch());
   jHandle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the journey');
 }
@@ -254,11 +264,13 @@ export function start() {
     const begin = (cx: number, cy: number) => { startX = cx; startY = cy; base = sheet.y; mode = ''; dragging = false; samples = [{ t: performance.now(), y: cy }]; };
     const move = (cx: number, cy: number, target: EventTarget | null, ev: TouchEvent | PointerEvent) => {
       const dy = cy - startY;
+      const scrollAll = el.classList.contains('sheet-scroll-all');
+      const sc = scrollAll ? el : jBody;
       if (mode === '') {
         const dx = cx - startX;
         if (Math.abs(dy) < 6 && Math.abs(dx) < 6) return;
         if (Math.abs(dx) > Math.abs(dy)) mode = 'native';
-        else if (sheetDetent === 'full' && target && jBody.contains(target as Node)) mode = jBody.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
+        else if (sheetDetent === 'full' && target && (scrollAll ? !jHandle.contains(target as Node) : jBody.contains(target as Node))) mode = sc.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
         else mode = 'drag';
         if (mode === 'drag') { el.style.transition = 'none'; pos = sheetPositions(); hideAt = Math.max(176, topUiBottom() + 56); dragging = true; remeasure = false; }
       }
@@ -316,8 +328,9 @@ export function start() {
     });
     el.addEventListener('wheel', (e) => {
       let next: SheetDetent | null = null;
+      const sc = el.classList.contains('sheet-scroll-all') ? el : jBody;
       if (sheetDetent !== 'full' && e.deltaY > 0) next = 'full';
-      else if (sheetDetent === 'full' && e.deltaY < -30 && jBody.scrollTop <= 0) next = 'mid';
+      else if (sheetDetent === 'full' && e.deltaY < -30 && sc.scrollTop <= 0) next = 'mid';
       if (next) setDetent(next, true);
     }, { passive: true });
     jHandle.addEventListener('click', () => {
@@ -332,7 +345,11 @@ export function start() {
       if (inJourney()) placeSheet(sheetDetent, false);
     });
     if (window.ResizeObserver) {
-      const ro = new ResizeObserver(() => { if (inJourney() && sheetDetent === 'low') placeSheet('low', false); });
+      const ro = new ResizeObserver(() => {
+        if (!inJourney()) return;
+        if (sheetDetent === 'low') placeSheet('low', false);
+        else if (!dragging) syncSheetLayout(sheetPositions(), sheetDetent);
+      });
       ro.observe(jHead);
       ro.observe(jFoot);
     }

@@ -682,7 +682,7 @@ function runDemo() {
     skip.textContent = 'Continue';
     skip.className = 'ob-btn primary go';
     say.textContent = state === 'error' ? 'The demo can’t be shown here. Continue to the questions.' : 'You have arrived at the main station. Continue to the questions.';
-    if (state === 'arrived') skip.focus({ preventScroll: true });
+    if (state === 'arrived' || state === 'error') skip.focus({ preventScroll: true });
   });
   mine.over.then(() => {
     if (demo !== mine) return;

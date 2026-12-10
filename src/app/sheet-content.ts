@@ -10,7 +10,7 @@ import { gpsOn, recentFixList, userLngLat } from './location.ts';
 import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
 import { appSettingsAction, showToast } from '../toast.ts';
-import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
+import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { buzzAtStop } from '../alight-buzz.ts';
@@ -22,8 +22,8 @@ import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
 import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
-import { copyFor, type JourneyCopy } from './journey-copy.ts';
-import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
+import { copyFor, planChanged, type JourneyCopy } from './journey-copy.ts';
+import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, startJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
 import { endJourney, refineJourney } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
@@ -576,9 +576,18 @@ function buildHead(): HTMLDivElement {
   const head = h('div', 'jhead');
   if (!journey.conn) {
     head.append(h('div', 'sheet-title', h('h1', 'trunc', journey.dest ? journey.dest.title : 'Journey'), sheetActions()));
-    // the engine could not be reached: a way to ask it again, with the same trip
-    const retry = sheet.retry && journey.dest ? withAct(kBtn('pill-btn small', null, retryJourney, kIcon('refresh', 16), 'Try again'), 'retry') : null;
-    if (sheet.msg) head.append(h('div', 'jhead-act', h('span', 'jrow-act gone', sheet.msg), retry));
+    // the engine could not be reached: a way to ask it again, with the same trip; a custom date/time with no routes: a one-tap way back to Leave now
+    const busy = sheet.msg === 'Finding a connection…' || sheet.msg === 'Finding where you are…';
+    const action = sheet.retry && journey.dest
+      ? withAct(kBtn('pill-btn small', null, retryJourney, kIcon('refresh', 16), 'Try again'), 'retry')
+      : !busy && journey.dest && (journey.query.date || journey.query.time)
+        ? withAct(kBtn('pill-btn small', null, () => {
+          journey.query = { mode: 'dep', date: '', time: '' };
+          planChanged();
+          startJourney(journey.dest!, true);
+        }, 'Leave now'), 'now')
+        : null;
+    if (sheet.msg) head.append(h('div', 'jhead-act', h('span', 'jrow-act gone', sheet.msg), action));
     return head;
   }
   const now = nowMs(), end = journeyEnd();
@@ -1070,13 +1079,14 @@ function renderBody() {
 function showChosen(raised = false) {
   const row = jBody.querySelector<HTMLElement>('.jrow.shown');
   if (!row || !journey.list) return;
-  const b = jBody.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
+  const b = sc.getBoundingClientRect(), r = row.getBoundingClientRect();
   const bottom = Math.min(b.bottom, window.innerHeight); // (the part of the sheet on the screen)
   // The soonest, first in the list, is where a list starts anyway: the sheet as it is, a peek of it at mid height.
   if (row === jBody.querySelector('.jrow') || r.bottom <= bottom) return;
-  const room = jBody.scrollHeight - jBody.clientHeight - jBody.scrollTop;
+  const room = sc.scrollHeight - sc.clientHeight - sc.scrollTop;
   const need = Math.min(r.bottom - bottom + 12, r.top - b.top - 8);
-  if (need <= room || raised || sheetDetent === 'full') { jBody.scrollTop += need; return; }
+  if (need <= room || raised || sheetDetent === 'full') { sc.scrollTop += need; return; }
   setDetent('full');
   setTimeout(() => showChosen(true), 360); // (the sheet's move: .32 s)
 }
@@ -1119,7 +1129,10 @@ export function renderSheet() {
   renderHead(true);
   renderBody();
   renderFoot();
-  if (document.body.classList.contains('journey-mode') && sheetDetent === 'low') placeSheet('low', true); // the header's height may have changed
+  if (document.body.classList.contains('journey-mode')) {
+    if (!journey.conn && sheetDetent === 'low' && jBody.querySelector('.jcopy')) placeSheet(overSearch() ? 'full' : 'mid', true);
+    else if (sheetDetent === 'low') placeSheet('low', true); // the header's height may have changed
+  }
 }
 let sheetQueued = false, timesQueued = false;
 // times: the trip's times have changed too, so the pill, the bar and the footer follow

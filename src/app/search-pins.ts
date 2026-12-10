@@ -546,12 +546,12 @@ function draw(emptyText: string) {
     onTap(more, () => { searchState.expanded = true; render(); });
     list.appendChild(more);
   }
-  // Only our own places (no connection, or the stops and addresses did not answer): why the stops are missing
+  // Only our own places (no connection, or the stops and addresses did not answer): banner at the top so it stays above the fold
   if (searchState.partial && searchState.results.length) {
     const note = document.createElement('li');
     note.className = 'empty partial';
     note.textContent = partialNote();
-    list.appendChild(note);
+    list.prepend(note);
   }
   if (visible.some((r) => r.source === 'osm')) { // places from places.ts: credit their source
     const attr = document.createElement('li');

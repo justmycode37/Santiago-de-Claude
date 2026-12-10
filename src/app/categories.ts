@@ -238,7 +238,13 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   // First the places as found, then again once OpenStreetMap's details (photos, hours, how well known) are in
   let places = rank();
   toast.classList.remove('show');
-  if (!places.length) { showToast(`No ${c.label.toLowerCase()} found here.`); return; }
+  if (!places.length) {
+    showToast(!online && navigator.onLine === false
+      ? 'No connection. Places load once you’re online.'
+      : !online ? 'Places could not be loaded right now.'
+      : `No ${c.label.toLowerCase()} found here.`);
+    return;
+  }
   const shown = mod.showResults({ title: c.label, text: c.query!, field: c.label, places, openNow: !!(online && online.openNow) }, !areaOnly);
   if (!PlaceSearch.wantsDetails(found)) return; // (the engine's places come with theirs, their photos too with "search-pictures")
   await PlaceSearch.enrich(found).catch(() => found);

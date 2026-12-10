@@ -374,7 +374,7 @@ const CSS = `
   .sv .sv-still { display: none; }
   .sv.still .sv-still { display: block; }
   .sv.still video { visibility: hidden; }
-  .sv-top { position: absolute; left: 0; right: 0; top: 0; padding: calc(env(safe-area-inset-top) + 12px) 12px 28px;
+  .sv-top { position: absolute; left: 0; right: 0; top: 0; z-index: 4; padding: calc(env(safe-area-inset-top) + 12px) 12px 28px;
             display: flex; gap: 10px; align-items: flex-start; background: linear-gradient(rgba(0,0,0,.55), transparent); }
   .sv-btn { flex: none; width: 44px; height: 44px; border-radius: 50%; border: 0; display: grid; place-items: center;
             background: rgba(28,28,30,.72); color: #fff; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); cursor: pointer; }
@@ -404,7 +404,8 @@ const CSS = `
               max-height: 58vh; overflow-y: auto; border-radius: 22px 22px 0 0; background: rgba(28,28,30,.86);
               backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
   .sv-hint { margin: 0; font-size: 14px; color: #c7c7cc; }
-  .sv-retry { margin-top: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .sv-retry { position: relative; margin-top: 8px; min-height: 36px; padding: 8px 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.14); color: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .sv-retry::after { content: ""; position: absolute; inset: -4px 0; }
   .sv-main { display: flex; gap: 12px; align-items: center; }
   .sv-main .sv-ic { width: 40px; height: 40px; }
   .sv-main .sv-ic svg { width: 24px; height: 24px; }
@@ -419,7 +420,7 @@ const CSS = `
   .sv-why li.on { background: rgba(47,158,91,.35); color: #fff; }
   .sv-deps { list-style: none; margin: 10px 0 0; padding: 0; }
   .sv-deps li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.1); font-size: 15px; }
-  .sv-deps time { flex: none; width: 44px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sv-deps time { flex: none; min-width: calc(44px * var(--tz, 1)); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sv-deps .sv-line { flex: none; min-width: 30px; padding: 2px 6px; border-radius: 6px; background: #fff; color: #1c1c1e; font-size: 13px; font-weight: 700; text-align: center; }
   .sv-deps .sv-to { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sv-deps .sv-late { color: #ff9fbf; font-size: 13px; font-weight: 600; }
@@ -451,9 +452,13 @@ const CSS = `
   .sv-place li.ok { background: rgba(47,158,91,.45); }
   .sv-place li.warn { background: rgba(255,159,10,.32); }
   .sv-state.warn { background: #b26a00; }
-  .sv-debug { position: absolute; left: 12px; top: calc(env(safe-area-inset-top) + 64px); margin: 0; padding: 8px 10px; border-radius: 10px;
-              background: rgba(0,0,0,.66); color: #9f9; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre; pointer-events: none; display: none; }
+  .sv-debug { position: absolute; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 64px); margin: 0; padding: 8px 10px; border-radius: 10px;
+              background: rgba(0,0,0,.66); color: #9f9; font: 11px/1.45 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; display: none; }
   .sv.debug .sv-debug { display: block; }
+  @media (prefers-reduced-motion: reduce) {
+    .sv-ring.on { animation: none; }
+    .sv-ring, .sv-tag { transition: none; }
+  }
   `;
 
 const ICONS = {
@@ -1852,13 +1857,20 @@ function watchCamera(mine: number) {
   }, 1000);
 }
 
+let scanOpener: HTMLElement | null = null;
+let scanMadeInert: HTMLElement[] = [];
+
 /** Open the Scan screen. camera: the answer to getUserMedia(), asked by the caller while the tap still counts
  *  as a user gesture; orientation: the same for the compass permission (iOS), only its failure is swallowed. */
 async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStream>, orientationPromise?: Promise<unknown>) {
   if (running) { cameraPromise.then(stopStream, () => {}); return; } // already open: drop the second camera
   const mine = ++session;
   app = hooks;
+  scanOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   ui = buildUI();
+  scanMadeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== ui!.root && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
+  ui.root.querySelector<HTMLButtonElement>('.sv-btn')?.focus({ preventScroll: true });
+  scanMadeInert.forEach((el) => { el.inert = true; });
   running = true;
   noCamera = false;
   evidence.clear();
@@ -1907,7 +1919,12 @@ function closeScan() {
   candidates = []; candidatesBy = ''; prevTop = null;
   ui!.root.remove();
   ui = null;
+  scanMadeInert.forEach((el) => { el.inert = false; });
+  scanMadeInert = [];
   if (app && app.onClose) app.onClose();
+  const back = scanOpener;
+  scanOpener = null;
+  if (back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
 }
 
 /** Benchmark (scan-bench.html): load both engines, then time `runs` photo fingerprints and up to 3 sign readings on an image. */

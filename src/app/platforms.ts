@@ -276,7 +276,7 @@ export async function openPlatform(f: PlatformTap) {
   const list = mk('ul', 'pf-list');
   // (the departures asked again and not answered, with no connection: since when they are)
   const stale = mk('p', 'pf-note pf-stale');
-  const box = mk('div');
+  const box = mk('div', 'pf-box');
   box.append(head, note, list, stale);
   // Directions: a trip to this stop, as a place's card has (map-places.ts); then the other ways to see this platform,
   // from the add-ons (in a station with a 3D model: the 3D view)
@@ -410,9 +410,10 @@ export async function openPlatform(f: PlatformTap) {
       if (by > 0) map.panBy([0, -by], { duration: 250 });
       over = above - by;
     }
-    // (four rows at least; two on a short screen, a phone held sideways: else Directions ran off the bottom)
+    // (shrink the list so Directions stays on screen, even at 200 % text zoom; at least one row stays scrollable)
     if (over > 0) {
-      list.style.maxHeight = `${Math.max((window.innerHeight < 480 ? 2 : 4) * 40, list.clientHeight - over)}px`;
+      const floor = window.innerHeight < 480 || document.documentElement.hasAttribute('data-big-text') ? 64 : 120;
+      list.style.maxHeight = `${Math.max(Math.min(floor, list.clientHeight), list.clientHeight - over)}px`;
       // (a card under its stop keeps its top as its list gets shorter, still off the top of a short screen: once more,
       // to move it down into the room that made)
       if (!again) { requestAnimationFrame(() => keepOnScreen(asked, done, true)); return; }

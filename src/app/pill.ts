@@ -808,7 +808,17 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
         break;
       }
     }
-    if (!opts) { sheet.msg = 'No public transport connection found for this trip.'; renderSheet(); if (restore) restored(false); return; }
+    if (!opts) {
+      const asked = journey.query.date || swissDate(nowMs());
+      const meta = journey.query.date ? await KANTE.ready(true).catch(() => null) : null;
+      if (id !== journey.req) return;
+      const outOfRange = !!(meta && ((meta.validFrom && asked < meta.validFrom) || (meta.validTo && asked > meta.validTo)));
+      sheet.msg = outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.';
+      renderSheet();
+      if (sheetDetent !== 'low') placeSheet('low', true);
+      if (restore) restored(false);
+      return;
+    }
     // More than one way to go: the list to choose from, with the best one on the map. (Under way, a new
     // plan goes straight to its best journey.)
     journey.options = opts;
@@ -836,6 +846,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     sheet.msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
     sheet.retry = why !== 'off' && !days;
     renderSheet();
+    if (sheetDetent !== 'low' && !jBody.querySelector('.jcopy')) placeSheet('low', true);
     if (restore && !sheet.retry) restored(false); // (with "Try again" a reload's journey stays wanted: it plans for it again, journey-nav.ts)
   }
 }

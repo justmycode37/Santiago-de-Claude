@@ -491,13 +491,15 @@ function arLayer(mine: number) {
   if (!root || !video || root.classList.contains('ar-mode')) return;
   root.classList.add('ar-mode');
   root.setAttribute('aria-label', 'AR camera');
+  root.querySelector('.sv-btn')?.setAttribute('aria-label', 'Close AR camera');
   const layer = h('div', 'ar-layer');
   const boxes = h('div', 'ar-boxes');
   const arrow = h('div', 'ar-arrow', kIcon('arrow', 64));
   const infoMain = h('b', null, ''), infoSub = h('span', null, '');
   const info = h('div', 'ar-info', infoMain, infoSub);
   info.setAttribute('role', 'status');
-  layer.append(boxes, arrow, info);
+  const dock = h('div', 'ar-dock', info);
+  layer.append(boxes, arrow, dock);
   root.append(layer);
 
   // compass: where the camera looks (src/compass.ts, as Scan has it)
@@ -593,7 +595,7 @@ function arLayer(mine: number) {
   if (developerMode()) {
     dbgText = h('div', null, '');
     const panel = h('div', 'ar-dbg', dbgText);
-    layer.append(panel);
+    dock.prepend(panel);
     if (AR_DEBUG) {
       const save = saveBtn = h('button', null, 'Save last 10 s');
       save.addEventListener('click', () => saveCapture());

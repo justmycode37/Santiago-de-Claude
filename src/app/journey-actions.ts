@@ -29,14 +29,15 @@ import type { StopCall } from '../kante-api.ts';
 function scrollActiveStep() {
   const row = jBody.querySelector<HTMLElement>('.steps .step.active');
   if (!row) return;
+  const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
   const footTop = jFoot.offsetHeight ? jFoot.getBoundingClientRect().top : window.innerHeight;
-  const visH = Math.min(jBody.clientHeight, footTop - (sheet.y + jBody.offsetTop));
+  const b = sc.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const visH = Math.min(sc.clientHeight, footTop - b.top);
   if (visH < 48) return;
-  jBody.style.paddingBottom = sheetDetent === 'full' ? '' : `${Math.max(0, Math.ceil(jBody.clientHeight - visH))}px`;
-  const b = jBody.getBoundingClientRect(), r = row.getBoundingClientRect();
+  if (sc === jBody) jBody.style.paddingBottom = sheetDetent === 'full' ? '' : `${Math.max(0, Math.ceil(jBody.clientHeight - visH))}px`;
   const relTop = r.top - b.top, relBot = r.bottom - b.top;
-  if (relTop < 8) jBody.scrollTop += relTop - 8;
-  else if (relBot > visH - 8) jBody.scrollTop += relBot - (visH - 8);
+  if (relTop < 8) sc.scrollTop += relTop - 8;
+  else if (relBot > visH - 8) sc.scrollTop += relBot - (visH - 8);
 }
 
 // The whole journey again

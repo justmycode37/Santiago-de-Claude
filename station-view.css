@@ -31,7 +31,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-canvas canvas { display: block; }
 
 /* top: close, the station, the walk, where you are */
-.stv-top { position: absolute; top: calc(10px + var(--stv-safe-t)); left: 10px; right: 66px; z-index: 5; display: flex; align-items: flex-start; gap: 8px; }
+.stv-top { position: absolute; top: calc(10px + var(--stv-safe-t)); left: 10px; right: calc(66px + 28px * max(0, var(--tz, 1) - 1)); z-index: 5; display: flex; align-items: flex-start; gap: 8px; }
 .stv-close { flex: none; width: 44px; height: 44px; border-radius: 22px; display: grid; place-items: center;
   background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.16); }
 .stv-head { min-width: 0; padding: 6px 12px 7px; border-radius: 14px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); display: flex; flex-direction: column; }
@@ -49,8 +49,8 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 /* wider than the sheet with a column either side (a phone held sideways, a tablet): the sheet, at most 580 px in the
    middle, is never under the column, so it may run down the whole screen (it kept 3 of Zürich HB's 5 floors) */
 @media (min-width: 740px) { .stv-floors { max-height: calc(100% - 20px - var(--stv-safe-t) - var(--stv-safe-b)); } }
-.stv-floor { position: relative; min-width: 44px; min-height: 44px; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
-.stv-floor.used::after { content: ""; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--stv-route); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.stv-floor { position: relative; min-width: calc(44px * max(1, var(--tz, 1) * 0.8)); min-height: 44px; padding: 0 12px !important; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
+.stv-floor.used::after { content: ""; position: absolute; right: 3px; top: 3px; width: 7px; height: 7px; border-radius: 50%; background: var(--stv-route); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
 .stv-floor.on { background: var(--stv-text) !important; color: var(--stv-card) !important; }
 .stv-floor.here { box-shadow: inset 0 0 0 2px var(--stv-you); }
 .stv-pb { position: absolute; left: 4px; bottom: 6px; width: 4px; height: calc(var(--p, 0) * 28px); border-radius: 2px; background: var(--stv-you); }
@@ -229,7 +229,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-state-bar { display: flex; gap: 8px; margin-top: 6px; }
 .stv-spin { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--stv-hair); border-top-color: var(--stv-text); animation: stv-spin .8s linear infinite; }
 @keyframes stv-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .stv-spin { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .stv-spin { animation-duration: 3s; } .stv-bottom { transition: none; } }
 
 /* first person in a lift (station3d-solid.ts): the car is drawn in 3D; this chip says where it goes */
 .stv .sx-lift { position: absolute; left: 50%; top: 84px; transform: translateX(-50%); z-index: 4; pointer-events: none; }
@@ -249,7 +249,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv .sx-plat { background: #14161a; color: #fff; border-color: #14161a; font-size: 13px; }
 .stv .sx-place { font-style: italic; }
 .stv .sx-landmark { background: transparent; border: 0; color: var(--stv-sub); font-size: 11px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 0 3px var(--stv-card), 0 0 6px var(--stv-card); }
-.stv .sx-entr { background: #1f8a4c; color: #fff; border-color: #1f8a4c; }
+.stv .sx-entr { background: #197a41; color: #fff; border-color: #197a41; }
 .stv .sx-sector { background: #1f3a8a; color: #fff; border-color: #1f3a8a; padding: 1px 5px; }
 .stv .sx-pin { font-weight: 500; font-size: 11px; }
 .stv .sx-step { background: var(--stv-route); color: #14161a; border-color: #14161a; font-size: 13px; }
@@ -264,7 +264,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv .sx-poi::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5d6b7c; }
 .stv .sx-poi-toilets::before { background: #7a5cc4; } .stv .sx-poi-tickets::before { background: #d7263d; }
 .stv .sx-poi-info::before { background: #1f6fd1; } .stv .sx-poi-meeting-point::before { background: #e07b00; } .stv .sx-poi-lockers::before { background: #1f8a4c; }
-.stv .sx-start { background: #1f8a4c; color: #fff; border-color: #1f8a4c; }
+.stv .sx-start { background: #197a41; color: #fff; border-color: #197a41; }
 .stv .sx-end { background: #d7263d; color: #fff; border-color: #d7263d; }
 .stv .sx-you { background: var(--stv-you); color: #fff; border-color: #fff; font-size: 13px; }
 .stv .sx-coach, .sx-coach { display: inline-flex; align-items: center; gap: 5px; background: rgba(8,40,56,.82); color: #bdf0ff; border-color: #52d6ff; font-size: 12px; padding: 1px 6px; }
