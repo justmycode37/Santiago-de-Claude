@@ -460,6 +460,10 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 - Batch 14: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
   tried and left out: Niederglatt ZH, Turbenthal, Otelfingen, Seuzach, Knonau, Kloten Balsberg.
+- Batch 15, at the same time on `zurich-stations-3d-15` (from 68256271): Rickenbach-Attikon, Steinmaur, Winkel am
+  Zürichsee, Winterthur Wallrüti, Schöfflisdorf-Oberweningen, Wald ZH. Merging both: README's count, map-terrain.md's
+  kB figures and the index size are recomputed from the files.
+- A visual UX audit of the phone flows (Gemini, report only).
 
 ## Next
 
