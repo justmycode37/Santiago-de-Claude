@@ -490,3 +490,10 @@ tracks 1 and 2, 2 clocks and 2 ticket machines, and `platform_edges.geojson` (a 
 platforms, ways 111698538 and 113971013: the kerbs lie 0.03-0.07 m from them, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py rueschlikon`: the underground buildings, the underpasses and the platform
 canopies.
+
+## Andelfingen (`andelfingen/`)
+
+Made by `tools/station3d_sbb_layers.py andelfingen` (2026-12-10): no sector signs (SBB lists none here), 2 clocks and
+1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform lines, ways 116726857 and 116726858: the kerbs
+lie 0.17-0.28 m from them, median, at most 0.9 m). `av_objects.geojson` by `tools/station3d_av.py andelfingen`: the
+underground buildings, the underpasses and the platform canopies.

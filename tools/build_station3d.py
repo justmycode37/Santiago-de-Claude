@@ -4754,6 +4754,83 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'andelfingen': {
+        'name': 'Andelfingen',
+        'origin': (8.67687, 47.59365),
+        'bbox': (47.5907, 8.6733, 47.5969, 8.6827),
+        'extent': (-140, -36, 170, 36),
+        # the hillside south of the tracks east of the west underpass (Ob der Gass and Notariatsweg, climbing to 4-12 m
+        # above the platforms): not part of the station
+        'extent_cut': [(-70, -36, 170, -15), (118, -15, 170, -1)],
+        # The station on the line from Winterthur to Schaffhausen, on a terrace above the Thur: two side platforms drawn
+        # as lines (ways 116726857 and 116726858, about 230 and 275 m long, west to east), platform 1 on the north side
+        # with the station building, Bahnhofplatz and the bus stops (Andelfingen, Bahnhof), platform 2 on the south
+        # side below the hillside of Ob der Gass. Two underpasses, both with counted steps: the west one with a ramp
+        # from Humlikonerstrasse in the north and a switchback ramp from Ob der Gass in the south, 27 steps from the
+        # north side and 37 from Ob der Gass by a landing that a short bridge joins to platform 2's west end; the east
+        # one with 19 steps from the south side at platform 2's east end and 17 steps up to the north side. OSM maps no
+        # lift. Landstrasse crosses the tracks east of the station at grade (level crossings with barriers, for the
+        # road and its pavement), the shortest way between the platforms.
+        'uics': ['8506047', '8573196'],
+        # Level 0 is the surface of the platforms, about 403.3 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 403.2-403.4 on them. Humlikonerstrasse and Bahnhofplatz in
+        # the north lie 0.5-1 m lower, Ob der Gass at the west underpass 1.7 m higher (405.0 m).
+        #   -1  -4.45 the west underpass (way 61982294, tunnel=yes, layer=-1, no level), open at both ends: terrain
+        #             reads 398.8-398.9 m at its mouths, the 27 steps from the north side (403.2 m) make 398.6 m and the
+        #             37 steps from Ob der Gass (405.0 m) 398.7 m. The east underpass (way 263379115) lies at -4.0
+        #             (level -0.9): terrain 399.3 m at both ends, 19 steps from the south side (402.6 m) 399.4 m.
+        'levels': {
+            -1: (-4.45, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the west underpass and its short piece at the foot of the 37 steps
+            ['tags', 'way', 61982294, {'level': '-1'}],
+            ['tags', 'way', 293897144, {'level': '-1'}],
+            # the 27 steps from the north side (way 69754837, level=-1 in OSM)
+            ['tags', 'way', 69754837, {'level': '-1;0'}],
+            # the ramp from the north mouth to Humlikonerstrasse (way 61982296: terrain 398.8 m at the mouth, 399.2 m
+            # where it turns back 11 m on, 402.5 m 34 m further at the north side's path: 10 %), split at its turn
+            ['drop', 61982296],
+            ['way', [772807038, 834440544, 834440552],
+             {'highway': 'footway', 'level': '-1;-0.9', 'incline': 'up'}],
+            ['way', [834440552, 772807026], {'highway': 'footway', 'level': '-0.9;0', 'incline': 'up'}],
+            ['way', [772807026, 130240740], {'highway': 'footway'}],
+            # the switchback ramp from Ob der Gass down to the south mouth (way 61982305, layer=-1: terrain 405.0 m at
+            # the street, 402.9 m at the turn 31 m on, 398.9 m at the mouth 43 m further: 7 and 9 %), split at its
+            # turn; the street at its top drawn at its snapped level 0.34 (+1.4 m)
+            ['drop', 61982305],
+            ['way', [834440547, 772807047], {'highway': 'footway', 'level': '0.34'}],
+            ['way', [772807047, 772807033, 772807029],
+             {'highway': 'footway', 'level': '-0.09;0.34', 'incline': 'down'}],
+            ['way', [772807029, 7326254555, 772807022],
+             {'highway': 'footway', 'level': '-1;-0.09', 'incline': 'down'}],
+            # the 37 steps from Ob der Gass (way 293897147, level=-1 in OSM), split at the landing that the bridge from
+            # platform 2's west end reaches (way 293897146: terrain 403.4 m, the platform's height)
+            ['drop', 293897147],
+            ['way', [772807047, 2974737420], {'highway': 'steps', 'level': '0;0.34', 'incline': 'down'}],
+            ['way', [2974737420, 834440551], {'highway': 'steps', 'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 293897146, {'level': '0'}],
+            # the east underpass, the 19 steps from the south side and the 17 steps up to the north side (401.8 m at
+            # the top: its snapped level -0.17)
+            ['tags', 'way', 263379115, {'level': '-0.9'}],
+            ['tags', 'way', 263379116, {'level': '-0.9;0'}],
+            ['tags', 'way', 263379114, {'level': '-0.9;-0.17'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (403.3 m): Ob der Gass west of the underpass, the
+        # north side east of the station
+        'spots': [[-118.2, -32.9, 3.0, 'ground'], [158.2, 20.1, -1.3, 'ground'], [135.3, 16.8, -0.5, 'ground'],
+                  [-112.5, 0.2, -0.7, 'ground']],
+        'entrances': [
+            ['Bahnhofplatz (bus stops)', 93.6, 29.5, 0],
+            ['Humlikonerstrasse (west underpass)', -64.2, 14.8, 0],
+            ['Ob der Gass (west underpass)', -108.5, -22.2, 0.34],
+            ['East underpass (north side)', 151.5, 22.6, -0.17],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
