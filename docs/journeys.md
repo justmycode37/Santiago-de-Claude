@@ -454,6 +454,9 @@ where it is not the platform tapped. A platform changed today is in the warning 
 "Platform 12, not 7"), and a departure planned from the tapped platform but moved is listed there too, with the one
 it leaves from now. **A cancelled departure stays on the board**, struck through, "Cancelled" in place of its delay
 (it was left out before: the train you waited for went from the list without a word); Scan leaves it out.
+A card lists 6 departures; **Later departures** adds 6 more each time (as far as the board goes: about an hour at
+Bern), the focus on the first one added. A card grown past the bottom of the screen is moved up by the map, as far as
+the search card lets it, and its list then scrolls inside it. Tested in the APK at Bern.
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
