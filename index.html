@@ -920,18 +920,21 @@
     .kj .jrow:active, .kj .walkcard:active { background: var(--tonal); }
     .kj .jrow.gone { opacity: .6; }
     .kj .jrow.shown { box-shadow: inset 0 0 0 2px var(--ink); } /* the one drawn on the map */
-    .kj .jrow-l1 { display: flex; align-items: center; gap: 12px; height: 20px; }
+    /* (the sizes in ch and lh as well as px: with Android's larger font size the WebView's text zoom makes the text
+       grow, and ch and lh with it, px and em not; at 200 % the times were cut and the platform ran into "Leave in".
+       At the normal size these are the px.) */
+    .kj .jrow-l1 { display: flex; align-items: center; gap: 12px; height: max(20px, 1lh); }
     .kj .jrow-l1 .chain { flex: 1; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
     .kj .jrow-dur { margin-left: auto; flex: none; white-space: nowrap; }
-    .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; align-items: center; column-gap: 12px; height: 20px; }
-    .kj .jrow-l3 { grid-template-columns: 46px minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
+    .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: max(46px, 5.28ch) minmax(0, 1fr) max(46px, 5.28ch); align-items: center; column-gap: max(12px, 1.38ch); height: max(20px, 1lh); }
+    .kj .jrow-l3 { grid-template-columns: max(46px, 6.03ch) minmax(0, 1fr); column-gap: max(12px, 1.57ch); font-size: 14px; color: var(--ink-2); }
     .kj .jrow-time { font-variant-numeric: tabular-nums; }
     .kj .jrow-time.end { text-align: right; }
     .kj .jrow-plat { color: var(--ink); white-space: nowrap; }
     .kj .jrow-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; white-space: nowrap; }
     .kj .jrow .jrow-act { flex: none; flex-wrap: nowrap; }
     /* "1 change · 8 min": the minutes drop to a second line, out of sight, when the row is too narrow for both */
-    .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: 20px; min-width: 0; margin-left: auto; overflow: hidden; }
+    .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: max(20px, 1lh); min-width: 0; margin-left: auto; overflow: hidden; }
     .kj .jrow-chg.tight { color: var(--warn); font-weight: 700; } /* the tightest change: little or no time to spare */
     .kj .jrow-chg.missed { color: var(--alarm); font-weight: 700; }
     .kj .jrow-alert { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; font-size: 14px; color: var(--warn); }
