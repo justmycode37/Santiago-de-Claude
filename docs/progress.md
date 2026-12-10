@@ -401,6 +401,13 @@ A working note for picking up again after a limit or a restart. Remove it before
   - A trip under way: the header says "No connection · last live update 09:28" (or "Last live update 09:28" once
     two answers are missed while online), the lock-screen notification says the same, and the live times are asked
     again the moment the phone is online.
+- **Departure boards keep up to date**: an open card asks again every 30 s (and when the app comes back to the
+  front or online), so departures that left go; offline it says "No connection · departures as of 09:41".
+- **Search with the keyboard up (the Android app)**: the keyboard resizes the app's page, so the list's cap of half
+  the screen became half of what the keyboard leaves (about 3 rows, empty map below). Now about 6 rows, down to the
+  keyboard (`--fullh`). Chrome unchanged.
+- Split screen (a window 380 px tall): the trip list shows no journey until the sheet is pulled up (the search card
+  and the list's own rows fill the room). Left as is: a smaller header there would crowd the menu.
 
 ## Under way
 
