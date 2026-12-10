@@ -724,3 +724,10 @@ Made by `tools/station3d_sbb_layers.py niederweningen-dorf` (2026-12-10): 3 sect
 OSM's outline of side platform 1, way 118040024: the kerb lies 0.23 m from it, median, at most 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py niederweningen-dorf`: the underground structures, the underpass and the
 canopies.
+
+## Rikon (`rikon/`)
+
+Made by `tools/station3d_sbb_layers.py rikon` (2026-12-10): no sector signs (SBB lists none here), 2 clocks and 2
+ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 104640748 and
+236590471: the kerbs lie 0.23 and 0.07 m from them, median, at most 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py rikon`: the underground structures, the underpass and the canopies.

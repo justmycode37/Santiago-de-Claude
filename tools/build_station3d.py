@@ -7422,6 +7422,104 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'rikon': {
+        'name': 'Rikon',
+        'origin': (8.796815, 47.444700),
+        'bbox': (47.4412, 8.79181, 47.4482, 8.80182),
+        'extent': (-105, -82, 112, 82),
+        # Tösstal line station (S11/S26): two ~170 m side platforms 1 (north, way 104640748) and 2 (south, way
+        # 236590471) linked by a covered central pedestrian underpass (way 662842830, 15.4 m, tunnel=yes, layer=-1)
+        # with two counted 27-step staircases (ways 639112540 north and 639112536 south), and step-free at both ends
+        # by barrier-controlled level crossings (NW cycleway/footway way 230516308 and SE Neschwilerstrasse way
+        # 921628282) linked along the south side by track way 662842757. Bus stop Rikon im Tösstal, Bahnhof (8580793)
+        # sits on Tösstalstrasse north of platform 1, reached via the repaired forecourt footpath (way 639112534) and
+        # the existing zebra crossing (ways 1321676867-1321676870) west of the station. OSM maps no lift.
+        'uics': ['8506005', '8580793'],
+        # Level 0 is the surface of side platforms 1 and 2 at the stairheads, 513.2 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 513.2 m at P1 stairhead
+        # (-7.3, 11.6) and 513.1 m at P2 stairhead (-40.9, 17.2), rising gently SE along the 170 m platforms
+        # (513.0 -> 514.3 m on P1, 512.9 -> 513.6 m on P2; drawn flat; BehiG P 55 on tracks 1 and 2). Tösstalstrasse
+        # lies 1.2-1.4 m below platform 1 (511.8-512.1 m), reached down the gentle 5.4 % forecourt path (513.0 ->
+        # 512.5 -> 512.1 m).
+        #   -1  -4.6  the covered central underpass (508.6 m): measured independently by BOTH counted 27-step
+        #             staircases in OSM (17 cm a step, agreeing to 0.10 m):
+        #             - South stairs way 639112536 (step_count=27, 14.9 m, covered=yes): 513.1 - 27*0.17 = 508.51 m.
+        #             - North stairs way 639112540 (step_count=27, 18.3 m): 513.2 - 27*0.17 = 508.61 m.
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # central underpass tunnel flat at level -1 (508.6 m) and both 27-step staircases (-1 -> 0)
+            ['tags', 'way', 662842830, {'level': '-1'}],
+            ['tags', 'way', 639112536, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 639112540, {'level': '-1;0', 'incline': 'up'}],
+            # OSM topology fix (phone-check): way 639112534 is the ground-level station forecourt footpath beside the
+            # station building out to Tösstalstrasse sidewalk (terrain 513.0 -> 512.5 -> 512.1 m, 5.4 %, clear of AV
+            # tunnel and stairs), but OSM snapped its south end to underpass node 6022652322 (-19.9, 22.1) instead of
+            # platform 1 corner node 6204993005 (-18.9, 21.1), 1.4 m away. Re-anchor to 6204993005 on level 0.
+            ['drop', 639112534],
+            ['way', [6204993005, 6022652323, 7114575120],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            # NW barrier-controlled level crossing (way 230516308, highway=cycleway + foot=yes): make walkable
+            ['tags', 'way', 230516308, {'highway': 'footway'}],
+            # SE barrier-controlled level crossing on Neschwilerstrasse (way 921628282, highway=tertiary, sidewalk=right):
+            # make walkable between platform 1's SE approach (106.1, -65.3) and south track way 168649251 (97.2, -76.7)
+            ['drop', 921628282],
+            ['way', [1218761709, 307817573, 427963926, 259795332],
+             {'highway': 'footway', 'name': 'Neschwilerstrasse', 'surface': 'asphalt'}],
+            # Tösstalstrasse north sidewalk: OSM maps it only west of (-59.5, 65.6) (way 715189614), leaving the
+            # northbound bus edge of 8580793 at (-1.9, 45.3) with no north-side path (it would otherwise tie across the
+            # primary road to the south sidewalk). Continue the north sidewalk parallel to Tösstalstrasse from
+            # 6721954269 (-59.5, 65.6) to (-1.9, 45.3), and add a short south bus-bay stub from south sidewalk node
+            # 7114575117 (-4.7, 33.5) to (-4.9, 37.8) so the south-east bus edge (-4.9, 39.8) ties on the south side
+            # rather than across the road (phone-check; OSM node 7114575116 also carries a fixme).
+            ['node', 'toss_n1', -26.5, 54.4],
+            ['node', 'toss_n2', -10.8, 49.0],
+            ['node', 'toss_n_bus', -1.9, 45.3],
+            ['way', [6721954269, 'toss_n1', 'toss_n2', 'toss_n_bus'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Tösstalstrasse', 'surface': 'asphalt'}],
+            ['node', 'toss_s_bus', -4.9, 37.8],
+            ['way', [7114575117, 'toss_s_bus'],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Tösstalstrasse', 'surface': 'asphalt'}],
+            # name the Tösstalstrasse south sidewalk and zebra crossing
+            ['tags', 'way', 761479754, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 715189614, {'name': 'Tösstalstrasse'}],
+            # drop unrelated surrounding side streets/tracks outside the station
+            ['drop', 34546050],
+            ['drop', 34755282],
+            ['drop', 35726713],
+            ['drop', 35735207],
+            ['drop', 100495145],
+            ['drop', 103635425],
+        ],
+        # swisstopo terrain (as above), relative to 513.2 m: Tösstalstrasse sidewalks, forecourt and NW/SE crossings
+        'spots': [
+            [-13.7, 30.6, -0.7, 'ground'],
+            [-10.4, 35.7, -1.1, 'ground'],
+            [-4.7, 33.5, -1.3, 'ground'],
+            [-1.9, 45.3, -1.2, 'ground'],
+            [-26.5, 54.4, -1.3, 'ground'],
+            [-59.5, 65.6, -1.2, 'ground'],
+            [-71.3, 63.7, -1.2, 'ground'],
+            [-81.7, 58.8, -1.0, 'ground'],
+            [-89.5, 46.7, -0.9, 'ground'],
+            [-43.1, 12.3, -0.5, 'ground'],
+            [4.6, -12.8, -0.2, 'ground'],
+            [71.6, -57.6, 0.4, 'ground'],
+            [106.1, -65.3, 0.9, 'ground'],
+            [97.2, -76.7, 1.2, 'ground'],
+        ],
+        'entrances': [
+            ['Tösstalstrasse / Bus stop (forecourt)', -10.4, 35.7, -0.13],
+            ['Tösstalstrasse (north sidewalk)', -1.9, 45.3, -0.16],
+            ['South side (along tracks)', -43.1, 12.3, 0],
+            ['Neschwilerstrasse (south-east crossing)', 106.1, -65.3, 0.07],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
