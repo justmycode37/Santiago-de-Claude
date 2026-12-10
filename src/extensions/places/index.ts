@@ -105,8 +105,9 @@ export function activate(ctx: ExtensionContext): void {
   const onMove = () => { showPlacesIfNeeded(); };
   // a style rebuilt (theme, satellite) while tiles came in: they go onto the new source once it is there
   const onStyle = () => { if (placesOnMap && !shownTiles && map.getSource(SOURCE)) showPlacesIfNeeded(); };
-  const enter = () => { map.getCanvas().style.cursor = 'pointer'; };
-  const leave = () => { map.getCanvas().style.cursor = ''; };
+  let over = false; // the pointer cursor is this add-on's (put back when it is switched off)
+  const enter = () => { over = true; map.getCanvas().style.cursor = 'pointer'; };
+  const leave = () => { over = false; map.getCanvas().style.cursor = ''; };
   map.on('moveend', onMove);
   map.on('styledata', onStyle);
   map.on('mouseenter', LAYER, enter);
@@ -117,6 +118,7 @@ export function activate(ctx: ExtensionContext): void {
     map.off('styledata', onStyle);
     map.off('mouseenter', LAYER, enter);
     map.off('mouseleave', LAYER, leave);
+    if (over) leave();
     if (popup.place) { popup.place = null; platformPopup.remove(); }
   });
 }

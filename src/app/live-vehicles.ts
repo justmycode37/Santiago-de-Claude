@@ -16,7 +16,7 @@ import { h, kBadge, kBtn } from './sheet.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
-import { KANTE_LIVE, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
+import { KANTE_LIVE, oneAtATime, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
 import { DrawnLines, layRoad, railTunnels, RAIL_CLASSES, ROAD_CLASSES } from '../live-lines.ts';
 import { VehicleLayout, mergeAnswer, type Make } from '../live-layout.ts';
 import { tileLines } from '../vector-lines.ts';
@@ -61,7 +61,7 @@ const BODY_MIN_ZOOM = 15; // from here a vehicle is drawn as its body
 const VEH_PILL_ZOOM = 16; // from here the vehicle shows its line number too
 const DEST_MIN_ZOOM = 17; // …and where it goes
 const VEH_MAX = 300; // enough for a city centre, light enough for a phone (the nearest the view's middle)
-let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehStreamAbort: AbortController | null = null, vehPollTimer: number | null = null, vehBusy = false, vehReq = 0;
+let vehList: LiveVehicle[] = [], vehBox: KanteBbox | null = null, vehStreamAbort: AbortController | null = null, vehPollTimer: number | null = null, vehReq = 0;
 let vehRaf = 0;
 // What is shown of each vehicle, frame by frame
 const layout = new VehicleLayout<LiveVehicle>();
@@ -370,13 +370,14 @@ async function vehStream(bbox: BBox, id: number) {
     await new Promise((done) => setTimeout(done, Math.min(STREAM_RETRY_MAX_MS, STREAM_RETRY_MS * 2 ** Math.min(fails - 1, 5))));
   }
 }
-async function vehFetch(bbox: BBox, id: number) {
-  if (vehBusy || document.hidden) return;
-  vehBusy = true;
+// a new box's first fetch while the old box's is on its way: made as soon as that one ends, not 15 s later
+const vehFetchOne = oneAtATime(async (bbox: BBox, id: number) => {
   const gen = vehPollGen;
   const data = await KANTE!.vehicles(bbox).catch(() => null);
-  vehBusy = false;
   if (data && id === vehReq && gen === vehPollGen) vehSet(data);
+}, (id) => id === vehReq && vehPollTimer != null && !document.hidden);
+function vehFetch(bbox: BBox, id: number) {
+  if (!document.hidden) vehFetchOne(bbox, id);
 }
 /** An empty line, for a vehicle the engine sent without one. */
 const NO_LINE: Line = { $typeName: 'kante.v1.Line', name: '', category: '', mode: Mode.UNSPECIFIED, operator: '' };
