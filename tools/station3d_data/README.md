@@ -425,3 +425,11 @@ on tracks 1 and 2, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (
 platforms, ways 81676806 and 42746217: the kerbs lie 0.07-0.09 m from them, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py birmensdorf`: the underground buildings, the underpass and the platform
 canopies.
+
+## Kilchberg ZH (`kilchberg/`)
+
+Made by `tools/station3d_sbb_layers.py kilchberg` (2026-12-10), as for Zürich HB: 9 sector signs and 5 sector centres on
+tracks 1 and 2, 3 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 111640631 and 111640647: the kerbs lie 0.03-0.11 m from them, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py kilchberg`: the underground buildings, the two underpasses and the
+platform canopies.
