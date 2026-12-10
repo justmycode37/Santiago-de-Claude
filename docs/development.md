@@ -355,6 +355,12 @@ which tabs those are, the site's requests go through it unchanged): the site's o
 their names stay the browser's, so a new version of the site is never held back. Raise `VERSION` in it to start with
 empty caches.
 
+A camera move with `padding` (`easeTo`, `flyTo`, `jumpTo`: the place card, the locate button, a step) leaves that
+padding on the map, and every later move without one is placed within it. `fitBounds` and `cameraForBounds` add their
+own `padding` to it: after a place's card a journey's fit asked for more room than the screen has, and MapLibre left
+the map where it was ("Map cannot fit within canvas", only in the console). Give a fit `fitPadding(want)`
+(`src/app/fit-padding.ts`), the room wanted less the map's own.
+
 ## Time
 
 Timetables are in Swiss time, so the app shows and takes every time and day in it (`src/swiss-time.ts`), whatever
