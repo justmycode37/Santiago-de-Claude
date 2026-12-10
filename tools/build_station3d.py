@@ -8647,6 +8647,102 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'stammheim': {
+        'name': 'Stammheim',
+        'origin': (8.788440, 47.635525),
+        'bbox': (47.63203, 8.78344, 47.63903, 8.79344),
+        'extent': (-32, -96, 56, 94),
+        # Winterthur-Etzwilen line station (S29): two ~170 m side platforms 1 (east, way 237728308) and 2 (west, way
+        # 237728307) linked by a pedestrian underpass (way 639068568, 23.7 m, tunnel=yes, layer=-1). On the west side,
+        # 24-step stairs (way 639068573) and an open 50.2 m ramp (way 639068571) climb directly onto platform 2. On the
+        # east side, under the canopy, 12-step stairs (way 639068578) and a 34.0 m switchback ramp (way 639068581)
+        # climb to the station forecourt, platform 1 approaches (ways 639068576 and 709818618) and bus platform
+        # Stammheim, Bahnhof (8573203, way 709818627). OSM maps no lift.
+        'uics': ['8506024', '8573203'],
+        # Level 0 is the surface of side platforms 1 and 2, 433.9 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 433.8-433.9 m along both 170 m platform
+        # centerlines (track 1 bed 433.2 m, BehiG P 55 on tracks 1 and 2). The east station forecourt, bus platform
+        # way 709818627 and Bahnhofstrasse sit flat 0.6 m lower at 433.3 m (-0.15; ways 639068576 and 709818618 rise
+        # gently onto platform 1).
+        #   -1  -4.2  the west mouth of the pedestrian underpass (429.7 m): measured independently by both swisstopo
+        #             terrain and OSM's counted 24-step west staircase (0.12 m agreement):
+        #             - West open mouth (-2.5, -49.8 and -3.5, -49.8): 429.70 m.
+        #             - West 24-step stairs way 639068573 (13.6 m; two AV wichtige_Treppe flights): terrain 429.70 ->
+        #               433.90 m = 4.20 m vs 24 * 0.17 = 4.08 m (0.12 m agreement).
+        #             - West open ramp way 639068571 (50.2 m between AV Mauer walls): climbs dead linearly in terrain
+        #               429.7 -> 433.8 m (8.4 %, step-free).
+        #             - Underpass way 639068568 (23.7 m) + east stub (4.1 m to 6022273462) rises gently eastwards at
+        #               5.4 % from 429.7 m (-1) to 431.0 m (-0.69) at east portal (21.1, -47.3) and 431.2 m (-0.64) at
+        #               the east stair foot (25.2, -46.9), confirmed independently to 0.06 m by both terrain and OSM's
+        #               counted 12-step east staircase way 639068578 (433.30 -> 431.20 m = 2.10 m vs 12 * 0.17 = 2.04 m).
+        #             - East switchback ramp (34.0 m of way 639068581 from 6022273462 around the two hairpins up to
+        #               forecourt 6672783332 at 433.3 m = -0.15): 2.1 m / 34.0 m = 6.2 % (step-free).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # underpass tunnel rises gently eastwards from west mouth (-1, 429.7 m) to east portal (-0.69, 431.0 m);
+            # OSM draws way 639068568 east-to-west, so incline=down
+            ['tags', 'way', 639068568, {'level': '-0.69;-1', 'incline': 'down'}],
+            # west 24-step stairs (-1 -> 0) and 50.2 m open west ramp (-1 -> 0, 8.4 %)
+            ['tags', 'way', 639068573, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 639068571, {'level': '-1;0', 'incline': 'up'}],
+            # platform 2 and platform 1 longitudinal footways at level 0
+            ['tags', 'way', 642195360, {'level': '0'}],
+            ['tags', 'way', 709818614, {'level': '0'}],
+            ['tags', 'way', 709818615, {'level': '0'}],
+            ['tags', 'way', 709818617, {'level': '0'}],
+            # split east switchback ramp way 639068581 at the 12-step stair foot 6022273462 (25.2, -46.9, 431.2 m =
+            # -0.64): 4.1 m stub rises -0.69 -> -0.64 (4.9 %), then 34.0 m switchback rises -0.64 -> -0.15 (6.2 %)
+            ['drop', 639068581],
+            ['way', [6022273456, 6022273462],
+             {'highway': 'footway', 'level': '-0.69;-0.64', 'incline': 'up', 'surface': 'concrete'}],
+            ['way', [6022273462, 6022273463, 6022273464, 6022273465, 6022273466, 6672783332],
+             {'highway': 'footway', 'level': '-0.64;-0.15', 'incline': 'up', 'surface': 'concrete'}],
+            # east 12-step stairs (-0.15 -> -0.64, 2.10 m terrain vs 2.04 m step count)
+            ['tags', 'way', 639068578, {'level': '-0.15;-0.64', 'incline': 'down'}],
+            # split east forecourt link way 639068576 at stairhead 6022273461 (25.8, -52.7, 433.3 m = -0.15):
+            # flat 4.8 m from bus sidewalk 6672783331 to stairhead, then 14.0 m gentle 4.3 % rise up onto platform 1
+            ['drop', 639068576],
+            ['way', [6672783331, 6022273461],
+             {'highway': 'footway', 'name': 'Bahnhofstrasse', 'level': '-0.15', 'surface': 'asphalt'}],
+            ['way', [6022273461, 6672783320],
+             {'highway': 'footway', 'level': '-0.15;0', 'incline': 'up', 'surface': 'asphalt'}],
+            # south platform 1 approach way 709818618 rises gently 3.0 % from forecourt (-0.15) onto platform 1 (0)
+            ['tags', 'way', 709818618, {'level': '-0.15;0', 'incline': 'up'}],
+            # east forecourt sidewalk, bus platform 709818627 and Bahnhofstrasse/Bahnhofweg at uniform -0.15 (433.3 m)
+            ['tags', 'way', 709818626, {'name': 'Bahnhofstrasse', 'level': '-0.15'}],
+            ['tags', 'way', 709818627, {'level': '-0.15'}],
+            ['tags', 'way', 709818624, {'name': 'Bahnhofstrasse', 'level': '-0.15'}],
+            ['tags', 'way', 709818625, {'name': 'Bahnhofstrasse', 'level': '-0.15'}],
+            ['tags', 'way', 709818619, {'name': 'Bahnhofstrasse', 'level': '-0.15'}],
+            ['tags', 'way', 872066072, {'level': '-0.15'}],
+            ['tags', 'way', 495493238, {'level': '-0.15'}],
+            # drop unrelated roads/tracks away from the station
+            ['drop', 495493237],
+            ['drop', 495493239],
+            ['drop', 195962850],
+            ['drop', 477943041],
+            ['drop', 709818628],
+            ['drop', 709818616],
+            ['drop', 1462810715],
+            ['drop', 43649801],
+            ['drop', 579285819],
+            ['drop', 1462810713],
+            ['drop', 1462810712],
+            ['drop', 1462810714],
+            ['drop', 1462810711],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse / Bus stop (north)', 32.2, -20.8, -0.15],
+            ['Bahnhofstrasse / Bahnhofweg (south)', 41.9, -68.5, -0.15],
+            ['Platform 1 (south-east forecourt)', 35.2, -80.1, -0.15],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
