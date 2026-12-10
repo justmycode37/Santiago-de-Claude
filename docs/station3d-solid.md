@@ -435,6 +435,30 @@ completely inside the two platform roofs (ways 116965821 and 116965822, confirme
 where swisstopo's terrain model (swissALTI3D) reads flat 425.6–425.8 m at every sample along both ramp centerlines with
 no open mouth. Step counts on the underpass stairs or a measured floor depth will settle it.
 
+Also left out (December 2026), their layouts still in use: **Schloss Laufen am Rheinfall** (730 passengers a day, SBB
+Passagierfrequenz 2025), **Wila** (720) and **Ossingen** (540). **Schloss Laufen am Rheinfall** is a single side
+platform 1 (way 116949112, 388.9–389.7 m) on a single track clinging to the Rhine cliff with nothing to cross (no second
+platform, underpass or cross-track footbridge); the nearest bus stop (`8582052` Schloss Laufen, Rheinfall, 161 m away
+and +20 m up at 409.1 m) is tagged `disused:highway=bus_stop` in OSM, both panoramic cliff lifts (nodes 6939234993 and
+7058287989) carry `access=customers` with no `level=*` (cannot tell from OSM whether public without a Rheinfall entrance
+ticket, as at Zürich Flughafen), the cliffside viewing-platform bridges (way 291443956, `layer=1`) and trail stairs
+(ways 291442593, 291442595, 4714692 and 755665538) carry `note=Zutritt nur nach Kauf eines Tickets` with zero step
+counts or levels, way 943606651 tags `incline=up` against descending terrain (388.7 → 387.5 m), and exit stub way
+755665507 is disconnected from platform polygon 116949112. At **Wila**, the central covered pedestrian underpass (way
+638256000, 16.1 m) linking side platforms 1 and 2 (ways 236583914 and 236583915, 569.6 m) has zero OSM `step_count` and
+zero `level=*` on both covered staircases (ways 638256001 and 638256002, 16.3 m and 12.6 m), which lie completely inside
+platform roofs 662907775 and 662907776 (confirmed by AV Kanton Zürich `Unterstand`); across the entire 28 m × 24 m box
+over the underpass and both stairwells, swissALTI3D reads flat 568.9–569.9 m with no open floor-level mouth (omitting
+the central underpass would detour every transfer around Tablatstrasse's barrier-controlled level crossing 25 m south;
+footpath underpass way 662908199 lies 60 m north past the platforms). Step counts on ways 638256001 and 638256002 or a
+measured floor depth will settle it. **Ossingen** has two low side platforms (ways 237716062 and 237716063, untagged
+`ref`, `wheelchair=no`, 427.4–427.7 m) directly at street level beside `Zur Station` (427.4 m) and bus stop `8573199`
+(Ossingen, Bahnhof, 427.2 m, 18 m away), with no underpass, footbridge or lift — all transfers between platforms and the
+bus stop run flat at level 0 across two unbarriered pedestrian level crossings (ways 1433078543 and 1433078545); village
+hillside steps (ways 749824206 and 22233672, both tagging `incline=up` backwards against descending terrain 427.5 →
+422.8 m) begin 26 m south heading down to `Underem Berg`, and the Truttikerstrasse railway bridge (ways 100078139 and
+237716068) lies 54 m east past platform 3 serving no platform access.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -624,6 +648,13 @@ no open mouth. Step counts on the underpass stairs or a measured floor depth wil
 - **Survey platform polygons paired with OSM platform lines.** Where OSM draws platforms only as lines (Burghalden:
   ways 121900468 and 121900465), converting them to level-0 `footway`s lets `station3d_av.py --platforms` supply the
   surveyed `Bahnsteig` polygons while keeping every platform access connected along the platform.
+- **Untagged gentle forecourts avoid edge bumps on sloping plazas.** At Rämismühle-Zell, pinning short approach
+  footways onto Bahnhofplatz to `level=0` while leaving the plaza untagged with terrain `spots` created 2 m 14–25 %
+  bumps where they met; leaving gentle open-air approach paths untagged lets terrain slope them smoothly (3–4 %).
+- **Flat grade-level halts and ticketed tourist cliff lifts.** A station whose platforms sit directly at street level
+  with only flat pedestrian level crossings (Ossingen), or a single cliffside platform whose only vertical links are
+  tourist cliff lifts tagged `access=customers` alongside uncounted ticketed trail stairs (Schloss Laufen am Rheinfall),
+  is left out rather than guessed.
 
 | File | Made by | From |
 | --- | --- | --- |
