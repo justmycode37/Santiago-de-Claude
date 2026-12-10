@@ -755,7 +755,7 @@ function standCard(st: JourneyRideStep, i: number) {
       q.sectors ? h('span', 'tag strong', `${q.sectors.replace(/[^A-Za-z0-9]/g, '').length === 1 ? 'Sector' : 'Sectors'} ${q.sectors}`) : null,
       level ? h('span', 'tag', level) : null,
       acc ? h('span', 'tag' + (acc.ok ? ' ok' : ' warn'), acc.text) : null) : null,
-    next ? h('span', 'stand-dir', compass, h('span', null, 'Next stop: ', h('b', null, next))) : null,
+    next ? h('span', 'stand-dir', compass, h('span', null, 'Next stop: ', h('b', 'stop-name', next))) : null,
     q.planned ? h('span', 'stand-note warn', kIcon('alert', 16), `Changed today: ${q.word} ${q.label} (was ${q.planned})`) : null,
     !edge ? h('span', 'stand-note', kIcon('info', 16), 'Platform or bay unknown. Map pin shows the stop.') : null);
   if (!info.childNodes.length) return null;
