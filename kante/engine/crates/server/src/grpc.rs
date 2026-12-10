@@ -267,7 +267,7 @@ impl Engine for Service {
             None => (None, None),
         };
         let p = api::DepParams { station, quay, time: at_opt(r.time)?, limit: count(r.limit), top_up: count(r.top_up) };
-        api::departures_of(&self.app, p).map(|d| Response::new(d.into())).map_err(refused)
+        api::departures_of(self.app.clone(), p).await.map(|d| Response::new(d.into())).map_err(refused)
     }
 
     async fn get_trip(&self, r: Request<pb::TripRequest>) -> Result<Response<pb::Trip>, Status> {
@@ -328,7 +328,7 @@ impl Engine for Service {
     async fn r#match(&self, r: Request<pb::MatchRequest>) -> Result<Response<pb::MatchResponse>, Status> {
         let r = r.into_inner();
         let p = api::MatchParams { from: r.from, dep: at(r.dep)?, to: r.to, arr: at_opt(r.arr)?, line: r.line, number: r.number };
-        api::match_of(&self.app, p).map(|m| Response::new(m.into())).map_err(refused)
+        api::match_of(self.app.clone(), p).await.map(|m| Response::new(m.into())).map_err(refused)
     }
 
     async fn save_share(&self, r: Request<pb::SharedJourney>) -> Result<Response<pb::SaveShareResponse>, Status> {
@@ -443,6 +443,37 @@ mod tests {
         assert!(tops(s.departures(ask(At::Quay("q".into()), Some(6))).await).is_empty());
         // and the meta says the engine has it
         assert!(s.get_meta(Request::new(pb::MetaRequest {})).await.unwrap().into_inner().features.iter().any(|f| f == "departures-top-up"));
+    }
+
+    /// Departures and matches scan departures, which can build a day's index: they wait for a board slot, off the
+    /// request threads, as due boards do, and are answered once one is free.
+    #[tokio::test]
+    async fn boards_and_matches_wait_for_a_free_slot() {
+        use pb::departures_request::At;
+        use std::time::Duration;
+        let s = svc();
+        let slots = s.app.due_slots.clone();
+        let all = slots.clone().acquire_many_owned(slots.available_permits() as u32).await.unwrap();
+        let dep = || Request::new(pb::DeparturesRequest { at: Some(At::Station("st".into())), ..Default::default() });
+        let matched = || Request::new(pb::MatchRequest { from: "st:st".into(), dep: now_unix() as u32, ..Default::default() });
+        let wait = Duration::from_millis(100);
+        assert!(tokio::time::timeout(wait, s.departures(dep())).await.is_err(), "answered without a slot");
+        assert!(tokio::time::timeout(wait, s.r#match(matched())).await.is_err(), "answered without a slot");
+        // a request that names no known place is refused at once, without waiting for a slot
+        let bad = |at: Option<At>| Request::new(pb::DeparturesRequest { at, ..Default::default() });
+        for at in [Some(At::Station("nope".into())), Some(At::Quay("nope".into())), None] {
+            let r = tokio::time::timeout(wait, s.departures(bad(at.clone()))).await.expect("waited for a slot");
+            assert_eq!(r.err().map(|e| e.code()), Some(tonic::Code::InvalidArgument), "{at:?}");
+        }
+        let r = tokio::time::timeout(wait, s.r#match(Request::new(pb::MatchRequest { from: "nope".into(), dep: now_unix() as u32, ..Default::default() }))).await;
+        assert_eq!(r.expect("waited for a slot").err().map(|e| e.code()), Some(tonic::Code::InvalidArgument));
+        drop(all);
+        assert!(s.departures(dep()).await.is_ok());
+        assert!(s.r#match(matched()).await.is_ok());
+        // shutting down (the slots closed): "try again", as the other heavy calls say
+        slots.close();
+        assert_eq!(s.departures(dep()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
+        assert_eq!(s.r#match(matched()).await.err().map(|e| e.code()), Some(tonic::Code::Unavailable));
     }
 
     #[tokio::test]

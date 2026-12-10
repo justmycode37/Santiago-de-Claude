@@ -74,7 +74,8 @@ pub struct App {
     pub shutdown: tokio::sync::watch::Sender<bool>,
     /// Vehicle lists being computed at once (requests and streams wait their turn).
     pub heavy: Arc<tokio::sync::Semaphore>,
-    /// Due boards being built at once (apart from `heavy`, so the camera's boards do not wait behind vehicle lists).
+    /// Due and departure boards, and trip matches (each a departures scan), being built at once (apart from `heavy`, so
+    /// the camera's boards do not wait behind vehicle lists).
     pub due_slots: Arc<tokio::sync::Semaphore>,
     /// Plans, walks and reaches being computed at once.
     pub plan_slots: Arc<tokio::sync::Semaphore>,

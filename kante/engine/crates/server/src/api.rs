@@ -241,9 +241,18 @@ pub struct DepParams {
     pub top_up: Option<usize>,
 }
 
-pub fn departures_of(app: &App, p: DepParams) -> Result<model::DeparturesResponse, ApiError> {
+/// A station's or quay's board, off the request threads: a date not asked of lately builds that day's index first.
+pub async fn departures_of(app: Arc<App>, p: DepParams) -> Result<model::DeparturesResponse, ApiError> {
+    // (a place not known is refused at once, without waiting for a slot)
+    let at = board_of(&app, &p)?;
+    let a = app.clone();
+    liveapi::run_heavy(&app.due_slots, move || board(&a, p, at)).await.ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
+}
+
+/// The station a board is of, and the quays on it.
+fn board_of(app: &App, p: &DepParams) -> Result<(StationIdx, Vec<StopIdx>), ApiError> {
     let tt = &app.tt;
-    let (station, stops): (StationIdx, Vec<StopIdx>) = if let Some(q) = &p.quay {
+    Ok(if let Some(q) = &p.quay {
         let stops = app.quays_of(q);
         let first = *stops.first().ok_or_else(|| bad("unknown quay"))?;
         (tt.stops[first as usize].station, stops)
@@ -252,7 +261,11 @@ pub fn departures_of(app: &App, p: DepParams) -> Result<model::DeparturesRespons
         (st, tt.stations[st as usize].stops.clone())
     } else {
         return Err(bad("station or quay is required"));
-    };
+    })
+}
+
+fn board(app: &App, p: DepParams, (station, stops): (StationIdx, Vec<StopIdx>)) -> model::DeparturesResponse {
+    let tt = &app.tt;
     let at = p.time.unwrap_or_else(Moment::now);
     let (date, secs) = at.service_time();
     let live_arc = app.live_view();
@@ -306,12 +319,12 @@ pub fn departures_of(app: &App, p: DepParams) -> Result<model::DeparturesRespons
                 continue;
             }
             let own = DepParams { station: None, quay: Some(q.id.clone()), time: Some(at), limit: Some(n), top_up: None };
-            if let Ok(r) = departures_of(app, own) {
-                top_ups.push((q.id.clone(), r.departures.into_iter().filter(|d| !have.contains(&key(d))).collect()));
+            if let Ok(here) = board_of(app, &own) {
+                top_ups.push((q.id.clone(), board(app, own, here).departures.into_iter().filter(|d| !have.contains(&key(d))).collect()));
             }
         }
     }
-    Ok(model::DeparturesResponse { station: app.station_place(station), quays, departures, realtime: live.is_some(), top_ups })
+    model::DeparturesResponse { station: app.station_place(station), quays, departures, realtime: live.is_some(), top_ups }
 }
 
 pub fn trip_of(app: &App, id: String, date: &str, t: Option<Moment>) -> Result<model::TripResponse, ApiError> {
@@ -527,14 +540,18 @@ pub struct MatchParams {
     pub number: String,
 }
 
-pub fn match_of(app: &App, p: MatchParams) -> Result<model::MatchResponse, ApiError> {
-    let from = liveapi::station_of(app, &p.from).ok_or_else(|| bad("unknown station"))?;
+/// Off the request threads, as a board: the departures scanned may build a day's index first.
+pub async fn match_of(app: Arc<App>, p: MatchParams) -> Result<model::MatchResponse, ApiError> {
+    let from = liveapi::station_of(&app, &p.from).ok_or_else(|| bad("unknown station"))?;
     let to = match &p.to {
-        Some(t) => Some(liveapi::station_of(app, t).ok_or_else(|| bad("unknown station"))?),
+        Some(t) => Some(liveapi::station_of(&app, t).ok_or_else(|| bad("unknown station"))?),
         None => None,
     };
     let (dep, arr) = (p.dep.unix(), p.arr.map(Moment::unix));
-    Ok(liveapi::match_trip(app, &liveapi::MatchQuery { from, dep, to, arr, line: &p.line, number: &p.number }))
+    let a = app.clone();
+    liveapi::run_heavy(&app.due_slots, move || liveapi::match_trip(&a, &liveapi::MatchQuery { from, dep, to, arr, line: &p.line, number: &p.number }))
+        .await
+        .ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "try again".into()))
 }
 
 // ------------------------------------------------------------------ planning
