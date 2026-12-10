@@ -457,6 +457,12 @@ A board opened from the search, the widget or this chip stays put when your firs
 (the map used to jump to you, the card left behind: `viewChosen()` in `src/app/location.ts`); so does a map you have
 dragged or zoomed before it came. Tested in the APK (Zürich Stadelhofen; a cold start from the widget's link).
 
+**A stop the base map shows** (a station's red square, a tram or bus stop's icon, or its name) opens its board on a
+tap, at any zoom, before its dots show: the map's `poi` layers give the stop's UIC number as `station_id`
+(`baseStopAt()`, `openBaseStop()` in `src/app/platforms.ts`). A number the platform data has not falls back to its
+nearest stop within 150 m; a vehicle under the tap keeps it (its card), and the app's own dots and place icons come
+first. Tested in the APK: Zürich HB, Zürich Bus Station, the tram stop Bahnhofstrasse/HB by its name.
+
 **A departure on any board is a button:** a tap closes the board and follows that vehicle on the map, as a ride of a
 journey does (`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start
 at …" before it sets off, "Cancelled today"; Back or Stop ends it. Tested in the APK.
