@@ -292,6 +292,11 @@ A working note for picking up again after a limit or a restart. Remove it before
   "Departures" under the name reached up to the row's middle in three of four stop rows. It now grows down and
   sideways only; a tap on or just under "Departures" still opens the board. The follow bench taps a row's name
   (`tools/perf/interaction.mjs`; on Windows run it with `SWGL=1`: its default GPU flags are the Mac's).
+- Merged `main` (PR #229: the app, engine and deploy review fixes); clean. Following a journey costs what it cost on
+  `main` (the follow bench, 4x CPU, two runs each: ~200 ms of script a second with a GPS fix each second, ~65 without).
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0652-012478aa.apk` (everything above, batch 9 included).
+- **Android's "Remove animations"**: the menu's buttons no longer fan out with a bounce, the toast and the journey's
+  pill no longer slide, the menu does not glide down on Start; they fade or appear (development.md).
 - Merged `zurich-stations-3d-9`. **Five more canton Zürich stations in 3D**: Rüschlikon, Andelfingen, Buchs-Dällikon,
   Winterthur Seen, Horgen Oberdorf; 69 detailed models now. Hinwil is left out: its island's main way in is an underpass
   whose ramps and stairs all lie under roofs, with no step count, so nothing measures its depth

@@ -719,6 +719,16 @@
     .clock-chip svg { width: 15px; height: 15px; flex: none; }
     .clock-chip .x { width: 20px; height: 20px; padding: 4px; border-radius: 10px; background: var(--pressed); color: var(--bar-secondary); }
     .menu { transition: top .28s var(--spring), opacity .15s ease; }
+    /* Android's "Remove animations" (prefers-reduced-motion): nothing slides, bounces or turns. The menu's buttons
+       fade in at their places, the toast and the journey's pill appear where they stay, and the menu and the north
+       button move down at once when a journey is followed; fades and colours stay. */
+    @media (prefers-reduced-motion: reduce) {
+      .menu-item, .menu.open .menu-item { transition: opacity .15s ease, background-color .3s ease, color .3s ease; }
+      .menu-main svg { transition: opacity .15s ease; }
+      .toast { transition: opacity .25s ease; }
+      body.following .j-pill { animation: none; }
+      .menu, .north-btn { transition: opacity .15s ease; }
+    }
     .j-time {
       flex: none;
       border: 0;

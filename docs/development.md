@@ -217,6 +217,16 @@ platform columns, a stop's card and its times), a height at least a line (`max(2
 line at big text gets it under `:root[data-big-text]` (a trip's "Leave in 5 min +1 min"). At the normal size all of
 these are their px. Checked on the Android 17 emulator at 130 % and 200 %: the trips, a stop's card, search.
 
+### Remove animations
+
+Android's "Remove animations" (Accessibility) reaches the WebView as `prefers-reduced-motion: reduce`. MapLibre then
+jumps instead of flying (its own check, for every `easeTo`/`flyTo` not marked `essential`); the page's CSS turns its
+slides into fades or nothing: the menu's buttons fade in at their places, the toast and the journey's pill appear
+where they stay, the sheets and the settings pages do not slide, spinners and skeletons stand still (`index.html`,
+the `prefers-reduced-motion` blocks); the introduction steps by "Next" ([onboarding.md](onboarding.md)) and the 3D
+view's walk goes step by step ([station3d-solid.md](station3d-solid.md)). Checked in headless Chrome with the
+media feature emulated: opening the menu, planning, a journey, Start and closing start only fades.
+
 ### Tested on Android only
 
 The quality-of-life changes of December 2026 were made with Android in mind and tested only there: Chrome and an
