@@ -86,7 +86,8 @@ tried. A deploy that is killed instead (its unit's time limit, a reboot) leaves 
 again, once; one killed after switching to the new release has the engine restarted and checked, and goes back to
 the release before if it is not healthy. The deploy unit may run 4 hours (a first build that fetches every input),
 the data unit 6. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
-build, not the engine. The two newest releases are kept. A deploy takes about 2 minutes on a
+build, not the engine. The two newest releases are kept; the caches of the older one are packed with xz (a third of
+their size) while no engine runs from it, and unpacked when a deploy goes back to it. A deploy takes about 2 minutes on a
 12-core machine, and the engine is down for a few seconds at the restart.
 
 ## The public address
@@ -126,7 +127,7 @@ Run these as the service user, with `XDG_RUNTIME_DIR` set as above.
 ```sh
 ~/kante-host/repo/deploy/status.sh                 # release, engine, live data, public address
 ~/kante-host/repo/deploy/deploy.sh --force         # build and switch now
-ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
+xz -d ~/kante-host/releases/<older>/data/built/*.xz; ln -sfn ~/kante-host/releases/<older> ~/kante-host/current && systemctl --user restart kante-engine   # go back
 ```
 
 The logs are in the system journal, so read them from an account with `sudo`:
