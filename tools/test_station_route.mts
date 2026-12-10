@@ -928,6 +928,30 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 1 → bus (towards south)', ['stop', 'train', '1'], ['stop', 'bus', '', /towards south/]],
     ['Bus (towards west) → platform 1', ['stop', 'bus', '', /towards west/], ['stop', 'train', '1']],
   ]],
+  ['niederglatt', [
+    ['Bus (Niederglatt ZH, Bahnhof) → platform 5', ['stop', 'bus', ''], ['stop', 'train', '5']],
+    ['Platform 6 → bus (Niederglatt ZH, Bahnhof)', ['stop', 'train', '6'], ['stop', 'bus', '']],
+    ['Entrance Südstrasse → platform 6', ['entrance', /^Südstrasse/], ['stop', 'train', '6']],
+    ['Entrance Bahnhofstrasse (north) → platform 5', ['entrance', /north underpass/], ['stop', 'train', '5']],
+  ]],
+  ['otelfingen', [
+    ['Bus (Otelfingen, Bahnhof) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
+    ['Bus (Otelfingen, Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Entrance Neue Riedstrasse → platform 1', ['entrance', /^Neue Riedstrasse/], ['stop', 'train', '1']],
+  ]],
+  ['seuzach', [
+    ['Bus bay → platform 1', ['stop', 'bus', '', /bus bay/], ['stop', 'train', '1']],
+    ['Bus bay → platform 2', ['stop', 'bus', '', /bus bay/], ['stop', 'train', '2']],
+    ['Platform 2 → bus (Stationsstrasse)', ['stop', 'train', '2'], ['stop', 'bus', '', /Stationsstrasse/]],
+    ['Entrance Bahnstrasse (38 steps) → platform 1', ['entrance', /^Bahnstrasse/], ['stop', 'train', '1']],
+  ]],
+  ['knonau', [
+    ['Bus (towards north) → platform 1', ['stop', 'bus', '', /towards north/], ['stop', 'train', '1']],
+    ['Bus (towards south) → platform 2', ['stop', 'bus', '', /towards south/], ['stop', 'train', '2']],
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Entrance Zürichstrasse → platform 1', ['entrance', /^Zürichstrasse/], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

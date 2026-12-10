@@ -1,0 +1,7 @@
+[
+{"kind":"clock","xy":[-36.0,70.22],"mounting":"FS-Mast 20","level":null,"source":"SBB haltestelle-uhr","source_id":"38849667"},
+{"kind":"clock","xy":[14.01,-57.84],"mounting":"FS-Fahrleitungsjoch","level":null,"source":"SBB haltestelle-uhr","source_id":"38849679"},
+{"kind":"clock","xy":[-7.47,-34.27],"mounting":"BA-Gebaeude","level":null,"source":"SBB haltestelle-uhr","source_id":"38849677"},
+{"kind":"clock","xy":[12.43,-11.67],"mounting":"FS-Mast 25","level":null,"source":"SBB haltestelle-uhr","source_id":"38849672"},
+{"kind":"ticket_machine","xy":[-6.48,-27.15],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"02226253"}
+]

@@ -642,3 +642,37 @@ ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side 
 116725377: the kerbs lie 0.93 and 0.69 m from them, median, at most 1.2 and 0.9 m).
 `av_objects.geojson` by `tools/station3d_av.py henggart`: the underground structures, the underpass and the platform and
 bus-station canopies.
+
+## Niederglatt ZH (`niederglatt/`)
+
+Made by `tools/station3d_sbb_layers.py niederglatt` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector
+centres on tracks 5 and 6, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of
+island platform 5/6, relation 9349350: the kerbs lie 0.05 and 0.03 m from it, median, at most 0.2 and 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py niederglatt`: the underground structures, the underpasses and the
+platform and west canopies.
+
+## Otelfingen (`otelfingen/`)
+
+Made by `tools/station3d_sbb_layers.py otelfingen` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres
+on tracks 1 and 2, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platforms 1 and 2, ways 114392893 and 114392894: the kerbs lie 0.09 and 0.07 m from them, median, at most 0.1 and
+0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py otelfingen`: the underground structures, the underpass and the platform
+canopies.
+
+## Seuzach (`seuzach/`)
+
+Made by `tools/station3d_sbb_layers.py seuzach` (2026-12-10), as for Zürich HB: 9 sector signs and 6 sector centres on
+tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platforms 1 and 2, ways 116582443 and 116582447: the kerbs lie 0.04 and 0.10 m from them, median, at most 0.1 and
+0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py seuzach`: the underground structures, the underpass and the platform and
+bus-bay canopies.
+
+## Knonau (`knonau/`)
+
+Made by `tools/station3d_sbb_layers.py knonau` (2026-12-10), as for Zürich HB: 7 sector signs and 6 sector centres on
+tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side
+platforms 1 and 2, ways 117181290 and 117181291: the kerbs lie 0.11 and 0.04 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py knonau`: the underground structures, the underpass and the platform
+canopies.

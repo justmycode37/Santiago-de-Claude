@@ -1,0 +1,7 @@
+[
+{"kind":"clock","xy":[-53.37,46.49],"mounting":"BA-Dach_BE PD Gleis 1","level":null,"source":"SBB haltestelle-uhr","source_id":"65465221"},
+{"kind":"clock","xy":[81.82,-74.98],"mounting":"FS-Mast 23","level":null,"source":"SBB haltestelle-uhr","source_id":"219130396"},
+{"kind":"clock","xy":[-2.12,-6.36],"mounting":"FS-Mast 26","level":null,"source":"SBB haltestelle-uhr","source_id":"38856248"},
+{"kind":"clock","xy":[-30.59,42.96],"mounting":"FS-Mast 29","level":null,"source":"SBB haltestelle-uhr","source_id":"38852271"},
+{"kind":"ticket_machine","xy":[-56.1,36.94],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"06020253"}
+]
