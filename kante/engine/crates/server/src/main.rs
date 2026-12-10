@@ -136,6 +136,11 @@ fn serve(args: &Args) -> Result<()> {
     profiles::start(app.clone());
     occupancy::start(app.clone());
     warm::start(app.clone());
+    // GetMeta's count of sloped edges reads every edge's slope: once, beside the start, not in the first request
+    std::thread::spawn({
+        let app = app.clone();
+        move || drop(api::meta_of(&app))
+    });
     // the searches' working memory nobody used for a while goes back to the system (`kante_core::pool`)
     std::thread::spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_secs(10));
