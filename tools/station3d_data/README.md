@@ -852,3 +852,10 @@ ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side 
 Made by `tools/station3d_sbb_layers.py adliswil` (2026-12-10): no sector signs, clocks or ticket machines (SZU station,
 outside SBB's lists).
 `av_objects.geojson` by `tools/station3d_av.py adliswil`: the underground structures, the underpass and the canopies.
+
+## Langnau-Gattikon (`langnau-gattikon/`)
+
+Made by `tools/station3d_sbb_layers.py langnau-gattikon` (2026-12-10): no sector signs, clocks or ticket machines (SZU
+station, outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py langnau-gattikon`: the underground structures, the underpasses and the
+canopies.

@@ -9305,6 +9305,164 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'langnau-gattikon': {
+        'name': 'Langnau-Gattikon',
+        'origin': (8.543963, 47.287380),
+        'bbox': (47.2829, 8.5375, 47.2919, 8.5505),
+        'extent': (-82, -92, 42, 92),
+        # SZU Sihltal line station (S4): 121 m side platform 1 (bare line way 110980711) on the west side alongside
+        # the covered bus platform Langnau-Gattikon, Bahnhof (8573161, way 157114276) and station forecourt, and 136 m
+        # island platform 2/3 (way 110980715), connected by two pedestrian underpasses:
+        # - South underpass (way 38376426): 23-step stairs (way 111425558) from platform 1, stairs (way 111425529) up
+        #   to island 2/3, and on the open east side 18-step stairs (way 1156533981) plus an open 22.5 m ramp
+        #   (way 1156533983) up to the east footpath.
+        # - North underpass (way 38376430): open east ramp (way 1382772078, 20.5 m) and stairs (way 26526218), an
+        #   island ramp up into island 2/3 (OSM truncates way 110980719 at 14.5 m; extended along AV Kanton Zürich's
+        #   parallel Mauer retaining walls to (+0.62, +39.62), 25.8 m = 13.4 %, step-free), a 24.0 m open ramp
+        #   (way 38376432) up to platform 1, stairs (way 1226607397) to Sihltalstrasse, and the Sihltalstrasse road
+        #   underpass (way 38376431) emerging west to 25-step stairs (way 26526216) and a 62.2 m switchback ramp
+        #   (way 27205723) up towards Langnau village. OSM maps no lift.
+        'uics': ['8503097', '8573161'],
+        # Level 0 is the surface of platform 1 and island platform 2/3, 468.6 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 468.6-468.7 m along
+        # platform 1 and island 2/3's centreline, and 468.2-468.7 m along bus platform 157114276 and the west forecourt.
+        #   -1  -3.8  south underpass floor (464.8 m) and north underpass east mouth (464.9 m): measured independently
+        #             by swisstopo terrain at open mouths and OSM step counts:
+        #             - South west 23-step stairs way 111425558: terrain 468.70 -> 464.80 m = 3.90 m vs 23 * 0.17 =
+        #               3.91 m (0.01 m agreement).
+        #             - South open east mouth (16.7, -64.1): 464.90 m; east 18-step stairs way 1156533981 climb
+        #               464.9 -> 467.6 m (-0.26; 2.7 m terrain vs 18 * 0.17 = 3.06 m, 0.36 m agreement); east open
+        #               ramp way 1156533983 (22.5 m) climbs linearly 464.9 -> 467.6 m (12.4 %, step-free).
+        #             - North open east mouth (6.9, 66.8): 464.90 m (-1); east open ramp way 1382772078 (20.5 m) climbs
+        #               linearly 464.9 -> 467.3 m (-0.32, 12.6 %, step-free); east stairs way 26526218 climb
+        #               464.9 -> 467.4 m (-0.32).
+        #             - North underpass way 38376430 rises gently westward from east portal (464.90 m = -1) through the
+        #               island ramp junction 1265471966 (-1.8, 65.3; 465.15 m = -0.91) to its open west mouth 453455737
+        #               (-13.7, 63.3; 465.45 m = -0.83), then open approach way 38376429 rises linearly to junction
+        #               290739136 (-24.0, 60.9; 466.20 m = -0.63).
+        #             - Island north ramp (AV Mauer concrete walls from y=67.1 to y=39.6, centerline (-1.8, 65.3) ->
+        #               (+0.62, +39.62), 25.8 m): climbs 465.15 -> 468.60 m (-0.91 -> 0, 13.4 %, step-free).
+        #             - Platform 1 north ramp (way 38376432, 24.0 m from 290739136 to 12012651826): climbs linearly in
+        #               terrain 466.20 -> 468.60 m (-0.63 -> 0, 10.0 %, step-free).
+        #             - Sihltalstrasse underpass (way 38376431): rises westward from 466.2 m (-0.63 at 290739136)
+        #               through -0.58 at east portal 453455742 to its open west mouth 298540194 (-46.8, 59.7;
+        #               467.40 m = -0.32), confirmed to 0.15 m by 25-step stairs way 26526216 (467.40 -> 471.80 m =
+        #               4.40 m vs 25 * 0.17 = 4.25 m; +0.84 at top) and open 62.2 m switchback ramp way 27205723
+        #               (467.4 -> 473.3 m = +1.24, 9.5 %, step-free).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # platform 1 (bare line way 110980711) and bus platform (bare line way 157114276): add level 0 footways
+            ['way', [1265471974, 1693490003, 11374086791, 12012651828, 1265472045],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1693489997, 1693490002, 1693490012, 1693490015, 1693490016],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # level 0 forecourt walkways and covered platform-to-bus links
+            ['tags', 'way', 157114280, {'level': '0'}],
+            ['tags', 'way', 1226577016, {'level': '0'}],
+            ['tags', 'way', 157114282, {'level': '0'}],
+            ['tags', 'way', 157114283, {'level': '0'}],
+            ['tags', 'way', 110980718, {'level': '0'}],
+            ['tags', 'way', 111425526, {'level': '0'}],
+            ['tags', 'way', 688238887, {'level': '0'}],
+            ['tags', 'way', 110980710, {'level': '0'}],
+            ['tags', 'way', 1296395649, {'level': '0'}],
+            ['tags', 'way', 1296395650, {'level': '0'}],
+            # make the flat station forecourt / bus-bay lane walkable (clearing oneway=yes)
+            ['tags', 'way', 703433061, {'highway': 'footway', 'oneway': None, 'level': '0', 'name': 'Stationsstrasse'}],
+            ['tags', 'way', 688238888, {'highway': 'footway', 'oneway': None, 'level': '0', 'name': 'Bahnhofplatz'}],
+            ['tags', 'way', 27313160, {'highway': 'footway', 'oneway': None, 'level': '0', 'name': 'Bahnhofplatz'}],
+            ['tags', 'way', 603435043, {'highway': 'footway', 'oneway': None, 'level': '0', 'name': 'Bahnhofplatz'}],
+            # south underpass flat at -1 (464.8-464.9 m)
+            ['tags', 'way', 111425558, {'level': '0;-1', 'incline': 'down'}],
+            ['tags', 'way', 111425577, {'level': '-1'}],
+            ['tags', 'way', 38376426, {'level': '-1'}],
+            ['tags', 'way', 38376427, {'level': '-1'}],
+            ['tags', 'way', 703921409, {'level': '-1'}],
+            ['tags', 'way', 111425529, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1156533981, {'level': '-1;-0.26', 'incline': 'up'}],
+            ['tags', 'way', 1156533983, {'level': '-1;-0.26', 'incline': 'up'}],
+            # clip south-east path way 217490728 to flat 467.6-467.8 m (-0.26) segment up to node 2267585072
+            ['drop', 217490728],
+            ['way', [6609815197, 2267585067, 2267585069, 2267585072],
+             {'highway': 'footway', 'level': '-0.26'}],
+            # north underpass east mouth (-1, 464.9 m), split way 1382772078 at open mouth 290739135
+            ['drop', 1382772078],
+            ['way', [290739134, 290739135],
+             {'highway': 'footway', 'level': '-0.32;-1', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [290739135, 453455739],
+             {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            ['tags', 'way', 26526218, {'level': '-0.32;-1', 'incline': 'down'}],
+            ['tags', 'way', 26526217, {'level': '-0.32'}],
+            # split north underpass way 38376430 at island ramp foot 1265471966 (-1 east -> -0.91 mid -> -0.83 west)
+            ['drop', 38376430],
+            ['way', [453455739, 1265471966],
+             {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1;-0.91', 'incline': 'up',
+              'surface': 'asphalt'}],
+            ['way', [1265471966, 453455737],
+             {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-0.91;-0.83', 'incline': 'up',
+              'surface': 'asphalt'}],
+            # extend OSM's truncated 14.5 m island ramp way 110980719 along AV Mauer retaining walls to (+0.65, +39.20)
+            # (26.2 m, 3.45 m climb = 13.2 %, step-free); replace solid platform rectangle way 110980715 with the
+            # AV-surveyed Bahnsteig U-outline notched cleanly around the Mauer ramp slot (y=39.6..53.9) and drop the
+            # misplaced mid-trough cross-walk way 110980716
+            ['drop', 110980715],
+            ['way', [1265471994, 1265471952, 1269511724, [2.11, 52.90], [0.89, 52.81], [1.88, 39.71],
+                     [-0.61, 39.52], [-1.71, 53.93], [-2.85, 53.85], 1269511742, 1265471994],
+             {'railway': 'platform', 'public_transport': 'platform', 'area': 'yes', 'ref': '2;3',
+              'bench': 'yes', 'bin': 'yes', 'lit': 'yes', 'shelter': 'yes', 'tactile_paving': 'yes'}],
+            ['drop', 110980716],
+            ['drop', 110980719],
+            ['node', 'island_ramp_top', 0.65, 39.20],
+            ['way', [1265471966, 'island_ramp_top'],
+             {'highway': 'footway', 'level': '-0.91;0', 'incline': 'up', 'surface': 'asphalt'}],
+            # north underpass west open approach (-0.83 -> -0.63 = 466.2 m at 290739136)
+            ['tags', 'way', 38376429, {'level': '-0.83;-0.63', 'incline': 'up'}],
+            # split way 38376432 at junction 290739136: short east mouth of Sihltalstrasse tunnel (-0.58 -> -0.63) and
+            # 24.0 m open north ramp up to platform 1 (-0.63 -> 0, 10.0 %, step-free)
+            ['drop', 38376432],
+            ['way', [453455742, 290739136],
+             {'highway': 'footway', 'level': '-0.58;-0.63', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [290739136, 11374366504, 290739138, 12012651826],
+             {'highway': 'footway', 'level': '-0.63;0', 'incline': 'up', 'lit': 'yes', 'surface': 'asphalt'}],
+            # stairs from north underpass junction (-0.63) up to Sihltalstrasse east sidewalk (+0.45 = 470.3 m)
+            ['tags', 'way', 1226607397, {'level': '-0.63;0.45', 'incline': 'up'}],
+            # Sihltalstrasse underpass (-0.32 west mouth -> -0.58 east portal), west 25-step stairs (-0.32 -> +0.84)
+            # and open 62.2 m switchback ramp (-0.32 -> +1.24 = 473.3 m, 9.5 %, step-free)
+            ['tags', 'way', 587372853, {'level': '-0.32'}],
+            ['tags', 'way', 38376431, {'level': '-0.32;-0.58', 'incline': 'down'}],
+            ['tags', 'way', 26526216, {'level': '-0.32;0.84', 'incline': 'up'}],
+            ['tags', 'way', 27205723, {'level': '-0.32;1.24', 'incline': 'up'}],
+            # drop unrelated surrounding roads and distant sidewalks
+            ['drop', 27313161],
+            ['drop', 998913180],
+            ['drop', 1000244262],
+            ['drop', 1000244264],
+            ['drop', 1156533987],
+            ['drop', 1226577011],
+            ['drop', 1226577013],
+            ['drop', 1226607400],
+            ['drop', 1226607401],
+            ['drop', 1278328048],
+            ['drop', 1278328049],
+            ['drop', 1339397868],
+        ],
+        'entrances': [
+            ['Bahnhofplatz / Bus stop', -20.5, -15.5, 0],
+            ['Stationsstrasse (south-west)', -20.3, -68.1, 0],
+            ['South-east ramp (east side)', 18.3, -86.6, -0.26],
+            ['North-east ramp (east side)', 3.6, 87.0, -0.32],
+            ['Sihltalstrasse (north stairs)', -29.0, 71.3, 0.45],
+            ['Langnau village (west stairs)', -58.1, 60.2, 0.84],
+            ['Langnau village (west ramp)', -79.2, 71.3, 1.24],
+        ],
+        'area_names': [[6, -65, -1, 'South underpass'], [-4, 65, -1, 'North underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
