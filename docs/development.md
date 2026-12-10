@@ -185,6 +185,9 @@ viewport and touch, light and dark. Not yet with TalkBack itself, nor VoiceOver.
 - **No place names in an `aria-label`**: the page's translation sends labels to Google. Name by reference
   (`aria-labelledby`, `aria-describedby`), or with words a screen reader reads but the eye does not (`.sr-only`,
   `kSaid()` in `src/app/sheet.ts`). An `aria-label` on a plain `span` is not read at all.
+- **Signs are said as words**: a delay drawn "+3′" or "+3 min" is read "3 minutes late" (`lateMark()` in
+  `src/dom.ts` for the departure boards, `kDelay()` in `src/app/sheet.ts` for the trips); TalkBack would say "plus 3
+  prime". A level's "−1" is read "minus 1".
 - **Small grey text** (`--bar-secondary`) is `#6c6c70` in the light theme: 4.5:1 on the grey rows.
 
 What this did not cover: the map's own content (stops, platforms and their departure boards are drawn in the canvas
@@ -198,8 +201,10 @@ zoom" overrides it.
 The Android app hands Android's font size to its WebView as text zoom (the wrapper's `MainActivity`): the text
 grows, but `px` and `em` lengths do not, so a column sized for "05:04" cut it to "05:0" at 200 %. `ch` and `lh`
 grow with the text, by the font that has loaded (not to the pixel). `src/inline/text-zoom.ts` puts the zoom on the
-page's root as `--tz` (2 at 200 %), kept up to date when the font size changes while the app is open, and
-`data-big-text` from 150 %. A width that must hold its text is `calc(46px * var(--tz, 1))` (the trips' time and
+page's root as `--tz` (2 at 200 %), measured on a 16 px probe (a desktop browser's larger default font size, which
+px text does not follow, does not count) and kept up to date when the font size changes while the app is open. From
+115 % the root has the class `big-text` (a few crowded rows give way: the ticket button becomes its icon), from 150 %
+also `data-big-text`. A width that must hold its text is `calc(46px * var(--tz, 1))` (the trips' time and
 platform columns, a stop's card and its times), a height at least a line (`max(20px, 1lh)`), and what needs a second
 line at big text gets it under `:root[data-big-text]` (a trip's "Leave in 5 min +1 min"). At the normal size all of
 these are their px. Checked on the Android 17 emulator at 130 % and 200 %: the trips, a stop's card, search.

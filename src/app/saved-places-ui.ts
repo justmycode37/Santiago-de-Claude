@@ -281,9 +281,14 @@ function settingsRow(role: SavedRole, e: SavedPlace | null) {
   }
   text.append(b, small);
   row.append(ic, text);
-  // "Set", "Change", "Remove": of which place, for a screen reader (by reference: the name is not copied into a label)
+  // "Set", "Change", "Remove": of which place, in the button's own name for a screen reader ("Set Home", "Remove
+  // Coop"), not in a description it says last, after a pause (by reference: the name is not copied into a label)
   b.id = `savedName${++savedIds}`;
-  const of = (btn: HTMLButtonElement) => { btn.setAttribute('aria-describedby', b.id); return btn; };
+  const of = (btn: HTMLButtonElement) => {
+    btn.id = `savedBtn${++savedIds}`;
+    btn.setAttribute('aria-labelledby', `${btn.id} ${b.id}`);
+    return btn;
+  };
   if (role !== 'fav') {
     const r = role;
     row.append(of(setBtn(e ? 'Change' : 'Set', () => { setAfterClose = r; SETTINGS.close(); })));

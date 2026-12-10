@@ -1,5 +1,5 @@
 import { pictureTime } from './pictime.ts';
-import { developerMode, mk as $, serviceUnavailable } from './dom.ts';
+import { developerMode, lateMark, mk as $, serviceUnavailable } from './dom.ts';
 import { hfFile, hfOldKey, modelBytes as checkedModel, ortDist } from './util.ts';
 import type { OcrLimits, OcrRuntime, OcrWord } from './ppocr.ts';
 import { openOcrReader, type OcrReader } from './ppocr-reader.ts';
@@ -1672,7 +1672,7 @@ function renderSheet() {
       const li = $('li');
       li.append($('time', null, swissHm(d.time)),
         app!.badge ? app!.badge(d.raw.shown) : $('span', 'sv-line', d.line || d.cat), $('span', 'sv-to', d.to));
-      if (d.delay > 0) li.append($('span', 'sv-late', `+${d.delay}′`));
+      if (d.delay > 0) li.append(lateMark(d.delay, 'sv-late'));
       ul.appendChild(li);
     }
     nodes.push(ul);

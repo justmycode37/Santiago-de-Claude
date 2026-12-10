@@ -8,6 +8,16 @@ export const mk = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string |
   return e;
 };
 
+/** A delay as boards draw it, "+3′", in the class given; a screen reader hears "3 minutes late" instead (TalkBack
+ *  reads the drawn sign as "plus 3 prime"). */
+export function lateMark(min: number, cls: string): HTMLSpanElement {
+  const e = mk('span', cls);
+  const seen = mk('span', null, `+${min}′`);
+  seen.setAttribute('aria-hidden', 'true');
+  e.append(seen, mk('span', 'sr-only', ` ${min} ${min === 1 ? 'minute' : 'minutes'} late`));
+  return e;
+}
+
 // The developer options: Settings reflects the saved switch on the document, so lazy-loaded views share it too
 export const developerMode = () => typeof document !== 'undefined' && document.documentElement.classList.contains('dev-mode');
 export function serviceUnavailable(service: string, reason: 'off' | 'down'): string {
@@ -16,22 +26,4 @@ export function serviceUnavailable(service: string, reason: 'off' | 'down'): str
   if (reason === 'down' && typeof navigator !== 'undefined' && navigator.onLine === false) return `No connection. ${service} load once you're back online.`;
   if (!developerMode()) return service + ' unavailable right now.';
   return service + (reason === 'off' ? ' unavailable: the Kante engine is switched off.' : ' unavailable: the Kante engine is not responding.');
-}
-
-/** Larger text (Android's font size, the browser's text scaling) reaches the page as a larger root font, which the
- *  layout's px widths do not follow: from 115 % on, the document is marked `big-text` and a few crowded rows give
- *  way (index.html). Again as the window changes, and as the page comes back in sight (the Android app also sends
- *  'resize' when the font size changes as it runs: MainActivity). */
-export function watchTextScale() {
-  const root = document.documentElement;
-  // a text of 16 px as it comes out: Android's text zoom scales it, a browser's default font size (which the page's
-  // px sizes do not follow) does not
-  const probe = mk('span');
-  probe.setAttribute('aria-hidden', 'true');
-  probe.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;font-size:16px';
-  document.body.append(probe);
-  const check = () => root.classList.toggle('big-text', parseFloat(getComputedStyle(probe).fontSize) >= 16 * 1.15);
-  check();
-  addEventListener('resize', check);
-  document.addEventListener('visibilitychange', check); // (back from Android's settings, the font size changed there)
 }

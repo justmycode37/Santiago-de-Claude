@@ -4,7 +4,6 @@
 // 1. The modules beside the page's own, in the order they have always run. Each does its work as it loads (the
 //    settings page builds itself, the introduction opens on a first visit…), so the order matters: each of them
 //    imports only modules above it, or modules that do nothing as they load (toast.ts, theme.ts, map-style.ts).
-import { watchTextScale } from './dom.ts';
 import * as resume from './app/resume.ts';
 import './map-layers.ts';
 import './pricing-history.ts';
@@ -96,7 +95,6 @@ addEventListener('app:stop-following', () => { if (followLayer.isOpen()) followL
 pill.start();
 timePicker.start();
 keepResultsAboveKeyboard();
-watchTextScale();
 cacheMap();
 followCam.start();
 terrain.start();

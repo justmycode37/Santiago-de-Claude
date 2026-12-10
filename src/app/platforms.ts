@@ -9,7 +9,7 @@ import { pinTap } from './pins.ts';
 import { prefetchPlaces } from './map-places.ts';
 import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime, icon } from './journey-steps.ts';
-import { mk, serviceUnavailable } from '../dom.ts';
+import { lateMark, mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
 import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
 import { popup } from './state.ts';
@@ -297,7 +297,7 @@ export async function openPlatform(f: PlatformTap) {
       row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
       // (a cancelled one is listed, not left out: the train you were waiting for, gone without a word)
       if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
-      else if (d.late > 0) row.append(mk('span', 'j-delay', `+${d.late}′`));
+      else if (d.late > 0) row.append(lateMark(d.late, 'j-delay'));
       const place = placeOf(d);
       if (place) {
         // a platform changed today stands out, and says which it was ("Platform 12, not 7")

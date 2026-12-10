@@ -1029,7 +1029,7 @@
     /* with the fare beside it, the ticket button takes its short label at every width */
     .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-long { display: none; }
     .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { display: inline; }
-    /* larger text (dom.ts: .big-text): beside the fare, the ticket button is its icon (the word still its name) */
+    /* larger text (src/inline/text-zoom.ts: .big-text, from 115 %): beside the fare, the ticket button is its icon (the word still its name) */
     .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { position: relative; flex: none; min-width: 44px; padding: 0 12px; justify-content: center; }
     .big-text .kj .actionbar { flex-wrap: wrap; row-gap: 8px; } /* (the fare on a line of its own when there is no room: a narrow phone, a longer language) */
@@ -2026,7 +2026,7 @@
     </form>
     <div class="float-chip hint" id="pinHint" role="status" hidden><span id="pinHintText"></span><button type="button" id="pinHintCancel">Cancel</button></div>
     <button class="float-chip" id="areaChip" type="button" hidden>Search this area</button>
-    <ul class="results" id="results" role="listbox"></ul>
+    <ul class="results" id="results" role="listbox" aria-label="Suggestions"></ul>
   </div>
   <div class="j-pill glass" id="jPill">
     <button class="j-edit" id="jEdit" type="button" aria-label="Change the start or the destination"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
