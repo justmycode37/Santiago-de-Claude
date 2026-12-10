@@ -20,6 +20,8 @@ export interface SessionEvents {
   /** A sentence of Cassie's, as it starts to be spoken. */
   said(text: string): void;
   cards(cards: Card[]): void;
+  /** What the app looks like now, sent before each spoken question (where you are may have changed). */
+  context(): CassieContext;
   /** Something went wrong that the caller should know of ('stt_unavailable', 'mic_blocked', …). */
   problem(code: string, message: string): void;
 }
@@ -134,7 +136,11 @@ export class VoiceSession {
         this.settle();
         return;
       case 'error':
-        if (m.turn === null || m.turn === this.turn) this.on.problem?.(m.code || 'error', m.message);
+        if (m.turn === null || m.turn === this.turn) {
+          this.on.problem?.(m.code || 'error', m.message);
+          this.waiting = false;
+          this.settle();
+        }
         return;
     }
     if (m.turn !== this.turn) return; // an answer to a question the caller has talked over
@@ -168,12 +174,14 @@ export class VoiceSession {
     let at = 0;
     for (const f of frames) { all.set(f.subarray(0, Math.min(f.length, length - at)), at); at += f.length; if (at >= length) break; }
     const wav = encodeWav(resample(all, rate, RATE));
+    const ctx = this.on.context?.();
+    if (ctx) this.setContext(ctx);
     this.stopSpeaking(false); // what is left of the answer before goes: the caller has asked again
     this.turn++;
     if (this.send({ type: 'audio', turn: this.turn, mime: 'audio/wav', data: base64(wav) })) {
       this.waiting = true;
       this.setState('thinking');
-    } else this.on.problem?.('offline', 'Cassie is not reachable');
+    } else { this.on.problem?.('offline', 'Cassie is not reachable'); this.settle(); }
   }
 
   // ---------------------------------------------------------------- the microphone
@@ -312,26 +320,30 @@ export class VoiceSession {
     this.setState('speaking');
     this.on.said?.(line.text);
     const next = () => { if (this.playing === handle) { this.playing = null; this.playNext(); } };
-    let handle: { stop(): void };
-    if (line.audio) {
+    const handle: { stop(): void } = { stop: () => {} };
+    this.playing = handle; // (before anything can end: a voice that fails at once still moves the queue on)
+    let bytes: Uint8Array | null = null;
+    try { bytes = line.audio ? Uint8Array.from(atob(line.audio), (c) => c.charCodeAt(0)) : null; } catch { bytes = null; }
+    if (bytes) {
       const ctx = this.ensureAudio();
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
       let source: AudioBufferSourceNode | null = null;
       let stopped = false;
-      handle = { stop: () => { stopped = true; try { source?.stop(); } catch { /* not started */ } } };
-      const bytes = Uint8Array.from(atob(line.audio), (c) => c.charCodeAt(0));
-      ctx.decodeAudioData(bytes.buffer).then((buf) => {
+      let watchdog = 0;
+      handle.stop = () => { stopped = true; clearTimeout(watchdog); try { source?.stop(); } catch { /* not started */ } };
+      ctx.decodeAudioData(bytes.buffer as ArrayBuffer).then((buf) => {
         if (stopped) return;
         source = ctx.createBufferSource();
         source.buffer = buf;
         source.connect(this.analyser!);
-        source.onended = next;
+        source.onended = () => { clearTimeout(watchdog); next(); };
         source.start();
+        // (a context the browser keeps suspended never ends the sound: she goes on after its length)
+        watchdog = window.setTimeout(next, buf.duration * 1000 + 2000);
       }, () => { if (!stopped) this.speakInBrowser(line, next, (h) => { handle.stop = h.stop; }); });
     } else {
-      handle = { stop: () => {} };
       this.speakInBrowser(line, next, (h) => { handle.stop = h.stop; });
     }
-    this.playing = handle;
   }
 
   /** The browser's own voice, for a sentence without sound (no voice service, or it failed). */
@@ -362,7 +374,7 @@ export class VoiceSession {
     const p = this.playing;
     this.playing = null;
     p?.stop();
-    if (tellServer && was) { this.send({ type: 'interrupt', turn: this.turn }); this.waiting = false; }
+    if (tellServer && was) { this.send({ type: 'interrupt', turn: this.turn }); this.waiting = false; this.turn++; }
     this.settle();
   }
 

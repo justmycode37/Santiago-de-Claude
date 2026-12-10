@@ -118,6 +118,7 @@ export class CassiePanel {
     this.session = new VoiceSession(url, {
       state: (s) => this.onState(s),
       ready: () => { this.note.hidden = true; this.session.setContext(this.hooks.context()); },
+      context: () => this.hooks.context(),
       heard: (t) => { this.you.textContent = t; this.says.textContent = ''; this.cardsEl.replaceChildren(); this.orb.show(null); },
       said: (t) => { this.says.textContent = t; },
       cards: (cards) => this.showCards(cards),
@@ -154,8 +155,12 @@ export class CassiePanel {
       mic_insecure: 'The microphone needs this page over HTTPS. Type your question below instead.',
       mic_missing: 'This browser has no microphone access. Type your question below instead.',
       busy: 'That was a lot of questions at once. Wait a moment, then ask again.',
+      too_big: 'That was too long to send. Ask a shorter question.',
+      bad_audio: 'Your question could not be heard. Try again, or type it below.',
+      stt_failed: 'Your question could not be heard. Try again, or type it below.',
+      engine_failed: 'Something went wrong. Ask again.',
     };
-    const html = text[code];
+    const html = Object.hasOwn(text, code) ? text[code] : '';
     if (!html) return;
     this.note.innerHTML = html; // (fixed texts only, nothing from the server)
     this.note.hidden = false;
@@ -214,9 +219,11 @@ export class CassiePanel {
       }
       case 'info': {
         box.append(el('p', '', c.body));
-        if (c.url && /^https:\/\//.test(c.url)) {
-          const a = el('a', '', new URL(c.url).hostname.replace(/^www\./, ''));
-          a.href = c.url;
+        let host = '';
+        try { host = c.url && /^https:\/\//.test(c.url) ? new URL(c.url).hostname.replace(/^www\./, '') : ''; } catch { /* no link */ }
+        if (host) {
+          const a = el('a', '', host);
+          a.href = c.url!;
           a.target = '_blank';
           a.rel = 'noopener';
           const p = el('p');
