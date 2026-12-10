@@ -6,7 +6,6 @@
 use crate::net::{Arc, CostTable, Net, NO_NODE};
 use crate::WalkCost;
 use kante_core::*;
-use std::cell::RefCell;
 
 /// 4-ary min-heap of (f32 key, node) packed into one u64. Keys are
 /// non-negative, so their bit patterns order like the numbers.
@@ -82,16 +81,25 @@ const SEED_BACK: u32 = u32::MAX - 1;
 
 /// The blocks of the search states, in pages of [`PAGE`] allocated when first written: a search touches the states
 /// near its start only, and the routing network has some 8.6 million (one per node and per arc into a junction), so a
-/// block for each would hold 270 MB per thread for good. A page never written reads as zeros (no label).
+/// block for each would hold 270 MB per thread for good. A page never written reads as zeros (no label), as does one
+/// let go: its labels were of searches before, which read as none.
 pub(crate) struct Pages {
     pages: Vec<Option<Box<[[u32; 8]; PAGE]>>>,
+    /// Per page, the search (`Scratch::gen`) that last wrote it.
+    used: Vec<u32>,
+    /// The search running.
+    gen: u32,
     live: usize,
+    kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_WALK }>,
 }
 
 const PAGE_BITS: u32 = 10;
 const PAGE: usize = 1 << PAGE_BITS;
 /// More pages than this (64 MB) after a search: all are let go (their labels are of old searches anyway).
 const MAX_PAGES: usize = 2048;
+/// More pages than this (8 MB) after a search: those it did not write are let go. Searches near each other share
+/// their pages; one somewhere else does not keep the pages of all the searches before.
+const KEEP_PAGES: usize = 256;
 static ZERO: [u32; 8] = [0; 8];
 
 impl Pages {
@@ -99,11 +107,26 @@ impl Pages {
         let n = states.div_ceil(PAGE);
         if self.pages.len() < n {
             self.pages.resize_with(n, || None);
+            self.used.resize(n, 0);
         }
     }
     fn clear(&mut self) {
         self.pages.iter_mut().for_each(|p| *p = None);
+        self.used.fill(0);
         self.live = 0;
+        self.kept.set(0);
+    }
+    /// Before search `gen`: past [`KEEP_PAGES`], the pages the search before did not write go.
+    fn start(&mut self, gen: u32) {
+        if self.live > KEEP_PAGES {
+            for (p, &u) in self.pages.iter_mut().zip(&self.used) {
+                if u != self.gen && p.take().is_some() {
+                    self.live -= 1;
+                }
+            }
+            self.kept.set(self.live * PAGE * 32);
+        }
+        self.gen = gen;
     }
 }
 
@@ -121,10 +144,12 @@ impl std::ops::Index<usize> for Pages {
 impl std::ops::IndexMut<usize> for Pages {
     #[inline]
     fn index_mut(&mut self, i: usize) -> &mut [u32; 8] {
+        self.used[i >> PAGE_BITS] = self.gen;
         let p = &mut self.pages[i >> PAGE_BITS];
         if p.is_none() {
             *p = Some(Box::new([[0u32; 8]; PAGE]));
             self.live += 1;
+            self.kept.set(self.live * PAGE * 32);
         }
         &mut p.as_mut().unwrap()[i & (PAGE - 1)]
     }
@@ -169,6 +194,7 @@ impl Scratch {
             self.gen = 0;
         }
         self.gen += 1;
+        self.st.start(self.gen);
         self.heap.v.clear();
         let key = WalkProfile { at: None, ..*profile };
         if self.table_for != Some((key, walked)) {
@@ -183,17 +209,16 @@ impl Scratch {
     }
 }
 
-thread_local! {
-    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch {
-        net: u64::MAX,
-        gen: 0,
-        st: Pages { pages: Vec::new(), live: 0 },
-        heap: Heap { v: Vec::new() },
-        table: CostTable::new(),
-        table_for: None,
-        targets: Vec::new(),
-    });
-}
+/// Working memory of the searches running at once ([`kante_core::pool`]).
+static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(|| Scratch {
+    net: u64::MAX,
+    gen: 0,
+    st: Pages { pages: Vec::new(), used: Vec::new(), gen: 0, live: 0, kept: Default::default() },
+    heap: Heap { v: Vec::new() },
+    table: CostTable::new(),
+    table_for: None,
+    targets: Vec::new(),
+});
 
 /// How far beyond `max_time_s` the generalised cost may go, so that a walk
 /// which takes 14 minutes but "feels" like 18 because it follows a main road
@@ -406,8 +431,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
     if targets.is_empty() || froms.is_empty() || !(max_time_s >= 0.0) || froms.len() >= MAX_SOURCES {
         return out;
     }
-    SCRATCH.with(|cell| {
-        let s = &mut *cell.borrow_mut();
+    SCRATCH.with(|s| {
         s.begin(net, profile, walked);
         let speed = profile.speed_mps.max(0.05);
         let gen = s.gen;
@@ -679,8 +703,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
     if tos.is_empty() || froms.is_empty() {
         return None;
     }
-    SCRATCH.with(|cell| {
-        let s = &mut *cell.borrow_mut();
+    SCRATCH.with(|s| {
         s.begin(net, profile, walked);
         let gen = s.gen;
         let n = net.n;

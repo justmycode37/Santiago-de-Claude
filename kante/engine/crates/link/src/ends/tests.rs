@@ -734,7 +734,7 @@ fn a_walk_along_a_road_is_drawn_at_its_edge_and_its_ends_stay() {
     let mut w = World::new();
     w.way((0.0, 0.0), (200.0, 0.0), 4, EdgeKind::Road, 0);
     let (ne, nn) = (w.g.edges.len(), w.g.nodes.len());
-    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne], node: vec![0; nn], hours: vec![], edge_hours: vec![], kerb: vec![0; ne] };
+    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne].into(), node: vec![0; nn].into(), hours: vec![], edge_hours: vec![], kerb: vec![0; ne].into() };
     let (r, ix) = w.finish();
     let near = |p: LatLon, x: f32, y: f32| p.dist_m(&pt(x, y)) < 0.05;
     // from a stop 6 m south of the road to a place 6 m south of it: along its south edge
@@ -765,7 +765,7 @@ fn a_road_too_narrow_for_its_edge_is_drawn_on_its_line_where_a_building_stands()
     w.way((0.0, 0.0), (200.0, 0.0), 4, EdgeKind::Road, 0);
     w.building(40.0, -12.0, 160.0, -1.5);
     let (ne, nn) = (w.g.edges.len(), w.g.nodes.len());
-    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne], node: vec![0; nn], hours: vec![], edge_hours: vec![], kerb: vec![0; ne] };
+    w.g.attrs = WalkAttrs { graph: 0, edge: vec![RC_MINOR; ne].into(), node: vec![0; nn].into(), hours: vec![], edge_hours: vec![], kerb: vec![0; ne].into() };
     let (r, ix) = w.finish();
     let from = stop(&r, 20.0, -6.0, &NORMAL);
     let to = End::place(&r, Some(&ix), pt(180.0, -6.0), &NORMAL);

@@ -16,6 +16,7 @@ const MAX_CELLS: f64 = 8_000_000.0;
 /// The national frame is up to 2 % off east–west; ring pruning allows for it.
 const FRAME_SLACK: f32 = 1.03;
 
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Grid {
     lat0: i32,
     lon0: i32,
@@ -26,8 +27,8 @@ pub(crate) struct Grid {
     inv: f32,
     nx: i32,
     ny: i32,
-    off: Vec<u32>,
-    items: Vec<u32>,
+    off: kante_core::flat::Arr<u32>,
+    items: kante_core::flat::Arr<u32>,
 }
 
 /// Class of an edge irrespective of direction, for "can this walker use it".
@@ -48,9 +49,9 @@ fn edge_class(ed: &WalkEdge) -> u8 {
 /// Edges on a crumb of the step-free network: usable in themselves, but cut
 /// off from everything else by stairs (a landing between two flights, the
 /// few metres of path between two staircases). One bit per edge.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Crumbs {
-    bits: Vec<u64>,
+    bits: kante_core::flat::Arr<u64>,
 }
 
 impl Crumbs {
@@ -64,7 +65,7 @@ impl Crumbs {
                 *bits.last_mut().unwrap() |= 1 << (i % 64);
             }
         }
-        Crumbs { bits }
+        Crumbs { bits: bits.into() }
     }
     #[inline]
     pub fn contains(&self, e: u32) -> bool {
@@ -122,7 +123,7 @@ impl Grid {
         let cell = ((w * h) / MAX_CELLS).sqrt().max(MIN_CELL_M);
         let nx = (w / cell).floor() as i32 + 1;
         let ny = (h / cell).floor() as i32 + 1;
-        let mut grid = Grid { lat0: bb.0, lon0: bb.1, kx, ky, cell: cell as f32, inv: (1.0 / cell) as f32, nx, ny, off: Vec::new(), items: Vec::new() };
+        let mut grid = Grid { lat0: bb.0, lon0: bb.1, kx, ky, cell: cell as f32, inv: (1.0 / cell) as f32, nx, ny, off: Vec::new().into(), items: Vec::new().into() };
 
         const CHUNK: usize = 4096;
         let gr = &grid;
@@ -164,8 +165,8 @@ impl Grid {
                 cur[c] += 1;
             }
         }
-        grid.off = off;
-        grid.items = items;
+        grid.off = off.into();
+        grid.items = items.into();
         grid
     }
 
@@ -433,7 +434,7 @@ mod tests {
     #[test]
     fn raster_east_west_on_a_row_boundary() {
         // A 10 × 10 grid of 10 m cells with 1 m per 1e-7°: coordinates are metres.
-        let g = Grid { lat0: 0, lon0: 0, kx: 1.0, ky: 1.0, cell: 10.0, inv: 0.1, nx: 10, ny: 10, off: Vec::new(), items: Vec::new() };
+        let g = Grid { lat0: 0, lon0: 0, kx: 1.0, ky: 1.0, cell: 10.0, inv: 0.1, nx: 10, ny: 10, off: Vec::new().into(), items: Vec::new().into() };
         let ll = |x: i32, y: i32| LatLon { lat: y, lon: x };
         let mut out = Vec::new();
         // Exactly on the boundary between rows 1 and 2, across columns 1 and 2.

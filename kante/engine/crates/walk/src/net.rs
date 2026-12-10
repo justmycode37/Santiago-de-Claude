@@ -3,6 +3,7 @@
 //! nodes, and waits/penalties that belong to a whole crossing or stair flight
 //! spread over the fragments it was split into.
 
+use kante_core::flat::Arr;
 use kante_core::*;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -92,7 +93,7 @@ pub(crate) const AVOID_STAIRS_MULT: f32 = 3.0;
 /// … plus this many seconds per flight.
 pub(crate) const AVOID_STAIRS_FLIGHT_S: f32 = 25.0;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 #[repr(C)]
 pub(crate) struct Arc {
     pub head: u32,
@@ -119,6 +120,8 @@ pub(crate) struct Arc {
     /// route-choice effort for a walker who minds hills, steepness for a wheelchair.
     pub slope: [[u16; 3]; 2],
 }
+
+kante_core::flat_struct!(Arc: u32, u32, u32, f32, u8, u8, u16, [[u16; 3]; 2]);
 
 /// `Arc::head_block`: the head is a barrier for wheelchairs.
 pub(crate) const ARC_BARRIER: u8 = 1;
@@ -540,17 +543,21 @@ pub(crate) struct EdgeArcs {
     pub back: u32,
 }
 
+/// The routing network ([`Net::build`]), or one read from `walkindex.bin` ([`crate::WalkIndex`]): its arrays then in
+/// place in the file. Its id and hours are the process's own, set when it is made or read.
+#[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Net {
     /// Unique among the networks of this process (the searches' per-thread scratch is for one at a time).
+    #[serde(skip)]
     pub id: u64,
     /// Number of nodes of the graph; routing nodes `>= n0` are virtual.
     pub n0: u32,
     /// Number of routing nodes.
     pub n: u32,
     /// Graph node of virtual node `n0 + i`.
-    pub orig: Vec<u32>,
-    pub arc_off: Vec<u32>,
-    pub arcs: Vec<Arc>,
+    pub orig: Arr<u32>,
+    pub arc_off: Arr<u32>,
+    pub arcs: Arr<Arc>,
     /// Routing end nodes of the edges that touch a lift.
     pub remap: FxHashMap<u32, [u32; 2]>,
     /// Longest reach of a lift: slack for the A* bound inside lifts.
@@ -565,14 +572,16 @@ pub(crate) struct Net {
     pub joins: Vec<LevelJoin>,
     /// Stairs, escalators and ramps whose two end levels are the wrong way
     /// round in the graph (see [`upside_down`]), ascending.
-    pub flipped: Vec<u32>,
+    pub flipped: Arr<u32>,
     /// Junctions with transition costs (turns, crossing a busy road, `crossing=no`).
     pub jun: Junctions,
     /// Number of search states: the routing nodes, then one per arc into a junction.
     pub ns: u32,
     /// The opening hours of the graph's ways, parsed (`None`: unreadable, open) …
+    #[serde(skip)]
     pub hours: Vec<Option<Hours>>,
     /// … and (edge, index into `hours`), ascending by edge.
+    #[serde(skip)]
     pub edge_hours: Vec<(u32, u32)>,
 }
 
@@ -585,18 +594,18 @@ pub(crate) struct Net {
 /// the same edge has the same slot. `cost[off[j] + k * deg[j] + i]` is the cost of arriving along slot `k` and
 /// leaving along slot `i` in [`TRANS_UNIT_S`] units ([`TRANS_BLOCKED`]: not allowed); it is symmetric, so a search
 /// against the direction of travel reads it unchanged.
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Junctions {
     /// Per routing node: its junction, or `NO_NODE` (empty when there is none).
-    pub of: Vec<u32>,
-    pub node: Vec<u32>,
+    pub of: Arr<u32>,
+    pub node: Arr<u32>,
     /// First search state of each junction (its slots follow).
-    pub base: Vec<u32>,
-    pub off: Vec<u32>,
-    pub deg: Vec<u16>,
+    pub base: Arr<u32>,
+    pub off: Arr<u32>,
+    pub deg: Arr<u16>,
     /// The largest transition cost at the junction, or `TRANS_BLOCKED` if one is blocked (no pruning there).
-    pub max: Vec<u8>,
-    pub cost: Vec<u8>,
+    pub max: Arr<u8>,
+    pub cost: Arr<u8>,
 }
 
 impl Junctions {
@@ -680,7 +689,7 @@ fn upside_down(g: &WalkGraph) -> Vec<u32> {
 }
 
 /// Why the ways meeting at a node are taken to be on different floors.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LevelJoinKind {
     /// Flat ways tagged with different `level`s share the node.
     Levels,
@@ -693,7 +702,7 @@ pub enum LevelJoinKind {
 }
 
 /// A node at which the router does not let a walker change floor for free.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct LevelJoin {
     pub node: u32,
     pub kind: LevelJoinKind,
@@ -1166,15 +1175,43 @@ impl Net {
         arc_off.truncate(n as usize + 1);
         debug_assert_eq!(arc_off[n as usize] as usize, total);
 
-        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let mut net = Net { id, n0, n, orig, arc_off, arcs, remap, lift_slack_m, lift_reach_m, n_lift_nodes: special.len() as u32, lift_from, joins, flipped, jun: Junctions::default(), ns: n, hours: Vec::new(), edge_hours: Vec::new() };
-        if has_attrs {
-            net.hours = g.attrs.hours.iter().map(|h| parse_hours_entry(h)).collect();
-            net.edge_hours = g.attrs.edge_hours.clone();
-        }
+        let mut net = Net {
+            id: 0,
+            n0,
+            n,
+            orig: orig.into(),
+            arc_off: arc_off.into(),
+            arcs: arcs.into(),
+            remap,
+            lift_slack_m,
+            lift_reach_m,
+            n_lift_nodes: special.len() as u32,
+            lift_from,
+            joins,
+            flipped: flipped.into(),
+            jun: Junctions::default(),
+            ns: n,
+            hours: Vec::new(),
+            edge_hours: Vec::new(),
+        };
         net.build_junctions(g);
+        net.adopt(g);
         net
+    }
+
+    /// Makes a network (built or read from a file) this process's own for graph `g`: a new id, and the opening hours
+    /// of `g`'s attributes, parsed. (Not stored: the hours are parsed text, the id is the process's.)
+    pub fn adopt(&mut self, g: &WalkGraph) {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        self.id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let has_attrs = g.attrs.fits(g);
+        if has_attrs {
+            self.hours = g.attrs.hours.iter().map(|h| parse_hours_entry(h)).collect();
+            self.edge_hours = g.attrs.edge_hours.clone();
+        } else {
+            self.hours = Vec::new();
+            self.edge_hours = Vec::new();
+        }
     }
 
     /// The direction (degrees clockwise from north) in which arc `x` leaves its tail: towards the point of its
@@ -1323,7 +1360,7 @@ impl Net {
         if found.is_empty() {
             return;
         }
-        let mut jun = Junctions { of: vec![NO_NODE; self.n as usize], ..Default::default() };
+        let mut jun = Junctions { of: (vec![NO_NODE; self.n as usize]).into(), ..Default::default() };
         let mut next = self.n;
         for (j, (u, c)) in found.into_iter().enumerate() {
             let deg = self.out(u).len();

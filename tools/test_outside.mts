@@ -12,7 +12,7 @@ import {
 } from '../src/gen/kante/v1/engine_pb.js';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { outsideOf, pickLessOutside, setShelter, shelterOf } from '../src/outside.ts';
+import { outside, outsideOf, pickLessOutside, setShelter, shelterOf } from '../src/outside.ts';
 
 let passed = 0, failed = 0;
 const check = (ok: boolean, what: string) => { if (ok) passed++; else failed++; console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${what}`); };
@@ -122,6 +122,19 @@ console.log('shelter.js');
   const all = shelterOf(page.window.SHELTER_DATA!.s);
   const points = page.window.SHELTER_DATA!.s.split(';').reduce((n, line) => n + line.split(',').length, 0);
   check(all.size === points && all.size > 15000, `the repository's shelter.js: every boarding point read (${all.size})`);
+}
+
+console.log('a journey worked out before the shelter data came is worked out again (known bugs M2)');
+{
+  // a long wait at a stop the data has not come for yet: open, all of it outside; with the data, a waiting room near it
+  const j = journey([walk(T, 120, ['']), ride('5000:0:1', T + 3720, T + 4500)]);
+  const before = outside(j);
+  check(near(before.secs, 3720), `before: every stop open, the whole wait outside (${before.secs.toFixed(0)} s)`);
+  check(outside(j) === before, 'kept while nothing has changed');
+  setShelter({ '5000:0:1': ['roof', 90] });
+  const after = outside(j);
+  check(after !== before && after.secs < 600, `the data in: the wait spent in the waiting room (${after.secs.toFixed(0)} s outside)`);
+  check(after.waits[0].cover === 'roof' && after.waits[0].refuge, 'the stop has a roof, and the wait is waited indoors');
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -109,11 +109,8 @@ impl Router {
                     return (0, 0);
                 }
                 // Trips are sorted and do not overtake: the first and the last row bound all others.
-                let n2 = 2 * p.n_stops as usize;
-                let first = &tt.times[p.times_off as usize..p.times_off as usize + n2];
-                let last_off = p.times_off as usize + (p.n_trips as usize - 1) * n2;
-                let last = &tt.times[last_off..last_off + n2];
-                (*first.iter().min().unwrap(), *last.iter().max().unwrap())
+let (first, last) = (tt.trip_times(p.trips_off), tt.trip_times(p.trips_off + p.n_trips - 1));
+                (first.iter().min().unwrap(), last.iter().max().unwrap())
             })
             .collect();
         let mut has_cont = vec![0u64; tt.trips.len() / 64 + 1];

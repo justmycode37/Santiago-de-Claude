@@ -151,6 +151,21 @@ use kante_core::*;
 use serde::Serialize;
 use std::sync::Arc;
 
+/// Schema of `walkindex.bin` ([`WalkIndex`]).
+pub const WALKINDEX_SCHEMA: &str = "walkindex-v2";
+
+/// What a [`WalkRouter`] derives from its graph: the routing network, the grid of edges for snapping, the crumbs of
+/// the step-free network. Kept in `walkindex.bin` and read in place, so that an engine does not build it (and hold
+/// it in its own memory) each time it starts.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct WalkIndex {
+    nodes: u64,
+    edges: u64,
+    grid: index::Grid,
+    net: net::Net,
+    crumbs: index::Crumbs,
+}
+
 pub struct WalkRouter {
     graph: Arc<WalkGraph>,
     grid: index::Grid,
@@ -355,6 +370,33 @@ impl WalkRouter {
             },
         );
         WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() }
+    }
+
+    /// What [`WalkRouter::new`] derives from the graph (its slopes and attributes in place), to keep in a file
+    /// (`walkindex.bin`, [`WALKINDEX_SCHEMA`]) and read back in place with [`WalkRouter::with_index`].
+    pub fn index(graph: &WalkGraph) -> WalkIndex {
+        let (grid, (net, crumbs)) = rayon::join(
+            || index::Grid::build(graph),
+            || {
+                let net = net::Net::build(graph);
+                let crumbs = index::Crumbs::from_flags(net.step_free_crumbs(graph).into_iter());
+                (net, crumbs)
+            },
+        );
+        WalkIndex { nodes: graph.nodes.len() as u64, edges: graph.edges.len() as u64, grid, net, crumbs }
+    }
+
+    /// The router [`WalkRouter::new`] makes, from an index of this graph ([`WalkRouter::index`]); None when the index
+    /// is of a graph of another size (the caller then makes it with `new`). Whether it is of this graph, its slopes
+    /// and its attributes is the caller's to know (the server's build manifest says so).
+    pub fn with_index(graph: Arc<WalkGraph>, ix: WalkIndex) -> Option<Self> {
+        if ix.nodes != graph.nodes.len() as u64 || ix.edges != graph.edges.len() as u64 {
+            return None;
+        }
+        let WalkIndex { grid, mut net, crumbs, .. } = ix;
+        net.adopt(&graph);
+        let islands = index::Crumbs::from_flags(net.islands(&graph, None).into_iter());
+        Some(WalkRouter { graph, grid, net, crumbs, islands, last_closed: Default::default() })
     }
 
     pub fn graph(&self) -> &Arc<WalkGraph> {

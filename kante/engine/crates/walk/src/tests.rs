@@ -70,7 +70,8 @@ impl Gb {
         e
     }
     pub fn name(&mut self, e: u32, s: &str) -> u32 {
-        let i = match self.g.names.iter().position(|n| n == s) {
+        let found = self.g.names.iter().position(|n| n == s);
+        let i = match found {
             Some(i) => i,
             None => {
                 self.g.names.push(s.to_string());
@@ -132,8 +133,8 @@ impl Gb {
                 cur[ed.b as usize] += 1;
             }
         }
-        self.g.adj_off = off;
-        self.g.adj = adj;
+        self.g.adj_off = off.into();
+        self.g.adj = adj.into();
         WalkRouter::new(Arc::new(self.g))
     }
 }
@@ -1548,7 +1549,7 @@ fn hill_world(up: EdgeSlope, detour: f32) -> (WalkRouter, u32, u32, [u32; 2]) {
     slopes[h1 as usize] = up;
     // down the other side: the mirror of the way up
     slopes[h2 as usize] = EdgeSlope { up_dm: up.down_dm, down_dm: up.up_dm, time_dm: [up.time_dm[1], up.time_dm[0]], effort_dm: [up.effort_dm[1], up.effort_dm[0]], steep_dm: [up.steep_dm[1], up.steep_dm[0]] };
-    b.g.slopes = slopes;
+    b.g.slopes = slopes.into();
     (b.build(), start, end, [h1, h2])
 }
 
@@ -1629,7 +1630,7 @@ fn a_search_back_from_the_end_times_the_walk_as_walked() {
     let (up, flat) = (b.edge(n0, n1, EdgeKind::Footway), b.edge(n1, n2, EdgeKind::Footway));
     let mut slopes = vec![EdgeSlope::default(); 2];
     slopes[up as usize] = EdgeSlope { up_dm: 120, down_dm: 0, time_dm: [100, 20], effort_dm: [400, 0], steep_dm: [0, 0] };
-    b.g.slopes = slopes;
+    b.g.slopes = slopes.into();
     let r = b.build();
     let (a, z) = (on(up, 0.0, &r), on(flat, 1.0, &r));
     let ignore = WalkProfile { hills: HillsPref::Ignore, ..NORMAL };
@@ -2028,4 +2029,34 @@ fn which_way_a_bending_street_sets_out_is_where_it_goes_at_first() {
     assert_eq!(walk(None), 115.0);
     assert_eq!(walk(Some(Heading { at: pt(0.0, 50.0), deg: 0.0 })), 170.0);
     assert_eq!(walk(Some(Heading { at: pt(0.0, 50.0), deg: 180.0 })), 115.0);
+}
+
+#[test]
+fn index_read_in_place_routes_as_built() {
+    // the index kept in a file (walkindex.bin) and read back in place routes every walk as the one built in memory
+    let r = random_city(7, 14, 10);
+    let g = r.graph().clone();
+    let dir = std::env::temp_dir().join(format!("kante-walkindex-test-{}", std::process::id()));
+    let p = dir.join("walkindex.bin");
+    kante_core::io::save(&p, crate::WALKINDEX_SCHEMA, &WalkRouter::index(&g)).unwrap();
+    let ix: crate::WalkIndex = kante_core::io::load(&p, crate::WALKINDEX_SCHEMA).unwrap();
+    let r2 = WalkRouter::with_index(g.clone(), ix).expect("same graph");
+    let mut rng = Rng(99);
+    let pick = |rng: &mut Rng| -> Snap {
+        let e = (rng.next() * g.edges.len() as f32) as u32 % g.edges.len() as u32;
+        Snap { edge: e, frac: rng.next(), pos: g.edge_geom(e)[0], dist_m: 0.0 }
+    };
+    let mut found = 0;
+    for round in 0..40 {
+        let prof = [NORMAL, STEP_FREE, avoid()][round % 3];
+        let (a, b) = (pick(&mut rng), pick(&mut rng));
+        let (x, y) = (r.route(&a, &b, &prof), r2.route(&a, &b, &prof));
+        assert_eq!(format!("{x:?}"), format!("{y:?}"));
+        found += x.is_some() as usize;
+        let p = g.edge_geom(a.edge)[0];
+        let opts = SnapOptions { max_dist_m: 200.0, level: None, profile: Some(prof), exclude_kinds: 0 };
+        assert_eq!(format!("{:?}", r.snap_candidates(p, &opts, 5)), format!("{:?}", r2.snap_candidates(p, &opts, 5)));
+    }
+    assert!(found > 20);
+    let _ = std::fs::remove_dir_all(&dir);
 }

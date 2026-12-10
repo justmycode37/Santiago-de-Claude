@@ -4,6 +4,9 @@
 // so each piece of text is fetched only once. Numbers stay out of the text it sends ("{1} min"), so a countdown
 // is one translation, not one per second. Names of stops, lines, platforms and places stay as they are written
 // on the signs. The choice is saved on this device only; "Reset all settings" leaves it alone.
+// German, French and Italian first come from the app's own translations (src/i18n/<lang>.json, in the words the Swiss
+// transport companies use: "Gleis", "Kante", "Umstieg", "Billett"); only what they lack goes to Google Translate, and
+// its answers get the same words (FIXES). Distances and times ("{1} m", "{1} h {2} min") stay as they are.
 import { jsonKey, textKey } from './store.ts';
 import { LANGUAGE } from './storage-names.ts';
 
@@ -78,9 +81,10 @@ let lang = fromTag(KEY.get()) || 'en'; // (blocked: English for this visit)
 // ---- Translating the page ----
 // Never translated: code, drawings, what you type, and anything marked translate="no"
 const SKIP = 'script, style, noscript, template, svg, canvas, textarea, code, [translate="no"], .notranslate';
-// Names as written on the signs: search results, stops on the timeline and in departures, lines, platforms
+// Names as written on the signs: search results, stops on the timeline and in departures, lines, platforms, where a
+// ride goes, the next stop, and the sectors of the coach order (Google made "Brigg" "Brick", "Bern" "Berne", sector A "UN")
 const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name > b, .pf-to, .pf-dot, .tl-name, '
-  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh';
+  + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ride-head, .stop-name, .coach-cell > small';
 const NAME_LABELS = '.place-pin'; // its aria-label is a place name and address
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
 const NUM = /(?<![\p{L}\d])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu; // "4", "12:40", "4.7", "1'000"; not the 1 of "S1"
@@ -193,6 +197,7 @@ function translate(src: string, cb: (t: string) => void) {
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(src)!;
   const nums: string[] = [];
   const masked = core.replace(NUM, (n) => `{${nums.push(n)}}`);
+  if (unitsOnly(masked)) return; // "620 m", "1 h 04 min", "CHF 16": as written (Google made "620 m" "620 mois")
   const done = (t: string) => cb(lead + t + trail);
   ask(masked, (t) => {
     const out = nums.length ? unmask(t, nums) : t;
@@ -200,6 +205,44 @@ function translate(src: string, cb: (t: string) => void) {
     else ask(core, done);
   });
 }
+/** Nothing but numbers and units: written the same in every language the app is translated into. */
+const UNITS = /(?<![\p{L}])(?:m|km|min|h|s|CHF|kg|kWh|km\/h)(?![\p{L}])/gu;
+const unitsOnly = (masked: string) => !/\p{L}/u.test(masked.replace(/\{\d+\}/g, '').replace(UNITS, ''))
+  || /^[\p{Lu}\d{}\s·/-]{1,8}$/u.test(masked); // and codes: a sector "A", a line "IC {1}", "S26", "WC"
+
+// ---- The app's own translations (German, French, Italian) ----
+/** The folder of the translations as the build publishes it, named by their content (i18n-<hash>, scripts/build.mts). */
+declare const __I18N__: string | undefined;
+const OWN = ['de', 'fr', 'it'];
+// (relative to this script, not to the page: a page in a folder, demo/, loads it as ../translate-….js)
+const ownBase = (document.currentScript as HTMLScriptElement | null)?.src || location.href;
+let own = new Map<string, string>();        // English (numbers as {1}…) → the app's translation, in `lang`
+let ownLoading: Promise<void> | null = null; // while they load: texts wait for them rather than go to Google
+function loadOwn() {
+  own = new Map();
+  ownLoading = null;
+  if (!OWN.includes(lang)) return;
+  const want = lang;
+  const dir = typeof __I18N__ === 'string' ? __I18N__ : 'src/i18n';
+  const p: Promise<void> = fetch(new URL(`${dir}/${want}.json`, ownBase))
+    .then((r) => (r.ok ? r.json() : {}))
+    .catch(() => ({})) // (offline before it was ever loaded: Google's, as before)
+    .then((o: Record<string, string>) => {
+      if (lang !== want || ownLoading !== p) return;
+      own = new Map(Object.entries(o));
+      ownLoading = null;
+    });
+  ownLoading = p;
+}
+/** Google's words made the ones the app uses, by language (Google's "Bucht" for a bus's bay is a stretch of coast). */
+const FIXES: Record<string, [RegExp, string][]> = {
+  de: [[/ß/g, 'ss'], [/\bBucht\b/g, 'Kante'], [/\bBuchten\b/g, 'Kanten'], [/\bFahrkarte(n?)\b/g, 'Billett$1'],
+    [/\bWanderung\b/g, 'Fussweg'], [/\bFahrrad\b/g, 'Velo'], [/\bFahrräder\b/g, 'Velos'], [/\bBahnsteig\b/g, 'Gleis']],
+  fr: [[/\bBaie\b/g, 'Quai'], [/\bbaie\b/g, 'quai'], [/\bplate-forme\b/g, 'voie'], [/\bPlate-forme\b/g, 'Voie']],
+  it: [[/\bBaia\b/g, 'Corsia'], [/\bbaia\b/g, 'corsia'], [/\bpiattaforma\b/g, 'binario'], [/\bPiattaforma\b/g, 'Binario']],
+};
+const fixed = (t: string) => (FIXES[lang] || []).reduce((s, [re, to]) => s.replace(re, to), t);
+
 function unmask(t: string, nums: string[]) {
   for (let i = 1; i <= nums.length; i++) if (t.split(`{${i}}`).length !== 2) return null;
   return t.replace(/\{(\d+)\}/g, (m, i) => nums[i - 1] ?? m);
@@ -215,6 +258,9 @@ let retryTimer = 0;
 let failed = false;
 
 function ask(text: string, cb: (t: string) => void) {
+  if (ownLoading) return void ownLoading.then(() => ask(text, cb));
+  const o = own.get(text);
+  if (o !== undefined) return cb(o);
   const t = cache.get(text);
   if (t !== undefined) return cb(t);
   const cbs = waiting.get(text);
@@ -259,7 +305,7 @@ async function send(batch: string[]) {
     w.delete(text);
     let t = Array.isArray(out[i]) ? out[i][0] : out[i];
     if (typeof t !== 'string') return;
-    t = t.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]);
+    t = fixed(t.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ENTITIES[e]));
     cache.set(text, t);
     if (cbs) cbs.forEach((cb) => { try { cb(t); } catch (e) { console.error(e); } });
   });
@@ -271,7 +317,7 @@ function loadCache() {
   cache = new Map();
   try {
     const saved = CACHE_KEY.get();
-    if (saved && saved.lang === lang) cache = new Map(saved.items);
+    if (saved && saved.lang === lang) cache = new Map(saved.items.map(([en, t]) => [en, fixed(t)]));
   } catch { /* not pairs: fetched again */ }
 }
 function saveCache() {
@@ -316,6 +362,7 @@ function apply() {
     return;
   }
   loadCache();
+  loadOwn();
   observe();
   scan(document.body);
   observer!.takeRecords(); // the changes it just made itself

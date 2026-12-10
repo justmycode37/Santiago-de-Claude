@@ -7,6 +7,7 @@ import { nowMs } from '../now.ts';
 import { defineKey } from '../store.ts';
 import { fromSwiss, swissDate, swissHm } from '../swiss-time.ts';
 import { SETTINGS } from '../settings.ts';
+import { KANTE } from '../engine.ts';
 
 /** When the trip should be: leave at ('dep') or arrive by ('arr') a date and time; both empty = now. */
 export type TimeMode = 'dep' | 'arr';
@@ -43,6 +44,8 @@ function openTimeSheet(mode: TimeMode) {
   setTMode(mode);
   const ref = journey.conn ? (mode === 'arr' ? journey.conn.t1 : journey.conn.t0) : nowMs();
   tDate.value = journey.query.date || dateValue(ref);
+  // only the days the engine's timetable has (known bugs P3: past its end there was only "no connection")
+  KANTE.ready().then((m) => { tDate.min = m?.validFrom || ''; tDate.max = m?.validTo || ''; }, () => {});
   tTime.value = journey.query.time || timeValue(ref);
   if (journey.query.mode !== mode && journey.conn) { tDate.value = dateValue(ref); tTime.value = timeValue(ref); }
   tSheet.classList.add('open');
@@ -85,16 +88,19 @@ export function start() {
   document.getElementById('jArrBtn')!.addEventListener('click', () => openTimeSheet('arr'));
   document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => b.addEventListener('click', () => setTMode(b.dataset.mode as TimeMode)));
   tDim.addEventListener('click', closeTimeSheet);
+  // (no trip any more: a place's card opened in its place, which ends it, while the sheet was still on the screen)
   document.getElementById('tNow')!.addEventListener('click', () => {
+    closeTimeSheet();
+    if (!journey.dest) return;
     journey.query = { mode: 'dep', date: '', time: '' };
     rememberMode('dep');
-    closeTimeSheet();
-    startJourney(journey.dest!, true);
+    startJourney(journey.dest, true);
   });
   document.getElementById('tDone')!.addEventListener('click', () => {
+    closeTimeSheet();
+    if (!journey.dest) return;
     journey.query = { mode: tMode, date: tDate.value, time: tTime.value };
     rememberMode(tMode);
-    closeTimeSheet();
-    startJourney(journey.dest!, true);
+    startJourney(journey.dest, true);
   });
 }
