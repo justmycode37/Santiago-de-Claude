@@ -7882,6 +7882,109 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'aathal': {
+        'name': 'Aathal',
+        'origin': (8.76566, 47.33592),
+        'bbox': (47.3314, 8.7592, 47.3404, 8.7722),
+        'extent': (-120, -118, 145, 115),
+        # Cut out empty farmland/hillside corners off the diagonal NW-SE platform while keeping the full ~310 m island
+        # platform 1/2, the east forecourt/parking loop, and Gstalderstrasse up to the bridge.
+        'extent_cut': [(-120, -118, 15, -48), (-120, -48, -45, 15), (75, 15, 145, 115)],
+        # The Glattal S-Bahn station (S14): one ~310 m island platform 1/2 (relation 9307175: outer way 97239167,
+        # inner holes 669088625 stairs, 669088627 ramp, 669088628 SE bridge stairs; BehiG P 55), a pedestrian
+        # underpass (way 638252430) with stairs and long ramps up to the island and the east station forecourt, and
+        # three-flight stairs (way 641885746) from the platform's SE end up onto the Gstalderstrasse road bridge.
+        # Note: bus stop 8595395 (Aathal, Bahnhof) is omitted because ATLAS puts its edges 200-229 m east on
+        # Zürichstrasse (near 8510933 Aathal, Zürichstrasse), whereas OSM maps node 6552800087 on the station forecourt.
+        'uics': ['8503124'],
+        # Level 0 is the surface of island platform 1/2 at the underpass, 506.4 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) climbs gently NW -> SE along the platform from
+        # 505.4 m (-82, 82) through 506.2 m at the ramp top, 506.5 m at the underpass stairs and 506.6 m at the SE
+        # stairs to 507.1 m at the SE tip (drawn flat on level 0). The east forecourt/parking loop sits at 505.5-506.4 m
+        # (snapped to level 0).
+        #   -1  -4.7  the pedestrian underpass (way 638252430, 9.7 m; 501.7 m), where BOTH independent OSM step counts
+        #             agree to 0.00 m:
+        #             - Island stairs way 638252428 (step_count=28, 14.2 m): 506.45 - 28 x 0.17 = 501.69 m (-4.71 m).
+        #             - East stairs way 638252429 (step_count=23, 12.8 m, top 6015567346 at 505.6 m):
+        #               505.60 - 23 x 0.17 = 501.69 m (-4.71 m).
+        #             From it, the 36.3 m island ramp (way 638252427) climbs at 12.9 % (-1;0, step-free) and the
+        #             34.8 m covered east ramp (way 638252431) climbs at 11.8 % real (501.7 -> 505.8 m) / 13.5 % drawn
+        #             (-1;0, step-free).
+        #   +1  +8.2  the Gstalderstrasse road bridge at the SE stairhead (node 658248390; 514.6 m), measured by linear
+        #             interpolation between both open bridge abutments in swisstopo terrain: NE abutment 1410625365
+        #             (100.9, -71.9) at 512.0 m (+5.6 m = +0.68, confirmed by the linear 10.5 % approach climb along
+        #             Gstalderstrasse NE from 507.7 m at 137.6, -53.7) and SW abutment 259788948 (60.1, -89.3) at
+        #             518.2 m (+11.8 m, continuing up at 15.9 % to 520.9 m). At 42.2 % along the 44.4 m span, the deck
+        #             sits at 514.6 m (+8.2 m), corroborated within 0.2 m by the three-flight AV wichtige_Treppe
+        #             footprint (~15 m of steps x 0.55 = 8.25 m -> 514.85 m).
+        'levels': {
+            -1: (-4.7, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (8.2, 'Gstalderstrasse bridge'),
+        },
+        'level_height': 4.7,
+        'osm_edits': [
+            # underpass corridor (way 638252430) at level -1 (501.7 m), stairs (ways 638252428, 638252429) and ramps
+            # (ways 638252427 island 12.9 %, 638252431 covered east 11.8 % real / 13.5 % drawn) at -1;0
+            ['tags', 'way', 638252430, {'level': '-1'}],
+            ['tags', 'way', 638252428, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 638252429, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 638252427, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 638252431, {'level': '-1;0', 'incline': 'down'}],
+            # east station forecourt footways (ways 642088427, 51497647) and walkable station parking loop (ways
+            # 127578785, 127578787, 28144285, 28954440, clearing oneway=yes on parking aisles) on level 0 (505.5-506.4 m)
+            ['tags', 'way', 642088427, {'level': '0'}],
+            ['tags', 'way', 51497647, {'level': '0'}],
+            ['tags', 'way', 127578785, {'highway': 'footway', 'oneway': None, 'level': '0'}],
+            ['tags', 'way', 127578787, {'highway': 'footway', 'oneway': None, 'level': '0'}],
+            ['tags', 'way', 28144285, {'highway': 'footway', 'oneway': None, 'level': '0'}],
+            ['tags', 'way', 28954440, {'highway': 'footway', 'level': '0'}],
+            # station access road from parking loop (318350234, 506.4 m = 0) up to Gstalderstrasse (2586317108, 507.3 m
+            # = +0.11; 2586317109, 507.7 m = +0.16)
+            ['tags', 'way', 1188079337, {'highway': 'footway', 'level': '0;0.11', 'incline': 'down'}],
+            ['tags', 'way', 252581189, {'highway': 'footway', 'level': '0.11;0.16', 'incline': 'down'}],
+            # SE platform stairs up to Gstalderstrasse bridge (way 641885746: fix OSM single-level 1 -> 0;1) and
+            # Gstalderstrasse NE sidewalk (sidewalk=right in OSM: ways 748937122 +0.16->+0.33, 24306277 +0.33->+0.68,
+            # and NE half of bridge way 127456460 +0.68->1 at 13.9 %; SW half without sidewalk left out)
+            ['tags', 'way', 641885746, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 748937122, {'highway': 'footway', 'level': '0.16;0.33', 'incline': 'up'}],
+            ['tags', 'way', 24306277, {'highway': 'footway', 'level': '0.33;0.68', 'incline': 'up'}],
+            ['drop', 127456460],
+            ['way', [1410625365, 658248390],
+             {'highway': 'footway', 'bridge': 'yes', 'level': '0.68;1', 'incline': 'up', 'surface': 'asphalt'}],
+            # drop unrelated dirt paths, distant rural tracks and sidewalks east of station access
+            ['drop', 1565156074],
+            ['drop', 1565156075],
+            ['drop', 1565156076],
+            ['drop', 51497639],
+            ['drop', 1070718415],
+            ['drop', 127578786],
+            ['drop', 127583808],
+            ['drop', 127795235],
+            ['drop', 27071970],
+            ['drop', 27072108],
+            ['drop', 127456472],
+            ['drop', 740814581],
+            ['drop', 748937121],
+            ['drop', 748937127],
+            ['drop', 1062941485],
+            ['drop', 1062941486],
+            ['drop', 1062941484],
+            ['drop', 1062941483],
+            ['drop', 1188079338],
+            ['drop', 51497663],
+            ['drop', 1188079347],
+        ],
+        'ground': [[60.4, -34.9, 0], [137.6, -53.7, 0.16]],
+        'spots': [],
+        'entrances': [
+            ['Station forecourt (parking)', 60.4, -29.2, 0],
+            ['Gstalderstrasse (station access)', 137.6, -53.7, 0.16],
+            ['Gstalderstrasse bridge (south-east)', 83.7, -79.3, 1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

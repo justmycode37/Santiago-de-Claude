@@ -752,3 +752,11 @@ tracks 2 and 3 (2 moved onto their OSM platform by the builder), 2 clocks and 1 
 from it, median, at most 0.1 and 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py kemptthal`: the canopies (AV Kanton Zürich predates the 2023–2024
 underpass rebuild, so the old tunnel lies north of the rebuilt passage).
+
+## Aathal (`aathal/`)
+
+Made by `tools/station3d_sbb_layers.py aathal` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres on
+tracks 1 and 2 (0 moved onto their OSM platform by the builder), 1 clock and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's island platform 1/2, relation 9307175: the P 55 kerbs lie 0.14 and 0.08 m
+from it, median, at most 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py aathal`: the underpass walls/floor fill and the platform canopy.
