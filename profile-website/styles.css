@@ -1,0 +1,201 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  background: #000000;
+  color: #ffffff;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  user-select: none;
+}
+
+.stage {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: #000000;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+}
+
+.ambient-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  --bulb-x: 14%;
+  --bulb-y: 80%;
+  --bulb-glow: 0;
+  --rocket-x: 84%;
+  --rocket-y: 22%;
+  --rocket-glow: 0;
+  background:
+    radial-gradient(
+      circle 34vmax at var(--bulb-x) var(--bulb-y),
+      rgba(255, 224, 155, calc(var(--bulb-glow) * 0.16)) 0%,
+      rgba(255, 194, 110, calc(var(--bulb-glow) * 0.065)) 32%,
+      rgba(255, 165, 80, calc(var(--bulb-glow) * 0.015)) 60%,
+      rgba(0, 0, 0, 0) 78%
+    ),
+    radial-gradient(
+      circle 26vmax at var(--rocket-x) var(--rocket-y),
+      rgba(220, 238, 255, calc(var(--rocket-glow) * 0.12)) 0%,
+      rgba(255, 215, 160, calc(var(--rocket-glow) * 0.05)) 35%,
+      rgba(0, 0, 0, 0) 72%
+    );
+}
+
+.layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.stream-back {
+  z-index: 10;
+}
+
+.headline-wrap {
+  position: relative;
+  z-index: 20;
+  width: 100%;
+  padding: clamp(24px, 5vw, 72px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.headline {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", Arial, sans-serif;
+  font-weight: 800;
+  font-size: clamp(2.15rem, 6.4vw, 5.75rem);
+  line-height: 1.1;
+  letter-spacing: -0.036em;
+  text-align: center;
+  color: #ffffff;
+  max-width: min(82vw, 980px);
+}
+
+.line {
+  display: block;
+  white-space: nowrap;
+}
+
+.space {
+  display: inline-block;
+  width: 0.27em;
+}
+
+/* Outer .word stays completely untransformed so layout measurements always capture exact resting coordinates */
+.word {
+  display: inline-block;
+  position: relative;
+}
+
+.word-inner {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, 26px, 0) scale(0.965);
+  filter: blur(11px);
+  --word-glow: 0;
+  text-shadow:
+    0 0 calc(26px * var(--word-glow)) rgba(255, 255, 255, calc(0.68 * var(--word-glow))),
+    0 0 calc(58px * var(--word-glow)) rgba(215, 236, 255, calc(0.42 * var(--word-glow)));
+}
+
+.word-inner.animating {
+  will-change: opacity, transform, filter;
+}
+
+.scene-3d {
+  z-index: 25;
+}
+
+.stream-front {
+  z-index: 30;
+}
+
+.replay-btn {
+  position: absolute;
+  bottom: max(20px, env(safe-area-inset-bottom, 20px));
+  left: 50%;
+  transform: translateX(-50%) translateY(6px);
+  z-index: 40;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(255, 255, 255, 0.72);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition:
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.6s linear,
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease;
+}
+
+.replay-btn.visible {
+  opacity: 0.32;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+  pointer-events: auto;
+}
+
+.replay-btn.visible:hover,
+.replay-btn.visible:focus-visible {
+  opacity: 0.92;
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #ffffff;
+  outline: none;
+}
+
+.replay-btn:active {
+  transform: translateX(-50%) scale(0.94);
+}
+
+@media (max-width: 640px) {
+  .headline {
+    font-size: clamp(1.75rem, 8.2vw, 2.9rem);
+    line-height: 1.14;
+    letter-spacing: -0.03em;
+    max-width: 92vw;
+  }
+
+  .line {
+    white-space: normal;
+  }
+}
+
+@media (max-height: 540px) {
+  .headline {
+    font-size: clamp(1.7rem, 5.2vw, 3.4rem);
+  }
+}
