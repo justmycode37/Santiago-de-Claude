@@ -79,7 +79,11 @@ fn way_attrs_full(tags: &[(&str, &str)]) -> (u8, Option<String>, bool) {
         None
     };
     // a condition that closes nothing to walkers (`delivery @ …` only) is no hours at all
-    let hours = hours.filter(|h| !h.starts_with("no:") || h.contains("no @") || h.contains("private @"));
+    let hours = hours.filter(|h| {
+        // `no @ (…)` or `no@(…)`: the parser trims around `@`
+        let h: String = h.split_whitespace().collect();
+        !h.starts_with("no:") || h.contains("no@") || h.contains("private@")
+    });
     (bits, hours, hw == "cycleway")
 }
 
@@ -552,6 +556,9 @@ mod tests {
         assert_eq!(way_attrs(&[("highway", "path"), ("access:conditional", "no @ (22:00-06:00)")]).1.as_deref(), Some("no:no @ (22:00-06:00)"));
         assert_eq!(way_attrs(&[("highway", "path"), ("foot", "yes"), ("access:conditional", "no @ (22:00-06:00)")]).1, None, "open to walkers");
         assert_eq!(way_attrs(&[("highway", "service"), ("access:conditional", "delivery @ (Mo-Fr 06:00-11:00)")]).1, None, "closes nothing to walkers");
+        assert_eq!(way_attrs(&[("highway", "path"), ("access:conditional", "no@(22:00-06:00)")]).1.as_deref(), Some("no:no@(22:00-06:00)"), "written without spaces");
+        assert_eq!(way_attrs(&[("highway", "path"), ("foot:conditional", "private  @ (Su)")]).1.as_deref(), Some("no:private  @ (Su)"));
+        assert_eq!(way_attrs(&[("highway", "service"), ("access:conditional", "delivery@(Mo-Fr 06:00-11:00)")]).1, None);
         assert_eq!(area_kind(&[("leisure", "park"), ("opening_hours", "Mo-Su 07:00-21:00")]), Some((AreaKind::Park, Some("oh:Mo-Su 07:00-21:00".into()))));
         assert_eq!(area_kind(&[("building", "train_station"), ("opening_hours", "Mo-Su 05:00-24:00")]), None, "a ticket office's hours");
         assert_eq!(area_kind(&[("leisure", "park")]), Some((AreaKind::Park, None)), "a park without hours: its paths are favoured");

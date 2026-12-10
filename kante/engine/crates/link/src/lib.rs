@@ -414,18 +414,11 @@ impl<'a> Lines<'a> {
                 for (si, w) in geom.windows(2).enumerate() {
                     let (ax, ay) = w[0].xy();
                     let (bx, by) = w[1].xy();
-                    let (x0, y0) = map.cell_of(ax.min(bx) as f64, ay.min(by) as f64);
-                    let (x1, y1) = map.cell_of(ax.max(bx) as f64, ay.max(by) as f64);
-                    if (x1 as i64 - x0 as i64) * (y1 as i64 - y0 as i64) > 400 {
-                        continue; // absurdly long segment; not a street next to a stop
-                    }
-                    for cx in x0..=x1 {
-                        for cy in y0..=y1 {
-                            if wanted.contains(&(cx, cy)) {
-                                out.push(((cx, cy), (ci as u32, si as u16)));
-                            }
+                    seg_cells(map.size(), (ax as f64, ay as f64), (bx as f64, by as f64), |c| {
+                        if wanted.contains(&c) {
+                            out.push((c, (ci as u32, si as u16)));
                         }
-                    }
+                    });
                 }
                 out
             })
@@ -462,6 +455,29 @@ impl<'a> Lines<'a> {
             }
         }
         (frame, out)
+    }
+}
+
+/// The cells (`size` across) segment a–b is indexed in: its box when that is small, as always, else only the cells
+/// it passes through, so a long diagonal costs its length and not its box.
+fn seg_cells(size: f64, a: (f64, f64), b: (f64, f64), mut f: impl FnMut((i32, i32))) {
+    let cell = |x: f64, y: f64| kante_core::geo::grid::cell_of(size, x, y);
+    let (x0, y0) = cell(a.0.min(b.0), a.1.min(b.1));
+    let (x1, y1) = cell(a.0.max(b.0), a.1.max(b.1));
+    let whole_box = (x1 as i64 - x0 as i64) * (y1 as i64 - y0 as i64) <= 400;
+    for cx in x0..=x1 {
+        let (r0, r1) = if whole_box {
+            (y0, y1)
+        } else {
+            // the rows it spans within this column (a big box has x1 > x0, so a.0 != b.0)
+            let y_at = |x: f64| a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0);
+            let (l, r) = ((cx as f64 * size).max(a.0.min(b.0)), ((cx + 1) as f64 * size).min(a.0.max(b.0)));
+            let (ya, yb) = (y_at(l), y_at(r));
+            (cell(l, ya.min(yb)).1.max(y0), cell(l, ya.max(yb)).1.min(y1))
+        };
+        for cy in r0..=r1 {
+            f((cx, cy));
+        }
     }
 }
 
@@ -1067,6 +1083,27 @@ mod tests {
             let (a, b) = (w.g.edges[pair[0] as usize].a, w.g.edges[pair[1] as usize].a);
             w.edge(a, b, EdgeKind::Footway, LEVEL_NONE);
         }
+    }
+
+    /// A long diagonal segment is indexed along its length (it was dropped once its box passed 400 cells), and
+    /// only there; a long straight one as before.
+    #[test]
+    fn long_segments_are_indexed_where_they_run() {
+        let cells = |a, b| {
+            let mut v = Vec::new();
+            seg_cells(64.0, a, b, |c| v.push(c));
+            v
+        };
+        let diag = cells((10.0, 10.0), (3000.0, 2000.0));
+        assert!(diag.contains(&(23, 15)), "its middle (1505, 1005)");
+        assert!(diag.contains(&(0, 0)) && diag.contains(&(46, 31)), "both ends");
+        assert!(!diag.contains(&(0, 31)) && !diag.contains(&(46, 0)), "not its box's far corners");
+        assert!(diag.len() < 200, "{} cells", diag.len());
+        let back = cells((3000.0, 2000.0), (10.0, 10.0));
+        assert_eq!(back.len(), diag.len());
+        assert_eq!(cells((0.0, 5.0), (6400.0, 5.0)).len(), 101);
+        assert_eq!(cells((5.0, 0.0), (5.0, 6400.0)).len(), 101);
+        assert_eq!(cells((1.0, 1.0), (200.0, 130.0)).len(), 4 * 3, "a short one keeps its box");
     }
 
     #[test]

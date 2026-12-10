@@ -276,8 +276,9 @@ pub(crate) fn stitch_round(b: &mut Builder, ways: &Ways, keep: &[bool]) -> u64 {
     // apply: split target edges from their far end backwards so earlier
     // segment indices stay valid
     chosen.sort_by(|x, y| x.edge.cmp(&y.edge).then(y.seg.cmp(&x.seg)).then(y.t.partial_cmp(&x.t).unwrap()));
-    for c in chosen {
-        let land = landing(b, &c);
+    // landings on the uncut geometry: a cut moves the end of its segment, so a later `t` on it would land short
+    let chosen: Vec<(Cand, LatLon)> = chosen.into_iter().map(|c| (c, landing(b, &c))).collect();
+    for (c, land) in chosen {
         let e = b.edges[c.edge as usize];
         let to = if land.dist_m(&b.gpos[e.a as usize]) < 1.5 {
             e.a

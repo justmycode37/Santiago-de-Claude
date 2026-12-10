@@ -564,6 +564,13 @@ impl<'a> Builder<'a> {
         tail.geom_off = tail_off;
         tail.geom_len = tail_len;
         tail.len_dm = (tail_m * 10.0).round() as u32;
+        // a flight's steps shared out by length, each part keeping at least one
+        if ed.steps > 0 {
+            let share = if head_m + tail_m > 0.0 { head_m / (head_m + tail_m) } else { 0.5 };
+            let head_steps = ((ed.steps as f32 * share).round() as u8).clamp(1, ed.steps.saturating_sub(1).max(1));
+            tail.steps = (ed.steps - head_steps).max(1);
+            self.edges[e as usize].steps = head_steps;
+        }
         let head = &mut self.edges[e as usize];
         head.b = m;
         head.geom_len = head_len;
@@ -2160,6 +2167,60 @@ mod tests {
         let r = walk(g, (-1200.0, 0.0), (10.0, 5.0), false).unwrap();
         // sidewalk 1200 m, connector 2 m, then round the platform edge to the middle of its far side
         assert!((r.dist_m - 1210.0).abs() < 8.0, "{}", r.dist_m);
+    }
+
+    #[test]
+    fn two_connectors_on_one_segment_land_beside_their_nodes() {
+        // both platform corners join the one 2.4 km sidewalk segment; the second cut must not land on the first's
+        // shortened segment
+        let b = world(
+            &[(1, -1200.0, 0.0, &[]), (2, 1200.0, 0.0, &[]), (10, 0.0, 2.0, &[]), (11, 20.0, 2.0, &[]), (12, 20.0, 5.0, &[]), (13, 0.0, 5.0, &[])],
+            &[(100, &[1, 2], &[("highway", "footway"), ("footway", "sidewalk")]), (101, &[10, 11, 12, 13, 10], &[("public_transport", "platform"), ("bus", "yes")])],
+        );
+        let g = &b.graph;
+        assert_eq!(b.stats.stitch_edges, 2);
+        for (i, e) in g.edges.iter().enumerate() {
+            if g.edge_way[i] == 0 {
+                assert!(e.len_m() < 2.5, "connector {} m long", e.len_m());
+            }
+        }
+        assert!(!at(g, 0.0, 0.0).is_empty() && !at(g, 20.0, 0.0).is_empty(), "sidewalk cut beside each corner");
+    }
+
+    #[test]
+    fn a_cut_flight_of_steps_shares_its_steps() {
+        // 40 steps over 30 m cut at a quarter: 10 and 30, not 40 each
+        let (ways, nodes) = (Ways::default(), Nodes { coords: Vec::new(), tags: Vec::new(), stops: Vec::new(), n_nodes: 0 });
+        let mut b = Builder {
+            ways: &ways,
+            nodes: &nodes,
+            node_of: Vec::new(),
+            gpos: Vec::new(),
+            gflags: Vec::new(),
+            gextra: Vec::new(),
+            edges: Vec::new(),
+            edge_way: Vec::new(),
+            e_rec: Vec::new(),
+            e_t: Vec::new(),
+            e_layer: Vec::new(),
+            dead: Vec::new(),
+            split_children: Vec::new(),
+            geom: Vec::new(),
+            names: vec![String::new()],
+            name_ix: FxHashMap::default(),
+            stats: BuildStats::default(),
+        };
+        let f = LocalFrame::new(LatLon::from_deg(46.95, 7.44));
+        let (p, q) = (f.ll((0.0, 0.0)), f.ll((30.0, 0.0)));
+        b.gpos.extend([p, q]);
+        b.gflags.extend([0, 0]);
+        b.gextra.extend([0, 0]);
+        b.geom.extend([p, q]);
+        let len_dm = (p.dist_m(&q) * 10.0).round() as u32;
+        b.edges.push(WalkEdge { a: 0, b: 1, geom_off: 0, geom_len: 2, kind: EdgeKind::Steps, level_a: LEVEL_NONE, level_b: LEVEL_NONE, steps: 40, flags: 0, len_dm, name: 0 });
+        b.push_meta(10, 0, (0.0, 1.0), 0);
+        b.split_edge(0, 0, f.ll((7.5, 0.0)));
+        assert_eq!(b.edges.iter().map(|e| e.steps).collect::<Vec<_>>(), vec![10, 30]);
     }
 
     #[test]

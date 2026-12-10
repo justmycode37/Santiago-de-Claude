@@ -202,13 +202,12 @@ impl Net {
         let g = self.geom((de >> 1) as usize);
         let n = g.len();
         let fwd = de & 1 == 0;
-        // the segment at the asked end, as driven
-        let (p, q) = match (fwd, at_end) {
-            (true, false) => (g[0], g[1]),
-            (true, true) => (g[n - 2], g[n - 1]),
-            (false, false) => (g[n - 1], g[n - 2]),
-            (false, true) => (g[1], g[0]),
-        };
+        // the segment at the asked end, as driven, past repeated points (none left: the end points, heading [0, 0])
+        let end = if fwd == at_end { n - 1 } else { 0 };
+        let other = |k: usize| if end == 0 { k } else { n - 1 - k };
+        let k = (1..n).find(|&k| g[other(k)] != g[end]).unwrap_or(1);
+        let (near, far) = (g[end], g[other(k)]);
+        let (p, q) = if at_end { (far, near) } else { (near, far) };
         let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
         let l = (dx * dx + dy * dy).sqrt().max(1e-6);
         [dx / l, dy / l]
