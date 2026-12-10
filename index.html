@@ -33,6 +33,7 @@
   <link rel="preload" as="fetch" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl-worker.mjs?v=6.19.0" crossorigin />
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.css" />
   <!-- build: src/inline/theme.ts -->
+  <!-- build: src/inline/text-zoom.ts -->
   <!-- build: src/inline/first-visit.ts -->
   <!-- Open the connections the app needs while the page is still loading (map tiles; search and timetable: the engine.
        swisstopo's search and Photon are only asked when the engine lacks their parts: src/places.ts) -->
@@ -920,14 +921,13 @@
     .kj .jrow:active, .kj .walkcard:active { background: var(--tonal); }
     .kj .jrow.gone { opacity: .6; }
     .kj .jrow.shown { box-shadow: inset 0 0 0 2px var(--ink); } /* the one drawn on the map */
-    /* (the sizes in ch and lh as well as px: with Android's larger font size the WebView's text zoom makes the text
-       grow, and ch and lh with it, px and em not; at 200 % the times were cut and the platform ran into "Leave in".
-       At the normal size these are the px.) */
+    /* (the sizes times --tz, the text's zoom (src/inline/text-zoom.ts): with Android's larger font size the text
+       grows, and at 200 % the times were cut and the platform ran into "Leave in"; heights at least a line, lh) */
     .kj .jrow-l1 { display: flex; align-items: center; gap: 12px; height: max(20px, 1lh); }
     .kj .jrow-l1 .chain { flex: 1; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
     .kj .jrow-dur { margin-left: auto; flex: none; white-space: nowrap; }
-    .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: max(46px, 5.28ch) minmax(0, 1fr) max(46px, 5.28ch); align-items: center; column-gap: max(12px, 1.38ch); height: max(20px, 1lh); }
-    .kj .jrow-l3 { grid-template-columns: max(46px, 6.03ch) minmax(0, 1fr); column-gap: max(12px, 1.57ch); font-size: 14px; color: var(--ink-2); }
+    .kj .jrow-l2, .kj .jrow-l3 { display: grid; grid-template-columns: calc(46px * var(--tz, 1)) minmax(0, 1fr) calc(46px * var(--tz, 1)); align-items: center; column-gap: calc(12px * var(--tz, 1)); height: max(20px, 1lh); }
+    .kj .jrow-l3 { grid-template-columns: calc(46px * var(--tz, 1)) minmax(0, 1fr); font-size: 14px; color: var(--ink-2); }
     .kj .jrow-time { font-variant-numeric: tabular-nums; }
     .kj .jrow-time.end { text-align: right; }
     .kj .jrow-plat { color: var(--ink); white-space: nowrap; }
@@ -1308,9 +1308,8 @@
     .maplibregl-popup.pf-pop { z-index: 5; } /* above event cards and your position */
     .pf-pop .maplibregl-popup-tip { display: none; }
     .pf-pop .maplibregl-popup-content {
-      /* (280 px at the normal size; with a larger font size it grows with its text (ch, see .pf-list time), up to
-         the screen's width) */
-      width: min(max(280px, 35.5ch), calc(100vw - 32px));
+      /* (280 px; with a larger font size it grows with its text (--tz, see .pf-list time), up to the screen's width) */
+      width: min(calc(280px * var(--tz, 1)), calc(100vw - 32px));
       padding: 12px 14px 10px;
       border-radius: 16px;
       background: var(--bar-bg);
@@ -1345,9 +1344,8 @@
     .pf-list li:has(> .pf-row) { padding: 0; }
     .pf-row { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 40px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
     .pf-row:active { opacity: .6; }
-    /* (in ch, the font's own digit width: with Android's larger font size the app's text grows (its text zoom) and
-       "05:04" was cut to "05:0"; em and px do not grow with it, ch does. 42 px at the normal size.) */
-    .pf-list time { flex: none; width: max(42px, 5.2ch); font-weight: 600; font-variant-numeric: tabular-nums; }
+    /* (times --tz, the text's zoom (src/inline/text-zoom.ts): with Android's larger font size "05:04" was cut to "05:0") */
+    .pf-list time { flex: none; width: calc(42px * var(--tz, 1)); font-weight: 600; font-variant-numeric: tabular-nums; }
     .pf-to { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pf-list .j-delay { margin-left: 0; font-size: 13px; }
     /* a departure's platform (a whole stop's board, other platforms, or moved); a changed one in the warning colour */
