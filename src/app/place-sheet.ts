@@ -135,6 +135,7 @@ function hidePanel() {
   placeView.covered = 0;
   placeView.side = false;
   current = null;
+  placeView.directions = null;
   listState = null;
   setSelected(null);
 }
@@ -281,6 +282,7 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
   req++;
   placeLayer.closed();
   current = null;
+  placeView.directions = null;
   setSelected(null);
   sheetEl.classList.remove('card');
   backBtn.hidden = true;
@@ -386,6 +388,7 @@ export async function showPlace(r: SearchResult, fromList = false) {
   if (!fromList) { listState = null; placeLayer.closed(); pinEls = drawPlacePins([r], r.title, 'to', () => {}); }
   else if (listState) placeLayer.open({ d: [listState.list.places.indexOf(r), r.title, r.lngLat[0], r.lngLat[1]] });
   current = r;
+  placeView.directions = () => choose(r, 'to');
   rememberPlace(r); // in Recent and Frequent (search-history-ui.ts)
   const id = ++req;
   sheetEl.classList.add('card');
@@ -442,6 +445,7 @@ function renderCard(r: SearchResult, d: PlaceDetails | null) {
   };
   const dest: SearchResult = { ...r, title: (d && d.title) || r.title }; // its own point: the row's
   action('Directions', ICON.go, true, () => choose(dest, 'to'));
+  if (current === r) placeView.directions = () => choose(dest, 'to');
   action('Start here', ICON.start, false, () => choose(dest, 'from'));
   const save = cardSaveButton(dest); // star it: among your saved places (saved-places-ui.ts)
   if (save) actions.append(save);

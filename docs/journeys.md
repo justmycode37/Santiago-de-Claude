@@ -549,6 +549,10 @@ While it waits or asks, the trip has no start (`journey.origin` is `null`), so n
 one: a reload or Back reopens the trip and asks again, another time asks again, and ⇅ makes the destination the
 start and asks where to (`swapEnds()` in `src/app/trip-ends.ts`).
 
+↱ beside the search with a place's card open plans the way to that place, as the card's Directions button does
+(`placeView.directions` in `src/app/state.ts`, set by `src/app/place-sheet.ts` while a card is open); with no card it
+opens the two fields.
+
 Location refused says what to do for the phone and browser it is on (the Android app: Android's settings, with a
 button to them), at start as from "Show my location" (`sayBlocked()`).
 

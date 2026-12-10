@@ -17,7 +17,7 @@ import { endJourney } from './routing.ts';
 import { stopFollowCam } from './follow-cam.ts';
 import { pickTypedHistory, rememberChoice, rememberTrip } from './search-history-ui.ts';
 import { endSetting, saveChoice, settingRole } from './saved-places-ui.ts';
-import { journey, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
+import { journey, placeView, planOrigin, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import { sharedQuery, type SharedJourney } from '../shared-journey.ts';
 import { LAYERS } from '../layers.ts';
 import { followLayer } from './journey-nav.ts';
@@ -322,7 +322,13 @@ export function start() {
     else if (to && first && isPlaceResult(first)) { closeSearch(); loadPlaceSheet().then((mod) => { if (mod) mod.showPlace(first); }); }
     else if (first) select(0);
   });
-  tripBtn.addEventListener('click', () => { if (planOpen()) swapEnds(); else setPlanOpen(true); });
+  // ↱ with a place's card open plans the way there, as the card's Directions button does: the place is what you
+  // were looking at, so opening empty fields would ask for it again
+  tripBtn.addEventListener('click', () => {
+    if (planOpen()) swapEnds();
+    else if (placeView.directions) placeView.directions();
+    else setPlanOpen(true);
+  });
   document.getElementById('tripClose')!.addEventListener('click', () => endJourney());
   document.getElementById('jEdit')!.addEventListener('click', () => setFollowing(false));
   map.on('movestart', (e) => {
