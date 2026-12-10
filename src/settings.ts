@@ -358,8 +358,9 @@ function show() {
   isOpen = true;
   journeyBefore = journeySnapshot();
   render();
-  // (the walking-speed notice stays usable: it can show on top of this page)
-  madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== page && el.id !== 'paceNote' && el.tagName !== 'SCRIPT' && !el.inert);
+  // (the walking-speed notice stays usable: it can show on top of this page; what a screen reader is told, #srSay and
+  // the toast, is still said: inert would silence them)
+  madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== page && el.id !== 'paceNote' && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
   madeInert.forEach((el) => { el.inert = true; });
   themeBefore = themeMeta.getAttribute('content')!;
   themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());

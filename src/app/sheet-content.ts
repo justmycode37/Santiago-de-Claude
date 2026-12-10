@@ -268,7 +268,13 @@ function legChain() {
 }
 // The sheet's handle moves it between the map and the list; this closes the journey
 function sheetActions() {
-  return h('span', 'sheet-actions', kBtn('round-btn', 'Close journey', () => endJourney(), kIcon('close', 18)));
+  return h('span', 'sheet-actions', withAct(kBtn('round-btn', 'Close journey', () => endJourney(), kIcon('close', 18)), 'close'));
+}
+// What a button of the header does, for the focus to find it again once the header is drawn anew (renderHead()): not
+// its label, which the page's translation rewrites and which can change with it (the bell), nor its look
+function withAct<T extends HTMLElement>(b: T, key: string): T {
+  b.dataset.act = key;
+  return b;
 }
 // A walking direction picked: step through them, or back to the whole journey
 function stepNav(): HTMLDivElement {
@@ -276,11 +282,11 @@ function stepNav(): HTMLDivElement {
   if (!d) { sheet.focus = null; return buildHead(); }
   const text = h('div', 'stepnav-text', h('small', null, `${k + 1} of ${dirs.length}`), h('strong', 'trunc2', d.text));
   // (said by renderHead() as it changes: a live region here would be made anew with every direction)
-  const prev = kBtn('round-btn', 'Previous direction', () => focusDir(sheet.focus!.step, k - 1), kIcon('back', 18));
-  const next = kBtn('round-btn', 'Next direction', () => focusDir(sheet.focus!.step, k + 1), kIcon('go', 18));
+  const prev = withAct(kBtn('round-btn', 'Previous direction', () => focusDir(sheet.focus!.step, k - 1), kIcon('back', 18)), 'prev');
+  const next = withAct(kBtn('round-btn', 'Next direction', () => focusDir(sheet.focus!.step, k + 1), kIcon('go', 18)), 'next');
   prev.disabled = k === 0;
   next.disabled = k === dirs.length - 1;
-  return h('div', 'stepnav', prev, text, next, kBtn('round-btn', 'Show full journey', overview, kIcon('close', 18)));
+  return h('div', 'stepnav', prev, text, next, withAct(kBtn('round-btn', 'Show full journey', overview, kIcon('close', 18)), 'overview'));
 }
 // ---- The journeys to choose from (the list of the Kante app, branch nikitas-implementation): one row each with
 //      its vehicles, times and first boarding point; walking all the way, when that is near enough, on a tab of
@@ -445,7 +451,7 @@ function listHead() {
       const b = kBtn(journey.tab === key ? 'on' : '', `${label}, ${kDur(secs)}`, () => setJourneyTab(key), kIcon(icon, 20), kDur(secs));
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(journey.tab === key));
-      return b;
+      return withAct(b, 'tab-' + key);
     };
     title = h('div', 'tabs', tab('pt', 'rail', Math.min(...o.list.map(connSecs)), 'Public transport'), tab('walk', 'walk', connSecs(o.walk), 'On foot'));
     title.setAttribute('role', 'tablist');
@@ -550,7 +556,7 @@ function buildHead(): HTMLDivElement {
   if (!journey.conn) {
     head.append(h('div', 'sheet-title', h('h1', 'trunc', journey.dest ? journey.dest.title : 'Journey'), sheetActions()));
     // the engine could not be reached: a way to ask it again, with the same trip
-    const retry = sheet.retry && journey.dest ? kBtn('pill-btn small', null, retryJourney, kIcon('refresh', 16), 'Try again') : null;
+    const retry = sheet.retry && journey.dest ? withAct(kBtn('pill-btn small', null, retryJourney, kIcon('refresh', 16), 'Try again'), 'retry') : null;
     if (sheet.msg) head.append(h('div', 'jhead-act', h('span', 'jrow-act gone', sheet.msg), retry));
     return head;
   }
@@ -562,7 +568,7 @@ function buildHead(): HTMLDivElement {
   const following = document.body.classList.contains('following'); // under way: the pill at the top has the two times
   head.append(
     h('div', 'sheet-title',
-      optionCount() > 1 && !following ? kBtn('round-btn', 'All journeys', showOptions, kIcon('back', 18)) : null,
+      optionCount() > 1 && !following ? withAct(kBtn('round-btn', 'All journeys', showOptions, kIcon('back', 18)), 'all') : null,
       legChain(), sheetActions()));
   if (!following) head.append(
     h('div', 'jhead-times', h('b', null, `${fmtTime(start)} – ${fmtTime(end)}`),
@@ -577,12 +583,12 @@ function buildHead(): HTMLDivElement {
   // the bell: a notification when it is time to leave, with the screen off too (the Android app: trip-reminders.ts)
   const set = reminders.leaveSet();
   const bell = !following && reminders.offerLeave(now)
-    ? kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => {
+    ? withAct(kBtn('round-btn bell' + (set ? ' on' : ''), set ? 'Reminder set: cancel it' : 'Remind me when to leave', () => {
       void reminders.toggleLeave().then((r) => {
         if (r === 'refused') showToast('Notifications are off for this app: allow them in Android’s settings to be reminded.', 6000);
         renderHead(true);
       });
-    }, kIcon('bell', 18))
+    }, kIcon('bell', 18)), 'bell')
     : null;
   // what goes at the row's end: the platform, the hurry, the bell (one, or together)
   const ending = (...items: (HTMLElement | null | undefined)[]) => {
@@ -593,7 +599,7 @@ function buildHead(): HTMLDivElement {
   if (now > end + 120000) act.append(h('span', 'jrow-act gone', 'This journey has ended'));
   else if (lp && lp.kind === 'off') {
     act.append(h('span', 'jrow-act late', lp.parts));
-    ending(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), bell); // (the bell set before: it can still be taken back)
+    ending(withAct(kBtn('pill-btn small', null, replan, kIcon('refresh', 16), 'Replan'), 'replan'), bell); // (the bell set before: it can still be taken back)
   }
   else if (lp && (lp.kind === 'gps' || (lp.kind === 'est' && rideNow))) {
     act.append(h('span', 'jrow-act' + (lp.alight ? ' alight' : ''), lp.parts));
@@ -610,36 +616,42 @@ function buildHead(): HTMLDivElement {
   return head;
 }
 // What the sheet is now about, for the focus: the journeys to choose from, one journey, one under way, why there are
-// none ('msg'), or still on its way ('wait': nothing to read yet)
-let headKind = '', stepSaid = '';
+// none or that one is being found ('msg'), or neither yet ('wait': nothing to read)
+let headKind = '', stepSaid = '', msgSaid = '';
 export function renderHead(force?: boolean) {
   const node = buildHead();
   const key = node.outerHTML;
   if (!force && key === sheet.headKey) return; // unchanged: leave it alone (and its buttons pressable)
+  // the header emptied (endJourney() in routing.ts): this journey's is new to a screen reader, whatever the last one's was
+  if (!sheet.headKey) headKind = stepSaid = msgSaid = '';
   sheet.headKey = key;
-  // a button of the header pressed (Next direction, the bell): the focus on the same button drawn anew
+  // a button of the header pressed (Next direction, the bell, a tab): the focus on the same button drawn anew, found by
+  // what it does (withAct()); one that can no longer be pressed (the last direction), or the heading itself: the heading,
+  // or in the walking directions (no heading) the first button that can be
   const was = document.activeElement instanceof HTMLElement && jHead.contains(document.activeElement) ? document.activeElement : null;
-  const wasLabel = was && (was.getAttribute('aria-label') || was.textContent), wasCls = was && was.className;
   jHead.replaceChildren(node);
   if (was && !was.isConnected) {
-    if (was.classList.contains('sr-focus')) focusOn(node.querySelector<HTMLElement>('h1, h2, [role="heading"]')); // (the heading)
-    else {
-      const same = [...node.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled);
-      (same.find((b) => (b.getAttribute('aria-label') || b.textContent) === wasLabel) || same.find((b) => b.className === wasCls))?.focus({ preventScroll: true });
-    }
+    const same = was.dataset.act ? node.querySelector<HTMLButtonElement>(`[data-act="${was.dataset.act}"]`) : null;
+    const heading = node.querySelector<HTMLElement>('h1, h2, [role="heading"]');
+    if (same && !same.disabled) same.focus({ preventScroll: true });
+    else if (heading) focusOn(heading);
+    else node.querySelector<HTMLButtonElement>('[data-act]:not(:disabled)')?.focus({ preventScroll: true });
   }
-  // a walking direction stepped to: said
+  // a walking direction stepped to: said. Its place in the list and the direction apart: the direction is translated
+  // as the screen has it (the same words, already asked for), not sent again inside a new sentence.
   const dir = node.querySelector('.stepnav-text');
-  const dirText = dir ? `${dir.querySelector('small')?.textContent}. ${dir.querySelector('strong')?.textContent}` : '';
-  if (dirText && dirText !== stepSaid) announce(dirText);
+  const pos = dir?.querySelector('small')?.textContent || '', text = dir?.querySelector('strong')?.textContent || '';
+  const dirText = dir ? `${pos}. ${text}` : '';
+  if (dirText && dirText !== stepSaid) announce([`${pos}.`, text]);
   stepSaid = dirText;
   const kind = !journey.dest ? '' : journey.list && journey.options ? 'list' : sheet.focus ? 'step'
     : !journey.conn ? (sheet.msg ? 'msg' : 'wait') : document.body.classList.contains('following') ? 'follow' : 'open';
+  // why there is no journey, as it changes: "Finding a connection…", then what came of it ("No connection…")
+  if (kind === 'msg' && sheet.msg !== msgSaid) announce(sheet.msg);
+  msgSaid = kind === 'msg' ? sheet.msg : '';
   if (kind === headKind) return;
   headKind = kind;
-  // a screen reader goes on at the sheet's heading (the row or the button pressed is gone), and hears why there is
-  // no journey ("No connection…")
-  if (kind === 'msg') announce(sheet.msg);
+  // a screen reader goes on at the sheet's heading (the row or the button pressed is gone)
   if (kind && kind !== 'wait' && kind !== 'step') {
     focusOn(node.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], h1, h2, [role="heading"]'), [jHead.closest('section'), jFoot]);
   }
@@ -659,7 +671,13 @@ function spareLine(st: JourneyChangeStep) {
       : h('span', null, h('b', null, text), note ? h('small', null, note) : null));
 }
 function stepRow(d: JourneyDirection, active: boolean, onClick: () => void) {
-  const b = kBtn('step' + (active ? ' active' : '') + ' k-' + d.kind, null, onClick,
+  const b = kBtn('step' + (active ? ' active' : '') + ' k-' + d.kind, null, (e) => {
+    const had = document.activeElement === e.currentTarget;
+    onClick();
+    // the list is drawn anew with this direction picked: the focus on its row again, not lost on the page (the
+    // header says the direction)
+    if (had) jBody.querySelector<HTMLElement>('.steps .step[aria-current="step"]')?.focus({ preventScroll: true });
+  },
     h('span', 'step-icon', kIcon(STEP_K[d.kind] || 'walk', 18)), h('span', 'step-text', d.text),
     d.from != null && d.to != null ? h('span', 'tag lvl', levelShort(d.from), kIcon('go', 11), levelShort(d.to)) : null);
   if (active) b.setAttribute('aria-current', 'step');

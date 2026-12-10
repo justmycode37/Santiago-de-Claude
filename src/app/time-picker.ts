@@ -111,6 +111,8 @@ export function start() {
   document.getElementById('jArrBtn')!.addEventListener('click', () => openTimeSheet('arr'));
   document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => b.addEventListener('click', () => setTMode(b.dataset.mode as TimeMode)));
   tDim.addEventListener('click', closeTimeSheet);
+  // Escape: as a tap beside it or Back (a keyboard, a screen reader on a computer: the sheet has no Cancel button)
+  tSheet.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closeTimeSheet(); } });
   document.getElementById('tNow')!.addEventListener('click', () => {
     journey.query = { mode: 'dep', date: '', time: '' };
     rememberMode('dep');

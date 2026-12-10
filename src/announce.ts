@@ -7,10 +7,13 @@
 let timer: ReturnType<typeof setTimeout> | undefined;
 let last = '', lastAt = 0, seq = 0;
 
-/** Says `text` once, politely. The same text again within `quietMs` is not said twice. */
-export function announce(text: string, quietMs = 0) {
+/** Says `text` once, politely. The same text again within `quietMs` is not said twice. Parts (["3 of 5.", a
+ *  direction]) are put in the app's language each on its own and said together: a part the screen shows too is
+ *  translated as it is there, not sent again inside a new sentence. */
+export function announce(parts: string | readonly string[], quietMs = 0) {
   if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
   const el = document.getElementById('srSay');
+  const list = (typeof parts === 'string' ? [parts] : parts).filter(Boolean), text = list.join(' ');
   if (!el || !text) return;
   const now = Date.now();
   if (text === last && now - lastAt < quietMs) return;
@@ -31,7 +34,13 @@ export function announce(text: string, quietMs = 0) {
   timer = setTimeout(() => {
     const say = typeof window !== 'undefined' ? window.APP_LANG?.say : undefined;
     if (!say) { put(text); return; }
-    say(text, put);
+    const got: string[] = [];
+    let left = list.length;
+    list.forEach((p, i) => say(p, (t) => {
+      if (got[i] !== undefined) return;
+      got[i] = t;
+      if (!--left) put(got.join(' '));
+    }));
     setTimeout(() => put(text), 2000); // no translation in time (no connection): the English
   }, 120);
 }
