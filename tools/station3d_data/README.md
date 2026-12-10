@@ -880,3 +880,13 @@ of elevated platforms 1/2, 3/4, 5/6 and 7: the P 55 kerbs lie 0.06–0.17 m from
 OSM's side platform 7, way 34349749, by 45 m northwards).
 `av_objects.geojson` by `tools/station3d_av.py zug` (Amtliche Vermessung Kanton Zug, open via geodienste.ch under
 opendata.swiss free terms): 6 measured walls (129 m), 8 floor fills (73 m²) and 11 canopies.
+
+## Baden (`baden/`)
+
+Made by `tools/station3d_sbb_layers.py baden` (2026-12-10): 20 sector signs, 20 sector centres on tracks 1–5 (none
+moved), 11 clocks and 5 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3
+and 4/5: the P 55 kerbs lie 0.06–0.18 m from them, median, at most 0.3–0.7 m).
+`av_objects.geojson` by `tools/station3d_av.py baden` (Amtliche Vermessung Kanton Aargau, open via geodienste.ch under
+opendata.swiss free terms): 32 measured walls (238 m), 30 floor fills (182 m²) and 4 canopies; its three 29.5 m `Mauer`
+ramp troughs also confirm the real 42.2–45.0 m length of the Main Underpass ramps to platforms 2/3, 4/5 and Bahnhof
+West.
