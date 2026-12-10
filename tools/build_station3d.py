@@ -3196,6 +3196,116 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'duebendorf': {
+        'name': 'Dübendorf',
+        'origin': (8.62298, 47.40046),
+        'bbox': (47.3976, 8.6187, 47.4034, 8.6272),
+        'extent': (-145, -95, 150, 85),
+        # The station on the line to Uster: the island platform 3/4 (a multipolygon in OSM, relation 9310415, about
+        # 300 m long, west-north-west to east-south-east, its west end on the bridge over Ueberlandstrasse's foot and
+        # cycle path), the station building and the bus station on the south side (Dübendorf, Bahnhof), the stops of
+        # Dübendorf, Bahnhof Nord on Ueberlandstrasse on the north side, and the long foot and cycle underpass from the
+        # south-west (Bahnhofstrasse, at its own height) to the north-east (Wangenstrasse), with stairs and a ramp to
+        # the platform, stairs to the station building, and stairs with a bicycle ramp and a lift up to the north
+        # side. At the west end of the platform stairs go down to the path under the railway bridge. Left out:
+        # Dübendorf, Lindenplatz and the other stops of the town, stops of their own.
+        'uics': ['8503128', '8587653', '8590548'],
+        # Level 0 is the surface of the platform, about 440.3 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 440.3 along the platform (the track bed 439.6-439.8). The
+        # station building and the bus station on the south side lie 0.6-0.7 m lower (439.6-439.7); south-west of them
+        # the town falls to the Glatt (437.4 on Bahnhofstrasse at the underpass's south-west mouth, 435.6 at the mouth
+        # itself). Ueberlandstrasse on the north side is higher: 441.1-441.4 beside the station, rising east (442.1 at
+        # 90 m, 443.3 at 140 m) and falling west to 433.0 where its foot and cycle path passes under the railway at the
+        # platform's west end.
+        #   -1  -4.6  the underpass: 27 steps on the stairs from the platform (4.6 m at 17 cm a step), 25 from the
+        #             station building (4.3 m, from 0.6 m below the platform); terrain at its south-west mouth reads
+        #             435.6 (-4.7)
+        #    1  +1.2  the north side at the lift: terrain reads 441.4-441.5 at its door and on Ueberlandstrasse beside it
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (1.2, 'North side'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The underpass (way 149481330, tunnel=yes, layer=-1, no level) is level from its south-west mouth to the
+            # foot of the stairs up to the north side (node 10091839526); from there it rises 40 m to its north-east
+            # mouth in a cutting (terrain 439.1-439.2, 1.1 m below the platform; spots below). Without it the builder
+            # let the whole underpass slope between its mouths.
+            ['drop', 149481330],
+            ['way', [565449829, 11606541763, 11606541764, 1366943238, 1366943242, 761495943, 761495960, 1366943251,
+                     11606541752, 11606541753, 1366943252, 10654472049, 10091839526],
+             {'highway': 'footway', 'foot': 'designated', 'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [10091839526, 4546660927, 1366943259, 1366943261],
+             {'highway': 'footway', 'foot': 'designated', 'layer': '-1', 'tunnel': 'yes'}],
+            # the stairs (27 steps) and the ramp (37 m) from the platform are tagged level=-1 alone
+            ['tags', 'way', 85255866, {'level': '0;-1'}],
+            ['tags', 'way', 162363184, {'level': '0;-1'}],
+            # the stairs from the station building (25 steps) are tagged level=0;-1, but their top is 0.6 m below the
+            # platform (terrain, above): they take their height from the step count
+            ['tags', 'way', 60826818, {'level': None}],
+            # The lift (OSM: level=-1;0) goes up to the north side, 1.2 m above the platform: level 1 here.
+            ['tags', 'way', 1144695289, {'level': '-1;1'}],
+            # The stairs beside it climb in two flights from the underpass to the north side, the upper one (25 steps)
+            # winding round (ways 1144695290 and 312650425, with a bicycle ramp): one flight from -1 to 1 here, so the
+            # steps between do not land on level 0 halfway up (5.8 m in all; terrain reads 441.5 at the top).
+            ['drop', 1144695290],
+            ['drop', 312650425],
+            ['way', [10091839526, 10091839522, 3185181833, 3185181831, 3185181829, 3185181830, 3185181832, 3185181834,
+                     3185181835, 3185181836, 10654472073, 10654472074, 3185181838],
+             {'highway': 'steps', 'incline': 'up', 'level': '-1;1', 'ramp': 'yes', 'ramp:bicycle': 'yes',
+              'handrail': 'yes'}],
+            # A passage and stairs into the basement of the shop south of the bus station (ways 639067263 and 639067262,
+            # building 442997265): not part of the station, a dead end on level -1 in the model.
+            ['drop', 639067263],
+            ['drop', 639067262],
+            # Ueberlandstrasse's foot and cycle path (way 723982428, a sidewalk) passes under the railway bridge at the
+            # platform's west end, 7.3 m below the platform (terrain 433.0), where the stairs from the platform come
+            # down to it: that stretch is marked as a tunnel, so the platform's outline above it (on the bridge) does
+            # not hold it on level 0. The path to the foot of the stairs (way 44934670) likewise.
+            ['drop', 723982428],
+            ['way', [6790031821, 6790031822, 565825596, 5271530230],
+             {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated', 'footway': 'sidewalk', 'lit': 'yes'}],
+            ['way', [5271530230, 569773384, 473709397],
+             {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated', 'lit': 'yes', 'tunnel': 'yes',
+              'layer': '-1'}],
+            ['way', [473709397, 565463448, 473709398, 1599246857, 565463451, 9533247829, 473709399, 565463452, 1599246856,
+                     11573575513, 11573575516, 6403467981, 6403467984, 4546660941, 4242516686, 4546660942, 6516153545,
+                     6516153546, 748319800, 11573575501, 11573575491, 11573575494, 473709413, 11573575489, 11573575476,
+                     473709414, 11573575487, 6953057655, 473709415, 6953057656, 473709416, 473709417, 566507795, 566507789,
+                     11271505052, 5491980139, 566585548],
+             {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated', 'footway': 'sidewalk', 'lit': 'yes'}],
+            ['tags', 'way', 44934670, {'tunnel': 'yes', 'layer': '-1'}],
+            # The stairs from the west end of the platform down to it carry step_count=50 (8.5 m at 17 cm a step), more
+            # than the 7.3 m both flights (ways 105307655 and 545427183) climb together: the count of both, taken from
+            # the heights at the ends instead.
+            ['tags', 'way', 105307655, {'step_count': None}],
+        ],
+        # swisstopo terrain (as above), relative to the platform (440.3 m): the underpass's north-east mouth and the path
+        # up from it to Wangenstrasse (2.5 m in 26 m: the model draws it steeper, up to 15 %, where it passes levels 0
+        # and 1, and does not count it step-free; the lift is the step-free way), the stairs up to Alpenstrasse,
+        # Bahnhofstrasse south-west of the station, the station building and the bus station, Ueberlandstrasse along
+        # the north side, and its path under the railway bridge
+        'spots': [[60.5, 28.7, -1.1, 'ground'], [63.2, 27.9, -1.2, 'ground'], [85.8, 23.5, 1.3, 'ground'],
+                  [61.7, 34.1, -1.3, 'ground'], [63.4, 43.4, 2.5, 'ground'], [61.1, 56.6, 3.5, 'ground'],
+                  [-33, -53, -2.9, 'ground'], [4.7, -29.4, -0.6, 'ground'], [20, -52, -0.7, 'ground'],
+                  [-136.1, 80.1, -7.3, 'bridge'], [-138.7, 81.5, -7.4, 'bridge'], [-115.7, 93.6, -7.0, 'ground'],
+                  [-88.9, 94.5, -5.6, 'ground'], [-60.6, 87.4, -3.4, 'ground'], [-31, 69.4, -1.7, 'ground'],
+                  [-13.9, 55.4, -0.8, 'ground'], [20.2, 32, 0.8, 'ground'], [69.7, -4.2, 1.4, 'ground'],
+                  [91.7, -13.6, 1.8, 'ground'], [140, -40, 3.0, 'ground']],
+        # the north side at the lift, level 1 (terrain, above)
+        'ground': [[24.6, 13.8, 1], [30, 22.7, 1], [42.7, 12.5, 1]],
+        'entrances': [
+            ['Station building (bus station)', 7.5, -31, 0],
+            ['South-west (underpass, Bahnhofstrasse)', -33, -53, -0.69],
+            ['North side (lift and stairs, Ueberlandstrasse)', 30, 22.7, 1],
+            ['North-east (underpass, Wangenstrasse)', 85.8, 23.5, 1],
+            ['Path under the railway (west end)', -138.7, 81.5, -1.79],
+        ],
+        'area_names': [[0, -15, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

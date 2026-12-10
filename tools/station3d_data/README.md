@@ -351,3 +351,10 @@ Made by `tools/station3d_sbb_layers.py dietlikon` (2026-12-10), as for Zürich H
 on tracks 1-3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of platform 1
 and of the island, relation 5763916: the kerbs lie 0.06-0.15 m from them, median). `av_objects.geojson` by
 `tools/station3d_av.py dietlikon`: the underground buildings, the underpasses and the platform canopies.
+
+## Dübendorf (`duebendorf/`)
+
+Made by `tools/station3d_sbb_layers.py duebendorf` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector
+centres on tracks 3 and 4, 4 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of
+the island platform, relation 9310415: the kerbs lie 0.10 m from it, median). `av_objects.geojson` by
+`tools/station3d_av.py duebendorf`: the underground buildings, the underpass and the platform canopies.
