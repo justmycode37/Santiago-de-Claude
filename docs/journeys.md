@@ -447,6 +447,14 @@ and the map flies the stop to the upper part of the screen so its card opens und
 board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in. The dot beside the
 name shows what stops there (the mode's icon), and a railway's whole stop is a Station.
 
+**A stop found by searching** has "Departures" at the end of its grey line ("Train · 96.0 km · Departures"): its board,
+without planning a trip there (a tap on the row still plans it). It goes by the stop's UIC number from the engine's id
+(`openBoardById()`), and for a stop found elsewhere by the stop nearest to it. Small, in the grey line, so the name
+keeps its room beside ☆ and ↖ (`withBoard()` in `src/app/search-pins.ts`). Not shown while setting Home or Work.
+A board opened from the search, the widget or this chip stays put when your first position of the visit comes in
+(the map used to jump to you, the card left behind: `viewChosen()` in `src/app/location.ts`); so does a map you have
+dragged or zoomed before it came. Tested in the APK (Zürich Stadelhofen; a cold start from the widget's link).
+
 **A departure on any board is a button:** a tap closes the board and follows that vehicle on the map, as a ride of a
 journey does (`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start
 at …" before it sets off, "Cancelled today"; Back or Stop ends it. Tested in the APK.
@@ -454,11 +462,15 @@ at …" before it sets off, "Cancelled today"; Back or Stop ends it. Tested in t
 **Each row's platform** is at its end where it is news: on a whole stop's board, under "From other platforms", and
 where it is not the platform tapped. A platform changed today is in the warning colour (a screen reader hears
 "Platform 12, not 7"), and a departure planned from the tapped platform but moved is listed there too, with the one
-it leaves from now. **A cancelled departure stays on the board**, struck through, "Cancelled" in place of its delay
+it leaves from now. Changed means another number or letter (`platformKey()`): the engine names each sector's quay by
+its platform alone, so a move from 12 A–C to 12 D–F comes as "12, planned 12" and is no change here. **A cancelled departure stays on the board**, struck through, "Cancelled" in place of its delay
 (it was left out before: the train you waited for went from the list without a word); Scan leaves it out.
 A card lists 6 departures; **Later departures** adds 6 more each time (as far as the board goes: about an hour at
-Bern), the focus on the first one added. A card grown past the bottom of the screen is moved up by the map, as far as
-the search card lets it, and its list then scrolls inside it. Tested in the APK at Bern.
+Bern), the focus on the first one added (scrolled into view in a shortened list). A card grown past the bottom of the
+screen is moved up by the map, as far as the search card lets it; one over its stop that grew past the top, under the
+search card, is moved down, as far as the bottom lets it; its list then scrolls inside it. This waits for the map to
+stand still, and runs as the card first loads too. A board redrawn with a fresh answer keeps the focus where it was.
+Tested in the APK at Bern.
 
 **On the home screen (the Android app):** a whole stop's card has a button that puts its departures on the home
 screen as a widget (`src/app/board-widget.ts`; the launcher asks where). A widget added from the launcher's list

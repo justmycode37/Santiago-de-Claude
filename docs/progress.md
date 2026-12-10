@@ -131,15 +131,31 @@ A working note for picking up again after a limit or a restart. Remove it before
   messages point to Android's settings; saved fares are "on this device". The train icon has its lights (it looked
   like a bus).
 
+- **Widget review fixed** (Claude found 4 real problems): a stop the engine knows only without "Parent" no longer
+  says "No connection" for good (it asks again without it and keeps the id that works); the widget's receiver is not
+  exported (other apps could point it at another engine); a failed ask is retried in 3, 6, 12 min (it waited 20+);
+  stops asked side by side within 8 s (a slow network could pass the broadcast's limit); the changed platform's
+  colour follows dark mode; badges as the page's; a widget without a stop opens the app as it is. Tested on the
+  Android 17 emulator (pinning still works, fallback, unknown stop, offline, dark mode).
+- **Gemini's review fixed** (11 findings): the fares' CHF fields take text again; a sector-only move is no platform
+  change ("12, not 12"); a card off the top moves down; a redrawn board keeps the focus; a closed board is not
+  reloaded; the notification an hour off says when it starts even without a line; the chip goes after arrival and
+  does not count to a cancelled ride; the offline copy is not shown for another start or time; the 3D overview's
+  levels whole; the toast's Settings button; in the wrapper, "Stop following" during a restart is kept, and an old
+  screen's dead page no longer breaks the new one.
+- **A stop's board from the search**: "Departures" at the end of a stop's grey line. **A board opened from the
+  widget stays put** as your first position comes (the map jumped to you). Both tested in the APK.
+- Merged `zurich-stations-3d-4`: **Wetzikon, Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen,
+  Rüti ZH and Schwerzenbach in 3D** (Schlieren left out: no measured height for its bridge's south end). All 17 new
+  models of tonight load and draw in desktop Chrome without errors (the emulator cannot draw the 3D view).
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0246-8c73b5ab.apk` (everything above).
+
 ## Under way
 
-- Gemini is reviewing everything since the second review (boards, Live Update, toast Settings, the wrapper's dead
-  page links); a Claude agent is reviewing the widget.
-
-- Claude agent, branch `zurich-stations-3d-4`: the busiest stations of canton Zürich outside the city (Uster,
-  Wallisellen, Dietikon, Thalwil and so on, by SBB's passenger counts).
+- A Claude agent reviews the web fixes since the reviews; Gemini reviews the widget fixes.
 
 ## Next
 
-1. Merge `zurich-stations-3d-4`, check it, and build a fresh APK into Drive.
+1. Fix what the two reviews find, then a fresh APK.
 2. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
+3. More 3D stations: Horgen, Dübendorf, Meilen, Dietlikon (canton Zürich, next by passengers).
