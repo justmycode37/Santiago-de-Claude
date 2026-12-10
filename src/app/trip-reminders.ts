@@ -210,9 +210,10 @@ const tidy = (t: string) => t.replace(/\s+/g, ' ').replace(/\s+([,.])/g, '$1').r
 export const lineText = (line: Element) => [...line.children].map((c) => tidy(textOf(c))).filter(Boolean).join(' · ');
 /** While you follow the trip: its live line in the notification, when it has changed. Cheap; called as the journey's
  *  head is drawn. */
-let lastLine: Element | null = null;
-export function syncOngoing(line: Element) {
-  lastLine = line;
+let lastLine: Element | null = null, lastStale: string | null = null;
+/** stale: the live times have stopped coming ("No connection · last live update 09:28": liveStale()), said after the line. */
+export function syncOngoing(line: Element, stale?: string | null) {
+  lastLine = line; lastStale = stale ?? null;
   const p = plugin();
   if (!p?.ongoing || !journey.conn) return;
   if (!SETTINGS.prefs().tripNotice) { clearOngoing(); return; }
@@ -221,7 +222,8 @@ export function syncOngoing(line: Element) {
   // An hour or more before it starts the line has no time, only the platform ("Starts 04:59 · Platform 13"), or
   // nothing (a stop without bays): when it starts, then. A line with its own time or minutes ("IC 6 in 90 min") as it is.
   const early = start - now >= 3600_000 && !/\b\d{1,2}:\d{2}\b|\bmin\b/.test(line1);
-  const text = early ? (line1 ? `Starts ${fmtTime(start)} · ${line1}` : `Starts ${fmtTime(start)}`) : line1;
+  const said = early ? (line1 ? `Starts ${fmtTime(start)} · ${line1}` : `Starts ${fmtTime(start)}`) : line1;
+  const text = said && stale ? `${said} · ${stale}` : said;
   if (!text || title + text + chip === ongoing) return;
   ongoing = title + text + chip;
   // (until: it goes by itself 10 minutes after the trip ends, should the app be closed before it is taken away)
@@ -328,7 +330,7 @@ export function startedFollowing() {
   if (asked || !p?.requestPermissions || !((prefs.tripNotice && p.ongoing) || prefs.alightBuzz)) return;
   asked = true;
   // (allowed: shown at once, not only when the line next changes)
-  void p.requestPermissions({ permissions: ['notifications'] }).then(() => { ongoing = ''; if (lastLine && following()) syncOngoing(lastLine); }, () => {});
+  void p.requestPermissions({ permissions: ['notifications'] }).then(() => { ongoing = ''; if (lastLine && following()) syncOngoing(lastLine, lastStale); }, () => {});
 }
 /** The journey closed, or no longer followed: its reminders go. */
 export function cancelReminders(alsoLeave = true) {

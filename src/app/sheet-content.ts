@@ -611,10 +611,10 @@ function buildHead(): HTMLDivElement {
     ending(a.quay && kPlat(a.quay, true), bell); // (no platform at a stop without signed bays)
   }
   reminders.syncLeave();
-  if (following) reminders.syncOngoing(act); // (the lock screen's notification: the same line)
-  if (act.childNodes.length) head.append(act);
   // live times that have stopped coming (in a tunnel, no connection): since when the times above are
   const stale = now <= end + 120000 && (following || rideNow) ? liveStale(now) : null;
+  if (following) reminders.syncOngoing(act, stale); // (the lock screen's notification: the same line)
+  if (act.childNodes.length) head.append(act);
   if (stale) head.append(h('div', 'jhead-stale', stale));
   return head;
 }
