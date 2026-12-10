@@ -976,6 +976,12 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Platform 2 → platform 3', ['stop', 'train', '2'], ['stop', 'train', '3']],
     ['Entrance Rütigass bridge → platform 2', ['entrance', /^Rütigass/], ['stop', 'train', '2']],
   ]],
+  ['au-zh', [
+    ['Bus (northbound) → platform 3', ['stop', 'bus', '', /northbound/], ['stop', 'train', '3']],
+    ['Bus (southbound) → platform 4', ['stop', 'bus', '', /southbound/], ['stop', 'train', '4']],
+    ['Entrance Seeweg → platform 4', ['entrance', /^Seeweg/], ['stop', 'train', '4']],
+    ['Entrance Riedhofstrasse → platform 3', ['entrance', /^Riedhofstrasse/], ['stop', 'train', '3']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

@@ -709,3 +709,12 @@ tracks 2 and 3 (3 moved onto their OSM platform by the builder), 3 clocks and 1 
 114315576: the P 55 kerbs lie 0.51 and 0.09 m from them, median, at most 0.6 and 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py feldbach`: the underground structures, the underpass and the platform
 canopies.
+
+## Au ZH (`au-zh/`)
+
+Made by `tools/station3d_sbb_layers.py au-zh` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 3 and 4 (0 moved onto their OSM platform by the builder), 3 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's island platform 3/4, way 100262331: the P 55 kerbs lie 0.16 and 0.10 m from
+it, median, at most 0.3 and 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py au-zh`: the underground structures, the underpass and the platform
+canopies.

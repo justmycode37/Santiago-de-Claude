@@ -7282,6 +7282,132 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'au-zh': {
+        'name': 'Au ZH',
+        'origin': (8.64312, 47.24705),
+        'bbox': (47.2425, 8.6365, 47.2515, 8.6495),
+        'extent': (-165, -92, 165, 32),
+        # Cut out industrial/commercial buildings west of Bahnhofplatz and south of Seestrasse, and houses east of the
+        # southbound bus bay, while keeping the full 317 m island platform, Seeweg, Bahnhofplatz and south underpass.
+        'extent_cut': [(-165, -92, 60, -42), (-165, -42, -45, -6), (135, -92, 165, -30)],
+        # The station on the left-bank Zürichsee line (S2/S8): one ~317 m island platform 3/4 (way 100262331, BehiG
+        # P 55) on the lake side, the 67.5 m pedestrian underpass (way 49991780) running under the tracks and
+        # Seestrasse from the lake-side Seeweg ramp (way 49991788) past the island stairs (way 49991781, 26 steps) and
+        # island lift (node 12157691817) and the Bahnhofplatz ramp (way 49991789) up to the south-of-Seestrasse stairs
+        # (way 290448192) and ramp (way 290448187), plus bus stops Au ZH, Bahnhof (8590493) on Bahnhofplatz (north-
+        # bound bay way 149140222) and on Seestrasse south (southbound bay way 149140224).
+        'uics': ['8503205', '8590493'],
+        # Level 0 is the surface of island platform 3/4, 410.5 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a flat 410.2-410.6 m along the platform (410.5-410.6 m
+        # across the central stairs, lift and canopy; tracks 3 and 4 at 409.8 m). Bahnhofplatz and the northbound bus
+        # bay sit lower at 409.6-409.7 m (-0.8 m = -0.22); Seeweg on the lake side sits at 409.0-409.1 m (-1.5 m =
+        # -0.42); Seestrasse rises eastwards from 409.7 m at Bahnhofplatz to 411.6-411.8 m (+1.2 m = +0.33) at the
+        # pedestrian crossing, south sidewalk and southbound bus bay.
+        #   -1  -3.6  the pedestrian underpass under the tracks and Bahnhofplatz (way 49991780 north/middle, 406.9 m):
+        #             - Open north/lake portal (x=84.0..85.5, y=-2.5..+1.2, right outside AV Tunnel_Unterfuehrung_Galerie
+        #               edge y=-2.6): swissALTI3D returns a flat 406.9 m (-3.6 m below level 0, 1.0 m above mean Lake
+        #               Zürich water level 405.93 m), climbing smoothly along the 14.5 m open AV concrete ramp slot
+        #               (Mauer [82.3,-3.8..99.4,1.1]) at 14.5 % real (12.0 % along OSM leg 17.5 m) to Seeweg 409.0 m.
+        #             - Measurement disagreement (>0.5 m): covered island stairs way 49991781 carry step_count=26
+        #               (410.55 - 26 x 0.17 = 406.13 m = -4.4 m, 0.77 m deeper than the open 406.9 m lake portal; AV
+        #               wichtige_Treppe footprint is 11.1 m long). Direct open terrain 406.9 m (-3.6 m) is taken
+        #               (~14 cm risers, or a gentle ~0.8 m indoor dip under the tracks); at 406.9 m the covered
+        #               Bahnhofplatz ramp way 49991789 drops 2.8 m from 409.7 m (-0.22) over its 17.5 m AV Mauer slot
+        #               (16.0 % real, matching OSM wheelchair:description "Rampe von Bahnhofplatz zur Unterführung
+        #               sehr steil"; 12.4 % along OSM's 22.5 m way).
+        #             - Under Seestrasse (way 49991780 south leg, 40.1 m), the underpass rises gently (4.0 %) from
+        #               406.9 m (-1) to 408.5 m (-2.0 m = -0.56) at the open south portal (x=76.8..77.8, right outside
+        #               AV tunnel edge x=75.85), confirmed by the open 19.9 m AV south ramp slot (linear 408.5 ->
+        #               411.7 m = 16.1 % real, 12.1 % along OSM's 26.5 m way 290448187, steeper than OSM's incline=10%)
+        #               and open south stairs way 290448192 (AV wichtige_Treppe 6.3 m, 408.5 -> 411.8 m).
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.6,
+        'osm_edits': [
+            # island lift node 12157691817 (87.0, -11.2): fix comma-separated layer='-1,0' and fee='yes' (OSM has no
+            # level tag), and add the 4.6 m level -1 corridor from underpass junction node 635034160 into the lift shaft
+            ['tags', 'node', 12157691817, {'level': '-1;0', 'layer': None, 'fee': None}],
+            ['way', [635034160, 12157691817], {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            # split underpass way 49991780 at Bahnhofplatz ramp junction node 635034164: flat -1 (406.9 m) north under
+            # the tracks, then 4.0 % climb (-1;-0.56) under Seestrasse to the south mouth (408.5 m); south tunnel stub
+            # way 1267531712 at -0.56
+            ['drop', 49991780],
+            ['way', [635034154, 635034160, 635034164],
+             {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', [635034164, 2939701157],
+             {'highway': 'footway', 'level': '-1;-0.56', 'incline': 'up', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['tags', 'way', 1267531712, {'level': '-0.56', 'layer': None}],
+            # split lake ramp way 49991788 (OSM level=-1): 2.3 m top turn on Seeweg (-0.42), 17.5 m open ramp down to
+            # -1 (12.0 % drawn / 14.5 % real), and 2.3 m flat entry into the north portal (-1)
+            ['drop', 49991788],
+            ['way', [635034263, 1345694592], {'highway': 'footway', 'level': '-0.42', 'surface': 'asphalt'}],
+            ['way', [1345694592, 1345694546],
+             {'highway': 'footway', 'level': '-1;-0.42', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [1345694546, 635034154], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            # Seeweg north of tracks flat at 409.0-409.1 m (-0.42)
+            ['tags', 'way', 382243585, {'level': '-0.42'}],
+            ['tags', 'way', 382243588, {'level': '-0.42'}],
+            ['tags', 'way', 1267390396, {'level': '-0.42'}],
+            # Bahnhofplatz ramp (way 49991789, 22.5 m: 409.7 m = -0.22 down to -1 = 406.9 m, 12.4 % drawn / 16.0 % real
+            # along the 17.5 m AV Mauer slot), Bahnhofplatz forecourt and northbound bus platform way 149140222 (-0.22)
+            ['tags', 'way', 49991789, {'level': '-1;-0.22', 'incline': 'down'}],
+            ['tags', 'way', 945295195, {'level': '-0.22'}],
+            ['tags', 'way', 149140222, {'level': '-0.22'}],
+            ['tags', 'way', 642096737, {'level': '-0.22'}],
+            # split Seestrasse north sidewalk way 702437692 at crossing node 6596462394 (92.9, -57.1): 4.5 % rise from
+            # Bahnhofplatz (-0.22, 409.7 m) to crossing (+0.33, 411.7 m), then flat eastwards (+0.33)
+            ['drop', 702437692],
+            ['way', [6596466815, 6596466816, 6596462388, 6596462390, 6596462392, 6596462394],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '-0.22;0.33', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6596462394, 6596462393, 6596466814],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0.33', 'surface': 'asphalt'}],
+            ['drop', 984905162],
+            # Seestrasse crossing (way 702437693), south sidewalk (way 702437694, trimmed east of the southbound bus
+            # stop so it does not meet untagged sidewalks outside the box) and southbound bus platform (way 149140224,
+            # linked 1.1 m onto south sidewalk node 6596462396) all flat at 411.6-411.8 m (+0.33)
+            ['tags', 'way', 702437693, {'level': '0.33'}],
+            ['drop', 702437694],
+            ['way', [2939701152, 6596462395, 6596462398, 6596462397, 6596462396, 9152929379],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0.33', 'surface': 'asphalt'}],
+            ['tags', 'way', 149140224, {'level': '0.33'}],
+            ['way', [6596462396, 1621622146], {'highway': 'footway', 'level': '0.33', 'surface': 'asphalt'}],
+            # south underpass ramp (way 290448187: -0.56 to +0.33, 12.1 % drawn / 16.1 % real over 19.9 m AV slot),
+            # 2 m top link to south sidewalk (way 1267531716, +0.33), open south stairs (way 290448192, OSM layer=-1 ->
+            # fix to -0.56;0.33), and path south to Riedhofstrasse (way 1267531711: 411.7 -> 413.0 m = 0.33 -> 0.69)
+            ['tags', 'way', 290448187, {'level': '-0.56;0.33', 'incline': 'up'}],
+            ['tags', 'way', 1267531716, {'level': '0.33', 'incline': None}],
+            ['tags', 'way', 290448192, {'level': '-0.56;0.33', 'incline': 'up', 'layer': None}],
+            ['tags', 'way', 1267531711, {'level': '0.33;0.69', 'incline': 'up'}],
+            # drop unrelated service driveways and distant roads outside station access
+            ['drop', 984905163],
+            ['drop', 990533391],
+            ['drop', 22330575],
+            ['drop', 24598424],
+            ['drop', 22329153],
+            ['drop', 933170330],
+            ['drop', 933170331],
+            ['drop', 1267531709],
+            ['drop', 1267531715],
+            ['drop', 148718178],
+            ['drop', 881367368],
+        ],
+        'ground': [[56.2, -38.5, -0.22], [92.9, -57.1, 0.33], [101.9, -0.4, -0.42]],
+        'spots': [],
+        'stop_names': [
+            [47.0, -38.0, 'Au ZH, Bahnhof (northbound)', 'bus'],
+            [118.0, -74.0, 'Au ZH, Bahnhof (southbound)', 'bus'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (northbound bus stop)', 56.2, -38.5, -0.22],
+            ['Seeweg (lake side)', 101.9, -0.4, -0.42],
+            ['Seestrasse (southbound bus stop)', 101.4, -71.6, 0.33],
+            ['Riedhofstrasse', 92.8, -87.0, 0.69],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
