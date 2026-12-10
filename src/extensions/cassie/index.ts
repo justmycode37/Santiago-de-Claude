@@ -7,6 +7,7 @@ import { kBtn } from '../../app/sheet.ts';
 import { map } from '../../app/map.ts';
 import { userLngLat } from '../../app/location.ts';
 import { journey } from '../../app/state.ts';
+import { endJourney } from '../../app/routing.ts';
 import { pointOf, setStart, showDestinationJourney } from '../../app/trip-ends.ts';
 import { SAVED_PLACES } from '../../saved-places.ts';
 import { swissParts } from '../../swiss-time.ts';
@@ -58,6 +59,9 @@ function openPanel(): void {
         const to = card.to;
         if (!to || to.lat == null || to.lon == null) return;
         layer?.close();
+        // (the trip open goes first: else a return trip's start is refused as that trip's destination, and the old
+        //  destination is planned from the new start for nothing)
+        if (journey.dest) endJourney(true);
         const from = card.from;
         if (from && !from.here && from.lat != null && from.lon != null) setStart({ title: from.name, lngLat: [from.lon, from.lat] });
         else if (pointOf('from')) setStart(null); // from where you are, not a start picked before
