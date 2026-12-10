@@ -5,7 +5,8 @@
 #   scripts/fetch-data.sh [--refresh]
 #   scripts/fetch-data.sh --register   only the building address register, if it is not there yet
 #   scripts/fetch-data.sh --search     only the search's place directories, if they are missing or old
-#   scripts/fetch-data.sh --elevation  only the terrain model (10 GB), if it is not there yet
+#   scripts/fetch-data.sh --elevation  only the terrain model: its URL (raw/dem/URL; KANTE_DEM_FILE=1: the 10 GB file),
+#                                      if it is not there yet
 #   scripts/fetch-data.sh --occupancy  only the occupancy forecast, always (it is published daily)
 #   scripts/fetch-data.sh --border     only Liechtenstein's map and the countries around, where missing or a month old
 #                                      (KANTE_REQUIRE_BORDER=1, the engine's host: no binary or timetable to cut them
@@ -31,7 +32,9 @@
 #                                lakes and the like, ranked below stops and addresses, in the search)
 #   - Terrain model              data.geo.admin.ch (swisstopo swissALTIRegio, 10 m, yearly; optional,
 #                                --elevation only: the hills walks climb. Without it walks are timed as
-#                                if flat. Never fetched again once there, not even with --refresh)
+#                                if flat. Not downloaded whole: kante build reads the tiles the walks need
+#                                at its URL, in ranges, and keeps their heights in raw/dem/terrain.bin
+#                                (some 400 MB). Never fetched again once there, not even with --refresh)
 #   - Occupancy forecast         opentransportdata.swiss (daily; optional: how full trains are expected to be). Not an
 #                                input of `kante build`: the engine reads <data>/occupancy/occupancy.zip while it runs
 #                                (kante/engine/crates/server/src/occupancy.rs), so it goes to $KANTE_OCCUPANCY, else
@@ -380,6 +383,23 @@ DEM_URL=https://data.geo.admin.ch/ch.swisstopo.swissaltiregio/swissaltiregio/swi
 dem_ok() { # a little-endian BigTIFF of at least 5 GB
   [[ -s $1 ]] && [[ $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') == 49492b00 ]] && (( $(stat -c %s "$1") > 5000000000 ))
 }
+if (( only_elevation )) && [[ -z ${KANTE_DEM_FILE:-} ]]; then
+  # the model's URL, for kante build: it reads the tiles the walks need there (a third of them, some 3 GB, the first
+  # time; a new map, the few more it needs) and keeps the heights they read (raw/dem/terrain.bin)
+  mkdir -p "$RAW/dem"
+  if [[ -s $RAW/dem/URL ]]; then
+    echo "have  $RAW/dem/URL"
+    exit 0
+  fi
+  code=$(curl -fsSL --retry 3 -r 0-7 -A "$UA" -o /dev/null -w '%{http_code}' "$DEM_URL") || { echo "error: $DEM_URL does not answer" >&2; exit 1; }
+  if [[ $code != 206 ]]; then
+    echo "error: $DEM_URL does not answer range requests (status $code)" >&2
+    exit 1
+  fi
+  echo "$DEM_URL" > "$RAW/dem/URL"
+  echo "wrote $RAW/dem/URL"
+  exit 0
+fi
 if (( only_elevation )); then
   dest=$RAW/dem/swissaltiregio.tif
   if dem_ok "$dest"; then

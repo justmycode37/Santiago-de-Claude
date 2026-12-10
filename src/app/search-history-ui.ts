@@ -8,6 +8,7 @@ import { blurSearch, choose, chooseTrip } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
 import { notSaved } from '../saved-places.ts';
+import { subtitleNodes } from '../dom.ts';
 import { journey, searchState, type JourneyDest } from './state.ts';
 import { clear, frequent, isOn, list as historyList, matching, recent, record, remove, samePlace, type HistoryEntry, type HistoryFilter, type HistoryPlace } from '../search-history.ts';
 
@@ -105,7 +106,7 @@ function row(e: HistoryEntry, field: TripField, icon = iconOf(e)) {
   t.className = 'title';
   const s = document.createElement('div');
   s.className = 'subtitle';
-  if (e.k === 'p') { t.textContent = e.p.title; s.textContent = e.p.sub; }
+  if (e.k === 'p') { t.textContent = e.p.title; s.append(...subtitleNodes(e.p.sub, e.p.kind)); }
   else if (e.k === 'j') { t.textContent = `${e.from.title} → ${e.to.title}`; s.append(words('Trip')); }
   else { t.append(words(e.label)); s.append(words('Category')); }
   text.append(t, s);

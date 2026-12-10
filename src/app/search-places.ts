@@ -15,7 +15,7 @@ import { KANTE } from '../engine.ts';
 import { Mode, PlaceKind, coord, ll, placeInfo, type PlaceInfo } from '../kante-api.ts';
 import { PLATFORMS, platformKey } from './platforms.ts';
 import { MAP_LAYERS } from '../map-layers.ts';
-import { nudgeNearYou } from './search-rank.ts';
+import { nudgeNearYou, onceEach } from './search-rank.ts';
 export const fold = (s: string | number) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 const stem = (w: string) => (w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
   : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
@@ -84,9 +84,15 @@ function placeResult(row: MapPlaceRow, km: number): SearchResult {
   };
 }
 // → { kinds: nearest places of the kind asked for, names: places whose name matches, toilets: a toilet was asked for }
-// Where a search measures from: you, while the map shows where you are; the middle of the map once you have moved
-// it somewhere else (looking for a Coop in another part of town)
-export const searchOrigin = (): LngLat => (gpsOn() && map.getBounds().contains(userLngLat!) ? userLngLat! : map.getCenter().toArray());
+// Where a search measures from: looking for where to go from a start that is set and on the map, that start (a
+// pharmacy is "620 m" from where the trip starts, not from the middle of the map); else you,
+// while the map shows where you are; the middle of the map once you have moved it somewhere else (looking for a Coop
+// in another part of town)
+export const searchOrigin = (): LngLat => {
+  const start = searchState.field === 'to' ? searchState.tripStart : null, bounds = map.getBounds();
+  if (start && bounds.contains(start.lngLat)) return start.lngLat;
+  return gpsOn() && bounds.contains(userLngLat!) ? userLngLat! : map.getCenter().toArray();
+};
 // Only the tiles loaded count: search() loads those within 10 km of searchOrigin() (ensurePlacesNear) and in view.
 // many: for "Search this area": up to 40 of each, of those in view (the list only needs the nearest few)
 // Whether a text may ask for a kind of our own places (as searchPlaces() reads it, without looking at the places
@@ -281,7 +287,7 @@ export async function searchKante(text: string, quiet = false): Promise<SearchRe
     bareRef ? ask(qs[1]) : Promise.resolve(null), // "bern 7": Bern's platform 7, or a house number 7
   ]), slow]) || [null, null];
   if (!res) return null;
-  const results = stopAsked ? [...res.filter((p) => p.kind === PlaceKind.STATION), ...res.filter((p) => p.kind !== PlaceKind.STATION)] : res;
+  const results = onceEach(stopAsked ? [...res.filter((p) => p.kind === PlaceKind.STATION), ...res.filter((p) => p.kind !== PlaceKind.STATION)] : res);
   // the platform of the first stop found that has one of that name
   const platforms: SearchResult[] = [];
   if (platform) {

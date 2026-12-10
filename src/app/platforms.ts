@@ -15,6 +15,7 @@ import { badge, levelShort, nounOf } from './live-vehicles.ts';
 import { popup } from './state.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
+import { nowMs } from '../now.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
@@ -251,8 +252,10 @@ export async function openPlatform(f: PlatformTap) {
   box.append(...SLOTS.render('platform.views', (view) => view(views)));
   platformPopup.setLngLat(edge.ll).setDOMContent(box).addTo(map);
   // The Kante engine knows the edge of every departure (engine-departures.ts: d.edges)
-  let drawn = '';
-  const draw = (all: BoardDeparture[]) => {
+  let drawn = '', last: BoardDeparture[] = [];
+  const draw = (board: BoardDeparture[]) => {
+    last = board;
+    const all = board.filter((d) => d.time >= nowMs()); // (one that has left goes, while the card stays open too)
     const here = whole ? all : all.filter((d) => d.edges.includes(f.properties.i!));
     const rows = (here.length ? here : all).slice(0, 6);
     const text = !all.length ? 'No departures in the next hours.' : here.length ? '' : 'From other platforms:';
@@ -298,7 +301,17 @@ export async function openPlatform(f: PlatformTap) {
     platformPopup.setLngLat(edge.ll); // re-fit now that the card is taller
   };
   load();
+  // while it is open: what has left goes at once, and the board is asked afresh every half minute (delays change)
+  let asked = Date.now();
+  const tick = setInterval(() => {
+    if (req !== popup.req || !platformPopup.isOpen()) { clearInterval(tick); return; }
+    if (drawn) draw(last);
+    if (Date.now() - asked < REFRESH_MS) return;
+    asked = Date.now();
+    KANTE_BOARD!.load(f.properties.id, st!, f.properties.i).then((all) => { if (req === popup.req && drawn) draw(all); }, () => {});
+  }, 5000);
 }
+const REFRESH_MS = 30000;
 // Why a call to the Kante engine failed: off (the page has none), down (it cannot be reached), or null for anything else
 export const engineFailure = (e: unknown): 'off' | 'down' | null => {
   const why = KANTE ? KANTE.failure(e) : 'off';

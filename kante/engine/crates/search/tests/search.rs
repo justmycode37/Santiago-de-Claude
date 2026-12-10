@@ -741,3 +741,27 @@ fn a_house_number_zero_offers_no_other_numbers() {
         assert!(h.iter().all(|h| !h.name.starts_with("Bundesgasse ") || !h.name["Bundesgasse ".len()..].starts_with(|c: char| c.is_ascii_digit())), "{q}: {:?}", names(&h));
     }
 }
+
+#[test]
+fn a_towns_main_station_before_its_other_stops_nearer_the_map() {
+    let tt = Timetable {
+        feed_version: "test-feed".into(),
+        stations: vec![
+            station("8014441", "Lörrach Hbf", 47.6142, 7.6627, 1_800, true),
+            station("8014445", "Lörrach-Stetten", 47.5994, 7.6514, 900, true),
+            station("8014443", "Lörrach Museum/Burghof", 47.6155, 7.6667, 600, true),
+            station("8014447", "Lörrach-Haagen/Messe", 47.6378, 7.6829, 700, true),
+        ],
+        ..Timetable::default()
+    };
+    let ix = build_from_raw(&tt, &RawData::default());
+    // typed from Basel, nearer Stetten: the main station first all the same
+    let basel = Some(ll(47.5596, 7.5886));
+    let l = ix.search("lörrach", basel, 4);
+    assert_eq!(names(&l)[0], "Lörrach Hbf", "{:?}", names(&l));
+    assert_eq!(l.len(), 4);
+    // the town's other stops keep their order, and one asked for by name is still first
+    assert_eq!(first(&ix, "lörrach stetten").name, "Lörrach-Stetten");
+    let next_to_stetten = Some(ll(47.5994, 7.6514));
+    assert_eq!(ix.search("lörrach", next_to_stetten, 4)[0].name, "Lörrach Hbf");
+}

@@ -25,6 +25,7 @@ import { renderShortcuts, settingRole, starButton } from './saved-places-ui.ts';
 import { PlaceSearch, splitOpenNow, type PlaceBbox } from '../places.ts';
 import { load, reloadNote } from '../lazy.ts';
 import { LAYERS } from '../layers.ts';
+import { subtitleNodes } from '../dom.ts';
 
 // ---- Lines in the search: "Tram 9", "9", "Bus 12", "S1", "IC 8" typed where to go lists the lines of that name with
 //      vehicles on the way nearby (the engine has no list of lines: its live vehicles around where the search measures
@@ -284,7 +285,7 @@ function pick(r: SearchResult) {
     loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(r); });
   } else choose(r);
 }
-function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string) {
+function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string, kind?: string) {
   const li = document.createElement('li');
   li.setAttribute('role', 'option');
   const i = document.createElement('div');
@@ -299,7 +300,7 @@ function row(icon: { color: string; fg?: string; svg: string }, title: string, s
   t.textContent = title;
   const s = document.createElement('div');
   s.className = 'subtitle';
-  s.textContent = subtitle;
+  s.append(...subtitleNodes(subtitle, kind));
   text.append(t, s);
   li.append(i, text);
   return li;
@@ -353,7 +354,7 @@ export function render(emptyText = 'No results') {
   }
   const visible = searchState.expanded ? searchState.results : searchState.results.slice(0, searchState.placeCategory ? 5 : COLLAPSED_COUNT);
   visible.forEach((r) => {
-    const li = row(r.icon || KIND[r.kind] || KIND.other, r.title, r.subtitle);
+    const li = row(r.icon || KIND[r.kind] || KIND.other, r.title, r.subtitle, r.kind);
     if (r.photo) { // a photo of the place, or its brand's logo
       const img = document.createElement('img');
       img.className = r.photoIsLogo ? 'thumb logo' : 'thumb';

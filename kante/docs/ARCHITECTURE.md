@@ -48,8 +48,8 @@ in the design is Bern-specific: the walking area is a bounding box option.
 | `engine/crates/rt` | SIRI-ET and GTFS-RT parsing and polling |
 | `engine/crates/server` | `kante` binary: `kante build`, `kante serve` |
 | `proto/` | The API: `kante/v1/engine.proto` is the contract between the engine, the web app and the scripts |
-| `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `osm/liechtenstein-latest.osm.pbf` and `osm/border/*.osm.pbf` (optional: Liechtenstein, and the countries around cut to the parts round the stops, [CROSS-BORDER.md](CROSS-BORDER.md)), `register/adr.csv.zip` (optional: building addresses, for doors and the search), `localities/plz.csv.zip` and `names/swissnames3d.csv.zip` (optional: postcodes, localities and named places for the search, see `SEARCH.md`), `dem/swissaltiregio.tif` (optional: the terrain model, for hills) |
-| `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
+| `data/raw/` | Inputs: `gtfs/gtfs.zip`, `atlas/*.csv`, `osm/switzerland-latest.osm.pbf`, `osm/liechtenstein-latest.osm.pbf` and `osm/border/*.osm.pbf` (optional: Liechtenstein, and the countries around cut to the parts round the stops, [CROSS-BORDER.md](CROSS-BORDER.md)), `register/adr.csv.zip` (optional: building addresses, for doors and the search), `localities/plz.csv.zip` and `names/swissnames3d.csv.zip` (optional: postcodes, localities and named places for the search, see `SEARCH.md`), `dem/URL` or `dem/swissaltiregio.tif` (optional: the terrain model, for hills; the build keeps the heights the walks read in `dem/terrain.bin`, see [FOOTPRINT.md](FOOTPRINT.md)) |
+| `data/built/` | Caches written by `kante build`: `timetable.bin`, `walkgraph.bin`, `osm-extract.bin`, `walkattr.bin`, `slopes.bin`, `walkindex.bin` (what the walk router derives from the graph, read in place), `links.bin`, `shapes.bin`, `search.bin`, `doors.bin`, and `manifest.json`, which says what each was built from (see below) |
 
 Prior research (data sources, formats, measured coverage, Bern test case) is in
 `/home/niknal/.t3/scratch/2026-11-20-i-want-you-to-look-59090bd5/reports/`
@@ -449,7 +449,8 @@ within the longest walk and twice as far, and from each station's point as the s
 journey from a point: a station picked as the start is asked from there, not as the station) (`warm.rs`: some 6 s in
 a thread of its own, each search in one of the plans' slots, about 3 MB, kept apart so they stay; searched again every
 10 minutes when the ways with opening hours they can meet have opened or closed). `KANTE_WARM_STATIONS` sets how many
-stations (0: none; at most 500). A start from anywhere else (where GPS has you, a point near a station) is searched
+stations (0: none; at most 500). The plans' slots are one per core; `KANTE_PLAN_SLOTS` sets fewer, for a small memory
+limit (`FOOTPRINT.md`). A start from anywhere else (where GPS has you, a point near a station) is searched
 when it is asked. Every answer says how long the server took for it, from the request to the answer ready to send
 (`Server-Timing: engine;dur=…`, ms; `Timing-Allow-Origin: *`), so a client can tell it from the network's time.
 `tools/perf/kante-latency.mts` times each call the app makes, with the server's time beside it,

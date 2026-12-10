@@ -61,7 +61,8 @@ assert.ok(!makesRides('bus12|2026-12-02|1|9 ' + rides, ridesKey(rides)), 'by key
 assert.ok(makesRides('', '') && !makesRides(rides, ''), 'a walk is a walk');
 
 // ---- Without the engine: the journey in the link, '#r=' ----
-const trip = { ...full, from: { ...full.from, lngLat: [7.43913, 46.94883], kanteId: undefined }, rides: ridesKey(rides), description: undefined };
+// (places to 6 decimals, about 10 cm: with 5, a walk from the place could be routed along another path)
+const trip = { ...full, from: { ...full.from, lngLat: [7.439135, 46.948831], kanteId: undefined }, rides: ridesKey(rides), description: undefined };
 const url = new URL(sharedJourneyUrl('https://app.test/sub/?engine=off#settings', full));
 assert.equal(url.pathname, '/sub/');
 assert.equal(url.search, '');
@@ -74,6 +75,14 @@ assert.deepEqual(sharedQuery({ ...opened, mode: 'arr' }), { mode: 'arr', date: '
 const walkOpened = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, mode: 'arr', rides: '' })).hash);
 assert.equal(walkOpened.rides, '');
 assert.equal(walkOpened.mode, 'arr');
+// How far a place was from the sender's map is nothing to the receiver: the link goes without it (known bugs)
+const far = readSharedJourney(new URL(sharedJourneyUrl(url.href, { ...full, from: { ...full.from, subtitle: 'Train · 158.8 km' },
+  to: { ...full.to, subtitle: 'Restaurant · 620 m · Spitalgasse 4, Bern' } })).hash);
+assert.equal(far.from.subtitle, 'Train');
+assert.equal(far.to.subtitle, 'Restaurant · Spitalgasse 4, Bern');
+const before = url.hash.split('~');
+before[5] = 'Train+%C2%B7+1.2+km';
+assert.equal(readSharedJourney(before.join('~')).to.subtitle, 'Train', 'nor from a link made before');
 
 // ---- The first links keep opening, whole ----
 const old = '#journey=' + encodeURIComponent(JSON.stringify({ ...full, from: { ...full.from, photo: 'x.jpg' } }));

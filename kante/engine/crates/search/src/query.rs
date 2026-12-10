@@ -98,6 +98,11 @@ const FULL_TOWN: u8 = 2;
 /// The query is the town part of a stop's name ("Bern" of "Bern, Bahnhof"): one of the town's stops, which rank
 /// among its name as before (a town is rarely where one wants to go: its stations are).
 const TOWN_STOP: u8 = 3;
+/// The same, for a stop whose name after the town only says it is the station ("Lörrach Hbf", "Bern, Bahnhof"):
+/// the town's main station, which comes before the town's other stops however near those are ([`lift_main_stations`]).
+const MAIN_STATION: u8 = 4;
+/// The words of such a name: a town's station, in the languages of the timetable's names.
+const STATION_WORDS: &[&[u8]] = &[b"hb", b"hbf", b"bahnhof", b"bhf", b"bf", b"gare", b"stazione", b"sbb", b"cff", b"ffs", b"station"];
 
 #[derive(Clone, Copy)]
 struct Rng {
@@ -157,6 +162,18 @@ fn lift_towns(res: &mut [Res]) {
         return;
     }
     for r in res.iter_mut().filter(|r| r.full == FULL_TOWN) {
+        r.score = r.score.max(floor + 0.5 + r.score * 1e-3);
+    }
+}
+
+/// "Lörrach": Lörrach Hbf before Lörrach-Stetten nearer the map. The main station of the town typed goes just above
+/// the best of the town's other stops; nothing else moves.
+fn lift_main_stations(res: &mut [Res]) {
+    let floor = res.iter().filter(|r| r.full == TOWN_STOP).map(|r| r.score).fold(f32::NEG_INFINITY, f32::max);
+    if !floor.is_finite() {
+        return;
+    }
+    for r in res.iter_mut().filter(|r| r.full == MAIN_STATION) {
         r.score = r.score.max(floor + 0.5 + r.score * 1e-3);
     }
 }
@@ -347,6 +364,7 @@ impl SearchIndex {
         if relax && strong(res) < 3 && n >= 2 {
             self.relax(toks, &specs[..n], near, cand, streets, res);
         }
+        lift_main_stations(res);
         lift_towns(res);
     }
 
@@ -925,7 +943,11 @@ impl SearchIndex {
         let whole = !minor_only && !shared && in_name == m && covered == n_name && name_exact;
         let town_stop = sub > 0 && !shared && in_name == m && name_exact && used == (1u32 << sub) - 1;
         let full = if town_stop {
-            TOWN_STOP
+            if name[sub..].iter().all(|&e| STATION_WORDS.contains(&self.vocab.get((e & ID_MASK) as usize))) {
+                MAIN_STATION
+            } else {
+                TOWN_STOP
+            }
         } else if !whole {
             0
         } else if locality && self.is_town(di) {
