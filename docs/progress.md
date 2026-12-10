@@ -218,6 +218,15 @@ A working note for picking up again after a limit or a restart. Remove it before
 - The trip once lost as Android restarted the screen (a display-size change) was that review finding: it had been
   planned with a board open, so its layer sat above the board's and nothing was kept. Fixed with it.
 
+- **A board on a phone held sideways**: it is fitted again as the phone turns (on the map's own resize), its list may
+  be two rows on a short screen, and a card under its stop moves down into the room a shorter list makes (it stayed
+  off the top, Directions off the bottom). Checked turning on the emulator: 66–329 px of 359.
+- **Claude's review of the newest round** (4 bugs, 1 risk, all fixed): the 3D view's watcher and keys act only while
+  it is on top (a dialog or the introduction opened over it went inert; Escape closed Settings and the 3D view);
+  asking for a board no longer stops one still loading ("Loading departures…" for good); Directions has its own class
+  (tools/perf/station3d-bench.mjs took it for the 3D button); the platform column takes at most 45 %. The import cycle
+  platforms.ts ⇄ trip-ends.ts was checked: same load order as before.
+
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers: Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH,
