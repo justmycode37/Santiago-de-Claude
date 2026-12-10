@@ -9308,6 +9308,111 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'saland': {
+        'name': 'Saland',
+        'origin': (8.853865, 47.394590),
+        'bbox': (47.39179, 8.84987, 47.39739, 8.85787),
+        'extent': (-40, -145, 72, 108),
+        # Tösstal line crossing station (S26): two ~169 m side platforms 1 (east, way 236297572, BehiG P 55) and 2
+        # (west, way 662914821, BehiG P 55) linked by stairs-only pedestrian underpass way 662914819 (16.8 m) with two
+        # counted staircases (east 24 steps way 662914818, west 26 steps way 662914820), plus a barrier-controlled
+        # Tösstalstrasse level crossing at the south end (nodes 305987181 / 2909983040) providing step-free access
+        # between platform 1, both bus stops of Saland, Bahnhof (8583693) on Tösstalstrasse, and platform 2 via paved
+        # access way 659910570 (matching OSM wheelchair=limited on station node 2443368760). OSM maps no lift.
+        'uics': ['8506009', '8583693'],
+        # Level 0 is the surface of side platforms 1 and 2 at the underpass, 601.2 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 601.3 m at platform 1's south access,
+        # 601.3-601.4 m at platform 2's south stairhead and 601.1-601.2 m at the south Tösstalstrasse level crossing
+        # (both ~169 m platforms fall gently ~0.9 m northwards to 600.4 m, drawn flat; BehiG P 55 kerbs).
+        #   -1  -4.4  the central pedestrian underpass (596.8 m): four independent measurements agree within 0.12 m:
+        #             - East stairs way 662914818 (24 steps from 600.80 m east stairhead): 600.80 - 24 * 0.17 = 596.72 m,
+        #               matching open stairwell foot terrain 596.60 m (0.12 m agreement).
+        #             - West stairs way 662914820 (26 steps from 601.30 m west stairhead): 601.30 - 26 * 0.17 = 596.88 m,
+        #               matching open stairwell foot terrain 596.90 m (0.02 m agreement).
+        #   ground    station forecourt (600.4-600.5 m) and Tösstalstrasse sidewalks (599.7-600.0 m at the zebra
+        #             crossing, 600.2 m at northbound bus edge (56.9, -73.0), 600.7 m at southbound bus edge
+        #             (51.6, -105.0), rising gently to 601.1-601.2 m at the south level crossing): kept untagged with
+        #             terrain spots so open_air=True lets tie_stops bind both bus edges of 8583693 cleanly on their own
+        #             sides of primary road Tösstalstrasse.
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # underpass at level -1 and both counted staircases -1;0
+            ['tags', 'way', 662914819, {'level': '-1'}],
+            ['tags', 'way', 662914818, {'level': '-1;0'}],
+            ['tags', 'way', 662914820, {'level': '-1;0'}],
+            # platform 1 and platform 2 direct access links at level 0
+            ['tags', 'way', 1408243695, {'level': '0'}],
+            ['tags', 'way', 1477729205, {'level': '0'}],
+            ['tags', 'way', 733960587, {'level': '0'}],
+            # make paved platform 2 access road (ways 659910570 and 1408243696, flat 601.2-601.3 m) walkable
+            ['tags', 'way', 659910570, {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['tags', 'way', 1408243696, {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # make station forecourt service ways walkable (connecting platform 1 / east stairs to Tösstalstrasse's
+            # zebra crossing and west sidewalk, plus north access road along the station building to cycle/foot path
+            # way 868741792); drop driveway tail onto primary carriageway node 506092339
+            ['tags', 'way', 1408243703, {'highway': 'footway', 'surface': 'asphalt'}],
+            ['tags', 'way', 1408243694, {'highway': 'footway', 'surface': 'asphalt'}],
+            ['tags', 'way', 927530698, {'highway': 'footway', 'surface': 'asphalt'}],
+            ['drop', 919725005],
+            ['way', [6022532000, 6178457136, 12942201103, 14122869939],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            # name Tösstalstrasse sidewalks and zebra crossing
+            ['tags', 'way', 1408243704, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 1552310913, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 1408243698, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 1408243700, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 1408243701, {'name': 'Tösstalstrasse'}],
+            ['tags', 'way', 37882537, {'name': 'Tösstalstrasse'}],
+            # clip east sidewalk way 1408243699 at its bend and extend 13.4 m south along Tösstalstrasse's east edge
+            # to northbound bus stop 8583693 (56.9, -73.0) so bus transfers use the zebra crossing rather than crossing
+            # primary road Tösstalstrasse
+            ['drop', 1408243699],
+            ['way', [12942177390, 12942177391, 12942177392, [57.2, -73.0]],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Tösstalstrasse', 'surface': 'asphalt'}],
+            # continue west sidewalk south from 14122869939 along Tösstalstrasse (way 941457102 tags sidewalk=left)
+            # past southbound bus stop 8583693 (51.6, -105.0) and across the barrier-controlled south level crossing
+            # (nodes 305987181 / 2909983040) to south west-sidewalk node 6178457137 (41.5, -137.2)
+            ['way', [14122869939, [51.6, -105.0], [47.9, -120.5], [46.2, -129.0], [44.8, -135.2], 6178457137],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Tösstalstrasse', 'surface': 'asphalt'}],
+            # drop unrelated industrial-siding factory path, south side-footpath and far residential/farm ways
+            ['drop', 1362062295],
+            ['drop', 1362062294],
+            ['drop', 1408243702],
+            ['drop', 941457110],
+            ['drop', 37881563],
+            ['drop', 31055293],
+            ['drop', 927530695],
+        ],
+        # swisstopo terrain (as above), relative to 601.2 m: forecourt (-0.7 to -0.8 m), Tösstalstrasse zebra crossing
+        # (-1.4 to -1.5 m), east bus stop (-1.0 m), west bus stop (-0.5 m) and south level crossing (0.0 m)
+        'spots': [
+            [42.0, -55.0, -0.7, 'ground'],
+            [40.8, -50.3, -0.8, 'ground'],
+            [47.6, -52.6, -1.5, 'ground'],
+            [57.1, -50.0, -1.4, 'ground'],
+            [57.2, -73.0, -1.0, 'ground'],
+            [50.7, -95.2, -0.7, 'ground'],
+            [51.6, -105.0, -0.5, 'ground'],
+            [41.5, -137.2, 0.0, 'ground'],
+            [14.1, 22.8, -0.6, 'ground'],
+        ],
+        'stop_names': [
+            [51.6, -105.0, 'Saland, Bahnhof (towards south)', 'bus'],
+            [56.9, -73.0, 'Saland, Bahnhof (towards north)', 'bus'],
+        ],
+        'entrances': [
+            ['Tösstalstrasse / Bus stop (northbound)', 57.2, -73.0, -0.11],
+            ['Tösstalstrasse / Bus stop (southbound)', 51.6, -105.0, 0],
+            ['Tösstalstrasse (south crossing)', 41.5, -137.2, 0],
+            ['Tösstalstrasse (north path)', 14.1, 22.8, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
