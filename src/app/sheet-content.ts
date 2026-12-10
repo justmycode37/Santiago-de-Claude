@@ -269,12 +269,17 @@ function stepNav(): HTMLDivElement {
 export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
 // "Less outside": a journey's minutes outside. Until the shelter data has come (a plan waits 4 s for it at most)
 // every stop counts as open; once it is in, the sheet is drawn again with the stops' roofs (outside() works them out
-// again then)
+// again then). When it could not be loaded, it is asked again only a minute later, and the sheet is not drawn again
+// for that (each drawing would ask anew)
 let shelterAsked = false;
 function outside(conn: Journey) {
   if (!shelterKnown() && !shelterAsked) {
     shelterAsked = true;
-    loadShelter().then(() => { shelterAsked = false; if (journey.conn) queueSheet(true); });
+    loadShelter().then(() => {
+      if (!shelterKnown()) { setTimeout(() => { shelterAsked = false; }, 60000); return; }
+      shelterAsked = false;
+      if (journey.conn) queueSheet(true);
+    });
   }
   return outsideOf(conn);
 }
