@@ -153,7 +153,10 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
     $('prev').disabled = $('next').disabled = true;
     return;
   }
-  const changes = route.steps.filter((s) => s.kind !== 'walk' && s.kind !== 'arrive' && Math.round(s.toLevel) !== Math.round(s.level));
+  // (whole levels, as the app's view says them: a station's floors between levels are at fractions, "−0.58"; a half
+  // away from 0, as −0.5 is no street level)
+  const whole = (l: number) => Math.sign(l) * Math.round(Math.abs(l));
+  const changes = route.steps.filter((s) => s.kind !== 'walk' && s.kind !== 'arrive' && whole(s.toLevel) !== whole(s.level));
   if (focusLevel != null) {
     const lv: Partial<StationLevel> = window.STATION3D_SOLID![key].levels.find((l) => l.id === focusLevel) || {};
     $('stepText').textContent = `Level ${focusLevel}: ${lv.name || ''}`;
@@ -164,8 +167,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   $('sum').textContent = `${Math.round(route.length)} m · ${Math.max(1, Math.round(route.seconds / 60))} min · ${changes.length} change${changes.length === 1 ? '' : 's'} of floor`
     + (route.notice ? ' · ' + route.notice : '');
   $('prev').disabled = step <= 0; $('next').disabled = step >= route.steps.length - 1;
-  // (whole levels, as the app's view says them: a station's floors between levels are at fractions, "−0.58")
-  const lv = (l: number) => (Math.round(l) > 0 ? '+' : Math.round(l) < 0 ? '−' : '') + Math.abs(Math.round(l));
+  const lv = (l: number) => (whole(l) > 0 ? '+' : whole(l) < 0 ? '−' : '') + Math.abs(whole(l));
   if (step < 0) {
     $('stepText').textContent = changes.map((s) => `${s.kind === 'elevator' ? 'Lift' : s.kind[0].toUpperCase() + s.kind.slice(1)} ${s.dir === 'down' ? '↓' : '↑'} ${lv(s.toLevel)}`).join('  ·  ') || (model.layoutNote ? 'Station walk' : 'All on one floor');
     $('stepMeta').textContent = 'The whole way. Next › goes step by step.';
@@ -173,7 +175,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   } else {
     const s = route.steps[step];
     $('stepText').textContent = s.text;
-    const moves = Math.round(s.toLevel) !== Math.round(s.level);
+    const moves = whole(s.toLevel) !== whole(s.level);
     $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${lv(s.level)}${moves ? ' → ' + lv(s.toLevel) : ''}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
     $('next').textContent = 'Next ›';
   }

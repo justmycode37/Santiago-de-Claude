@@ -314,12 +314,19 @@ export async function openPlatform(f: PlatformTap) {
   // The taller card ran off the screen: off the bottom (a card under its stop), the map moves it up, as far as the
   // search card lets it; off the top, under the search card (a card over its stop, which grows upwards), down, as far
   // as the bottom lets it. The list is made shorter for what is left (it scrolls). Once the map stands still (a stop
-  // flown to from the search or the widget: moved now, its flight would end there).
-  const keepOnScreen = () => {
+  // flown to from the search or the widget: moved now, its flight would end there); then `done` (Later departures:
+  // its first added row scrolled to, in the list as it is then). As the board loads, not once you have moved the map
+  // yourself since the card opened (a board that loads late, or again as the connection comes back, does not take
+  // the map back to it); nor for a card not on the screen at all.
+  let handMoved = false;
+  const byHand = (e: { originalEvent?: unknown }) => { if (e.originalEvent) handMoved = true; };
+  map.on('movestart', byHand);
+  platformPopup.once('close', () => map.off('movestart', byHand));
+  const keepOnScreen = (asked: boolean, done?: () => void) => {
     if (req !== popup.req || !platformPopup.isOpen()) return;
-    if (map.isMoving()) { map.once('moveend', keepOnScreen); return; }
+    if (map.isMoving()) { map.once('moveend', () => keepOnScreen(asked, done)); return; }
     const card = platformPopup.getElement()?.getBoundingClientRect();
-    if (!card) return;
+    if (!card || (!asked && handMoved) || card.bottom <= 0 || card.top >= window.innerHeight) { done?.(); return; }
     const top = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--top-ui')) || 0) + 8;
     const below = card.bottom + BOTTOM_ROOM - window.innerHeight, above = top - card.top;
     let over = 0;
@@ -333,6 +340,7 @@ export async function openPlatform(f: PlatformTap) {
       over = above - by;
     }
     if (over > 0) list.style.maxHeight = `${Math.max(4 * 40, list.clientHeight - over)}px`;
+    done?.();
   };
   const laterRow = () => {
     const li = mk('li', 'pf-later');
@@ -345,15 +353,15 @@ export async function openPlatform(f: PlatformTap) {
       drawn = '';
       draw(last);
       platformPopup.setLngLat(edge.ll); // (re-fit to the taller card)
-      keepOnScreen();
       // (the focus, which was on the button now gone, to the first of the rows added: a screen reader goes on there;
       // in a list made shorter, scrolled to the top of the list's view)
       const first = list.querySelectorAll<HTMLElement>('.pf-row')[from];
-      if (first) {
-        first.focus({ preventScroll: true });
+      first?.focus({ preventScroll: true });
+      keepOnScreen(true, () => {
+        if (!first?.isConnected) return;
         const lr = list.getBoundingClientRect(), rr = first.getBoundingClientRect();
         if (rr.bottom > lr.bottom) list.scrollTop += rr.top - lr.top;
-      }
+      });
     });
     li.append(later);
     return li;
@@ -388,7 +396,7 @@ export async function openPlatform(f: PlatformTap) {
       }
     }
     platformPopup.setLngLat(edge.ll); // re-fit now that the card is taller
-    keepOnScreen();
+    keepOnScreen(false);
   };
   load();
 }

@@ -344,6 +344,7 @@ function withBoard(li: HTMLElement, r: SearchResult) {
   const words = document.createElement('span');
   words.className = 'sub-text';
   words.textContent = sub.textContent;
+  words.translate = false; // (the grey line names places, as before: not sent to the page's translation)
   const dot = document.createElement('span');
   dot.className = 'sub-dot';
   dot.textContent = sub.textContent ? '·' : '';
@@ -352,8 +353,7 @@ function withBoard(li: HTMLElement, r: SearchResult) {
   b.type = 'button';
   b.className = 'row-board';
   b.tabIndex = -1; // (as ☆ and ↖: the list's keys go by its rows)
-  b.textContent = 'Departures';
-  b.setAttribute('aria-label', `Departures from ${r.title}`);
+  b.textContent = 'Departures'; // (its label names no place: the page's translation would send it)
   for (const ev of ['touchstart', 'touchend', 'click']) b.addEventListener(ev, (e) => e.stopPropagation());
   onTap(b, () => {
     clearTimeout(searchState.debounce);
@@ -419,7 +419,8 @@ let rowIds = 0;
 function nameRows() {
   list.querySelectorAll<HTMLElement>('[role="option"]').forEach((row) => {
     if (!row.querySelector('button')) return; // (nothing else in it: its words are its name)
-    const parts = [...row.querySelectorAll<HTMLElement>(':scope > .text > .title, :scope > .text > .subtitle')].filter((e) => e.textContent!.trim());
+    // (a stop's grey line holds its Departures button: its words only, the row plans a trip)
+    const parts = [...row.querySelectorAll<HTMLElement>(':scope > .text > .title, :scope > .text > .subtitle:not(.has-board), :scope > .text > .subtitle > .sub-text')].filter((e) => e.textContent!.trim());
     if (!parts.length) return;
     for (const e of parts) if (!e.id) e.id = `row${++rowIds}`;
     row.setAttribute('aria-labelledby', parts.map((e) => e.id).join(' '));
