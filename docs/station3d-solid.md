@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,751 layouts. Of these, 1,451 have mapped platform outlines, 243 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,747 layouts. Of these, 1,448 have mapped platform outlines, 242 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -193,6 +193,10 @@ of `stations3d/index.js`).
 | Dietlikon (`dietlikon`) | 8503306 trains, 8588314 buses (Bahnhof West) | the main underpass (−1), out at grade on Claridenstrasse in the east, and the shallower north underpass (−0.74, 3.1 m down, open at both ends), the platforms, the station building and Bahnhofstrasse (0), the footbridge Bahnbrüggli over the south end of the platforms (1, +7.8 m: 46 steps from each platform); the village rises 6–12 m to the west, the east side lies 2.5–4 m lower; OSM tags no level on the footbridge's ends and maps no lift: the ramps to the island are 15–17 % as OSM draws them, so platforms 2 and 3 are not step-free | December 2026 |
 | Dübendorf (`duebendorf`) | 8503128 trains, 8587653 buses (Bahnhof), 8590548 buses (Bahnhof Nord) | the foot and cycle underpass (−1), level from its south-west mouth on Bahnhofstrasse, which lies 4.7 m below the platform, and rising to its north-east mouth; the island platform, the station building and the bus station (0); Ueberlandstrasse on the north side, 1.2 m above the platform at the lift up from the underpass (1); stairs from the platform's west end down to the path under the railway bridge, 7.3 m below it; OSM tags no level on the underpass, heights from step counts and terrain; a ramp to the platform (12 %) and the lift to the north side | December 2026 |
 | Meilen (`meilen`) | 8503104 trains, 8576080 buses (Bahnhof) | the main underpass and the west underpass (−1), 4.6 m below the platform (27 steps from it to each), the main one rising 0.75 m to its south end, where 19 steps lead up to Dorfstrasse and a sloping path (10 %) runs out west along the tracks; the island platform, the bus station on Dorfstrasse and the north side at the top of the underpass's stairs (0); the north side's pavement climbing the hill above it (auto level 1); OSM tags no level on either underpass, heights from step counts and terrain; no lift, step-free by the ramp from the underpass to the platform (35 m, 13 %) | December 2026 |
+| Stäfa (`staefa`) | 8503107 trains, 8576101 buses (Bahnhof) | the east underpass through the embankment (−1), out at grade on both sides (3.9 and 3.2 m below the platform, from terrain), with stairs down to it from both ends of a stairwell in the island platform; the foot and cycle tunnel at the west end, 3.5–4.3 m down, with a ramp up to the platform's west end through an open cutting (27 m, 13 %, read by terrain); the island platform 3/4, the station building, the bus station and the streets (0); OSM tags no level here and maps no lift: step-free only by the west ramp; left out: the west underpass under the platform's middle (stairs only; closed, no step count, so nothing gives its depth) and the pavement through the Goethestrasse road underpass, which does not reach the platform | December 2026 |
+| Kloten (`kloten`) | 8503308 trains, 8587420 buses (Bahnhof), 8590693 buses (Breitistrasse/Bahnhof) | the east underpass (−1), 4.6 m below the island at the foot of its 27 steps and 43 m ramp up to it, rising to 3.3 m at its south-east mouth (the step counts of its four exits agree with terrain to 0.1 m), and the west underpass (−1, 15+14 steps up to the island, stairs to both sides); the island platform 3/4, the station building with the forecourt and the bus stops on both sides (0); OSM tags no level here and maps no lift: the island is step-free from the east underpass by its ramp (10.7 %), but the switchback ramp from the forecourt is drawn 16 m long for 4.4 m and the path out of the south-east mouth is 15 %, so in the model no way from the street into the underpass is step-free | December 2026 |
+| Richterswil (`richterswil`) | 8503207 trains, 8576106 buses (Bahnhof, A–D) | the underpass at the south-east end (−1), 3.5 m below the platforms in the sunken forecourt it opens into on the town side and 3.1 m where it comes out onto the Strandweg on the lake side (terrain reads both: OSM counts no steps here), with stairs up to platform 2; platform 1 along the station building, at grade with the forecourt and the bus station, platform 2 and the Strandweg (0), the lake side 0.5–1.5 m lower; OSM tags no level and maps no lift: step-free everywhere by the ramp from the sunken forecourt up to the bus station (56 m, 6 %) and the Strandweg, which falls to the underpass at 11 % and reaches platform 2 at grade | December 2026 |
+| Männedorf (`maennedorf`) | 8503106 trains, 8576029 buses (Bahnhof) | the Brunngasse (−1), a lane that dips under Bahnhofstrasse and the railway in the middle of the platform, 4.3 m below it where it lies open between the two (terrain reads it, and the stairs on their way up: OSM counts only the upper flight's 9 steps), with stairs up to the platform; the one platform (1) along the station building, at grade with it, Bahnhofstrasse (1 m lower) and the bus station (0.5 m lower) (0); the foot tunnel at the platform's north-west end, 5.2–6.4 m below the platform at the terrain heights of its ends, where Bahnhofstrasse has fallen towards the lake; OSM tags no level and maps no lift: the platform needs none, step-free from the street and the bus station | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.
@@ -257,6 +261,17 @@ the flight. The Oberwachtstrasse road tunnel that passes under the station (port
 separate structure and does not fix it either. A depth from the stairs' lengths in plan (7.8-14.2 m) would be a guess
 of ±1 m, enough to make the ramp from the platform (32.6 m) step-free or not.
 
+Also left out (December 2026), its layout still in use: **Bubikon** (5,600 passengers a day, SBB Passagierfrequenz
+2025). The island platform 2/3 (relation 9303778) has two underpasses. The south-east one is measured: swisstopo
+terrain reads 505.6 and 505.4 m at its open mouths, 3.8 m below the platform (509.3 m), and a 30.5 m ramp climbs from
+it through a hole in the island. The north-west one, beside Stationsstrasse, the station building and the buses, is the
+main way in, with a 25 m ramp up to the island's north-west tip (way 97380210) and a 26 m ramp down from the station
+side (way 1185548314), whose middle the 10 steps up to Stationsstrasse (way 642214943) put at about 508.3 m. Nothing
+measures its floor: OSM counts no steps on the ramps and gives no level, the underpass is covered, and terrain reads its
+north mouth path at 507.6-507.7 m (way 1084055254), only 1.6 m below the track bed over it (509.3-509.4 m), so the
+floor must dip where nothing maps it. At the south-east underpass's depth the two ramps would be 15-16 % and not
+step-free; shallower they would be. Step counts or a level on the north-west underpass would settle it.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -280,7 +295,19 @@ of ±1 m, enough to make the ramp from the platform (32.6 m) step-free or not.
 - **`highway=service` is not walked**: a foot and cycle tunnel mapped as a service road with `foot=designated`
   needs `highway=footway` in osm_edits (Rüti).
 - **Spirals drawn short.** OSM draws spiral ramps as one turn (Bülach: 13 and 16 m for 4.6 m), so the model takes
-  them as too steep; their true length is not mapped, and they stay not step-free.
+  them as too steep; their true length is not mapped, and they stay not step-free. A switchback ramp drawn as one
+  leg is the same (Kloten's forecourt ramp: 16 m for 4.4 m).
+- **A second underpass nothing measures.** Where the platforms keep a measured way, drop only the unmeasured
+  underpass (Stäfa's west underpass, closed, stairs without a step count; Affoltern am Albis); where it is the main
+  way in, leave the station out (Bubikon, Glattbrugg).
+- **Levels beat spots at tunnel mouths.** A spot claims the nearest untagged ground node, often the wrong one where
+  a road dips under the railway beside the path (Stäfa's Goethestrasse); split the path at the mouth and tag its
+  pieces' levels from terrain instead (Stäfa, Männedorf's Brunngasse).
+- **A level range rises in drawing direction.** `level=-1.23;-1.53` is read as low to high whatever the order, and
+  rises the way the way is drawn; a tunnel drawn downhill needs `incline=down` as well (Männedorf's north-west foot
+  tunnel).
+- **Hillside villages.** Where the town climbs away from the track (Männedorf's north-east side), its streets end up
+  a level above the platforms; `extent_cut` boxes keep them out of the model.
 - **Ground snaps to whole levels.** Ground within 0.15 of a level is put on it, and between the builder steepens the
   slope (`snap`): with an underpass 4.6 m down, a street 0.7 m below the platforms is drawn level with them. A level
   given to an exit or an entrance must be the snapped one, not the terrain's.

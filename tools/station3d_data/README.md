@@ -365,3 +365,33 @@ Made by `tools/station3d_sbb_layers.py meilen` (2026-12-10), as for Zürich HB: 
 tracks 2 and 3, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
 platform, relation 10875146: the kerbs lie 0.13 m from it, median, at most 0.43 m). `av_objects.geojson` by
 `tools/station3d_av.py meilen`: the underground buildings, the underpasses and the platform canopies.
+
+## Stäfa (`staefa/`)
+
+Made by `tools/station3d_sbb_layers.py staefa` (2026-12-10), as for Zürich HB: 12 sector signs and 6 sector centres on
+tracks 3 and 4, 3 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, way 120176991: the kerbs lie 0.09-0.15 m from it, median, at most 0.2 m). `av_objects.geojson` by
+`tools/station3d_av.py staefa`: the underground buildings, the underpasses and the platform canopies.
+
+## Kloten (`kloten/`)
+
+Made by `tools/station3d_sbb_layers.py kloten` (2026-12-10), as for Zürich HB: 4 sector signs and 4 sector centres on
+tracks 3 and 4, 6 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 9336822: the kerbs lie 0.05-0.06 m from it, median, at most 0.2 m). `av_objects.geojson` by
+`tools/station3d_av.py kloten`: the underground buildings, the underpasses and the platform canopies.
+
+## Richterswil (`richterswil/`)
+
+Made by `tools/station3d_sbb_layers.py richterswil` (2026-12-10), as for Zürich HB: 12 sector signs and 6 sector centres
+on tracks 1 and 2, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 119925767 and 119925769: the kerbs lie 0.37-0.42 m from them, median, at most 0.9 m).
+`av_objects.geojson` by `tools/station3d_av.py richterswil`: the underground buildings, the underpass and the platform
+canopies.
+
+## Männedorf (`maennedorf/`)
+
+Made by `tools/station3d_sbb_layers.py maennedorf` (2026-12-10), as for Zürich HB: 3 sector centres on track 1, 3 clocks
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platform line, way 34354355: the kerb lies 0.47 m
+from it, median, at most 1.3 m; 8 m of its 319 m lie beyond the line's ends). `av_objects.geojson` by
+`tools/station3d_av.py maennedorf`: the underground buildings, the Brunngasse and foot tunnels under the railway, and
+the platform canopies.

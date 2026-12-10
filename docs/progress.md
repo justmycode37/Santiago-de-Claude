@@ -176,6 +176,12 @@ A working note for picking up again after a limit or a restart. Remove it before
   and Küsnacht ZH are left out: their island platforms' only way in is an underpass whose depth would be a guess
   (docs/station3d-solid.md). Worth checking on a phone: Horgen's step-free way over the footbridge lifts;
   Dietlikon's island ramps (15–17 % in OSM, so not step-free in the model); Pfäffikon ZH's underpass ramps.
+- **Four more canton Zürich stations in 3D** (branch `zurich-stations-3d-6`): Stäfa, Kloten, Richterswil, Männedorf;
+  53 detailed models now. Bubikon is left out: the underpass that is its main way to the island has no measured depth
+  (docs/station3d-solid.md). Worth checking on a phone: Kloten's ways from the street into the underpass (the
+  forecourt ramp is drawn 16 m for 4.4 m, so nothing from the street is step-free in the model); Stäfa's west ramp
+  (13 %) and the west underpass left out; Richterswil's Strandweg (11 %) and the ramp from the sunken forecourt;
+  Männedorf's Brunngasse stairs.
 
 - **Larger font sizes** (Android's 130 % and 200 %): the widget's times whole and its status no longer over the first
   row, its rows measured with the font; a stop's card wider with its text and its times whole (in `ch`, which grows
@@ -193,7 +199,8 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- The next canton Zürich stations in 3D, by passengers: Stäfa, Bubikon, Kloten, Richterswil, Männedorf.
+- The next canton Zürich stations in 3D, by passengers: Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH,
+  Kilchberg ZH, Herrliberg-Feldmeilen.
 
 ## Next
 
