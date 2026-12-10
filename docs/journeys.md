@@ -430,6 +430,11 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
 
 ## Departure boards: `src/engine-departures.ts` (`KANTE_BOARD`)
 
+**Departures** is the first chip under "Nearby" in the empty search: it opens the board of the stop with the edge
+nearest to you (to the map's centre without a position), within 1 km, as a tap on that stop's dot does, all its
+departures, with the focus on the stop's name (`openNearestBoard()` in `src/app/platforms.ts`). It is the way to a
+board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in.
+
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
 engine does not place on an edge has none (`[]`) and is listed under "From other platforms" on an edge's card.
