@@ -205,6 +205,19 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **A stop's board closes when a trip's start or destination is picked** (it stood over the trip, at a stop the map
   had left).
 
+- **Directions on a stop's board**: a trip to the stop (as the engine's station), beside the 3D view.
+- **Smaller fixes, from the emulator**: no focus ring on a place card's title or a stop's name after typing in the
+  search; "Pl. 43/44" no longer runs into "Leave in 6 min" (its column grows for a long label); the debug APK no
+  longer logs each of the barometer's four readings a second (wrapper: Capacitor's bridge logging off). Checked on a
+  360 × 640 dp screen: trips, a board, Settings and the 3D view fit.
+- **Gemini's review of this round**: a board closed under the search left its layer below the trip's, so a restart
+  lost the trip (now it closes after the search); a board still waiting for the platform data gives way to what came
+  after; Settings opened over the 3D view stays usable; the 3D view does not open over an overlay you moved on to;
+  what the page adds behind it is inert too. Not taken: the probe in <head> reading 16 px at first paint (measured on
+  the emulator at 200 %: its first value is 2, before <body> exists).
+- Seen once, not reproduced in four tries: after a display-size change (Android restarts the screen) the trip that
+  was open did not come back.
+
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers: Nänikon-Greifensee, Rümlang, Uetikon, Birmensdorf ZH,
