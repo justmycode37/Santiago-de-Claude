@@ -85,16 +85,19 @@ export function start() {
   document.getElementById('jArrBtn')!.addEventListener('click', () => openTimeSheet('arr'));
   document.querySelectorAll<HTMLButtonElement>('#tSeg button').forEach((b) => b.addEventListener('click', () => setTMode(b.dataset.mode as TimeMode)));
   tDim.addEventListener('click', closeTimeSheet);
+  // (no trip any more: a place's card opened in its place, which ends it, while the sheet was still on the screen)
   document.getElementById('tNow')!.addEventListener('click', () => {
+    closeTimeSheet();
+    if (!journey.dest) return;
     journey.query = { mode: 'dep', date: '', time: '' };
     rememberMode('dep');
-    closeTimeSheet();
-    startJourney(journey.dest!, true);
+    startJourney(journey.dest, true);
   });
   document.getElementById('tDone')!.addEventListener('click', () => {
+    closeTimeSheet();
+    if (!journey.dest) return;
     journey.query = { mode: tMode, date: tDate.value, time: tTime.value };
     rememberMode(tMode);
-    closeTimeSheet();
-    startJourney(journey.dest!, true);
+    startJourney(journey.dest, true);
   });
 }
