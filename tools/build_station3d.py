@@ -9178,6 +9178,133 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'adliswil': {
+        'name': 'Adliswil',
+        'origin': (8.524075, 47.312300),
+        'bbox': (47.3078, 8.5176, 47.3168, 8.5306),
+        'extent': (-22, -122, 56, 66),
+        # SZU Sihltal line station (S4): 131 m island platform 2/3 (multipolygon relation 11679512, outer way 110954707
+        # with stair openings 852061995 and 852061994) served by an underpass beneath tracks 1-3 (ways 120714028,
+        # 111425518, 111425567, 950312600). Two 26-step stairs (ways 120714029 north, 120714030 south) and a lift
+        # (node 1265111143) serve the island platform. West of the tracks, 33 steps (way 849735835) climb to Zipfelweg
+        # (way 847718259) and Sonnenbergfussweg (way 104129127, 41.0 m) climbs south-west out of the cutting. East of
+        # the tracks, the station building (way 36889226) and its upper footbridge/lift routes carry access=no inside
+        # landuse=construction (way 1499016823), leaving the east underpass corridor (way 950312600) and open ramp
+        # (way 1216837705) up to Bahnhofplatz (way 36889224), Florastrasse and the covered bus station Adliswil,
+        # Bahnhof (8590464, bays A-D on way 1037072909).
+        'uics': ['8503096', '8590464'],
+        'skip_edges': [
+            ['8590464', 118.1, -291.8, 'unlettered ATLAS edge 290 m SE beside disused stop Adliswil, Baumgartenweg (8590465) on Albisstrasse'],
+            ['8590464', 175.5, -200.1, 'unlettered ATLAS edge 266 m SE with no bus stop in OSM'],
+        ],
+        # Level 0 is the surface of island platform 2/3, 452.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 451.9-452.1 m along the 131 m island (tracks 1-3
+        # bed 451.5 m). Bahnhofplatz, Florastrasse sidewalk and the covered bus platform (bays A-D, way 1037072909)
+        # sit at 450.8-451.6 m (-0.19 = 451.2 m). West of the tracks, Zipfelweg sits at 453.3-454.1 m (+0.30 = 453.3 m).
+        #   -1  -4.3  the underpass beneath tracks 2-3 (447.7 m): measured by three independent OSM step counts agreeing
+        #             within 0.26 m:
+        #             - North & south island staircases (ways 120714029, 120714030, 26 steps each): 452.05 - 26 * 0.17
+        #               = 447.63 m (-4.42 m).
+        #             - West staircase (way 849735835, 33 steps, three AV wichtige_Treppe flights) from Zipfelweg
+        #               (node 7927808051 at 453.50 m): 453.50 - 33 * 0.17 = 447.89 m (-4.11 m).
+        #             - East underpass leg: from the island lift (-0.2, 2.7; 447.7 m) through track 1 (way 120714028
+        #               east half, 12.9 m) and way 950312600 (10.4 m) = 23.3 m to the open east courtyard at node
+        #               7935625885 (21.6, 7.8), which reads a flat 449.40 m (-2.60 m = -0.60) in swisstopo terrain
+        #               (corroborated to 0.03 m by the 11-step stair way 1216837710 beside it: 450.0 -> 451.9 m = 1.90 m
+        #               vs 11 * 0.17 = 1.87 m). Modelled as a smooth 7.4 % rise from -1 to -0.60 (through -0.78 at
+        #               node 417123653), followed by the open 14.0 m ramp way 1216837705 climbing 449.40 -> 451.2 m
+        #               (-0.60 -> -0.19, 12.6 %) onto Bahnhofplatz.
+        #             - West Sonnenbergfussweg cutting (way 104129127, 41.0 m between AV Mauer retaining walls): climbs
+        #               from 447.7 m (-1) to 453.3 m (+0.30) at 13.6 %.
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.3,
+        'osm_edits': [
+            # island platform lift serves underpass (-1) and island platform (0)
+            ['tags', 'node', 1265111143, {'level': '-1;0'}],
+            # split underpass way 120714028 at island lift 1265111143: west half flat at -1 (447.7 m), east half rises
+            # smoothly at 7.4 % (-1 -> -0.78 = 448.65 m) into way 950312600 (-0.78 -> -0.60 = 449.40 m)
+            ['drop', 120714028],
+            ['way', [1352778020, 1265111143],
+             {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['way', [1265111143, 417123653],
+             {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1;-0.78', 'incline': 'up',
+              'lit': 'yes', 'surface': 'asphalt'}],
+            ['tags', 'way', 111425518, {'level': '-1'}],
+            ['tags', 'way', 111425567, {'level': '-1'}],
+            ['tags', 'way', 950312600, {'level': '-0.78;-0.60', 'incline': 'up'}],
+            # island staircases (26 steps each) and cross-platform walkways at their tops
+            ['tags', 'way', 120714029, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 120714030, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 111425516, {'level': '0'}],
+            ['tags', 'way', 111425572, {'level': '0'}],
+            # open east courtyard ramp (14.0 m) from east portal (-0.60, 449.4 m) to Bahnhofplatz (-0.19, 451.2 m)
+            ['tags', 'way', 1216837705, {'level': '-0.60;-0.19', 'incline': 'up'}],
+            # Bahnhofplatz, Florastrasse sidewalk and covered bus platform (bays A-D) at uniform -0.19 (451.2 m,
+            # within 0.3 m of terrain 450.9-451.5 m); drop plaza polygon 36889224 which wraps 105 m east round blocks
+            ['drop', 36889224],
+            ['drop', 121527851],
+            ['way', [13727740359, 1360256670, 13727740360, 10929249607, 1360256666],
+             {'highway': 'footway', 'name': 'Bahnhofplatz', 'level': '-0.19', 'lit': 'yes',
+              'surface': 'paving_stones'}],
+            ['drop', 121597182],
+            ['tags', 'way', 1499063923, {'level': '-0.19'}],
+            ['drop', 1199355866],
+            ['way', [10311535676, 9349125070, 9553744222],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Florastrasse', 'level': '-0.19',
+              'lit': 'yes', 'surface': 'asphalt'}],
+            # clip way 1424994881 to the 3.6 m bus-approach link, dropping the stub to underground parking lift 13098278657
+            ['drop', 1424994881],
+            ['way', [9553744222, 9553744221],
+             {'highway': 'footway', 'level': '-0.19', 'surface': 'concrete'}],
+            ['tags', 'way', 813070154, {'level': '-0.19'}],
+            ['tags', 'way', 1037072909, {'level': '-0.19'}],
+            ['tags', 'way', 1127851979, {'level': '-0.19'}],
+            # west side: 33-step staircase to Zipfelweg (+0.30 = 453.3 m) and Sonnenbergfussweg ramp (+0.30 -> -1, 13.6 %)
+            ['tags', 'way', 849735835, {'level': '-1;0.30', 'incline': 'up'}],
+            ['tags', 'way', 849735836, {'level': '0.30'}],
+            ['drop', 847718259],
+            ['way', [7927808052, 1188083690],
+             {'highway': 'footway', 'name': 'Zipfelweg', 'level': '0.30', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['drop', 1373488002],
+            ['tags', 'way', 104129127, {'level': '0.30;-1', 'incline': 'down'}],
+            # drop closed construction-zone east lift stubs (upper exits all access=no inside way 1499016823)
+            ['drop', 1216837707],
+            ['drop', 1216837708],
+            ['drop', 1216837713],
+            ['drop', 1216837701],
+            ['drop', 850638864],
+            ['drop', 1216837711],
+            # drop underground parking stairs (access=no node 9553744218) and neighbouring shopping-centre passages
+            ['drop', 1037072910],
+            ['drop', 1423124155],
+            ['drop', 1423124154],
+            ['drop', 1013355033],
+            ['drop', 1423124153],
+            ['drop', 1423124152],
+            ['drop', 1055667902],
+            ['drop', 1055667901],
+            # drop unrelated roads/sidewalks beyond the station
+            ['drop', 35936085],
+            ['drop', 751512620],
+            ['drop', 1012860026],
+            ['drop', 104129124],
+            ['drop', 104129133],
+            ['drop', 1192347265],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (east)', 35.4, 10.1, -0.19],
+            ['Bus station (Florastrasse)', 20.5, -60.8, -0.19],
+            ['Bus station (south / Albisstrasse)', 32.3, -117.1, -0.19],
+            ['Zipfelweg (west stairs)', -10.2, 22.7, 0.30],
+            ['Sonnenbergfussweg (west ramp)', -11.8, -36.5, 0.30],
+        ],
+        'area_names': [[0, 2.7, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
