@@ -2146,6 +2146,57 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'buelach': {
+        'name': 'Bülach',
+        'origin': (8.53621, 47.52395),
+        'bbox': (47.5199, 8.5297, 47.5279, 8.5427),
+        'extent': (-150, -150, 150, 150),
+        # The island station: platforms 1/2, 3/4 and 5/6 between the tracks (north-west to south-east), the station
+        # building on the island of platform 3/4, and the underpass from platform 1/2 under the tracks to
+        # Schaffhauserstrasse in the east, with a ramp to 1/2 and 5/6, stairs and a spiral ramp to 3/4, and two exits
+        # in the east. Platform 3/4 runs on south-east past the end of tracks 5/6 and meets the sidewalk of
+        # Bahnhofring at grade towards the bus station (Bülach, Bahnhof, A-E). OSM maps no lift. OSM has 3/4 (as
+        # platforms 3 and 4); 1/2 and 5/6 come from the cadastral survey (platform_outlines.geojson). Left out: the bus
+        # stops Bülach, Bahnhof Ost (8580622) and Bülach, Güterbahnhof (8580636) on Schaffhauserstrasse.
+        'uics': ['8503400', '8503702'],
+        # Level 0 is the surface of the platforms, about 428.1 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 428.1 on the track bed and 427.8-428.3 at the bus station
+        # and along the south end of platform 3/4. East of the tracks Schaffhauserstrasse climbs: 427.2-427.4 at the
+        # lower east exit, 432.2-432.3 at the upper one (spots below).
+        #   -1  -4.6  the underpass: 27 steps on the stairs to platform 3/4 (4.6 m at 17 cm a step); its lower east
+        #             exit has 22 steps (3.7 m, to 427.2), its upper one 44 steps (to 432.3, 8.7 m: 20 cm a step)
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The two east exits of the underpass are tagged level=-1;0, but neither ends at the height of the
+            # platforms (terrain, above): the 22 steps of way 386957529 end 0.9 m below them, the 44 steps of way
+            # 386957525 and the spiral path beside them (way 386957526) 4.1 m above. Without the level they take
+            # their height from the step count and the spots below.
+            ['tags', 'way', 386957529, {'level': None}],
+            ['tags', 'way', 386957525, {'level': None}],
+            ['tags', 'way', 386957526, {'level': None}],
+            # the bus platforms of Bülach, Bahnhof Ost and Bülach, Güterbahnhof on Schaffhauserstrasse, stops of their
+            # own that are not in this model: no path reaches the first in OSM, and the second (drawn without a
+            # height) would hold the lower east exit on the level of the platforms
+            ['drop', 688391445],
+            ['drop', 688391444],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (428.1 m): Schaffhauserstrasse east of the tracks
+        'spots': [[92, 2, -0.8, 'ground'], [113, -26, -0.7, 'ground'], [110, 25, 4.1, 'ground']],
+        # the bus station and Bahnhofring, level with the platforms (terrain, above)
+        'ground': [[100, -95, 0], [120, -110, 0], [60, -75, 0]],
+        'entrances': [
+            ['Bahnhofring (bus station)', 100, -90, 0],
+            ['Schaffhauserstrasse (underpass)', 92, 5, -0.05],
+            ['Schaffhauserstrasse, upper (underpass)', 108, 23, 1.0],
+        ],
+        'area_names': [[50, -14, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
