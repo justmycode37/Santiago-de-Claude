@@ -865,3 +865,9 @@ canopies.
 Made by `tools/station3d_sbb_layers.py sood-oberleimbach` (2026-12-10): no sector signs, clocks or ticket machines (SZU
 station, outside SBB's lists).
 `av_objects.geojson` by `tools/station3d_av.py sood-oberleimbach`: the pillars and the platform canopy.
+
+## Wildpark-Höfli (`wildpark-hoefli/`)
+
+Made by `tools/station3d_sbb_layers.py wildpark-hoefli` (2026-12-10): no sector signs, clocks or ticket machines (SZU
+station, outside SBB's lists).
+`av_objects.geojson` by `tools/station3d_av.py wildpark-hoefli`: the underpass walls and floor fill.

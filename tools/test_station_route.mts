@@ -1099,6 +1099,11 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Entrance West forecourt (footbridge tower) → platform 1', ['entrance', /^West forecourt/], ['stop', 'train', '1']],
     ['Bus (Adliswil, Sood) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
   ]],
+  ['wildpark-hoefli', [
+    ['Entrance Zelgweg (west ramp) → platform 1', ['entrance', /^Zelgweg/], ['stop', 'train', '1']],
+    ['Entrance Sihltalstrasse (west stairs) → platform 1', ['entrance', /^Sihltalstrasse/], ['stop', 'train', '1']],
+    ['Entrance Sihluferweg / Stirnemannsteg → platform 1', ['entrance', /^Sihluferweg/], ['stop', 'train', '1']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

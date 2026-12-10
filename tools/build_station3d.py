@@ -9602,6 +9602,104 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wildpark-hoefli': {
+        'name': 'Wildpark-Höfli',
+        'origin': (8.535660, 47.296540),
+        'bbox': (47.2920, 8.5292, 47.3010, 8.5422),
+        'extent': (-76, -48, 40, 64),
+        # SZU Sihltal line halt (S4): single 112 m side platform 1 (bare line way 110954716) on the NE side of the
+        # single track, whose sole access is a foot/cycle underpass (way 35781842, tagged highway=service, motorcar=no,
+        # lcn=yes, tunnel=yes) passing beneath both primary road Sihltalstrasse and the SZU railway. On the east side,
+        # an open ramp (ways 35781843 + 110954722, 44.2 m) climbs step-free onto platform 1, while a side path (way
+        # 688563190) and 5-step stairs (way 826292405) climb towards Sihluferweg and Stirnemannsteg. On the west side,
+        # Zelgweg (way 1194690819, 27.9 m) climbs step-free out of the cutting and stairs (ways 1218243854 + 1218243857)
+        # climb directly up to the Sihltalstrasse west sidewalk (way 1218243862). Rail-replacement bus stop 8511414
+        # (Langnau am Albis, Zelg) lies 135 m SW along residential Zelgweg and is left out. OSM maps no lift.
+        'uics': ['8503089'],
+        # Level 0 is the surface of side platform 1 at its ramp access (node 1265111147), 461.1 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 460.9-461.6 m along
+        # the 112 m platform (461.1 m at the ramp top and access), 460.2 m on Zelgweg above the west cutting (-0.23)
+        # and 460.3 m on the Sihltalstrasse west sidewalk (-0.20).
+        #   -1  -4.0  the pedestrian/cycle underpass (way 35781842, 457.1 m): measured identically to 0.00 m at BOTH
+        #             open mouths clear of cover:
+        #             - West open mouth (33980282, -49.1, +23.0): 457.10 m.
+        #             - East open mouth (418374174, -33.7, +34.8): 457.10 m.
+        #             - East ramp up to platform 1 (ways 35781843 + 110954722, 44.2 m): dead linear in terrain
+        #               457.10 -> 457.80 -> 458.70 -> 461.10 m (9.0 %, step-free).
+        #             - West Zelgweg ramp (way 1194690819, 27.9 m): dead linear in terrain 460.20 -> 457.10 m
+        #               (11.1 %, step-free).
+        #             - West stairs to Sihltalstrasse (ways 1218243854 + 1218243857, 10.6 m, AV wichtige_Treppe):
+        #               open in terrain 457.10 -> 460.30 m (-1 -> -0.20).
+        #             - NE 5-step stairs to Sihluferweg (way 826292405): terrain 459.80 -> 460.60 m = 0.80 m vs
+        #               5 * 0.17 = 0.85 m (0.05 m agreement).
+        'levels': {
+            -1: (-4.0, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # platform 1 (bare line way 110954716): add level 0 footway along its nodes
+            ['way', [1265111198, 1265111165, 1265111147, 1265111183],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # underpass tunnel (highway=service, motorcar=no -> footway) flat at level -1 (457.1 m)
+            ['tags', 'way', 35781842, {'highway': 'footway', 'level': '-1'}],
+            # east ramp up to platform 1: way 35781843 (-1 -> -0.83 = 457.8 m, 9.6 %) + way 110954722 split at
+            # shortcut junction 6457268950 (-0.60 = 458.7 m) and ramp top 1265111185 (0 = 461.1 m)
+            ['tags', 'way', 35781843, {'highway': 'footway', 'level': '-1;-0.83', 'incline': 'up'}],
+            ['drop', 110954722],
+            ['way', [1265111213, 6457268950],
+             {'highway': 'footway', 'level': '-0.83;-0.60', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6457268950, 1265111185],
+             {'highway': 'footway', 'level': '-0.60;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [1265111185, 1265111147],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # NE path way 688563190 (motorcar=no -> footway) split at 314722200 (-0.48 = 459.2 m), shortcut 688565020
+            # (-0.48 -> -0.60) and 5-step stairs way 826292405 (-0.13 -> -0.33 = 460.6 -> 459.8 m)
+            ['drop', 688563190],
+            ['way', [1265111213, 314722200],
+             {'highway': 'footway', 'level': '-0.83;-0.48', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [314722200, 290739100],
+             {'highway': 'footway', 'level': '-0.48;-0.33', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 688565020, {'level': '-0.48;-0.60', 'incline': 'down'}],
+            ['tags', 'way', 826292405, {'level': '-0.13;-0.33', 'incline': 'down'}],
+            # west Zelgweg ramp (way 1194690819, motorcar=no -> footway) split at stair branch 11288500343 (-1)
+            ['drop', 1194690819],
+            ['way', [11088780644, 11088780645, 11288500343],
+             {'highway': 'footway', 'name': 'Zelgweg', 'level': '-0.23;-1', 'incline': 'down',
+              'lit': 'yes', 'surface': 'asphalt'}],
+            ['way', [11288500343, 33980282],
+             {'highway': 'footway', 'name': 'Zelgweg', 'level': '-1', 'lit': 'yes', 'surface': 'asphalt'}],
+            # west stairs (ways 1218243854 + 1218243857 merged into one flight -1 -> -0.20) to Sihltalstrasse sidewalk
+            ['tags', 'way', 1218243852, {'level': '-1'}],
+            ['drop', 1218243854],
+            ['drop', 1218243857],
+            ['way', [11288500367, 11288500313, 11288500352],
+             {'highway': 'steps', 'incline': 'up', 'level': '-1;-0.20', 'surface': 'concrete'}],
+            ['tags', 'way', 1218243862, {'level': '-0.20', 'name': 'Sihltalstrasse'}],
+            # drop unrelated surrounding paths, driveways and distant trails
+            ['drop', 5053165],
+            ['drop', 5053166],
+            ['drop', 26526208],
+            ['drop', 28289619],
+            ['drop', 28729535],
+            ['drop', 37211330],
+            ['drop', 217544145],
+            ['drop', 826292406],
+            ['drop', 1104401252],
+            ['drop', 1194690820],
+            ['drop', 1218059828],
+            ['drop', 1218202975],
+            ['drop', 1235478270],
+        ],
+        'entrances': [
+            ['Zelgweg (west ramp)', -72.0, 7.1, -0.23],
+            ['Sihltalstrasse (west stairs)', -52.6, 38.0, -0.20],
+            ['Sihluferweg / Stirnemannsteg (north-east)', -5.2, 57.6, -0.13],
+        ],
+        'area_names': [[-41, 29, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
