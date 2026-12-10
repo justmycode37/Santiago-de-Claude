@@ -4873,6 +4873,54 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'opfikon': {
+        'name': 'Opfikon',
+        'origin': (8.56160, 47.42980),
+        'bbox': (47.4265, 8.5566, 47.4333, 8.5668),
+        'extent': (-85, -150, 80, 195),
+        # The cut-and-cover underground S-Bahn station on the Zürich Oerlikon–Kloten line, just east of Glattbrugg
+        # (excluded west of x = -85): one island platform 1/2 below ground (relation 5763755 in the tunnel, extending
+        # south into the open cutting as way 108032638; about 320 m long, south-south-west to north-north-east),
+        # reached from street level by two pairs of stairs and lifts: south entrance on Giebeleichstrasse with the
+        # bus stops (Opfikon, Bahnhof) and north entrance on Schaffhauserstrasse. No ramps.
+        'uics': ['8503340', '8590742'],
+        # Level 0 is the street cover above the station, falling northwards from 434.7-435.1 m at Giebeleichstrasse
+        # and the south stairs/lift to 432.4-432.8 m at Schaffhauserstrasse and the north stairs/lift: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026).
+        #   -1  -6.7  the island platform 1/2: measured from swisstopo terrain at both open ends of the tunnel, which
+        #             falls northwards parallel to the street (about 1.1 % grade). In the open south cutting
+        #             (way 108032638, covered=no), terrain reads the platform at 429.8 m (south tip), 429.4 m (middle)
+        #             and 428.9 m at the south portal (y = -80); at the open north portal (y = +182..185), terrain
+        #             reads the tracks at 425.6-425.8 m (+0.55 m P55 platform = 426.2 m). That puts the platform
+        #             6.4-6.8 m below the street along the station (mean 6.7 m; OSM tags 47 steps on the south stairs,
+        #             way 387321786, which would make 8.0 m at 17 cm/step or 7.0 m at 15 cm/step).
+        'levels': {
+            -1: (-6.7, 'Platform'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the uncovered south extension of the island platform carries ref=1/2 (while the main relation 5763755
+            # carries ref=1;2); normalise so both parts belong to tracks 1 and 2
+            ['tags', 'way', 108032638, {'ref': '1;2'}],
+        ],
+        # ATLAS lists four unnumbered edges for Opfikon, Bahnhof (two on Giebeleichstrasse near the south lift and two
+        # on Schaffhauserstrasse near the north lift, the north pair both carrying bearing 0); name each by its street
+        'stop_names': [
+            [17.8, -43.4, 'Opfikon, Bahnhof (Giebeleichstrasse, towards south-east)', 'bus'],
+            [-17.7, -17.4, 'Opfikon, Bahnhof (Giebeleichstrasse, towards north-west)', 'bus'],
+            [39.9, 156.4, 'Opfikon, Bahnhof (Schaffhauserstrasse, north-west side)', 'bus'],
+            [50.2, 149.8, 'Opfikon, Bahnhof (Schaffhauserstrasse, south-east side)', 'bus'],
+        ],
+        'entrances': [
+            ['Giebeleichstrasse (south lift, bus stops)', -1.6, -40.6, 0],
+            ['Giebeleichstrasse (south stairs)', 7.7, -11.6, 0],
+            ['Schaffhauserstrasse (north stairs)', 36.7, 130.2, 0],
+            ['Schaffhauserstrasse (north lift)', 42.1, 170.0, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
