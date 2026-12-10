@@ -96,12 +96,19 @@ export function boardingStrip(st: JourneyRideStep) {
   el.append(h('div', 'coach-caption', 'Loading coach order…'));
   // asked again while something failed, as long as this strip is the one shown (a rebuilt timeline makes another)
   const current = () => strips.get(st) === strip;
-  const ask = (n: number) => void loadTrain(train, KANTE).then((data) => {
-    if (!current()) return;
+  // one chain of asking at a time: "Try again" (or an answer) ends the one waiting, a later answer of an older ask is dropped
+  let timer: ReturnType<typeof setTimeout> | null = null, asked = 0;
+  const ask = (n: number) => {
+    if (timer) { clearTimeout(timer); timer = null; }
+    strip.resume = null;
+    const mine = ++asked;
+    void loadTrain(train, KANTE).then((data) => {
+    if (!current() || mine !== asked) return;
     const retrying = !!data.retry && n < RETRY_MS.length;
     showTrain(el, data, retrying, () => { el.replaceChildren(h('div', 'coach-caption', 'Loading coach order…')); ask(0); });
-    const later = (ms: number, next: number) => setTimeout(() => {
-      if (!current()) return;
+    const later = (ms: number, next: number) => timer = setTimeout(() => {
+      timer = null;
+      if (!current() || mine !== asked) return;
       if (el.isConnected) ask(next);
       else strip.resume = () => ask(next);
     }, ms);
@@ -111,7 +118,8 @@ export function boardingStrip(st: JourneyRideStep) {
       const wait = Date.parse(data.availableFrom) + 20000 - Date.now();
       if (wait > 0 && wait < 3 * 3600e3) later(wait, 0);
     }
-  });
+    });
+  };
   ask(0);
   return el;
 }

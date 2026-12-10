@@ -431,7 +431,8 @@ impl SearchIndex {
     }
 
     /// The nearest named place within `max_m` of `pos` that is somewhere one goes (a shop, a museum; not a town, a
-    /// lake or a street), for a pin dropped on it: (document, distance).
+    /// lake or a street), for a pin dropped on it: (document, distance). Only OpenStreetMap's places, which have a
+    /// tag: a postcode or a swissNAMES3D name (`official::add_places`) has none and names no pin.
     pub(crate) fn place_at(&self, pos: LatLon, max_m: f32) -> Option<(u32, f32)> {
         if !self.more.present {
             return None;
@@ -456,7 +457,7 @@ impl SearchIndex {
                     let rank = self.ext[di] as usize;
                     let tag = self.more.tag.get(rank).map_or("", |&t| self.tag_name(t));
                     let key = tag.split(':').next().unwrap_or("");
-                    if SKIP.contains(&key) {
+                    if key.is_empty() || SKIP.contains(&key) {
                         continue;
                     }
                     best = Some((d, dist));

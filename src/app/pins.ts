@@ -68,8 +68,10 @@ async function namePin(r: SearchResult) {
   const hit = await PlaceSearch.reverse(r.lngLat).catch(() => null);
   const f = searchState.tripStart === r ? 'from' : journey.dest === r ? 'to' : null; // it may have been swapped, or replaced, meanwhile
   if (!hit || !f) return;
+  const was = r.title;
   r.title = hit.title;
-  if (document.activeElement !== inputs[f] && !(pins && pins.field === f)) setField(f, r.title);
+  // the field still showing "Dropped pin" takes the name too (focused, or a list of the last search still pinned on the map)
+  if (inputs[f].value === was || (document.activeElement !== inputs[f] && !(pins && pins.field === f))) setField(f, r.title);
   if (f === 'from') journey.from = r.title;
   else journey.steps.forEach((st) => { if (st.final) st.toName = r.title; if (st.type === 'arrive') st.destTitle = r.title; });
   if (document.body.classList.contains('journey-mode')) renderSheet();

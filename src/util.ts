@@ -64,7 +64,7 @@ export async function modelBytes(spec: { url: string; sha256: string; old?: (key
       for (const k of await cache.keys()) {
         if (!spec.old(k.url)) continue;
         const b = await (await cache.match(k.url))?.arrayBuffer();
-        if (b && await sum(b) === spec.sha256) { await keep(b); await dropOld(); return b; }
+        if (b && await sum(b) === spec.sha256) { await keep(b).then(dropOld).catch(() => {}); return b; } // a full or locked cache: the good bytes still
       }
     }
   } catch (e) { /* no usable cache: the network */ }

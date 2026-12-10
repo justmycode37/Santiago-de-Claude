@@ -161,7 +161,8 @@ New keys may be added; a client should draw an unknown key as `place`.
 ## Pin labels (`Reverse`)
 
 `Reverse` names what is at a point: a named place within 30 m and no farther than the nearest house (one goes to
-it: a shop, a museum, a station's kiosk; not a town, a hill, a road or a power line), else the nearest house within
+it: a shop, a museum, a station's kiosk; not a town, a hill, a road or a power line; only OpenStreetMap's places, so
+never a postcode or a swissNAMES3D name, which sit on houses), else the nearest house within
 60 m, else the nearest street within 150 m, else the nearest named place, towns and villages preferred. `dist_m` is
 how far the answer is from the point, so that the app can say "Near …", and `tag` the kind of a place found. Engines
 whose `GetMeta.features` list `reverse-poi` do the first step.

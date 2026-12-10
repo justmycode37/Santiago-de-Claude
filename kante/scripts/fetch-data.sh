@@ -291,6 +291,7 @@ border() {
   mkdir -p "$RAW"/osm
   exec {lockfd}>"$RAW"/osm/.border.lock
   if command -v flock >/dev/null && ! flock -w 3600 "$lockfd"; then
+    exec {lockfd}>&-
     echo "warning: another fetch of the countries around is still running; keeping what there is" >&2
     return 0
   fi
@@ -326,6 +327,9 @@ border() {
     rm -f "$tmp/$name.osm.pbf" "$tmp/$name.cut.osm.pbf"
   done
   rm -rf "$tmp"
+  # the lock goes with the fetch, not with the rest of --refresh (the register, the forecast, the directories): the
+  # deploy waiting for it goes on
+  exec {lockfd}>&-
   return 0
 }
 if (( only_border )); then

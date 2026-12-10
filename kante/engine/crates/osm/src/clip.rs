@@ -681,4 +681,45 @@ mod tests {
         assert!(!g1.edges.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
+
+    /// A way or node in two of the files is the first file's (Switzerland's daily extract over a month-old border
+    /// cut), whatever order the blocks are decoded in and whatever ids the other blocks start with.
+    #[test]
+    fn the_first_file_wins() {
+        let dir = std::env::temp_dir().join(format!("kante-clip-first-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, nodes: &[(i64, i32)], ways: &[(i64, &[i64])]| {
+            let mut b = BlockWriter::default();
+            for &(id, lon) in nodes {
+                b.node(id, 470_000_000, lon, std::iter::empty());
+            }
+            for &(id, refs) in ways {
+                b.way(id, refs.iter().copied(), [("highway", "footway")].into_iter());
+            }
+            let p = dir.join(name);
+            let mut w = PbfWriter::create(&p).unwrap();
+            w.header(true).unwrap();
+            w.data(&b.finish().unwrap()).unwrap();
+            w.finish().unwrap();
+            p
+        };
+        // the new file has way 10 through three nodes; the old one has it through two, node 2 elsewhere, and a way
+        // with a lower id, so its block's first way comes before the new file's
+        let new = write("new.osm.pbf", &[(1, 90_000_000), (2, 90_016_000), (3, 90_032_000)], &[(10, &[1, 2, 3])]);
+        let old = write("old.osm.pbf", &[(1, 90_000_000), (2, 90_020_000), (4, 90_048_000)], &[(5, &[2, 4]), (10, &[1, 2])]);
+        let read = |pbfs: &[&std::path::Path]| {
+            let rels = crate::read::read_relations(pbfs).unwrap();
+            let ways = crate::read::read_ways(pbfs, &rels).unwrap();
+            let nodes = crate::read::read_nodes(pbfs, &ways.node_ids, None).unwrap();
+            let w = ways.recs.iter().find(|r| r.id == 10).unwrap();
+            let refs: Vec<i64> = ways.refs_of(w).iter().map(|&i| ways.node_ids[i as usize]).collect();
+            let i2 = ways.node_ids.binary_search(&2).unwrap();
+            (refs, nodes.coords[i2].lon, ways.recs.iter().filter(|r| r.id == 10).count())
+        };
+        for _ in 0..3 {
+            assert_eq!(read(&[&new, &old]), (vec![1, 2, 3], 90_016_000, 1));
+            assert_eq!(read(&[&old, &new]), (vec![1, 2], 90_020_000, 1));
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

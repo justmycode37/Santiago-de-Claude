@@ -4,7 +4,8 @@
 //! returns per-blob chunks that are merged in id order, so the result does not
 //! depend on thread scheduling. The files are read one after the other, as one:
 //! an object in two of them (a way across the border is in both countries'
-//! extracts) is kept once.
+//! extracts) is kept once, as the first file that has it has it (Switzerland's daily extract, then Liechtenstein's,
+//! then the cuts of the countries around, which may be a month old).
 
 use crate::tags::*;
 use anyhow::{Context, Result};
@@ -16,8 +17,9 @@ use rustc_hash::FxHashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// `f` on every data block of the files `pbfs`, in parallel. An object in several of the files is seen in each:
-/// the callers merge by OSM id.
+/// `f` on every data block of the files `pbfs`, in parallel. The files are read one after the other and their
+/// results come in that order (a file's own blocks in any order). An object in several of the files is seen in each:
+/// the callers merge by OSM id, keeping the first file's.
 pub(crate) fn for_each_block<T: Send, P: AsRef<Path>>(pbfs: &[P], f: impl Fn(&PrimitiveBlock) -> Option<T> + Sync + Send) -> Result<Vec<T>> {
     let mut out = Vec::new();
     for pbf in pbfs {
@@ -225,7 +227,7 @@ struct WayChunk {
 }
 
 pub fn read_ways<P: AsRef<Path>>(pbfs: &[P], rels: &Relations) -> Result<Ways> {
-    let mut chunks = for_each_block(pbfs, |block| {
+    let read = |block: &PrimitiveBlock| {
         let mut ch = WayChunk {
             first_id: i64::MAX,
             recs: Vec::new(),
@@ -320,8 +322,16 @@ pub fn read_ways<P: AsRef<Path>>(pbfs: &[P], rels: &Relations) -> Result<Ways> {
         } else {
             Some(ch)
         }
-    })?;
-    chunks.sort_by_key(|c| c.first_id);
+    };
+    // File by file, each file's chunks in id order (the blocks are decoded in whatever order the threads take
+    // them): a way in two of the files is then kept as the first file has it (below), Switzerland's daily extract
+    // before the border cuts, the same way on every build.
+    let mut chunks = Vec::new();
+    for pbf in pbfs {
+        let mut c = for_each_block(std::slice::from_ref(pbf), read)?;
+        c.sort_by_key(|c| c.first_id);
+        chunks.extend(c);
+    }
 
     let mut out = Ways::default();
     out.names.push(String::new());
@@ -367,8 +377,9 @@ pub fn read_ways<P: AsRef<Path>>(pbfs: &[P], rels: &Relations) -> Result<Ways> {
             out.recs.push(r);
         }
     }
+    // a way in two of the files once, as the first of them has it (a stable sort keeps the files' order; the node
+    // references of the others stay unused)
     out.recs.sort_by_key(|r| r.id);
-    // a way in two of the files once (its node references in the second stay unused)
     out.recs.dedup_by_key(|r| r.id);
 
     let mut ids = refs64.clone();
@@ -469,10 +480,9 @@ fn one_node<'a>(
     ch: &mut NodeChunk,
 ) {
     ch.n += 1;
-    let found = lk.find(id);
-    if let Some(i) = found {
-        coords[i].store(pack(lat, lon), Ordering::Relaxed);
-    }
+    // A node in two of the files is the first file's: its coordinates and its tags (the files are read one after the
+    // other, so the first file has set every node it has before the next is read; a node is once in a file).
+    let found = lk.find(id).filter(|&i| coords[i].compare_exchange(UNSET, pack(lat, lon), Ordering::Relaxed, Ordering::Relaxed).is_ok());
     let mut tags = tags.peekable();
     if tags.peek().is_none() {
         return;

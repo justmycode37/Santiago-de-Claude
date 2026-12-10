@@ -8,6 +8,9 @@
 # running engine lists (features_kept; the engine that ran before still runs), 3 done, but an enabled service needs a
 # Python module the host has not got (missing_python; the log says which).
 #
+# A run that is killed while it builds or switches (the unit's time limit, a reboot) is cleaned up after and tried
+# again, once, by the next run (recover_attempt).
+#
 # Each release has its own folder with the binary and the data caches that binary built, so a bad
 # release cannot damage the running one, and going back is one symlink.
 set -euo pipefail
@@ -25,8 +28,9 @@ build_release() { # build_release <commit> <release dir>
   echo "$commit" > "$rel/COMMIT"
   ln -s "$ROOT/raw" "$rel/data/raw"
   ln -s "$ROOT/secrets" "$rel/data/secrets"
-  mkdir -p "$ROOT/profiles" "$ROOT/shares" "$ROOT/occupancy"
+  mkdir -p "$ROOT/profiles" "$ROOT/shares" "$ROOT/occupancy" "$ROOT/engine-state"
   ln -s "$ROOT/profiles" "$rel/data/profiles"
+  ln -s "$ROOT/engine-state" "$rel/data/state" # what the engine keeps across restarts (formation.rs: the day's calls)
   ln -s "$ROOT/occupancy" "$rel/data/occupancy" # the occupancy forecast (occupancy.rs), refreshed daily outside releases
   ln -s "$ROOT/shares" "$rel/data/shares" # shared journeys (shares.rs): their short links outlive the release
   # which timetable this release was built from (refresh-data.sh compares it with the one in force)
@@ -75,8 +79,9 @@ border_maps() { # border_maps <the release's kante>
 # of places new in the map after its refresh), for at most KANTE_WIKIDATA_MAX_SECONDS (10 minutes unless said): what
 # is not fetched then comes with the weekly refresh (refresh-data.sh), which also fetches those a month old again.
 # The engine lists "search-pictures" only when none is missing, so a new map's few new items are fetched here, before
-# the build, or the release would lose it (features_kept). KANTE_WIKIDATA_UA in config.env (a User-Agent with a
-# contact) lets it ask faster (kante/scripts/wikidata-pictures.py). Never a reason to stop the build.
+# the build, or the release would lack it (features_kept lets it go with a warning: the app asks Wikidata meanwhile).
+# KANTE_WIKIDATA_UA in config.env (a User-Agent with a contact) lets it ask faster (kante/scripts/wikidata-pictures.py).
+# Never a reason to stop the build.
 wikidata() { # wikidata <release dir>
   local had=0
   # a checkout whose fetch-data.sh knows no Wikidata (one from before it): nothing to do
@@ -149,12 +154,17 @@ lost_features() {
 # loads it (for a minute or two, the memory of a second engine, while the running one serves); the running engine's
 # are asked with the new release's probe. One that would lose a feature is not switched to (status 1, an error in the
 # log and in $ROOT/state/lost-features, which status.sh shows), unless
-# - the running engine's timetable ends tomorrow or before: a release that knows the trips matters more; switched to,
+# - the feature is one whose loss is only a warning (`soft` below): switched to, with a warning in the log and the
+#   state file. "search-pictures": the engine lists it only when every Wikidata item its map names is cached, so a
+#   Wikidata outage, or a refusal (a 403 without KANTE_WIKIDATA_UA), while a new map's few new items are fetched
+#   would otherwise hold up every timetable release; the app asks Wikidata for the pictures meanwhile, and a later
+#   build that has them all lists it again;
+# - the running engine's timetable ends tomorrow or before: a release that knows the trips matter more; switched to,
 #   with the error all the same;
 # - KANTE_ALLOW_LOST_FEATURES (config.env, or the command line) names it: a feature given up on purpose.
 # A running engine that does not answer has nothing to lose. The state file goes once a release keeps them all.
 features_kept() { # features_kept <release dir> <commit>
-  local rel=$1 commit=${2:0:7} m have new lost valid_to err
+  local rel=$1 commit=${2:0:7} m have new lost hard valid_to err soft="search-pictures"
   m=$(engine_meta "$rel/kante" || true)
   have=$(meta_field features <<<"$m")
   if [[ -z $have ]]; then
@@ -174,6 +184,13 @@ features_kept() { # features_kept <release dir> <commit>
   if [[ -z $lost ]]; then
     rm -f "$ROOT/state/lost-features"
     log "${commit} lists every feature the running engine does (${new//,/ })"
+    return 0
+  fi
+  hard=$(lost_features "$lost" "" "$soft" | tr '\n' ' ')
+  hard=${hard% }
+  if [[ -z $hard ]]; then
+    log "warning: ${commit} lacks ${lost}, which the running engine lists. Switching to it all the same: the app asks its outside service meanwhile (see deploy/README.md, \"Features\")"
+    echo "$(date '+%F %T') ${commit} switched to without ${lost} (a warning: the app asks its outside service meanwhile)" > "$ROOT/state/lost-features"
     return 0
   fi
   valid_to=$(meta_field valid_to <<<"$m")
@@ -318,6 +335,69 @@ live_note() { # not a reason to go back (the key may be missing or the feed down
   log "warning: no live data three minutes after the start (see the meta's realtime feeds: deploy/status.sh)"
 }
 
+# A deploy that is killed while it builds or switches (the unit's time limit, a reboot) never ends: its marker,
+# $ROOT/state/attempt, written before the build and removed however a run ends (live, failed, refused, gone back), is
+# still there when the next run takes the lock (so none is running). That run cleans up after it (recover_attempt):
+# - killed while building (phase=build), or before the switch: the release folder it left is removed, and the commit
+#   tried again, once, if it is still origin's (a build that failed ended normally and is not tried again; one killed
+#   twice is given up on, with an error);
+# - killed after the switch, before the engine was found healthy (phase=switch): the engine is restarted and checked;
+#   healthy, the release stays; not, it goes back to the release before (what the killed run would have done);
+# - killed while going back (phase=rollback): it goes back, and the release is not tried again.
+attempt_write() { # attempt_write <commit> <release dir> <release before> <tree> <try> <phase>
+  printf 'commit=%s\nrel=%s\nprev=%s\ntree=%s\ntry=%s\nphase=%s\n' "$@" > "$ROOT/state/attempt.part" && mv -f "$ROOT/state/attempt.part" "$ROOT/state/attempt"
+}
+end_attempt() { rm -f "$ROOT/state/attempt"; }
+# Sets `retry` to 1 when the commit a run was killed building is to be tried again: the one origin has now ($1).
+recover_attempt() { # recover_attempt <origin's commit>
+  local f=$ROOT/state/attempt commit rel prev tree try phase cur
+  retry=0
+  [[ -e $f ]] || return 0
+  commit=$(sed -n 's/^commit=//p' "$f"); rel=$(sed -n 's/^rel=//p' "$f"); prev=$(sed -n 's/^prev=//p' "$f")
+  tree=$(sed -n 's/^tree=//p' "$f"); try=$(sed -n 's/^try=//p' "$f"); phase=$(sed -n 's/^phase=//p' "$f")
+  cur=$(readlink "$ROOT/current" 2>/dev/null || true)
+  if [[ $phase == switch && -n $rel && $rel == "$cur" ]]; then
+    log "the deploy of ${commit:0:7} was cut short after switching to it: restarting the engine to check it"
+    systemctl --user restart kante-engine.service || true
+    if healthy; then
+      echo "$tree" > "$ROOT/state/tree"
+      log "${commit:0:7} is live"
+      end_attempt
+      return 0
+    fi
+    log "${commit:0:7} did not come up healthy"
+    phase=rollback
+  fi
+  if [[ $phase == rollback ]]; then
+    if [[ -n $prev && -d $prev && $prev != "$rel" ]]; then
+      [[ $cur == "$prev" ]] || ln -sfn "$prev" "$ROOT/current"
+      systemctl --user restart kante-engine.service || true
+      if healthy; then log "went back to $(basename "$prev")"; else log "went back to $(basename "$prev"), but it does not answer either"; fi
+      [[ -n $rel ]] && rm -rf "$rel"
+    fi
+    end_attempt
+    return 0
+  fi
+  # killed before the switch: a release folder no engine ran from
+  if [[ -n $rel && -d $rel && $rel != "$cur" ]]; then
+    rm -rf "$rel"
+    log "removed $(basename "$rel"), left by a deploy that was cut short"
+  fi
+  if [[ $commit != "$1" ]]; then
+    log "the deploy of ${commit:0:7} was cut short; origin is at ${1:0:7} now"
+    end_attempt
+  elif (( ${try:-1} < 2 )); then
+    log "the deploy of ${commit:0:7} was cut short (killed, or the machine stopped): trying it again"
+    retry=1
+    # (a run killed before it begins the build does not make this a first try again)
+    attempt_write "$commit" "" "$prev" "$tree" 2 build
+  else
+    log "error: the deploy of ${commit:0:7} was cut short twice; not trying it again (the next commit, or deploy.sh --force, will)"
+    end_attempt
+  fi
+  return 0
+}
+
 main() {
   local force=0
   [[ "${1:-}" == "--force" ]] && force=1
@@ -340,12 +420,14 @@ main() {
   restart_changed
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/profiles ]] && mkdir -p "$ROOT/profiles" && ln -s "$ROOT/profiles" "$ROOT/current/data/profiles"
   [[ -d $ROOT/current/data && ! -e $ROOT/current/data/occupancy ]] && mkdir -p "$ROOT/occupancy" && ln -s "$ROOT/occupancy" "$ROOT/current/data/occupancy"
+  [[ -d $ROOT/current/data && ! -e $ROOT/current/data/state ]] && mkdir -p "$ROOT/engine-state" && ln -s "$ROOT/engine-state" "$ROOT/current/data/state"
   link_shares
   git fetch --quiet origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
-  local new seen tree cur built
+  local new seen tree cur built retry=0
   new=$(git rev-parse "origin/$BRANCH")
   seen=$(cat "$ROOT/state/seen" 2>/dev/null || true)
-  if (( ! force )) && [[ $new == "$seen" ]]; then python_note; exit 0; fi
+  recover_attempt "$new"
+  if (( ! force && ! retry )) && [[ $new == "$seen" ]]; then python_note; exit 0; fi
 
   git checkout --quiet --force --detach "$new"
   sync_units
@@ -356,17 +438,20 @@ main() {
   tree=$(git rev-parse "$new:kante/engine")-$(git rev-parse -q --verify "$new:kante/proto/kante" || true)
   cur=$(cat "$ROOT/state/tree" 2>/dev/null || true)
   built=$(cat "$ROOT/current/COMMIT" 2>/dev/null || true)
-  if (( ! force )) && { [[ $tree == "$cur" ]] || { [[ -n $built ]] && git cat-file -e "$built^{commit}" 2>/dev/null \
+  if (( ! force && ! retry )) && { [[ $tree == "$cur" ]] || { [[ -n $built ]] && git cat-file -e "$built^{commit}" 2>/dev/null \
       && git diff --quiet "$built" "$new" -- kante/engine kante/proto/kante; }; }; then
     log "${new:0:7}: kante/engine and kante/proto/kante are unchanged, nothing to build"
     echo "$new" > "$ROOT/state/seen"
     exit 0
   fi
 
-  # A commit is tried once. If it fails, the next commit (or --force) tries again.
+  # A commit is tried once. If it fails, the next commit (or --force) tries again; if the run is killed, the next run
+  # tries it again, once (recover_attempt).
   echo "$new" > "$ROOT/state/seen"
   local rel rc prev
   rel=$ROOT/releases/$(date +%Y%m%d-%H%M%S)-${new:0:7}
+  prev=$(readlink "$ROOT/current" 2>/dev/null || true)
+  attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) build
   log "building ${new:0:7} into $rel"
   set +e
   ( set -e; build_release "$new" "$rel" )
@@ -375,18 +460,21 @@ main() {
   if (( rc )); then
     log "build of ${new:0:7} failed; the running engine is untouched"
     rm -rf "$rel"
+    end_attempt
     exit 1
   fi
   if ! features_kept "$rel" "$new"; then
     rm -rf "$rel"
+    end_attempt
     exit 1
   fi
 
-  prev=$(readlink "$ROOT/current" 2>/dev/null || true)
+  attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) switch
   ln -sfn "$rel" "$ROOT/current"
   systemctl --user restart kante-engine.service
   if healthy; then
     echo "$tree" > "$ROOT/state/tree"
+    end_attempt
     log "${new:0:7} is live"
     doors_note
     slopes_note
@@ -395,6 +483,7 @@ main() {
     find "$ROOT/releases" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2 | xargs -r rm -rf
   else
     log "${new:0:7} did not come up healthy"
+    attempt_write "$new" "$rel" "$prev" "$tree" $(( retry ? 2 : 1 )) rollback
     if [[ -n $prev && -d $prev ]]; then
       ln -sfn "$prev" "$ROOT/current"
       systemctl --user restart kante-engine.service
@@ -405,6 +494,7 @@ main() {
       fi
     fi
     rm -rf "$rel"
+    end_attempt
     exit 1
   fi
 }

@@ -67,17 +67,25 @@ for a minute or two the memory of a second engine) and compares its features wit
 lacks any is not switched to: the deploy fails (status 1: the commit is not tried again, `refresh-data.sh` tries
 again with its next release), the log
 says `ERROR: … lacks features the running engine lists: …`, and `status.sh` shows it until a release keeps them all
-(`~/kante-host/state/lost-features`). Two exceptions: when the running engine's timetable ends tomorrow or before,
-the release is switched to all the same (with the error: trips matter more); and a feature given up on purpose is
-named in `KANTE_ALLOW_LOST_FEATURES` (in `config.env`, or on the command line of a `deploy.sh --force`).
+(`~/kante-host/state/lost-features`). Three exceptions: losing `search-pictures` alone is only a warning (the release
+is switched to; the log and `status.sh` say so): the engine lists it only when every Wikidata item its map names is
+cached, so a Wikidata outage, or a refusal without `KANTE_WIKIDATA_UA`, while a new map's few new items are fetched
+would otherwise hold up every timetable release, and the app asks Wikidata for the pictures meanwhile; when the
+running engine's timetable ends tomorrow or before, the release is switched to all the same (with the error: trips
+matter more); and a feature given up on purpose is named in `KANTE_ALLOW_LOST_FEATURES` (in `config.env`, or on the
+command line of a `deploy.sh --force`).
 
 The maps of the countries around are cut with the release's own binary. Where they cannot be cut at all (no binary,
 no timetable), `fetch-data.sh` fails on the host (`KANTE_REQUIRE_BORDER=1`, set by `deploy.sh` and
 `refresh-data.sh`) instead of warning as it does on a development machine, and the build stops. `bash
-deploy/test_deploy.sh` checks both guards without a host.
+deploy/test_deploy.sh` checks both guards, and the recovery of a deploy that was killed (below), without a host.
 
 A commit is tried once. If its build fails, the running engine stays as it is and the next commit is
-tried. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
+tried. A deploy that is killed instead (its unit's time limit, a reboot) leaves a marker
+(`~/kante-host/state/attempt`): the next run removes the release folder it left half built and tries the commit
+again, once; one killed after switching to the new release has the engine restarted and checked, and goes back to
+the release before if it is not healthy. The deploy unit may run 4 hours (a first build that fetches every input),
+the data unit 6. The deploy and data services run with `OOMScoreAdjust=900`, so when memory runs out the kernel kills a
 build, not the engine. The two newest releases are kept. A deploy takes about 2 minutes on a
 12-core machine, and the engine is down for a few seconds at the restart.
 
@@ -128,9 +136,9 @@ sudo journalctl _SYSTEMD_USER_UNIT=kante-deploy.service -n 50    # what the last
 sudo journalctl _SYSTEMD_USER_UNIT=kante-engine.service -f       # engine log
 ```
 
-`deploy.sh` and `status.sh` are used straight from the checkout, so they follow `main`. The unit files
-and a running tunnel do not: after changing `deploy/units/` or `tunnel.sh`, copy the units to
-`~/.config/systemd/user/`, run `systemctl --user daemon-reload` and restart the service.
+`deploy.sh` and `status.sh` are used straight from the checkout, so they follow `main`. So do the unit files:
+`deploy.sh` copies a changed one to `~/.config/systemd/user/` and reloads systemd (a new time limit also holds for a
+run in progress). A running tunnel does not: after changing `tunnel.sh`, restart `kante-tunnel`.
 
 To watch another branch or use another port, put `KANTE_BRANCH=…` or `KANTE_PORT=…` in
 `~/kante-host/config.env`.
@@ -154,7 +162,8 @@ The downloaded data is not refreshed by itself. To refresh it, run
   timetable is valid today (`deploy.sh` checks `validTo`).
 - **Wikidata's photos and logos** for the engine's search (`raw/wikidata/pictures.tsv`): on Mondays, for up to 30
   minutes, the items not fetched yet or a month old; every build fetches the items not fetched yet (those of places
-  new in the map) for up to 10 minutes, as the engine lists `search-pictures` only when none is missing.
+  new in the map) for up to 10 minutes, as the engine lists `search-pictures` only when none is missing (a release
+  without it is switched to all the same, with a warning: see "Features").
   Wikimedia lets a client without a contact in its User-Agent ask 10 times a minute, so the first full fetch (some
   430 requests for Switzerland) takes the deploy's run and two Mondays'; put
   `KANTE_WIKIDATA_UA="name/version (https://… or e-mail)"` in `~/kante-host/config.env` to ask 20 times faster
