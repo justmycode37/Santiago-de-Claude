@@ -11,13 +11,14 @@ import { SLOTS } from '../extensions/slots.ts';
 import { fmtTime, icon } from './journey-steps.ts';
 import { mk, serviceUnavailable } from '../dom.ts';
 import { platformKey } from '../util.ts';
-import { badge, levelShort, nounOf } from './live-vehicles.ts';
+import { badge, levelShort, nounOf, vehicleUnder } from './live-vehicles.ts';
 import { popup } from './state.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
 import { popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
+import { showToast } from '../toast.ts';
 import { boardSeen, widgetButton } from './board-widget.ts';
 import { viewChosen } from './location.ts';
 import { unpackPlatforms, type PlatformPack } from '../platform-pack.ts';
@@ -406,8 +407,8 @@ export async function openPlatform(f: PlatformTap) {
 /** How far the nearest stop may be. */
 const NEAREST_M = 1000;
 /** The stops nearest to `ll` (each by the nearest of its edges), nearest first, by their UIC numbers: at most n, all
- *  within NEAREST_M; none while the platform data has not come. */
-export function nearestStops(ll: LngLat, n: number): string[] {
+ *  within `reachM` (at most NEAREST_M); none while the platform data has not come. */
+export function nearestStops(ll: LngLat, n: number, reachM = NEAREST_M): string[] {
   if (!dots) return [];
   const pack = dots, { stopOf, cells } = dotIndexOf(pack);
   const x = ll[0] * 1e5, y = ll[1] * 1e5, kx = Math.cos(ll[1] * Math.PI / 180);
@@ -420,18 +421,19 @@ export function nearestStops(ll: LngLat, n: number): string[] {
       if (d < (near.get(s) ?? Infinity)) near.set(s, d);
     }
   }
-  const reach = (NEAREST_M / 1.113) ** 2; // (1e-5° ≈ 1.113 m)
+  const reach = (Math.min(reachM, NEAREST_M) / 1.113) ** 2; // (1e-5° ≈ 1.113 m)
   return [...near].filter(([, d]) => d <= reach).sort((a, b) => a[1] - b[1]).slice(0, n).map(([s]) => String(pack.uic[s]));
 }
 /** How many other stops near you the board offers, to switch to. */
 const OTHERS = 3;
 /** The board of the stop nearest to `ll`, on the map there, with the other stops near it to switch to; false when there
- *  is none near. */
-export async function openNearestBoard(ll: LngLat): Promise<boolean> {
+ *  is none within `reachM`. */
+export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<boolean> {
   startPlatforms();
   await platformsReady;
-  const ids = nearestStops(ll, 1 + OTHERS);
-  if (!ids.length) return false;
+  const first = nearestStops(ll, 1, reachM)[0];
+  if (!first) return false;
+  const ids = [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS);
   await openStopBoard(ids[0], ids);
   return true;
 }
@@ -445,6 +447,26 @@ export async function openBoardById(id: string): Promise<boolean> {
   const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);
   await openStopBoard(id, [id, ...nearestStops(centre, 1 + OTHERS).filter((o) => o !== id)].slice(0, 1 + OTHERS));
   return true;
+}
+// ---- A stop the base map shows (a station's square, a tram or bus stop's icon, or its name: the 'poi' layers, which
+//      give its UIC number as station_id): a tap opens its board, as its dot does once zoomed in so far. ----
+/** The stop the base map shows within r px of p, the nearest: its UIC number and where it is. */
+function baseStopAt(p: maplibregl.Point, r: number): { uic: string; ll: LngLat } | null {
+  const layers = (map.getStyle()?.layers || []).filter((l) => 'source-layer' in l && l['source-layer'] === 'poi').map((l) => l.id);
+  if (!layers.length) return null; // (a style without them: the aerial photo's)
+  const stops = map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers })
+    .filter((f) => f.geometry.type === 'Point' && Number(f.properties.station_id) > 0);
+  if (!stops.length) return null;
+  const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(p);
+  const f = stops.reduce((a, b) => (dist(b) < dist(a) ? b : a));
+  return { uic: String(Number(f.properties.station_id)), ll: (f.geometry as GeoJSON.Point).coordinates as LngLat };
+}
+/** How far from a stop the base map shows its stop in the platform data may be, when their numbers differ. */
+const BASE_STOP_M = 150;
+/** Its board; a stop the platform data has not by that number: the nearest stop's there, if it is that close. */
+async function openBaseStop(s: { uic: string; ll: LngLat }) {
+  const ok = (await openBoardById(s.uic)) || (await openNearestBoard(s.ll, BASE_STOP_M));
+  if (!ok) showToast('No departures known for this stop.');
 }
 async function openStopBoard(id: string, near: string[]) {
   const st = PLATFORMS.get(id);
@@ -508,7 +530,11 @@ export function start() {
     const layers = ['platform-dot', ...overlays.flatMap((o) => o.tapLayers || [])].filter((id) => map.getLayer(id));
     const hits = layers.length
       ? map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers }) : [];
-    if (!hits.length) { popup.req++; popup.place = null; platformPopup.remove(); return; }
+    if (!hits.length) {
+      const stop = vehicleUnder(e.point) ? null : baseStopAt(e.point, r);
+      if (stop) { void openBaseStop(stop); return; }
+      popup.req++; popup.place = null; platformPopup.remove(); return;
+    }
     const dist = (f: maplibregl.MapGeoJSONFeature) => map.project((f.geometry as GeoJSON.Point).coordinates as LngLat).dist(e.point);
     const hit = hits.reduce((a, b) => (dist(b) < dist(a) ? b : a));
     if (hit.layer.id === 'platform-dot') openPlatform(hit as PlatformDotFeature);

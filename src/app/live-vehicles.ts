@@ -864,6 +864,8 @@ function headsignImage(text: string, dark: boolean, make = true) {
 }
 
 /** The vehicle drawn under a tap at point p (screen pixels), or null. */
+/** Whether a tap at p is on a vehicle (its card opens): the stops' taps leave it to that (platforms.ts). */
+export const vehicleUnder = (p: Pt) => vehList.length > 0 && vehicleAt(p) != null;
 function vehicleAt(p: Pt): number | null {
   let best: number | null = null, bestD = 10;
   for (const hit of vehHits) for (const [a, b, half] of hit.cars) {
