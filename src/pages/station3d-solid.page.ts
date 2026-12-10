@@ -92,7 +92,9 @@ try {
   fail('3D isn’t available here', 'This browser or device can’t draw 3D graphics. The walking route is still in the app.', e);
 }
 const levels = view!.levels.slice().reverse();
-$('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${l.id > 0 ? '+' + l.id : l.id}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
+// a level's number as the app writes it: +1, 0, −1 (a minus sign, not a hyphen)
+const tag = (l: number) => (l > 0 ? '+' : l < 0 ? '−' : '') + Math.abs(l);
+$('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${tag(l.id)}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
 $('floors').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.dataset.l === 'all' ? view!.whole() : view!.floor(+b.dataset.l!); };
 function layoutPlace(endpoint: StationRouteEndpoint | null): KanteAsk<typeof PlaceRefSchema> | null {
   const label = endpoint?.stop?.uic === model.uics[0] && platforms.find(p => p.text === endpoint.stop?.ref);
@@ -148,7 +150,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   if (!route) {
     $('sum').textContent = 'Explore: pick a floor, drag to turn, pinch to zoom';
     const lvls = window.STATION3D_SOLID![key].levels;
-    $('stepText').textContent = focusLevel != null ? `Level ${focusLevel}: ${(lvls.find((l) => l.id === focusLevel) || {} as Partial<StationLevel>).name || ''}` : model.name;
+    $('stepText').textContent = focusLevel != null ? `Level ${tag(focusLevel)}: ${(lvls.find((l) => l.id === focusLevel) || {} as Partial<StationLevel>).name || ''}` : model.name;
     $('stepMeta').textContent = (model.layoutNote && [layoutStatus, model.layoutNote].filter(Boolean).join(' · ')) || (opts.length && $('journey').value !== 'x' ? 'No way found for this journey. ' : '') + `${lvls.length} levels, from ${metres(lvls[0].z)} to ${metres(lvls[lvls.length - 1].z)}`;
     $('prev').disabled = $('next').disabled = true;
     return;
