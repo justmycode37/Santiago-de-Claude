@@ -24,7 +24,7 @@ import { overview, shownJourney, startFollowing } from './journey-actions.ts';
 import { chosenOnboard, showOptions, showPicked } from './sheet-content.ts';
 import { journey, searchState, type JourneyDest, type JourneyOrigin } from './state.ts';
 import type { JourneyQuery } from './time-picker.ts';
-import { copyGone, reopening } from './journey-copy.ts';
+import { copyGone, copyLoaded, reopening } from './journey-copy.ts';
 
 /** What a plan's history entry keeps: enough to plan the same trip again. */
 interface PlanData {
@@ -110,6 +110,7 @@ export function followOpened() {
 /** Another journey is on show (renderJourney()): the step picked before is gone, and the entries name this one. */
 export function journeyShown() {
   stepLayer.closed();
+  copyLoaded(); // (a trip opened again has come: its copy is for it no longer, journey-copy.ts)
   if (!planLayer.isOpen() || !journey.dest) return;
   planLayer.open(planPart());
   const p = journeyPart();

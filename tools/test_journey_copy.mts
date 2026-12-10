@@ -39,7 +39,7 @@ const show = () => { doc.visibilityState = 'visible'; (docListeners.visibilitych
 const fire = (t: string) => (winListeners[t] || []).forEach((f) => f());
 
 type Copy = { to: string; rides: { fromAt: string }[] } | null;
-const JC: { start(): void; copyFor(to: string): Copy; reopening(to: string): void; copyGone(): void } =
+const JC: { start(): void; copyFor(to: string): Copy; reopening(to: string): void; copyGone(): void; copyLoaded(): void } =
   await import(new URL('../src/app/journey-copy.ts', import.meta.url).href);
 JC.start();
 
@@ -62,6 +62,11 @@ show(); fire('app:live-changed');
 check(JC.copyFor('Thun')?.rides[0].fromAt === 'Platform 49', 'in sight: not kept on each change');
 hide(); journey.steps = [ride('12')]; fire('app:live-changed');
 check(JC.copyFor('Thun')?.rides[0].fromAt === 'Platform 12', 'out of sight: the change in the copy');
+
+console.log('the trip opened again comes, then another is planned');
+JC.copyLoaded(); // (journey-nav.ts journeyShown(): the trip opened again was shown)
+check(JC.copyFor('Thun') === null, 'once the trip opened again was shown: its copy is not offered for another start or time offline');
+JC.reopening('Thun');
 
 console.log('closed');
 JC.copyGone();

@@ -35,7 +35,7 @@ let followed = 0, tripEnd = Date.now() + 3600_000;
 fake('../src/app/journey-actions.ts', { overview: nothing, shownJourney: () => null, startFollowing: () => { followed++; } });
 fake('../src/app/journey-steps.ts', { journeyEnd: () => tripEnd });
 fake('../src/app/sheet-content.ts', { chosenOnboard: () => null, showOptions: nothing, showPicked: nothing });
-fake('../src/app/journey-copy.ts', { copyGone: nothing, reopening: nothing }); // (the copy kept of its journey: test_journey_copy.mts)
+fake('../src/app/journey-copy.ts', { copyGone: nothing, copyLoaded: nothing, reopening: nothing }); // (the copy kept of its journey: test_journey_copy.mts)
 fake('../src/app/state.ts', { journey: { options: null }, searchState: {} });
 
 // (imported by a URL tsc does not follow: the page modules behind it are checked with the DOM's types, not Node's)

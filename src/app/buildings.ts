@@ -306,9 +306,16 @@ let loading = 0;
  *  first: where it has the buildings, the finer one's cells under them are then known to be empty before they are
  *  asked for (ready()); where it has none, its few big cells answer 403 at once, and are remembered. Nothing while the
  *  setting is off (the worker is not started again), or while the page is hidden (fetched again as it shows: a phone
- *  in a pocket used up the decoder's tries offline). */
+ *  in a pocket used up the decoder's tries offline). In a pause after a decoder or worker that did not load, a timer
+ *  ends it: the one armed with the failure went with stopWorker() if the setting was turned off and on meanwhile (the
+ *  buildings then stayed away until the map moved). */
 function pump() {
-  if (broken || !on() || document.hidden || !wanted.length || Date.now() < decoderRetryAt) return;
+  if (broken || !on() || document.hidden || !wanted.length) return;
+  const pause = Math.max(decoderRetryAt, workerRetryAt) - Date.now();
+  if (pause > 0) {
+    if (!decoderTimer) decoderTimer = window.setTimeout(() => { decoderTimer = 0; pump(); }, pause + 100);
+    return;
+  }
   const w = startWorker();
   if (!w) return;
   if (!decoderOk) { loadDecoder(w); return; }

@@ -50,6 +50,13 @@ mock.timers.tick(200);
 check(srSay.textContent === '', 'waits for the translation');
 mock.timers.tick(2000);
 check(srSay.textContent === '3 of 5. Turn left', `the English after 2 s (${srSay.textContent})`);
+
+// one part translated, the other not (its answer lost): what was translated is kept
+lang = { say(text, cb) { if (text === 'Turn left') setTimeout(() => cb(DE[text]), 10); } };
+A.announce(['4 of 5.', 'Turn left']);
+mock.timers.tick(200);
+mock.timers.tick(2000);
+check(srSay.textContent === '4 of 5. Links abbiegen', `after 2 s: the part translated, the English of the other (${srSay.textContent})`);
 lang = undefined;
 A.announce(['', 'Turn right']);
 mock.timers.tick(200);

@@ -70,6 +70,9 @@ function keep() {
  *  by its destination: only its own copy is shown, not one left of another trip there. */
 let reopened: string | null = null;
 export function reopening(to: string) { reopened = to; }
+/** A journey has come (journey-nav.ts journeyShown()): the trip opened again was shown, so the copy is not offered
+ *  for what is planned next (another start or time to the same place, offline): only the next visit's reopening. */
+export function copyLoaded() { reopened = null; }
 /** The journey closed (endJourney(), by journey-nav.ts planClosed()): its copy goes. */
 export function copyGone() {
   reopened = null;

@@ -139,10 +139,11 @@ export function choose(r: SearchResult, field = searchState.field) {
   const taken = field === 'from' ? setStart(r, true) : showDestinationJourney(r);
   if (taken) rememberChoice(r); // the place, and the trip once both ends are picked (search-history-ui.ts)
 }
-/** A shortcut on the app's icon plans from where you are: a start picked before (a trip card left open), or the place
- *  the trip on show was planned from, is let go. */
+/** A shortcut on the app's icon plans from where you are, leaving now: a start picked before (a trip card left open),
+ *  the place the trip on show was planned from, and a time set for it are let go (as chooseTrip() does). */
 export function startHere() {
   journey.origin = null;
+  journey.query = { mode: 'dep', date: '', time: '' };
   if (!searchState.tripStart) return;
   searchState.tripStart = null;
   setField('from', '');

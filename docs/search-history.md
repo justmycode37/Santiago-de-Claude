@@ -90,7 +90,7 @@ them; each of those says so.
     a place you saved has its own row and is left out, and so is a category (`src/recent-shortcuts.ts`). Each opens
     `#go=recent&id=…` and plans that trip again from where you are, without the place's card (`openRecent()` in
     `search-history-ui.ts`); one no longer in the history says so. Like Home and Work, a start picked before (a
-    trip card left open) is let go. They are given to the app as it starts, 2 s after the history, your saved
+    trip card left open), the start and the time of the trip on show are let go: it leaves now (`startHere()`). They are given to the app as it starts, 2 s after the history, your saved
     places or "Remember searches" change, and as the page goes out of sight, when they changed since Android last
     took them (`src/app/recent-shortcuts.ts`, the plugin's `shortcuts()`; refused, they are given again next time);
     with the history switched off or cleared, they go too. A browser's installed web app cannot change its shortcuts.

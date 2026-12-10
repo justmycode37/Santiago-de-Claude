@@ -178,6 +178,32 @@ console.log('A hidden page fetches nothing');
   check(w3.asked.some((a, i) => i >= before && a.url === open[0].url), 'shown: the failed cell asked for again');
 }
 
+console.log('Off and on in the pause after a decoder that did not load');
+{
+  prefs.buildings3d = false;
+  settingChanged({ buildings3d: false });
+  await flush();
+  prefs.buildings3d = true;
+  settingChanged({ buildings3d: true });
+  await flush();
+  const w4 = workers.at(-1)!;
+  check(w4.open('buildings-decoder').length === 1, 'on: the decoder asked for');
+  w4.answer(w4.open('buildings-decoder')[0], { error: 'offline', decoder: true });
+  await flush();
+  // off and on again at once: the timer armed with the failure went with the stopped worker
+  prefs.buildings3d = false;
+  settingChanged({ buildings3d: false });
+  await flush();
+  prefs.buildings3d = true;
+  settingChanged({ buildings3d: true });
+  await flush();
+  const n = workers.length;
+  check(n === workers.indexOf(w4) + 1, 'in the pause: no worker started yet');
+  await wait(40200);
+  const w5 = workers.at(-1)!;
+  check(workers.length === n + 1 && w5.open('buildings-decoder').length === 1, 'the pause over: a new worker, the decoder asked for again (the map not moved)');
+}
+
 mock.timers.reset();
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

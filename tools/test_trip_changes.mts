@@ -96,32 +96,33 @@ live(() => { s1.s.from.quay.label = '13'; });
 check(scheduled.length === 3 && last().title === 'Ride cancelled' && /Platform 13, not 12\. The 8 at 05:50 from Thun is cancelled/.test(last().body),
   `a platform changed after a ride was cancelled: the cancellation is still said (${last()?.body})`);
 live(() => { bus.s.live[0].trip = {}; });
-check(scheduled.length === 3, 'a ride no longer cancelled: nothing new said of it');
+check(scheduled.length === 4 && last().title === 'Platform changed' && last().body === 'The S1 at 05:10 from Bern leaves from Platform 13, not 12.',
+  `a ride no longer cancelled: the notification no longer says it is (${last()?.body})`);
 setVisible(true);
 setVisible(false);
 live(() => { bus.s.from.quay.label = 'C'; });
-check(scheduled.length === 4 && last().title === 'Platform changed' && last().body === 'The 8 at 05:50 from Thun leaves from Bay C, not B.', `a bus: its bay; what you saw since is not said again (${last()?.body})`);
+check(scheduled.length === 5 && last().title === 'Platform changed' && last().body === 'The 8 at 05:50 from Thun leaves from Bay C, not B.', `a bus: its bay; what you saw since is not said again (${last()?.body})`);
 
 console.log('behind you, gone, off, not followed');
 tracking.track = { i: 2 }; // (on the bus now: the S1 is behind you)
 live(() => { s1.s.from.quay.label = '14'; });
-check(scheduled.length === 4, 'a ride behind you: nothing');
+check(scheduled.length === 5, 'a ride behind you: nothing');
 tracking.track = null;
 s1.t0 = T - 60_000; // (due a minute ago, not come yet)
 live(() => { s1.s.live[0].trip = { cancelled: true }; });
-check(scheduled.length === 5 && /The S1 at 04:59 from Bern is cancelled/.test(last().body), `a ride due a minute ago, then cancelled: said (you may still be waiting for it) (${last()?.body})`);
+check(scheduled.length === 6 && /The S1 at 04:59 from Bern is cancelled/.test(last().body), `a ride due a minute ago, then cancelled: said (you may still be waiting for it) (${last()?.body})`);
 s1.s.live[0].trip = {};
 s1.t0 = T - 3 * 60_000;
 live(() => { s1.s.from.quay.label = '15'; });
-check(scheduled.length === 5, 'a ride that left some minutes ago: nothing');
+check(scheduled.length === 6, 'a ride that left some minutes ago: nothing');
 s1.t0 = T + 10 * 60_000;
 prefs.tripNotice = false;
 live(() => { s1.s.from.quay.label = '16'; });
-check(scheduled.length === 5, '"Trip on the lock screen" off: nothing');
+check(scheduled.length === 6, '"Trip on the lock screen" off: nothing');
 prefs.tripNotice = true;
 classes.delete('following');
 live(() => { s1.s.from.quay.label = '17'; });
-check(scheduled.length === 5, 'the trip no longer followed: nothing');
+check(scheduled.length === 6, 'the trip no longer followed: nothing');
 
 console.log('back in sight');
 classes.add('following');
@@ -133,7 +134,20 @@ setVisible(false); // (noted: still the journey before)
 const s2 = ride('S2', 'S', 'Bern', '3', T + 20 * 60_000, 'ch:s2');
 journey.steps = [{ type: 'walk' }, s2]; // (the new journey, before its first poll)
 live(() => { s2.s.from.quay.label = '5'; });
-check(scheduled.length === 6 && last().body === 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.', `its first poll changes a platform: said (${last()?.body})`);
+check(scheduled.length === 7 && last().body === 'The S2 at 05:20 from Bern leaves from Platform 5, not 3.', `its first poll changes a platform: said (${last()?.body})`);
+check(!/S1|The 8/.test(last().body), `the rides of the journey before are not said with it (${last()?.body})`);
+
+console.log('a ride that has left');
+setVisible(true);
+setVisible(false);
+live(() => { s2.s.from.quay.label = '6'; });
+const before = scheduled.length;
+s2.t0 = T - 3 * 60_000; // (it left)
+const s3 = ride('S3', 'S', 'Bern', '9', T + 30 * 60_000, 'ch:s3');
+journey.steps = [{ type: 'walk' }, s2, s3];
+live();
+live(() => { s3.s.from.quay.label = '10'; });
+check(scheduled.length === before + 1 && last().body === 'The S3 at 05:30 from Bern leaves from Platform 10, not 9.', `a later change: the ride that left is not said again (${last()?.body})`);
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

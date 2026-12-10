@@ -426,7 +426,9 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
   cancelled. Open the app for another way.") or leaves from another platform than the one shown when you last looked
   ("Platform changed · The S1 at 05:10 from Bern leaves from Platform 12, not 7.") comes as a notification with sound,
   in the *Trip reminders* channel. It is one notification: a later change is added to it (each ride by its latest
-  change, "Ride cancelled" while one is), and it goes when the app is back in sight (the sheet says it then). "Still
+  change, "Ride cancelled" while one is; a ride no longer cancelled is taken out of it at once, and the notification goes
+  when nothing is left to say), and it goes when the app is back in sight (the sheet says it then). A ride behind you
+  or one that has left is not in it any more at the next change, nor are the rides of the journey before a new one. "Still
   ahead": not behind you by GPS, and not more than 2 min past its departure (a train not come yet at its time, then
   cancelled, is still said). A poll that names no platform is no change; the rides of a journey planned again or
   opened again out of sight are noted before its first poll (`seeRides()`). Tested in `tools/test_trip_changes.mts`;
@@ -482,7 +484,8 @@ made as the page goes out of sight (the moment Android may end it), and again at
 sight; it is kept while the trip waits to be planned again (for your position first) and goes when the journey is
 closed. It is shown only for the trip this visit opened again from its history entry (not a new trip to the same
 place), and not for a journey that ended over half an hour ago or was seen over 12 hours ago
-(`tools/test_journey_copy.mts`). Once the journey is planned again, the live one replaces it.
+(`tools/test_journey_copy.mts`). Once the journey is planned again, the live one replaces it, and the copy is not
+offered again this visit (another start or time to the same place, offline, shows the message alone).
 
 ## The fare
 

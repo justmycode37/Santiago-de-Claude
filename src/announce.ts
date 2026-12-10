@@ -41,7 +41,8 @@ export function announce(parts: string | readonly string[], quietMs = 0) {
       got[i] = t;
       if (!--left) put(got.join(' '));
     }));
-    setTimeout(() => put(text), 2000); // no translation in time (no connection): the English
+    // no translation in time (no connection): the parts translated so far, and the English of the others
+    setTimeout(() => put(list.map((p, i) => got[i] ?? p).join(' ')), 2000);
   }, 120);
 }
 

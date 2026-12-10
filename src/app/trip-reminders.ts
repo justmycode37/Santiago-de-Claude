@@ -265,20 +265,30 @@ function liveChanged() {
   if (!following() || !journey.conn) { seen.clear(); told.clear(); return; }
   const hidden = document.visibilityState === 'hidden', now = nowMs();
   const t = tracking.track, from = t && !t.off ? t.i : 0;
-  let news = false;
+  let news = false, undone = false;
+  const keys = new Set<string>();
   journey.steps.forEach((st, i) => {
     if (st.type !== 'ride') return;
     const key = rideKey(st), was = seen.get(key), is = stateOf(st, was);
+    keys.add(key);
     seen.set(key, is);
-    if (!hidden || !was || i < from || st.t0 == null || st.t0 + AHEAD_MS < now) return; // (in sight; behind you, or left)
+    // (behind you, or left: no longer news, and not said again with the next)
+    if (i < from || st.t0 == null || st.t0 + AHEAD_MS < now) { told.delete(key); return; }
+    // (a cancellation taken back: the notification must not go on saying it)
+    if (told.get(key)?.cancelled && !is.cancelled) { told.delete(key); undone = true; }
+    if (!hidden || !was) return; // (in sight: the sheet says it)
     const what = `The ${lineLabel(st.s.line)} at ${fmtTime(st.t0)} from ${stopName(st.s.from)}`;
     if (is.cancelled && !was.cancelled) told.set(key, { i, cancelled: true, text: `${what} is cancelled. Open the app for another way.` });
     else if (!is.cancelled && is.plat && was.plat && is.plat !== was.plat) told.set(key, { i, cancelled: false, text: `${what} leaves from ${noun(st)} ${is.plat}, not ${was.plat}.` });
     else return;
     news = true;
   });
+  // (the rides of a journey no longer followed, or planned again without them)
+  for (const k of [...seen.keys()]) if (!keys.has(k)) seen.delete(k);
+  for (const k of [...told.keys()]) if (!keys.has(k)) told.delete(k);
   const p = plugin();
-  if (!news || !p || !SETTINGS.prefs().tripNotice) return;
+  if (!p || !SETTINGS.prefs().tripNotice || (!news && !undone)) return;
+  if (!told.size) { void p.cancel({ id: CHANGE_ID }).catch(() => {}); return; } // (nothing left to say)
   // (one notification for all of them: a platform changed later does not hide a ride cancelled before)
   const all = [...told.values()].sort((a, b) => a.i - b.i);
   const title = all.some((x) => x.cancelled) ? 'Ride cancelled' : 'Platform changed';
