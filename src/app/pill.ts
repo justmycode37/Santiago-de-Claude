@@ -710,8 +710,10 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   if (centreNow && fixComing()) {
     sheet.msg = 'Finding where you are…';
     renderSheet();
+    inputs.from.placeholder = 'Your location'; // (what it waits for; the map's centre again if it does not come)
     await whenLocated(5000);
     if (id !== journey.req) return;
+    if (!userLngLat) inputs.from.placeholder = 'Map centre';
     if (userLngLat) {
       journey.origin = { ll: userLngLat, label: 'Your location' };
       journey.from = journey.origin.label;
