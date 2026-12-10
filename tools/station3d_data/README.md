@@ -211,9 +211,8 @@ round the station, the underpasses, the platform canopies and pillars.
 
 Made by `tools/station3d_sbb_layers.py wetzikon` (2026-12-10), as for Zürich HB: 22 sector signs and 14 sector centres
 on tracks 1-5, 9 clocks and 2 ticket machines, and `platform_edges.geojson` (as at Altstetten; P 55 on all five
-tracks). `platform_outlines.geojson` by `tools/station3d_av.py wetzikon --platforms`: the island platforms 2/3
-(2,515 m²) and 4/5 (2,322 m²), which OpenStreetMap has no outline for. `av_objects.geojson` by
-`tools/station3d_av.py wetzikon`: the underground buildings, the underpasses and the platform canopies.
+tracks). `av_objects.geojson` by `tools/station3d_av.py wetzikon`: the underground buildings, the underpasses and the
+platform canopies.
 
 ## Uster (`uster/`)
 
@@ -234,9 +233,8 @@ canopies and their pillars.
 
 Made by `tools/station3d_sbb_layers.py waedenswil` (2026-12-10), as for Zürich HB: 9 sector signs and 9 sector centres
 on tracks 1-3 and 9, 6 clocks and 2 ticket machines, and `platform_edges.geojson` (the kerb of track 9, 72 m, lies
-along the west side of OSM's platform 1). `platform_outlines.geojson` by `tools/station3d_av.py waedenswil
---platforms`: the island platform 2/3 (1,881 m²), which OpenStreetMap has no outline for. `av_objects.geojson` by
-`tools/station3d_av.py waedenswil`: the underground buildings, the underpasses and the platform canopies.
+along the west side of OSM's platform 1). `av_objects.geojson` by `tools/station3d_av.py waedenswil`: the underground
+buildings, the underpasses and the platform canopies.
 
 ## Thalwil (`thalwil/`)
 
@@ -255,8 +253,6 @@ where OSM's east stairs begin), the platform canopies and pillars.
 ## Bülach (`buelach/`)
 
 Made by `tools/station3d_sbb_layers.py buelach` (2026-12-10), as for Zürich HB: 23 sector signs and 18 sector centres
-on tracks 1-6, 10 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of 3 and 4 and
-of the survey's of 1/2 and 5/6: the kerbs lie 0.03-0.19 m from them, median). `platform_outlines.geojson` by
-`tools/station3d_av.py buelach --platforms`: the island platforms 1/2 (2,998 m²) and 5/6 (1,527 m²), which
-OpenStreetMap has no outline for (3/4, 5,692 m², is left out: OSM has it). `av_objects.geojson` by
-`tools/station3d_av.py buelach`: the underground buildings, the underpass and the platform canopies.
+on tracks 1-6, 10 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
+0.03-0.19 m from them, median). `av_objects.geojson` by `tools/station3d_av.py buelach`: the underground buildings,
+the underpass and the platform canopies.

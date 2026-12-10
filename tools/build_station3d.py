@@ -1857,9 +1857,8 @@ STATIONS = {
         # the station building (stairs to every platform, a ramp to each island platform), and the second underpass
         # at the north-west end (Morgenstrasse).
         'uics': ['8503123', '8576105', '8594731'],
-        # OSM has an outline only for platform 1. The island platforms come from the cadastral survey (Amtliche
-        # Vermessung Kanton Zürich, Einzelobjekte, Art Bahnsteig: 2,515 and 2,322 m2), named by the SBB kerb lines
-        # along them (tracks 2 and 3, 4 and 5; tools/station3d_av.py --platforms).
+        # OSM has the island platforms 2/3 and 4/5 as multipolygons (relations 9232231 and 9232230), platform 1 as a
+        # way.
         # Level 0 is the surface of the platforms and the streets round the station, about 531.8 m above sea level:
         # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 531.4-532.3 on the
         # track bed, at the station building and on Guyer-Zeller-Strasse: flat.
@@ -1901,7 +1900,7 @@ STATIONS = {
             ['Guyer-Zeller-Strasse (south side)', -55, -36, 0],
             ['North-west underpass (Morgenstrasse)', -135, 75, 0],
         ],
-        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
     'uster': {
@@ -2021,9 +2020,7 @@ STATIONS = {
         # and a lift to platform 2/3, from the lake side (Seeplatz) to the town (Gerbestrasse), and the south underpass
         # with stairs to both platforms. Left out: Wädenswil (See), the boat landing 100 m away.
         'uics': ['8503206', '8503798'],
-        # OSM has no outline for the island platform 2/3: it comes from the cadastral survey (Amtliche Vermessung
-        # Kanton Zürich, Einzelobjekte, Art Bahnsteig: 1,881 m2), named by the SBB kerb lines along it (tracks 2 and
-        # 3; tools/station3d_av.py --platforms).
+        # OSM has the island platform 2/3 as a multipolygon (relation 7776453), platform 1 as a way.
         # Level 0 is the surface of the platforms and the town-side streets, about 408.0 m above sea level: swisstopo
         # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 407.7-408.1 on the track bed and
         # 408.2-408.8 at the bus station and in the streets of the town; the lake side is lower (406.5-407.0).
@@ -2052,7 +2049,7 @@ STATIONS = {
             ['Lake side (south underpass)', 55, -37, -0.22],
         ],
         'area_names': [[8, 42, -1, 'North underpass'], [30, -50, -1, 'South underpass']],
-        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
     'thalwil': {
@@ -2155,8 +2152,8 @@ STATIONS = {
         # building on the island of platform 3/4, and the underpass from platform 1/2 under the tracks to
         # Schaffhauserstrasse in the east, with a ramp to 1/2 and 5/6, stairs and a spiral ramp to 3/4, and two exits
         # in the east. Platform 3/4 runs on south-east past the end of tracks 5/6 and meets the sidewalk of
-        # Bahnhofring at grade towards the bus station (Bülach, Bahnhof, A-E). OSM maps no lift. OSM has 3/4 (as
-        # platforms 3 and 4); 1/2 and 5/6 come from the cadastral survey (platform_outlines.geojson). Left out: the bus
+        # Bahnhofring at grade towards the bus station (Bülach, Bahnhof, A-E). OSM maps no lift. OSM has 3/4 as
+        # platforms 3 and 4, 1/2 and 5/6 as multipolygons (relations 13389499 and 5759547). Left out: the bus
         # stops Bülach, Bahnhof Ost (8580622) and Bülach, Güterbahnhof (8580636) on Schaffhauserstrasse.
         'uics': ['8503400', '8503702'],
         # Level 0 is the surface of the platforms, about 428.1 m above sea level: swisstopo terrain (swissALTI3D, height
@@ -2194,7 +2191,7 @@ STATIONS = {
             ['Schaffhauserstrasse, upper (underpass)', 108, 23, 1.0],
         ],
         'area_names': [[50, -14, -1, 'Underpass']],
-        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson', 'platform_outlines.geojson'],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
 }
