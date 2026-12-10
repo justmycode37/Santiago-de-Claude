@@ -433,3 +433,11 @@ tracks 1 and 2, 3 clocks and 2 ticket machines, and `platform_edges.geojson` (a 
 platforms, ways 111640631 and 111640647: the kerbs lie 0.03-0.11 m from them, median, at most 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py kilchberg`: the underground buildings, the two underpasses and the
 platform canopies.
+
+## Herrliberg-Feldmeilen (`herrliberg/`)
+
+Made by `tools/station3d_sbb_layers.py herrliberg` (2026-12-10), as for Zürich HB: 12 sector signs and 6 sector centres
+on tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 8742910: the kerbs lie 0.53-0.63 m from it, median, at most 0.8 m).
+`av_objects.geojson` by `tools/station3d_av.py herrliberg`: the underground buildings, the underpasses and the cycle-path
+tunnels, and the platform canopies.
