@@ -102,7 +102,16 @@ A working note for picking up again after a limit or a restart. Remove it before
   a focused history row keeps the list open, focus back in the search box.
 - A stop's board names a railway's whole stop a Station. The APK's icon has a monochrome layer for Android 13's
   themed icons (checked on the emulator's home screen).
-- APK in Drive: `santiago-t3-zurich-3d-20261210-0052-6d210ec1.apk` (everything above).
+- **The Departures card opens under the stop** (the stop is flown to the upper part of the screen, not under the
+  search bar), and **a departure on any board is a button**: it follows that vehicle on the map, the card saying when
+  it leaves that stop. A stop's own icon (bus, tram, train) in the board's dot. Tested in the APK.
+- Gemini reviewed tonight's fixes (7 findings), all fixed: a ride no longer cancelled leaves the change notification;
+  the journey copy is offered only until the reopened trip has shown; a shortcut leaves now; 3D buildings come back
+  after the setting goes off and on during a retry pause; a partial translation is kept for the screen reader. In the
+  wrapper, a shortcut or "Stop following" while the page's renderer is dead is kept for the new screen (both tested
+  in the APK: the renderer crashed out of sight while following, then the Home shortcut, then Stop following).
+- The station 3D view ends the emulator (SwiftShader and ANGLE both segfault in three.js): check it on a phone.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0130-bafacc0f.apk` (everything above).
 
 ## Under way
 
