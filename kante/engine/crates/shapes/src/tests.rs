@@ -201,7 +201,7 @@ fn hop_lengths_measured_once_match_the_ways() {
 #[test]
 fn the_hop_pool_keeps_each_kind() {
     let (a, b) = (LatLon::from_deg(46.94, 7.44), LatLon::from_deg(46.95, 7.45));
-    let mut out = crate::Shapes { hop_off: vec![0], ..Default::default() };
+    let mut out = crate::Shapes { hop_off: vec![0].into(), ..Default::default() };
     let mut ix = Default::default();
     let net = crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_NET);
     let straight = crate::pool_hop(&mut out, &mut ix, &[a, b], HOP_STRAIGHT);
