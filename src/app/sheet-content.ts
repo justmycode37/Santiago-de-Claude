@@ -11,7 +11,7 @@ import { RIDE_DETECT, type RideMatch, type RidePace } from './ride-detect.ts';
 import { journey, searchState, sheet, tracking, type JourneyDest, type JourneyMoreDir, type JourneyTab } from './state.ts';
 import { showToast } from '../toast.ts';
 import { jBody, jFoot, jHead, refreshRouteHighlight } from './journey-map.ts';
-import { dayLabel, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
+import { dayLabel, endOf, fmtTime, hasForecast, isRide, journeyEnd, journeyStart, kDur, kDurExact, lateMin, levelChange, lineLabel, lineVars, liveMs, modeOf, planMs, spareOf, startOf, stopName, type StopTime, type JourneyChangeStep, type JourneyDirection, type JourneyRideStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { liveParts, replan } from './live-line.ts';
 import { livePoll, rideTrip } from './live-engine.ts';
 import { ACCESS, STEP_FREE_UNKNOWN, continuesAs, earlyText, headwayText, officialShort, rowNotes, stepFreeUnknown, topAlerts, walkAlerts, walkFeatures } from './journey-notes.ts';
@@ -23,7 +23,7 @@ import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, k
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
 import { followsRide, stopFollowing, toggleRide } from './vehicle-follow.ts';
-import { endJourney, refineJourney } from './routing.ts';
+import { endJourney, refineJourney, rowSteps } from './routing.ts';
 import { SETTINGS } from '../settings.ts';
 import { outside, type OutsideWait } from '../outside.ts';
 import { PRICING_HISTORY } from '../pricing-history.ts';
@@ -266,32 +266,31 @@ function stepNav(): HTMLDivElement {
 //      its vehicles, times and first boarding point; walking all the way, when that is near enough, on a tab of
 //      its own. The one shown first is drawn on the map; a tap on a row opens that journey. ----
 export const optionCount = () => (journey.options ? journey.options.list.length + (journey.options.walk ? 1 : 0) : 0) + (chosenOnboard() ? 1 : 0);
-export const connStart = (c: Journey) => c.t0;
-export const connEnd = (c: Journey) => c.t1;
+// A row is timed by its journey's steps, their walks through a station model routed as the sheet routes them
+// (routing.ts rowSteps()), so that a journey's row and its sheet say the same
+const stepsOf = (c: Journey) => rowSteps(c, (journey.dest && journey.dest.title) || '');
+export const connStart = (c: Journey) => startOf(stepsOf(c), c);
+export const connEnd = (c: Journey) => endOf(stepsOf(c), c);
 const connSecs = (c: Journey) => Math.max(0, connEnd(c) - connStart(c)) / 1000;
 
 // A ride of the journey is cancelled: as planned, or by the trip's live data (the journey shown polls it)
 const rideCancelled = (c: Pick<Journey, 'parts'>) => c.parts.some((s) => isRide(s) && s.legs.some((l, n) => l.cancelled || rideTrip(s, n, true)?.cancelled));
 function optionRow(conn: Journey, now: number) {
   const rides = conn.parts.filter(isRide), first = rides[0];
-  const t0 = connStart(conn), t1 = Math.max(connEnd(conn), t0 + 60000);
+  const steps = stepsOf(conn), t0 = startOf(steps, conn), t1 = Math.max(endOf(steps, conn), t0 + 60000);
   // line 1: every vehicle's badge, with the walks between them, and how long it all takes
   const chain = h('span', 'chain');
   chain.setAttribute('aria-hidden', 'true');
-  let walkS = 0, over = false;
   const long = KanteJourney.longWalks(conn); // a walk longer than the maximum walk of Settings stands out
   const add = (node: HTMLElement) => { if (chain.childNodes.length) chain.append(kIcon('right', 12, 'chain-sep')); chain.append(node); };
-  const addWalk = () => {
-    const m = Math.round(walkS / 60);
-    if (m > 3) add(h('span', 'chain-walk' + (over ? ' over' : ''), kIcon('walk', 14), String(m)));
-    walkS = 0; over = false;
-  };
-  conn.parts.forEach((s) => {
-    if (s.type === 'walk') { walkS += KanteJourney.walkSecs(s); over = over || long.has(s.kind); return; }
-    addWalk();
-    add(kBadge(s.line, null, chainIcon(s.line)));
+  // (each walk's minutes as its step has them, as the sheet's own chain does: legChain())
+  steps.forEach((st) => {
+    if (st.type === 'ride') add(kBadge(st.s.line, null, chainIcon(st.s.line)));
+    else if ((st.type === 'walk' || st.type === 'change') && walkMinOf(st) > 3) {
+      const over = (st.engineWalks || []).some((w) => long.has(w.kind));
+      add(h('span', 'chain-walk' + (over ? ' over' : ''), kIcon('walk', 14), String(walkMinOf(st))));
+    }
   });
-  addWalk();
   // line 2: the two times, and between them the rides to scale (a ring where you change)
   const bar = h('span', 'tbar', h('i', 'tbar-base'));
   bar.setAttribute('aria-hidden', 'true');
@@ -320,7 +319,8 @@ function optionRow(conn: Journey, now: number) {
   });
   bar.append(h('i', 'tbar-end a'), h('i', 'tbar-end b'));
   // line 3: where it leaves from, in how long, and the changes (with the time there is for the tightest)
-  const walkFirst = !isRide(conn.parts[0]);
+  // (from when its first walk starts, as the sheet's firstAction() counts)
+  const walkFirst = !!steps[0] && steps[0].type === 'walk';
   const secs = ((walkFirst || !first ? t0 : liveMs(first.from, 'dep')!) - now) / 1000;
   const aboard = isOnboard(conn), gone = !aboard && secs < -45;
   const text = aboard ? 'On board' : gone ? `Left ${kDur(-secs)} ago` : secs < 60 ? (walkFirst ? 'Leave now' : 'Leaves now')
@@ -329,7 +329,7 @@ function optionRow(conn: Journey, now: number) {
   const forecast = first && hasForecast(first.from, 'dep');
   // what else the row says: a cancelled ride (in place of the countdown), a tight or missed change (beside the time
   // there is for it), and the most serious of the engine's other alerts on a line of its own (journey-notes.ts)
-  const shownSpares = conn === journey.conn ? journey.steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf) : null;
+  const shownSpares = steps.filter((st): st is JourneyChangeStep => st.type === 'change').map(spareOf);
   const notes = rowNotes(conn, SETTINGS.prefs().extraChangeMin || 0, shownSpares);
   if (rideCancelled(conn)) notes.cancelled = true; // (or by the trip's live data)
   const gaps = rides.slice(1).map((s, k) => Math.max(0, Math.floor((liveMs(s.from, 'dep')! - liveMs(rides[k].to, 'arr')!) / 60000)));
@@ -342,7 +342,7 @@ function optionRow(conn: Journey, now: number) {
     : text ? h('span', 'jrow-act ' + (gone ? 'gone' : !forecast ? 'plain' : late > 0 ? 'late' : 'ok'), text, gone ? null : kDelay(late)) : null;
   const row = kBtn('jrow' + (gone || (notes.cancelled && !aboard) ? ' gone' : '') + (conn === journey.conn ? ' shown' : ''), null, () => openOption(conn),
     h('span', 'jrow-l1', chain, h('b', 'jrow-dur', kDur((t1 - t0) / 1000))),
-    h('span', 'jrow-l2', h('b', 'jrow-time', fmtTime(conn.t0)), bar, h('b', 'jrow-time end', fmtTime(conn.t1))),
+    h('span', 'jrow-l2', h('b', 'jrow-time', fmtTime(t0)), bar, h('b', 'jrow-time end', fmtTime(endOf(steps, conn)))),
     h('span', 'jrow-l3', h('span', 'jrow-plat', first ? kPlat(quayOf({ s: first }, 'dep')) : null),
       h('span', 'jrow-mid', act,
         h('span', 'jrow-chg' + (notes.flag ? ' ' + notes.flag : ''), changes.filter(Boolean).map((t) => h('span', null, t))))),

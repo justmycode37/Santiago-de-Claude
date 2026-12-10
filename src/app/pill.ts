@@ -15,7 +15,7 @@ import { gpsOn, fixAge, onPosition, recentFixList, userLngLat } from './location
 import { speedOf } from '../gps-filter.ts';
 import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
-import { refineJourney } from './routing.ts';
+import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, placeSheet, setDetent, sheetDetent } from './sheet.ts';
 import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
@@ -578,6 +578,7 @@ export function renderJourney(conn: Journey, destTitle: string) {
   if (!journey.shared) journey.sharedBySender = false;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
+  rowTimesInto(conn, journey.steps); // the walks' times its row of the list has (routing.ts rowSteps()): the two agree
   journey.platKey = platSig();
   journey.step = 0;
   journey.overview = true;

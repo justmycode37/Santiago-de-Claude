@@ -158,9 +158,14 @@ with a missed change is dropped while a sound one is left. A ride the trip's liv
 the same way, on the shown journey's row and in its sheet. In practice the engine plans around a cancelled trip (it skips every stop of it), so plans have
 none; the handling waits for one that is cancelled after it was planned.
 
-**Which walk times a change.** The row of the journey the sheet shows times its changes as the sheet does: a walk
-redrawn by a station's 3D model takes the model's time, which may differ from the engine's. Every other row times
-them by the engine's walks. A station model's walk has no step counts, so a walk drawn by one shows none.
+**Which walk times a row.** A walk redrawn by a station's 3D model takes the model's time, which may differ a lot
+from the engine's (step-free and slow: a 5 min walk can be a 10 min way to a lift). Every row of the list is timed
+as its journey opened is, so the two never disagree on when to leave, how long the walks are, the time to spare at
+a change or when you arrive: the row of the journey on show by the sheet's own steps, every other row by steps of
+its own whose walks through a station model are routed the same way in the background (`rowSteps()` in
+`src/app/routing.ts`; the row changes a few frames after the list is drawn, as the sheet does). The same walk asked
+for again has the same answer (`stationWalk()` keeps it for the trip), and a journey opened from its row starts
+with the row's times (`rowTimesInto()`). A station model's walk has no step counts, so a walk drawn by one shows none.
 
 **What is not said.** "On request" stops: the Swiss timetable the engine reads marks none, so it shows only once a
 feed does. "Leave by … early": the engine plans the walk to the first stop to arrive about 30 s before the ride, so
