@@ -1846,6 +1846,71 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wollishofen': {
+        'name': 'Zürich Wollishofen',
+        'origin': (8.53371, 47.34823),
+        'bbox': (47.3462, 8.5314, 47.3496, 8.5358),
+        'extent': (-130, -175, 110, 100),
+        # The station on the left shore of the lake: the island platform 3/4 (OSM draws it 320 m long, north to south)
+        # between the side platforms 2 and 6, the underpass under the tracks at its south end from the Seestrasse side
+        # to Mythenquai, with stairs and a ramp down from each side and from the island, the buses on both sides
+        # (Bahnhof on the Seestrasse side, Bhf/Werft on Mythenquai) and the tram terminus Bhf/Staubstrasse 100 m
+        # south-west on Seestrasse.
+        'uics': ['8503009', '8502495', '8591080', '8591081'],
+        # Level 0 is the surface of the platforms and the streets round them: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 409.8 m on the island, 409.0-409.5 on the Seestrasse side
+        # and 408.3-409.0 on the Mythenquai side, within 1.5 m of it.
+        #   -1  -4.2  the underpass: 25 steps down from the island (4.25 m at 17 cm a step); 18 from Mythenquai, which
+        #             lies 0.8-1.5 m below the platforms (4.1-4.6 m), and 19 from the Seestrasse side, 0.3-0.4 m below
+        #             them (3.6-3.7 m): sure to half a metre
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The 4 m footway (way 1172017970, level=0;-1, no incline) from the east end of the underpass (node
+            # 103102339) to the foot of the switchback ramp up to Mythenquai (way 426519640, 0;-1, 35 m): it took the
+            # whole climb (4.2 m over 4 m) and left the ramp flat. The ramp's top joins the pavement (way
+            # 1172017969, terrain 408.2-409.0 m); the footway is the floor of the underpass.
+            ['tags', 'way', 1172017970, {'level': '-1'}],
+            # The pavement of Mythenquai at the stairs (18 steps, way 11563182) and at the tops of the two ramps
+            # (ways 741279506 and 426519640) lies 0.8-1.0 m below the platforms (terrain 408.8-409.0 m), where OSM has
+            # level 0: level -0.2 (0.84 m), and so does the pavement along it (way 1172017968, terrain 408.8-409.0 m from
+            # 120 m south to 70 m north of the stairs), the path from the U-shaped ramp to it (way 1172017969) and the
+            # path from it to platform 6 (way 111594614), which climbs the 0.84 m at the platform's edge.
+            ['tags', 'way', 11563182, {'level': '-1;-0.2'}],
+            ['tags', 'way', 741279506, {'level': '-1;-0.2'}],
+            ['tags', 'way', 426519640, {'level': '-1;-0.2'}],
+            ['tags', 'way', 1172017971, {'level': '-0.2'}],
+            ['tags', 'way', 1172017968, {'level': '-0.2'}],
+            ['tags', 'way', 1172017969, {'level': '-0.2'}],
+            ['tags', 'way', 111594614, {'level': '-0.2;0'}],
+            # On the Seestrasse side the stairs of 15 steps (way 1172017977, 2.6 m) from the street (409.4 m) end on a
+            # landing in the open, where the ramp (way 1447718263, 22 m) starts and a short path (way 1172017975)
+            # goes down to the mouth of the underpass; all three are tagged level -1 (the ramp 0;-1), so the 15 steps
+            # and the ramp each climbed the full 4.2 m (the ramp at 19 %, not step-free). Terrain (as above) reads
+            # 406.3-406.5 m at the mouth, 407.4 halfway up the ramp and 408.9 at its top; the stairs of 19 steps
+            # (way 146504897, 3.2 m) from the street come down to the mouth too. The landing is 2.6 m under the
+            # street, level -0.7 (about 406.9 m; the ramp climbs 2.9 m over 22 m in the model, 13 %).
+            ['tags', 'way', 1172017977, {'level': '0;-0.7'}],
+            ['tags', 'way', 1172017976, {'level': '-0.7'}],
+            ['tags', 'way', 1172017975, {'level': '-1;-0.7'}],
+            ['tags', 'way', 1447718263, {'level': '0;-0.7'}],
+        ],
+        # ATLAS calls every edge of Bhf/Staubstrasse a tram stop; the one on Staubstrasse lies 24 m from the nearest
+        # tram track (the trams turn on Seestrasse) and 5 m from the road: the buses' edge
+        'stop_names': [
+            [-92, -97, 'Zürich Wollishofen, Bhf/Staubstrasse (bus, Staubstrasse)', 'bus'],
+        ],
+        'entrances': [
+            ['Seestrasse side (bus stops Bahnhof)', -20, -60, 0],
+            ['Mythenquai (bus stops Bhf/Werft)', 45, -40, 0],
+        ],
+        'area_names': [[20, -50, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

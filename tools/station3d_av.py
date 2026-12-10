@@ -53,7 +53,7 @@ CANTON = {'zurich': 'ZH', 'bern': 'BE', 'wankdorf': 'BE', 'europaplatz': 'BE', '
           'basel': 'BS', 'geneve': 'GE', 'winterthur': 'ZH', 'oerlikon': 'ZH', 'zollikofen': 'BE',
           'stadelhofen': 'ZH', 'hardbruecke': 'ZH', 'enge': 'ZH',
           'wiedikon': 'ZH', 'wipkingen': 'ZH', 'tiefenbrunnen': 'ZH',
-          'stettbach': 'ZH', 'altstetten': 'ZH', 'flughafen': 'ZH'}
+          'stettbach': 'ZH', 'altstetten': 'ZH', 'flughafen': 'ZH', 'wollishofen': 'ZH'}
 CREDIT = {'ZH': 'Amtliche Vermessung Kanton Zürich', 'BE': 'Amtliche Vermessung Kanton Bern',
           'BS': 'Amtliche Vermessung Kanton Basel-Stadt', 'GE': 'Mensuration officielle Canton de Genève'}
 MARGIN = 60          # m round the model's extent

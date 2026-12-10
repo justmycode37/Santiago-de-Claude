@@ -206,3 +206,10 @@ is not in order along the edge, so the points are ordered along it; P 55 all alo
 two island platforms, 2,806 m² (tracks 3 and 4) and 3,133 m² (tracks 6 and 7), which OpenStreetMap has no outline
 for; the builder adds them. `av_objects.geojson` by `tools/station3d_av.py altstetten`: the underground buildings
 round the station, the underpasses, the platform canopies and pillars.
+
+## Zürich Wollishofen (`wollishofen/`)
+
+Made by `tools/station3d_sbb_layers.py wollishofen` (2026-12-10), as for Zürich HB: 10 sector signs and 10 sector
+centres on tracks 3 and 4, 5 clocks and 3 ticket machines. `av_objects.geojson` by `tools/station3d_av.py wollishofen`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform
+canopies.
