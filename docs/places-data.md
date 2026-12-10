@@ -314,7 +314,10 @@ Zoo Zürich (86, 2.8 km) before an aviary (72, 1.7 km) and "museum" the Landesmu
 Zürich), supermarkets, toilets and cash machines stay nearest first. A bike rental station named "Landesmuseum"
 beside the museum no longer stands in for it: a stop, or a place to take or leave a bike or a car (`getThere()`), is
 never the same place as one that is not. Other kinds are not compared by their words, which the sources word
-differently ("Place of worship" and "Church", "Parking" and "Car park"), so each church is listed once. "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
+differently ("Place of worship" and "Church", "Parking" and "Car park"), so each church is listed once. A kind named
+by exactly the words typed ("parking": Parking) leaves out its kinds that the map shows only close up (rank 5: bike,
+EV and disabled parking, so many and so near that no car park was listed), unless their own words are typed ("bike
+parking"); a word with no larger kind ("charging", "recycling", "toilet") keeps them all (`searchPlaces()`). "Open now" comes from OSM `opening_hours` (`src/opening-hours.ts`: day ranges, times, past midnight, `off`,
 rules after `;` or `,`, and public holidays (`PH`): used on the days that are holidays in every canton, nothing said
 on a day that is one in some cantons only, since a place does not say which canton it is in. Anything else such as
 months or `sunrise` is shown as mapped, never guessed; 91% of the places' hours are understood). No reviews or

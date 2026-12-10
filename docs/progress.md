@@ -285,6 +285,9 @@ A working note for picking up again after a limit or a restart. Remove it before
   from the answers is looked for where the trip says it is, not where it was last drawn; sideways, setting Home from
   Settings or a shared place lowers the raised sheet so the search field takes the focus. Checked in headless
   Chrome: kirche, church, museum, zoo, parking, bike rental; Set Home sideways and upright.
+- **"parking" lists car parks**: it listed five bike racks within 90 m first. A kind named exactly by the words typed
+  leaves out its close-up kinds (bike, EV, disabled parking) unless they are typed; "bike parking", "charging",
+  "recycling", "toilet", "school" as before. search-eval: top 3 +2.5 over the baseline, 52 cases in, none out.
 
 ## Under way
 

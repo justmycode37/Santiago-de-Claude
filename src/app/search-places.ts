@@ -122,6 +122,13 @@ export function searchPlaces(text: string, many?: boolean): PlaceMatches {
   if (cats.length && !cats.some((i) => whole(idx.cat[i]) || whole(idx.group[i]))
     // (the names are folded already; a word of the name is in it too, which rules out most of them cheaply)
     && idx.names.some((name) => name && plain.every((w) => name.includes(w)) && plain.every((w) => name.split(/[^a-z0-9]+/).includes(w)))) cats = [];
+  // A kind named by exactly the words typed ("parking": Parking) leaves out the kinds of it the map shows only close
+  // up (rank 5: bike parking, EV parking, disabled parking, so many and so near that no car park was listed), unless
+  // their own words are typed ("bike parking"). "charging" (EV charging), "recycling", "toilet": no larger kind, all kept.
+  const typed = (label: string[]) => label.every((w) => tokens.includes(w));
+  if (cats.some((i) => PLACES!.cats[i][2] < 5 && idx.cat[i].length === new Set(tokens).size && typed(idx.cat[i]))) {
+    cats = cats.filter((i) => PLACES!.cats[i][2] < 5 || typed(idx.cat[i]));
+  }
   const catSet = new Set(cats);
   // "closest toilet" is asked by someone who needs one now: not the ones for customers, with a key or a permit,
   // or that may be locked. "customer toilet" still lists those for customers.
