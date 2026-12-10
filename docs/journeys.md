@@ -438,8 +438,14 @@ alarm that posts a notification: a page cannot wake itself at a set time, so a b
 nearest to you (to the map's centre without a position), within 1 km, as a tap on that stop's dot does, all its
 departures, with the focus on the stop's name (`openNearestBoard()` in `src/app/platforms.ts`). Under its name, "Also
 near:" offers up to 3 other stops within that kilometre ("Bern · Train", "Bern, Bahnhof · Tram"), nearest first: the
-stop nearest to you at a station is often its bus stop, not its trains. It is the way to a
-board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in.
+stop nearest to you at a station is often its bus stop, not its trains. They sit in one row that scrolls sideways,
+and the map flies the stop to the upper part of the screen so its card opens under it. It is the way to a
+board that needs no map: a screen reader cannot reach the dots, and a dot shows only zoomed in. The dot beside the
+name shows what stops there (the mode's icon), and a railway's whole stop is a Station.
+
+**A departure on any board is a button:** a tap closes the board and follows that vehicle on the map, as a ride of a
+journey does (`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start
+at …" before it sets off, "Cancelled today"; Back or Stop ends it. Tested in the APK.
 
 The card of a tapped platform and Scan both read `KANTE_BOARD.load()`: the engine's departures for the stop
 (`Departures`), each with the edges of `platforms.js` it leaves from. A departure whose boarding point the
