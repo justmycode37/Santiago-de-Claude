@@ -131,6 +131,10 @@ _JOURNEY = [
     re.compile(r"\b(?:nach|uf|to|zum|zur|zu|in die|ins|jusqu'à|pour aller à|pour aller au|pour|aller à|aller au|"
                r"vers|per andare a|per andare al|andare a|verso)\s+(?P<d>.+)$", re.I),
 ]
+_SAVED = re.compile(
+    r"(?P<h>\b(?:nach hause|heim|hei|get home|go home|going home|home\b(?!\s+\w)|rentrer|chez moi|à la maison|"
+    r"a casa|tornare a casa))|(?P<w>\b(?:zur arbeit|is büro|ins büro|to work|to the office|au travail|au bureau|"
+    r"al lavoro|in ufficio))", re.I)
 _DEPARTURES = re.compile(
     r"\b(abfahrt|abfahrten|abfahrtszeiten|fährt|faehrt|goht|departures?|leaves?|départs?|part|partenz[ae]|parte|"
     r"nächste[rn]?|naechste[rn]?|next|prochain|prochaine|prossim[oa]|stationboard)\b", re.I)
@@ -161,6 +165,10 @@ def read_rules(text: str) -> Intent:
     if _THANKS.match(t):
         return Intent("thanks")
     asks_departures = bool(_DEPARTURES.search(t))
+    saved = _SAVED.search(t)
+    if saved and not re.search(r"\b(?:von|from|de|da)\s+(?:zu hause|home|chez moi|casa)\b", t, re.I):
+        return Intent("journey", destination="home" if saved.group("h") else "work", time=time, day=day,
+                      arrive_by=arrive, vehicle=vehicle)
     for i, pat in enumerate(_JOURNEY):
         m = pat.search(t)
         if not m:
