@@ -37,6 +37,8 @@ const NAMED = new Set([
   // operators and agencies the station and accessibility notes cite
   'www.sbb.ch', 'www.stadt-zuerich.ch', 'www.stadlerrail.com', 'www.bvb.ch', 'www.bernmobil.ch', 'sbv-fsa.ch',
   'www.vd.ch', 'www.tpg.ch', 'www.t-l.ch', 'www.speakout-zueri.ch', 'www.sob.ch', 'www.blt.ch', 'gz-zh.ch', 'aoz.ch',
+  // the licence credit of the Cassie add-on's pictograms (Ionicons)
+  'ionic.io',
 ]);
 
 function files(dir: string, out: string[] = []): string[] {

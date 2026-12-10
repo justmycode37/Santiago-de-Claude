@@ -88,6 +88,8 @@ class Transit(Protocol):
 
     async def nearest(self, lat: float, lon: float) -> Place | None: ...
 
+    async def nearby(self, lat: float, lon: float, limit: int = 4) -> list[Place]: ...
+
     async def connections(self, origin: str, destination: str, when: datetime | None, arrive_by: bool,
                           limit: int = 3) -> list[Connection]: ...
 
@@ -212,9 +214,14 @@ class OpenTransport:
         return None
 
     async def nearest(self, lat: float, lon: float) -> Place | None:
+        found = await self.nearby(lat, lon, 1)
+        return found[0] if found else None
+
+    async def nearby(self, lat: float, lon: float, limit: int = 4) -> list[Place]:
+        """The stops nearest to a position, the nearest first."""
         data = await self._get("locations", {"x": f"{lat:.6f}", "y": f"{lon:.6f}", "type": "station"})
         found = [p for p in (_place(raw) for raw in data.get("stations") or []) if p and p.id]
-        return min(found, key=lambda p: p.distance if p.distance is not None else 1e9) if found else None
+        return sorted(found, key=lambda p: p.distance if p.distance is not None else 1e9)[:limit]
 
     async def connections(self, origin: str, destination: str, when: datetime | None, arrive_by: bool,
                           limit: int = 3) -> list[Connection]:

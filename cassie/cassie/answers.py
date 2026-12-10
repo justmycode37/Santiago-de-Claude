@@ -44,6 +44,12 @@ def _platform(platform: str, category: str, lang: str) -> str:
     return f", {word} {platform}"
 
 
+def minutes(n: int, lang: str) -> str:
+    one = n == 1
+    return {"de": f"{n} Minute" if one else f"{n} Minuten", "fr": f"{n} minute" if one else f"{n} minutes",
+            "it": f"{n} minuto" if one else f"{n} minuti", "en": f"{n} minute" if one else f"{n} minutes"}[lang]
+
+
 def hhmm(t: datetime) -> str:
     return t.strftime("%H:%M")
 
@@ -81,19 +87,20 @@ def journey_sentences(cons: list[Connection], destination: str, lang: str) -> li
     line = spoken_line(leg.line, leg.category, lang)
     plat = _platform(leg.dep_platform, leg.category, lang)
     dep = hhmm(leg.dep_time)
-    if (leg.dep_time - c.dep_time).total_seconds() >= 120:  # a walk to the stop first: when to leave
-        start = hhmm(c.dep_time)
-        out.append({"de": f"Geh um {start} los.", "fr": f"Pars à {start}.", "it": f"Parti alle {start}.",
-                    "en": f"Leave at {start}."}[lang])
     out.append({"de": f"Nach {destination}: Nimm um {dep} {line} ab {leg.dep_name}{plat}.",
                 "fr": f"Pour {destination} : prends {line} à {dep} à {leg.dep_name}{plat}.",
                 "it": f"Per {destination}: prendi {line} alle {dep} da {leg.dep_name}{plat}.",
                 "en": f"To {destination}: take {line} at {dep} from {leg.dep_name}{plat}."}[lang])
+    if (leg.dep_time - c.dep_time).total_seconds() >= 120:  # a walk to the stop first: when to leave
+        start = hhmm(c.dep_time)
+        out.append({"de": f"Geh dafür um {start} los.", "fr": f"Pour cela, pars à {start}.",
+                    "it": f"Per questo, parti alle {start}.", "en": f"Leave at {start} to catch it."}[lang])
     arr, mins, ch = hhmm(c.arr_time), c.minutes, _changes(c.transfers, lang)
-    out.append({"de": f"Du bist um {arr} dort, nach {mins} Minuten, {ch}.",
-                "fr": f"Tu arrives à {arr}, en {mins} minutes, {ch}.",
-                "it": f"Arrivi alle {arr}, in {mins} minuti, {ch}.",
-                "en": f"You arrive at {arr}, after {mins} minutes, {ch}."}[lang])
+    m = minutes(mins, lang)
+    out.append({"de": f"Du bist um {arr} dort, nach {m}, {ch}.",
+                "fr": f"Tu arrives à {arr}, en {m}, {ch}.",
+                "it": f"Arrivi alle {arr}, in {m}, {ch}.",
+                "en": f"You arrive at {arr}, after {m}, {ch}."}[lang])
     if c.transfers and len(c.legs) > 1:
         nxt = c.legs[1]
         out.append({"de": f"In {nxt.dep_name} steigst du um auf {spoken_line(nxt.line, nxt.category, lang)}"
@@ -130,10 +137,10 @@ def departures_sentences(place: Place | None, deps: list[Departure], lang: str, 
     for d in deps[:3]:
         line = spoken_line(d.line, d.category, lang)
         mins = max(0, round((d.time - now).total_seconds() / 60)) + d.delay_min
-        when = hhmm(d.time) if mins > 20 else {"de": f"in {mins} Minuten" if mins else "jetzt",
-                                               "fr": f"dans {mins} minutes" if mins else "maintenant",
-                                               "it": f"tra {mins} minuti" if mins else "ora",
-                                               "en": f"in {mins} minutes" if mins else "now"}[lang]
+        when = hhmm(d.time) if mins > 20 else {"de": f"in {minutes(mins, lang)}" if mins else "jetzt",
+                                               "fr": f"dans {minutes(mins, lang)}" if mins else "maintenant",
+                                               "it": f"tra {minutes(mins, lang)}" if mins else "ora",
+                                               "en": f"in {minutes(mins, lang)}" if mins else "now"}[lang]
         if mins > 20:
             when = {"de": f"um {when}", "fr": f"à {when}", "it": f"alle {when}", "en": f"at {when}"}[lang]
         parts.append({"de": f"{line} Richtung {d.direction} {when}", "fr": f"{line} direction {d.direction} {when}",
@@ -214,6 +221,15 @@ FIXED = {
              "en": "Ask me for a connection or the next departures."},
     "searching": {"de": "Ich schaue nach.", "fr": "Je regarde.", "it": "Controllo.", "en": "Let me check."},
 }
+
+
+def no_vehicle(vehicle: str, stop: str | None, lang: str) -> str:
+    v = vehicle.strip() or {"de": "Fahrzeug", "fr": "véhicule", "it": "mezzo", "en": "vehicle"}[lang]
+    if stop:
+        return {"de": f"Ab {stop} fährt gerade kein {v}.", "fr": f"Aucun {v} ne part de {stop} pour le moment.",
+                "it": f"Al momento nessun {v} parte da {stop}.", "en": f"No {v} is leaving {stop} right now."}[lang]
+    return {"de": f"In deiner Nähe fährt gerade kein {v}.", "fr": f"Aucun {v} ne part près de toi pour le moment.",
+            "it": f"Al momento nessun {v} parte vicino a te.", "en": f"No {v} is leaving near you right now."}[lang]
 
 
 def not_found(name: str, lang: str) -> str:

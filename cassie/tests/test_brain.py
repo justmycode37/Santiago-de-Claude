@@ -25,6 +25,10 @@ class FakeTransit:
         self.calls.append(("nearest", lat, lon))
         return Place("8507110", "Bern, Zytglogge", 46.947, 7.447, 20)
 
+    async def nearby(self, lat, lon, limit=4):
+        self.calls.append(("nearby", lat, lon, limit))
+        return [Place("1", "Bern, Bus only", 46.9, 7.4, 10), Place("8507110", "Bern, Zytglogge", 46.947, 7.447, 20)][:limit]
+
     async def connections(self, o, d, when, arrive_by, limit=3):
         self.calls.append(("connections", o, d, when, arrive_by))
         if self.fail:
@@ -40,6 +44,8 @@ class FakeTransit:
 
     async def departures(self, station, when, limit=6):
         self.calls.append(("departures", station, when))
+        if station == "1":
+            return Place("1", "Bern, Bus only"), [Departure("B 19", "B", "Elfenau", t(8, 2), "", 0)]
         return Place("8507110", "Bern, Zytglogge"), [
             Departure("T 9", "T", "Wankdorf", t(8, 3), "B", 0),
             Departure("B 12", "B", "Zentrum Paul Klee", t(8, 5), "C", 1),
@@ -113,11 +119,16 @@ def test_departures_nearby_filtered_by_vehicle():
     tr = FakeTransit()
     s = Session(tr, now=lambda: NOW)
     s.set_context({"position": {"lat": 46.948, "lon": 7.447}})
-    ev = run(s, "Wann fährt der nächste Bus?")
-    assert tr.calls[0][0] == "nearest"
-    assert says(ev) == ["Ab Bern, Zytglogge: Bus 12 Richtung Zentrum Paul Klee in 6 Minuten."]
+    ev = run(s, "Wann fährt das nächste Tram?")
+    assert tr.calls[0] == ("nearby", 46.948, 7.447, 4)
+    # the nearest stop has buses only: the next one with a tram answers
+    assert says(ev) == ["Ab Bern, Zytglogge: Tram 9 Richtung Wankdorf in 3 Minuten."]
     card = next(e["ui"][0] for e in ev if "ui" in e)
-    assert [i["line"] for i in card["items"]] == ["B 12"]
+    assert [i["line"] for i in card["items"]] == ["T 9"]
+    ev = run(s, "Wann fährt das nächste Schiff?")
+    assert says(ev) == ["In deiner Nähe fährt gerade kein Schiff."]
+    ev = run(s, "Abfahrten")
+    assert says(ev)[0].startswith("Ab Bern, Bus only: Bus 19 Richtung Elfenau in 2 Minuten")
 
 
 def test_emergency_is_handed_over_before_anything_else():

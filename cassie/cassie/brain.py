@@ -248,32 +248,39 @@ class Session:
 
     async def _departures(self, intent: Intent) -> AsyncIterator[Event]:
         L, ctx = self.lang, self.context
+        cats = _VEHICLE_CATS.get((intent.vehicle or "").lower())
         try:
             if intent.stop:
                 place = await self.transit.find(intent.stop)
                 if not place:
                     yield {"say": answers.not_found(intent.stop, L)}
                     return
+                candidates = [place]
             elif ctx.lat is not None and ctx.lon is not None:
-                place = await self.transit.nearest(ctx.lat, ctx.lon)
-                if not place:
-                    self.pending = intent
-                    yield {"say": answers.FIXED["ask_stop"][L]}
-                    return
+                # a tram asked for: the nearest stop may be a bus stop only, so the next few are looked at too
+                candidates = await self.transit.nearby(ctx.lat, ctx.lon, 4 if cats else 1)
             else:
+                candidates = []
+            if not candidates:
                 self.pending = intent
                 yield {"say": answers.FIXED["ask_stop"][L]}
                 return
             yield {"status": answers.FIXED["searching"][L]}
-            found, deps = await self.transit.departures(place.id or place.name, self._when(intent), limit=12)
+            found, deps = None, []
+            for place in candidates:
+                at, all_deps = await self.transit.departures(place.id or place.name, self._when(intent),
+                                                             limit=30 if cats else 12)
+                chosen = [d for d in all_deps if d.category.upper() in cats] if cats else all_deps
+                if chosen or not cats:
+                    found, deps = at or place, chosen
+                    break
         except TransitError:
             yield {"say": answers.FIXED["no_timetable"][L]}
             return
-        cats = _VEHICLE_CATS.get((intent.vehicle or "").lower())
-        if cats:
-            deps = [d for d in deps if d.category.upper() in cats] or deps
+        if found is None:
+            yield {"say": answers.no_vehicle(intent.vehicle or "", candidates[0].name if intent.stop else None, L)}
+            return
         deps = deps[:6]
-        found = found or place
         for s in answers.departures_sentences(found, deps, L, self.now()):
             yield {"say": s}
         yield {"ui": [answers.departures_card(found, deps, L)]}
