@@ -178,8 +178,20 @@ along it (`platform_edges.geojson`, written by `tools/station3d_sbb_layers.py` f
 and the builder adds them where OSM has no platform with those numbers. At Altstetten they lie 0.07–0.11 m (median)
 from SBB's kerbs.
 
-Left out for now, its layout still in use: Zürich Flughafen, whose station two floors under the terminals OSM draws
-with escalators only 5 m long, few step counts and no heights to place its floors by.
+Left out for now, its layout still in use: Zürich Flughafen. A trial build (December 2026) showed what is missing:
+
+- **Step-free way up.** Every lift from the station hall (−1) to the Airport Plaza and the bus station (0) carries
+  `access=delivery` in OSM, so the model would say the platforms have no step-free way out. That includes the two
+  platform lifts, mapped twice (once −2;−1, once −2;−1;0 with `delivery`), and the parking lift batteries beside the
+  hall, drawn as one lift node per floor joined by footways. Which of these are public cannot be told from OSM.
+- **The hall's height.** The platforms lie at 413.0 m (ATLAS; "18 m unter der Erdoberfläche", *Schweizer Ingenieur
+  und Architekt* 98, 1980, Heft 22) and the bus station at 430.5 m (ATLAS, terrain). The hall in between is known only
+  from that article's section drawing, about 11.5 m above the platforms, give or take 1.5 m.
+- **Floors 1–3 and the coach stops.** OSM's upper floors have no heights. The coach stands (424.6 m) and the bus station
+  (430.5 m) are both tagged level 0, and the bus stops of ATLAS 8573205 have no mapped platform: they would land
+  28–36 m from their ATLAS positions.
+
+Once someone checks the lifts on site and OSM tags them, the floors above can be placed by the heights given here.
 
 | File | Made by | From |
 | --- | --- | --- |
