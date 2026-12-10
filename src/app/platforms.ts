@@ -265,8 +265,13 @@ export async function openPlatform(f: PlatformTap) {
     note.textContent = text;
     list.replaceChildren(...rows.map((d) => {
       const li = mk('li');
-      li.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
-      if (d.late > 0) li.append(mk('span', 'j-delay', `+${d.late}′`));
+      // a tap on a departure: its vehicle on the map, where it is now (vehicle-follow.ts)
+      const row = mk('button', 'pf-row');
+      row.type = 'button';
+      row.append(mk('time', null, fmtTime(d.time)), badge(d.shown), mk('span', 'pf-to', d.headsign || d.towards || ''));
+      if (d.late > 0) row.append(mk('span', 'j-delay', `+${d.late}′`));
+      row.addEventListener('click', (e) => { e.stopPropagation(); followFromBoard(d); });
+      li.append(row);
       return li;
     }));
   };
@@ -366,6 +371,12 @@ async function openStopBoard(id: string, near: string[]) {
   // (the card has the focus, for a screen reader: the stop's name first)
   const name = card?.querySelector<HTMLElement>('.pf-name b');
   if (name) { name.tabIndex = -1; name.focus({ preventScroll: true }); }
+}
+/** A departure tapped on a board: the board closes and the map follows its vehicle. (Imported when tapped: the
+ *  journey's sheet comes with it, which the modules that use the boards do not need.) */
+function followFromBoard(d: BoardDeparture) {
+  platformPopup.remove();
+  void import('./vehicle-follow.ts').then((m) => m.followDeparture(d)).catch((e: unknown) => console.warn(e));
 }
 /** What runs from a stop, for the stops to switch to. */
 const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };

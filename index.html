@@ -1307,6 +1307,10 @@
     .pf-note:empty { display: none; }
     .pf-list { list-style: none; margin: 8px 0 0; padding: 0; }
     .pf-list li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); }
+    /* (a departure: a tap follows its vehicle on the map; the whole row, edge to edge, so the rows leave no gap) */
+    .pf-list li:has(> .pf-row) { padding: 0; }
+    .pf-row { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; min-height: 40px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .pf-row:active { opacity: .6; }
     .pf-list time { flex: none; width: 42px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .pf-to { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pf-list .j-delay { margin-left: 0; font-size: 13px; }

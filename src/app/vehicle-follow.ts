@@ -175,6 +175,10 @@ function measureFrom(): { at: LngLat; you: boolean } {
   const you = gpsOn() && !!userLngLat && map.getBounds().contains(userLngLat);
   return { at: you ? userLngLat! : map.getCenter().toArray(), you };
 }
+/** Follow the vehicle of a departure on a stop's board (platforms.ts): where it is now, as it comes. */
+export function followDeparture(d: { tripId: string; serviceDate: string; line?: Parameters<typeof KANTE_LIVE.journeyLike>[0]; headsign?: string }) {
+  followTrip({ tripId: d.tripId, serviceDate: d.serviceDate, line: KANTE_LIVE.journeyLike(d.line, d.headsign), headsign: d.headsign || '' });
+}
 function followVehicle(v: Vehicle) {
   followTrip({ tripId: v.tripId, serviceDate: v.serviceDate, line: KANTE_LIVE.journeyLike(v.line, v.headsign), headsign: v.headsign });
 }
