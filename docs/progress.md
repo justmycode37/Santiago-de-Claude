@@ -250,6 +250,10 @@ A working note for picking up again after a limit or a restart. Remove it before
   drawing, and the answers side by side (going on at the right). The demo itself fits as it was.
 - **A place card held sideways**: its photo took half the card and pushed Directions below the edge; on a short screen
   it is 26 % of the height (107 px at 411), and the name, hours and actions show. Menu and Settings were fine.
+- **The 3D view**: on a screen at least 740 px wide its floor column runs the whole height (the sheet, centred, is
+  never under it; with the sheet raised it had 28 px and scrolled); in dark mode the floor-change chips ("Stairs
+  down to −1") have a light ink (they were 1.5:1). Measured in headless Chrome, dark and light.
+- During a journey, a departure followed from a board keeps its vehicle.
 
 ## Under way
 

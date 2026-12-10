@@ -46,6 +46,9 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 /* the floors: only the route's (and ⌂), with the indoor position's probability as a bar */
 .stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 2px;
   padding: 4px; border-radius: 16px; background: var(--stv-card); box-shadow: 0 2px 10px rgba(0,0,0,.12); max-height: calc(100% - var(--stv-sheet-h, 300px) - 30px - var(--stv-safe-t)); overflow-y: auto; }
+/* wider than the sheet with a column either side (a phone held sideways, a tablet): the sheet, at most 580 px in the
+   middle, is never under the column, so it may run down the whole screen (it kept 3 of Zürich HB's 5 floors) */
+@media (min-width: 740px) { .stv-floors { max-height: calc(100% - 20px - var(--stv-safe-t) - var(--stv-safe-b)); } }
 .stv-floor { position: relative; min-width: 44px; min-height: 40px; border-radius: 12px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; display: grid; place-items: center; }
 .stv-floor.used::after { content: ""; position: absolute; right: 5px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--stv-route); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
 .stv-floor.on { background: var(--stv-text) !important; color: var(--stv-card) !important; }
@@ -100,6 +103,18 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .stv-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border-radius: 12px; font-size: 13px; font-weight: 600; background: var(--stv-pressed); }
 .stv-chip .stv-kind { width: 26px; height: 26px; border-radius: 8px; }
+/* dark: a chip is on the sheet's grey, not on its kind's pale tile, so its words take a light ink of that kind's colour
+   (they were 1.5:1, "Stairs down to −1" hardly readable) */
+:root[data-theme="dark"] .stv-chip.stv-k-escalator { color: #7fd9c9; }
+:root[data-theme="dark"] .stv-chip.stv-k-stairs { color: #d9ccb4; }
+:root[data-theme="dark"] .stv-chip.stv-k-elevator { color: #9cc6f5; }
+:root[data-theme="dark"] .stv-chip.stv-k-arrive { color: #ff9aa8; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .stv-chip.stv-k-escalator { color: #7fd9c9; }
+  :root:not([data-theme="light"]) .stv-chip.stv-k-stairs { color: #d9ccb4; }
+  :root:not([data-theme="light"]) .stv-chip.stv-k-elevator { color: #9cc6f5; }
+  :root:not([data-theme="light"]) .stv-chip.stv-k-arrive { color: #ff9aa8; }
+}
 .stv-chip .stv-dir { width: 14px; height: 14px; right: -3px; bottom: -3px; }
 .stv-chip .stv-dir svg { width: 9px; height: 9px; }
 .stv-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--stv-sub); }
