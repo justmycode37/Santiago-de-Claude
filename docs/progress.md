@@ -297,6 +297,11 @@ A working note for picking up again after a limit or a restart. Remove it before
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0652-012478aa.apk` (everything above, batch 9 included).
 - **Android's "Remove animations"**: the menu's buttons no longer fan out with a bounce, the toast and the journey's
   pill no longer slide, the menu does not glide down on Start; they fade or appear (development.md).
+- **After a place's card, a planned journey is shown on the map again**: the card's camera leaves its padding on the
+  map (276 + 409 px of 838), MapLibre adds a fit's padding to it, and the journey's fit (198 + 443 more) did not fit,
+  so the map stayed where it was ("Map cannot fit within canvas", found by collecting the console's warnings on a
+  tour of the app). The fits now ask for the room wanted less the map's own (`src/app/fit-padding.ts`): the
+  journey's, and the vehicle-following and line views' fits. Checked: both ends of the trip in the clear part of the map.
 - Merged `zurich-stations-3d-9`. **Five more canton Zürich stations in 3D**: Rüschlikon, Andelfingen, Buchs-Dällikon,
   Winterthur Seen, Horgen Oberdorf; 69 detailed models now. Hinwil is left out: its island's main way in is an underpass
   whose ramps and stairs all lie under roofs, with no step count, so nothing measures its depth
