@@ -40,6 +40,12 @@ export function placeOf(kind: string, subtitle: string | undefined): string | nu
  *  street changed: the text as it is. */
 export function withPlace(text: string, street: string, place: string): string {
   const t = text.replace(/\s+/g, ' ').trim(), st = street.replace(/\s+/g, ' ').trim();
-  if (!st || t.length <= st.length || t.slice(0, st.length).toLocaleLowerCase() !== st.toLocaleLowerCase()) return text;
+  if (!st || t.length <= st.length || !onStreet(t, st)) return text;
   return /^ ?\d+ ?[a-z]?$/iu.test(t.slice(st.length)) ? `${t} ${place}` : text;
+}
+/** Whether `text` still begins with the filled `street` (else the town it came with is forgotten: the box was
+ *  cleared or the street typed over, and a street typed again later is your own). */
+export function onStreet(text: string, street: string): boolean {
+  const t = text.replace(/\s+/g, ' ').trim(), st = street.replace(/\s+/g, ' ').trim();
+  return !!st && t.slice(0, st.length).toLocaleLowerCase() === st.toLocaleLowerCase();
 }

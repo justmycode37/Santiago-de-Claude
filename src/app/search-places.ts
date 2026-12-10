@@ -5,7 +5,7 @@ import { map } from './map.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { KIND, inputs, isPlaceResult, list, parseResult, type LngLatFirst, type PlaceMatches, type SearchIcon, type SearchResult, type SwisstopoSearchAnswer, type TripField } from './search.ts';
 import { filled, render } from './search-pins.ts';
-import { withPlace } from './search-fill.ts';
+import { onStreet, withPlace } from './search-fill.ts';
 import { GROUP_BY_KEY, PLACES, PLACES_NEAR_KM, ensurePlacesNear, loadPlaces } from './map-places.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, distM } from '../geo.ts';
@@ -479,7 +479,9 @@ export async function search(text: string) {
   const id = ++searchState.reqId, field = searchState.field;
   aheadDone();
   searchState.last = { field, text };
-  // (a house number after a street ↖ filled from an address: looked for in that address's town)
+  // (a house number after a street ↖ filled from an address: looked for in that address's town; forgotten once the
+  // box no longer starts with that street)
+  if (filled.field === field && !onStreet(text, filled.street)) filled.field = null;
   const remoteText = filled.field === field ? withPlace(remoteOf(text), filled.street, filled.place) : remoteOf(text);
   let online: PlaceSearchAnswer | null = null;
   let onlineDone = false;

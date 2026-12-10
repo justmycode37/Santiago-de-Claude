@@ -1,7 +1,7 @@
 // ↖ beside a suggestion (src/app/search-fill.ts): what it puts in the search box. Offline; exit code 1 on any failure.
 //
 //   node tools/test_search_fill.mts
-import { fillText, placeOf, withPlace } from '../src/app/search-fill.ts';
+import { fillText, onStreet, placeOf, withPlace } from '../src/app/search-fill.ts';
 
 let passed = 0, failed = 0;
 const check = (got: string, want: string, what: string) => {
@@ -64,6 +64,9 @@ check(withPlace('Bahnhofstrasse 10 Bern', 'Bahnhofstrasse ', '8001 Zürich'), 'B
 check(withPlace('Bahnhofplatz 1', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofplatz 1', 'another street');
 check(withPlace('Bahnhofstrasse10', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrasse10 8001 Zürich', 'the space taken out');
 check(withPlace('Bahnhofstrassen 1', 'Bahnhofstrasse ', '8001 Zürich'), 'Bahnhofstrassen 1', 'the street typed on');
+check(String(onStreet('bahnhofstrasse 1', 'Bahnhofstrasse ')), 'true', 'still on the street');
+check(String(onStreet('Bahnhofstr', 'Bahnhofstrasse ')), 'false', 'the street cut short: forgotten');
+check(String(onStreet('', 'Bahnhofstrasse ')), 'false', 'the box cleared: forgotten');
 
 console.log(failed ? `\n${failed} of ${passed + failed} failed` : `\nAll ${passed} passed`);
 if (failed) process.exit(1);
