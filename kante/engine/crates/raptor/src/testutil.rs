@@ -140,7 +140,6 @@ impl Builder {
                 n_stops: stops.len() as u16,
                 trips_off: tt.trips.len() as u32,
                 n_trips: trips.len() as u32,
-                times_off: tt.times.len() as u64,
             });
             for (i, &s) in stops.iter().enumerate() {
                 by_stop[s as usize].push((p as PatternIdx, i as u16));
@@ -158,6 +157,9 @@ impl Builder {
             }
         }
         let tt = &mut self.tt;
+        // (the trips' times, one after the other, as set_times takes them)
+        let all = std::mem::take(&mut tt.times).to_vec();
+        tt.set_times(&all);
         tt.stop_pattern_off.push(0);
         for l in by_stop {
             tt.stop_patterns.extend(l);

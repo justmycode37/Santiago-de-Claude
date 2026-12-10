@@ -104,8 +104,9 @@ impl Graph {
                 let n = pat.n_stops as usize;
                 let stops = &tt.pattern_stops[pat.stops_off as usize..pat.stops_off as usize + n];
                 let mut w = vec![INF; n.saturating_sub(1)];
-                for t in 0..pat.n_trips as usize {
-                    let row = &tt.times[pat.times_off as usize + t * 2 * n..][..2 * n];
+                for t in 0..pat.n_trips {
+                    // (differences of times: those from the trip's start are as good)
+                    let row = tt.trip_times(pat.trips_off + t).rel;
                     for i in 0..n.saturating_sub(1) {
                         w[i] = w[i].min((row[2 * i + 2] - row[2 * i].max(row[2 * i + 1])).max(0));
                     }
@@ -224,7 +225,8 @@ impl LiveFold {
             let Some(trip) = tt.trips.get(t as usize) else { return };
             let pat = &tt.patterns[trip.pattern as usize];
             let n = pat.n_stops as usize;
-            let row = &tt.times[pat.times_off as usize + (t - pat.trips_off) as usize * 2 * n..][..2 * n];
+            // (differences of times: those from the trip's start are as good)
+            let row = tt.trip_times(t).rel;
             let stops = &tt.pattern_stops[pat.stops_off as usize..][..n];
             // Hops between the stops the trip serves: the search neither
             // boards nor alights at a skipped stop, and the times the feed

@@ -468,7 +468,7 @@ impl Matcher {
         let base = time::service_day_start_unix(date);
         let n = stops.len();
         let station = |p: usize| tt.stops[stops[p] as usize].station;
-        let diff = |p: usize, c: &CallInfo| (base + times[2 * p + c.aimed_is_dep as usize] as i64 - c.aimed).abs();
+        let diff = |p: usize, c: &CallInfo| (base + times.get(2 * p + c.aimed_is_dep as usize) as i64 - c.aimed).abs();
         let mut call_pos = vec![u32::MAX; calls.len()];
         let mut score = Score::default();
 
@@ -557,10 +557,9 @@ impl Matcher {
             for &stop in &tt.stations[c.station as usize].stops {
                 for &(pat, pos) in tt.stop_patterns(stop) {
                     let p = &tt.patterns[pat as usize];
-                    let n = 2 * p.n_stops as usize;
-                    let col = p.times_off as usize + 2 * pos as usize + c.aimed_is_dep as usize;
+                    let col = 2 * pos as usize + c.aimed_is_dep as usize;
                     // Trips of a pattern do not overtake: the column is sorted.
-                    let at = |k: usize| tt.times[col + k * n];
+                    let at = |k: usize| tt.trip_times(p.trips_off + k as u32).get(col);
                     let (mut lo, mut hi) = (0usize, p.n_trips as usize);
                     while lo < hi {
                         let mid = (lo + hi) / 2;
@@ -891,7 +890,7 @@ impl Matcher {
         let mut implausible = 0u16;
         let plausible = -self.options.max_early..=self.options.max_delay;
         let max_early_vs_plan = self.options.max_early_vs_plan as i64;
-        let sched = |p: usize, k: usize| base + times[2 * p + k] as i64;
+        let sched = |p: usize, k: usize| base + times.get(2 * p + k) as i64;
         // What the feed reports at each position, arrival and departure: the live time, whether it was measured,
         // and the time it was planned for (the feed's aimed time, else the timetable's).
         let mut rep: Vec<[Option<Reported>; 2]> = vec![[None, None]; n];
@@ -1135,7 +1134,6 @@ pub(crate) mod testkit {
                 n_stops: stops.len() as u16,
                 trips_off: first,
                 n_trips: trips.len() as u32,
-                times_off: self.tt.times.len() as u64,
             });
             let mode_bit = self.tt.lines[line as usize].mode.bit();
             for &s in stops {
@@ -1167,6 +1165,9 @@ pub(crate) mod testkit {
                 self.tt.stop_patterns.extend(v);
             }
             self.tt.stop_pattern_off.push(self.tt.stop_patterns.len() as u32);
+            // (the trips' times, one after the other, as set_times takes them)
+            let all = std::mem::take(&mut self.tt.times).to_vec();
+            self.tt.set_times(&all);
             self.tt
         }
     }
@@ -1464,7 +1465,7 @@ mod tests {
         let mut prev = i64::MIN;
         for p in 0..got.live.arr_delay.len() {
             for (k, d) in [(0, got.live.arr_delay[p]), (1, got.live.dep_delay[p])] {
-                let at = times[2 * p + k] as i64 + d as i64;
+                let at = times.get(2 * p + k) as i64 + d as i64;
                 assert!(at >= prev, "position {p} ({}) at {at} before {prev}: {:?}", ["arr", "dep"][k], got.live);
                 prev = at;
             }

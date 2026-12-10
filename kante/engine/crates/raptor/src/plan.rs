@@ -46,6 +46,7 @@
 use crate::days::{Boardable, DaySet, PatDays, ENT_BITS, MAX_DAY};
 use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
+use kante_core::timetable::TripTimes;
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
 use rustc_hash::FxHashMap;
 
@@ -211,10 +212,12 @@ static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Sc
 /// A trip on a service date, with everything needed to read its live times.
 #[derive(Clone, Copy)]
 struct Cur<'a> {
-    /// Index of `arr₀` in `Timetable::times`.
+    /// Index of `arr₀` in `Timetable::times` (the trip's running times, from its start).
     base: usize,
-    /// Seconds to add to get times relative to the query date.
+    /// Seconds from the query date's to the trip's service date.
     shift: Secs,
+    /// Seconds to add to the running times to get times relative to the query date: the trip's start plus `shift`.
+    t0: Secs,
     live: Option<&'a TripLive>,
     trip: TripIdx,
     /// `Board` record, created when the first label needs it.
@@ -230,7 +233,7 @@ struct Cur<'a> {
 impl Cur<'_> {
     #[inline]
     fn arr(&self, times: &[Secs], i: usize) -> Secs {
-        let t = times[self.base + 2 * i] + self.shift;
+        let t = times[self.base + 2 * i] + self.t0;
         match self.live {
             Some(l) => t + l.arr_delay_at(i),
             None => t,
@@ -238,7 +241,7 @@ impl Cur<'_> {
     }
     #[inline]
     fn dep(&self, times: &[Secs], i: usize) -> Secs {
-        let t = times[self.base + 2 * i + 1] + self.shift;
+        let t = times[self.base + 2 * i + 1] + self.t0;
         match self.live {
             Some(l) => t + l.dep_delay_at(i),
             None => t,
@@ -397,12 +400,13 @@ impl<'a> Engine<'a> {
 
     /// Trip instance `trip` on `q.date + day`, boarded at `pos`.
     fn inst(&self, trip: TripIdx, day: i8, pos: u16) -> Cur<'a> {
-        let tt = self.tt;
-        let pat = &tt.patterns[tt.trips[trip as usize].pattern as usize];
+        let TripTimes { off, start } = self.tt.trip_times[trip as usize];
+        let shift = self.days.shift(day as i32);
         let live: Option<&'a dyn LiveView> = self.live;
         Cur {
-            base: pat.times_off as usize + (trip - pat.trips_off) as usize * 2 * pat.n_stops as usize,
-            shift: self.days.shift(day as i32),
+            base: off as usize,
+            shift,
+            t0: start + shift,
             live: live.and_then(|l| l.trip(self.q.date + day as Date, trip)),
             trip,
             rec: NONE,
@@ -526,10 +530,12 @@ impl<'a> Engine<'a> {
             }
         }
         best.map(|(trip, d, j, live)| {
-            let pat = &self.tt.patterns[p as usize];
+            let TripTimes { off, start } = self.tt.trip_times[trip as usize];
+            let shift = self.days.shift(d as i32 - 1);
             Cur {
-                base: pat.times_off as usize + (trip - pat.trips_off) as usize * 2 * pat.n_stops as usize,
-                shift: self.days.shift(d as i32 - 1),
+                base: off as usize,
+                shift,
+                t0: start + shift,
                 live,
                 trip,
                 rec: NONE,
@@ -724,7 +730,7 @@ impl<'a> Engine<'a> {
             return;
         }
         let date_a = self.q.date + cur.day as Date;
-        let sched_arr = tt.times[cur.base + 2 * (n - 1)] + cur.shift;
+        let sched_arr = tt.times[cur.base + 2 * (n - 1)] + cur.t0;
         for c in tt.continuations_from(cur.trip) {
             if c.service != NONE && !tt.service_active(c.service, date_a) {
                 continue;
@@ -734,8 +740,9 @@ impl<'a> Engine<'a> {
             if pb.n_stops < 2 {
                 continue;
             }
-            let base = pb.times_off as usize + (b - pb.trips_off) as usize * 2 * pb.n_stops as usize;
-            let dep0 = tt.times[base + 1];
+            let TripTimes { off, start } = tt.trip_times[b as usize];
+            let base = off as usize;
+            let dep0 = tt.times[base + 1] + start;
             // The continuation normally runs on the same service date; around
             // midnight the feed may attach it to a neighbouring one.
             let mut found = None;
@@ -759,7 +766,7 @@ impl<'a> Engine<'a> {
             // Live data that has the trip leave before the vehicle arrives (it went with another vehicle, or the
             // feeds contradict each other): no staying seated into it. (The live snapshot carries a late vehicle's
             // lateness into the trip it goes on as, so this is what is left over.)
-            let b_dep0 = tt.times[base + 1] + self.days.shift(day as i32) + live_b.map_or(0, |l| l.dep_delay_at(0));
+            let b_dep0 = dep0 + self.days.shift(day as i32) + live_b.map_or(0, |l| l.dep_delay_at(0));
             if b_dep0 < cur.arr(&tt.times, n - 1) {
                 continue;
             }
@@ -771,7 +778,8 @@ impl<'a> Engine<'a> {
             }
             self.s.cont_done.insert((b, day), k as u8);
             let prev = self.rec(cur);
-            let mut child = Cur { base, shift: self.days.shift(day as i32), live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
+            let shift = self.days.shift(day as i32);
+            let mut child = Cur { base, shift, t0: start + shift, live: live_b, trip: b, rec: NONE, prev, slot: NONE, pos: 0, day, onboard: false };
             self.ride(k, &mut child, 0);
         }
     }
