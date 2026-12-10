@@ -236,12 +236,13 @@ export function start() {
     el.addEventListener('touchcancel', end);
     // mouse: drag by the header only
     el.querySelector<HTMLElement>('.sheet-top')!.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'mouse' || (e.target as HTMLElement).closest('button, a, input')) return;
+      if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('button, a, input')) return;
       begin(e.clientX, e.clientY);
-      const mm = (ev: PointerEvent) => move(ev.clientX, ev.clientY, null, ev);
-      const mu = () => { removeEventListener('pointermove', mm); removeEventListener('pointerup', mu); end(); };
+      const mm = (ev: PointerEvent) => { if (ev.pointerId === e.pointerId) move(ev.clientX, ev.clientY, null, ev); };
+      const mu = (ev: PointerEvent) => { if (ev.pointerId !== e.pointerId) return; removeEventListener('pointermove', mm); removeEventListener('pointerup', mu); removeEventListener('pointercancel', mu); end(); };
       addEventListener('pointermove', mm);
       addEventListener('pointerup', mu);
+      addEventListener('pointercancel', mu);
     });
     el.addEventListener('wheel', (e) => {
       let next: SheetDetent | null = null;
