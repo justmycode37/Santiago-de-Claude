@@ -95,6 +95,8 @@ pub struct App {
     pub shapes: Option<kante_shapes::Shapes>,
     /// The last stop searches' answers ([`App::reach`]).
     pub reaches: parking_lot::Mutex<ReachCache>,
+    /// How many walk edges have a slope (GetMeta), counted when first asked: counting reads every edge's slope.
+    pub sloped_edges: std::sync::OnceLock<usize>,
 }
 
 /// One permit per core: CPU-bound requests beyond that only queue up.
@@ -621,6 +623,7 @@ impl App {
             doors,
             shapes,
             reaches: Default::default(),
+            sloped_edges: Default::default(),
         })
     }
 
@@ -658,6 +661,7 @@ impl App {
             doors: None,
             shapes: None,
             reaches: Default::default(),
+            sloped_edges: Default::default(),
             tt,
         }
     }
