@@ -1038,10 +1038,31 @@ function buildBody() {
   frag.append(tl, ...(note ? [note] : []), h('div', 'sheet-end'));
   return frag;
 }
+// the list of journeys last drawn: a new one (another plan, not more journeys loaded into it) opens at its top
+let bodyFor: JourneyOptions | null = null;
 function renderBody() {
   const top = jBody.scrollTop;
   jBody.replaceChildren(buildBody());
-  jBody.scrollTop = top;
+  const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
+  if (journey.list) bodyFor = journey.options;
+  jBody.scrollTop = fresh ? 0 : top;
+  if (fresh) requestAnimationFrame(() => showChosen());
+}
+// A new list: the journey chosen for it (the one on the map) in sight, should it be out of sight further down, as one
+// to arrive by a time can be (the latest before it, below the earlier ones). The sheet half up runs off the screen, so scrolling it
+// cannot bring a row that far down into sight: it goes all the way up for it then (after its move, again).
+function showChosen(raised = false) {
+  const row = jBody.querySelector<HTMLElement>('.jrow.shown');
+  if (!row || !journey.list) return;
+  const b = jBody.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const bottom = Math.min(b.bottom, window.innerHeight); // (the part of the sheet on the screen)
+  // The soonest, first in the list, is where a list starts anyway: the sheet as it is, a peek of it at mid height.
+  if (row === jBody.querySelector('.jrow') || r.bottom <= bottom) return;
+  const room = jBody.scrollHeight - jBody.clientHeight - jBody.scrollTop;
+  const need = Math.min(r.bottom - bottom + 12, r.top - b.top - 8);
+  if (need <= room || raised || sheetDetent === 'full') { jBody.scrollTop += need; return; }
+  setDetent('full');
+  setTimeout(() => showChosen(true), 360); // (the sheet's move: .32 s)
 }
 // what the footer was drawn for: it is drawn again only when one of these changed (or an add-on came or went)
 let ticketFoot: { conn: Journey; tracking: boolean; following: boolean; slots: number; bar: HTMLElement; refresh?: () => void } | null = null;

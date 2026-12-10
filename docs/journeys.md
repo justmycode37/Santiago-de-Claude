@@ -68,6 +68,9 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
   town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
   the one that arrives first, where one change less is worth three minutes (`pick()` in `src/engine-journey.ts`).
+  For a search that arrives by a time it is the latest that still arrives in time, below the earlier ones: a new
+  list scrolls it into sight, the sheet raised to full height where it is further down than the sheet shows
+  (`showChosen()` in `src/app/sheet-content.ts`).
 - **How far ahead.** The journeys leaving in the next four hours; where that gives fewer than three, in the next
   sixteen; where nothing leaves in sixteen hours (a bus that does not run on Sundays), the first ones after that,
   as far as the day after next.
