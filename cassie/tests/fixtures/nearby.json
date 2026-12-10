@@ -1,0 +1,40 @@
+{
+ "stations": [
+  {
+   "id": "8507110",
+   "name": "Bern, Zytglogge",
+   "score": null,
+   "coordinate": {
+    "type": "WGS84",
+    "x": 46.947838,
+    "y": 7.447501
+   },
+   "distance": 20,
+   "icon": "tram"
+  },
+  {
+   "id": "8590048",
+   "name": "Bern, Bundesplatz",
+   "score": null,
+   "coordinate": {
+    "type": "WGS84",
+    "x": 46.947047,
+    "y": 7.443926
+   },
+   "distance": 284,
+   "icon": "bus"
+  },
+  {
+   "id": "8512116",
+   "name": "Bern, Waisenhausplatz",
+   "score": null,
+   "coordinate": {
+    "type": "WGS84",
+    "x": 46.949861,
+    "y": 7.444015
+   },
+   "distance": 330,
+   "icon": null
+  }
+ ]
+}
