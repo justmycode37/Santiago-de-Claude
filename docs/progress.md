@@ -696,13 +696,21 @@ A working note for picking up again after a limit or a restart. Remove it before
   - **Stammheim**: continuous 5.5 % eastwards slope through underpass `way 639068568` and 6.1 % east switchback ramp
     `way 639068581` under the canopy, and platform 1 forecourt approaches (`ways 639068576` at 4.5 % and `709818618` at
     3.2 %) rising 0.6 m from the bus forecourt (−0.15) to level 0.
+- Claude's review of the third audit's fixes, fixed (d8a86db4): a stop's board opened beside a journey's panel (wide
+  screen) went 222 px too far right (the padding the journey's fit left, counted again: dropped, as follow-cam.ts
+  does); ↖'s town is used by the engine asked while typing and by the kept-answers check too (`remoteFor()`), and let go
+  on a pick, Clear, a short text or leaving the box; the 3D view's "whole station" choice comes from the board itself
+  (`whole` in `platform.views`), not from a platform without a name; the toast while searching sits above a browser's
+  keyboard (`--vvh`); the action bar wraps its fare onto a line of its own when Stop, AR, the ticket and Share fill a
+  360 px phone; a redrawn bar keeps the focus; Share tapped again while its sheet is open says nothing. Checked
+  headless: the board centred at 862 px of 1280 beside the panel, ↖ from Bern, the toast, the bar with AR at 360 px,
+  Stadelhofen's chooser.
 
 ## Under way
 
 - A fourth visual UX audit (Gemini, report only): Find your way, every Settings section, Events and Fares, the time
   picker.
-- Fixes from Claude's review of the third audit's fixes (the board's offset beside a journey, ↖'s town in the typing
-  preview and after a pick, a single unnamed stop's 3D view, the toast under the web keyboard, focus after Stop).
+- Batches 20 and 21 (Gemini, side by side from 539c869c): the last SBB stations of canton Zürich in the list below.
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.
