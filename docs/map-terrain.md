@@ -102,7 +102,9 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   cell is 372 m from its middle, and the one under the middle of the map would be left out. A cell all behind the
   camera (`behindEye()`) is left out: `map.project()` put it on the screen mirrored, and at zoom 18.5 over Zürich HB 5
   of 30 cells were behind it (now 25 cells, 0.8 MB instead of 1.2 MB, 69,000 triangles sent to the GPU instead of
-  112,000). A cell sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are
+  112,000). The cell under the middle of the map is always on the screen: its middle may be behind the camera (an
+  `sb2_0` cell at zoom 18, tilted 60°, looking out from near its edge), and in Lausanne it was left out (3 cells,
+  22,000 triangles; now 4, 42,000). A cell sinks into the ground by how far its box is from the middle, too. At most 320,000 triangles are
   drawn, counted over the cells on the screen only (one off it used to take another's place); ready cells beyond that
   wait. Up to 140 cells (28 MB) stay on the GPU for coming back.
 - **Fetching and decoding:** a second instance of the ghost worker (`ghost-worker.ts`, `buildings`) fetches a cell, 4 at
@@ -111,9 +113,16 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   and its own corners per face, so corners are welded and repeated faces dropped (about half the triangles go).
   Positions are 16-bit, in decimetres round the cell's centre, with each corner's building in the fourth value. Uploads
   to the GPU are spread over frames, at most 400 KB per frame.
-- **On the ground:** each building's lowest corner (`BuildingPart.lowest`: on a slope its downhill side) is put on the
-  land as the map draws it there, and its walls go 6 m further down, so none floats on a slope; its other walls stand
-  as much higher as the data has them. The land is sampled at most 40 m apart over each cell (16 samples for an
+- **On the ground:** each building's foot is put on the land as the map draws it where that is lowest under its lowest
+  corners, and its walls go 6 m further down, so none floats on a slope; its other walls stand as much higher as the
+  data has them. Its lowest corners are those within 0.3 m of its lowest; of them, the 8 furthest out east, north-east,
+  north and so on are kept (`BuildingPart.lowest`, `footGround()`). Where the walls follow the slope, they all lie on
+  its downhill side. Where the floor is flat (most of `sb2_0`, and many houses of `sb3_0`), they lie all round it, and
+  the downhill one is among them. It used to be one corner: the lowest, which on a flat floor was the one furthest
+  from the cell's middle (the plane at the middle falls away from the Earth's curve by under a millimetre there; the
+  heights are now taken from the curve), uphill as often as downhill. Both houses of the test's cell in Höngg have
+  flat floors (42 and 85 m across); on land falling 20%, that one corner was up to 8 and 17 m above the lowest ground
+  under them. The land is sampled at most 40 m apart over each cell (16 samples for an
   `sb3_0` cell, 171 for an `sb2_0` one; again when the terrain's tiles change) and taken as plane between them; a
   building reaching over the cell's edge is asked of the map itself. It used to be the land under each building's
   middle, from a 3 × 3 grid (339 m apart in an `sb2_0` cell). Against the map's land at each lowest corner
@@ -146,6 +155,9 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   buildings stand under a glass station is found again only when the stations drawn change. The whole view used to
   be done in one call (9–13 ms in the run above; 21.7 ms seen in a review). Now the longest call during a turn is
   0.4–1.8 ms at 4× CPU slowdown; on the first tilt, the code still cold, 2–13 ms (a call does at least one cell).
+  Where the land's tiles have not come, the map gives 0 m: a cell worked out then is worked out again in the next
+  frame after more of them come. On a ride the follow camera glides all the time and the map is never idle, so such
+  a cell used to stand at 0 m, under the land, until the ride stopped.
 - **Stations:** where a glass station is drawn, the buildings standing in its footprints (`glassFootprints()` in
   `station-ghost.ts`) are left out, so the glass is never inside an opaque copy of itself.
 - **Offline:** the service worker keeps up to 1,200 cells for 30 days (`santiago-map-buildings-v1`, `src/sw/sw.ts`).
@@ -154,8 +166,17 @@ streamed at runtime from swisstopo's 3D Tiles. Nothing is prebuilt or shipped wi
   when the layer's shaders do not build. With the decoder's file failing, a minute used to ask for it 39 times and
   download 153 cells that could not be decoded; now twice, and none. A cell that has not come after 20 s is given up
   (and tried again 20 s later), and one no longer wanted is given up at once (`buildings-abort`): with the first 4
-  requests stalled (a train in a tunnel), no cell stood after 45 s; now the view's 48 do. Switching the setting off
-  stops the worker, and Draco's 16 MB heap with it.
+  requests stalled (a train in a tunnel), no cell stood after 45 s; now the view's 48 do. The tilesets are given up
+  after 20 s and Draco's WebAssembly after 30 s (one stalled held everything back for the visit). Each failed cell is
+  tried again 20 s after it failed, even with the map still (one timer for the earliest: those that failed while it
+  waited used to wait for the map to move). Switching the setting off stops the worker, and Draco's 16 MB heap with
+  it, and clears the timers that would fetch again (one firing later started a new worker).
+- **In the background:** while the page is hidden nothing is picked or fetched; it starts again when the page shows
+  (a phone in a pocket, offline, used up the decoder's three tries). When the WebGL context is lost (Android takes it
+  from a page in the background), the layer lets go of all its GL objects, not only the cells: the route's mask and
+  its buffers used to stay, dead, and every frame with the route through the buildings failed after the context came
+  back. The programs are built in the first frame the context is there again; built while it was lost, they used to
+  fail and stop the buildings for the visit.
 - **Data saver, and rides:** with Save-Data or a 2G/3G connection, and while the follow camera follows a ride (whatever
   the connection: a phone on a hotspot says Wi-Fi), only the 12 cells round the middle of the map (within 300 m; 55%
   of that while the map moves, which on a ride it does all the time). On a ride through central Zürich at 100 km/h
@@ -187,7 +208,10 @@ Lausanne's Cité, in none. At rest every view said `idle` 2–49 ms after a repa
 (`idleOk`; so did the code before these changes): the layer asks for frames only while a cell rises or uploads.
 
 `node tools/test_building_tiles.mts` checks the datasets and cells (Zürich HB is `sb3_0/11/1329/1610`), the picking,
-the transforms against the map's Mercator (within 5 mm), and decodes a real cell (`tools/fixtures/`).
+the transforms against the map's Mercator (within 5 mm), decodes a real cell (`tools/fixtures/`), and puts flat
+floors on land falling every way. `tools/test_buildings_layer.mts` runs `buildings.ts` with the map and the worker
+faked: the failed cells tried again with the map still, the worker staying stopped when switched off, and nothing
+fetched while the page is hidden.
 
 Not yet: a building is not cut where a tunnel's route runs under it (the route shows through only where it is drawn);
 the `sb2_0` leaf level is fixed in the code (a new swisstopo release could change it); the buildings do not cast

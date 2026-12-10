@@ -9,8 +9,8 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import {
-  BUILDINGS_BASE, EmptyCells, FOOT, PART_BUILDINGS, behindEye, boxDistance, cell, cellAt, cellsAround, cellsUnder, datasetOf, datasetTilesets, dracoPrimitives, enuFrame,
-  mercatorLngLat, mercatorMetres, nodeMatrix, parseB3dm, pickCells, tileBytes, tileMesh, toEcef, type B3dm, type Dataset, type DecodedMesh, type DracoPrimitive,
+  BUILDINGS_BASE, EmptyCells, FOOT, FOOT_POINTS, PART_BUILDINGS, behindEye, boxDistance, cell, cellAt, cellsAround, cellsUnder, datasetOf, datasetTilesets, dracoPrimitives,
+  enuFrame, footGround, mercatorLngLat, mercatorMetres, nodeMatrix, parseB3dm, pickCells, tileBytes, tileMesh, toEcef, type B3dm, type Dataset, type DecodedMesh, type DracoPrimitive,
 } from '../src/building-tiles.ts';
 import { distM, offset, type LngLat } from '../src/geo.ts';
 
@@ -167,8 +167,45 @@ console.log('A cell made what the map draws: a box given on both its sides');
   check(Math.min(...zs) === 0 && Math.max(...zs) === 80, 'heights from its foot: 0 to 8 m');
   check(feet.filter(Boolean).length === 4 && feet.every((f, k) => f === (zs[k] === 0)), 'its four lowest corners are its foot (sunk into the ground)');
   check(near(part.centers[0], 0, 0.01) && near(part.centers[1], 0, 0.01) && near(part.heights[0], 8, 0.01) && near(mesh.top, 8, 0.01), 'its middle and its height');
-  check(near(Math.abs(part.lowest[0]), 5, 0.01) && near(Math.abs(part.lowest[1]), 5, 0.01), `its lowest corner, one of its foot's (${[...part.lowest]})`);
+  check(near(Math.abs(part.lowest[0]), 5, 0.01) && near(Math.abs(part.lowest[1]), 5, 0.01), `its lowest corner, one of its foot's (${[...part.lowest.subarray(0, 2)]})`);
+  check(part.lowest.length === FOOT_POINTS * 2, `${FOOT_POINTS} points of its foot`);
   check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
+}
+
+console.log('A flat floor on a slope: its foot on the ground at its downhill corner');
+{
+  // a house 300 m north-east of the cell's middle, 20 × 12 m, its floor flat (every corner of it at 400 m above the
+  // ellipsoid, as the data has a floor): the plane at the cell's middle falls away from the Earth's curve by 7 mm
+  // there, which made the corner furthest from the middle its lowest, whichever way the land falls
+  const o: LngLat = [6.6355, 46.5235];
+  const [cx, cy] = [212, 212];
+  const pts: number[] = [];
+  for (const u of [400, 409]) for (const [e, n] of [[-10, -6], [10, -6], [10, 6], [-10, 6]]) {
+    const [lng, lat] = mercatorLngLat(o, cx + e, cy + n);
+    const [x, y, z] = toEcef(lng, lat, u);
+    pts.push(x, z, -y);
+  }
+  const quads = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+  const tris: number[] = [];
+  for (const [a, b, cc, d] of quads) tris.push(a, b, cc, a, cc, d);
+  const decoded: DecodedMesh = { positions: new Float32Array(pts), indices: Uint32Array.from(tris), batchIds: new Float32Array(8) };
+  // (the corners round the cell's centre in ECEF, as a b3dm has them, so float32 keeps millimetres)
+  const [rx, ry, rz] = toEcef(o[0], o[1], 400);
+  for (let i = 0; i < 8; i++) { decoded.positions[i * 3] = pts[i * 3] - rx; decoded.positions[i * 3 + 1] = pts[i * 3 + 1] - rz; decoded.positions[i * 3 + 2] = pts[i * 3 + 2] + ry; }
+  const tile: B3dm = { rtc: [rx, ry, rz], batchLength: 1, batch: {}, gltf: {}, bin: new Uint8Array() };
+  const part = tileMesh(tile, [{ data: new Uint8Array(), position: 0, batchId: 1, matrix: nodeMatrix({}) }], [decoded], o).parts[0];
+  const floor = [[-10, -6], [10, -6], [10, 6], [-10, 6]].map(([e, n]) => [cx + e, cy + n]);
+  const got = new Set<string>();
+  for (let k = 0; k < FOOT_POINTS; k++) got.add(`${Math.round(part.lowest[k * 2])},${Math.round(part.lowest[k * 2 + 1])}`);
+  check(floor.every(([x, y]) => got.has(`${x},${y}`)), `every corner of its floor is among its lowest (${[...got].join(' ')})`);
+  // the land falling 15 % each of 16 ways: the foot where it is lowest under the floor
+  let worst = 0;
+  for (let a = 0; a < 16; a++) {
+    const dx = Math.cos(a * Math.PI / 8), dy = Math.sin(a * Math.PI / 8), ground = (x: number, y: number) => 500 - 0.15 * (x * dx + y * dy);
+    worst = Math.max(worst, footGround(part.lowest, 0, ground) - Math.min(...floor.map(([x, y]) => ground(x, y))));
+  }
+  check(worst < 0.01, `at its downhill corner, whichever way the land falls (${worst.toFixed(3)} m off at worst; one corner alone: up to 3.5 m)`);
+  check(footGround([1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2], 0, (x, y) => x * 10 + y) === 12, 'a point given again is asked once (the same ground)');
 }
 
 console.log('A real cell (swissBUILDINGS3D 3.0, decoded with Draco)');
@@ -227,16 +264,24 @@ console.log('A real cell (swissBUILDINGS3D 3.0, decoded with Draco)');
   // the open roof (a slab of 0.2 m, its top 467.13 m above the sea) has no ground point: the nearest house's (461.26 m,
   // 28 m away) puts its underside 5.67 m over the ground, not on it
   check(near(heights[0], 5.87, 0.15), `the open roof's top 5.9 m over the ground (${heights[0]} m)`);
-  // each house is put on the ground at its lowest corner: one of its corners at its foot, on the slope away from its
-  // middle (the ground there is metres lower than under its middle)
+  // each house is put on the ground where it is lowest under its foot. Both have a flat floor (every corner of it at
+  // the same height, to the millimetre): its one lowest corner used to be the one furthest from the cell's middle
+  // (by the Earth's curve, under a millimetre), uphill as often as not (house 2, 7.3 m in the air downhill). The land
+  // falling 20 % each of the eight ways: the foot at the lowest of the ground under all the corners of its foot.
   for (const b of [1, 2]) {
-    const lx = part.lowest[b * 2] * 10, ly = part.lowest[b * 2 + 1] * 10;
-    let at = false;
+    const foot: [number, number][] = [];
     for (let i = 0; i < part.positions.length; i += 4) {
-      if (part.positions[i + 3] === b + FOOT && part.positions[i + 2] === 0 && Math.abs(part.positions[i] - lx) <= 1 && Math.abs(part.positions[i + 1] - ly) <= 1) at = true;
+      if (part.positions[i + 3] === b + FOOT && part.positions[i + 2] === 0) foot.push([part.positions[i] / 10, part.positions[i + 1] / 10]);
     }
-    const off = Math.hypot(part.lowest[b * 2] - part.centers[b * 2], part.lowest[b * 2 + 1] - part.centers[b * 2 + 1]);
-    check(at && off > 2, `house ${b}: its lowest corner is a corner of its foot, ${off.toFixed(1)} m from its middle`);
+    const points = Array.from({ length: FOOT_POINTS }, (_, k) => [part.lowest[(b * FOOT_POINTS + k) * 2], part.lowest[(b * FOOT_POINTS + k) * 2 + 1]]);
+    const onFoot = points.every(([x, y]) => foot.some(([fx, fy]) => Math.abs(fx - x) <= 0.051 && Math.abs(fy - y) <= 0.051));
+    let worst = 0;
+    for (let a = 0; a < 8; a++) {
+      const dx = Math.cos(a * Math.PI / 4), dy = Math.sin(a * Math.PI / 4), ground = (x: number, y: number) => -0.2 * (x * dx + y * dy);
+      worst = Math.max(worst, footGround(part.lowest, b, ground) - Math.min(...foot.map(([x, y]) => ground(x, y))));
+    }
+    const span = Math.max(...foot.map(([x, y]) => Math.hypot(x - foot[0][0], y - foot[0][1])));
+    check(onFoot && worst < 0.05, `house ${b}: its foot (${span.toFixed(0)} m across) on the ground where that is lowest, whichever way it falls (${worst.toFixed(2)} m off at worst)`);
   }
   check(part.indices.every((i) => i < part.positions.length / 4), 'every triangle’s corners exist');
   check(tileBytes(mesh) === part.positions.byteLength + part.indices.byteLength && tileBytes(mesh) < raw.length * 4, `${tileBytes(mesh)} bytes on the GPU`);
