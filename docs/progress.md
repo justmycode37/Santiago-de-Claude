@@ -69,6 +69,11 @@ A working note for picking up again after a limit or a restart. Remove it before
   named, focus to each sheet's heading, journeys name their lines, platforms in words, live changes said once, the
   time sheet inert while down). Then TalkBack on the emulator: the dimmed area, the map's dots and the trip pins
   no longer read; "CHF 20.80, Full fare".
+- **Departures** in the empty search: the board of the stop nearest to you. Tested in the APK.
+- Merged `zurich-stations-3d-2`: **Zürich Altstetten in 3D** (the underpass, the west tunnel, lifts; its platforms
+  from the cadastral survey and SBB's kerbs, where OSM has none). **Zürich Flughafen stays out**: OSM tags every lift
+  from its hall `access=delivery`, and the hall's height has no measured source (docs/station3d-solid.md says what
+  someone on site would need to check).
 - The APK wrapper is at `../Santiago-de-Claude-apk`, a local git repo with no remote. Build it with
   `node build-apk.mjs [ref] [--no-drive]`.
   - It registers the Home and Work shortcuts.
@@ -80,8 +85,6 @@ A working note for picking up again after a limit or a restart. Remove it before
 - Claude agent, branch `buildings-3d-fixes-2` (its own worktree): fixes for Gemini's third buildings review (3 high:
   the see-through mask after a lost WebGL context, buildings off for good after a loss while loading, buildings on
   a slope placed on their uphill corner; 4 medium; minor ones).
-- Claude agent, branch `zurich-stations-3d-2`: 3D models for Zürich Altstetten and Flughafen, with SBB and cadastral
-  data for what OSM lacks (or a note of what is missing).
 - Gemini: a review of tonight's features (shortcuts, the journey copy, the alerts, the screen reader, the wrapper).
 
 ## Next
