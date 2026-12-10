@@ -48,7 +48,6 @@ use crate::{Journey, Leg, Onboard, Query, Router, EARLY_SLACK, MAX_RIDES};
 use kante_core::time::{Date, Secs, DAY};
 use kante_core::{walk_secs, DelayBounds, Footpaths, LiveView, PatternIdx, StopIdx, Timetable, TripIdx, TripLive, FLAG_NO_DROPOFF, FLAG_NO_PICKUP, NONE};
 use rustc_hash::FxHashMap;
-use std::cell::RefCell;
 
 /// Developer counters and phase timers (feature `stats`), per thread.
 #[cfg(feature = "stats")]
@@ -176,6 +175,7 @@ struct Scratch {
     seeds: Vec<Seed>,
     /// (trip, day) of continuation trips already ridden → lowest round.
     cont_done: FxHashMap<(TripIdx, i8), u8>,
+    kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_PLAN }>,
 }
 
 impl Scratch {
@@ -200,12 +200,13 @@ impl Scratch {
             queue_pos: vec![u16::MAX; n_patterns],
             ..Default::default()
         };
+        let per_stop = R * (std::mem::size_of::<Label>() + 4 + 2 + std::mem::size_of::<StopIdx>()) + 1 + 4 + 2 * std::mem::size_of::<Star>() + 8;
+        self.kept.set(n_stops * per_stop + n_patterns * 2);
     }
 }
 
-thread_local! {
-    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
-}
+/// Working memory of the searches running at once ([`kante_core::pool`]).
+static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(Scratch::default);
 
 /// A trip on a service date, with everything needed to read its live times.
 #[derive(Clone, Copy)]
@@ -285,10 +286,7 @@ pub(crate) fn plan(rt: &Router, q: &Query) -> Vec<Journey> {
         return Vec::new();
     }
     let days = rt.days.set(&rt.tt, &rt.pat_span, q.date);
-    SCRATCH.with(|cell| match cell.try_borrow_mut() {
-        Ok(mut s) => run(rt, &days, q, &mut s),
-        Err(_) => run(rt, &days, q, &mut Scratch::default()),
-    })
+    SCRATCH.with(|s| run(rt, &days, q, s))
 }
 
 fn run(rt: &Router, days: &DaySet, q: &Query, s: &mut Scratch) -> Vec<Journey> {

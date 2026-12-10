@@ -6,7 +6,6 @@
 use crate::net::{Arc, CostTable, Net, NO_NODE};
 use crate::WalkCost;
 use kante_core::*;
-use std::cell::RefCell;
 
 /// 4-ary min-heap of (f32 key, node) packed into one u64. Keys are
 /// non-negative, so their bit patterns order like the numbers.
@@ -86,6 +85,7 @@ const SEED_BACK: u32 = u32::MAX - 1;
 pub(crate) struct Pages {
     pages: Vec<Option<Box<[[u32; 8]; PAGE]>>>,
     live: usize,
+    kept: kante_core::mem::Kept<{ kante_core::mem::SCRATCH_WALK }>,
 }
 
 const PAGE_BITS: u32 = 10;
@@ -104,6 +104,7 @@ impl Pages {
     fn clear(&mut self) {
         self.pages.iter_mut().for_each(|p| *p = None);
         self.live = 0;
+        self.kept.set(0);
     }
 }
 
@@ -125,6 +126,7 @@ impl std::ops::IndexMut<usize> for Pages {
         if p.is_none() {
             *p = Some(Box::new([[0u32; 8]; PAGE]));
             self.live += 1;
+            self.kept.set(self.live * PAGE * 32);
         }
         &mut p.as_mut().unwrap()[i & (PAGE - 1)]
     }
@@ -183,17 +185,16 @@ impl Scratch {
     }
 }
 
-thread_local! {
-    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch {
-        net: u64::MAX,
-        gen: 0,
-        st: Pages { pages: Vec::new(), live: 0 },
-        heap: Heap { v: Vec::new() },
-        table: CostTable::new(),
-        table_for: None,
-        targets: Vec::new(),
-    });
-}
+/// Working memory of the searches running at once ([`kante_core::pool`]).
+static SCRATCH: kante_core::pool::Pool<Scratch> = kante_core::pool::Pool::new(|| Scratch {
+    net: u64::MAX,
+    gen: 0,
+    st: Pages { pages: Vec::new(), live: 0, kept: Default::default() },
+    heap: Heap { v: Vec::new() },
+    table: CostTable::new(),
+    table_for: None,
+    targets: Vec::new(),
+});
 
 /// How far beyond `max_time_s` the generalised cost may go, so that a walk
 /// which takes 14 minutes but "feels" like 18 because it follows a main road
@@ -406,8 +407,7 @@ pub(crate) fn many_to_many_mode(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f
     if targets.is_empty() || froms.is_empty() || !(max_time_s >= 0.0) || froms.len() >= MAX_SOURCES {
         return out;
     }
-    SCRATCH.with(|cell| {
-        let s = &mut *cell.borrow_mut();
+    SCRATCH.with(|s| {
         s.begin(net, profile, walked);
         let speed = profile.speed_mps.max(0.05);
         let gen = s.gen;
@@ -679,8 +679,7 @@ pub(crate) fn route_between(g: &WalkGraph, net: &Net, froms: &[(Snap, f32, f32)]
     if tos.is_empty() || froms.is_empty() {
         return None;
     }
-    SCRATCH.with(|cell| {
-        let s = &mut *cell.borrow_mut();
+    SCRATCH.with(|s| {
         s.begin(net, profile, walked);
         let gen = s.gen;
         let n = net.n;

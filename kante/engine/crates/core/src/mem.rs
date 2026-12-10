@@ -177,3 +177,48 @@ pub fn step<T>(what: &str, f: impl FnOnce() -> T) -> T {
     eprintln!("  mem: {what}: +{:.1} MB heap; {}", (h1 as f64 - h0 as f64) / 1e6, line());
     r
 }
+
+/// Working memory kept by searches between requests, per kind (bytes), as the searches report it with
+/// [`scratch`]: what a thread keeps so that its next search need not allocate again.
+static SCRATCH: [std::sync::atomic::AtomicIsize; 4] = [const { std::sync::atomic::AtomicIsize::new(0) }; 4];
+static SCRATCH_N: [std::sync::atomic::AtomicIsize; 4] = [const { std::sync::atomic::AtomicIsize::new(0) }; 4];
+pub const SCRATCH_WALK: usize = 0;
+pub const SCRATCH_PLAN: usize = 1;
+pub const SCRATCH_BOUNDS: usize = 2;
+pub const SCRATCH_SEARCH: usize = 3;
+const SCRATCH_NAMES: [&str; 4] = ["walk", "plan", "lower bounds", "search"];
+
+/// A search's working memory of `kind` grew by `bytes` (less when negative); `n` working sets of it more (less).
+pub fn scratch(kind: usize, bytes: isize, n: isize) {
+    SCRATCH[kind].fetch_add(bytes, Relaxed);
+    SCRATCH_N[kind].fetch_add(n, Relaxed);
+}
+
+/// The working memory searches keep, for logs.
+pub fn scratch_line() -> String {
+    let parts: Vec<String> = (0..4).map(|k| format!("{} {:.0} MB in {}", SCRATCH_NAMES[k], SCRATCH[k].load(Relaxed) as f64 / 1e6, SCRATCH_N[k].load(Relaxed))).collect();
+    format!("scratch: {}", parts.join(", "))
+}
+
+/// The bytes one working set of kind `K` keeps, reported to [`scratch`] as they change and when it is dropped.
+#[derive(Default, Debug)]
+pub struct Kept<const K: usize> {
+    bytes: usize,
+}
+
+impl<const K: usize> Kept<K> {
+    /// The working set now keeps `bytes`.
+    pub fn set(&mut self, bytes: usize) {
+        if bytes != self.bytes {
+            let n = (bytes > 0) as isize - (self.bytes > 0) as isize;
+            scratch(K, bytes as isize - self.bytes as isize, n);
+            self.bytes = bytes;
+        }
+    }
+}
+
+impl<const K: usize> Drop for Kept<K> {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
