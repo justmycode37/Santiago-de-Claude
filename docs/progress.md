@@ -288,6 +288,10 @@ A working note for picking up again after a limit or a restart. Remove it before
 - **"parking" lists car parks**: it listed five bike racks within 90 m first. A kind named exactly by the words typed
   leaves out its close-up kinds (bike, EV, disabled parking) unless they are typed; "bike parking", "charging",
   "recycling", "toilet", "school" as before. search-eval: top 3 +2.5 over the baseline, 52 cases in, none out.
+- **A tap in the middle of a stop's row picks the stop again** (it opened its departures): the finger-sized area of
+  "Departures" under the name reached up to the row's middle in three of four stop rows. It now grows down and
+  sideways only; a tap on or just under "Departures" still opens the board. The follow bench taps a row's name
+  (`tools/perf/interaction.mjs`; on Windows run it with `SWGL=1`: its default GPU flags are the Mac's).
 
 ## Under way
 

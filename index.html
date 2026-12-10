@@ -466,7 +466,7 @@
       flex: none; position: relative; border: 0; padding: 0; background: none; font: inherit; font-weight: 650;
       color: var(--accent-ink); cursor: pointer;
     }
-    .results .row-board::after { content: ""; position: absolute; inset: -2px -8px -10px; } /* (a finger's size, below the name) */
+    .results .row-board::after { content: ""; position: absolute; inset: 0 -8px -10px; } /* (a finger's size, below the name: not up into it, where the row's middle is, which picks the row) */
     .results .row-board:active { text-decoration: underline; }
     /* ↖ beside a suggestion: its name into the search box, to type on (search-pins.ts fillButton()) */
     .results .row-fill {
