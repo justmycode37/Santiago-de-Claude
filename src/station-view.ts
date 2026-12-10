@@ -183,7 +183,8 @@ function icon(name: string, size = 18): SVGSVGElement {
   t.innerHTML = `<svg class="stv-ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ''}</svg>`;
   return t.content.firstChild as SVGSVGElement;
 }
-const levelTag = (l: number) => (Math.round(l) > 0 ? '+' : Math.round(l) < 0 ? '−' : '') + Math.abs(Math.round(l));
+// a level as it is, to a tenth: +1, 0, −0.5 (a layout's mezzanine), −2. (Rounded to whole, −0.5 read as a second "0".)
+const levelTag = (l: number) => { const r = Math.round(l * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r); };
 const kindName = (k: string) => ({ escalator: 'Escalator', stairs: 'Stairs', elevator: 'Lift', ramp: 'Ramp', walk: 'Walk', arrive: 'Arrive' } as Record<string, string>)[k] || k;
 
 // ------------------------------------------------------------------ the overlay

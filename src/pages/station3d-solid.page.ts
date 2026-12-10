@@ -29,6 +29,9 @@ const fail = (title: string, text: string, e: unknown): never => {
 const q = new URLSearchParams(location.search);
 /** A height as the view says it: "−4.9 m" (a minus sign, not a hyphen). */
 const metres = (z: number) => `${z < 0 ? '−' : ''}${Math.abs(z)} m`;
+// a level's number as the app writes it: +1, 0, −0.5, −1 (a minus sign, not a hyphen; declared before open(), which
+// calls sync() at once)
+const tag = (l: number) => (l > 0 ? '+' : l < 0 ? '−' : '') + Math.abs(l);
 const key = await window.SOLID_READY.catch((e) => fail('No 3D model for this station', 'Its plan did not load. Check your connection, then try again.', e));
 const { open } = await load(import.meta.url, () => import('../station3d-solid.ts'))
   .catch((e) => fail('The 3D view didn’t load', 'Check your connection, then try again.', e));
@@ -92,8 +95,6 @@ try {
   fail('3D isn’t available here', 'This browser or device can’t draw 3D graphics. The walking route is still in the app.', e);
 }
 const levels = view!.levels.slice().reverse();
-// a level's number as the app writes it: +1, 0, −1 (a minus sign, not a hyphen)
-const tag = (l: number) => (l > 0 ? '+' : l < 0 ? '−' : '') + Math.abs(l);
 $('floors').innerHTML = levels.map((l) => `<button data-l="${l.id}" title="${l.name}">${tag(l.id)}</button>`).join('') + '<hr><button data-l="all" title="Whole building">⌂</button>';
 $('floors').onclick = (e) => { const b = (e.target as HTMLElement).closest('button'); if (!b) return; b.dataset.l === 'all' ? view!.whole() : view!.floor(+b.dataset.l!); };
 function layoutPlace(endpoint: StationRouteEndpoint | null): KanteAsk<typeof PlaceRefSchema> | null {
@@ -161,7 +162,7 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   const changes = route.steps.filter((s) => s.kind !== 'walk' && s.kind !== 'arrive' && whole(s.toLevel) !== whole(s.level));
   if (focusLevel != null) {
     const lv: Partial<StationLevel> = window.STATION3D_SOLID![key].levels.find((l) => l.id === focusLevel) || {};
-    $('stepText').textContent = `Level ${focusLevel}: ${lv.name || ''}`;
+    $('stepText').textContent = `Level ${tag(focusLevel)}: ${lv.name || ''}`;
     $('stepMeta').textContent = `${metres(lv.z ?? 0)} · the floors above it are lifted away (their outlines stay). ⌂ shows the whole building.`;
     $('next').textContent = 'Start ›'; $('prev').disabled = true; $('next').disabled = false;
     return;
