@@ -24,7 +24,7 @@ import { pauseFollowCam } from './follow-cam.ts';
 import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { fmtTime, icon, lineLabel, lineVars, liveMs, modeOf, planMs, stopName, type LineLike } from './journey-steps.ts';
-import { vehMarker } from './tracking.ts';
+import { vehMarkerShows } from './tracking.ts';
 import { gpsOn, userLngLat } from './location.ts';
 import { journey } from './state.ts';
 import { KANTE } from '../engine.ts';
@@ -93,6 +93,7 @@ function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | 
   shownText = '';
   focusSent = '';
   resetCam();
+  showPlaced(null, 0); // (another vehicle's, while this one is looked for)
   vehFocus(keyOf(cur));
   renderCard();
   changed();
@@ -181,6 +182,7 @@ function measureFrom(): { at: LngLat; you: boolean } {
 }
 /** Follow the vehicle of a departure on a stop's board (platforms.ts): where it is now, as it comes. */
 export function followDeparture(d: { tripId: string; serviceDate: string; seq: number; line?: Parameters<typeof KANTE_LIVE.journeyLike>[0]; headsign?: string }) {
+  closeLine(); // (a line chosen in the search before: its vehicles alone would be asked for, without this one)
   followTrip({ tripId: d.tripId, serviceDate: d.serviceDate, line: KANTE_LIVE.journeyLike(d.line, d.headsign), headsign: d.headsign || '', seq: d.seq });
 }
 function followVehicle(v: Vehicle) {
@@ -317,14 +319,14 @@ function frame() {
 // tracking.ts's marker for that instead. The card says how it is placed, so the marker is hidden from screen readers.
 let placed: maplibregl.Marker | null = null, placedAt = 0;
 function showPlaced(p: LngLat | null, t: number) {
-  if (!p || !cur || (cur.ride && vehMarker._map)) { placed?.remove(); return; }
+  if (!p || !cur || (cur.ride && vehMarkerShows(cur.ride))) { placed?.remove(); return; }
   if (!placed) {
     const el = document.createElement('div');
     el.className = 'route-veh dim follow-placed';
     el.setAttribute('aria-hidden', 'true');
     placed = new maplibregl.Marker({ element: el });
   }
-  const el = placed.getElement(), j = cur.line, key = lineLabel(j) + '|' + j.category;
+  const el = placed.getElement(), j = cur.line, key = [lineLabel(j), j.category, j.operator, j.to].join('|'); // (as lineColor() tells lines apart)
   if (el.dataset.key !== key) {
     el.dataset.key = key;
     el.innerHTML = icon(modeOf(j.category));

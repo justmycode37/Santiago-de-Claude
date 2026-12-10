@@ -216,6 +216,8 @@ function journeyTrips(): Set<string> | null {
   if (!journey.dest || !journey.conn) return null;
   return new Set(journey.conn.parts.filter(isRide).flatMap((s) => s.legs.map((l) => l.tripId + '|' + l.serviceDate)));
 }
+/** The journey's trips, when it has any (a walk, or no connection found, has none: null). */
+const journeyRides = () => { const t = journeyTrips(); return t && t.size ? t : null; };
 // The box a journey's vehicles are asked for: around all its stops where that is small enough for the engine (it answers
 // boxes up to 120 km across, padded); a longer one (Geneva to Zurich): the part the map shows, else around where its
 // first ride is boarded (never the middle of the way, where neither end is)
@@ -230,14 +232,15 @@ function journeyView(shown: KanteBbox): KanteBbox {
   const [lon, lat] = ll(q);
   return [lon - 0.05, lat - 0.035, lon + 0.05, lat + 0.035];
 }
-// The box the one vehicle followed is asked for: the map, and where it is said to be (its trip's answer) when that is
-// elsewhere; a box too large for the engine: around where it is said to be
+// The box the one vehicle followed is asked for: the map, and where it is (as drawn, while the live layer has it; else
+// where its trip's answer says, which may be elsewhere); a box too large for the engine (zoomed far out, or the
+// vehicle far off): around where it is, else the map's middle (where the camera keeps it)
 function followView(shown: KanteBbox): KanteBbox {
-  if (!focusAt) return shown;
-  const all: KanteBbox = [Math.min(shown[0], focusAt[0]), Math.min(shown[1], focusAt[1]), Math.max(shown[2], focusAt[0]), Math.max(shown[3], focusAt[1])];
+  const at = (focusSample && focusSample.key === focusKey ? focusSample.ll : null) || focusAt;
+  const all: KanteBbox = at ? [Math.min(shown[0], at[0]), Math.min(shown[1], at[1]), Math.max(shown[2], at[0]), Math.max(shown[3], at[1])] : shown;
   if (diagKm(all) * 1.35 <= KANTE_LIVE.MAX_BBOX_KM * 0.95) return all;
-  const [lon, lat] = focusAt;
-  return [lon - 0.02, lat - 0.015, lon + 0.02, lat + 0.015];
+  const [lon, lat] = at || map.getCenter().toArray();
+  return [lon - 0.05, lat - 0.035, lon + 0.05, lat + 0.035];
 }
 function journeyBox(): KanteBbox | null {
   if (!journey.conn) return null;
@@ -291,10 +294,11 @@ export function onFollowVehicle(fn: (v: LiveVehicle) => void) { followHandler = 
 // off by default, and the vehicle followed is drawn all the same
 let vehMode = '';
 const mapWants = () => map.getZoom() >= VEH_MIN_ZOOM && SETTINGS.prefs().liveVehicles !== false;
-/** Only the vehicle followed is asked for (outside a journey and a line, while the map shows no vehicles). */
-const followOnly = () => !journey.dest && !lineFilter && !!focusKey && !mapWants();
+/** Only the vehicle followed is asked for: outside a line, while the map shows no vehicles (or during a journey that
+ *  has no rides: a walk, no connection found). */
+const followOnly = () => !!focusKey && !lineFilter && (journey.dest ? !journeyRides() : !mapWants());
 const vehWanted = () => !!KANTE && KANTE.ok() && !document.hidden && (journey.dest
-  ? !!journeyTrips()?.size
+  ? !!journeyRides() || !!focusKey
   : !!lineFilter || !!focusKey || mapWants());
 /** The live layer shows this trip's vehicle now (a journey's ride: then its own marker is not needed). */
 export function vehShowsTrip(tripId: string, serviceDate: string) {
@@ -319,7 +323,7 @@ export function vehStop() {
 }
 export function vehUpdate() {
   if (!vehWanted()) { if (vehBox || vehList.length) vehStop(); return; }
-  const trips = journeyTrips(), line = trips ? null : lineFilter, one = !trips && !line && followOnly();
+  const trips = journeyRides(), line = trips ? null : lineFilter, one = !trips && !line && followOnly();
   const mode = trips ? [...trips].sort().join(',') : line ? 'line:' + line.key : one ? 'trip:' + focusKey : 'map';
   const b = map.getBounds(), shown: KanteBbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   // a line's: the box it was found in while the map shows a part of it, else the map
@@ -399,7 +403,7 @@ function vehSet(data: VehiclesResponse) {
   const t = data && Number.isFinite(data.t) ? data.t : nowMs() / 1000;
   vehAt = Date.now();
   // the nearest the view's middle first, as many as a phone draws smoothly
-  const trips = journeyTrips(), c = map.getCenter(), kx = Math.cos((c.lat * Math.PI) / 180);
+  const trips = journeyRides(), c = map.getCenter(), kx = Math.cos((c.lat * Math.PI) / 180);
   // (a line's only; the one followed is never left out)
   const near = (v: Vehicle) => { const p = ll(v.point || v.from); return focusKey === VehicleLayout.key(v) ? -1 : ((p[0] - c.lng) * kx) ** 2 + (p[1] - c.lat) ** 2; };
   const line = trips ? null : lineFilter, one = !trips && !line && followOnly() ? focusKey : null;

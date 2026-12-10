@@ -254,6 +254,13 @@ A working note for picking up again after a limit or a restart. Remove it before
   never under it; with the sheet raised it had 28 px and scrolled); in dark mode the floor-change chips ("Stairs
   down to −1") have a light ink (they were 1.5:1). Measured in headless Chrome, dark and light.
 - During a journey, a departure followed from a board keeps its vehicle.
+- **Gemini's review of these** (9 bugs, 1 nit, all fixed): a departure followed during a walk-only journey or with a
+  line chosen in the search is asked for too (the line closes); the box asked for follows where the vehicle is drawn
+  (an old place kept it 84 km behind) and stays within the engine's limit when zoomed out (the stream restarted on
+  every camera move); the placed marker checks tracking.ts's marker shows this very ride, and goes at once when
+  another vehicle is followed; its badge tells operators apart. Held sideways: the low and middle sheet stay below
+  the card, the hidden card is inert (focus was left on it), not while typing, "All journeys" opens raised, Change
+  from under way and a replan bring the card back, a closed journey clears it.
 
 ## Under way
 

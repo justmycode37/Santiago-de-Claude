@@ -20,7 +20,7 @@ import { developerMode } from '../dom.ts';
 import { fmtDist } from '../util.ts';
 import { lengthKm } from '../geo.ts';
 import { cap, compassWord, levelShort } from './live-vehicles.ts';
-import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
+import { MODE_K, MODE_NAME, STEP_K, chainIcon, h, kBadge, kBtn, kDelay, kIcon, kPlat, kSaid, kSeen, openDirs, openStops, openWays, overSearch, placeSheet, quayOf, setDetent, sheetDetent, type KIconName, type Quay } from './sheet.ts';
 import { fareRow, focusDir, journeyHeadline, overview, shareJourney, sharedWhen, showQuay, startFollowing, ticketLink } from './journey-actions.ts';
 import { copyFor, type JourneyCopy } from './journey-copy.ts';
 import { candidateOf, fitJourney, goToStep, nearTrips, renderBar, renderJourney, retryJourney, tripKey, updatePillTimes } from './pill.ts';
@@ -518,7 +518,7 @@ export function showOptions() {
   sheet.focus = null;
   if (!journey.overview) { journey.overview = true; refreshRouteHighlight(); }
   renderSheet();
-  if (sheetDetent === 'low') setDetent('mid', true);
+  if (sheetDetent === 'low') setDetent(overSearch() ? 'full' : 'mid', true); // (held sideways the middle shows no journey)
   else fitJourney();
 }
 function setJourneyTab(tab: JourneyTab) {

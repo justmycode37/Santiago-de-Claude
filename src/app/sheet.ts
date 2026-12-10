@@ -161,15 +161,26 @@ export let sheetDetent: SheetDetent = 'low';
 const SHEET_GRIP = 20;
 // A short screen held sideways (the sheet beside the map, under the search card, which left it barely a row of the
 // journeys): expanded, the sheet takes the whole column from the search card's top, and the card steps aside
-// (index.html, body.sheet-over-search) until the sheet comes down again. Not under way: the progress pill stays.
-export const overSearch = () => window.innerWidth >= 700 && window.innerHeight < 520 && !document.body.classList.contains('following') && !!wrap.offsetHeight;
+// (index.html, body.sheet-over-search) until the sheet comes down again. Not under way (the progress pill stays), nor
+// while you type in the card (turning the phone then would hide the field you are in).
+export const overSearch = () => window.innerWidth >= 700 && window.innerHeight < 520
+  && !document.body.classList.contains('following') && !document.body.classList.contains('searching') && !!wrap.offsetHeight;
 function sheetPositions(): SheetPositions {
   const hgt = window.innerHeight;
-  const full = overSearch() ? wrap.offsetTop : Math.round(Math.max(topUiBottom(), menu.getBoundingClientRect().bottom, 0) + 8);
+  // (low and middle stay below the card in any case: only the raised sheet covers it)
+  const below = Math.round(Math.max(topUiBottom(), menu.getBoundingClientRect().bottom, 0) + 8);
+  const over = overSearch(), full = over ? wrap.offsetTop : below;
   const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
-  const low = Math.max(full + 40, hgt - SHEET_GRIP - headH - footH);
-  const mid = Math.min(low, Math.max(full, Math.round(hgt * 0.5)));
+  const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - headH - footH);
+  const mid = Math.min(low, Math.max(below, Math.round(hgt * 0.5)));
   return { full, mid, low, h: hgt };
+}
+/** The card stepped aside for the raised sheet, or back: hidden, and out of reach of focus and TalkBack at once (its
+ *  children inert: the card itself is made inert by the dialogs over the page, settings.ts and the others). */
+export function sheetOverSearch(on: boolean) {
+  if (on === document.body.classList.contains('sheet-over-search')) return;
+  document.body.classList.toggle('sheet-over-search', on);
+  for (const el of wrap.children as HTMLCollectionOf<HTMLElement>) el.inert = on;
 }
 // While a finger drags the sheet, placing it waits: the drag places it as it ends (placing it now would jump it away
 // from under the finger), and measures the detents again on its next move (the header or footer may have changed:
@@ -184,7 +195,7 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
   journeyEl.style.transition = animate ? '' : 'none';
   journeyEl.style.transform = `translate3d(0,${sheet.y}px,0)`;
   journeyEl.dataset.detent = d;
-  document.body.classList.toggle('sheet-over-search', d === 'full' && overSearch());
+  sheetOverSearch(d === 'full' && overSearch());
   jHandle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the journey');
 }
 // the camera refits its subject into the free part of the map once the sheet has settled

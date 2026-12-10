@@ -10,7 +10,7 @@ import { armPin, pinMenu } from './pins.ts';
 import { closeBoard } from './platforms.ts';
 import { categoryForText, enterCategory } from './categories.ts';
 import { loadPlaces } from './map-places.ts';
-import { placeSheet, sheetDetent } from './sheet.ts';
+import { overSearch, placeSheet, sheetDetent } from './sheet.ts';
 import { renderFoot, renderHead } from './sheet-content.ts';
 import { startJourney } from './pill.ts';
 import { endJourney } from './routing.ts';
@@ -62,7 +62,8 @@ export function setFollowing(on: boolean) {
   else { stopFollowCam(); cancelReminders(false); } // north up and flat again; no more reminders of your stops
   if (journey.conn) { renderHead(true); renderFoot(); } // Start has done its work; the pill has the times
   layoutTop();
-  if (document.body.classList.contains('journey-mode')) placeSheet(sheetDetent, true);
+  // (back from under way, held sideways: a raised sheet would now cover the card that was asked for)
+  if (document.body.classList.contains('journey-mode')) placeSheet(!on && sheetDetent === 'full' && overSearch() ? 'mid' : sheetDetent, true);
 }
 // Bottom edge of what is at the top of the screen: the search card, or the progress pill once under way.
 // (Their boxes, not their rectangles on screen: the pill slides in.)

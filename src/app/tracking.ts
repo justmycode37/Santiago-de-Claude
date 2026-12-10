@@ -565,6 +565,8 @@ function vehicleHonesty(st: JourneyRideStep, v: VehicleState) {
 // The ride's vehicle as shown: glided along the ride's line (km) towards where the live data puts it, about 20 times
 // a second between the page's updates (KANTE_LIVE.glide: never backwards, catching up at up to twice its pace)
 let vehShown: { st: JourneyRideStep; path: LngLat[]; km: number; at: number } | null = null;
+/** The ride under way's marker shows this ride's vehicle (vehicle-follow.ts then needs no marker of its own). */
+export const vehMarkerShows = (ride: JourneyRide) => !!vehMarker._map && !!vehShown && vehShown.st.s === ride;
 let vehAnim = 0, vehAnimAt = 0;
 function shownKm(st: JourneyRideStep, km: number, now: number) {
   const s = vehShown && vehShown.st === st && vehShown.path === st.path ? vehShown : null;

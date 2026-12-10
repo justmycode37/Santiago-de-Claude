@@ -683,6 +683,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
   placeUserDot(); // plain GPS until the new trip follows you
   renderSheet();
   if (!wasOpen) openSheet();
+  else if (sheetDetent === 'full' && overSearch()) placeSheet('low', true); // (planned again held sideways: the card shows while it plans)
   if (shared) placeSheet('mid', true);
   vehMarker.remove();
   nowMarker.remove();
