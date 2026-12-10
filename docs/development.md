@@ -193,6 +193,17 @@ own pages beyond their list. Place names are read in the app's language: their o
 known per name. The page cannot be zoomed (`user-scalable=no`, for the map's own pinch); Chrome's "Force enable
 zoom" overrides it.
 
+### Larger font sizes
+
+The Android app hands Android's font size to its WebView as text zoom (the wrapper's `MainActivity`): the text
+grows, but `px` and `em` lengths do not, so a column sized for "05:04" cut it to "05:0" at 200 %. `ch` and `lh`
+grow with the text, by the font that has loaded (not to the pixel). `src/inline/text-zoom.ts` puts the zoom on the
+page's root as `--tz` (2 at 200 %), kept up to date when the font size changes while the app is open, and
+`data-big-text` from 150 %. A width that must hold its text is `calc(46px * var(--tz, 1))` (the trips' time and
+platform columns, a stop's card and its times), a height at least a line (`max(20px, 1lh)`), and what needs a second
+line at big text gets it under `:root[data-big-text]` (a trip's "Leave in 5 min +1 min"). At the normal size all of
+these are their px. Checked on the Android 17 emulator at 130 % and 200 %: the trips, a stop's card, search.
+
 ### Tested on Android only
 
 The quality-of-life changes of December 2026 were made with Android in mind and tested only there: Chrome and an
