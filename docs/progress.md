@@ -362,6 +362,8 @@ A working note for picking up again after a limit or a restart. Remove it before
     (11 %), platform 1 bare-line footway and 3.1 m forecourt link from `node 3257412382` (no SBB BehiG kerb on track 1:
     check whether passenger trains use platform 1), the two west-facing bus bays on `way 688434582`, and the eastern
     Bergstrasse road bridge left out.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0746-b418bfee.apk` (78 detailed 3D stations). Live vehicles on the map
+  (pan, zoom, hidden and shown again): no console warnings or errors.
 
 ## Under way
 
