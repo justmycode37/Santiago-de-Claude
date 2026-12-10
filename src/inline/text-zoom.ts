@@ -4,13 +4,15 @@
 // calc(42px * var(--tz, 1)). (The WebView's text zoom makes the text grow but not px or em; ch and lh grow with it,
 // but by the font that has loaded, so not to the pixel.) The root's font size is the browser's 16 px (index.html sets
 // none), zoomed. Kept up to date when the zoom changes while the page is open (the phone's font size changed): a
-// probe's size changes with it.
+// probe's size changes with it. From 150 % the root also has data-big-text, for what needs a second line then (a
+// trip's "Leave in 5 min +1 min" beside its changes).
 (function () {
   const root = document.documentElement;
   const set = () => {
     const f = parseFloat(getComputedStyle(root).fontSize) / 16;
     const tz = f > 0 && isFinite(f) ? Math.round(f * 100) / 100 : 1;
     if (root.style.getPropertyValue('--tz') !== String(tz)) root.style.setProperty('--tz', String(tz));
+    root.toggleAttribute('data-big-text', tz >= 1.5);
   };
   set();
   if (typeof ResizeObserver !== 'function') return;

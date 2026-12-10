@@ -935,6 +935,10 @@
     .kj .jrow .jrow-act { flex: none; flex-wrap: nowrap; }
     /* "1 change · 8 min": the minutes drop to a second line, out of sight, when the row is too narrow for both */
     .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: max(20px, 1lh); min-width: 0; margin-left: auto; overflow: hidden; }
+    /* big text (150 % and up, src/inline/text-zoom.ts): the last line may take two, as one cut "Leave in 5 min +1 min" */
+    :root[data-big-text] .kj .jrow-l3 { height: auto; min-height: max(20px, 1lh); }
+    :root[data-big-text] .kj .jrow-mid { flex-wrap: wrap; }
+    :root[data-big-text] .kj .jrow .jrow-act { flex: 0 1 auto; flex-wrap: wrap; }
     .kj .jrow-chg.tight { color: var(--warn); font-weight: 700; } /* the tightest change: little or no time to spare */
     .kj .jrow-chg.missed { color: var(--alarm); font-weight: 700; }
     .kj .jrow-alert { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: -2px; font-size: 14px; color: var(--warn); }
