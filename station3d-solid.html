@@ -25,10 +25,11 @@
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14); backdrop-filter: blur(8px); }
     #top { position: fixed; top: 12px; left: 12px; right: 72px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; z-index: 5; }
     #top h1 { margin: 0; font-size: 18px; }
-    #top select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; max-width: 100%; }
+    #top select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; max-width: 100%; min-height: 44px; }
     #sum { color: var(--muted); font-size: 13px; }
     #floors { position: fixed; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 4px; padding: 6px; z-index: 5; }
-    #floors button, .btn { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 10px; min-width: 44px; min-height: 40px; padding: 4px 8px; cursor: pointer; }
+    #floors button, .btn { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 10px; min-width: 44px; min-height: 44px; padding: 4px 8px; cursor: pointer; white-space: nowrap; }
+    .btn:disabled { opacity: .35; cursor: default; }
     #floors button { font-weight: 700; position: relative; }
     #floors button.used::after { content: ''; position: absolute; right: 4px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--route); }
     #floors button.on, .btn.on { background: var(--accent); color: var(--bg); }
@@ -36,7 +37,8 @@
     #step { position: fixed; left: 12px; right: 12px; bottom: 12px; padding: 12px 14px; z-index: 5; max-width: 560px; margin: 0 auto; }
     #stepText { font-size: 17px; font-weight: 650; min-height: 24px; }
     #stepMeta { color: var(--muted); font-size: 13px; margin-top: 2px; }
-    #stepBar { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+    #stepBar { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+    #stepBar .btn { flex: none; }
     #stepBar .grow { flex: 1; }
     .btn { border-color: var(--line); }
     .legend { display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 8px; }
@@ -78,7 +80,10 @@
     .sx-lift-to { font-size: 13px; color: #e8e8e8; }
     .sx-lift-to b { color: #fff; }
     .attrib { margin-top: 8px; font-size: 10px; line-height: 13px; color: var(--muted); }
-    @media (max-width: 480px) { #top { right: 70px; } #stepText { font-size: 16px; } }
+    @media (max-width: 480px) { #top { right: 70px; } #stepText { font-size: 16px; } #stepBar { gap: 6px; } #stepBar .btn { padding: 4px 6px; } }
+    /* sideways: the cards smaller, the station between them */
+    @media (max-height: 500px) { #top { padding: 6px 12px; gap: 4px; right: auto; max-width: 46vw; } #top h1 { font-size: 16px; }
+      #step { padding: 8px 12px; } #stepBar { margin-top: 6px; } .legend, .attrib { display: none; } }
     #fail { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: var(--bg); }
     #fail[hidden] { display: none; }
     #fail div { max-width: 420px; text-align: center; }
