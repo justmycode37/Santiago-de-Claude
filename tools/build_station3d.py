@@ -6011,6 +6011,92 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'huentwangen-wil': {
+        'name': 'Hüntwangen-Wil',
+        'origin': (8.51411, 47.58261),
+        'bbox': (47.5790, 8.5085, 47.5860, 8.5195),
+        'extent': (-108, -190, 80, 150),
+        # Exclude industrial service roads east of the tracks and the unrelated 80 km/h Eglisauerstrasse road/cycle
+        # underpass north of the station (does not serve the platform).
+        'extent_cut': [(35, -190, 80, -30), (-108, 35, -15, 150)],
+        # The station between Eglisau and Rafz on the Bülach–Schaffhausen line: one island platform 3/4 (way
+        # 104373913, ~320 m long, south-south-west to north-north-east), reached by one underpass near its south end
+        # (way 300510099, tunnel=yes, layer=-1) linking Signalstrasse and the bus station (Hüntwangen-Wil, Bahnhof,
+        # 8576290: bays A–C plus an east edge on Signalstrasse) on the south-east side to Bahnhofstrasse and the
+        # station building on the west side. Three ramps (island 45.1 m, east 21.3 m, west 41.8 m) plus west stairs
+        # (way 639096884, 17.7 m, no step count). OSM maps no lift.
+        'uics': ['8503403', '8576290'],
+        # Level 0 is the surface of island platform 3/4 at the ramp top (-31.5, -63.9), 393.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 393.7 m at the south
+        # end, 393.8 m at the ramp top, 394.1 m in the middle and 395.0–395.3 m at the north end (~1.5 m slope drawn
+        # flat). Signalstrasse and all four bus stop edges on the south-east side sit 1.8 m lower at 391.8–392.2 m
+        # (level -0.43); Bahnhofstrasse on the west side lies at 392.8–393.2 m.
+        #   -1  -4.2  the underpass (389.6 m): OSM counts no steps here, and the west stairs and lower half of the
+        #             west ramp lie under roof way 548105126. Measured independently by THREE open swisstopo terrain
+        #             readings agreeing to 0.1–0.2 m: (1) a flat 389.6 m floor at the open east mouth landing
+        #             ((-42.0, -109.0), (-43.7, -110.2), (-41.7, -108.2)), reached by the open 21.3 m east ramp
+        #             falling linearly from 391.9 m (10.8 %); (2) the open 33.4 m island ramp (way 639096882), falling
+        #             dead linearly from 393.8 m to 390.9 m at d = 29.2 m (9.9 %), continuing through its 11.7 m
+        #             tunnel leg (way 790982216, 45.1 m total) to 389.5–389.6 m (9.3 % overall); and (3) the open
+        #             upper half of the 41.8 m west ramp (way 639096883, clear of roof 548105126), falling linearly
+        #             from 393.2 m to 391.9 m over 15.7 m (8.3 %), projecting to 389.7 m (8.6 % overall).
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.2,
+        'osm_edits': [
+            # main underpass tunnel (way 300510099) at level -1 (389.6 m)
+            ['tags', 'way', 300510099, {'level': '-1'}],
+            # island ramp: open 33.4 m leg (way 639096882: 393.8 m = 0 down to 390.7 m = -0.74 at portal node
+            # 7394434930, 9.3 %) and 11.7 m tunnel leg (way 790982216: -0.74 down to -1 = 389.6 m, 9.4 %)
+            ['tags', 'way', 639096882, {'level': '-0.74;0', 'incline': 'down'}],
+            ['tags', 'way', 790982216, {'level': '-1;-0.74', 'incline': 'down'}],
+            ['tags', 'way', 642568747, {'level': '0'}],
+            ['tags', 'way', 642568748, {'level': '0'}],
+            # east ramp (way 790982217): split at open east mouth landing node 7394434929 (-42.0, -109.0: flat
+            # 389.6 m = -1) so the 21.3 m ramp drops from Signalstrasse/bus forecourt (-0.43 = 392.0 m) to -1 (11.2 %,
+            # matching real 10.8 %)
+            ['drop', 790982217],
+            ['way', [3045830497, 7394434929],
+             {'highway': 'footway', 'level': '-1;-0.43', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [7394434929, 3045830498],
+             {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            # west ramp (way 639096883, 41.8 m from Bahnhofstrasse snapped level -0.09 down to -1: 9.1 %, 8.6 % real)
+            # and west stairs (way 639096884, 17.7 m from Bahnhofstrasse -0.09 down to -1)
+            ['tags', 'way', 639096883, {'level': '-1;-0.09', 'incline': 'down'}],
+            ['tags', 'way', 639096884, {'level': '-1;-0.09', 'incline': 'down'}],
+            # south-east bus bays A-C and their paved walkway sit flat at 391.9-392.2 m (-1.8 m = level -0.43);
+            # Signalstrasse east (ways 1218961488/1218961489, carrying the unnumbered east bus edge at (-15, -126))
+            # stays untagged (outdoor) so the unnumbered bus edge ties cleanly 3 m from its ATLAS position via spots
+            ['tags', 'way', 790982213, {'level': '-0.43'}],
+            ['tags', 'way', 790982214, {'level': '-0.43'}],
+            ['tags', 'way', 790982215, {'level': '-0.43'}],
+            ['tags', 'way', 1218961492, {'level': '-0.43'}],
+            ['tags', 'way', 722282483, {'level': '-0.43'}],
+            ['tags', 'way', 722282485, {'level': '-0.43'}],
+            ['tags', 'way', 722282486, {'level': '-0.43'}],
+            ['tags', 'way', 1021479226, {'level': '-0.43'}],
+            # drop unrelated Eglisauerstrasse secondary road and cycleway underpass at the north end
+            ['drop', 234105251],
+            ['drop', 974236742],
+            ['drop', 974236744],
+            ['drop', 974236756],
+            ['drop', 234105252],
+        ],
+        # swisstopo terrain (as above), relative to 393.8 m: Signalstrasse east (391.8-392.0 m) and Bahnhofstrasse
+        # west (392.8-393.2 m, snapped to -0.09)
+        'spots': [[-15.0, -126.0, -2.0, 'ground'], [22.7, -142.5, -1.9, 'ground'], [-56.0, -162.0, -1.6, 'ground'],
+                  [-84.8, -88.3, -1.0, 'ground'], [-99.3, -126.7, -0.9, 'ground'], [-87.3, -133.3, -0.6, 'ground']],
+        'entrances': [
+            ['Bus station (Signalstrasse, bays A–C)', -48.1, -130.0, -0.43],
+            ['Bahnhofstrasse (west stairs)', -84.8, -88.3, -0.09],
+            ['Bahnhofstrasse (west ramp)', -87.3, -133.3, -0.09],
+            ['Signalstrasse (east)', -16.6, -129.1, -0.47],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

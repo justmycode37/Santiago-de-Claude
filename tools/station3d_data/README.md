@@ -616,3 +616,12 @@ tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a c
 platform 2/3, way 108005065: the kerbs lie 0.08 and 0.05 m from it, median, at most 0.4 and 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py zollikon`: the underground structures, the underpasses and the platform
 canopies.
+
+## Hüntwangen-Wil (`huentwangen-wil/`)
+
+Made by `tools/station3d_sbb_layers.py huentwangen-wil` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector
+centres on tracks 3 and 4, 3 clocks (one on the west station building beyond 15 m of any walkable area, left out by the
+builder) and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island platform 3/4, way
+104373913: the kerbs lie 0.07 and 0.20 m from it, median, at most 0.2 and 0.4 m).
+`av_objects.geojson` by `tools/station3d_av.py huentwangen-wil`: the underground structures, the underpass and the
+canopies.

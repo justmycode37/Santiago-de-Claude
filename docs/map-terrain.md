@@ -371,9 +371,9 @@ Bonstetten-Wettswil, Dielsdorf, Fehraltorf, Rüschlikon, Andelfingen, Buchs-Däl
 Illnau, Opfikon, Eglisau, Uerikon, Urdorf Weihermatt, Elgg, Marthalen, Rafz and Zollikon (237 kB). The index now lists 1,297 stations in 5.43 MB. Their layouts' entries stay in the
 packs, unused, until the next full build leaves them out (it re-splits every pack after them). A detailed model's
 exterior matches against its own floors, platforms and entrances, so it can hold fewer structures than its layout's
-entry did (Oerlikon: its six platform roofs, against eleven structures). Winterthur Seen and Niederhasli have no
+entry did (Oerlikon: its six platform roofs, against eleven structures). Winterthur Seen, Niederhasli and Hüntwangen-Wil have no
 exterior file: swissBUILDINGS3D has no roof over Winterthur Seen's platforms (its station building lies beside them),
-and none of its structures overlaps Niederhasli's platform.
+and none of its structures overlaps Niederhasli's or Hüntwangen-Wil's platform.
 
 For a 1 km diagonal view centred on each of the 1,801 stations, the median cold view needs one exterior file
 (59,909 bytes) after the shared 38,174-byte index. The 95th percentile is two files and 121,232 bytes. Gzipping
