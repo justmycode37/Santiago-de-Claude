@@ -5657,6 +5657,94 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'elgg': {
+        'name': 'Elgg',
+        'origin': (8.86391, 47.49858),
+        'bbox': (47.4948, 8.8584, 47.5023, 8.8694),
+        'extent': (-145, -45, 98, 48),
+        # Exclude the eastern Bergstrasse road bridge / stairs (x > 85, south of platform 2/3; road bridge height not
+        # measured by terrain and serves no platform) and the hillside paths climbing north of Stutzstrasse.
+        'extent_cut': [(80, -45, 98, -14), (25, 16, 98, 48)],
+        # The station north of Elgg on the Winterthur–St. Gallen line: island platform 2/3 (relation 8419372, 231 m
+        # long, west-north-west to east-south-east) and side platform 1 (way 1279867112, 91 m line along siding track
+        # 199510554 beside the Max Vogt station building; SBB BehiG lists kerbs on tracks 2 and 3 only), with bus stop
+        # Elgg, Bahnhof (8581613) on Bahnhofstrasse immediately south of the station building. One underpass in the
+        # middle (ways 319327933 and 1064571247) with stairs and a ramp up to island 2/3, stairs through the station
+        # building and a south-east cutting ramp (way 319327906) to Bahnhofstrasse and platform 1, and an open north
+        # mouth onto Äntenschnabel (switchback ramp and stairs up to Stutzstrasse). OSM maps no lift.
+        'uics': ['8506014', '8581613'],
+        # Level 0 is the surface of island platform 2/3, 507.4 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 507.4 m along the entire 231 m island, 507.0-507.2
+        # along side platform 1, and 506.9-507.4 along Bahnhofstrasse and at bus stop Elgg, Bahnhof.
+        #   -1  -3.9  the underpass (503.5 m): OSM counts no steps here, and the island stairs/ramp and south stairs lie
+        #             under roofs (ways 1279867117 and 1279867110). Terrain measures it at BOTH open ends: at its open
+        #             north mouth clear of roof 1279867117 (node 8418577822 at (-18.3, 18.5)), terrain reads a flat
+        #             503.5 m across x = -20..-17, y = 18..19 (-3.9 m below island 2/3), and along the open south-east
+        #             cutting ramp (way 319327906, 25.7 m), terrain falls linearly from 507.1 m at (10.7, -14.2) to
+        #             504.3 m at its tunnel portal (node 3257412387 at (-14.3, -8.5), 10.9 %), continuing 10.5 m through
+        #             way 1064571247 at 7.6 % to 503.5 m. Island ramp (way 603789571, 35.7 m) climbs 3.9 m at 10.9 %.
+        #    1  +4.1  Stutzstrasse on the hillside north of the tracks (511.5 m at nodes 3257412418 and 3257412422),
+        #             reached from the north mouth by the Äntenschnabel switchback ramp (ways 319327912 + 319327957)
+        #             and 22 m stairs (way 1435027742).
+        'levels': {
+            -1: (-3.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (4.1, 'Stutzstrasse'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # main underpass tunnel (way 319327933, 503.5 m = level -1), island stairs (603789569, 10.8 m) and island
+            # ramp (603789571, 35.7 m: 10.9 %), both tagged level=-1 in OSM
+            ['tags', 'way', 319327933, {'level': '-1'}],
+            ['tags', 'way', 603789569, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 603789571, {'level': '-1;0', 'incline': 'down'}],
+            # south stairs through the station building (way 637109054, 8.6 m, + covered way 1279867111, 2.8 m = 11.4 m
+            # total): share out the drop proportionally at node 11880919537 (-0.75)
+            ['tags', 'way', 637109054, {'level': '-0.75;0', 'incline': 'down'}],
+            ['tags', 'way', 1279867111, {'level': '-1;-0.75', 'incline': 'down'}],
+            # south-east cutting ramp (way 319327906, 25.7 m: terrain 504.3 m = -0.79 at portal node 3257412387 up to
+            # 507.1 m = 0 at node 3257412382, 10.9 %) and its 10.5 m tunnel leg (way 1064571247, -0.79 down to -1, 7.6 %)
+            ['tags', 'way', 319327906, {'level': '-0.79;0', 'incline': 'up'}],
+            ['tags', 'way', 1064571247, {'level': '-1;-0.79', 'incline': 'down'}],
+            # platform 1 (way 1279867112) is drawn as a bare line with no footway along or to it; add a level-0 path
+            # along it and link it 3.1 m across the open asphalt forecourt from the top of the south-east ramp
+            # (node 3257412382 at (10.7, -14.2) to (11.5, -11.2) on platform 1)
+            ['node', 'p1_join', 11.5, -11.2],
+            ['way', [11880919539, 'p1_join', 11880919540], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [3257412382, 'p1_join'], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # north exit onto Äntenschnabel: cutting path (way 319327912, 29.4 m: 503.5 m = -1 up to 506.2 m = -0.31,
+            # 9.2 %), upper switchback ramp (way 319327957, split at its level-0 hairpin turn node 13190179712 at
+            # 507.1 m, rising 4.4 m in 81 m = 5.4 % to Stutzstrasse at 511.5 m = 1), and north stairs (way 1435027742,
+            # 22.2 m, -1 up to 1)
+            ['tags', 'way', 319327912, {'level': '-1;-0.31', 'incline': 'up'}],
+            ['drop', 319327957],
+            ['way', [3257412419, 6199255465, 13190179712],
+             {'highway': 'footway', 'name': 'Äntenschnabel', 'level': '-0.31;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [13190179712, 13190179621, 3257412423, 3257412418, 3257412422],
+             {'highway': 'footway', 'name': 'Äntenschnabel', 'level': '0;1', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 1435027742, {'level': '-1;1', 'incline': 'up'}],
+            ['tags', 'way', 1435027743, {'level': '1'}],
+            ['tags', 'way', 1478870769, {'level': '1'}],
+            ['tags', 'way', 29209560, {'level': '1'}],
+            # drop east Bergstrasse bridge stairs (way 319327910, unmeasured road bridge) and far hillside stairs
+            ['drop', 319327910],
+        ],
+        # swisstopo terrain (as above), relative to 507.4 m: Bahnhofstrasse flat along level 0 (506.9-507.6 m)
+        'ground': [[-42.3, -27.6, 0], [15.1, -21.9, 0], [-89.4, -16.1, 0]],
+        # ATLAS lists two unnumbered west-facing bus edges along the same 15 m covered bay (bearings 285 and 270)
+        'stop_names': [
+            [-42.1, -24.0, 'Elgg, Bahnhof (west bay)', 'bus'],
+            [-32.3, -27.3, 'Elgg, Bahnhof (east bay)', 'bus'],
+        ],
+        'entrances': [
+            ['Bus stop (Elgg, Bahnhof)', -28.8, -25.8, 0],
+            ['Bahnhofstrasse (south-east ramp)', 15.1, -21.9, 0],
+            ['Äntenschnabel (north underpass)', -18.3, 18.5, -1],
+            ['Stutzstrasse (north)', 4.3, 38.4, 1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
