@@ -5892,6 +5892,125 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'zollikon': {
+        'name': 'Zollikon',
+        'origin': (8.56952, 47.33732),
+        'bbox': (47.3340, 8.5645, 47.3408, 8.5748),
+        'extent': (-68, -155, 70, 158),
+        # Exclude the steep hillside residential paths east of Bahnhofstrasse (Bahnsteig 60 steps climbing to 424.6 m,
+        # Sägegasse and Guggerstrasse) and the far-north uncounted underpass (way 78145134 at y = 183 m).
+        'extent_cut': [(38, 40, 70, 158), (55, -155, 70, 40), (-68, 125, -20, 158)],
+        # The Goldküste station between Zürich Tiefenbrunnen and Küsnacht on the Rechtsufrige Zürichseebahn: one island
+        # platform 2/3 (way 108005065, ~320 m long, north-north-west to south-south-east), with the station building
+        # and forecourt (way 946785306, sett-paved service lane) along the east side below Bahnhofstrasse, where bus
+        # stop Zollikon, Bahnhof (8576184) has three bays (two at the station, one 65 m north-west). Two underpasses
+        # reach island 2/3: the middle underpass (way 803279747, stairs only: two 20-step flights to the island, two
+        # 16-step flights to the forecourt), and the south Annastrasse foot underpass (way 803279742, open at both
+        # ends), which carries the step-free 33 m ramp (way 1436117813) up onto island 2/3 and links to the station
+        # forecourt by the 52 m Annastrasse ramp (way 803279746) and to the lake side (Seestrasse). OSM maps no lift.
+        'uics': ['8503100', '8576184'],
+        # Level 0 is the surface of island platform 2/3, 415.8 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads a dead-flat 415.8–415.9 m along the island,
+        # 415.1–415.3 m along the station forecourt (-0.6 m = level -0.15), and 414.9–416.5 m along Bahnhofstrasse at
+        # the three bus bays (climbing southwards to 419.9 m = +4.1 m at the 30-step stair way 136109645).
+        #   -1    -4.1  Annastrasse underpass (way 803279742, 411.7 m mean): open at BOTH mouths, where terrain reads
+        #               411.9 m east (35.4, -63.9; 412.0 m just east) and 411.5 m west (19.8, -68.6; 411.4 m just west).
+        #               Island ramp (way 1436117813, 33.0 m) climbs 4.1 m at 12.4 %; Annastrasse east ramp (way
+        #               803279746, 52.0 m) climbs 3.5 m from 411.7 m to forecourt 415.2 m at 6.7 %.
+        #  -0.83  -3.4  middle underpass (way 803279747, 412.4 m): measured by all four counted staircases and open
+        #               east stairwell terrain — island stairs (ways 70521994 and 70522000, 20 steps each: 415.8 - 3.40
+        #               = 412.40 m), east forecourt stairs (ways 70521993 and 70521999, 16 steps each: 415.2 - 2.72 =
+        #               412.48 m), and terrain at open stairwell nodes 841530604 / 12255863784 (412.7–412.8 m); all
+        #               agree within 0.3–0.4 m.
+        #   +1    +4.1  Bahnhofstrasse south (419.9 m at node 1493541660, top of 30-step stairs way 136109645: terrain
+        #               4.8 m vs 5.1 m at 17 cm/step, agreeing within 0.3 m).
+        'levels': {
+            -1: (-4.1, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (4.1, 'Bahnhofstrasse (south)'),
+        },
+        'level_height': 4.1,
+        'osm_edits': [
+            # south Annastrasse underpass (way 803279742, open at 411.9 m east / 411.5 m west = -1), its east mouth
+            # stub (70521550), the 33 m island ramp (1436117813, 12.4 %), the 52 m Annastrasse east ramp (803279746,
+            # 6.7 % up to forecourt -0.15) and the steep 47 m path from upper Bahnhofstrasse (736757662, 17.9 %)
+            ['tags', 'way', 803279742, {'level': '-1'}],
+            ['tags', 'way', 70521550, {'level': '-1'}],
+            ['tags', 'way', 1436117813, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 803279746, {'level': '-1;-0.15', 'incline': 'down'}],
+            ['tags', 'way', 736757662, {'level': '-1;1', 'incline': 'down'}],
+            ['tags', 'way', 70521549, {'level': '-1'}],
+            # middle underpass (way 803279747 + east landing 70521992, level -0.83 = -3.4 m, 412.4 m), two 20-step
+            # flights up to island 2/3 (70521994, 70522000), and two 16-step flights up to the forecourt (-0.15); OSM
+            # tags way 70521999 incline=up backwards against its node order (1493537315 top -> 841530604 bottom)
+            ['tags', 'way', 803279747, {'level': '-0.83'}],
+            ['tags', 'way', 70521992, {'level': '-0.83'}],
+            ['tags', 'way', 70521994, {'level': '-0.83;0', 'incline': 'up'}],
+            ['tags', 'way', 70522000, {'level': '-0.83;0', 'incline': 'up'}],
+            ['tags', 'way', 70521993, {'level': '-0.83;-0.15', 'incline': 'up'}],
+            ['tags', 'way', 70521999, {'level': '-0.83;-0.15', 'incline': 'down'}],
+            # station forecourt service lanes (sett-paved pedestrian plaza along station building, 415.1-415.3 m =
+            # level -0.15): make walkable and connect gently (way 803279759, 12.3 m, 5 %) up to Bahnhofstrasse (0)
+            ['tags', 'way', 946785306, {'highway': 'unclassified', 'level': '-0.15'}],
+            ['tags', 'way', 70659711, {'highway': 'unclassified', 'level': '-0.15'}],
+            ['tags', 'way', 803279758, {'highway': 'footway', 'level': '-0.15'}],
+            ['tags', 'way', 803279759, {'highway': 'footway', 'level': '-0.15;0', 'incline': 'up'}],
+            ['tags', 'way', 803279760, {'level': '-0.15'}],
+            ['tags', 'way', 803279762, {'level': '-0.15'}],
+            ['tags', 'way', 136109359, {'level': '-0.15'}],
+            ['tags', 'way', 803279756, {'level': '-0.15'}],
+            ['tags', 'way', 136109646, {'level': '-0.15'}],
+            # stairs between Bahnhofstrasse and the forecourt (-0.15): 9 steps at bus stop (803279755, 416.5 -> 415.1),
+            # 12 steps south of bus stop (803279749, 417.0 -> 415.3; top at +0.29 on sloping sidewalk 803279761), and
+            # 30 steps from upper Bahnhofstrasse south (136109645, 419.9 = level 1 down to forecourt -0.15)
+            ['tags', 'way', 803279751, {'level': '0'}],
+            ['tags', 'way', 803279755, {'level': '-0.15;0', 'incline': 'down'}],
+            ['tags', 'way', 70521997, {'level': '0.29'}],
+            ['tags', 'way', 803279749, {'level': '-0.15;0.29', 'incline': 'down'}],
+            ['tags', 'way', 1324450122, {'level': '1'}],
+            ['tags', 'way', 136109645, {'level': '-0.15;1', 'incline': 'down'}],
+            # split Bahnhofstrasse west sidewalk (way 803279761, 54.8 m) climbing smoothly from bus stop (7513993952,
+            # level 0) past 12-step top (7513993970, +0.29 = 417.0 m) to upper Bahnhofstrasse (7514008715 / 6897920981,
+            # level 1 = 419.9-420.4 m)
+            ['drop', 803279761],
+            ['way', [6897920981, 7514008715], {'highway': 'footway', 'level': '1', 'surface': 'asphalt'}],
+            ['way', [7514008715, 12255863783, 12255863780, 12255863781, 7513993970],
+             {'highway': 'footway', 'level': '0.29;1', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [7513993970, 7513993952],
+             {'highway': 'footway', 'level': '0;0.29', 'incline': 'down', 'surface': 'asphalt'}],
+            # east bus platform way 1120779650 lacks highway=platform tag; Bahnhofstrasse north (687779786) & west
+            # sidewalk (88818214) stay at level 0 through the bus stops, and Bahnhofstrasse south (687779787) rises
+            # from 0 at bus stop (615133087) to 1 at south end
+            ['tags', 'way', 1120779650, {'highway': 'platform', 'level': '0'}],
+            ['tags', 'way', 210551679, {'level': '0'}],
+            ['tags', 'way', 687779786, {'level': '0'}],
+            ['tags', 'way', 88818214, {'level': '0'}],
+            ['tags', 'way', 687779787, {'level': '0;1', 'incline': 'down'}],
+            # drop steep 60-step hillside stairs (Bahnsteig way 1324450123 -> 424.6 m), far-north hillside stairs
+            # (way 379761059 at y = 156 m) and upper street stubs
+            ['drop', 1324450123],
+            ['drop', 379761059],
+            ['drop', 50801482],
+            ['drop', 50801481],
+            ['drop', 803279764],
+            ['drop', 49509710],
+            ['drop', 108005079],
+            ['drop', 803279750],
+        ],
+        'stop_names': [
+            [28.7, 39.8, 'Zollikon, Bahnhof (towards north-west)', 'bus'],
+            [27.2, 27.6, 'Zollikon, Bahnhof (south bay, towards south-east)', 'bus'],
+            [-5.3, 92.9, 'Zollikon, Bahnhof (north bay, towards south-east)', 'bus'],
+        ],
+        'entrances': [
+            ['Bahnhofstrasse (bus stops)', 25.2, 26.7, 0],
+            ['Station forecourt (middle underpass)', 16.6, 26.4, -0.15],
+            ['Annastrasse (lake side, west underpass)', 19.8, -68.6, -1],
+            ['Bahnhofstrasse (south, 30 steps)', 46.1, -15.7, 1],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
