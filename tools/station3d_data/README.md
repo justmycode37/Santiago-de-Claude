@@ -221,3 +221,7 @@ Made by `tools/station3d_sbb_layers.py selnau` (2026-12-10): data.sbb.ch has no 
 ## Zürich Affoltern (`affoltern/`)
 
 Made by `tools/station3d_sbb_layers.py affoltern` (2026-12-10), as for Zürich HB: 5 sector signs and 4 sector centres on tracks 1 and 2, 3 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py affoltern` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the tunnels, the platform canopies and pillars.
+
+## Zürich Seebach (`seebach/`)
+
+Made by `tools/station3d_sbb_layers.py seebach` (2026-12-10), as for Zürich HB: 4 sector signs and 4 sector centres on tracks 2 and 3, 2 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py seebach` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform canopies.

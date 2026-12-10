@@ -2035,6 +2035,55 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'seebach': {
+        'name': 'Zürich Seebach',
+        'origin': (8.54392, 47.41859),
+        'bbox': (47.4172, 8.5419, 47.4200, 8.5460),
+        'extent': (-140, -120, 140, 130),
+        # The station between Felsenrainweg and Bahnhaldenstrasse: the island platform 2/3 (OSM draws it 220 m long,
+        # west to east) between the through tracks, and the underpass under the tracks at its east end, with a ramp
+        # up to the island in a slot in the platform, stairs and a ramp up to Felsenrainweg in the south and a
+        # winding ramp up to Bahnhaldenstrasse in the north.
+        'uics': ['8503007'],
+        # Level 0 is the surface of the island and the streets: swisstopo terrain (swissALTI3D, height service of
+        # api3.geo.admin.ch, 10.12.2026) reads 442.1-442.5 m on the island (ATLAS gives the station 441.9) and
+        # 441.9-442.1 on both streets.
+        #   -1  -3.6  the underpass: 21 steps down from Felsenrainweg (3.6 m at 17 cm a step); terrain reads 438.6 at
+        #             the foot of the stairs, in the open: sure to a few decimetres
+        'levels': {
+            -1: (-3.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # Nothing at the station has a level. The underpass (way 114118765, tunnel) goes on past its north
+            # end as the winding ramp up to Bahnhaldenstrasse, which way 31856773 finishes: the underpass on -1,
+            # the ramp as a new way from its north mouth (node 110284079) to the street (node 356652132), 35 m for
+            # 3.6 m (terrain round it 440.0-441.8 m)
+            ['drop', 114118765],
+            ['drop', 31856773],
+            ['way', [1293202665, 110284078, 110284079], {'highway': 'footway', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [110284079, 1293202690, 12087321183, 1293202705, 356652120, 12087321184, 1293202671, 356652121,
+                     1293202694, 356652122, 356652123, 356652124, 356652125, 12087321182, 356652126, 356652132],
+             {'highway': 'footway', 'incline': 'up', 'level': '-1;0'}],
+            # the passage from the underpass (way 114113608, tunnel) to the ramp up to the island in the slot in the
+            # platform (way 923206062, 30 m; terrain 439.2 m at its foot, 440.1, 441.2 and 441.9 on it, 442.5 at its top)
+            ['tags', 'way', 114113608, {'level': '-1'}],
+            ['tags', 'way', 923206062, {'level': '0;-1'}],
+            # the south mouth (way 12163750), the stairs (way 568227895) and the ramp from Felsenrainweg (way
+            # 12163765, 32 m; terrain 441.3, 439.8 and 438.6 m along it)
+            ['tags', 'way', 12163750, {'level': '-1'}],
+            ['tags', 'way', 568227895, {'level': '-1;0'}],
+            ['tags', 'way', 12163765, {'level': '0;-1'}],
+        ],
+        'entrances': [
+            ['Felsenrainweg (south)', 93, -11, 0],
+            ['Bahnhaldenstrasse (north)', 78, 30, 0],
+        ],
+        'area_names': [[81, 0, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
