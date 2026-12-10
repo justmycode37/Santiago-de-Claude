@@ -215,8 +215,8 @@ A working note for picking up again after a limit or a restart. Remove it before
   after; Settings opened over the 3D view stays usable; the 3D view does not open over an overlay you moved on to;
   what the page adds behind it is inert too. Not taken: the probe in <head> reading 16 px at first paint (measured on
   the emulator at 200 %: its first value is 2, before <body> exists).
-- Seen once, not reproduced in four tries: after a display-size change (Android restarts the screen) the trip that
-  was open did not come back.
+- The trip once lost as Android restarted the screen (a display-size change) was that review finding: it had been
+  planned with a board open, so its layer sat above the board's and nothing was kept. Fixed with it.
 
 ## Under way
 
