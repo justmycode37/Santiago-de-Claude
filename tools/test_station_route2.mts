@@ -7,6 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { StationRoute as SR } from '../src/station-route.ts';
+import { CLOCK } from '../src/now.ts';
 import type { StationRouteClosedValue, StationRouteDate, StationRouteEndpoint, StationRoutePrefs, StationRouteResult, StationRouteSnap, StationRouteStepKind } from '../src/station-route.ts';
 
 declare global {
@@ -14,6 +15,8 @@ declare global {
   var window: typeof globalThis;
 }
 
+// indoorloc.ts by its address: it is checked with the page (DOM types), not with these tools
+const { INDOORLOC } = await import(new URL('../src/indoorloc.ts', import.meta.url).href);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 globalThis.window = globalThis;
 const loadModel = (file: string, key: string) => {
@@ -211,6 +214,15 @@ test('isClosed: true, open-ended bounds, from inclusive, until exclusive, Date i
   eq(SR.isClosed(c, new Date(2026, 11, 5)), true);
   eq(SR.isClosed(c.closed, '2026-12-05'), true, 'the closure object itself');
   eq(SR.isClosed(true), true);
+});
+test('indoor closures (indoorloc.ts) on the date the router uses: the Swiss one, on the page clock', () => {
+  const c = { from: '2026-12-01', until: '2026-12-02' };
+  try {
+    CLOCK.start(Date.UTC(2026, 10, 30, 23, 30)); // 00:30 on 1 December in Switzerland, still 30 November in UTC
+    eq([INDOORLOC.isClosed(c), SR.isClosed(c)], [true, true], 'just after Swiss midnight on the simulated clock');
+    CLOCK.start(Date.UTC(2026, 11, 1, 23, 30)); // 00:30 on 2 December in Switzerland
+    eq([INDOORLOC.isClosed(c), SR.isClosed(c)], [false, false], 'the day after');
+  } finally { CLOCK.stop(); }
 });
 test('notices(model, date): strings always, dated ones in their window', () => {
   const m = station({ edit: (x) => { x.notices = ['Lifts are checked every Monday', { text: 'Works on platform 7', from: '2026-12-01', until: '2026-12-14' }]; } });

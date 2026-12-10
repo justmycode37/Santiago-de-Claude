@@ -120,11 +120,12 @@ export function nextDay(date: string, n: number): string {
 }
 
 /**
- * A Date whose local fields (getHours(), getDay(), getDate(), …) are the Swiss wall clock at `ms`: for the code
- * that works in wall-clock time (opening hours, "lunch time"), so it works in Swiss time on a phone set to another
- * zone. Its getTime() is not `ms`: use it for its fields only.
+ * A Date whose UTC fields (getUTCHours(), getUTCDay(), getUTCDate(), …) are the Swiss wall clock at `ms`: for the
+ * code that works in wall-clock time (opening hours, "lunch time"), so it works in Swiss time on a phone set to
+ * another zone (UTC, not local fields: those skip an hour in the phone zone's DST gap). Its getTime() is not `ms`:
+ * use it for its fields only.
  */
 export function swissWallDate(ms: number): Date {
   const p = swissParts(ms);
-  return new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second));
 }

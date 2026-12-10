@@ -210,7 +210,7 @@ function matchCategory(text: string, whole = false) {
 }
 
 const distance = (a: LngLat, b: LngLat) => distKm(a, b) * 1000;
-const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
+const formatDistance = (m: number) => (m < 950 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : m < 9950 ? `${(Math.round(m / 100) / 10).toFixed(1)} km` : `${Math.round(m / 1000)} km`);
 
 // Place types → icon kind (index.html draws one icon per kind)
 const KIND_BY_TYPE: Record<string, PlaceKind> = {
