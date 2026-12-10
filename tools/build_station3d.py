@@ -4483,6 +4483,106 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'dielsdorf': {
+        'name': 'Dielsdorf',
+        'origin': (8.460195, 47.481715),
+        'bbox': (47.4785, 8.4554, 47.4849, 8.4650),
+        'extent': (-115, -145, 100, 160),
+        # the village west of the tracks south of the station building and the paths east of the tracks beyond the
+        # north underpass's east side: not part of the station (the south underpass, left out, led to the former)
+        'extent_cut': [(-115, -145, -28, 40), (-28, -145, 10, -30), (15, 95, 100, 160), (-50, 125, 100, 160)],
+        # The terminus of the line from Zürich Oerlikon (S15): one island platform 2/3 (relation 9363956, about 330 m
+        # long, north-north-west to south-south-east) between tracks 2 and 3, the station building and the siding of
+        # track 1 west of it, the bus station (Dielsdorf, Bahnhof) at the platform's north end beyond Bahnhofstrasse.
+        # The island is reached through the north underpass, a foot and cycle path under the tracks from Niederhasli-
+        # strasse in the east (open, in a cutting) to the bus station's side in the west (open, a ramp up and stairs),
+        # with a ramp from the island down to it through a slot in the platform and stairs down to it from beside the
+        # station building. A second, short underpass further south (stairs only, from the island to the path along
+        # the west side; ways 255533170, 352557050, 255533169) is left out: it is closed, OSM counts no steps on either
+        # stair, and terrain reads its two stairwells 1.3 m apart (427.1 m at the foot of the west stairs, 425.8 m in
+        # the slot in the island), both in cuts too narrow for the terrain model, so nothing measures its floor.
+        'uics': ['8503315', '8573277'],
+        # Level 0 is the surface of the platform, about 429.1 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 429.1-429.2 on the island from its north end to 80 m south
+        # of the station building, falling to 428.4 m at its south tip (drawn flat), 429.1 m on the station building's
+        # side and 429.3-429.6 m at the bus station.
+        #   -1  -4.3  the north underpass (way 352557046, tunnel=yes, layer=-1, no level) at its east mouth, where
+        #             terrain reads its floor (424.8 m at 2 m out of cover; the path up to Niederhaslistrasse rises from
+        #             there at 10.6 %: 425.5 m at 8 m, 427.4 m at 26 m). At its west mouth terrain reads 426.1 m 2 m out
+        #             of cover, on the path rising to the bus station's side (426.3-427.2 m), so the floor rises
+        #             1.2 m westward over the underpass's 49 m (2.5 %). OSM counts no steps here; the floor in between
+        #             is taken as rising evenly between the two measured mouths.
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the north underpass, drawn from its east mouth (424.8 m) to its west mouth (426.0 m), split where the
+            # ramp from the island (425.2 m: -0.905) and the stairs from the station building's side (425.6 m: -0.82)
+            # reach it
+            ['drop', 352557046],
+            ['way', [3583216409, 6048369827], {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated',
+                                               'layer': '-1', 'tunnel': 'yes', 'level': '-1;-0.905', 'incline': 'up',
+                                               'lit': 'yes', 'surface': 'paved'}],
+            ['way', [6048369827, 6310185602], {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated',
+                                               'layer': '-1', 'tunnel': 'yes', 'level': '-0.905;-0.82',
+                                               'incline': 'up', 'lit': 'yes', 'surface': 'paved'}],
+            ['way', [6310185602, 3583216404, 3583216410], {'highway': 'path', 'foot': 'designated',
+                                                           'bicycle': 'designated', 'layer': '-1', 'tunnel': 'yes',
+                                                           'level': '-0.82;-0.72', 'incline': 'up', 'lit': 'yes',
+                                                           'surface': 'paved'}],
+            # the ramp from the island down to it through the slot in the platform (way 642487051, level=-1, 39 m:
+            # 3.9 m, 10 %; terrain does not see into the slot, so its slope follows from the floor it reaches) and the
+            # stairs from the station building's side (way 352557048, level=-1, no step count; 429.1 m at the top)
+            ['tags', 'way', 642487051, {'level': '-0.905;0', 'incline': 'down'}],
+            ['tags', 'way', 352557048, {'level': '-0.82;0'}],
+            # the east side: the path out of the east mouth up to Niederhaslistrasse (way 352557045, drawn from the
+            # street to the mouth: 427.1-427.4 m from the street to the junction with the path along the tracks,
+            # 424.8 m at the mouth, 26.5 m on: 9 %), split at that junction; the streets there lie at 427.1-427.5 m
+            ['drop', 352557045],
+            ['way', [10082817294, 282748012, 6473275960], {'highway': 'path', 'foot': 'designated',
+                                                          'bicycle': 'designated', 'level': '-0.42', 'lit': 'yes',
+                                                          'surface': 'paved'}],
+            ['way', [6473275960, 3583216409], {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated',
+                                               'level': '-1;-0.42', 'incline': 'down', 'lit': 'yes',
+                                               'surface': 'paved'}],
+            # the west side: the path out of the west mouth (way 352557047), which climbs to a bend at the foot of the
+            # stairs to the bus station (427.2 m) and turns back up to the station building's side (429.2 m at the
+            # top, 19 m on: 11 %); the short path at that bend (way 697501476, level=-1) and the stairs from it up to
+            # the bus station (way 639060198, level=-1, no step count; 429.3 m at the top)
+            ['drop', 352557047],
+            ['way', [3583216410, 3583216405], {'highway': 'path', 'foot': 'designated', 'bicycle': 'designated',
+                                               'level': '-0.72;-0.44', 'incline': 'up', 'lit': 'yes',
+                                               'surface': 'paved'}],
+            ['way', [3583216405, 3583216406, 6550479564], {'highway': 'path', 'foot': 'designated',
+                                                          'bicycle': 'designated', 'level': '-0.44;0',
+                                                          'incline': 'up', 'lit': 'yes', 'surface': 'paved'}],
+            ['tags', 'way', 697501476, {'level': '-0.44'}],
+            ['tags', 'way', 639060198, {'level': '-0.44;0'}],
+            # the bus station: the path from the station building's side (way 697501475) ends on the bus lane (way
+            # 833326639, access=no) 11.8 m short of the path at bus platform A (way 697501469), which also reaches it
+            # only over the bus lane; the pavement of the bus station between them, which OSM draws as the bus lane
+            ['way', [1328302578, 6550479545], {'highway': 'footway', 'surface': 'paving_stones'}],
+            # the south underpass, left out (see above), and the two short paths at the top of its stairs on the island
+            ['drop', 255533170],
+            ['drop', 352557050],
+            ['drop', 255533169],
+            ['drop', 642487049],
+            ['drop', 642487050],
+        ],
+        # swisstopo terrain (as above), relative to the platform (429.1 m): Rudolf-Maag-Strasse and the paths east of
+        # the tracks (427.2-427.5 m)
+        'spots': [[-15.9, 121.3, -1.9, 'ground'], [-12.6, 111.8, -1.6, 'ground'], [-5.5, 107.8, -1.9, 'ground'],
+                  [-11.3, 118.3, -1.8, 'ground']],
+        'entrances': [
+            ['Bus station (Bahnhof)', -92.7, 124.1, 0],
+            ['Niederhaslistrasse (north underpass)', -0.7, 108.0, -0.42],
+            ['Station building', -68.8, 86.9, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -466,3 +466,11 @@ tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a c
 platform, way 73735845: the kerbs lie 0.15 and 0.07 m from it, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py bonstetten`: the underground buildings, the underpass and the platform
 canopies.
+
+## Dielsdorf (`dielsdorf/`)
+
+Made by `tools/station3d_sbb_layers.py dielsdorf` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 9363956: the kerbs lie 0.05-0.09 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py dielsdorf`: the underground buildings, the underpasses and the platform
+canopies.
