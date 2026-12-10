@@ -13,7 +13,7 @@ import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
-import { setTheme } from './theme.ts';
+import { setTheme, THEME_KEY } from './theme.ts';
 import { LAYERS } from './layers.ts';
 import { resetKeys } from './store.ts';
 import {
@@ -65,8 +65,10 @@ layerMore.addEventListener('click', () => {
   layerBox.hidden = !layerBox.hidden;
   layerMore.setAttribute('aria-expanded', String(!layerBox.hidden));
 });
-// Dark mode: the app follows the system until this is used (setTheme is the page's own, in src/app)
-const darkSwitch = document.getElementById('setDark') as HTMLInputElement;
+// Dark mode: like your device (the system's setting, followed as it changes: src/app/map-view.ts), off or on
+// (setTheme is the page's own, in src/app)
+const darkChoice = document.getElementById('setDark') as HTMLSelectElement;
+const darkShown = () => { darkChoice.value = THEME_KEY.get() === 'dark' || THEME_KEY.get() === 'light' ? THEME_KEY.get()! : 'system'; };
 const accessChoice = document.getElementById('accessChoice') as HTMLSelectElement;
 const hillChoice = document.getElementById('hillChoice') as HTMLSelectElement;
 for (const g of GROUPS) {
@@ -248,7 +250,7 @@ function render() {
   const hiddenShown = shown.filter((k) => state.mapHidden.includes(k));
   layerAll.textContent = hiddenShown.length ? 'Show all' : 'Hide all';
   layerCount.textContent = `${shown.length - hiddenShown.length} of ${shown.length}`;
-  darkSwitch.checked = document.documentElement.dataset.theme === 'dark';
+  darkShown();
   const speed = nearestPreset(state.walkKmh);
   if (!dragging) drawSlider(speed, true);
   slider.setAttribute('aria-valuenow', String(speed));
@@ -291,14 +293,19 @@ SETTINGS_KEY.onChange((elsewhere) => { if (elsewhere) pull(); });
 function themeChanged() {
   themeBefore = themeMeta.getAttribute('content')!;
   themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
-  darkSwitch.checked = document.documentElement.dataset.theme === 'dark';
+  darkShown();
 }
 // A change worked out from the settings (a list, a step) takes over first what another tab changed, if that tab's
 // storage event has not come yet: otherwise a list switched here would switch back what was switched there. (What
 // was clicked is read before: taking over draws the switches again.)
 page.addEventListener('change', (e) => {
   const t = e.target as HTMLInputElement;
-  if (t === darkSwitch) { setTheme(t.checked ? 'dark' : 'light', true); themeChanged(); }
+  if (e.target === darkChoice) {
+    const v = darkChoice.value;
+    if (v === 'dark' || v === 'light') setTheme(v, true);
+    else { THEME_KEY.remove(); setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false); }
+    themeChanged();
+  }
   else if (e.target === accessChoice) {
     const choice = accessChoice.value;
     update({ wheelchair: choice === 'wheelchair', stepFree: choice === 'stepFree',
