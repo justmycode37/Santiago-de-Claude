@@ -199,7 +199,7 @@ function renderCard() {
   const card = cardOf();
   if (cur) {
     const label = lineName(cur.line);
-    const stop = kBtn('pill-btn small', `Stop following ${label}`, stopFollowing, 'Stop');
+    const stop = kBtn('pill-btn small', `Stop following ${label}`, stopFollowing, 'End'); // not "Stop", the noun of a stop's boarding point in the translations
     card.replaceChildren(kBadge(cur.line, 'lg'),
       h('div', 'fc-text', h('b', null, `to ${cur.headsign}`), status(shownText || 'Looking for it…')), stop);
   } else if (lineSess) {
