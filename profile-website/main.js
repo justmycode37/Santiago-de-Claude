@@ -6,7 +6,7 @@
 // light in front of everything (canvas).
 
 import * as THREE from './vendor/three.module.min.js';
-import { createRealisticRocket, createStudioEnvironment } from './models.js?v=13';
+import { createRealisticRocket, createStudioEnvironment } from './models.js?v=14';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -22,13 +22,13 @@ const outExpo = (k) => (k >= 1 ? 1 : 1 - Math.pow(2, -10 * k));
 
 // ---- Timeline (seconds) --------------------------------------------------------------------------------
 const T = {
-  bulbIn: 0.25,
-  bulbOn: 0.65,
-  streamStart: 1.05,
-  rocketGo: 1.7, // the rocket climbs in from below and onto the thread's path, still dark...
-  threadEnd: 7.0, // ...the light catches it mid-flight and winds up around it, then runs on off screen
-  land: 7.6, // the rocket settles in the top-right corner
-  done: 8.8,
+  bulbIn: 0.2,
+  bulbOn: 0.6,
+  streamStart: 0.95,
+  rocketGo: 1.4, // the rocket climbs in from below and onto the thread's path, still dark...
+  threadEnd: 6.6, // ...the light catches it mid-flight and winds up around it, then runs on off screen
+  land: 7.0, // the rocket settles in the top-right corner
+  done: 8.0,
 };
 
 // ---- DOM ----------------------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ function bakeFlame(seed) {
 const FLAMES = [bakeFlame(7), bakeFlame(91), bakeFlame(353)];
 
 // The bulb is the real Edison photo: a dim copy for the cold glass, the lit copy faded in by power.
-bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=13" alt=""><img class="on" src="./assets/bulb.jpg?v=13" alt="">';
+bulbEl.innerHTML = '<img class="off" src="./assets/bulb.jpg?v=14" alt=""><img class="on" src="./assets/bulb.jpg?v=14" alt="">';
 
 // ---- Rocket (WebGL) -----------------------------------------------------------------------------------
 // If WebGL is unavailable the rest of the animation still runs, just without the rocket model.
@@ -372,9 +372,8 @@ function rocketState(t) {
 // Waypoint: spine position; coil amplitude A and phase phi; base depth (1 in front, -1 behind); wrap (1 = the
 // coil's phase decides front/back); gap (the
 // stretch to the next waypoint hangs free and sways gently, like a real thread).
-const HELIX = [ // along the axis, coil radius (model units), turns: two turns from the fins to the nose
-  [-1.25, 0.84, 0], [-0.9, 0.68, 0.24], [-0.5, 0.53, 0.53], [-0.05, 0.5, 0.84], [0.4, 0.49, 1.15],
-  [0.8, 0.44, 1.45], [1.15, 0.34, 1.7], [1.42, 0.18, 1.88], [1.57, 0, 2.0],
+const HELIX = [ // along the axis, coil radius (model units), turns: a loose turn and a bit, fins to nose
+  [-1.25, 0.9, 0], [-0.6, 0.84, 0.3], [0, 0.8, 0.6], [0.6, 0.74, 0.9], [1.15, 0.56, 1.15], [1.57, 0, 1.3],
 ];
 
 /** HELIX column `c` (1 = radius, 2 = turns) at axis position ly, extended past both ends. */
@@ -391,7 +390,7 @@ function helixAt(ly, c) {
 
 function waypoints(r, t) {
   const wp = [];
-  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, phi: 0, base: 1, wrap: 0, pin: 0, sig: 0, gap: false, ...o }); };
+  const add = (p, o = {}) => { wp.push({ x: p.x, y: p.y, A: 0, af: 0, phi: 0, base: 1, wrap: 0, pin: 0, sig: 0, gap: false, ...o }); };
   const gapNext = () => { wp[wp.length - 1].gap = true; };
 
   // Out of the bulb's contact with a soft curl around the base, then up past the glass, free.
@@ -457,7 +456,7 @@ function waypoints(r, t) {
     if (ly < 1.6) coilTo = wp.length;
     add({ x: lerp(q.x, ax.x, onAxis), y: lerp(q.y, ax.y, onAxis) }, {
       // Wound so the side it runs along behind the rocket is the side away from the exhaust trail.
-      A: -helixAt(ly, 1) * near * L.U, phi: helixAt(ly, 2) * TAU, base: 1, wrap: coil,
+      A: -helixAt(ly, 1) * near * L.U, af: helixAt(ly, 1) * smooth(-4.4, -1.6, ly) * L.U, phi: helixAt(ly, 2) * TAU, base: 1, wrap: coil,
       pin: smooth(0, L.rocketPx * 0.6, sR), sig: 0.42 * coil,
     });
   }
@@ -467,9 +466,9 @@ function waypoints(r, t) {
 const CAP = 12000;
 const SX = new Float32Array(CAP), SY = new Float32Array(CAP), SWAY = new Float32Array(CAP);
 const AMP = new Float32Array(CAP), PH = new Float32Array(CAP), BASE = new Float32Array(CAP);
-const WRAP = new Float32Array(CAP), PIN = new Float32Array(CAP), SIG = new Float32Array(CAP);
+const WRAP = new Float32Array(CAP), PIN = new Float32Array(CAP), SIG = new Float32Array(CAP), AF = new Float32Array(CAP);
 const TX = new Float32Array(CAP), TY = new Float32Array(CAP), AR = new Float32Array(CAP);
-const S0 = new Float64Array(CAP);
+const S0 = new Float64Array(CAP), ST = new Float64Array(CAP);
 const X = new Float32Array(CAP), Y = new Float32Array(CAP), D = new Float32Array(CAP), S = new Float64Array(CAP);
 let N = 0;
 const tmp = { x: 0, y: 0 };
@@ -503,7 +502,7 @@ function sampleThread(wp, t) {
       catmull(p0, p1, p2, p3, k, tmp);
       SX[N] = tmp.x; SY[N] = tmp.y;
       AMP[N] = lerp(p1.A, p2.A, k); PH[N] = lerp(p1.phi, p2.phi, k);
-      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k); PIN[N] = lerp(p1.pin, p2.pin, k); SIG[N] = lerp(p1.sig, p2.sig, k);
+      BASE[N] = lerp(p1.base, p2.base, k); WRAP[N] = lerp(p1.wrap, p2.wrap, k); PIN[N] = lerp(p1.pin, p2.pin, k); SIG[N] = lerp(p1.sig, p2.sig, k); AF[N] = lerp(p1.af, p2.af, k);
       SWAY[N] = p1.gap ? Math.sin(Math.PI * k) : 0;
       N++;
     }
@@ -527,17 +526,25 @@ function sampleThread(wp, t) {
   const freeKeep = (i, a) => Math.max(PIN[i], 1 - smooth(0, pinLen, a));
   smoothPath(SX, SY, N - 1, () => sigFree, freeKeep);
   smoothPath(SX, SY, N - 1, () => sigFree, freeKeep);
-  // The head runs on this un-coiled length, so the coil forming around the rocket never jolts it.
+  // The head runs on a timing length: this un-coiled path plus the full coil's winding, so it keeps an even
+  // pace along what's drawn (no dash through the coil) and the coil growing in never jolts it.
   arcLength(SX, SY);
   S0.set(S.subarray(0, N));
+  ST[0] = 0;
+  for (let i = 1; i < N; i++) {
+    const ds = S0[i] - S0[i - 1], wind = 0.5 * (AF[i] + AF[i - 1]) * (PH[i] - PH[i - 1]);
+    ST[i] = ST[i - 1] + Math.sqrt(ds * ds + wind * wind);
+  }
 
   // The helix around the rocket: the thread winds about the axis (A, phi), front or back by its phase.
   for (let i = 0; i < N; i++) {
     const a = Math.max(0, i - 1), b = Math.min(N - 1, i + 1);
     const tx = SX[b] - SX[a], ty = SY[b] - SY[a], l = Math.hypot(tx, ty) || 1;
-    const off = AMP[i] * Math.sin(PH[i]);
-    X[i] = SX[i] - (ty / l) * off;
-    Y[i] = SY[i] + (tx / l) * off;
+    // Across the axis by the coil's phase, and a little along it, as if seen slightly from above: the
+    // turns read as soft rings instead of a flat zigzag.
+    const off = AMP[i] * Math.sin(PH[i]), along = -0.35 * Math.abs(AMP[i]) * Math.cos(PH[i]);
+    X[i] = SX[i] - (ty / l) * off + (tx / l) * along;
+    Y[i] = SY[i] + (tx / l) * off + (ty / l) * along;
     D[i] = lerp(BASE[i], Math.cos(PH[i]), WRAP[i]);
   }
   // Then the whole thread once more, with a kernel sized per stretch (tight on the coils, so they keep
@@ -719,14 +726,14 @@ function render(t, dt) {
   const r = rocketState(t);
   const { wp, anchors, coilFrom, coilTo } = waypoints(r, t);
   const marks = sampleThread(wp, t);
-  // One slow-in, slow-out sweep from the bulb to off screen past the corner, on the un-coiled length.
-  const s0End = S0[N - 1];
-  const tAtS0 = (s0) => T.streamStart + inOutSineInv(clamp(s0 / s0End, 0, 1)) * (T.threadEnd - T.streamStart);
+  // One slow-in, slow-out sweep from the bulb to off screen past the corner, on the timing length.
+  const stEnd = ST[N - 1];
+  const tAtST = (st) => T.streamStart + inOutSineInv(clamp(st / stEnd, 0, 1)) * (T.threadEnd - T.streamStart);
   let sHead = -1;
   if (t >= T.streamStart) {
-    const target = inOutSine(prog(T.streamStart, T.threadEnd, t)) * s0End;
-    const i = clamp(indexIn(S0, target), 1, N - 1);
-    sHead = lerp(S[i - 1], S[i], clamp((target - S0[i - 1]) / (S0[i] - S0[i - 1] || 1), 0, 1));
+    const target = inOutSine(prog(T.streamStart, T.threadEnd, t)) * stEnd;
+    const i = clamp(indexIn(ST, target), 1, N - 1);
+    sHead = lerp(S[i - 1], S[i], clamp((target - ST[i - 1]) / (ST[i] - ST[i - 1] || 1), 0, 1));
   }
   if (sHead > 0) pointAt(sHead, head);
   // How much of the coil around the rocket the light has wound so far (0..1).
@@ -738,7 +745,7 @@ function render(t, dt) {
   L.wd.forEach((d, i) => {
     if (i === SCALABLE) {
       // Letter by letter, s first, each growing to its own size as the light reaches the word.
-      const tAt = tAtS0(S0[marks[anchors[i]]]);
+      const tAt = tAtST(ST[marks[anchors[i]]]);
       let sum = 0;
       growLetters.forEach((b, j) => {
         const g = inOutCubic(prog(tAt - 0.25 + j * 0.07, tAt + 0.75 + j * 0.07, t));
@@ -754,7 +761,7 @@ function render(t, dt) {
     }
     const pose = wordPose(i, t);
     words[i].style.transform = `translate3d(${(pose.x - d.w / 2).toFixed(2)}px, ${(pose.y - d.h / 2).toFixed(2)}px, 0) rotate(${pose.rot.toFixed(4)}rad)`;
-    const tAt = tAtS0(S0[marks[anchors[i]]]);
+    const tAt = tAtST(ST[marks[anchors[i]]]);
     const lit = inOutCubic(prog(tAt - 0.45, tAt + 1.1, t));
     let fill;
     if (lit >= 1) fill = 'linear-gradient(#fff,#fff)';
