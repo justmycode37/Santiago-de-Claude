@@ -575,3 +575,11 @@ tracks 2 and 3, 3 clocks and 2 ticket machines, and `platform_edges.geojson` (a 
 2/3, way 120183207: the kerbs lie 0.02 and 0.18 m from it, median, at most 0.3 m).
 `av_objects.geojson` by `tools/station3d_av.py uerikon`: the underground buildings, the underpass and the platform
 canopies.
+
+## Urdorf Weihermatt (`urdorf-weihermatt/`)
+
+Made by `tools/station3d_sbb_layers.py urdorf-weihermatt` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector
+centres on tracks 1 and 2, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the
+two platforms, ways 81626679 and 81626696: the kerbs lie 0.06 m from them, median, at most 0.2 and 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py urdorf-weihermatt`: the underground structures, the underpass and the
+platform canopy.
