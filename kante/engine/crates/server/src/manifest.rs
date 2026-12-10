@@ -52,6 +52,11 @@ pub const LI_PBF: &str = "raw/osm/liechtenstein-latest.osm.pbf";
 pub const BORDER: &str = "raw/osm/border";
 pub const REGISTER: &str = "raw/register/adr.csv.zip";
 pub const DEM: &str = "raw/dem/swissaltiregio.tif";
+/// The terrain model's URL (optional): the build reads the tiles it needs there in ranges, instead of the 10 GB file.
+pub const DEM_URL: &str = "raw/dem/URL";
+/// The heights of the terrain model the walks read (kante_elevation::store), kept by the build itself: neither an
+/// input (the elevation step writes it) nor a cache (it outlives releases).
+pub const TERRAIN: &str = "raw/dem/terrain.bin";
 /// swisstopo's directory of localities and postcodes, and swissNAMES3D: the search's (optional, as the register is).
 pub const LOCALITIES: &str = "raw/localities/plz.csv.zip";
 pub const NAMES: &str = "raw/names/swissnames3d.csv.zip";
@@ -104,7 +109,7 @@ pub const STEPS: &[Step] = &[
         inputs: &[Cache(WALKGRAPH), Cache(EXTRACT), Cache(WALKATTR), Raw(PBF), Raw(LI_PBF), Raw(BORDER), Raw(REGISTER), Opt(WALK_BBOX), Opt(WITHOUT_REGISTER)],
         outputs: &[(DOORS, DOORS_SCHEMA)],
     },
-    Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },
+    Step { name: "elevation", inputs: &[Cache(WALKGRAPH), Raw(DEM), Raw(DEM_URL)], outputs: &[(SLOPES, SLOPES_SCHEMA)] },
     Step {
         name: "walkindex",
         inputs: &[Cache(WALKGRAPH), Cache(WALKATTR), Cache(SLOPES)],

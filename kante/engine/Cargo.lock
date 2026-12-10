@@ -681,8 +681,10 @@ dependencies = [
  "kante-core",
  "rayon",
  "rustc-hash",
+ "serde",
  "serde_json",
  "tiff",
+ "ureq",
 ]
 
 [[package]]
