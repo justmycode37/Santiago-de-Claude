@@ -6551,6 +6551,104 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'winterthur-wallrueti': {
+        'name': 'Winterthur Wallrüti',
+        'origin': (8.760860, 47.517040),
+        'bbox': (47.51354, 8.75586, 47.52054, 8.76586),
+        'extent': (-105, -165, 85, 165),
+        # Cut out unrelated residential driveways and footpaths in the north-east and far south-west corners.
+        'extent_cut': [(25, -20, 85, 165), (-105, -165, -35, -75)],
+        # Suburban halt on the Winterthur–Frauenfeld line (S8/S30): single side platform 1 (way 116236425, ~319 m),
+        # with the Stofflerenweg pedestrian and cycle underpass (sidewalk way 1340577977, road way 720585011,
+        # maxheight:physical=2.5, tunnel=yes, layer=-1) passing underneath platform 1, the track and Arvenweg/Eibenweg
+        # at y = -45..-49. Stairs (way 116236423) descend directly from platform 1 into the open west cutting; two flat
+        # step-free footpaths reach platform 1 from Guggenbühlstrasse on the west side (way 700158703 south-west and
+        # way 4264047 north-west). No bus stop within 250 m; no lift.
+        'uics': ['8506038'],
+        # Level 0 is the surface of platform 1 at the centre and underpass, 458.2 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 458.1-458.2 m from y = -53 to y = 0
+        # (the platform rises gently to 459.4 m at its north end and falls to 457.0 m at its south end, drawn flat at
+        # level 0).
+        #   -1  -3.8  the Stofflerenweg underpass (454.4 m): OSM counts no steps on way 116236423, and there is no roof
+        #             over either cutting. swisstopo terrain reads BOTH open mouths directly outside AV
+        #             Tunnel_Unterfuehrung_Galerie (x = 2.1..28.9): west mouth at (2, -46.8 .. 2, -49.3) reads 454.5 m
+        #             (climbing linearly west at 8.0 % through 455.2 m at the foot of stairs way 116236423 at (-7.5,
+        #             -48.7) up to 459.3 m on Guggenbühlstrasse), and east mouth at (23, -43.4) / (26, -44.7) reads
+        #             454.3-454.4 m (climbing linearly east at 3.8-5.8 % to 456.5 m at Arvenweg, (75.6, -37.9)). Both
+        #             open portals agree within 0.1 m (taken at 454.4 m, -3.8 m below platform 1, ~3.2 m below rail bed
+        #             matching maxheight:physical=2.5).
+        'levels': {
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platform'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # Stofflerenweg underpass sidewalk way 1340577977 at level -1 (454.4 m)
+            ['tags', 'way', 1340577977, {'level': '-1'}],
+            # split west cutting sidewalk way 700158699 at the foot of the platform stairs (node 12400478840, -7.5,
+            # -48.7, terrain 455.2 m = level -0.79): 10.2 m lower ramp (-0.79 to -1, 7.8 %) and 51.5 m upper ramp
+            # from Guggenbühlstrasse (459.3 m = +0.29 to -0.79, 8.0 %)
+            ['drop', 700158699],
+            ['way', [6574977586, 6976620767, 11900879502, 11900879501, 11900879500, 12400478837, 12400478838,
+                     12400478839, 12400478840],
+             {'highway': 'footway', 'footway': 'sidewalk', 'lit': 'yes', 'surface': 'asphalt',
+              'level': '-0.79;0.29', 'incline': 'down'}],
+            ['way', [12400478840, 12400478841, 12400478836],
+             {'highway': 'footway', 'footway': 'sidewalk', 'lit': 'yes', 'surface': 'asphalt',
+              'level': '-1;-0.79', 'incline': 'down'}],
+            # platform 1 stairs (way 116236423, 8.1 m: 0 down to -0.79 = 3.0 m) and landing link to sidewalk (trim
+            # dead-end stub onto non-walked service road 720585012)
+            ['tags', 'way', 116236423, {'level': '-0.79;0', 'incline': 'down'}],
+            ['drop', 215800009],
+            ['way', [25586606, 12400478840], {'highway': 'footway', 'surface': 'paved', 'level': '-0.79'}],
+            # east cutting sidewalk way 720467072 trimmed at Arvenweg intersection 7077980587 (75.6, -37.9, 456.5 m =
+            # -0.45): 55.5 m gentle ramp rising from -1 (454.4 m) to -0.45 (3.8 %), plus link onto Arvenweg
+            ['drop', 720467072],
+            ['way', [12400478835, 12400478842, 7077980591, 7077980590, 7077980589, 7077980588, 7077980587],
+             {'highway': 'footway', 'footway': 'sidewalk', 'surface': 'asphalt', 'level': '-1;-0.45', 'incline': 'up'}],
+            ['tags', 'way', 1340577976, {'level': '-0.45'}],
+            ['tags', 'way', 1340577975, {'level': '-0.45'}],
+            # Arvenweg/Eibenweg above the east tunnel roof (457.6 m at (16.3, -51.2) -> level 0, sloping gently down
+            # to 456.5 m = -0.45 at 25586610)
+            ['tags', 'way', 4264064, {'level': '-0.45;0', 'incline': 'down'}],
+            ['tags', 'way', 4264065, {'level': '0'}],
+            ['tags', 'way', 4264066, {'level': '0'}],
+            # south-west step-free path from Guggenbühlstrasse zebra crossing onto platform 1 (64.8 m, 459.4 -> 458.1 m)
+            ['tags', 'way', 700158703, {'level': '0;0.29', 'incline': 'down'}],
+            # Guggenbühlstrasse west crossing loop at 459.3-459.4 m (+0.29)
+            ['tags', 'way', 1340574541, {'level': '0.29'}],
+            ['tags', 'way', 700158698, {'level': '0.29'}],
+            ['tags', 'way', 1340574540, {'level': '0.29'}],
+            ['tags', 'way', 1340574543, {'level': '0.29'}],
+            ['tags', 'way', 700158701, {'level': '0.29'}],
+            ['tags', 'way', 1340574544, {'level': '0.29'}],
+            ['tags', 'way', 608630723, {'level': '0.29'}],
+            ['tags', 'way', 1340574542, {'level': '0.29'}],
+            ['tags', 'way', 1246782893, {'level': '0.29'}],
+            # north-west step-free path way 4264047 onto platform 1 north (459.1-459.4 m -> level 0 with platform)
+            ['tags', 'way', 4264047, {'level': '0'}],
+            # drop duplicate Stofflerenweg service road ways (which carry sidewalk:right=separate)
+            ['drop', 720585011],
+            ['drop', 720585012],
+            ['drop', 800153292],
+            ['drop', 24956614],
+            ['drop', 1246782896],
+        ],
+        # swisstopo terrain (as above), relative to 458.2 m: Guggenbühlstrasse sidewalks (+1.1 m)
+        'spots': [
+            [-68.0, -50.0, 1.1, 'ground'],
+            [-69.0, -62.0, 1.1, 'ground'],
+            [-75.0, 35.0, 1.0, 'ground'],
+        ],
+        'entrances': [
+            ['Guggenbühlstrasse / Stofflerenweg (west)', -59.2, -63.5, 0.29],
+            ['Guggenbühlstrasse (north-west)', -96.1, 120.7, 0],
+            ['Stofflerenweg / Arvenweg (east underpass)', 75.0, -42.5, -0.45],
+            ['Eibenweg / Arvenweg (east)', 16.3, -51.2, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

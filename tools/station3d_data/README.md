@@ -658,3 +658,12 @@ centres on tracks 1 and 2 (2 moved onto their platform by the builder), 2 clocks
 lie 0.60 and 0.09 m from them, median, at most 0.9 and 0.7 m).
 `av_objects.geojson` by `tools/station3d_av.py winkel-am-zuerichsee`: the underground structures, the Islersteig and
 Seestrasse underpasses and the canopy.
+
+## Winterthur Wallrüti (`winterthur-wallrueti/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur-wallrueti` (2026-12-10), as for Zürich HB: 3 sector signs and 3 sector
+centres on track 1 (3 moved onto their platform by the builder), 2 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's outline of platform 1, way 116236425: the kerb lies 0.05 m from it, median,
+at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py winterthur-wallrueti`: the underground structures, the Stofflerenweg
+underpass and the canopies.
