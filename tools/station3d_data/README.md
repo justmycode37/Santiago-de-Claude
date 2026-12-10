@@ -379,3 +379,11 @@ Made by `tools/station3d_sbb_layers.py kloten` (2026-12-10), as for Zürich HB: 
 tracks 3 and 4, 6 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
 platform, relation 9336822: the kerbs lie 0.05-0.06 m from it, median, at most 0.2 m). `av_objects.geojson` by
 `tools/station3d_av.py kloten`: the underground buildings, the underpasses and the platform canopies.
+
+## Richterswil (`richterswil/`)
+
+Made by `tools/station3d_sbb_layers.py richterswil` (2026-12-10), as for Zürich HB: 12 sector signs and 6 sector centres
+on tracks 1 and 2, 5 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 119925767 and 119925769: the kerbs lie 0.37-0.42 m from them, median, at most 0.9 m).
+`av_objects.geojson` by `tools/station3d_av.py richterswil`: the underground buildings, the underpass and the platform
+canopies.

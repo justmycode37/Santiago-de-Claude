@@ -3566,6 +3566,82 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'richterswil': {
+        'name': 'Richterswil',
+        'origin': (8.70648, 47.20929),
+        'bbox': (47.2061, 8.7017, 47.2125, 8.7113),
+        'extent': (-125, -195, 135, 145),
+        # The station on the left bank of the lake: platform 1 on the town side along the station building, at grade
+        # with the forecourt and the bus station south of it (Richterswil, Bahnhof, A-E), platform 2 on the lake side
+        # (both about 360 m long, north-west to south-east), and the underpass at the south-east end: from a sunken
+        # forecourt on the town side (stairs and a long ramp up to the bus station, stairs down from Chrüzweg, a path up
+        # to Chrüzweg south) under the tracks to the Strandweg along the lake side, with stairs up to platform 2. The
+        # Strandweg reaches platform 2 at grade at its north-west end and next to the underpass. OSM maps no lift.
+        'uics': ['8503207', '8576106'],
+        # Level 0 is the surface of the platforms, about 408.2 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 408.1-408.5 along both, and 408.0-408.5 at the station
+        # building and the bus station. The Strandweg on the lake side lies lower (406.7-407.7) and falls to the
+        # underpass.
+        #   -1  -3.5  the underpass. OSM counts no steps here and tags no level; terrain reads its floor where it is
+        #             open: 404.6-404.9 m in the sunken forecourt on the town side, 405.1 m where the Strandweg goes under
+        #             cover on the lake side (-3.1), and the stairs up to platform 2 in the open (405.9 and 407.4 m on
+        #             the way up).
+        'levels': {
+            -1: (-3.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass (ways 25558932 and 293344131, tunnel=yes, layer=-1, no level), rising 0.4 m to the lake
+            # side, and the paths of the sunken forecourt (ways 819517695, 42886324, 819517694, 47288760)
+            ['tags', 'way', 293344131, {'level': '-0.89'}],
+            ['tags', 'way', 25558932, {'level': '-0.89;-1'}],
+            ['tags', 'way', 819517695, {'level': '-1'}],
+            ['tags', 'way', 42886324, {'level': '-1'}],
+            ['tags', 'way', 819517694, {'level': '-1'}],
+            ['tags', 'way', 47288760, {'level': '-1'}],
+            # the stairs from the lake side up to platform 2 (ways 293344132 and 293344135, no step count; terrain reads
+            # 405.9 m at their joint), whose landing (way 293344136) a path joins to the platform (way 293344134); the
+            # step from its end into a notch of the platform's outline (way 293344133, 2 m) climbs nothing in the model
+            ['tags', 'way', 293344132, {'level': '-0.89;-0.66'}],
+            ['tags', 'way', 293344135, {'level': '-0.66;0'}],
+            ['tags', 'way', 293344136, {'level': '0'}],
+            ['drop', 293344133],
+            # from the sunken forecourt: the ramp up to the bus station (ways 44819713 and 44819714, 56 m for 3.5 m;
+            # terrain 405.7 m at their joint) and the stairs beside its upper part (way 44819716), the stairs from
+            # Chrüzweg (way 44819711), the path up to Chrüzweg south (way 819517693, 39 m, 408.8 m at its top), and
+            # the steps up towards platform 1 (way 819517692, from 404.7 to 407.1 m) and the path on to it
+            ['tags', 'way', 44819713, {'level': '-1;-0.71', 'incline': 'up'}],
+            ['tags', 'way', 44819714, {'level': '-0.71;0', 'incline': 'up'}],
+            ['tags', 'way', 44819716, {'level': '-0.71;0'}],
+            ['tags', 'way', 44819711, {'level': '0;-1'}],
+            ['tags', 'way', 819517693, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 44819712, {'level': '-1'}],
+            ['tags', 'way', 819517692, {'level': '-1;-0.31'}],
+            ['tags', 'way', 119925772, {'level': '0;-0.31'}],
+            # The Strandweg (way 25809109) falls to the underpass in its last 27 m: 407.6 m, 405.8 halfway and 405.1
+            # where it goes under cover (2.5 m, 9 %). Drawn as its own way with these heights as levels, so the snap
+            # of the ground to whole levels does not make it steeper.
+            ['drop', 25809109],
+            ['way', [242334823, 281509807, 8617791908, 281509808, 1139552931, 281509809],
+             {'highway': 'footway', 'lit': 'yes', 'name': 'Strandweg'}],
+            ['way', [281509809, 2969360501], {'highway': 'footway', 'lit': 'yes', 'name': 'Strandweg',
+                                              'level': '-0.17;-0.89', 'incline': 'down'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (408.2 m): the Strandweg on the lake side
+        'spots': [[52.5, -29.0, -1.0, 'ground'], [-12.1, 38.2, -1.5, 'ground'], [-64.5, 93.4, -0.5, 'ground']],
+        # the station building, the bus station and the forecourt, level with the platforms
+        'ground': [[90, -160, 0], [75, -100, 0]],
+        'entrances': [
+            ['Bus station (Bahnhof)', 90, -160, 0],
+            ['Chrüzweg (forecourt)', 22.0, -111.0, 0],
+            ['Strandweg (underpass)', 69.3, -62.2, -0.89],
+            ['Strandweg north-west', -64.5, 93.4, 0],
+        ],
+        'area_names': [[62, -75, -1, 'Underpass'], [42, -95, -1, 'Sunken forecourt']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
