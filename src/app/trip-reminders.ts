@@ -15,7 +15,7 @@ import { SETTINGS } from '../settings.ts';
 import { CLOCK, nowMs } from '../now.ts';
 import { jsonKey } from '../store.ts';
 import { journey, tracking } from './state.ts';
-import { fmtTime, journeyEnd, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
+import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 import { categoryMode } from '../line-colors.ts';
 
 interface RemindPlugin {
@@ -217,7 +217,9 @@ export function syncOngoing(line: Element) {
   if (!p?.ongoing || !journey.conn) return;
   if (!SETTINGS.prefs().tripNotice) { clearOngoing(); return; }
   const end = journeyEnd(), title = `${journey.dest?.title ?? 'Your trip'} · ${fmtTime(end)}`;
-  const text = lineText(line), chip = chipText(nowMs());
+  const now = nowMs(), line1 = lineText(line), chip = chipText(now), start = journeyStart();
+  // (an hour or more before it starts the line has no time, only the platform: "Starts 04:59 · Platform 13")
+  const text = line1 && start - now >= 3600_000 ? `Starts ${fmtTime(start)} · ${line1}` : line1;
   if (!text || title + text + chip === ongoing) return;
   ongoing = title + text + chip;
   // (until: it goes by itself 10 minutes after the trip ends, should the app be closed before it is taken away)

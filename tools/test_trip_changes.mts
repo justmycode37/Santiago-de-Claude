@@ -35,6 +35,7 @@ fake('../src/app/state.ts', { journey, tracking });
 fake('../src/app/journey-steps.ts', {
   fmtTime: (t: number) => new Date(t).toISOString().slice(11, 16),
   journeyEnd: () => T + 3600_000,
+  journeyStart: () => T,
   lineLabel: (l: { name: string }) => l.name,
   stopName: (c: { quay?: { stationName?: string } }) => c.quay?.stationName || '',
 });
