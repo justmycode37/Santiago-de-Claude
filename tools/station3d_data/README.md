@@ -441,3 +441,44 @@ on tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (
 platform, relation 8742910: the kerbs lie 0.53-0.63 m from it, median, at most 0.8 m).
 `av_objects.geojson` by `tools/station3d_av.py herrliberg`: the underground buildings, the underpasses and the cycle-path
 tunnels, and the platform canopies.
+
+## Erlenbach ZH (`erlenbach/`)
+
+Made by `tools/station3d_sbb_layers.py erlenbach` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, way 115537869: the kerbs lie 0.40-0.66 m from it, median, at most 1.5 m).
+`av_objects.geojson` by `tools/station3d_av.py erlenbach`: the underground buildings, the underpass and the platform
+canopies.
+
+## Oberwinterthur (`oberwinterthur/`)
+
+Made by `tools/station3d_sbb_layers.py oberwinterthur` (2026-12-10), as for Zürich HB: 11 sector signs and 12 sector
+centres on tracks 3 and 4, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the
+island platform, ways 75330118 and 251424762: the kerbs lie 0.03-0.08 m from them, median, at most 0.1 m). SBB's data
+has no kerb on track 2.
+`av_objects.geojson` by `tools/station3d_av.py oberwinterthur`: the underground buildings, the underpasses and the
+platform canopies.
+
+## Bonstetten-Wettswil (`bonstetten/`)
+
+Made by `tools/station3d_sbb_layers.py bonstetten` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, way 73735845: the kerbs lie 0.15 and 0.07 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py bonstetten`: the underground buildings, the underpass and the platform
+canopies.
+
+## Dielsdorf (`dielsdorf/`)
+
+Made by `tools/station3d_sbb_layers.py dielsdorf` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 2 and 3, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 9363956: the kerbs lie 0.05-0.09 m from it, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py dielsdorf`: the underground buildings, the underpasses and the platform
+canopies.
+
+## Fehraltorf (`fehraltorf/`)
+
+Made by `tools/station3d_sbb_layers.py fehraltorf` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector centres on
+tracks 1 and 2, 7 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 108748089 and 108748088: the kerbs lie 0.01-0.02 m from them, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py fehraltorf`: the underground buildings, the underpass and the platform
+canopies.

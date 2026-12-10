@@ -242,6 +242,18 @@ A working note for picking up again after a limit or a restart. Remove it before
   blocked over CDP for the marker).
 - Merged `zurich-stations-3d-7` (59 models); all six draw in headless Chrome without errors.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0523-95c46e17.apk` (everything above).
+- **Five more canton Zürich stations in 3D** (branch `zurich-stations-3d-8`): Erlenbach ZH, Oberwinterthur,
+  Bonstetten-Wettswil, Dielsdorf, Fehraltorf; 64 detailed models now. Glanzenberg is left out: its island's only
+  step-free way is an underpass whose ramps and stairs all lie under the platform roofs, with no step count, so nothing
+  measures its depth (docs/station3d-solid.md). Worth checking on a phone: Erlenbach's covered ramp along track 2 into
+  the underpass (11 %, under a roof terrain cannot see through), the stairs inside its station building (OSM draws them
+  3.3 m long for 3.8 m; redrawn 6.4 m) and the stairs from the island's south tip to the Lerchenbergstrasse bridge, left
+  out; Oberwinterthur's ramps (the forecourt's under the canopy, 11 % drawn and about 9 % real, and the one inside the
+  island, 11.5 %, its only step-free way), whether its platform 2 is used, its north underpass and the 12 steps to the
+  Gleisweg, left out; Bonstetten-Wettswil's east switchback ramp (8 % and 10 %, its landing placed by 10 steps);
+  Dielsdorf's island ramp (10 %) and the footway the model adds across the bus lane at its bus station; Fehraltorf's
+  underpass, measured only at its open forecourt (3.0 m below the platforms, 2.4 m under the rails, so the floor
+  probably dips under the tracks). OSM: Glanzenberg's steps way 637079454 carry `level=-12`.
 
 - **Trips on a phone held sideways**: the list of journeys showed none at its middle height (the search card took
   half the column). Raised, the sheet now takes the whole column and the card steps aside; the list opens raised.
@@ -264,9 +276,10 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Under way
 
-- The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025): Erlenbach ZH, Oberwinterthur,
-  Bonstetten-Wettswil, Glanzenberg, Dielsdorf, Fehraltorf. Their OpenStreetMap boxes are in `tools/cache` on this PC
-  (from the Switzerland extract; the cache is not committed).
+- The next canton Zürich stations in 3D, by passengers (SBB Passagierfrequenz 2025), leaving out those already tried
+  and left out: Rüschlikon, Andelfingen, Buchs-Dällikon, Hinwil, Winterthur Seen, Horgen Oberdorf. Their OpenStreetMap
+  boxes are in `tools/cache` of the `zurich-stations-3d-8` worktree on this PC (from the Switzerland extract; the cache
+  is not committed).
 
 ## Next
 

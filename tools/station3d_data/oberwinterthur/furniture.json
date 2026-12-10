@@ -1,0 +1,6 @@
+[
+{"kind":"clock","xy":[20.44,91.07],"mounting":"BA-Dach_BE Zusatz Rampendach","level":null,"source":"SBB haltestelle-uhr","source_id":"38854930"},
+{"kind":"clock","xy":[53.19,89.47],"mounting":"BA-Dach_BE PD auf Zwi. Perron","level":null,"source":"SBB haltestelle-uhr","source_id":"283101456"},
+{"kind":"clock","xy":[9.28,4.26],"mounting":"BA-Dach_BE Perron 3/4 sud","level":null,"source":"SBB haltestelle-uhr","source_id":"287777431"},
+{"kind":"ticket_machine","xy":[24.35,79.82],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"06016254"}
+]
