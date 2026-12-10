@@ -2281,7 +2281,7 @@ export async function open(opts: SolidOptions) {
       const big = solid!.slabs.filter((s) => s.level === lv.id && lineIn(s.rings[0])).sort((a, b2) => b2.rings[0].length - a.rings[0].length)[0];
       if (!big) continue;
       const corner = big.rings[0].reduce((m, p) => (p[0] - p[1] < m[0] - m[1] ? p : m), big.rings[0][0]);
-      add(`${lv.id > 0 ? '+' : ''}${lv.id}  ${lv.name}`, corner[0], corner[1], lv.z, 'sx-level', 60, { up: 0.6 });
+      add(`${levelTag(lv.id)}  ${lv.name}`, corner[0], corner[1], lv.z, 'sx-level', 60, { up: 0.6 });
     }
     for (const l of solid!.labels) {
       if (!keep(levelOfZ(l.z), l.x, l.y)) continue;
@@ -2394,7 +2394,8 @@ export async function open(opts: SolidOptions) {
   function nearRoute(x: number, y: number) {
     return route && route.points.length > 1 ? lineDist(x, y, route.points) : Infinity;
   }
-  const levelName = (l: number) => { const lv = levels.find((x) => x.id === Math.round(l)); return lv ? `${lv.id > 0 ? '+' : ''}${lv.id}${lv.name ? ' ' + lv.name : ''}` : String(l); };
+  // (a minus sign, not a hyphen: "↓ −2 Passages", as the floor buttons and the overview write it)
+  const levelName = (l: number) => { const lv = levels.find((x) => x.id === Math.round(l)); return lv ? `${levelTag(lv.id)}${lv.name ? ' ' + lv.name : ''}` : levelTag(l); };
   const endName = () => {
     const s = route && route.toStop;
     if (!s) return 'Destination';
