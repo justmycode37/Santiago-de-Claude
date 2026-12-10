@@ -1898,7 +1898,7 @@
     .set-pick { flex: none; max-width: 55%; }
     /* big text (src/inline/text-zoom.ts): the choice on a line of its own, whole ("Like your de…" at 200 %) */
     :root[data-big-text] .set-row:has(> .set-pick) { flex-wrap: wrap; }
-    :root[data-big-text] .set-pick { max-width: 100%; margin-left: auto; }
+    :root[data-big-text] .set-pick { flex: 1 0 100%; max-width: 100%; }
     .ext-slot { display: contents; }
     /* Settings › Add-ons (src/extensions/addons-page.ts): one card per add-on */
     .addon { padding: 14px 16px; }
