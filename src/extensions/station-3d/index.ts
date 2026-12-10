@@ -143,7 +143,7 @@ export function activate(ctx: ExtensionContext): void {
       if (edge.level != null) to.level = edge.level;
       const near = userLngLat && distKm(userLngLat, edge.ll) < 0.8;
       sheet.s3Step = null;
-      Station3D.open({ key, from: near ? { ll: userLngLat! } : undefined, to, prefs: SETTINGS.journey(), returnFocus: view3d, firstPerson: SETTINGS.prefs().firstPerson });
+      Station3D.open({ key, from: near ? { ll: userLngLat! } : undefined, to, prefs: SETTINGS.journey(), returnFocus: view3d, firstPerson: SETTINGS.prefs().firstPerson, explore: true });
     });
     return view3d;
   });

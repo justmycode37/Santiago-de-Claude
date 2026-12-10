@@ -364,14 +364,17 @@ function inertBehind(on: boolean) {
   if (!on || !ui || typeof MutationObserver !== 'function') return;
   // (only while it is on top: with Settings over it, what Settings opens, a dialog or the introduction, is in front)
   inertWatch = new MutationObserver((records) => {
-    if (LAYERS.top() !== 'station3d') return;
+    if (!onTop()) return;
     for (const r of records) for (const n of r.addedNodes) if (behind(n as Element) && !(n as Element).matches('dialog, [aria-modal="true"]')) { (n as HTMLElement).inert = true; madeInert.push(n as HTMLElement); }
   });
   inertWatch.observe(document.body, { childList: true });
 }
+/** The view is the top layer (a way picked in it is the view's too). */
+function onTop() { const t = LAYERS.top(); return t === 'station3d' || t === 'station3d-way'; }
 function onKey(e: KeyboardEvent) {
-  if (LAYERS.top() !== 'station3d') return; // (Settings over it: its keys are Settings')
-  if (e.key === 'Escape') { e.preventDefault(); close3d(); return; }
+  if (!onTop()) return; // (Settings over it: its keys are Settings')
+  // (Escape as Back: a picked way goes back to the choice, else the view closes)
+  if (e.key === 'Escape') { e.preventDefault(); if (LAYERS.top() === 'station3d-way') wayLayer.close(); else close3d(); return; }
   if (!view || e.altKey || e.ctrlKey || e.metaKey) return;
   const t = e.target as HTMLElement;
   if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return;
@@ -401,6 +404,7 @@ function showState(kind: 'loading' | 'error', message?: string, retry?: () => vo
 // ------------------------------------------------------------------ open / close
 function open(opts: Station3DOpenOptions) {
   const id = ++seq;
+  if (wayLayer.isOpen()) wayLayer.closed();
   const replaces = cur ? cur.key : null;
   emit('opening', { key: opts.key, replaces });
   if (view) { view.dispose(); view = null; }
@@ -438,7 +442,7 @@ function open(opts: Station3DOpenOptions) {
   trainStates = [];
   ui.root.setAttribute('aria-label', '3D view of the station');
   listOpen = false;
-  picked = null; pickNote = ''; pickFrom = ''; exploring = false;
+  picked = null; pickNote = ''; pickFrom = ''; pickChosen = false; pickYou = false; exploring = false;
   showState('loading');
   requestAnimationFrame(() => { if (ui && cur && cur.opts === opts) ui.close.focus({ preventScroll: true }); });
 
@@ -466,7 +470,8 @@ function open(opts: Station3DOpenOptions) {
       fromLabel: from && from.label ? from.label : undefined, toLabel: to && to.label ? to.label : undefined,
       journeyRoute: walk ? stationJourneyRoute(model, walk, platformLevel) : null,
       platformRef,
-      onChange: (c) => { lastChange = c; render(); },
+      // (another way, or none: the rail lists that way's floors, or all of them)
+      onChange: (c) => { const other = c.route !== lastChange.route; lastChange = c; if (other) floorsRail(); render(); },
       onUser: (u) => renderYou(u),
     });
     if (id !== seq) { v.dispose(); return; }
@@ -600,8 +605,17 @@ function render() {
   ui.notice.hidden = !notes.length;
 
   const g = ui.guide;
+  // the card is drawn again: the focus goes back to the same control (or where a pick sends it), if it was in it
+  const was = document.activeElement as HTMLElement | null;
+  const had = !!was && (g.contains(was) || was === document.body);
+  const fk = was && g.contains(was) ? (was.closest('[data-k]') as HTMLElement | null)?.dataset.k : undefined;
   g.textContent = '';
   try { renderGuide(v, r, step, focusLevel, g); } finally { if (sources) g.append(el('div', 'stv-src', sources)); }
+  const want = focusNext || fk;
+  focusNext = null;
+  if (want && had) g.querySelector<HTMLElement>(`[data-k="${CSS.escape(want)}"]`)?.focus({ preventScroll: true });
+  // (the choice is a list to go through, not news: not read out again at each change)
+  g.setAttribute('aria-live', g.querySelector('.stv-find') ? 'off' : 'polite');
   // on entering first person or the play-through (and on leaving it), not at every render: a size you pick meanwhile stays
   const busy = !!(lastChange.playing || lastChange.pov);
   if (busy !== wasBusy) { wasBusy = busy; autoPeek(busy); }
@@ -627,7 +641,7 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
       g.append(el('div', 'stv-text', 'No way found inside the station for this walk.'), el('div', 'stv-meta', 'Its steps are in the journey.'));
     } else {
       const oneEnd = !!(cur && (cur.opts.from || cur.opts.to)) && !exploring;
-      const find = wayPicker(v);
+      const find = cur?.opts.explore ? wayPicker(v) : null;
       // (the station's name is the card's at the top: with the choice, "Find your way" heads the sheet)
       if (!find || (oneEnd && lv)) g.append(el('div', 'stv-text', oneEnd && lv ? `Level ${levelTag(lv.id)}${lv.name ? ', ' + lv.name : ''}` : v.model.name));
       if (find) g.append(find);
@@ -653,7 +667,9 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     // what the colours in the model mean (escalators run the way their arrows point)
     g.append(el('div', 'stv-legend', ...([['stv-lg-up', 'Escalator up'], ['stv-lg-down', 'Escalator down'], ['stv-lg-stairs', 'Stairs'], ['stv-lg-lift', 'Lift'], ['stv-lg-route', 'Your way']] as const)
       .map(([c, t]) => el('span', null, el('i', c), t))));
-    bar.append(btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start')));
+    const start = btn('stv-btn stv-primary', null, () => goStep(0), ...onward('Start'));
+    start.dataset.k = 'start';
+    bar.append(start);
     if (!r.same) bar.append(playBtn(v, false), povBtn(v, false));
   } else {
     const s = r.steps[step];
@@ -663,18 +679,19 @@ function renderGuide(v: SolidView, r: StationRouteResult | null, step: number, f
     if (nx) g.append(el('div', 'stv-then', 'Then: ', el('span', null, nx.text)));
     bar.append(btn('stv-btn', 'Previous step', () => goStep(step - 1), '‹'));
     bar.append(step < n - 1 ? btn('stv-btn stv-primary', null, () => goStep(step + 1), ...onward('Next'))
-      : btn('stv-btn stv-primary', null, () => emit('done', { route: r }), 'Done'));
+      : btn('stv-btn stv-primary', null, () => { if (picked) wayLayer.close(); else emit('done', { route: r }); }, 'Done'));
     if (step < n - 1 || lastChange.playing) bar.append(playBtn(v, !!lastChange.playing));
     if (!r.same) bar.append(povBtn(v, !!lastChange.pov));
     if (lastChange.pov) g.append(el('div', 'stv-pov-note', 'First person, at true heights. The walls are drawn from the edges of the floors: schematic.'));
   }
   // a way picked on the card (Find your way): another one (Back does the same)
   // (also on the way the view opened with, where it is not a journey's: the board's "3D view" near the station)
-  const own = !!cur && !cur.opts.journeyWalk && !cur.opts.board && !cur.opts.alight && !v.model.layoutNote;
+  const own = !!cur && !!cur.opts.explore && !v.model.layoutNote;
   if ((picked || (own && !exploring)) && step < 0 && !lastChange.playing && !lastChange.pov) {
     bar.append(btn('stv-btn', null, () => {
       if (picked) { wayLayer.close(); return; }
       exploring = true;
+      focusNext = 'from';
       v.plan(null, null, cur?.opts.prefs || null);
     }, 'Other way'));
   }
@@ -741,40 +758,65 @@ function endName(r: StationRouteResult) {
 let picked: { label: string } | null = null;
 /** Where the ways start: 'you', 'e:' + an entrance's name or 'p:' + uic + ':' + a platform. */
 let pickFrom = '';
+/** The start was chosen in the list (else it is where you are, once that is known). */
+let pickChosen = false;
+/** Where you are was known when the card was drawn (the choice is drawn again when that changes). */
+let pickYou = false;
 let pickNote = '';
 /** The way the view opened with left for the choice ("Other way"). */
 let exploring = false;
+/** The control the next render focuses (data-k): after a pick its Start, after going back the list. */
+let focusNext: string | null = null;
 const wayLayer = LAYERS.kind('station3d-way', { within: ['station3d'], close: () => unpick() });
 function unpick() {
+  if (!picked) return; // (Forward onto a way's entry: nothing to undo)
   picked = null;
   pickNote = '';
+  focusNext = 'from';
   if (view) view.plan(null, null, cur?.opts.prefs || null);
 }
 const MODE_WORD: Record<string, string> = { tram: 'Tram', bus: 'Bus', metro: 'Metro', funicular: 'Funicular', ship: 'Boat', cablecar: 'Cable car' };
 const POI_NAME: Record<string, string> = { tickets: 'Tickets', toilets: 'Toilets', info: 'Information', 'meeting-point': 'Meeting point', lockers: 'Lockers' };
 const POI_LABEL: Record<string, string> = { tickets: 'the ticket machines', toilets: 'the toilets', info: 'the information desk', 'meeting-point': 'the meeting point', lockers: 'the lockers' };
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+/** Where you are in the station now, as a start (the floor: the one seen, else the likeliest), or null. */
+function youStart(): { end: StationRouteEndpoint; xy: XY } | null {
+  const u = view && view.user;
+  if (!u || !u.visible || u.outside || u.x == null || u.y == null) return null;
+  let level = u.level ?? null;
+  if (level == null && u.levelProbs) {
+    const top = Object.entries(u.levelProbs).sort((a, b) => b[1] - a[1])[0];
+    if (top) level = +top[0];
+  }
+  return { end: { xy: [u.x, u.y], level }, xy: [u.x, u.y] };
+}
 function wayPicker(v: SolidView): HTMLElement | null {
-  const m = v.model, u = v.user;
+  const m = v.model;
   const prefs = cur?.opts.prefs || null;
-  const ents = [...new Map(m.entrances.filter((e) => e.name && !e.closed).map((e) => [e.name, e])).values()];
-  const plats = [...new Map(m.stops.filter((s) => s.mode === 'train' && s.ref && !s.closed).map((s) => [String(s.ref), s])).values()]
+  const open = <T extends { closed?: StationClosure }>(x: T) => !StationRoute.isClosed(x, prefs?.date);
+  const ents = [...new Map(m.entrances.filter((e) => e.name && open(e)).map((e) => [e.name, e])).values()];
+  const plats = [...new Map(m.stops.filter((s) => s.mode === 'train' && s.ref && open(s)).map((s) => [String(s.ref), s])).values()]
     .sort((a, b) => byText(String(a.ref), String(b.ref)));
-  const youHere = !!(u && u.visible && !u.outside && u.x != null && u.y != null);
-  // the start: where you are, else what was picked before, else the first entrance (or platform)
-  const froms: [string, string, StationRouteEndpoint, XY][] = [];
-  if (youHere) froms.push(['you', 'Where you are', { xy: [u!.x!, u!.y!], level: u!.level ?? null }, [u!.x!, u!.y!]]);
-  for (const e of ents) froms.push(['e:' + e.name, e.name, { entrance: e.name }, e.xy]);
-  for (const s of plats) froms.push(['p:' + s.uic + ':' + s.ref, 'Platform ' + s.ref, { stop: { uic: s.uic, ref: s.ref } }, s.xy]);
+  const you = youStart();
+  pickYou = !!you;
+  // the start: what was chosen in the list, else where you are, else the first entrance (or platform). Each is
+  // worked out at the tap (where you are then)
+  const froms: [string, string, () => { end: StationRouteEndpoint; xy: XY } | null][] = [];
+  if (you) froms.push(['you', 'Where you are', youStart]);
+  for (const e of ents) froms.push(['e:' + e.name, e.name, () => ({ end: { entrance: e.name }, xy: e.xy })]);
+  for (const s of plats) froms.push(['p:' + s.uic + ':' + s.ref, 'Platform ' + s.ref, () => ({ end: { stop: { uic: s.uic, ref: s.ref } }, xy: s.xy })]);
   if (!froms.length) return null;
+  if (!pickChosen && you) pickFrom = 'you';
   if (!froms.some((f) => f[0] === pickFrom)) pickFrom = froms[0][0];
   const from = froms.find((f) => f[0] === pickFrom)!;
-  const go = (to: StationRouteEndpoint, label: string) => {
-    if (!view) return;
-    const r = v.plan(from[2], to, prefs);
-    if (!r) { pickNote = `No way found from ${from[1] === 'Where you are' ? 'where you are' : from[1]} to ${label}.`; render(); return; }
+  const go = (to: StationRouteEndpoint | ((xy: XY) => StationRouteEndpoint), label: string) => {
+    const start = from[2]();
+    if (!view || !start) { render(); return; }
+    picked = { label }; // (before: the card drawn as the way comes names it)
+    const r = v.plan(start.end, typeof to === 'function' ? to(start.xy) : to, prefs);
+    if (!r) { picked = null; pickNote = `No way found from ${from[0] === 'you' ? 'where you are' : from[1]} to ${label}.`; render(); return; }
     pickNote = '';
-    picked = { label };
+    focusNext = 'start';
     wayLayer.open();
     render();
   };
@@ -782,33 +824,51 @@ function wayPicker(v: SolidView): HTMLElement | null {
   box.append(el('h3', 'stv-find-h', 'Find your way'));
   const sel = el('select', 'stv-from');
   sel.setAttribute('aria-label', 'From');
+  sel.dataset.k = 'from';
   for (const [k, name] of froms) { const o = el('option', null, name); o.value = k; sel.append(o); }
   sel.value = pickFrom;
-  sel.addEventListener('change', () => { pickFrom = sel.value; pickNote = ''; render(); });
+  sel.addEventListener('change', () => { pickFrom = sel.value; pickChosen = true; pickNote = ''; render(); });
   box.append(el('label', 'stv-from-row', el('span', 'stv-from-l', 'From'), sel));
   if (pickNote) box.append(el('p', 'stv-find-note', pickNote));
   const group = (title: string, chips: HTMLElement[], cls = '') => {
     if (!chips.length) return;
     box.append(el('div', 'stv-find-g', title), el('div', 'stv-tiles' + cls, ...chips));
   };
-  const tile = (text: string, label: string, aria: string, to: StationRouteEndpoint) => btn('stv-tile', aria, () => go(to, label), text);
+  const tile = (k: string, text: string, label: string, aria: string, to: StationRouteEndpoint | ((xy: XY) => StationRouteEndpoint)) => {
+    const b = btn('stv-tile', aria, () => go(to, label), text);
+    b.dataset.k = k;
+    return b;
+  };
   // to a platform (one tile each: "7"), a tram or bus stop, the nearest of each service, a way out
   group('Platforms', plats.filter((s) => from[0] !== 'p:' + s.uic + ':' + s.ref)
-    .map((s) => tile(String(s.ref), 'platform ' + s.ref, 'Platform ' + s.ref, { stop: { uic: s.uic, ref: s.ref } })), ' stv-plat');
-  const others = [...new Map(m.stops.filter((s) => s.mode !== 'train' && !s.closed).map((s) => [s.mode + '|' + (s.ref || '') + '|' + s.name, s])).values()];
+    .map((s) => tile('p:' + s.uic + ':' + s.ref, String(s.ref), 'platform ' + s.ref, 'Platform ' + s.ref, { stop: { uic: s.uic, ref: s.ref } })), ' stv-plat');
+  // a stop's poles (Bahnhofplatz/HB has nine): one tile, to the pole nearest where the way starts, found at the tap
+  const poles = new Map<string, StationStop[]>();
+  for (const s of m.stops) {
+    if (s.mode === 'train' || !open(s)) continue;
+    const k = s.mode + '|' + (s.ref || '') + '|' + s.name;
+    poles.set(k, [...(poles.get(k) || []), s]);
+  }
+  const others = [...poles.values()].map((g) => g[0]);
   const word = (s: StationStop) => (MODE_WORD[s.mode] || 'Stop') + (s.ref ? ' ' + s.ref : '');
-  group('Trams and buses', others.sort((a, b) => byText(word(a), word(b))).map((s) => {
+  group('Trams and buses', others.sort((a, b) => byText(word(a), word(b)) || byText(a.name, b.name)).map((s) => {
     const same = others.filter((o) => word(o) === word(s)).length > 1;
-    const text = same || !s.ref ? `${MODE_WORD[s.mode] || 'Stop'} · ${s.name.replace(/^[^,]+,\s*/, '')}` : word(s);
-    return tile(text, 'the ' + (MODE_WORD[s.mode] || 'stop').toLowerCase() + ' stop', `${word(s)}, ${s.name}`, { stop: { uic: s.uic, ref: s.ref || '' } });
+    const text = same || !s.ref ? `${MODE_WORD[s.mode] || 'Stop'}${s.ref ? ' ' + s.ref : ''} · ${s.name.replace(/^[^,]+,\s*/, '')}` : word(s);
+    const all = poles.get(s.mode + '|' + (s.ref || '') + '|' + s.name)!;
+    // (to that very stop: where it is, as several stops of a station may share its number and even its letter)
+    const to = ([fx, fy]: XY): StationRouteEndpoint => {
+      const near = all.slice().sort((a, b) => Math.hypot((a.at || a.xy)[0] - fx, (a.at || a.xy)[1] - fy) - Math.hypot((b.at || b.xy)[0] - fx, (b.at || b.xy)[1] - fy))[0];
+      return near.at ? { xy: near.at, level: near.level } : { stop: { uic: near.uic, ref: near.ref || '' } };
+    };
+    return tile('s:' + s.mode + '|' + (s.ref || '') + '|' + s.name, text, 'the ' + (MODE_WORD[s.mode] || 'stop').toLowerCase() + ' stop', `${word(s)}, ${s.name}`, to);
   }));
   const kinds = [...new Set(m.pois.map((p) => p.kind))].filter((k) => POI_NAME[k]);
-  const [fx, fy] = from[3];
-  group('In the station', kinds.map((k) => {
+  group('In the station', kinds.map((k) => tile('i:' + k, POI_NAME[k], POI_LABEL[k] || POI_NAME[k], 'The nearest: ' + POI_NAME[k], ([fx, fy]: XY) => {
+    // the nearest to where the way starts, at the tap
     const near = m.pois.filter((p) => p.kind === k).sort((a, b) => Math.hypot(a.xy[0] - fx, a.xy[1] - fy) - Math.hypot(b.xy[0] - fx, b.xy[1] - fy))[0];
-    return tile(POI_NAME[k], POI_LABEL[k] || POI_NAME[k], 'The nearest: ' + POI_NAME[k], { xy: near.xy, level: near.level });
-  }));
-  group('Ways out', ents.filter((e) => from[0] !== 'e:' + e.name).map((e) => tile(e.name, e.name, 'Way out: ' + e.name, { entrance: e.name })));
+    return { xy: near.xy, level: near.level };
+  })));
+  group('Ways out', ents.filter((e) => from[0] !== 'e:' + e.name).map((e) => tile('e:' + e.name, e.name, e.name, 'Way out: ' + e.name, { entrance: e.name })));
   return box;
 }
 
@@ -1128,6 +1188,8 @@ function trainCard(st: TrainState, withClass: boolean): { el: HTMLElement; said:
 // ------------------------------------------------------------------ you
 function renderYou(u: SolidUserState) {
   if (!ui || !view) return;
+  const here = !!(u && u.visible && !u.outside && u.x != null && u.y != null);
+  if (here !== pickYou && ui.guide.querySelector('.stv-find')) render();
   const me = ui.guide.querySelector<HTMLButtonElement>('.stv-me');
   if (me) { me.hidden = !(u && u.visible); me.setAttribute('aria-pressed', u && u.follow ? 'true' : 'false'); me.classList.toggle('on', !!(u && u.follow)); }
   const probs = (u && u.visible && u.levelProbs) || {};

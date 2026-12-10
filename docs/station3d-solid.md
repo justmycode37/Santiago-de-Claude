@@ -57,13 +57,15 @@ horizon stays put), and labels under the sheet are not shown.
 
 ### Find your way
 
-Opened without a journey (a place card's or a departure board's "3D view"), the card offers the station's places
-(`wayPicker()` in `src/station-view.ts`): from where you are (when the position is in the station), an entrance or a
-platform, to a platform (one tile each), a tram or bus stop, the nearest ticket machine, toilet, lockers, information
-or meeting point, or a way out. A pick draws that way as a journey's walk is drawn (Start, ▶, the steps), with the
-journey settings (step-free and the rest). "Other way" and Back go back to the choice; Back again closes the view. A way
-the view opened with that is not part of a journey (the board's "3D view" near the station) has "Other way" too. Not
-for a station shown as a layout only (`layoutNote`), whose ways are the journey's.
+Opened to look round (a departure board's "3D view": `explore` in `Station3D.open`), the card offers the station's
+places (`wayPicker()` in `src/station-view.ts`): from where you are (the default once the position is in the station;
+the floor seen, else the likeliest, at the moment of the tap), an entrance or a platform, to a platform (one tile
+each), a tram or bus stop (one tile per stop: the pole nearest the start), the nearest ticket machine, toilet,
+lockers, information or meeting point, or a way out. Places closed today are left out (`StationRoute.isClosed`). A
+pick draws that way as a journey's walk is drawn (Start, ▶, the steps, the floors it uses), with the journey settings
+(step-free and the rest). "Other way", Done, Back and Escape go back to the choice; Back again closes the view. The
+way the board's "3D view" opens with near the station has "Other way" too. Not for a journey's walk, nor for a station
+shown as a layout only (`layoutNote`).
 
 ## Guidance in the model
 

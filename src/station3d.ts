@@ -38,6 +38,9 @@ export interface Station3DOpenOptions {
   alight?: Station3DTrain | null;
   /** The element that gets the focus back on close (default: the one that has it now). */
   returnFocus?: HTMLElement | null;
+  /** Opened to look round the station (a departure board's "3D view"), not as a journey's walk: its card offers the
+   *  station's places (Find your way), and a way it opened with can be left for them ("Other way"). */
+  explore?: boolean;
   /** Offer the first-person walk-through (👁). The app passes Settings › "First-person walk-through" (off by default);
    *  left out, it is offered (the development page). */
   firstPerson?: boolean;
