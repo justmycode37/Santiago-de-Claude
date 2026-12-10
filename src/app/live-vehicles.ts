@@ -13,7 +13,7 @@ import { PLATFORMS, platformDetail, platformPopup, platformsReady, startPlatform
 import { spriteImage, vehicleGlyph } from './sprites.ts';
 import { lineColor, lineLabel, lineVars, modeOf, isRide, type LineLike, type LineMode } from './journey-steps.ts';
 import { h, kBadge, kBtn } from './sheet.ts';
-import { journey } from './state.ts';
+import { journey, popup } from './state.ts';
 import { KANTE } from '../engine.ts';
 import { LiveState, Mode, ll, modeWord, type BBox, type Line, type LiveInfo, type StopCall, type Vehicle, type VehiclesResponse } from '../kante-api.ts';
 import { KANTE_LIVE, tramStopMark, type KanteJourneyLike, type KanteShownVehicle } from '../live.ts';
@@ -935,6 +935,7 @@ export function start() {
       v.extra ? h('p', 'pf-note vh-extra', 'Extra journey, not in the timetable') : null,
       detail, status ? h('p', 'vh-how rider-only', status) : null,
       followHandler ? kBtn('vh-follow', `Follow ${propsOf(v).label} to ${v.headsign}`, () => { vehPopup.remove(); followHandler!(v); }, 'Follow') : null);
+    popup.req++; // (a stop's card still on its way does not come over this one)
     platformPopup.remove();
     vehPopup.setLngLat(at).setDOMContent(body).addTo(map);
   });

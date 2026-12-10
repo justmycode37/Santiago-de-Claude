@@ -463,8 +463,13 @@ function baseStopAt(p: maplibregl.Point, r: number): { uic: string; ll: LngLat }
 }
 /** How far from a stop the base map shows its stop in the platform data may be, when their numbers differ. */
 const BASE_STOP_M = 150;
-/** Its board; a stop the platform data has not by that number: the nearest stop's there, if it is that close. */
+/** Its board; a stop the platform data has not by that number: the nearest stop's there, if it is that close. A tap
+ *  elsewhere (another stop, the empty map, a vehicle) while the platform data is still coming wins over it. */
 async function openBaseStop(s: { uic: string; ll: LngLat }) {
+  const req = ++popup.req;
+  startPlatforms();
+  await platformsReady;
+  if (req !== popup.req) return;
   const ok = (await openBoardById(s.uic)) || (await openNearestBoard(s.ll, BASE_STOP_M));
   if (!ok) showToast('No departures known for this stop.');
 }
@@ -476,7 +481,10 @@ async function openStopBoard(id: string, near: string[]) {
   // and its head under the search bar; there it stays as your position first comes, location.ts)
   viewChosen();
   map.flyTo({ center: centre, zoom: Math.max(map.getZoom(), 17), bearing: 0, pitch: 0, offset: [0, -Math.round(map.getContainer().clientHeight * 0.22)] });
-  await openPlatform({ properties: { id, i: null } });
+  const opening = openPlatform({ properties: { id, i: null } });
+  const req = popup.req; // (openPlatform() took its number at once)
+  await opening;
+  if (req !== popup.req) return; // another card meanwhile, or none: its "Also near" is not this one's
   const card = platformPopup.getElement();
   // the other stops near you: "Also near: Bern (Train) · Bern, Bahnhof (Tram)", each opens its board in this one's place
   const others = near.filter((o) => o !== id).map((o) => [o, PLATFORMS.get(o)] as const).filter((o): o is readonly [string, NonNullable<ReturnType<typeof PLATFORMS.get>>] => !!o[1]);
