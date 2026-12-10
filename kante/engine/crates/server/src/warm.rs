@@ -152,9 +152,9 @@ mod tests {
         use kante_core::*;
         let pos = LatLon::from_deg(46.949_076_5, 7.439_123_4);
         let tt = Timetable {
-            strings: vec![String::new()],
+            strings: [""].into_iter().collect(),
             stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![], weight: 1, modes: 0 }],
-            stop_pattern_off: vec![0],
+            stop_pattern_off: vec![0].into(),
             ..Timetable::default()
         };
         let app = App::bare(tt);

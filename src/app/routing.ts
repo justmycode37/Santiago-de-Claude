@@ -13,12 +13,12 @@ import { clearPlacePins, render } from './search-pins.ts';
 import { blurSearch, setField, setFollowing, setPlanOpen } from './trip-ends.ts';
 import { armPin, pinMenu } from './pins.ts';
 import { jBody, jFoot, jHead, setRoute } from './journey-map.ts';
-import { applyLiveTimes, changeRoomS, type JourneyChangeStep, type JourneyWalkStep } from './journey-steps.ts';
+import { applyLiveTimes, buildSteps, changeRoomS, type JourneyChangeStep, type JourneyStep, type JourneyWalkStep } from './journey-steps.ts';
 import { nowMarker, placeUserDot, vehMarker } from './tracking.ts';
 import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
-import { queueSheet } from './sheet-content.ts';
+import { queueSheet, refreshList } from './sheet-content.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
@@ -26,7 +26,7 @@ import { journey, searchState, sheet, tracking } from './state.ts';
 import { stationRouter, Station3D, type Station3DEndpoint } from '../station3d.ts';
 import { KANTE, type KanteFloorChange, type KanteWalkDir } from '../engine.ts';
 import { SLOTS } from '../extensions/slots.ts';
-import { KanteJourney } from '../engine-journey.ts';
+import { KanteJourney, type Journey } from '../engine-journey.ts';
 import { coord } from '../kante-api.ts';
 import { rerouteAsk, rerouteTimes } from './walk-reroute.ts';
 import { planClosed } from './journey-nav.ts';
@@ -144,7 +144,25 @@ async function footWalk(a: LngLat, b: LngLat, timed: RoutedWalk): Promise<Routed
 // A walk that passes through a station with a 3D model: the model's route for the part inside it, the street
 // router for what lies before and after. When the model has no route (or does not load): the street router alone
 // (`street` set), or, for a walk as the plan came with the engine's path (`asPlanned`), nothing (null: keep that).
-export async function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan: StationWalkPlan, asPlanned?: boolean): Promise<StationWalkParts | null> {
+// The same walk asked for again (a row of the list, then the journey opened from it: rowSteps()) has the same answer,
+// so that the row and the sheet time it alike: kept while every part of it was answered (else asked again).
+const stationWalks = new Map<string, Promise<StationWalkParts | null>>();
+/** The trip closed: its walks are not asked for again. */
+export const forgetStationWalks = () => stationWalks.clear();
+export function stationWalk(st: JourneyWalkStep | JourneyChangeStep, plan: StationWalkPlan, asPlanned?: boolean): Promise<StationWalkParts | null> {
+  const key = JSON.stringify([plan.key, plan.from, plan.to, s3Prefs(st), st.type, st.type === 'walk' && !!st.final, walkGoal(st, [0, 0]),
+    st.lines, st.ends, !!asPlanned, !!st.kanteWalk, st.type === 'change' ? changeRoomS(st) : null]);
+  let p = stationWalks.get(key);
+  if (!p) {
+    if (stationWalks.size >= 60) stationWalks.delete(stationWalks.keys().next().value!);
+    p = routeStationWalk(st, plan, asPlanned);
+    stationWalks.set(key, p);
+    p.then((r) => { if (r && !r.walks.every(answered)) stationWalks.delete(key); }, () => stationWalks.delete(key));
+  }
+  // (each its own lines and list of walks: a step's are replaced, never changed in place, but not shared either)
+  return p.then((r) => r && { ...r, lines: r.lines.map((l) => l.slice()), walks: r.walks.slice() });
+}
+async function routeStationWalk(st: JourneyWalkStep | JourneyChangeStep, plan: StationWalkPlan, asPlanned?: boolean): Promise<StationWalkParts | null> {
   const lines = st.lines.map((l) => l.slice());
   const a = lines[0][0], last = lines[lines.length - 1], b = last[last.length - 1];
   const ends = st.ends || [];
@@ -339,6 +357,11 @@ const DETOUR = 1.35;
 function walkTime(st: JourneyWalkStep | JourneyChangeStep, walks: RoutedWalk[]) {
   // rerouted from where you were (its lines are the way from there): timed from there, its start left as it was
   if (st.walked) { rerouteTimes(st); queueSheet(true); return; }
+  timeWalk(st, walks, journey.steps);
+  queueSheet(true); // the card (its minutes, metres and directions), and the journey's times in the header and the pill
+}
+// …for any journey's steps (the one on show, or a row's: rowSteps())
+function timeWalk(st: JourneyWalkStep | JourneyChangeStep, walks: RoutedWalk[], steps: JourneyStep[]) {
   const pace = KanteJourney.options().walkSpeed; // m/s
   const metres = (w: RoutedWalk) => (w.dist != null ? w.dist : lengthKm(w.coords) * 1000 * DETOUR);
   const s = Math.round(walks.reduce((sum, w) => sum + (answered(w) ? w.walkS! : metres(w) / pace), 0));
@@ -348,8 +371,57 @@ function walkTime(st: JourneyWalkStep | JourneyChangeStep, walks: RoutedWalk[]) 
   const min = Math.round(KanteJourney.walkSecs({ distanceM: dist, durationS: s }) / 60);
   if (st.type === 'change') st.walkMin = min; else st.min = min;
   if (st.type === 'walk' && !st.final && st.t1 != null) st.t0 = st.t1 - s * 1000;
-  applyLiveTimes(journey.steps);
-  queueSheet(true); // the card (its minutes, metres and directions), and the journey's times in the header and the pill
+  applyLiveTimes(steps);
+}
+
+// ---- The rows of the list of journeys, timed as the sheet times them ----
+// A row says when to leave, how long the walks are and when you arrive. The sheet of the journey on show times a walk
+// through a station with a 3D model by the model's way (stationWalk()), which can differ a lot from the engine's
+// (step-free: a lift at the far end of the hall). Each row has steps of its own, routed the same way in the
+// background, so that it says what its journey says once opened, and never that a ride can still be caught that the
+// opened journey says has gone. The journey on show is timed by its own steps.
+const rowsOf = new WeakMap<Journey, JourneyStep[]>();
+let rowsQueued = 0;
+/** The steps a row of the list is timed by: the sheet's for the journey on show, else its own (built and routed the
+ *  first time it is asked for; the live times applied each time). */
+export function rowSteps(conn: Journey, destTitle: string): JourneyStep[] {
+  if (conn === journey.conn && journey.steps.length) return journey.steps;
+  let steps = rowsOf.get(conn);
+  if (steps) { applyLiveTimes(steps); return steps; }
+  const own = (steps = buildSteps(conn, destTitle));
+  rowsOf.set(conn, own);
+  const options = journey.options;
+  own.forEach((st) => {
+    if ((st.type !== 'walk' && st.type !== 'change') || !(st.lines || []).length) return;
+    const plan = s3Plan(st);
+    if (!plan) return;
+    stationWalk(st, plan, true).then((res) => {
+      if (!res || journey.options !== options) return;
+      st.lines = res.lines;
+      st.walks = res.walks;
+      st.floors = res.floors;
+      timeWalk(st, res.walks, own);
+      st._rowTimed = true;
+      // the list again, once a frame (only when it is on show, and only what has changed: refreshList())
+      if (!rowsQueued) rowsQueued = requestAnimationFrame(() => { rowsQueued = 0; refreshList(); });
+    });
+  });
+  return own;
+}
+/** A journey opened from its row: the walks' times the row has worked out already, so the sheet starts with them
+ *  (refineJourney() routes the same walks again and gets the same answer: stationWalk()). */
+export function rowTimesInto(conn: Journey, steps: JourneyStep[]) {
+  const row = rowsOf.get(conn);
+  if (!row || row.length !== steps.length) return;
+  steps.forEach((st, k) => {
+    const r = row[k];
+    if ((st.type !== 'walk' && st.type !== 'change') || r.type !== st.type || !r._rowTimed) return;
+    st.walkS = r.walkS;
+    st.walkEst = r.walkEst;
+    if (st.type === 'change' && r.type === 'change') st.walkMin = r.walkMin;
+    else if (st.type === 'walk' && r.type === 'walk') { st.min = r.min; if (!st.final) st.t0 = r.t0; }
+  });
+  applyLiveTimes(steps);
 }
 
 // Where a walk leads: for the walk to the destination the place itself, not the door its last route ended at (which
@@ -373,6 +445,7 @@ export function endJourney(keepPlan?: boolean) {
   const had = !!journey.dest;
   planClosed(); // its layers and their history entries go (journey-nav.ts)
   journey.req++;
+  forgetStationWalks();
   SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
   document.body.classList.remove('journey-mode');
   setFollowing(false);
@@ -411,11 +484,16 @@ export function endJourney(keepPlan?: boolean) {
   searchState.results = [];
   searchState.last = null;
   updateWhenChip();
+  if (keepPlan !== true) {
+    searchState.tripStart = null;
+    startMarker.remove();
+    setField('from', '');
+    // the start's field goes with the planner: the list is drawn for where to (drawn for the start, it opened by
+    // itself with the start's old text, "No results", and a recent place picked from it became the start)
+    searchState.field = 'to';
+  }
   render();
   if (keepPlan === true) return;
-  searchState.tripStart = null;
-  startMarker.remove();
-  setField('from', '');
   blurSearch();
   setPlanOpen(false);
   if (had && userLngLat) map.flyTo({ center: userLngLat, zoom: 15, bearing: 0, pitch: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 } });

@@ -109,6 +109,7 @@ mod query;
 mod tags;
 mod text;
 
+pub(crate) use kante_core::flat::Arr;
 use kante_core::{BBox, LatLon, StationIdx, Timetable};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -292,13 +293,13 @@ pub(crate) const HEAVY_MAX_LEN: usize = 16;
 /// Strings stored back to back.
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(crate) struct Pool {
-    pub off: Vec<u32>,
-    pub bytes: Vec<u8>,
+    pub off: Arr<u32>,
+    pub bytes: Arr<u8>,
 }
 
 impl Pool {
     pub fn new() -> Pool {
-        Pool { off: vec![0], bytes: Vec::new() }
+        Pool { off: vec![0].into(), bytes: Vec::new().into() }
     }
     pub fn push(&mut self, s: &[u8]) {
         if self.off.is_empty() {
@@ -333,8 +334,8 @@ pub(crate) struct Grid {
     pub dlon: i32,
     pub w: i32,
     pub h: i32,
-    pub off: Vec<u32>,
-    pub items: Vec<u32>,
+    pub off: Arr<u32>,
+    pub items: Arr<u32>,
 }
 
 /// Points outside this box (stray border data, bad coordinates) are searchable
@@ -349,11 +350,11 @@ impl Grid {
             bb.extend(p);
         }
         if bb.min.lat > bb.max.lat {
-            return Grid { dlat, dlon, off: vec![0], ..Grid::default() };
+            return Grid { dlat, dlon, off: vec![0].into(), ..Grid::default() };
         }
         let w = (bb.max.lon - bb.min.lon) / dlon + 1;
         let h = (bb.max.lat - bb.min.lat) / dlat + 1;
-        let mut g = Grid { lat0: bb.min.lat, lon0: bb.min.lon, dlat, dlon, w, h, off: vec![0; (w as usize) * (h as usize) + 1], items: vec![0; 0] };
+        let mut g = Grid { lat0: bb.min.lat, lon0: bb.min.lon, dlat, dlon, w, h, off: (vec![0; (w as usize) * (h as usize) + 1]).into(), items: vec![0; 0].into() };
         let cell = |p: &LatLon| ((p.lat - bb.min.lat) / dlat) as usize * w as usize + ((p.lon - bb.min.lon) / dlon) as usize;
         let mut n = 0u32;
         for (p, _) in pts.iter().filter(|(p, _)| sane(p)) {
@@ -363,7 +364,7 @@ impl Grid {
         for i in 1..g.off.len() {
             g.off[i] += g.off[i - 1];
         }
-        g.items = vec![0; n as usize];
+        g.items = (vec![0; n as usize]).into();
         let mut cur = g.off.clone();
         for (p, it) in pts.iter().filter(|(p, _)| sane(p)) {
             let c = cell(p);
@@ -409,17 +410,17 @@ pub struct SearchIndex {
     pub(crate) sources: Vec<String>,
 
     // ---- documents, ordered by descending prominence ----
-    pub(crate) kind: Vec<u8>,
+    pub(crate) kind: Arr<u8>,
     /// Prominence × 2 (0..=255).
-    pub(crate) stat: Vec<u8>,
+    pub(crate) stat: Arr<u8>,
     /// Station: number of name tokens before the stop's own name ("Bern, " = 1).
     /// Place: category id | class << 12. Street: 1 if it spans several postcodes.
-    pub(crate) cat: Vec<u16>,
-    pub(crate) lat: Vec<i32>,
-    pub(crate) lon: Vec<i32>,
-    pub(crate) loc: Vec<u32>,
+    pub(crate) cat: Arr<u16>,
+    pub(crate) lat: Arr<i32>,
+    pub(crate) lon: Arr<i32>,
+    pub(crate) loc: Arr<u32>,
     /// Station: `StationIdx`. Place: index into `poi_code`. Street: street number.
-    pub(crate) ext: Vec<u32>,
+    pub(crate) ext: Arr<u32>,
     /// Display name, for places optionally followed by 0x1f and a street address.
     pub(crate) strs: Pool,
     pub(crate) cats: Vec<String>,
@@ -429,47 +430,47 @@ pub struct SearchIndex {
     // ---- tokens ----
     pub(crate) vocab: Pool,
     /// Token ids sorted by reversed spelling (typo lookups by word ending).
-    pub(crate) vocab_rev: Vec<u32>,
-    pub(crate) npost_off: Vec<u32>,
-    pub(crate) npost: Vec<u32>,
-    pub(crate) lpost_off: Vec<u32>,
-    pub(crate) lpost: Vec<u32>,
-    pub(crate) fwd_off: Vec<u32>,
-    pub(crate) fwd: Vec<u32>,
+    pub(crate) vocab_rev: Arr<u32>,
+    pub(crate) npost_off: Arr<u32>,
+    pub(crate) npost: Arr<u32>,
+    pub(crate) lpost_off: Arr<u32>,
+    pub(crate) lpost: Arr<u32>,
+    pub(crate) fwd_off: Arr<u32>,
+    pub(crate) fwd: Arr<u32>,
     pub(crate) heavy_keys: Pool,
-    pub(crate) heavy_off: Vec<u32>,
-    pub(crate) heavy: Vec<u32>,
+    pub(crate) heavy_off: Arr<u32>,
+    pub(crate) heavy: Arr<u32>,
 
     // ---- stations ----
     pub(crate) st_ids: Vec<String>,
-    pub(crate) st_doc: Vec<u32>,
-    pub(crate) st_sorted: Vec<u32>,
+    pub(crate) st_doc: Arr<u32>,
+    pub(crate) st_sorted: Arr<u32>,
 
     // ---- places ----
-    pub(crate) poi_code: Vec<u64>,
-    pub(crate) poi_doc: Vec<u32>,
+    pub(crate) poi_code: Arr<u64>,
+    pub(crate) poi_doc: Arr<u32>,
     /// Per place, in `poi_code` order: its [`PoiInfo`], encoded ("" for most).
     pub(crate) poi_info: Pool,
 
     // ---- streets and houses ----
-    pub(crate) street_doc: Vec<u32>,
+    pub(crate) street_doc: Arr<u32>,
     /// Houses of street `s` are `house_off[s]..house_off[s+1]`, sorted by number.
-    pub(crate) house_off: Vec<u32>,
-    pub(crate) h_lat: Vec<i32>,
-    pub(crate) h_lon: Vec<i32>,
-    pub(crate) h_hn: Vec<u32>,
-    pub(crate) h_loc: Vec<u32>,
+    pub(crate) house_off: Arr<u32>,
+    pub(crate) h_lat: Arr<i32>,
+    pub(crate) h_lon: Arr<i32>,
+    pub(crate) h_hn: Arr<u32>,
+    pub(crate) h_loc: Arr<u32>,
     /// House-number pool sorted by (leading integer, key): ids compare like numbers.
-    pub(crate) hn_int: Vec<u32>,
+    pub(crate) hn_int: Arr<u32>,
     pub(crate) hn_raw: Pool,
     pub(crate) hn_key: Pool,
 
     // ---- space ----
     /// 150 m cells over houses (item < number of houses) and street sample points.
     pub(crate) fine: Grid,
-    pub(crate) sp_lat: Vec<i32>,
-    pub(crate) sp_lon: Vec<i32>,
-    pub(crate) sp_street: Vec<u32>,
+    pub(crate) sp_lat: Arr<i32>,
+    pub(crate) sp_lon: Arr<i32>,
+    pub(crate) sp_street: Arr<u32>,
     /// 500 m cells over documents, each cell in prominence order.
     pub(crate) dgrid: Grid,
 
@@ -591,8 +592,8 @@ pub fn wikidata_wanted(pbfs: &[PathBuf], log: &mut dyn FnMut(String)) -> anyhow:
 
 impl SearchIndex {
     pub fn stats(&self) -> Stats {
-        let v4 = |v: &Vec<u32>| v.len() * 4;
-        let i4 = |v: &Vec<i32>| v.len() * 4;
+        let v4 = |v: &[u32]| v.len() * 4;
+        let i4 = |v: &[i32]| v.len() * 4;
         let heap = self.kind.len()
             + self.stat.len()
             + self.cat.len() * 2

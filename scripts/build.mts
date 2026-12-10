@@ -144,7 +144,15 @@ const NAMED_DIRS: { dir: string; define: string; from: () => string[]; make: () 
   // the station layouts, a file a station (src/station-layout.ts); the packs they come from are also published as
   // they are (stations3d/layouts/), for a page of a deploy before
   { dir: 'stations3d/layouts', define: '__STATION_LAYOUTS__', from: layoutPackFiles, make: stationLayoutFiles },
+  // the app's own German, French and Italian (src/translate.ts), a file a language
+  { dir: 'i18n', define: '__I18N__', from: i18nFiles,
+    make: () => new Map(i18nFiles().map((f) => [path.basename(f), JSON.stringify(JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8')))])) },
 ];
+/** src/i18n/<lang>.json, the app's own translations (src/translate.ts). */
+function i18nFiles(): string[] {
+  const dir = path.join(ROOT, 'src/i18n');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[a-z]{2}\.json$/.test(f)).sort().map((f) => `src/i18n/${f}`) : [];
+}
 
 const web = (file: string) => file.split(path.sep).join('/');
 
@@ -323,16 +331,16 @@ function classicScript(release: boolean, source: string, name?: string, define: 
  * A plain script as a file of dist/ with its source map: named by its content (src/translate.ts →
  * translate-<hash>.js; a page and the scripts and workers it loads are of one build) unless `name` says otherwise.
  */
-function scriptFile(release: boolean, source: string, name = '[name]-[hash]'): { file: string; made: Made[] } {
-  const result = classicScript(release, source, name);
+function scriptFile(release: boolean, source: string, name = '[name]-[hash]', define: Record<string, string> = {}): { file: string; made: Made[] } {
+  const result = classicScript(release, source, name, define);
   const [file] = Object.keys(result.metafile!.outputs).filter((f) => f.endsWith('.js'));
   return { file: served(path.join(ROOT, file)), made: outputs(result.outputFiles!) };
 }
 
-/** The scripts of SCRIPTS: dist/<name>-<hash>.js */
-function classicScripts(release: boolean, built: Built): Made[] {
+/** The scripts of SCRIPTS: dist/<name>-<hash>.js (knowing the names of NAMED_DATA and NAMED_DIRS: `define`) */
+function classicScripts(release: boolean, built: Built, define: Record<string, string>): Made[] {
   return SCRIPTS.flatMap((source) => {
-    const { file, made } = scriptFile(release, source);
+    const { file, made } = scriptFile(release, source, undefined, define);
     built.set(source, { file, imports: [] });
     return made;
   });
@@ -554,7 +562,7 @@ function makeScripts(release: boolean): Made[] {
   const scripts = bundle(release, built, { lines: lines.file, ghosts: ghosts.file, platforms: platforms.file, ppocr: ppocr.file }, define, dirs.maplibre, addons);
   library(LIBRARIES.find((l) => l.name === 'three')!);
   const made = [...scripts, ...libs, ...data.made,
-    ...lines.made, ...ghosts.made, ...platforms.made, ...ppocr.made, ...classicScripts(release, built), ...sw.made,
+    ...lines.made, ...ghosts.made, ...platforms.made, ...ppocr.made, ...classicScripts(release, built, data.define), ...sw.made,
     // the pages in the repository root, and the demo page
     ...[...fs.readdirSync(ROOT).filter((f) => f.endsWith('.html') && !(release && notReleased(f))), DEMO_PAGE].map((p) => buildPage(release, p, built, { ...data.define, __PLATFORMS_WORKER__: JSON.stringify(platforms.file) }, dirs))];
   checkNoCdn(made);
