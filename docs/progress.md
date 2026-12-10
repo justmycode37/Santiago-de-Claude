@@ -177,6 +177,16 @@ A working note for picking up again after a limit or a restart. Remove it before
   (docs/station3d-solid.md). Worth checking on a phone: Horgen's step-free way over the footbridge lifts;
   Dietlikon's island ramps (15–17 % in OSM, so not step-free in the model); Pfäffikon ZH's underpass ramps.
 
+- **Larger font sizes** (Android's 130 % and 200 %): the widget's times whole and its status no longer over the first
+  row, its rows measured with the font; a stop's card wider with its text and its times whole (in `ch`, which grows
+  with the WebView's text zoom where `em` and `px` do not).
+- **Gemini's review of this round fixed** (9 of 10; the tenth, the widget at large fonts, was done already): a stop
+  tapped while the platform data loads gives way to a newer tap; a layout's half levels (−0.5) no longer read as a
+  second 0; the widget's rows for portrait and landscape both (an update while another app was turned gave the home
+  screen landscape's rows), and Loading kept when resized before its first answer; the theme choice kept in memory
+  (storage off), followed from another tab, and the bar's colour right after the device turns dark with Settings
+  open; a dark start paints the bars dark at once.
+
 ## Under way
 
 - The next canton Zürich stations in 3D, by passengers: Stäfa, Bubikon, Kloten, Richterswil, Männedorf.
