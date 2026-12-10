@@ -48,16 +48,21 @@ fn at(t: u32) -> Result<Moment, Status> {
 }
 
 /// A journey asked for on a day the timetable has (by its Swiss date, so 23:30 on its last day is one, and so is the
-/// night after it, which its last day's trips still run into): else OUT_OF_RANGE, naming the days it has, for the app
-/// to say so rather than "no connection".
+/// night after it, until NIGHT_AFTER_S, which its last day's trips still run into): else OUT_OF_RANGE, naming the days
+/// it has, for the app to say so rather than "no connection". (The whole day after the last was let in: a journey asked
+/// for at noon of it found nothing, and the app said "no connection".)
 fn in_timetable(tt: &kante_core::Timetable, t: Moment) -> Result<(), Status> {
-    let day = t.service_time().0;
-    if day < tt.start_date || day > tt.end_date() + 1 {
+    let (day, secs) = t.service_time();
+    if day < tt.start_date || day > tt.end_date() + 1 || (day == tt.end_date() + 1 && secs >= NIGHT_AFTER_S) {
         let (from, to, day) = (time::fmt_date(tt.start_date), time::fmt_date(tt.end_date()), time::fmt_date(day));
         return Err(Status::out_of_range(format!("no timetable for {day}: it runs from {from} to {to}")));
     }
     Ok(())
 }
+
+/// How far into the day after the timetable's last day its trips are still asked for: the night's buses and trains of
+/// the last day run until about four in the morning.
+const NIGHT_AFTER_S: i32 = 6 * 3600;
 
 fn at_opt(t: Option<u32>) -> Result<Option<Moment>, Status> {
     t.map(at).transpose()
@@ -362,7 +367,7 @@ mod tests {
             start_date: today - 1,
             n_days: 3,
             service_words: 1,
-            strings: vec![String::new()],
+            strings: [""].into_iter().collect(),
             stations: vec![Station { gtfs_id: "st".into(), name: "Bern".into(), pos, didok: 0, stops: vec![0], weight: 1, modes: 0 }],
             stops: vec![Stop {
                 gtfs_id: "q".into(),
@@ -376,7 +381,7 @@ mod tests {
                 access: QuayAccess::Unknown,
                 modes: 0,
             }],
-            stop_pattern_off: vec![0, 0],
+            stop_pattern_off: vec![0, 0].into(),
             ..Timetable::default()
         };
         edit(&mut tt);
@@ -480,9 +485,9 @@ mod tests {
     async fn an_onboard_plan_needs_a_date_in_range_on_which_its_trip_runs() {
         // the trip `t1`, running today only (its pattern is never looked at: no plan gets that far)
         let s = svc_of(|tt| {
-            tt.strings.push("t1".into());
-            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0 }];
-            tt.service_bits = vec![0b010];
+            tt.strings.push("t1");
+            tt.trips = vec![Trip { pattern: 0, service: 0, headsign: 0, short_name: 0, gtfs_id: 1, sjyid: 0, flags: 0, headway_s: 0, pad: 0 }].into();
+            tt.service_bits = vec![0b010].into();
         });
         let today: Date = time::from_unix(now_unix()).0;
         let (day, ymd) = (time::fmt_date(today), time::fmt_date(today).replace('-', ""));
@@ -566,8 +571,10 @@ mod tests {
             // late on its last day, and early on its first, it has
             assert!(out(s.plan(plan_req(at(today + 1, 22 * 3600 + 1800), arrive_by, None)).await).is_none());
             assert!(out(s.plan(plan_req(at(today - 1, 3600), arrive_by, None)).await).is_none());
-            // and the night after its last day, which its last day's trips run into
+            // and the night after its last day, which its last day's trips run into, but not the day after it
             assert!(out(s.plan(plan_req(at(today + 2, 1800), arrive_by, None)).await).is_none());
+            let e = out(s.plan(plan_req(at(today + 2, 12 * 3600), arrive_by, None)).await).expect("the day after its last day");
+            assert!(e.contains(&last), "{e}");
         }
         // a further page is not refused for its day
         let page = format!("l:{}", time::to_unix(today + 5, 3600));

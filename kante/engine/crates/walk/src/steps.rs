@@ -259,7 +259,7 @@ impl<'a> Ctx<'a> {
             if node == NO_NODE {
                 return None;
             }
-            self.g.incident(node).iter().map(|&e| &self.g.edges[e as usize]).find(|ed| matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy) && ed.name != 0).map(|ed| self.g.names[ed.name as usize].as_str())
+            self.g.incident(node).iter().map(|&e| &self.g.edges[e as usize]).find(|ed| matches!(ed.kind, EdgeKind::Road | EdgeKind::RoadBusy) && ed.name != 0).map(|ed| &self.g.names[ed.name as usize])
         };
         let cross: Vec<usize> = (gr.p0..gr.p1).filter(|&i| self.pieces[i].cat == Cat::Cross).collect();
         let (Some(&first), Some(&last)) = (cross.first(), cross.last()) else { return "" };
@@ -498,7 +498,7 @@ pub(crate) fn build(g: &WalkGraph, geom: &[LatLon], levels: &[Level2], pieces: &
                 let ni = cx.name(gr);
                 let named = ni != 0;
                 if named {
-                    name = g.names[ni as usize].clone();
+                    name = g.names[ni as usize].to_string();
                 }
                 let tunnel = cx.mostly(gr, |p| p.flags & EF_TUNNEL != 0);
                 // under the arcades along a street (covered, not through a building)
@@ -606,7 +606,7 @@ pub(crate) fn build(g: &WalkGraph, geom: &[LatLon], levels: &[Level2], pieces: &
                     " to ground level".to_string()
                 } else {
                     let next = groups.get(gi + 1).filter(|g| g.cat == Cat::Walk).map(|g| cx.name(g)).unwrap_or(0);
-                    if next != 0 { format!(" to {}", g.names[next as usize]) } else { String::new() }
+                    if next != 0 { format!(" to {}", &g.names[next as usize]) } else { String::new() }
                 };
                 (StepKind::Lift, format!("Take the lift{d}{target}"))
             }

@@ -14,6 +14,7 @@ import { PlaceSearch } from '../places.ts';
 import { SETTINGS } from '../settings.ts';
 import { MAX_FAVS, SAVED_PLACES, label } from '../saved-places.ts';
 import type { HistoryPlace } from '../search-history.ts';
+import { subtitleNodes } from '../dom.ts';
 import type { SavedPlace, SavedRole } from '../saved-places.ts';
 import type { SearchIcon, SearchKind, SearchOrigin, SearchResult, TripField } from './search.ts';
 
@@ -186,7 +187,7 @@ export function typedSavedRows(field: TripField): { li: HTMLElement; open: () =>
     t.className = 'title';
     const s = document.createElement('div');
     s.className = 'subtitle';
-    if (e.role === 'fav') { t.textContent = label(e); s.textContent = e.name ? e.p.title : e.p.sub; }
+    if (e.role === 'fav') { t.textContent = label(e); s.append(...(e.name ? [e.p.title] : subtitleNodes(e.p.sub, e.p.kind))); }
     else { t.append(words(ROLE_NAME[e.role])); s.textContent = e.p.title; }
     box.append(t, s);
     li.append(ic, box);

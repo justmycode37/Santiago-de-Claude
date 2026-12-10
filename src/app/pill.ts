@@ -15,7 +15,7 @@ import { gpsOn, fixAge, onPosition, recentFixList, userLngLat } from './location
 import { speedOf } from '../gps-filter.ts';
 import { dayLabel, fmtTime, isRide, journeyEnd, lineLabel, liveMs, modeOf, buildSteps, journeyStart, stepCoords, type JourneyRideStep } from './journey-steps.ts';
 import { stopKms, tripLive, nowMarker, placeUserDot, progressTime, trackJourney, updateNowMarker, vehMarker } from './tracking.ts';
-import { refineJourney } from './routing.ts';
+import { refineJourney, rowTimesInto } from './routing.ts';
 import { livePoll, platSig } from './live-engine.ts';
 import { MODE_NAME, h, kBadge, kIcon, openDirs, openStops, openWays, openSheet, placeSheet, setDetent, sheetDetent } from './sheet.ts';
 import { journey, planOrigin, searchState, tracking, placeView, sheet, type JourneyDest, type JourneyOrigin } from './state.ts';
@@ -578,6 +578,7 @@ export function renderJourney(conn: Journey, destTitle: string) {
   if (!journey.shared) journey.sharedBySender = false;
   journey.conn = conn;
   journey.steps = buildSteps(conn, destTitle);
+  rowTimesInto(conn, journey.steps); // the walks' times its row of the list has (routing.ts rowSteps()): the two agree
   journey.platKey = platSig();
   journey.step = 0;
   journey.overview = true;
@@ -765,9 +766,14 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     if (id !== journey.req) return;
     // the engine is switched off or cannot be reached: say so, and (when it can come back) offer to ask again
     const why = engineFailure(e), days = noTimetable(e);
+    // not the engine's answer (a mistake of the page's own): said as such, not as a connection that failed (known
+    // bugs P2: no request had failed), and kept in the console
+    const ours = !days && !why && !(KANTE && KANTE.failure(e));
+    if (ours) console.error('Planning the journey failed:', e);
     const meta = days ? await KANTE.ready(true) : null; // (asked again: a tab open since before a new timetable has its old dates)
     if (id !== journey.req) return;
-    sheet.msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys') : 'Connections could not be loaded. Check your internet connection.';
+    sheet.msg = days ? timetableMessage(meta) : why ? engineMessage(why, 'Journeys')
+      : ours ? 'Something went wrong while looking for connections.' : 'No public transport connection found for this trip.';
     sheet.retry = why !== 'off' && !days;
     renderSheet();
     if (restore && !sheet.retry) restored(false); // (with "Try again" a reload's journey stays wanted: it plans for it again, journey-nav.ts)

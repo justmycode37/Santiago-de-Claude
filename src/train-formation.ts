@@ -456,6 +456,22 @@ function memo<T>(map: Map<string, Promise<T>>, id: string, make: () => Promise<T
   }
   return p;
 }
+/**
+ * When a coach order not published yet is to be, from transport.opendata.ch's `availableFrom`: three hours before the
+ * train starts. The service has been sending the train's start plus three hours instead (R 16 from Chur at 13:08:
+ * "2026-12-11T16:08:00+0100", read in its own time zone as it should be): a time later than three hours before the
+ * train leaves where you board cannot be right, and is read as that (six hours earlier); one that still does not fit
+ * is not shown. depS: the train's departure where you board, Unix seconds.
+ */
+export function publishedFrom(iso: string | null | undefined, depS: number | null | undefined): string | null {
+  const at = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(at)) return null;
+  if (depS == null) return iso!;
+  const latest = depS * 1000 - 3 * 3600e3 + 600e3; // (ten minutes' leeway for the timetables' differences)
+  if (at <= latest) return iso!;
+  const back = at - 6 * 3600e3;
+  return back <= latest ? new Date(back).toISOString() : null;
+}
 // a failure is asked again next time; a formation not published yet after 5 s; an answer kept three minutes
 const keepFor = (missing: string | undefined) => (missing === 'failed' ? 0 : missing === 'pending' ? 5e3 : 180e3);
 const engineFormations = new Map<string, Promise<FormationGot>>();
@@ -463,12 +479,14 @@ const tripFormations = new Map<string, Promise<TripFormationGot>>();
 const hasStop = (f: Formation, uic: string) => f.vehicles.some((v) => v.stops.some((s) => s.uic === String(uic)));
 /** The formation for the end shown (`uic`): the engine's, else (none, none with this stop, or not asked now) the
  *  trip's own from transport.opendata.ch, which has had formations the engine's request did not find. */
-export async function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'date' | 'trip' | 'tripDate' | 'uic'>, engine: TrainEngine): Promise<FormationGot> {
+/** fresh: asked again, not answered from what was kept ("Try again": the coach order may be out since). */
+export async function formationFor(t: Pick<Station3DTrain, 'operator' | 'number' | 'date' | 'trip' | 'tripDate' | 'uic' | 'dep'>, engine: TrainEngine, fresh = false): Promise<FormationGot> {
   const evu = evuOf(t.operator);
   const num = String(Number(t.number) || t.number || '');
   // the service day of the trip at the end shown (a ride stayed on across midnight has another one at its end)
   const day = t.tripDate || t.date;
   if (!(evu && num) && !t.trip) return { formation: null, missing: 'operator' };
+  if (fresh) { engineFormations.delete([evu, day, num].join('|')); if (t.trip) tripFormations.delete(t.trip + '|' + day); }
   const failed = (): FormationGot => ({ formation: null, missing: 'failed' });
   const got: FormationGot = evu && num
     ? await memo(engineFormations, [evu, day, num].join('|'), () => formationOf(engine, evu, day, num).catch(failed), (v) => keepFor(v.missing))
@@ -479,7 +497,7 @@ export async function formationFor(t: Pick<Station3DTrain, 'operator' | 'number'
     (v) => keepFor(v.missing));
   if (alt.stops) return { formation: null, tripStops: alt.stops };
   if (got.formation) return got; // (the engine's, though without this stop)
-  if (alt.missing === 'pending') return { formation: null, missing: 'pending', availableFrom: alt.availableFrom };
+  if (alt.missing === 'pending') return { formation: null, missing: 'pending', availableFrom: publishedFrom(alt.availableFrom, t.dep) };
   if (alt.missing === 'none') return { formation: null, missing: 'none' };
   // a trip it does not know: the engine's answer stands (asked again when that failed)
   if (alt.missing === 'unknown') return { formation: null, missing: got.missing === 'failed' ? 'failed' : 'none' };
@@ -501,10 +519,13 @@ const cache = new Map<string, Promise<Omit<TrainShown, 'train'>>>();
 /** The forecasts asked for (kept apart: a train asked for again over its formation does not ask for it again). */
 const crowds = new Map<string, Promise<{ c: TrainShown['crowd']; failed: boolean }>>();
 /** The train's coaches at the end shown and how full it is; what fails is left out (the promise never rejects). */
-export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<TrainShown> {
+/** fresh: "Try again": asked again, not answered from what was kept (it kept "not published yet" for minutes after the
+ *  coach order was out). */
+export function loadTrain(t: Station3DTrain, engine: TrainEngine, fresh = false): Promise<TrainShown> {
   const id = [t.id, t.role, t.operator, t.line, t.number, t.trip, t.tripDate, t.date, t.dep, t.uic, t.ref, t.sectors, t.toUic].join('|');
+  if (fresh) cache.delete(id);
   if (!cache.has(id)) {
-    const formation = t.mode === 'train' ? formationFor(t, engine) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
+    const formation = t.mode === 'train' ? formationFor(t, engine, fresh) : Promise.resolve<FormationGot>({ formation: null, missing: 'operator' });
     // how full: the forecast from where you board (also shown at the end you get off)
     let crowdFailed = false;
     const crowdId = [t.board.uic, t.dep, t.role === 'board' || t.through ? t.number : '', t.line, JSON.stringify(t.occupancy || null)].join('|');
@@ -525,8 +546,9 @@ export function loadTrain(t: Station3DTrain, engine: TrainEngine): Promise<Train
     // (one not published yet only until it is to be: asked again then, it is not this answer again)
     p.then((s) => {
       if (s.retry) { cache.delete(id); return; }
-      const from = s.missing === 'pending' && s.availableFrom ? Date.parse(s.availableFrom) - Date.now() : NaN;
-      setTimeout(() => { if (cache.get(id) === p) cache.delete(id); }, from > 0 ? Math.min(180e3, from) : 180e3);
+      // (not published yet: kept half a minute at most, as it may come out before the time the service says)
+      const from = s.missing === 'pending' ? (s.availableFrom ? Date.parse(s.availableFrom) - Date.now() : 0) : NaN;
+      setTimeout(() => { if (cache.get(id) === p) cache.delete(id); }, s.missing === 'pending' ? Math.min(30e3, Math.max(5e3, from)) : 180e3);
     });
   }
   return cache.get(id)!.then(data => ({ ...data, train: t }));

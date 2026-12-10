@@ -51,23 +51,26 @@ pub fn verify(tt: &Timetable) -> Result<()> {
         ensure!(!s.pos.is_none(), "stop {i} ({}) has no position", s.gtfs_id);
     }
 
-    // Patterns tile `pattern_stops`, `trips` and `times` without gaps.
+    // Patterns tile `pattern_stops` and `trips` without gaps; every trip's stop times lie in `times`.
     ensure!(tt.pattern_flags.len() == tt.pattern_stops.len(), "pattern_flags and pattern_stops differ in length");
-    let (mut stops_off, mut trips_off, mut times_off) = (0u64, 0u64, 0u64);
+    let (mut stops_off, mut trips_off) = (0u64, 0u64);
     for (p, pat) in tt.patterns.iter().enumerate() {
         ensure!(pat.n_stops >= 2, "pattern {p} has {} stops", pat.n_stops);
         ensure!(pat.n_trips >= 1, "pattern {p} has no trips");
         ensure!((pat.line as usize) < n_lines, "pattern {p}: line out of range");
         ensure!(pat.stops_off as u64 == stops_off, "pattern {p}: stops_off {} but expected {stops_off}", pat.stops_off);
         ensure!(pat.trips_off as u64 == trips_off, "pattern {p}: trips are not contiguous (trips_off {} expected {trips_off})", pat.trips_off);
-        ensure!(pat.times_off == times_off, "pattern {p}: times are not contiguous (times_off {} expected {times_off})", pat.times_off);
         stops_off += pat.n_stops as u64;
         trips_off += pat.n_trips as u64;
-        times_off += 2 * pat.n_stops as u64 * pat.n_trips as u64;
     }
     ensure!(stops_off == tt.pattern_stops.len() as u64, "pattern_stops has {} entries, patterns cover {stops_off}", tt.pattern_stops.len());
     ensure!(trips_off == n_trips as u64, "trips has {n_trips} entries, patterns cover {trips_off}");
-    ensure!(times_off == tt.times.len() as u64, "times has {} entries, patterns cover {times_off}", tt.times.len());
+    ensure!(tt.trip_times.len() == n_trips, "trip_times has {} entries for {n_trips} trips", tt.trip_times.len());
+    for (t, tm) in tt.trip_times.iter().enumerate() {
+        let Some(pat) = tt.patterns.get(tt.trips[t].pattern as usize) else { bail!("trip {t}: pattern out of range") };
+        let n = 2 * pat.n_stops as u64;
+        ensure!(tm.off as u64 + n <= tt.times.len() as u64, "trip {t}: its stop times are not in times");
+    }
     if let Some(&s) = tt.pattern_stops.iter().find(|&&s| s as usize >= n_stops) {
         bail!("pattern_stops contains stop {s}, out of range");
     }
@@ -75,7 +78,7 @@ pub fn verify(tt: &Timetable) -> Result<()> {
     // Trips: back references, calendars, strings; times along and across trips.
     tt.patterns.par_iter().enumerate().try_for_each(|(p, pat)| -> Result<()> {
         let n = 2 * pat.n_stops as usize;
-        let block = &tt.times[pat.times_off as usize..pat.times_off as usize + n * pat.n_trips as usize];
+        let mut prev: Vec<i32> = Vec::new();
         for k in 0..pat.n_trips as usize {
             let ti = pat.trips_off as usize + k;
             let trip = &tt.trips[ti];
@@ -84,16 +87,16 @@ pub fn verify(tt: &Timetable) -> Result<()> {
             for s in [trip.headsign, trip.short_name, trip.gtfs_id, trip.sjyid] {
                 ensure!((s as usize) < n_strings, "trip {ti}: string index out of range");
             }
-            let t = &block[k * n..(k + 1) * n];
+            let t = tt.trip_times(ti as u32).to_vec();
             if let Some(i) = (1..n).find(|&i| t[i] < t[i - 1]) {
                 bail!("trip {ti} ({}) runs backwards in time at position {}", tt.trip_gtfs_id(ti as u32), i / 2);
             }
             if k > 0 {
-                let prev = &block[(k - 1) * n..k * n];
                 if let Some(i) = (0..n).find(|&i| t[i] < prev[i]) {
                     bail!("pattern {p}: trip {ti} ({}) overtakes its predecessor at position {}", tt.trip_gtfs_id(ti as u32), i / 2);
                 }
             }
+            prev = t;
         }
         Ok(())
     })?;

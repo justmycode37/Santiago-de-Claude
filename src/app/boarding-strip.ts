@@ -28,9 +28,10 @@ function crowdLevel(cls: string, level: TrainCrowd | null) {
 // When an answer failed (no answer, the engine out of requests) or the formation is about to be published: asked
 // again after these waits (ms), while the strip is on screen; then a tap asks again.
 const RETRY_MS = [2000, 6000, 15000, 40000];
+// (a time still to come: one gone by, while the service still says "not yet", is not shown)
 const hhmm = (iso: string | null | undefined) => {
   const d = iso ? new Date(iso) : null;
-  return d && !isNaN(+d) ? d.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : '';
+  return d && !isNaN(+d) && +d > Date.now() ? d.toLocaleTimeString('de-CH', { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit' }) : '';
 };
 
 function showTrain(el: HTMLElement, data: TrainShown, retrying: boolean, again: () => void) {
@@ -93,14 +94,15 @@ export function boardingStrip(st: JourneyRideStep) {
   const current = () => strips.get(st) === strip;
   // one chain of asking at a time: "Try again" (or an answer) ends the one waiting, a later answer of an older ask is dropped
   let timer: ReturnType<typeof setTimeout> | null = null, asked = 0;
-  const ask = (n: number) => {
+  // fresh: "Try again" tapped (asked again, not answered from what was kept)
+  const ask = (n: number, fresh = false) => {
     if (timer) { clearTimeout(timer); timer = null; }
     strip.resume = null;
     const mine = ++asked;
-    void loadTrain(train, KANTE).then((data) => {
+    void loadTrain(train, KANTE, fresh).then((data) => {
     if (!current() || mine !== asked) return;
     const retrying = !!data.retry && n < RETRY_MS.length;
-    showTrain(el, data, retrying, () => { el.replaceChildren(h('div', 'coach-caption', 'Loading coach order…')); ask(0); });
+    showTrain(el, data, retrying, () => { el.replaceChildren(h('div', 'coach-caption', 'Loading coach order…')); ask(0, true); });
     const later = (ms: number, next: number) => timer = setTimeout(() => {
       timer = null;
       if (!current() || mine !== asked) return;
