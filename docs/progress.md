@@ -150,12 +150,21 @@ A working note for picking up again after a limit or a restart. Remove it before
   models of tonight load and draw in desktop Chrome without errors (the emulator cannot draw the 3D view).
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0246-8c73b5ab.apk` (everything above).
 
+- **Second review round fixed**: Claude on the web fixes (6: the stop's grey line kept from the translation, the
+  row's name for a screen reader, the Departures tap area, a board that loaded late no longer pans a map you moved,
+  the Later scroll, half levels); Gemini on the widget fixes (6: restored widgets with overlapping ids, an older
+  answer replacing a newer one, the failure backoff, the asks' threads, Stop following's thread).
+- **Departures near you** on the app's icon (a long press, beside Home and Work). **A haptic tick** as a long press
+  opens the pin menu and as a pin is picked up. **The widget's dialog** shows the stop's own widget with its rows,
+  and the new widget has them at once; the widgets' list shows a sample (Bern). All tested on the Android 17 emulator.
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0300-ed440dd5.apk` (everything above).
+
 ## Under way
 
-- A Claude agent reviews the web fixes since the reviews; Gemini reviews the widget fixes.
+- Claude agent, branch `zurich-stations-3d-5` (its own worktree): the next canton Zürich stations in 3D (Horgen,
+  Dübendorf, Meilen, Dietlikon and on).
 
 ## Next
 
-1. Fix what the two reviews find, then a fresh APK.
+1. Merge `zurich-stations-3d-5`, check its models in desktop Chrome, a fresh APK.
 2. TalkBack on a real phone: what the audit could not check (docs/development.md, "Screen readers").
-3. More 3D stations: Horgen, Dübendorf, Meilen, Dietlikon (canton Zürich, next by passengers).
