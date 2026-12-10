@@ -13,6 +13,10 @@ build_station3d.py; x east, y north):
   furniture.json  clocks ("haltestelle-uhr") and ticket machines ("billetautomat") inside the model's extent; level from
                   the station's 'sbb_sections' (SBB's section name, e.g. "Zurich HB Lowenstrasse") where given, else
                   none (the builder gives them one)
+  platform_edges.geojson  only for a station whose 'layers' list it: one line per track along the platform kerb, from
+                  SBB's BehiG stop-edge points ("21196_behig-haltekantepunkt", about 1 m apart; WGS84, ordered west to
+                  east), with the most common norm height of the kerb (P 55 = 55 cm over the rail). The builder uses
+                  it for island platforms OSM draws short or not at all (extend_platforms, platform_from_kerbs)
 
 Usage:
   python tools/station3d_sbb_layers.py zurich              # the station's stop ids and extent from STATIONS
@@ -26,12 +30,14 @@ import json
 import math
 import os
 import sys
+import urllib.parse
 import urllib.request
 from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import build_station3d as B  # noqa: E402  (STATIONS, paths)
 
+UA = 'station3d-tools/1.0'   # (the builder reads OSM from an extract now and has no user agent of its own)
 API = 'https://data.sbb.ch/api/explore/v2.1/catalog/datasets/{}/exports/json'
 
 
@@ -39,7 +45,7 @@ def fetch(name, refresh=False):
     path = os.path.join(B.CACHE_DIR, f'sbb-{name}.json')
     if refresh or not os.path.exists(path):
         os.makedirs(B.CACHE_DIR, exist_ok=True)
-        req = urllib.request.Request(API.format(name), headers={'User-Agent': B.UA, 'Accept-Encoding': 'gzip'})
+        req = urllib.request.Request(API.format(name), headers={'User-Agent': UA, 'Accept-Encoding': 'gzip'})
         with urllib.request.urlopen(req, timeout=300) as r:
             raw = r.read()
         if raw[:2] == bytes([0x1F, 0x8B]):
@@ -48,6 +54,67 @@ def fetch(name, refresh=False):
             f.write(raw)
     with open(path, encoding='utf-8') as f:
         return json.load(f)
+
+
+BEHIG = 'https://data.sbb.ch/api/explore/v2.1/catalog/datasets/21196_behig-haltekantepunkt/exports/json?where='
+
+
+def fetch_behig(key, bbox, refresh=False):
+    """SBB's stop-edge points (BehiG) inside the station's download box (south, west, north, east), cached per station."""
+    path = os.path.join(B.CACHE_DIR, f'sbb-behig-{key}.json')
+    if refresh or not os.path.exists(path):
+        os.makedirs(B.CACHE_DIR, exist_ok=True)
+        s, w, n, e = bbox
+        where = urllib.parse.quote(f'in_bbox(geopos, {s}, {w}, {n}, {e})')
+        req = urllib.request.Request(BEHIG + where, headers={'User-Agent': UA, 'Accept-Encoding': 'gzip'})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            raw = r.read()
+        if raw[:2] == bytes([0x1F, 0x8B]):
+            raw = gzip.decompress(raw)
+        with open(path, 'wb') as f:
+            f.write(raw)
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def platform_edges(key, cfg, inside, xy, refresh=False):
+    """The kerb line of every track with BehiG points in the extent, as a GeoJSON FeatureCollection (WGS84)."""
+    tracks = defaultdict(list)
+    for r in fetch_behig(key, cfg['bbox'], refresh):
+        g = r.get('geopos') or {}
+        if 'lon' in g and r.get('kundengleisnr') and inside(xy(g)):
+            tracks[str(r['kundengleisnr'])].append(r)
+    feats = []
+    for ref in sorted(tracks, key=lambda r: (len(r), r)):
+        pts = tracks[ref]
+        # the stationing is not monotonic along the edge in this data: order the points along the chord between the
+        # two that lie furthest apart, then west to east
+        loc = [xy(r['geopos']) for r in pts]
+        a, b = max(((p, q) for p in loc[::7] for q in loc[::7]), key=lambda pq: math.dist(*pq))
+        if b[0] < a[0]:
+            a, b = b, a
+        ux, uy = (b[0] - a[0]) / (math.dist(a, b) or 1), (b[1] - a[1]) / (math.dist(a, b) or 1)
+        order = sorted(range(len(pts)), key=lambda i: (loc[i][0] - a[0]) * ux + (loc[i][1] - a[1]) * uy)
+        coords, last = [], None
+        for i in order:
+            if last is None or math.dist(loc[i], last) > 0.3:
+                coords.append([round(pts[i]['geopos']['lon'], 7), round(pts[i]['geopos']['lat'], 7)])
+                last = loc[i]
+        heights = defaultdict(int)
+        for r in pts:
+            h = (r.get('konformitaet') or '').split('/')[0].strip()
+            if h.startswith('P ') and h[2:].isdigit():
+                heights[int(h[2:])] += 1
+        geom_len = sum(math.dist(loc[order[i]], loc[order[i + 1]]) for i in range(len(order) - 1))
+        feats.append({'type': 'Feature', 'properties': {
+            'ref': ref, 'height_cm': max(heights, key=heights.get) if heights else None,
+            'length_m': round(max(r.get('haltekante_laenge') or 0 for r in pts), 1), 'geom_length_m': round(geom_len, 1),
+            'npoints': len(coords), 'source': 'behig-haltekantepunkt (points about 1 m apart, ordered west to east along the edge)'},
+            'geometry': {'type': 'LineString', 'coordinates': coords}})
+    return {'type': 'FeatureCollection', 'name': f'{cfg["name"]} platform edges (SBB)', 'attribution': ['data.sbb.ch'],
+            'built': B.datetime.date.today().isoformat(),
+            'note': 'One line per track along the platform edge (SBB BehiG stop-edge points). height_cm = most common SBB '
+                    'norm height along the edge (P 55 = 55 cm above top of rail).', 'features': feats}
 
 
 def main():
@@ -156,6 +223,11 @@ def main():
         with open(os.path.join(out, fname), 'w', encoding='utf-8') as f:
             # one item per line: compact, and a level set by hand stays easy to edit
             f.write('[\n' + ',\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in data) + '\n]\n')
+    if 'platform_edges.geojson' in cfg.get('layers', []):
+        edges = platform_edges(args.key, cfg, inside, xy, args.refresh)
+        with open(os.path.join(out, 'platform_edges.geojson'), 'w', encoding='utf-8') as f:
+            json.dump(edges, f, ensure_ascii=False, separators=(',', ':'))
+        print(f'{args.key}: platform edges of tracks {", ".join(e["properties"]["ref"] for e in edges["features"])}')
     refs = sorted({s['ref'] for s in sectors}, key=lambda r: (len(r), r))
     print(f'{args.key}: {len(boards)} sector signs, {len(sectors)} sector centres on tracks {", ".join(refs)}, '
           f'{sum(f["kind"] == "clock" for f in furniture)} clocks, '

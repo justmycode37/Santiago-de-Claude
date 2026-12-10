@@ -16,6 +16,7 @@ fetches them round a station and turns them into a layer of its continuous 3D co
 
 Usage:
   python tools/station3d_av.py zurich            # fetch (cached) and merge into stations3d/zurich.solid.js
+  python tools/station3d_av.py altstetten --platforms   # before the build: the survey's platforms (below)
   python tools/station3d_av.py all               # every station of a canton that publishes the survey openly
   python tools/station3d_av.py bern --refetch    # fetch again
 
@@ -25,6 +26,12 @@ Pflicht": the canton is credited in the companion's attribution. Vaud (Lausanne)
 Fair use: at most 10 requests a minute (the tool waits 7 s between pages).
 
 tools/station3d_solid.py reads the cached file too, so a full rebuild of the companion keeps the layer.
+
+--platforms writes tools/station3d_data/<key>/platform_outlines.geojson for the builder (build_station3d.py), for a
+station whose island platforms OpenStreetMap has no outline for: the survey's platforms (Art "Bahnsteig") inside the
+station's extent (STATIONS, not the model: it runs before the build), each named by the SBB kerb lines that run
+along it (platform_edges.geojson of tools/station3d_sbb_layers.py: a kerb with at least 70 % of its points within
+1.5 m of the outline's edge belongs to it). An outline no kerb runs along gets no ref and is left out by the builder.
 """
 import json
 import math
@@ -46,7 +53,7 @@ CANTON = {'zurich': 'ZH', 'bern': 'BE', 'wankdorf': 'BE', 'europaplatz': 'BE', '
           'basel': 'BS', 'geneve': 'GE', 'winterthur': 'ZH', 'oerlikon': 'ZH', 'zollikofen': 'BE',
           'stadelhofen': 'ZH', 'hardbruecke': 'ZH', 'enge': 'ZH',
           'wiedikon': 'ZH', 'wipkingen': 'ZH', 'tiefenbrunnen': 'ZH',
-          'stettbach': 'ZH'}
+          'stettbach': 'ZH', 'altstetten': 'ZH', 'flughafen': 'ZH'}
 CREDIT = {'ZH': 'Amtliche Vermessung Kanton Zürich', 'BE': 'Amtliche Vermessung Kanton Bern',
           'BS': 'Amtliche Vermessung Kanton Basel-Stadt', 'GE': 'Mensuration officielle Canton de Genève'}
 MARGIN = 60          # m round the model's extent
@@ -285,10 +292,67 @@ def merge(key, refetch=False):
           f'{len(a["pillars"])} pillars, {len(a["canopies"])} canopies')
 
 
+PLATFORM_KERB = 1.5     # m: a kerb point this near the edge of a survey platform lies along it
+PLATFORM_SHARE = 0.7    # of a kerb's points, so near for the kerb to belong to the platform
+
+
+def platforms(key):
+    """tools/station3d_data/<key>/platform_outlines.geojson: the survey's platforms, named by SBB's kerb lines."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build_station3d as B
+    from pyproj import Transformer
+    from shapely.geometry import Point
+    cfg = B.STATIONS[key]
+    lng0, lat0 = cfg['origin']
+    kx = 111320 * math.cos(math.radians(lat0))
+    local = lambda lng, lat: ((lng - lng0) * kx, (lat - lat0) * 110540)
+    to_ll = lambda x, y: (lng0 + x / kx, lat0 + y / 110540)
+    x0, y0, x1, y1 = cfg['extent']
+    fwd = Transformer.from_crs('EPSG:4326', 'EPSG:2056', always_xy=True)
+    back = Transformer.from_crs('EPSG:2056', 'EPSG:4326', always_xy=True)
+    (e0, n0), (e1, n1) = fwd.transform(*to_ll(x0, y0)), fwd.transform(*to_ll(x1, y1))
+    q = {'SERVICE': 'WFS', 'VERSION': '2.0.0', 'REQUEST': 'GetFeature', 'TYPENAMES': 'ms:SOSF', 'OUTPUTFORMAT': 'geojson',
+         'BBOX': f'{e0:.0f},{n0:.0f},{e1:.0f},{n1:.0f},urn:ogc:def:crs:EPSG::2056', 'COUNT': 1000}
+    req = urllib.request.Request(WFS + '?' + urllib.parse.urlencode(q), headers={'User-Agent': 'station3d-av (open-data build tool)'})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        fc = json.load(r)
+    kerbs_path = os.path.join(DATA_DIR, key, 'platform_edges.geojson')
+    if not os.path.exists(kerbs_path):
+        raise SystemExit(f'{key}: {kerbs_path} is missing: run tools/station3d_sbb_layers.py {key} first')
+    kerbs = {f['properties']['ref']: [local(*c) for c in f['geometry']['coordinates']]
+             for f in json.load(open(kerbs_path, encoding='utf-8'))['features']}
+    out = []
+    for f in fc.get('features') or []:
+        p, g = f.get('properties') or {}, f.get('geometry') or {}
+        if p.get('Art') != 'Bahnsteig' or p.get('Gueltigkeit') not in (None, 'gueltig') or g.get('type') != 'Polygon':
+            continue
+        ring = [back.transform(e, n) for e, n in g['coordinates'][0]]
+        poly = Polygon([local(*c) for c in ring]).buffer(0)
+        refs = sorted((r for r, pts in kerbs.items()
+                       if sum(poly.exterior.distance(Point(q)) <= PLATFORM_KERB for q in pts) >= PLATFORM_SHARE * len(pts)),
+                      key=lambda r: (len(r), r))
+        out.append({'type': 'Feature', 'properties': {'ref': ';'.join(refs) or None, 'art': 'Bahnsteig',
+                                                      'area_m2': round(poly.area), 'quality': p.get('Qualitaet')},
+                    'geometry': {'type': 'Polygon', 'coordinates': [[[round(a, 7), round(b, 7)] for a, b in ring]]}})
+        print(f'  {key}: survey platform of {poly.area:.0f} m2 → tracks {", ".join(refs) or "(none: no kerb runs along it)"}')
+    path = os.path.join(DATA_DIR, key, 'platform_outlines.geojson')
+    with open(path, 'w', encoding='utf-8') as fh:
+        json.dump({'type': 'FeatureCollection', 'name': f'{cfg["name"]}: platforms of the cadastral survey',
+                   'attribution': [CREDIT[CANTON[key]]],
+                   'note': f'Amtliche Vermessung (Einzelobjekte, Art Bahnsteig, layer SOSF) via geodienste.ch, '
+                           f'{time.strftime("%Y-%m-%d")}; ref from the SBB kerb lines (platform_edges.geojson) along each',
+                   'features': out}, fh, ensure_ascii=False, separators=(',', ':'))
+    print(f'{key}: {len(out)} survey platforms → {path}')
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     if not args:
         raise SystemExit(__doc__)
+    if '--platforms' in sys.argv:
+        for k in args:
+            platforms(k)
+        return
     keys = sorted(CANTON) if args[0] == 'all' else args
     refetch, fetched = '--refetch' in sys.argv, False
     for k in keys:

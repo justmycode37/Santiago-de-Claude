@@ -17,6 +17,8 @@ y north. Heights are metres relative to level 0.
 | `<key>/boards.json` | the sector boards themselves (position, letters on both faces, how they are mounted) | `props` (`sector-sign`) | SBB open data | `data.sbb.ch` |
 | `<key>/av_objects.geojson` | the cadastral survey's individual objects round the station (underground buildings, tunnels and underpasses, canopies, pillars), in the model's local metres | the companion's `av` layer (`tools/station3d_av.py`, read by `tools/station3d_solid.py` too): measured walls below ground, pillars, canopies in first person | Amtliche Vermessung (Einzelobjekte) via geodienste.ch; ZH, BE, BS, GE: "Freie Nutzung. Quellenangabe ist Pflicht" | `Amtliche Vermessung Kanton Zürich` / `… Kanton Bern` / `… Kanton Basel-Stadt`, `Mensuration officielle Canton de Genève` (in the companion's attribution) |
 | `<key>/furniture.json` | clocks and ticket machines (no level in the source; `level` is set by hand in the files of `bruennen` and `buempliz-nord`, see below) | `props` (`clock`, `ticket-machine`) | SBB open data | `data.sbb.ch` |
+| `<key>/platform_edges.geojson` | one line per track along the platform kerb (WGS84), from SBB's BehiG stop-edge points; `station3d_sbb_layers.py` writes it for a station whose `layers` list it | as Bern's above; names the survey's platforms | SBB open data | `data.sbb.ch` |
+| `<key>/platform_outlines.geojson` | the cadastral survey's platforms (Art Bahnsteig, WGS84), each with the tracks of the kerb lines along it (`station3d_av.py <key> --platforms`) | platform outlines where OpenStreetMap has none | Amtliche Vermessung (Einzelobjekte) via geodienste.ch | `Amtliche Vermessung Kanton Zürich` (or the canton's) |
 
 Licences: all three sources are open data that may be used in a public app when the source is named with the
 strings in the last column (as recorded in the README of the research folder the files come from). Check the terms
@@ -193,3 +195,14 @@ Made by `tools/station3d_sbb_layers.py stettbach` (2026-12-09), as for Zürich H
 on tracks 1 and 2, 4 clocks and 2 ticket machines. `av_objects.geojson` by `tools/station3d_av.py stettbach`
 (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the tunnels and the canopies of the
 tram and bus stops.
+
+## Zürich Altstetten (`altstetten/`)
+
+Made by `tools/station3d_sbb_layers.py altstetten` (2026-12-10), as for Zürich HB: 34 sector signs and 30 sector
+centres on tracks 2, 3, 4, 6 and 7, 8 clocks and 4 ticket machines; and `platform_edges.geojson`, the kerb line of each
+of those tracks from SBB's BehiG stop-edge points (`21196_behig-haltekantepunkt`, about 1 m apart; their stationing
+is not in order along the edge, so the points are ordered along it; P 55 all along). `platform_outlines.geojson` by
+`tools/station3d_av.py altstetten --platforms` (Amtliche Vermessung Kanton Zürich, Einzelobjekte, Art Bahnsteig): the
+two island platforms, 2,806 m² (tracks 3 and 4) and 3,133 m² (tracks 6 and 7), which OpenStreetMap has no outline
+for; the builder adds them. `av_objects.geojson` by `tools/station3d_av.py altstetten`: the underground buildings
+round the station, the underpasses, the platform canopies and pillars.
