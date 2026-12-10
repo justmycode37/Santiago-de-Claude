@@ -794,9 +794,9 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 - Claude's review of the fourth audit's fixes (report only); a fifth visual UX audit (Gemini, report only: a
   journey's details, the map's long press and pin, right to left, boards in depth).
-- Station batches, each on its own branch (Gemini): 21 from 539c869c (the last SBB stations of canton Zürich: Langwiesen,
-  Dinhard, Saland, Fischenthal, Grüenfeld, Thalheim-Altikon, Zweidlen); 22 from e48ebbb3 (the SZU's Sihltal and
-  Uetliberg stations); 23 from ac192c47 (Zug, Baden, Rapperswil SG).
+- Station batches, each on its own branch (Gemini): 22 from e48ebbb3 (the SZU's Sihltal and Uetliberg stations); 23
+  from ac192c47 (Zug, Baden, Rapperswil SG). With batch 21 merged, every SBB station of canton Zürich has a model or a
+  reason it has none.
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.
