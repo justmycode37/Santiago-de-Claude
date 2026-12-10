@@ -624,5 +624,10 @@ A working note for picking up again after a limit or a restart. Remove it before
 
 ## Next
 
-1. TalkBack on a real phone: the gestures themselves (swiping through the map region, the 3D view's floors, the
+1. The last SBB stations of canton Zürich without a model or a reason to leave them out (13, from the SBB passenger
+   counts): batch 20 Schottikon, Gibswil, Tann-Dürnten, Feuerthalen, Reutlingen, Steg; batch 21 Langwiesen, Dinhard,
+   Saland, Fischenthal, Grüenfeld, Thalheim-Altikon, Zweidlen. Then the SZU's stations, which SBB's counts leave out:
+   Giesshübel, Sood-Oberleimbach, Adliswil, Sihlau, Wildpark-Höfli, Langnau-Gattikon, Sihlwald; Binz, Friesenberg,
+   Schweighof, Triemli, Uitikon Waldegg, Ringlikon, Uetliberg.
+2. TalkBack on a real phone: the gestures themselves (swiping through the map region, the 3D view's floors, the
    hold-to-speed-up in the demo), which the accessibility tree cannot show.
