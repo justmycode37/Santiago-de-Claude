@@ -1693,12 +1693,12 @@
     .kj .ps-btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
     /* a card opened by itself (no list's name over it): its × floats at the top right, over the photo, instead of an
        empty row of its own (on a 740 px screen that row and the photo put the actions below the edge) */
-    .kj .ps-head.bare { position: absolute; top: 20px; right: 0; z-index: 2; padding: 6px 18px 0 0; pointer-events: none; }
+    .kj .ps-head.bare { position: absolute; top: 20px; right: 0; z-index: 2; padding: 10px 22px 0 0; pointer-events: none; }
     .kj .ps-head.bare .ps-title { display: none; }
     .kj .ps-head.bare .ps-btn { pointer-events: auto; background: var(--surface); box-shadow: 0 1px 4px rgb(0 0 0 / .3); }
     .kj.psheet:has(.ps-head.bare) .ps-body > :is(.ps-card-head, .ps-loading, .ps-empty):first-child { padding-right: 64px; }
     @media (min-width: 700px) {
-      .kj .ps-head.bare { top: 0; padding-top: 18px; }
+      .kj .ps-head.bare { top: 0; padding-top: 22px; }
       .kj.psheet:has(.ps-head.bare) .ps-top { height: 12px; }
     }
     .kj .ps-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
