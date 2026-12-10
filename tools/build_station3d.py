@@ -3940,6 +3940,112 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'birmensdorf': {
+        'name': 'Birmensdorf ZH',
+        'origin': (8.43711, 47.35767),
+        'bbox': (47.3545, 8.4323, 47.3609, 8.4419),
+        'extent': (-170, -110, 200, 150),
+        # the village up the hill north of the tracks and the streets below the station to the south and west (down to
+        # 16 m below the platforms): not part of the station
+        'extent_cut': [(-20, 25, 200, 150), (-100, 60, -20, 150), (-170, 85, -100, 150), (60, -15, 200, 25),
+                       (100, -30, 200, -15), (140, -50, 200, -30), (170, -60, 200, -50), (-170, 0, -130, 40),
+                       (-170, -110, -40, 0), (-40, -110, 90, -72), (90, -110, 200, -100)],
+        # The station on the line from Zürich to Affoltern am Albis, on the hillside above Zürcherstrasse: two side
+        # platforms (ways 81676806 and 42746217, about 300 m long, west-north-west to east-south-east), platform 2 on the
+        # hill side with the path along it, platform 1 with the station building along its south side, and below them
+        # the Zürcherstrasse with the bus stops of Bahnhof Süd (D, E) and, further east and higher, of the bus station
+        # (Birmensdorf ZH, Bahnhof, A-C). The underpass in the middle runs from the path along platform 2, which falls to
+        # its north mouth, down the slope under the tracks and the station building to its south mouth above
+        # Zürcherstrasse (a path and 34 steps down to it); from its middle stairs climb to platform 1 and the station
+        # building, and a ramp turns back under the station building up to the passage through it (stairs from its
+        # landing up to the path east of the building). OSM maps no lift.
+        'uics': ['8502221', '8573718', '8583870'],
+        # Level 0 is the surface of the platforms, about 488.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 487.6-488.1 on them, the station building's paths and the
+        # path along platform 2. Zürcherstrasse below falls from 486 m in the east to 470 m in the west.
+        #   -1  -4.5  the underpass at the foot of the stairs and the ramp in its middle. OSM counts steps only on the
+        #             way down to Zürcherstrasse and tags no level; terrain reads the floor at both open mouths: 484.2 m
+        #             at the north mouth (-3.8), where the path along platform 2 comes down to it (46 m from 488.0 m: 8
+        #             %), and 482.8 m at the south mouth (-5.2), so 483.5 m in the middle. The ramp from there to the
+        #             passage through the station building is 56 m long (two legs under the building): 7.5 %.
+        #   -2  -9.5  Zürcherstrasse at the bus stops of Bahnhof Süd (478.3-478.9 m). The 34 steps down to it from the
+        #             south mouth would be 5.8 m; terrain reads 4.7 (482.8 to 478.1 m), which is taken.
+        'levels': {
+            -2: (-9.5, 'Bahnhof Süd'),
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the underpass (way 37886728, tunnel=yes, layer=-1, no level), split where the stairs and the ramp leave
+            # it, falling from the north mouth to the south mouth
+            ['drop', 37886728],
+            ['way', [444612283, 951778147], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1;-0.84',
+                                             'incline': 'down'}],
+            ['way', [951778147, 444612284], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1.14;-1',
+                                             'incline': 'down'}],
+            # the path along platform 2 down to the north mouth (way 81676801) and the stairs from there up to platform
+            # 2 (way 37886729)
+            ['tags', 'way', 81676801, {'level': '-0.84;0', 'incline': 'down'}],
+            ['tags', 'way', 37886729, {'level': '-0.84;0'}],
+            # from the middle: the stairs up to platform 1 (way 81676804) with the flight from their landing to the
+            # passage through the station building (ways 82108123, 82108125), and the ramp under the building up to the
+            # passage (way 82108116, tunnel=yes, 56 m), with the stairs from its landing up to the path east of the
+            # building (way 82108121)
+            ['tags', 'way', 81676804, {'level': '-1;0'}],
+            ['tags', 'way', 82108123, {'level': '-0.36;0'}],
+            ['tags', 'way', 82108125, {'level': '0'}],
+            ['tags', 'way', 82108116, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 82108121, {'level': '-0.48;0'}],
+            # from the south mouth: the path down to Zürcherstrasse (way 42746211: 481.5 and 480.1 m on the way, 480.0
+            # at its end) and the 34 steps (way 37886730, 478.1 m at the foot)
+            ['tags', 'way', 42746211, {'level': '-1.7;-1.14', 'incline': 'down'}],
+            ['tags', 'way', 37886730, {'level': '-2.06;-1.14'}],
+            # the path past the bus stops of Bahnhof Süd from the end of that path to the foot of the steps (way
+            # 381729789, 479.6 to 477.4 m) and the path from the steps to it (way 1385120590)
+            ['tags', 'way', 381729789, {'level': '-2.22;-1.78', 'incline': 'down'}],
+            ['tags', 'way', 1385120590, {'level': '-2.22;-2.06', 'incline': 'down'}],
+            # the bus platforms of Bahnhof Süd, D (way 381729783, 479.4 to 478.3 m) and E (way 381729785, 477.4 to
+            # 478.9 m), and the short paths between them and that path (477.2-477.4 m)
+            ['tags', 'way', 381729783, {'level': '-2.04;-1.82', 'incline': 'down'}],
+            ['tags', 'way', 381729785, {'level': '-2.22;-1.92', 'incline': 'up'}],
+            ['tags', 'way', 1385120585, {'level': '-2.04'}],
+            ['tags', 'way', 1385120586, {'level': '-1.82'}],
+            ['tags', 'way', 1453993236, {'level': '-2.24'}],
+            ['tags', 'way', 1130788065, {'level': '-2.24'}],
+            ['tags', 'way', 1385120589, {'level': '-2.24'}],
+            ['tags', 'way', 1385120588, {'level': '-2.24'}],
+            # Zürcherstrasse's sidepath along the bus station (way 380719594, 485.9 m at its east end, 483.3 at bus stop
+            # C, 479.6 at its west end: evenly), the bus platforms C and B (ways 82108130 and 208741885, 484.0-485.7 m)
+            # and the path between them (way 82108129), and the path from the sidepath's east end up to the tip of
+            # platform 1 (way 680771946, 27 m from 485.9 to 487.6 m: 6 %)
+            ['tags', 'way', 380719594, {'level': '-1.78;-0.47', 'incline': 'down'}],
+            ['tags', 'way', 82108130, {'level': '-0.99;-0.47', 'incline': 'down'}],
+            ['tags', 'way', 208741885, {'level': '-0.89;-0.51', 'incline': 'up'}],
+            ['tags', 'way', 82108129, {'level': '-0.89;-0.8', 'incline': 'up'}],
+            ['tags', 'way', 680771946, {'level': '-0.47;0', 'incline': 'down'}],
+            # the path from the foot of the 11 steps down from the platforms' east end to the sidepath (way 701139610,
+            # 484.1-484.3 m)
+            ['tags', 'way', 701139610, {'level': '-0.87;-0.8', 'incline': 'up'}],
+            # Zürcherstrasse (foot=use_sidepath): people walk on its sidepaths, which are in the model
+            ['drop', 81234783],
+            ['drop', 387015494],
+            ['drop', 1385120582],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (488.0 m): the Stationsweg and Zürcherstrasse's sidepath
+        # west of the bus stops of Bahnhof Süd, the path from the platforms' east end down to the bus station, the
+        # street east of it, and the path at the platforms' west end
+        'spots': [[7.0, -58.9, -10.8, 'ground'], [2.6, -47.1, -10.8, 'ground'], [32.6, -67.6, -10.9, 'ground'],
+                  [105.7, -68.0, -2.0, 'ground'], [102.2, -57.0, -1.2, 'ground'], [186.0, -96.0, -1.1, 'ground'],
+                  [-149.0, 82.0, -9.0, 'ground']],
+        'entrances': [
+            ['Bus station (Bahnhof)', 111, -74, -0.8],
+            ['Bahnhof Süd (bus stops)', 20, -51, -2.04],
+            ['Path along platform 2 (west)', -13.8, 15.3, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

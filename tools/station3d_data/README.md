@@ -417,3 +417,11 @@ tracks 1, 2 and 3, 4 clocks and 1 ticket machine, and `platform_edges.geojson` (
 platform 1, way 72016759, and outline of the island platform, way 115613723: the kerbs lie 0.52 m and 0.10-0.12 m from
 them, median, at most 0.6 m). `av_objects.geojson` by `tools/station3d_av.py uetikon`: the underground buildings, the
 underpasses and the platform canopies.
+
+## Birmensdorf ZH (`birmensdorf/`)
+
+Made by `tools/station3d_sbb_layers.py birmensdorf` (2026-12-10), as for Zürich HB: 10 sector signs and 6 sector centres
+on tracks 1 and 2, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 81676806 and 42746217: the kerbs lie 0.07-0.09 m from them, median, at most 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py birmensdorf`: the underground buildings, the underpass and the platform
+canopies.
