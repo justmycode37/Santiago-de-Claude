@@ -2247,6 +2247,71 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'rueti': {
+        'name': 'Rüti ZH',
+        'origin': (8.85408, 47.26048),
+        'bbox': (47.2565, 8.8476, 47.2645, 8.8606),
+        'extent': (-150, -150, 170, 130),
+        # Platform 1 on the south side with the bus station along it (Rüti ZH, Bahnhof), the island platform 2/3
+        # (north-west to south-east), and two underpasses: the west one, a foot and cycle tunnel from the south side
+        # to Haltbergstrasse and Caspar-Honegger-Strasse in the north, with stairs to both platforms; and the east one
+        # from the bus station to a cutting on the north-east side, with a ramp down from each platform and stairs
+        # to 2/3. OSM maps no lift.
+        'uics': ['8503121', '8576103'],
+        # Level 0 is the surface of the platforms and the bus station, about 482.0 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 481.7-482.3 on the track bed and
+        # 481.5-482.3 round the bus station. North of the tracks the ground climbs (483.0 at the west underpass's
+        # stairs, 485.4-486.8 on Haltbergstrasse), and the west underpass comes out on Caspar-Honegger-Strasse in a
+        # cutting at 479.4; the east underpass's north end opens into a cutting at 478.3 that rises east to the
+        # street (spots below).
+        #   -1  -4.5  the underpasses: 26 steps from the west one to the south side, 31 to platform 2/3 and 34 to
+        #             Haltbergstrasse (4.4-5.8 m at 17 cm a step: about 4.8 m below the platforms); 27 steps from the
+        #             east one to platform 2/3 (4.6 m) and 11 + 11 to the bus station (3.7 m, from 481.5)
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The paths in the two tunnels are tagged layer=-1 only.
+            ['tags', 'way', 351188949, {'level': '-1'}],
+            ['tags', 'way', 351940889, {'level': '-1'}],
+            ['tags', 'way', 1540281838, {'level': '-1'}],
+            ['tags', 'way', 351940886, {'level': '-1'}],
+            # The west tunnel (way 24977099, foot and cycle) begins on the arcade of platform 1 (node 271397560), 1.4 m
+            # from its next node, at the foot of the 26 steps down from the south side: terrain reads 482.1 there,
+            # the height of the platform, and every other way into the tunnel has 26-34 steps. It is redrawn from its
+            # second node on, on level -1; its north end rises to the cutting on Caspar-Honegger-Strasse (way
+            # 1120841684, spot below).
+            ['drop', 24977099],
+            ['way', [14024386796, 3577412069, 3577412068, 14024386789, 14024386788, 14024386787, 3577412071, 348273227],
+             {'highway': 'footway', 'motor_vehicle': 'no', 'foot': 'designated', 'bicycle': 'designated',
+              'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            # The tunnel and the path on from it to Caspar-Honegger-Strasse are highway=service with
+            # motor_vehicle=no and foot=designated: a foot and cycle path, walked as a footway (the builder leaves
+            # service roads out).
+            ['tags', 'way', 1120841684, {'highway': 'footway'}],
+            ['tags', 'way', 351940885, {'highway': 'footway'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (482.0 m)
+        'spots': [[-28, 46, -2.6, 'ground'], [-40, 70, -2.7, 'ground'], [-35, 55, -0.7, 'ground'],
+                  [7, 34, 1.0, 'ground'], [16, 20, 1.4, 'ground'], [40, 37, 3.4, 'ground'], [60, 30, 4.8, 'ground'],
+                  [100, 20, 3.9, 'ground'], [139, 33, 3.8, 'ground'], [155, -71, 0.1, 'ground'],
+                  [170, -60, 1.1, 'ground'], [-50, 0, -2.1, 'ground'],
+                  [-30, -5, -0.9, 'ground']],
+        # the bus station and the streets south of the tracks, level with the platforms (terrain, above)
+        'ground': [[40, -40, 0], [86, -86, 0], [120, -90, 0], [0, -40, 0]],
+        'entrances': [
+            ['Bus station', 40, -40, 0],
+            ['South side (west underpass)', -22, -1, 0],
+            ['Haltbergstrasse (west underpass)', 7, 34, 0.22],
+            ['Caspar-Honegger-Strasse (west underpass)', -28, 46, -0.58],
+            ['North-east side (east underpass)', 155, -71, 0],
+        ],
+        'area_names': [[-16, 20, -1, 'West underpass'], [118, -63, -1, 'East underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

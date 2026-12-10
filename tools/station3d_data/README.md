@@ -263,3 +263,10 @@ Made by `tools/station3d_sbb_layers.py wallisellen` (2026-12-10), as for Zürich
 centres on tracks 3 and 4, 5 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of
 the island platforms, relations 9310569 and 9310568). `av_objects.geojson` by `tools/station3d_av.py wallisellen`:
 the underground buildings, the underpasses and the platform canopies.
+
+## Rüti ZH (`rueti/`)
+
+Made by `tools/station3d_sbb_layers.py rueti` (2026-12-10), as for Zürich HB: 14 sector signs and 9 sector centres on
+tracks 1-3, 6 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines).
+`av_objects.geojson` by `tools/station3d_av.py rueti`: the underground buildings, the underpasses, the platform
+canopies and pillars.
