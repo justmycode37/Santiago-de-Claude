@@ -391,6 +391,8 @@ A working note for picking up again after a limit or a restart. Remove it before
     drawn flat, the 11.2 % open east ramp (`way 790982217`), and the unnumbered Signalstrasse east bus edge (`8576290`
     at `(-15, -126)`, 3 m off the street path; OSM also maps an unused bus stop node `6775118932` on Bahnhofstrasse
     west).
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0822-8db31a6e.apk` (82 detailed 3D stations). All four new stations
+  draw in the 3D view; check 6/6, tests 64/64, station routes 639/0.
 
 ## Under way
 
