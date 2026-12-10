@@ -432,6 +432,9 @@ function nameRows() {
     row.setAttribute('aria-labelledby', parts.map((e) => e.id).join(' '));
   });
 }
+// Why only our own places are listed (draw(), sayCount())
+const partialNote = () => navigator.onLine === false ? 'No connection: stops and addresses show once you’re online.'
+  : 'Stops and addresses could not be loaded.';
 // While typing: how many results there are, or why there are none ("No connection…"), said once the list has
 // settled; the list itself appears with no sound
 let sayTimer: ReturnType<typeof setTimeout> | undefined;
@@ -443,7 +446,8 @@ function sayCount(emptyText: string) {
     if (input.value.trim() !== text || document.activeElement !== input || !list.classList.contains('open')) return;
     const n = list.querySelectorAll('[role="option"]:not(.on-map):not(.more)').length;
     // (the English words, not the row's: the page's translation has put its own there, and they are translated here)
-    announce(n ? `${n} ${n === 1 ? 'result' : 'results'}` : emptyText);
+    // (only our own places: why the stops are missing, after the count)
+    announce(n ? `${n} ${n === 1 ? 'result' : 'results'}${searchState.partial ? `. ${partialNote()}` : ''}` : emptyText);
   }, 900);
 }
 function draw(emptyText: string) {
@@ -508,6 +512,13 @@ function draw(emptyText: string) {
     more.textContent = 'Show more…';
     onTap(more, () => { searchState.expanded = true; render(); });
     list.appendChild(more);
+  }
+  // Only our own places (no connection, or the stops and addresses did not answer): why the stops are missing
+  if (searchState.partial && searchState.results.length) {
+    const note = document.createElement('li');
+    note.className = 'empty partial';
+    note.textContent = partialNote();
+    list.appendChild(note);
   }
   if (visible.some((r) => r.source === 'osm')) { // places from places.ts: credit their source
     const attr = document.createElement('li');

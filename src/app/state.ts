@@ -125,6 +125,8 @@ export const searchState = {
   placeCategory: null as string | null,
   /** The list shows all its results, not only the first few. */
   expanded: false,
+  /** Neither stops nor addresses answered (no connection): the list holds our own places only, and says so. */
+  partial: false,
   debounce: undefined as number | undefined,
   /** Bumped for every search: answers for an older one are dropped. */
   reqId: 0,

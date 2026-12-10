@@ -536,8 +536,10 @@ export async function search(text: string) {
     // (our own places still on their way: not "No results" yet)
     // (offline, an empty answer is no answer: a source may give none rather than fail)
     const answered = !!(swiss || online || kante), offline = navigator.onLine === false && !searchState.results.length;
+    // (our own places found, but neither stops nor addresses: the list says why they are missing)
+    searchState.partial = final && !swiss && !kante && searchState.results.length > 0;
     render(!final || !placesReady ? 'Searching…' : offline ? 'No connection. The search works again once you’re online.' : answered ? 'No results' : 'Search unavailable');
-    if (final && offline) searchWhenOnline(field, text);
+    if (final && (offline || (searchState.partial && navigator.onLine === false))) searchWhenOnline(field, text);
     listFor = { field, text, full: true };
   };
   const allIn = () => onlineDone && swissDone;
@@ -673,6 +675,7 @@ async function askAhead() {
   searchState.placeCategory = null;
   searchState.results = nudgeNearYou(text, rows, false, gpsOn() ? userLngLat : null);
   searchState.expanded = false;
+  searchState.partial = false;
   listFor = { field, text, full: false };
   render();
 }

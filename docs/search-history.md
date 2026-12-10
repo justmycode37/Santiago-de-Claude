@@ -35,7 +35,11 @@ before and simply remembers nothing.
     opens the top one).
 - **No connection** (the phone offline): a search that finds nothing says "No connection. The search works again
   once you’re online." and runs again by itself once the phone is online, if the same text is still in the field
-  (`searchWhenOnline()` in `src/app/search-places.ts`). Stops and places bundled with the app still answer offline.
+  (`searchWhenOnline()` in `src/app/search-places.ts`). The places bundled with the app (shops, restaurants, toilets…)
+  still answer offline; stops and addresses come from the engine and swisstopo, both online. A list of bundled places
+  alone ends with "No connection: stops and addresses show once you’re online." (TalkBack hears it after the count),
+  and is searched again once the phone is online. Online, but with neither stops nor addresses answering, it ends with
+  "Stops and addresses could not be loaded." (`searchState.partial`).
 - **Settings › Search history**: "Remember searches" (on by default) and "Clear search history". Off: nothing new is
   kept and the search shows none of it; what is kept stays until it is cleared. Another open tab follows the
   switch.
