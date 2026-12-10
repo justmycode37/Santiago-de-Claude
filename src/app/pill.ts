@@ -27,7 +27,8 @@ import { setPlanOpen, topUiBottom } from './trip-ends.ts';
 import { inputs } from './search.ts';
 import { engineFailure, engineMessage, startPlatforms } from './platforms.ts';
 import { warmStations } from './station-walk.ts';
-import { refreshRouteHighlight, setRoute } from './journey-map.ts';
+import { jBody, journeyEl, refreshRouteHighlight, setRoute } from './journey-map.ts';
+import { focusOn } from '../announce.ts';
 import { redrawRoute, renderLive } from './live-line.ts';
 import { vehStop, vehUpdate } from './live-vehicles.ts';
 import { optionCount, refreshList, renderSheet } from './sheet-content.ts';
@@ -615,6 +616,7 @@ export function goToStep(i: number, auto?: boolean, keepCamera?: boolean) {
   if (!followCamOn() && !keepCamera && !vehicleFollowing()) fitStep(journey.step); // (the follow camera shows where you are on it)
   if (!auto && sheetDetent === 'full') setDetent('mid');
   renderSheet();
+  if (!auto && !keepCamera) focusOn(jBody.querySelector<HTMLElement>('.overview-btn'), journeyEl);
 }
 
 // Keep what the camera shows clear of the top bar and of the sheet where it rests

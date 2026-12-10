@@ -46,6 +46,7 @@ function loadSatellite(): Promise<maplibregl.StyleSpecification> {
   return satelliteLoad;
 }
 function showView() {
+  root.dataset.mapView = mapView;
   viewsBtn.classList.toggle('active', mapView === 'satellite');
   viewOptions.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mapView)));
 }

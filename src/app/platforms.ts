@@ -307,10 +307,15 @@ export async function openPlatform(f: PlatformTap) {
     if (d.cancelled) row.append(mk('span', 'pf-cx', 'Cancelled'));
     else if (d.late > 0) row.append(lateMark(d.late, 'j-delay'));
     if (place) {
-      // a platform changed today stands out, and says which it was ("Platform 12, not 7")
-      const chip = mk('span', changed(d) ? 'pf-pl changed' : 'pf-pl');
+      // a platform changed today stands out (icon + colour, not colour alone), and says which it was ("Platform 12, not 7")
+      const isChanged = changed(d);
+      const chip = mk('span', isChanged ? 'pf-pl changed' : 'pf-pl');
+      if (isChanged) {
+        chip.innerHTML = '<svg class="pf-pl-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9.3 16H2.7L12 4zM12 10v4.5"/><path d="M12 17.3h.01" stroke-width="2.6"/></svg>';
+        chip.title = `${noun} ${place}, not ${d.plannedLabel}`;
+      }
       chip.append(mk('span', 'sr-only', `${noun} `), place);
-      if (changed(d)) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
+      if (isChanged) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
       row.append(chip);
     }
     row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });

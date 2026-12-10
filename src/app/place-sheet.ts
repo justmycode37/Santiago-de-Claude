@@ -16,7 +16,7 @@ import { mk } from '../dom.ts';
 import * as maplibregl from 'maplibre-gl';
 import { map } from './map.ts';
 import { KIND, inputs, type SearchIcon, type SearchResult } from './search.ts';
-import { clearPlacePins, drawPlacePins } from './search-pins.ts';
+import { areaChip, clearPlacePins, drawPlacePins } from './search-pins.ts';
 import { choose, setField, topUiBottom, tripLabel } from './trip-ends.ts';
 import { fitCoords, mapPadding } from './pill.ts';
 import { endJourney } from './routing.ts';
@@ -94,6 +94,7 @@ function heights() {
 }
 function setDetent(d: Detent, animate = true) {
   detent = d;
+  document.body.classList.remove('sheet-high');
   sheetEl.dataset.detent = d;
   placeView.side = wide();
   if (placeView.side) {
@@ -130,7 +131,7 @@ function hidePanel() {
   isOpen = false;
   placesLayer.closed();
   req++;
-  document.body.classList.remove('places-open');
+  document.body.classList.remove('places-open', 'sheet-high');
   sheetEl.classList.remove('open');
   placeView.covered = 0;
   placeView.side = false;
@@ -159,12 +160,12 @@ const placeLayer = LAYERS.kind('place', {
 });
 closeBtn.addEventListener('click', () => placesLayer.close());
 backBtn.addEventListener('click', () => { if (listState) renderList(true); });
-handle.addEventListener('click', () => setDetent(detent === 'full' ? 'mid' : detent === 'mid' ? 'full' : 'mid'));
+handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : detent === 'peek' ? 'mid' : 'full'));
 
 // Dragging the top of the sheet between its three heights (phones)
 (function drag() {
   // (its heights are measured once a drag begins, not on every move: they read the layout, and each move changes it)
-  let startY = 0, startH = 0, dragging = false, hs = { peek: 0, mid: 0, full: 0 };
+  let startY = 0, startH = 0, dragging = false, hs = { peek: 0, mid: 0, full: 0 }, hideAt = 176;
   top.addEventListener('touchstart', (e) => {
     if (wide() || e.touches.length !== 1) return;
     startY = e.touches[0].clientY;
@@ -175,14 +176,22 @@ handle.addEventListener('click', () => setDetent(detent === 'full' ? 'mid' : det
     if (wide() || e.touches.length !== 1) return;
     const dy = e.touches[0].clientY - startY;
     if (!dragging && Math.abs(dy) < 6) return;
-    if (!dragging) { hs = heights(); sheetEl.style.transition = 'none'; }
+    if (!dragging) {
+      hs = heights();
+      const chipB = areaChip.hidden ? 0 : Math.ceil(areaChip.getBoundingClientRect().bottom) + 24;
+      hideAt = Math.max(176, topUiBottom() + 56, chipB);
+      sheetEl.style.transition = 'none';
+    }
     dragging = true;
     if (e.cancelable) e.preventDefault();
-    sheetEl.style.height = `${Math.max(hs.peek - 40, Math.min(hs.full, startH - dy))}px`;
+    const h = Math.max(hs.peek - 40, Math.min(hs.full, startH - dy));
+    sheetEl.style.height = `${h}px`;
+    document.body.classList.toggle('sheet-high', window.innerHeight - h < hideAt);
   }, { passive: false });
   const end = () => {
     if (!dragging) return;
     dragging = false;
+    document.body.classList.remove('sheet-high');
     const h = sheetEl.getBoundingClientRect().height;
     hs = heights();
     const best = (['peek', 'mid', 'full'] as Detent[]).reduce((a, b) => (Math.abs(hs[b] - h) < Math.abs(hs[a] - h) ? b : a));

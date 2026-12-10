@@ -3,7 +3,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
-import { refreshRouteHighlight } from './journey-map.ts';
+import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
@@ -21,19 +21,39 @@ import { SLOTS, type FareRow, type FareTrip } from '../extensions/slots.ts';
 import { KanteJourney, ridesOf, type Journey } from '../engine-journey.ts';
 import { followOpened, stepLayer } from './journey-nav.ts';
 import { nowMs } from '../now.ts';
+import { focusOn } from '../announce.ts';
 import type { StopCall } from '../kante-api.ts';
+
+// Keeps the highlighted walking direction visible in jBody above #jFoot while stepping through directions (also at mid,
+// where the bottom of #journey sits under #jFoot and extra bottom padding lets the last steps scroll into view).
+function scrollActiveStep() {
+  const row = jBody.querySelector<HTMLElement>('.steps .step.active');
+  if (!row) return;
+  const footTop = jFoot.offsetHeight ? jFoot.getBoundingClientRect().top : window.innerHeight;
+  const visH = Math.min(jBody.clientHeight, footTop - (sheet.y + jBody.offsetTop));
+  if (visH < 48) return;
+  jBody.style.paddingBottom = sheetDetent === 'full' ? '' : `${Math.max(0, Math.ceil(jBody.clientHeight - visH))}px`;
+  const b = jBody.getBoundingClientRect(), r = row.getBoundingClientRect();
+  const relTop = r.top - b.top, relBot = r.bottom - b.top;
+  if (relTop < 8) jBody.scrollTop += relTop - 8;
+  else if (relBot > visH - 8) jBody.scrollTop += relBot - (visH - 8);
+}
 
 // The whole journey again
 
 export function overview() {
+  const wasStep = journey.step;
   stepLayer.closed();
   pauseFollowCam();
   stopFollowing();
   sheet.focus = null;
+  jBody.style.paddingBottom = '';
   journey.overview = true;
   refreshRouteHighlight();
   fitJourney();
   renderSheet();
+  focusOn(jBody.querySelector<HTMLElement>(`[data-step="${wasStep}"]`)
+    || jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b'), journeyEl);
 }
 // One walking direction on the map, close up
 export function focusDir(i: number, k: number) {
@@ -52,6 +72,7 @@ export function focusDir(i: number, k: number) {
   else if (cs.length) map.flyTo({ center: cs[Math.floor((cs.length - 1) / 2)], zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');
   renderSheet();
+  scrollActiveStep();
 }
 // A boarding point close up
 export function showQuay(i: number) {
@@ -68,6 +89,7 @@ export function showQuay(i: number) {
   if (r.depLL) map.flyTo({ center: r.depLL, zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');
   renderSheet();
+  focusOn(jBody.querySelector<HTMLElement>('.overview-btn'), journeyEl);
 }
 // Start (and "Back to where you are"): the sheet steps aside and the map follows you on the trip, turned the way you
 // face (follow-cam.ts); until there is a GPS fix it shows the step you are on. The tap is the one iPhones need to

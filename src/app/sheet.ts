@@ -158,7 +158,7 @@ export function kPlat(q: Quay | null | undefined, long?: boolean) {
 
 // ---- Sheet: low (fitted to its header), middle (half the screen), expanded (stopping below the top bar) ----
 export let sheetDetent: SheetDetent = 'low';
-const SHEET_GRIP = 20;
+const SHEET_GRIP = 26;
 // A short screen (a phone held sideways, the sheet beside the map; or the app in half of a split screen, the sheet below
 // it), where under the search card the sheet had barely a row of the journeys: expanded, the sheet takes the whole
 // column from the search card's top, and the card steps aside (index.html, body.sheet-over-search) until the sheet
@@ -173,7 +173,8 @@ function sheetPositions(): SheetPositions {
   const over = overSearch(), full = over ? wrap.offsetTop : below;
   const footH = jFoot.offsetHeight || 0, headH = jHead.offsetHeight || 60;
   const low = Math.max(over ? below : below + 40, hgt - SHEET_GRIP - headH - footH);
-  const mid = Math.min(low, Math.max(below, Math.round(hgt * 0.5)));
+  let mid = Math.min(low, Math.max(below, Math.round(hgt * 0.5)));
+  if (low - mid < 60) mid = low; // (landscape: a 24 px sliver slices the first row in half)
   return { full, mid, low, h: hgt };
 }
 /** The card stepped aside for the raised sheet, or back: hidden, and out of reach of focus and TalkBack at once (its
@@ -196,7 +197,10 @@ export function uncoverSearch() {
 export function placeSheet(d: SheetDetent, animate: boolean) {
   if (dragging) { remeasure = true; return; }
   const pos = sheetPositions();
+  if (d === 'mid' && pos.mid >= pos.low) d = 'low';
   sheetDetent = d;
+  document.body.classList.remove('sheet-high');
+  if (d === 'full' || !sheet.focus) jBody.style.paddingBottom = '';
   sheet.y = pos[d];
   journeyEl.style.height = `${pos.h - pos.full}px`;
   journeyEl.style.transition = animate ? '' : 'none';
@@ -234,7 +238,7 @@ export function start() {
     let startY = 0, startX = 0, base = 0, mode = '', samples: { t: number; y: number }[] = [];
     // the detents, measured once as a drag begins: measuring them reads the layout (the card's and the menu's
     // places), which on every move of the finger costs a slow phone frames while the sheet follows it
-    let pos: SheetPositions = { full: 0, mid: 0, low: 0, h: 0 };
+    let pos: SheetPositions = { full: 0, mid: 0, low: 0, h: 0 }, hideAt = 176;
     const begin = (cx: number, cy: number) => { startX = cx; startY = cy; base = sheet.y; mode = ''; dragging = false; samples = [{ t: performance.now(), y: cy }]; };
     const move = (cx: number, cy: number, target: EventTarget | null, ev: TouchEvent | PointerEvent) => {
       const dy = cy - startY;
@@ -244,7 +248,7 @@ export function start() {
         if (Math.abs(dx) > Math.abs(dy)) mode = 'native';
         else if (sheetDetent === 'full' && target && jBody.contains(target as Node)) mode = jBody.scrollTop > 0 || dy < 0 ? 'native' : 'drag';
         else mode = 'drag';
-        if (mode === 'drag') { el.style.transition = 'none'; pos = sheetPositions(); dragging = true; remeasure = false; }
+        if (mode === 'drag') { el.style.transition = 'none'; pos = sheetPositions(); hideAt = Math.max(176, topUiBottom() + 56); dragging = true; remeasure = false; }
       }
       if (mode !== 'drag') return;
       if (remeasure) { remeasure = false; pos = sheetPositions(); }
@@ -254,6 +258,7 @@ export function start() {
       if (ny > pos.low) ny = pos.low + (ny - pos.low) * 0.35;
       sheet.y = ny;
       el.style.transform = `translate3d(0,${ny}px,0)`;
+      document.body.classList.toggle('sheet-high', ny < hideAt);
       const now = performance.now();
       samples.push({ t: now, y: cy });
       while (samples.length > 2 && now - samples[0].t > 120) samples.shift();
@@ -262,9 +267,10 @@ export function start() {
       if (mode !== 'drag') { mode = ''; return; }
       mode = '';
       dragging = false;
+      document.body.classList.remove('sheet-high');
       const a = samples[0], b = samples[samples.length - 1];
       const v = b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0; // px per ms
-      const pos = sheetPositions(), order: SheetDetent[] = ['full', 'mid', 'low'];
+      const pos = sheetPositions(), order: SheetDetent[] = pos.mid < pos.low ? ['full', 'mid', 'low'] : ['full', 'low'];
       let best = order[0];
       for (const d of order) if (Math.abs(pos[d] - sheet.y) < Math.abs(pos[best] - sheet.y)) best = d;
       // a fling over 500 px/s moves one detent in its direction
@@ -295,7 +301,12 @@ export function start() {
       else if (sheetDetent === 'full' && e.deltaY < -30 && jBody.scrollTop <= 0) next = 'mid';
       if (next) setDetent(next, true);
     }, { passive: true });
-    jHandle.addEventListener('click', () => setDetent(sheetDetent === 'full' ? 'mid' : 'full', true));
+    jHandle.addEventListener('click', () => {
+      const pos = sheetPositions();
+      const hasMid = pos.mid < pos.low;
+      const next: SheetDetent = sheetDetent === 'low' ? (hasMid ? 'mid' : 'full') : sheetDetent === 'mid' ? 'full' : 'low';
+      setDetent(next, true);
+    });
     const inJourney = () => document.body.classList.contains('journey-mode');
     addEventListener('resize', () => { if (inJourney()) placeSheet(sheetDetent, false); });
     if (window.ResizeObserver) {

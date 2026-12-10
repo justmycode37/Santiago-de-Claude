@@ -804,15 +804,22 @@ A working note for picking up again after a limit or a restart. Remove it before
     `--tz` and measures `.set-top` on `reveal()` (cleared on `hide()`).
   - **Clock chip:** sits above `.map-attrib a::after` (`z-index: 1`) so tapping its bottom edge doesn't open swisstopo.
   Checked headless at 360×740, 411×860, 860×290, 30 px font and 200 % text.
+- **Neon review of `03ad9a1c` fixes** (4 findings fixed in `261df26a`): `"Whole way"` and `"Start"` on a picked floor keep focus (`dataset.k` + `focusNext = 'start'`); Settings' `scroll-padding-top` now updates live via `ResizeObserver` on `.set-top` while open; the 3D sheet caps `max-height` and drag `max` below `.stv-close` on very short screens (`<= 314 px`); `insets()` reads `activeElement` before hiding `.stv-floors` and clears `stv-floors-tight` on open/close.
+- **Fifth visual UX audit (Neon; journey details, map long press & pins, Arabic RTL, departure boards in depth)** — all 11 findings addressed (respecting prior decisions to keep operator badge colours at >=3:1 and full-width board rows / walking steps compact):
+  - **Map controls vs sheets & pin hint:** `#northBtn` and `#locateBtn` now hide (with `pointer-events: none`) when `#journey` is at `full`, `#areaChip` hides when `#placeSheet` is at `full`, and a `sheet-high` class hides them (plus `.map-foot`) during drags over the top controls. On phones (`< 700 px`), `.float-chip` (`#pinHint`, `#areaChip`) reserves the 56 px right FAB column so `#locateBtn` never covers `#pinHint`'s `Cancel` button at 360 px.
+  - **Arabic (RTL) translation & layout:** coach-plan platform sectors (`B·C`) and numeric coach classes stay untranslated (`translate="no"`, no longer "Before Christ"); stand-card sectors, `"Then stops at"` stop names, ride-card headsigns, and follow-card destinations keep sign names untranslated while search subtitles now translate generic transport modes, categories, and distances without translating proper-noun addresses/towns. `.tr-rtl` anchors text left inside the LTR layout (without isolating inline `<span>`s), widens the timeline time column with right padding (`21 px` gap to the walking icon instead of `-3 px` collision), eliminates the 86 px step icon gap and Settings/Saved places alignment split, and lets Arabic journey-list rows wrap cleanly without fading out the final badge.
+  - **Journey sheet walking steps, landscape & handle:** stepping through walking directions scrolls `.steps .step.active` into the visible slice of `jBody` above `#jFoot` (even at `mid`, using temporary bottom padding cleared at `full`/overview); landscape snaps `mid` to `low` when `low - mid < 60 px` (eliminating the 24 px sliced sliver at 860×411); tapping `#jHandle` now cycles `low → mid → full → low` (or `low ↔ full` sideways), and `#placeSheet`'s handle cycles `mid → full → peek`.
+  - **Scrollbars, focus & contrast:** hid scrollbars on `.pf-list` and `.kj .coach-order`; `followTrip()` / `showLine()` focus `.follow-card .fc-text b`, `showQuay()` / `goToStep()` focus `.overview-btn`, and `overview()` restores focus to the triggering step (`.walk-sum` / `.stand`); darkened `--handle` (`#8b919c` / `#666d78`, >3:1) and light-mode 1st-class coach bar (`#9e7b00`, 3.6:1); added `data-map-view="satellite"` so `.place-pin` labels switch to white with a dark halo over aerial tiles in light theme too.
+  - **44 px targets & board/follow polish:** `#areaChip`, `#jHandle` (26 px grip), `.walk-sum`, `.ride-line.follow`, `.view3d` (6 px margin above `.expander`), `.pin-tok`, `.trip-pin`, `.place-pin` (`min-width: 44px`), and upward `.map-attrib a::after` (`inset: -26px -2px -6px`, clock chip still on top); changed-platform chips on departure boards gain an alert-triangle icon + `title`; `.follow-card` sits at `left: 12px` in landscape when no journey/place panel or line picker is open.
+  Checked headless at 360×740, 860×411, light/dark, satellite, and Arabic (`ar`).
 
 ## Under way
 
 - All new delegated agents run strictly on Gemini 4 Neon (`antigravity/gemini-4-neon`).
-- Fifth visual UX audit (Neon, report only: a journey's details, the map's long press and pin, right to left, boards in
-  depth).
 - Station batches, each on its own branch (Neon): 22 from `e48ebbb3` (SZU Sihltal & Uetliberg); 23 from `ac192c47`
   (Zug, Baden, Rapperswil SG); 24 from `7a93b11e` (Biel/Bienne, Renens VD, St. Gallen). With batch 21 merged, every SBB
   station of canton Zürich has a model or a reason it has none.
+- Independent Neon review of the UX Audit 5 fixes commit.
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.

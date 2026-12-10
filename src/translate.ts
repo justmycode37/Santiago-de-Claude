@@ -81,7 +81,7 @@ const SKIP = 'script, style, noscript, template, svg, canvas, textarea, code, [t
 // Names as written on the signs: search results, stops on the timeline and in departures, lines, platforms
 const NAMES = '.results .title, .results .subtitle, .place-pin > span, .pf-name > b, .pf-to, .pf-dot, .tl-name, '
   + '.tl-name > strong, .sheet-title h1, .badge, .j-badge, .plat > b, .route-veh, .ps-name, .ps-card-title, '
-  + '.ps-mapcard .ev-caption > strong';
+  + '.ps-mapcard .ev-caption > strong, .stand-dir b, .ride-head';
 const NAME_LABELS = '.place-pin'; // its aria-label is a place name and address
 const ATTRS = ['placeholder', 'aria-label', 'aria-valuetext', 'title', 'alt'];
 const NUM = /(?<![\p{L}\d])\d+(?:[.,:'’]\d+)*(?![\p{L}\d])/gu; // "4", "12:40", "4.7", "1'000"; not the 1 of "S1"

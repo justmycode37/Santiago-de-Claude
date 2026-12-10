@@ -31,6 +31,7 @@ import { KANTE } from '../engine.ts';
 import { KANTE_LIVE } from '../live.ts';
 import { legNow, lineKey, nearestVehicle, tripPoint, type LineGroup } from '../vehicle-pick.ts';
 import { LAYERS } from '../layers.ts';
+import { focusOn } from '../announce.ts';
 import type { JourneyRide } from '../engine-journey.ts';
 import { engineNow, nowMs } from '../now.ts';
 import { distKm } from '../geo.ts';
@@ -96,6 +97,7 @@ function followTrip(t: Omit<Followed, 'ride' | 'step'> & { ride?: JourneyRide | 
   showPlaced(null, 0); // (another vehicle's, while this one is looked for)
   vehFocus(keyOf(cur));
   renderCard();
+  focusOn(cardEl?.querySelector<HTMLElement>('.fc-text b'), [cardEl, document.querySelector('.pf-pop'), document.getElementById('journey')]);
   changed();
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(frame);
@@ -147,6 +149,7 @@ export function showLine(g: LineGroup<Vehicle>, box: KanteBbox) {
   lineSess = { group: g, label: lineName(j) };
   vehLine({ key: g.key, match: (l) => lineKey(l) === g.key, box });
   renderCard();
+  focusOn(cardEl?.querySelector<HTMLElement>('.fc-text b'), [cardEl, document.getElementById('results')]);
   const pts = g.vehicles.map((v) => apiLL(v.point || v.from));
   if (pts.length) {
     const b = pts.reduce((bb, p) => bb.extend(p), new maplibregl.LngLatBounds(pts[0], pts[0]));
@@ -205,6 +208,7 @@ function cardOf() {
   }
   return cardEl;
 }
+const asSigned = (text: string) => { const s = h('span', null, text); s.translate = false; return s; };
 let shownText = '';
 function renderCard() {
   const card = cardOf();
@@ -212,7 +216,7 @@ function renderCard() {
     const label = lineName(cur.line);
     const stop = kBtn('pill-btn small', `Stop following ${label}`, stopFollowing, 'Stop');
     card.replaceChildren(kBadge(cur.line, 'lg'),
-      h('div', 'fc-text', h('b', null, `to ${cur.headsign}`), status(shownText || 'Looking for it…')), stop);
+      h('div', 'fc-text', h('b', null, 'to ', asSigned(cur.headsign)), status(shownText || 'Looking for it…')), stop);
   } else if (lineSess) {
     const vs = lineVehicles(), from = measureFrom();
     const pick = nearestVehicle(vs, from.at, from.you);
@@ -220,7 +224,7 @@ function renderCard() {
     const nearest = [...vs].sort((a, b) => near(a) - near(b)).slice(0, 3);
     const rows = nearest.map((v) =>
       kBtn('fc-row', `Follow ${lineSess!.label} to ${v.headsign}`, () => followVehicle(v),
-        h('span', 'fc-row-to', `to ${v.headsign}`), h('small', null, `Next stop: ${v.nextStop} · ${fmtDist(near(v) * 1000)}`)));
+        h('span', 'fc-row-to', 'to ', asSigned(v.headsign)), h('small', null, 'Next stop: ', asSigned(v.nextStop), ` · ${fmtDist(near(v) * 1000)}`)));
     card.replaceChildren(
       h('div', 'fc-top', kBadge(KANTE_LIVE.journeyLike(lineSess.group.line, lineSess.group.headsigns[0]), 'lg'),
         h('div', 'fc-text', h('b', null, lineSess.label),

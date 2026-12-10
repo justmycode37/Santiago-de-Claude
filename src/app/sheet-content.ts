@@ -733,7 +733,8 @@ function walkExtras(st: JourneyWalkStep | JourneyChangeStep, i: number): HTMLEle
 function ladder(st: JourneyChangeStep, i: number) {
   const n = st.next;
   const head = kBtn('walk-sum', `Change to ${MODE_NAME[modeOf(n.line.category)] || ''} ${lineLabel(n.line)} to ${n.headsign}. Show on map`, () => goToStep(i),
-    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', `→ ${n.headsign}`)));
+    h('strong', 'lad-head', 'Change to ', kBadge(n.line), h('span', 'lad-to', '→ ', nameSpan(n.headsign))));
+  head.dataset.step = String(i);
   // what is on the planned change's walk, and what the engine says about it (as walkBlock()); a tight or missed
   // change gets its own line, under the planned stop's row
   const spare = spareOf(st);
@@ -810,9 +811,10 @@ function walkBlock(st: JourneyWalkStep | JourneyChangeStep, i: number) {
   ].filter(Boolean).join(' · ');
   const active = !journey.overview && journey.step === i;
   const title = `${transfer ? 'Change to' : 'Walk to'} ${target}`;
-  const main = h('div', 'tl-main',
-    kBtn('walk-sum', `${title}, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`, () => goToStep(i),
-      h('strong', null, title), meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null));
+  const sum = kBtn('walk-sum', `${title}, ${kDur(secs)}${dist ? ', ' + fmtDist(dist) : ''}${climb ? `, ${climb} m uphill` : ''}${feats.text.length ? ', ' + feats.text.join(', ') : ''}${feats.stepFree ? ', step-free' : ''}. Show on map`, () => goToStep(i),
+    h('strong', null, title), meta || feats.stepFree ? h('span', 'walk-meta', meta || null, feats.stepFree ? h('span', 'tag ok', 'Step-free') : null) : null);
+  sum.dataset.step = String(i);
+  const main = h('div', 'tl-main', sum);
   if (st.type === 'change' && !spare!.easy) main.append(spareLine(st)); // a tight or missed change gets its own line
   main.append(...walkNotes(st, spare));
   // a walk longer than the maximum walk of Settings (the engine offers it where the journey is far better for it)
@@ -844,19 +846,22 @@ function standCard(st: JourneyRideStep, i: number) {
     compass.setAttribute('role', 'img');
     compass.setAttribute('aria-label', `Leaves towards the ${compassWord(bearing)}`);
   }
+  const nextEl = next ? h('b', null, slashBreaks(next)) : null;
+  if (nextEl) nextEl.translate = false;
   const info = h('span', 'stand-info',
     side ? h('span', 'stand-side', side) : null,
     q.sectors || level || acc ? h('span', 'stand-tags',
-      q.sectors ? h('span', 'tag strong', `${q.sectors.replace(/[^A-Za-z0-9]/g, '').length === 1 ? 'Sector' : 'Sectors'} ${q.sectors}`) : null,
+      q.sectors ? h('span', 'tag strong', `${q.sectors.replace(/[^A-Za-z0-9]/g, '').length === 1 ? 'Sector' : 'Sectors'} `, nameSpan(q.sectors)) : null,
       level ? h('span', 'tag', level) : null,
       acc ? h('span', 'tag' + (acc.ok ? ' ok' : ' warn'), acc.text) : null) : null,
     // (before boarding "Next stop" read as the stop you are at: this is the one after it, to tell the direction by)
-    next ? h('span', 'stand-dir', compass, h('span', null, 'Then stops at ', h('b', null, next))) : null,
+    nextEl ? h('span', 'stand-dir', compass, h('span', null, 'Then stops at ', nextEl)) : null,
     q.planned ? h('span', 'stand-note warn', kIcon('alert', 16), `Changed today: ${q.word} ${q.label} (was ${q.planned})`) : null,
     !edge ? h('span', 'stand-note', kIcon('info', 16), 'Platform or bay unknown. Map pin shows the stop.') : null);
   if (!info.childNodes.length) return null;
   const card = kBtn('stand', null, () => showQuay(i), info, kIcon('map', 18, 'stand-go'));
   card.title = 'Show on map';
+  card.dataset.step = String(i);
   return card;
 }
 // A stop's or a place's name inside a sentence: as written on the signs (the translator leaves it alone)
@@ -893,8 +898,10 @@ function liveTag(st: JourneyRideStep) {
 function rideLine(st: JourneyRideStep, i: number) {
   const j = st.s.line, on = followsRide(st.s);
   const mode = modeOf(j.category), label = `${mode === 'train' ? '' : (MODE_NAME[mode] || 'Bus') + ' '}${lineLabel(j)} to ${st.s.headsign}`;
+  const head = h('span', 'ride-head', slashBreaks(st.s.headsign));
+  head.setAttribute('translate', 'no');
   const b = kBtn('ride-line follow' + (on ? ' on' : ''), `Follow ${label} on the map`, () => toggleRide(i),
-    kBadge(j, 'lg'), kIcon('go', 14), h('span', 'ride-head', slashBreaks(st.s.headsign)), h('span', 'follow-cue', on ? 'Following' : 'Follow'));
+    kBadge(j, 'lg'), kIcon('go', 14), head, h('span', 'follow-cue', on ? 'Following' : 'Follow'));
   b.setAttribute('aria-pressed', String(on));
   return b;
 }

@@ -358,8 +358,7 @@ function withBoard(li: HTMLElement, r: SearchResult) {
   const m = /^(.*\S) · (\d[\d.,']* k?m)$/.exec(text);
   const words = document.createElement('span');
   words.className = 'sub-text';
-  words.textContent = m ? m[1] : text;
-  words.translate = false; // (the grey line names places, as before: not sent to the page's translation)
+  words.textContent = m ? m[1] : text; // (transport modes: Train, Tram, Bus — translated with the page)
   const dotOf = () => {
     const dot = document.createElement('span');
     dot.className = 'sub-dot';
@@ -389,7 +388,25 @@ function withBoard(li: HTMLElement, r: SearchResult) {
   sub.replaceChildren(words, ...far, dot, b);
 }
 
-function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string) {
+// Fills a result's grey subtitle line so generic UI terms (transport modes, categories, distances, Open/Closed) are
+// wrapped in <span> and translated, while proper nouns (addresses, postcodes+towns, municipalities, cantons) remain
+// direct text nodes of .results .subtitle (kept as written by translate.ts NAMES).
+function fillSubtitle(el: HTMLElement, r: SearchResult) {
+  if (!r.subtitle) return;
+  if (r.kind === 'address') { el.textContent = r.subtitle; return; }
+  const span = (s: string) => { const sp = document.createElement('span'); sp.textContent = s; return sp; };
+  if (r.kind === 'station') { el.append(span(r.subtitle)); return; }
+  const parts = r.subtitle.split(' · ');
+  const addrParts = new Set(r.address ? [r.address, r.address.split(',')[0], ...r.address.split(' · ')] : []);
+  const onlyFirst = r.origin === 'gg25' || r.origin === 'gazetteer' || r.kind === 'postcode';
+  parts.forEach((p, idx) => {
+    if (idx) el.append(' · ');
+    const isPlace = (onlyFirst && idx > 0) || addrParts.has(p);
+    el.append(isPlace ? p : span(p));
+  });
+}
+
+function row(icon: { color: string; fg?: string; svg: string }, r: SearchResult) {
   const li = document.createElement('li');
   li.setAttribute('role', 'option');
   const i = document.createElement('div');
@@ -401,10 +418,10 @@ function row(icon: { color: string; fg?: string; svg: string }, title: string, s
   text.className = 'text';
   const t = document.createElement('div');
   t.className = 'title';
-  t.textContent = title;
+  t.textContent = r.title;
   const s = document.createElement('div');
   s.className = 'subtitle';
-  s.textContent = subtitle;
+  fillSubtitle(s, r);
   text.append(t, s);
   li.append(i, text);
   return li;
@@ -501,7 +518,7 @@ function draw(emptyText: string) {
   }
   const visible = searchState.expanded ? searchState.results : searchState.results.slice(0, searchState.placeCategory ? 5 : COLLAPSED_COUNT);
   visible.forEach((r) => {
-    const li = row(r.icon || KIND[r.kind] || KIND.other, r.title, r.subtitle);
+    const li = row(r.icon || KIND[r.kind] || KIND.other, r);
     if (r.photo) { // a photo of the place, or its brand's logo
       const img = document.createElement('img');
       img.className = r.photoIsLogo ? 'thumb logo' : 'thumb';

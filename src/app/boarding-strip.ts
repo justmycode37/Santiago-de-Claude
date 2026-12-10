@@ -11,6 +11,8 @@ function coachCell(c: TrainCoach) {
   const label = c.kind === 'coach' && cls ? cls : [kind, cls].filter(Boolean).join(' ');
   const sector = h('small', null, c.sectors.join('·') || '—');
   const big = h('b', c.cls === 1 || c.cls === 12 ? 'first' : null, label);
+  sector.translate = false; // (platform sectors B·C stay as signed, never translated as "B.C.")
+  if (c.kind === 'coach' && cls) big.translate = false;
   sector.setAttribute('aria-hidden', 'true'); // (a screen reader hears the whole coach in words, below)
   big.setAttribute('aria-hidden', 'true');
   const cell = h('div', 'coach-cell', sector, big,
