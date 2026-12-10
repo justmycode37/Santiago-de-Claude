@@ -3131,6 +3131,71 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'dietlikon': {
+        'name': 'Dietlikon',
+        'origin': (8.61937, 47.42002),
+        'bbox': (47.4171, 8.6151, 47.4229, 8.6236),
+        'extent': (-130, -175, 85, 150),
+        # The station on the line to Winterthur, on a shelf between the village up the hill in the west and the lower
+        # ground in the east: platform 1 on the west side with the station building and the bus stops along
+        # Bahnhofstrasse (Dietlikon, Bahnhof West), the island platform 2/3 (a multipolygon in OSM, relation 5763916,
+        # about 310 m long, south-south-west to north-north-east), and three ways across the tracks: the main underpass
+        # (stairs from both platforms, a ramp from each, out at grade on Claridenstrasse in the east), the north
+        # underpass (stairs from the island, a path down from the north end of platform 1, out at grade on the east
+        # side), and the footbridge Bahnbrüggli over the south end of the platforms (46 steps from each platform, a
+        # path down the hill to Dornenstrasse in the west, a ramp and 28 steps down to Claridenstrasse in the east).
+        # OSM maps no lift: the island is reached by ramps, 15-17 % steep as OSM draws them (25 and 28 m for 4.2 m),
+        # which the model does not count as step-free. Left out: Dietlikon, Bahnhof Ost and Dietlikon, Schwimmbad,
+        # bus stops of their own 120-200 m away.
+        'uics': ['8503306', '8588314'],
+        # Level 0 is the surface of the platforms, about 445.4 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 445.2-445.5 along the platforms and on Bahnhofstrasse by the
+        # station building. The village rises to the west (451-457 within 60-100 m), the east side lies lower: 442.0-
+        # 442.6 where the main underpass comes out on Claridenstrasse, 441.5-442.3 at the north underpass's mouths.
+        #   -1  -4.2  the main underpass: 23 steps from Bahnhofstrasse (3.9 m at 17 cm a step) and 26 from the island
+        #             (4.4 m)
+        #    1  +7.8  the Bahnbrüggli: 46 steps up from platform 1 and 46 from the island (7.8 m); its east stairs come
+        #             down 28 steps to 447.7 m (terrain), so the bridge stands at 452.5-453.2 m
+        # The north underpass is not as deep: it opens at grade at both ends (442.3 m at its west mouth, 3.1 m below
+        # the platforms). It goes on level -0.74 (3.1 m down; osm_edits); OSM counts no steps on its stairs.
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (7.8, 'Footbridge'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the north underpass (OSM: level=-1), the path from its west mouth and the stairs down to it from the island,
+            # 3.1 m down (see the levels)
+            ['tags', 'way', 14007937, {'level': '-0.74'}],
+            ['tags', 'way', 387338512, {'level': '-0.74'}],
+            ['tags', 'way', 387338516, {'level': '0;-0.74'}],
+            ['tags', 'node', 3906390705, {'level': None}],
+            # The ends of the Bahnbrüggli are tagged level=0 on their nodes, but none is at the height of the platforms:
+            # the top of its east ramp on Claridenstrasse reads 448.5 m, the foot of its east stairs 447.7 m and the end
+            # of the path down to Dornenstrasse 451.4 m (terrain; spots below). Without the tag they take their height
+            # from the spots.
+            ['tags', 'node', 1240354110, {'level': None}],
+            ['tags', 'node', 132843078, {'level': None}],
+            ['tags', 'node', 1240354109, {'level': None}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (445.4 m): Claridenstrasse at the main underpass's
+        # east mouth, the path at the north underpass's west mouth, and the ends of the Bahnbrüggli
+        'spots': [[27.9, 9.3, -3.4, 'ground'], [25.7, -6.3, -2.8, 'ground'], [38.6, 138.4, -2.9, 'ground'],
+                  [-31, -127.1, 3.1, 'ground'], [-45.9, -168.1, 2.3, 'ground'], [-123.6, -121.8, 6.0, 'ground']],
+        # Bahnhofstrasse and the bus stops beside platform 1, level with the platforms (terrain, above)
+        'ground': [[-33, 0, 0], [-20, 20, 0]],
+        'entrances': [
+            ['Bahnhofstrasse (station building)', -20, 20, 0],
+            ['Claridenstrasse (underpass)', 25.7, -6.3, -0.74],
+            ['North underpass, east side', 68.7, 126.7, -0.87],
+            ['Bahnbrüggli, Claridenstrasse', -31, -127.1, 0.35],
+            ['Bahnbrüggli, Dornenstrasse', -123.6, -121.8, 0.88],
+        ],
+        'area_names': [[8, 20, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
