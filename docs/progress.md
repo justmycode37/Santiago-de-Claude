@@ -477,6 +477,8 @@ A working note for picking up again after a limit or a restart. Remove it before
   - **Knonau**: fixed OSM `level=-1` → `-1;0` tags on the three uncounted underpass staircases (`ways 132039562`,
     `132039563`, `414784000`) and open platform 2 ramp (`way 414784001`, 10.3 %), the 11.8 % east cutting ramp up to
     Zürichstrasse (`way 25118285`, 12.2 % drawn), and bus-stop sidewalk placement on Chamstrasse (`8583364`).
+- APK in Drive: `santiago-t3-zurich-3d-20261210-0944-031407be.apk` (88 detailed 3D stations, the review fixes, split
+  screen, the wider board card). Same debug key: it updates the installed app and keeps its data.
 
 ## Under way
 
