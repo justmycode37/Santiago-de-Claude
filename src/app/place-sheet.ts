@@ -92,6 +92,10 @@ function heights() {
   const full = Math.max(260, h - topUiBottom() - 10);
   return { peek: Math.min(full, 168), mid: Math.min(full, Math.round(h * 0.46)), full };
 }
+function handleLabel() {
+  const what = sheetEl.classList.contains('card') ? 'place' : 'list';
+  handle.setAttribute('aria-label', detent === 'full' ? 'Show more of the map' : `Show more of the ${what}`);
+}
 function setDetent(d: Detent, animate = true) {
   detent = d;
   document.body.classList.remove('sheet-high');
@@ -106,8 +110,9 @@ function setDetent(d: Detent, animate = true) {
   sheetEl.style.transition = animate ? '' : 'none';
   sheetEl.style.height = `${px}px`;
   placeView.covered = px;
-  handle.setAttribute('aria-label', d === 'full' ? 'Show more of the map' : 'Show more of the list');
+  handleLabel();
 }
+let resetDrag = () => { document.body.classList.remove('sheet-high'); };
 let isOpen = false;
 function openPanel(fieldText?: string) {
   // one sheet at a time: a trip on show gives way (the destination field is being searched again); ending it
@@ -131,6 +136,7 @@ function hidePanel() {
   isOpen = false;
   placesLayer.closed();
   req++;
+  resetDrag();
   document.body.classList.remove('places-open', 'sheet-high');
   sheetEl.classList.remove('open');
   placeView.covered = 0;
@@ -166,6 +172,7 @@ handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : de
 (function drag() {
   // (its heights are measured once a drag begins, not on every move: they read the layout, and each move changes it)
   let startY = 0, startH = 0, dragging = false, hs = { peek: 0, mid: 0, full: 0 }, hideAt = 176;
+  resetDrag = () => { dragging = false; document.body.classList.remove('sheet-high'); };
   top.addEventListener('touchstart', (e) => {
     if (wide() || e.touches.length !== 1) return;
     startY = e.touches[0].clientY;
@@ -202,7 +209,8 @@ handle.addEventListener('click', () => setDetent(detent === 'full' ? 'peek' : de
   // A new size of the window (Android's address bar going away) during a drag: new heights for the drag, which places
   // the sheet as it ends; otherwise the sheet keeps its height
   addEventListener('resize', () => {
-    if (!isOpen) return;
+    if (!isOpen) { resetDrag(); return; }
+    if (wide()) resetDrag();
     if (dragging) hs = heights();
     else setDetent(detent, false);
   });
@@ -296,6 +304,7 @@ function renderList(restore: boolean, focus: 'head' | 'keep' = restore ? 'keep' 
   tripLabel();
   setSelected(null);
   sheetEl.classList.remove('card');
+  handleLabel();
   backBtn.hidden = true;
   headRow.classList.remove('bare');
   const { list } = listState;
@@ -405,6 +414,7 @@ export async function showPlace(r: SearchResult, fromList = false) {
   rememberPlace(r); // in Recent and Frequent (search-history-ui.ts)
   const id = ++req;
   sheetEl.classList.add('card');
+  handleLabel();
   backBtn.hidden = !fromList || !listState;
   // (a card by itself, with no list's name over it: its × floats over the card's top instead of a row of its own)
   headRow.classList.toggle('bare', backBtn.hidden);

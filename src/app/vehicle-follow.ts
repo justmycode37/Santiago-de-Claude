@@ -18,6 +18,7 @@ import { dropPadding, map } from './map.ts';
 import { onFollowVehicle, vehAnswered, vehFocus, vehFocusNow, vehLine, vehShown, type LiveVehicle } from './live-vehicles.ts';
 import { MODE_NAME, h, kBadge, kBtn, setDetent, sheetDetent } from './sheet.ts';
 import { queueSheet } from './sheet-content.ts';
+import { jBody, jHandle, jHead, journeyEl } from './journey-map.ts';
 import { goToStep, mapPadding, renderBar } from './pill.ts';
 import { layoutTop } from './trip-ends.ts';
 import { pauseFollowCam } from './follow-cam.ts';
@@ -121,6 +122,8 @@ export function toggleRide(i: number) {
 export function stopFollowing() {
   trackLayer.closed();
   if (!cur) return;
+  const had = !!cardEl?.contains(document.activeElement);
+  const step = cur.step;
   cur = null;
   own = null;
   focusSent = '';
@@ -130,6 +133,23 @@ export function stopFollowing() {
   showPlaced(null, 0);
   renderCard();
   changed();
+  if (had) {
+    if (lineSess) {
+      focusOn(cardEl?.querySelector<HTMLElement>('.fc-text b'), cardEl);
+    } else if (step >= 0 && journey.conn) {
+      const target = () => (sheetDetent === 'low'
+        ? (jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b') || jHandle)
+        : (jBody.querySelector<HTMLElement>(`[data-follow-step="${step}"]`)
+          || jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b') || jHandle));
+      focusOn(target(), [cardEl, journeyEl]);
+      // queueSheet() redraws #jHead and #jBody on the next frame; restore focus if that detached the active node
+      requestAnimationFrame(() => {
+        if (!cur && !lineSess && journey.conn && (!document.activeElement || document.activeElement === document.body)) {
+          focusOn(target(), journeyEl);
+        }
+      });
+    }
+  }
 }
 // The sheet and the bar show which ride is followed
 function changed() {

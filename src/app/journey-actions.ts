@@ -3,7 +3,7 @@ import { map } from './map.ts';
 import { showToast } from '../toast.ts';
 import { gpsOn, onPosition, onPositionError } from './location.ts';
 import { setFollowing } from './trip-ends.ts';
-import { jBody, jFoot, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
+import { jBody, jFoot, jHandle, jHead, journeyEl, refreshRouteHighlight } from './journey-map.ts';
 import { dayLabel, fmtTime, journeyEnd, journeyStart, lineLabel, stopName, stopUic, isRide } from './journey-steps.ts';
 import { journeyProgress, type TimedPlace } from './tracking.ts';
 import { followCam, pauseFollowCam } from './follow-cam.ts';
@@ -89,7 +89,9 @@ export function showQuay(i: number) {
   if (r.depLL) map.flyTo({ center: r.depLL, zoom: 18.5, bearing: 0, pitch: 0, padding: mapPadding(), duration: 700 });
   if (sheetDetent === 'full') setDetent('mid');
   renderSheet();
-  focusOn(jBody.querySelector<HTMLElement>('.overview-btn'), journeyEl);
+  focusOn(sheetDetent === 'low'
+    ? (jHead.querySelector<HTMLElement>('h1, h2, [role="heading"], .jhead-times b') || jHandle)
+    : jBody.querySelector<HTMLElement>('.overview-btn'), journeyEl);
 }
 // Start (and "Back to where you are"): the sheet steps aside and the map follows you on the trip, turned the way you
 // face (follow-cam.ts); until there is a GPS fix it shows the step you are on. The tap is the one iPhones need to

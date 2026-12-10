@@ -691,7 +691,7 @@
     .float-chip:active { background: var(--pressed); }
     .float-chip.hint { color: var(--bar-text); cursor: default; padding-right: 6px; }
     .float-chip.hint > span { min-width: 0; }
-    .float-chip.hint button, .vh-pop .vh-follow { flex: none; height: 26px; padding: 0 10px; border: 0; border-radius: 13px; background: var(--pressed); color: var(--bar-secondary); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .float-chip.hint button, .vh-pop .vh-follow { flex: none; min-height: 26px; padding: 3px 10px; border: 0; border-radius: 13px; background: var(--pressed); color: var(--bar-secondary); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
     /* (44 px tall to tap: the chip's height and a little beyond it, as the popup's padding leaves room for) */
     .float-chip.hint button, .vh-pop .vh-follow { position: relative; }
     .float-chip.hint button::after, .vh-pop .vh-follow::after { content: ""; position: absolute; inset: -9px -6px; }
@@ -1268,10 +1268,10 @@
     .kj .jcopy-list li { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; }
     .kj .jcopy-list li + li { border-top: 1px solid var(--line); }
     /* the ways to see a walk step: "3D view" (the station in 3D, station-view.js), and others that join the row */
-    .kj .step-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 6px; }
+    .kj .step-views { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 8px; }
     .kj .step-views:empty { display: none; }
-    .kj .step-views > button { margin: 0; }
     .kj .view3d, .kj .step-views > button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: 8px 8px 2px 0; padding: 0 14px; border-radius: 18px; background: var(--ink); color: var(--surface); font-size: 14px; font-weight: 700; }
+    .kj .step-views > button { margin: 0; }
     .kj .view3d:active, .kj .step-views > button:active { opacity: .7; }
     /* a finger's height to tap (44 px), the pill as small */
     .kj .view3d, .kj .step-views > button, .kj .expander { position: relative; }
@@ -1318,7 +1318,8 @@
     .kj .tl-ladder { position: relative; }
     .kj .tl-ladder.active .lad-head { text-decoration: underline; text-decoration-color: var(--brand); text-decoration-thickness: 3px; text-underline-offset: 3px; }
     .kj .lad-row { display: grid; grid-template-columns: 56px 42px minmax(0, 1fr); min-height: 32px; }
-    .kj .lad-row > .tl-time { padding: 6px 0; }
+    .tr-rtl .kj .lad-row { grid-template-columns: 62px 42px minmax(0, 1fr); }
+    .kj .lad-row > .tl-time { padding: 6px 6px 6px 0; }
     .kj .lad-row.mid > .tl-time, .kj .lad-row.mid .lad-only { color: var(--ink-2); font-size: 14px; }
     .kj .lad-rails { position: relative; }
     .kj .lad-lane { position: absolute; left: 0; top: 0; bottom: 0; width: 16px; background: var(--Lbar); }
@@ -1346,6 +1347,7 @@
     .kj .lad-row.no .lad-meta { opacity: .8; }
     .kj .lad-row.tail { min-height: 30px; }
     .kj .lad-jog { height: 24px; padding-left: 56px; }
+    .tr-rtl .kj .lad-jog { padding-left: 62px; }
     .kj .lad-jog svg { display: block; }
     .kj .lad-row .expander.leeway { margin-top: 0; align-items: flex-start; text-align: left; flex-wrap: nowrap; }
     .kj .lad-row .expander.leeway .icon { flex: none; margin-top: 2px; }
@@ -1403,7 +1405,7 @@
     .trip-pin svg { display: block; width: 30px; height: 38px; }
     .trip-pin:active { cursor: grabbing; }
     /* Search results shown on the map ("Show on map"): a round icon with the name under it; tap to go there */
-    .place-pin { display: flex; flex-direction: column; align-items: center; min-width: 44px; cursor: pointer; border: 0; padding: 0; background: none; font: inherit; }
+    .place-pin { display: flex; flex-direction: column; align-items: center; min-width: 44px; min-height: 44px; cursor: pointer; border: 0; padding: 0; background: none; font: inherit; }
     .place-pin .icon {
       width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: #fff;
       border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.35);
@@ -1455,9 +1457,10 @@
     }
     .pf-head { display: flex; align-items: center; gap: 10px; }
     /* (the Android app: the stop's departures as a widget on the home screen) */
-    .pf-widget { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-left: auto; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--bar-text) 9%, transparent); color: var(--bar-text); cursor: pointer; }
+    .pf-widget { flex: none; display: grid; place-items: center; width: 44px; height: 44px; margin-left: auto; border: 0; border-radius: 22px; background: color-mix(in srgb, var(--bar-text) 9%, transparent); color: var(--bar-text); cursor: pointer; }
     .pf-widget svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .pf-widget:active { opacity: .6; }
+    .pf-widget:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 2px; }
     /* (one row scrolled sideways, like Android's chips: wrapped, three of them pushed the departures half a card down) */
     .pf-near { display: flex; align-items: center; gap: 6px; margin: 8px -14px 0; padding: 0 14px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; font-size: 13px; color: var(--bar-secondary); }
     .pf-near::-webkit-scrollbar { display: none; }
@@ -2120,7 +2123,7 @@
        its slot while staying anchored to the left edge (not drifting away from icons or into the timeline rail, and
        without isolating nested <span>s inside a sentence). */
     .tr-rtl body { text-align: left; }
-    .tr-rtl body :is(p, h1, h2, h3, li, b, small, strong, div, label, button, a, option, .step-text, .stand-dir, .walk-meta, .ps-line, .ps-name, .fc-row-to) { unicode-bidi: plaintext; }
+    .tr-rtl body :is(p, h1, h2, h3, li, b, small, strong, div, label, button, a, option, summary, .step-text, .stand-dir, .stand-dir > span, .jhead-times > span, .quiet-line > span, .notice > span, .spare > span, .jrow-act, .jrow-chg, .ps-open, .ps-closed, .float-chip.hint > span, .stay-at, .tag, .jcopy-list li > span, .walk-meta, .ps-line, .ps-name, .fc-row-to) { unicode-bidi: plaintext; }
     @media (prefers-reduced-motion: reduce) {
       .set-page, .lang-page, .switch, .switch::before, .set-thumb, .set-fill { transition: none !important; }
     }

@@ -3,7 +3,7 @@
 //      search-history.ts. search-pins.ts render() calls the two render functions; choosing a result, a category or
 //      a trip calls the remember functions. ----
 import { KIND, inputs, isPlaceResult, list, type SearchIcon, type SearchKind, type SearchOrigin, type SearchResult, type TripField } from './search.ts';
-import { fillButton, loadPlaceSheet, onTap, render } from './search-pins.ts';
+import { fillButton, fillSubtitle, loadPlaceSheet, onTap, render } from './search-pins.ts';
 import { blurSearch, choose, chooseTrip, startHere } from './trip-ends.ts';
 import { categoryForText, categoryFromHistory, enterCategory, type SearchCategory } from './categories.ts';
 import { settingRole, typedSavedRows } from './saved-places-ui.ts';
@@ -106,7 +106,7 @@ function row(e: HistoryEntry, field: TripField, icon = iconOf(e), typed = false)
   t.className = 'title';
   const s = document.createElement('div');
   s.className = 'subtitle';
-  if (e.k === 'p') { t.textContent = e.p.title; s.textContent = e.p.sub; }
+  if (e.k === 'p') { t.textContent = e.p.title; fillSubtitle(s, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin }); }
   else if (e.k === 'j') { t.textContent = `${e.from.title} → ${e.to.title}`; s.append(words('Trip')); }
   else { t.append(words(e.label)); s.append(words('Category')); }
   text.append(t, s);

@@ -903,6 +903,7 @@ function rideLine(st: JourneyRideStep, i: number) {
   const b = kBtn('ride-line follow' + (on ? ' on' : ''), `Follow ${label} on the map`, () => toggleRide(i),
     kBadge(j, 'lg'), kIcon('go', 14), head, h('span', 'follow-cue', on ? 'Following' : 'Follow'));
   b.setAttribute('aria-pressed', String(on));
+  b.dataset.followStep = String(i);
   return b;
 }
 function rideBlock(st: JourneyRideStep, i: number) {
@@ -1055,6 +1056,7 @@ function buildBody() {
 // the list of journeys last drawn: a new one (another plan, not more journeys loaded into it) opens at its top
 let bodyFor: JourneyOptions | null = null;
 function renderBody() {
+  if (!sheet.focus) jBody.style.paddingBottom = '';
   const top = jBody.scrollTop;
   jBody.replaceChildren(buildBody());
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;

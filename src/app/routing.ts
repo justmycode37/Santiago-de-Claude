@@ -19,7 +19,7 @@ import { fmtDist } from '../util.ts';
 import { distKm, lengthKm } from '../geo.ts';
 import { platformOf, vehUpdate } from './live-vehicles.ts';
 import { queueSheet } from './sheet-content.ts';
-import { sheetOverSearch } from './sheet.ts';
+import { cancelSheetDrag, sheetOverSearch } from './sheet.ts';
 import { s3Plan, s3Prefs } from './station-walk.ts';
 import { updateProgress } from './pill.ts';
 import { closeTimeSheet, updateWhenChip } from './time-picker.ts';
@@ -377,6 +377,7 @@ export function endJourney(keepPlan?: boolean) {
   journey.req++;
   SLOTS.forget('journey.planned'); // (an add-on that starts now has no journey to get ready for, nor keeps its steps)
   document.body.classList.remove('journey-mode');
+  cancelSheetDrag();
   sheetOverSearch(false); // (the card back, should the sheet have covered it)
   setFollowing(false);
   cancelReminders(); // (the bell's, and your stops': trip-reminders.ts)
@@ -399,6 +400,7 @@ export function endJourney(keepPlan?: boolean) {
   sheet.headKey = '';
   jHead.replaceChildren();
   jBody.replaceChildren();
+  jBody.style.paddingBottom = '';
   jFoot.replaceChildren();
   sheet.y = window.innerHeight;
   nowMarker.remove();

@@ -881,15 +881,19 @@ A working note for picking up again after a limit or a restart. Remove it before
     mistagged `layer=-1` and plaza `1123077421` sharing the West ramp bottom node, bus islands `B/C` and `E/F` linked
     across 7 m (no OSM footways onto them), omitted OST tower / Hauptpost–Neumarkt mall (`fixme=imprecise`) / Rosenberg
     hillside stairs, and 2 edges left by `station3d_clear.py` beside the Kornhausstrasse U-turn stair well.
+- **Neon review of `261df26a` and `017fcc7a` (all 10 findings fixed) + Android wrapper polish**:
+  - **Sheet drag & padding cleanup:** added `cancelSheetDrag()` in `sheet.ts` (called on `endJourney()`, `openSheet()`, and wide-screen resize) plus `pointercancel` cleanup on mouse drags, and reset `place-sheet.ts` `dragging` on `hidePanel()` / `wide()` resize so `body.sheet-high` and `dragging` never get stuck mid-drag. Cleared `jBody.style.paddingBottom` whenever `!sheet.focus` in `renderBody()` and unconditionally in `endJourney()`.
+  - **Arabic (RTL) bidi, ladders & search subtitles:** restored `unicode-bidi: plaintext` on flex-item `<span>`s and `<summary>` (`.jhead-times > span`, `.stand-dir > span`, `.ps-open`, `.float-chip.hint > span`, etc.); widened `.tr-rtl .kj .lad-row` / `.lad-jog` to `62px` and kept `6px` right padding on `.lad-row > .tl-time`; exported `fillSubtitle()` (gating `station` on `origin !== 'gazetteer'`) so history/starred station subtitles and `categoryRow` labels translate cleanly while place names stay untranslated.
+  - **Focus & 44 px targets:** landscape `goToStep()` / `showQuay()` at `low` focus visible `#jHead` heading / `#jHandle` instead of occluded `.overview-btn`; `stopFollowing()` restores focus to `.fc-text b` (when a line picker stays open) or the matching `[data-follow-step]` / `#jHead` / `#jHandle` (including post-`queueSheet` rAF); `.float-chip.hint button` uses `min-height: 26px` (no vertical clip at 200 % text); `.kj .step-views > button { margin: 0 }` moved after `.view3d`; `setDetent` compares post-normalization detent; standalone place-card handle says `"Show more of the place"`; `.place-pin` gets `min-height: 44px` and `.pf-widget` grows to `44 × 44 px`.
+  - **Android wrapper (`Santiago-de-Claude-apk` `708abf5`):** null-activity guards in `AppBridgePlugin`, 4 Hz direct sensor-hub sampling + `active` guard in `BarometerPlugin`, hash-preserving `onNewIntent()` in `MainActivity`, and departures widget polish (48 dp refresh button, symmetric 14 dp right row padding, and alert-triangle icon beside changed platforms). Fresh APK (`0.2.494787-9d266f19`, 80.1 MB, 123 3D stations) verified on `Pixel_Android16` (St. Gallen 3D view + Back stack).
 
 ## Under way
 
 - All new delegated agents run strictly on Gemini 4 Neon (`antigravity/gemini-4-neon`).
-- Station batches, each on its own branch (Neon): 23 from `ac192c47` (Zug, Baden, Rapperswil SG); 25 (Lugano, Thun,
-  Fribourg/Freiburg) starting next. With batches 21 and 22 merged, every SBB and SZU station of canton Zürich has a
-  model or a reason it has none.
-- Independent Neon review of `261df26a` and `017fcc7a`, and Neon UX Audit 6 (onboarding, big text, offline/error states,
-  reduced motion & dev/AR UI).
+- Station batches, each on its own branch (Neon): 23 from `ac192c47` (Zug, Baden, Rapperswil SG); 25 from `9d266f19`
+  (Lugano, Thun, Fribourg/Freiburg); 26 from `9d266f19` (Neuchâtel, Lenzburg, Vevey). With batches 21 and 22 merged,
+  every SBB and SZU station of canton Zürich has a model or a reason it has none.
+- Neon UX Audit 6 (onboarding, Android 135–200 % big text, offline/empty/error states, reduced motion & dev/AR UI).
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.

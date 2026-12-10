@@ -391,11 +391,11 @@ function withBoard(li: HTMLElement, r: SearchResult) {
 // Fills a result's grey subtitle line so generic UI terms (transport modes, categories, distances, Open/Closed) are
 // wrapped in <span> and translated, while proper nouns (addresses, postcodes+towns, municipalities, cantons) remain
 // direct text nodes of .results .subtitle (kept as written by translate.ts NAMES).
-function fillSubtitle(el: HTMLElement, r: SearchResult) {
+export function fillSubtitle(el: HTMLElement, r: { subtitle?: string; kind?: string; origin?: string; address?: string }) {
   if (!r.subtitle) return;
   if (r.kind === 'address') { el.textContent = r.subtitle; return; }
   const span = (s: string) => { const sp = document.createElement('span'); sp.textContent = s; return sp; };
-  if (r.kind === 'station') { el.append(span(r.subtitle)); return; }
+  if (r.kind === 'station' && r.origin !== 'gazetteer') { el.append(span(r.subtitle)); return; }
   const parts = r.subtitle.split(' · ');
   const addrParts = new Set(r.address ? [r.address, r.address.split(',')[0], ...r.address.split(' · ')] : []);
   const onlyFirst = r.origin === 'gg25' || r.origin === 'gazetteer' || r.kind === 'postcode';

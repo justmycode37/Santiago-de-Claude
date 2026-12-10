@@ -5,7 +5,7 @@
 // on the map) becomes Home instead of an end of the trip; it lasts while the search box has the focus.
 // search-pins.ts render() calls the render functions; choose() in trip-ends.ts asks saveChoice() first.
 import { KIND, inputs, isPlaceResult, list } from './search.ts';
-import { loadPlaceSheet, onTap, render } from './search-pins.ts';
+import { fillSubtitle, loadPlaceSheet, onTap, render } from './search-pins.ts';
 import { blurSearch, choose, closeSearch, setField, startHere } from './trip-ends.ts';
 import { armMapPick } from './pins.ts';
 import { uncoverSearch } from './sheet.ts';
@@ -187,7 +187,11 @@ export function typedSavedRows(field: TripField): { li: HTMLElement; open: () =>
     t.className = 'title';
     const s = document.createElement('div');
     s.className = 'subtitle';
-    if (e.role === 'fav') { t.textContent = label(e); s.textContent = e.name ? e.p.title : e.p.sub; }
+    if (e.role === 'fav') {
+      t.textContent = label(e);
+      if (e.name) s.textContent = e.p.title;
+      else fillSubtitle(s, { subtitle: e.p.sub, kind: e.p.kind, origin: e.p.origin });
+    }
     else { t.append(words(ROLE_NAME[e.role])); s.textContent = e.p.title; }
     box.append(t, s);
     li.append(ic, box);

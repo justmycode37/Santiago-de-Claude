@@ -154,12 +154,13 @@ export function categoryRow(c: SearchCategory) {
   icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${c.icon.svg}</svg>`;
   const text = document.createElement('div');
   text.className = 'text';
+  const span = (txt: string) => { const sp = document.createElement('span'); sp.textContent = txt; return sp; };
   const t = document.createElement('div');
   t.className = 'title';
-  t.textContent = c.label;
+  t.append(span(c.label));
   const s = document.createElement('div');
   s.className = 'subtitle';
-  s.textContent = c.subtitle || 'The best ones in this area';
+  s.append(span(c.subtitle || 'The best ones in this area'));
   text.append(t, s);
   li.append(icon, text);
   onTap(li, () => enterCategory(c));

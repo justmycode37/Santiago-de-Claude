@@ -173,7 +173,7 @@ fake('tracking.ts', { nowMarker: marker, placeUserDot: nothing, vehMarker: marke
 fake('live-vehicles.ts', { vehShowsTrip: () => false, platformOf: (s: FakeStop) => (s.quay && s.quay.label) || '–', vehUpdate: nothing,
   levelShort: (l: number) => (l < 0 ? '−' + -l : String(l)), platformWord: () => 'Platform', splitPlatform: (p: string) => ({ num: p || '', sectors: '' }) });
 fake('sheet-content.ts', { queueSheet: nothing, renderHead: nothing, renderSheet: nothing });
-fake('sheet.ts', { sheetOverSearch: nothing });
+fake('sheet.ts', { cancelSheetDrag: nothing, sheetOverSearch: nothing });
 fake('station-walk.ts', { s3Plan: () => page.plan, s3Prefs: () => ({}) });
 fake('pill.ts', { updateProgress: nothing, updatePillTimes: nothing });
 fake('time-picker.ts', { closeTimeSheet: nothing, updateWhenChip: nothing });

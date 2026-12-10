@@ -188,6 +188,9 @@ export function sheetOverSearch(on: boolean) {
 // from under the finger), and measures the detents again on its next move (the header or footer may have changed:
 // a live update, a fare).
 let dragging = false, remeasure = false;
+let resetDrag = () => { dragging = false; remeasure = false; document.body.classList.remove('sheet-high'); };
+/** Ends any sheet drag in progress (when the journey closes, opens anew, or the screen turns wide). */
+export function cancelSheetDrag() { resetDrag(); }
 /** Before a search field is focused from code (a shared place, setting Home): the raised sheet, which made the
  *  search card inert sideways, steps down to its middle, so the field takes the focus. */
 export function uncoverSearch() {
@@ -212,15 +215,16 @@ export function placeSheet(d: SheetDetent, animate: boolean) {
 // the camera refits its subject into the free part of the map once the sheet has settled
 export function setDetent(d: SheetDetent, refit?: boolean) {
   if (dragging) { remeasure = true; return; }
-  const changed = d !== sheetDetent;
+  const prev = sheetDetent;
   placeSheet(d, true);
-  if (!changed) return;
+  if (sheetDetent === prev) return;
   // (not while the follow camera has the map: it keeps you in the free part of it itself)
-  if (refit && d !== 'full' && journey.conn) setTimeout(() => {
+  if (refit && sheetDetent !== 'full' && journey.conn) setTimeout(() => {
     if (!sheet.focus && !followCamOn() && !vehicleFollowing()) (journey.overview ? fitJourney() : fitStep(journey.step));
   }, 320);
 }
 export function openSheet() {
+  cancelSheetDrag();
   journeyEl.style.transition = 'none';
   journeyEl.style.transform = `translate3d(0,${window.innerHeight}px,0)`;
   void journeyEl.offsetHeight;
@@ -236,6 +240,14 @@ export function start() {
   (function sheetDrag() {
     const el = journeyEl;
     let startY = 0, startX = 0, base = 0, mode = '', samples: { t: number; y: number }[] = [];
+    let cancelMouse: (() => void) | null = null;
+    resetDrag = () => {
+      if (cancelMouse) { const fn = cancelMouse; cancelMouse = null; fn(); }
+      mode = '';
+      dragging = false;
+      remeasure = false;
+      document.body.classList.remove('sheet-high');
+    };
     // the detents, measured once as a drag begins: measuring them reads the layout (the card's and the menu's
     // places), which on every move of the finger costs a slow phone frames while the sheet follows it
     let pos: SheetPositions = { full: 0, mid: 0, low: 0, h: 0 }, hideAt = 176;
@@ -291,9 +303,16 @@ export function start() {
       if (e.pointerType !== 'mouse' || (e.target as HTMLElement).closest('button, a, input')) return;
       begin(e.clientX, e.clientY);
       const mm = (ev: PointerEvent) => move(ev.clientX, ev.clientY, null, ev);
-      const mu = () => { removeEventListener('pointermove', mm); removeEventListener('pointerup', mu); end(); };
+      const detach = () => {
+        removeEventListener('pointermove', mm);
+        removeEventListener('pointerup', mu);
+        removeEventListener('pointercancel', mu);
+      };
+      const mu = () => { cancelMouse = null; detach(); end(); };
+      cancelMouse = detach;
       addEventListener('pointermove', mm);
       addEventListener('pointerup', mu);
+      addEventListener('pointercancel', mu);
     });
     el.addEventListener('wheel', (e) => {
       let next: SheetDetent | null = null;
@@ -308,7 +327,10 @@ export function start() {
       setDetent(next, true);
     });
     const inJourney = () => document.body.classList.contains('journey-mode');
-    addEventListener('resize', () => { if (inJourney()) placeSheet(sheetDetent, false); });
+    addEventListener('resize', () => {
+      if (!inJourney() || window.innerWidth >= 700) cancelSheetDrag();
+      if (inJourney()) placeSheet(sheetDetent, false);
+    });
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(() => { if (inJourney() && sheetDetent === 'low') placeSheet('low', false); });
       ro.observe(jHead);
