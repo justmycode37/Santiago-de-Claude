@@ -206,3 +206,34 @@ is not in order along the edge, so the points are ordered along it; P 55 all alo
 two island platforms, 2,806 m² (tracks 3 and 4) and 3,133 m² (tracks 6 and 7), which OpenStreetMap has no outline
 for; the builder adds them. `av_objects.geojson` by `tools/station3d_av.py altstetten`: the underground buildings
 round the station, the underpasses, the platform canopies and pillars.
+
+## Zürich Wollishofen (`wollishofen/`)
+
+Made by `tools/station3d_sbb_layers.py wollishofen` (2026-12-10), as for Zürich HB: 10 sector signs and 10 sector
+centres on tracks 3 and 4, 5 clocks and 3 ticket machines. `av_objects.geojson` by `tools/station3d_av.py wollishofen`
+(Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform
+canopies.
+
+## Zürich Selnau (`selnau/`)
+
+Made by `tools/station3d_sbb_layers.py selnau` (2026-12-10): data.sbb.ch has no sector signs, clocks or ticket machines for the SZU's station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py selnau` (Amtliche Vermessung Kanton Zürich): the underground buildings and tunnels round the station, the canopies and pillars.
+
+## Zürich Affoltern (`affoltern/`)
+
+Made by `tools/station3d_sbb_layers.py affoltern` (2026-12-10), as for Zürich HB: 5 sector signs and 4 sector centres on tracks 1 and 2, 3 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py affoltern` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the tunnels, the platform canopies and pillars.
+
+## Zürich Seebach (`seebach/`)
+
+Made by `tools/station3d_sbb_layers.py seebach` (2026-12-10), as for Zürich HB: 4 sector signs and 4 sector centres on tracks 2 and 3, 2 clocks and 1 ticket machine. `av_objects.geojson` by `tools/station3d_av.py seebach` (Amtliche Vermessung Kanton Zürich): the underground buildings round the station, the underpass and the platform canopies.
+
+## Zürich Leimbach (`leimbach/`)
+
+Made by `tools/station3d_sbb_layers.py leimbach` (2026-12-10). SBB publishes no sector signs, clocks or ticket machines for this SZU station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py leimbach` (Amtliche Vermessung Kanton Zürich): the underground structures round the station, the underpass and the platform canopies.
+
+## Zürich Saalsporthalle (`saalsporthalle/`)
+
+Made by `tools/station3d_sbb_layers.py saalsporthalle` (2026-12-10). SBB publishes no sector signs, clocks or ticket machines for this SZU station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py saalsporthalle` (Amtliche Vermessung Kanton Zürich): the underground structures round the station, the underpass and the platform canopies.
+
+## Zürich Brunau (`brunau/`)
+
+Made by `tools/station3d_sbb_layers.py brunau` (2026-12-10). SBB publishes no sector signs, clocks or ticket machines for this SZU station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py brunau` (Amtliche Vermessung Kanton Zürich): the structures round the station, the platform canopies and the pillars of the motorway viaduct.

@@ -562,6 +562,46 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Entrance station building → platform 6', ['entrance', /Station building/], ['stop', 'train', '6']],
     ['Platform 7 → entrance Altstetten Nord', ['stop', 'train', '7'], ['entrance', /Altstetten Nord/]],
   ]],
+  ['wollishofen', [
+    ['Platform 3 → bus Bhf/Werft', ['stop', 'train', '3'], ['stop', 'bus', '', /Werft \(towards south\)/]],
+    ['Tram Bhf/Staubstrasse → platform 4', ['stop', 'tram', '', /Staubst \(towards north\)/], ['stop', 'train', '4']],
+    ['Entrance Seestrasse side → platform 3', ['entrance', /Seestrasse/], ['stop', 'train', '3']],
+    ['Platform 4 → entrance Mythenquai', ['stop', 'train', '4'], ['entrance', /Mythenquai/]],
+  ]],
+  ['selnau', [
+    ['Tram on Selnaustrasse → platform 1', ['stop', 'tram', '', /north-west/], ['stop', 'train', '1']],
+    ['Platform 2 → tram on Kasernenstrasse', ['stop', 'train', '2'], ['stop', 'tram', '', /towards north\)/]],
+    ['Entrance Selnaustrasse → platform 2', ['entrance', /Selnaustrasse/], ['stop', 'train', '2']],
+    ['Platform 1 → entrance Sihl bridge', ['stop', 'train', '1'], ['entrance', /Sihl bridge/]],
+  ]],
+  ['affoltern', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus stop → platform 1', ['stop', 'bus', '', /Affoltern, Bahnhof/], ['stop', 'train', '1']],
+    ['Entrance Riedenhaldenstrasse → platform 2', ['entrance', /Riedenhalden/], ['stop', 'train', '2']],
+    ['Platform 2 → entrance Zehntenhausstrasse', ['stop', 'train', '2'], ['entrance', /Zehntenhaus/]],
+  ]],
+  ['seebach', [
+    ['Entrance Felsenrainweg → platform 2', ['entrance', /Felsenrainweg/], ['stop', 'train', '2']],
+    ['Platform 3 → entrance Bahnhaldenstrasse', ['stop', 'train', '3'], ['entrance', /Bahnhalden/]],
+  ]],
+  ['leimbach', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus stop → platform 2', ['stop', 'bus', '', /south-west/], ['stop', 'train', '2']],
+    ['Entrance Leimbachsteg → platform 1', ['entrance', /Leimbachsteg/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance Leimbachstrasse', ['stop', 'train', '2'], ['entrance', /Leimbachstrasse/]],
+  ]],
+  ['saalsporthalle', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Tram stop (towards south) → platform 1', ['stop', 'tram', '', /towards south\)/], ['stop', 'train', '1']],
+    ['Entrance Sihlcity → platform 2', ['entrance', /Sihlcity/], ['stop', 'train', '2']],
+    ['Platform 2 → entrance Allmendstrasse', ['stop', 'train', '2'], ['entrance', /Allmendstrasse/]],
+  ]],
+  ['brunau', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus stop → platform 2', ['stop', 'bus', '', /Bahnhof/], ['stop', 'train', '2']],
+    ['Entrance Muggenbühlstrasse → platform 1', ['entrance', /Muggenbühl/], ['stop', 'train', '1']],
+    ['Platform 2 → entrance Allmendstrasse', ['stop', 'train', '2'], ['entrance', /Allmendstrasse/]],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {
