@@ -683,3 +683,11 @@ Made by `tools/station3d_sbb_layers.py glattfelden` (2026-12-10), as for Zürich
 on tracks 1 and 2, 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of island
 platform 1/2, relation 13386626: the P 20 kerbs lie 0.11 and 0.06 m from it, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py glattfelden`: the underpass and the platform and bus-stop canopies.
+
+## Winterthur Hegi (`winterthur-hegi/`)
+
+Made by `tools/station3d_sbb_layers.py winterthur-hegi` (2026-12-10): no sector signs (SBB lists none here), 4 clocks
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 37378164
+and 37378174: the P 55 kerbs lie 0.02 and 0.06 m from them, median, at most 0.1 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py winterthur-hegi`: the underground structures, the underpass beneath the
+railway bridges and the platform canopies.

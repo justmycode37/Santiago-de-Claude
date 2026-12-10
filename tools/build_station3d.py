@@ -6864,6 +6864,176 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'winterthur-hegi': {
+        'name': 'Winterthur Hegi',
+        'origin': (8.76914, 47.50155),
+        'bbox': (47.4975, 8.7625, 47.5060, 8.7760),
+        'extent': (-115, -62, 124, 70),
+        # Cut out unrelated Neuhegi plaza/residential paths north-west of the cycleway and industrial yards south of
+        # St. Gallerstrasse.
+        'extent_cut': [(-115, 22, -25, 70), (-115, -62, -32, -40), (30, -62, 124, -18)],
+        # The S-Bahn station on the Winterthur–St. Gallen line (S12/S35): two ~218 m side platforms 1 (south, way
+        # 37378164) and 2 (north, way 37378174) carried on bridges over the Ohrbühlstrasse road and pedestrian/cycle
+        # cutting (way 51723194, tunnel=yes), bus stop Winterthur Hegi, St. Gallerstr (8510965) on both sidewalks of
+        # St. Gallerstrasse south of platform 1, stairs and long gentle step-free ramps from the underpass up to both
+        # platforms, and the cycle/foot bridge (way 112317463) crossing the Ohrbühlstrasse cutting alongside platform
+        # 2. OSM maps no lift.
+        'uics': ['8516218', '8510965'],
+        # Level 0 is the surface of side platforms 1 and 2 at the underpass, 461.4 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads both platforms rising gently
+        # ~1.2 m eastwards from 460.8-461.2 m at the west ends through 461.1-461.5 m at the underpass to 462.3-462.4 m
+        # at the east ends (drawn flat on level 0; BehiG P 55).
+        #   -1  -4.4  Ohrbühlstrasse pedestrian/cycle underpass (way 51723194, 48.2 m, and open south cutting way
+        #             777270314): dead flat 457.00 m all along its entire length in swisstopo terrain (the tracks cross
+        #             on railway bridges stripped by swissALTI3D, confirmed by AV Bruecke_Passerelle), -4.4 m below
+        #             the 461.4 m platforms.
+        #             - North cutting exit (way 905006552, 42.1 m): flat 457.0 m to node 7041569826 (14.2, 32.6), then
+        #               rising gently to 458.00 m (-3.4 m = level -0.77) at Ohrbühlstrasse/Hofackerstrasse node
+        #               660139382 (18.3, 59.0). From there, open ramp way 261777482 (54.4 m) climbs linearly to 460.8 m
+        #               (level 0, 5.1 % real / 6.2 % drawn) at node 4166770055 (-5.2, 10.5), reaching platform 2 step-free
+        #               via ways 1244917515, 37378124 and 1244917516.
+        #             - Platform 1 ramp (way 661963756, 47.3 m, + way 1460017834, 17.2 m = 64.5 m total): climbs from
+        #               457.0 m (-1) to 460.3 m (-0.25, 7.0 %) at node 11868776924 (-40.0, -22.3, connecting onto St.
+        #               Gallerstrasse north footpath way 638973738) and continues at 6.4 % onto platform 1 (level 0).
+        #             - Platform 1 three-flight stairs (ways 1460017839, 1460017841, 1460017837, uncounted): lower two
+        #               flights climb from 457.0 m (-1) via landing way 1460017838 (-0.45) to landing way 1460017840 at
+        #               460.6 m (-0.18, linked via way 1280167713 to St. Gallerstrasse north footpath at 460.6 m), and
+        #               upper flight way 1460017837 climbs 0.8 m (-0.18;0) onto platform 1.
+        #             - Platform 2 two-flight stairs (ways 1244917517 and 1460017835, uncounted): open terrain reads
+        #               457.1 m at foot node 11573032092, 458.1-458.2 m (-0.75) on mid-landing way 1460017836, and
+        #               460.9 m (level 0) at top node 6197400421.
+        #             - Measurement disagreement (>0.5 m): south stairs way 835336369 carry step_count=23 (23 x 0.17 =
+        #               3.91 m) against 3.10 m in swisstopo terrain between its endpoints (457.30 m at bottom node
+        #               7797184599 to 460.40 m at top node 11573032093; 3.50 m from Ohrbühlstrasse path 457.00 m to
+        #               St. Gallerstrasse south sidewalk 460.50 m; 0.81 m endpoint disagreement). Terrain taken (-1 to
+        #               -0.20 = 3.5 m).
+        'levels': {
+            -1: (-4.4, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 4.4,
+        'osm_edits': [
+            # Ohrbühlstrasse foot/cycle underpass (way 51723194) and short tunnel stubs (ways 25489337 and 25489338)
+            # converted from cycleway where needed and pinned at level -1 (457.0 m)
+            ['tags', 'way', 51723194, {'highway': 'footway', 'level': '-1'}],
+            ['tags', 'way', 25489337, {'level': '-1'}],
+            ['tags', 'way', 25489338, {'level': '-1'}],
+            ['tags', 'way', 777270314, {'highway': 'footway', 'oneway': None, 'level': '-1'}],
+            ['tags', 'way', 25489336, {'level': '-1'}],
+            # split north cutting cycleway (way 905006552): flat at -1 (457.0 m) to node 7041569826, then gentle 3.7 %
+            # rise to Ohrbühlstrasse/Hofackerstrasse crossing node 660139382 (458.0 m = -0.77)
+            ['drop', 905006552],
+            ['way', [660139373, 7041569826], {'highway': 'footway', 'level': '-1', 'surface': 'asphalt'}],
+            ['way', [7041569826, 660139389, 9331439135, 660139382],
+             {'highway': 'footway', 'level': '-1;-0.77', 'incline': 'up', 'surface': 'asphalt'}],
+            ['tags', 'way', 261777468, {'level': '-0.77'}],
+            # platform 2 step-free north ramp (way 261777482, 54.4 m, 5.1 % real / 6.2 % drawn) from -0.77 up to
+            # cycleway level 0 (460.8 m); cycleway bridge (way 112317463) and flanking cycleway segments converted to
+            # footway on level 0
+            ['tags', 'way', 261777482, {'highway': 'footway', 'level': '-0.77;0', 'incline': 'up'}],
+            ['tags', 'way', 23243995, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 23243996, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 112317463, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 23243997, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 1244917515, {'level': '0'}],
+            ['tags', 'way', 37378124, {'level': '0'}],
+            ['tags', 'way', 1244917516, {'level': '0', 'incline': None}],
+            # platform 2 two-flight stairs from underpass (-1) via open mid-landing (-0.75, 458.15 m) to level 0
+            ['tags', 'way', 1244917517, {'level': '-1;-0.75', 'incline': 'up'}],
+            ['tags', 'way', 1460017836, {'level': '-0.75'}],
+            ['tags', 'way', 1460017835, {'level': '-0.75;0', 'incline': 'up'}],
+            # platform 2 east steps (way 51723197, 0.7 m kerb steps) and east path down to Hofackerstrasse crossing
+            # (460.2-460.3 m = -0.25), then Hofackerstrasse sidewalk (way 1011393176) descending gently at 3.2 % to
+            # Ohrbühlstrasse crossing (-0.77)
+            ['tags', 'way', 51723197, {'level': '0', 'incline': None}],
+            ['tags', 'way', 51723198, {'level': '-0.25;0', 'incline': 'down'}],
+            ['tags', 'way', 112460803, {'highway': 'footway', 'level': '-0.25;0', 'incline': 'down'}],
+            ['tags', 'way', 112460802, {'level': '-0.25'}],
+            ['tags', 'way', 1011393174, {'level': '-0.25'}],
+            ['tags', 'way', 261777462, {'level': '-0.25'}],
+            ['tags', 'way', 1011393176, {'level': '-0.77;-0.25', 'incline': 'down'}],
+            # platform 1 step-free ramp: way 661963756 (47.3 m, -1 to -0.25 = 7.0 %) + way 1460017834 (17.2 m,
+            # -0.25 to 0 = 6.4 %)
+            ['tags', 'way', 661963756, {'level': '-1;-0.25', 'incline': 'up'}],
+            ['tags', 'way', 1460017834, {'level': '-0.25;0', 'incline': 'up'}],
+            # platform 1 three-flight stairs: -1 -> -0.45 -> -0.18 (St. Gallerstrasse landing) -> 0 (platform 1)
+            ['tags', 'way', 1460017839, {'level': '-1;-0.45', 'incline': 'up'}],
+            ['tags', 'way', 1460017838, {'level': '-0.45'}],
+            ['tags', 'way', 1460017841, {'level': '-0.45;-0.18', 'incline': 'up'}],
+            ['tags', 'way', 1460017840, {'level': '-0.18'}],
+            ['tags', 'way', 1280167713, {'level': '-0.18'}],
+            ['tags', 'way', 1460017837, {'level': '-0.18;0', 'incline': 'up'}],
+            ['tags', 'way', 1460017842, {'level': '0'}],
+            # south 23-step stairs (way 835336369, terrain 457.3->460.4 m vs 3.91 m from 23 steps; terrain taken:
+            # -1 to -0.20) onto St. Gallerstrasse south sidewalk
+            ['tags', 'way', 835336369, {'level': '-1;-0.20', 'incline': 'up'}],
+            ['tags', 'way', 1244917518, {'level': '-0.20'}],
+            # St. Gallerstrasse north footpath (way 638973738) and south sidewalk (way 695869589) + west crossing
+            # (ways 261777463, 1349718505-1349718508): give the gently sloping western stretches their exact measured
+            # fractional levels (-0.25 at (-40,-22) -> -0.18 at (-9,-16) -> 0 at (25,-6) on the north side, and -0.20
+            # at (-25,-35) -> -0.18 at (-5,-29) -> 0 at (58,-9) on the south side) so they meet the ramps and stairs
+            # with zero jumps, while keeping the eastern bus-stop stretches (carrying 8510965) untagged on level 0
+            ['drop', 638973738],
+            ['way', [11868776924, 6197400425, 2673952758, 2673952760],
+             {'highway': 'footway', 'level': '-0.25;-0.18', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [2673952760, 6694686442],
+             {'highway': 'footway', 'level': '-0.18;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6694686442, 6694686443, 6021479029],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            ['drop', 695869589],
+            ['way', [277744387, 2673952757],
+             {'highway': 'footway', 'level': '-0.20;-0.18', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [2673952757, 6691387599],
+             {'highway': 'footway', 'level': '-0.18;0', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6691387599, 6691387598],
+             {'highway': 'footway', 'surface': 'asphalt'}],
+            ['tags', 'way', 261777463, {'level': '-0.18'}],
+            ['tags', 'way', 1349718505, {'level': '-0.18'}],
+            ['tags', 'way', 1349718506, {'level': '-0.18'}],
+            ['tags', 'way', 1349718507, {'level': '-0.18'}],
+            ['tags', 'way', 1349718508, {'level': '-0.18'}],
+            # flatten small kerb steps (ways 637106958, 8363272, 51723196) to level 0
+            ['tags', 'way', 637106958, {'level': '0', 'incline': None}],
+            ['tags', 'way', 8363272, {'level': '0', 'incline': None}],
+            ['tags', 'way', 51723196, {'level': '0', 'incline': None}],
+            # drop unrelated roads/cycleways outside station access
+            ['drop', 4249256],
+            ['drop', 4249768],
+            ['drop', 531018261],
+            ['drop', 753661068],
+            ['drop', 905006551],
+            ['drop', 914332610],
+            ['drop', 914332617],
+            ['drop', 914332618],
+            ['drop', 1011393173],
+            ['drop', 1011393178],
+            ['drop', 1460019018],
+            ['drop', 1460019020],
+            ['drop', 112317393],
+            ['drop', 112317435],
+            ['drop', 804578734],
+            ['drop', 1419206568],
+            ['drop', 1419206570],
+            ['drop', 1460019019],
+        ],
+        # swisstopo terrain (as above), relative to 461.4 m: eastern bus-stop stretches of St. Gallerstrasse at grade
+        # (460.9-461.4 m = level 0)
+        'ground': [[25.2, -5.7, 0], [57.7, -9.2, 0], [107.5, 19.9, 0], [111.6, 7.5, 0]],
+        'spots': [],
+        'stop_names': [
+            [100.0, 5.5, 'Winterthur Hegi, St. Gallerstr (eastbound)', 'bus'],
+            [41.4, -2.2, 'Winterthur Hegi, St. Gallerstr (westbound)', 'bus'],
+        ],
+        'entrances': [
+            ['St. Gallerstrasse (west crossing)', -8.6, -16.2, -0.18],
+            ['St. Gallerstrasse (east bus stops)', 107.5, 19.9, 0],
+            ['Ohrbühlstrasse (north underpass)', 18.3, 59.0, -0.77],
+            ['Ohrbühlstrasse (south underpass)', -3.4, -37.3, -1],
+            ['Neuhegi (cycleway west)', -65.4, -8.2, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
