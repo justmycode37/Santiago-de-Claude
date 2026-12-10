@@ -1,0 +1,8 @@
+[
+{"kind":"clock","xy":[33.84,-37.57],"mounting":"BA-Dach_BE Zugang Bahnofplatz","level":null,"source":"SBB haltestelle-uhr","source_id":"38859978"},
+{"kind":"clock","xy":[58.8,-10.15],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38854008"},
+{"kind":"clock","xy":[-72.73,16.74],"mounting":"BA-Dach_BE PD Verlangerung 1","level":null,"source":"SBB haltestelle-uhr","source_id":"38854012"},
+{"kind":"clock","xy":[0.83,0.11],"mounting":"BA-Dach_BE PD Zwischenperron","level":null,"source":"SBB haltestelle-uhr","source_id":"38854003"},
+{"kind":"ticket_machine","xy":[26.59,-30.8],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03204256"},
+{"kind":"ticket_machine","xy":[26.31,-32.09],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03204255"}
+]

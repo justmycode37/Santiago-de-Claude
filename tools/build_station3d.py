@@ -2831,6 +2831,79 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'horgen': {
+        'name': 'Horgen',
+        'origin': (8.59669, 47.26170),
+        'bbox': (47.2588, 8.5924, 47.2646, 8.6009),
+        'extent': (-170, -92, 165, 45),
+        # The station on the lake line between the lake and the town: the island platform 3/4 (a multipolygon in OSM,
+        # relation 14195106, about 310 m long, west-north-west to east-south-east, its stairwells drawn as holes), the
+        # bus station along Bahnhofstrasse on the town side (Horgen, Bahnhof, A-F), the main underpass in the middle
+        # (stairs to the platform, the lake side and Bahnhofstrasse), the west underpass (stairs and a ramp from the
+        # platform, stairs and a 15 % path from the bus station, a ramp up to Seegartenstrasse on the lake side), and
+        # the footbridge at the east end with lifts and stairs to the platform, the lake side and Bahnhofstrasse, on to
+        # the Piazza deck of the Schinzenhof up the hill. Left out: the car ferry's landing Horgen (See) (8503672) and
+        # the bus stops in the town, stops of their own.
+        'uics': ['8503204', '8503855'],
+        # Level 0 is the surface of the platform and the bus station, about 409.1 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 408.8-409.4 along the platform and
+        # 409.1-409.3 at the bus station. Bahnhofstrasse east of the bus station lies 0.5-1.2 m lower (407.9-408.6),
+        # the lake side 0.1-0.8 m lower (408.3-409.0), Seegartenstrasse west of the station 1.1 m lower (408.0).
+        #   -1  -4.6  the main underpass: 26 steps on the stairs from the platform (4.4 m at 17 cm a step), 24 from the
+        #             lake side and 23 from Bahnhofstrasse (4.1 and 3.9 m, from 0.8 and 0.6 m below the platform)
+        #    1  +6.8  the footbridge: 40 steps on its stairs from the lake side (6.8 m). The Piazza at its south end is
+        #             level with it: 26 steps up from Bahnhofstrasse (408.2 m) to a terrace at 412.6 m (terrain reads
+        #             412.5 there), then 22 steps up to the Piazza (3.7 m: 416.3 m, against 415.9 m for the footbridge)
+        # The west underpass is not as deep: 19 steps from the bus station (3.2 m) and 25 from the platform (4.3 m),
+        # its north mouth open to the lake side at 405.3 m (terrain). It goes on level -0.8 (3.7 m down; osm_edits).
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+            1: (6.8, 'Footbridge'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the main underpass (tunnel=yes, layer=-1, no level) on level -1
+            ['tags', 'way', 17501481, {'level': '-1'}],
+            ['tags', 'way', 642564616, {'level': '-1'}],
+            # the west underpass and the ways down to it (OSM has level -1 or 0;-1 on some of them) on level -0.8, see
+            # the levels; the stairs from the platform (way 119806476) are tagged level=-1 alone
+            ['tags', 'way', 68537245, {'level': '-0.8'}],
+            ['tags', 'way', 642564634, {'level': '-0.8'}],
+            ['tags', 'way', 1235575725, {'level': '-0.8'}],
+            ['tags', 'way', 68537491, {'level': '0;-0.8'}],
+            ['tags', 'way', 119806476, {'level': '0;-0.8'}],
+            ['tags', 'way', 293130182, {'level': '0;-0.8'}],
+            ['tags', 'way', 642564643, {'level': '0;-0.8'}],
+            # The path from Seegartenstrasse down to the west underpass's mouth (way 290608265, 34 m) is tagged level=-1
+            # all along; it starts on the street, 1.1 m below the platform (spot below).
+            ['tags', 'way', 290608265, {'level': None}],
+            # The stairs from the lake side and from Bahnhofstrasse into the main underpass are tagged level=0;-1 and
+            # -1;0, but neither street is at the height of the platform (terrain, above): they take their height from
+            # the step count.
+            ['tags', 'way', 17501476, {'level': None}],
+            ['tags', 'way', 124902901, {'level': None}],
+        ],
+        # swisstopo terrain (as above), relative to the platform (409.1 m): Seegartenstrasse and Bahnhofstrasse
+        'spots': [[-123, 41.6, -1.1, 'ground'], [30, -40, -0.7, 'ground'], [0, -30, -0.5, 'ground'],
+                  [53.9, -53.7, -1.0, 'ground']],
+        # The bus station is level with the platform. The lift from the footbridge down to Bahnhofstrasse (OSM: level
+        # 0;1) stops on level 0, though the street at its door reads 407.9 m (1.2 m lower): a lift serves whole levels
+        # in the model, and the street falls from it to the spot above.
+        'ground': [[-50, -18, 0], [-80, -12, 0], [71.2, -61.4, 0]],
+        'entrances': [
+            ['Bus station (Bahnhofstrasse)', -50, -18, 0],
+            ['Bahnhofstrasse (underpass)', 38.8, -38.2, -0.15],
+            ['Lake side (underpass)', 58, 3.2, 0],
+            ['Seegartenstrasse (west underpass)', -123, 41.6, -0.13],
+            ['Bahnhofstrasse (footbridge lift)', 71, -61, 0],
+            ['Lake side (footbridge lift)', 91, -8, 0],
+            ['Piazza (footbridge)', 60, -87, 1],
+        ],
+        'area_names': [[48, -20, -1, 'Underpass'], [-97, 12, -0.8, 'West underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

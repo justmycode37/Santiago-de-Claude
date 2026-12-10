@@ -308,3 +308,10 @@ Made by `tools/station3d_sbb_layers.py schwerzenbach` (2026-12-10), as for Züri
 centres on tracks 2 and 3, 5 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines).
 `av_objects.geojson` by `tools/station3d_av.py schwerzenbach`: the underground buildings, the underpasses and the
 platform canopies.
+
+## Horgen (`horgen/`)
+
+Made by `tools/station3d_sbb_layers.py horgen` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector centres on
+tracks 3 and 4, 4 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outline of the island
+platform, relation 14195106: the kerbs lie 0.07-0.09 m from it, median). `av_objects.geojson` by
+`tools/station3d_av.py horgen`: the underground buildings, the underpasses, the platform canopies and pillars.
