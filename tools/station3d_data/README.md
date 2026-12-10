@@ -270,3 +270,10 @@ Made by `tools/station3d_sbb_layers.py rueti` (2026-12-10), as for Zürich HB: 1
 tracks 1-3, 6 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines).
 `av_objects.geojson` by `tools/station3d_av.py rueti`: the underground buildings, the underpasses, the platform
 canopies and pillars.
+
+## Schwerzenbach ZH (`schwerzenbach/`)
+
+Made by `tools/station3d_sbb_layers.py schwerzenbach` (2026-12-10), as for Zürich HB: 7 sector signs and 5 sector
+centres on tracks 2 and 3, 5 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines).
+`av_objects.geojson` by `tools/station3d_av.py schwerzenbach`: the underground buildings, the underpasses and the
+platform canopies.

@@ -2312,6 +2312,52 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'schwerzenbach': {
+        'name': 'Schwerzenbach ZH',
+        'origin': (8.65867, 47.38439),
+        'bbox': (47.3804, 8.6522, 47.3884, 8.6652),
+        'extent': (-130, -130, 150, 110),
+        # Platform 1 on the east side with the bus station beside it (Schwerzenbach ZH, Bahnhof), the island platform
+        # 2/3 (north-west to south-east), and the underpass from Kornstrasse in the south-west (stairs and a lift) to
+        # Bahnstrasse and Widumstrasse in the north-east (stairs and a ramp), with a ramp to each platform, stairs to
+        # 2/3 and to the bus station. A second, small underpass 130 m south-east is in the model as the builder infers
+        # it (level -1 under the tracks; OSM gives it no level and no steps).
+        'uics': ['8503127', '8576127'],
+        # Level 0 is the surface of the platforms and the bus station, about 443.3 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 443.2-443.6 on the track bed
+        # and 443.2-443.5 at the bus station; Kornstrasse and Bahnstrasse lie 0.4-0.7 m lower (spots below).
+        #   -1  -4.2  the underpass: 26 and 25 steps on the stairs from the platforms (4.3-4.4 m at 17 cm a step), 24 to
+        #             the bus station (4.1 m), 20 to Widumstrasse and 18 to Kornstrasse (3.4 and 3.1 m, from 0.6 and
+        #             0.7 m below the platforms)
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the paths in the underpass are tagged layer=-1 only: without a level the builder let it rise along its
+            # 78 m to the stairs at its south-west end
+            ['tags', 'way', 587409551, {'level': '-1'}],
+            ['tags', 'way', 715294348, {'level': '-1'}],
+            ['tags', 'way', 1291918638, {'level': '-1'}],
+            ['tags', 'way', 10997880, {'level': '-1'}],
+            # the ramp from the underpass up to platform 1 (incline=up, 32 m), as the one to 2/3 (way 108911218)
+            ['tags', 'way', 639089116, {'level': '-1;0'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (443.3 m)
+        'spots': [[-5, -36, -0.7, 'ground'], [35, 47, -0.6, 'ground'], [0, 53, -0.4, 'ground']],
+        # the bus station, level with the platforms (terrain, above)
+        'ground': [[60, -15, 0], [80, -30, 0]],
+        'entrances': [
+            ['Bus station', 60, -15, 0],
+            ['Kornstrasse (underpass)', -5, -36, 0],
+            ['Bahnstrasse (underpass)', 0, 53, 0],
+            ['Widumstrasse (underpass)', 35, 47, 0],
+        ],
+        'area_names': [[15, 5, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
