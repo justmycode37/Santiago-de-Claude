@@ -147,7 +147,7 @@ A working note for picking up again after a limit or a restart. Remove it before
   widget stays put** as your first position comes (the map jumped to you). Both tested in the APK.
 - Merged `zurich-stations-3d-4`: **Wetzikon, Uster, Dietikon, Wädenswil, Thalwil, Effretikon, Bülach, Wallisellen,
   Rüti ZH and Schwerzenbach in 3D** (Schlieren left out: no measured height for its bridge's south end). All 17 new
-  models of tonight load and draw in desktop Chrome without errors (the emulator cannot draw the 3D view).
+  models of tonight load and draw in desktop Chrome without errors (the emulator draws the 3D view only with `-gpu host`).
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0246-8c73b5ab.apk` (everything above).
 
 - **Second review round fixed**: Claude on the web fixes (6: the stop's grey line kept from the translation, the
@@ -158,6 +158,16 @@ A working note for picking up again after a limit or a restart. Remove it before
   opens the pin menu and as a pin is picked up. **The widget's dialog** shows the stop's own widget with its rows,
   and the new widget has them at once; the widgets' list shows a sample (Bern). All tested on the Android 17 emulator.
 - APK in Drive: `santiago-t3-zurich-3d-20261210-0300-ed440dd5.apk` (everything above).
+
+- **The widget resized**: as many rows as its height holds whole (5 at its smallest, none cut in half), drawn again
+  from what it had, with its last status. **A tap on a stop the base map shows** (a station's square, a tram or bus
+  stop's icon or name) opens its board at any zoom, before the stop's dots show. **Dark mode**: like your device,
+  off or on (once switched, the device's setting came back only with Reset all settings). **Landscape**: the
+  camera's cutout band beside the page takes the theme's colour (it stayed white beside a dark map).
+- Tested on the Android 17 emulator: all of the above, offline and back online, landscape, search's fill button,
+  and the 3D view (Zürich HB, the way to platform 43) once the emulator ran on the PC's GPU (`-gpu host`; its
+  software renderer crashed on the 3D view). The 3D view is the **3D stations** add-on: a new install starts
+  without add-ons (Settings › Add-ons › Get).
 
 ## Under way
 
