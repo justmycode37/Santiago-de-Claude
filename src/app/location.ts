@@ -40,6 +40,9 @@ let taken: Fix | null = null;
 export const takenFix = () => taken;
 let lastSimulated = false;
 let centeredOnUser = false;
+/** The map is placed where you asked (a stop's board from the widget or the search, your own drag or zoom): the first
+ *  fix of the visit, which may come seconds later, does not move it to you. */
+export function viewChosen() { centeredOnUser = true; }
 export const fixAge = () => (lastFixAt ? Date.now() - lastFixAt : Infinity);
 /** When the last fix was taken (ms; 0: none): the same fix looked at again has the same time. */
 export const fixTime = () => lastFixAt;
@@ -148,6 +151,7 @@ export function onPositionError(err: GeolocationPositionError) {
 
 export function start() {
   map.on('zoom', updateAccuracy);
+  map.on('movestart', (e) => { if ((e as { originalEvent?: Event }).originalEvent) viewChosen(); }); // (by your hand)
   onFix((fix) => SLOTS.emit('position', fix)); // the add-ons that follow you (one that starts later gets the last fix)
   startHeading(dotEl, () => (userMarker._map ? userMarker.getLngLat().toArray() as LngLat : null)); // the beam of which way you face
   if (!window.isSecureContext) {
