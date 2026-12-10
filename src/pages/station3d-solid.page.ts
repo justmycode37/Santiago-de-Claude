@@ -169,7 +169,10 @@ function sync({ route, step, focusLevel, playing, pov }: SolidChange) {
   } else {
     const s = route.steps[step];
     $('stepText').textContent = s.text;
-    $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${s.level}${s.toLevel !== s.level ? ' → ' + s.toLevel : ''}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
+    // (whole levels, as the app's view says them: a station's floors between levels are at fractions, "−0.58")
+    const lv = (l: number) => (Math.round(l) > 0 ? '+' : Math.round(l) < 0 ? '−' : '') + Math.abs(Math.round(l));
+    const moves = Math.round(s.toLevel) !== Math.round(s.level);
+    $('stepMeta').textContent = `Step ${step + 1} of ${route.steps.length} · level ${lv(s.level)}${moves ? ' → ' + lv(s.toLevel) : ''}${s.len ? ' · ' + Math.round(s.len) + ' m' : ''}`;
     $('next').textContent = 'Next ›';
   }
 }
