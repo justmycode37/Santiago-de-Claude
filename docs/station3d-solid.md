@@ -283,6 +283,20 @@ north mouth path at 507.6-507.7 m (way 1084055254), only 1.6 m below the track b
 floor must dip where nothing maps it. At the south-east underpass's depth the two ramps would be 15-16 % and not
 step-free; shallower they would be. Step counts or a level on the north-west underpass would settle it.
 
+Also left out (December 2026), its layout still in use: **Glanzenberg** (3,600 passengers a day, SBB Passagierfrequenz
+2025). Platform 1 lies at grade with the streets on the south side, but the island platform 2/3 (way 176552157) has two
+ways in. The west underpass, beside the bus stop (Glanzenberg, Bahnhof), is its only step-free one: a 32 m ramp down
+inside the island's west end (way 637079455), the passage under track 1 and along under platform 1 (way 324329212), and
+on the south side a ramp (ways 639078275 and 639078276) and stairs (way 637079454, tagged `level=-12`) down from the
+street. Nothing measures its floor: OSM counts no steps and gives no level but -1, and every opening lies under the
+platform roofs (ways 106084327 and 116630057), so swisstopo's terrain model reads the ground beside them, 390.1-390.5 m
+over the south ramp and stairs and 388.9-389.0 m over the island's ramp, against 389.5-389.8 m on the platforms. The
+footbridge at the other end is measured: terrain reads 395.6-396.0 m at its south landing, where the stairs from
+platform 1 come up, and 393.4 m where it lands on the north bank (the deck falls 2.6 m over 68 m). But it is stairs
+only (two flights from the platforms, ways 106075024 and 106075033, no step count), so a model without the underpass
+would say the island has no step-free way. Step counts on the underpass's stairs (way 637079454) or a height on its
+ramps would settle it.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -350,6 +364,22 @@ step-free; shallower they would be. Step counts or a level on the north-west und
   are joined into one way or given a level at the joint (Oberglatt, Affoltern am Albis, Bassersdorf).
 - **Platforms drawn as lines** (Pfäffikon ZH) need a path along each, or the builder ties a platform to the nearest
   path, across the tracks.
+- **Roofs hide cuts from terrain.** swissALTI3D interpolates under a roof, so a ramp or stairwell under a platform
+  roof or a canopy reads as level ground (Bonstetten-Wettswil: 528.7 m all the way down the island's ramp; Glanzenberg:
+  every opening covered, left out). Check `building=roof` and `covered=yes` before reading a mouth, read 1-5 m
+  beyond the roof's edge (Fehraltorf's forecourt), and where everything is covered only step counts measure it.
+- **Under a railway bridge terrain reads the road.** The terrain model leaves bridges out, so a road or path under the
+  tracks is measured all along (Erlenbach's Drusbergstrasse: 414.3 m, and the 29 steps from the island make 414.7 m);
+  a road bridge over them is not, and the stairs up to it are left out (Erlenbach's Lerchenbergstrasse).
+- **Stairs drawn steeper than any stair.** OSM may draw a flight a few metres long for a whole storey (Erlenbach: 3.3 m
+  for 3.8 m). The fixes of the indoor position then hang at its foot ("snap is monotonic" fails: 12 of 122 fixes on the
+  wrong floor). Redraw it along its own line at the least length its steps need (29 cm a step), taking that from the
+  way it leads into, and say so; the heights stay the measured ones.
+- **Incline tags can be wrong.** Two ramp pieces both tagged `incline=down` the way they are drawn contradicted each
+  other and the terrain (Oberwinterthur's sunken forecourt); follow the terrain and redraw them as one way with a level
+  range.
+- **A strip with no way onto it.** An ATLAS edge on a platform OSM draws as a narrow strip between two tracks, with no
+  path onto it and no SBB kerb, is left out with `skip_edges` (Oberwinterthur's platform 2).
 
 | File | Made by | From |
 | --- | --- | --- |
