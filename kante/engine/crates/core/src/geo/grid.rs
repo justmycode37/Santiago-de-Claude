@@ -1,6 +1,7 @@
 //! Items in square cells, to find those near a point or a box without looking
 //! at them all. The unit is the caller's: metres of a frame, or 1e-7 degrees.
 
+use crate::flat::{Arr, Flat};
 use rustc_hash::FxHashMap;
 
 /// The cell (column, row) a coordinate pair falls in, for cells `size` across.
@@ -102,31 +103,36 @@ impl<T: Copy> CellGrid<T> {
         self.cells.values_mut().for_each(|v| v.sort_unstable());
     }
     /// The same grid in a few flat arrays: smaller, and quick to read.
-    pub fn freeze(self) -> FrozenGrid<T> {
+    pub fn freeze(self) -> FrozenGrid<T>
+    where
+        T: Flat,
+    {
         let mut cells: Vec<((i32, i32), Vec<T>)> = self.cells.into_iter().collect();
         cells.sort_unstable_by_key(|c| c.0);
-        let mut out = FrozenGrid { size: self.size, keys: Vec::with_capacity(cells.len()), off: Vec::with_capacity(cells.len() + 1), items: Vec::new() };
-        out.off.push(0);
+        let (mut keys, mut off, mut items) = (Vec::with_capacity(cells.len()), Vec::with_capacity(cells.len() + 1), Vec::new());
+        off.push(0);
         for (k, v) in cells {
-            out.keys.push(k);
-            out.items.extend_from_slice(&v);
-            out.off.push(out.items.len() as u32);
+            keys.push([k.0, k.1]);
+            items.extend_from_slice(&v);
+            off.push(items.len() as u32);
         }
-        out
+        FrozenGrid { size: self.size, keys: keys.into(), off: off.into(), items: items.into() }
     }
 }
 
 /// A [`CellGrid`] frozen into sorted arrays: the cells by (column, row), and the items of cell `i` at
-/// `items[off[i] .. off[i + 1]]`.
-#[derive(Clone, Debug)]
-pub struct FrozenGrid<T> {
+/// `items[off[i] .. off[i + 1]]`. Kept in a cache file, read in place ([`crate::flat`]).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(bound(serialize = "T: serde::Serialize", deserialize = "T: serde::Deserialize<'de>"))]
+pub struct FrozenGrid<T: Flat> {
     size: f64,
-    keys: Vec<(i32, i32)>,
-    off: Vec<u32>,
-    items: Vec<T>,
+    /// (column, row)
+    keys: Arr<[i32; 2]>,
+    off: Arr<u32>,
+    items: Arr<T>,
 }
 
-impl<T: Copy> FrozenGrid<T> {
+impl<T: Flat> FrozenGrid<T> {
     pub fn size(&self) -> f64 {
         self.size
     }
@@ -136,7 +142,7 @@ impl<T: Copy> FrozenGrid<T> {
     }
     #[inline]
     pub fn cell(&self, c: (i32, i32)) -> &[T] {
-        match self.keys.binary_search(&c) {
+        match self.keys.binary_search(&[c.0, c.1]) {
             Ok(i) => &self.items[self.off[i] as usize..self.off[i + 1] as usize],
             Err(_) => &[],
         }
@@ -145,9 +151,9 @@ impl<T: Copy> FrozenGrid<T> {
     pub fn for_box(&self, x0: f64, y0: f64, x1: f64, y1: f64, mut f: impl FnMut(T)) {
         let (a, b, c, d) = span(self.size, x0, y0, x1, y1);
         for cx in a..=c {
-            let lo = self.keys.partition_point(|k| *k < (cx, b));
+            let lo = self.keys.partition_point(|k| *k < [cx, b]);
             for (i, k) in self.keys[lo..].iter().enumerate() {
-                if *k > (cx, d) {
+                if *k > [cx, d] {
                     break;
                 }
                 let j = lo + i;
@@ -159,8 +165,7 @@ impl<T: Copy> FrozenGrid<T> {
         self.for_box(x - r, y - r, x + r, y + r, f)
     }
     pub fn heap_bytes(&self) -> usize {
-        use std::mem::size_of;
-        self.keys.len() * size_of::<(i32, i32)>() + self.off.len() * 4 + self.items.len() * size_of::<T>()
+        self.keys.heap_bytes() + self.off.heap_bytes() + self.items.heap_bytes()
     }
 }
 

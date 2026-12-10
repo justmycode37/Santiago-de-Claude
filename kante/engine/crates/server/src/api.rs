@@ -86,7 +86,7 @@ pub fn meta_of(app: &App) -> model::MetaResponse {
             walk_edges: app.walk.as_ref().map(|w| w.graph().edges.len()).unwrap_or(0),
             doors: app.doors.as_ref().map(|d| d.doors.doors.len()).unwrap_or(0),
             register_doors: app.doors.as_ref().map(|d| d.register_doors).unwrap_or(0),
-            sloped_edges: app.walk.as_ref().map(|w| w.graph().slopes.iter().filter(|s| s.up_dm > 0 || s.down_dm > 0).count()).unwrap_or(0),
+            sloped_edges: *app.sloped_edges.get_or_init(|| app.walk.as_ref().map(|w| w.graph().slopes.iter().filter(|s| s.up_dm > 0 || s.down_dm > 0).count()).unwrap_or(0)),
         },
         attribution: vec!["Timetable and real-time data: opentransportdata.swiss", "Walking network: © OpenStreetMap contributors (ODbL)", "Base map and heights: © swisstopo"],
         commit: BUILD_COMMIT,

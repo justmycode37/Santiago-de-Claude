@@ -1042,6 +1042,8 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let mut pattern_stops: Vec<StopIdx> = Vec::with_capacity(n_pstops);
         let mut pattern_flags: Vec<u8> = Vec::with_capacity(n_pstops);
         let mut times: Vec<i32> = Vec::with_capacity(n_times);
+        // where each pattern's trips' stop times start in `times` (trip by trip, as `Timetable::set_times` reads them)
+        let mut times_off: Vec<usize> = Vec::with_capacity(chains.len());
         let mut out_insts: Vec<Inst> = Vec::with_capacity(n_out);
         let mut final_of_src = vec![NONE; n_trips];
         for c in &chains {
@@ -1052,8 +1054,8 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                 n_stops: src_rows.len() as u16,
                 trips_off: out_insts.len() as u32,
                 n_trips: c.len() as u32,
-                times_off: times.len() as u64,
             });
+            times_off.push(times.len());
             for r in src_rows {
                 pattern_stops.push(stop_of_row[r.stop as usize]);
                 pattern_flags.push(r.flags());
@@ -1083,7 +1085,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                 let gtfs_id = if inst.freq {
                     // One id per materialised departure, so that an instance
                     // can be addressed in the API.
-                    let dep = times[pat.times_off as usize + (trips.len() - pat.trips_off as usize) * 2 * pat.n_stops as usize + 1];
+                    let dep = times[times_off[p] + (trips.len() - pat.trips_off as usize) * 2 * pat.n_stops as usize + 1];
                     pool.push(format!("{}@{}", tr.id.text(&trips_buf), fmt_hms(dep)))
                 } else {
                     pool.push(tr.id.text(&trips_buf))
@@ -1097,6 +1099,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
                     sjyid: pool.intern(tr.sjyid),
                     flags: if inst.freq { TRIP_FREQUENCY } else { 0 },
                     headway_s: inst.headway,
+                    pad: 0,
                 });
             }
         }
@@ -1131,7 +1134,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         let trip_times = |t: TripIdx| -> &[i32] {
             let pat = &pats[trips[t as usize].pattern as usize];
             let n = 2 * pat.n_stops as usize;
-            let off = pat.times_off as usize + (t - pat.trips_off) as usize * n;
+            let off = times_off[trips[t as usize].pattern as usize] + (t - pat.trips_off) as usize * n;
             &times[off..off + n]
         };
         let trip_stops = |t: TripIdx| -> &[StopIdx] {
@@ -1292,7 +1295,7 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
         }
         ph.mark(rep, "stop index, modes, weights");
 
-        Ok(Timetable {
+        let mut tt = Timetable {
             feed_version,
             start_date: cal.start,
             n_days: cal.n_days,
@@ -1301,18 +1304,21 @@ pub(crate) fn run(opts: &ImportOptions) -> Result<(Timetable, ImportReport)> {
             stations,
             stops,
             patterns: pats,
-            pattern_stops,
-            pattern_flags,
-            trips,
-            times,
-            strings,
+            pattern_stops: pattern_stops.into(),
+            pattern_flags: pattern_flags.into(),
+            trips: trips.into(),
+            trip_times: Default::default(),
+            times: Default::default(),
+            strings: strings.into(),
             service_words: cal.words as u32,
-            service_bits: cal.bits,
-            stop_pattern_off,
+            service_bits: cal.bits.into(),
+            stop_pattern_off: stop_pattern_off.into(),
             stop_patterns,
-            continuations,
+            continuations: continuations.into(),
             official_transfers: official,
-        })
+        };
+        tt.set_times(&times);
+        Ok(tt)
     })?;
     rep.total_secs = t_all.elapsed().as_secs_f64();
     Ok((tt, rep))

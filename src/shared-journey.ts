@@ -81,18 +81,25 @@ export function ridesKey(rides: string): string {
 
 // Search results can contain photos, place data and other fields unrelated to routing.
 function endpoint({ title, lngLat, kanteId, subtitle }: JourneyDest): JourneyDest {
-  return { title, lngLat, kanteId, subtitle };
+  return { title, lngLat, kanteId, subtitle: withoutDistance(subtitle) };
+}
+/** A place's grey line without the distance in it ("Train · 158.8 km" → "Train"): that is how far it was from the
+ *  sender's map, nothing to the one who opens the link (known bugs). */
+export function withoutDistance(sub: string | undefined): string | undefined {
+  if (sub == null) return sub;
+  return sub.split(' · ').filter((p) => !/^\d+(?:[.,']\d+)*\s?k?m$/.test(p.trim())).join(' · ') || undefined;
 }
 
 // ---- The link without the engine: '#r=' and eleven fields, separated by '~' (escaped inside a field): d|a + the time in base 36 ~ the
 //      rides' key ~ start ~ its subtitle ~ destination ~ its subtitle ~ the destination's station id ~ start lng ~ lat
-//      ~ destination lng ~ lat (5 decimals, about a metre; last, so the link ends in a digit that chat apps keep in
-//      it). Text keeps ',', ':' and '/' and writes spaces as '+'. The share text says what the journey is; this link
+//      ~ destination lng ~ lat (6 decimals, about 10 cm: with 5, about a metre, a walk could be routed along another
+//      path than the sender's; last, so the link ends in a digit that chat apps keep in it). Subtitles go without
+//      their distance (withoutDistance). Text keeps ',', ':' and '/' and writes spaces as '+'. The share text says what the journey is; this link
 //      carries only what is needed to plan it again and pick the same connection. ----
 const SEP = '~';
 const enc = (s: string | undefined) => encodeURIComponent(s || '').replace(/%2C/g, ',').replace(/%3A/g, ':').replace(/%2F/g, '/').replace(/%20/g, '+').replace(/~/g, '%7E');
 const dec = (s: string) => decodeURIComponent(s.replace(/\+/g, ' '));
-const coord = (n: number) => String(Math.round(n * 1e5) / 1e5);
+const coord = (n: number) => String(Math.round(n * 1e6) / 1e6);
 const opt = (s: string) => s || undefined;
 
 export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
@@ -100,7 +107,7 @@ export function sharedJourneyUrl(page: string, shared: SharedJourney): string {
   url.search = '';
   const { from, to } = shared;
   url.hash = 'r=' + [(shared.mode === 'arr' ? 'a' : 'd') + shared.at.toString(36), enc(shared.rides.includes('|') ? ridesKey(shared.rides) : shared.rides),
-    enc(from.title), enc(from.subtitle), enc(to.title), enc(to.subtitle), enc(to.kanteId?.startsWith('st:') ? to.kanteId : ''),
+    enc(from.title), enc(withoutDistance(from.subtitle)), enc(to.title), enc(withoutDistance(to.subtitle)), enc(to.kanteId?.startsWith('st:') ? to.kanteId : ''),
     ...[...from.lngLat, ...to.lngLat].map(coord)].join(SEP);
   return url.href;
 }

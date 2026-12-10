@@ -1,6 +1,6 @@
 // ---- Map controls: "Show my location"; the simulated clock's chip on the map and its controls in developer mode ----
 import { map } from './map.ts';
-import { onPosition, userLngLat } from './location.ts';
+import { blockedText, onPosition, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { showToast } from '../toast.ts';
@@ -10,11 +10,6 @@ import { fromSwiss, swissDate, swissDayLabel, swissHm } from '../swiss-time.ts';
 const locateBtn = document.getElementById('locateBtn')!;
 let asking = false;
 
-const isIos = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-// What to do when the browser does not let the page have the location
-const blockedText = () => (isIos()
-  ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
-  : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
 async function blocked() {
   try { return (await navigator.permissions.query({ name: 'geolocation' })).state === 'denied'; } catch (e) { return false; }
 }
