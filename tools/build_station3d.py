@@ -6432,6 +6432,125 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'winkel-am-zuerichsee': {
+        'name': 'Winkel am Zürichsee',
+        'origin': (8.598840, 47.297480),
+        'bbox': (47.29398, 8.59384, 47.30098, 8.60384),
+        'extent': (-112, -162, 68, 172),
+        # Right-bank Lake Zürich station (S6/S16) on a steep hillside 10 m above Seestrasse: two side platforms 1
+        # (west/lakeside, way 115548968, ~323 m) and 2 (east/hillside, way 115548953, ~273 m), linked by the central
+        # Islersteig pedestrian underpass (way 129712239, tunnel=yes, layer=-1) with two staircases to each platform
+        # (ways 638975737/638975738 west, 638975739/638975740 east) and 21 steps down Islersteig towards Seestrasse
+        # (way 138640925). Below on Seestrasse (highway=primary, sidewalk=both) lie the two bus stops of Winkel am
+        # Zürichsee, Bahnhof (8507708), linked across Seestrasse by the pedestrian underpass way 1326222949 (tunnel=yes,
+        # layer=-1). OSM maps no lift and tags the station wheelchair=no.
+        'uics': ['8503111', '8507708'],
+        # Level 0 is the surface of side platforms 1 and 2 at the Islersteig underpass, 425.6 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 425.4-425.7 m on
+        # platform 1 and 425.5-425.6 m on platform 2 at the stairheads (both platforms slope gently from 423.8-424.6 m
+        # north to 426.1-426.5 m south, drawn flat at level 0).
+        #   -1   -3.8  the Islersteig underpass west mouth (421.8 m): open clear of any canopy. Terrain reads 421.8 m
+        #              at (3.0, -31.3) and (3.6, -31.2), confirmed independently by all three counted staircases meeting
+        #              there: 22 steps up to platform 1 north (way 638975737: 425.4 - 3.74 = 421.66 m, 0.14 m), 22 steps
+        #              up to platform 1 south (way 638975738: 425.7 - 3.74 = 421.96 m, 0.16 m), and 21 steps up from
+        #              Islersteig west (way 138640925, foot at 418.0 m: 418.0 + 3.57 = 421.57 m, 0.23 m). At the open
+        #              east mouth (18.1, -28.9; stair bottoms 17.2, -26.2 and 18.8, -30.9), terrain reads 423.0-423.2 m
+        #              (-2.5 m = level -0.66), so underpass way 129712239 (14.0 m) rises eastwards at 9.3 % and the
+        #              shorter east platform 2 staircases (ways 638975739/638975740, 6.4 and 6.1 m vs 9.0 m west) climb
+        #              2.5 m to 425.6 m.
+        #   -2   -9.9  Seestrasse and bus stop Winkel am Zürichsee, Bahnhof (415.7 m): terrain reads 415.8 m at the east
+        #              bus stop (-27.9, -35.6), 415.7 m at the west bus stop (-40.0, -32.3) and 415.3-415.7 m on
+        #              Winkelstrasse. Between -2 and -1, the foot of the 21-step stairs at (-10.8, -35.9) reads 418.0 m
+        #              (-7.6 m = level -1.62).
+        #   -3  -12.1  Seestrasse pedestrian underpass (way 1326222949, 413.5 m): open at both mouths, where terrain
+        #              reads 413.8 m east (-22.4, -39.3) and 413.3 m west (-42.6, -35.5), reached by the 18.2 m east
+        #              loop ramp (way 1326222950, 12.1 %) and the 14.8 m west ramp (way 1326222948, 13.5 %).
+        'levels': {
+            -3: (-12.1, 'Seestrasse underpass'),
+            -2: (-9.9, 'Seestrasse'),
+            -1: (-3.8, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.8,
+        'osm_edits': [
+            # central Islersteig underpass rising eastwards from west mouth (-1, 421.8 m) to east mouth (-0.66, 423.1 m)
+            ['tags', 'way', 129712239, {'level': '-1;-0.66', 'incline': 'up'}],
+            ['tags', 'way', 1299373880, {'level': '-1'}],
+            ['tags', 'way', 1246102935, {'level': '-1'}],
+            ['tags', 'way', 1246102937, {'level': '-1'}],
+            ['tags', 'way', 638975737, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 638975738, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1246102938, {'level': '0'}],
+            ['tags', 'way', 1246102936, {'level': '0'}],
+            ['tags', 'way', 1299373881, {'level': '-0.66'}],
+            ['tags', 'way', 1299373882, {'level': '-0.66'}],
+            ['tags', 'way', 1299373883, {'level': '-0.66'}],
+            ['tags', 'way', 638975739, {'level': '-0.66;0', 'incline': 'up'}],
+            ['tags', 'way', 638975740, {'level': '-0.66;0', 'incline': 'up'}],
+            ['tags', 'way', 815825866, {'level': '0'}],
+            ['tags', 'way', 1299373884, {'level': '0'}],
+            ['tags', 'way', 1299373885, {'level': '0'}],
+            ['tags', 'way', 115548956, {'level': '0'}],
+            ['tags', 'way', 1299373873, {'level': '0'}],
+            # east Islersteig way 38978999 climbs 19.7 % inside AV wichtige_Treppe from east mouth (-0.66, 423.1 m) to
+            # platform 2's flat loop at 1305115044 (0, 425.5 m); drop the steeper hillside continuation up to Haldenstrasse
+            ['drop', 38978999],
+            ['way', [1305115016, 1305115044],
+             {'highway': 'steps', 'name': 'Islersteig', 'surface': 'asphalt', 'level': '-0.66;0', 'incline': 'up'}],
+            # west Islersteig: 21-step stairs way 138640925 (-1.62, 418.0 m -> -1, 421.8 m); split way 115548955 into
+            # flat Seestrasse entry (-2), 13.9 m approach ramp (-2 -> -1.62, 14.4 %) and stepped upper section (-1.62 ->
+            # -1, 25.9 %, matching AV wichtige_Treppe x=[-2.7, 2.4] alongside way 138640925)
+            ['tags', 'way', 138640925, {'level': '-1.62;-1', 'incline': 'up'}],
+            ['drop', 138640926],
+            ['way', [5736259759, 1520221622], {'highway': 'footway', 'level': '-1.62'}],
+            ['drop', 115548955],
+            ['way', [1305115071, 12270666022], {'highway': 'footway', 'name': 'Islersteig', 'level': '-2'}],
+            ['way', [12270666022, 5736259759],
+             {'highway': 'footway', 'name': 'Islersteig', 'level': '-2;-1.62', 'incline': 'up'}],
+            ['way', [5736259759, 1430498054],
+             {'highway': 'steps', 'name': 'Islersteig', 'level': '-1.62;-1', 'incline': 'up'}],
+            # Seestrasse underpass (-3, 413.5 m) with east loop ramp (18.2 m, 12.1 %) and west ramp (14.8 m, 13.5 %)
+            ['tags', 'way', 1326222949, {'level': '-3'}],
+            ['tags', 'way', 1326222950, {'level': '-3;-2', 'incline': 'down'}],
+            ['tags', 'way', 1326222948, {'level': '-3;-2', 'incline': 'down'}],
+            # Seestrasse sidewalks (OSM tags sidewalk=both on highway=primary way 95160707 without separate ways) at
+            # level -2 connecting both bus stops of 8507708 to Islersteig and Winkelstrasse (crossing Seestrasse via the
+            # underpass rather than the primary road)
+            ['way', [1305115071, [-27.9, -35.6]],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Seestrasse', 'level': '-2'}],
+            ['drop', 39208990],
+            ['way', [12270666017, 469665306, [-40.0, -32.3]],
+             {'highway': 'footway', 'footway': 'sidewalk', 'name': 'Seestrasse', 'level': '-2'}],
+            # keep platform 2 south path flat at level 0 inside extent; drop steep hillside/lakeside streets and distant ways
+            ['tags', 'way', 115548950, {'level': '0'}],
+            ['drop', 1246102934],
+            ['drop', 1246102933],
+            ['drop', 115548957],
+            ['drop', 38978832],
+            ['drop', 15242463],
+            ['drop', 115548965],
+            ['drop', 115548967],
+            ['drop', 8425769],
+            ['drop', 38978557],
+            ['drop', 38979439],
+            ['drop', 140294648],
+            ['drop', 138640929],
+            ['drop', 700305007],
+            ['drop', 813850129],
+            ['drop', 813850131],
+            ['drop', 813850132],
+            ['drop', 813919432],
+        ],
+        'entrances': [
+            ['Seestrasse (east bus stop)', -27.9, -35.6, -2],
+            ['Seestrasse / Winkelstrasse (west bus stop)', -40.0, -32.3, -2],
+            ['Islersteig (platform 2)', 30.0, -26.1, 0],
+            ['Bahnweg (platform 2 north)', -22.9, 70.2, 0],
+            ['Platform 2 south path', 50.6, -147.2, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -649,3 +649,12 @@ Made by `tools/station3d_sbb_layers.py steinmaur` (2026-12-10), as for Zürich H
 on track 1, 1 clock and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of platform 1, way
 118037764: the kerb lies 0.12 m from it, median, at most 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py steinmaur`: the underground structures, the underpass and the canopies.
+
+## Winkel am Zürichsee (`winkel-am-zuerichsee/`)
+
+Made by `tools/station3d_sbb_layers.py winkel-am-zuerichsee` (2026-12-10), as for Zürich HB: 8 sector signs and 6 sector
+centres on tracks 1 and 2 (2 moved onto their platform by the builder), 2 clocks and 1 ticket machine, and
+`platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 115548968 and 115548953: the kerbs
+lie 0.60 and 0.09 m from them, median, at most 0.9 and 0.7 m).
+`av_objects.geojson` by `tools/station3d_av.py winkel-am-zuerichsee`: the underground structures, the Islersteig and
+Seestrasse underpasses and the canopy.
