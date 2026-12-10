@@ -10975,6 +10975,75 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'visp': {
+        'name': 'Visp',
+        'origin': (7.88199, 46.29401),
+        'bbox': (46.2895, 7.8745, 46.2985, 7.8900),
+        'extent': (-200, -68, 248, 122),
+        # Cut off unrelated NE residential/service streets (Tolleraweg) beyond the east underpass.
+        'extent_cut': [(115, 62, 248, 122)],
+        # Visp (SBB + MGB Matterhorn Gotthard Bahn hub): elevated MGB platforms 1 (way 281369783) and 2/3 (rel
+        # 7634648, BehiG P 42) and SBB platforms 4/5 (rel 7634647) and 6/7 (rel 7634646, BehiG P 55) on level 1 above
+        # the street-level main underpass (way 36917527, with 44-45 m ramps and 27-step staircases up to islands 2/3,
+        # 4/5 and 6/7, plus stairs 530832333 up to platform 1), the east pedestrian underpass (way 175567001), bus
+        # station Visp, Bahnhof Süd (8571075, bays A-N, O and Q) and Visp, Bahnhof Nord (8581852). OSM maps no lift
+        # or ramp onto MGB side platform 1 (even though way 281369783 tags wheelchair=yes), so platform 1 is
+        # stairs-only in the model while platforms 2-7 and all bus bays are step-free via the three island ramps.
+        'uics': ['8501605', '8571075', '8581852'],
+        # Level 0 is street level, the main underpass and the bus stations (~647.1 m above sea level; swisstopo
+        # swissALTI3D, 10.12.2026: 647.1 m at main underpass south mouth, 646.8 m at north mouth and Bahnhof Nord,
+        # 647.3 m on Bahnhofplatz, 647.4-647.6 m across bus bays A-N and Q, 646.8 m at bus bay O; east underpass
+        # south mouth dips 1.3 m lower to 645.8-645.9 m). Level 1 is the elevated MGB and SBB platforms (+4.6 m,
+        # ~651.7 m ASL: 651.6-651.7 m on MGB platforms 1 and 2/3, 651.4-651.9 m on SBB platforms 4/5 and 6/7, dipping
+        # gently to 650.9 m at their far east ends).
+        #   0  0.0   street level, main & east underpasses, Bahnhof Süd and Bahnhof Nord (~647.1 m)
+        #   1  +4.6  elevated MGB (1-3) and SBB (4-7) platforms (~651.7 m): all three island staircases (ways
+        #            530832317, 530832320 and 530832325) count 27 steps (4.59 m at 17 cm/step), agreeing to 0.01 m
+        #            with terrain (651.7 - 647.1 = 4.60 m). The three island ramps (44.4-45.2 m) climb at 10.2-10.4 %.
+        #            Platform 1 west stairs 530832339 count 24 steps (4.08 m) from the 647.4 m bus forecourt up to
+        #            651.6 m (4.20 m terrain: 0.12 m agreement).
+        'levels': {
+            0: (0.0, 'Street level'),
+            1: (4.6, 'Platforms'),
+        },
+        'level_height': 4.6,
+        'osm_edits': [
+            # Platform 1 access: upper walkway 530832329 from stairs 530832333 onto Platform 1 sits on level 1, and
+            # west stairs 530832339 (24 steps from bus bays F/G) climb 0->1.
+            ['tags', 'way', 530832329, {'level': '1'}],
+            ['tags', 'way', 530832339, {'level': '0;1'}],
+            # East pedestrian underpass 175567001 carries layer=-1 without level=0; pin at level 0.
+            ['tags', 'way', 175567001, {'level': '0'}],
+            # Add the missing level-0 south sidewalk along Brückenweg / Terbinerstrasse linking Bahnhofplatz
+            # (429340416), Balfrinstrasse (1861402436), east underpass south approach (2461954754) and bus bay O
+            # (86.9, -38.7) so south-side walks do not detour through both underpasses.
+            ['node', 'terb-sw', 48.0, -45.5],
+            ['node', 'terb-se', 63.0, -45.5],
+            ['node', 'bus-o', 86.9, -39.5],
+            ['way', [429340416, 1861402436, 'terb-sw', 'terb-se', 2461954754, 'bus-o', 429340210],
+             {'highway': 'footway', 'footway': 'sidewalk', 'level': '0', 'name': 'Terbinerstrasse', 'surface': 'asphalt'}],
+            # Keep station-building toilets (8946214567, tagged level=-1 relative to level-1 platforms) and
+            # Bahnhofplatz ticket machines (9826364130/131, untagged) on street level 0.
+            ['tags', 'node', 8946214567, {'level': '0'}],
+            ['tags', 'node', 9826364130, {'level': '0'}],
+            ['tags', 'node', 9826364131, {'level': '0'}],
+            # Drop short unmeasured kerb/basement stair stub 1346958011 outside the station building.
+            ['drop', 1346958011],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main underpass south)', -28, -34, 0],
+            ['Bahnhof Süd (bus station)', -82, -42, 0],
+            ['Bahnhof Nord (main underpass north)', -28, 60, 0],
+            ['Bahnhof Nord (Kleegärten)', -5, 102, 0],
+            ['East underpass (south)', 61, -23, 0],
+        ],
+        'area_names': [
+            [-28, 10, 0, 'Main underpass'],
+            [59, 5, 0, 'East underpass'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
