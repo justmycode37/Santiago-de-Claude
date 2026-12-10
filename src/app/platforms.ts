@@ -346,9 +346,27 @@ export async function openPlatform(f: PlatformTap) {
       if (by > 0) map.panBy([0, -by], { duration: 250 });
       over = above - by;
     }
-    if (over > 0) list.style.maxHeight = `${Math.max(4 * 40, list.clientHeight - over)}px`;
+    // (four rows at least; two on a short screen, a phone held sideways: else Directions ran off the bottom)
+    if (over > 0) list.style.maxHeight = `${Math.max((window.innerHeight < 480 ? 2 : 4) * 40, list.clientHeight - over)}px`;
     done?.();
   };
+  // The phone turned (the window's width changed; not the keyboard, which changes only its height): fitted again, the
+  // list as tall as it may be now
+  let wide = window.innerWidth, turnT = 0;
+  const onTurn = () => {
+    if (req !== popup.req || !platformPopup.isOpen()) { removeEventListener('resize', onTurn); return; }
+    if (window.innerWidth === wide) return;
+    wide = window.innerWidth;
+    clearTimeout(turnT);
+    turnT = window.setTimeout(() => {
+      if (req !== popup.req || !platformPopup.isOpen()) return;
+      list.style.maxHeight = '';
+      platformPopup.setLngLat(edge.ll);
+      keepOnScreen(true);
+    }, 300);
+  };
+  addEventListener('resize', onTurn);
+  platformPopup.once('close', () => removeEventListener('resize', onTurn));
   const laterRow = () => {
     const li = mk('li', 'pf-later');
     const later = mk('button', 'pf-later-btn', 'Later departures');
