@@ -7,7 +7,7 @@
 // ('search.categories', src/extensions/slots.ts): such a category shows what the add-on has (`enter`), not places.
 import { map } from './map.ts';
 import { refreshOverlays } from './overlays.ts';
-import { showToast, toast } from '../toast.ts';
+import { hideToast, showToast } from '../toast.ts';
 import { KIND, inputs, list, type SearchIcon, type SearchResult } from './search.ts';
 import { NEAR_PHRASE, fold, searchOrigin, searchPlaces, searchPlacesOnline } from './search-places.ts';
 import { areaChip, clearPlacePins, loadPlaceSheet, onTap } from './search-pins.ts';
@@ -60,8 +60,8 @@ const categoryByKey = (k: string) => CORE_CATEGORIES.find((c) => c.key === k)!;
 function categoriesForYou(): SearchCategory[] {
   const h = swissParts(nowMs()).hour; // the time of day in Switzerland
   const order = h >= 5 && h < 10 ? ['cafes', 'bakeries', 'supermarkets', 'restaurants', 'pharmacies', 'parks', 'hotels', 'museums']
-    : h < 15 ? ['restaurants', 'cafes', 'supermarkets', 'museums', 'parks', 'pharmacies', 'hotels', 'bars']
-    : h < 21 ? ['restaurants', 'supermarkets', 'bars', 'cafes', 'hotels', 'pharmacies', 'gyms', 'museums']
+    : h >= 10 && h < 15 ? ['restaurants', 'cafes', 'supermarkets', 'museums', 'parks', 'pharmacies', 'hotels', 'bars']
+    : h >= 15 && h < 21 ? ['restaurants', 'supermarkets', 'bars', 'cafes', 'hotels', 'pharmacies', 'gyms', 'museums']
     : ['bars', 'restaurants', 'hotels', 'atms', 'pharmacies', 'supermarkets', 'cafes', 'parks'];
   const newcomer = SETTINGS.prefs().newcomer ? allCategories().filter((c) => c.newcomer) : [];
   return [...newcomer, ...order.map(categoryByKey)];
@@ -189,11 +189,14 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const id = ++categoryReq;
   const view = map.getBounds();
   const bbox: PlaceBbox | undefined = areaOnly ? [view.getWest(), view.getSouth(), view.getEast(), view.getNorth()] : undefined;
-  showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000);
+  // our "Finding…" goes when done, never a newer load's or a message shown since
+  const finding = showToast(`Finding the best ${c.label.toLowerCase()} here…`, 8000);
+  const hideFinding = () => hideToast(finding);
   const placesReq = loadPlaces(bbox); // our own places: needed only when nothing is found online
   const [online, mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaceSheet()]);
   if (!online || !online.results.length) await placesReq;
-  if (id !== categoryReq || searchState.category !== c || !mod) { toast.classList.remove('show'); return; }
+  if (id !== categoryReq || searchState.category !== c) { hideFinding(); return; }
+  if (!mod) return; // (loadPlaceSheet() has said why)
   const from = searchOrigin();
   // the 30 nearest: their details come in one request, so the best of them can be told apart (nearest first; a place
   // without a name, which only the engine lists, a little farther; and the 30 nearest with a name wherever they are
@@ -215,7 +218,7 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   };
   // First the places as found, then again once OpenStreetMap's details (photos, hours, how well known) are in
   let places = rank();
-  toast.classList.remove('show');
+  hideFinding();
   if (!places.length) { showToast(`No ${c.label.toLowerCase()} found here.`); return; }
   const shown = mod.showResults({ title: c.label, text: c.query!, field: c.label, places, openNow: !!(online && online.openNow) }, !areaOnly);
   if (!PlaceSearch.wantsDetails(found)) return; // (the engine's places come with theirs, their photos too with "search-pictures")

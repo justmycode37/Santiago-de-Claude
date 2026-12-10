@@ -1,6 +1,6 @@
 // ---- Map controls: "Show my location"; the simulated clock's chip on the map and its controls in developer mode ----
 import { map } from './map.ts';
-import { onPosition, userLngLat } from './location.ts';
+import { isOutside, onPosition, userLngLat } from './location.ts';
 import { mapPadding } from './pill.ts';
 import { stopFollowing } from './vehicle-follow.ts';
 import { showToast } from '../toast.ts';
@@ -30,7 +30,7 @@ function setAsking(on: boolean) {
 }
 // Your position when the page has it; else it is asked for, and what stands in the way is said
 async function locate() {
-  if (userLngLat) { centreOn(userLngLat); return; }
+  if (userLngLat && !isOutside()) { centreOn(userLngLat); return; }
   if (asking) return;
   if (!window.isSecureContext) { showToast('Open this page over HTTPS to use your location.', 6000); return; }
   if (!('geolocation' in navigator)) { showToast('This browser does not support location.', 6000); return; }
@@ -40,11 +40,13 @@ async function locate() {
   if (window.EARLY_GEO && window.EARLY_GEO.start && !window.EARLY_GEO.started) window.EARLY_GEO.start();
   navigator.geolocation.getCurrentPosition((p) => {
     setAsking(false);
-    onPosition(p); // (outside Switzerland it says so, and there is nothing to show)
-    if (userLngLat) centreOn(userLngLat);
+    onPosition(p);
+    // (outside Switzerland there is nothing to show: onPosition() says so only on the way out, a tap asks now)
+    if (isOutside()) showToast('You are outside Switzerland');
+    else if (userLngLat) centreOn(userLngLat);
   }, (e) => {
     setAsking(false);
-    if (userLngLat) { centreOn(userLngLat); return; } // a fix came in meanwhile
+    if (userLngLat && !isOutside()) { centreOn(userLngLat); return; } // a fix came in meanwhile
     showToast(e.code === 1 ? blockedText() : e.code === 3 ? 'Your location could not be found in time. Try again in a moment.' : 'Your location could not be found.', 8000);
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
 }

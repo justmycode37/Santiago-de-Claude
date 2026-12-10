@@ -74,10 +74,14 @@ function updateAccuracy() {
 
 // Waiting for the first fix (a journey from where you are, opened again by a reload: journey-nav.ts)
 let waiting: (() => void)[] = [];
+let outside = false; // the last fix was outside Switzerland (said once, not with every fix)
+/** The newest fix was outside Switzerland (where you are, userLngLat, is then the last place inside it, or none). */
+export const isOutside = () => outside;
 const located = () => { const w = waiting; waiting = []; w.forEach((fn) => fn()); };
-/** Resolves with the first fix of this visit (at once when there is one), when location fails, or after `ms`. */
+/** Resolves with the first fix of this visit (at once when there is one), when location fails or is outside
+ *  Switzerland, or after `ms`. */
 export function whenLocated(ms: number): Promise<void> {
-  if (userLngLat) return Promise.resolve();
+  if (userLngLat || outside) return Promise.resolve(); // (outside Switzerland: no usable location to wait for)
   return new Promise((ok) => { waiting.push(ok); setTimeout(ok, ms); });
 }
 
@@ -92,14 +96,18 @@ export function onPosition(pos: PositionFix) {
     lastRealPos = pos;
     if (simulating) return; // or the next fix would take you straight back
   }
-  if (!inSwitzerland(lngLat)) {
-    showToast('You are outside Switzerland');
-    return;
-  }
-  // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one
+  // When the fix was taken: a cached one can be minutes old, and may arrive after a newer precise one (also before
+  // it is told inside or outside Switzerland: an old fix says nothing about where you are now)
   const now = Date.now();
   const takenAt = pos.timestamp > now - 864e5 ? Math.min(pos.timestamp, now) : now;
   if (raw && takenAt < raw.t) return;
+  if (!inSwitzerland(lngLat)) {
+    if (!outside) showToast('You are outside Switzerland');
+    outside = true;
+    located(); // no usable location: those waiting go on without it (as when location fails)
+    return;
+  }
+  outside = false;
   const acc = pos.coords.accuracy || 0;
   const hd = pos.coords.heading, v = pos.coords.speed;
   raw = { ll: lngLat, acc, t: takenAt, speed: v != null && Number.isFinite(v) ? v : null,

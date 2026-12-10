@@ -265,7 +265,13 @@ export function start() {
     else if (pickTypedHistory()) return; // a search of yours it matches, the row on top (search-history-ui.ts)
     else if (to && first && isPlaceResult(first) && places >= 2) showPlacesOnMap();
     else if (!to && !setting && searchState.placeCategory && places >= 2) showPlacesOnMap();
-    else if (to && first && isPlaceResult(first)) { closeSearch(); loadPlaceSheet().then((mod) => { if (mod) mod.showPlace(first); }); }
+    else if (to && first && isPlaceResult(first)) {
+      clearTimeout(searchState.debounce); // (a search still to come would be taken for another pick)
+      typeAheadOff();
+      const id = ++searchState.reqId; // (another pick while the sheet loads wins, as in search-pins.ts pick())
+      closeSearch();
+      loadPlaceSheet().then((mod) => { if (mod && id === searchState.reqId) mod.showPlace(first); });
+    }
     else if (first) select(0);
   });
   tripBtn.addEventListener('click', () => { if (planOpen()) swapEnds(); else setPlanOpen(true); });
