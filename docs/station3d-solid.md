@@ -55,6 +55,16 @@ while the way plays it drops to its smallest by itself and comes back after. The
 leaves free (the camera's centre is moved up by an off-centre projection, `setInsets`; not in first person, so the
 horizon stays put), and labels under the sheet are not shown.
 
+### Find your way
+
+Opened without a journey (a place card's or a departure board's "3D view"), the card offers the station's places
+(`wayPicker()` in `src/station-view.ts`): from where you are (when the position is in the station), an entrance or a
+platform, to a platform (one tile each), a tram or bus stop, the nearest ticket machine, toilet, lockers, information
+or meeting point, or a way out. A pick draws that way as a journey's walk is drawn (Start, ▶, the steps), with the
+journey settings (step-free and the rest). "Other way" and Back go back to the choice; Back again closes the view. A way
+the view opened with that is not part of a journey (the board's "3D view" near the station) has "Other way" too. Not
+for a station shown as a layout only (`layoutNote`), whose ways are the journey's.
+
 ## Guidance in the model
 
 Labels stay few on purpose. With the whole way shown, each change of floor is a small chip ("Lift ↓ −4"). Once you

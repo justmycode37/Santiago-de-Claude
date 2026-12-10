@@ -41,7 +41,7 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-you:empty { display: none; }
 .stv-you::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--stv-you); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--stv-hair); }
 .stv-you.unsure::before { background: #7d8aa3; }
-.stv-you.off::before { background: transparent; }
+.stv-you.off::before { background: transparent; border-color: var(--stv-sub); box-shadow: none; } /* (a ring in the grey of the text: seen on the light card too) */
 
 /* the floors: only the route's (and ⌂), with the indoor position's probability as a bar */
 .stv-floors { position: absolute; top: calc(10px + var(--stv-safe-t)); right: 10px; z-index: 5; display: flex; flex-direction: column; gap: 2px;
@@ -133,6 +133,20 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-me { color: var(--stv-you) !important; }
 .stv-pov-note { margin-top: 6px; font-size: 12px; color: var(--stv-sub); }
 .stv-me.on, .stv-play[aria-pressed="true"], .stv-pov[aria-pressed="true"] { background: var(--stv-pressed) !important; box-shadow: inset 0 0 0 2px currentColor; }
+/* Find your way (station-view.ts wayPicker): the station's places as tiles, and where the ways start */
+.stv-find { display: flex; flex-direction: column; gap: 6px; }
+.stv-find-h { margin: 4px 0 0; font-size: 15px; line-height: 20px; font-weight: 700; }
+.stv-from-row { display: flex; align-items: center; gap: 10px; }
+.stv-from-l { flex: none; font-size: 14px; color: var(--stv-sub); }
+.stv-from { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--stv-hair); border-radius: 12px;
+  background: var(--stv-card); color: var(--stv-text); font: inherit; font-size: 15px; text-overflow: ellipsis; }
+.stv-find-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--stv-warn); }
+.stv-find-g { margin-top: 6px; font-size: 12px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--stv-sub); }
+.stv-tiles { display: flex; flex-wrap: wrap; gap: 6px; }
+.stv-tile { min-height: 44px; max-width: 100%; padding: 4px 14px !important; border-radius: 12px !important; background: var(--stv-pressed) !important;
+  font-size: 14px !important; font-weight: 650 !important; line-height: 18px; text-align: left; overflow-wrap: anywhere; }
+.stv-tile:active { filter: brightness(.92); }
+.stv-plat .stv-tile { min-width: 48px; padding: 0 6px !important; text-align: center; font-size: 17px !important; font-weight: 800 !important; font-variant-numeric: tabular-nums; }
 .stv-list { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--stv-hair); }
 .stv-li { display: flex !important; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 4px 6px !important; border-radius: 10px !important; text-align: left; font-size: 14px !important; }
 .stv-li .stv-kind { width: 28px; height: 28px; border-radius: 8px; }
