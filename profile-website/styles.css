@@ -71,6 +71,12 @@ body {
   will-change: transform;
 }
 
+/* "scalable": each letter grows from 0.8 em to its own size (--k), set per letter by main.js (--g 0..1). */
+.w.grow b {
+  font-weight: inherit;
+  font-size: calc(1em * (0.8 + var(--g, 0) * var(--k)));
+}
+
 #gl { z-index: 3; }
 
 .prop {
