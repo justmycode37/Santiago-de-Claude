@@ -350,23 +350,24 @@ export async function openPlatform(f: PlatformTap) {
     if (over > 0) list.style.maxHeight = `${Math.max((window.innerHeight < 480 ? 2 : 4) * 40, list.clientHeight - over)}px`;
     done?.();
   };
-  // The phone turned (the window's width changed; not the keyboard, which changes only its height): fitted again, the
-  // list as tall as it may be now
-  let wide = window.innerWidth, turnT = 0;
+  // The phone turned (the map's width changed; not the keyboard, which changes only its height): fitted again, the
+  // list as tall as it may be now. On the map's own 'resize': it has its new size then, and the card its new place.
+  let wide = map.getContainer().clientWidth, turnT = 0;
   const onTurn = () => {
-    if (req !== popup.req || !platformPopup.isOpen()) { removeEventListener('resize', onTurn); return; }
-    if (window.innerWidth === wide) return;
-    wide = window.innerWidth;
+    if (req !== popup.req || !platformPopup.isOpen()) { map.off('resize', onTurn); return; }
+    const w = map.getContainer().clientWidth;
+    if (w === wide) return;
+    wide = w;
     clearTimeout(turnT);
     turnT = window.setTimeout(() => {
       if (req !== popup.req || !platformPopup.isOpen()) return;
       list.style.maxHeight = '';
       platformPopup.setLngLat(edge.ll);
-      keepOnScreen(true);
-    }, 300);
+      requestAnimationFrame(() => keepOnScreen(true));
+    }, 150);
   };
-  addEventListener('resize', onTurn);
-  platformPopup.once('close', () => removeEventListener('resize', onTurn));
+  map.on('resize', onTurn);
+  platformPopup.once('close', () => map.off('resize', onTurn));
   const laterRow = () => {
     const li = mk('li', 'pf-later');
     const later = mk('button', 'pf-later-btn', 'Later departures');
