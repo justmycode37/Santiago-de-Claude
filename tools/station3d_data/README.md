@@ -691,3 +691,12 @@ and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of
 and 37378174: the P 55 kerbs lie 0.02 and 0.06 m from them, median, at most 0.1 and 0.2 m).
 `av_objects.geojson` by `tools/station3d_av.py winterthur-hegi`: the underground structures, the underpass beneath the
 railway bridges and the platform canopies.
+
+## Samstagern (`samstagern/`)
+
+Made by `tools/station3d_sbb_layers.py samstagern` (2026-12-10): SBB publishes no sector signs, clocks or ticket
+machines for this SOB station, so the three files are empty; `platform_edges.geojson` checks OSM's bare-line platform 1
+(way 122024152: P 25 kerb lies 0.55 m from it, median, at most 0.6 m) and island platform 2/3 (ways 122024122 and
+168289132: P 55 kerbs lie 0.12 and 0.04 m from them, median, at most 0.3 and 0.2 m).
+`av_objects.geojson` by `tools/station3d_av.py samstagern`: the underground structures, the underpass and the platform
+canopies.

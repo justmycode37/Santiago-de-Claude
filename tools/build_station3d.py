@@ -7034,6 +7034,119 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'samstagern': {
+        'name': 'Samstagern',
+        'origin': (8.68640, 47.19127),
+        'bbox': (47.1870, 8.6800, 47.1955, 8.6930),
+        'extent': (-98, -56, 94, 92),
+        # Cut out the SOB depot tracks/yard south of track 3 and uphill Stollenrainweg north-east of Stationsstrasse.
+        'extent_cut': [(-98, -56, -20, -10), (10, 45, 94, 92)],
+        # The SOB junction station (S13/S40): side platform 1 (drawn as a line in OSM, way 122024152, ~113 m) along the
+        # station building, island platform 2/3 (ways 122024122 and 168289132, ~190 m), bus stops Samstagern, Bahnhof
+        # (8576126: two bays on Stationsstrasse NW of the station and a turnaround bay SE of the station), and one
+        # covered pedestrian underpass (way 153854453) linking the station forecourt (stairs way 153854450 and switch-
+        # back ramp way 434579863) to island platform 2/3 (ramp way 153854447). South depot stairs way 153854446 carry
+        # access=no. OSM maps no lift.
+        'uics': ['8503286', '8576126'],
+        # Level 0 is the surface of the platforms, 629.0 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads a flat 628.8-628.9 m along platform 1, 629.0-629.2 m along
+        # island platform 2/3, 628.5-628.7 m across the station forecourt and 628.3-628.6 m at the NW bus bays on
+        # Stationsstrasse (snapping to level 0). East of the forecourt, Stationsstrasse falls gently to 626.8 m at
+        # (44.9, -6.0) and 626.0-626.1 m at the SE bus turnaround loop (way 30119094).
+        #   -1  -3.5  the covered underpass (way 153854453, 625.5 m): all accesses lie under the canopies (OSM roof
+        #             153854445 and AV Unterstand), measured by OSM's step_count=19 on north stairs way 153854450
+        #             (from 628.7 m at node 1664844813 down 19 x 0.17 m = 3.23 m -> 625.47 m, -3.5 m below the 629.0 m
+        #             island), corroborated by AV wichtige_Treppe (two 3.0 m flights ≈ 19 treads) and a 626.9 m terrain
+        #             peek at d=6.8 m near the hairpin turn of north ramp way 434579863 (28.1 m: 11.4 % real / 12.5 %
+        #             drawn; AV Mauer retaining walls trace 35.0 m -> ~9.2 % real).
+        #             - Island ramp repair from AV Kanton Zürich: OSM draws island ramp way 153854447 truncated at
+        #               11.1 m (ending at (-9.3, 3.6), which would be 31.5 % and not step-free). AV Kanton Zürich's two
+        #               parallel concrete retaining walls (Mauer [-17.1, 9.1]->[11.0, -7.3] and [-18.2, 7.4]->[9.7, -9.3])
+        #               measure the exact 32.5 m ramp slot (34.1 m from tunnel axis node 1664844774 to top (10.3, -8.4),
+        #               10.3 % step-free); way 153854447 is extended to (10.3, -8.4) along that centerline.
+        'levels': {
+            -1: (-3.5, 'Underpass'),
+            0: (0.0, 'Platforms'),
+        },
+        'level_height': 3.5,
+        'osm_edits': [
+            # trim unused south depot-yard stub of underpass way 153854453 (south stairs way 153854446 carry access=no)
+            # and pin the underpass at level -1 (625.5 m)
+            ['drop', 153854453],
+            ['way', [1664844798, 1664844774], {'highway': 'footway', 'tunnel': 'yes', 'level': '-1', 'surface': 'concrete'}],
+            # north 19-step stairs (way 153854450) and north switchback ramp (way 434579863, 28.1 m, 11.4 % real /
+            # 12.5 % drawn)
+            ['tags', 'way', 153854450, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 434579863, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 153854452, {'level': '0'}],
+            # extend truncated island ramp way 153854447 along AV Mauer centerline (34.1 m from tunnel axis to
+            # (10.3, -8.4), 10.3 % step-free) and link right onto both halves of island platform 2/3 at the ramp top
+            ['drop', 153854447],
+            ['node', 'island_ramp_top', 10.3, -8.4],
+            ['node', 'p2_ramp_top', 11.5, -8.0],
+            ['way', [1664844774, 'island_ramp_top'],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'surface': 'concrete'}],
+            ['way', ['island_ramp_top', 'p2_ramp_top'],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # add walkable footway along bare-line platform 1 (way 122024152) and link 3.4 m onto forecourt node
+            # 1664844813 at level 0
+            ['node', 'p1_mid', -23.2, 24.8],
+            ['way', [1364470372, 'p1_mid', 12132152245, 1364470263, 12132152244, 12132152243, 1364470232],
+             {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1664844813, 'p1_mid'], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            # make Stationsstrasse (highway=tertiary, no separate mapped sidewalks) and SE bus turnaround loop
+            # (way 30119094) walkable; link both NW bus platforms (ways 148450267 and 148450596) directly onto
+            # Stationsstrasse at level 0
+            ['tags', 'way', 853377522, {'highway': 'unclassified', 'level': '0'}],
+            ['tags', 'way', 1086021516, {'highway': 'unclassified', 'level': '0'}],
+            ['tags', 'way', 148450267, {'level': '0'}],
+            ['tags', 'way', 148450596, {'level': '0'}],
+            ['way', [1615514424, 7960282189], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1615514422, 331906597], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1615519166, 7960282189], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1615519169, 331906597], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # split Stationsstrasse east of the forecourt (way 148450849): level 0 down to forecourt (-17.4, 40.8),
+            # then untagged outdoor slope down to SE bus loop way 30119094 (made walkable, oneway cleared)
+            ['drop', 148450849],
+            ['way', [2254651639, 7960261761, 1664844844], {'highway': 'unclassified', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [1664844844, 7960261768, 75410205, 331893861], {'highway': 'unclassified', 'surface': 'asphalt'}],
+            ['tags', 'way', 853377541, {'highway': 'unclassified'}],
+            ['tags', 'way', 30119094, {'highway': 'footway', 'oneway': None}],
+            # drop unrelated roads, parking aisles and depot service ways outside station access
+            ['drop', 9647578],
+            ['drop', 27456982],
+            ['drop', 122666198],
+            ['drop', 1286785967],
+            ['drop', 30119137],
+            ['drop', 153869918],
+            ['drop', 153869920],
+            ['drop', 164761224],
+            ['drop', 164761225],
+            ['drop', 88020298],
+            ['drop', 122024120],
+            ['drop', 504832734],
+            ['drop', 550729214],
+            ['drop', 1086021518],
+            ['drop', 1086021519],
+        ],
+        # swisstopo terrain (as above), relative to 629.0 m: Stationsstrasse falling gently east from 628.2 m at the
+        # forecourt (-17.4, 40.8 -> 0) to 626.8 m (-2.2 m) at (44.9, -6.0) and 626.0-626.1 m (-2.9 to -3.0 m) at the
+        # SE bus turnaround loop
+        'ground': [[-17.4, 40.8, 0]],
+        'spots': [[44.9, -6.0, -2.2, 'ground'], [61.1, -3.7, -2.9, 'ground'], [80.0, -21.2, -3.0, 'ground']],
+        'stop_names': [
+            [-72.6, 78.5, 'Samstagern, Bahnhof (westbound)', 'bus'],
+            [-68.8, 67.4, 'Samstagern, Bahnhof (eastbound)', 'bus'],
+            [59.0, 0.0, 'Samstagern, Bahnhof (south-east bay)', 'bus'],
+        ],
+        'entrances': [
+            ['Stationsstrasse (north-west bus stops)', -61.8, 67.3, 0],
+            ['Stationsstrasse (station forecourt)', -17.4, 40.8, 0],
+            ['Samstagernstrasse (south-east bus bay)', 61.1, -3.7, -0.83],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
