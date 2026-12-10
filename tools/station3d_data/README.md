@@ -15,7 +15,7 @@ y north. Heights are metres relative to level 0.
 | `<key>/sectors.json` | sector centres per track: `{ ref, name, xy }` | `sectors` | SBB open data (sector boards, platform edges) | `data.sbb.ch` |
 | `<key>/spans.json` | from–to of each sector along the platform edge | `sectorSpans`, heading of the sector signs | SBB open data | `data.sbb.ch` |
 | `<key>/boards.json` | the sector boards themselves (position, letters on both faces, how they are mounted) | `props` (`sector-sign`) | SBB open data | `data.sbb.ch` |
-| `<key>/av_objects.geojson` | the cadastral survey's individual objects round the station (underground buildings, tunnels and underpasses, canopies, pillars), in the model's local metres | the companion's `av` layer (`tools/station3d_av.py`, read by `tools/station3d_solid.py` too): measured walls below ground, pillars, canopies in first person | Amtliche Vermessung (Einzelobjekte) via geodienste.ch; ZH, BE, BS, GE: "Freie Nutzung. Quellenangabe ist Pflicht" | `Amtliche Vermessung Kanton Zürich` / `… Kanton Bern` / `… Kanton Basel-Stadt`, `Mensuration officielle Canton de Genève` (in the companion's attribution) |
+| `<key>/av_objects.geojson` | the cadastral survey's individual objects round the station (underground buildings, tunnels and underpasses, canopies, pillars), in the model's local metres | the companion's `av` layer (`tools/station3d_av.py`, read by `tools/station3d_solid.py` too): measured walls below ground, pillars, canopies in first person | Amtliche Vermessung (Einzelobjekte) via geodienste.ch; ZH, BE, BS, GE, ZG, AG: "Freie Nutzung. Quellenangabe ist Pflicht" | `Amtliche Vermessung Kanton Zürich` / `… Kanton Bern` / `… Kanton Basel-Stadt` / `… Kanton Zug` / `… Kanton Aargau`, `Mensuration officielle Canton de Genève` (in the companion's attribution) |
 | `<key>/furniture.json` | clocks and ticket machines (no level in the source; `level` is set by hand in the files of `bruennen` and `buempliz-nord`, see below) | `props` (`clock`, `ticket-machine`) | SBB open data | `data.sbb.ch` |
 | `<key>/platform_edges.geojson` | one line per track along the platform kerb (WGS84), from SBB's BehiG stop-edge points; `station3d_sbb_layers.py` writes it for a station whose `layers` list it | as Bern's above; names the survey's platforms | SBB open data | `data.sbb.ch` |
 | `<key>/platform_outlines.geojson` | the cadastral survey's platforms (Art Bahnsteig, WGS84), each with the tracks of the kerb lines along it (`station3d_av.py <key> --platforms`) | platform outlines where OpenStreetMap has none | Amtliche Vermessung (Einzelobjekte) via geodienste.ch | `Amtliche Vermessung Kanton Zürich` (or the canton's) |
@@ -954,3 +954,31 @@ clocks and 9 ticket machines (across `St. Gallen` and `St. Gallen AB`, all at gr
 8289655: the P 55 kerbs lie 0.06–0.79 m from them, median, at most 1.3 m on track 2, with 0 m extending past the OSM
 platform ends). No cadastral survey: Canton St. Gallen's AV on geodienste.ch carries no open-data licence and its
 cantonal terms (AGB §18) forbid redistributing downloaded data without express permission.
+
+## Zug (`zug/`)
+
+Made by `tools/station3d_sbb_layers.py zug` (2026-12-10): 26 sector signs, 26 sector centres on tracks 1–7 (1 moved onto
+its platform by the builder), 21 clocks and 6 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines
+of elevated platforms 1/2, 3/4, 5/6 and 7: the P 55 kerbs lie 0.06–0.17 m from them, median, and track 7's kerb extends
+OSM's side platform 7, way 34349749, by 45 m northwards).
+`av_objects.geojson` by `tools/station3d_av.py zug` (Amtliche Vermessung Kanton Zug, open via geodienste.ch under
+opendata.swiss free terms): 6 measured walls (129 m), 8 floor fills (73 m²) and 11 canopies.
+
+## Baden (`baden/`)
+
+Made by `tools/station3d_sbb_layers.py baden` (2026-12-10): 20 sector signs, 20 sector centres on tracks 1–5 (none
+moved), 11 clocks and 5 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3
+and 4/5: the P 55 kerbs lie 0.06–0.18 m from them, median, at most 0.3–0.7 m).
+`av_objects.geojson` by `tools/station3d_av.py baden` (Amtliche Vermessung Kanton Aargau, open via geodienste.ch under
+opendata.swiss free terms): 32 measured walls (238 m), 30 floor fills (182 m²) and 4 canopies; its three 29.5 m `Mauer`
+ramp troughs also confirm the real 42.2–45.0 m length of the Main Underpass ramps to platforms 2/3, 4/5 and Bahnhof
+West.
+
+## Rapperswil SG (`rapperswil/`)
+
+Made by `tools/station3d_sbb_layers.py rapperswil` (2026-12-10): 19 sector signs, 19 sector centres on tracks 1–7 (none
+moved), 12 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3,
+4/5 and 6/7: the P 55 kerbs lie 0.06–0.19 m from them, median, at most 0.2–0.5 m).
+No `av_objects.geojson`: Canton St. Gallen's cadastral survey on geodienste.ch is subject to cantonal AGB
+(`sg.ch/bauen/geoinformation/datenbezug/agb.html`, clause 18b) requiring express permission for redistribution rather
+than opendata.swiss free terms.

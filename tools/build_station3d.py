@@ -10770,6 +10770,476 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'zug': {
+        'name': 'Zug',
+        'origin': (8.515696, 47.174757),
+        'bbox': (47.1705, 8.5095, 47.1790, 8.5220),
+        'extent': (-195, -275, 108, 255),
+        # Zug (8502204, 47,200 passengers/weekday, SBB Passagierfrequenz 2025): elevated junction station on an
+        # embankment (+4.7 m above street level), with four platforms serving tracks 1-7 (1;2, 3;4, 5;6 and side
+        # platform 7; platform 3/4 wraps around Bahnhofplatz where the Zürich and Luzern lines split). At street
+        # level (0): the Main Hall (Unterführung Bahnhof) with 6 lifts serving every platform and the station
+        # building's upper concourse, the Middle Underpass, Bahnhofplatz (climbing southwards to two step-free ramps
+        # onto platform 3/4), and the bus hubs Bahnhofplatz (8502280), Metalli/Bahnhof A-D (8502781), Bahnhof/Damm
+        # (8510976), Landis & Gyr/Bahnhof (8587514) and Dammstrasse/Bahnhof (8588622). Further north the land slopes
+        # gently down to the North Underpass (-0.47, 6.3 m below platforms) and at the SW corner to the
+        # Grafenaustrasse underpass (-0.59, 6.7 m below platforms). Below street level (-1): Metalli Passage under
+        # Baarerstrasse (34 m ramp west to Main Hall, two 24-step stairs east) and the Landis & Gyr west underpass
+        # under Dammstrasse.
+        'uics': ['8502204', '8587514', '8510976', '8502781', '8588622', '8502280'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) and OSM step counts (17 cm):
+        #    1  +4.7  Elevated platforms 1-7: terrain 424.9-425.4 m (425.1 m).
+        #    0   0.0  Street level / Main Hall (Unterführung Bahnhof, 420.4 m): main hall E mouth 420.6-420.7 m,
+        #             W mouth / Bahnhof/Damm 420.0-420.1 m; Middle Underpass W path 420.2-420.3 m, E mouth 421.4 m
+        #             and 27-28 steps (4.59-4.76 m -> 420.3-420.5 m); Main Hall stairs 30 steps (5.10 m -> 420.0 m).
+        #   -0.47 (-1.6 m, 418.8 m)  North Underpass: all four open approaches read 418.4-419.2 m (mean 418.8 m,
+        #             6.3 m below platforms), agreeing with three 36-step staircases (6.12 m, 0.18 m agreement) and
+        #             platform 7's 17+17-step switchback stairs (5.78 m, 0.52 m difference).
+        #   -0.59 (-2.0 m, 418.4 m)  Grafenaustrasse underpass: open portals 418.3-418.4 m (6.7 m below platforms),
+        #             matching 36-step and 38-step stairs (6.12-6.46 m, 0.24-0.58 m agreement).
+        #   -1  -3.4  Lower passages (417.0 m): Metalli Passage 417.1 m (24 steps = 4.08 m below Baarerstrasse
+        #             421.2 m; open mid-ramp terrain 419.2 m vs linear 419.05 m = 0.15 m agreement); Landis & Gyr
+        #             west underpass 416.9 m at both open portals (18 steps = 3.06 m vs 2.90 m terrain north).
+        'levels': {
+            -1: (-3.4, 'Lower passages'),
+            0: (0.0, 'Street level'),
+            1: (4.7, 'Platforms'),
+        },
+        'level_height': 4.0,
+        'spots': [
+            # Baarerstrasse / Metalli east (420.9-421.4 m)
+            [22.5, -158.1, 0.6, 'ground'],
+            [60.1, -224.1, 0.6, 'ground'],
+            [69.2, -172.1, 0.7, 'ground'],
+            [89.6, -140.1, 0.7, 'ground'],
+            [77.5, -195.3, 0.7, 'ground'],
+            [28.0, -95.0, 1.0, 'ground'],
+            # West side sloping gently down northwards (420.0 m -> 418.6 m)
+            [-87.5, -119.1, -0.4, 'ground'],
+            [-50.0, -63.0, -0.1, 'ground'],
+            [-77.6, -1.9, -0.8, 'ground'],
+            [-150.3, -110.2, -1.5, 'ground'],
+            # Grafenaustrasse underpass portals (418.4 m)
+            [-170.3, -212.6, -2.0, 'ground'],
+            [-178.2, -188.2, -2.1, 'ground'],
+        ],
+        'extend_platforms': ['7'],
+        'osm_edits': [
+            # Platform 7 and its three access bridges (layer=1 -> level=1)
+            ['tags', 'way', 34349749, {'level': '1'}],
+            ['tags', 'way', 379720064, {'level': '1'}],
+            ['tags', 'way', 379720065, {'level': '1'}],
+            ['tags', 'way', 379720074, {'level': '1'}],
+            # Way 379720071 (level 1 path from platform 7 to lift 3830476002) accidentally shares level-0 node
+            # 3830421891 with corridor 383038064 underneath; redraw omitting node 3830421891
+            ['drop', 379720071],
+            ['way', [3830475995, 3830475986, 3830476002],
+             {'highway': 'footway', 'level': '1', 'lit': 'yes', 'surface': 'concrete'}],
+            # Remove bare Velostation elevator node 12157691824 (layer=-1;0;1, no connected paths; platform 7 has 2 lifts)
+            ['tags', 'node', 12157691824, {'highway': None}],
+            # Main Hall (level 0) stairs up to platforms (level 1): OSM tags level=0 only
+            *[['tags', 'way', w, {'level': '0;1'}] for w in (
+                379720058, 379720059, 31818765, 379727068, 379727071, 31818744, 379715071)],
+            # Main Hall east portal stub 31818647 (layer=-1 -> level=0)
+            ['tags', 'way', 31818647, {'level': '0'}],
+            # Main station building indoor switchback stairs (0 -> 0.5 -> 1)
+            ['tags', 'way', 379723301, {'level': '0;0.5', 'incline': 'up'}],
+            ['tags', 'way', 379723299, {'level': '0.5'}],
+            ['tags', 'way', 379723300, {'level': '0.5;1', 'incline': 'up'}],
+            # Middle Underpass (420.4 m = level 0) corridor, stubs and stairs up to platforms (level 0;1)
+            *[['tags', 'way', w, {'level': '0'}] for w in (30764103, 379736075, 379736069, 379736078)],
+            *[['tags', 'way', w, {'level': '0;1'}] for w in (379736072, 379736073, 379736074)],
+            # Middle Underpass east exterior stairs 328318381 (23 steps) split at mid-landing 3830648587 (+0.53)
+            # where 9-step south branch 379736067 joins; approach stubs 379736070/379736081 meet Baarerstrasse at 0
+            ['drop', 328318381],
+            ['way', [3830648591, 3830648587], {'highway': 'steps', 'incline': 'up', 'level': '0;0.53',
+                                               'step_count': '9', 'handrail': 'yes', 'surface': 'metal'}],
+            ['way', [3830648587, 3351424706], {'highway': 'steps', 'incline': 'up', 'level': '0.53;1',
+                                               'step_count': '14', 'handrail': 'yes', 'surface': 'metal'}],
+            ['tags', 'way', 379736067, {'level': '0;0.53', 'incline': 'up'}],
+            ['tags', 'way', 379736070, {'level': '0'}],
+            ['tags', 'way', 379736081, {'level': '0'}],
+            # Bahnhofplatz gentle rise from Main Hall (0 = 420.4 m) to plaza/bus stops (422.0-422.6 m = +0.34..+0.45)
+            # and south ramp feet (422.8-423.3 m = +0.51..+0.62), then falling south back to 420.4 m (0):
+            # split loop way 700158649 so snap() never distorts the two step-free platform 3/4 ramps
+            ['drop', 700158649],
+            ['way', [6574973576, 6574973569], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6574973569, 6574973575], {'highway': 'footway', 'level': '0;0.43', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6574973575, 6574973577, 6574973578, 6574973579, 6574973580, 6574973582, 6574973581, 3830364180],
+             {'highway': 'footway', 'level': '0.36;0.43', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [3830364180, 6574957958, 6574957957, 6574957956, 6574957955, 6574957954, 6574957953, 356263535],
+             {'highway': 'footway', 'level': '0;0.36', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [356263535, 6574957952, 6574957951, 6574957950, 6574957949, 6574957948, 6574973561],
+             {'highway': 'footway', 'level': '0;0.34', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [6574973561, 6574957947, 6574957946, 6574957945, 6574973574, 6574973573, 6574973572, 3830364174],
+             {'highway': 'footway', 'level': '0.34;0.45', 'incline': 'up', 'surface': 'asphalt'}],
+            ['way', [3830364174, 6574973570], {'highway': 'footway', 'level': '0;0.45', 'incline': 'down', 'surface': 'asphalt'}],
+            ['way', [6574973570, 6574973571], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['tags', 'way', 34350833, {'level': '0'}],
+            ['tags', 'way', 379709505, {'level': '0.36;0.51', 'incline': 'up'}],
+            ['tags', 'way', 379709511, {'level': '0.36;0.40', 'incline': 'up'}],
+            ['tags', 'way', 379709508, {'level': '0.34'}],
+            ['tags', 'way', 379709514, {'level': '0.45;0.62', 'incline': 'up'}],
+            ['tags', 'way', 379709506, {'level': '0.62'}],
+            ['tags', 'way', 678072323, {'level': '0;0.43', 'incline': 'up'}],
+            ['tags', 'way', 700158648, {'level': '0.43'}],
+            ['tags', 'way', 700158647, {'level': '0'}],
+            ['tags', 'way', 678072324, {'level': '0;0.45', 'incline': 'up'}],
+            ['tags', 'way', 700158646, {'level': '0'}],
+            # Bahnhofplatz ramps and stairs up to platform 3/4 and 1/2 (level 1):
+            # W31818627 (24 steps) is drawn from platform 3/4 (1) DOWN to Bahnhofplatz (+0.34), flip incline=down
+            ['tags', 'way', 31818627, {'level': '0.34;1', 'incline': 'down'}],
+            ['tags', 'way', 379709510, {'level': '0.62;1', 'incline': 'up'}],
+            ['tags', 'way', 85329939, {'level': '0.40;1', 'incline': 'up'}],
+            ['tags', 'way', 379751873, {'level': '0;1', 'incline': 'up'}],
+            ['tags', 'way', 379751881, {'level': '0'}],
+            ['tags', 'way', 379709513, {'level': '0.62;1', 'incline': 'up'}],
+            ['tags', 'way', 379709512, {'level': '0.51;1', 'incline': 'up'}],
+            # Metalli Passage (-1 = 417.0 m): walkable 34 m west ramp 379747825 (-1;0) & stub 379747812 (0),
+            # east 24-step stairs 379747823 & 379747833 (-1;0); drop unmapped Metalli mall passage 29898669
+            ['tags', 'way', 379747825, {'highway': 'footway', 'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 379747812, {'highway': 'footway', 'level': '0'}],
+            ['tags', 'way', 379747823, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 379747833, {'level': '-1;0', 'incline': 'up'}],
+            ['drop', 29898669],
+            # Direct sidewalk links (1.6-3.1 m) for Metalli/Bahnhof bus bays A-D onto Baarerstrasse sidewalks
+            ['way', [6578604151, 13360393457], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [14252006461, 3862446806], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6578604154, 3830775922], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6578604155, 12705451221], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # North Underpass (-0.47 = 418.8 m, 6.3 m below platforms) tubes, open mouths and stairs.
+            # OSM draws the three 36-step platform staircases (379747835, 379747838, 379747818) only 6.6-7.4 m long
+            # (>40 deg) because their lower half lies covered inside AV Tunnel_Unterfuehrung_Galerie (AV wichtige_Treppe
+            # maps only the open 5.5-5.6 m upper half); start each staircase 3.1-3.9 m earlier along its 10.5 m flat
+            # stub (10.5 m total = 29 cm/step, 31 deg)
+            *[['tags', 'way', w, {'level': '-0.47'}] for w in (
+                379747847, 379747848, 379747839, 379753847,
+                379747845, 379747840, 379747819, 379747815, 737527145, 700127966, 1343732300, 1343732301,
+                379747811)],
+            ['node', 'nup_s12', 22.00, -2.04],
+            ['drop', 379747836], ['drop', 379747835],
+            ['way', [3830777564, 'nup_s12'], {'highway': 'footway', 'layer': '-1', 'level': '-0.47', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', ['nup_s12', 3830777580], {'highway': 'steps', 'incline': 'up', 'level': '-0.47;1', 'step_count': '36', 'handrail': 'yes', 'surface': 'paving_stones'}],
+            ['node', 'nup_s34', 6.73, -0.14],
+            ['drop', 379747820], ['drop', 379747838],
+            ['way', [3830777565, 'nup_s34'], {'highway': 'footway', 'layer': '-1', 'level': '-0.47', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', ['nup_s34', 3830777583], {'highway': 'steps', 'incline': 'up', 'level': '-0.47;1', 'step_count': '36', 'handrail': 'yes', 'surface': 'paving_stones'}],
+            ['node', 'nup_s56', -9.25, 0.45],
+            ['drop', 379747814], ['drop', 379747818],
+            ['way', [3830777573, 'nup_s56'], {'highway': 'footway', 'layer': '-1', 'level': '-0.47', 'tunnel': 'yes', 'surface': 'asphalt'}],
+            ['way', ['nup_s56', 3830777589], {'highway': 'steps', 'incline': 'up', 'level': '-0.47;1', 'step_count': '36', 'handrail': 'yes', 'surface': 'paving_stones'}],
+            ['tags', 'way', 379747821, {'level': '-0.47;1', 'incline': 'up'}],
+            ['tags', 'way', 379753846, {'level': '-0.47;0.33', 'incline': 'up'}],
+            ['tags', 'way', 379753845, {'level': '0.33'}],
+            ['tags', 'way', 379753848, {'level': '0.33;1', 'incline': 'up'}],
+            # Landis & Gyr west underpass (-1 = 417.0 m): ramps and stairs (flip 1311739996 incline=down -> up)
+            ['tags', 'way', 34349740, {'level': '-1;-0.47', 'incline': 'up'}],
+            ['tags', 'way', 379747828, {'level': '-1;0', 'incline': 'down'}],
+            ['tags', 'way', 1083557556, {'level': '-1;-0.18', 'incline': 'up'}],
+            ['tags', 'way', 1311739996, {'level': '-1;-0.47', 'incline': 'up'}],
+            # Grafenaustrasse SW underpass (-0.59 = 418.4 m) and 36-/38-step stairs up to platforms 5/6 and 3/4
+            *[['tags', 'way', w, {'level': '-0.59'}] for w in (1532203826, 133331972, 379751879, 379751875)],
+            ['tags', 'way', 379751874, {'level': '-0.59;1', 'incline': 'up'}],
+            ['tags', 'way', 379751878, {'level': '-0.59;1', 'incline': 'up'}],
+        ],
+        'area_names': [
+            [-32, -138, 0, 'Main hall (Unterführung Bahnhof)'],
+            [-10, -80, 0, 'Middle underpass'],
+            [0, -18, -0.47, 'North underpass'],
+            [73, -164, -1, 'Metalli Passage'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (main hall)', -40.5, -164.9, 0],
+            ['Baarerstrasse (east / Metalli)', 22.5, -158.1, 0],
+            ['Albisstrasse / Dammstrasse (west)', -79.4, -116.0, 0],
+            ['North underpass (west / Landis & Gyr)', -44.9, -25.9, -0.47],
+            ['North underpass (east)', 41.8, -30.7, -0.47],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'baden': {
+        'name': 'Baden',
+        'origin': (8.307254, 47.475976),
+        'bbox': (47.4720, 8.3015, 47.4800, 8.3130),
+        'extent': (-68, -175, 128, 200),
+        # Baden (8503504, 38,500 passengers/weekday, SBB Passagierfrequenz 2025): two-level station cut into the
+        # hillside west of the Limmat. On level 0 (385.5 m): side platform 1, island platforms 2/3 and 4/5, the
+        # historic station building, Bahnhof Ost (8590190, K-N), Bahnhof West (8578914, Q-Y) and upper Bahnhofstrasse.
+        # On level -1 (-4.5 m, 381.0 m): the Main Underpass and Metro Shop shopping passage, opening at grade eastwards
+        # onto Bahnhofplatz (381.0-381.2 m) and northwards into Postautostation (8572550, A-H, 380.8-381.4 m), plus
+        # the South Underpass (Unterführung Sterk) at y = -105..-130.
+        'uics': ['8503504', '8578914', '8590190', '8572550'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) and OSM step counts (17 cm):
+        #    0   0.0  Platforms 1-5 (385.0-385.6 m), Bahnhof Ost K-N (385.5 m), Bahnhof West Q-Y (385.2-385.5 m),
+        #             upper Bahnhofstrasse (385.2-385.4 m).
+        #   -1  -4.5  Main Underpass & Metro Shop (381.0 m): 10 counted staircases (25-30 steps, median 27.5 = 4.68 m
+        #             -> 380.8 m; 27-step Bahnhofplatz stair 23295469 reads 385.3 -> 381.0 m = 4.30 m vs 4.59 m), open
+        #             Bahnhofplatz (381.0-381.2 m), open Postautostation bays A-H (380.8-381.4 m), and South Underpass
+        #             (28 and 29 platform steps = 4.76-4.93 m -> 380.7-380.8 m; open west mouth 381.5-381.6 m = -0.89,
+        #             open east mouth 382.0-382.1 m = -0.78; west 30-step stair 386370070 reads 5.10 m vs 4.20 m
+        #             terrain, 0.90 m difference; east 15-step stair 386370062 reads 2.55 m vs 2.20 m terrain).
+        #   Three Main Underpass ramps (platform 2/3 W386361961, platform 4/5 W386361954, Bahnhof West W386361940)
+        #   were drawn only 19.8-19.9 m long in OSM (22.7 %) and W386361961 was mis-tagged steps/conveying=yes beside
+        #   surface=asphalt. Canton Aargau AV cadastral survey (Mauer polygons AV[272], AV[278], AV[247]) measures all
+        #   three identical 29.5 m open concrete ramp troughs plus 13-16 m inside the underpass ceiling (42.2-45.0 m
+        #   total = 10.0-10.7 %, step-free).
+        'levels': {
+            -1: (-4.5, 'Metro Shop & underpasses'),
+            0: (0.0, 'Platforms & upper street'),
+        },
+        'level_height': 4.5,
+        'spots': [
+            # South Underpass east street approaches (384.0-384.8 m)
+            [20.9, -104.6, -1.3, 'ground'],
+            [14.3, -102.4, -1.3, 'ground'],
+            [2.7, -134.3, -1.3, 'ground'],
+            [-7.6, -152.6, -0.7, 'ground'],
+            [36.0, -148.0, -1.3, 'ground'],
+            [25.0, -80.0, -0.9, 'ground'],
+            # South Underpass south-west path (383.3 m = -2.2 m)
+            [-59.7, -129.4, -2.2, 'ground'],
+            [-62.8, -129.1, -2.2, 'ground'],
+        ],
+        'osm_edits': [
+            # Four station elevators (clamp north Parkhaus lift 3896806037 from 1;0;-1;-2 to -1;0)
+            *[['tags', 'node', n, {'level': '-1;0'}] for n in (
+                3896804341, 3896805981, 3896805994, 3896806037)],
+            # Main Underpass stairs & escalator: OSM tags single level=-1 -> -1;0
+            *[['tags', 'way', w, {'level': '-1;0'}] for w in (
+                386361980, 386361934, 386361987, 386361935, 386361952, 386361930,
+                386361971, 386361964, 386361919, 23295469)],
+            # Indoor switchback stairs inside station building (-1 -> -0.5 -> 0)
+            ['tags', 'way', 386361997, {'level': '-1;-0.5', 'incline': 'up'}],
+            ['tags', 'way', 386361973, {'level': '-0.5'}],
+            ['tags', 'way', 386361956, {'level': '-0.5;0', 'incline': 'up'}],
+            # North switchback stairs beside lift 3896806037 (-1 -> -0.5 -> 0)
+            ['tags', 'way', 386361967, {'level': '-1;-0.5', 'incline': 'up'}],
+            ['tags', 'way', 386362036, {'level': '-0.5'}],
+            ['tags', 'way', 386361928, {'level': '-0.5;0', 'incline': 'up'}],
+            # Metro Shop South stairs (13 + 12 steps via open mid-landing 386362034 at 383.1 m = -0.53)
+            ['tags', 'way', 386361945, {'level': '-1;-0.53', 'incline': 'up'}],
+            ['tags', 'way', 386362034, {'level': '-0.53'}],
+            ['tags', 'way', 386361990, {'level': '-0.53;0', 'incline': 'up'}],
+            ['tags', 'way', 386403558, {'level': '-0.53;-0.80', 'incline': 'down'}],
+            ['tags', 'way', 386362031, {'level': '-1;-0.80', 'incline': 'up'}],
+            # Split Eisenbahnweg 22724593 at 5273544828 so east leg slopes smoothly -0.80 -> -1 (5 %) onto Bahnhofplatz
+            ['drop', 22724593],
+            ['way', [243748172, 1937157519, 5273544828],
+             {'highway': 'pedestrian', 'level': '-0.80', 'name': 'Eisenbahnweg', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['way', [5273544828, 8493188185, 10751449825],
+             {'highway': 'pedestrian', 'level': '-1;-0.80', 'incline': 'down', 'name': 'Eisenbahnweg', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['tags', 'way', 430408529, {'level': '-1'}],
+            # Metro Shop corridor 1535559407 (missing level=-1)
+            ['tags', 'way', 1535559407, {'level': '-1'}],
+            # Bahnhofplatz (381.0-381.2 m = -1, at grade with Metro Shop; clear bridge=yes over lower Oelrainstrasse)
+            ['tags', 'way', 8067730, {'level': '-1', 'bridge': None}],
+            ['tags', 'way', 423304458, {'level': '-1'}],
+            ['tags', 'way', 423304460, {'level': '-1'}],
+            # East stairs 58482493 north of Bahnhofplatz (384.6 m = -0.20 -> 382.4 m = -0.69)
+            ['tags', 'way', 58482487, {'level': '-0.20;0', 'incline': 'down'}],
+            ['tags', 'way', 58482493, {'level': '-0.69;-0.20', 'incline': 'down'}],
+            ['tags', 'way', 58482496, {'level': '-0.69'}],
+            # Metro Shop north exits to Postautostation (open terrain 381.0-381.4 m = flat -1)
+            ['tags', 'way', 386203483, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 386361994, {'level': '-1', 'incline': None}],
+            ['tags', 'way', 386203484, {'level': '-1'}],
+            ['tags', 'way', 175153967, {'level': '-1;0', 'incline': 'up'}],
+            # Postautostation bays A-H & connectors (380.8-381.0 m = -1)
+            *[['tags', 'way', w, {'level': '-1'}] for w in range(1226426327, 1226426343)],
+            # Bahnhof Ost bus bays K-N: flat 4.3-4.4 m links to existing bay nodes on W386362048 + south link for K
+            ['way', [6486270209, 1857894297], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6486270211, 1859127792], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6486270213, 1857894293], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6486270215, 1857894290], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [6486270208, 1857894299], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Three AV-measured Main Underpass ramps (42.2-45.0 m, 10.0-10.7 %, step-free):
+            # Platform 2/3 (AV Mauer to (5.8, 10.5)), Platform 4/5 (AV Mauer to (-9.4, 13.4)),
+            # Bahnhof West (AV Mauer to (-7.8, 102.0) on W666612260), plus short 1.2-3.1 m links for bays Q-W
+            ['node', 'ramp23_top', 5.8, 10.5],
+            ['drop', 386361961], ['drop', 386361992], ['drop', 386362010], ['drop', 386361988],
+            ['way', [3896805980, 'ramp23_top'],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['node', 'ramp45_top', -9.4, 13.4],
+            ['drop', 386361954], ['drop', 386361985], ['drop', 386362013], ['drop', 386361966],
+            ['way', [3896805983, 'ramp45_top'],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['node', 'rampW_top', -7.8, 102.0],
+            ['node', 'bw_W', -28.8, -12.2], ['node', 'bw_V', -24.4, 11.2], ['node', 'bw_U', -19.8, 35.0],
+            ['node', 'bw_T', -14.6, 63.4], ['node', 'bw_S', -10.4, 87.3], ['node', 'bw_R', -6.2, 111.0],
+            ['drop', 386361940], ['drop', 386361975], ['drop', 386362043], ['drop', 666612260], ['drop', 386207560],
+            ['way', [3896805986, 'rampW_top'],
+             {'highway': 'footway', 'level': '-1;0', 'incline': 'up', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['way', [1554803533, 2754461081, 'bw_W', 'bw_V', 'bw_U', 266311063, 266311071, 'bw_T', 3896806023],
+             {'highway': 'footway', 'bicycle': 'dismount', 'lit': 'yes', 'surface': 'concrete'}],
+            ['way', [3896806023, 'bw_S', 'rampW_top', 'bw_R', 2754461082, 266311069, 388204700],
+             {'highway': 'footway', 'bicycle': 'dismount', 'lit': 'yes', 'surface': 'asphalt'}],
+            ['way', ['bw_W', 7972923835], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            ['way', ['bw_V', 7972923837], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            ['way', ['bw_U', 1859146390], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            ['way', ['bw_T', 1859146398], {'highway': 'footway', 'level': '0', 'surface': 'concrete'}],
+            ['way', ['bw_S', 1859146394], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', ['bw_R', 1859146411], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [2754461082, 1859146403], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # Close 7.4 m OSM gap along service lane W24491534 joining west sidewalk W24491535 (bus Y) to Langhaus W388755886
+            ['way', [266311067, 266311061], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            # South Underpass (Unterführung Sterk): flat -1 (381.0 m) under tracks, rising smoothly to open mouths
+            # (-0.89 = 381.5 m west over 7.8 m = 6.4 %; -0.78 = 382.0 m east over 13.0 m = 7.7 %)
+            ['drop', 147132754],
+            ['way', [3896897366, 426715247],
+             {'highway': 'footway', 'level': '-1;-0.89', 'incline': 'down', 'tunnel': 'yes', 'indoor': 'yes', 'lit': 'yes'}],
+            ['way', [426715247, 1298377646, 426715255, 1298377693],
+             {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'indoor': 'yes', 'lit': 'yes'}],
+            ['way', [1298377693, 1298377609],
+             {'highway': 'footway', 'level': '-1;-0.78', 'incline': 'up', 'tunnel': 'yes', 'indoor': 'yes', 'lit': 'yes'}],
+            *[['tags', 'way', w, {'level': '-1;0'}] for w in (386370060, 386370053, 386370056, 386370063)],
+            *[['tags', 'way', w, {'level': '-0.89'}] for w in (386370059, 386370049, 386370048)],
+            ['tags', 'way', 386370070, {'level': '-0.89;0', 'incline': 'up'}],
+            ['tags', 'way', 386370044, {'level': '-0.89;-0.49', 'incline': 'up'}],
+            ['tags', 'way', 386370046, {'level': '-0.49'}],
+            ['tags', 'way', 51304868, {'level': '-0.49'}],
+            ['tags', 'way', 51304867, {'level': '-0.49'}],
+            ['tags', 'way', 270425107, {'level': '-0.49'}],
+            ['drop', 24491546], ['drop', 33882410], ['drop', 23109461],  # unrelated Stadtturmstrasse tunnel SW of station
+            ['tags', 'way', 789288072, {'level': '-0.49;0', 'incline': 'down'}],
+            *[['tags', 'way', w, {'level': '-0.78'}] for w in (386370061, 386370052, 386370047)],
+            ['tags', 'way', 386370064, {'level': '-0.78;-0.32', 'incline': 'up'}],
+            ['tags', 'way', 386370050, {'level': '-0.32;-0.20', 'incline': 'up'}],
+            ['tags', 'way', 386370062, {'level': '-0.78;-0.29', 'incline': 'up'}],
+            ['tags', 'way', 1308346064, {'level': '0'}],
+            ['tags', 'way', 1308346063, {'level': '-0.33;0', 'incline': 'down'}],
+            ['tags', 'way', 386207561, {'level': '-0.29'}],
+            ['tags', 'way', 114671557, {'level': '-0.29'}],
+        ],
+        'area_names': [
+            [15, 52, -1, 'Main underpass'],
+            [68, 42, -1, 'Metro Shop'],
+            [108, 32, -1, 'Bahnhofplatz'],
+            [82, 170, -1, 'Postautostation'],
+            [-22, -116, -1, 'Unterführung Sterk'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (Metro Shop)', 104.3, 36.8, -1],
+            ['Bahnhof Ost (Bahnhofstrasse)', 65.1, 40.0, 0],
+            ['Bahnhof West (Langhaus)', -44.1, 60.6, 0],
+            ['Postautostation', 90.4, 157.5, -1],
+            ['Unterführung Sterk (west)', -54.0, -108.1, -0.89],
+            ['Unterführung Sterk (east)', 7.4, -125.1, -0.78],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'rapperswil': {
+        'name': 'Rapperswil SG',
+        'origin': (8.816514, 47.224579),
+        'bbox': (47.2210, 8.8105, 47.2280, 8.8230),
+        'extent': (-175, -72, 245, 105),
+        # Rapperswil SG (8503110, 27,000 passengers/weekday, SBB Passagierfrequenz 2025): lakeside hub on level 0
+        # (409.1 m) with side platform 1 and island platforms 2/3, 4/5 and 6/7, linked to the north bus station
+        # (Rapperswil SG, Bahnhof 8576090) and south Oberseestrasse (Rapperswil SG, Bahnhof Süd 8591746) by the main
+        # pedestrian underpass (W443444985, -1 = -4.5 m), which has ramps onto every island platform and at both
+        # street mouths (no lifts mapped in OSM; step-free everywhere via the ramps). West of the station building,
+        # the Bahnhofstrasse pedestrian underpass (W193102051, -0.82 = -3.7 m) is stairs-only. Built without cadastral
+        # survey (Canton St. Gallen AV terms forbid redistribution without permission). South extent (-72 m) excludes
+        # OST Campus Rapperswil-Jona indoor rooms.
+        'uics': ['8503110', '8576090', '8591746'],
+        # Heights from swisstopo terrain (swissALTI3D via api3.geo.admin.ch, 10.12.2026) and OSM step counts (17 cm):
+        #    0   0.0  Platforms 1-7 (409.0-409.2 m, dead flat), station building, north bus station (408.6-408.8 m),
+        #             Fischmarktplatz (408.3 m).
+        #   -1  -4.5  Main Underpass (404.6 m): four independent measurements agree to 0.1-0.2 m:
+        #             - platform 2/3 stairs W147712603 (26 steps = 4.42 m -> 404.68 m)
+        #             - platform 4/5 stairs W147712611 (26 steps = 4.42 m -> 404.68 m)
+        #             - north stairs W39363185 (24 steps = 4.08 m below 408.8 m -> 404.72 m)
+        #             - open south mouth N4410281080/N291356792 (404.50 m in terrain), confirmed by the dead-linear
+        #               28.3 m south ramp W1240398612 (407.70 -> 406.10 -> 404.50 m = 11.3 %, step-free) and south
+        #               19-step stairs W1302230541 (407.40 - 3.23 = 404.17 m, 0.33 m agreement).
+        #             The north leg of W443444985 climbs from N8479031935 (404.6 m = -1) around the covered turn to
+        #             open north portal N471611598 (406.10 m = -0.67, 1.5 m over 14.0 m = 10.7 %), continuing straight
+        #             up open north ramp W241613347 (25.0 m, terrain 406.10 -> 407.70 -> 408.70 m = 10.4 % real /
+        #             12.0 % drawn, step-free).
+        #   -0.82 (-3.7 m, 405.4 m) West Bahnhofstrasse underpass (W193102051): open north stairwell floor reads
+        #             405.60 m in terrain; 18-step stairs W225140091 and W242315922 (3.06 m below 408.3 m -> 405.24 m)
+        #             and 20-step stair W193102050 (3.40 m below 408.6 m -> 405.20 m) all agree within 0.2 m.
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Platforms & streets'),
+        },
+        'level_height': 4.5,
+        'spots': [
+            # Oberseestrasse / Bahnhof Süd (407.4-407.8 m = -1.4 m)
+            [25.0, -58.0, -1.4, 'ground'],
+            [60.0, -55.0, -1.4, 'ground'],
+            [87.4, -54.4, -1.4, 'ground'],
+            [124.4, -65.5, -1.4, 'ground'],
+            [170.0, -40.0, -1.4, 'ground'],
+            [65.0, -65.0, -1.4, 'ground'],
+            [60.0, -70.0, -1.4, 'ground'],
+            # North bus plaza & Fischmarktplatz (408.3-408.8 m)
+            [35.0, 62.0, -0.5, 'ground'],
+            [69.0, 75.0, -0.5, 'ground'],
+            [-34.0, 76.0, -0.8, 'ground'],
+        ],
+        'osm_edits': [
+            # Drop the few OST Campus indoor rooms that overlap y = -66.5..-72 so no campus floors enter the model
+            *[['drop', w] for w in (
+                588727034, 588907934, 906509806, 906579001,
+                588727030, 588727031, 588727032, 588727035,
+                906500763, 906554193, 906579002)],
+            # Main Underpass W443444985: ground sidewalk W39363187 accidentally shares tunnel node 8479031935 at
+            # (55.7, 55.0); use synthetic tunnel node up_n_turn there so the two floors stay separate. Flat -1
+            # (404.6 m) to up_n_turn, then climbing at 10.6 % around the covered north turn to open portal 471611598
+            # (406.1 m = -0.67)
+            ['node', 'up_n_turn', 55.7, 55.0],
+            ['drop', 443444985],
+            ['way', [4410281080, 4410281085, 4410281088, 4410281090, 11524415067, 4410281093, 'up_n_turn'],
+             {'highway': 'footway', 'level': '-1', 'tunnel': 'passage', 'covered': 'yes', 'wheelchair': 'yes', 'surface': 'asphalt'}],
+            ['way', ['up_n_turn', 471611597, 471611598],
+             {'highway': 'footway', 'level': '-1;-0.67', 'incline': 'up', 'tunnel': 'passage', 'covered': 'yes', 'wheelchair': 'yes', 'surface': 'asphalt'}],
+            *[['tags', 'way', w, {'level': '-1'}] for w in (
+                1240398617, 1240398615, 1240398613, 643269708, 443444984)],
+            # Main Underpass stairs & ramps up to platforms and north/south streets
+            ['tags', 'way', 39363185, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 241613347, {'level': '-0.67;0', 'incline': 'up'}],
+            ['tags', 'way', 147712610, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 147712603, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 147712605, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 147712611, {'level': '-1;0', 'incline': 'up'}],
+            ['tags', 'way', 1318856632, {'level': '-1;-0.55', 'incline': 'up'}],
+            ['tags', 'way', 147712615, {'level': '-0.55;0', 'incline': 'up'}],
+            ['tags', 'way', 1240398612, {'level': '-1;-0.31', 'incline': 'down'}],
+            ['tags', 'way', 1302230541, {'level': '-1;-0.31', 'incline': 'down'}],
+            ['tags', 'way', 1302230544, {'level': '-0.62;-0.31', 'incline': 'down'}],
+            ['tags', 'way', 1302230543, {'level': '-0.62'}],
+            # Oberseestrasse & Bahnhof Süd (407.4-407.8 m = -0.31, below the 409.1 m rail embankment)
+            *[['tags', 'way', w, {'level': '-0.31'}] for w in (
+                255549627, 301254444, 330197486, 323626425, 762680431,
+                35177096, 308577271, 308577270, 1138075099, 330197487)],
+            # Mark eastbound Bahnhof Süd stop kerb on W301254444 beside OSM bus_stop node 3152077097
+            ['way', [4528903158, 12060931600, 12060931599],
+             {'highway': 'platform', 'public_transport': 'platform', 'bus': 'yes', 'level': '-0.31', 'uic_ref': '8591746'}],
+            # Link north bus platform 762680406 to forecourt footway 643269707 (3.4 m flat) and cross 30 km/h
+            # Oberseestrasse (lane_markings=no) 6.9 m from south ramp top 2497099111 to Bahnhof Süd platform 762680431
+            ['way', [7126509987, 392903317], {'highway': 'footway', 'level': '0', 'surface': 'asphalt'}],
+            ['way', [2497099111, 7126462852], {'highway': 'footway', 'level': '-0.31', 'surface': 'asphalt'}],
+            # West Bahnhofstrasse underpass W193102051 (-0.82 = 405.4 m) and three counted stairs
+            ['tags', 'way', 193102051, {'level': '-0.82'}],
+            ['tags', 'way', 193102050, {'level': '-0.82;0', 'incline': 'down'}],
+            ['tags', 'way', 225140091, {'level': '-0.82;0', 'incline': 'up'}],
+            ['tags', 'way', 242315922, {'level': '-0.82;0', 'incline': 'down'}],
+        ],
+        'area_names': [
+            [62, 10, -1, 'Main underpass'],
+            [-31, 62, -0.82, 'Bahnhofstrasse underpass'],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (north stairs)', 51.9, 49.9, 0],
+            ['Bahnhofplatz (north ramp)', 75.8, 77.8, 0],
+            ['Bahnhof Süd (south ramp)', 100.1, -61.8, -0.31],
+            ['Fischmarktplatz (west underpass)', -24.5, 77.3, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -1,0 +1,16 @@
+[
+{"kind":"clock","xy":[17.06,1.53],"mounting":"BA-Dach_BE PD Zwischenperron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38851662"},
+{"kind":"clock","xy":[-45.27,19.9],"mounting":"BA-Ausruestungsstaender Kombistander","level":null,"source":"SBB haltestelle-uhr","source_id":"209655251"},
+{"kind":"clock","xy":[79.65,5.27],"mounting":"BA-Dach_BE PD Zwischenperron 3","level":null,"source":"SBB haltestelle-uhr","source_id":"38851671"},
+{"kind":"clock","xy":[-42.79,4.61],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"209655185"},
+{"kind":"clock","xy":[25.67,-14.13],"mounting":"BA-Dach_BE PD Aussenp. 4 (SOB)","level":null,"source":"SBB haltestelle-uhr","source_id":"323767881"},
+{"kind":"clock","xy":[55.52,52.13],"mounting":"BA-Dach_BE PD Zwischen AG + DG","level":null,"source":"SBB haltestelle-uhr","source_id":"38858819"},
+{"kind":"clock","xy":[74.64,20.48],"mounting":"BA-Dach_BE PD Zwischenperron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38851675"},
+{"kind":"clock","xy":[17.47,17.8],"mounting":"BA-Dach_BE PD Zwischenperron 2","level":null,"source":"SBB haltestelle-uhr","source_id":"38851658"},
+{"kind":"clock","xy":[13.94,27.67],"mounting":"BA-Dach_BE PD Perron 1 (AG)","level":null,"source":"SBB haltestelle-uhr","source_id":"38851685"},
+{"kind":"clock","xy":[-40.33,-10.87],"mounting":"BA-Ausruestungsstaender Kippstander","level":null,"source":"SBB haltestelle-uhr","source_id":"209655137"},
+{"kind":"clock","xy":[47.2,36.45],"mounting":"BA-Dach_BE PD Perron 1 (AG)","level":null,"source":"SBB haltestelle-uhr","source_id":"239409986"},
+{"kind":"clock","xy":[-32.9,-26.35],"mounting":"BA-Dach_BE PD Aussenp. 4 (SOB)","level":null,"source":"SBB haltestelle-uhr","source_id":"38851650"},
+{"kind":"ticket_machine","xy":[46.46,45.82],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03110257"},
+{"kind":"ticket_machine","xy":[46.86,43.43],"mounting":"ePOS","level":null,"source":"SBB billetautomat","source_id":"03110259"}
+]
