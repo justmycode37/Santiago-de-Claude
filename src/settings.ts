@@ -13,7 +13,7 @@ import { PRICING_HISTORY } from './pricing-history.ts';
 import { SEARCH_HISTORY, rememberWhen } from './search-history.ts';
 import { MAP_LAYERS, type MapGroupKey } from './map-layers.ts';
 import { SLOTS } from './extensions/slots.ts';
-import { setTheme, THEME_KEY } from './theme.ts';
+import { followSystem, onThemeChange, setTheme, themeChoice } from './theme.ts';
 import { LAYERS } from './layers.ts';
 import { resetKeys } from './store.ts';
 import {
@@ -68,7 +68,7 @@ layerMore.addEventListener('click', () => {
 // Dark mode: like your device (the system's setting, followed as it changes: src/app/map-view.ts), off or on
 // (setTheme is the page's own, in src/app)
 const darkChoice = document.getElementById('setDark') as HTMLSelectElement;
-const darkShown = () => { darkChoice.value = THEME_KEY.get() === 'dark' || THEME_KEY.get() === 'light' ? THEME_KEY.get()! : 'system'; };
+const darkShown = () => { darkChoice.value = themeChoice() ?? 'system'; };
 const accessChoice = document.getElementById('accessChoice') as HTMLSelectElement;
 const hillChoice = document.getElementById('hillChoice') as HTMLSelectElement;
 for (const g of GROUPS) {
@@ -289,12 +289,17 @@ function pull() {
 }
 SETTINGS_KEY.onChange((elsewhere) => { if (elsewhere) pull(); });
 
-// The browser bar takes the settings page's colour while it is open, and the map's again when it closes
+// The browser bar takes the settings page's colour while it is open, and the map's again when it closes. Any new
+// theme (chosen here, the device's while it is followed, another tab's) comes through here: setTheme() has just put
+// the map's colour in the bar, which is the one to give back on closing.
 function themeChanged() {
-  themeBefore = themeMeta.getAttribute('content')!;
-  themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
+  if (isOpen) {
+    themeBefore = themeMeta.getAttribute('content')!;
+    themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
+  }
   darkShown();
 }
+onThemeChange(themeChanged);
 // A change worked out from the settings (a list, a step) takes over first what another tab changed, if that tab's
 // storage event has not come yet: otherwise a list switched here would switch back what was switched there. (What
 // was clicked is read before: taking over draws the switches again.)
@@ -303,8 +308,7 @@ page.addEventListener('change', (e) => {
   if (e.target === darkChoice) {
     const v = darkChoice.value;
     if (v === 'dark' || v === 'light') setTheme(v, true);
-    else { THEME_KEY.remove(); setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false); }
-    themeChanged();
+    else followSystem();
   }
   else if (e.target === accessChoice) {
     const choice = accessChoice.value;
@@ -352,8 +356,7 @@ page.addEventListener('click', (e) => {
     if (PRICING_HISTORY.hasDummy()) PRICING_HISTORY.setDummy(false);
     // the theme follows the system again, and the time sheet opens on Departure (time-picker.ts)
     resetKeys();
-    setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light', false);
-    themeChanged();
+    followSystem();
     update({ ...DEFAULTS });
     PRICING_HISTORY.keepingChanged(); // (Trip history off)
   }

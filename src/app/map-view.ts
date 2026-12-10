@@ -4,7 +4,7 @@
 import { map } from './map.ts';
 import { SATELLITE_STYLE_URL, STYLES, STYLE_URL, makeDarkStyle } from '../map-style.ts';
 import { fetchStyleWithTiles } from '../tilejson.ts';
-import { THEME_KEY, currentTheme, onThemeChange, root, setTheme, themeMeta, type Theme } from '../theme.ts';
+import { currentTheme, onThemeChange, root, setTheme, themeChoice, themeMeta, type Theme } from '../theme.ts';
 import { defineKey } from '../store.ts';
 import { viewOptions, viewsBtn } from './menu.ts';
 import { showToast } from '../toast.ts';
@@ -170,7 +170,7 @@ export function start() {
   // Follow the system setting until the user picks a theme themselves
   if (window.matchMedia as typeof matchMedia | undefined) {
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-      if (!THEME_KEY.get()) setTheme(e.matches ? 'dark' : 'light', false);
+      if (!themeChoice()) setTheme(e.matches ? 'dark' : 'light', false);
     });
   }
 }
