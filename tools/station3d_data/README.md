@@ -954,3 +954,12 @@ clocks and 9 ticket machines (across `St. Gallen` and `St. Gallen AB`, all at gr
 8289655: the P 55 kerbs lie 0.06–0.79 m from them, median, at most 1.3 m on track 2, with 0 m extending past the OSM
 platform ends). No cadastral survey: Canton St. Gallen's AV on geodienste.ch carries no open-data licence and its
 cantonal terms (AGB §18) forbid redistributing downloaded data without express permission.
+
+## Neuchâtel (`neuchatel/`)
+
+Made by `tools/station3d_sbb_layers.py neuchatel` (2026-12-10), as for Zürich HB: 44 sector signs (border-style, as at
+Lausanne and Genève) and 38 sector centres on tracks 1–7 (0 moved onto their OSM platform by the builder), 11 clocks and
+4 ticket machines, all in one SBB section (`Neuchatel`), and `platform_edges.geojson` (a check of OSM's outlines of
+platforms 1, 2/3, 4/5 and 6/7, way 32113183 and relations 8209993–8209995: the P 55 kerbs lie 0.05–0.40 m from them,
+median, at most 0.9 m on track 7, with 0 m extending past the OSM platform ends). No cadastral survey: Canton Neuchâtel
+is not among the verified open-data AV cantons in `tools/station3d_av.py`.
