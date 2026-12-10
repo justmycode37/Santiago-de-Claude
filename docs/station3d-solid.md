@@ -492,6 +492,26 @@ hillside steps (ways 749824206 and 22233672, both tagging `incline=up` backwards
 422.8 m) begin 26 m south heading down to `Underem Berg`, and the Truttikerstrasse railway bridge (ways 100078139 and
 237716068) lies 54 m east past platform 3 serving no platform access.
 
+Also left out (December 2026), their layouts still in use: the SZU's **Sihlwald** (`8503098`), **Uitikon Waldegg**
+(`8503055`), **Uetliberg** (`8503057`) and **Ringlikon** (`8503056`) (none in SBB's passenger counts). **Sihlwald**
+has two side platforms (platform 1 way 33926821, 90.6 m; platform 2 polygon way 110980709) lying dead flat at street
+level (484.3–484.6 m in swisstopo terrain) directly beside station building way 93498528, Alte Sihltalstrasse
+(484.4–484.5 m) and bus stop `8590807` (`Sihlwald, Bahnhof`, 484.5–484.6 m, 34 m away), with no underpass, footbridge,
+stairs or lift — transfers cross flat at grade via two unbarriered pedestrian level crossings (ways 110980712 and
+110980713, nodes 1265471989 and 1265472025, as at Ossingen). **Uitikon Waldegg** is a single 101 m side platform 1
+(way 80572599, 620.5–621.1 m) on a single track directly beside station building way 155444457, Neuhausstrasse
+(620.0–620.1 m) and bus stop `8575014` (`Uitikon Waldegg, Bahnhof`, way 85484739, 619.4–619.8 m, 67 m north-west),
+with no underpass, footbridge or lift (only 5-step stair way 80572598 to private `Bahnweg`, tiny 2.5 m stair way
+1162047455 on the south-east footpath, and unbarriered level crossing node 474380813). **Uetliberg** is a two-track
+terminal station (buffer stops nodes 258315471 and 258315502) wrapped at grade by one continuous U-shaped paved
+platform polygon (way 694650959, 810.8–813.3 m) beside station building way 149483944, Gratstrasse and rail-replacement
+bus stop `8511418` (`Uetliberg, Bahnhof`, 30 m north-east, 813.0 m), with no underpass, cross-track footbridge or lift
+(only woodland hiking-trail stairs leaving the plaza, ways 543646685, 26673541 and 26673537; as at Bauma). **Ringlikon**
+has two side platforms 1 and 2 (ways 54374708 and 54374707, 683.2–684.9 m) on a passing loop linked only at grade by
+an unbarriered level crossing at the south-east end (nodes 81971638 and 685205897, Schwendenholzweg way 680771977 at
+684.1–684.7 m; rail-replacement bus stop `8511417` lies 56 m south-west at 678.9 m), with no stairs, underpass,
+footbridge or lift (as at Ossingen).
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -698,9 +718,23 @@ hillside steps (ways 749824206 and 22233672, both tagging `incline=up` backwards
   footways onto Bahnhofplatz to `level=0` while leaving the plaza untagged with terrain `spots` created 2 m 14–25 %
   bumps where they met; leaving gentle open-air approach paths untagged lets terrain slope them smoothly (3–4 %).
 - **Flat grade-level halts and ticketed tourist cliff lifts.** A station whose platforms sit directly at street level
-  with only flat pedestrian level crossings (Ossingen), or a single cliffside platform whose only vertical links are
-  tourist cliff lifts tagged `access=customers` alongside uncounted ticketed trail stairs (Schloss Laufen am Rheinfall),
-  is left out rather than guessed.
+  with only flat pedestrian level crossings (Ossingen, Sihlwald, Ringlikon), a single-level U-shaped terminal platform
+  (Bauma, Uetliberg), a single side platform at street level with nothing to cross (Uitikon Waldegg), or a single
+  cliffside platform whose only vertical links are tourist cliff lifts tagged `access=customers` alongside uncounted
+  ticketed trail stairs (Schloss Laufen am Rheinfall) is left out rather than guessed.
+- **Notching solid OSM platform polygons around AV-recovered ramp slots.** When extending a truncated OSM island ramp
+  along AV Kanton Zürich's `Mauer` retaining walls (Langnau-Gattikon: way 110980719 extended from 14.5 m to 26.2 m at
+  13.2 %) inside a solid OSM platform rectangle (way 110980715), `station3d_clear.py` cannot bend level-0 cross-platform
+  edges around the ramp well if the rectangle covers the open pit; replacing the rectangle with AV's surveyed
+  `Bahnsteig` U-outline notched around the `Mauer` walls eliminates every crossing cleanly.
+- **Fractional street levels near a single-track platform pull unnumbered bus stops across the track.** At Sihlau,
+  tagging Sihlstrasse's sidewalk `-0.19` (only 0.5–0.7 m below platform 1) hid it from `tie_stops`, which snapped
+  rail-replacement bus stop `8511413` 9 m across the single track onto platform 1 (`level 0`); keeping Sihlstrasse on
+  `level 0` and inserting a sidewalk node opposite the stop `(18.1, 5.0)` pins `8511413` on its own side (4 m from
+  ATLAS) and preserves the true stairs-only cross-track transfer.
+- **Keep gentle 1–2 % forecourt sidewalks on one level.** Tagging near-flat forecourt walkways with fractional level
+  ranges and `incline=up` (Adliswil's Florastrasse sidewalk at 0.5–2.3 %) turns them into `"Take the ramp"` steps;
+  grouping walkways within ±0.3 m onto one level (`-0.19`) keeps them as plain `walk` steps.
 
 | File | Made by | From |
 | --- | --- | --- |

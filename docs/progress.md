@@ -705,6 +705,44 @@ A working note for picking up again after a limit or a restart. Remove it before
   360 px phone; a redrawn bar keeps the focus; Share tapped again while its sheet is open says nothing. Checked
   headless: the board centred at 862 px of 1280 beside the panel, ↖ from Bern, the toast, the bar with AR at 360 px,
   Stadelhofen's chooser.
+- Branch `zurich-stations-3d-22`: **five SZU Sihltal stations in 3D**: Adliswil, Langnau-Gattikon, Sood-Oberleimbach,
+  Wildpark-Höfli, Sihlau; 114 detailed models now (counted from `stations3d/*.solid.js`; SZU stations are outside SBB's
+  passenger counts and SBB's open-data layers). Adliswil and Langnau-Gattikon have swissBUILDINGS3D exteriors;
+  Sood-Oberleimbach, Wildpark-Höfli and Sihlau have no exterior file (no qualifying swissBUILDINGS3D structure overlaps
+  their platforms). Four flat at-grade SZU stations left out (`docs/station3d-solid.md`):
+  - **Sihlwald** (`8503098`): two side platforms (ways 33926821 and 110980709) dead flat at street level (484.3–484.6 m)
+    beside Alte Sihltalstrasse and bus stop `8590807`, with no underpass, footbridge, stairs or lift (transfers cross
+    flat via unbarriered level crossings ways 110980712 and 110980713, as at Ossingen).
+  - **Uitikon Waldegg** (`8503055`): single side platform 1 (way 80572599, 620.5–621.1 m) directly beside Neuhausstrasse
+    and bus stop `8575014`, with no underpass, footbridge or lift (nothing to cross).
+  - **Uetliberg** (`8503057`): two-track terminal wrapped at grade by one continuous U-shaped paved platform polygon
+    (way 694650959, 810.8–813.3 m) beside Gratstrasse and rail-replacement stop `8511418`, with no underpass,
+    cross-track footbridge or lift (as at Bauma).
+  - **Ringlikon** (`8503056`): two side platforms (ways 54374708 and 54374707, 683.2–684.9 m) on a passing loop linked
+    only at grade by an unbarriered level crossing at Schwendenholzweg (nodes 81971638 and 685205897), with no stairs,
+    underpass, footbridge or lift (as at Ossingen).
+  Worth checking on a phone:
+  - **Adliswil**: where the 1.7 m east rise from the underpass (447.7 m, from three step counts agreeing within 0.26 m)
+    up to the open east courtyard (449.4 m) starts (modelled uniformly at 7.4–7.5 % east of island lift `node
+    1265111143`) and the current Bahnhof Adliswil construction detour (`landuse=construction` way 1499016823; east lift
+    `node 7935501084` closed in OSM); Sonnenbergfussweg west cutting ramp (`way 104129127`, 13.6 % over 41 m, near the
+    14 % step-free threshold); and two skipped distant unlettered ATLAS edges of `8590464` (266–290 m SE).
+  - **Langnau-Gattikon**: AV-repaired 26.2 m north island ramp extending OSM's truncated 14.5 m `way 110980719` along
+    AV `Mauer` walls to `(+0.65, +39.20)` (13.2 %, step-free) and AV-notched `Bahnsteig` U-outline of island 2/3;
+    uncounted south island stairs (`way 111425529`) under the canopy and gently sloping north/Sihltalstrasse underpasses.
+  - **Sood-Oberleimbach**: **2.0 m disagreement** between the 40-step east spiral footbridge deck (`+6.7 m = 450.4 m`,
+    ways 1159705254 + 1159705250) and open swisstopo terrain at the west Bürgliweg abutment (`+4.7 m = 448.4 m`, node
+    10785165259) — verify whether west span `way 1217525665` (46.4 m over Sihltalstrasse) slopes ~4.3 % westwards or
+    whether the east spiral risers are shallower than 17 cm; east spiral ramp/stairs (`highway=steps` +
+    `ramp:wheelchair=yes`, kept as stairs with east lift `node 7904829542` as the step-free way); and walkable west
+    forecourt lane (`way 1064288720`) linking the west tower to `8511412`.
+  - **Wildpark-Höfli**: open east platform ramp (44.2 m at 8.6–9.3 %) and west Zelgweg ramp (27.9 m at 11.1 %) through
+    underpass `way 35781842` (converted from `highway=service, motorcar=no`, both open mouths 457.10 m), merged west
+    stairs (`ways 1218243854` + `1218243857`) to Sihltalstrasse, and omitted rail-replacement stop `8511414` (135 m SW).
+  - **Sihlau**: stairs-only SW exit of the underpass (three open flights with stroller runnels only,
+    `ramp:stroller=yes`), so crossing between platform 1 and bus stop `8511413` is stairs-only while platform 1 is
+    step-free from Sihlaustrasse and `8511413` is step-free from the NE underpass ramp (8.0 % real / 10.4 % drawn); and
+    Sihlstrasse sidewalk snapped 0.5–0.7 m to level 0 with added node `(18.1, 5.0)` beside `8511413`.
 
 ## Under way
 
