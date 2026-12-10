@@ -1060,6 +1060,25 @@ const MODELS: [key: string, samples: Sample[]][] = [
     ['Bus (Freiestrasse south) → platform 3', ['stop', 'bus', '', /Freiestrasse south/], ['stop', 'train', '3']],
     ['Bus (Freiestrasse east) → platform 4', ['stop', 'bus', '', /Freiestrasse east/], ['stop', 'train', '4']],
   ]],
+  ['raeterschen', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus (towards west, St. Gallerstrasse) → platform 2', ['stop', 'bus', '', /towards west/], ['stop', 'train', '2']],
+    ['Bus (towards east, St. Gallerstrasse) → platform 1', ['stop', 'bus', '', /towards east/], ['stop', 'train', '1']],
+    ['Entrance Stationsstrasse (north stairs) → platform 1', ['entrance', /^Stationsstrasse/], ['stop', 'train', '1']],
+    ['Entrance Im Heidenloch (north ramp) → platform 1', ['entrance', /^Im Heidenloch/], ['stop', 'train', '1']],
+  ]],
+  ['raemismuehle-zell', [
+    ['Bus (Bahnhofplatz) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
+    ['Entrance Tösstalstrasse (north-east stairs) → platform 1', ['entrance', /^Tösstalstrasse \(north-east stairs/], ['stop', 'train', '1']],
+    ['Entrance Tösstalstrasse (north-east ramp) → platform 1', ['entrance', /^Tösstalstrasse \(north-east ramp/], ['stop', 'train', '1']],
+    ['Entrance Tösstalstrasse (north-east stairs) → bus', ['entrance', /^Tösstalstrasse \(north-east stairs/], ['stop', 'bus', '']],
+  ]],
+  ['stammheim', [
+    ['Platform 1 → platform 2', ['stop', 'train', '1'], ['stop', 'train', '2']],
+    ['Bus (Stammheim, Bahnhof) → platform 1', ['stop', 'bus', ''], ['stop', 'train', '1']],
+    ['Bus (Stammheim, Bahnhof) → platform 2', ['stop', 'bus', ''], ['stop', 'train', '2']],
+    ['Entrance Bahnhofstrasse / Bus stop (north) → platform 2', ['entrance', /^Bahnhofstrasse \/ Bus stop/], ['stop', 'train', '2']],
+  ]],
 ];
 for (const [key, samples] of MODELS) {
   if (!fs.existsSync(path.join(ROOT, 'stations3d', `${key}.js`))) {

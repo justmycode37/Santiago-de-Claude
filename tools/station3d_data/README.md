@@ -824,3 +824,25 @@ and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's platforms 2
 and 118302646: the P 20–P 35 kerbs lie 0.19, 0.22 and 0.11 m from them, median, at most 0.3, 0.3 and 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py winterthur-toess`: the underground structures and the cross-track
 underpass walls.
+
+## Räterschen (`raeterschen/`)
+
+Made by `tools/station3d_sbb_layers.py raeterschen` (2026-12-10): 10 sector signs, 8 sector centres on tracks 1 and 2
+(none moved), 2 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms
+1 and 2, ways 120595009 and 120595010: the P 55 kerbs lie 0.08 and 0.32 m from them, median, at most 0.3 and 0.6 m).
+`av_objects.geojson` by `tools/station3d_av.py raeterschen`: the underground structures, the underpass and the canopies.
+
+## Rämismühle-Zell (`raemismuehle-zell/`)
+
+Made by `tools/station3d_sbb_layers.py raemismuehle-zell` (2026-12-10): no sector signs (SBB lists none here), 1 clock
+and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of side platform 1, way 236579471: the P 55
+kerb lies 0.04 m from it, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py raemismuehle-zell`: the underground structures, the underpass and the
+canopies.
+
+## Stammheim (`stammheim/`)
+
+Made by `tools/station3d_sbb_layers.py stammheim` (2026-12-10): no sector signs (SBB lists none here), 3 clocks and 1
+ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side platforms 1 and 2, ways 237728308 and
+237728307: the P 55 kerbs lie 0.07 and 0.09 m from them, median, at most 0.2 and 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py stammheim`: the underground structures, the underpass and the canopies.

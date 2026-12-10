@@ -668,15 +668,44 @@ A working note for picking up again after a limit or a restart. Remove it before
     by open mid-landing terrain); walkable Stationsstrasse service alleys `ways 1227971841` and `4249676`; and the three
     widely separated ATLAS edges of bus stop `8590920` (Stationsstrasse north, Freiestrasse south, Freiestrasse east;
     OSM maps no `bus_stop` nodes here).
+- Merged batch 19 (`zurich-stations-3d-19`; made before batches 17 and 18 were merged, so the indexes were merged by
+  key and the counts recomputed). **Three more canton Zürich stations in 3D**: Räterschen, Rämismühle-Zell,
+  Stammheim; 109 detailed models now with batches 17 and 18 (counted from `stations3d/*.solid.js`). None of the three has a swissBUILDINGS3D
+  exterior (no qualifying structure overlaps their platforms). Three left out (`docs/station3d-solid.md`):
+  - **Schloss Laufen am Rheinfall** (730/day): single side platform 1 (`way 116949112`) on a single track clinging to
+    the Rhine cliff with nothing to cross (no second platform, underpass or cross-track footbridge); nearest bus stop
+    `8582052` (161 m away, +20 m up) is tagged `disused:highway=bus_stop`, both panoramic cliff lifts (`nodes
+    6939234993` and `7058287989`) carry `access=customers` with no `level=*`, and the cliffside viewing-platform bridges
+    and trail stairs carry `note=Zutritt nur nach Kauf eines Tickets` with no step counts or levels.
+  - **Wila** (720/day): central covered pedestrian underpass (`way 638256000`) linking side platforms 1 and 2 has zero
+    OSM step counts on both covered staircases (`ways 638256001` and `638256002`), which sit completely inside platform
+    roofs `662907775` and `662907776` (AV `Unterstand`), where swissALTI3D reads flat 568.9–569.9 m across the entire
+    28 m × 24 m box with no open floor-level mouth (omitting the central underpass would detour every transfer around
+    Tablatstrasse's level crossing).
+  - **Ossingen** (540/day): two low side platforms (`ways 237716062` and `237716063`, `wheelchair=no`, 427.4–427.7 m)
+    directly at street level beside `Zur Station` and bus stop `8573199`, with no underpass, footbridge or lift (all
+    transfers run flat at level 0 across two unbarriered pedestrian level crossings `ways 1433078543` and `1433078545`).
+  Worth checking on a phone:
+  - **Räterschen**: steep open east ramp (`way 706624500`, 14.5 % real over its 20 m open trough vs 10.4 % drawn over
+    29.9 m), underpass depth (−3.1 m = 472.9 m, sitting 2.65 m below track level 475.55 m; check whether the floor dips
+    slightly beneath the tracks), walkable cycleway Im Heidenloch (`way 25487876`) and station forecourt road (`way
+    37960661`), cleared `incline=down` on flat north landing ways `685288589`/`1478747741`, and four platform 1 kerb
+    steps pinned to level 0 (`step_count=2`).
+  - **Rämismühle-Zell**: open 42.7 m SW switchback cutting ramp (`way 34964324`, 8.9 % overall / 11.7 % lower leg around
+    the hairpin), open 28.8 m NE ramp (`way 197046000`, 6.9 %) and Tösstalstrasse north sidewalk (3.0 %, −0.47 to −0.16).
+  - **Stammheim**: continuous 5.5 % eastwards slope through underpass `way 639068568` and 6.1 % east switchback ramp
+    `way 639068581` under the canopy, and platform 1 forecourt approaches (`ways 639068576` at 4.5 % and `709818618` at
+    3.2 %) rising 0.6 m from the bus forecourt (−0.15) to level 0.
 
 ## Under way
 
-- Batch 19, on `zurich-stations-3d-19` (from 1daf6259, with batches 14–17): Räterschen, Schloss Laufen am Rheinfall,
-  Rämismühle-Zell, Wila, Stammheim, Ossingen. Done; being merged. Batches made side by side are merged with the
-  helpers in the session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`:
-  the other side's inserted lines), then the counts recomputed from the files.
 - A fourth visual UX audit (Gemini, report only): Find your way, every Settings section, Events and Fares, the time
-  picker. Claude's review of the third audit's fixes.
+  picker.
+- Fixes from Claude's review of the third audit's fixes (the board's offset beside a journey, ↖'s town in the typing
+  preview and after a pick, a single unnamed stop's 3D view, the toast under the web keyboard, focus after Stop).
+- Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
+  indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
+  the files.
 
 ## Next
 
