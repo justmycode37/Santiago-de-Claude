@@ -4,7 +4,7 @@ In the app this is the **3D stations** add-on (Settings › Add-ons; `src/extens
 
 **3D station layout** opens the other train and rack-railway stops in the same viewer. Platform footprints, track curves, mapped rooms and access paths are local geometry in metres. Surveyed platform edges and mapped platform centre lines have schematic widths where outlines are missing. Storey heights and untagged building heights are schematic. The layout identifies missing platform geometry. Where ATLAS gives a platform length, a schematic strip can use that length at the boarding point. Its floor controls support inspection. For a journey through one of these stations, **3D view** draws the planner’s walking directions, including its floor changes, inside the layout. The same walk opens from its platform popup. The standalone viewer also offers a platform-to-platform walk at layouts with two named platforms when the walking network connects them. Indoor positioning uses the separately modelled routing graphs.
 
-The bundled snapshot adds 1,769 layouts. Of these, 1,468 have mapped platform outlines, 244 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
+The bundled snapshot adds 1,759 layouts. Of these, 1,458 have mapped platform outlines, 244 have edge or centreline geometry, and 33 use recorded lengths. The other 24 have track and boarding locations with no established platform boundary. Five of those include paving traced from SWISSIMAGE.
 
 The November 2026 platform review updated 34 layouts using swissTLM3D. It includes the before-and-after horizontal measurements for all 59 stations originally over 5 m. [Station platform accuracy report](../archive/docs/station-platform-accuracy.md)
 
@@ -175,6 +175,16 @@ of `stations3d/index.js`).
 | Zürich Leimbach (`leimbach`) | 8503094 trains (SZU), 8591061 buses (Bahnhof) | the underpass at the north end (−1), 3.5 m down from the step counts, open at its east end onto the bank of the Sihl and the footbridge Leimbachsteg, with stairs and ramps to both platforms and Leimbachstrasse; the platforms and the street (0); OSM has no levels there; the ramp at the north end of platform 1 is about 20 % in OSM and is not step-free | December 2026 |
 | Zürich Saalsporthalle (`saalsporthalle`) | 8503087 trains (SZU), 8591329 trams (on Allmendstrasse and Giesshübelstrasse) | the underpass at the south end, level with Allmendstrasse, and the path under the tracks at the north end (−1), and the platforms on the embankment and the bridge over Giesshübelstrasse (0); OSM has levels only on one stair, set from step counts and terrain; the streets round the station, 2.5 m below the platforms, between the two at terrain heights; the platforms fall about 2 m to the north and are drawn flat; Sihlcity and Kalanderplatz left out (OSM gives them the mall's own floor numbers) | December 2026 |
 | Zürich Brunau (`brunau`) | 8503086 trains (SZU), 8511410 buses (Bahnhof) | the platforms and Allmendstrasse (0) and the footbridge over the tracks at their north end (1), 5.8 m up from step counts that do not agree (45, 28 and 14 steps: 427.8-429.6 m), sure to about a metre; Muggenbühlstrasse east of it at terrain heights, its climb south left out; platform 2 has stairs only (OSM: wheelchair=limited) | December 2026 |
+| Wetzikon (`wetzikon`) | 8503123 trains, 8576105 buses (Bahnhof), 8594731 buses (Bahnhof Süd) | the two underpasses (−1) and the sunken forecourt at the south-west mouth of the main one, platforms and streets (0); OSM has no level here at all; the ramps to the island platforms are step-free, the way from the streets into the underpass is not (stairs, and 17 % slopes from the forecourt) | December 2026 |
+| Uster (`uster`) | 8503125 trains, 8573504 buses (Bahnhof) | the three underpasses (−1), the main one rising to its north-east mouth on Industriestrasse, platforms and streets (0); OSM has no level here, heights from step counts and terrain; ramps to both platforms | December 2026 |
+| Dietikon (`dietikon`) | 8503508 trains (SBB and Aargau Verkehr), 8587020 trams and buses (Bahnhof) | the south underpass with a lift to every platform (−1), platforms and streets (0); the north underpass is shallower (26 steps against 32–33) and lies on level −0.8, so its ramps come out at 13–14 %; OSM's lifts stand on the underpass's way with no path onto the platforms, which the station table adds | December 2026 |
+| Wädenswil (`waedenswil`) | 8503206 trains, 8503798 buses (Bahnhof) | the north underpass with a lift to platform 2/3 and the south underpass (−1), platforms, the bus station and the town (0); the lake side lies 1–1.5 m lower; SBB's kerb of track 9 runs along OSM's platform 1, which carries both numbers | December 2026 |
+| Thalwil (`thalwil`) | 8503202 trains, 8573168 buses (Bahnhof) | the underpass (−1), platforms and the lake side (0), the north and south footbridges with lifts to both platforms, level with the town up the hill (1); ATLAS's edge 2, on no platform and no kerb, is left out | December 2026 |
+| Effretikon (`effretikon`) | 8503305 trains, 8575918 buses (Bahnhof) | the underpass (−1), platforms, the station building and the bus station (0); OSM maps no lift, so the island platforms have stairs only; the east exit comes up to a landing below the street | December 2026 |
+| Bülach (`buelach`) | 8503400 trains, 8503702 buses (Bahnhof) | the underpass (−1), the island platforms and the bus station (0), the upper east exit on Schaffhauserstrasse (+4.1 m); OSM maps no lift: 1/2 and 5/6 have ramps, 3/4 is step-free from the bus station along its south end; the spiral ramps at 3/4 and at the upper exit are drawn too short to be step-free | December 2026 |
+| Wallisellen (`wallisellen`) | 8503129 trains, 8587655 trams and buses (Bahnhof) | the west and east underpasses (−1), the island platforms, Bahnhofplatz with the Glattalbahn and bus stops (0) and the Richti quarter south of the tracks (1.2–2.8 m lower); OSM tags no level here: the heights come from step counts and terrain; ramps to both islands (5/6 only from the east underpass, 11.6 %) | December 2026 |
+| Rüti ZH (`rueti`) | 8503121 trains, 8576103 buses (Bahnhof) | the west underpass (a foot and cycle tunnel, stairs only) and the east one with a ramp from each platform (−1), platforms and the bus station (0); north of the tracks the ground climbs 1–5 m, and both underpasses also open into cuttings (2.6 and 3.7 m below the platforms); OSM tags no level and maps no lift | December 2026 |
+| Schwerzenbach ZH (`schwerzenbach`) | 8503127 trains, 8576127 buses (Bahnhof) | the underpass (−1) with a ramp to each platform and a lift to Kornstrasse, platforms and the bus station (0); OSM tags no level here; a second small underpass to the south-east as the builder infers it | December 2026 |
 
 Heights in the new models come from OpenStreetMap's step counts (17 cm a step) and, where noted in the builder's
 station table, from swisstopo terrain; the comments there say which and how sure they are.
@@ -199,6 +209,39 @@ Left out for now, its layout still in use: Zürich Flughafen. A trial build (Dec
   28–36 m from their ATLAS positions.
 
 Once someone checks the lifts on site and OSM tags them, the floors above can be placed by the heights given here.
+
+Also left out (December 2026), its layout still in use: **Schlieren** (12,800 passengers a day, SBB Passagierfrequenz
+2025). Its bus station (Schlieren, Bahnhof) is on the Engstringerstrasse bridge over the tracks, with lifts down to
+platform 3/4. OSM ends the bridge and the footways on it 5 m south of platform 1, where they meet the street, while
+the stairs at its north end climb 39 and 40 steps (about 6.7 m). swisstopo's terrain model leaves bridges out
+(it reads 392.0–396.7 m along the road south of the bridge, against 392.4 m on the track bed), so no open source gives
+the height of the bridge's south end and its footways. Island 5/6 has no outline in OSM and no SBB kerb line; the
+survey has it (2,741 m², ATLAS's edges 5 and 6 lie 0.7 and 1.5 m from its edge), so it could be added by hand.
+
+### Lessons from the stations of canton Zürich (December 2026)
+
+- **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
+  Wädenswil, Bülach, Wallisellen), and the builder reads them. `station3d_av.py --platforms` does not check OSM, so
+  its outlines for those islands are never used; run it only where no way or relation carries the numbers.
+- **The extent cuts.** A model ends at its `extent`: at Wallisellen the east underpass and its ramps (x 147–161 m) were
+  left out until the extent reached them. Compare the islands' ends and every underpass with the extent.
+- **Layer without level.** Paths in tunnels tagged `layer=-1` only are free for the height solver: a long underpass
+  rises along its length to whatever stairs end it, and uncounted stairs pull its nodes down. Tag the tunnel ways
+  `level=-1` (osm_edits) and let ramps and stairs carry the height.
+- **Ramps inside an island's outline** take the platform's level unless tagged: give them `level=-1;0` (Wallisellen),
+  and tag an incline-tagged ramp `-1;0` where the inferred 12 % limit would wrongly make it a step (Schwerzenbach).
+- **A second, shallower underpass** in the same model gets a fractional level (Dietikon −0.8), not −2: stairs that span
+  two whole levels fail the route test's snap check.
+- **Spots claim one node each.** Two spots on the same short way give its nodes two claims and neither holds
+  (Rüti); one spot per way, near its end. Ground within 0.15 of a level is snapped onto it.
+- **Exits that do not end at the platforms' height** (Bülach's upper east exit, 4.1 m above them): drop the exit
+  stairs' `level=-1;0` and let the step count and a terrain spot place their top.
+- **Paths joined to a tunnel by mistake** (Rüti's foot and cycle tunnel starting on platform 1's arcade, 1.4 m from
+  its next node): redraw the way without the joining node, with the evidence in the station table.
+- **`highway=service` is not walked**: a foot and cycle tunnel mapped as a service road with `foot=designated`
+  needs `highway=footway` in osm_edits (Rüti).
+- **Spirals drawn short.** OSM draws spiral ramps as one turn (Bülach: 13 and 16 m for 4.6 m), so the model takes
+  them as too steep; their true length is not mapped, and they stay not step-free.
 
 | File | Made by | From |
 | --- | --- | --- |

@@ -2319,6 +2319,518 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'wetzikon': {
+        'name': 'Wetzikon ZH',
+        'origin': (8.79229, 47.31803),
+        'bbox': (47.314, 8.7858, 47.322, 8.7988),
+        'extent': (-170, -120, 120, 150),
+        # The junction of the Zürcher Oberland: the side platform 1 on the north-east side with the station building
+        # and the bus station (Wetzikon ZH, Bahnhof) along it, the island platforms 2/3 and 4/5 (all 215-330 m long,
+        # north-west to south-east), the underpass under the tracks from Guyer-Zeller-Strasse (Bahnhof Süd, buses) to
+        # the station building (stairs to every platform, a ramp to each island platform), and the second underpass
+        # at the north-west end (Morgenstrasse).
+        'uics': ['8503123', '8576105', '8594731'],
+        # OSM has the island platforms 2/3 and 4/5 as multipolygons (relations 9232231 and 9232230), platform 1 as a
+        # way.
+        # Level 0 is the surface of the platforms and the streets round the station, about 531.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 531.4-532.3 on the
+        # track bed, at the station building and on Guyer-Zeller-Strasse: flat.
+        #   -1  -4.9  the underpasses: 29 steps on each of the stairs from platforms 1, 2/3 and 4/5 (4.9 m at 17 cm a
+        #             step). OSM gives no level anywhere here (the underpasses are tunnel=yes, layer=-1).
+        'levels': {
+            -1: (-4.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The main underpass (way 34797649) is level -1 all along. Without it its south-west end, which opens
+            # onto a sunken forecourt (below), was put on the street and the underpass became an 85 m slope.
+            ['tags', 'way', 34797649, {'level': '-1'}],
+            # The ramps from the underpass up to the island platforms (incline=up in OSM, 40 and 41 m from the foot
+            # of the stairs to the platforms; 12 % for the 4.9 m)
+            ['tags', 'way', 128476017, {'level': '-1;0'}],
+            ['tags', 'way', 128476027, {'level': '-1;0'}],
+            # The north-west underpass (tunnel=yes, layer=-1 under the tracks) and its two ramps (incline=up, 33 and
+            # 35 m) up on the south-west side towards Morgenstrasse: no steps are counted there, so it is put on the level of the main
+            # underpass, the first level of the table that clears the tracks (as the builder does for any
+            # underpass without a level)
+            ['tags', 'way', 97239172, {'level': '-1'}],
+            ['tags', 'way', 97239151, {'level': '-1'}],
+            ['tags', 'way', 97239170, {'level': '-1'}],
+            ['tags', 'way', 368714815, {'level': '-1'}],
+            ['tags', 'way', 97239164, {'level': '-1;0'}],
+            ['tags', 'way', 97239169, {'level': '-1;0'}],
+        ],
+        # The south-west mouth of the main underpass opens onto a sunken forecourt: terrain 528.2-529.2 m there (2.8-
+        # 3.8 m below the platforms), with 15 steps (2.6 m) up to Guyer-Zeller-Strasse from it and a path up to the
+        # bus stops of Bahnhof Süd. OSM's paths between the mouth and the forecourt come out at 17 %: not step-free.
+        'spots': [[-40, -45, -2.8, 'ground']],
+        # The streets and bus stops round the station are level with the platforms (terrain, above); without these
+        # the builder put the bus stops of Bahnhof Süd on the forecourt's slope
+        'ground': [[-28, -80, 0], [-64, -2, 0], [-55, -36, 0], [-130, 66, 0], [-40, 45, 0]],
+        'entrances': [
+            ['Station building (Poststrasse, bus station)', -10, 30, 0],
+            ['Guyer-Zeller-Strasse (south side)', -55, -36, 0],
+            ['North-west underpass (Morgenstrasse)', -135, 75, 0],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'uster': {
+        'name': 'Uster',
+        'origin': (8.71800, 47.35090),
+        'bbox': (47.3464, 8.7122, 47.3544, 8.7252),
+        'extent': (-165, -125, 165, 150),
+        # The station on the line to Rapperswil: the side platform 1 on the south-west side with the bus station
+        # along it (Uster, Bahnhof) and the island platform 2/3 (OSM draws them about 320 m long, north-west to
+        # south-east), the main underpass in the middle (a ramp and stairs to each platform) from the bus station to
+        # Industriestrasse on the north-east side, and the smaller underpasses at the north-west and south-east ends.
+        # Left out: Uster, Stadthaus and Uster, Stadtpark, stops of their own 200-300 m south.
+        'uics': ['8503125', '8573504'],
+        # OSM gives no level here (the underpasses are tunnel=yes, layer=-1). Level 0 is the surface of the platforms,
+        # about 463.5 m above sea level: swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch,
+        # 10.12.2026) reads 463.5-464.2 on the track bed and the platforms. The streets north-east of the tracks are
+        # level with them (463.2-463.7); south-west of the bus station the town falls gently (461.6 at 120 m).
+        #   -1  -4.9  the underpasses: 28 and 30 steps on the stairs from the platforms (4.8-5.1 m at 17 cm a step);
+        #             the ramps to platform 1 and 2/3 (43 and 42 m in OSM) come out at 11-12 %
+        'levels': {
+            -1: (-4.9, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The main underpass (way 1029365480) rises towards its north-east mouth on Industriestrasse: terrain
+            # reads 460.7 m (-2.8) at the mouth and 461.6, 463.2 on the open path up from it (way 28527062). It is
+            # split at the foot of the stairs to platform 2/3 (node 638334465): level -1 to there, then up to the mouth
+            # (the spot below). Without it the builder put the whole underpass, the mouth and the streets beyond it
+            # on level -1 (Industriestrasse 4.9 m under the platforms).
+            ['drop', 1029365480],
+            ['way', [313359278, 638334465], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [638334465, 9490299590], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (463.5 m): the mouth of the main underpass and the
+        # path up from it, and the streets south-west of the bus station
+        'spots': [[9.6, 19.9, -2.8, 'bridge'], [8.6, 34.2, -1.9, 'ground'], [20.8, 48.8, -0.3, 'ground'],
+                  [-50, 0, 0.3, 'ground'], [-100, 20, -0.4, 'ground'], [-30, -50, -1.0, 'ground'],
+                  [-120, -60, -1.9, 'ground'], [0, -60, 0.4, 'ground'], [60, -80, 0.5, 'ground'],
+                  [-80, -20, -0.7, 'ground']],
+        # the streets north-east of the tracks, level with the platforms (terrain, above)
+        'ground': [[24, 60, 0], [40, 80, 0], [60, 30, 0], [-40, 60, 0], [100, 60, 0], [-100, 120, 0], [150, 20, 0]],
+        'entrances': [
+            ['Bus station (south-west side, main underpass)', 14, -38, 0],
+            ['Industriestrasse (north-east side, main underpass)', 24, 60, 0],
+            ['South-east underpass', 113, -119, 0],
+            ['North-west underpass', -118, 106, 0],
+        ],
+        'area_names': [[11, -12, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'dietikon': {
+        'name': 'Dietikon',
+        'origin': (8.40499, 47.40578),
+        'bbox': (47.4018, 8.3985, 47.4098, 8.4115),
+        'extent': (-120, -200, 180, 130),
+        # The station of the Limmat valley: platform 1/11 on the west side (with the Aargau Verkehr's platform 12 at its
+        # south end), the island platforms 3/4 and 5/6 (OSM draws them 280-330 m long, north-north-west to south-south-
+        # east), the south underpass with stairs and a lift to every platform, the north underpass with ramps from the
+        # island platforms and from Bahnhofplatz, and the Limmattalbahn's tram stops and the buses round the station
+        # (Dietikon, Bahnhof). Left out: Dietikon Zentrum and the other bus stops of the town centre, stops of their own.
+        'uics': ['8503508', '8587020'],
+        # Level 0 is the surface of the platforms and the streets round the station, about 388.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 387.9-389.0 on the
+        # track bed, Bahnhofplatz and the streets east of the tracks (390.1-390.7 south-west of the station).
+        #   -1  -5.5  the south underpass: 32 and 33 steps on its stairs from every platform and from the street (5.4-
+        #             5.6 m at 17 cm a step)
+        # The north underpass is not as deep, though OSM has it on level -1 too: 26 steps on its stairs from
+        # Zentralstrasse (4.4 m). It goes on level -0.8 (4.4 m down; osm_edits), so its ramps from the island
+        # platforms and Bahnhofplatz (31-35 m in OSM) come out at 13-14 % (at the south underpass's depth, 17-18 %).
+        'levels': {
+            -1: (-5.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the north underpass, its ramps and its stairs 4.4 m down (see the levels)
+            ['tags', 'way', 36738055, {'level': '-0.8'}],
+            ['tags', 'way', 105931857, {'level': '0;-0.8'}],
+            ['tags', 'way', 105932442, {'level': '0;-0.8'}],
+            ['tags', 'way', 105932446, {'level': '0;-0.8'}],
+            ['tags', 'way', 36816303, {'level': '0;-0.8'}],
+            ['tags', 'way', 1531526068, {'level': '0;-0.8'}],
+            # The lifts of the south underpass (highway=elevator nodes on its way, no level in OSM) stand inside the
+            # outlines of platforms 12, 1/11, 3/4 and 5/6, beside the stairs up to each; OSM draws no path from them
+            # onto the platform: a short one each (to the middle of the platform, 2 m)
+            ['tags', 'node', 8778539777, {'level': '-1;0'}],
+            ['tags', 'node', 9724554539, {'level': '-1;0'}],
+            ['tags', 'node', 8778539775, {'level': '-1;0'}],
+            ['tags', 'node', 9724554538, {'level': '-1;0'}],
+            ['way', [8778539777, [24.6, -106.3]], {'highway': 'footway', 'level': '0'}],
+            ['way', [9724554539, [35.7, -98.1]], {'highway': 'footway', 'level': '0'}],
+            ['way', [8778539775, [53.5, -91.2]], {'highway': 'footway', 'level': '0'}],
+            ['way', [9724554538, [68.6, -89.7]], {'highway': 'footway', 'level': '0'}],
+            # the lift at the east end of the south underpass, up to the street beside the stairs there
+            ['tags', 'node', 10833994335, {'level': '-1;0'}],
+        ],
+        'entrances': [
+            ['Bahnhofplatz (west side)', -30, 10, 0],
+            ['South underpass, west (Limmattalbahn)', 17, -89, 0],
+            ['South underpass, east', 87, -80, 0],
+            ['Zentralstrasse (north underpass)', 23, 84, 0],
+        ],
+        'area_names': [[50, -94, -1, 'South underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'waedenswil': {
+        'name': 'Wädenswil',
+        'origin': (8.67522, 47.22931),
+        'bbox': (47.2253, 8.6687, 47.2333, 8.6817),
+        'extent': (-130, -130, 110, 110),
+        # The station between the town and the lake: platform 1 on the town side with the bus station beside it
+        # (Wädenswil, Bahnhof, edges A-F) and the Südostbahn's bay platform 9 on its other side at the south end, the
+        # island platform 2/3 (about 400 m long, north-north-west to south-south-east), the north underpass with stairs
+        # and a lift to platform 2/3, from the lake side (Seeplatz) to the town (Gerbestrasse), and the south underpass
+        # with stairs to both platforms. Left out: Wädenswil (See), the boat landing 100 m away.
+        'uics': ['8503206', '8503798'],
+        # OSM has the island platform 2/3 as a multipolygon (relation 7776453), platform 1 as a way.
+        # Level 0 is the surface of the platforms and the town-side streets, about 408.0 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 407.7-408.1 on the track bed and
+        # 408.2-408.8 at the bus station and in the streets of the town; the lake side is lower (406.5-407.0).
+        #   -1  -4.3  the underpasses: 24 steps on the stairs from platform 2/3 to the north underpass, 26 on those to the
+        #             south underpass (4.1-4.4 m at 17 cm a step)
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The SBB kerb line of track 9 (the bay platform, 72 m) runs all along the west side of the south end of
+            # OSM's platform 1 (way 89688049, within 0.3 m of its outline): the outline is the platform of 1 and 9
+            ['tags', 'way', 89688049, {'ref': '1;9'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (408.0 m): the lake side, the west end of the north
+        # underpass on Gerbestrasse and the passage south from the south underpass, where it opens (404.2 m)
+        'spots': [[60, -40, -1.3, 'ground'], [70, 0, -1.5, 'ground'], [20, 40, -1.0, 'ground'], [7, 60, -0.4, 'ground'],
+                  [-89, 4, -1.6, 'ground'], [14, -76, -3.8, 'ground']],
+        # the bus station and the streets of the town, level with the platforms (terrain, above)
+        'ground': [[-30, -5, 0], [-60, 30, 0], [-50, -60, 0], [0, -90, 0], [-40, -10, 0]],
+        'entrances': [
+            ['Bus station (town side)', -25, 15, 0],
+            ['Gerbestrasse (north underpass)', -89, 4, 0],
+            ['Seeplatz (lake side, north underpass)', 18, 37, -0.24],
+            ['Lake side (south underpass)', 55, -37, -0.22],
+        ],
+        'area_names': [[8, 42, -1, 'North underpass'], [30, -50, -1, 'South underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'thalwil': {
+        'name': 'Thalwil',
+        'origin': (8.56477, 47.29598),
+        'bbox': (47.292, 8.5583, 47.3, 8.5713),
+        'extent': (-140, -130, 120, 120),
+        # The junction of the lake line and the Zimmerberg line on the hillside above the lake: the island platforms
+        # 3/4 and 5/6 (OSM draws them about 360 m long, north-west to south-east), the underpass in the middle with
+        # stairs to both platforms and up to the station building on the lake side, and the footbridges at the north
+        # and south ends, each with stairs and lifts to both platforms, level with the streets of the town centre up
+        # the hill. The buses of Thalwil, Bahnhof stop on the lake side. Left out: Thalwil Zentrum (8573167) up the
+        # hill, a stop of its own.
+        'uics': ['8503202', '8573168'],
+        # Level 0 is the surface of the platforms, about 435.2 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 435.2-435.3 on the track bed. The town rises to the
+        # west (440.3-446.5 within 100 m), the lake side falls away to the east (434.3 beside the station building,
+        # 428.8-430.3 60-90 m east).
+        #   -1  -4.3  the underpass: 25 steps on each of its four stairs from the platforms (4.3 m at 17 cm a step)
+        #    1  +6.7  the footbridges: 39 and 40 steps on their stairs from the platforms (6.6-6.8 m); terrain at the
+        #             west end of the south one reads 441.5 (+6.3)
+        'levels': {
+            -1: (-4.3, 'Underpass'),
+            0: (0.0, 'Platforms'),
+            1: (6.7, 'Footbridges'),
+        },
+        'level_height': 4.0,
+        # ATLAS has an edge 2 7 m east of the kerb of track 3 (SBB's BehiG stop-edge points), where neither OSM has a
+        # platform or a stop position nor SBB's data a kerb (it has 3-6 only): left out, else a route to "platform 2"
+        # ends on a path beside the tracks.
+        'skip_edges': [['8503202', -5, -6, 'edge 2: no platform in OSM, no kerb of a track 2 in SBB\'s data']],
+        'osm_edits': [
+            # the underpass (way 379882546, tunnel=yes, layer=-1, no level) all on level -1: without it the builder made
+            # it a 45 m ramp up to the platforms
+            ['tags', 'way', 379882546, {'level': '-1'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (435.2 m): the town up the hill and the lake side
+        'spots': [[-80, -40, 8.1, 'ground'], [-100, -60, 11.3, 'ground'], [-36, -88, 8.4, 'ground'],
+                  [-120, 0, 8.5, 'ground'], [20, -120, 9.0, 'ground'], [-60, 30, 0.5, 'ground'],
+                  [60, 0, -4.9, 'ground'], [80, 40, -6.4, 'ground'], [100, -100, -1.3, 'ground'],
+                  [30, 20, -0.9, 'ground'], [0, 40, -0.6, 'ground'], [50, -57, -0.4, 'ground']],
+        'entrances': [
+            ['Station building (Bahnhofstrasse, lake side)', 20, 15, 0],
+            ['South footbridge (Gotthardstrasse)', -4, -78, 1],
+            ['North footbridge', -90, 36, 1],
+        ],
+        'area_names': [[-15, 12, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'effretikon': {
+        'name': 'Effretikon',
+        'origin': (8.68668, 47.42581),
+        'bbox': (47.4218, 8.6802, 47.4298, 8.6932),
+        'extent': (-110, -130, 120, 130),
+        # The junction of the lines to Winterthur and to Pfäffikon: platform 1 on the west side with the station
+        # building and the bus station beside it (Effretikon, Bahnhof), the island platforms 2/3 and 5/6 (OSM draws
+        # them up to 330 m long, south-south-west to north-north-east), and the underpass from the station building to
+        # the east side with stairs to both island platforms. OSM maps no lift here: the island platforms have stairs
+        # only in the model. Left out: Effretikon, Zentrum (8575919), a stop of its own 190 m north.
+        'uics': ['8503305', '8575918'],
+        # Level 0 is the surface of the platforms and the streets on the west side, about 510.8 m above sea level:
+        # swisstopo terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 510.6 on the track bed
+        # and 510.2-510.9 at the bus station and in the streets west of the station; east of the tracks the ground falls
+        # (510.3 where the underpass comes out, 509.3 100 m east).
+        #   -1  -4.5  the underpass: 26 and 27 steps on its stairs from the platforms and from the station building
+        #             (4.4-4.6 m at 17 cm a step); 19 steps (3.2 m) up to its east exit
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The stairs at the east end of the underpass (way 777152926) have 19 steps (3.2 m) and are tagged
+            # level=-1;0, but the footway on from their top to the street (ways 1578710135, 55624915, 9 m) is tagged
+            # incline=down towards them, and terrain reads 510.3 m (-0.5) on the street: the top of the stairs is a
+            # landing 1.3 m below the platforms, from which the footway rises to the street. Without the level the
+            # stairs take their rise from the step count.
+            ['tags', 'way', 777152926, {'level': None}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (510.8 m): the streets east of the tracks
+        'spots': [[75, -30, -0.5, 'ground'], [100, -50, -1.5, 'ground'], [100, 0, -0.4, 'ground'],
+                  [30, 60, -0.5, 'ground']],
+        # the bus station and the streets west of the station, level with the platforms (terrain, above)
+        'ground': [[-30, 0, 0], [-30, -50, 0], [-60, 30, 0], [-30, -100, 0]],
+        'entrances': [
+            ['Station building (bus station)', -12, 2, 0],
+            ['East side (underpass)', 73, -28, 0],
+        ],
+        'area_names': [[30, -12, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'buelach': {
+        'name': 'Bülach',
+        'origin': (8.53621, 47.52395),
+        'bbox': (47.5199, 8.5297, 47.5279, 8.5427),
+        'extent': (-150, -150, 150, 150),
+        # The island station: platforms 1/2, 3/4 and 5/6 between the tracks (north-west to south-east), the station
+        # building on the island of platform 3/4, and the underpass from platform 1/2 under the tracks to
+        # Schaffhauserstrasse in the east, with a ramp to 1/2 and 5/6, stairs and a spiral ramp to 3/4, and two exits
+        # in the east. Platform 3/4 runs on south-east past the end of tracks 5/6 and meets the sidewalk of
+        # Bahnhofring at grade towards the bus station (Bülach, Bahnhof, A-E). OSM maps no lift. OSM has 3/4 as
+        # platforms 3 and 4, 1/2 and 5/6 as multipolygons (relations 13389499 and 5759547). Left out: the bus
+        # stops Bülach, Bahnhof Ost (8580622) and Bülach, Güterbahnhof (8580636) on Schaffhauserstrasse.
+        'uics': ['8503400', '8503702'],
+        # Level 0 is the surface of the platforms, about 428.1 m above sea level: swisstopo terrain (swissALTI3D, height
+        # service of api3.geo.admin.ch, 10.12.2026) reads 428.1 on the track bed and 427.8-428.3 at the bus station
+        # and along the south end of platform 3/4. East of the tracks Schaffhauserstrasse climbs: 427.2-427.4 at the
+        # lower east exit, 432.2-432.3 at the upper one (spots below).
+        #   -1  -4.6  the underpass: 27 steps on the stairs to platform 3/4 (4.6 m at 17 cm a step); its lower east
+        #             exit has 22 steps (3.7 m, to 427.2), its upper one 44 steps (to 432.3, 8.7 m: 20 cm a step)
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The two east exits of the underpass are tagged level=-1;0, but neither ends at the height of the
+            # platforms (terrain, above): the 22 steps of way 386957529 end 0.9 m below them, the 44 steps of way
+            # 386957525 and the spiral path beside them (way 386957526) 4.1 m above. Without the level they take
+            # their height from the step count and the spots below.
+            ['tags', 'way', 386957529, {'level': None}],
+            ['tags', 'way', 386957525, {'level': None}],
+            ['tags', 'way', 386957526, {'level': None}],
+            # the bus platforms of Bülach, Bahnhof Ost and Bülach, Güterbahnhof on Schaffhauserstrasse, stops of their
+            # own that are not in this model: no path reaches the first in OSM, and the second (drawn without a
+            # height) would hold the lower east exit on the level of the platforms
+            ['drop', 688391445],
+            ['drop', 688391444],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (428.1 m): Schaffhauserstrasse east of the tracks
+        'spots': [[92, 2, -0.8, 'ground'], [113, -26, -0.7, 'ground'], [110, 25, 4.1, 'ground']],
+        # the bus station and Bahnhofring, level with the platforms (terrain, above)
+        'ground': [[100, -95, 0], [120, -110, 0], [60, -75, 0]],
+        'entrances': [
+            ['Bahnhofring (bus station)', 100, -90, 0],
+            ['Schaffhauserstrasse (underpass)', 92, 5, -0.05],
+            ['Schaffhauserstrasse, upper (underpass)', 108, 23, 1.0],
+        ],
+        'area_names': [[50, -14, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'wallisellen': {
+        'name': 'Wallisellen',
+        'origin': (8.59193, 47.41272),
+        'bbox': (47.4087, 8.5854, 47.4167, 8.5984),
+        'extent': (-150, -150, 240, 150),
+        # The island platforms 3/4 and 5/6 (west-north-west to east-south-east; multipolygons in OSM, relations 9310569
+        # and 9310568), the Glattalbahn and bus stops on Bahnhofplatz on the north side (Wallisellen, Bahnhof),
+        # and two underpasses: the west one from Bahnhofplatz to Richtistrasse and Signumplatz in the south, with
+        # stairs to both islands and a ramp to 3/4, and the east one from Bahnhofplatz to Richtiring, with ramps to
+        # both islands and to both sides. OSM tags no level here: the heights come from the step counts and terrain. A path
+        # along the north side of the tram stop (way 46603899, 59 m, no incline in OSM) ends at the foot of the stairs
+        # from Bahnhofplatz in the west underpass: it is taken as the ramp down beside them (7.6 %). OSM marks platform
+        # 5/6 wheelchair=no; its ramp from the east underpass is 11.6 % steep (39 m for 4.5 m). The extent reaches
+        # east to the east underpass and the ends of the islands.
+        'uics': ['8503129', '8587655'],
+        # Level 0 is the surface of the platforms, about 431.2 m above sea level: swisstopo terrain (swissALTI3D,
+        # height service of api3.geo.admin.ch, 10.12.2026) reads 431.0-431.4 on the track bed and 430.8-431.1 on
+        # Bahnhofplatz north of the tracks. The Richti quarter south of them is lower: 429.3-429.5 on Signumplatz and
+        # Richtistrasse, 430.0 on Richtiring (spots below).
+        #   -1  -4.5  the underpasses: 26 steps (two flights) from the west one to platform 5/6 and 23 to
+        #             Bahnhofplatz (4.4 and 3.9 m at 17 cm a step, the square 0.3 m below the platforms), 28 to 3/4
+        #             (4.8 m); 20 and 21 steps from the east one to Richtiring (3.4-3.6 m, from 430.0) and 22 to
+        #             Bahnhofplatz (3.7 m)
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The west underpass (tagged layer=-1 only) is level -1 from its south mouth to the stairs at its north
+            # end; without the level the builder let it rise along its 94 m.
+            ['tags', 'way', 55640880, {'level': '-1'}],
+            # the ramps from the east underpass up to the islands (incline=up, 39 and 42 m long, inside the islands'
+            # outlines): without a level they would stay on the level of the platforms
+            ['tags', 'way', 108022573, {'level': '-1;0'}],
+            ['tags', 'way', 108022592, {'level': '-1;0'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (431.2 m): the Richti quarter south of the tracks
+        'spots': [[0, -87, -1.8, 'ground'], [-16, -118, -1.9, 'ground'], [30, -100, -1.7, 'ground'],
+                  [46, -137, -1.7, 'ground'], [-135, -137, -2.8, 'ground'], [100, -149, -1.9, 'ground'],
+                  [124, -98, -1.3, 'ground'], [150, -110, -1.2, 'ground']],
+        # Bahnhofplatz and the streets north of the tracks, level with the platforms (terrain, above)
+        'ground': [[13, 1, 0], [60, 20, 0], [130, -29, 0], [-30, 20, 0]],
+        'entrances': [
+            ['Bahnhofplatz (west underpass)', 13, 1, 0],
+            ['Bahnhofplatz (east underpass)', 130, -29, 0],
+            ['Richtistrasse (west underpass)', 0, -87, -0.36],
+            ['Richtiring (east underpass)', 150, -108, -0.3],
+        ],
+        'area_names': [[20, -30, -1, 'West underpass'], [154, -75, -1, 'East underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'rueti': {
+        'name': 'Rüti ZH',
+        'origin': (8.85408, 47.26048),
+        'bbox': (47.2565, 8.8476, 47.2645, 8.8606),
+        'extent': (-150, -150, 170, 130),
+        # Platform 1 on the south side with the bus station along it (Rüti ZH, Bahnhof), the island platform 2/3
+        # (north-west to south-east), and two underpasses: the west one, a foot and cycle tunnel from the south side
+        # to Haltbergstrasse and Caspar-Honegger-Strasse in the north, with stairs to both platforms; and the east one
+        # from the bus station to a cutting on the north-east side, with a ramp down from each platform and stairs
+        # to 2/3. OSM maps no lift.
+        'uics': ['8503121', '8576103'],
+        # Level 0 is the surface of the platforms and the bus station, about 482.0 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 481.7-482.3 on the track bed and
+        # 481.5-482.3 round the bus station. North of the tracks the ground climbs (483.0 at the west underpass's
+        # stairs, 485.4-486.8 on Haltbergstrasse), and the west underpass comes out on Caspar-Honegger-Strasse in a
+        # cutting at 479.4; the east underpass's north end opens into a cutting at 478.3 that rises east to the
+        # street (spots below).
+        #   -1  -4.5  the underpasses: 26 steps from the west one to the south side, 31 to platform 2/3 and 34 to
+        #             Haltbergstrasse (4.4-5.8 m at 17 cm a step: about 4.8 m below the platforms); 27 steps from the
+        #             east one to platform 2/3 (4.6 m) and 11 + 11 to the bus station (3.7 m, from 481.5)
+        'levels': {
+            -1: (-4.5, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The paths in the two tunnels are tagged layer=-1 only.
+            ['tags', 'way', 351188949, {'level': '-1'}],
+            ['tags', 'way', 351940889, {'level': '-1'}],
+            ['tags', 'way', 1540281838, {'level': '-1'}],
+            ['tags', 'way', 351940886, {'level': '-1'}],
+            # The west tunnel (way 24977099, foot and cycle) begins on the arcade of platform 1 (node 271397560), 1.4 m
+            # from its next node, at the foot of the 26 steps down from the south side: terrain reads 482.1 there,
+            # the height of the platform, and every other way into the tunnel has 26-34 steps. It is redrawn from its
+            # second node on, on level -1; its north end rises to the cutting on Caspar-Honegger-Strasse (way
+            # 1120841684, spot below).
+            ['drop', 24977099],
+            ['way', [14024386796, 3577412069, 3577412068, 14024386789, 14024386788, 14024386787, 3577412071, 348273227],
+             {'highway': 'footway', 'motor_vehicle': 'no', 'foot': 'designated', 'bicycle': 'designated',
+              'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            # The tunnel and the path on from it to Caspar-Honegger-Strasse are highway=service with
+            # motor_vehicle=no and foot=designated: a foot and cycle path, walked as a footway (the builder leaves
+            # service roads out).
+            ['tags', 'way', 1120841684, {'highway': 'footway'}],
+            ['tags', 'way', 351940885, {'highway': 'footway'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (482.0 m)
+        'spots': [[-28, 46, -2.6, 'ground'], [-40, 70, -2.7, 'ground'], [-35, 55, -0.7, 'ground'],
+                  [7, 34, 1.0, 'ground'], [16, 20, 1.4, 'ground'], [40, 37, 3.4, 'ground'], [60, 30, 4.8, 'ground'],
+                  [100, 20, 3.9, 'ground'], [139, 33, 3.8, 'ground'], [155, -71, 0.1, 'ground'],
+                  [170, -60, 1.1, 'ground'], [-50, 0, -2.1, 'ground'],
+                  [-30, -5, -0.9, 'ground']],
+        # the bus station and the streets south of the tracks, level with the platforms (terrain, above)
+        'ground': [[40, -40, 0], [86, -86, 0], [120, -90, 0], [0, -40, 0]],
+        'entrances': [
+            ['Bus station', 40, -40, 0],
+            ['South side (west underpass)', -22, -1, 0],
+            ['Haltbergstrasse (west underpass)', 7, 34, 0.22],
+            ['Caspar-Honegger-Strasse (west underpass)', -28, 46, -0.58],
+            ['North-east side (east underpass)', 155, -71, 0],
+        ],
+        'area_names': [[-16, 20, -1, 'West underpass'], [118, -63, -1, 'East underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
+    'schwerzenbach': {
+        'name': 'Schwerzenbach ZH',
+        'origin': (8.65867, 47.38439),
+        'bbox': (47.3804, 8.6522, 47.3884, 8.6652),
+        'extent': (-130, -130, 150, 110),
+        # Platform 1 on the east side with the bus station beside it (Schwerzenbach ZH, Bahnhof), the island platform
+        # 2/3 (north-west to south-east), and the underpass from Kornstrasse in the south-west (stairs and a lift) to
+        # Bahnstrasse and Widumstrasse in the north-east (stairs and a ramp), with a ramp to each platform, stairs to
+        # 2/3 and to the bus station. A second, small underpass 130 m south-east is in the model as the builder infers
+        # it (level -1 under the tracks; OSM gives it no level and no steps).
+        'uics': ['8503127', '8576127'],
+        # Level 0 is the surface of the platforms and the bus station, about 443.3 m above sea level: swisstopo
+        # terrain (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 443.2-443.6 on the track bed
+        # and 443.2-443.5 at the bus station; Kornstrasse and Bahnstrasse lie 0.4-0.7 m lower (spots below).
+        #   -1  -4.2  the underpass: 26 and 25 steps on the stairs from the platforms (4.3-4.4 m at 17 cm a step), 24 to
+        #             the bus station (4.1 m), 20 to Widumstrasse and 18 to Kornstrasse (3.4 and 3.1 m, from 0.6 and
+        #             0.7 m below the platforms)
+        'levels': {
+            -1: (-4.2, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # the paths in the underpass are tagged layer=-1 only: without a level the builder let it rise along its
+            # 78 m to the stairs at its south-west end
+            ['tags', 'way', 587409551, {'level': '-1'}],
+            ['tags', 'way', 715294348, {'level': '-1'}],
+            ['tags', 'way', 1291918638, {'level': '-1'}],
+            ['tags', 'way', 10997880, {'level': '-1'}],
+            # the ramp from the underpass up to platform 1 (incline=up, 32 m), as the one to 2/3 (way 108911218)
+            ['tags', 'way', 639089116, {'level': '-1;0'}],
+        ],
+        # swisstopo terrain (as above), relative to the platforms (443.3 m)
+        'spots': [[-5, -36, -0.7, 'ground'], [35, 47, -0.6, 'ground'], [0, 53, -0.4, 'ground']],
+        # the bus station, level with the platforms (terrain, above)
+        'ground': [[60, -15, 0], [80, -30, 0]],
+        'entrances': [
+            ['Bus station', 60, -15, 0],
+            ['Kornstrasse (underpass)', -5, -36, 0],
+            ['Bahnstrasse (underpass)', 0, 53, 0],
+            ['Widumstrasse (underpass)', 35, 47, 0],
+        ],
+        'area_names': [[15, 5, -1, 'Underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

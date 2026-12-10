@@ -237,3 +237,74 @@ Made by `tools/station3d_sbb_layers.py saalsporthalle` (2026-12-10). SBB publish
 ## Zürich Brunau (`brunau/`)
 
 Made by `tools/station3d_sbb_layers.py brunau` (2026-12-10). SBB publishes no sector signs, clocks or ticket machines for this SZU station, so the three files are empty. `av_objects.geojson` by `tools/station3d_av.py brunau` (Amtliche Vermessung Kanton Zürich): the structures round the station, the platform canopies and the pillars of the motorway viaduct.
+
+## Wetzikon (`wetzikon/`)
+
+Made by `tools/station3d_sbb_layers.py wetzikon` (2026-12-10), as for Zürich HB: 22 sector signs and 14 sector centres
+on tracks 1-5, 9 clocks and 2 ticket machines, and `platform_edges.geojson` (as at Altstetten; P 55 on all five
+tracks). `av_objects.geojson` by `tools/station3d_av.py wetzikon`: the underground buildings, the underpasses and the
+platform canopies.
+
+## Uster (`uster/`)
+
+Made by `tools/station3d_sbb_layers.py uster` (2026-12-10), as for Zürich HB: 21 sector signs and 18 sector centres on
+tracks 1-3, 15 clocks and 4 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
+0.07-0.27 m from them, median). `av_objects.geojson` by `tools/station3d_av.py uster`: the underground buildings, the
+underpasses and the platform canopies.
+
+## Dietikon (`dietikon/`)
+
+Made by `tools/station3d_sbb_layers.py dietikon` (2026-12-10), as for Zürich HB: 20 sector signs and 18 sector centres
+on tracks 1 and 3-6 (none on the Aargau Verkehr's 11 and 12), 12 clocks and 6 ticket machines, and
+`platform_edges.geojson` (a check of OSM's outlines: the kerbs lie 0.05-0.24 m from them, median).
+`av_objects.geojson` by `tools/station3d_av.py dietikon`: the underground buildings, the underpasses, the platform
+canopies and their pillars.
+
+## Wädenswil (`waedenswil/`)
+
+Made by `tools/station3d_sbb_layers.py waedenswil` (2026-12-10), as for Zürich HB: 9 sector signs and 9 sector centres
+on tracks 1-3 and 9, 6 clocks and 2 ticket machines, and `platform_edges.geojson` (the kerb of track 9, 72 m, lies
+along the west side of OSM's platform 1). `av_objects.geojson` by `tools/station3d_av.py waedenswil`: the underground
+buildings, the underpasses and the platform canopies.
+
+## Thalwil (`thalwil/`)
+
+Made by `tools/station3d_sbb_layers.py thalwil` (2026-12-10), as for Zürich HB: 24 sector signs and 14 sector centres
+on tracks 3-6, 9 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
+0.06-0.15 m from them, median; there is no kerb of a track 2). `av_objects.geojson` by `tools/station3d_av.py
+thalwil`: the underground buildings, the underpass, the platform canopies and pillars.
+
+## Effretikon (`effretikon/`)
+
+Made by `tools/station3d_sbb_layers.py effretikon` (2026-12-10), as for Zürich HB: 17 sector signs and 15 sector
+centres on tracks 1-3, 5 and 6, 12 clocks and 4 ticket machines, and `platform_edges.geojson` (a check of OSM's
+outlines). `av_objects.geojson` by `tools/station3d_av.py effretikon`: the underground buildings, the underpass (it ends
+where OSM's east stairs begin), the platform canopies and pillars.
+
+## Bülach (`buelach/`)
+
+Made by `tools/station3d_sbb_layers.py buelach` (2026-12-10), as for Zürich HB: 23 sector signs and 18 sector centres
+on tracks 1-6, 10 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines: the kerbs lie
+0.03-0.19 m from them, median). `av_objects.geojson` by `tools/station3d_av.py buelach`: the underground buildings,
+the underpass and the platform canopies.
+
+## Wallisellen (`wallisellen/`)
+
+Made by `tools/station3d_sbb_layers.py wallisellen` (2026-12-10), as for Zürich HB: 6 sector signs and 6 sector
+centres on tracks 3 and 4, 5 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of
+the island platforms, relations 9310569 and 9310568). `av_objects.geojson` by `tools/station3d_av.py wallisellen`:
+the underground buildings, the underpasses and the platform canopies.
+
+## Rüti ZH (`rueti/`)
+
+Made by `tools/station3d_sbb_layers.py rueti` (2026-12-10), as for Zürich HB: 14 sector signs and 9 sector centres on
+tracks 1-3, 6 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines).
+`av_objects.geojson` by `tools/station3d_av.py rueti`: the underground buildings, the underpasses, the platform
+canopies and pillars.
+
+## Schwerzenbach ZH (`schwerzenbach/`)
+
+Made by `tools/station3d_sbb_layers.py schwerzenbach` (2026-12-10), as for Zürich HB: 7 sector signs and 5 sector
+centres on tracks 2 and 3, 5 clocks and 3 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines).
+`av_objects.geojson` by `tools/station3d_av.py schwerzenbach`: the underground buildings, the underpasses and the
+platform canopies.
