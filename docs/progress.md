@@ -618,6 +618,21 @@ A working note for picking up again after a limit or a restart. Remove it before
   on the PC's GPU (`emulator -avd Pixel_Android16 -gpu host`): its software renderer (lavapipe) ends the whole emulator
   as soon as the 3D view draws a way (no empty draws; not the instanced arrows; the route code is as on `main`).
 
+- **The 3D view from a whole station's board** (the search's "Departures") opens on Find your way, from where you
+  are: near the station it drew a way to the middle of its platforms, "the destination".
+- **The third visual UX audit** (Gemini; place cards, saved places, search, the menu, boards, following, sharing): 11
+  findings, fixed and checked headless at 360×740, 411×860 and 860×411:
+  - a raised place card's × took the location button's tap; a card by itself floats its × over the photo, and
+    the photo shrinks on short screens (Directions was below a 740 px screen's edge);
+  - sideways, a board opened beside an open journey (it opened under it), a flight from another town jumps;
+  - ↖ on an address keeps its town: "Bahnhofstrasse" ↖ then "10" finds 8001 Zürich's first, also from Bern;
+  - result names in two lines and "Departures" on its own line up to 400 px; a long saved name keeps its row;
+  - 44 px: the card's hours and links, the pill's times and ‹, Views, Show more, the pin menu, Clear, the chips;
+  - a changed platform readable in dark mode; the toast at the bottom while searching or with the menu open;
+  - **Stop** in the journey's bar while following (only Back and × left it); Share no longer stuck.
+  - Left as they are: line badges' operator colours, board rows and journey steps at 36–40 px (full width).
+  Being reviewed (Claude).
+
 ## Under way
 
 - Batch 18, on `zurich-stations-3d-18` (from 54493a0c, with batches 14–16): Kemptthal, Aathal, Winterthur
