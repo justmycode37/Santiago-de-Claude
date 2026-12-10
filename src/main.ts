@@ -155,6 +155,8 @@ LAYERS.readAddress(10, (url) => {
 // without pushing extra WebView history entries or colliding with an in-flight popstate.
 window.__openAppLink = (hash: string) => {
   if (!hash || hash === '#') return;
+  shortcutHash = '';
+  shortcutAt = 0;
   LAYERS.replaceAddress(hash.startsWith('#') ? hash : '#' + hash);
 };
 // Back from here on (src/layers.ts): what the address asks for (a shared journey, #settings…), or after a reload

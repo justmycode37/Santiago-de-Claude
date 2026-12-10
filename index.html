@@ -329,7 +329,7 @@
       color: var(--bar-text);
       box-shadow: 0 8px 30px rgba(0,0,0,.18), 0 0 0 .5px var(--hair);
     }
-    body.sim-mode .search-wrap, body.sim-mode > .map-foot { display: none; }
+    body.sim-mode .search-wrap { display: none; }
     .sim-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     .sim-top b { font-size: 17px; font-weight: 600; }
     .sim-panel p { min-height: 2.8em; margin: 6px 0 10px; font-size: 14px; line-height: 1.4; }
@@ -511,10 +511,10 @@
     .big-text .results .subtitle.has-board .sub-dot:has(+ .row-board) { display: none; }
     .big-text .results .subtitle.has-board .sub-km { margin-right: 5px; } /* (on the distance: none before a wrapped "Departures") */
     .results .row-board {
-      flex: none; position: relative; min-height: 28px; border: 0; padding: 4px 0; background: none; font: inherit; font-weight: 650;
+      flex: none; position: relative; border: 0; margin: -2px 0; padding: 2px 0; background: none; font: inherit; font-weight: 650;
       color: var(--accent-ink); cursor: pointer;
     }
-    .results .row-board::after { content: ""; position: absolute; inset: -8px -8px -10px; } /* 44+ px tap target without encroaching on the row's title or the row below */
+    .results .row-board::after { content: ""; position: absolute; inset: -13px -8px; } /* 44+ px tap target without inflating row height at 100 % */
     .results .row-board:active { text-decoration: underline; }
     /* ↖ beside a suggestion: its name into the search box, to type on (search-pins.ts fillButton()) */
     .results .row-fill {
@@ -643,6 +643,7 @@
     .chip {
       min-height: 30px;
       height: auto;
+      max-width: 100%;
       padding: 4px 12px;
       border: 0;
       border-radius: 15px;
@@ -659,6 +660,7 @@
       white-space: nowrap;
       position: relative;
     }
+    .big-text .chip { white-space: normal; text-align: left; }
     /* 44 px to tap: as far as the card's padding above and below, and half the gap to the chip beside it (or, once
        they wrap, to the row below: so that gap is 14 px) */
     .chip::after { content: ""; position: absolute; inset: -7px -3px; }
@@ -776,6 +778,7 @@
       body.journey-mode > .map-foot, body.places-open > .map-foot { display: flex; left: 444px; }
       .kj .map-foot { display: none; }
     }
+    body.sim-mode .map-foot { display: none; }
     .map-attrib { padding: 1px 6px; border-radius: 8px; background: color-mix(in srgb, var(--bar-bg) 72%, transparent); color: color-mix(in srgb, var(--bar-text) 72%, transparent); font-size: 10.5px; line-height: 15px; white-space: nowrap; }
     .map-attrib a { position: relative; color: inherit; text-decoration: none; }
     .map-attrib a::after { content: ""; position: absolute; inset: -26px -2px -6px; } /* (44 px inside the screen; .clock-chip above keeps z-index 1) */
@@ -929,7 +932,7 @@
     .kj h1, .kj p, .kj ol, .kj ul { margin: 0; padding: 0; }
     .kj ol, .kj ul { list-style: none; }
     .kj b, .kj strong { font-weight: 700; }
-    .kj small { font-size: 12px; line-height: 16px; }
+    .kj small { font-size: 12px; line-height: 1.333; }
     .kj :focus-visible { outline: 3px solid var(--you); outline-offset: 2px; border-radius: 6px; }
     .kj .icon { flex: none; display: inline-block; vertical-align: -.2em; }
     .kj .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -965,8 +968,9 @@
        sheet with a sticky handle so the timeline is never crushed to 0 px */
     .kj.ksheet[data-detent="full"].sheet-scroll-all { overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
     .kj.ksheet[data-detent="full"].sheet-scroll-all::-webkit-scrollbar { display: none; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-top { touch-action: pan-y; }
-    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-handle { position: sticky; top: 0; z-index: 2; background: var(--surface); border-radius: 28px 28px 0 0; touch-action: none; }
+    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-top { display: contents; }
+    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-handle { flex: none; position: sticky; top: 0; z-index: 2; background: var(--surface); border-radius: 28px 28px 0 0; touch-action: none; }
+    .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-head { flex: none; touch-action: pan-y; }
     .kj.ksheet[data-detent="full"].sheet-scroll-all .sheet-body { flex: none; overflow: visible; }
     .kj .sheet-end { height: max(calc(88px + var(--safe-b)), calc(var(--foot-h, 0px) + 16px)); }
     .kj.sheet-foot { display: none; background: var(--surface); border-top: 1px solid var(--line); padding: 8px 16px calc(8px + var(--safe-b)); }
@@ -978,7 +982,7 @@
 
     /* sheet header pieces */
     .kj .sheet-title { display: flex; align-items: center; gap: 12px; min-height: 40px; }
-    .kj .sheet-title h1 { flex: 1; min-width: 0; font-size: 18px; line-height: 24px; font-weight: 700; }
+    .kj .sheet-title h1 { flex: 1; min-width: 0; font-size: 18px; line-height: 1.333; font-weight: 700; }
     .kj .sheet-actions { display: flex; gap: 12px; margin-left: auto; flex: none; }
     .kj .round-btn { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--tonal); color: var(--ink); position: relative; }
     .kj .round-btn::after { content: ""; position: absolute; inset: -6px; } /* 44 px touch target */
@@ -993,7 +997,7 @@
     .kj .pill-btn.small::after { content: ""; position: absolute; inset: -6px -4px; } /* 44 px tap target (Stop, Try again…) */
     .kj .pill-btn:active { filter: brightness(.94); }
     .kj .link-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--brand); text-decoration-thickness: 2px; }
-    .kj .foot-note { margin: 16px 8px 0; font-size: 12px; line-height: 16px; color: var(--ink-3); }
+    .kj .foot-note { margin: 16px 8px 0; font-size: 12px; line-height: 1.333; color: var(--ink-3); }
     .kj .tag { display: inline-flex; align-items: center; gap: 2px; min-height: 20px; height: auto; padding: 1px 6px; border-radius: 4px; background: var(--tonal); color: var(--ink-2); font-size: 12px; line-height: 1.35; font-weight: 500; white-space: nowrap; }
     .kj .tag.strong { background: var(--ink); color: var(--surface); font-weight: 700; }
     .kj .tag.ok { background: var(--ok-bg); color: var(--ok); }
@@ -1009,7 +1013,7 @@
     .kj .plat.changed { padding: 0 5px; margin: 0 -5px; border-radius: 4px; background: var(--warn-bg); color: var(--warn); }
     .kj .delay { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ok); }
     .kj .delay.late { color: var(--alarm); }
-    .kj .live-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+    .kj .live-tag { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 1.333; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
     .kj .live-tag.predicted { color: var(--ok); }
     .kj .live-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: kpulse 1.6s ease-in-out infinite; }
     @keyframes kpulse { 50% { opacity: .35; } }
@@ -1026,7 +1030,7 @@
     .kj .chain-more { font-size: 12px; color: var(--ink-2); }
 
     /* the journeys to choose from: tabs (public transport · on foot), one row per journey */
-    .kj .sheet-title h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; line-height: 24px; font-weight: 700; }
+    .kj .sheet-title h2 { flex: 1; min-width: 0; margin: 0; font-size: 18px; line-height: 1.333; font-weight: 700; }
     .kj .tabs { flex: 1; display: flex; gap: 4px; min-width: 0; box-shadow: inset 0 -1px 0 var(--line); }
     .kj .tabs button { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; font-size: 14px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
     .kj .tabs button.on { color: var(--ink); font-weight: 700; }
@@ -1058,7 +1062,7 @@
     .kj .jrow-chg { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 4px; height: max(20px, 1lh); min-width: 0; margin-left: auto; overflow: hidden; }
     /* larger text (115 % and up, src/inline/text-zoom.ts) and RTL (longer phrases): the last line may take two */
     :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-l3 { height: auto; min-height: max(20px, 1lh); }
-    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-mid { flex-wrap: wrap; }
+    :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-mid { flex-wrap: wrap; white-space: normal; }
     :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow .jrow-act { flex: 0 1 auto; flex-wrap: wrap; }
     :root:is(.big-text, [data-big-text], .tr-rtl) .kj .jrow-chg { height: auto; }
     .kj .jrow-chg.tight { color: var(--warn); font-weight: 700; } /* the tightest change: little or no time to spare */
@@ -1082,7 +1086,7 @@
     .kj .more:disabled { color: var(--ink-3); cursor: default; }
     .kj .walkcard { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 16px; border-radius: 16px; background: var(--card); }
     .kj .walkcard-big { display: flex; align-items: baseline; gap: 12px; }
-    .kj .walkcard-big b { font-size: 30px; line-height: 32px; }
+    .kj .walkcard-big b { font-size: 30px; line-height: 1.1; }
     .kj .walkcard-sub { font-size: 14px; color: var(--ink-2); }
     .kj .walkcard-cta { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-weight: 700; }
     /* "Already on board?" (src/app/sheet-content.ts): the first card of the journeys */
@@ -1111,7 +1115,7 @@
 
     /* journey header */
     .kj .jhead-times { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
-    .kj .jhead-times b { font-size: 18px; line-height: 24px; font-variant-numeric: tabular-nums; }
+    .kj .jhead-times b { font-size: 18px; line-height: 1.333; font-variant-numeric: tabular-nums; }
     .kj .jhead-times span { font-size: 14px; color: var(--ink-2); }
     .kj .live-lead { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; } /* "260 m ·" keeps to its badge */
     .kj .jhead-act { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; margin-top: 2px; }
@@ -1145,8 +1149,8 @@
     #pricingSuggestions[hidden] { display: none; }
     /* the fare, at the end of the bar (drawn as a row of its own, above, when Trip history is on) */
     .kj .actionbar .ticket-fare-row.aside { flex: none; margin: 0 0 0 auto; padding: 0; min-height: 0; }
-    .kj .actionbar .ticket-fare-row.aside .ticket-fare-summary { flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 0; font-size: 12px; line-height: 16px; white-space: nowrap; }
-    .kj .actionbar .ticket-fare-row.aside .ticket-fare-price { font-size: 16px; line-height: 22px; }
+    .kj .actionbar .ticket-fare-row.aside .ticket-fare-summary { flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 0; font-size: 12px; line-height: 1.333; white-space: nowrap; }
+    .kj .actionbar .ticket-fare-row.aside .ticket-fare-price { font-size: 16px; line-height: 1.375; }
     @media (max-width: 430px) { /* room for a three-figure fare beside the buttons (411 px: the commonest Android width) */
       .kj .actionbar:has(.ticket-fare-price) .pill-btn.start, .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { padding: 0 12px; }
     }
@@ -1188,7 +1192,7 @@
     .kj .tl-row > * { padding-top: 6px; padding-bottom: 6px; }
     .kj .tl-time { display: flex; flex-direction: column; padding-right: 6px; box-sizing: border-box; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .kj .tl-time small { color: var(--ink-2); }
-    .kj .tl-time .delay { font-size: 12px; line-height: 14px; }
+    .kj .tl-time .delay { font-size: 12px; line-height: 1.2; }
     .kj .tl-rail { position: relative; align-self: stretch; padding: 0 !important; }
     .kj .tl-name { padding-left: 13px; min-width: 0; overflow-wrap: anywhere; }
     .kj .tl-name small { color: var(--ink-2); }
@@ -1197,14 +1201,14 @@
     .kj .boarding-strip { margin: 4px 0 9px; color: var(--ink); }
     .kj .shared-summary { display: grid; gap: 3px; padding: 8px 0; color: var(--ink-2); font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
     .kj .shared-summary strong { color: var(--ink); }
-    .kj .coach-caption, .kj .coach-cell small { color: var(--ink-2); font-size: 12px; line-height: 16px; }
+    .kj .coach-caption, .kj .coach-cell small { color: var(--ink-2); font-size: 12px; line-height: 1.333; }
     .kj .coach-retry { position: relative; display: inline-block; margin-left: 6px; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; text-decoration: underline; cursor: pointer; }
     .kj .coach-retry::after { content: ""; position: absolute; inset: -14px -8px; } /* 44 px tap target */
     .kj .coach-order { display: flex; gap: 3px; max-width: 100%; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
     .kj .coach-order::-webkit-scrollbar { display: none; }
     .kj .coach-cell { flex: none; min-width: 32px; text-align: center; }
     .kj .coach-cell small { display: block; }
-    .kj .coach-cell b { display: block; padding: 0 5px; border: 1px solid var(--ink-2); border-radius: 4px; background: var(--tonal); font-size: 13px; line-height: 19px; }
+    .kj .coach-cell b { display: block; padding: 0 5px; border: 1px solid var(--ink-2); border-radius: 4px; background: var(--tonal); font-size: 13px; line-height: 1.46; }
     .kj .coach-cell b.first { box-shadow: inset 0 3px #9e7b00; }
     :root[data-theme="dark"] .kj .coach-cell b.first { box-shadow: inset 0 3px #e8b600; }
     .kj .crowd-forecast { display: flex; flex-wrap: wrap; column-gap: 8px; }
@@ -1215,7 +1219,7 @@
     .kj .crowd-bars i:nth-child(3) { height: 10px; }
     .kj .crowd-bars i.filled { background: var(--ink-2); }
     .kj .tl-place .tl-rail { display: grid; place-items: start center; padding-top: 8px !important; }
-    .kj .tl-place .tl-name small { display: block; font-size: 14px; line-height: 20px; }
+    .kj .tl-place .tl-name small { display: block; font-size: 14px; line-height: 1.43; }
     .kj .tl-place.to .tl-rail { padding-top: 7px !important; }
     /* ride: a thick bar in the line colour with round ends */
     .kj .tl-rail.ride::before { content: ""; position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: var(--Lbar); }
@@ -1228,7 +1232,7 @@
     .kj .tl-row.alight, .kj .tl-row.mid { color: var(--ink-2); }
     .kj .tl-row.alight .tl-name { color: var(--ink); }
     /* a word over or under a stop's name: "Get off at", "since …"; the time, platform and dot keep to the name */
-    .kj .tl-cue { display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--ink-2); }
+    .kj .tl-cue { display: block; font-size: 12px; line-height: calc(16px * var(--tz, 1)); font-weight: 400; color: var(--ink-2); }
     .kj .tl-row.alight > .tl-time, .kj .tl-row.alight > .plat { padding-top: calc(6px + 16px * var(--tz, 1)); }
     .kj .tl-row.alight .tl-rail.ride.last::before { height: calc(24px + 16px * var(--tz, 1)); }
     .kj .tl-row.alight .tl-enddot { top: calc(11px + 16px * var(--tz, 1)); }
@@ -1250,8 +1254,8 @@
     .kj .tl-rail.ride.turn::before { top: -40px; bottom: -80px; z-index: 1; background: linear-gradient(to bottom, var(--Lbar), var(--Lnext)); background: linear-gradient(in oklab to bottom, var(--Lbar), var(--Lnext)); }
     .kj .tl-rail > i { z-index: 2; }
     .kj .tl-stay { position: absolute; left: -4px; top: 12px; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: #fff; color: #14161a; box-shadow: 0 0 0 3px var(--Lnext), 0 1px 3px rgba(0, 0, 0, .3); }
-    .kj .stay-head { display: block; font-size: 19px; line-height: 24px; font-weight: 800; color: var(--ink); }
-    .kj .stay-at { display: block; font-size: 15px; line-height: 20px; color: var(--ink-2); }
+    .kj .stay-head { display: block; font-size: 19px; line-height: 1.26; font-weight: 800; color: var(--ink); }
+    .kj .stay-at { display: block; font-size: 15px; line-height: 1.333; color: var(--ink-2); }
     .kj .stay-at b { font-weight: 600; color: var(--ink); }
     .kj .ride-line.then:active { background: var(--card); }
     .kj .tl-note { padding-left: 12px; font-size: 12px; color: var(--ink-2); white-space: nowrap; } /* a stop on request */
@@ -1305,8 +1309,8 @@
     .ar-box.ok > span { background: #1e8e4f; }
     .ar-box.no > span { background: #c0262c; }
     .ar-dock { position: absolute; left: 12px; right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); max-height: calc(100% - env(safe-area-inset-top) - 76px); display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
-    .ar-dbg { width: 100%; max-height: 35vh; overflow-y: auto; overscroll-behavior: contain; display: flex; gap: 8px; align-items: flex-end; pointer-events: auto; color: #fff; font: 12px/1.3 ui-monospace, monospace; }
-    .ar-dbg > div { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; background: rgba(0,0,0,.6); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ar-dbg { width: 100%; display: flex; gap: 8px; align-items: flex-end; pointer-events: auto; color: #fff; font: 12px/1.3 ui-monospace, monospace; }
+    .ar-dbg > div { flex: 1; min-width: 0; max-height: 35vh; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px; border-radius: 8px; background: rgba(0,0,0,.6); white-space: pre-wrap; overflow-wrap: anywhere; }
     .ar-dbg > button { flex: none; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 10px; background: #fff; color: #000; font: 700 14px system-ui, sans-serif; cursor: pointer; }
     .ar-arrow { position: absolute; left: 50%; top: 24%; color: #fff; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6)); transform-origin: 50% 50%; }
     .ar-arrow svg { width: 96px; height: 96px; display: block; }
@@ -1464,6 +1468,8 @@
          it grows with its text (--tz, see .pf-list time), up to the screen's width) */
       width: min(calc(320px * var(--tz, 1)), calc(100vw - 32px));
       max-height: calc(100dvh - var(--top-ui, 70px) - 32px);
+      display: flex;
+      flex-direction: column;
       overflow-y: auto;
       overscroll-behavior: contain;
       padding: 12px 14px 10px;
@@ -1474,7 +1480,8 @@
       font: inherit;
       font-size: 14px;
     }
-    .pf-box { display: flex; flex-direction: column; }
+    .pf-pop .maplibregl-popup-content:has(.pf-list) { overflow: hidden; }
+    .pf-box { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
     .pf-head, .pf-near, .pf-note, .pf-acts { flex: none; }
     .pf-head { display: flex; align-items: center; gap: 10px; }
     /* (the Android app: the stop's departures as a widget on the home screen) */

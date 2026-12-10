@@ -26,12 +26,14 @@ export function buzzDue(trip: object, ride: string, following: boolean, on: bool
 /** Vibrates if `buzzDue()`; falls back to the Android wrapper's native vibrator when WebView blocks `navigator.vibrate`
  *  before a user tap (e.g. after `?resume=1`). */
 export function buzzAtStop(trip: object, ride: string, following: boolean, on: boolean): boolean {
-  if (!buzzDue(trip, ride, following, on)) return false;
-  // (as globalThis has it: Node's navigator, which the test gives one, has no vibrate in its types)
+  // (as globalThis has it: Node's tsconfig for tools/ has no DOM lib)
   const g = globalThis as {
+    document?: { visibilityState?: string };
     navigator?: { vibrate?: (pattern: number[]) => boolean };
     Capacitor?: { Plugins?: { AppBridge?: { vibrate?: (opts: { pattern: number[] }) => Promise<unknown> } } };
   };
+  if (g.document?.visibilityState === 'hidden') return false;
+  if (!buzzDue(trip, ride, following, on)) return false;
   try {
     if (g.navigator && typeof g.navigator.vibrate === 'function' && g.navigator.vibrate(BUZZ)) return true;
   } catch { /* fall through to native vibrator if available */ }

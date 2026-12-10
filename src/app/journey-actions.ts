@@ -36,7 +36,8 @@ function scrollActiveStep() {
   if (visH < 48) return;
   if (sc === jBody) jBody.style.paddingBottom = sheetDetent === 'full' ? '' : `${Math.max(0, Math.ceil(jBody.clientHeight - visH))}px`;
   const relTop = r.top - b.top, relBot = r.bottom - b.top;
-  if (relTop < 8) sc.scrollTop += relTop - 8;
+  const topInset = sc === journeyEl ? 34 : 8;
+  if (relTop < topInset) sc.scrollTop += relTop - topInset;
   else if (relBot > visH - 8) sc.scrollTop += relBot - (visH - 8);
 }
 

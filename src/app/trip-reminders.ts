@@ -17,6 +17,7 @@ import { jsonKey } from '../store.ts';
 import { journey, tracking } from './state.ts';
 import { fmtTime, journeyEnd, journeyStart, lineLabel, stopName, type JourneyRideStep } from './journey-steps.ts';
 import { categoryMode } from '../line-colors.ts';
+import { LAYERS } from '../layers.ts';
 
 interface RemindPlugin {
   /** ask: false, the permission to notify is not asked for (refused instead; not in the first Android apps that
@@ -248,6 +249,14 @@ export function chipText(now: number) {
   const m = Math.round((at - now) / 60000); // (as the live line counts: "in 4 min", "leaving now")
   return m <= 0 ? 'Now' : m < 60 ? `${m} min` : fmtTime(at);
 }
+let pendingStopAck = false;
+function ackStop() {
+  if (!pendingStopAck || following()) return;
+  pendingStopAck = false;
+  // Wait for all synchronous LAYERS.onChange listeners (including resume.ts:keep()) to persist the unfollowed state
+  // before clearing native STOPPED.
+  queueMicrotask(() => { if (!following()) void plugin()?.clearOngoing?.().catch(() => {}); });
+}
 export function clearOngoing() {
   if (!ongoing) return;
   ongoing = '';
@@ -326,7 +335,9 @@ let asked = false;
  *  be answered; the bell asks too). */
 export function startedFollowing() {
   cancelLeave();
+  pendingStopAck = false;
   const p = plugin(), prefs = SETTINGS.prefs();
+  if (p && !prefs.tripNotice) void p.clearOngoing?.().catch(() => {});
   if (asked || !p?.requestPermissions || !((prefs.tripNotice && p.ongoing) || prefs.alightBuzz)) return;
   asked = true;
   // (allowed: shown at once, not only when the line next changes)
@@ -356,7 +367,8 @@ export function start() {
   const row = document.getElementById('setNoticeRow');
   if (row && p.ongoing) row.hidden = false; // (a setting only this app has)
   SETTINGS.onChange((patch) => { if ('tripNotice' in patch && !patch.tripNotice) clearOngoing(); });
-  void p.addListener?.('stopFollowing', () => { ongoing = ''; dispatchEvent(new Event('app:stop-following')); }); // (gone already)
+  LAYERS.onChange(ackStop);
+  void p.addListener?.('stopFollowing', () => { pendingStopAck = true; ongoing = ''; dispatchEvent(new Event('app:stop-following')); ackStop(); }); // (gone already)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { scheduleStops(); noteRides(); }
     else { cancelStops(); told.clear(); void p.cancel({ id: CHANGE_ID }).catch(() => {}); } // (in sight, the sheet says it)

@@ -24,6 +24,9 @@ const nativeCalls: unknown[] = [];
 Object.defineProperty(globalThis, 'navigator', { value: { vibrate: () => false }, configurable: true });
 (globalThis as unknown as { Capacitor?: unknown }).Capacitor = { Plugins: { AppBridge: { vibrate: (o: unknown) => { nativeCalls.push(o); return Promise.resolve(); } } } };
 check(buzzAtStop({}, 'b', true, true) && nativeCalls.length === 1, 'falls back to Android AppBridge.vibrate when WebView blocks vibrate');
+Object.defineProperty(globalThis, 'document', { value: { visibilityState: 'hidden' }, configurable: true });
+check(buzzAtStop({}, 'c', true, true) === false && nativeCalls.length === 1, 'does not buzz via native fallback while page is hidden');
+delete (globalThis as unknown as { document?: unknown }).document;
 delete (globalThis as unknown as { Capacitor?: unknown }).Capacitor;
 
 console.log(failed ? `\n${failed} of ${passed + failed} failed` : `\nAll ${passed} passed`);

@@ -810,7 +810,7 @@ export async function startJourney(r: JourneyDest, keepQuery?: boolean, origin?:
     }
     if (!opts) {
       const asked = journey.query.date || swissDate(nowMs());
-      const meta = journey.query.date ? await KANTE.ready(true).catch(() => null) : null;
+      const meta = await KANTE.ready(true).catch(() => null);
       if (id !== journey.req) return;
       const outOfRange = !!(meta && ((meta.validFrom && asked < meta.validFrom) || (meta.validTo && asked > meta.validTo)));
       sheet.msg = outOfRange ? timetableMessage(meta) : 'No public transport connection found for this trip.';

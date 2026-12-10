@@ -73,6 +73,7 @@ function openScanWith(hooks: StopVisionHooks, camera: Promise<MediaStream>, orie
   if (L) L.open();
   opening = onClose || null;
   const mine = generation;
+  if (!hooks.opener && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) hooks.opener = document.activeElement;
   pending.add(camera);
   // then: as soon as the screen is up (open() builds it before it waits for the camera), not once the camera plays
   const go = () => platformsReady.then(() => {
@@ -470,6 +471,8 @@ function arOpen() {
   // Scan's "your ride leaves from this side" and the one stop tag it shows: the ride AR guides you to now (none on board
   // or on the last walk)
   hooks.route = () => (arNow && arNow.kind === 'board' ? scanRouteOf(arNow.ride) : null);
+  // Capture opener before body.ar-open hides #jFoot (which blurs the AR button asynchronously)
+  hooks.opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   // the camera gets the whole screen: the journey sheet and its bar step aside until AR closes (CSS: body.ar-open)
   document.body.classList.add('ar-open');
   const done = () => { document.body.classList.remove('ar-open'); if (arSession === mine) arSession++; releaseReaderLater(); };
@@ -486,7 +489,7 @@ function arOpen() {
 }
 
 function arLayer(mine: number) {
-  const root = document.querySelector<HTMLElement>('[aria-label="Scan for stops"]');
+  const root = document.querySelector<HTMLElement>('.sv');
   const video = root && root.querySelector('video');
   if (!root || !video || root.classList.contains('ar-mode')) return;
   root.classList.add('ar-mode');

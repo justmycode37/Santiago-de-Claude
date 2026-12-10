@@ -149,8 +149,10 @@ export function stopFollowing() {
         }
       });
     } else {
-      // standalone vehicle followed from a departure board or map: avoid dropping focus to document.body
-      const back = document.querySelector<HTMLElement>('.pf-pop:not(.pf-under) .pf-row, .pf-pop:not(.pf-under) .pf-name b, #q');
+      // standalone vehicle followed from a departure board or map: let platforms.ts showUnder() restore board focus,
+      // else fall back to a visible non-input button (never #q, which opens search + keyboard and breaks board restore)
+      if (LAYERS.top() === 'popup' && document.querySelector('.pf-pop.pf-under')) return;
+      const back = document.querySelector<HTMLElement>('.pf-pop:not(.pf-under) .pf-row, .pf-pop:not(.pf-under) .pf-name b, #menuBtn');
       focusOn(back, [cardEl, back]);
     }
   }

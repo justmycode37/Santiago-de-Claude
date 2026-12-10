@@ -39,6 +39,7 @@ import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { announce, focusOn } from '../announce.ts';
 import { LAYERS } from '../layers.ts';
+import { rememberMode } from './time-picker.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -580,9 +581,10 @@ function buildHead(): HTMLDivElement {
     const busy = sheet.msg === 'Finding a connection…' || sheet.msg === 'Finding where you are…';
     const action = sheet.retry && journey.dest
       ? withAct(kBtn('pill-btn small', null, retryJourney, kIcon('refresh', 16), 'Try again'), 'retry')
-      : !busy && journey.dest && (journey.query.date || journey.query.time)
+      : !busy && journey.dest && journey.origin && !!KANTE.base && (journey.query.date || journey.query.time)
         ? withAct(kBtn('pill-btn small', null, () => {
           journey.query = { mode: 'dep', date: '', time: '' };
+          rememberMode('dep');
           planChanged();
           startJourney(journey.dest!, true);
         }, 'Leave now'), 'now')
@@ -1066,11 +1068,12 @@ function buildBody() {
 let bodyFor: JourneyOptions | null = null;
 function renderBody() {
   if (!sheet.focus) jBody.style.paddingBottom = '';
-  const top = jBody.scrollTop;
+  const sc = sheetDetent === 'full' && journeyEl.classList.contains('sheet-scroll-all') ? journeyEl : jBody;
+  const top = sc.scrollTop;
   jBody.replaceChildren(buildBody());
   const fresh = journey.list && !!journey.options && journey.options !== bodyFor;
   if (journey.list) bodyFor = journey.options;
-  jBody.scrollTop = fresh ? 0 : top;
+  sc.scrollTop = fresh ? 0 : top;
   if (fresh) requestAnimationFrame(() => showChosen());
 }
 // A new list: the journey chosen for it (the one on the map) in sight, should it be out of sight further down, as one
@@ -1084,8 +1087,9 @@ function showChosen(raised = false) {
   const bottom = Math.min(b.bottom, window.innerHeight); // (the part of the sheet on the screen)
   // The soonest, first in the list, is where a list starts anyway: the sheet as it is, a peek of it at mid height.
   if (row === jBody.querySelector('.jrow') || r.bottom <= bottom) return;
+  const topInset = sc === journeyEl ? 34 : 8;
   const room = sc.scrollHeight - sc.clientHeight - sc.scrollTop;
-  const need = Math.min(r.bottom - bottom + 12, r.top - b.top - 8);
+  const need = Math.min(r.bottom - bottom + 12, r.top - b.top - topInset);
   if (need <= room || raised || sheetDetent === 'full') { sc.scrollTop += need; return; }
   setDetent('full');
   setTimeout(() => showChosen(true), 360); // (the sheet's move: .32 s)

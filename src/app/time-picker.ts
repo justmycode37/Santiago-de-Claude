@@ -96,7 +96,7 @@ const MODE_KEY = defineKey<TimeMode>('timeMode', {
   resets: true,
 });
 const lastMode = (): TimeMode => MODE_KEY.get();
-const rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); }; // (blocked: this visit only)
+export const rememberMode = (mode: TimeMode) => { MODE_KEY.set(mode); }; // (blocked: this visit only)
 
 export function start() {
   document.getElementById('whenChip')!.addEventListener('click', () => {

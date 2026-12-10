@@ -387,7 +387,7 @@ function drawPath() {
       : `${many(pts.length, 'point')}, ${Math.round(m)} m: ${span(m / (simKmh / 3.6))} at ${simKmh.toFixed(1)} km/h.`);
 }
 let simOpener: HTMLElement | null = null;
-const onSimKey = (e: KeyboardEvent) => { if (drawOpen && e.key === 'Escape') { e.preventDefault(); closeDraw(); } };
+const onSimKey = (e: KeyboardEvent) => { if (!drawOpen || panel.inert || e.key !== 'Escape') return; e.preventDefault(); closeDraw(); };
 function openDraw() {
   drawOpen = true;
   lastResult = '';
@@ -397,10 +397,10 @@ function openDraw() {
   document.body.classList.add('sim-mode');
   document.addEventListener('keydown', onSimKey);
   drawPath();
-  const focusClose = () => { if (drawOpen) { panel.inert = false; document.getElementById('simClose')?.focus({ preventScroll: true }); } };
+  const focusClose = () => { if (drawOpen && !panel.inert) document.getElementById('simClose')?.focus({ preventScroll: true }); };
   focusClose();
-  // When opened from Settings, SETTINGS.close() pops history asynchronously and un-inerts/restores focus on popstate
-  setTimeout(focusClose, 60);
+  // When opened from Settings, SETTINGS.close() pops history asynchronously and may steal focus on popstate
+  setTimeout(() => { if (drawOpen && !panel.contains(document.activeElement)) { panel.inert = false; focusClose(); } }, 60);
 }
 function closeDraw() {
   drawOpen = false;

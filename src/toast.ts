@@ -42,7 +42,7 @@ export function showToast(text: string, ms = 4000, action?: ToastAction | null) 
 type SettingsBridge = { openSettings?(): Promise<unknown> };
 const bridge = () => (window as unknown as { Capacitor?: { Plugins?: { AppBridge?: SettingsBridge } } }).Capacitor?.Plugins?.AppBridge;
 /** A toast's "Settings" that opens it, where the app can. */
-export function appSettingsAction(): ToastAction | null {
+export function appSettingsAction(onOpen?: () => void): ToastAction | null {
   const b = bridge();
-  return b?.openSettings ? { label: 'Settings', run: () => { void b.openSettings!().catch(() => {}); } } : null;
+  return b?.openSettings ? { label: 'Settings', run: () => { onOpen?.(); void b.openSettings!().catch(() => {}); } } : null;
 }

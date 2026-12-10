@@ -21,6 +21,7 @@
       --route: #ffc928; --up: #0f9d8a; --down: #e07b00; color-scheme: light; }
     @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #101317; --ink: #eef0f3; --muted: #9aa3b0; --card: rgba(24,27,32,.94); --line: #2c323b; --accent: #eef0f3; color-scheme: dark; } }
     :root[data-theme="dark"] { --bg: #101317; --ink: #eef0f3; --muted: #9aa3b0; --card: rgba(24,27,32,.94); --line: #2c323b; --accent: #eef0f3; color-scheme: dark; }
+    *, *::before, *::after { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
     #view { position: fixed; inset: 0; touch-action: none; }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.14); backdrop-filter: blur(8px); }
@@ -29,7 +30,7 @@
     #top select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; max-width: 100%; min-height: 44px; }
     #sum { color: var(--muted); font-size: 13px; }
     #floors { position: fixed; top: 12px; right: 12px; max-height: calc(100dvh - 40vh - 36px); overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 4px; padding: 6px; z-index: 5; }
-    @media (min-width: 740px) { #floors { max-height: calc(100dvh - 24px); } }
+    @media (min-width: 780px) { #floors { max-height: calc(100dvh - 24px); } }
     #floors button, .btn { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 10px; min-width: 44px; min-height: 44px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
     .btn:disabled { opacity: .35; cursor: default; }
     #floors button { font-weight: 700; position: relative; }
@@ -82,7 +83,7 @@
     .sx-lift-to { font-size: 13px; color: #e8e8e8; }
     .sx-lift-to b { color: #fff; }
     .attrib { margin-top: 8px; font-size: 10px; line-height: 13px; color: var(--muted); }
-    @media (max-width: 480px) { #top { right: calc(74px + 20px * max(0, var(--tz, 1) - 1)); } #stepText { font-size: 16px; } #stepBar { gap: 6px; } #stepBar .btn { padding: 4px 6px; } }
+    @media (max-width: 480px) { #stepText { font-size: 16px; } #stepBar { gap: 6px; } #stepBar .btn { padding: 4px 6px; } }
     /* sideways: the cards smaller, the station between them */
     @media (max-height: 500px) { #top { padding: 6px 12px; gap: 4px; right: auto; max-width: 46vw; } #top h1 { font-size: 16px; }
       #step { padding: 8px 12px; } #stepBar { margin-top: 6px; } .legend, .attrib { display: none; } }

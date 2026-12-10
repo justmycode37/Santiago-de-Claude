@@ -318,6 +318,9 @@ export const LAYERS = {
   /** Replaces open layers with what a warm external link names (Android shortcut, widget, share, shared journey),
    *  without pushing a zombie WebView history entry or losing the link while a pop is in flight. */
   replaceAddress(hash: string) {
+    touches.clear();
+    cancelled = false;
+    clearTimeout(cancelTimer);
     const url = new URL(location.href);
     url.hash = hash;
     closeTo(0);

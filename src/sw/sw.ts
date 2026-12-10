@@ -128,7 +128,7 @@ const cacheKey = (url: URL) => url.href.replace(/^https:\/\/vectortiles\d\./, 'h
 self.addEventListener('install', () => { void self.skipWaiting(); });
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = new Set(STORES.map((s) => s.name));
+    const keep = new Set((LOCAL_APK ? [VECTOR, RASTER, TERRAIN, BUILDINGS, STATIC] : STORES).map((s) => s.name));
     for (const name of await caches.keys()) if (name.startsWith(PREFIX) && !keep.has(name)) await caches.delete(name);
     await self.clients.claim();
   })());
@@ -258,7 +258,7 @@ function offlineTabIds(): Promise<Tabs> {
     .then((tabs: [string, Tab][]) => new Map(tabs), () => new Map<string, Tab>()).then((tabs) => (offlineTabsRead = tabs));
   return offlineTabs;
 }
-void offlineTabIds(); // (read as the worker starts)
+if (!LOCAL_APK) void offlineTabIds(); // (read as the worker starts)
 /** A page's build: the name of its script (main-<hash>.js), which differs from one build to the next. */
 const buildOf = (html: string) => /\bmain-[A-Z2-7]{8}\.js\b/.exec(html)?.[0] ?? '';
 /** Remembers a tab started from the kept copy, of `build` (and forgets those that are closed). */

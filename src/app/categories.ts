@@ -215,7 +215,7 @@ export async function loadCategory(c: SearchCategory, areaOnly: boolean) {
   const placesReq = loadPlaces(bbox); // our own places: needed only when nothing is found online
   const [online, mod] = await Promise.all([searchPlacesOnline(c.query!, bbox).catch(() => null), loadPlaceSheet()]);
   if (!online || !online.results.length) await placesReq;
-  if (id !== categoryReq || searchState.category !== c || !mod) { toast.classList.remove('show'); return; }
+  if (id !== categoryReq || searchState.category !== c || !mod) { if (mod) toast.classList.remove('show'); return; }
   const from = searchOrigin();
   // the 30 nearest: their details come in one request, so the best of them can be told apart (nearest first; a place
   // without a name, which only the engine lists, a little farther; and the 30 nearest with a name wherever they are

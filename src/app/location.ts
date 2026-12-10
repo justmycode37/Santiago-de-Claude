@@ -103,6 +103,8 @@ export function onPosition(pos: PositionFix) {
   if (!pos.simulated) {
     failed = false;
     permDenied = false;
+    silentProbe = false;
+    settingsOpened = false;
     lastRealPos = pos;
     if (simulating) return; // or the next fix would take you straight back
   }
@@ -158,22 +160,28 @@ const blockedText = () => (inApp()
   : isIos()
     ? 'Location is blocked. Allow it in Settings › Privacy & Security › Location Services › Safari Websites, then try again.'
     : 'Location is blocked for this site. Allow it in the browser’s site settings, then try again.');
-/** Location refused: what to do about it, for this phone and browser (the app: a button to Android's page for it). */
-export const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction() : null);
-
 let permDenied = false;
+let settingsOpened = false;
+let silentProbe = false;
+/** Location refused: what to do about it, for this phone and browser (the app: a button to Android's page for it). */
+export const sayBlocked = () => showToast(blockedText(), 8000, inApp() ? appSettingsAction(() => { settingsOpened = true; }) : null);
+
 /** Restarts the live geolocation watch if a prior permission error or failure killed it. */
-export function recoverWatch() {
+export function recoverWatch(silent = false) {
   if (!failed && !permDenied) return;
   failed = false;
   permDenied = false;
+  silentProbe = silent;
   if (typeof EARLY_GEO !== 'undefined' && EARLY_GEO.restart) EARLY_GEO.restart();
 }
 export function onPositionError(err: GeolocationPositionError) {
+  const wasSilent = silentProbe;
+  silentProbe = false;
   if (err.code === 1) permDenied = true;
   if (userLngLat) return; // keep the last known position
   failed = true;
   located();
+  if (wasSilent) return;
   if (err.code === 1) sayBlocked();
   else showToast('Your location could not be found.', 6000);
 }
@@ -191,9 +199,13 @@ export function start() {
     // The quick coarse fix and the precise live updates were already asked for in the <head> (EARLY_GEO)
     // (after this script has run: onPosition uses things declared further down)
     setTimeout(() => EARLY_GEO.attach(onPosition, onPositionError), 0);
-    // Returning from Android Settings after granting Location: restart the watch that PERMISSION_DENIED terminated
+    // Returning from Settings after granting Location: restart the watch without looping prompts/toasts when still denied
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && permDenied && !userLngLat) recoverWatch();
+      if (document.visibilityState !== 'visible' || !permDenied) return;
+      if (settingsOpened) { settingsOpened = false; recoverWatch(true); return; }
+      navigator.permissions?.query?.({ name: 'geolocation' as PermissionName }).then((st) => {
+        if (st.state === 'granted' && permDenied) recoverWatch(true);
+      }, () => {});
     });
   }
   // Developer options: walking a path drawn on the map puts your position at its end

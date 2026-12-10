@@ -46,6 +46,8 @@ export interface StopVisionHooks {
   /** Close Scan and show the stop on the map; edge: index into the stop's edges, null = the stop as a whole. */
   openStop(uic: string, edge: number | null): void;
   toast(text: string): void;
+  /** The element that opened Scan/AR, captured before any async load or visibility hide blurs it. */
+  opener?: HTMLElement | null;
   onClose?(): void;
   /** The next ride of the journey under way (null: no journey): where it leaves from, for "this side / across the road". */
   route?(): StopVisionRoute | null;
@@ -485,7 +487,7 @@ function buildUI() {
   const root = $('section', 'sv');
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
-  root.setAttribute('aria-label', 'Scan for stops');
+  root.setAttribute('aria-label', app!.ar ? 'AR camera' : 'Scan for stops');
   const video = $('video');
   video.setAttribute('playsinline', ''); video.muted = true; video.autoplay = true;
   const still = $('img', 'sv-still');
@@ -494,7 +496,7 @@ function buildUI() {
   const ring = $('div', 'sv-ring');
   const top = $('div', 'sv-top');
   const close = $('button', 'sv-btn');
-  close.type = 'button'; close.setAttribute('aria-label', 'Close scan');
+  close.type = 'button'; close.setAttribute('aria-label', app!.ar ? 'Close AR camera' : 'Close scan');
   close.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
   const status = $('div', 'sv-status');
   status.setAttribute('role', 'status');
@@ -1876,7 +1878,8 @@ async function openScan(hooks: StopVisionHooks, cameraPromise: Promise<MediaStre
   if (running) { cameraPromise.then(stopStream, () => {}); return; } // already open: drop the second camera
   const mine = ++session;
   app = hooks;
-  scanOpener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  scanOpener = hooks.opener ?? active;
   ui = buildUI();
   scanMadeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== ui!.root && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
   ui.root.querySelector<HTMLButtonElement>('.sv-btn')?.focus({ preventScroll: true });
