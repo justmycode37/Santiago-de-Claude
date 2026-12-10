@@ -553,6 +553,11 @@ A working note for picking up again after a limit or a restart. Remove it before
   - 44 px tap areas: the saved places' Set/Change/Remove, the steppers, the category chips, the board's buttons and
     the small pills (Stop following, Try again, Replan).
   - The stand card says "Then stops at" before you board (it said "Next stop").
+  - A code review of these (Claude) found seven slips, all fixed: the Language and Add-ons pages had slid under the
+    sticky Settings header; a tap on the map lost the hidden board, another stop's board went under the following;
+    ↱ kept its old name with a card open; much larger text cut the Settings choices short. Result rows wrap their
+    name and put "Departures" on a line of its own from 115 % text. Checked on the Android 16 emulator: the APK
+    updates in place with its data, ↱, Back to the board, pinch without turning, and 1.35× text.
   - Left as they are: white text on line badges at 3:1 or more (the operators' own colours), the board's rows at
     40 px (full width), a journey opening low (by design).
 - APK in Drive: `santiago-t3-zurich-3d-20261210-1036-2c56af39.apk` (96 detailed 3D stations, the UX audit fixes).
@@ -595,6 +600,8 @@ A working note for picking up again after a limit or a restart. Remove it before
   Wülflingen, Otelfingen Golfpark, Winterthur Töss, Bauma. Batches made side by side are merged with the helpers in
   the session's scratchpad (`merge_idx.py`: the generated indexes and layout packs by key; `merge_ins.py`: the other
   side's inserted lines), then the counts recomputed from the files.
+- Batch 19, on `zurich-stations-3d-19` (from 1daf6259, with batches 14–17): Räterschen, Schloss Laufen am Rheinfall,
+  Rämismühle-Zell, Wila, Stammheim, Ossingen.
 - A second visual UX audit (Gemini, report only): the 3D station view, the time picker, Already on board, the
   Language and Add-ons pages, the introduction, sharing, long names at 360 px.
 
