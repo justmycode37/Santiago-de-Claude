@@ -58,6 +58,11 @@ def _changes(n: int, lang: str) -> str:
     return "with no change" if n == 0 else "with one change" if n == 1 else f"with {n} changes"
 
 
+def board_time(c: Connection) -> datetime:
+    """When the first ride leaves (the walk to it left out); the start for a walk only."""
+    return c.legs[0].dep_time if c.legs else c.dep_time
+
+
 def journey_sentences(cons: list[Connection], destination: str, lang: str) -> list[str]:
     if not cons:
         return [{"de": f"Ich habe keine Verbindung nach {destination} gefunden.",
@@ -76,6 +81,10 @@ def journey_sentences(cons: list[Connection], destination: str, lang: str) -> li
     line = spoken_line(leg.line, leg.category, lang)
     plat = _platform(leg.dep_platform, leg.category, lang)
     dep = hhmm(leg.dep_time)
+    if (leg.dep_time - c.dep_time).total_seconds() >= 120:  # a walk to the stop first: when to leave
+        start = hhmm(c.dep_time)
+        out.append({"de": f"Geh um {start} los.", "fr": f"Pars à {start}.", "it": f"Parti alle {start}.",
+                    "en": f"Leave at {start}."}[lang])
     out.append({"de": f"Nach {destination}: Nimm um {dep} {line} ab {leg.dep_name}{plat}.",
                 "fr": f"Pour {destination} : prends {line} à {dep} à {leg.dep_name}{plat}.",
                 "it": f"Per {destination}: prendi {line} alle {dep} da {leg.dep_name}{plat}.",
@@ -101,11 +110,13 @@ def journey_sentences(cons: list[Connection], destination: str, lang: str) -> li
                     "fr": f"Il a actuellement {d} minutes de retard.",
                     "it": f"Al momento ha {d} minuti di ritardo.",
                     "en": f"It's currently running {d} minutes late."}[lang])
-    if len(cons) > 1:
-        out.append({"de": f"Die nächste Verbindung fährt um {hhmm(cons[1].dep_time)}.",
-                    "fr": f"La liaison suivante part à {hhmm(cons[1].dep_time)}.",
-                    "it": f"Il collegamento successivo parte alle {hhmm(cons[1].dep_time)}.",
-                    "en": f"The next connection leaves at {hhmm(cons[1].dep_time)}."}[lang])
+    later = [board_time(x) for x in cons[1:] if board_time(x) > leg.dep_time]
+    if later:
+        nxt_t = hhmm(min(later))
+        out.append({"de": f"Die nächste Verbindung fährt um {nxt_t}.",
+                    "fr": f"La liaison suivante part à {nxt_t}.",
+                    "it": f"Il collegamento successivo parte alle {nxt_t}.",
+                    "en": f"The next connection leaves at {nxt_t}."}[lang])
     return out
 
 
