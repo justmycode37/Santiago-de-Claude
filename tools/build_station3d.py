@@ -3306,6 +3306,83 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],                 # terrain heights
     },
+    'meilen': {
+        'name': 'Meilen',
+        'origin': (8.64452, 47.26975),
+        'bbox': (47.2669, 8.6403, 47.2726, 8.6488),
+        'extent': (-195, -75, 150, 95),
+        # the hillside north of the station and the gardens down by the lake south-west of it: not part of the station
+        'extent_cut': [(-140, 70, 150, 95), (-195, -75, -90, -40)],
+        # The station on the right bank of the lake: the island platform 2/3 (a multipolygon in OSM, relation 10875146,
+        # about 310 m long, west-north-west to east-south-east, its stairwell and ramp drawn as holes), the bus station
+        # on the lake side along Dorfstrasse (Meilen, Bahnhof), the underpass west of the platform's middle (stairs and
+        # a ramp to the platform, stairs to Dorfstrasse and to the north side, and a sloping path out to the west along
+        # the tracks), and the west underpass at the platform's west end (stairs to the platform, to Kirchgasse and to
+        # Obere Kirchgasse). OSM maps no lift.
+        'uics': ['8503104', '8576080'],
+        # Level 0 is the surface of the platform and the bus station, about 420.8 m above sea level: swisstopo terrain
+        # (swissALTI3D, height service of api3.geo.admin.ch, 10.12.2026) reads 420.7-420.9 along the platform (the
+        # track bed 420.0-420.2). The lake side lies a little lower (419.5-420.1 at the bus station and on
+        # Dorfstrasse), the north side climbs (420.9 at the top of the underpass's north stairs, 424.2 25 m on).
+        #   -1  -4.6  the underpasses: 27 steps on the stairs from the platform to each (4.6 m at 17 cm a step), 28 from
+        #             the north side (4.8 m, from 0.1 m above the platform)
+        # The main underpass rises 0.75 m to its south end (-0.85, 3.85 m down): 19 steps from Dorfstrasse (3.2 m, from
+        # 0.7 m below the platform), and terrain reads 416.9 m where it opens to the path west.
+        'levels': {
+            -1: (-4.6, 'Underpass'),
+            0: (0.0, 'Street level'),
+        },
+        'level_height': 4.0,
+        'osm_edits': [
+            # The main underpass (way 30715517, tunnel=yes, layer=-1, no level) on level -1 from its north stairs to the
+            # foot of the stairs and the ramp from the platform, then up 0.75 m to its south end (see the levels).
+            ['drop', 30715517],
+            ['way', [339703372, 3903058288], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes', 'level': '-1'}],
+            ['way', [3903058288, 3903058287, 3903058286], {'highway': 'footway', 'layer': '-1', 'tunnel': 'yes',
+                                                           'level': '-1;-0.85', 'incline': 'up'}],
+            # The path from its south end out west along the tracks (way 60080361 in the tunnel, then way 679292420,
+            # 23 m) climbs to the path along Dorfstrasse: terrain reads 416.9, 417.7, 418.2 and 419.2 m along it (2.3 m,
+            # 10 %). Given these heights as levels, so the snap of the ground to whole levels does not make it steeper.
+            ['tags', 'way', 60080361, {'level': '-0.85'}],
+            ['tags', 'way', 679292420, {'level': '-0.85;-0.35', 'incline': 'up'}],
+            # the west underpass (tunnel=yes, layer=-1, no level) and its stairs from the platform (27 steps)
+            ['tags', 'way', 86985398, {'level': '-1'}],
+            ['tags', 'way', 148116995, {'level': '-1'}],
+            ['tags', 'way', 86985400, {'level': '-1;0'}],
+            # the stairs (27 steps) and the ramp (35 m, 13 %) from the platform down into the main underpass
+            ['tags', 'way', 230941449, {'level': '-1;0'}],
+            ['tags', 'way', 230941448, {'level': '-1;0'}],
+            # The foot and cycle underpass east of the platform's end (ways 808108178, 105582135, 60080070, 86985597,
+            # 695885494), outside the model's extent: without heights it pulled the pavement along Dorfstrasse and the
+            # bus station down to level -1.
+            ['drop', 808108178],
+            ['drop', 105582135],
+            ['drop', 60080070],
+            ['drop', 86985597],
+            ['drop', 695885494],
+        ],
+        # swisstopo terrain (as above), relative to the platform (420.8 m): the tops of the stairs to Dorfstrasse and
+        # the north side, the path along Dorfstrasse west of the station, the north side up the hill (the pavement
+        # climbs 3.3 m in 30 m; in the model it is steeper, 12-16 %), Dorfstrasse further west, and the tops of the
+        # west underpass's stairs to Kirchgasse and Obere Kirchgasse
+        'spots': [[-52.2, -4.5, -0.7, 'ground'], [-30.5, 43.8, 0.1, 'ground'], [-65.6, 15.1, -0.6, 'ground'],
+                  [-11.8, 66.9, 3.4, 'ground'], [-100, -20, -1.4, 'ground'],
+                  [-185.1, 72.8, -0.7, 'ground'], [-173.5, 88.1, -0.4, 'ground']],
+        # the bus station and Dorfstrasse along it, level with the platform (0.7-1.3 m lower in the terrain, within what
+        # the builder snaps to the level): OSM draws the bus platforms as lines with no path to them
+        'ground': [[0, -34, 0], [30, -45, 0], [60, -62, 0], [-50, -20, 0]],
+        'entrances': [
+            ['Bus station (Dorfstrasse)', 0, -34, 0],
+            ['Dorfstrasse (underpass)', -52.2, -4.5, 0],
+            ['North side (underpass)', -30.5, 43.8, 0],
+            ['Dorfstrasse (path to the underpass)', -65.6, 2.1, -0.29],
+            ['Kirchgasse (west underpass)', -185.1, 72.8, 0],
+            ['Obere Kirchgasse (west underpass)', -173.5, 88.1, 0],
+        ],
+        'area_names': [[-41.5, 18.5, -1, 'Underpass'], [-168, 75, -1, 'West underpass']],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],                 # terrain heights
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).
