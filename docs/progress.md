@@ -705,12 +705,27 @@ A working note for picking up again after a limit or a restart. Remove it before
   360 px phone; a redrawn bar keeps the focus; Share tapped again while its sheet is open says nothing. Checked
   headless: the board centred at 862 px of 1280 beside the panel, ↖ from Bern, the toast, the bar with AR at 360 px,
   Stadelhofen's chooser.
+- A fourth visual UX audit (Gemini: Find your way, Settings, Events and Fares, the time picker), 12 findings, all
+  fixed (8212eb79):
+  - 3D view: its bar wraps instead of crushing "Start ›" to "Star" (360 px, first person on); "Other way" goes on a
+    line of its own on a phone. Half is never lower than peek sideways. The floors' rail hides only when a raised
+    sheet would leave it a sliver, and keeps your floor's ring after Back.
+  - Settings: the sticky header covers the top 10 px it left open, and a section opened by name lands below it. Its
+    choices are whole at 360 px ("Fewer stairs, no escalators") and 44 px tall.
+  - Back stays in reach on the Language, Add-ons and event pages. A switch on Add-ons keeps the page where it was
+    and an opened "About" open.
+  - Event cards show only whole and below the search bar. The fares form sideways stops short of the journey's head.
+  - Sideways, the raised journey list has its own time button, since the card with the time chip steps aside.
+  - Dark mode: secondary text #aeaeb2 (5:1 on rows), the locate button and the 3D "me" button in the accent ink,
+    the time picker's chosen segment lighter than its track. In 3D: the sheet's grip and the floors while stepping.
+  - 44 px: the fares form's and dialog's buttons, the toast's action, the map credits, the walking-map credits, rename.
+  Checked headless at 360×740, 411×860 and 860×411.
 
 ## Under way
 
-- A fourth visual UX audit (Gemini, report only): Find your way, every Settings section, Events and Fares, the time
-  picker.
+- Claude's review of the fourth audit's fixes (report only).
 - Batches 20 and 21 (Gemini, side by side from 539c869c): the last SBB stations of canton Zürich in the list below.
+  Batch 22 (Gemini, from e48ebbb3): the SZU's Sihltal and Uetliberg stations.
 - Batches made side by side are merged with the helpers in the session's scratchpad (`merge_idx.py`: the generated
   indexes and layout packs by key; `merge_ins.py`: the other side's inserted lines), then the counts recomputed from
   the files.
