@@ -37,6 +37,7 @@ import * as reminders from './trip-reminders.ts';
 import { speedOf } from '../gps-filter.ts';
 import { AlertSeverity, WalkKind, type Line, type StopCall, type Trip } from '../kante-api.ts';
 import { announce, focusOn } from '../announce.ts';
+import { LAYERS } from '../layers.ts';
 
 // ---- "Already on board?": the journey from the vehicle you are on now ----
 // At the top of the journeys to choose from (onboardCard()), a card asks the engine for the journey
@@ -72,10 +73,22 @@ const planKey = () => journey.options || journey.dest;
 function current() {
   const key = planKey();
   if (!key || !journey.dest) return null;
-  if (!run || run.key !== key || run.dest !== journey.dest) run = { key, dest: journey.dest, state: { kind: 'idle' }, seq: 0 };
+  if (!run || run.key !== key || run.dest !== journey.dest) {
+    run = { key, dest: journey.dest, state: { kind: 'idle' }, seq: 0 };
+    onboardLayer.closed(); // (another plan: its card asks afresh)
+  }
   return run;
 }
-const set = (r: NonNullable<typeof run>, state: OnboardState) => { r.state = state; renderSheet(); };
+// The card asked (finding, the vehicles to pick from, a failure to read) is a layer of the Back stack, over the trip:
+// Back goes back to the card's question, as its ✕ does, not out of the trip. (Opened in the tap that asks, as
+// findOnboard() sets 'busy' at once; a journey chosen, or the question again, closes it.)
+const onboardLayer = LAYERS.kind('onboard', { within: ['plan'], close: () => resetOnboard() });
+const set = (r: NonNullable<typeof run>, state: OnboardState) => {
+  r.state = state;
+  if (state.kind === 'idle' || state.kind === 'chosen') onboardLayer.closed();
+  else onboardLayer.open();
+  renderSheet();
+};
 /** An answer is still wanted: the same plan, the same destination, and nothing asked since (a newer trip planned
  *  meanwhile would otherwise be replaced by a journey to the old destination). */
 const wanted = (r: NonNullable<typeof run>, seq: number) => run === r && seq === r.seq && r.dest === journey.dest && r.key === planKey();
@@ -409,7 +422,7 @@ function onboardCard(): HTMLElement | null {
     // their displays do), and "I'm walking": first when GPS says you walk
     const walk = walkRow();
     const rows = st.picks.map((p) => h('li', null, kBtn('ob-pick', null, () => pickOnboard(p), kBadge(lineOf(p.trip)),
-      h('span', 'ob-main', h('span', 'ob-head trunc', p.trip.headsign), h('small', 'ob-next trunc', pickDetail(p))),
+      h('span', 'ob-main', h('span', 'ob-head trunc', p.trip.headsign), h('small', 'ob-next', pickDetail(p))),
       kIcon('right', 16, 'ob-go'))));
     card.append(h('div', 'ob-q', h('b', null, st.picks.length ? 'Which one are you on?' : 'No vehicle found around you'),
       h('span', 'ob-acts', kBtn('ob-x', 'Look again', findOnboard, kIcon('refresh', 16)), kBtn('ob-x', 'Close', resetOnboard, kIcon('close', 16)))),
@@ -436,8 +449,9 @@ function walkRow() {
 // Under a vehicle to pick: its next stop, how far it is from you, and which way it goes against yours (by GPS; else
 // whether it heads for your destination)
 function pickDetail(p: OnboardPick) {
-  const way = p.track ? 'moving with you' : p.turn != null ? (p.turn <= 45 ? 'your direction' : p.turn >= 135 ? 'opposite direction' : null)
-    : p.toward != null ? (p.toward ? 'towards your destination' : 'away from your destination') : null;
+  // (short, and the line may wrap: which way it goes is what tells two of one line apart)
+  const way = p.track ? 'moving with you' : p.turn != null ? (p.turn <= 45 ? 'your way' : p.turn >= 135 ? 'the other way' : null)
+    : p.toward != null ? (p.toward ? 'heading your way' : 'heading away') : null;
   return [p.next ? `Next: ${p.next}` : null, p.distM != null ? fmtDist(p.distM) : null, way].filter(Boolean).join(' · ');
 }
 // Open a journey as a row tapped in the list does (the journey from on board)

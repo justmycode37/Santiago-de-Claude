@@ -312,7 +312,9 @@ tapped. Then:
      the way when it is closer) over the next kilometre, or as far as the destination is, counts 120 s more.
 2. **You pick.** The card asks "Which one are you on?" with up to eight, each with its line, where it goes, its next
    stop ("Next: Zytglogge", which tells two of one line apart as their displays do), how far its vehicle is from you,
-   and which way it goes ("moving with you", "your direction", "towards your destination"…). **I'm walking** is one of
+   and which way it goes ("moving with you", "your way", "heading your way"…; the line wraps rather than lose it).
+   Back (or the card's ✕) goes back to the card's question, not out of the trip: the card asked is a layer of its
+   own (`onboardLayer` in `src/app/sheet-content.ts`). **I'm walking** is one of
    the rows: first when GPS says you walk (0.4 to 2.6 m/s over the last minute) or stand with no vehicle within 150 m,
    else last. It goes back to the journeys from where you are. With no vehicle near, the card says so and offers that
    row alone; "Look again" asks once more. It stays beside "Try again" when the position or the engine fails.
