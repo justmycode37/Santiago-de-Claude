@@ -435,8 +435,10 @@ const OTHERS = 3;
 /** The board of the stop nearest to `ll`, on the map there, with the other stops near it to switch to; false when there
  *  is none within `reachM`. */
 export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<boolean> {
+  const req = ++popup.req;
   startPlatforms();
   await platformsReady;
+  if (req !== popup.req) return true; // (a trip planned, another stop or the empty map tapped meanwhile: that wins)
   const first = nearestStops(ll, 1, reachM)[0];
   if (!first) return false;
   const ids = [first, ...nearestStops(ll, 1 + OTHERS).filter((o) => o !== first)].slice(0, 1 + OTHERS);
@@ -444,10 +446,13 @@ export async function openNearestBoard(ll: LngLat, reachM = NEAREST_M): Promise<
   return true;
 }
 /** A stop's card by its UIC number, with the stops near it to switch to (the Android app's departures widget:
- *  '#go=board&id=…', main.ts). False for a stop the map does not have. */
+ *  '#go=board&id=…', main.ts). False for a stop the map does not have; true too when something newer came first
+ *  while the platform data loaded (no "not on the map" for it). */
 export async function openBoardById(id: string): Promise<boolean> {
+  const req = ++popup.req;
   startPlatforms();
   await platformsReady;
+  if (req !== popup.req) return true; // (as above)
   const st = PLATFORMS.get(id);
   if (!st) return false;
   const centre = st.edges.reduce<LngLat>((s, e) => [s[0] + e.ll[0] / st.edges.length, s[1] + e.ll[1] / st.edges.length], [0, 0]);

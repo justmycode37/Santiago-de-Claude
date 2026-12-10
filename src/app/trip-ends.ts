@@ -108,12 +108,14 @@ export function showDestinationJourney(r: JourneyDest, quiet?: boolean, shared?:
   else if (shared) journey.query = sharedQuery(shared);
   else if (first) journey.query = { mode: 'dep', date: '', time: '' };
   clearPlacePins();
-  // a stop's board left open would stand over the trip, at a stop the map has left (not as a trip is opened again: a
-  // reload's, planned once you are located, must not close the board the widget has opened meanwhile)
-  if (!again) closeBoard();
   journey.dest = r;
   setField('to', r.title);
   closeSearch();
+  // a stop's board left open would stand over the trip, at a stop the map has left (not as a trip is opened again: a
+  // reload's, planned once you are located, must not close the board the widget has opened meanwhile). After the
+  // search has closed: under it, the board's layer would stay in the history below the trip's (layers.ts
+  // popupLayer()), and a reload or the Android app started again would not open the trip
+  if (!again) closeBoard();
   destMarker.setLngLat(r.lngLat).addTo(map);
   setPlanOpen(true);
   setFollowing(false);
@@ -126,10 +128,10 @@ export function setStart(r: JourneyDest | null, fly?: boolean): boolean {
   clearTimeout(searchState.debounce);
   searchState.reqId++;
   clearPlacePins();
-  closeBoard();
   searchState.tripStart = r;
   setField('from', r ? r.title : '');
   closeSearch();
+  closeBoard(); // (after the search: as above)
   if (r) startMarker.setLngLat(r.lngLat).addTo(map);
   else startMarker.remove();
   setPlanOpen(true);

@@ -28,6 +28,8 @@
     set();
     if (typeof ResizeObserver === 'function') new ResizeObserver(set).observe(probe);
     else addEventListener('resize', set); // (the Android app also sends 'resize' when the font size changes)
+    // (and as the page comes back in sight: the font size may have been changed in the phone's settings meanwhile)
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) set(); });
   };
   if (document.body) watch(); else document.addEventListener('DOMContentLoaded', watch);
 })();

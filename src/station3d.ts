@@ -173,6 +173,9 @@ export const Station3D = {
     loadRenderer();
     loadView().then((sv) => sv.ready().then(() => sv)).then((sv) => {
       if (wanted !== opts) return;
+      // (Settings, the time sheet or the introduction opened while it loaded: the button that asked is behind them,
+      // inert; the view would open over them, and give the focus back to that button. You have moved on: not opened)
+      if (!svOpen() && opts.returnFocus && opts.returnFocus.closest('[inert]')) { wanted = null; return; }
       if (!sv.has(opts.key)) { failed(opts, { code: 'none', message: 'There is no 3D view of this station.' }); return; }
       wanted = null;
       sv.open(opts);

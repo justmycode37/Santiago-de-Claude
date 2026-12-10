@@ -372,6 +372,9 @@ function show() {
   // the toast, is still said: inert would silence them)
   madeInert = ([...document.body.children] as HTMLElement[]).filter((el) => el !== page && el.id !== 'paceNote' && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert);
   madeInert.forEach((el) => { el.inert = true; });
+  // (opened from code over the 3D view, which has made this page inert behind it: this page is the one to use now;
+  // the 3D view is hidden under it meanwhile, index.html, and back as Settings closes)
+  page.inert = false;
   themeBefore = themeMeta.getAttribute('content')!;
   themeMeta.setAttribute('content', getComputedStyle(page).getPropertyValue('--sp-bg').trim());
   page.scrollTop = 0;

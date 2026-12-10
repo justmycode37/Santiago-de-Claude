@@ -352,11 +352,20 @@ let sheetRO: ResizeObserver | null = null;
 // While it is up, the rest of the page is inert, as under Settings (settings.ts): a screen reader stays in the view.
 // aria-modal alone is not enough: Android's WebView lets TalkBack read on past it, into the search and the stop's
 // card behind. What a screen reader is told, #srSay and the toast, is still said.
+// What the page adds while it is up (a note of the trip you follow, a vehicle's card) goes behind it as well: inert too.
 let madeInert: HTMLElement[] = [];
+let inertWatch: MutationObserver | null = null;
+const behind = (el: Element): el is HTMLElement => el instanceof HTMLElement && el !== ui?.root && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert;
 function inertBehind(on: boolean) {
+  if (inertWatch) { inertWatch.disconnect(); inertWatch = null; }
   madeInert.forEach((el) => { el.inert = false; });
-  madeInert = on && ui ? ([...document.body.children] as HTMLElement[]).filter((el) => el !== ui!.root && el.id !== 'srSay' && el.id !== 'toast' && el.tagName !== 'SCRIPT' && !el.inert) : [];
+  madeInert = on && ui ? [...document.body.children].filter(behind) : [];
   madeInert.forEach((el) => { el.inert = true; });
+  if (!on || !ui || typeof MutationObserver !== 'function') return;
+  inertWatch = new MutationObserver((records) => {
+    for (const r of records) for (const n of r.addedNodes) if (behind(n as Element)) { (n as HTMLElement).inert = true; madeInert.push(n as HTMLElement); }
+  });
+  inertWatch.observe(document.body, { childList: true });
 }
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); close3d(); return; }
