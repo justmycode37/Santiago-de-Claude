@@ -10770,6 +10770,169 @@ STATIONS = {
         'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
         'credits': ['© swisstopo'],
     },
+    'lugano': {
+        'name': 'Lugano',
+        'origin': (8.94654, 46.00542),
+        'bbox': (46.0005, 8.9400, 46.0105, 8.9535),
+        'extent': (-70, -200, 110, 250),
+        # Cut off the steep eastern hillside below Via Clemente Maraini / Via Paolo Regazzoni and the western hillside
+        # (Gradinata Mimosa / Via Montarina) outside the station accesses.
+        'extent_cut': [
+            (60, 20, 110, 250),
+            (85, -55, 110, 20),
+            (-70, -200, -32, 0),
+        ],
+        # Lugano: SBB platforms 1 (way 619424793 + north Provisorium way 1455792276), 2/3 (rel 8590259) and 4 (way
+        # 368958158; all BehiG P 55), the narrow-gauge Lugano FLP terminus (8505391, platform 11 way 368921309),
+        # Piazzale della Stazione buses Lugano, Stazione (8505380, bays A & B) and north bus terminal Lugano, Stazione
+        # Nord (8591805, bays C & D). Left out: Lugano Stazione (funicolare) (8530462: ATLAS places the unnumbered
+        # stop at (27.3, -28.5), 16.7 m NW of the level -1 funicular boarding platforms 1088258655/1228388961, beyond
+        # the builder's 12 m unnumbered-stop cutoff, which would snap it to level 0; the level -1 funicular platforms
+        # and hall are still modelled with a dedicated entrance), Lugano, Stazione Via Sorengo (8575273: active Besso
+        # terminal construction in OSM with a 60 m mismatch between ATLAS northbound stop and OSM nodes) and Piazza
+        # Besso (8575286: 160-180 m west up uncounted stairs).
+        'uics': ['8505300', '8505391', '8505380', '8591805'],
+        # Level 0 is the SBB platforms, Piazzale della Stazione and Stazione Nord (~334.8 m above sea level; swisstopo
+        # swissALTI3D, 10.12.2026: 334.7-335.2 m on SBB platforms 1-4, 334.5-335.1 m on Piazzale della Stazione / bus
+        # bays A-B, 334.4-335.8 m at Stazione Nord C-D, 334.7-335.2 m on Via Basilea / west building passage).
+        #   -1  -4.8  South underpass (way 28166075), Funicular hall (rel 14487516) and Lugano FLP platform 11
+        #             (8505391, way 368921309):
+        #             - All three counted south-underpass staircases (619424794 to 2/3, 619424790 to 4, 28166076 to
+        #               Piazzale) count 28 steps (4.76 m -> 330.0 m); the two Piazzale escalators (1154995142/5145,
+        #               8.4-8.7 m) match a 30 deg flight for 4.8 m, and the combined ramps to 2/3 (38.3 m) and 4 (37.5 m)
+        #               grade 12.5-12.8 % (step-free).
+        #             - Lugano FLP platform 11 sits at 329.9-330.2 m in swissALTI3D (open south tracks 95,-170/-190:
+        #               329.9 m; north walkway 85.1,-84.0 and 86.6,-91.7: 330.2 m; -4.6 to -4.9 m below 334.8 m),
+        #               confirmed by the 25-step stairs down from Via Clemente Maraini (334.1 m - 4.25 m = 329.85 m;
+        #               ways 368921313+368921310 carry duplicated step_count=25 across a 6.8 m flight). Note >0.5 m
+        #               disagreement: north FLP stairs way 368924524 carry step_count=15 (2.55 m) where terrain drops
+        #               3.6 m (333.8 -> 330.2 m, 1.05 m disagreement; incline tag also inverted). The step-free bridge
+        #               and ramp from Piazzale (122843480 + 368912182 + 1464480891 + 1161041707, 76.1 m) descends at a
+        #               steady 6.0-6.2 % through mid-junction (79.0,-57.6, terrain 332.0 m = -2.8 m = level -0.58).
+        #   -2  -7.3  North underpass (Tunnel Pedonale di Besso, way 28166069, opened Dec 2025; tagged level=-1 in OSM,
+        #             remapped to -2 so both underpasses keep their true depths): all five platform staircases
+        #             (619436183/184 on 2/3, 1455792277/278 on 1, 1455792279 on 4; 16.0-16.1 m plan) count 43 steps
+        #             (7.31 m -> 327.5 m), served by three Schindler lifts (13351510933/934/935).
+        #   -3 -15.0  East lower gallery below Tunnel Pedonale di Besso (tagged level=-2 in OSM, remapped to -3): stairs
+        #             1456931526 (45 steps = 7.65 m) and two 14.3 m escalators (1456931527/528) drop from -7.3 m to
+        #             319.85 m (-15.0 m).
+        #   -4 -20.0  Via Paolo Regazzoni east exit (314.8 m in swissALTI3D): 30-step stairs 369100609 (5.10 m; OSM
+        #             incline=up inverted) drop from 319.85 m to 314.75 m, agreeing with swissALTI3D (314.80 m) to
+        #             0.05 m across the full 118-step (20.0 m) cascade.
+        'levels': {
+            -4: (-20.0, 'Via Paolo Regazzoni'),
+            -3: (-15.0, 'North lower gallery'),
+            -2: (-7.3, 'North underpass'),
+            -1: (-4.8, 'South underpass & FLP'),
+            0: (0.0, 'Platforms & Piazzale'),
+        },
+        'level_height': 4.8,
+        'modes_from_osm': True,
+        'osm_edits': [
+            # Combine the two split south-underpass ramps into continuous level=-1;0 ways, omitting mid-nodes shared
+            # with level-0 platform polygons (5853654245 on 2/3 hole 619436189; 5853654246 on platform 4 way 368958158).
+            ['drop', 619436182], ['drop', 619436179],
+            ['way', [5853556336, 5853654252],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            ['drop', 619436181], ['drop', 619436180],
+            ['way', [5853556331, 5853654251],
+             {'highway': 'footway', 'incline': 'up', 'layer': '-1', 'level': '-1;0', 'lit': 'yes', 'surface': 'asphalt', 'wheelchair': 'yes'}],
+            # Detach level-0 lift-top footways (1218472930/931/933) from the lift-shaft ring (way 1088514227, inner
+            # hole of level -1 hall rel 14487516) so Piazzale-to-platform-1 way 1218472932 stays cleanly on level 0.
+            ['drop', 1218472930], ['drop', 1218472931], ['drop', 1218472933],
+            ['way', [9972763045, 11290474240], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [10054616945, 11290474240], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1218472932, {'level': '0'}],
+            # South underpass west lift 10056348244 (-21.4, -55.8): connect to south underpass end 309367283 (level -1)
+            # and top of west stairs 309367280 (level 0); drop hillside Gradinata Mimosa stairs 28166072/28166078.
+            ['way', [309367283, 10056348244], {'highway': 'footway', 'layer': '-1', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [10056348244, 309367280], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['drop', 28166072], ['drop', 28166078],
+            # Funicular upper platforms (1088258655, 1228388961) and concourse hall (rel 14487516) sit on level -1;
+            # link stop position 310603375 onto both platforms so neither needs an inferred link.
+            ['tags', 'way', 1088258655, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1228388961, {'level': '-1', 'wheelchair': 'yes'}],
+            ['tags', 'relation', 14487516, {'area': 'yes', 'level': '-1'}],
+            ['way', [310603375, [45.0, -33.2], [55.0, -35.8]], {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            ['way', [310603375, [45.0, -35.5], [55.0, -38.3]], {'highway': 'footway', 'level': '-1', 'tunnel': 'yes', 'wheelchair': 'yes'}],
+            # Drop the sloped east Salita Carlo Bossoli tunnel (1088258651 -> 325.6 m) and hillside steps to Centro
+            # (1442971914/1915, 302432383, 537252076): FLP connects directly from Piazzale via the 6 % ramp/bridge
+            # and from Via Clemente Maraini via two staircases.
+            *[['drop', w] for w in (1088258651, 1442971915, 1442971914, 302432383, 537252076, 537254008)],
+            # Lugano FLP platform 11 (368921309) and its level -1 walkways (~330.0 m).
+            ['tags', 'way', 368921309, {'level': '-1', 'ref': '11'}],
+            *[['tags', 'way', w, {'level': '-1'}] for w in (1442971912, 1452335360, 1074910256, 1442971913)],
+            # Step-free bridge & ramp from Piazzale della Stazione (0) through mid-junction (-0.58 = 332.0 m) to FLP
+            # (-1); ways 368912182 and 1161041707 are drawn south-to-north (uphill).
+            ['tags', 'way', 122843480, {'layer': None, 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 368912182, {'layer': None, 'level': '-0.58;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1464480891, {'level': '-0.58', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1161041707, {'level': '-1;-0.58', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1442971919, {'level': '-0.58', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1464480892, {'level': '-0.58;0', 'incline': 'up', 'wheelchair': 'yes'}],
+            ['drop', 426236933],
+            # Combine duplicated 25-step FLP stairs (368921313 + 368921310, 6.8 m total) into one 25-step 0;-1 flight,
+            # and flip inverted incline on north FLP stairs 368924524 (-1;0).
+            ['drop', 368921313], ['drop', 368921310],
+            ['way', [3727603100, 3727603096, 3727603097],
+             {'highway': 'steps', 'incline': 'down', 'layer': '-1', 'level': '0;-1', 'ramp': 'no', 'step_count': '25', 'tunnel': 'building_passage', 'wheelchair': 'no'}],
+            ['tags', 'way', 368924524, {'incline': 'up', 'level': '-1;0'}],
+            # North underpass (Tunnel Pedonale di Besso): remap OSM -1 -> -2 and -2 -> -3; drop west tip node
+            # 5853654263 shared with platform 4 outline (368958158).
+            ['drop', 28166069],
+            ['way', [13351510937, 13351510938, 7598038368, 13351510939, 13361842048, 13351510957],
+             {'highway': 'footway', 'layer': '-1', 'level': '-2', 'lit': 'yes', 'name': 'Tunnel Pedonale di Besso', 'surface': 'asphalt', 'tunnel': 'yes'}],
+            *[['tags', 'way', w, {'level': '-2'}] for w in (1455792282, 1455792283, 1455792284, 1455792285, 1455792286, 1456931529, 1456931530)],
+            *[['tags', 'way', w, {'level': '-2;0'}] for w in (619436183, 619436184, 1455792277, 1455792278, 1455792279)],
+            *[['tags', 'node', n, {'level': '-2;0'}] for n in (13351510933, 13351510934, 13351510935)],
+            # East lower gallery (-2 -> -3) and 30-step Via Paolo Regazzoni stairs (-3 -> -4, detaching accidental
+            # mid-node 13351510956 on upper sidewalk 369121973 and flipping inverted incline=up -> down).
+            *[['tags', 'way', w, {'level': '-2;-3'}] for w in (1456931526, 1456931527, 1456931528)],
+            *[['tags', 'way', w, {'level': '-3'}] for w in (1456931531, 1456931532, 1456931533, 1464474926, 1455792289)],
+            ['drop', 369100609],
+            ['way', [13351510918, 13351510920],
+             {'handrail': 'yes', 'highway': 'steps', 'incline': 'down', 'level': '-3;-4', 'ramp': 'no', 'step_count': '30', 'surface': 'sett'}],
+            ['tags', 'way', 1455792293, {'level': '-4'}],
+            # Drop unverified/dead-end east hillside stubs and clear lift 13351510936 (OSM tags -1;-2 with no mapped
+            # upper passage on either -1 or 0) as well as hillside sidewalks east of Via Clemente Maraini.
+            *[['drop', w] for w in (1455792287, 1455792288, 369103181, 369103183, 369100608, 49866840, 369121973, 369121974)],
+            ['tags', 'node', 13351510936, {'highway': None}],
+            # Stazione Nord bus bays C (1225249296) & D (1225249297): connect bay C to crosswalk 1225249300, add
+            # walkable level-0 footways along both bays, connect stair-foot sidewalk 13351510951 straight across 3.1 m
+            # to bay D 11362512390 (avoiding a 12 m hairpin via 11362512398), and pin uncounted Provisorium steps
+            # 1455792290 (terrain flat 334.9->334.6 m) and approach footways to level 0.
+            ['way', [11362512400, 11362512388, 11362512389], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [11362512390, 11362512391], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [13351510951, 11362512390], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['tags', 'way', 1455792290, {'level': '0', 'incline': None}],
+            *[['tags', 'way', w, {'level': '0'}] for w in (1225249298, 1225249299, 1225249300, 1455792291, 1455792292, 1464474924, 1464474925)],
+            # Bus bays A (1074910259) & B (1074910261) on Piazzale della Stazione: walkable footways along both bays
+            # (both carry wheelchair=limited in OSM; clear to keep Piazzale step-free).
+            ['tags', 'way', 1074910259, {'wheelchair': 'yes'}],
+            ['tags', 'way', 1074910261, {'wheelchair': 'yes'}],
+            ['way', [9858899633, 9858899632], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            ['way', [9858899637, 11362458946], {'highway': 'footway', 'level': '0', 'wheelchair': 'yes'}],
+            # Platform 4 west access: 3-step curb 1455792294 and 8 m ramp 1455792295 onto platform 4 both sit on level 0.
+            ['tags', 'way', 1455792294, {'level': '0'}],
+            ['tags', 'way', 1455792295, {'level': '0', 'incline': None}],
+        ],
+        'entrances': [
+            ['Piazzale della Stazione (main hall)', 47, -40, 0],
+            ['Piazzale della Stazione (north)', 29, 55, 0],
+            ['Via Basilea / Besso (west)', -64, 23, 0],
+            ['Stazione Nord (Via San Gottardo)', 1, 195, 0],
+            ['Via Clemente Maraini (Lugano FLP)', 78, -93, 0],
+            ['Funicolare Lugano–Città', 43, -34, -1],
+            ['Via Paolo Regazzoni (Besso tunnel east)', 56, 79, -4],
+        ],
+        'area_names': [
+            [12, -47, -1, 'South underpass'],
+            [-10, 60, -2, 'Tunnel Pedonale di Besso'],
+            [27, 68, -3, 'North lower gallery'],
+        ],
+        'layers': ['sectors.json', 'boards.json', 'furniture.json', 'platform_edges.geojson'],
+        'credits': ['© swisstopo'],
+    },
 }
 
 # Paths people walk on. Roads with their own mapped pavements are left out (sidewalk=separate or the big road classes).

@@ -954,3 +954,11 @@ clocks and 9 ticket machines (across `St. Gallen` and `St. Gallen AB`, all at gr
 8289655: the P 55 kerbs lie 0.06–0.79 m from them, median, at most 1.3 m on track 2, with 0 m extending past the OSM
 platform ends). No cadastral survey: Canton St. Gallen's AV on geodienste.ch carries no open-data licence and its
 cantonal terms (AGB §18) forbid redistributing downloaded data without express permission.
+
+## Lugano (`lugano/`)
+
+Made by `tools/station3d_sbb_layers.py lugano` (2026-12-10), as for Zürich HB: 30 sector signs and 25 sector centres on
+tracks 1–4 (2 moved onto their OSM platform by the builder; no SBB signs on FLP track 11), 13 clocks and 7 ticket
+machines, and `platform_edges.geojson` (a check of OSM's outlines of platforms 1, 2/3 and 4, ways 619424793, 1455792276,
+368958158 and relation 8590259: the P 55 kerbs lie 0.13–0.36 m from them, median, at most 0.4 m, with 0 m extending past
+the OSM platform ends). No cadastral survey (Ticino is not among the cantons `tools/station3d_av.py` fetches).
