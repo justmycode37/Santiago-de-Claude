@@ -159,6 +159,8 @@ const K = KANTE;
 // The app's transport types (settings.ts) → the engine's modes
 const ENGINE_MODES: Record<TransportMode, Mode[]> = { train: [Mode.RAIL, Mode.RACK], tram: [Mode.TRAM, Mode.METRO], bus: [Mode.BUS, Mode.ON_DEMAND, Mode.OTHER],
   ship: [Mode.BOAT], cableway: [Mode.CABLEWAY, Mode.FUNICULAR, Mode.LIFT] };
+/** Walking slower than this, or step-free, the engine is asked for CAREFUL_MARGIN_S in hand at every change. */
+const NORMAL_KMH = 4.7, CAREFUL_MARGIN_S = 60;
 /** The traveller's settings as routing options. */
 function options(): RoutingOptions {
   const p = SETTINGS.prefs();
@@ -169,7 +171,9 @@ function options(): RoutingOptions {
     wheelchair: !!p.wheelchair,
     hills: p.avoidHills ? Hills.AVOID : p.ignoreHills ? Hills.IGNORE : Hills.NORMAL,
     flatterChanges: p.flatterChanges,
-    transferMarginS: p.extraChangeMin * 60,
+    // a minute in hand at every change for whom a walk takes longer than planned (slower, step-free: a lift to wait
+    // for): without it the engine offers changes that only just fit, "0 s to spare" (known bugs)
+    transferMarginS: Math.max(p.extraChangeMin * 60, p.stepFree || p.wheelchair || p.walkKmh < NORMAL_KMH ? CAREFUL_MARGIN_S : 0),
     maxWalkMin: p.maxWalkMin,
   };
   const modes = SETTINGS.transportations();

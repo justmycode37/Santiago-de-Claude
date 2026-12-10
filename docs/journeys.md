@@ -63,8 +63,9 @@ when the engine offers it, the one to show first, and the engine's pages for "Ea
 ## What the engine looks for
 
 - **Changes.** A change takes the walk between the two platforms or stop edges, on the engine's walking network at
-  the traveller's pace, and the *Extra change time* of Settings on top (0 unless the traveller sets it). The
-  timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
+  the traveller's pace, and the *Extra change time* of Settings on top (0 unless the traveller sets it; at least a
+  minute for a traveller who walks slower than Normal, step-free or in a wheelchair: their walks take longer than
+  planned more often, and with none the engine offered changes with "0 s to spare"). The timetable's own minimum change times are not used for this; the sheet says how much time a change leaves.
 - **As many rides as it takes.** A journey may have up to fifteen rides: from a village to a mountain valley, two
   town buses, three trains and three valley buses are no exception. Of the journeys offered, the one shown first is
   the one that arrives first, where one change less is worth three minutes (`pick()` in `src/engine-journey.ts`).
