@@ -1894,7 +1894,8 @@
     .set-stepper button:focus-visible, .set-reset:focus-visible { outline: 2px solid var(--user-blue); outline-offset: 1px; }
     /* − / + stepper */
     .set-stepper { flex: none; display: flex; border-radius: 10px; background: var(--sp-fill); }
-    .set-stepper button { width: 48px; height: 34px; padding: 0; border: 0; background: transparent; color: var(--bar-text); display: grid; place-items: center; cursor: pointer; }
+    .set-stepper button { position: relative; width: 48px; height: 34px; padding: 0; border: 0; background: transparent; color: var(--bar-text); display: grid; place-items: center; cursor: pointer; }
+    .set-stepper button::after { content: ""; position: absolute; inset: -5px 0; } /* 44 px tap target */
     .set-stepper button:first-child { border-radius: 10px 0 0 10px; }
     .set-stepper button:last-child { border-radius: 0 10px 10px 0; }
     .set-stepper button:active:not(:disabled) { background: var(--sp-fill); }
@@ -1905,7 +1906,8 @@
     /* Settings › Saved places (saved-places-ui.ts): a row per place, its buttons at the end */
     .set-row.saved-place { cursor: default; gap: 10px; }
     .saved-place .set-text b, .saved-place .set-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .set-mini { flex: none; border: 0; background: none; padding: 8px 4px; font: inherit; font-size: 15px; color: var(--accent-ink); cursor: pointer; }
+    .set-mini { position: relative; flex: none; border: 0; background: none; padding: 8px 4px; font: inherit; font-size: 15px; color: var(--accent-ink); cursor: pointer; }
+    .set-mini::after { content: ""; position: absolute; inset: -6px -7px; } /* 44 px tap target */
     .set-mini:active { opacity: .55; }
     .set-mini[hidden] { display: none; }
     .saved-rename { width: 100%; box-sizing: border-box; padding: 2px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: var(--pressed); color: inherit; font: inherit; font-size: 17px; }
