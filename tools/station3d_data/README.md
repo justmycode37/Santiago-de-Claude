@@ -482,3 +482,11 @@ tracks 1 and 2, 7 clocks and 2 ticket machines, and `platform_edges.geojson` (a 
 platforms, ways 108748089 and 108748088: the kerbs lie 0.01-0.02 m from them, median, at most 0.1 m).
 `av_objects.geojson` by `tools/station3d_av.py fehraltorf`: the underground buildings, the underpass and the platform
 canopies.
+
+## Rüschlikon (`rueschlikon/`)
+
+Made by `tools/station3d_sbb_layers.py rueschlikon` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector centres on
+tracks 1 and 2, 2 clocks and 2 ticket machines, and `platform_edges.geojson` (a check of OSM's outlines of the two
+platforms, ways 111698538 and 113971013: the kerbs lie 0.03-0.07 m from them, median, at most 0.1 m).
+`av_objects.geojson` by `tools/station3d_av.py rueschlikon`: the underground buildings, the underpasses and the platform
+canopies.
