@@ -17,7 +17,7 @@ import { showDestinationJourney } from './trip-ends.ts';
 import { KANTE_BOARD, type BoardDeparture } from '../engine-departures.ts';
 import { KANTE } from '../engine.ts';
 import { WALK_PACE } from '../walk-pace.ts';
-import { popupLayer } from '../layers.ts';
+import { LAYERS, popupLayer } from '../layers.ts';
 import { load } from '../lazy.ts';
 import { showToast } from '../toast.ts';
 import { boardSeen, widgetButton } from './board-widget.ts';
@@ -235,9 +235,19 @@ export const platformPopup = new maplibregl.Popup({ closeButton: false, closeOnC
 // (it shows places too: map-places.ts) A layer of the Back stack (src/layers.ts): Back closes it
 popupLayer(platformPopup, 'popup');
 /** The card closed, and one still loading not opened: a stop's board, a place's card (map-places.ts). */
-export function closeBoard() { popup.req++; popup.place = null; platformPopup.remove(); }
+export function closeBoard() { popup.req++; popup.place = null; under = null; platformPopup.remove(); }
+// A departure followed from a board (followFromBoard()): the board stays open under the vehicle's layer, hidden, and is
+// shown again where it was as it is on top once more (Back, or the follow card's ✕), as the screen you came from is.
+let under: { req: number; show: () => void } | null = null;
+function showUnder() {
+  const u = under;
+  under = null;
+  if (u && u.req === popup.req && platformPopup.isOpen()) u.show();
+}
+LAYERS.onChange(() => { if (under && LAYERS.top() === 'popup') showUnder(); });
 export async function openPlatform(f: PlatformTap) {
   popup.place = null;
+  under = null;
   const st = PLATFORMS.get(String(f.properties.id));
   // i = null: the stop as a whole (e.g. recognised by Scan without knowing which edge), all its departures
   const whole = st && f.properties.i == null;
@@ -299,9 +309,22 @@ export async function openPlatform(f: PlatformTap) {
       if (changed(d)) chip.append(mk('span', 'sr-only', `, not ${d.plannedLabel}`));
       row.append(chip);
     }
-    row.addEventListener('click', (e) => { e.stopPropagation(); followFromBoard(d); });
+    row.addEventListener('click', (e) => { e.stopPropagation(); keepUnder(row); followFromBoard(d); });
     li.append(row);
     return li;
+  };
+  // (the board hidden under the vehicle followed, and how it comes back: the map where it was, the departures asked
+  // again, the focus on the departure tapped, or the first row should it have left meanwhile)
+  const keepUnder = (row: HTMLElement) => {
+    const cam = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+    platformPopup.getElement()?.classList.add('pf-under');
+    under = { req, show: () => {
+      platformPopup.getElement()?.classList.remove('pf-under');
+      map.easeTo({ ...cam, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: 600 });
+      platformPopup.setLngLat(edge.ll);
+      (row.isConnected ? row : list.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
+      void refresh();
+    } };
   };
   // The rows on show, by departure, and what each one says: the board asked afresh changes only the rows that changed
   // (a departure gone, one more at the end, a delay), and the others stay as they are, focus and all
@@ -631,11 +654,13 @@ function directionsButton(id: string, st: { name: string; mode: PlatformMode; ed
   });
   return b;
 }
-/** A departure tapped on a board: the board closes and the map follows its vehicle. (Imported when tapped: the
- *  journey's sheet comes with it, which the modules that use the boards do not need.) */
+/** A departure tapped on a board: the map follows its vehicle, the board hidden under it (keepUnder() in
+ *  openPlatform()). (Imported when tapped: the journey's sheet comes with it, which the modules that use the boards do
+ *  not need.) Not followed after all: the board at once. */
 function followFromBoard(d: BoardDeparture) {
-  platformPopup.remove();
-  void load(import.meta.url, () => import('./vehicle-follow.ts')).then((m) => m.followDeparture(d)).catch((e: unknown) => console.warn(e));
+  void load(import.meta.url, () => import('./vehicle-follow.ts'))
+    .then((m) => { m.followDeparture(d); if (LAYERS.top() === 'popup') showUnder(); })
+    .catch((e: unknown) => { console.warn(e); showUnder(); });
 }
 /** What runs from a stop, for the stops to switch to. */
 const MODE_WORD: Record<PlatformMode, string> = { train: 'Train', tram: 'Tram', bus: 'Bus', boat: 'Boat', cable: 'Cable car' };

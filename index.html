@@ -469,6 +469,7 @@
     /* "Departures" at the end of a stop's grey line (search-pins.ts withBoard()): the line's words give way first */
     .results .subtitle.has-board { display: flex; align-items: baseline; gap: 5px; overflow: visible; }
     .results .subtitle.has-board .sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .results .subtitle.has-board .sub-km { flex: none; }
     .results .row-board {
       flex: none; position: relative; border: 0; padding: 0; background: none; font: inherit; font-weight: 650;
       color: var(--accent-ink); cursor: pointer;
@@ -1068,7 +1069,7 @@
     .kj .actionbar .ticket-fare-row.aside { flex: none; margin: 0 0 0 auto; padding: 0; min-height: 0; }
     .kj .actionbar .ticket-fare-row.aside .ticket-fare-summary { flex-direction: column; flex-wrap: nowrap; align-items: flex-end; gap: 0; font-size: 12px; line-height: 16px; white-space: nowrap; }
     .kj .actionbar .ticket-fare-row.aside .ticket-fare-price { font-size: 16px; line-height: 22px; }
-    @media (max-width: 400px) { /* room for a three-figure fare beside the buttons */
+    @media (max-width: 430px) { /* room for a three-figure fare beside the buttons (411 px: the commonest Android width) */
       .kj .actionbar:has(.ticket-fare-price) .pill-btn.start, .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { padding: 0 12px; }
     }
     .kj .actionbar .ticket-fare-class { display: none; } /* "· 2nd class": the standard fare; the row of its own says it (Trip history on) */
@@ -1079,12 +1080,16 @@
     .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .big-text .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { position: relative; flex: none; min-width: 44px; padding: 0 12px; justify-content: center; }
     .big-text .kj .actionbar { flex-wrap: wrap; row-gap: 8px; } /* (the fare on a line of its own when there is no room: a narrow phone, a longer language) */
+    @media (max-width: 380px) { /* (a 360 px phone: so too at the normal text size, else "T…") */
+      .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket .tk-short { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      .kj .actionbar:has(.ticket-fare-price) .pill-btn.ticket { position: relative; flex: none; min-width: 44px; padding: 0 12px; justify-content: center; }
+    }
     .kj a.pill-btn { text-decoration: none; }
     .kj .pill-btn.ticket .tk-short { display: none; }
     /* A longer label (another app language) shortens the ticket button */
     .kj .pill-btn.ticket { min-width: 0; }
     .kj .pill-btn.ticket span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    @media (max-width: 400px) {
+    @media (max-width: 430px) {
       .kj .actionbar { gap: 8px; }
       .kj .pill-btn.start { padding: 0 16px; }
       .kj .pill-btn.ticket { padding: 0 14px; }
@@ -1363,6 +1368,7 @@
     /* Tapped platform: name + next departures from exactly that platform / stop edge */
     .maplibregl-popup.pf-pop { z-index: 5; } /* above event cards and your position */
     .pf-pop .maplibregl-popup-tip { display: none; }
+    .maplibregl-popup.pf-pop.pf-under { display: none; } /* (a stop's board under the vehicle followed from it: platforms.ts) */
     .pf-pop .maplibregl-popup-content {
       /* (320 px: room for a destination like "Zürich Flughafen" beside its delay and platform; with a larger font size
          it grows with its text (--tz, see .pf-list time), up to the screen's width) */

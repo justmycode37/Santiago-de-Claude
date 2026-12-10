@@ -483,9 +483,11 @@ first. Tested in the APK: Zürich HB, Zürich Bus Station, the tram stop Bahnhof
 over the trip at a stop the map has left (`closeBoard()` in `src/app/platforms.ts`, from `src/app/trip-ends.ts`). A
 trip opened again after a reload leaves it, so a board the widget opened in the meantime stays.
 
-**A departure on any board is a button:** a tap closes the board and follows that vehicle on the map, as a ride of a
-journey does (`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start
-at …" before it sets off, "Cancelled today"; Back or Stop ends it. Tested in the APK.
+**A departure on any board is a button:** a tap follows that vehicle on the map, as a ride of a journey does
+(`followDeparture()` in `src/app/vehicle-follow.ts`): where it is now, "Not on its way yet: due to start at …" before
+it sets off, "Cancelled today". The board stays open under it, hidden (`keepUnder()` in `src/app/platforms.ts`): Back
+or Stop ends the following and brings the board back where it was, the map as it was, its departures asked again and
+the focus on the departure tapped. Back once more closes the board.
 
 **Each row's platform** is at its end where it is news: on a whole stop's board, under "From other platforms", and
 where it is not the platform tapped. A platform changed today is in the warning colour (a screen reader hears

@@ -348,14 +348,22 @@ export function fillButton(title: string, kind: string): HTMLButtonElement {
 function withBoard(li: HTMLElement, r: SearchResult) {
   const sub = li.querySelector('.subtitle');
   if (!sub) return;
+  const text = sub.textContent || '';
+  // (its distance at the end stays whole: what gives way is what stops there, "Train, Tram, B…", not "1.…")
+  const m = /^(.*\S) · (\d[\d.,']* k?m)$/.exec(text);
   const words = document.createElement('span');
   words.className = 'sub-text';
-  words.textContent = sub.textContent;
+  words.textContent = m ? m[1] : text;
   words.translate = false; // (the grey line names places, as before: not sent to the page's translation)
-  const dot = document.createElement('span');
-  dot.className = 'sub-dot';
-  dot.textContent = sub.textContent ? '·' : '';
-  dot.setAttribute('aria-hidden', 'true');
+  const dotOf = () => {
+    const dot = document.createElement('span');
+    dot.className = 'sub-dot';
+    dot.textContent = text ? '·' : '';
+    dot.setAttribute('aria-hidden', 'true');
+    return dot;
+  };
+  const dot = dotOf();
+  const far = m ? [dotOf(), Object.assign(document.createElement('span'), { className: 'sub-km', textContent: m[2] })] : [];
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'row-board';
@@ -373,7 +381,7 @@ function withBoard(li: HTMLElement, r: SearchResult) {
       .then((ok) => { if (!ok) showToast('This stop’s departures are not on the map.'); });
   });
   sub.classList.add('has-board');
-  sub.replaceChildren(words, dot, b);
+  sub.replaceChildren(words, ...far, dot, b);
 }
 
 function row(icon: { color: string; fg?: string; svg: string }, title: string, subtitle: string) {
@@ -427,7 +435,7 @@ function nameRows() {
   list.querySelectorAll<HTMLElement>('[role="option"]').forEach((row) => {
     if (!row.querySelector('button')) return; // (nothing else in it: its words are its name)
     // (a stop's grey line holds its Departures button: its words only, the row plans a trip)
-    const parts = [...row.querySelectorAll<HTMLElement>(':scope > .text > .title, :scope > .text > .subtitle:not(.has-board), :scope > .text > .subtitle > .sub-text')].filter((e) => e.textContent!.trim());
+    const parts = [...row.querySelectorAll<HTMLElement>(':scope > .text > .title, :scope > .text > .subtitle:not(.has-board), :scope > .text > .subtitle > :is(.sub-text, .sub-km)')].filter((e) => e.textContent!.trim());
     if (!parts.length) return;
     for (const e of parts) if (!e.id) e.id = `row${++rowIds}`;
     row.setAttribute('aria-labelledby', parts.map((e) => e.id).join(' '));
