@@ -68,6 +68,8 @@ html.stv-open, html.stv-open body { overflow: hidden; }
 .stv-grip { flex: none; display: grid !important; place-items: center; height: 22px; width: 100%; cursor: grab !important; touch-action: none; }
 .stv-grip-bar { width: 40px; height: 5px; border-radius: 3px; background: var(--stv-hair); box-shadow: inset 0 0 0 1px var(--stv-hair); }
 .stv-grip:hover .stv-grip-bar { background: var(--stv-sub); }
+.stv-grip { position: relative; }
+.stv-grip::after { content: ""; position: absolute; inset: -11px 0; } /* a finger's height (44 px) to tap or drag, the look as small */
 .stv-sheet-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 12px; display: flex; flex-direction: column; gap: 8px; touch-action: pan-y; }
 .stv-bottom[data-snap="peek"] .stv-sheet-body { overflow-y: auto; }
 /* peek: the step and its buttons first (never cut off), then the coach to board in a line; not the train you leave */
