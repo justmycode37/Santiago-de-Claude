@@ -133,6 +133,7 @@ interface Internals {
     context: { extTextureFilterAnisotropicMax?: number };
     _rttObjectRecyclePool?: { texture: { destroy(): void } }[];
     clearRTTPool(): void;
+    releaseRTT?(obj: { texture: { context: unknown } }): void;
   };
   style: null | { tileManagers: Record<string, { reload(): void; getIds(): string[] } | undefined> };
 }
@@ -171,7 +172,11 @@ function drapeLean() {
 }
 
 /** Once a painter (MapLibre makes a new one when the phone gives the map's WebGL back after taking it): drape
- *  textures kept from one gesture to the next (KEEP_DRAPES), less anisotropic filtering (ANISOTROPY). */
+ *  textures kept from one gesture to the next (KEEP_DRAPES), less anisotropic filtering (ANISOTROPY), and no drapes of
+ *  a lost context. (As the map's style comes back after one, MapLibre's setTerrain() ends the old terrain, whose
+ *  tiles give their drapes back to the map's painter, by then the new one: they went into its pool and were drawn
+ *  into and onto the land again, textures of a context that no longer is. A white square with a name's letters over
+ *  the land, a tile's route and areas missing, a WebGL error each frame; the pool kept here never let them go.) */
 const leanPainters = new WeakSet<object>();
 function leanPainter() {
   const p = internals().painter;
@@ -179,6 +184,10 @@ function leanPainter() {
   leanPainters.add(p);
   const max = p.context.extTextureFilterAnisotropicMax;
   if (typeof max === 'number') p.context.extTextureFilterAnisotropicMax = Math.min(max, ANISOTROPY);
+  if (typeof p.releaseRTT === 'function') {
+    const release = p.releaseRTT.bind(p);
+    p.releaseRTT = (obj) => { if (obj.texture.context === p.context) release(obj); }; // (another's: gone with its context)
+  }
   const pool = p._rttObjectRecyclePool;
   if (!Array.isArray(pool) || typeof p.clearRTTPool !== 'function') return;
   const clear = p.clearRTTPool.bind(p);
@@ -232,7 +241,8 @@ export function start() {
   map.on('terrain', drapeLean); // (a new terrain: MapLibre's own drape and grid)
   leanPainter();
   watchShaders();
-  map.on('webglcontextrestored', watchShaders);
+  // (the new painter made lean before the style comes back: its terrain is set as it loads, leanPainter())
+  map.on('webglcontextrestored', () => { leanPainter(); watchShaders(); });
   map.on('zoomend', meshDetail);
   map.on('style.load', () => { fewerTiles(); syncTerrain(); });
   // ready shortly after the map first settles with its real style
