@@ -642,3 +642,11 @@ ticket machine, and `platform_edges.geojson` (a check of OSM's outlines of side 
 116725377: the kerbs lie 0.93 and 0.69 m from them, median, at most 1.2 and 0.9 m).
 `av_objects.geojson` by `tools/station3d_av.py henggart`: the underground structures, the underpass and the platform and
 bus-station canopies.
+
+## Niederglatt ZH (`niederglatt/`)
+
+Made by `tools/station3d_sbb_layers.py niederglatt` (2026-12-10), as for Zürich HB: 14 sector signs and 12 sector
+centres on tracks 5 and 6, 3 clocks and 1 ticket machine, and `platform_edges.geojson` (a check of OSM's outline of
+island platform 5/6, relation 9349350: the kerbs lie 0.05 and 0.03 m from it, median, at most 0.2 and 0.3 m).
+`av_objects.geojson` by `tools/station3d_av.py niederglatt`: the underground structures, the underpasses and the
+platform and west canopies.
