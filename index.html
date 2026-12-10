@@ -116,7 +116,9 @@
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     /* Read by a screen reader, not shown: words that the picture says ("Platform" for "Pl.", the lines of a journey) */
     .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-    .sr-focus:focus { outline: none; }
+    /* A heading given the focus for a screen reader (announce.ts focusOn(), a stop's board): no ring, whatever the
+       sheet's own :focus-visible says (it would draw one there after you typed in the search). TalkBack frames it. */
+    .sr-focus:focus, .sr-focus:focus-visible { outline: none !important; }
     /* A long press on a button or on a marker on the map (a stop's or a place's name) selects no text: on Android it
        would select the word and open the copy bar, over the map's own long press (a trip from or to there). The text
        of the sheets and the popups can still be selected. manipulation: no wait for a second tap of a double tap

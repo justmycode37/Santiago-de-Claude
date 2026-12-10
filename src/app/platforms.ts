@@ -505,9 +505,10 @@ async function openStopBoard(id: string, near: string[]) {
     }
     head.after(row);
   }
-  // (the card has the focus, for a screen reader: the stop's name first)
+  // (the card has the focus, for a screen reader: the stop's name first. No ring on it: it is not something to press,
+  // and coming from the search box, where you typed, Chrome would draw one)
   const name = card?.querySelector<HTMLElement>('.pf-name b');
-  if (name) { name.tabIndex = -1; name.focus({ preventScroll: true }); }
+  if (name) { name.tabIndex = -1; name.classList.add('sr-focus'); name.focus({ preventScroll: true }); }
 }
 /** A departure tapped on a board: the board closes and the map follows its vehicle. (Imported when tapped: the
  *  journey's sheet comes with it, which the modules that use the boards do not need.) */
