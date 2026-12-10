@@ -377,6 +377,23 @@ left out: each is a single side platform at street level directly beside its bus
 no underpass or footbridge (nothing to cross; Niederweningen's `tunnel=yes` way 893618593 is a flat 9.2 m ground-level
 passage at 444.3–444.4 m through the station building).
 
+Also left out (December 2026), their layouts still in use: **Turbenthal** (1,400 passengers a day, SBB Passagierfrequenz
+2025) and **Kloten Balsberg** (1,300). **Turbenthal** is a single side platform (platform 1, way 236582757, ~168 m,
+550.0–551.0 m) directly beside the station building (way 236582752), Bahnhofplatz (549.7–550.6 m) and bus bays
+Turbenthal, Bahnhof (`8573519`, 550.2–550.7 m, 15–25 m away at grade), with no underpass or footbridge (nothing to
+cross; only a 3.5 m kerb stair way 639056029 rising 0.3 m from the north parking lot). **Kloten Balsberg** is left out
+for three independent reasons: (1) active major double-track construction (`Doppelspurausbau Opfikon–Kloten`, ways
+1444660189–1444660194 `landuse=construction`, track 2 ways 1444660197–1444660204 tagged `start_date=2026`, platform 1's
+underpass stairs way 346967076 and footways 1531385159 and 104530943 tagged `access=no`); (2) an unmeasured
+post-swissALTI3D underpass extension and platform 2 stairs (way 639113564 has no `step_count`, and swissALTI3D still
+reads the pre-rebuild 440.3–440.9 m embankment at node 1206072704 where platform 2's stairs and 61 m ramp way
+1531385157 meet the extended underpass); and (3) the unmeasured Glattalbahn viaduct (`8587799` Kloten Balsberg,
+Bahnhof, *Balsberg-Viadukt*, `layer=2`), linked directly to platform 1's south-west bridge extension and to
+Flughofstrasse below by two lifts (159656397 and 159656399) and six staircases (ways 28960148, 670783923, 670783926,
+670783928, 159656388 and 346969521) with zero `step_count`, omitted from swissALTI3D (which reads flat 430.9–431.7 m
+ground) and swissBUILDINGS3D (which omits the viaduct, tram shelters and lift towers), with OSM tram stops copying
+ground `ele=431`.
+
 ### Lessons from the stations of canton Zürich (December 2026)
 
 - **Look for platform relations first.** OSM often maps island platforms as multipolygon relations (Wetzikon,
@@ -511,7 +528,21 @@ passage at 444.3–444.4 m through the station building).
   at 5.7 % — so the covered floor depth under the tracks and west spiral ramp remains unmeasured; leave the station out.
 - **Stations mid-rebuild under BehiG.** Where major BehiG construction is actively replacing accesses and provisional
   ramps are in place while OSM carries `fixme=resurvey` and uncounted covered stairs (Oberrieden Dorf, May 2026–2029),
-  leave the station out until rebuilt and surveyed.
+  or double-track construction has closed existing accesses while an extended underpass and adjacent light-rail viaduct
+  remain unmeasured in OSM, swissALTI3D and swissBUILDINGS3D (Kloten Balsberg), leave the station out until rebuilt and
+  surveyed.
+- **Avoid double-snapping `level` onto untagged streets.** `snap()` is not idempotent: pinning a ramp end at a snapped
+  fractional level (such as `-0.16`) where it meets an untagged street lets `snap()` shift that street node a second
+  time (to `-0.01`, distorting the ramp slope). Keep gently sloping streets untagged with their raw terrain `spots`, or
+  give a flat street its exact measured fractional level (`-0.26` on Niederglatt's Südstrasse, `-0.33` on Otelfingen's
+  Neue Riedstrasse) so it stays a `walk` rather than a built ramp.
+- **Single-level tags on stairs and open ramps.** OSM sometimes tags `level=-1` on staircases and open ramps leading up
+  to level 0 (Knonau: ways 132039562, 132039563, 414784000 and 414784001), which flattens them onto the underpass;
+  change them to `level=-1;0` in `osm_edits`.
+- **Isolated bus bays alongside platform 1.** Bus bays drawn as `highway=service` loops or bare `highway=platform` lines
+  right beside platform 1 under a shared canopy (Niederglatt's forecourt lane way 639324680, Otelfingen's bus bay
+  node 7074720029, Seuzach's bus bay platform way 315997018) need walkable links across the open bay so routes between
+  bus and platform 1 do not detour around the parking loop.
 
 | File | Made by | From |
 | --- | --- | --- |

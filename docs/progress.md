@@ -432,11 +432,32 @@ A working note for picking up again after a limit or a restart. Remove it before
     `ways 620327154` and `639096846`, detached ground-level Alte Andelfingerstrasse path `way 511291719` from the
     sunken west ramp turn and linked it 6.3 m flat to platform 1 entry `6022536674`, and 5.7 m crossing connecting bus
     island platform `way 502363045` to Oberwilerstrasse across the `foot=yes` bus-loop entry.
+- Branch `zurich-stations-3d-14`. **Four more canton Zürich stations in 3D**: Niederglatt ZH, Otelfingen, Seuzach,
+  Knonau; 88 detailed models now (counted from `stations3d/*.solid.js`). All four have swissBUILDINGS3D exteriors. Two
+  left out: **Turbenthal** (1,400/day) is a single side platform at street level directly beside the station building,
+  Bahnhofplatz and bus bays `8573519`, with no underpass or footbridge (nothing to cross); **Kloten Balsberg**
+  (1,300/day) is left out because of active `Doppelspurausbau Opfikon–Kloten` construction (track 2 `start_date=2026`,
+  platform 1 underpass stairs `way 346967076` tagged `access=no`), an unmeasured post-swissALTI3D underpass extension
+  and uncounted platform 2 stairs (`way 639113564`; terrain still reads pre-rebuild embankment at node `1206072704`),
+  and the unmeasured Glattalbahn *Balsberg-Viadukt* (`8587799`, `layer=2`, six uncounted staircases, omitted from
+  swissALTI3D and swissBUILDINGS3D) (`docs/station3d-solid.md`). Worth checking on a phone:
+  - **Niederglatt ZH**: repaired 10.3 m forecourt link from bus stop `8510952` / walkable service lane `way 639324680`
+    to the dead-end top of west ramp `way 639324685` (`node 6024428241`), and the 12.3 % east cutting ramp of the north
+    underpass up to Südstrasse (`way 31899602`, 12.8 % drawn).
+  - **Otelfingen**: direct 8.6 m link across the open bus bay from walkable service loop `way 113728757` (`node
+    1064853771`) onto `bus_stop` node `7074720029` on platform 1's north edge under the shared canopy.
+  - **Seuzach**: north-east 38-step stairs `way 116582451` (38 steps = 6.46 m at 17 cm/step vs 5.80 m in swisstopo
+    terrain, **0.66 m disagreement**; terrain taken and way split at platform 2 junction `1313973617`), and the 6.4 m
+    link from isolated south-east bus bay platform `way 315997018` onto platform 1 under the shared canopy.
+  - **Knonau**: fixed OSM `level=-1` → `-1;0` tags on the three uncounted underpass staircases (`ways 132039562`,
+    `132039563`, `414784000`) and open platform 2 ramp (`way 414784001`, 10.3 %), the 11.8 % east cutting ramp up to
+    Zürichstrasse (`way 25118285`, 12.2 % drawn), and bus-stop sidewalk placement on Chamstrasse (`8583364`).
 
 ## Under way
 
-- Batch 14: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
-  tried and left out: Niederglatt ZH, Turbenthal, Otelfingen, Seuzach, Knonau, Kloten Balsberg.
+- Batch 15: the next canton Zürich stations by passengers (SBB Passagierfrequenz 2025), leaving out those already
+  tried and left out: Rickenbach-Attikon, Steinmaur, Winkel am Zürichsee, Winterthur Wallrüti, Schöfflisdorf-Oberweningen,
+  Wald ZH.
 
 ## Next
 
